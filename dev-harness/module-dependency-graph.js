@@ -99,7 +99,8 @@ function tokenize(source) {
   const regexCanStart = () => {
     if (!prev) return true;
     if (prev.type === 'id') return new Set(['return', 'throw', 'case', 'delete', 'void', 'typeof', 'instanceof', 'in', 'of', 'yield', 'await', 'else', 'do']).has(prev.value);
-    return !new Set([')', ']', '}', '++', '--']).has(prev.value);
+    // Digits arrive one by one as punctuation: after a number a slash divides (`bytes / 1024 / 1024`).
+    return !/^\d/.test(prev.value) && !new Set([')', ']', '}', '++', '--']).has(prev.value);
   };
   while (i < source.length) {
     const mode = modeStack[modeStack.length - 1];

@@ -76,6 +76,21 @@ function ok(condition, label) {
   ok(await waiting && !!independent, '32 independent writers progress while a same-file waiter can cancel');
   owners.forEach(releaseResourceLease);
   releaseResourceLease(independent);
+  // A colleague that reserved one document for its whole task does not close the folder to everybody who looks into it.
+  const list = inferToolResources('file_list', { root: cwd }, null, cwd, 'read'), shellRun = inferToolResources('powershell_run', {}, null, cwd, 'exec');
+  const task = await acquireResourceLease('crew:one', write('mine.txt'), undefined, undefined, undefined, undefined, { lifetime: true });
+  ok(!resourceBlockers('crew:two', list).length && resourceBlockers('crew:two', shellRun).length === 1 && resourceBlockers('crew:two', read('mine.txt')).length === 1,
+    'a whole-task document lease lets others list the folder, not run commands in it or read that document');
+  const look = await acquireResourceLease('crew:two', list, undefined, undefined, undefined, undefined, { yieldOnBusy: true });
+  ok(!!look, 'listing the folder goes ahead at once'); releaseResourceLease(look);
+  const writing = await acquireResourceLease('crew:one', write('mine.txt'));
+  const refused = await acquireResourceLease('crew:two', list, undefined, undefined, undefined, undefined, { yieldOnBusy: true }).catch(error => error);
+  ok(refused.code === 'resource_busy' && refused.brief === true, 'the write itself still keeps a listing out while it lasts');
+  releaseResourceLease(writing); releaseResourceLease(task);
+  const folder = await acquireResourceLease('crew:one', normalizeAgentResources(['workspace:' + cwd], cwd), undefined, undefined, undefined, undefined, { lifetime: true });
+  const closed = await acquireResourceLease('crew:two', list, undefined, undefined, undefined, undefined, { yieldOnBusy: true }).catch(error => error);
+  ok(closed.code === 'resource_busy' && closed.brief === false, 'a folder reserved as a whole for a task stays closed');
+  releaseResourceLease(folder);
   const exclusive = normalizeAgentResources(['desktop'], cwd);
   const first = await acquireResourceLease('agent-a', exclusive);
   let secondAcquired = false;

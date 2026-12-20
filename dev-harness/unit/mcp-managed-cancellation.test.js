@@ -196,6 +196,107 @@ test('unmanaged stdio abort retains the existing exactly-once cancellation clean
   assert.equal(f.client.dead, true);
 });
 
+const answer = (client, id, text) => client._onLine(JSON.stringify({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text }] } }));
+
+test('a setting written for another session does not cost this call its result', async t => {
+  let wrote;
+  const f = await setup(t, { onCall: ({ client, message }) => {
+    wrote = app.mutateConfig(config => { config.lastUsedEngineRoute = { engine: 'openai', providerId: 'other', model: 'other-' + message.id }; })
+      .then(() => answer(client, message.id, 'kept'));
+  } });
+  const result = await f.run(() => f.client.callTool('slow_task', {}, 10000));
+  await wrote;
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.ok(JSON.stringify(result).includes('kept'));
+  assert.equal(f.observed.killCalls, 0);
+});
+
+test('a changed connector entry still withholds the result', async t => {
+  const f = await setup(t, { onCall: ({ client, message }) => {
+    void app.mutateConfig(config => { config.externalMcpServers[0].args = ['another-program.cjs']; }).then(() => answer(client, message.id, secretResult));
+  } });
+  assertWithheld(await f.run(() => f.client.callTool('slow_task', {}, 10000)), 'privacy.mcp_recipient_changed');
+});
+
+test('stopping one session leaves the call of another session on the shared process alone', async t => {
+  const f = await setup(t);
+  const stopped = f.run(() => f.client.callTool('first', {}, 10000, { signal: f.abort.signal }));
+  const other = f.run(() => f.client.callTool('second', {}, 10000));
+  while (f.client._pending.size < 2) await new Promise(resolve => setImmediate(resolve));
+  f.abort.abort();
+  assertWithheld(await stopped, 'privacy.mcp_cancelled');
+  assert.equal(f.observed.killCalls, 0);
+  assert.equal(f.writes.filter(row => row.method === 'notifications/cancelled').length, 1);
+  answer(f.client, f.writes.find(row => row.params?.name === 'second').id, 'kept');
+  assert.ok(JSON.stringify(await other).includes('kept'));
+  // Nobody else waits and the stopped call never answered, so nothing may go on running.
+  assert.equal(f.observed.killCalls, 1);
+  assert.equal(f.client.dead, true);
+});
+
+test('a stopped call that answered needs no kill, and a silent server is ended at once', async t => {
+  const f = await setup(t);
+  const stopped = f.client.callTool('first', {}, 10000, { signal: f.abort.signal });
+  const other = f.client.callTool('second', {}, 10000);
+  f.abort.abort();
+  const said = await stopped;
+  assert.equal(said.steerInterrupted, true);
+  assert.match(said.error, /别的会话在用/);
+  answer(f.client, f.writes.find(row => row.params?.name === 'first').id, 'late');
+  answer(f.client, f.writes.find(row => row.params?.name === 'second').id, 'kept');
+  assert.equal((await other).ok, true);
+  assert.equal(f.observed.killCalls, 0);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  // The server may do one thing at a time. A later call that times out behind an earlier one says nothing about it.
+  const first = f.client.callTool('third', {}, 2000), behind = await f.client.callTool('fourth', {}, 1000);
+  assert.match(behind.error, /别的会话在用/);
+  assert.equal(f.observed.killCalls, 0);
+  const later = f.client.callTool('fifth', {}, 60000), hung = await first;
+  assert.match(hung.error, /桥接进程树已终止/);
+  assert.equal(f.observed.killCalls, 1);
+  assert.equal((await later).ok, false);
+});
+
+test('a call that times out beside a younger one ends the process only if a ping stays unanswered', async t => {
+  const f = await setup(t), slow = f.client.callTool('first', {}, 1000);
+  await new Promise(resolve => setTimeout(resolve, 500));
+  const young = f.client.callTool('second', {}, 60000);
+  while (!f.writes.some(row => row.method === 'ping')) await new Promise(resolve => setTimeout(resolve, 20));
+  f.client._onLine(JSON.stringify({ jsonrpc: '2.0', id: f.writes.find(row => row.method === 'ping').id, result: {} }));
+  assert.match((await slow).error, /别的会话在用/);
+  assert.equal(f.observed.killCalls, 0);
+  answer(f.client, f.writes.find(row => row.params?.name === 'second').id, 'kept');
+  assert.equal((await young).ok, true);
+  assert.equal(f.observed.killCalls, 1);
+});
+
+test('a call aborted before it was written leaves nothing to end', async t => {
+  const f = await setup(t), other = f.client.callTool('second', {}, 10000);
+  f.abort.abort();
+  await f.client.callTool('first', {}, 10000, { signal: f.abort.signal });
+  answer(f.client, f.writes.find(row => row.params?.name === 'second').id, 'kept');
+  assert.equal((await other).ok, true);
+  assert.equal(f.observed.killCalls, 0);
+});
+
+test('stopping one session does not reset the remote connection that another session uses', async t => {
+  const f = await setup(t, { http: true });
+  let finish;
+  f.client._request = async (method, url, message) => {
+    if (message.method !== 'tools/call') return { status: 202, headers: {}, body: Buffer.alloc(0) };
+    if (message.params.name === 'first') return { error: 'synthetic transport abort', why: 'abort' };
+    await new Promise(resolve => { finish = resolve; });
+    return { status: 200, headers: { 'content-type': 'application/json' }, body: Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: 'kept' }] } })) };
+  };
+  const other = f.client.callTool('second', {}, 10000);
+  while (!finish) await new Promise(resolve => setImmediate(resolve));
+  const stopped = await f.client.callTool('first', {}, 10000);
+  assert.equal(stopped.steerInterrupted, true, JSON.stringify(stopped));
+  assert.equal(f.observed.killCalls, 0);
+  finish();
+  assert.ok(JSON.stringify(await other).includes('kept'));
+});
+
 test('managed HTTP postflight cancellation remains withheld without the new stdio process cleanup', async t => {
   const f = await setup(t, { http: true });
   const result = await f.run(() => f.client.callTool('slow_task', {}, 10000, { signal: f.abort.signal }));
@@ -210,4 +311,28 @@ after(async () => {
   assert.equal(path.dirname(root), temp);
   assert.ok(path.basename(root).startsWith('ruyi-managed-cancel-'));
   fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('a stopped call that never ends lets the calls beside it finish; new ones are told to come back', async t => {
+  const f = await setup(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stopped = f.client.callTool('first', {}, 3600000, { signal: f.abort.signal }), other = f.client.callTool('second', {}, 3600000);
+  f.abort.abort(); await stopped;
+  t.mock.timers.tick(600001);
+  assert.equal(f.client.dead, false, 'the call of the other session goes on');
+  const late = await f.client.callTool('third', {}, 10000);
+  assert.deepEqual([late.ok, late.code, late.retryable, f.writes.some(row => row.params?.name === 'third')], [false, 'mcp_restarting', true, false]);
+  answer(f.client, f.writes.find(row => row.params?.name === 'second').id, 'kept');
+  assert.equal((await other).ok, true); assert.equal(f.client.dead, true);
+});
+
+test('once the stopped call has answered, nothing of it lingers to end a later one early', async t => {
+  const f = await setup(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stopped = f.client.callTool('first', {}, 3600000, { signal: f.abort.signal }), other = f.client.callTool('second', {}, 3600000);
+  f.abort.abort(); await stopped; t.mock.timers.tick(595000);
+  answer(f.client, f.writes.find(row => row.params?.name === 'first').id, 'late');
+  assert.deepEqual([f.client._retiring, f.client._retireLimit], [false, null]);
+  t.mock.timers.tick(10000); assert.equal(f.client.dead, false);
+  answer(f.client, f.writes.find(row => row.params?.name === 'second').id, 'kept'); assert.equal((await other).ok, true); assert.equal(f.client.dead, false);
 });

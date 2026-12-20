@@ -20,7 +20,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     const selectedMethod=config=>config.semanticRetrievalV1!==false&&typeof SemanticRuntimeTransportProof!=='undefined'&&typeof SemanticRuntimeTransportProof.method==='function'?SemanticRuntimeTransportProof.method():null;
     function current(token=local.getStore()) {const cap=issued.get(token);if(!cap||cap.closed)throw fail('scope_required');cap.assert();return cap;}
     function projectFilter(value) {if(value===undefined||value===null||value==='')return null;if(typeof value!=='string'||!/^project:[a-f0-9]{16}$/.test(value))throw fail('project_invalid');return value;}
-    async function enter(kind,authority,filter,work,exactSid=null,threadSearch=false) {
+    async function enter(kind,authority,filter,work,exactSid=null,threadSearch=false,limits=null) {
       const startedAt=Date.now(),selectedFilter=projectFilter(filter),policy=privacy.disclosurePolicyGuard(),generation=host.configGeneration(),config=await host.readConfig();policy();
       if(host.configGeneration()!==generation)throw fail('destination_changed');const grant=await authority(config);policy();
       if(!grant||typeof grant.assert!=='function'||typeof grant.revalidate!=='function'||typeof grant.scopeId!=='string')throw fail('destination_invalid');
@@ -37,6 +37,8 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         const serial=sourceSerial?sourceSerial():null;
         if(serial===null||serial!==cap.checkedSerial){compareSources(cap.sources.keys());cap.unchecked.clear();cap.checkedSerial=serial;}
         else if(cap.unchecked.size){compareSources(cap.unchecked);cap.unchecked.clear();}};
+      // 有别的聊天正在写时，整库核对等不到安静的一刻；调用方分批重来时只给出要搜的那几条(见 searchSettledThreads)。
+      if(limits){cap.threadSearch=true;cap.searchCatalog=cap.restingCatalog=limits.ids;cap.lexicalOnly=limits.lexicalOnly===true;cap.totals=limits.totals||null;}
       issued.set(token,cap);
       return local.run(token,async()=>{try{cap.assert();const value=await(kind==='model'||kind==='observation'?privacy.withPolicy(grant.scopeId,work):work());if(!cap.emitted){await final(cap);assertIndexState(cap);}return value;}finally{for(const release of cap.leases.splice(0))release();cap.closed=true;cap.sources.clear();cap.unchecked.clear();cap.disclosed.clear();cap.disclosures.length=0;cap.attachmentChecks.length=0;grant.close?.();}});
     }
@@ -120,7 +122,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       cap.assert();const disclosed=await disclose(cap,sid,prepared,'session-search:hit');cap.assert();
       disclosed.snippet=host.redact(disclosed.snippet);return disclosed;
     }
-    const index=host.bindIndex({scope:async token=>current(token).access,authorize,refreshAuthorizedEpoch,assertAuthorized,assertAuthorizedSet,authorizedEpoch,authorizedEmpty,project:projection,restrictedCatalog:()=>{const cap=issued.get(local.getStore());return cap&&!cap.closed&&cap.exactSid?[cap.exactSid]:null;},
+    const index=host.bindIndex({scope:async token=>current(token).access,authorize,refreshAuthorizedEpoch,assertAuthorized,assertAuthorizedSet,authorizedEpoch,authorizedEmpty,project:projection,restrictedCatalog:()=>{const cap=issued.get(local.getStore());return cap&&!cap.closed?(cap.exactSid?[cap.exactSid]:cap.restingCatalog??null):null;},
       assertScope:(token,access)=>{const cap=current(token);return cap.access.revision===access.revision&&cap.access.scopeId===access.scopeId;}});
     function assertIndexState(cap){if(!cap.indexState)return;const current=index.mutationState();if(cap.indexState.active||current.active||current.serial!==cap.indexState.serial)throw fail('index_changed');}
     async function metadata(check=()=>{},timeout=null) {const token=local.getStore(),cap=current(token),out=[];check();if(cap.threadSearch&&cap.metadataView)return clone(cap.metadataView);const ids=cap.exactSid?[cap.exactSid]:cap.searchCatalog??await host.catalog();
@@ -143,7 +145,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       // 3.1(左栏续搜 409):界面这一发的租约不在这里放,交给 scope,回包发出(或整发作废)后才放。emitUI 对附件命中还要再做一遍完整的
       // 出口复核(逐源重读 epoch),修前租约已放,后台趁这段 I/O 提交一批就让 emitUI 的 index_changed 把整发结果作废 —— 只因后台有进度。
       // 模型/观察两类调用方在 search 之后还有自己的处理,仍在这里放,行为不变。
-      const handoff=value=>{if(cap.kind==='ui'&&lease){cap.leases.push(lease);lease=null;}return value;};
+      const handoff=value=>{if((cap.kind==='ui'||cap.kind==='model'&&cap.threadSearch)&&lease){cap.leases.push(lease);lease=null;}return value;};
       const preparationKey=cap.threadSearch?JSON.stringify([cap.kind,cap.access.scopeId,cap.filter]):cap.access.scopeId;
       const prepare=()=>{drop();return index.prepare(token,{check,timeout,incremental:true,threadSearch:cap.threadSearch,preparationKey,onPrepared:()=>{cap.preparedSessions++;}});};
       const lexicalPreview=preview&&cap.threadSearch;
@@ -184,6 +186,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
           else if(!incremental){drop();await index.prepare(token,{check,timeout,...(cap.exactSid?{single:true}:{})});check();await acquire();found=await index.search(q,token,poolLimit,searchOptions({}));}
           else if(progress?.done){index.resetPreparation(preparationKey);if(!cap.threadSearch||metas.length<=16){await prepare();check();await acquire();found=await index.search(q,token,poolLimit,searchOptions({}));}}
         }
+        if(cap.lexicalOnly)cap.pending=index.pendingOf?.(found)||[];
         proofResult=found;if(paused)found={...found,coverage:{...found.coverage,phase:'paused'}};
       }
       const windowPolicy=!!cap.method,identifyPolicy=typeof SemanticRetrieval!=='undefined'?SemanticRetrieval.structuredIds:()=>[],requiredPolicyIds=identifyPolicy(q);if(windowPolicy){cap.relatedMetadata=new Map();for(const meta of metas){const approved=new Set(fieldsOf(meta).filter(([field,value])=>{const ids=identifyPolicy(value),norm=value.normalize('NFKC').toLowerCase();return !requiredPolicyIds.some(id=>!ids.includes(id))&&(requiredPolicyIds.length>0||norm.includes(metadataPhrase)||(terms.length>0&&terms.every(term=>norm.includes(term)))||index.metadataAdmission(proofResult,meta.id,field,token)===true);}).map(([field])=>field));cap.relatedMetadata.set(meta.id,approved);}}const results=new Map();let lexicalPartial=!!found.lexicalAdmission?.partial||metadataEntryTruncated;
@@ -211,11 +214,11 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     }
     async function search(query,limit,options={}){const cap=current(),timeout=Object.freeze(Object.assign(Error('session_search.deadline'),{code:'session_search.deadline'})),budget=Math.max(1,Math.min(30000,Number(host.searchBudgetMs)||(cap.threadSearch?15000:2500))),deadline=cap.startedAt+budget;
       const check=()=>{cap.assert();if(Date.now()>=deadline)throw timeout;};
-      let preview=options.preview===true;
+      let preview=options.preview===true||cap.lexicalOnly===true;
       if(options.previewIfLarge===true&&cap.threadSearch&&cap.kind==='model'&&cap.config.sessionSearchIndexV1!==false){
         const key=hash([cap.access.scopeId,cap.filter,query]);
         if(!threadPreviews.has(key)&&!index.preparationComplete?.(JSON.stringify([cap.kind,cap.access.scopeId,cap.filter]))){
-          cap.searchCatalog=await host.catalog();cap.assert();
+          cap.searchCatalog=cap.restingCatalog??await host.catalog();cap.assert();
           if(cap.searchCatalog.length>=64){
             preview=true;threadPreviews.set(key,true);
             if(threadPreviews.size>64)threadPreviews.delete(threadPreviews.keys().next().value);
@@ -236,8 +239,13 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
       if(result&&typeof result.then==='function')throw fail('sink_invalid');
       return result;
     }
-    return Object.freeze({withUI:(req,res,filter,work)=>enter('ui',config=>host.uiAuthority(req,res,config),filter,work,null,true),
-      withModel:(ctx,tool,filter,work)=>enter('model',config=>host.modelAuthority(ctx,tool,config),filter,work,null,tool==='threads_search'),withObservation:(ctx,work)=>{if(!ctx?.session?.id||!observationMainReadAllowed(ctx))throw fail('model_scope_required');return enter('observation',config=>host.modelAuthority(ctx,'observation_recall',config),null,work,ctx.session.id);},search,metadata,publicMetadata,usesSourceBoundMethod:()=>!!current().method,searchEvidenceActive:()=>!!current().relatedMetadata,finish,emitUI,scope,
+    return Object.freeze({withUI:(req,res,filter,work,limits)=>enter('ui',config=>host.uiAuthority(req,res,config),filter,work,null,true,limits),
+      searchTotals:()=>current().totals||null,pendingThreads:()=>current().pending||[],
+      // Does this conversation belong to the library that was asked? Only yes or no leaves here.
+      threadCounts:async(sid,filter)=>{const row=await source.inspect(sid).catch(async error=>{if(/\.deleted$/.test(String(error?.code)))return null;const head=await host.glimpse?.(sid).catch(error=>error?.code==='ENOENT'?null:undefined);return head&&{head};});if(row===undefined)return true;return !!row&&row.head.kind!=='steward'&&row.head.rawKind!=='steward'&&(!filter||host.projectKey(host.metadata(row.head).cwd)===filter);},
+      // 只在后台建索引的宿主上分批：请求自己建索引的路径会拿目录清理已删会话，不能给它一份不全的目录。
+      restingThreads:async()=>{if(typeof host.active!=='function'||typeof index.backgroundKick!=='function'||typeof index.resetPreparation!=='function')return null;const all=await host.catalog(),active=all.filter(sid=>host.active(sid));return{active,resting:all.filter(sid=>!active.includes(sid))};},
+      withModel:(ctx,tool,filter,work,limits)=>enter('model',config=>host.modelAuthority(ctx,tool,config),filter,work,null,tool==='threads_search',limits),withObservation:(ctx,work)=>{if(!ctx?.session?.id||!observationMainReadAllowed(ctx))throw fail('model_scope_required');return enter('observation',config=>host.modelAuthority(ctx,'observation_recall',config),null,work,ctx.session.id);},search,metadata,publicMetadata,usesSourceBoundMethod:()=>!!current().method,searchEvidenceActive:()=>!!current().relatedMetadata,finish,emitUI,scope,
       semanticDisabled:()=>index.backgroundKick(),
       retireSession:id=>index.invalidate(id,true)});
   }
@@ -264,15 +272,108 @@ function getSessionFullTextConsumers() {
     const assert=()=>{if(closed||req.aborted||res.destroyed||req.socket?.destroyed||RUNTIME.token!==token||!tokenOk(req)||!originOk(req))deny('destination_changed');};
     return{scopeId:'user-session-search',assert,revalidate:async()=>assert(),close(){res.removeListener('close',close);req.removeListener('aborted',abort);}};
   };
-  sessionFullTextConsumers=SessionFullTextConsumers.create({readConfig,configGeneration:()=>configReadGeneration,uiAuthority,modelAuthority,
-    source:createSessionFullTextSource,sourceSerial:typeof sessionFullTextSourceSerial==='function'?sessionFullTextSourceSerial:undefined,metadata:head=>sessionMeta(head,null,{committedOnly:true}),projectKey:cwd=>cwd?'project:'+projectKeyForCwd(cwd):'',terms:retrievalTerms,redact,privacy:PrivacyGateway,
+  sessionFullTextConsumers=SessionFullTextConsumers.create({active:id=>turnSettlers.has(id)||sessionWriteChains.has(id)||sessionFullTextHeadWrites.has(id),readConfig,configGeneration:()=>configReadGeneration,uiAuthority,modelAuthority,
+    source:createSessionFullTextSource,sourceSerial:typeof sessionFullTextSourceSerial==='function'?sessionFullTextSourceSerial:undefined,metadata:head=>sessionMeta(head,null,{committedOnly:true}),projectKey:cwd=>cwd?'project:'+projectKeyForCwd(cwd):'',
+    // The head of a conversation that is being written right now: enough to tell whose it is, never shown.
+    glimpse:async id=>JSON.parse(await readSessionHeadText(id)),terms:retrievalTerms,redact,privacy:PrivacyGateway,
     catalog:async()=>{const entries=await fsp.readdir(paths.sessions,{withFileTypes:true}),ids=[];const seen=new Set();for(const entry of entries){const match=/^([A-Za-z0-9_-]{1,64})\.json$/i.exec(entry.name);if(!match||safeSessionId(match[1])!==match[1])continue;const key=process.platform==='win32'?match[1].toLowerCase():match[1];if(!entry.isFile()||entry.isSymbolicLink()||seen.has(key))deny('catalog_invalid');seen.add(key);ids.push(match[1]);}return ids.sort();},bindIndex:disclosure=>SessionFullTextHooks.bindSessions(disclosure)});
   return sessionFullTextConsumers;
 }
+// A search reads every conversation and refuses when one of them changes meanwhile, so that no stale text gets out. With
+// several conversations at work that is the rule and not the exception. The second way round: ask small groups of resting
+// conversations which of them may match, a scope and a short moment each, then make the real search, with all its checks,
+// over those few alone. What the others write no longer matters to it. Every conversation that was not searched is counted.
+const SEARCH_GROUP = 64, SEARCH_FINALISTS = 50, SEARCH_FRESH = 14, SEARCH_PAUSES_MS = [60, 120, 250, 500, 1000], SEARCH_TOTAL_MS = 45000;
+// open(limits, work) runs work in one scope. own: the conversation that asks. filter: the project that the interface chose.
+async function searchSettledThreads(open, work, query, { signal, own = '', filter = null } = {}) {
+  const started = Date.now(), owner = turnSettlers.get(own), late = () => Date.now() - started > SEARCH_TOTAL_MS;
+  const stopped = () => signal?.aborted || turnSettlers.get(own) !== owner;
+  const failure = code => Object.assign(new Error(code), { code });
+  const restarts = error => /^session_(search|fulltext_source)\.(source_changed|index_changed|busy|deleted)$/.test(String(error?.code)) && !stopped();
+  const again = async (limits, run) => {
+    for (let attempt = 0;; attempt++) {
+      if (stopped()) throw failure('session_search.destination_changed');
+      try { const given = await limits(); return { given, value: await open(given, run) }; }
+      catch (error) {
+        if (!restarts(error)) throw error;
+        logEvent({ kind: 'session_search_restart', code: error.code, attempt });
+        if (attempt >= SEARCH_PAUSES_MS.length || late()) return null;
+        await new Promise(resolve => setTimeout(resolve, SEARCH_PAUSES_MS[attempt]));
+      }
+    }
+  };
+  try { return await open(null, work); } catch (error) { if (!restarts(error)) throw error; }
+  const library = await SessionFullTextHooks.restingThreads();
+  let found;
+  if (!library) found = await again(() => null, work);   // an index that is built inside the request needs the whole library
+  else {
+    const left = new Set(library.active), hits = new Map(), waiting = new Set(), judged = new Map();
+    const totals = { sessions: 0, indexed: 0, pending: 0, omitted: false, skipped: 0 };
+    const resting = async ids => { const now = new Set((await SessionFullTextHooks.restingThreads()).resting); return ids.filter(id => now.has(id)); };
+    for (let n = 0; n < library.resting.length; n += SEARCH_GROUP) {
+      const group = library.resting.slice(n, n + SEARCH_GROUP);
+      const part = late() ? null : await again(async () => ({ ids: await resting(group), lexicalOnly: true }), async () => {
+        const value = await SessionFullTextHooks.search(query, 50);
+        if (value.reason === 'index_changed') throw failure('session_search.index_changed');
+        return { ...value, waiting: SessionFullTextHooks.pendingThreads() };
+      });
+      const searched = new Set(part && part.value.reason !== 'deadline' ? part.given.ids : []);
+      for (const id of group) if (!searched.has(id)) left.add(id);
+      if (!searched.size) continue;
+      const { results, coverage, waiting: unread, lexicalAdmission, partial } = part.value;
+      totals.sessions += coverage?.sessions || 0; totals.indexed += coverage?.indexedSessions || 0;
+      if (results.length >= 50 || lexicalAdmission?.truncated || partial && coverage?.complete) totals.omitted = true;
+      for (const row of results) hits.set(row.id, row);
+      for (const id of unread) waiting.add(id);
+    }
+    const ranked = [...hits.values()].sort((x, y) => (y.score || 0) - (x.score || 0) || String(y.updatedAt || '').localeCompare(String(x.updatedAt || ''))).map(row => row.id);
+    const top = ranked.slice(0, SEARCH_FINALISTS);
+    if (ranked.length > top.length) totals.omitted = true;
+    // Text written a moment ago is not in the index yet: the newest of those go along, and the real search has them indexed.
+    const finalists = [...top, ...await SessionFullTextHooks.newestThreads([...waiting].filter(id => !hits.has(id)), SEARCH_FRESH)];
+    const named = finalists.filter(id => waiting.has(id)).length;
+    totals.pending = waiting.size - named; totals.indexed += named;
+    found = await again(async () => {
+      const ids = await resting(finalists), now = new Set(ids), out = [...new Set([...left, ...finalists.filter(id => !now.has(id))])].filter(id => id !== own);
+      const unjudged = out.filter(id => !judged.has(id));
+      for (let n = 0; n < unjudged.length && !late() && !stopped(); n += 16) {
+        await Promise.all(unjudged.slice(n, n + 16).map(async id => judged.set(id, await SessionFullTextHooks.threadCounts(id, filter))));
+      }
+      if (stopped()) throw failure('session_search.destination_changed');
+      // Out of time: those that nobody looked at may belong elsewhere, so the number is only a rough one.
+      return { ids, totals: { ...totals, skipped: out.filter(id => judged.get(id) !== false).length, rough: out.some(id => !judged.has(id)) } };
+    }, work);
+  }
+  return found ? found.value : { ok: false, code: 'threads_search.busy', retryable: true,
+    error: '其他聊天正在写入，这次没能搜完，不能据此说没有结果。请先做别的步骤，稍后用同样的关键词再搜一次。' };
+}
+// Said inside the scope: the numbers of the whole library, not those of the few that the last step looked at.
+async function withSearchTotals(work) {
+  const found = await work(), totals = SessionFullTextHooks.searchTotals?.();
+  if (!totals || !found?.ok) return found;
+  const notes = {
+    ...(totals.skipped ? { skippedActive: totals.skipped, skippedNote: (totals.rough ? '大约 ' : '') + totals.skipped + ' 条聊天正在运行或刚改过，没有搜。要找的内容若在其中，稍后再搜。' } : {}),
+    ...(totals.omitted ? { omittedNote: '命中很多，只核对了最相关的几十条。用更具体的词可以看到其余的。' } : {}) };
+  // With the index off only titles and summaries were compared: there is nothing indexed to count.
+  if (found.degraded === 'index_disabled' || found.scope?.messageText === false) return { ...found,
+    ...(found.coverage ? { coverage: { ...found.coverage, sessions: totals.sessions, complete: false } } : {}), ...(totals.skipped || totals.omitted ? { partial: true } : {}), ...notes };
+  if (found.reason) return { ...found, partial: true, ...notes };
+  const left = found.coverage?.pendingSessions || 0, pending = totals.pending + left, indexed = Math.max(0, totals.indexed - left);
+  // Only conversations that share a word with the query came this far, so a match by meaning alone may be missing.
+  const meaning = found.semantic && !['disabled', 'unavailable'].includes(found.semantic.status);
+  const complete = !pending && !totals.skipped && !totals.omitted;
+  return { ...found, indexed, coverage: { ...found.coverage, sessions: totals.sessions, indexedSessions: indexed, pendingSessions: pending, complete },
+    ...(meaning ? { semantic: { ...found.semantic, coverage: 'partial' } } : {}), ...(meaning || !complete ? { partial: true } : {}), ...notes };
+}
+
 Object.assign(SessionFullTextHooks,{
+  settled:searchSettledThreads,withSearchTotals,
+  searchTotals:()=>getSessionFullTextConsumers().searchTotals(),pendingThreads:()=>getSessionFullTextConsumers().pendingThreads(),
+  restingThreads:()=>getSessionFullTextConsumers().restingThreads(),threadCounts:(sid,filter)=>getSessionFullTextConsumers().threadCounts(sid,filter),
+  newestThreads:async(ids,count)=>{const dated=await Promise.all(ids.map(async sid=>({sid,at:await fsp.stat(path.join(paths.sessions,sid+'.json')).then(stat=>stat.mtimeMs,()=>0)})));return dated.sort((x,y)=>y.at-x.at).slice(0,count).map(row=>row.sid);},
   semanticDisabled:()=>getSessionFullTextConsumers().semanticDisabled(),
-  withUI:(req,res,filter,work)=>getSessionFullTextConsumers().withUI(req,res,filter,work),
-  withModel:(ctx,tool,filter,work)=>getSessionFullTextConsumers().withModel(ctx,tool,filter,work),
+  withUI:(req,res,filter,work,limits)=>getSessionFullTextConsumers().withUI(req,res,filter,work,limits),
+  withModel:(ctx,tool,filter,work,limits)=>getSessionFullTextConsumers().withModel(ctx,tool,filter,work,limits),
   withObservation:(ctx,work)=>getSessionFullTextConsumers().withObservation(ctx,work),
   search:(query,limit,options)=>getSessionFullTextConsumers().search(query,limit,options),metadata:()=>getSessionFullTextConsumers().metadata(),
   retireSession:id=>getSessionFullTextConsumers().retireSession(id),

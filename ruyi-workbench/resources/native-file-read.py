@@ -1,5 +1,6 @@
 """Read-only native document worker. Stdlib OOXML/ODF; optional pdfplumber/Pillow. No MCP/UI."""
 import base64
+import datetime
 import hashlib
 import io
 import json
@@ -10,6 +11,7 @@ import posixpath
 import re
 import sys
 import textwrap
+import time
 import warnings
 import zipfile
 import xml.etree.ElementTree as ET
@@ -140,6 +142,116 @@ def hidden_refusal(found):
                     + '; '.join(steps) + ' (Save As a new copy, then read it again), '
                     + 'or open it in an editor to inspect those layers yourself.'}
 
+def is_date_format(code):
+    """数字格式里去掉引号文字、转义字符与 [颜色/区域] 之后还有 y/m/d/h/s,就是日期或时间。[h]:mm 是时长,不算。"""
+    code = re.sub(r'"[^"]*"|\\.|_.|\*.', '', code.split(';')[0])
+    if re.search(r'\[(?:h+|m+|s+)\]', code, re.I):
+        return False
+    return bool(re.search(r'[ymdhs]', re.sub(r'\[[^\]]*\]', '', code), re.I))
+
+
+def excel_date(value, base1904):
+    """序列号换成人能读的日期;换不了就原样返回。"""
+    try:
+        serial = float(value)
+        if not 0 <= serial < 2958466:
+            return value
+        if serial < 1:
+            return (datetime.datetime(1900, 1, 1) + datetime.timedelta(seconds=round(serial * 86400))).strftime('%H:%M:%S')
+        if base1904:
+            start = datetime.datetime(1904, 1, 1)
+        else:
+            # Excel 把 1900 年当闰年:60 号是不存在的 2 月 29 日,之前的日子差一天。
+            start = datetime.datetime(1899, 12, 30) if serial >= 61 else datetime.datetime(1899, 12, 31)
+        moment = start + datetime.timedelta(seconds=round(serial * 86400))
+        return moment.strftime('%Y-%m-%d' if moment.time() == datetime.time() else '%Y-%m-%d %H:%M:%S')
+    except (ValueError, OverflowError):
+        return value
+
+
+def read_workbook(names, tree, local, size):
+    """表名与部件的对应(工作簿里的顺序)、共享文字、哪些样式是日期。哪一样读不出来就当没有,正文照读。"""
+    parts = sorted((n for n in names if re.fullmatch(r'xl/worksheets/sheet\d+\.xml', n)),
+                   key=lambda n: re.sub(r'\d+', lambda m: m[0].zfill(9), n))
+    book = tree('xl/workbook.xml')
+    base1904 = any(local(n) == 'workbookPr' and n.get('date1904') in ('1', 'true') for n in book.iter())
+    targets = {}
+    if 'xl/_rels/workbook.xml.rels' in names:
+        for node in tree('xl/_rels/workbook.xml.rels').iter():
+            if local(node) == 'Relationship':
+                target = node.get('Target', '')
+                targets[node.get('Id')] = target.lstrip('/') if target.startswith('/') else posixpath.normpath('xl/' + target)
+    sheets = []
+    for node in book.iter():
+        if local(node) == 'sheet':
+            part = targets.get(next((v for k, v in node.attrib.items() if k.endswith('}id')), None))
+            if part in parts and part not in [s['part'] for s in sheets]:
+                sheets.append({'name': node.get('name', ''), 'part': part, 'hidden': node.get('state', 'visible') != 'visible'})
+    sheets += [{'name': '', 'part': part, 'hidden': False} for part in parts if part not in [s['part'] for s in sheets]]
+    shared = [''.join(n.itertext()) for n in tree('xl/sharedStrings.xml')] if 'xl/sharedStrings.xml' in names else []
+    dates = set()
+    # 样式表大得离谱时不为了认日期把整份文件拒掉。
+    if 'xl/styles.xml' in names and size('xl/styles.xml') <= MAX_XML // 8:
+        styles = tree('xl/styles.xml')
+        custom = {n.get('numFmtId'): n.get('formatCode', '') for n in styles.iter() if local(n) == 'numFmt'}
+        builtin = {str(n) for n in (*range(14, 23), *range(27, 37), 45, 47, *range(50, 59))}
+        for group in styles:
+            if local(group) == 'cellXfs':
+                for index, xf in enumerate(group):
+                    kind = xf.get('numFmtId')
+                    if is_date_format(custom[kind]) if kind in custom else kind in builtin:
+                        dates.add(str(index))
+    return {'sheets': sheets, 'shared': shared, 'dates': dates, 'base1904': base1904}
+
+
+def sheet_cells(row, book, local):
+    """一行里的单元格:(坐标, 显示值, 公式或 None, 公式的结果有没有存进文件)。"""
+    for cell in row:
+        if local(cell) != 'c':
+            continue
+        kind = cell.get('t')
+        value = ''.join(n.text or '' for n in cell.iter() if local(n) in ('v', 't'))
+        # 空的 <v/> 只有在结果是文字时才是「存了一个空字符串」;脚本库写的公式格留着空 <v/>,其实没算过。
+        saved = any(local(n) == 'is' or local(n) == 'v' and (n.text or kind == 'str') for n in cell)
+        if kind == 's' and value.isdigit():
+            value = book['shared'][int(value)] if int(value) < len(book['shared']) else value
+        elif value and kind in (None, 'n') and cell.get('s') in book['dates']:
+            value = excel_date(value, book['base1904'])
+        # 只引用共享公式的格子没有公式文字,但它仍是公式。
+        yield cell.get('r', ''), value, next((n.text or 'shared formula' for n in cell if local(n) == 'f'), None), saved
+
+
+def sheet_table(root, book, local, limit):
+    """一张表变成对齐的行列(给数据画像用);空行跳过,另给每行在表里的行号、结果没存下来的公式个数。"""
+    rows, numbers, number, unsaved, more = [], [], 0, 0, False
+    for row in (n for n in root.iter() if local(n) == 'row'):
+        line, at = [], 0
+        number = int(row.get('r')) if (row.get('r') or '').isdigit() else number + 1
+        for ref, value, formula, saved in sheet_cells(row, book, local):
+            unsaved += formula is not None and not saved
+            letters = re.match(r'[A-Z]+', ref or '')
+            if letters:
+                at = 0
+                for ch in letters[0]:
+                    at = at * 26 + ord(ch) - 64
+                at -= 1
+            if at >= 2000:
+                break
+            line.extend([''] * (at - len(line)))
+            line.append(value)
+            at += 1
+        if not any(line):
+            continue
+        if len(rows) >= limit:
+            more = True
+            break
+        rows.append(line)
+        numbers.append(number)
+    # Excel 不存行尾的空格子:补齐,否则每个末列为空的行都像是缺了一列。
+    width = max(map(len, rows), default=0)
+    return {'rows': [line + [''] * (width - len(line)) for line in rows], 'numbers': numbers, 'unsaved': unsaved, 'more': more}
+
+
 def read_zip(filename, opts):
     # 容器层的两种「读不出正文」先单独认出来,别让它们掉进 document_invalid:
     # · 加密的 Office(CFB/EncryptedPackage,或 ODF 的 META-INF/manifest 里声明 encryption-data)——
@@ -217,11 +329,18 @@ def read_zip(filename, opts):
         def local(node):
             return node.tag.rsplit('}', 1)[-1]
 
-        shared = []
-        if ext in ('.xlsx', '.xlsm') and 'xl/sharedStrings.xml' in names:
-            shared = [''.join(n.itertext()) for n in tree('xl/sharedStrings.xml')]
+        book = read_workbook(names, tree, local, lambda name: z.getinfo(name).file_size) if ext in ('.xlsx', '.xlsm') else None
+        if book and opts.get('table'):
+            wanted = str(opts.get('sheet') or '')
+            listed = [s['name'] or s['part'] for s in book['sheets']]
+            picked = next((s for s in book['sheets'] if wanted in (s['name'], s['part'])), None) if wanted else next((s for s in book['sheets'] if not s['hidden']), None)
+            if not picked:
+                return {'ok': False, 'code': 'sheet_not_found', 'error': f'No sheet named {wanted!r}.' if wanted else 'The workbook has no readable sheet.', 'sheets': listed}
+            return {'ok': True, 'sheets': listed, 'sheet': picked['name'] or picked['part'], **sheet_table(tree(picked['part']), book, local, opts['table'])}
         pieces = []
-        for name in sorted(xmls, key=lambda n: re.sub(r'\d+', lambda m: m[0].zfill(9), n)):
+        titles = {s['part']: f'Sheet "{s["name"]}"' + (' (hidden)' if s['hidden'] else '') + f' ({s["part"]})' for s in book['sheets'] if s['name']} if book else {}
+        order = [s['part'] for s in book['sheets']] if book else sorted(xmls, key=lambda n: re.sub(r'\d+', lambda m: m[0].zfill(9), n))
+        for name in order:
             root = tree(name)
             # 修订/批注只在这一遍解析里认(不再为了判据把同一部件读第二遍,也不绕过 MAX_XML 预算)。
             layered = ooxml_structure_layers(root, ext)
@@ -230,13 +349,8 @@ def read_zip(filename, opts):
             lines = []
             if ext in ('.xlsx', '.xlsm'):
                 for row in (n for n in root.iter() if local(n) == 'row'):
-                    cells = []
-                    for cell in row:
-                        value = ''.join(n.text or '' for n in cell.iter() if local(n) in ('v', 't'))
-                        if cell.get('t') == 's' and value.isdigit():
-                            value = shared[int(value)] if int(value) < len(shared) else value
-                        formula = next((n.text for n in cell if local(n) == 'f'), None)
-                        cells.append(f"{cell.get('r', '')}: {value}" + (f' [={formula}]' if formula else ''))
+                    cells = [f'{ref}: {value}' + (f' [={formula}' + (']' if saved else '; value not saved in the file]') if formula else '')
+                             for ref, value, formula, saved in sheet_cells(row, book, local)]
                     lines.append('\t'.join(cells))
             else:
                 for node in root.iter():
@@ -244,7 +358,7 @@ def read_zip(filename, opts):
                         value = ''.join(node.itertext())
                         if value:
                             lines.append(value)
-            pieces.append(f'## {name}\n' + '\n'.join(lines))
+            pieces.append(f'## {titles.get(name, name)}\n' + '\n'.join(lines))
         if not xmls:
             raise ValueError('document contains no readable parts')
         result = {'ok': True, 'mode': 'document', **text_window('\n\n'.join(pieces), opts)}
@@ -345,6 +459,8 @@ def read_pdf(filename, opts):
         image_bytes = 0
         next_page = start
         for i in range(start, end):
+            if i > start and time.monotonic() > opts.get('deadline', math.inf):
+                break
             page = doc.pages[i]
             if opts['includeImages']:
                 try:
@@ -1128,6 +1244,34 @@ def protected_main():
         return protected_refusal('document_invalid')
 
 
+def search_main():
+    """file_search 用:标准输入是 [路径, 从第几页起] 的列表,一份文档出一行 JSON(正文,或读不了的原因码)。到时限就停,已经交出去的照用。"""
+    opts = json.loads(sys.argv[2])
+    deadline = time.monotonic() + float(opts['seconds'])
+    paths = json.loads(sys.stdin.buffer.read().decode('utf-8'))
+    read = {'offset': 0, 'limit': 4000000, 'includeImages': False, 'imageOffset': 0, 'imageLimit': 1, 'pageLimit': 1000, 'deadline': deadline}
+    for filename, first in paths:
+        if time.monotonic() > deadline:
+            break
+        out = {}
+        try:
+            if os.path.getsize(filename) > MAX_DOCUMENT:
+                out = {'code': 'file_too_large'}
+            elif filename.lower().endswith('.pdf'):
+                part = read_pdf(filename, {**read, 'pageOffset': first})
+            else:
+                part = read_zip(filename, read)
+            if 'code' not in out:
+                out = {'code': part['code']} if not part['ok'] else {
+                    'text': part['content'], **({'partial': True} if part['truncated'] or part.get('nextPageOffset') else {}),
+                    **({'nextPage': part['nextPageOffset']} if part.get('nextPageOffset') and not part['truncated'] else {})}
+        except ImportError:
+            out = {'code': 'reader_unavailable'}
+        except Exception:
+            out = {'code': 'document_invalid'}
+        print(json.dumps({'path': filename, **out}, ensure_ascii=True), flush=True)
+
+
 def main():
     filename, raw = sys.argv[1:3]
     opts = json.loads(raw)
@@ -1144,6 +1288,9 @@ def main():
     return read_zip(filename, opts)
 
 
+if sys.argv[1:2] == ['--search']:
+    search_main()
+    sys.exit(0)
 if sys.argv[1:2] == ['--protected']:
     output = protected_main()
 else:

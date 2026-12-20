@@ -169,7 +169,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('session_search.disabled', {}, 'session search index is disabled', 200));
     }
     const params = new URL(req.url, 'http://x').searchParams;
-    return SessionFullTextHooks.withUI(req,res,params.get('project'),async()=>{const result=await searchSessionsByContent(params.get('q')||'',params.get('limit'),{preview:params.get('preview')==='1'});return SessionFullTextHooks.emitUI(result,value=>send(res,json(value)));});
+    const outcome = await SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withUI(req, res, params.get('project'), work, limits), async () => {
+      const result = await SessionFullTextHooks.withSearchTotals(() => searchSessionsByContent(params.get('q') || '', params.get('limit'), { preview: params.get('preview') === '1' }));
+      return SessionFullTextHooks.emitUI(result, value => send(res, json(value)));
+    }, params.get('q') || '', { filter: params.get('project') });
+    return outcome?.code === 'threads_search.busy' ? send(res, apiFailure('session_search.source_changed', {}, outcome.error, 409)) : outcome;
   }
   if (req.method === 'POST' && pathname === '/api/sessions') {
     const body = await readJsonBody(req);

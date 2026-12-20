@@ -362,16 +362,38 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
       return param.test(text);
     }
   }
+  // `-File` 下脚本正常走到底就是退出码 0,哪怕最后一条原生命令(node test.js、cmd /c …)失败了 —— 测试没过也报 ok:true。
+  // 末尾补一句:最后一条语句本身就是原生命令(不是 if、赋值;后面接 cmdlet 的管道算)且失败,就带着它的退出码退出。
+  // 只看 $? 和 $LASTEXITCODE 不够 —— 两个值可能来自不同的语句:前面查过的 findstr 留下 1,后面一条静默的 cmdlet 让 $? 变假。
+  // npm / npx 这类命令其实是 .ps1 脚本(ExternalScript),失败时同样用 exit 报码 —— 一并算,否则测试没过也报成功。
+  // robocopy 小于 8 是成功。判断不了(严格模式、语法特殊)就照旧当成功。
+  // 前面空一行,免得接到以反引号续行结尾的脚本上;没加前导的脚本(param 块等)结构特殊,一个字不动。
+  const NATIVE_EXIT = 'if(-not $?){&{try{$e=$global:LASTEXITCODE;'
+    + '$s=[Management.Automation.Language.Parser]::ParseFile($PSCommandPath,[ref]$null,[ref]$null).EndBlock.Statements;'
+    + 'if($e){foreach($c in $s[$s.Count-2].PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
+    + 'if(-not $n){$n=[string](Get-Variable $c.CommandElements[0].VariablePath.UserPath -ValueOnly)};'
+    + 'if((Get-Command $n -ErrorAction Stop).CommandType -match "Application|ExternalScript" -and -not($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8)){exit $e}}}}catch{}}}';
+  const stopsEarly = command => /\|\s*select(?:-object)?\b[^|;{}'"#\r\n]*\s-(?:fi|fir|firs|first|index)\s/i.test(String(command || ''));
+  function withNativeExitCode(command) {
+    const body = withQuietProgress(command);
+    return body === String(command == null ? '' : command) ? body : body + '\n\n' + NATIVE_EXIT;
+  }
   // opts.shape:powershell_run 用 —— 结果按 runProcess 的整形模式(头+尾、键序、error/hint)返回;桌面截图等内部调用方要完整 stdout,不传。
   // NE-3:-NonInteractive —— Read-Host / pause / -Confirm 这类提示立刻抛错(模型能读到),不再挂到超时。
   async function runPowerShell(command, cwd, timeoutMs, signal, opts = {}) {
     const tmpFile = path.join(os.tmpdir(), `ruyi-ps-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.ps1`);
     // UTF-8 BOM + 命令 → PS -File 权威按 UTF-8 读;只写一次 BOM —— 用户脚本自带的 BOM 若留在前导之后,会被 PS 当成首个命令名的一部分(`\uFEFFWrite-Output` 无法识别)。
-    await fsp.writeFile(tmpFile, '\uFEFF' + withQuietProgress(command).replace(/^\uFEFF/, ''), 'utf8');
+    await fsp.writeFile(tmpFile, '\uFEFF' + withNativeExitCode(command).replace(/^\uFEFF/, ''), 'utf8');
     try {
-      return await runProcess('powershell.exe', [
+      const result = await runProcess('powershell.exe', [
         '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpFile,
       ], { cwd: cwd || os.homedir(), timeoutMs, signal, shape: !!(opts && opts.shape), ...(opts && typeof opts.budget === 'function' ? { budget: opts.budget } : {}) });
+      // 「程序 | Select-Object -First N」:拿够 N 行后 PowerShell 会停掉前面的程序,退出码成了 4294967295。光报这个数字,模型只当脚本坏了。
+      if (opts && opts.shape && result.code === 4294967295 && !result.timedOut && !result.interrupted && stopsEarly(command)) {
+        result.error = '前面的程序多半是被 Select-Object -First 提前停掉的(拿够行数就停),不是它自己报错;它可能没有跑完';
+        result.hint = [result.hint, '要让它跑完并拿到真实退出码:先 $out = 程序 …,再 $out | Select-Object -First N'].filter(Boolean).join('；');
+      }
+      return result;
     } finally {
       fsp.unlink(tmpFile).catch(() => {});
     }
@@ -620,5 +642,5 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     if (m && m[1].trim()) return { ok: true, path: path.resolve(m[1].trim()) };
     return { ok: true, cancelled: true };
   }
-  return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, withQuietProgress, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
+  return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, withNativeExitCode, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
 })(fs, fsp, path, os, cp, killChildTree, batchSafeSpawn, spawnDetachedChecked, decodeConsoleText);

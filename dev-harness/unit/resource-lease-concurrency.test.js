@@ -567,3 +567,22 @@ test('a queued conflicting writer is visible to an otherwise compatible reader w
     });
   } finally { I.releaseResourceLease(owner); I.releaseResourceLease(await queued.done); }
 });
+
+test('a task that waits for brief looks alone goes before the next look; one that another task keeps waiting does not stop them', async () => {
+  const file = res('file:sub/doc.txt'), look = I.inferToolResources('file_list', { path: proj }, null, proj, 'read');
+  assert.equal(look[0].glance, true);
+  const ask = (group, resources, lifetime) => track(I.acquireResourceLease(group, resources, null, null, 60000, null, { lifetime }));
+  const first = ask('look:1', look); await sleep(0); assert.ok(first.token);
+  const task = ask('task:1', file, true), second = ask('look:2', look); await sleep(0);
+  assert.deepEqual([task.settled, second.settled], [false, false], 'the task is next in line');
+  I.releaseResourceLease(first.token); await sleep(0); assert.deepEqual([!!task.token, !!second.token], [true, true], 'a look does not mind a task at work');
+  const other = ask('task:2', file, true), third = ask('look:3', look); await sleep(0);
+  assert.deepEqual([other.settled, !!third.token], [false, true], 'a parked task does not hold up the looks');
+  // Nor does one that is queued behind the parked one: it waits for a task all the same.
+  const both = ask('task:3', [...file, ...res('file:sub/more.txt')], true), last = ask('task:4', res('file:sub/more.txt'), true), fourth = ask('look:4', look); await sleep(0);
+  assert.deepEqual([both.settled, last.settled, !!fourth.token], [false, false, true]);
+  I.releaseResourceLease(fourth.token); await sleep(0);
+  for (const row of [task, second, third]) I.releaseResourceLease(row.token);
+  await other.done; I.releaseResourceLease(other.token);
+  await both.done; I.releaseResourceLease(both.token); await last.done; I.releaseResourceLease(last.token); assert.equal(I.resourceLeases.size, 0);
+});

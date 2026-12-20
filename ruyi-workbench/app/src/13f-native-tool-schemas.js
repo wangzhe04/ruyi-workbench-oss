@@ -244,7 +244,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'powershell_run',
-    description: 'Run a one-shot PowerShell command on Windows (stdin closed, prompts fail fast; timeoutMs default 60000, 1000..1800000). Result {ok, code, timedOut, error?, hint?, stderr, stdout}; long output keeps head+tail (stdoutOmitted). Long jobs: shell_start({command}).',
+    description: 'Run a one-shot PowerShell command (stdin closed; timeoutMs default 60000, 1000..1800000). Result {ok, code, timedOut, error?, hint?, stderr, stdout}; long output keeps head+tail. PS 5.1 reads files as ANSI: use file_read or -Encoding UTF8. Long jobs: shell_start({command}).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -261,7 +261,7 @@ const MCP_TOOLS = [
   // these return a guiding error — use powershell_run for one-shot commands there.
   {
     name: 'shell_start',
-    description: 'Provider engine only: start PowerShell and return a shellId immediately. For slow independent work, supply command to run a finite background job; continue other work and use shell_poll to collect output/exitCode, shell_kill to cancel. Background jobs survive ordinary interjections and turn completion, but not server shutdown. Without command, starts an interactive session for shell_send.',
+    description: 'Provider engine only: start PowerShell, return a shellId at once. For slow independent work, supply command to run a finite background job; continue other work and use shell_poll to collect output/exitCode, shell_kill to cancel. Background jobs survive ordinary interjections and turn completion, but not server shutdown. Without command, starts an interactive session for shell_send.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -281,6 +281,7 @@ const MCP_TOOLS = [
       properties: {
         shellId: { type: 'string', description: 'id from shell_start' },
         input: { type: 'string', description: 'one input line' },
+        raw: { type: 'boolean', description: 'input is for a program running in it (non-ASCII)' },
         timeoutMs: { type: 'number', description: 'max settle wait, default 10000' },
         maxChars: { type: 'number', description: 'default 16000, 500..30000' },
       },
@@ -382,7 +383,7 @@ const MCP_TOOLS = [
         path: { type: 'string', description: 'absolute or workspace-relative' },
         content: { type: 'string', description: 'full new content' },
         createDirs: { type: 'boolean', description: 'default true' },
-        validateSyntax: { type: 'boolean', description: 'Parse JS/Python/JSON before writing; invalid or unsupported input leaves the file unchanged' },
+        validateSyntax: { type: 'boolean', description: 'Parse JS/Python/JSON first; an error writes nothing, other types unchecked' },
         encoding: { type: 'string', description: 'utf8|utf-16le|utf-16be|gbk; default: keep existing' },
         lineEnding: { type: 'string', enum: ['lf', 'crlf', 'preserve'], description: 'default: keep file style; preserve = as given' },
       },
@@ -412,7 +413,7 @@ const MCP_TOOLS = [
         oldText: { type: 'string', minLength: 1, description: 'exact text (multi-line ok)' },
         newText: { type: 'string', description: 'replacement ("" deletes oldText)' },
         replaceAll: { type: 'boolean', description: 'replace every occurrence' },
-        validateSyntax: { type: 'boolean', description: 'Parse complete JS/Python/JSON candidate before writing; no code execution' },
+        validateSyntax: { type: 'boolean', description: 'Parse JS/Python/JSON first; an error writes nothing, other types unchecked' },
       },
       required: ['path', 'oldText', 'newText'],
     },
@@ -529,7 +530,7 @@ const MCP_TOOLS = [
   },
   {
       name: 'file_search',
-      description: 'Per-line regex, case-insensitive by default (200 hits, 5000 files, unlimited depth). Excludes hidden and dependency/build/cache paths unless named or enabled by includeHidden/includeIgnored. Skips binary and oversized files (>20MB by default). Check truncated, hint, prunedDirs and skippedLargeFiles before concluding no match.',
+      description: 'Per-line regex, case-insensitive (200 hits, 5000 files, unlimited depth). Excludes hidden and dependency/build/cache paths unless named or includeHidden/includeIgnored. Also reads Word/Excel/PPT/PDF; skips other binaries and files >20MB. Check truncated, hint, prunedDirs, skippedLargeFiles, documentsNotSearched.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -708,7 +709,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'code_review_scan',
-    description: 'Offline code review scan: secrets, shell exec, SQL concat, innerHTML, CORS, TLS off, TODO. Skips tests/fixtures unless includeTests. Findings: severity+confidence; truncated:true at caps.',
+    description: 'Offline code review scan: secrets, shell exec, eval, SQL concat, innerHTML, CORS, TLS off, TODO. Skips tests/fixtures unless includeTests. Findings: severity+confidence; truncated:true at caps.',
     inputSchema: {
       type: 'object',
       properties: { root: { type: 'string', description: 'default: workspace' }, maxFiles: { type: 'number', description: 'max files' }, maxDepth: { type: 'number', description: 'max depth' }, maxFindings: { type: 'number', description: 'max findings' }, ignoreDirs: { type: 'array', items: { type: 'string' }, description: 'extra dirs to skip' }, includeTests: { type: 'boolean', description: 'scan tests too' } },
@@ -738,7 +739,7 @@ const MCP_TOOLS = [
       properties: {
         root: { type: 'string', description: 'default: workspace' },
         query: { type: 'string', description: 'regex or plain text' },
-        maxResults: { type: 'number', description: 'max matches' },
+        maxResults: { type: 'number', description: 'default 50' },
         maxFiles: { type: 'number', description: 'max files' },
         maxDepth: { type: 'number', description: 'max depth' },
         maxFileBytes: { type: 'number', description: 'default 20MB' },
@@ -786,13 +787,14 @@ const MCP_TOOLS = [
   },
   {
     name: 'data_profile',
-    description: 'Profile CSV/TSV/JSON/JSONL/log (auto GBK/UTF-16, no binary). Rows, ≤200 columns, inferred types, null/unique counts, stats, IQR outliers and samples. truncatedInput means prefix counts (8MB, JSON arrays 16MB). sampled means a row subset.',
+    description: 'Profile CSV/TSV/XLSX/JSON/JSONL/log (auto GBK/UTF-16). Rows, duplicate rows, ≤200 columns, types, null/unique counts, stats, IQR outliers, samples. truncatedInput means prefix counts (8MB, JSON arrays 16MB). sampled means a row subset.',
     inputSchema: {
       type: 'object',
       properties: {
         path: { type: 'string', description: 'absolute path' },
         maxRows: { type: 'number', description: 'default 2000, max 50000' },
-        delimiter: { type: 'string', description: 'one char or tab/comma/semicolon/pipe; default auto-detect' },
+        delimiter: { type: 'string', description: 'one char or tab/comma/semicolon/pipe; default auto' },
+        sheet: { type: 'string' },
         maxSampleValues: { type: 'number', description: 'per column, default 5' },
       },
       required: ['path'],
@@ -803,7 +805,7 @@ const MCP_TOOLS = [
     description: 'HTTP request to a local/intranet endpoint for API debugging. Object body is sent as JSON; timeoutMs is a hard total deadline; 4xx/5xx return ok:false with statusCode/body. Redirects are not followed (3xx returns `location`); binary responses return binary:true, no body (use http_download). Honors HTTPS_PROXY/NO_PROXY (loopback/private bypass the proxy).',
     inputSchema: {
       type: 'object',
-      properties: { url: { type: 'string', description: 'http(s) URL' }, method: { type: 'string', description: 'default GET' }, headers: { type: 'object', description: 'header name/value map' }, body: { description: 'string as-is; object as JSON' }, timeoutMs: { type: 'number', description: 'ms, hard deadline' }, maxBodyChars: { type: 'number', description: 'response cap' } },
+      properties: { url: { type: 'string', description: 'http(s) URL' }, method: { type: 'string', description: 'default GET' }, headers: { type: 'object', description: 'name/value map' }, body: { description: 'string as-is; object as JSON' }, timeoutMs: { type: 'number', description: 'hard deadline' }, maxBodyChars: { type: 'number', description: 'default 40000' } },
       required: ['url'],
     },
   },
@@ -1640,7 +1642,7 @@ const MCP_TOOLS = [
               role: { type: 'string', description: 'Role defaults: model, tools, MCP, permissions, iterations.' },
               engine: { type: 'string', enum: ['openai', 'claude'], description: "HTTP provider (openai) or Claude CLI. Omit for auto." },
               dependsOn: { type: 'array', items: { type: 'string' }, description: 'node ids that must finish before this node starts' },
-              toolTier: { type: 'string', enum: ['read', 'edit', 'exec'] },
+              toolTier: { type: 'string', enum: ['read', 'edit', 'exec'], description: 'Default read; edit writes files; exec runs commands.' },
               maxIters: { type: 'number', description: 'Fixed user limit. Omit for adaptive provider iterations.' },
               model: { type: 'string', description: 'Engine-compatible override. Default: validated sub-agent preference, then current route.' },
               resources: { type: 'array', items: { type: 'string' }, description: 'Usually omit: tools lock by themselves. Nodes naming the same one run in turn. file:<path>, read: to share.' },
@@ -1680,7 +1682,7 @@ const MCP_TOOLS = [
         task: { type: 'string', description: 'single-agent shorthand: the concrete self-contained task. Mutually exclusive with nodes/workflowId; the runtime turns it into one node.' },
         role: { type: 'string', description: 'Single agent role id.' },
         agentKey: { type: 'string', description: 'single-agent shorthand: optional stable node id, letters/numbers/_/- only.' },
-        toolTier: { type: 'string', enum: ['read', 'edit', 'exec'], description: "single-agent shorthand: tool access level (default 'read')." },
+        toolTier: { type: 'string', enum: ['read', 'edit', 'exec'] },
         maxIters: { type: 'number', description: 'Fixed iterations. Omit for role/adaptive limits.' },
         model: { type: 'string', description: 'Single agent or retry model override.' },
         resources: { type: 'array', items: { type: 'string' }, description: 'single-agent shorthand: usually omit. Held for the whole task, others wait (file:..., workspace:..., desktop, browser:default; read: to share).' },

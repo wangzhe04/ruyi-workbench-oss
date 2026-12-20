@@ -423,6 +423,46 @@ function observationRecallError(err) {
 // 与活回合抢写、绕过用户的决定;撤销只能由用户在界面做,模型能做的是告诉用户「第几回合的哪次修改可以撤销」。
 const CHECKPOINT_LIST_LIMIT = Object.freeze({ dflt: 20, max: 50 });
 const CHECKPOINT_LIST_PATHS_MAX = 5;
+function officeToolsAvailable(config) {
+  try { return resolveExternalMcpServersForTurn(config).some(entry => entry.id === 'ai-computer-control' || isEquivalentDesktopAccServer(entry)); }
+  catch { return false; }
+}
+
+// file_search 的文档部分:Word / Excel / PPT / PDF 的正文读出来(读取器与 file_read 同一个)再逐行匹配。
+// 一次最多 60 份、12 秒;没搜到的、读不了的都列出来,不让「没命中」冒充「没有」。
+const SEARCH_DOCUMENTS_MAX = 60, SEARCH_DOCUMENTS_SECONDS = 12;
+// 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
+const DOCUMENT_HEADING_RE = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
+async function searchDocuments(documents, pattern, opts, signal) {
+  const norm = normalizeSearchPattern(pattern);
+  const picked = documents.slice(0, SEARCH_DOCUMENTS_MAX);
+  const helper = path.join(externalRoot(), 'resources', 'native-file-read.py');
+  const texts = await FileVisualIo.documentTexts(picked.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS);
+  const read = [], unread = documents.slice(SEARCH_DOCUMENTS_MAX).map(d => ({ relativePath: d.relativePath, reason: 'too_many_documents' }));
+  for (const d of picked) {
+    const got = texts.get(d.path);
+    if (got && typeof got.text === 'string') {
+      const body = got.text.split(/\r?\n/).map(line => (DOCUMENT_HEADING_RE.test(line) ? '' : line)).join('\n');
+      // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
+      if (!/\S/.test(body)) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) ? 'no_text_only_images' : 'no_text' }); continue; }
+      read.push({ ...d, text: got.text, body });
+      if (got.partial) unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read' });
+    } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
+  }
+  const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || '');
+  const scan = await regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(d.body, 'utf8') })),
+    norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
+  const byPath = new Map(read.map(d => [d.path, d.text.split(/\r?\n/)]));
+  for (const hit of scan.results) {
+    // 行号数的是抽出来的正文;人要的是第几页、哪张表。
+    const lines = byPath.get(hit.path) || [];
+    let at = hit.line - 1;
+    while (at >= 0 && !DOCUMENT_HEADING_RE.test(lines[at] || '')) at -= 1;
+    hit.document = at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : true;
+  }
+  return { results: scan.results, unread, searched: read.length, timedOut: scan.timedOut === true };
+}
+
 async function checkpointListResult(sessionId, args) {
   const rawTurn = args && args.turnSeq;
   const turnFilter = (rawTurn === undefined || rawTurn === null || rawTurn === '') ? null : Number(rawTurn);
@@ -1323,6 +1363,17 @@ function fileDeleteNotUndoableRefusal(mode, items, batch = false) {
     hint: `确实要删:改用终端删除命令(如 powershell_run 执行 Remove-Item -LiteralPath '<完整路径>'${batch ? '(文件夹加 -Recurse)' : ''};`
       + `这一档里删除命令会先停下来请用户确认),或请用户手动删除;不超过 ${capMb}MB 的文件仍可直接用 file_delete(可一键撤销)。` };
 }
+function fileOverwriteNotUndoableRefusal(mode, file, size) {
+  const { permissionMode, path: target, sizeBytes } = fileDeleteNotUndoableRefusal(mode, [{ path: file, size }]), mb = bytes => +(bytes / 1048576).toFixed(1);
+  return { ok: false, code: 'overwrite_not_undoable', permissionMode, path: target, sizeBytes, written: false,
+    error: `原文件 ${mb(size)}MB 超过检查点快照上限(${mb(JOURNAL_MAX_BEFORE_BYTES)}MB),整份覆写后无法一键撤销;当前权限档不逐个询问,所以没有写入(原文件不变)。`,
+    hint: '确实要换掉整份,先用 file_move 把原文件改名留作备份,再写新文件。只改其中一部分可以用 file_edit,但这么大的文件改了同样不能一键撤销。' };
+}
+// 复制、移动盖掉一个大文件,和整份覆写它是同一件事:目标的旧内容没有快照。
+async function fileOverwriteRefusal(ctx, file, size) {
+  const unasked = size > JOURNAL_MAX_BEFORE_BYTES ? await fileDeleteUnaskedMode(ctx) : '';
+  return unasked ? fileOverwriteNotUndoableRefusal(unasked, file, size) : null;
+}
 // 写失败后撤掉刚记的检查点条目(它描述的是一次没发生的写入,否则之后撤回会去「还原」一个没被改过的文件)。
 async function fileToolDropPhantom(jctx, tool, p, jr) {
   const seqs = jr && Number.isFinite(jr.entrySeq) ? [jr.entrySeq] : [];
@@ -1340,6 +1391,14 @@ const FILE_EDIT_ENCODING_HINT_UNDECODABLE = '先确认文件编码:file_read 的
   + '要改内容就用 file_write 带同一 encoding 整体写回,或征得用户同意后整体转存为 UTF-8(file_write 传 encoding:"utf8")。' + FILE_EDIT_PS_ENCODING_TIP;
 const FILE_EDIT_ENCODING_HINT_NOT_ROUNDTRIP = '这类文件按文本替换无法保证其余字节不变。先用 file_read(自动识别编码)看内容;'
   + '要改就征得用户同意后整体转存为 UTF-8(file_write 传 encoding:"utf8")。必须保留原编码的,' + FILE_EDIT_PS_ENCODING_TIP;
+// 改动起始行(1 起,三种换行都认;oldText 开头的空行不算)。全部替换时另列前 20 处的行号。
+function editedLines(raw, matchText, all) {
+  const skip = matchText.length - matchText.replace(/^[\r\n]+/, '').length, starts = [];
+  for (let at = raw.indexOf(matchText); at >= 0 && starts.length < (all ? 20 : 1); at = raw.indexOf(matchText, at + matchText.length)) starts.push(at + (skip < matchText.length ? skip : 0));
+  let line = 1, from = 0;
+  const lines = starts.map(at => { line += (raw.slice(from, at).match(/\r\n|\r|\n/g) || []).length; from = at; return line; });
+  return { line: lines[0], ...(lines.length > 1 ? { lines } : {}) };
+}
 function fileToolUnencodable(e, p, encoding, what) {
   const hint = `${what}含有 ${encoding} 无法表示的字符 ${JSON.stringify(e.char)};文件未被改动。如确需写入该字符,请显式传 encoding:"utf8" 把文件转存为 UTF-8(先征得用户同意),或换用 ${encoding} 能表示的字符`;
   return { ok: false, code: 'unencodable', error: e.message, path: p, encoding, hint };
@@ -1475,6 +1534,11 @@ function fileMoveSameFileKind(from, to, fromSt, toSt, platform) {
   return sameStat && String(from).toLowerCase() === String(to).toLowerCase() ? 'case-only' : null;
 }
 
+// 路径闸放行之后再看名字写不写得出来(闸的拒绝理由优先)。
+function invalidNameFailure(target) {
+  const name = invalidFileName(target);
+  return name ? { ok: false, code: 'invalid_name', path: target, error: `文件名 ${JSON.stringify(name.slice(0, 120))} 含有 Windows 不允许的字符(< > : " | ? * 或控制字符),换一个名字` } : null;
+}
 // Preflight the complete explicit batch before any mutation. Each file then uses the existing
 // guarded, locked, journaled primitive. A batch is deliberately not advertised as a transaction.
 async function fileToolBatch(operation, args, ctx) {
@@ -1484,11 +1548,11 @@ async function fileToolBatch(operation, args, ctx) {
   let changedDirectories = 0, entries = 0;
   const fail = (code, error) => { throw Object.assign(new Error(error), { code }); };
   const inside = (a, b) => { const rel = path.relative(a, b); return !rel || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel)); };
-  const check = async (p, write) => { const g = await guardFileToolPath(p, ctx, { tool: operation, write }); if (!g.ok) fail(g.code, g.error); return g.absPath || p; };
+  const check = async (p, write) => { const g = await guardFileToolPath(p, ctx, { tool: operation, write }); if (!g.ok) fail(g.code, g.error); if (write) { const bad = invalidNameFailure(p); if (bad) fail(bad.code, bad.error); } return g.absPath || p; };
   const workspaceRaw = await fileToolWorkspaceDir(ctx);
   const workspace = await privacyLocalIo(workspaceRaw, false, () => fsp.realpath(workspaceRaw)).catch(() => workspaceRaw);
   async function visit(from, to, depth) {
-    if (++entries > 1000 || depth > 32) fail('batch_limit', 'Batch exceeds 1000 entries or depth 32; split it into smaller batches.');
+    if (++entries > 1000 || depth > 32) fail('batch_limit', 'Batch exceeds 1000 entries or depth 32; nothing was changed. Split it into smaller batches, or use powershell_run for a very large tree.');
     const realFrom = await check(from, operation !== 'file_copy');
     if (to) await check(to, true);
     const st = await privacyLocalIo(from, false, () => fsp.lstat(from));
@@ -1504,7 +1568,7 @@ async function fileToolBatch(operation, args, ctx) {
     } else {
       if (!st.isFile()) fail('unsupported_file', 'Only regular files/directories are supported.');
       if (dest && (dest.isDirectory() || !args.overwrite)) fail('target_exists', 'Destination exists; use overwrite:true for files: ' + to);
-      files.push({ from, to, size: st.size });
+      files.push({ from, to, size: st.size, lost: dest ? dest.size : 0 });
     }
   }
   try {
@@ -1513,9 +1577,13 @@ async function fileToolBatch(operation, args, ctx) {
       if (!input || !input.from || (!deleting && !input.to)) fail('invalid_batch', 'Every item requires a source and, for copy/move, a destination.');
       const from = await resolveFileToolPath(input.from, ctx), to = deleting ? null : await resolveFileToolPath(input.to, ctx);
       const realFrom = await check(from, operation !== 'file_copy'), realTo = to && await check(to, true);
-      const endpoints = [realFrom, realTo].filter(Boolean);
+      const endpoints = [{ at: realFrom, source: true }, ...(realTo ? [{ at: realTo }] : [])];
       if (realTo && (inside(realFrom, realTo) || inside(realTo, realFrom))) fail('overlapping_paths', 'Source and destination must not overlap.');
-      if (roots.some(p => endpoints.some(q => inside(p, q) || inside(q, p)))) fail('overlapping_paths', 'Batch roots must not overlap.');
+      // 复制只读来源:同一个来源可以复制到几个目标。其余的重叠(目标相同、一条的目标是另一条的来源)结果取决于先后,整批不做。
+      for (const q of endpoints) {
+        const p = roots.find(r => !(operation === 'file_copy' && r.source && q.source) && (inside(r.at, q.at) || inside(q.at, r.at)));
+        if (p) fail('overlapping_paths', `Two entries of this batch touch the same path: ${p.at} and ${q.at}. Nothing was changed; do them in separate calls.`);
+      }
       roots.push(...endpoints);
       await visit(from, to, 0);
     }
@@ -1525,6 +1593,9 @@ async function fileToolBatch(operation, args, ctx) {
       const oversize = files.filter(file => file.size > JOURNAL_MAX_BEFORE_BYTES);
       const unasked = oversize.length ? await fileDeleteUnaskedMode(ctx) : '';
       if (unasked) return { ...fileDeleteNotUndoableRefusal(unasked, oversize.map(file => ({ path: file.from, size: file.size })), true), partial: false, results };
+    } else for (const file of files) {
+      const refused = await fileOverwriteRefusal(ctx, file.to, file.lost);
+      if (refused) return { ...refused, error: refused.error + '整批都没有动。', partial: false, results };
     }
     for (const dir of directories) if (dir.to) {
       await check(dir.to, true);
@@ -1535,7 +1606,7 @@ async function fileToolBatch(operation, args, ctx) {
       if ((await privacyLocalIo(file.from, false, () => fsp.lstat(file.from))).isSymbolicLink() || (file.to && (await privacyLocalIo(file.to, false, () => fsp.lstat(file.to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }))?.isSymbolicLink())) fail('symlink_refused', 'A batch path changed into a symlink.');
       const result = await FILE_TOOL_HANDLERS[operation].handler(deleting ? { path: file.from } : { from: file.from, to: file.to, overwrite: args.overwrite }, ctx);
       results.push(result);
-      if (!result.ok) return { ok: false, code: 'batch_failed', partial: results.some(r => r.ok) || changedDirectories > 0, results, error: result.error };
+      if (!result.ok) return { ok: false, code: 'batch_failed', partial: results.some(r => r.ok) || changedDirectories > 0, results, error: result.error, ...(result.hint ? { hint: result.hint } : {}) };
     }
     if (operation !== 'file_copy') for (const dir of directories.slice().reverse()) {
       await check(dir.from, true);
@@ -1544,7 +1615,11 @@ async function fileToolBatch(operation, args, ctx) {
     }
     return { ok: true, operation, files: results.length, directories: directories.length, results,
       checkpointWarn: results.some(r => !!r.checkpointWarn), checkpointScope: 'File contents only, subject to per-file snapshot limits. Empty directories and directory metadata are not restored.' };
-  } catch (error) { return { ok: false, code: error.code || 'batch_failed', error: error.message, partial: results.some(r => r.ok) || changedDirectories > 0, results }; }
+  } catch (error) {
+    const partial = results.some(r => r.ok) || changedDirectories > 0;
+    return { ok: false, code: error.code || 'batch_failed', error: error.message, partial, results,
+      ...(error.code === 'ENOENT' ? { hint: `找不到 ${error.path || '其中一项'};${partial ? '前面的项已经做完,见 results' : '没有改动任何文件'}。先用 glob 或 file_list 确认路径。` } : {}) };
+  }
 }
 
 NativeSourceHooks.readTextWindow = (filePath, st, req) => FileTextIo.readTextWindow(filePath, st, { ...req, io: privacyLocalIo });
@@ -1852,10 +1927,16 @@ const FILE_TOOL_HANDLERS = {
     if (!guard.ok) return { ok: false, code: guard.code, error: guard.error };
     let content = args.content;
     if (content == null) {
-      const source = await toolCall('file_read', { path: p, limit: 50000 }, ctx);
-      if (!source.ok) return source;
-      if (source.truncated || typeof source.content !== 'string') return { ok: false, code: 'source_too_large', error: 'Supply the complete candidate content (maximum 1 MB) for a syntax check.' };
-      content = source.content;
+      // 一页最多 5 万字符,按 nextOffset 接着读完(上限 1 MB)—— 修前第二页起就说「太大」,其实离 1 MB 还远。
+      content = '';
+      for (let offset = 0; ;) {
+        const source = await toolCall('file_read', { path: p, limit: 50000, offset }, ctx);
+        if (!source.ok) return source;
+        if (typeof source.content !== 'string') return { ok: false, code: 'source_too_large', error: 'Supply the complete candidate content (maximum 1 MB) for a syntax check.' };
+        content += source.content;
+        if (!source.truncated || !(source.nextOffset > offset) || content.length > 1048576) break;
+        offset = source.nextOffset;
+      }
     }
     if (Buffer.byteLength(String(content), 'utf8') > 1048576) return { ok: false, code: 'source_too_large', error: 'Syntax check input is limited to 1 MB.' };
     return { path: p, ...await MediaInspection.checkSyntax(p, String(content)) };
@@ -1927,7 +2008,8 @@ const FILE_TOOL_HANDLERS = {
         if (visualKind) {
           const result = visualKind === 'image' ? await FileVisualIo.image(p, args) : null;
           if (result) return result;
-          return await FileVisualIo.document(p, args, path.join(externalRoot(), 'resources', 'native-file-read.py'), ctx && ctx.signal);
+          const read = await FileVisualIo.document(p, args, path.join(externalRoot(), 'resources', 'native-file-read.py'), ctx && ctx.signal);
+          return read?.ok && (args.lineOffset !== undefined || args.lineLimit !== undefined) ? { ...read, lineNote: 'lineOffset/lineLimit 只对文本文件有效;文档按 offset/limit(字符)分页' } : read;
         }
       } catch (e) {
         if (e && e.code === 'ENOENT') return fileToolNotFound(p, args.path);
@@ -2017,6 +2099,7 @@ const FILE_TOOL_HANDLERS = {
         const na = privacyTextRead ? null : buildNonAsciiReport(rawLines.join('\n'), { baseLine: w.lines.length ? w.lines[0].no : 1 });
         const result = { ok: true, path: p, mode: 'lines', content: finalContent(content), size: w.size,
           ...(w.totalLines != null ? { totalLines: w.totalLines } : {}), lineOffset, lineLimit, returnedLines: w.lines.length, truncated: w.truncated,
+          ...(!w.lines.length && w.totalLines ? { hint: `lineOffset 超出文件末尾;这个文件共 ${w.totalLines} 行` } : {}),
           ...(w.truncated ? { nextLine: w.nextLine } : {}),
           ...(w.lineTruncated ? { lineTruncated: w.lineTruncated } : {}),
           ...(w.truncated ? { hint: w.lineTruncated
@@ -2032,6 +2115,7 @@ const FILE_TOOL_HANDLERS = {
       const na = privacyTextRead ? null : buildNonAsciiReport(w.content, { baseLine: w.lineBase });
       const result = { ok: true, path: p, content: finalContent(w.content), offset: privacyTextRead ? w.start : start, size: w.size, ...(w.totalChars != null ? { totalChars: w.totalChars } : {}),
         truncated: w.truncated, ...(w.truncated ? { nextOffset: w.nextOffset } : {}),
+        ...(!w.content && w.totalChars > 0 && limit > 0 ? { hint: `offset 超出文件末尾;这个文件共 ${w.totalChars} 字符` } : {}),
         ...(w.truncated && w.totalChars != null ? { remainingChars: w.totalChars - w.nextOffset } : {}),
         ...(w.truncated ? { hint: `还有更多内容;继续读请用 offset=${w.nextOffset}(或用 lineOffset/lineLimit 行模式按行读)` } : {}),
         ...(limitClamped ? { limitClamped: true, limitMax: pageMax } : {}),
@@ -2043,6 +2127,7 @@ const FILE_TOOL_HANDLERS = {
   file_write: { paths: "write", guardNote: '', handler: async (args, ctx) => {
       const p = await resolveFileToolPath(args.path, ctx);
       { const g = await guardFileToolPath(p, ctx, { tool: 'file_write', write: true }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
+      { const bad = invalidNameFailure(p); if (bad) return bad; }
       // hunt2 #9:content 缺省曾按 '' 处理 —— 模型漏传参数就把整个文件截成 0 字节还回 ok:true(schema 的 required
       // 没有任何地方校验)。清空文件请显式传空串。
       if (args.content == null) return { ok: false, error: 'content is required', path: p, hint: '要清空文件请显式传 content:""' };
@@ -2060,6 +2145,9 @@ const FILE_TOOL_HANDLERS = {
         // F15/F10:先 stat,不为了「比一比」把 300MB 旧文件整个读进来;超过检查点上限的只读头部 64KB 用来判编码/BOM/换行。
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (st && st.isDirectory()) return fileToolFsFailure({ code: 'EISDIR', message: 'EISDIR' }, p);
+        // 整份覆写一个撤不回的大文件,与删掉它是同一件事:不逐个询问的权限档下同样先停住(见 fileDeleteUnaskedMode)。
+        const refused = st && await fileOverwriteRefusal(ctx, p, st.size);
+        if (refused) return refused;
         const exists = !!st;
         let before = null, head = null;
         if (exists) {
@@ -2097,11 +2185,14 @@ const FILE_TOOL_HANDLERS = {
           else if (sourceLineEnding === 'lf' || sourceLineEnding === 'crlf') targetLineEnding = sourceLineEnding;
           else if (!existed) targetLineEnding = detectTextLineEnding(String(args.content)) === 'crlf' ? 'crlf' : defaultTextLineEnding(p);
         }
+        let unchecked = null;
         let content = targetLineEnding ? normalizeTextLineEndings(String(args.content), targetLineEnding) : String(args.content);
         if (args.validateSyntax === true) {
           if (legacyEncoding) return { ok: false, code: 'unsupported_syntax', error: 'Syntax validation requires text content, not a binary encoding.', written: false };
           const validation = await MediaInspection.checkSyntax(p, content);
-          if (!validation.ok) return { ...validation, path: p, written: false };
+          // 没有检查器的类型(Markdown、HTML、CSS……)照常写入并说明没检查:修前整次写入作废,模型只好把同一份内容再发一遍。
+          if (!validation.ok && validation.code !== 'unsupported_syntax') return { ...validation, path: p, written: false };
+          if (!validation.ok) unchecked = { syntaxChecked: false, syntaxNote: 'validateSyntax 只支持 .py .js .mjs .cjs .json;这个文件没有做语法检查,已照常写入' };
         }
         // hunt2 #10:保住 UTF-8 BOM。模型给的 content 从不带 BOM,整份覆写曾把原文件的 BOM 剥掉(file_edit 保得住);
         // 新建的 .ps1 也补上 BOM —— 否则 Windows PowerShell 5.1 按 ANSI 读,中文字面量变乱码。
@@ -2155,7 +2246,7 @@ const FILE_TOOL_HANDLERS = {
         // b2-P1: 检查点失败/超限时警告式披露(写操作可重放,不中止,但模型应向用户说明不可一键撤销)。
         const afterWarning = await confirmFileCheckpoints([jr]);
         const ret = { ok: true, path: p, op: existed ? 'modify' : 'create', bytes: payload.length, sourceLineEnding, writtenLineEnding,
-          ...(legacyEncoding ? {} : { encoding: targetEnc }) };
+          ...(legacyEncoding ? {} : { encoding: targetEnc }), ...unchecked };
         const warn = journalCheckpointWarn(jr) || afterWarning;
         if (warn) ret.checkpointWarn = warn;
         return ret;
@@ -2253,10 +2344,13 @@ const FILE_TOOL_HANDLERS = {
         }
         const writeText = (sourceLineEnding === 'lf' || sourceLineEnding === 'crlf')
           ? normalizeTextLineEndings(newText, sourceLineEnding) : newText;
+        let unchecked = null;
         const updated = raw.split(matchText).join(writeText); // v2.6 fix: split/join literal replace (NOT raw.replace) - JS String.replace treats the string newText as a REPLACEMENT pattern and expands $& / $1 / $' / $$ into match content, corrupting files
         if (args.validateSyntax === true) {
           const validation = await MediaInspection.checkSyntax(p, updated);
-          if (!validation.ok) return { ...validation, path: p, written: false };
+          // 没有检查器的类型(Markdown、HTML、CSS……)照常写入并说明没检查:修前整次写入作废,模型只好把同一份内容再发一遍。
+          if (!validation.ok && validation.code !== 'unsupported_syntax') return { ...validation, path: p, written: false };
+          if (!validation.ok) unchecked = { syntaxChecked: false, syntaxNote: 'validateSyntax 只支持 .py .js .mjs .cjs .json;这个文件没有做语法检查,已照常写入' };
         }
         // 2026-10 走查(R2):替换后与原文逐字符相同(oldText == newText,或换行规范化后等价)—— 不写盘、不记检查点
         // (修前照样原子重写 + 记一条空检查点,mtime 被扰动、撤回列表里多一条什么也没改的条目)。与 file_write 的幂等跳过同口径。
@@ -2285,13 +2379,16 @@ const FILE_TOOL_HANDLERS = {
         }
         const afterWarning = await confirmFileCheckpoints([jr]);
         const ret = { ok: true, path: p, op: 'modify', replacements: args.replaceAll ? count : 1,
-          sourceLineEnding, writtenLineEnding: detectTextLineEnding(updated), normalizedOldText, ...(fileEnc !== 'utf8' ? { encoding: fileEnc } : {}) };
+          ...editedLines(raw, matchText, args.replaceAll), bytes: payload.length, // 改在哪一行:连改多处时每次的回执不同,模型也能对上位置
+          sourceLineEnding, writtenLineEnding: detectTextLineEnding(updated), normalizedOldText, ...(fileEnc !== 'utf8' ? { encoding: fileEnc } : {}), ...unchecked };
         const warn = journalCheckpointWarn(jr) || afterWarning;
         if (warn) ret.checkpointWarn = warn;
         return ret;
       });
   } },
   file_delete: { paths: "write", guardNote: '', handler: async (args, ctx) => {
+      if (!args.path && !args.paths) return { ok: false, code: 'invalid_request', error: 'path 或 paths 必填' };
+      if (args.path && args.paths) return { ok: false, code: 'invalid_request', error: 'path 与 paths 只能给一个;要删多个就都写进 paths。没有删除任何文件。' };
       if (args.recursive || args.paths) return fileToolBatch('file_delete', args, ctx);
       // v0.8-S4a (moved in from S1 — a not-undoable delete could not ship before the journal existed).
       // Checkpoint the file's bytes (op delete) BEFORE unlinking so a rollback can resurrect it. Refuse
@@ -2302,7 +2399,7 @@ const FILE_TOOL_HANDLERS = {
         const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
         if (!st) return fileToolNotFound(p, args.path);
-        if (st.isDirectory()) return { ok: false, code: 'is_directory', error: 'is a directory', path: p, hint: '仅支持删除文件' };
+        if (st.isDirectory()) return { ok: false, code: 'is_directory', error: 'is a directory', path: p, hint: '这是文件夹;要连同里面的内容一起删,加 recursive:true' };
         // 3.1 复核 #1:智能自动 / 改文件不问下,超限(撤不回)的删除不做 —— 见 fileDeleteUnaskedMode。
         if (st.size > JOURNAL_MAX_BEFORE_BYTES) {
           const unasked = await fileDeleteUnaskedMode(ctx);
@@ -2355,9 +2452,10 @@ const FILE_TOOL_HANDLERS = {
       // 的差别把区外文件系统的存在性泄给了模型(对 /etc/xxx、别的用户目录逐个探测)。
       { const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
       { const gt = await guardFileToolPath(to, ctx, { tool: 'file_move', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
+      { const bad = invalidNameFailure(to); if (bad) return bad; }
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
-      if (fromSt.isDirectory()) return { ok: false, error: '暂不支持移动文件夹', hint: '仅支持移动单个文件' };
+      if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '移动整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_move', [from, to], async () => {
         const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // 目标是目录:rename / 记检查点读目录都会炸(修前是裸 EISDIR 异常)—— 明说,并提示把文件名写进 to。
@@ -2369,6 +2467,8 @@ const FILE_TOOL_HANDLERS = {
         const caseOnly = sameKind === 'case-only';
         const toExists = !!toSt && !caseOnly;
         if (toExists && !args.overwrite) return { ok: false, error: '目标已存在', path: to, hint: '若要覆盖请设置 overwrite=true' };
+        const refused = toExists && await fileOverwriteRefusal(ctx, to, toSt.size);
+        if (refused) return refused;
         // F10:超过检查点上限的只给 skippedBytes 标记,不把 300MB 读进内存只为记一条「存不下」。
         const fromBefore = await fileToolBeforeForCheckpoint(from, fromSt.size);
         const toBefore = toExists ? await fileToolBeforeForCheckpoint(to, toSt.size) : null;
@@ -2447,9 +2547,10 @@ const FILE_TOOL_HANDLERS = {
       // 2026-10 走查(R2):围栏先于 stat(同 file_move:不让区外路径的存在性经「拒绝 / not_found」的差别泄给模型)。
       { const gf = await guardFileToolPath(from, ctx, { tool: 'file_copy', write: false }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
       { const gt = await guardFileToolPath(to, ctx, { tool: 'file_copy', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
+      { const bad = invalidNameFailure(to); if (bad) return bad; }
       const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
-      if (fromSt.isDirectory()) return { ok: false, error: '暂不支持复制文件夹', hint: '仅支持复制单个文件' };
+      if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '复制整个文件夹请加 recursive:true' };
       return withNativeFileChange(ctx, 'file_copy', [from, to], async () => {
         const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_copy 不会自动把文件放进目录里' };
@@ -2457,6 +2558,8 @@ const FILE_TOOL_HANDLERS = {
         if (fileMoveSameFileKind(from, to, fromSt, toSt) !== null) return { ok: true, from, to, op: 'copy', overwritten: false, unchanged: true, note: '源与目标是同一个文件,未做任何改动' };
         const toExists = !!toSt;
         if (toExists && !args.overwrite) return { ok: false, error: '目标已存在', path: to, hint: '若要覆盖请设置 overwrite=true' };
+        const refused = toExists && await fileOverwriteRefusal(ctx, to, toSt.size);
+        if (refused) return refused;
         const toBefore = toExists ? await fileToolBeforeForCheckpoint(to, toSt.size) : null;
         const jctx = await journalSessionCtx(ctx);
         const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, await journalCurrentFileImage(from));
@@ -2532,6 +2635,28 @@ const FILE_TOOL_HANDLERS = {
         respellWalkPaths(matches, walkRoot, root);   // 第三波(复核 #6):敏感名单与硬链接判据已按 realpath 判完,回给模型的 path 换回调用方的写法
       }
       const resp = { ok: true, root, matches };
+      if (Array.isArray(meta.documents) && meta.documents.length) {
+        const ids = await sensitiveFileIdentities();
+        const documents = [];
+        for (const d of meta.documents) if (!isSensitiveDataPath(d.path) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) documents.push(d);
+        const room = maxResults - (args.group ? matches.reduce((n, m) => n + m.matches.length, 0) : matches.length);
+        const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
+        let unread = documents.map(d => ({ relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
+        if (!sealed && room > 0 && !meta.moreMatches) {
+          const found = await searchDocuments(documents, String(args.pattern || ''), { ignoreCase: args.ignoreCase, context: args.context, maxResults: room, seconds: matches.length ? 5 : 12 }, ctx && ctx.signal);   // 普通文件里已经有命中,文档就少等一会
+          if (found.results.length > room || found.timedOut) { found.results.length = Math.min(room, found.results.length); resp.truncated = true; }
+          unread = found.unread;
+          respellWalkPaths(found.results, walkRoot, root);
+          matches.push(...maybeGroup(found.results, args.group));
+          resp.documentsSearched = found.searched;
+          if (found.results.length) resp.documentNote = 'Hits marked document are in the text of Word/Excel/PowerPoint/PDF files; line counts lines of that extracted text. file_read shows the text around it.';
+        }
+        if (unread.length) {
+          resp.documentsNotSearched = unread.slice(0, 20); resp.documentsNotSearchedCount = unread.length;
+          resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF). Searching again goes on where the time ran out.';
+        }
+      }
+      if (Array.isArray(matches) && !matches.length && /\n|(?:^|[^\\])(?:\\\\)*\\n/.test(String(args.pattern || ''))) resp.patternNote = '逐行匹配:含换行的模式不会命中。先搜其中一行,再用 file_read 看上下文。';
       if (meta.engine) resp.engine = meta.engine;
       // 只有【上限之后确实还有命中】才报截断(修前命中数恰好等于 maxResults 也报 truncated:true,模型白白再搜一轮)。
       if (meta.moreMatches || regexTimedOut) resp.truncated = true;
@@ -2545,6 +2670,7 @@ const FILE_TOOL_HANDLERS = {
       if (meta.skippedLargeFiles) {
         resp.skippedLargeFiles = meta.skippedLargeFiles.slice(0, 20);
         resp.skippedLargeCount = meta.skippedLargeFiles.length;
+        if (!matches.length) resp.hint = (resp.hint ? resp.hint + '. ' : '') + 'Nothing found, but ' + meta.skippedLargeFiles.length + ' larger file(s) were NOT searched (see skippedLargeFiles): raise maxFileBytes and search again.';
         resp.skippedLargeHint = 'files larger than maxFileBytes (' + meta.maxFileBytes + ' bytes) were not searched; raise maxFileBytes (max 200MB) to include them';
       } else if (meta.engine === 'rg') resp.maxFileBytes = meta.maxFileBytes;
       // 2026-10 走查(R2):非 UTF-8 文件如实上报。nonUtf8Files = 已按 GBK / UTF-16 解码后搜过的文件(命中文本是解码后的,
@@ -2986,7 +3112,8 @@ const SHELL_TOOL_HANDLERS = {
         const codeStr = String(args.code || '');
         const officeLib = OFFICE_WRITER_LIB_RE.test(codeStr);   // v1.4.1 (audit #7):与 bridged 软闸共用强化正则
         const officeFile = /\.(xlsx|xlsm|docx|pptx|pdf)\b/i.test(codeStr);
-        if (args.force !== true && officeLib && officeFile) {
+        // 没装桌面组件时那些现成工具并不存在:拦下来只会让模型去叫不存在的工具,脚本就是唯一的路。
+        if (args.force !== true && officeLib && officeFile && officeToolsAvailable((ctx && ctx.config) || await readConfig())) {
           return {
             ok: false,
             error: '检测到脚本在手写 Office 文件。请改用现成工具:Excel = write_excel → excel_beautify →(需图表)excel_chart;PPT = write_pptx;Word = write_document;PDF = write_pdf——统一模板、可一键撤销。若现成工具确实覆盖不了(特殊格式需求),重新调用 script_run 并加参数 force:true,同时向用户说明该产出不可自动撤销。',
@@ -3043,8 +3170,8 @@ const SHELL_TOOL_HANDLERS = {
       const p = path.join(dir, `${id}.ps1`);
       // hunt2 #10:带 BOM 落盘 —— Windows PowerShell 5.1 按 ANSI 读无 BOM 的 .ps1,脚本里的中文字面量会被读成乱码
       // (04 runPowerShell 头注同一条)。
-      // 只写一次 BOM:用户代码自带的 BOM 由 withQuietProgress 留在最前,这里剥掉再统一加(否则落在前导之后,成了首个命令名的一部分)。
-      await fsp.writeFile(p, '\ufeff' + DesktopShell.withQuietProgress(String(args.code || '')).replace(/^\uFEFF/, ''), 'utf8');
+      // 只写一次 BOM:用户代码自带的 BOM 由 withNativeExitCode 留在最前,这里剥掉再统一加(否则落在前导之后,成了首个命令名的一部分)。
+      await fsp.writeFile(p, '\ufeff' + DesktopShell.withNativeExitCode(String(args.code || '')).replace(/^\uFEFF/, ''), 'utf8');
       // NE-3:-NonInteractive(提示立刻报错而不是挂到超时);stdin 由 runProcess 关掉;NE-15:脚本头静音进度条。
       // language 缺省是 powershell:非 Windows 上没有 powershell.exe,回 windows_only 并指路 python / node(而不是裸 ENOENT)。
       try {
@@ -3080,7 +3207,7 @@ const SHELL_TOOL_HANDLERS = {
   } },
   shell_kill: { paths: null, guardNote: "同 shell_start", handler: async (args, ctx) => {
       if (RUNTIME.isMcpChild || (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return shellMcpChildGuard();
-      return shellKill(args, ctx);
+      return shellKillAndWait(args, ctx);
   } },
   shell_list: { paths: null, guardNote: "会话清单只读,不触文件路径", handler: async (args, ctx) => {
       if (RUNTIME.isMcpChild || (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return shellMcpChildGuard();
@@ -3250,7 +3377,8 @@ const NETWORK_TOOL_HANDLERS = {
       if (httpRequestTargetsWorkbench(args && args.url)) {
         return { ok: false, error: '不能用 http_request 调用如意自己的本机接口', failClass: 'blocked', hint: '要查看或操作如意自身的状态,请用对应的如意工具(例如 workbench_self_status),或请用户在界面上操作' };
       }
-      return httpRequest(args, { signal: ctx && ctx.signal });
+      // 缺省 4 万字符:排查接口够看;整页 20 万字符一次就占掉半个上下文。要更多由 maxBodyChars 指定。
+      return httpRequest({ ...args, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal });
   } },
   http_download: { paths: "write", guardNote: '', handler: async (args, ctx) => {
     // v1.1-W2 (T1) http_download(url, dest, maxBytes=100MB,上限即 100MB): 下载文件到工作区。复用 web_fetch 的 SSRF 全套护栏
@@ -3292,7 +3420,7 @@ const NETWORK_TOOL_HANDLERS = {
       const idleMs = Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 30000;
       const totalMs = Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 30 * 60 * 1000;
       const got = await httpGetGuarded(url, { maxBytes, timeoutMs: idleMs, totalTimeoutMs: totalMs, rejectOverMaxBytes: true, signal: (ctx && ctx.signal) || null });
-      if (got.blocked) return { ok: false, error: got.error, blocked: got.blocked };
+      if (got.blocked) return { ok: false, error: got.error, blocked: got.blocked, ...(got.hint ? { hint: got.hint } : {}) };
       if (got.failClass === 'too-big') return { ok: false, ...tooBig(), contentLength: got.contentLength };
       if (!got.ok || !got.body) {
         const mapped = webFetchFailMessage(got);
@@ -3471,6 +3599,20 @@ const CODE_TOOL_HANDLERS = {
       const p = await resolveFileToolPath(args.path, ctx);
       const g = await guardFileToolPath(p, ctx, { tool: 'data_profile', write: false });
       if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p };
+      const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
+      if (/\.xls[xm]$/i.test(p) && !sealed) {
+        const table = await FileVisualIo.sheetRows(p, args.sheet, 50001, path.join(externalRoot(), 'resources', 'native-file-read.py'), ctx && ctx.signal).catch(e => ({ ok: false, code: e.code === 'ENOENT' ? 'not_found' : 'read_failed', error: e.message }));
+        if (!table.ok) return { ...table, path: p };
+        const cell = v => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"' : v);   // 一行表格一行文字,行号才对得上
+        const buf = Buffer.from(table.rows.map(r => r.map(cell).join(',')).join('\n'), 'utf8');
+        const out = await dataProfileRaw(p, { ...args, delimiter: ',' }, { buf, fileBytes: buf.length }, true);
+        if (!out.ok) return { ...out, sheets: table.sheets, sheet: table.sheet };
+        const { delimiter, fileBytes, ...rest } = out;
+        // 行号换成表格里的行号(空行被跳过,序号会错位)。
+        for (const pair of rest.duplicateRows ? rest.duplicateRows.rows : []) { pair.line = table.numbers[pair.line - 1]; pair.sameAsLine = table.numbers[pair.sameAsLine - 1]; }
+        return { ...rest, ...(table.unsaved ? { unsavedFormulas: table.unsaved, unsavedFormulasNote: 'These formula cells have no saved value in the file and count as empty here. Open and save the workbook in Excel first.' } : {}), format: 'xlsx', sheet: table.sheet, sheets: table.sheets, fileBytes: table.size,
+          ...(table.more ? { sampled: true, rowsNote: 'Only the first 50000 rows were read.' } : {}) };
+      }
       return dataProfile(p, args);
   } },
 };
@@ -3711,7 +3853,8 @@ const INTEGRATION_TOOL_HANDLERS = {
       const cfg = await readConfig();
       const selection = (await policySessionFor(ctx))?.mcpServers;
       const servers = safeMcpInventory(cfg).filter(s => !Array.isArray(selection) || selection.includes(s.id));
-      return { ok: true, servers, browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
+      const disabled = (Array.isArray(cfg.externalMcpServers) ? cfg.externalMcpServers : []).filter(s => s && s.enabled === false && (!Array.isArray(selection) || selection.includes(s.id))).map(s => ({ id: s.id, label: s.label || s.id }));
+      return { ok: true, servers, ...(disabled.length ? { disabled, disabledNote: '这些连接器已配置但停用;mcp_configure 的 set-enabled 可启用,upsert 同 id 会覆盖它。' } : {}), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
         note: 'env 仅返回键名，不返回可能含密钥的值。' };
   } },
   mcp_resource: { paths: null, guardNote: '只读受管 MCP 资源；仅宿主签发 resourceId/cursor，不接受任意 URI 或原值还原许可', handler: async (args, ctx) => nativeToolAvailableInContext('mcp_resource') ? ManagedMcp.resource(args, ctx) : ManagedMcp.rejected({ code: 'privacy.mcp_native_turn_required' }) },

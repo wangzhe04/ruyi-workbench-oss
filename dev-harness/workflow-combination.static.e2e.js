@@ -21,7 +21,7 @@ async function combined() {
   Object.assign(box, { require, AbortController, turnOutcomePending: new Map(), sessionLastExecutions: new Map(), sessionExecutionEvictionGeneration: 0, OVERLAY_ID: 'combined-vm',
     SessionExecutionHooks: {}, ThreadRelayHooks: { captureTurn: async args => { order.push('capture:' + args.owner.source); return f.relay.captureTurn(args); } },
     SchedulerHooks: { sessionTurnAdmission: async head => { order.push('schedule-admission:' + box.turnSettlers.get(head.id)?.source); return admission(head); } },
-    sessionEngineRouteScopeOverrides: new Map(), agentWakeChain: new Map(), agentWakeSuppressed: new Set(), activeDriverRuns: new Map(), driverAutoSessions: new Set(),
+    sessionEngineRouteScopeOverrides: new Map(), agentWakeChain: new Map(), commandWakeChain: new Map(), agentWakeSuppressed: new Set(), activeDriverRuns: new Map(), driverAutoSessions: new Set(),
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(['scheduler', 'agent_wake', 'thread_relay']), STEWARD_SESSION_ID: 'steward',
     configForSessionEngineRoute: config => config, inferSessionEngineRoute: () => ({ engine: 'openai', providerId: 'inert' }),
     sessionEngineRouteFromConfig: () => null, rememberLastUsedEngineRoute() {}, activeOpenAiProvider: () => ({ id: 'inert' }), sessionMessagesStamp: () => 'inert-transport-stamp',

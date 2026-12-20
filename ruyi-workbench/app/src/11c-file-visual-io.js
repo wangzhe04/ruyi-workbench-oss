@@ -75,7 +75,7 @@ const FileVisualIo = (() => {
       content: `Image ${paths.basename(p)} (${buf.length} bytes, sha256 ${sha256}). Pixels are attached for vision models; no text/OCR was extracted.`,
       ...(args.includeImages === false ? {} : { images: [{ name: paths.basename(p), mimeType: media, data: buf.toString('base64') }] }) };
   }
-  async function document(p, args, helperPath, signal) {
+  async function document(p, args, helperPath, signal, extra = {}) {
     const st = await io.stat(p);
     if (!st.isFile()) throw Object.assign(new Error('not a regular file'), { code: 'EISDIR' });
     if (st.size > MAX_FILE_BYTES) return { ok: false, code: 'file_too_large', error: 'Document exceeds 50MB; split it before reading.', path: p };
@@ -93,7 +93,7 @@ const FileVisualIo = (() => {
     for (const [exe, pre] of candidates) {
       const res = await new Promise(resolve => {
         // Leave package-pinned Python bytecode untouched after ordinary reads.
-        cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify(options(args))],
+        cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, p, JSON.stringify({ ...options(args), ...extra })],
           { windowsHide: true, timeout: 30000, maxBuffer: 16 * 1024 * 1024, ...(signal ? { signal } : {}) },
           (err, stdout) => resolve({ err, stdout }));
       });
@@ -106,6 +106,68 @@ const FileVisualIo = (() => {
     return { ok: false, code: 'reader_unavailable', error: 'Native document reading needs Python', path: p,
       hint: 'Use the bundled Python runtime or install Python. PDF requires pdfplumber; image conversion requires Pillow. No computer use/MCP connection is needed.' };
   }
+  // 一批文档的正文(file_search 用):一个 Python 进程依次读,读完一份交一份,到时限就停。
+  // 正文按「路径 + 大小 + 修改时间」缓存(总量 32 MB 字符),同一批文件换个词再搜不必重读。
+  const textCache = new Map();
+  let textCacheChars = 0;
+  function rememberText(key, value) {
+    const before = textCache.get(key);
+    // 两次搜索同时在读同一份长 PDF:读得更远的那份留下。
+    if (before && (!before.nextPage || (value.nextPage || 0) < before.nextPage) && value.nextPage) return;
+    if (before) { textCache.delete(key); textCacheChars -= (before.text || '').length; }
+    textCache.set(key, value); textCacheChars += (value.text || '').length;
+    for (const [old, item] of textCache) {
+      // 最新的一份总留着:否则一份特别长的文档每次都把自己的进度清掉,永远读不完。
+      if (textCacheChars <= 32 * 1024 * 1024 || textCache.size === 1) break;
+      textCache.delete(old); textCacheChars -= (item.text || '').length;
+    }
+  }
+  async function documentTexts(files, helperPath, signal, seconds) {
+    const found = new Map(), keys = new Map(), ask = [], begun = new Map();
+    for (const file of files) {
+      const st = await io.stat(file).catch(() => null);
+      if (!st || !st.isFile()) continue;
+      const key = file + '\0' + st.size + '\0' + st.mtimeMs;
+      const hit = textCache.get(key);
+      if (hit) { textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
+      if (hit && hit.nextPage) begun.set(file, hit);   // 上次时间到了只读了前一部分:接着往后读
+      if (hit && !hit.nextPage) continue;
+      keys.set(file, key); ask.push({ file, size: st.size });
+    }
+    ask.sort((a, b) => a.size - b.size);   // 小的先读:时限内能搜到的份数最多
+    if (!ask.length) return found;
+    const candidates = [];
+    if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
+    candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
+    for (const [exe, pre] of candidates) {
+      const out = await new Promise(resolve => {
+        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds })],
+          { windowsHide: true, timeout: (seconds + 5) * 1000, maxBuffer: 64 * 1024 * 1024, ...(signal ? { signal } : {}) },
+          (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), stdout: String(stdout || '') }));
+        child.stdin.on('error', () => {});
+        child.stdin.end(JSON.stringify(ask.map(item => [item.file, begun.has(item.file) ? begun.get(item.file).nextPage : 1])));
+      });
+      if (out.missing) continue;
+      for (const line of out.stdout.split('\n')) {
+        let row; try { row = JSON.parse(line); } catch { continue; }   // 到时被停下时最后一行可能是半截
+        if (!row || !keys.has(row.path)) continue;
+        const before = begun.get(row.path);
+        if (before && typeof row.text === 'string') row.text = before.text + '\n\n' + row.text;
+        if (before && typeof row.text !== 'string') continue;
+        found.set(row.path, row);
+        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable') rememberText(keys.get(row.path), row);
+      }
+      return found;
+    }
+    for (const item of ask) found.set(item.file, { code: 'reader_unavailable' });
+    return found;
+  }
+  // 工作簿里的一张表(data_profile 用):对齐的行列,日期已还原。
+  async function sheetRows(p, sheet, limit, helperPath, signal) {
+    const read = await document(p, {}, helperPath, signal, { table: limit, ...(sheet ? { sheet: String(sheet) } : {}) });
+    return read;
+  }
+  const isDocumentPath = p => DOCUMENT_EXT.test(String(p || ''));
   const documentRefusals = new Set(['document_encrypted', 'document_stub', 'document_hidden_content', 'document_projection_limit',
     'document_visual_required', 'document_render_unavailable', 'document_page_range', 'document_invalid', 'reader_unavailable']);
   async function protectedDocument(p, args, _helperPath, signal, bytes, mediaPolicy) {
@@ -194,5 +256,5 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, image, document, protectedDocument, linkedImages });
+  return Object.freeze({ kind, image, document, documentTexts, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();

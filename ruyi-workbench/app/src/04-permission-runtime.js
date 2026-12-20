@@ -457,6 +457,13 @@ SessionExecutionHooks.assertDispatch = (owner, fence, submitted = false) => {
   fence.assert();
   if (submitted) { owner.dispatchAccepted = true; owner.prepareDispatch = null; }
 };
+// 同一个文件夹里此刻还有几个别的聊天在跑。回合开始时告诉模型:不是它做的改动可能是它们做的(实测里有一条把别人的改动当成自己写错而还原掉)。
+function otherTurnsInFolder(sessionId, folder, owner) {
+  const key = samePathKey(folder);
+  if (owner) owner.folder = key;
+  return [...turnSettlers].filter(([id, other]) => id !== sessionId
+    && (other?.folder || samePathKey(activeChildren.get(id)?.session?.cwd || '')) === key).length;
+}
 // A logical driver owns all of its queued/child turns. Never infer ownership from the current child.
 // Bounded evidence for completed-then-undo. A newer admitted driver replaces the old identity.
 const sessionLastExecutions = new Map();
@@ -1240,6 +1247,7 @@ const ManagedMcp = (() => {
       'privacy.mcp_resource_limit': '资源超出本次读取预算；请缩小范围或读取下一页。 / Resource budget exceeded; narrow the selection or read the next page.',
       'privacy.mcp_resource_unsupported': '该连接器未声明资源能力；请检查其工具或连接配置。 / This connector does not advertise resources; check its tools or connection settings.',
       'privacy.mcp_resource_invalid': '资源请求或响应格式不受支持；请重新列出资源。 / Unsupported resource request or response; list resources again.',
+      'privacy.mcp_resource_unknown': '本聊天里没有这个 id 的连接器；用 mcp_list 查看可用的 id。 / No connector with this id in this chat; see mcp_list.',
       'privacy.mcp_resource_unavailable': '连接器暂不可用；检查连接后重试。 / Connector unavailable; check the connection and retry.',
     };
     const error = new Error(hints[code] || '连接、策略或资源已变化；请重新列出资源后重试。 / Connection, policy or resource changed; list resources again and retry.');
@@ -1284,11 +1292,8 @@ const ManagedMcp = (() => {
     const state = active();
     if (!state) return { params, options };
     assertState(state);
-    const generation = configReadGeneration;
-    const config = await readConfig();
-    assertState(state);
-    if (generation !== configReadGeneration) fail('privacy.mcp_recipient_changed');
-    const entry = resolveExternalMcpServers(config).find(item => item.id === client.id);
+    const { generation: started, entry } = await recipient(client, state);
+    let generation = started;
     if (!entry || mcpClients.get(client.id) !== client || client.dead) fail('privacy.mcp_recipient_changed');
     const fingerprint = mcpEntryFingerprint(entry), clientGeneration = mcpClientGen.get(client.id) || 0;
     let states = statesByClient.get(client); if (!states) statesByClient.set(client, states = new Set());
@@ -1303,8 +1308,28 @@ const ManagedMcp = (() => {
         || (mcpClientGen.get(client.id) || 0) !== clientGeneration || mcpClientFingerprints.get(client.id) !== fingerprint) fail('privacy.mcp_recipient_changed');
       if (snapshot !== hash(params)) fail('privacy.mcp_arguments_changed');
     };
-    assert();
-    return { params, options: { ...options, managedAssert: assert, managedSent: () => { sent = true; } }, get sent() { return sent; }, identity: { client, fingerprint, clientGeneration, generation }, assert };
+    // Any setting change bumps the one global generation, also the last used model that another session's turn
+    // records. A result is withheld for a changed recipient, not for that. So read the recipient again here.
+    const settle = async () => {
+      if (generation !== configReadGeneration) {
+        const now = await recipient(client, state);
+        if (!now.entry || mcpEntryFingerprint(now.entry) !== fingerprint) fail('privacy.mcp_recipient_changed');
+        identity.generation = generation = now.generation;
+      }
+      assert();
+    };
+    const identity = { client, fingerprint, clientGeneration, generation };
+    await settle();
+    return { params, options: { ...options, managedAssert: assert, managedSent: () => { sent = true; } }, get sent() { return sent; }, identity, assert, settle };
+  }
+  // The configured entry of this client, read from one settled configuration.
+  async function recipient(client, state) {
+    for (let tries = 0; tries < 8; tries++) {
+      const generation = configReadGeneration, config = await readConfig();
+      assertState(state);
+      if (generation === configReadGeneration) return { generation, entry: resolveExternalMcpServers(config).find(item => item.id === client.id) };
+    }
+    fail('privacy.mcp_recipient_changed');
   }
   function assertIdentity(identity, state) {
     assertState(state);
@@ -1395,7 +1420,8 @@ const ManagedMcp = (() => {
     if (!args || typeof args.serverId !== 'string' || !['list', 'templates', 'read'].includes(args.operation)) fail('privacy.mcp_resource_invalid');
     const guard = PrivacyGateway.disclosurePolicyGuard();
     const config = await readConfig(); guard();
-    if (Array.isArray(ctx?.session?.mcpServers) && !ctx.session.mcpServers.includes(args.serverId)) fail('privacy.mcp_resource_unavailable');
+    if (Array.isArray(ctx?.session?.mcpServers) && !ctx.session.mcpServers.includes(args.serverId)
+      || !resolveExternalMcpServers(config).some(entry => entry.id === args.serverId)) fail('privacy.mcp_resource_unknown');
     const client = await getBridgedClient(args.serverId, config); guard(); assertState(state);
     if (!client) fail('privacy.mcp_resource_unavailable');
     if (!client.capabilities?.resources) fail('privacy.mcp_resource_unsupported');
@@ -1412,7 +1438,7 @@ const ManagedMcp = (() => {
     let result;
     try {
       result = await client._rpc(method, prepared.params, 10000, prepared.options);
-      prepared.assert(); assertSelected();
+      await prepared.settle(); assertSelected();
     } catch (error) { if (prepared.sent) return unavailable(error); throw error; }
     if (Buffer.byteLength(JSON.stringify(result)) > MAX.resultBytes) fail('privacy.mcp_resource_limit');
     if (operation === 'read') {
@@ -1427,13 +1453,13 @@ const ManagedMcp = (() => {
           sub = await prepare(client, 'resources/subscribe', { uri: source.uri }, ctx?.signal ? { signal: ctx.signal } : {});
           const subDispatchAssert = sub.options.managedAssert;
           sub.options.managedAssert = () => { subDispatchAssert(); assertSelected(); };
-          await client._rpc('resources/subscribe', sub.params, 10000, sub.options); sub.assert(); assertSelected();
+          await client._rpc('resources/subscribe', sub.params, 10000, sub.options); await sub.settle(); assertSelected();
         } catch (error) {
           set.delete(subscription);
           // Sent/unknown-outcome subscriptions still require exact-old-connection cleanup.
           if (!sub?.sent) state.subscriptions.delete(subscription);
           if (String(error.code || error.message).startsWith('privacy.')) { if (sub?.sent) return unavailable(error); throw error; }
-          try { prepared.assert(); assertSelected(); } catch (guardError) { if (sub?.sent) return unavailable(guardError); throw guardError; } // An unsupported optional subscription does not break an otherwise valid read.
+          try { await prepared.settle(); assertSelected(); } catch (guardError) { if (sub?.sent) return unavailable(guardError); throw guardError; } // An unsupported optional subscription does not break an otherwise valid read.
         }
       }
       return { ok: true, serverId: args.serverId, resourceId: args.resourceId, contents, subscriptionLifetime: 'current_turn_only' };
@@ -1454,6 +1480,7 @@ const ManagedMcp = (() => {
 })();
 
 
+const MCP_RETIRE_LIMIT_MS = 600000;
 class McpStdioClient {
   constructor({ id, command, args, cwd, env, startupTimeoutMs, toolTimeoutMs, enabledTools, disabledTools }) {
     this.id = id;
@@ -1476,6 +1503,9 @@ class McpStdioClient {
     this._lineMax = MCP_STDIO_LINE_MAX_CHARS;
     this._nextId = 1;
     this._pending = new Map();   // rpc id -> { resolve, timer }
+    this._abandoned = new Set(); // 已停止/超时、对端还没答复的 tools/call;没有别的调用在等时就杀进程树
+    this._calls = 0;             // 进行中的 callTool,含收到答复后的复核
+    this._heardAt = 0;           // 最近一次收到对端完整一行的时刻
     this._stderr = '';
   }
 
@@ -1485,13 +1515,13 @@ class McpStdioClient {
       const prepared = await ManagedMcp.prepare(this, method, params, options);
       let result, rpcError;
       try { result = await this._rpc(method, prepared.params, timeoutMs, prepared.options); } catch (error) { rpcError = error; }
-      try { prepared.assert(); }
+      try { await prepared.settle(); }
       catch (error) {
         // A sent stdio call still needs its existing transport-cancel cleanup
         // when the postflight privacy guard withholds the result. Keep that
         // original privacy error primary; cleanup never authorizes a replay.
         if (prepared.sent && (rpcError?.mcpAborted === true || rpcError?.mcpTimeout === true)) {
-          try { this.kill(); }
+          try { Promise.resolve(this.retire(rpcError)).catch(() => {}); }
           catch (cleanupError) { try { Object.defineProperty(error, 'mcpCleanupError', { value: cleanupError }); } catch { /* Preserve the primary guard failure. */ } }
         }
         error.mcpOperationMayHaveExecuted = prepared.sent;
@@ -1504,8 +1534,10 @@ class McpStdioClient {
       if (this.dead || !this.child || !this.child.stdin || !this.child.stdin.writable) {
         return reject(new Error('mcp client not running'));
       }
-      const id = this._nextId++;
+      const id = this._nextId++, sentAt = Date.now();
       const signal = options && options.signal;
+      let written = false;
+      const abandon = error => { if (written && method === 'tools/call') this._abandoned.add(id); return Object.assign(error, { mcpId: id, mcpSentAt: sentAt }); };
       let abortHandler = null;
       const cleanup = () => {
         clearTimeout(timer);
@@ -1517,14 +1549,14 @@ class McpStdioClient {
         // 可收手);真正的兜底是 callTool catch 里的 kill 进程树(ACC 侧不响应取消也不留僵尸执行)。
         if (method === 'tools/call') { try { this._notify('notifications/cancelled', { requestId: id, reason: 'timeout' }); } catch { /* best-effort */ } }
         cleanup();
-        reject(mcpBridgeError(`mcp ${method} timed out`, 'timeout'));
+        reject(abandon(mcpBridgeError(`mcp ${method} timed out`, 'timeout')));
       }, Math.max(1000, timeoutMs));
       abortHandler = () => {
         if (!this._pending.has(id)) return;
         this._pending.delete(id);
         if (method === 'tools/call') { try { this._notify('notifications/cancelled', { requestId: id, reason: 'user_steer' }); } catch { /* best-effort */ } }
         cleanup();
-        reject(mcpBridgeError(`mcp ${method} aborted by user steer`, 'abort'));
+        reject(abandon(mcpBridgeError(`mcp ${method} aborted by user steer`, 'abort')));
       };
       this._pending.set(id, { resolve, reject, timer, cleanup });
       if (signal) {
@@ -1535,6 +1567,7 @@ class McpStdioClient {
         const bytes = JSON.stringify({ jsonrpc: '2.0', id, method, params: params || {} }) + '\n';
         if (options.managedAssert) options.managedAssert();
         this.child.stdin.write(bytes, 'utf8');
+        written = true;
         if (options.managedSent) options.managedSent();
       } catch (e) {
         cleanup(); this._pending.delete(id); reject(e);
@@ -1551,18 +1584,54 @@ class McpStdioClient {
     if (!line) return;
     const msg = safeJsonParse(line);
     if (!msg) return;
+    this._heardAt = Date.now();
     if (msg.id == null) { if (msg.method) ManagedMcp.notify(this, msg.method, msg.params); return; }
     if (msg.method != null) {                     // 对端发起的请求(ping 等),不是给我们的响应
       if (this.dead || !this.child || !this.child.stdin || !this.child.stdin.writable) return;
       try { this.child.stdin.write(JSON.stringify(mcpServerRequestReply(msg)) + '\n', 'utf8'); } catch { /* ignore */ }
       return;
     }
+    if (this._abandoned.delete(msg.id) && !this._abandoned.size) this._retireWhenIdle();   // 被停掉的那次答复了:不必再收场
     const p = this._pending.get(msg.id);
     if (!p) return;
     if (p.cleanup) p.cleanup(); else clearTimeout(p.timer);
     this._pending.delete(msg.id);
     if (msg.error) p.reject(new Error(msg.error.message || 'mcp error'));
     else p.resolve(msg.result);
+    // callTool 自己收尾;这里只管没有工具调用、只剩读资源一类请求的情形,留一秒给它复核。
+    if (this._retiring && !this._calls) { const timer = setTimeout(() => this._retireWhenIdle(), 1000); timer.unref?.(); }
+  }
+  // 一个进程供所有会话共用。某个会话停止或超时,不能把别的会话正在等的调用一起杀掉:
+  //   · 没有别的调用在等 → 立即杀进程树(防僵尸执行,原有行为);
+  //   · 有 → 取消通知已发,等别的调用都答复后再杀;对端先答复了被取消的那次,就不必杀;
+  //     等过 10 分钟就不再接新的调用(新调用得到「稍后再试」),已经在跑的照常做完再杀:别的会话一个接一个不停地调用时,
+  //     被停掉的那次也不能一直跑下去;
+  //   · 超时、这段时间对端一行都没回、它前面又没有更早的调用 → 可能整个卡死了:发一个 ping,3 秒没有任何回音就杀。
+  //     前面还有更早的调用时不问:一次只做一件事的服务器可能正忙着那一件。
+  // 返回 true(或解析为 true 的 Promise)表示进程已结束。
+  retire(error) {
+    if (this._calls <= 1 && !this._pending.size) { this.kill(); return true; }
+    this._retiring = true;
+    if (!this._retireLimit) {
+      this._retireLimit = setTimeout(() => { this._retireLimit = null; this._closing = this._abandoned.size > 0; this._retireWhenIdle(); }, MCP_RETIRE_LIMIT_MS);
+      this._retireLimit.unref?.();
+    }
+    const suspect = error?.mcpTimeout === true && this._heardAt < error.mcpSentAt && ![...this._pending.keys()].some(id => id < error.mcpId);
+    return suspect ? this._endIfSilent() : false;
+  }
+  async _endIfSilent(waitMs = 3000) {
+    const asked = Date.now();
+    try { this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: this._nextId++, method: 'ping' }) + '\n', 'utf8'); } catch { /* a closed pipe stays silent */ }
+    while (!this.dead && this._heardAt < asked && Date.now() - asked < waitMs) await new Promise(resolve => setTimeout(resolve, 50));
+    if (this._heardAt >= asked) return false;
+    if (!this.dead) this.kill();
+    return true;
+  }
+  _retireWhenIdle() {
+    if (!this._retiring) return;
+    if (!this._abandoned.size) { this._retiring = this._closing = false; clearTimeout(this._retireLimit); this._retireLimit = null; return; }
+    if (this._calls || this._pending.size || this.dead) return;
+    try { this.kill(); } catch { /* already dead */ }
   }
   _failAllPending(err) {
     for (const [, p] of this._pending) { if (p.cleanup) p.cleanup(); else clearTimeout(p.timer); try { p.reject(err); } catch { /* settled */ } }
@@ -1670,8 +1739,10 @@ class McpStdioClient {
   async callTool(name, args, timeoutMs, options = {}) {
     // 条目 disabledTools/enabledTools 在调用时再挡一道(目录里已经滤掉;这里防裸名容错路由或旧目录缓存绕过)。
     if (!mcpToolAllowed(this, name)) return { ok: false, error: `tool '${name}' is disabled for MCP server '${this.id}' (enabledTools/disabledTools)` };
+    if (this._closing) return { ok: false, code: 'mcp_restarting', retryable: true, error: '这个工具进程里有一次已停止的操作迟迟不结束,正等其余调用做完后重启。这次没有执行,请先做别的,过一会儿再试。' };
     // 超时:调用方显式给的优先,其次条目的 toolTimeoutMs,最后按工具名的内置表。
     const limit = Math.max(1000, Number(timeoutMs) || Number(this.toolTimeoutMs) || bridgedToolCallTimeoutMs(name, args));
+    this._calls++;
     try {
       const res = await this._rpc('tools/call', { name, arguments: args || {} }, limit, options);
       return normalizeMcpToolResult(res);
@@ -1683,16 +1754,23 @@ class McpStdioClient {
       if (e && e.mcpTimeout) {
         // 47b:超时即杀桥进程树 —— 旧行为是桥先超时、ACC 继续僵尸执行(用户"纠偏"后旧命令仍在后台写文件,
         // 比不能打断更危险)。cancelled 通知已在 _rpc 超时点发出;此处保证无论对端是否协作取消都不留活口。
-        try { this.kill(); } catch { /* already dead */ }
-        return { ok: false, error: `tool timed out after ${Math.round(limit / 1000)}s; 桥接进程树已终止(防僵尸执行),下次调用将自动重连` };
+        let ended = true;
+        try { ended = await this.retire(e); } catch { /* already dead */ }
+        return { ok: false, error: `tool timed out after ${Math.round(limit / 1000)}s; ` + (ended ? '桥接进程树已终止(防僵尸执行),下次调用将自动重连'
+          : '已通知它取消。该进程还有别的会话在用,等它们完成后再终止;这次操作可能仍在执行') };
       }
       if (e && e.mcpAborted) {
         // A cooperative notification is not enough for an arbitrary local MCP server: terminate the
         // process tree as the safety backstop so an interrupted write cannot continue as a zombie.
-        try { this.kill(); } catch { /* already dead */ }
-        return { ok: false, error: '工具已因用户插话中断；桥接进程树已终止，模型将立即处理新指令', steerInterrupted: true };
+        let ended = true;
+        try { ended = await this.retire(e); } catch { /* already dead */ }
+        return { ok: false, error: ended ? '工具已因用户插话中断；桥接进程树已终止，模型将立即处理新指令'
+          : '工具已因用户插话中断；已通知它取消。该进程还有别的会话在用，等它们完成后再终止，这次操作可能仍在执行', steerInterrupted: true };
       }
       return { ok: false, error: m };
+    } finally {
+      this._calls--;
+      this._retireWhenIdle();
     }
   }
 
@@ -1718,6 +1796,7 @@ class McpStdioClient {
 class McpHttpClient {
   constructor({ id, transport, url, headers, bearerTokenEnvVar, startupTimeoutMs, toolTimeoutMs, enabledTools, disabledTools }) {
     this.id = id;
+    this._calls = 0;   // 进行中的 callTool;某个会话停止时不重置别的会话正在用的连接
     this.transport = transport === 'sse' ? 'sse' : 'http';
     this.url = String(url || '');
     // 连接时展开密钥引用;未定义的变量保留原样(与 48c 导入器同语义)。
@@ -1907,7 +1986,7 @@ class McpHttpClient {
       const prepared = await ManagedMcp.prepare(this, method, params, options);
       let result, rpcError;
       try { result = await this._rpc(method, prepared.params, timeoutMs, prepared.options); } catch (error) { rpcError = error; }
-      try { prepared.assert(); } catch (error) { error.mcpOperationMayHaveExecuted = prepared.sent; throw error; }
+      try { await prepared.settle(); } catch (error) { error.mcpOperationMayHaveExecuted = prepared.sent; throw error; }
       if (rpcError) throw rpcError;
       return result;
     }
@@ -2043,6 +2122,7 @@ class McpHttpClient {
   async callTool(name, args, timeoutMs, options = {}) {
     if (!mcpToolAllowed(this, name)) return { ok: false, error: `tool '${name}' is disabled for MCP server '${this.id}' (enabledTools/disabledTools)` };
     const limit = Math.max(1000, Number(timeoutMs) || Number(this.toolTimeoutMs) || bridgedToolCallTimeoutMs(name, args));
+    this._calls++;
     try {
       const res = await this._rpc('tools/call', { name, arguments: args || {} }, limit, options);
       return normalizeMcpToolResult(res);
@@ -2051,16 +2131,20 @@ class McpHttpClient {
       if (String(e && e.code || '').startsWith('privacy.')) return ManagedMcp.rejected(e);
       const m = (e && e.message) ? e.message : String(e);
       if (e && e.mcpAborted) {
-        try { this.kill(); } catch { /* already dead */ }
-        return { ok: false, error: '工具已因用户插话中断；远程 MCP 连接已重置，模型将立即处理新指令', steerInterrupted: true };
+        const shared = this._calls > 1;
+        if (!shared) { try { this.kill(); } catch { /* already dead */ } }
+        return { ok: false, error: shared ? '工具已因用户插话中断；已通知远程服务取消，模型将立即处理新指令'
+          : '工具已因用户插话中断；远程 MCP 连接已重置，模型将立即处理新指令', steerInterrupted: true };
       }
       if (e && e.mcpTimeout) {
         // 远程无进程树可杀 —— 断连接 + 下次调用惰性重建(sse 流 / session 重新握手)。
-        try { this.kill(); } catch { /* already dead */ }
-        return { ok: false, error: `tool timed out after ${Math.round(limit / 1000)}s; 远程连接已重置,下次调用将自动重连` };
+        // streamable HTTP 的每次调用是独立请求,别的会话还在用时不断它;sse 共用一条流,超时多半是流坏了,照旧重置。
+        const shared = this.transport === 'http' && this._calls > 1;
+        if (!shared) { try { this.kill(); } catch { /* already dead */ } }
+        return { ok: false, error: `tool timed out after ${Math.round(limit / 1000)}s; ` + (shared ? '已通知远程服务取消' : '远程连接已重置,下次调用将自动重连') };
       }
       return { ok: false, error: m };
-    }
+    } finally { this._calls--; }
   }
 
   kill() {

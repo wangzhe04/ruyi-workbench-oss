@@ -37,6 +37,7 @@ function freshWs() {
   return ws;
 }
 const ctxFor = (ws, sessionId, turnSeq) => ({ sessionId, turnSeq, workingDir: ws, session: { cwd: ws }, config: {} });
+const askedWrite = (args, ws, turn) => srv.toolCall('file_write', args, { ...ctxFor(ws, 'sess_core_bigw', turn), effectivePermissionMode: 'default' });
 const indexOf = sid => {
   try { return JSON.parse(fs.readFileSync(path.join(dataRootDir, 'checkpoints', sid, 'index.json'), 'utf8')); } catch { return []; }
 };
@@ -395,12 +396,15 @@ describe('单文件工具优化批(files-core)', () => {
     fs.writeFileSync(f, Buffer.alloc(6 * 1024 * 1024, 'q'));
     const spy = spyHook('readFile', file => String(file) === f);
     let r;
-    try { r = await tc('file_write', { path: f, content: 'small now' }, ws, 'sess_core_bigw'); } finally { spy.restore(); }
+    const refused = await tc('file_write', { path: f, content: 'small now' }, ws, 'sess_core_bigw');
+    assert.equal(refused.code, 'overwrite_not_undoable');   // 不逐个询问的档位:撤不回的整份覆写先停住
+    assert.equal(fs.statSync(f).size, 6 * 1024 * 1024);
+    try { r = await askedWrite({ path: f, content: 'small now' }, ws, 1); } finally { spy.restore(); }
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal(spy.calls.length, 0);
     assert.ok(r.checkpointWarn);
     assert.equal(fs.readFileSync(f, 'utf8'), 'small now');
-    const again = await tc('file_write', { path: f, content: 'small now' }, ws, 'sess_core_bigw', 2);
+    const again = await askedWrite({ path: f, content: 'small now' }, ws, 2);
     assert.equal(again.op, 'skip');
     assert.equal(again.unchanged, true);
   });

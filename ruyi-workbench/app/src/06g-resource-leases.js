@@ -89,11 +89,37 @@ function agentResourcesConflict(a, b) {
   }
   return a.folded === b.folded; // file and office aliases for the same document conflict
 }
+// An agent may reserve one document for its whole task. Looking into the folder around it (list, search) needs no such
+// promise: every write takes a brief lease of its own as well, and that one the look still respects.
+function resourcesClash(request, held, heldForLife) {
+  return agentResourcesConflict(request, held) && !(heldForLife && request.glance && held.type !== 'workspace');
+}
+// In the queue a look gives way only to a task that another task keeps waiting. One that waits for brief calls alone goes
+// first: a stream of overlapping looks could otherwise hold it off for good.
+// Kept waiting by a task also means queued behind one that is.
+function waitsForTask(waiter) {
+  if (waiter.lifetime !== true) return false;
+  if (conflictsWithLifetimeLease(waiter.group, waiter.resources)) return true;
+  const kept = [];
+  for (const earlier of resourceWaiters) {
+    if (earlier === waiter) break;
+    if (earlier.lifetime === true && (conflictsWithLifetimeLease(earlier.group, earlier.resources) || behind(earlier, kept))) kept.push(earlier);
+  }
+  return behind(waiter, kept);
+}
+function behind(waiter, kept) {
+  return kept.some(earlier => waiter.resources.some(a => earlier.resources.some(b => agentResourcesConflict(a, b))));
+}
+function queuedClash(request, waiter) {
+  if (!waiter.resources.some(b => resourcesClash(request, b, false))) return false;
+  const parked = waitsForTask(waiter);
+  return waiter.resources.some(b => resourcesClash(request, b, parked));
+}
 function resourceBlockers(group, resources) {
   const blockers = [];
   for (const [token, lease] of resourceLeases) {
     if (lease.group === group) continue;
-    if (resources.some(a => lease.resources.some(b => agentResourcesConflict(a, b)))) blockers.push({ token, group: lease.group, resources: lease.resources.map(r => r.label) });
+    if (resources.some(a => lease.resources.some(b => resourcesClash(a, b, lease.lifetime)))) blockers.push({ token, group: lease.group, resources: lease.resources.map(r => r.label) });
   }
   return blockers;
 }
@@ -165,7 +191,7 @@ function waiterYieldsTo(earlier, later) {
 }
 function conflictsWithLifetimeLease(group, resources) {
   for (const [, lease] of resourceLeases) {
-    if (lease.group !== group && lease.lifetime && resources.some(a => lease.resources.some(b => agentResourcesConflict(a, b)))) return true;
+    if (lease.group !== group && lease.lifetime && resources.some(a => lease.resources.some(b => resourcesClash(a, b, true)))) return true;
   }
   return false;
 }
@@ -177,7 +203,7 @@ function drainResourceWaiters() {
     // 更早的等待者若正等着这个组释放(典型:节点 A 持有 workspace 租约、节点 B 在等它,A 的某次工具调用再要 A 自己
     // workspace 下的文件),排在它后面就是 A 等 B、B 等 A 的死局 —— wouldDeadlock 只给「持有者」建边,看不见排队边。
     const ahead = groupHoldsLease(waiter.group) ? [] : resourceWaiters.slice(0, i).filter(earlier => !waiterYieldsTo(earlier, waiter)
-      && waiter.resources.some(a => earlier.resources.some(b => agentResourcesConflict(a, b))));
+      && waiter.resources.some(a => queuedClash(a, earlier)));
     const held = resourceBlockers(waiter.group, waiter.resources).length > 0;
     if (ahead.length || held) {
       // Queued only behind members that lack a slot (a lifetime request keeps its place behind them): nobody
@@ -212,7 +238,7 @@ function wouldDeadlock(group, specs) {
   const addEdges = (from, resources) => {
     for (const [, lease] of resourceLeases) {
       if (lease.group === from) continue; // a group never waits on resources it already holds
-      if (resources.some(a => lease.resources.some(b => agentResourcesConflict(a, b)))) {
+      if (resources.some(a => lease.resources.some(b => resourcesClash(a, b, lease.lifetime)))) {
         if (!edges.has(from)) edges.set(from, new Set());
         edges.get(from).add(lease.group);
       }
@@ -241,7 +267,7 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
   const blockers = resourceBlockers(group, specs);
   // 握着租约的组不排队(理由见 groupHoldsLease / drainResourceWaiters):嵌套的工具级请求只会被真正的持有者挡住。
   const queuedAhead = groupHoldsLease(group) ? [] : resourceWaiters.filter(waiter => !waiterYieldsTo(waiter, { lifetime })
-    && specs.some(a => waiter.resources.some(b => agentResourcesConflict(a, b))));
+    && specs.some(a => queuedClash(a, waiter)));
   if (!blockers.length && !queuedAhead.length) {
     const token = makeId('lease'); resourceLeases.set(token, { group, resources: specs, acquiredAt: nowIso(), lifetime }); return token;
   }
@@ -251,7 +277,7 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
     const holder = blockers.length ? resourceLeases.get(blockers[0].token) : null;
     const ahead = queuedAhead[0];
     const resourcesInUse = holder?.resources || ahead?.resources || [];
-    const conflict = specs.filter(a => resourcesInUse.some(b => agentResourcesConflict(a,b)));
+    const conflict = specs.filter(a => holder ? resourcesInUse.some(b => resourcesClash(a, b, holder.lifetime)) : queuedClash(a, ahead));
     // No internal lease tokens, caller-controlled paths, session titles or tool inputs cross this boundary.
     const groupLabel = value => String(value || '').replace(/[^a-zA-Z0-9_:-]/g,'').slice(0,160);
     const busy = {
@@ -262,7 +288,7 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
       queueAhead:queuedAhead.length, queuedBy:ahead ? groupLabel(ahead.group) : null, retryAfterMs:1500,
       hint:'Work on an independent task first. Recheck the target before retrying. Do not repeatedly poll.',
     };
-    throw Object.assign(new Error(busy.error), { code:busy.code, resourceBusy:busy });
+    throw Object.assign(new Error(busy.error), { code:busy.code, resourceBusy:busy, brief:holder ? !holder.lifetime : !!ahead && !waitsForTask(ahead) });
   }
   // v1.x (B1 hardening): before parking a BLOCKED waiter, detect a real wait-for cycle. A cycle can NEVER be
   // drained (drainResourceWaiters would loop forever), so reject at once instead of waiting out the long
@@ -314,6 +340,17 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
     else if (slot || lifetime) drainResourceWaiters();
   });
 }
+// Most calls hold a file for milliseconds. Asking again for a moment costs less than handing the refusal to the model,
+// which answers it with a whole round of its own. Nothing is parked or queued meanwhile, so nobody waits behind this.
+const BRIEF_LEASE_WAIT_MS = 1200;
+const BRIEF_LEASE_POLL_MS = 40;
+async function acquireBriefLease(group, resources, signal, onWait, slot, yieldOnBusy) {
+  for (const until = Date.now() + BRIEF_LEASE_WAIT_MS;;) {
+    try { return await acquireResourceLease(group, resources, signal, onWait, undefined, slot, { yieldOnBusy }); }
+    catch (error) { if (error?.code !== 'resource_busy' || !error.brief || Date.now() >= until) throw error; }
+    await new Promise(resolve => setTimeout(resolve, BRIEF_LEASE_POLL_MS));
+  }
+}
 // A turn can have several parallel tool waits. Pair each wait with exactly one settlement.
 async function acquireToolResourceLease(group, resources, signal, onEvent, actor = {}, slot, modelCall = false) {
   let waitId;
@@ -322,10 +359,10 @@ async function acquireToolResourceLease(group, resources, signal, onEvent, actor
     catch { /* A disconnected observer must not retain or lose a lease. */ }
   };
   try {
-    const token = await acquireResourceLease(group, resources, signal, blockers => {
+    const token = await acquireBriefLease(group, resources, signal, blockers => {
       waitId = makeId('wait');
       emit('waiting', blockers);
-    }, undefined, slot, { yieldOnBusy: modelCall && process.env.WCW_TOOL_RESOURCE_POLICY !== 'wait' });
+    }, slot, modelCall && process.env.WCW_TOOL_RESOURCE_POLICY !== 'wait');
     if (waitId) emit('acquired');
     return token;
   } catch (error) {
@@ -687,6 +724,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   const add = (raw, mode) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(s); };
   const exactReadNames = new Set(['file_read', 'docs_search']);
   const treeReadNames = new Set(['file_list', 'file_search', 'glob', 'project_snapshot', 'git_status', 'git_diff', 'git_log', 'dependency_inventory', 'code_review_scan', 'frontend_audit', 'claude_md_audit', 'codebase_symbol_search']);
+  const glanceNames = new Set(['file_list', 'file_search', 'glob', 'project_snapshot', 'codebase_symbol_search']);
   const writeNames = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'media_generate', 'acceptance_report']);
   // Component capacity is checked at dispatch (also covers CLI and voice).
   // A queued GPU job must never reserve files or a node lifetime lease.
@@ -694,7 +732,10 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   if (name === 'motion_build') { add('file:' + input.path, 'read'); add('workspace:' + input.dest, 'write'); }
   if (name === 'motion_search') add('workspace:' + (input.path || 'motions'), 'read');
   if (exactReadNames.has(name)) add(`file:${input.path || input.root || input.cwd || cwd}`, 'read');
-  if (treeReadNames.has(name)) add(`workspace:${input.path || input.root || input.cwd || cwd}`, 'read');
+  if (treeReadNames.has(name)) {
+    add(`workspace:${input.path || input.root || input.cwd || cwd}`, 'read');
+    if (glanceNames.has(name) && specs.length) specs[specs.length - 1].glance = true;
+  }
   if (writeNames.has(name)) {
     for (const key of ['path', 'source', 'destination', 'dest', 'output', 'output_path']) if (input[key]) add(`file:${input[key]}`, 'write');
   }

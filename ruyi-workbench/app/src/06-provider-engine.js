@@ -2159,7 +2159,8 @@ function resultFingerprint(resultObj, toolName) {
   // A write receipt can carry no content. Include the entire destination even when
   // distinct files share a long path prefix or the same success message.
   if (resultObj.path && /^(?:file_write|file_edit|file_patch|apply_patch)$/.test(toolName)) {
-    return [toolName, resultObj.op, resultObj.path, resultObj.bytes].join('|');
+    // 逐段修改同一文件是进展,来回改同一处(A→B→A)不是:file_edit 认行号、不认大小,否则 A/B 两个大小轮流出现,永远不算重复。
+    return [toolName, resultObj.op, resultObj.path, resultObj.line ? 'L' + resultObj.line : resultObj.bytes].join('|');
   }
   let text = '';
   if (typeof resultObj.content === 'string') text = resultObj.content;

@@ -45,7 +45,9 @@ const readBody = async (cwd, id) => {
   const rp = await proposeMemoryRelationTool({ type: 'supports', from: id1, to: id2, scope: 'project', reason: '测试' }, ctx(PROJ, 1));
   ok(rp.ok && rp.pendingUserConfirmation === true && rp.proposal && rp.proposal.kind === 'relation_propose', 'relation_propose: 提议成功(kind=relation_propose)');
   const rpSameTurn = await proposeMemoryRelationTool({ type: 'supports', from: id1, to: id2, scope: 'project' }, ctx(PROJ, 1));
-  ok(rpSameTurn.ok && rpSameTurn.alreadyPending === true, 'relation_propose: 同回合先到者胜(alreadyPending)');
+  ok(rpSameTurn.ok && rpSameTurn.alreadyPending === true, 'relation_propose: 同回合重复同一条 → 已在等确认');
+  const rpOther = await proposeMemoryRelationTool({ type: 'contradicts', from: id1, to: id2, scope: 'project' }, ctx(PROJ, 1));
+  ok(rpOther.ok === false && rpOther.code === 'memory_card_pending' && rpOther.submitted === false, 'relation_propose: 同回合另一条 → 明说没有记录');
   const rpBadType = await proposeMemoryRelationTool({ type: 'blocks', from: id1, to: id2 }, ctx(PROJ, 2));
   ok(!rpBadType.ok && /关系类型|relation type/.test(rpBadType.error || ''), 'relation_propose: 非法 type 被拒');
   const rpGhost = await proposeMemoryRelationTool({ type: 'supports', from: id1, to: 'ghost-id' }, ctx(PROJ, 3));

@@ -1126,6 +1126,12 @@ async function privacyInspectLocalPathUncached(rawPath, signal) {
   }
   refuse();
 }
+// Windows 文件名不许有的字符。`a?b.txt` 修前报成「文件不存在」,`a.txt:b` 会写进看不见的备用数据流并留下一个空文件。
+function invalidFileName(target) {
+  if (process.platform !== 'win32') return '';
+  const rest = String(target || '').replace(/^\\\\[?.]\\/, '').replace(/^[A-Za-z]:/, '');
+  return rest.split(/[\\/]/).find(part => /[<>:"|?*\x00-\x1f]/.test(part)) || '';
+}
 async function guardFileToolPath(rawPath, ctx, opts) {
   const write = !!(opts && opts.write);
   const tool = (opts && opts.tool) || 'file';

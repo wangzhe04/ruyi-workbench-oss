@@ -132,8 +132,8 @@ try {
   const S5 = newSid();
   const b5 = await srv.proposeWorkbenchMemory({ items: [item(10), item(11)] }, ctx(S5, 3));
   const rel5 = await srv.proposeMemoryRelationTool({ type: 'supports', from: m1.memory.id, to: m2.memory.id, scope: 'project', reason: 'x' }, ctx(S5, 3));
-  ok(b5.ok && b5.batch && rel5.ok && rel5.alreadyPending === true && rel5.proposalId === b5.proposalId && rel5.proposal.kind === 'memory_batch',
-    'A5 批量先到 → 同回合 relation_propose 回 alreadyPending(同一个槽)');
+  ok(b5.ok && b5.batch && rel5.ok === false && rel5.code === 'memory_card_pending' && rel5.alreadyPending === true && rel5.submitted === false && rel5.proposalId === b5.proposalId,
+    'A5 批量先到 → 同回合 relation_propose 说明这次没有记录(同一个槽)');
   const S5b = newSid();
   const rel5b = await srv.proposeMemoryRelationTool({ type: 'supports', from: m1.memory.id, to: m2.memory.id, scope: 'project', reason: 'x' }, ctx(S5b, 3));
   const b5b = await srv.proposeWorkbenchMemory({ items: [item(12), item(13)] }, ctx(S5b, 3));
