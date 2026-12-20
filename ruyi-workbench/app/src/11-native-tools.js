@@ -1648,7 +1648,8 @@ function maybeGroup(results, group) {
 // 另挂 regexTimedOut 让调用方把「结果可能不全」说出来。文件读取也在 worker 里(同步读不再占主线程)。
 const REGEX_SCAN_MAX_MS = 10000;
 // 命中行最多回 500 字符。更长的行(压缩过的代码、单行 JSON)取【命中附近】的一段并给出列号 —— 修前一律取行首,
-// 命中在后面时回来的文本里根本没有要找的东西。两个引擎共用(worker 里用它的源码)。
+// 命中在后面时回来的文本里根本没有要找的东西。两个引擎共用。worker 里是同一份的抄本:Ruyi.exe 打包后取不到函数源码,
+// 不能把函数嵌进 worker 文本(嵌了 worker 起不来)。两份相同由 unit/file-search-worker.test.js 钉住。
 function searchLineWindow(line, at) {
   if (line.length <= 500) return { text: line };
   const start = Math.max(0, Math.min(at - 200, line.length - 500));
@@ -1661,7 +1662,11 @@ const REGEX_SCAN_WORKER_SRC = `
   // docs_search 的 autoDecode 与 file_search 的逐文件解码已合成同一个 decodeFile(BOM → 严格 UTF-8 → GB18030 → 宽松 UTF-8),
   // 两条路径都按它解;autoDecode 只留作入参兼容。
   const { files, pattern, flags, ctx, maxResults, wholeFile, wholeFileChars, onlyNonUtf8, privacySources } = workerData;
-  ${searchLineWindow}
+  function searchLineWindow(line, at) {
+    if (line.length <= 500) return { text: line };
+    const start = Math.max(0, Math.min(at - 200, line.length - 500));
+    return { text: line.slice(start, start + 500), column: at + 1, textTruncated: true };
+  }
   let re;
   try { re = new RegExp(pattern, flags); } catch (e) { parentPort.postMessage({ type: 'error', error: String((e && e.message) || e) }); return; }
   // 2026-10 走查(R2):按文件判编码再解码(与 file_read 同一口径:BOM > 严格 UTF-8 > GB18030),不再一律当 UTF-8 ——
@@ -1772,7 +1777,7 @@ async function regexScanFilesBounded(files, pattern, flags, opts = {}) {
       else if (m.type === 'error') finish({ error: String(m.error || 'regex error') });
     });
     worker.on('error', e => finish({ error: String((e && e.message) || e) }));
-    worker.on('exit', () => finish({}));
+    worker.on('exit', () => finish({ error: 'the search worker stopped early' }));   // 正常收尾先发 done;没发就退出 = 没搜完
   });
 }
 
@@ -1874,6 +1879,8 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   const wantMax = Math.max(1, Number(opts.maxResults || 200));
   const scan = await regexScanFilesBounded(scanFiles, pattern, flags, { ...opts, maxResults: wantMax + 1 });
   await privacyProjectSearch(scan, opts);
+  // 线程坏了不能当成「没有匹配」。
+  if (scan.error) throw new Error('搜索没有完成,不能当作没有匹配:' + scan.error);
   const moreMatches = scan.results.length > wantMax;
   if (moreMatches) scan.results.length = wantMax;
   const grouped = maybeGroup(scan.results, opts.group);
