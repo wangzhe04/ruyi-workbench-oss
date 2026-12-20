@@ -33383,10 +33383,12 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // npm / npx 这类命令其实是 .ps1 脚本(ExternalScript),失败时同样用 exit 报码 —— 一并算,否则测试没过也报成功。
   // robocopy 小于 8 是成功。判断不了(严格模式、语法特殊)就照旧当成功。
   // 前面空一行,免得接到以反引号续行结尾的脚本上;没加前导的脚本(param 块等)结构特殊,一个字不动。
-  // 最后一条语句的命令根本不存在(拼错、没安装)也是失败:退出码 1。
-  const NATIVE_EXIT = 'if(-not $?){if($Error.Count -and $Error[0].FullyQualifiedErrorId -eq "CommandNotFoundException"){exit 1};&{try{$e=$global:LASTEXITCODE;'
+  // 最后一条语句的命令根本不存在(拼错、没安装)也是失败:退出码 1。报错位置必须在这条语句里 —— 前面 try/catch 处理过的不算。
+  const NATIVE_EXIT = 'if(-not $?){&{try{$x=$Error[0];'
     + '$s=[Management.Automation.Language.Parser]::ParseFile($PSCommandPath,[ref]$null,[ref]$null).EndBlock.Statements;'
-    + 'if($e){foreach($c in $s[$s.Count-2].PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
+    + '$l=$s[$s.Count-2];if($l -isnot [Management.Automation.Language.TryStatementAst] -and $x.FullyQualifiedErrorId -eq "CommandNotFoundException"){'
+    + '$i=$x.InvocationInfo;$b=$l.Extent;if($i.ScriptLineNumber -gt $b.StartLineNumber -or ($i.ScriptLineNumber -eq $b.StartLineNumber -and $i.OffsetInLine -ge $b.StartColumnNumber)){exit 1}};'
+    + '$e=$global:LASTEXITCODE;if($e){foreach($c in $s[$s.Count-2].PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
     + 'if(-not $n){$n=[string](Get-Variable $c.CommandElements[0].VariablePath.UserPath -ValueOnly)};'
     + 'if((Get-Command $n -ErrorAction Stop).CommandType -match "Application|ExternalScript" -and -not($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8)){exit $e}}}}catch{}}}';
   const stopsEarly = command => /\|\s*select(?:-object)?\b[^|;{}'"#\r\n]*\s-(?:fi|fir|firs|first|index)\s/i.test(String(command || ''));
@@ -61281,9 +61283,10 @@ async function proposeMemoryRevision(args, ctx) {
 }
 
 async function prepareMemoryMaintenanceItem(input, cwd, session, config, registry) {
-  // 工具说明让模型把改动放进 changes;只读平铺的写法会把新名字悄悄丢掉。两种写法都认,平铺的优先。
+  // 工具说明让模型把改动放进 changes;只读平铺的写法会把新名字悄悄丢掉。两种写法都认,平铺的优先(空着的不算)。
   const { scope: changedScope, id: _id, op: _op, ...changes } = input?.changes && typeof input.changes === 'object' && !Array.isArray(input.changes) ? input.changes : {};
-  const args = { ...changes, ...(changedScope ? { newScope: changedScope } : {}), ...(input || {}) };
+  const args = { ...(input || {}) };
+  for (const [field, value] of Object.entries({ ...changes, ...(changedScope ? { newScope: changedScope } : {}) })) if (args[field] === undefined || args[field] === '') args[field] = value;
   const targetId = String(args && args.id || '').trim();
   if (!SKILL_ID_RE.test(targetId)) return { ok: false, error: 'invalid memory id' };
   // scope 没给时与 workbench_memory_read 同口径自动判定(修前一律当 project:只在 global 的记忆读得到、改却说「不存在」)。

@@ -1620,9 +1620,10 @@ async function proposeMemoryRevision(args, ctx) {
 }
 
 async function prepareMemoryMaintenanceItem(input, cwd, session, config, registry) {
-  // 工具说明让模型把改动放进 changes;只读平铺的写法会把新名字悄悄丢掉。两种写法都认,平铺的优先。
+  // 工具说明让模型把改动放进 changes;只读平铺的写法会把新名字悄悄丢掉。两种写法都认,平铺的优先(空着的不算)。
   const { scope: changedScope, id: _id, op: _op, ...changes } = input?.changes && typeof input.changes === 'object' && !Array.isArray(input.changes) ? input.changes : {};
-  const args = { ...changes, ...(changedScope ? { newScope: changedScope } : {}), ...(input || {}) };
+  const args = { ...(input || {}) };
+  for (const [field, value] of Object.entries({ ...changes, ...(changedScope ? { newScope: changedScope } : {}) })) if (args[field] === undefined || args[field] === '') args[field] = value;
   const targetId = String(args && args.id || '').trim();
   if (!SKILL_ID_RE.test(targetId)) return { ok: false, error: 'invalid memory id' };
   // scope 没给时与 workbench_memory_read 同口径自动判定(修前一律当 project:只在 global 的记忆读得到、改却说「不存在」)。

@@ -113,10 +113,12 @@ test('a command that does not exist is a failure, or a warning when more ran aft
   const run = command => f.call('powershell_run', { command });
   const last = await run('no-such-program.exe --version');
   assert.deepEqual([last.ok, last.code], [false, 1], JSON.stringify(last));
+  for (const bad of ['Write-Output a; no-such-program', '$x = no-such-program', 'Set-StrictMode -Version 3\nno-such-program | Select-Object -First 1']) assert.equal((await run(bad)).ok, false, bad);
   const middle = await run('no-such-program.exe\nWrite-Output done');
   assert.equal(middle.ok, true); assert.match(middle.warning, /命令不存在/); assert.match(middle.stdout, /done/);
   assert.match((await run('Get-Content .\\missing.txt')).warning, /有命令报错/);
-  for (const fine of ['Get-Content a.txt', 'cmd /c "echo note 1>&2"', 'Get-Command no-such-program -ErrorAction SilentlyContinue', 'try { no-such-program } catch { "handled" }']) {
+  for (const fine of ['Get-Content a.txt', 'cmd /c "echo note 1>&2"', 'Get-Command no-such-program -ErrorAction SilentlyContinue', 'try { no-such-program } catch { "handled" }',
+    'try { no-such-program } catch {}', 'try { no-such-program } catch {}; Get-Item .\\none -ErrorAction Ignore', 'try { no-such-program } catch {}\nGet-Item .\\none -ErrorAction Ignore', 'Set-StrictMode -Version 3\nGet-Content a.txt']) {
     const r = await run(fine);
     assert.deepEqual([r.ok, r.warning], [true, undefined], fine + ' ' + JSON.stringify(r));
   }
