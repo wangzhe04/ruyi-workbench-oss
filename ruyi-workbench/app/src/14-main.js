@@ -540,6 +540,11 @@ async function runWorkDataKeyRewrap() {
 async function main() {
   const argv = parseArgs(process.argv.slice(2));
   const command = argv._[0] || 'serve';
+  // 只问版本或用法时不能启动服务:那会打开(并升级)默认数据目录。
+  if (process.argv.length === 3 && /^(?:--?version|-v|--?help|-h|\/\?)$/i.test(process.argv[2])) {
+    console.log(/v/i.test(process.argv[2]) ? VERSION : `Ruyi ${VERSION}\nUsage: Ruyi.exe [serve --port <n> | doctor --human | --version]`);
+    return;
+  }
   if(['work-data-maintenance','work-data-successor'].includes(command)&&typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.connect)await DesktopLifetimeHooks.connect();
   // Detect the raw option before parseArgs can consume a following "doctor" as
   // its value or hide an =value spelling among ordinary doctor options.

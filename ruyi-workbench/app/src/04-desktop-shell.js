@@ -368,7 +368,8 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // npm / npx 这类命令其实是 .ps1 脚本(ExternalScript),失败时同样用 exit 报码 —— 一并算,否则测试没过也报成功。
   // robocopy 小于 8 是成功。判断不了(严格模式、语法特殊)就照旧当成功。
   // 前面空一行,免得接到以反引号续行结尾的脚本上;没加前导的脚本(param 块等)结构特殊,一个字不动。
-  const NATIVE_EXIT = 'if(-not $?){&{try{$e=$global:LASTEXITCODE;'
+  // 最后一条语句的命令根本不存在(拼错、没安装)也是失败:退出码 1。
+  const NATIVE_EXIT = 'if(-not $?){if($Error.Count -and $Error[0].FullyQualifiedErrorId -eq "CommandNotFoundException"){exit 1};&{try{$e=$global:LASTEXITCODE;'
     + '$s=[Management.Automation.Language.Parser]::ParseFile($PSCommandPath,[ref]$null,[ref]$null).EndBlock.Statements;'
     + 'if($e){foreach($c in $s[$s.Count-2].PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
     + 'if(-not $n){$n=[string](Get-Variable $c.CommandElements[0].VariablePath.UserPath -ValueOnly)};'
@@ -384,6 +385,11 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     if (result.ok && /FullyQualifiedErrorId\s*:\s*InvalidOperation,Microsoft\.PowerShell\.Commands\.ReadHostCommand|PowerShell (?:is in NonInteractive mode|处于非交互模式)/i.test((result.stderr || '').replace(/\r?\n\s*/g, ''))) {
       result.warning = '有命令在等人输入(如 Read-Host),这里没有人能回答,它没有拿到值';
       result.hint = '把值直接写进命令;真要一问一答,用 shell_start 运行程序,再用 shell_send 输入';
+    } else if (result.ok) {
+      // 出错的命令后面还有别的语句时,退出码照样是 0。把 PowerShell 自己报的错点出来;原生程序往 stderr 写字(NativeCommandError)不算。
+      const ids = [...(result.stderr || '').matchAll(/FullyQualifiedErrorId\s*:\s*([^\s,]+)/g)].map(m => m[1]).filter(id => id !== 'NativeCommandError' && id !== 'NativeCommandErrorMessage');
+      if (ids.includes('CommandNotFoundException')) result.warning = '有命令不存在(拼错或没有安装),没有执行;退出码 0 只说明后面的语句跑完了。见 stderr';
+      else if (ids.length) result.warning = '有命令报错;退出码 0 不代表都成功了。见 stderr';
     }
     return result;
   }

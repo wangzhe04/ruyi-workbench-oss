@@ -1017,6 +1017,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     subUsage.in += inTok; subUsage.out += outTok; subUsage.cachedIn += Math.min(inTok, cachedInputTokensFromUsage(u)); subUsage.calls += 1;
   };
   let resultText = '';
+  let outOfRounds = 0;           // 工具轮数用完时的上限;0 = 自己收的尾
   // v1.8: server-side tool items (web_search_call) echoed verbatim into the sub-turn's next request `input`
   // (mirrors the parent turn's serverToolItems; kept out of subHistory — they are not function_call_outputs).
   const subServerToolItems = [];
@@ -1086,7 +1087,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     useTools = false;
     subHistory.push({
       role: 'user',
-      content: '工具/迭代预算已经用尽。现在不要再调用任何工具，只根据上面已经获得的信息给出最终结论。若原任务要求 JSON Schema 或质量门输出，必须只输出符合要求的 JSON；字符串值内部的双引号必须转义为 \\"。',
+      content: '工具/迭代预算已经用尽。现在不要再调用任何工具，只根据上面已经获得的信息给出最终结论，并如实说明哪些还没有做完，没有做的不要写成已完成。若原任务要求 JSON Schema 或质量门输出，必须只输出符合要求的 JSON；字符串值内部的双引号必须转义为 \\"。',
     });
     try {
       const call = await callModel();
@@ -1632,8 +1633,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         try { onBudgetTripped({ reason: 'tool_iteration_budget', limit: budget, hardLimit: budgetPolicy.hardLimit, toolCalls: toolCallCount }); } catch { /* 记账绝不反噬子代理 */ }
       }
       subErr = `子代理已达迭代上限 ${budget} 轮`;
-      if (!resultText.trim() && toolCallCount > 0) await runFinalizerWithoutTools();
-      if (!resultText.trim()) subOk = false;
+      // 走到这里说明最后一轮还在调工具:已有的文字只是过程里的话(「我先看一下」),不是结论,不能拿它当成果交差。
+      outOfRounds = budget;
+      const spoken = resultText;
+      resultText = '';
+      if (!await runFinalizerWithoutTools()) { subOk = false; resultText = spoken; }
     }
   } catch (e) {
     subOk = false; subErr = (e && e.message) ? e.message : String(e);
@@ -1681,7 +1685,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   }
   // 越档被拒但东西已经交付:算成功,同时由程序说明哪个工具没执行过(模型自己可能忘了说)。要求 JSON 的回答不动。
   const refused = [...new Set([...pendingToolBlocks.values()].map(block => block.tool))].join('、');
-  const note = refused && !/^\s*(?:[[{]|```)/.test(finalText) ? `\n\n（工作台附注:${refused} 超出本代理的 toolTier,被拒绝,没有执行过。）` : '';
+  const notes = [refused && `${refused} 超出本代理的 toolTier,被拒绝,没有执行过。`, outOfRounds && `本代理用完了 ${outOfRounds} 轮工具调用才停下,任务可能没有做完;请核对成果,需要时调大 maxIters 重跑。`].filter(Boolean);
+  const note = notes.length && !/^\s*(?:[[{]|```)/.test(finalText) ? `\n\n（工作台附注:${notes.join(' ')}）` : '';
   return { ok: true, result: finalText + note, iters, toolCalls: toolCallCount };
 }
 

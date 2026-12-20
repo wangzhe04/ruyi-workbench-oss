@@ -5,7 +5,7 @@
   "summary": {
     "modules": 167,
     "providedSymbols": 5123,
-    "requiredSymbols": 4880,
+    "requiredSymbols": 4881,
     "edges": 1077,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -36612,6 +36612,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "VERSION",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "WorkDataMaintenanceHooks",
           "kinds": [
             "read"
@@ -52351,6 +52358,7 @@
         "MigrationHooks",
         "RUYI_EVENTS",
         "ThreadWorkspace",
+        "VERSION",
         "WorkDataMaintenanceHooks",
         "WorkDataMaintenanceRuntimeHooks",
         "WorkDataRootHooks",

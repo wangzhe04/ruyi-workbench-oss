@@ -108,6 +108,31 @@ test('a failing npm script is a failure', { skip: process.platform !== 'win32' &
   assert.equal((await f.call('powershell_run', { command: '.\\fail.ps1\nWrite-Output done' })).ok, true);   // 后面还有语句:照旧看最后一条
 });
 
+test('a command that does not exist is a failure, or a warning when more ran after it', { skip: process.platform !== 'win32' && '只在 Windows' }, async () => {
+  const f = folder({ 'a.txt': 'x' });
+  const run = command => f.call('powershell_run', { command });
+  const last = await run('no-such-program.exe --version');
+  assert.deepEqual([last.ok, last.code], [false, 1], JSON.stringify(last));
+  const middle = await run('no-such-program.exe\nWrite-Output done');
+  assert.equal(middle.ok, true); assert.match(middle.warning, /命令不存在/); assert.match(middle.stdout, /done/);
+  assert.match((await run('Get-Content .\\missing.txt')).warning, /有命令报错/);
+  for (const fine of ['Get-Content a.txt', 'cmd /c "echo note 1>&2"', 'Get-Command no-such-program -ErrorAction SilentlyContinue', 'try { no-such-program } catch { "handled" }']) {
+    const r = await run(fine);
+    assert.deepEqual([r.ok, r.warning], [true, undefined], fine + ' ' + JSON.stringify(r));
+  }
+});
+
+test('asking for the version or the usage starts nothing', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-version-')), data = path.join(home, 'data');
+  const app = path.resolve(__dirname, '../../ruyi-workbench/app/server.js');
+  for (const [flag, shape] of [['--version', /^\d+\.\d+\.\d+\S*\s*$/], ['-v', /^\d+\./], ['--help', /Usage/]]) {
+    const r = require('child_process').spawnSync(process.execPath, [app, flag], { encoding: 'utf8', timeout: 30000, env: { ...process.env, HOME: home, USERPROFILE: home, RUYI_HOME: data } });
+    assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, shape);
+  }
+  assert.equal(fs.existsSync(path.join(data, 'config.json')), false);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
 test('code_check reads a source longer than one page', async () => {
   const f = folder({ 'bad.js': 'const a = 1;\n'.replace('a', 'a0') + '// 行\n'.repeat(20000) + 'let = ;\n', 'good.js': '// 行\n'.repeat(20000) + 'const b = 1;\n', 'huge.js': '// x\n'.repeat(300000) });
   const bad = await f.call('code_check', { path: 'bad.js' }), good = await f.call('code_check', { path: 'good.js' });

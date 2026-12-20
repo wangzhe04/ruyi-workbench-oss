@@ -210,6 +210,11 @@ try {
   const hidden = await srv.proposeWorkbenchMemory({ items: [{ op:'delete', id:expired.memory.id, reason:'obsolete' }] }, await persistContext(hiddenCtx));
   ok(!hidden.ok, 'a disabled memory selection does not expose a deletion candidate');
   const renewContext = await persistContext(ctx(newSid(), 1));
+  // 工具说明让模型把改动放进 changes:新名字和说明必须跟着正文一起进卡片。
+  const nested = await srv.proposeWorkbenchMemory({ items:[{ op:'revise', id:expired.memory.id, scope:'project', reason:'renamed', changes:{ name:'New fixture name', description:'New fixture use', body:'New nested body', id:'other', op:'delete' } }] }, await persistContext(ctx(newSid(), 1)));
+  const nestedItem = nested.proposal?.items?.[0] || nested.proposal || {};
+  ok(nested.ok && nestedItem.kind === 'memory_revise' && nestedItem.targetId === expired.memory.id && nestedItem.name === 'New fixture name' && nestedItem.description === 'New fixture use' && nestedItem.body === 'New nested body',
+    'a revision written inside changes keeps its new name, description and body: ' + JSON.stringify(nested).slice(0, 400));
   const renewal = await srv.proposeWorkbenchMemory({ items:[{ op:'revise', id:expired.memory.id, scope:'project', body:'New verified content', expiresAt:'', reason:'The new source has no expiry' }] }, renewContext);
   ok(renewal.ok && renewal.proposal.items[0].dates.expiresAt === '', 'explicit expiry change appears on the review card');
   const renewed = await srv.applyMemoryRelationProposal(renewContext.sessionId, renewal.proposalId, PROJ, { accept:[0] });
