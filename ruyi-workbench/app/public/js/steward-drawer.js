@@ -7,7 +7,7 @@ import { appendRunFaults, appendResourceReadHealth, validProjectedRunHealth, val
 // 所以 net.js 这边要的不再是 authHeaders 而是 apiErrorInfo —— relay 的失败是 409 的结构化信封
 // （propose_required / steward.busy），直接 String() 会把整个 JSON 打进抽屉那行小字。
 import { apiErrorInfo } from './net.js';
-import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadIsBlank, threadShownTitle } from './thread-facts.js';
+import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
 import { describeTurnActivity } from './turn-activity.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
@@ -270,7 +270,7 @@ export function quickRepliesFor({ pending = null, lastAssistantText = '', state 
   }
   const say = key => ({ kind: 'say', text: label(key), label: label(key) });
   if (state === 'running' || state === 'dispatching') return [say('stewardShell.drawer.reply.holdOn')];
-  if (state === 'stopped' || state === 'done') {
+  if (state === 'stopped' || state === 'done' || state === 'review') {
     return [say('stewardShell.drawer.reply.continue'), say('stewardShell.drawer.reply.otherWay')];
   }
   return [say('stewardShell.drawer.reply.continue')];
@@ -399,7 +399,22 @@ export function stewardThreadStateOf(card) {
   if (!card || !missionState || typeof missionState.fromCard !== 'function') return '';
   const state = String(missionState.fromCard(card).state || '');
   // 走查 U2：用户自己开的空线程不是「交办中」—— 显示层单列一档 blank（「还没开始」），判据见 thread-facts。
-  return state === 'dispatching' && threadIsBlank(card) ? 'blank' : state;
+  if (state === 'dispatching' && threadIsBlank(card)) return 'blank';
+  // 3.1 走查：收工了、自己的验收账本还有没过的项 —— 显示层单列一档 review（「待验收」），判据见 thread-facts。
+  // 与 blank 同一种做法：五态判据一个字没动，只是同一个 done 在「验收没齐」时换一句人话，四面（左栏行、
+  // 右栏、对话流卡头经登记表、工作台线程头）读的都是这一个返回值。
+  return threadAwaitingReview(card, state) ? 'review' : state;
+}
+
+// 3.1 复审（交办的两步任务被叫停／某一步失败：药丸说「已停工」，左栏却归进「今天收工」）：这条线程停下了、
+// 活没干完 —— 五态 stopped，且五态证据说最近一次班组运行没跑成（mission-state.js runIncomplete 判的那一格）。
+// 协调回合本身 ok:true 收工，thread-facts 的 threadLastTurnFailed 看不出来；左栏「今天没做完」那一组要的就是它。
+// 只认 stopped：无账本线程跑过的运行没跑成时五态仍说 done（ledgerless_ran 只看回合），不把「已收工」排进「没做完」。
+export function stewardThreadRunUnfinished(card) {
+  const missionState = globalThis.MissionState;
+  if (!card || !missionState || typeof missionState.fromCard !== 'function') return false;
+  const derived = missionState.fromCard(card);
+  return derived.state === 'stopped' && Boolean(derived.sources && derived.sources.lastRunIncomplete === true);
 }
 
 // 121-K6b（34 号文 §7.2／§2.6，§13.11 登记的那笔债）：`stewardCostText` 与它印在元信息那一行的
@@ -430,6 +445,7 @@ export function createStewardDrawer({
   openSession = async () => {},
 } = {}) {
   let sessionId = '';
+  let pendingAskFocus = '';
   let session = null;             // GET /api/sessions/:id 的 session
   let sessionExecution;           // undefined = unknown, null = explicitly observed idle, object = execution owner.
   let sessionExecutionObservation;
@@ -454,6 +470,10 @@ export function createStewardDrawer({
   let openGate = () => true;
   let openClassicWindow = null;   // 117g/121-K5：统一的「在工作台打开」入口（切视角＋选中会话；返回带已退役）
   let openDelivery = null;
+  // 3.1 走查（「它最后说」把 `- 要点一` 原样印出来）：全仓唯一那条 markdown＋净化路径（chat-render-primitives.js 的
+  // renderMarkdownInto，经典壳与管家对话流拿的是同一份），由组合根迟绑定注入（构造那一行被 I3 逐字钉着）。
+  // 本文件因此仍然零 innerHTML；缺席时（Node 里 import、注入前那一帧）回落 textContent。
+  let renderMarkdownInto = null;
   // 33 号文 §4「抽屉 /api/missions 改经看板 rows」：那一批 200 行不再由本模块自己拉。行的那位主人
   // 是看板（etag／304／解析全在它的 loadMissions 一处），本模块只读它刚取回来的快照，并能在需要
   // 新鲜时请它刷一趟。与上面三条同一纪律：不动被静态锁逐字钉住的构造调用，新依赖一律走 setter。
@@ -707,9 +727,15 @@ export function createStewardDrawer({
     // W4b（走查④「信息层级重排」）：一条验收项都没有时【什么都不说】—— 左栏 K3 放宽口径之后大半是手工
     // 开的线程，每一条都印「没有验收项」就是一句没有信息量的话常驻在卡头下面（§2.3「只在有话可说时出现」，
     // 与左栏 missionFacts 同一条纪律）。判据仍只有 stewardAcceptanceText 那一份，这里只决定印不印。
-    const acceptance = (missionRow && missionRow.acceptance && typeof missionRow.acceptance === 'object') ? missionRow.acceptance : null;
+    // 3.1 走查：药丸说「待验收」时，这一格必须说得出「还差几项」—— 管家交办的线程没有事项容器（行上的
+    // acceptance 是容器那一份、恒 0/0），差的那几项记在线程自己的账本里（卡片 mission.milestonesTotal／done）。
+    // 只在 review 这一档换来源；其余各档一个字没变。
+    const ledger = (missionRow && missionRow.mission && typeof missionRow.mission === 'object') ? missionRow.mission : {};
+    const containerAcceptance = (missionRow && missionRow.acceptance && typeof missionRow.acceptance === 'object') ? missionRow.acceptance : null;
+    const fromLedger = !(Number(containerAcceptance && containerAcceptance.total) > 0) && threadStateOf(missionRow) === 'review';
+    const acceptance = fromLedger ? { total: Number(ledger.milestonesTotal) || 0, done: Number(ledger.done) || 0 } : containerAcceptance;
     const worthSaying = Number(acceptance && acceptance.total) > 0;
-    acceptanceNode.textContent = worthSaying ? stewardAcceptanceText(missionRow, t, ACCEPTANCE_KEYS) : '';
+    acceptanceNode.textContent = worthSaying ? stewardAcceptanceText(fromLedger ? { ...missionRow, acceptance } : missionRow, t, ACCEPTANCE_KEYS) : '';
     acceptanceNode.hidden = !worthSaying;
   }
 
@@ -979,7 +1005,7 @@ export function createStewardDrawer({
       if (head) head.textContent = t('stewardShell.drawer.liveSay');
       // 121-K6b（§2.6）：正在用的那个工具从引文尾巴搬到【当前动作行】（renderActing）——
       // 引文只放它说的话，一句话里不掺一句状态。
-      quote.textContent = liveTailSentences(tailText);
+      paintQuote(quote, liveTailSentences(tailText), { plain: true });
       return;
     }
     // §2.6 收工那一段说的是「它【最后】说」（与在跑那一段的「它正在说」成对）。
@@ -992,11 +1018,26 @@ export function createStewardDrawer({
     // 那段文本是被从中间切断的活文本，没有「开头就是结论」这个前提。
     const said = lastSaySentences(stewardLastDeliverable(session && session.messages));
     if (ask && ask.kind === 'soft' && said && ask.texts.some(text => said.indexOf(text) >= 0 || text.indexOf(said) >= 0)) {
-      quote.textContent = t('stewardShell.drawer.lastSayInAsk');
+      paintQuote(quote, t('stewardShell.drawer.lastSayInAsk'), { plain: true });
       return;
     }
     // 117k：还没读到就说「它还没说过话」是假话（多数时候它刚说过）。
-    quote.textContent = said || (loading ? t('stewardShell.drawer.loading') : t('stewardShell.drawer.lastSayEmpty'));
+    if (said) { paintQuote(quote, said); return; }
+    paintQuote(quote, loading ? t('stewardShell.drawer.loading') : t('stewardShell.drawer.lastSayEmpty'), { plain: true });
+  }
+
+  // 「它最后说」那一段是【模型写的交付原文】—— 与对话流交付卡同一条渲染口（注入的 renderMarkdownInto，
+  // 内部做 marked 解析＋白名单净化），不在这里拼 HTML。界面自己的句子（读取中／还没说过话／见上面的问题）
+  // 与活回合的尾窗（被从中间切断的半句，渲染成 markdown 只会抖）一律 textContent。`md` 类名复用经典壳那一族排版。
+  function paintQuote(node, text, { plain = false } = {}) {
+    const value = String(text == null ? '' : text);
+    node.classList.remove('md');
+    if (plain || typeof renderMarkdownInto !== 'function') { node.textContent = value; return node; }
+    try {
+      renderMarkdownInto(node, value, { conversation: true });
+      node.classList.add('md');
+    } catch { node.textContent = value; }   // 渲染器抛了也得把话说出来
+    return node;
   }
 
   // ── ④ 它在问你（117l D4）────────────────────────────────────────────────────
@@ -1154,7 +1195,7 @@ export function createStewardDrawer({
     if (!target || typeof target.focus !== 'function') return false;
     try { target.focus({ preventScroll: true }); } catch { return false; }
     keepShellUnscrolled();
-    return true;
+    return doc().activeElement === target;
   }
 
   // F3（32 号文 §2.2「现在这几件」）：右栏小行上的「就地回答」把光标交回抽屉自己的输入口。
@@ -1227,6 +1268,7 @@ export function createStewardDrawer({
     running: 'stewardShell.drawer.composerLabelLive',
     dispatching: 'stewardShell.drawer.composerLabelLive',
     done: 'stewardShell.drawer.composerLabelDone',
+    review: 'stewardShell.drawer.composerLabelDone',   // 3.1 走查：「待验收」是收工的一种说法（stewardThreadStateOf）
     stopped: 'stewardShell.drawer.composerLabelDone',
   });
   function renderStateSections() {
@@ -1443,6 +1485,8 @@ export function createStewardDrawer({
   // .steward-chip-key ＋ .steward-chip-value），样式层把值那半藏掉即可 —— 零 JS 分支、不动 valueFor、
   // 不碰看板与 2.0 顶栏那两面，判据仍然只有 chipsWorthPrinting 那一份。
   // 要回到「整行都不印」只需把下面这行换成 host.hidden = !worth（CSS 那条 [hidden] 守卫仍在）。
+  // 3.1 走查（右栏「权限 · 模型 · 引擎」三个词后面什么都没有，读着像坏了）：样式层不再藏值，只把它弱下去
+  // （steward-drawer.css 的 .is-default 那条）—— 本函数一个字没变，判据与 class 仍是这一处。
   function renderChips() {
     chips.setSession(session);
     const host = byId('stewardDrawerChips');
@@ -1457,6 +1501,13 @@ export function createStewardDrawer({
     renderMeta();
     renderTabs();
     renderAsk();
+    // A newer live refresh can supersede openThread's first read. Deliver
+    // focus when current data paints, only while the opener still owns it.
+    if (pendingAskFocus === sessionId && sessionId && drawerReadQuality.session.state === 'ok'
+      && drawerReadQuality.pending.state === 'ok') {
+      const active = doc().activeElement;
+      if ((active !== byId('stewardDrawerTitle') && active !== doc().body) || focusAsk()) pendingAskFocus = '';
+    }
     renderLastSay();
     renderQuickReplies();
     const sections = renderStateSections();
@@ -1910,6 +1961,7 @@ export function createStewardDrawer({
     const drawer = byId('stewardDrawer');
     const shell = byId('stewardShell');
     if (!drawer) return;
+    pendingAskFocus = '';
     const sameOpen = sessionId === id && !loading && Boolean(session);
     const keep = sameOpen ? captureFrame()
       : (lastFrame && lastFrame.sessionId === id && (Date.now() - lastFrame.at) < STEWARD_DRAWER_FRAME_KEEP_MS ? lastFrame : null);
@@ -1951,8 +2003,9 @@ export function createStewardDrawer({
     // 117l D4（用户第四轮走查①）：数据到齐、「读取中」闸落下的【那一帧】，如果「它在问你」真的
     // 在，焦点就落进那个回答框 —— 这才是「打开线程回答」按下去该发生的事（open_thread act →
     // steward:focus-thread → 抽屉）。闸落之前不抢焦点：那时候还不知道它到底有没有在问你。
+    pendingAskFocus = wantFocus ? id : '';
     try { await refreshOnce(); } finally {
-      if (sessionId === id && drawerReadGeneration === openGeneration) { loading = false; renderAll(); if (wantFocus) focusAsk(); }
+      if (sessionId === id && drawerReadGeneration === openGeneration) { loading = false; renderAll(); }
     }
   }
 
@@ -1968,6 +2021,7 @@ export function createStewardDrawer({
     // syncNow 一次、本模块的视角观察者一次），第二次手上已经没有线程了 —— 【不许】拿空值把刚记下的那一帧冲掉。
     { const frame = captureFrame(); if (frame) lastFrame = frame; }
     stashDrafts(sessionId);   // 走查 S-06：收摊时两个输入框的字按线程存起来，不留给下一条被打开的线程
+    pendingAskFocus = '';
     sessionId = '';
     polling.stop();
     // 117h：docked 那一份被关掉 = 用户「关掉」了「现在这一件」（Esc 与 × 也算），本机偏好由
@@ -2144,6 +2198,8 @@ export function createStewardDrawer({
     // 新依赖一律走 setter，不加构造参数）。
     setClassicWindow: handler => { openClassicWindow = typeof handler === 'function' ? handler : null; },
     setOpenDelivery: handler => { openDelivery = typeof handler === 'function' ? handler : null; },
+    // 3.1 走查：「它最后说」的 markdown 渲染器（同一条迟绑定纪律；注入后立刻按新渲染器重画那一段）。
+    setMarkdownRenderer: renderer => { renderMarkdownInto = typeof renderer === 'function' ? renderer : null; if (sessionId) renderLastSay(); },
     setOnClosed: handler => { onClosed = typeof handler === 'function' ? handler : () => {}; },
     // 2026-09-24：事件路的「此刻别开」门（右栏收起时）。同一条迟绑定纪律；判据住看板，这里只接。
     setOpenGate: handler => { openGate = typeof handler === 'function' ? handler : () => true; },

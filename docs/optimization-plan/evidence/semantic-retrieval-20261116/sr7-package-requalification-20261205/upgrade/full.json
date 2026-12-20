@@ -1,0 +1,195 @@
+{
+  "schema": 1,
+  "variant": "full",
+  "package": {
+    "filename": "Ruyi-full.zip",
+    "bytes": 1171367177,
+    "sha256": "65a10231fa809d1b6592fd711d88aa4002c1f08223241549982304923b44ec6b",
+    "fileTuplesSha256": "0dc922ff2f8f606cae94cd6d193927bee09325f1cfc0da6d306b8cb365caf37a"
+  },
+  "baselineZip": {
+    "source": "https://github.com/wangzhe04/ruyi-workbench-oss/releases/download/v3.0.1/Ruyi-v3.0.1-full.zip",
+    "bytes": 814817297,
+    "sha256": "b181ccd2b12f74a1948615ee8a0202629b182d5cfd4ad6dac53276c0a792a754",
+    "serverGitBlobAtV301": "52da07c2380e993e42ee00329a9e180135af83ea"
+  },
+  "migration": {
+    "completed": true,
+    "checkCount": 55,
+    "startedAt": "2026-12-05T11:17:54.372Z",
+    "finishedAt": "2026-12-05T11:18:44.772Z",
+    "code": 0,
+    "driverNode": "v24.14.0",
+    "baselineMembers": {
+      "Ruyi.exe": "714f1465657b226a46e71fd30e342aee65a2871d842ea82f777a4d31efbf387b",
+      "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "app/server.js": "384b54c8f38539a335dfa1b298df00e9119286ff0509a96ec1f024c9747d079c",
+      "package.json": "11a8627f73b0c99c02ceb8dff64f07ae3ecac0dac2e3e148fc12aa592d07bce5"
+    },
+    "candidateMembers": {
+      "Ruyi.exe": "6d68db79e1c91da8dd9fee8122d199edbaadf4f90013dde271a64da57bfc9c08",
+      "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "app/server.js": "5902ec96ddc6ecf4b47552366b4692cfcedd81f1dc2233b958c27ff6616ba264",
+      "package.json": "11a8627f73b0c99c02ceb8dff64f07ae3ecac0dac2e3e148fc12aa592d07bce5"
+    },
+    "sourceHarnessSha256": "9890ede2329fe886695834ef29441146739540749058d337371d2a5d3ae98d95",
+    "archivedMigrationProbeSha256": "8eaa5ccf1ba5a5f81022d2f3338da5f3f175ad120057d7cc492b909598342135",
+    "sameChecksAndOrderAsSR8IgnoringPid": true,
+    "previousCheckLogSha256": "c535c4aaa82dadf9f4f145bebaedb4f6b80f99caf24ca5239291d73a2accc5a3",
+    "affinityMask": "12",
+    "network": "loopback synthetic provider; invalid HTTP(S) proxy for non-loopback, HF_HUB_OFFLINE=1",
+    "backupFiles": 18,
+    "backupRelativePathsAndDigestsSha256": "9bfcbf63cad58e3aec4cf19dbe06b48233f230567e1c687423f46a9ad2f45171",
+    "baselineSnapshotSha256": "5cca2b0b1511ee94cab6eb478ba31fbd12e414de6b780158642a3858e6c08877",
+    "continuedSnapshotSha256": "5df50b43579d1bd9cf3a88378116e78a3e4cc4095817a08be03fe7f92689407d",
+    "passedChecks": [
+      "packaged exe starts in isolated home",
+      "real bootstrap authenticates isolated package",
+      "service data root and runtime PID belong to this child",
+      "actual service 44504 restricted to the verified two-logical-CPU mask",
+      "old-v301: real NDJSON turn finishes successfully",
+      "old-v301: synthetic final response is delivered",
+      "old-v301: real provider/tool loop writes artifact",
+      "old conversation has persisted provider history and usage evidence",
+      "synthetic configuration and unknown legacy field are actually present",
+      "old packaged executable reads old reference, writes real artifact and completes a conversation",
+      "cleanly stopped old app backed up every synthetic data file byte for byte",
+      "packaged exe starts in isolated home",
+      "real bootstrap authenticates isolated package",
+      "service data root and runtime PID belong to this child",
+      "actual service 13728 restricted to the verified two-logical-CPU mask",
+      "old conversation has persisted provider history and usage evidence",
+      "synthetic configuration and unknown legacy field are actually present",
+      "default-off upgrade retains the exact old storage semantics until explicit opt-in",
+      "candidate EXE startup 1 preserves exact conversation, usage, settings, credential, memory and artifact",
+      "candidate old conversation: real NDJSON turn finishes successfully",
+      "candidate old conversation: synthetic final response is delivered",
+      "old conversation has persisted provider history and usage evidence",
+      "synthetic configuration and unknown legacy field are actually present",
+      "default-off upgrade retains the exact old storage semantics until explicit opt-in",
+      "old thread continued through the new EXE with real tool result and usage",
+      "packaged exe starts in isolated home",
+      "real bootstrap authenticates isolated package",
+      "service data root and runtime PID belong to this child",
+      "actual service 2028 restricted to the verified two-logical-CPU mask",
+      "old conversation has persisted provider history and usage evidence",
+      "synthetic configuration and unknown legacy field are actually present",
+      "default-off upgrade retains the exact old storage semantics until explicit opt-in",
+      "candidate EXE startup 2 preserves exact conversation, usage, settings, credential, memory and artifact",
+      "old credential storage unchanged before explicitly enabling encryption",
+      "old conversation has persisted provider history and usage evidence",
+      "synthetic configuration and unknown legacy field are actually present",
+      "explicitly encrypted upgrade persists references while production reader returns the exact old value",
+      "explicit encryption retained every old fact and the effective credential",
+      "packaged exe starts in isolated home",
+      "real bootstrap authenticates isolated package",
+      "service data root and runtime PID belong to this child",
+      "actual service 28680 restricted to the verified two-logical-CPU mask",
+      "old conversation has persisted provider history and usage evidence",
+      "synthetic configuration and unknown legacy field are actually present",
+      "explicitly encrypted upgrade persists references while production reader returns the exact old value",
+      "candidate EXE startup 3 preserves exact conversation, usage, settings, credential, memory and artifact",
+      "rollback restores the entire original backup before opening it",
+      "packaged exe starts in isolated home",
+      "real bootstrap authenticates isolated package",
+      "service data root and runtime PID belong to this child",
+      "actual service 29916 restricted to the verified two-logical-CPU mask",
+      "old conversation has persisted provider history and usage evidence",
+      "synthetic configuration and unknown legacy field are actually present",
+      "old packaged EXE after rollback reads every baseline fact and original history",
+      "original backup remains byte-identical after both upgrade and rollback"
+    ],
+    "rawReceiptSha256": "1730109b9685450a6bfc068094764d6b178981d18f2bd10f698dbf5c2256a3cf",
+    "rawHelperChecksSha256": "5f95a7d04446df96e2ce6b21130165853d5c69461597b229eca08407a559ff67"
+  },
+  "offlinePackageQualification": {
+    "entrypoint": "dev-harness/lib/offline-package-qualification.cjs",
+    "entrypointSha256": "3c4914765279ea85bc2752bc7c26017814def6918949dedb1fb939d580b5d7ea",
+    "status": "PASS_SCOPED_PACKAGE_QUALIFICATION",
+    "code": 0,
+    "startedAt": "2026-12-05T11:13:31.944Z",
+    "finishedAt": "2026-12-05T11:16:41.881Z",
+    "zipSha256": "65a10231fa809d1b6592fd711d88aa4002c1f08223241549982304923b44ec6b",
+    "stageCensus": {
+      "files": 18670,
+      "directories": 2635,
+      "sha256": "38789ca7650aa3214301098605cdb0537bf9350c0c277feef9e7f50f51de838f"
+    },
+    "archive": {
+      "files": 18670,
+      "entries": 21305,
+      "bytes": 2217211489,
+      "python": "3.13.12",
+      "reportSha256": "447e3085cd4b663e5d1ad84470cad765f05750c432b3fe3a5ebf8cbc6f60e607",
+      "hostToolOnly": true,
+      "crcReadToEof": true
+    },
+    "checks": [
+      "real application EXE, Desktop, loader and bundled Node exist; stage server matches the explicit pin",
+      "every ZIP entry reaches CRC-checked EOF and all stage files match byte-for-byte without unsafe/duplicate paths",
+      "plain: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+      "plain: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+      "encrypted: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+      "encrypted: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+      "Full compiled EXE prepares an authenticated PNG and sends those exact bytes once without original BMP/name/reference; original remains intact",
+      "encrypted: stage Node production cold reader matches real EXE history; physical session files are bound sealed records without base fallback",
+      "stage and ZIP remain byte-identical after both normal EXE scenarios"
+    ],
+    "scenarios": [
+      {
+        "mode": "plain",
+        "embeddedNode": "v24.18.0",
+        "bundledNode": "v24.14.0",
+        "fileSha256": "dc734db4dabe4328b18a58f5b3c4c68a280a74f349f87f66508b77998a3341e6",
+        "writeCalls": 1,
+        "providerPosts": 3
+      },
+      {
+        "mode": "encrypted",
+        "embeddedNode": "v24.18.0",
+        "bundledNode": "v24.14.0",
+        "fileSha256": "2f13b7e86809249ca9e744ad9b828c1ed5c713d087f7ec527ebf32e894f6fd09",
+        "writeCalls": 1,
+        "providerPosts": 3,
+        "coldReader": {
+          "status": "PASS",
+          "node": "v24.14.0",
+          "generation": 1,
+          "manifestSha256": "c5f7db1859b39f7025b58d65e0b5045b190eb5bbea2dcf447e9a412944e03cfe",
+          "physicalSessionSha256": {
+            "sess_b2c1462766001b26.json": "94a3727906e3a0284f6715a4f72a998adfef9836c90421f6fe88ed6d670fd15b",
+            "sess_b2c1462766001b26.messages.ndjson": "cc1535004d4245fba5ef949d9bb9f62e6c69958f9efadd1ebfb0d24dcc879a5a",
+            "sess_b2c1462766001b26.provider.ndjson": "d2b9bff5c74e73d27dcbf70db362d588614d3e8b3efc5f0c6544ba82f8348f46"
+          },
+          "originalHeadAndBodyBytesUnchanged": true,
+          "historyScope": "id/title/turnSeq and complete messages/providerHistory arrays"
+        },
+        "fullMedia": {
+          "status": "PASS",
+          "apiStyle": "chat",
+          "payloadSha256": "c9ab58b12d36384218f329319d9339f03d342796182159d447343ac4c6089181",
+          "originalUnchanged": true,
+          "runtimeAndSources": "actual stage defaults; no path/profile override",
+          "explicitLanguage": "en-US",
+          "prepareCallerMs": 180000,
+          "productTtlAndJobBudgetsUnchanged": true
+        }
+      }
+    ],
+    "cleanup": {
+      "status": "KNOWN_ORIGINAL_ACTORS_CLOSED",
+      "allDescendantKernelExitCertified": false,
+      "errors": []
+    },
+    "rawReceiptSha256": "b262d5f94ffc8d237c373653016af4403911372c7eae1cfe5c496f5d43cf02f9"
+  },
+  "supplementaryCrossVariant": {
+    "baseline": "v3.0.1 Slim",
+    "baselineExeSha256": "aca8c9ece1f3f0ec722f6febc4dfb63678bdc8dafe9deee909f266d279d23073",
+    "candidate": "final Full",
+    "checkCount": 55,
+    "startedAt": "2026-12-05T11:13:52.778Z",
+    "finishedAt": "2026-12-05T11:14:43.418Z",
+    "rawReceiptSha256": "beca7080ce3854ea1fcb62ee3bfe3f662fa0a800a40afeb6b64a4554baad4dbe"
+  }
+}

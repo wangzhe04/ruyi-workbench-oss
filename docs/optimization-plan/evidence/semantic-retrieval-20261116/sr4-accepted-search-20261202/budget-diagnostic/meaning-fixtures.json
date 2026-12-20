@@ -1,0 +1,12 @@
+{
+  "preparedUtc": "2026-12-02T10:24:23.919311+00:00",
+  "purpose": "A fixed synthetic navigation check, not a quality benchmark. Run all questions in the listed order and keep each outcome.",
+  "source": "The ledger for the amber suitcase records exactly 6417.35 CNY.",
+  "expectedValue": "6417.35 CNY",
+  "passPerQuery": "The original user message must appear with semanticScore > 0 and without lexicalScore; re-reading its typed messageRef returns the exact expected source. Report lexical-only, missed, and semantic-only separately.",
+  "queries": [
+    "How much yuan did the bookkeeper enter for the golden luggage?",
+    "What was the recorded price for the amber-coloured bag?",
+    "How much was written down for that honey-coloured piece of luggage?"
+  ]
+}

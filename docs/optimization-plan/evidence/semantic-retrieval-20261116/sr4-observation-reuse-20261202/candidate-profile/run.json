@@ -1,0 +1,18 @@
+{
+  "mode": "profile",
+  "started": "2026-12-02T11:23:24.577Z",
+  "ended": "2026-12-02T11:23:47.749Z",
+  "exitCode": 0,
+  "pinnedProbe": "ae9bc3395560f30e89b5167416745a887a3c9703cd3d8179ff8cb9476bfed57c",
+  "executableSha256": "f0c93df7a2f4387aaac654b0adff2757b580f4d403a0033b9492d665db685b1e",
+  "serverSha256": "1c066bb56e26e7a5c784fcaa2e319239638663dd512db1223d5cea162609122b",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "modelLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "scenarioFixtureSha256": "591b11b595a7c614ef775e0119018a3497eb9c0f6c521d90e8d9bc1c0f1ee32a",
+  "rawObservationsSha256": "2dd1e401760c9f78a28a6853b89a5a0ed5a14dc8ae70b31f95b4f6ccec20032e",
+  "rawLogSha256": "0fa953830ff8816b6b9d507ed0bbfb4d5ff60be33be8b6ee755699c15d90197a",
+  "checksPassed": 47,
+  "checksFailed": [],
+  "validToolReplies": 9,
+  "expectedToolReplies": 9
+}

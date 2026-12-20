@@ -98,13 +98,17 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     const omitted = src.gapBytes + (src.head.length - h.length) + (src.tail.length - t.length);
     return { text: h + omitMarker(omitted) + t, omitted };
   }
-  function shapeExecStreams(outSrc, errSrc) {
-    let scale = 1;
+  // jsonBudget:调用方按回合实际生效窗口缩过的合计上限(12 toolBudgetFor(ctx)(EXEC_JSON_BUDGET);只会更小)。头/尾配额
+  // 从同一个比例起步,收敛下限也按它缩 —— 缺省(MCP 子进程、内部调用)与修前逐字一致。
+  function shapeExecStreams(outSrc, errSrc, jsonBudget = EXEC_JSON_BUDGET) {
+    const limit = Math.max(1000, Math.min(EXEC_JSON_BUDGET, Math.floor(Number(jsonBudget) || EXEC_JSON_BUDGET)));
+    const start = limit / EXEC_JSON_BUDGET;
+    let scale = start;
     let o; let e;
     for (;;) {
       o = shapeOneStream(outSrc, Math.floor(EXEC_STDOUT_HEAD * scale), Math.floor(EXEC_STDOUT_TAIL * scale));
       e = shapeOneStream(errSrc, Math.floor(EXEC_STDERR_HEAD * scale), Math.floor(EXEC_STDERR_TAIL * scale));
-      if (scale <= 0.1 || JSON.stringify(o.text).length + JSON.stringify(e.text).length <= EXEC_JSON_BUDGET) break;
+      if (scale <= 0.1 * start || JSON.stringify(o.text).length + JSON.stringify(e.text).length <= limit) break;
       scale *= 0.7;
     }
     return { stdout: o.text, stdoutOmitted: o.omitted, stderr: e.text, stderrOmitted: e.omitted };
@@ -169,7 +173,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
           const stderr = decodeBestEffort(Buffer.concat(errS.chunks)) + suffix;
           return { ok, code, stdout, stderr, elapsedMs: Date.now() - start, timedOut, interrupted, ...(budgetKilled ? { budgetKilled: true } : {}), ...(extra.exitNote ? { note: extra.exitNote } : {}), ...(commandMissing(extra) ? { commandNotFound: true } : {}) };
         }
-        const sh = shapeExecStreams(streamSrc(outS), streamSrc(errS));
+        const sh = shapeExecStreams(streamSrc(outS), streamSrc(errS), typeof options.budget === 'function' ? options.budget(EXEC_JSON_BUDGET) : EXEC_JSON_BUDGET);
         const payload = { ok, code, timedOut, interrupted };
         if (budgetKilled) payload.budgetKilled = true;
         if (!ok) {
@@ -280,21 +284,133 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // 2026-10:同一处再加 UTF-8 输出编码前导(PS_UTF8_OUTPUT_PREAMBLE,放在 $ProgressPreference 之前,同样同一行不换行),
   // 给 powershell_run / script_run(PowerShell)/ runPowerShell 的内部调用方(截图、SendKeys 等)统一修源头编码;
   // 豁免规则与静音进度条共用同一条 —— 豁免的脚本两样都不加(仍靠 Node 侧按行解码兜底)。
+  // 2026-12(移植 0c8604d3 的 A 片):豁免只看脚本【首部】(空白 / BOM / <# #> 块注释 / # 行注释 / #requires)之后的第一个 token,
+  // 不再用「任意行首」的多行正则 —— 函数体里缩进的 `param($x)` 曾让整个脚本丢掉 UTF-8 前导,非 65001 代码页的机器上中文输出成乱码。
   function withQuietProgress(command) {
     const text = String(command == null ? '' : command);
-    // 「第一条语句」前面可能有 <# 帮助注释 #>,所以不只看开头:任何行首出现 param( / [CmdletBinding / using / #requires 都不动脚本(宁可不静音也不破坏脚本)。
-    if (/^\s*(?:param\s*\(|using\s|#requires|\[CmdletBinding)/im.test(text)) return text;
-    return PS_UTF8_OUTPUT_PREAMBLE + "$ProgressPreference='SilentlyContinue'; " + text;
+    // 只扫描首部 trivia,不解析 PowerShell 主体:函数 / 字符串 / 帮助正文里的 param 等不是脚本参数块。
+    // PowerShell 的 <# #> 块注释【不嵌套】(5.1 实测:`<# a <# b #>` 在第一个 #> 处就结束),这里同口径;
+    // 若按嵌套算,`<# a <# b #>\nparam($x)\n#>` 里真正的根 param 会被当成注释正文,前导一加脚本就坏。
+    let at = 0;
+    while (at < text.length) {
+      if (/\s/.test(text[at])) { at++; continue; } // 包括首部 BOM,不移动或删除原文。
+      if (text.startsWith('<#', at)) {
+        const close = text.indexOf('#>', at + 2);
+        if (close < 0) return text; // 未闭合首部注释:无法安全找到首 token。
+        at = close + 2;
+        continue;
+      }
+      if (text[at] === '#') {
+        if (/^#requires(?:\s|$)/i.test(text.slice(at, at + 10))) return text;
+        while (at < text.length && text[at] !== '\r' && text[at] !== '\n') at++;
+        continue;
+      }
+      break;
+    }
+    const first = /(?:param\s*\(|using\s)/iy;
+    first.lastIndex = at;
+    if (at === text.length || first.test(text)) return text;
+    // 首 token 为 [ 时可能是任意脚本属性(不只 CmdletBinding),与类型表达式有歧义:沿用旧判据(行首 param( / [CmdletBinding 等),
+    // 另加一条 —— 一串 `[…]` 属性后(可同一行,中间可有空白 / 注释)紧跟 param( 也是根参数块。旧判据只看行首,
+    // `[OutputType([string])] param(...)`、`<# h #> [CmdletBinding()] Param(...)` 这种同一行写法会被加上前导,PowerShell 直接报解析错。
+    // 两条都只放宽「不动」一侧:旧判据不动的脚本仍不动,不会因此给任何脚本新加前导。
+    if (text[at] === '[' && (attributesThenParam(at) || /^\s*(?:param\s*\(|using\s|#requires|\[CmdletBinding)/im.test(text))) return text;
+    // 用户自带的 BOM 留在最前(调用方写文件时再统一剥掉、只写一个);前导本身不加换行,报错行号仍与原脚本一致。
+    const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
+    return bom + PS_UTF8_OUTPUT_PREAMBLE + "$ProgressPreference='SilentlyContinue'; " + text.slice(bom.length);
+
+    // 从 i(一个 `[`)起跳过一串属性:方括号配平,引号串整段跳过(PowerShell 也认弯引号;'' / "" 与 ` 为转义),
+    // 属性之间与之后的空白、<# #> 块注释、# 行注释照跳。返回 true = 不动脚本:其后紧跟 param(,或引号 / 括号 / 注释没闭合(无法安全分类)。
+    function attributesThenParam(i) {
+      const SINGLE = '\'\u2018\u2019\u201A\u201B', DOUBLE = '"\u201C\u201D\u201E';
+      while (text[i] === '[') {
+        let depth = 0;
+        do {
+          const ch = text[i];
+          const quotes = SINGLE.includes(ch) ? SINGLE : DOUBLE.includes(ch) ? DOUBLE : '';
+          if (quotes) {
+            for (i++; ; i++) {
+              if (i >= text.length) return true;
+              if (quotes === DOUBLE && text[i] === '`') { i++; continue; }
+              if (quotes.includes(text[i])) {
+                if (i + 1 < text.length && quotes.includes(text[i + 1])) { i++; continue; }
+                break;
+              }
+            }
+          } else if (ch === '[') depth++;
+          else if (ch === ']') depth--;
+          i++;
+        } while (depth > 0 && i < text.length);
+        if (depth > 0) return true;
+        for (;;) {
+          if (i < text.length && /\s/.test(text[i])) { i++; continue; }
+          if (text.startsWith('<#', i)) {
+            const close = text.indexOf('#>', i + 2);
+            if (close < 0) return true;
+            i = close + 2;
+            continue;
+          }
+          if (text[i] === '#') {
+            while (i < text.length && text[i] !== '\r' && text[i] !== '\n') i++;
+            continue;
+          }
+          break;
+        }
+      }
+      const param = /param\s*\(/iy;
+      param.lastIndex = i;
+      return param.test(text);
+    }
+  }
+  // `-File` 下脚本正常走到底就是退出码 0,哪怕最后一条原生命令(node test.js、cmd /c …)失败了 —— 测试没过也报 ok:true。
+  // 末尾补一句:最后一条语句本身就是原生命令(不是 if、赋值;后面接 cmdlet 的管道算)且失败,就带着它的退出码退出。
+  // 只看 $? 和 $LASTEXITCODE 不够 —— 两个值可能来自不同的语句:前面查过的 findstr 留下 1,后面一条静默的 cmdlet 让 $? 变假。
+  // npm / npx 这类命令其实是 .ps1 脚本(ExternalScript),失败时同样用 exit 报码 —— 一并算,否则测试没过也报成功。
+  // robocopy 小于 8 是成功。判断不了(严格模式、语法特殊)就照旧当成功。
+  // 前面空一行,免得接到以反引号续行结尾的脚本上;没加前导的脚本(param 块等)结构特殊,一个字不动。
+  // 最后一条语句的命令根本不存在(拼错、没安装)也是失败:退出码 1。报错位置必须在这条语句里 —— 前面 try/catch 处理过的不算。
+  const NATIVE_EXIT = 'if(-not $?){&{try{$x=$Error[0];'
+    + '$s=[Management.Automation.Language.Parser]::ParseFile($PSCommandPath,[ref]$null,[ref]$null).EndBlock.Statements;'
+    + '$l=$s[$s.Count-2];if($l -isnot [Management.Automation.Language.TryStatementAst] -and $x.FullyQualifiedErrorId -eq "CommandNotFoundException"){'
+    + '$i=$x.InvocationInfo;$b=$l.Extent;if($i.ScriptLineNumber -gt $b.StartLineNumber -or ($i.ScriptLineNumber -eq $b.StartLineNumber -and $i.OffsetInLine -ge $b.StartColumnNumber)){exit 1}};'
+    + '$e=$global:LASTEXITCODE;if($e){foreach($c in $s[$s.Count-2].PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
+    + 'if(-not $n){$n=[string](Get-Variable $c.CommandElements[0].VariablePath.UserPath -ValueOnly)};'
+    + 'if((Get-Command $n -ErrorAction Stop).CommandType -match "Application|ExternalScript" -and -not($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8)){exit $e}}}}catch{}}}';
+  const stopsEarly = command => /\|\s*select(?:-object)?\b[^|;{}'"#\r\n]*\s-(?:fi|fir|firs|first|index)\s/i.test(String(command || ''));
+  function withNativeExitCode(command) {
+    const body = withQuietProgress(command);
+    return body === String(command == null ? '' : command) ? body : body + '\n\n' + NATIVE_EXIT;
+  }
+  // 提示类命令在非交互模式里只是一条普通错误,后面的语句照跑、退出码照样是 0:不点破,模型会当成已经问到了。
+  // 只认 PowerShell 自己的错误编号 / 整句,命令打印出「NonInteractive」几个字不算。powershell_run 与 script_run 共用。
+  function noteUnanswered(result) {
+    if (result.ok && /FullyQualifiedErrorId\s*:\s*InvalidOperation,Microsoft\.PowerShell\.Commands\.ReadHostCommand|PowerShell (?:is in NonInteractive mode|处于非交互模式)/i.test((result.stderr || '').replace(/\r?\n\s*/g, ''))) {
+      result.warning = '有命令在等人输入(如 Read-Host),这里没有人能回答,它没有拿到值';
+      result.hint = '把值直接写进命令;真要一问一答,用 shell_start 运行程序,再用 shell_send 输入';
+    } else if (result.ok) {
+      // 出错的命令后面还有别的语句时,退出码照样是 0。把 PowerShell 自己报的错点出来;原生程序往 stderr 写字(NativeCommandError)不算。
+      const ids = [...(result.stderr || '').matchAll(/FullyQualifiedErrorId\s*:\s*([^\s,]+)/g)].map(m => m[1]).filter(id => id !== 'NativeCommandError' && id !== 'NativeCommandErrorMessage');
+      if (ids.includes('CommandNotFoundException')) result.warning = '有命令不存在(拼错或没有安装),没有执行;退出码 0 只说明后面的语句跑完了。见 stderr';
+      else if (ids.length) result.warning = '有命令报错;退出码 0 不代表都成功了。见 stderr';
+    }
+    return result;
   }
   // opts.shape:powershell_run 用 —— 结果按 runProcess 的整形模式(头+尾、键序、error/hint)返回;桌面截图等内部调用方要完整 stdout,不传。
   // NE-3:-NonInteractive —— Read-Host / pause / -Confirm 这类提示立刻抛错(模型能读到),不再挂到超时。
   async function runPowerShell(command, cwd, timeoutMs, signal, opts = {}) {
     const tmpFile = path.join(os.tmpdir(), `ruyi-ps-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.ps1`);
-    await fsp.writeFile(tmpFile, '﻿' + withQuietProgress(command), 'utf8'); // UTF-8 BOM(﻿)+ 命令 → PS -File 权威按 UTF-8 读
+    // UTF-8 BOM + 命令 → PS -File 权威按 UTF-8 读;只写一次 BOM —— 用户脚本自带的 BOM 若留在前导之后,会被 PS 当成首个命令名的一部分(`\uFEFFWrite-Output` 无法识别)。
+    await fsp.writeFile(tmpFile, '\uFEFF' + withNativeExitCode(command).replace(/^\uFEFF/, ''), 'utf8');
     try {
-      return await runProcess('powershell.exe', [
+      const result = await runProcess('powershell.exe', [
         '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpFile,
-      ], { cwd: cwd || os.homedir(), timeoutMs, signal, shape: !!(opts && opts.shape) });
+      ], { cwd: cwd || os.homedir(), timeoutMs, signal, shape: !!(opts && opts.shape), ...(opts && typeof opts.budget === 'function' ? { budget: opts.budget } : {}) });
+      // 「程序 | Select-Object -First N」:拿够 N 行后 PowerShell 会停掉前面的程序,退出码成了 4294967295。光报这个数字,模型只当脚本坏了。
+      if (opts && opts.shape && result.code === 4294967295 && !result.timedOut && !result.interrupted && stopsEarly(command)) {
+        result.error = '前面的程序多半是被 Select-Object -First 提前停掉的(拿够行数就停),不是它自己报错;它可能没有跑完';
+        result.hint = [result.hint, '要让它跑完并拿到真实退出码:先 $out = 程序 …,再 $out | Select-Object -First N'].filter(Boolean).join('；');
+      }
+      return opts && opts.shape ? noteUnanswered(result) : result;
     } finally {
       fsp.unlink(tmpFile).catch(() => {});
     }
@@ -543,5 +659,5 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     if (m && m[1].trim()) return { ok: true, path: path.resolve(m[1].trim()) };
     return { ok: true, cancelled: true };
   }
-  return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, withQuietProgress, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
+  return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, noteUnanswered, withNativeExitCode, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
 })(fs, fsp, path, os, cp, killChildTree, batchSafeSpawn, spawnDetachedChecked, decodeConsoleText);

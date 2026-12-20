@@ -112,6 +112,14 @@ test('[R3] 4xx / 5xx 带 error 与 statusCode、body;连接失败带 failClass �
   assert.ok(!('error' in r200));
   const r302 = await call('http_request', { url: base + '/302' });
   assert.equal(r302.redirected, true, '3xx 保持原样(不跟随,ok:true)');
+  const local = await call('http_download', { url: 'http://10.0.0.1/a.bin', dest: path.join(root, 'x.bin') });
+  assert.equal(local.ok, false);
+  const binary = await serve((req, res) => { res.writeHead(req.url === '/go' ? 302 : 200, { 'content-type': 'application/octet-stream', ...(req.url === '/go' ? { location: '/x' } : {}) }); res.end(Buffer.from([0, 1, 2])); });
+  const bin = await call('http_request', { url: binary + '/x' });
+  assert.deepEqual([bin.ok, bin.binary, bin.bytes], [true, true, 3]);
+  assert.match(bin.note, /http_download.*Invoke-WebRequest/);
+  assert.match((await call('http_request', { url: binary + '/go' })).note, /http_download.*没有跟随/);
+  assert.match(local.hint || JSON.stringify(local), /Invoke-WebRequest/, '内网文件给得出走得通的办法');
 
   const refused = await call('http_request', { url: 'http://127.0.0.1:1/' });
   assert.equal(refused.ok, false);

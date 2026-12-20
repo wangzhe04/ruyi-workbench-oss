@@ -46,6 +46,13 @@ function provider(port, id, model = 'deepseek-v4-flash') {
   ok(!unknown.known && unknown.reasoning.mode === 'omit' && unknown.output.field === '', 'U4 未知模型不发送 reasoning/max-output 控制');
   const normalized = srv.normalizeConfig({ providers: [{ id: 'p', baseUrl: 'https://x.invalid', reasoningEffort: 'MAX' }] }).config.providers[0];
   ok(srv.providerReasoningEffort(normalized) === 'max', 'U5 Provider reasoning max 归一化保留');
+  // 31 版:辅助调用走同一套策略的 aux 档(最低推理档 + aux 输出档位),不看 provider.reasoningEffort;Claude 家族有了自己的行。
+  const aux = srv.resolveSummaryCallPolicy({ id: 'deepseek', baseUrl: 'https://api.deepseek.com', reasoningEffort: 'max' }, 'deepseek-v4-flash', 'chat', 'aux');
+  ok(aux.stage === 'aux' && aux.reasoning.value === 'minimal' && aux.output.field === 'max_tokens' && aux.output.tiers.join() === '8192,16384', 'U6 aux 档:已知模型取最低推理档、输出 8192→16384,不沿用主回合的 max');
+  const claude = srv.resolveSummaryCallPolicy({ id: 'anthropic', baseUrl: 'https://api.anthropic.com' }, 'claude-opus-5-5', 'anthropic', 'map');
+  ok(claude.known && claude.reasoning.value === 'low' && claude.output.field === 'max_tokens' && claude.output.tiers.join() === '16000,32000', 'U7 Claude 行:effort low、max_tokens 16000→32000(思考计入上限)');
+  const claudeViaChat = srv.resolveSummaryCallPolicy({ id: 'gw', baseUrl: 'https://gw.example/v1' }, 'claude-opus-5-5', 'chat', 'map');
+  ok(!claudeViaChat.known && claudeViaChat.output.field === '', 'U8 Claude 行只在 Anthropic Messages 上生效(apiStyles)');
 
   const port = await getFreePort();
   {

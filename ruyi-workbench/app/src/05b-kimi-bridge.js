@@ -3,6 +3,8 @@
 // with exact compaction/failure state. A separate ACP process is kept for the whole Ruyi turn so reverse RPC
 // (permissions/questions) and queued follow-up steering share one live native Kimi session.
 const kimiBridgeState = { child: null, port: 0, token: '', starting: null, signalHooked: false, modelWindows: new Map(), modelsAt: 0, modelsTriedAt: 0 };
+const kimiHttpControllers = new Set(), kimiChildCloses = new WeakMap();
+let kimiServerClosing = false;
 const { fileURLToPath } = require('url');
 
 function kimiCodeHome() {
@@ -23,10 +25,13 @@ async function freeLoopbackPort() {
 }
 
 async function kimiHttp(port, token, method, pathname, body) {
+  if(kimiServerClosing)throw Error('desktop_lifetime.closing');
+  const controller=new AbortController();kimiHttpControllers.add(controller);
+  try {
   const headers = { authorization: `Bearer ${token}` };
   if (body !== undefined) headers['content-type'] = 'application/json';
   const response = await fetch(`http://127.0.0.1:${port}${pathname}`, {
-    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal:controller.signal,
   });
   const raw = await response.text();
   const payload = raw ? safeJsonParse(raw) : null;
@@ -36,9 +41,12 @@ async function kimiHttp(port, token, method, pathname, body) {
   }
   if (payload && Number(payload.code) !== 0) throw new Error(payload.msg || payload.message || `Kimi Server code ${payload.code}`);
   return payload && Object.prototype.hasOwnProperty.call(payload, 'data') ? payload.data : payload;
+  }finally{kimiHttpControllers.delete(controller);}
 }
 
 async function ensureKimiServer(config) {
+  if(kimiServerClosing)throw Error('desktop_lifetime.closing');
+  if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
   if (kimiBridgeState.port && kimiBridgeState.token) {
     try {
       await kimiHttp(kimiBridgeState.port, kimiBridgeState.token, 'GET', '/api/v1/sessions');
@@ -54,10 +62,17 @@ async function ensureKimiServer(config) {
     if (!driver.path || !(await agentCliLauncherUsable(driver.path))) throw new Error('未检测到 Kimi Code CLI');   // 异步 + 记忆,超时不算缺失(见 01 agentCliLauncherUsable)
     const port = await freeLoopbackPort();
     const launch = prepareAgentCliSpawn('kimi', driver.path, ['web', '--port', String(port), '--no-open', '--log-level', 'warn']);
+    if(kimiServerClosing)throw Error('desktop_lifetime.closing');
+    if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     const child = cp.spawn(launch.command, launch.args, {
       cwd: normalizeCwd(config.defaultWorkspace, os.homedir()), env: process.env,
       windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], ...launch.opts,
     });
+    if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
+    kimiChildCloses.set(child,new Promise((resolve,reject)=>{
+      child.once('close',resolve);child.once('error',error=>{if(!child.pid)resolve();else reject(error);});
+    }));
+    void kimiChildCloses.get(child).catch(()=>{});
     child.on('error', () => {});
     kimiBridgeState.child = child;
     kimiBridgeState.port = port;
@@ -71,6 +86,7 @@ async function ensureKimiServer(config) {
     }
     let lastError = null;
     for (let i = 0; i < 80; i++) {
+      if(kimiServerClosing)break;
       if (!token) { try { token = String(await fsp.readFile(tokenFile, 'utf8')).trim(); } catch { /* retry */ } }
       if (token) {
         try {
@@ -89,20 +105,23 @@ async function ensureKimiServer(config) {
   try { return await kimiBridgeState.starting; } finally { kimiBridgeState.starting = null; }
 }
 
-async function stopKimiServer() {
+async function stopKimiServer({ shutdown = false } = {}) {
+  if(shutdown){
+    kimiServerClosing=true;
+    for(const controller of kimiHttpControllers)controller.abort();
+    if(kimiBridgeState.starting)await kimiBridgeState.starting.catch(()=>{});
+  }
   const child = kimiBridgeState.child;
-  kimiBridgeState.child = null; kimiBridgeState.port = 0; kimiBridgeState.token = '';
-  if (!child || child.exitCode != null) return;
-  await new Promise(resolve => {
-    let settled = false;
-    const done = () => { if (!settled) { settled = true; clearTimeout(timer); resolve(); } };
-    const timer = setTimeout(() => {
-      try { if (child.pid) killChildTree(child.pid); } catch { /* ignore */ }
-      done();
-    }, 2000);
-    child.once('close', done);
-    try { child.kill(); } catch { done(); }
-  });
+  if (!child) return;
+  const close=kimiChildCloses.get(child);if(!close)throw Error('desktop_lifetime.kimi_close_unobserved');
+  let deadline;
+  try{
+    // Keep the launcher alive until the existing creation-time-aware tree owner
+    // captures it. Killing a .cmd wrapper first can orphan the actual server.
+    if(child.exitCode===null&&child.signalCode===null&&child.pid)killChildTree(child.pid);
+    await Promise.race([close,new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('desktop_lifetime.kimi_close_timeout')),10000);})]);
+    if(kimiBridgeState.child===child){kimiBridgeState.child=null;kimiBridgeState.port=0;kimiBridgeState.token='';}
+  }finally{clearTimeout(deadline);}
 }
 
 async function kimiApi(config, method, pathname, body) {
@@ -367,7 +386,7 @@ async function maybeAutoCompactAgentSession(session, config, cliAdapter, onEvent
   const nativeStatus = cliAdapter.contextStatus;
   const nativeCompact = cliAdapter.nativeCompact;
   try {
-    const threshold = Number(config.autoCompactThreshold) || 0.8;
+    const threshold = Number(config.autoCompactThreshold) || 0.85;
     if (config.compactProviderId) {
       let used = lastSessionContextTokens(session);
       const contextMeta = await agentConversationContextMeta({ ...config, agentCliType: cliAdapter.id }, session);
@@ -901,10 +920,6 @@ function kimiAcpToolTier(toolCall) {
   return 'exec';
 }
 
-function kimiAcpNormalizedToolName(toolCall) {
-  return String(toolCall && toolCall.title || '').trim().replace(/^.+?__/, '').toLowerCase();
-}
-
 function kimiAcpObjectInput(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 }
@@ -1069,7 +1084,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
         }],
         context.onEvent,
         context.config.questionTimeoutMs,
-        context.state.assistantText,
+        context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal },
       );
       const selected = answer && answer.ok !== false && answer.answers && answer.answers[0]
         && answer.answers[0].selectedOptionIds && answer.answers[0].selectedOptionIds[0];
@@ -1108,7 +1123,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     let decision = acceptEditsAuto
       ? { behavior: 'allow', scope: 'once', kimiAutoEdit: true }
       : await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier   // 128f-⑪
+        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     // A native agent that omits allow_once cannot be safely auto-approved: selecting allow_always would
     // widen the scope beyond Ruyi's acceptEdits policy. Fall back to the ordinary UI permission request.
@@ -1117,7 +1132,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     if (autoEditFallback) {
       acceptEditsAuto = false;
       decision = await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier   // 128f-⑪
+        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     }
     if (!decision || decision.behavior !== 'allow') {
@@ -1488,7 +1503,7 @@ async function ensureKimiAcpOperationPermission(context, kind, input) {
   if (visibleInput && typeof visibleInput === 'object') delete visibleInput.__kimiAcpNativeBashWrapper;
   const decision = await requestNativePermission(
     context.session.id, kind === 'terminal' ? 'Bash' : 'Write', visibleInput,
-    context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit'   // 128f-⑪
+    context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
   );
   if (!decision || decision.behavior !== 'allow') throw kimiAcpRequestError(-32000, 'Operation denied by user');
   if (decision.scope === 'session') {
@@ -1676,7 +1691,9 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   const spawnArgs = nativeBashWrapper ? nativeBashWrapper.argv : args;
   let child;
   try {
+    if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     child = cp.spawn(spawnCommand, spawnArgs, { cwd, env, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
   } catch (error) { throw kimiAcpRequestError(-32000, `Failed to create terminal: ${error && error.message || error}`); }
   let resolveExit;
   const waitPromise = new Promise(resolve => { resolveExit = resolve; });
@@ -1867,7 +1884,7 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
         context.session.id, String(params.elicitationId || makeId('kimi_elicitation')),
         [{ id: 'kimi_url_elicitation', header: 'Kimi 外部授权', question: `${message}\n\n完整地址：${url.href}`, answerMode: 'single', allowOther: false,
           options: [{ id: 'open', label: '同意并打开', description: `将在系统浏览器打开 ${url.hostname}` }, { id: 'decline', label: '拒绝', description: '不打开此地址' }] }],
-        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText
+        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal }
       ), requestMeta && requestMeta.signal);
       const selected = answer && answer.ok !== false && answer.answers && answer.answers[0] && answer.answers[0].selectedOptionIds && answer.answers[0].selectedOptionIds[0];
       if (selected !== 'open') return { action: selected === 'decline' ? 'decline' : 'cancel' };
@@ -1892,7 +1909,7 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
       const batch = rows.slice(start, start + 3);
       const answer = await awaitKimiAcpWithSignal(requestUserQuestion(
         context.session.id, String(params.toolCallId || makeId('kimi_elicitation')), batch.map(row => row.ui),
-        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText
+        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal }
       ), requestMeta && requestMeta.signal);
       if (!answer || answer.ok === false) return { action: 'cancel' };
       for (const row of batch) {
@@ -2112,9 +2129,9 @@ async function kimiAcpRestoreSession(rpc, nativeSessionId, lifecycle, capabiliti
   throw lastError || new Error('Kimi ACP session restore failed');
 }
 
-function kimiAcpLifecycle(capabilities, workingDir, additionalDirectories, onEvent) {
+function kimiAcpLifecycle(capabilities, workingDir, additionalDirectories, onEvent, mcpServers = []) {
   const extraState = kimiAcpCapabilityState(capabilities || {}, 'additionalDirectories', ['additionalDirs']);
-  const lifecycle = { cwd: workingDir, mcpServers: [] };
+  const lifecycle = { cwd: workingDir, mcpServers: [...mcpServers] };
   if (extraState === false) {
     onEvent({ type: 'stderr', text: '[Kimi ACP 能力] agent 未声明 additionalDirectories；已省略附加目录' });
   } else {
@@ -2322,7 +2339,7 @@ function prepareKimiAcpSpawn(command) {
 async function runKimiAcpTurnPrepared(context) {
   const {
     session, message, onEvent, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
-    additionalDirectories, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
+    additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
     currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
     resumeResetReason, promptTaskContext, agentRecoverySummary, attachments, kimiNativeSlashCommand,
   } = context;
@@ -2330,14 +2347,16 @@ async function runKimiAcpTurnPrepared(context) {
   let workspaceTurnBaseline = context.workspaceTurnBaseline;
   const env = {
     ...process.env,
-    RUYI_HOME: paths.data,
+    RUYI_HOME: dataRoot(),
     WCW_PERMISSION_TIMEOUT_MS: String(permissionWaitMs(session.id, config, session)),   // 128f-⑪:与服务端那一侧同一个数,子进程不先放弃
     WCW_SESSION_ID: session.id,
     WCW_PORT: String(RUNTIME.port),
     WCW_HOST: RUNTIME.host,
     WCW_TOKEN: RUNTIME.token,
   };
+  Object.assign(env, InternalMcpHooks.launchEnv(internalMcpGrant));
   if (config.includeWorkbenchMcp) await syncMcpServersToKimi(config);
+  else for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN', 'RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
   const spawn = prepareKimiAcpSpawn(claude);
   if (spawn.kimiAcpCompat) env.RUYI_KIMI_ACP_COMPAT = '1';
   const cwdWarn = cwdWarning(workingDir);
@@ -2522,9 +2541,14 @@ async function runKimiAcpTurnPrepared(context) {
     // (MCP 同步、基线捕获、hooks),同会话并发的两个回合会各起一个 ACP 子进程。从这行到 activeChildren.set
     // 全是同步代码,在这里判一次就不会有两个子进程同时在册。
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
+    const spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
     assertSessionExecutionOwner(session.id, executionOwner);
+    if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
     if (activeChildren.has(session.id)) stopSession(session.id, 'superseded');
+    if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
+    if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
     child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawn.opts });
+    if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
     reg = {
       child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(),
       lastEventAt: Date.now(), interactive: true, onEvent: null, session, kind: 'kimi-acp', traceId: activeTraceId,
@@ -2538,6 +2562,12 @@ async function runKimiAcpTurnPrepared(context) {
     };
     reg.onEvent = event => { reg.lastEventAt = Date.now(); onEvent(event); };
     registerSessionExecutionChild(session.id, reg, executionOwner);
+    try { InternalMcpHooks.bind(internalMcpGrant, reg, executionOwner); }
+    catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
+    if (memoryCliGrant) {
+      try { MemoryCliHooks.bind(memoryCliGrant, reg, executionOwner); }
+      catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
+    }
     // 121-K3(34 号文 §13.4 登记项①):Kimi ACP 这一路在 K2a 漏了起跑/收尾两帧。形状照 05/09 逐字
     // 一样(同一个事件名、同一个载荷键),位置也一样 —— 紧跟 activeChildren.set,此刻这条线程对
     // 任何读 activeChildren 的判据来说都已经是「在跑」了,派晚一行就会出现「订阅者算出来还是停着」。
@@ -2567,6 +2597,7 @@ async function runKimiAcpTurnPrepared(context) {
         key,
         context: {
           ...reverseContext,
+          requestSignal: requestMeta?.signal,
           onEvent: event => {
             let opened = null;
             if (event && event.type === 'permission_request' && event.requestId) opened = [String(event.requestId), 'permission'];
@@ -2667,7 +2698,8 @@ async function runKimiAcpTurnPrepared(context) {
     }, 15000);
     session.kimiAcpAgentInfo = initialized && initialized.agentInfo || null;
     session.kimiAcpCapabilities = initialized && initialized.agentCapabilities || null;
-    const lifecycle = kimiAcpLifecycle(session.kimiAcpCapabilities, workingDir, additionalDirectories, onEvent);
+    const lifecycle = kimiAcpLifecycle(session.kimiAcpCapabilities, workingDir, additionalDirectories, onEvent,
+      memoryCliGrant ? [MemoryCliHooks.kimiDefinition(memoryCliGrant)] : []);
     let activated;
     if (config.autoResumeClaudeSessions && session.claudeSessionId) {
       nativeSessionId = String(session.claudeSessionId);
@@ -2808,9 +2840,15 @@ async function runKimiAcpTurnPrepared(context) {
         })
         : [{ type: 'text', text: prompt }];
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
+      const promptFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
+      const workspaceView = !promptItem?.nativeSlash ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
+      const outboundParts = Array.isArray(promptParts) && promptParts.length ? promptParts : [{ type: 'text', text: prompt }];
+      assertSessionExecutionOwner(session.id, executionOwner);
+      if (promptFence) SessionExecutionHooks.assertDispatch(executionOwner, promptFence, true);
+      workspaceView?.assert();
       const response = await rpc.request('session/prompt', {
         sessionId: nativeSessionId,
-        prompt: Array.isArray(promptParts) && promptParts.length ? promptParts : [{ type: 'text', text: prompt }],
+        prompt: workspaceView ? [{type:'text', text:ThreadWorkspace.notice(workspaceView)}, ...outboundParts] : outboundParts,
       }, 0);
       promptDelivered = true;
       // Notifications can arrive just before/after the prompt result. Preserve their wire order and make
@@ -2900,7 +2938,7 @@ async function runKimiAcpTurnPrepared(context) {
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
   const turnJournal = (await journalReadIndex(session.id)).filter(entry => entry && Number(entry.turnSeq) === Number(session.turnSeq));
   const cleanToolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
-  const turnSummary = buildTurnSummary(session.turnSeq, cleanToolCalls, 'claude', turnJournal);
+  const turnSummary = buildTurnSummary(session.turnSeq, cleanToolCalls, 'claude', turnJournal, workingDir);
   const turnOk = !state.error && !wasStopped;
   if (agentRecoverySummary && turnOk && kimiNativeSlashCommand !== true) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
   turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
@@ -2914,8 +2952,8 @@ async function runKimiAcpTurnPrepared(context) {
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));
   const stderrText = stderrCapture.toString();
   if (stderrText.trim()) session.messages.push({ role: 'system', content: redact(stderrText.trim()), createdAt: nowIso(), source: 'stderr' });
-  if (isUntitledSessionTitle(session.title)) session.title = message.replace(/\s+/g, ' ').trim().slice(0, 60) || 'Session';
-  session.summary = finalText.replace(/\s+/g, ' ').trim().slice(0, 160) || session.summary || '';
+  if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(message) || 'Session';   // 150 P1
+  session.summary = sessionAutoSummary(finalText) || session.summary || '';
   try {
     const onDisk = await loadSession(session.id);
     if (!state.planTouched && onDisk && Array.isArray(onDisk.todos)) session.todos = onDisk.todos;

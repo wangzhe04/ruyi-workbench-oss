@@ -38,9 +38,12 @@ const parseJson = s => { try { return JSON.parse(s); } catch { return null; } };
 const userTexts = req => (req ? req.messages.filter(m => m.role === 'user').map(m => contentText(m.content)) : []);
 const NOTICE = '[用户已在界面撤销：';
 const TIME_THEN_NOTICE_RE = /\n\n\[本条消息发送于 [^\]\n]+\]\n\[用户已在界面撤销：[^\n]*\]$/;
-// 3.0 收口 · 记忆召回 #9(77751c2)起,每回合会变的记忆回执与相关索引贴在末条 user 的最后、不落盘(与 recall / notes 同位)。
-// 「告知在时间行之后、落盘后逐字节不变」比的是落盘的那一段:先摘掉本回合的记忆块再判 —— 告知落盘、重放不变这条不变量原样钉着。
-const persistedUserText = s => { const i = String(s || '').lastIndexOf('\n\n<workbench-memory-check'); return i >= 0 ? s.slice(0, i) : String(s || ''); };
+// 当前回合会在落盘文本之后追加能力说明和记忆回执。只剥离这两种已知边界，
+// 保留时间行、撤销告知和上轮文本的逐字节比对，并在本轮完整 user 文本里检查告知只出现一次。
+const persistedUserText = text => {
+  ok(text.split(NOTICE).length === 2, '本轮 user 消息只有一条撤销告知');
+  return text.split(/\n\n(?=当前能力：|<workbench-memory-check )/u, 1)[0];
+};
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-cp-visibility-'));
 const WS = path.join(HOME, 'ws');

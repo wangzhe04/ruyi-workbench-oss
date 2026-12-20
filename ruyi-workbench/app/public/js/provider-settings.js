@@ -2,13 +2,15 @@
 
 // EC-D：运行时引擎状态、Provider 配置、设置保存与诊断领域。
 import { state } from './state.js';
+import { downloadPrivacyExport } from './privacy-export.js';
 import { mountPrivacySettings, renderPrivacyIndicators as renderSavedPrivacyIndicators } from './privacy-settings.js';
+import { mountWorkDataSettings } from './work-data-settings.js';
 import { bindModelSelect, providerModels, agentModels, publishProviderModels, publishAgentModels, refreshModelSelects } from './model-catalog.js';
 import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分配」每一行服务商下拉的唯一选项构建器
 
 import { api, apiErrorInfo } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
-import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath } from './util.js';
-import { canonicalJson, rebaseProvidersDraft } from './util.js';   // W6：服务商草稿的三方合并（修「草稿过期会回滚」）
+import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
+import { canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, setLocale, t, tCount } from './i18n.js';
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
@@ -20,8 +22,8 @@ import { providerKeyOptional, localEndpointDownKey, LOCAL_MODELS_ANCHOR_KEY, ONB
 // 每个 Agent CLI 的知识（品牌名、路径键、思考强度档位、头像字母……）只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_IDS, agentCliMeta, knownAgentCliMeta, normalizeAgentCliType } from './agent-cli-registry.js';
 // 服务商线协议(provider.apiStyle)只问这一张表(58 号方案批 1;键集合与服务端 04i PROVIDER_WIRE_PROTOCOLS 相同)。
-import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_AUTH_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
-import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle } from './provider-api-styles.js';
+import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_AUTH_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
+import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
 import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch } from './settings-catalog.js';
 
@@ -186,6 +188,7 @@ async function refreshStatus() {
   onEngineConfigChanged();
   updateEngineDependentUI();
   if (configWritesInFlight === 0) fillSettings();
+  announceConfigChanged('status');   // 走查 P0：依赖 config 的读面（管家「先接一个模型」闸）听这一个事件重判
   renderStatusLine();
   renderStartNotice(); // 118c: 启动提示条(上次启动失败 / 本次改用端口)
   renderDoctor();
@@ -437,7 +440,7 @@ function wireSubagentAssignRow() {
 function engineLabel() {
   const route = currentConversationRoute();
   const p = activeProviderObj();
-  if (p) return p.label || p.id;
+  if (p) return providerDisplayLabel(p, t);
   return isProviderMode() ? route.providerId : currentAgentCliLabel();
 }
 // Meta describing the CURRENT engine, shaped like the per-message meta the server now sends, so the
@@ -527,7 +530,7 @@ async function refreshModels(announce, context = {}) {
     // 这一发也要带 sessionId：不带拿回来的是【新任务默认值】那条路由的分母，会把这条线程刚对齐好的
     // 电量分母又盖回全局那一个（session-experience.js 换会话时用的正是带 sessionId 的同一条路）。
     try {
-      const status = await api('/api/status' + routeQuery);
+      const status = await api('/api/status' + (routeQuery ? routeQuery + '&' : '?') + 'view=conversation');
       if (routeSessionId && state.currentSession?.id !== routeSessionId) return;
       if (state.status && status) state.status.contextWindowResolved = status.contextWindowResolved;
       updateContextMeter();
@@ -650,6 +653,9 @@ async function saveConfigPartial(patch) {
     // 全局写口、删模型行、主模型、语音识别……都经这里，所以草稿在这一处统一对齐一次，不再逐个写口各补一段。
     syncProvidersDraft(state.config.providers);
     flashSettingsSaved();
+    // 走查 P0：设置页存服务商（以及任何经这里的写口）之后，管家「先接一个模型」那道闸要跟着放开 ——
+    // 不靠后面那一趟 refreshStatus 碰巧跑到 fillSettings（写口在飞时它会被跳过）。
+    announceConfigChanged('save');
     return true;
   } catch (e) {
     // 107-S2（46 号文 §5 ⑦b M5）：服务端拒绝了这一次保存，因为某条 Provider 的地址变了、而密钥框里
@@ -779,6 +785,7 @@ function fillWaitSelect(id, choices, current) {
 
 /* 第61波：Agent 角色设置与子代理偏好选择已拆入 ./js/agent-roles.js。 */
 function fillSettings() {
+  mountWorkDataSettings();
   mountPrivacySettings({ onSaved: () => refreshStatus() });
   renderPrivacyIndicators(() => {
     $('openSettingsBtn')?.click();
@@ -831,17 +838,16 @@ function fillSettings() {
   $('cfgModelsApiKey').value = c.modelsApiKey || '';
   { const el0 = $('cfgClaudeAuthMode'); if (el0) el0.value = ['auto', 'bearer', 'x-api-key'].includes(c.claudeAuthMode) ? c.claudeAuthMode : 'auto'; }
   populateClaudeEndpointPresets();
-  const kp = $('cfgKillPort'); if (kp) kp.checked = c.killPortOnStart !== false;
   { const el0 = $('cfgToolLoadingMode'); if (el0) el0.value = c.toolLoadingMode === 'full' ? 'full' : 'auto'; }
   // 105f: 摘要单发上限三档(16K/32K/64K);非法值落回 32K(与后端 sanitize 钳位同默认值)。
   { const el0 = $('cfgSummarySingleShotMax'); if (el0) el0.value = ['16384', '32768', '65536'].includes(String(c.summarySingleShotMaxTokensV1)) ? String(c.summarySingleShotMaxTokensV1) : '32768'; }
   // v1.6.3: 普通任务基础工具预算 (1..200, 默认 100；长任务可自动续到硬上限 300)。
   { const el0 = $('cfgOpenaiMaxToolIterations'); if (el0) el0.value = Number.isFinite(Number(c.openaiMaxToolIterations)) && c.openaiMaxToolIterations ? c.openaiMaxToolIterations : 100; }
-  { const el0 = $('cfgSubagentMaxConcurrent'); if (el0) el0.value = Math.max(1, Math.min(8, Number(c.subagentMaxConcurrent) || 8)); }
-  { const el0 = $('cfgSubagentMaxPerTurn'); if (el0) el0.value = Math.max(0, Math.min(32, Number.isFinite(Number(c.subagentMaxPerTurn)) ? Number(c.subagentMaxPerTurn) : 32)); }
+  { const el0 = $('cfgSubagentMaxConcurrent'); if (el0) el0.value = Math.max(1, Math.min(64, Number(c.subagentMaxConcurrent) || 16)); }
+  { const el0 = $('cfgSubagentMaxPerTurn'); if (el0) el0.value = Math.max(0, Math.min(256, Number.isFinite(Number(c.subagentMaxPerTurn)) ? Number(c.subagentMaxPerTurn) : 64)); }
   { const el0 = $('cfgAgentAutoWake'); if (el0) el0.checked = c.agentAutoWake !== false; }
   populateSubagentPreferenceSelects(c.subagentPreferredProvider, c.subagentPreferredModel);
-  { const el0 = $('cfgAgentWorkflowMaxNodes'); if (el0) el0.value = Math.max(1, Math.min(64, Number(c.agentWorkflowMaxNodes) || 48)); }
+  { const el0 = $('cfgAgentWorkflowMaxNodes'); if (el0) el0.value = Math.max(1, Math.min(256, Number(c.agentWorkflowMaxNodes) || 128)); }
   { const el0 = $('cfgAgentNodeWrapUpMinutes'); if (el0) el0.value = Math.max(0, Math.min(120, Math.round((Number(c.agentNodeWrapUpMs) || 0) / 60000))); }
   // v0.7d: integrations / MCP tab.
   const dm = c.desktopMcp || {};
@@ -876,6 +882,7 @@ function fillSettings() {
   populateProviderPresets();
   // 114a: 「语音识别」选择器随 config 重渲染(有可语音识别模型才出现;纯读 state.config,不碰 providers 草稿)。
   // 与 117j 管家旁路同款保护:这里抛错不该带走后面的草稿播种与 renderProviders()。
+  renderMediaGeneration();
   try { renderAsrSettings(); }
   catch (error) { console.warn('[asr] renderAsrSettings failed', error); }
   try { renderAsrFixAssignRow(); }   // W6：模型分配 · 句尾改错那一行（同一层旁路保护）
@@ -1401,6 +1408,170 @@ function renderAsrLexicon(host) {
   if (asrLexiconRelabel) asrLexiconRelabel();
   if (!asrLexiconDirty && asrLexiconLoad) void asrLexiconLoad();
 }
+function mediaProtocolFor(kind, provider, model, protocol) {
+  if (kind === 'speech' || kind === 'sound') return kind;
+  if (kind === 'video' && /(?:^|-)(?:i2v|r2v|v2v|edit|motion-control|humanactor|omni|o1|vision-video)(?:-|$)|^minimax-video-v2\.3-fast$/i.test(model)) return 'needsInput';
+  if (protocol) return protocol;
+  const url = provider?.baseUrl || '';
+  if (/^https:\/\/generativelanguage\.googleapis\.com(?:\/|$)/i.test(url)) return 'gemini';
+  if (kind === 'video') {
+    if (/^https:\/\/tokenhub\.tencentmaas\.com(?:\/|$)/i.test(url)) return 'tokenhub';
+    if (/^https:\/\/ark\.[a-z0-9-]+\.volces\.com(?:\/|$)/i.test(url)) return 'ark';
+    if (/^wan\d/i.test(model) || (/^https:\/\/[\w.-]+\.(?:aliyuncs|aliyun)\.com(?:\/|$)/i.test(url) && /^(wan|happyhorse)/i.test(model))) return 'wan';
+  }
+  if (kind === 'image' && /^(gpt-image|dall-e)/i.test(model)) return 'images';
+  // A catalog entry alone is insufficient evidence that a gateway can return media over chat.
+  if (/veo[-.]|nano[-_ ]?banana|gemini.*image|seedance|happyhorse|kling|wan-v|vidu-video|pixverse-video|minimax-video|hy-video/i.test(model)) return 'choose';
+  return provider?.apiStyle && ['chat','responses'].includes(provider.apiStyle) ? provider.apiStyle : 'chat';
+}
+
+function renderMediaGeneration() {
+  const host = $('mediaGenerationRows'), save = $('saveMediaGeneration');
+  if (!host || !save) return;
+  const providers = (state.config?.providers || []).filter(p => p.type === 'openai-compat');
+  const controls = [];
+  const key = (kind, provider, model) => JSON.stringify([kind, provider, model]);
+  const profiles = new Map((state.config?.mediaProtocolProfiles || []).map(p => [key(p.kind,p.providerId,p.model),p]));
+  const remember = (kind, providerId, model, protocol) => {
+    if (!providerId || !model) return;
+    const id = key(kind,providerId,model);
+    profiles.delete(id);
+    if (protocol) profiles.set(id,{kind,providerId,model,protocol});
+  };
+  host.replaceChildren();
+  for (const [kind, example, label, match, adapters] of [
+    ['video', 'veo-3.1-fast-generate', t('media.wan'), /veo|sora|wan[.-]?[v\d]|t2v|i2v|r2v|happyhorse|kling|seedance|video|视频/i, ['tower-web', 'tower', 'gemini', 'ark', 'wan', 'tokenhub', 'videos', 'chat', 'responses']],
+    ['image', 'gemini-nano-banana-2.1', t('media.image'), /image|banana|flux|dall-e|seedream|t2i|生图/i, ['tower-web', 'tower', 'gemini', 'images', 'chat', 'responses']],
+    ['speech', 'gpt-4o-mini-tts', t('media.speech'), /tts|speech|voice|语音/i, []],
+    ['sound', 'eleven_text_to_sound_v2', t('media.sound'), /sound|sfx|音效/i, []],
+  ]) {
+    const current = state.config?.mediaGeneration?.[kind];
+    const row = el('div', 'model-assign-row'), pick = el('div', 'model-assign-pick');
+    row.dataset.mediaKind = kind;
+    const provider = el('select'), model = el('select'), manual = el('input'), protocol = el('select');
+    provider.setAttribute('aria-label', label);
+    model.setAttribute('aria-label', label + ' · ' + t('media.model'));
+    manual.setAttribute('aria-label', label + ' · ' + t('media.manual'));
+    protocol.setAttribute('aria-label', label + ' · ' + t('media.protocol'));
+    const autoLimit = el('select');
+    autoLimit.setAttribute('aria-label',label+' · '+t('media.towerApproval'));
+    autoLimit.add(new Option(t('media.towerManual'),'0'));
+    for (const count of [1,2,3,5]) autoLimit.add(new Option(t('media.towerAuto',{count}),String(count)));
+    autoLimit.style.gridColumn = '1 / -1';
+    autoLimit.title = t('media.towerAutoHint');
+    fillProviderSelect(provider, { providers, value: current?.providerId, follow: t('media.off') });
+    manual.placeholder = example;
+    manual.maxLength = 160;
+    const names = { 'tower-web': t('media.towerWeb'), tower: t('media.towerApi'), chat: 'Chat Completions', responses: 'Responses', gemini: 'Gemini API', images: '/images/generations', videos: '/videos', wan: 'DashScope · Wan / HappyHorse', ark: 'Ark · Seedance', tokenhub: 'Tencent TokenHub', choose: t('media.choose'), needsInput: t('media.needsInput') };
+    for (const key of ['', ...adapters]) protocol.add(new Option(names[key] || t('media.auto'), key));
+    const selected = () => providers.find(p => p.id === provider.value);
+    const profileRows = () => [...profiles.values()].filter(p => p.kind === kind && p.providerId === provider.value);
+    const models = () => {
+      const list = providerModels(selected());
+      for (const entry of profileRows()) {
+        if (!list.some(m => m.id === entry.model) && !selected()?.hiddenModels?.includes(entry.model)) list.push({id:entry.model,label:entry.model});
+      }
+      const rank = m => mediaProtocolFor(kind, selected(), m.id) === 'needsInput' ? 2 : match.test(m.id) ? 0 : 1;
+      return list.sort((a,b) => rank(a) - rank(b)).map(m => {
+        const saved = profiles.get(key(kind,provider.value,m.id));
+        const note = rank(m) === 2 ? names.needsInput : saved ? names[saved.protocol] : '';
+        return note ? {...m, label:m.label + ' · ' + note} : m;
+      });
+    };
+    const chosen = () => model.value || manual.value.trim();
+    const sync = () => {
+      model.disabled = protocol.disabled = !provider.value;
+      manual.hidden = !provider.value || !!model.value;
+      const tower = /^(?:https:\/\/tower-ai(?:-private)?\.yottastudios\.com(?::443)?|http:\/\/tower-ai-private\.yottastudios\.com(?::80)?)(?:\/|$)/i.test(selected()?.baseUrl || '');
+      for (const option of protocol.options) {
+        if (option.value.startsWith('tower')) option.hidden = option.disabled = !tower;
+      }
+      if (!tower && protocol.value.startsWith('tower')) protocol.value = '';
+      autoLimit.hidden = !tower || protocol.value !== 'tower-web';
+      autoLimit.disabled = autoLimit.hidden;
+      if (autoLimit.hidden) autoLimit.value = '0';
+      const mode = mediaProtocolFor(kind,selected(),chosen());
+      protocol.options[0].text = provider.value && chosen() && adapters.length
+        ? (mode === 'choose' || mode === 'needsInput' ? names[mode] : t('media.auto') + ' · ' + names[mode])
+        : t('media.auto');
+    };
+    const restore = () => {
+      protocol.value = profiles.get(key(kind,provider.value,chosen()))?.protocol || '';
+      autoLimit.value = current?.providerId === provider.value && current?.model === chosen() ? String(current.autoLimit || 0) : '0';
+      sync();
+    };
+    const fill = saved => {
+      bindModelSelect(model, { models, value: saved?.model || '', emptyLabel: () => t('media.manual'), onRefresh: sync });
+      manual.value = '';
+      restore();
+    };
+    // 比较服务商时保留当前设置页的草稿。模型和手填值按服务商隔离，自动批准额度不跨模型迁移。
+    const drafts = new Map();
+    let activeProvider = provider.value;
+    let manualProtocol = '';
+    provider.onchange = () => {
+      drafts.set(activeProvider, { model: model.value, manual: manual.value, manualProtocol, limit: autoLimit.value });
+      activeProvider = provider.value;
+      const draft = drafts.get(activeProvider);
+      fill(draft || (activeProvider === current?.providerId ? current : null));
+      manualProtocol = draft?.manualProtocol || '';
+      if (draft) {
+        manual.value = draft.manual;
+        restore();
+        if (manualProtocol && !model.value && !profiles.has(key(kind, provider.value, chosen()))) protocol.value = manualProtocol;
+        sync();
+        if (!autoLimit.disabled) autoLimit.value = draft.limit;
+      }
+    };
+    model.onchange = () => { manualProtocol = ''; restore(); };
+    manual.oninput = () => {
+      // 允许先选协议再填写模型；已有明确模型配置时按该模型恢复。
+      if (!manualProtocol || profiles.has(key(kind, provider.value, chosen()))) {
+        restore();
+      } else {
+        protocol.value = manualProtocol;
+        autoLimit.value = '0';
+        sync();
+      }
+    };
+    protocol.onchange = () => {
+      manualProtocol = !chosen() ? protocol.value : '';
+      remember(kind,provider.value,chosen(),protocol.value);
+      autoLimit.value = '0';
+      sync();
+    };
+    fill(current);
+    controls.push({ kind, provider, model, manual, protocol, autoLimit });
+    pick.append(provider, model, manual);
+    if (adapters.length) pick.append(protocol, autoLimit);
+    row.append(el('div', 'model-assign-label', label), pick);
+    host.appendChild(row);
+  }
+  save.onclick = async () => {
+    const mediaGeneration = {};
+    for (const { kind, provider, model, manual, protocol, autoLimit } of controls) {
+      if (!provider.value) continue;
+      const id = model.value || manual.value.trim();
+      if (!id || id.length > 160) { (model.value ? model : manual).focus(); toast(t('media.modelRequired'), 'err'); return; }
+      const selected = providers.find(p => p.id === provider.value);
+      const mode = mediaProtocolFor(kind,selected,id,protocol.value);
+      if (mode === 'choose' || mode === 'needsInput') {
+        (mode === 'choose' ? protocol : model).focus(); toast(t(mode === 'choose' ? 'media.choose' : 'media.needsInput'), 'err'); return;
+      }
+      remember(kind,provider.value,id,protocol.value);
+      mediaGeneration[kind] = { providerId: provider.value, model: id, ...(protocol.value ? {protocol:protocol.value} : {}),
+        ...(protocol.value === 'tower-web' && !autoLimit.disabled && Number(autoLimit.value) ? {autoLimit:Number(autoLimit.value)} : {}) };
+    }
+    save.disabled = true;
+    try {
+      if (await saveConfigPartial({ mediaGeneration, mediaProtocolProfiles:[...profiles.values()] })) {
+        renderMediaGeneration();
+        toast(t('media.saved'), 'ok');
+      }
+    } finally { save.disabled = false; }
+  };
+}
+
 function renderAsrSettings() {
   // 2026-10 设置补全：语音识别有了自己的页签 #stab-voice（修前追加在服务商页最底下，被服务商卡片淹没）。
   const host = $('stab-voice') || $('stab-providers');
@@ -1494,7 +1665,7 @@ function renderToolboxSettings() {
       if (!okSaved) toggle.checked = !toggle.checked;
     };
     const provides = c.provides || [];
-    const kind = provides.includes('mcp') ? t('settings.toolbox.kind.mcp')
+    const kind = provides.includes('motion') ? t('settings.toolbox.kind.motion') : provides.includes('mcp') ? t('settings.toolbox.kind.mcp')
       : (provides.includes('asr') ? t('settings.toolbox.kind.asr') : (provides.includes('asr-stream') ? t('settings.toolbox.kind.asrStream') : t('settings.toolbox.kind.service')));
     const name = el('span', 'toolbox-name', (c.name || c.id) + (c.version ? ' · ' + c.version : ''));
     const meta = el('span', 'toolbox-meta muted', kind + ' · ' + t(TOOLBOX_STATE_KEYS[c.state] || 'settings.toolbox.state.starting'));
@@ -1543,8 +1714,6 @@ function wireWorkspacePerms() {
   const addInput = $('workspaceAddInput');
   if (addBtn) addBtn.addEventListener('click', () => addWorkspace());
   if (addInput) addInput.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); addWorkspace(); } });
-  const outside = $('cfgAllowOutsideWorkspace');
-  if (outside) outside.addEventListener('change', () => { if (state.config) state.config.allowOutsideWorkspace = outside.checked; });
 }
 function syncPrimaryInput() {
   const ws = Array.isArray(state.config.workspaces) ? state.config.workspaces : [];
@@ -1562,13 +1731,14 @@ function renderWorkspacePerms() {
   ws.forEach((w, i) => {
     const row = el('div', 'ws-perm-row');
     row.append(el('span', 'ws-perm-idx', String(i + 1)));
-    const pathEl = el('span', 'ws-perm-path', String(w.path || ''));
-    pathEl.title = String(w.path || '');
-    row.append(pathEl);
+    // 走查 P1：长路径从【中间】省略，最后一级文件夹名永远完整（修前从尾部截断，同一父目录下的两行看起来一字不差）。
+    row.append(pathMiddleEllipsis(String(w.path || ''), 'ws-perm-path'));
     for (const k of ['read', 'write', 'execute']) {
       const lab = el('label', 'check ws-perm-check');
       const cb = el('input'); cb.type = 'checkbox'; cb.checked = w[k] !== false;
-      cb.addEventListener('change', () => { const cur = state.config.workspaces[i]; if (cur) cur[k] = cb.checked; void saveWorkspaces(); });
+      cb.addEventListener('change', () => {
+        void saveWorkspaces(workspacePatch(ws.map((item, index) => index === i ? { ...item, [k]: cb.checked } : item)));
+      });
       lab.append(cb, el('span', '', t('settings.workspacePerm.' + k)));
       row.append(lab);
     }
@@ -1577,7 +1747,7 @@ function renderWorkspacePerms() {
     const down = el('button', 'icon-btn ws-perm-btn', '↓'); down.type = 'button'; down.title = t('settings.workspacePerm.down'); down.disabled = i === ws.length - 1;
     down.addEventListener('click', () => moveWorkspace(i, i + 1));
     const rm = el('button', 'icon-btn ws-perm-btn ws-perm-rm', '×'); rm.type = 'button'; rm.title = t('settings.workspacePerm.remove');
-    rm.addEventListener('click', () => { state.config.workspaces.splice(i, 1); syncPrimaryInput(); renderWorkspacePerms(); void saveWorkspaces(); });
+    rm.addEventListener('click', () => { void saveWorkspaces(workspacePatch(ws.filter((_, index) => index !== i))); });
     row.append(up, down, rm);
     list.append(row);
   });
@@ -1597,36 +1767,44 @@ function sanitizePrimaryWorkspaceInput() {
     node.value = String((state.config && state.config.defaultWorkspace) || '');
   } else if (value !== node.value) node.value = value;
 }
-function workspacePatch() {
-  // v2.7: sync the primary workspace input into the workspace list (the input edits the highest-priority path).
+function workspacePatch(rows) {
+  // 列表操作以候选清单为准，不能把输入框里尚未更新的旧首行加回来。
+  const source = rows || state.config.workspaces;
+  const ws = Array.isArray(source) ? source.map(w => ({
+    path: String(w.path || ''), read: w.read !== false, write: w.write !== false, execute: w.execute !== false,
+    ...(w.note ? { note: w.note } : {}),
+  })) : [];
+  if (rows) return { defaultWorkspace: ws[0]?.path || '', workspaces: ws };
   const primaryPath = $('workspaceInput') ? $('workspaceInput').value.trim() : '';
-  const ws = Array.isArray(state.config.workspaces) ? state.config.workspaces.map(w => ({ path: String(w.path || ''), read: w.read !== false, write: w.write !== false, execute: w.execute !== false })) : [];
   if (primaryPath) {
-    const idx = ws.findIndex(w => w.path.toLowerCase() === primaryPath.toLowerCase());
-    if (idx === 0) ws[0].path = primaryPath;
-    else if (idx > 0) { const [x] = ws.splice(idx, 1); ws.unshift(x); }
-    else ws.unshift({ path: primaryPath, read: true, write: true, execute: true });
+    const idx = ws.findIndex(w => workspaceKey(w.path) === workspaceKey(primaryPath));
+    if (idx > 0) { const [x] = ws.splice(idx, 1); ws.unshift(x); }
+    else if (idx < 0) ws.unshift({ path: primaryPath, read: true, write: true, execute: true });
   }
-  state.config.workspaces = ws;
-  return {
-    defaultWorkspace: primaryPath,
-    workspaces: ws.map(w => ({ path: w.path, read: w.read !== false, write: w.write !== false, execute: w.execute !== false })),
-    allowOutsideWorkspace: $('cfgAllowOutsideWorkspace') ? $('cfgAllowOutsideWorkspace').checked : (state.config.allowOutsideWorkspace === true),
-  };
+  return { defaultWorkspace: ws[0]?.path || '', workspaces: ws };
 }
-async function saveWorkspaces() {
-  sanitizePrimaryWorkspaceInput();
-  const saved = await saveConfigPartial(workspacePatch());
-  renderWorkspacePerms();
-  try { renderWorkspacePicker(); } catch (error) { console.warn('[settings] renderWorkspacePicker failed', error); }
-  return saved;
+let workspaceSaving = false;
+async function saveWorkspaces(patch) {
+  if (workspaceSaving) return false;
+  workspaceSaving = true;
+  const controls = [$('workspaceInput'), $('workspaceAddBtn'), $('cfgAllowOutsideWorkspace'),
+    ...($('workspacePermList')?.querySelectorAll('input,button') || [])].filter(node => node && !node.disabled);
+  for (const node of controls) node.disabled = true;
+  try {
+    return await saveConfigPartial(patch);
+  } finally {
+    workspaceSaving = false;
+    for (const node of controls) node.disabled = false;
+    syncPrimaryInput();
+    renderWorkspacePerms();
+    try { renderWorkspacePicker(); } catch (error) { console.warn('[settings] renderWorkspacePicker failed', error); }
+  }
 }
 function moveWorkspace(from, to) {
-  const ws = state.config.workspaces; if (!Array.isArray(ws) || to < 0 || to >= ws.length) return;
+  const ws = (state.config.workspaces || []).slice();
+  if (to < 0 || to >= ws.length) return;
   const [x] = ws.splice(from, 1); ws.splice(to, 0, x);
-  if (from === 0 || to === 0) syncPrimaryInput();
-  renderWorkspacePerms();
-  void saveWorkspaces();
+  void saveWorkspaces(workspacePatch(ws));
 }
 async function addWorkspace() {
   const input = $('workspaceAddInput');
@@ -1639,14 +1817,12 @@ async function addWorkspace() {
   // 走查 W1-6：手填的路径与顶栏同一判据（原生选择器给的一定是绝对路径，不受影响）；不通过就 toast，输入框原样留着让用户改。
   dir = stripWrappingQuotes(dir);
   if (!looksAbsolutePath(dir)) { toast(t('workspace.pathAbsoluteRequired'), 'err'); if (input) input.focus(); return; }
-  if (!Array.isArray(state.config.workspaces)) state.config.workspaces = [];
-  if (!state.config.workspaces.some(w => String(w.path).toLowerCase() === dir.toLowerCase())) {
-    state.config.workspaces.push({ path: dir, read: true, write: true, execute: true });
+  const ws = (state.config.workspaces || []).slice();
+  if (!ws.some(w => workspaceKey(w.path) === workspaceKey(dir))) {
+    ws.push({ path: dir, read: true, write: true, execute: true });
   }
-  if (input) input.value = '';
-  syncPrimaryInput();
-  renderWorkspacePerms();
-  void saveWorkspaces();
+  const submitted = input?.value;
+  if (await saveWorkspaces(workspacePatch(ws)) && input && submitted === input.value) input.value = '';
 }
 // W6：修前的页脚「保存」一次提交约 45 个键 —— 整份表单快照。任何别处（线程头的思考强度、齿轮菜单的界面切换、向导的语言、
 // 工作区选择器）在弹窗开着期间改过的同一个键，都会被这份快照写回去；而页签之间切换（体检页会 refreshStatus）又会把
@@ -1682,9 +1858,9 @@ const INSTANT_SETTINGS = Object.freeze([
   { ids: ['cfgLocale'], patch: async () => ({ locale: await setLocale($('cfgLocale').value || 'auto') }), after: () => fillSettings() },
   { ids: ['cfgUiMode'], patch: () => ({ uiMode: $('cfgUiMode').value === 'simple' ? 'simple' : 'pro' }), after: patch => applyUiMode(patch.uiMode) },   // v0.9-S1 (C1)
   { ids: ['cfgOutputStyle'], patch: () => ({ outputStyle: $('cfgOutputStyle').value === 'concise' ? 'concise' : 'detailed' }) },
-  { ids: ['workspaceInput', 'cfgAllowOutsideWorkspace'], patch: () => { sanitizePrimaryWorkspaceInput(); return workspacePatch(); }, after: () => { renderWorkspacePerms(); renderWorkspacePicker(); } },
+  { ids: ['workspaceInput'], patch: () => { sanitizePrimaryWorkspaceInput(); return workspacePatch(); }, save: saveWorkspaces },
+  { ids: ['cfgAllowOutsideWorkspace'], patch: () => ({ allowOutsideWorkspace: $('cfgAllowOutsideWorkspace').checked }), save: saveWorkspaces },
   { ids: ['cfgKillDisc'], patch: () => ({ killOnDisconnect: $('cfgKillDisc').checked }) },
-  { ids: ['cfgKillPort'], patch: () => ({ killPortOnStart: $('cfgKillPort').checked }) },
   // ── 权限与安全（全局默认权限的写口在 steward-settings.js：切「全自动」要就地二次确认）──
   { ids: ['cfgPermissionTimeout'], patch: () => ({ permissionTimeoutMs: Math.max(0, Number($('cfgPermissionTimeout').value) || 0) }) },
   { ids: ['cfgQuestionTimeout'], patch: () => ({ questionTimeoutMs: Math.max(0, Number($('cfgQuestionTimeout').value) || 0) }) },
@@ -1707,11 +1883,11 @@ const INSTANT_SETTINGS = Object.freeze([
   // v1.6.3: 普通任务基础预算夹到 1..200；后端负责长任务与按进展续额。
   { ids: ['cfgOpenaiMaxToolIterations'], patch: () => ({ openaiMaxToolIterations: clampedInt('cfgOpenaiMaxToolIterations', 100, 1, 200) }) },
   { ids: ['cfgMaxTurns'], patch: () => digitsOrEmptyPatch('cfgMaxTurns', 'maxTurns') },
-  { ids: ['cfgSubagentMaxConcurrent'], patch: () => ({ subagentMaxConcurrent: clampedInt('cfgSubagentMaxConcurrent', 8, 1, 8) }) },
-  { ids: ['cfgSubagentMaxPerTurn'], patch: () => ({ subagentMaxPerTurn: clampedInt('cfgSubagentMaxPerTurn', 32, 0, 32) }) },
+  { ids: ['cfgSubagentMaxConcurrent'], patch: () => ({ subagentMaxConcurrent: clampedInt('cfgSubagentMaxConcurrent', 16, 1, 64) }) },
+  { ids: ['cfgSubagentMaxPerTurn'], patch: () => ({ subagentMaxPerTurn: clampedInt('cfgSubagentMaxPerTurn', 64, 0, 256) }) },
   { ids: ['cfgAgentAutoWake'], patch: () => ({ agentAutoWake: $('cfgAgentAutoWake').checked }) },
-  { ids: ['cfgAgentWorkflowMaxNodes'], patch: () => ({ agentWorkflowMaxNodes: clampedInt('cfgAgentWorkflowMaxNodes', 48, 1, 64) }) },
-  { ids: ['cfgAgentNodeWrapUpMinutes'], patch: () => ({ agentNodeWrapUpMs: clampedInt('cfgAgentNodeWrapUpMinutes', 30, 0, 120) * 60000 }) },
+  { ids: ['cfgAgentWorkflowMaxNodes'], patch: () => ({ agentWorkflowMaxNodes: clampedInt('cfgAgentWorkflowMaxNodes', 128, 1, 256) }) },
+  { ids: ['cfgAgentNodeWrapUpMinutes'], patch: () => ({ agentNodeWrapUpMs: clampedInt('cfgAgentNodeWrapUpMinutes', 0, 0, 120) * 60000 }) },
   { ids: ['cfgTurnIdleMinutes'], patch: () => ({ turnIdleTimeoutMs: clampedInt('cfgTurnIdleMinutes', 10, 1, 60) * 60000 }) },
   // ── 模型分配（主模型、压缩、子代理、句尾改错各有自己的行内写口；这里只剩「新线程默认引擎」）──
   // 123-N2:新线程默认引擎。后端 normalizeConfig 再钳一次白名单(非法值回落 'last')。
@@ -1780,12 +1956,14 @@ async function saveCatalogField(field, stored) {
   if (stored === undefined) { refreshSettingsCatalog(); return false; }
   const saved = await saveConfigPartial(catalogPatch(field, stored, state.config));
   if (saved && field.key === 'theme') applyTheme(stored);
+  // 151 阶段 3H：实验开关存完，工作数据面板重读后台状态（启用入口只按 /api/work-data/status 读回的开关显示）。
+  if (saved && field.refreshWorkData === true) mountWorkDataSettings();
   refreshSettingsCatalog();
   return saved;
 }
 function refreshSettingsCatalog() {
   mountSettingsCatalog({ t, onSave: saveCatalogField });
-  fillSettingsCatalog({ t, config: state.config || {}, onSave: saveCatalogField });
+  fillSettingsCatalog({ t, config: state.config || {}, onSave: saveCatalogField, status: state.status || null });   // 150 U10：语义模型状态句读 status.semanticRuntime
 }
 let instantSettingsBound = false;
 function bindInstantSettings() {
@@ -1799,6 +1977,7 @@ function bindInstantSettings() {
   }
 }
 async function saveInstantSetting(entry) {
+  if (entry.save) return entry.save(entry.patch());
   const patch = await entry.patch();
   if (!patch) return false;
   const saved = await saveConfigPartial(patch);
@@ -1811,6 +1990,12 @@ async function saveInstantSetting(entry) {
 // 「设为新任务默认」、管家改配置、另一个标签页）改 providers 时不一定经过本页的 saveConfigPartial，不对齐就会把它们回滚。
 // 对齐是三方合并：用户在卡片上改过的字段留用户的，没改过的跟最新值走。成功后草稿按落盘值重新播种、保存条回到干净。
 async function saveSettings() {
+  const invalidWindow = $('providersList')?.querySelector?.('[data-prov-field="contextWindow"][aria-invalid="true"]');
+  if (invalidWindow) {
+    toast(t('ctx.invalidLimit'), 'err');
+    invalidWindow.focus();
+    return false;
+  }
   if (state.providersDraftSeeded === true && Array.isArray(state.providersDraft)) {
     try {
       const fresh = await api('/api/status');
@@ -1842,6 +2027,9 @@ async function saveSettings() {
     providers: state.providersDraftSeeded === true ? (state.providersDraft || []) : undefined,
   };
   if (patch.providers === undefined) return false;
+  // Only the first unselected, unique chat provider may become the main engine.
+  // The server checks its current configuration under the existing write lock.
+  patch.selectFirstChatProvider = true;
   const button = $('saveConfigBtn');
   if (button) button.disabled = true;
   const saved = await saveConfigPartial(patch);
@@ -1887,9 +2075,11 @@ function applyClaudeEndpointPreset() {
 /* ---------------- providers (native OpenAI-compatible engines) ---------------- */
 function populateProviderPresets() {
   const sel = $('providerPresetSelect'); if (!sel) return;
+  const selected = sel.value;
   sel.innerHTML = '';
   const presets = (state.status && state.status.providerPresets) || [];
   for (const p of presets) { const o = el('option'); o.value = p.id; o.textContent = presetDisplayLabel('provider', p); sel.appendChild(o); }
+  if (presets.some(p => p.id === selected)) sel.value = selected;
 }
 function addProviderFromPreset() {
   const sel = $('providerPresetSelect'); if (!sel) return;
@@ -2069,8 +2259,10 @@ function providerCard(p, idx) {
     const on = isAnthropic() ? thinkingSel.value !== 'off' : rc.checked;
     effortSel.disabled = !on; effortLbl.classList.toggle('is-disabled', !on);
   };
+  const mediaBox = el('div', 'field-block');
   const syncAnthropicVisibility = () => {
     const anth = isAnthropic();
+    mediaBox.hidden = anth;
     anthropicBox.style.display = anth ? '' : 'none';
     fbLbl.style.display = isAnthropicOfficialUrl(p.baseUrl) ? '' : 'none';
     // Anthropic 协议:思考只认上面那一个选择;语音转写(协议 / 地址)是 OpenAI 形端点的能力,Anthropic 端点没有。
@@ -2082,9 +2274,11 @@ function providerCard(p, idx) {
     syncEffortEnabled();
   };
 
-  cap.append(reason, effortLbl, visionLbl, serverSearchLbl, asrLbl, extraGrid);
+  cap.append(reason, effortLbl, visionLbl, serverSearchLbl, asrLbl, extraGrid, mediaBox);
 
   const b2 = el('div', 'field-block'); b2.append(el('label', '', 'Base URL'));
+  let localCtxHint = null;   // 上下文窗口字段下的本机端点提示(见 cwB);Base URL 改动时即时显隐
+  const syncLocalContextHint = () => { if (localCtxHint) localCtxHint.hidden = !providerBaseIsLocalOrLan(p.baseUrl); };
   const bi = el('input'); bi.type = 'text'; bi.dataset.provField = 'baseUrl'; bi.value = p.baseUrl || '';
   const showUrlNote = text => { urlNote.textContent = text; urlNote.hidden = !text; };
   // 按地址认协议(输入时逐键跑、失焦时在剥后缀之前最后跑一次):用户没手动选过协议,地址明显是另一种协议(…/anthropic、api.anthropic.com、
@@ -2106,6 +2300,7 @@ function providerCard(p, idx) {
   bi.oninput = () => {
     p.baseUrl = bi.value.trim();
     if (!autoStyleFromUrl(p.baseUrl)) syncAnthropicVisibility();
+    syncLocalContextHint();
   };
   // 失焦:先按【粘进来的原文】做最后一次协议推断(完整端点 …/v1/messages 本身就是证据),再剥掉端点后缀(服务端会自己补),免得拼成 …/v1/messages/v1/messages。
   bi.onchange = () => {
@@ -2140,12 +2335,63 @@ function providerCard(p, idx) {
   if (keyOptional) kb.append(el('p', 'field-help muted prov-key-optional', t('provider.apiKeyOptionalHint')));
   const mb = el('div', 'field-block'); mb.append(el('label', '', t('provider.model')));
   const mi = el('select');
+  // Edit one model's input capabilities without changing the conversation route.
+  const mediaModel = el('select');
+  mediaModel.dataset.provField = 'mediaModel';
+  const mediaGrid = el('div', 'field-grid');
+  const mediaFields = ['audio-input', 'video-input'].map(tag => {
+    const label = el('label', 'field-block', t('provider.media.' + tag));
+    const input = el('select');
+    input.dataset.provField = tag;
+    for (const mode of ['auto', 'on', 'off']) {
+      const option = el('option', '', t('provider.media.' + mode));
+      option.value = mode;
+      input.append(option);
+    }
+    input.onchange = () => {
+      const id = mediaModel.value;
+      if (!id) return;
+      const list = p.models ||= [];
+      const index = list.findIndex(m => (typeof m === 'string' ? m : m.id) === id);
+      const row = typeof list[index] === 'object' ? { ...list[index] } : { id, label: id };
+      const caps = (row.caps || []).filter(v => v !== tag && v !== 'no-' + tag);
+      if (input.value !== 'auto') caps.push(input.value === 'on' ? tag : 'no-' + tag);
+      if (caps.length) row.caps = caps; else delete row.caps;
+      if (index >= 0) list[index] = row; else list.push(row);
+    };
+    label.append(input);
+    mediaGrid.append(label);
+    return { input, tag };
+  });
+  const syncMediaFields = () => {
+    const tags = p.models?.find(m => m.id === mediaModel.value)?.caps || [];
+    for (const { input, tag } of mediaFields) {
+      input.disabled = !mediaModel.value;
+      input.value = tags.includes('no-' + tag) ? 'off' : tags.includes(tag) ? 'on' : 'auto';
+    }
+  };
+  const refreshMediaModels = (selected = mediaModel.value || p.model) => {
+    mediaModel.replaceChildren();
+    for (const { id } of providerModels(p)) {
+      const option = el('option', '', id);
+      option.value = id;
+      mediaModel.append(option);
+      if (id === selected) mediaModel.value = id;
+    }
+    syncMediaFields();
+  };
+  mediaModel.onchange = syncMediaFields;
+  const mediaLabel = el('label', '', t('provider.media.model'));
+  mediaLabel.append(mediaModel);
+  mediaBox.append(mediaLabel, mediaGrid, el('p', 'field-help muted', t('provider.media.help')));
+  refreshMediaModels();
   bindModelSelect(mi, { provider: () => p, value: p.model || '', emptyLabel: () => t('settings.models.firstInList'), onRefresh: () => {
+    refreshMediaModels();
     modChip.textContent = tCount('provider.modelCount', providerModels(p).length);
     if (document.activeElement !== modelListI) modelListI.value = providerModels(p).map(m => m.id).join('\n');
     if (!listDirty) listBaseline = providerModels(p).map(m => m.id);
   } });
-  mi.onchange = () => { p.model = mi.value; };
+  mi.onchange = () => { p.model = mi.value; refreshMediaModels(p.model); };
   mb.append(mi); grid.append(kb, mb);
 
   // A provider can be used even when its /models endpoint is unavailable or incomplete. Keep a manual list
@@ -2187,6 +2433,7 @@ function providerCard(p, idx) {
     p.hiddenModels = p.hiddenModels.filter(v => !seen.has(String(v || '').trim()));
     if (!p.hiddenModels.length) delete p.hiddenModels;
     if (!p.model && models.length) p.model = models[0].id;
+    refreshMediaModels();
     listDirty = false;
     refreshModelSelects();
     mi.value = p.model || '';
@@ -2199,9 +2446,39 @@ function providerCard(p, idx) {
   const cwB = el('div', 'field-block'); cwB.append(el('label', '', t('provider.contextWindow')));
   const cwi = el('input'); cwi.type = 'text'; cwi.value = (p.contextWindow === 0 || p.contextWindow) ? String(p.contextWindow) : '';
   cwi.placeholder = t('provider.autoDetect');
-  cwi.oninput = () => { const v = cwi.value.trim(); if (v === '') { delete p.contextWindow; } else { const n = Math.round(Number(v)); p.contextWindow = Number.isFinite(n) ? n : ''; } };
+  cwi.dataset.provField = 'contextWindow';
+  cwi.setAttribute('aria-label', t('provider.contextWindow'));
+  cwi.oninput = () => {
+    const n = parseContextWindow(cwi.value);
+    cwi.setAttribute('aria-invalid', String(!Number.isFinite(n)));
+    if (n === 0) delete p.contextWindow;
+    else if (Number.isFinite(n)) p.contextWindow = n;
+  };
   cwB.append(cwi);
   cwB.append(contextResolvedHint(p));
+  // 本机 / 局域网端点(Ollama、LM Studio、llama.cpp、vLLM…):真实窗口是服务端运行时的设置,超窗时服务端多半静默截断、
+  // 不回报错。提示用户把服务端的上下文长度调够,或在上面手填窗口(工作台据此提前压缩)。随 Base URL 编辑即时显隐。
+  localCtxHint = el('p', 'field-help muted prov-ctx-local-hint', t('provider.contextLocalHint'));
+  cwB.append(localCtxHint);
+  syncLocalContextHint();
+
+  const visualBudget = el('div', 'field-block');
+  const visualBudgetInput = el('input');
+  visualBudgetInput.type = 'number';
+  visualBudgetInput.dataset.provField = 'visionHistoryBudgetMiB';
+  visualBudgetInput.min = '8';
+  visualBudgetInput.max = '96';
+  visualBudgetInput.step = '1';
+  visualBudgetInput.placeholder = t('provider.autoDetect');
+  visualBudgetInput.value = p.visionHistoryBudgetMiB ?? '';
+  visualBudgetInput.setAttribute('aria-label', t('provider.visionHistoryBudget'));
+  visualBudgetInput.oninput = () => {
+    if (visualBudgetInput.value === '') delete p.visionHistoryBudgetMiB;
+    else p.visionHistoryBudgetMiB = Math.max(8, Math.min(96, Math.round(visualBudgetInput.valueAsNumber)));
+  };
+  visualBudgetInput.onchange = () => { visualBudgetInput.value = p.visionHistoryBudgetMiB ?? ''; };
+  visualBudget.append(el('label', '', t('provider.visionHistoryBudget')), visualBudgetInput,
+    el('p', 'field-help muted', t('provider.visionHistoryBudget.help')));
 
   // Provider 默认价 + 精确模型覆盖。缓存命中价留空时后端按普通输入价保守估算。
   const priceB = el('div', 'field-block prov-pricing');
@@ -2313,7 +2590,7 @@ function providerCard(p, idx) {
 
   const status = el('div', 'prov-status muted'); status.id = `provStatus_${idx}`;
   // 第三波 M6：测试结果紧跟卡头（「测试连接」钮就在卡头）。原先在卡片最底，卡高 ~900px 时结果在视口外，像「点了没反应」。
-  card.append(head, status, b2, anthropicBox, grid, modelListB, cap, cwB, priceB, adv);
+  card.append(head, status, b2, anthropicBox, grid, modelListB, cap, cwB, visualBudget, priceB, adv);
   return card;
 }
 // v1.0.2 (G5b): 「当前生效」小字。仅当此 provider 是当前激活引擎时,从 /api/status.contextWindowResolved 取
@@ -2601,23 +2878,10 @@ function healthRow(ok, id, detail) {
 }
 
 /* ---------------- v4: export/import, templates, MCP inspector ---------------- */
-function exportSession(fmt) {
-  const s = state.currentSession;
-  if (!s) { toast(t("toast.openSessionFirst"), 'err'); return; }
-  let content, mime, ext;
-  if (fmt === 'json') {
-    content = JSON.stringify(s, null, 2); mime = 'application/json'; ext = 'json';
-  } else if (fmt === 'html') {
-    const rows = (s.messages || []).map(m => `<div class="m ${escapeHtml(m.role)}"><b>${escapeHtml(m.role)}</b><pre>${escapeHtml(m.content || '')}</pre></div>`).join('\n');
-    content = `<!doctype html><meta charset="utf-8"><title>${escapeHtml(s.title || '')}</title><style>body{font-family:sans-serif;max-width:820px;margin:2rem auto}pre{white-space:pre-wrap;background:#f4f4f4;padding:8px;border-radius:6px}.m{margin:1rem 0}</style><h1>${escapeHtml(s.title || '')}</h1>${rows}`;
-    mime = 'text/html'; ext = 'html';
-  } else {
-    content = `# ${s.title || 'Session'}\n\n` + (s.messages || []).map(m => `## ${m.role}\n\n${m.content || ''}`).join('\n\n'); mime = 'text/markdown'; ext = 'md';
-  }
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a'); a.href = url; a.download = `${(s.title || 'session').replace(/[^\w一-龥-]+/g, '_').slice(0, 40)}.${ext}`; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function exportSession(fmt, plaintext = false) {
+  const sessionId = state.currentSession?.id;
+  if (!sessionId) { toast(t('toast.openSessionFirst'), 'err'); return; }
+  return downloadPrivacyExport({ kind: 'session', sessionId, format: fmt, plaintext });
 }
 function importSession() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json';

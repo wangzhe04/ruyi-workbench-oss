@@ -1,0 +1,15 @@
+{
+  "declaredUtc": "2026-12-04T01:54:12.519418+00:00",
+  "priorEvidenceCommit": "00c3c2e5ff48c1a34a646e86b2e24c401c680597",
+  "testedProductCommit": "f83bccc505a9932e5a5f8aa4fcd828454f4927dc",
+  "slimZipSha256": "cf1aae6b4bf93e20a348c5566bd3935dba847290279ad3685d991583361cf666",
+  "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+  "expectedModelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "plan": [
+    "Run an independent two-query control (--stages-control) to verify complete-path instrumentation and explicit incomplete/early-exit accounting. Exclude both requests from natural totals.",
+    "Run one natural 7-minute profile (--stages), 60 s at 1 lane, 240 s at 2 lanes, 120 s at 4 lanes. Same original synthetic two-message session; fresh data root. No injected wait, retries, higher budget, model or workload change.",
+    "If fewer than three natural first-response timeout/partial queries with a valid physical vector and a ready final score occur across at least two distinct scheduled phase slots, repeat the previous six-cycle one-hour profile once (--soak-stages), then report all runs separately. The sampling trigger is for stage analysis, not a release threshold."
+  ],
+  "analysis": "Use the original request hash, worker ID and same-host monotonic time. Report every HTTP result, skipped slots and nearest-rank P95. For completed policy attempts partition evaluation, start/end authorization, resolved-window checks and result proof/mapping with explicit coverage. Distinguish whole-policy wall time from nested spans and incomplete paths. Report the observed leaf stages in target timeouts and successful queries separately.",
+  "limits": "One host, original packaged Node service and EmbeddingGemma, small synthetic corpus. No formal request-rate or latency acceptance threshold is introduced. Existing SR gates keep their recorded outcomes."
+}

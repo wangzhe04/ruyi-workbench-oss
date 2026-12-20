@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "finalIntegrationSource": "0d21fd33f172854c6b403b33d509e43c44ae5884",
+  "sr8": "pending",
+  "files": [
+    {
+      "path": "backup-api-controls.json",
+      "bytes": 8086,
+      "sha256": "289071dca08f00fe291329a84dc379f7c3d2237f8d2d16b632b5a8aac41acf90"
+    },
+    {
+      "path": "children1.ndjson.gz",
+      "bytes": 573,
+      "sha256": "573b41bf9323ff969869f0564ee15efe22e7689a6b86b563106f78b376852247"
+    },
+    {
+      "path": "desktop-resource-order.json",
+      "bytes": 4494,
+      "sha256": "1a3eeb60853089ee77dc990b6c3368a73fa27d0fdc22332933a2049fa918540f"
+    },
+    {
+      "path": "enum1.ndjson.gz",
+      "bytes": 269,
+      "sha256": "26247347bb2d7eef8748ce24ccdfddd5b6821000c45d5a9b317aace6b45f6399"
+    },
+    {
+      "path": "environment-controls.json",
+      "bytes": 5054,
+      "sha256": "ddfb21f043cd300c45ea00a93b2eb7d8fafc7b8a16e1cc7de88d9d9fc5c6c8c3"
+    },
+    {
+      "path": "final-run/cases.ndjson.gz",
+      "bytes": 47168,
+      "sha256": "64270e1a278996a82e9c4fcad8d32b3ccd5eb2652c0754c9fb845cc577cfc360"
+    },
+    {
+      "path": "final-run/regression.json",
+      "bytes": 10391,
+      "sha256": "9c75fdc90f3ce894e78218f078e41187c4414bc123aa90caa84ff9e5fcae67ac"
+    },
+    {
+      "path": "final-run/scope.json",
+      "bytes": 10097,
+      "sha256": "48cde04a79689a8d575ffd72df5e63b40174fa46b03fabb271e0e68c737a66f8"
+    },
+    {
+      "path": "first-run/cases.ndjson.gz",
+      "bytes": 47514,
+      "sha256": "31cb13d497960f7eba24c4dac8050016dc707bf88dd3daa2a416771bacd1b42f"
+    },
+    {
+      "path": "first-run/regression.json",
+      "bytes": 9769,
+      "sha256": "2ae8b8510a97dbd5cf68b068a1e87ddaf403d93cd8c5c3f46a60eecc30310056"
+    },
+    {
+      "path": "first-run/scope.json",
+      "bytes": 10097,
+      "sha256": "48cde04a79689a8d575ffd72df5e63b40174fa46b03fabb271e0e68c737a66f8"
+    },
+    {
+      "path": "keyboard-first-tab.json",
+      "bytes": 8904,
+      "sha256": "9f9bef0f1e79865485bfa7bbc65163a7248499b7cf6b600b92f6ffc7eaa8900d"
+    },
+    {
+      "path": "matrix1.ndjson.gz",
+      "bytes": 674,
+      "sha256": "97e77ff88d7521a75cd4bdc71cebd70e7081e3ccba98bb5a781a8cfab6485160"
+    },
+    {
+      "path": "native-qualification-pin.json",
+      "bytes": 835,
+      "sha256": "b8895f9aa6ff9406be2b0b4de748ce5c860443c833067a285179fcda5591a2ee"
+    },
+    {
+      "path": "ntfs-results.json",
+      "bytes": 14834,
+      "sha256": "e278aa1a9f5aec9ad9b5267c8595b48aa753e7a0e965d3ed2ae5a253abd68dfb"
+    },
+    {
+      "path": "per-case-basic.json",
+      "bytes": 5705,
+      "sha256": "da4dbd852e84e9b2d09e5b19cb48bbc1e7b48a529e5397c0e2d7f2947ac7984b"
+    },
+    {
+      "path": "positive-enable.json",
+      "bytes": 4031,
+      "sha256": "d6945db703abf8b13a280d4169e677be0fc19bfa4c83e7c1a7e9206b9f077c01"
+    },
+    {
+      "path": "product-binding-0d21fd33.json",
+      "bytes": 1792,
+      "sha256": "89be8a6d09890a7af6c7e10a1cea47209f2527aaefebe6a4c7b2990550c54fec"
+    },
+    {
+      "path": "product-binding-59b9f2e7.json",
+      "bytes": 1253,
+      "sha256": "23225c3e0d5fa9ef7f6ff324ffa3ce2da9cf21e2c7d4f9ca480708dbb0128d66"
+    },
+    {
+      "path": "README.md",
+      "bytes": 8850,
+      "sha256": "db82a2e705a1e732ac7d23a87c3c77b6084510a752bf2756a64e40771b04b700"
+    },
+    {
+      "path": "round-comparison.json",
+      "bytes": 2937,
+      "sha256": "bff6119ffbb6bc592d1f8562ddf435addbb832c210c5417b963a1e9aa27d73c8"
+    },
+    {
+      "path": "short-rename-regression.json",
+      "bytes": 1697,
+      "sha256": "acd3d1dc8a0eeef7e03408486cdb1eeaeacb202bdc07064454af40bf8174c72a"
+    },
+    {
+      "path": "steward-idle.json",
+      "bytes": 5739,
+      "sha256": "9055511f92892e233f6319df1ad36f649def5bdfe4045379f85ae3365a92cc03"
+    },
+    {
+      "path": "targeted-logs.zip",
+      "bytes": 6660,
+      "sha256": "bbb1fcec725d65340f52f1231361fef9e5e630840e36be5b1726c42a2751865e"
+    },
+    {
+      "path": "toolbox-discovery-readiness.json",
+      "bytes": 12058,
+      "sha256": "7ea9b0479a8b35c9bbd68581c0a192965943097de256216cd4591c5149e35e58"
+    },
+    {
+      "path": "toolbox-receipt.json",
+      "bytes": 8652,
+      "sha256": "bd39a353acf7dac7371ecab7a723f325d1937f5af60cb7dc62588d944e82cb92"
+    },
+    {
+      "path": "txf-summary.json",
+      "bytes": 3344,
+      "sha256": "34827dac0d68e95da392f2bf75f75f9f635e49ebfd073ea48e69a5e82983d3f2"
+    },
+    {
+      "path": "work-data-failures.json",
+      "bytes": 13106,
+      "sha256": "d35ca1c1f7be3a035c5267218724166dde75900e0481914adceb8ff01e7d0c46"
+    }
+  ]
+}

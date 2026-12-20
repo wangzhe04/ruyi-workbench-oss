@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vm = require('vm');
+const { imageBindings } = require('../lib/composer-race-fixture');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-compact-trigger-'));
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 const app = path.resolve(__dirname, '../../ruyi-workbench/app');
@@ -88,6 +89,14 @@ test('threshold boundary: 799999 skips; 800000 triggers with main 1M and keeps l
   assert.equal(trigger.calls[0][1].compactModel, 'gemma4:12b-128k');
   assert.equal(trigger.calls[0][2], 'auto');
   assert.equal(session.claudeSessionId, '');
+});
+
+test('default threshold triggers at 850000 on a 1M native session with an external compactor', async () => {
+  const trigger = agentTrigger(), config = configFor();
+  delete config.autoCompactThreshold;
+  assert.equal(await trigger.run(sessionAt(849999), config), false);
+  assert.equal(await trigger.run(sessionAt(850000), config), true);
+  assert.equal(trigger.calls.length, 1);
 });
 
 test('a larger summarizer cannot postpone compaction for a small conversation model', async () => {
@@ -189,20 +198,25 @@ test('provider trigger consumes main-model override, not the summarizer window',
   assert.equal(srv.providerContextWindow(summary.provider, summary.model), 131072);
   assert.equal(provider.contextWindow, 65536, 'does not mutate provider or summary budgets');
   const events = [];
+  let estimates = 0;
   const run = vm.runInNewContext(`${extract('runAutoCompaction')}\n${extract('maybeAutoCompact')}\nmaybeAutoCompact`, {
     providerConversationContextWindow: srv.providerConversationContextWindow,
     providerContextWindow: srv.providerContextWindow,
-    calibratedEstimate: () => 241000,
+    CompactionPlan: srv.CompactionPlan,
+    calibratedEstimate: () => { estimates++; return 241000; },
     writeHistorySnapshot: () => assert.fail('under-budget turns must not start compaction'),
   });
   assert.equal(await run({ providerHistory: [{ role: 'user', content: 'history' }] }, provider, '', config, e => events.push(e), provider.model), false);
+  assert.equal(estimates, 1);
   assert.deepEqual(events, []);
 });
 
-test('provider learned safety caps remain authoritative over manual conversation limits', () => {
+test('a pinned conversation window wins until Auto restores the learned estimate', () => {
   const config = configFor(), provider = { id: 'capped-main', model: 'custom', contextWindow: 1000000 };
   config.contextWindowOverrides[key('openai', provider.id, provider.model)] = 1000000;
   srv.noteWindowOvershoot(provider.id, provider.model, 100000);
+  assert.equal(srv.providerConversationContextWindow(config, provider, provider.model), 1000000);
+  config.contextWindowOverrides[key('openai', provider.id, provider.model)] = 0;
   assert.equal(srv.providerConversationContextWindow(config, provider, provider.model), 90000);
 });
 
@@ -213,7 +227,8 @@ test('config normalization bounds and validates persisted overrides; Auto zero s
     '["wrong","claude","x"]': 1000000, '["agent","claude",42]': 1000000,
     '["agent","claude","negative"]': -1, '["agent","claude","string"]': '1000000',
   } });
-  assert.deepEqual(config.contextWindowOverrides, { [a]: 8000, [b]: 2000000, [c]: 0 });
+  assert.deepEqual(config.contextWindowOverrides, { [a]: 8000, [b]: 3000000, [c]: 0 });
+  assert.equal(srv.normalizeConfig({ contextWindowOverrides: { [a]: 12000000 } }).config.contextWindowOverrides[a], 10000000);
   const many = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [key('agent', 'claude', String(i)), 1000000]));
   assert.equal(Object.keys(srv.normalizeConfig({ contextWindowOverrides: many }).config.contextWindowOverrides).length, 200);
 });
@@ -224,7 +239,16 @@ function frontend(config = configFor(), legacy = {}) {
   const context = vm.createContext({ window: {}, localStorage: {
     getItem: k => storage.get(k) ?? null, removeItem: k => storage.delete(k),
   } });
-  const load = (file, name) => vm.runInContext(fs.readFileSync(path.join(app, 'public/js', file), 'utf8').replace(/export function /g, 'function ') + `\n${name}`, context);
+  const load = (file, name) => {
+    let source = fs.readFileSync(path.join(app, 'public/js', file), 'utf8');
+    if (file === 'chat-stream-runtime.js') {
+      const importLine = "import { prepareProtectedImages } from './attachment-tray.js';";
+      assert.deepEqual(source.match(/^import .*;$/gm), [importLine]);
+      source = source.replace(importLine, '');
+      context.prepareProtectedImages = imageBindings(state, api).prepareProtectedImages;
+    }
+    return vm.runInContext(source.replace(/export function /g, 'function ') + `\n${name}`, context);
+  };
   const api = async (url, options) => {
     calls.push({ url, options });
     if (url === '/api/config') {

@@ -1,0 +1,4 @@
+PASS claude managed main query / same-session exact reread / expired grant denial
+PASS kimi managed main query / same-session exact reread / expired grant denial
+
+INTERNAL MCP CLI LIFECYCLE E2E: ALL PASS

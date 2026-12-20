@@ -5,7 +5,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // 这里只测纯函数掩码往返(确定性,无网络):敏感头下发掩码、保存时还原、非敏感头明文往返、用户改值直通。
 const http = require('http');
 const { maskSecrets, unmaskSecrets, unmaskProviders, fetchOpenAiModels, normalizeConfig, providerReasoningEffort, applyProviderReasoningEffort,
-  maskedSecretConflicts, providerLaunchVectorKey, safeUrlForDisplay } = require('../ruyi-workbench/app/server.js');
+  maskedSecretConflicts, providerLaunchVectorKey, safeUrlForDisplay, resolveSummaryCallPolicy } = require('../ruyi-workbench/app/server.js');
 
 let failures = 0;
 const ok = (v, label) => { if (v) console.log('PASS ' + label); else { failures++; console.error('FAIL ' + label); } };
@@ -71,6 +71,17 @@ const responsesWithEffort = applyProviderReasoningEffort({ model: 'gpt-5.6-sol' 
 ok(responsesWithEffort.reasoning && responsesWithEffort.reasoning.effort === 'xhigh' && !Object.prototype.hasOwnProperty.call(responsesWithEffort, 'reasoning_effort'), 'Responses sends reasoning.effort');
 const defaultReasoning = applyProviderReasoningEffort({ model: 'compat-model' }, { reasoningEffort: '' }, 'chat');
 ok(!Object.prototype.hasOwnProperty.call(defaultReasoning, 'reasoning_effort'), 'default reasoning effort omits unsupported fields');
+// 7b) 31 版:这份推理强度只管主回合(与子代理)。辅助调用(线程起名、记忆审稿与起草、playbook 起草、JSON 修复)走调用策略的
+//     aux 档 —— 修前它们沿用 xhigh,每开一条线程都要深想一遍、常撞上 60 s 超时静默失败。
+const auxKnown = resolveSummaryCallPolicy(reasoningProvider, 'deepseek-v4-flash', 'chat', 'aux');
+ok(auxKnown.stage === 'aux' && auxKnown.reasoning.mode === 'effort' && auxKnown.reasoning.value === 'minimal' && auxKnown.output.tiers.join() === '8192,16384',
+  'auxiliary calls on a known model resolve the aux stage: lowest effort and the aux output tiers, not the provider xhigh');
+const auxUnknown = resolveSummaryCallPolicy(reasoningProvider, 'gpt-5.6-sol', 'chat', 'aux');
+ok(auxUnknown.stage === 'aux' && auxUnknown.reasoning.mode === 'omit' && auxUnknown.output.field === '', 'auxiliary calls on an unknown model omit the effort field instead of inheriting xhigh');
+// 用户刻意压低的档位(none / minimal / low)例外:照发,不让辅助调用回到服务端缺省档(比用户选的更想)。
+const loweredProvider = normalizeConfig({ providers: [{ id: 'lowered', baseUrl: 'http://example.test', reasoningEffort: 'Minimal' }] }).config.providers[0];
+const auxLowered = resolveSummaryCallPolicy(loweredProvider, 'gpt-5.6-sol', 'chat', 'aux');
+ok(auxLowered.reasoning.mode === 'effort' && auxLowered.reasoning.value === 'minimal' && auxLowered.output.field === '', 'auxiliary calls on an unknown model keep a user-lowered effort (minimal) instead of falling back to the server default');
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════
 // 9) 107-S2(46 号文 §5 ⑦b M5):掩码还原的【启动向量闸】。

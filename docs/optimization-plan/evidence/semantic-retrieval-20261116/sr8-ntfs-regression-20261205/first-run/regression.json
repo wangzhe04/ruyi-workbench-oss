@@ -1,0 +1,233 @@
+{
+  "schema": 1,
+  "source": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+  "gitTree": "f97c0e7aa1fc66f48eda57019cec41fc23dcc047",
+  "gitBindings": {
+    "ruyi-workbench": "112b0f97dc7d93ebb1f0beaf6523781dccfbab9d",
+    "ruyi-workbench/app/server.js": "6addb492b1b7e4cf01b5cf57ccc976b8c493d73c",
+    "ruyi-workbench/semantic-runtime": "70266198cce63c0e22eae7ff24ebfd89347d168e",
+    "dev-harness": "d605c914c2ca278f258cdd0513dcb49dae46e76e",
+    "mcp": "0c7e7394bfc01747197d46478dbee1decc1eebb6"
+  },
+  "snapshot": {
+    "head": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+    "tree": "f97c0e7aa1fc66f48eda57019cec41fc23dcc047",
+    "trackedClean": true,
+    "trackedCount": 19941,
+    "actualContentsSha256": "08446702a95376e448c459ad18902255250cec0ade302f61c8109225f186d13e"
+  },
+  "archivedProductSource": "57a299950f7725a8b065969949ad35079750d173",
+  "productMatchesArchivedPackages": false,
+  "node": {
+    "version": "v24.14.0",
+    "sha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+  },
+  "python": {
+    "versionAndBits": "3.12.10 64",
+    "sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a"
+  },
+  "unit": {
+    "counts": {
+      "tests": 6261,
+      "suites": 193,
+      "pass": 6227,
+      "fail": 5,
+      "cancelled": 0,
+      "skipped": 29,
+      "todo": 0
+    },
+    "filesCollected": 576,
+    "omittedByName": 25,
+    "failedTests": [
+      "native preserved census excludes directory readers and detects genuine changes",
+      "owned portable creation publishes exact Basic metadata after the DATA and ADS writers close",
+      "committed source retirement verifies Windows handles, readonly files and directory streams",
+      "a data-root census above 10,000 entries passes the real broker",
+      "legacy enable: whole-root censuses do not scale with codec rows; seal verifies once; verify censuses are hash-only"
+    ],
+    "gatePassed": false,
+    "started": "2026-12-05T13:06:10.260535+00:00",
+    "finished": "2026-12-05T13:13:19.091654+00:00",
+    "runnerExit": 2,
+    "e2eCasesStartedByGatedRun": 0,
+    "originalNtfsTests": [
+      {
+        "name": "native preserved census excludes directory readers and detects genuine changes",
+        "pass": false
+      },
+      {
+        "name": "owned portable creation publishes exact Basic metadata after the DATA and ADS writers close",
+        "pass": false
+      },
+      {
+        "name": "retirement preserves source and parent metadata on stale identity or a busy nested directory",
+        "pass": true
+      },
+      {
+        "name": "committed source retirement verifies Windows handles, readonly files and directory streams",
+        "pass": false
+      },
+      {
+        "name": "a data-root census above 10,000 entries passes the real broker",
+        "pass": false
+      },
+      {
+        "name": "legacy enable: whole-root censuses do not scale with codec rows; seal verifies once; verify censuses are hash-only",
+        "pass": false
+      }
+    ]
+  },
+  "independentE2E": {
+    "started": "2026-12-05T13:14:29.323903+00:00",
+    "finished": "2026-12-05T14:13:49.334327+00:00",
+    "runnerExit": 1,
+    "selected": 649,
+    "historicalEnvelope": 660,
+    "excludedFromEnvelope": 11,
+    "terminalVerdicts": {
+      "PASS": 622,
+      "FAIL": 24,
+      "FLAKY_PASS": 3
+    },
+    "observedAttempts": 676,
+    "uniqueObservedCases": 649,
+    "retries": 27,
+    "missingSelectedCases": [],
+    "didNotStart": false,
+    "failedCases": [
+      "crew-experience.browser.e2e.js",
+      "work-data-bound-directory-deep-path.e2e.js",
+      "work-data-production-restore.e2e.js",
+      "subagent.e2e.js",
+      "work-data-completed-claim-recovery.e2e.js",
+      "attachment-http-roundtrip.e2e.js",
+      "overlay-update-core.e2e.js",
+      "migration-center.browser.e2e.js",
+      "steward-guardrails.e2e.js",
+      "work-data-production-maintenance.e2e.js",
+      "a11y-walkthrough.browser.e2e.js",
+      "migration-native-short-rename.e2e.js",
+      "migration-skill-backup-representation.e2e.js",
+      "steward-shell-pixels.browser.e2e.js",
+      "work-data-cold-failure-recovery.e2e.js",
+      "work-data-cold-operations.e2e.js",
+      "work-data-cold-preserved-snapshot.e2e.js",
+      "work-data-completed-intent-recovery.e2e.js",
+      "work-data-migration-preserved-source.e2e.js",
+      "work-data-owned-source-recovery.e2e.js",
+      "work-data-preserved-snapshot.e2e.js",
+      "work-data-production-enable.browser.e2e.js",
+      "work-data-production-restore-encrypted.browser.e2e.js",
+      "work-data-production-restore.browser.e2e.js"
+    ],
+    "flakyCases": [
+      "session-stop-identity.browser.e2e.js",
+      "kimi-agent-cli.e2e.js",
+      "event-stream.e2e.js"
+    ],
+    "conditionalSkipLinesInCases": [
+      "cli-semantic-lifetime.e2e.js",
+      "estimate-buckets.e2e.js",
+      "observation-recall-realhistory.e2e.js",
+      "observation-recall-replay.e2e.js",
+      "session-notes-inject.e2e.js",
+      "session-notes-merge.e2e.js",
+      "session-notes.e2e.js",
+      "summary-fact-table.e2e.js",
+      "summary-single-shot.e2e.js",
+      "tool-audit-r2-dev.e2e.js",
+      "tool-audit-r2-files.e2e.js",
+      "ui-misc-wave1.browser.e2e.js",
+      "workspace-resolve.e2e.js"
+    ]
+  },
+  "receipts": {
+    "unit": {
+      "commandTemplate": [
+        "node",
+        "--require",
+        "guard.cjs",
+        "--require",
+        "observe.cjs",
+        "dev-harness/run-all.js",
+        "--parallel",
+        "4",
+        "<selected cases>"
+      ],
+      "selection": "cases.ndjson.gz, in selectionOrder",
+      "rawSha256": {
+        "receipt.json": "21955439abc9b27447853ba30ccc9d4fe7c856276cad01b7dfce7716025ec4dd",
+        "start.json": "de9b85a899e491098c202d81c02fbfab5d0df569dd6d1ada471bae435c9c0fa1",
+        "cases/plan.json": "c898e3fa044c1bc9221aa01ccaae4780f16f8e881095d496953633aa9bbd3ebb",
+        "before-tracked.json.gz": "b72ef0fe3882dd2cb919a6d362be4857b6d43a4a0dd396088f75d1c604034779",
+        "after-tracked.json.gz": "b72ef0fe3882dd2cb919a6d362be4857b6d43a4a0dd396088f75d1c604034779",
+        "stdout.log": "4f044e12568e6eef6b530b27fbdb26a140a46f40436fc9369aa4d5bbd26aa281",
+        "stderr.log": "0fe129fab86558f6b257cc1205989b85cad2f3c8c789c488ccc1ad38aff77efe",
+        "last-unit-run.log": "67a98c1146b9b653708f448b99ad2e4219ed1149866f7332af5ae8e16e37a3fc",
+        "cases/unit-filter.json": "852b6b199c968e49a3e65a9af20bb0ef2d75dcda8289288895b90dbcb97b4e27"
+      },
+      "beforeEqualsAfter": true,
+      "workerEvidenceVerified": false,
+      "e2eChildStreamsVerified": 0,
+      "matchingBrowsersBefore": 0,
+      "runnerToolSha256": {
+        "qualify.py": "c6aef35d9c74dbbecb44c6ebb6719b3f9c93d1ea2f3107864a41513d9fa6b30e",
+        "observe.cjs": "502fc26118f910d9bf94af2a093caadafa03d1cefcd08121ef8e35942a66f9c8",
+        "guard.cjs": "688e15e1007bd3c7570857fd5904de65ded10af91c016de1a6c84a52119b4f8a",
+        "independent.cjs": "aed3db14011af6ec3c894799e46c934ad100af30998a67560abed2969a3bef7e",
+        "scope.json": "598bc12165175177d41ef4920194e87d94a9c9eb9873b00aced83493e0b556a8"
+      },
+      "precedingUnitFailure": null
+    },
+    "independentE2E": {
+      "commandTemplate": [
+        "node",
+        "--require",
+        "observe.cjs",
+        "independent.cjs",
+        "--parallel",
+        "4",
+        "<selected cases>"
+      ],
+      "selection": "cases.ndjson.gz, in selectionOrder",
+      "rawSha256": {
+        "receipt.json": "9e28dcb8e4eb0881d394c677ec002367cddb1ca02f7e6ac9d5f4b29feffe081f",
+        "start.json": "261f0ce7db77a055da60b10faa1d284280b1bf5d8d630f931f128849fb64d874",
+        "cases/plan.json": "e92f583a3997ac5ddbe31031e371763d563a3357f9c6b04d9a177f6ab90ed2ca",
+        "before-tracked.json.gz": "b72ef0fe3882dd2cb919a6d362be4857b6d43a4a0dd396088f75d1c604034779",
+        "after-tracked.json.gz": "b72ef0fe3882dd2cb919a6d362be4857b6d43a4a0dd396088f75d1c604034779",
+        "stdout.log": "7023abf77d1f82f0c1ead1942f09db5ba821cf4c5050c9b4fa697008d726daa4",
+        "stderr.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "last-run.log": "7c14f870e8fdbc37c4e24e4acb2d8b726f25c91bf9bc846dea48f9370d8cbd2e",
+        "cases/independent-e2e.json": "1a3fc4e178ec464b1b1a2f2eb0527507b8d021756aa52f5c43f0379da16000d5",
+        "cases/children.ndjson": "05dbc5509b4a3f745d4bdb22185e99da841d50ede29a9c4017693d0d7dcdbefc"
+      },
+      "beforeEqualsAfter": true,
+      "workerEvidenceVerified": true,
+      "e2eChildStreamsVerified": 1352,
+      "matchingBrowsersBefore": 0,
+      "runnerToolSha256": {
+        "qualify.py": "c6aef35d9c74dbbecb44c6ebb6719b3f9c93d1ea2f3107864a41513d9fa6b30e",
+        "observe.cjs": "502fc26118f910d9bf94af2a093caadafa03d1cefcd08121ef8e35942a66f9c8",
+        "guard.cjs": "688e15e1007bd3c7570857fd5904de65ded10af91c016de1a6c84a52119b4f8a",
+        "independent.cjs": "aed3db14011af6ec3c894799e46c934ad100af30998a67560abed2969a3bef7e",
+        "scope.json": "598bc12165175177d41ef4920194e87d94a9c9eb9873b00aced83493e0b556a8"
+      },
+      "precedingUnitFailure": {
+        "source": "59b9f2e7ab5b21975f5842c3aa9f834cfa99e2df",
+        "unitFailures": 5,
+        "unitTests": 6261,
+        "runnerExitCode": 2,
+        "unitLogSha256": "67a98c1146b9b653708f448b99ad2e4219ed1149866f7332af5ae8e16e37a3fc",
+        "receiptSha256": "21955439abc9b27447853ba30ccc9d4fe7c856276cad01b7dfce7716025ec4dd",
+        "filterReceiptSha256": "852b6b199c968e49a3e65a9af20bb0ef2d75dcda8289288895b90dbcb97b4e27"
+      }
+    }
+  },
+  "completeFormalRegression": false,
+  "sr8": "pending",
+  "archivedEvidenceSha256": {
+    "scope.json": "48cde04a79689a8d575ffd72df5e63b40174fa46b03fabb271e0e68c737a66f8",
+    "cases.ndjson.gz": "31cb13d497960f7eba24c4dac8050016dc707bf88dd3daa2a416771bacd1b42f"
+  }
+}

@@ -1,4 +1,5 @@
 'use strict';
+import { permissionPlainSummary, permissionPreviewText, permissionHeadline, permissionTierMeta, stewardExemptCategoryLabel, clipText } from './permission-summary.js';
 import { el } from './util.js';
 import { buildModal } from './modal.js';
 import { apiErrorInfo } from './net.js';
@@ -14,13 +15,13 @@ export function groupStewardDecisions(items) {
   const groups = new Map();
   for (const item of items) {
     const id = item.missionId || item.sessionId;
-    if (!groups.has(id)) groups.set(id, { id, title: item.missionTitle || item.title || id, items: [] });
+    if (!groups.has(id)) groups.set(id, { id, title: item.missionTitle || item.title || '', items: [] });
     groups.get(id).items.push(item);
   }
   return [...groups.values()];
 }
 
-export function createStewardDecisions({ api, t, isStewardMode, eventStream, openThread } = {}) {
+export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode, eventStream, openThread } = {}) {
   const records = new Map();
   let modal = null, list = null, notice = null, counter = null, refreshButton = null;
   let readSeq = 0, stale = true, queued = null, refreshFlight = null, refreshAgain = false;
@@ -94,7 +95,7 @@ export function createStewardDecisions({ api, t, isStewardMode, eventStream, ope
       else if (found?.status === 'pending' && r.attempt) r.phase = 'unknown';
       else r.phase = 'missing';
     } catch { r.phase = 'unknown'; }
-    finally { r.checking = false; update(r); }
+    finally { r.checking = false; update(r); if (r.phase === 'settled') paint(); }
   }
   async function decide(r, action, payload = {}) {
     if (stale || !['pending', 'failed'].includes(r.phase) || !r.iv.deliverable) return;
@@ -113,6 +114,7 @@ export function createStewardDecisions({ api, t, isStewardMode, eventStream, ope
       else r.phase = 'unknown';
     }
     update(r);
+    if (r.phase === 'success') paint();
     // 只读对账；不因回包丢失自动重投决定。
     if (r.phase === 'changed') await checkReceipt(r);
     void refresh();
@@ -147,11 +149,36 @@ export function createStewardDecisions({ api, t, isStewardMode, eventStream, ope
     const iv = r.iv;
     const row = el('details', 'steward-decision'); row.dataset.sessionId = iv.sessionId; row.dataset.interventionId = iv.id;
     const summary = el('summary', 'steward-decision-heading');
-    summary.append(copy('span', 'steward-decision-type', 'decisions.type.' + iv.type), el('span', '', String(iv.questionSummary || iv.planSummary || iv.replanSummary || iv.task || iv.toolName || iv.id).slice(0, 160)),
-      el('span', 'steward-decision-source', (iv.title || iv.sessionId) + ' · ' + iv.sessionId.slice(-6) + ' · ' + iv.id.slice(-6)));
+    const headline = el('span'), source = el('span', 'steward-decision-source');
+    const risk = el('div', 'steward-decision-risk');
+    r.describe = () => {
+      const current = r.iv;
+      source.textContent = current.title || t('session.untitled');
+      headline.textContent = clipText(current.questionSummary || current.planSummary || current.replanSummary || current.task || '', 160);
+      if (current.type !== 'permission' || !current.toolName) return;
+      const opts = { t, humanizeToolName };
+      const display = current.displayTarget || { name: current.toolName, input: current.input };
+      headline.textContent = permissionHeadline(display.name, display.input, opts);
+      const tier = permissionTierMeta(current.tier, t);
+      const categories = (current.exemptCategories || []).map(key => stewardExemptCategoryLabel(key, t));
+      risk.replaceChildren(el('span', 'perm-tier ' + tier.cls, tier.label),
+        el('span', 'steward-decision-category', categories.join(' · ')),
+        el('div', 'perm-revert ' + (current.revertible ? 'yes' : 'no'), t(current.revertible ? 'permission.revertible' : 'permission.notRevertible')));
+      const plain = permissionPlainSummary(display.name, display.input, opts);
+      if (plain) risk.append(el('p', 'perm-plain', plain.text));
+      if (plain?.preview) risk.append(el('pre', 'steward-decision-context', permissionPreviewText(plain.preview, t)));
+    };
+    r.describe();
+    summary.append(copy('span', 'steward-decision-type', 'decisions.type.' + iv.type), headline, source);
     r.badge = el('span', 'steward-decision-source'); r.badge.dataset.receiptBadge = ''; summary.append(r.badge);
     const body = el('div', 'steward-decision-body');
-    body.append(el('p', 'muted', (iv.title || iv.sessionId) + ' · ' + iv.sessionId + ' · ' + iv.id));
+    const tech = el('details', 'perm-tech');
+    tech.append(copy('summary', '', 'permission.plain.techDetails'), el('p', 'muted', [iv.sessionId, iv.id, iv.toolName].filter(Boolean).join(' · ')));
+    if (iv.type === 'permission') body.append(risk);
+    if (iv.type !== 'plan') {
+      if (iv.detailsText) tech.append(el('pre', 'steward-decision-context', iv.detailsText));
+    }
+    body.append(tech);
     body.append(copy('p', 'steward-decision-effect', 'decisions.effect.' + iv.type));
     const open = button('decisions.openSource', () => { close(); openThread(iv.sessionId); }); body.append(open);
     r.controls = []; r.receipt = el('p', 'steward-decision-receipt'); r.receipt.setAttribute('role', 'status');
@@ -159,7 +186,7 @@ export function createStewardDecisions({ api, t, isStewardMode, eventStream, ope
       if (iv.context) body.append(el('pre', 'steward-decision-context', iv.context));
       questionForm(r, body);
     } else {
-      if (iv.detailsText) body.append(el('pre', 'steward-decision-context', iv.detailsText));
+      if (iv.type === 'plan' && iv.detailsText) body.append(el('pre', 'steward-decision-context', iv.detailsText));
       if (!iv.detailsComplete) body.append(copy('p', 'muted', 'decisions.incomplete'));
       const positive = iv.type === 'permission' ? 'allow' : 'approve';
       const negative = iv.type === 'permission' ? 'deny' : 'reject';
@@ -167,6 +194,7 @@ export function createStewardDecisions({ api, t, isStewardMode, eventStream, ope
       if (['permission', 'plan', 'pool', 'replan'].includes(iv.type)) for (const action of [negative, positive]) {
         const control = button('decisions.' + action, () => { void decide(r, action); });
         control.dataset.action = action;
+        if (action === positive) control.classList.add('primary');
         if (action === positive && !iv.detailsComplete) control.dataset.incomplete = 'true';
         actions.append(control); r.controls.push(control);
       }
@@ -184,17 +212,36 @@ export function createStewardDecisions({ api, t, isStewardMode, eventStream, ope
   function paint() {
     if (!list) return;
     const restore = document.activeElement;
-    const groups = groupStewardDecisions([...records.values()].map(r => r.iv));
+    const pending = [], handled = [];
+    for (const r of records.values()) {
+      if (['success', 'settled'].includes(r.phase)) handled.push(r);
+      else pending.push(r.iv);
+    }
+    const groups = groupStewardDecisions(pending);
     const sections = [];
     for (const group of groups) {
       const section = el('section', 'steward-decision-group'); section.dataset.missionId = group.id;
-      section.append(el('h4', '', group.title + (groups.filter(other => other.title === group.title).length > 1 ? ' · ' + group.id.slice(-6) : '')));
+      const title = group.title || t('session.untitled');
+      const peers = groups.filter(other => (other.title || t('session.untitled')) === title);
+      section.append(el('h4', '', peers.length > 1 ? title + ' (' + (peers.indexOf(group) + 1) + ')' : title));
       for (const iv of group.items) { const r = records.get(keyOf(iv)); section.append(r.node || buildRow(r)); update(r); }
       sections.push(section);
     }
+    if (!pending.length && !stale) sections.push(copy('p', 'muted', 'decisions.empty'));
+    if (handled.length) {
+      const history = el('details', 'steward-decision-history');
+      history.open = !!list.querySelector('.steward-decision-history[open]');
+      history.append(copy('summary', '', 'decisions.handled'));
+      for (const r of handled) {
+        const node = r.node || buildRow(r);
+        if (!node.closest('.steward-decision-history')) node.open = false;
+        history.append(node);
+        update(r);
+      }
+      sections.push(history);
+    }
     list.replaceChildren(...sections);
     if (restore?.isConnected) restore.focus({ preventScroll: true });
-    if (!records.size) list.append(copy('p', 'muted', 'decisions.empty'));
     viewingChanged();
   }
   async function refresh() {
@@ -215,7 +262,7 @@ export function createStewardDecisions({ api, t, isStewardMode, eventStream, ope
         for (const iv of items) {
           const key = keyOf(iv); seen.add(key); const old = records.get(key);
           if (old && !['pending', 'failed', 'missing'].includes(old.phase)) { old.iv = { ...old.iv, ...iv }; continue; }
-          if (old && old.iv.interventionVersion === iv.interventionVersion && old.iv.detailsText === iv.detailsText && old.iv.deliverable === iv.deliverable) { old.iv = iv; if (old.phase === 'missing' && !old.attempt) old.phase = 'pending'; }
+          if (old && old.iv.interventionVersion === iv.interventionVersion && old.iv.detailsText === iv.detailsText && old.iv.deliverable === iv.deliverable) { old.iv = iv; old.describe?.(); if (old.phase === 'missing' && !old.attempt) old.phase = 'pending'; }
           else records.set(key, { iv, phase: 'pending' });
         }
         for (const [key, r] of records) if (!seen.has(key) && ['pending', 'failed'].includes(r.phase)) r.phase = 'missing';
@@ -262,7 +309,8 @@ export function createStewardDecisions({ api, t, isStewardMode, eventStream, ope
       for (const node of modal.backdrop.querySelectorAll('*')) { const value = labels.get(node); if (value) text(node, value.key, value.params); }
       const heading = modal.backdrop.querySelector('.modal-head h3'); if (heading) heading.textContent = t('decisions.title');
       modal.backdrop.querySelector('.modal')?.setAttribute('aria-label', t('decisions.title'));
-      for (const r of records.values()) update(r);
+      for (const r of records.values()) { r.describe?.(); update(r); }
+      paint();
     });
     new MutationObserver(() => { if (!isStewardMode()) close(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-shell-mode'] });
   }

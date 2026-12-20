@@ -8,12 +8,17 @@
  *  ④ --pkg:pkg 打包冒烟(npm run build:exe → Ruyi.exe serve --port <free> → /health 200 → kill)
  *     本地默认跳过(pkg 需 npm ci 且耗时);CI release-dryrun job 传 --pkg。
  *
- * Run: node dev-harness/release-dryrun.js [--pkg]
+ *  --gemma2-profile <目录>:离线包需要的 EmbeddingGemma profile(ruyi-workbench/tools/fetch-gemma2-profile.cjs 生成);
+ *     不传则由打包器决定,没有 profile 时 A1 失败,不会跳过。
+ *
+ * Run: node dev-harness/release-dryrun.js [--pkg] [--gemma2-profile <目录>]
  */
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const cp = require('child_process'), fs = require('fs'), path = require('path'), http = require('http'), crypto = require('crypto'), os = require('os');
 const { getFreePort } = require('./free-port.js');
 const { releaseEnvironment, packageAndCheck } = require('./lib/release-checks');
+const { packagingEnvironment } = require('../ruyi-workbench/tools/fetch-gemma2-profile.cjs');
+const { RELEASE_DOCUMENTS } = require('./lib/release-documents');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
@@ -23,9 +28,14 @@ const releaseEnv = releaseEnvironment(path.join(scratch, 'home'), path.join(scra
 releaseEnv.PKG_CACHE_PATH = process.env.PKG_CACHE_PATH || path.join(os.homedir(), '.pkg-cache');
 const accIndex = process.argv.indexOf('--acc-offline-source');
 if (accIndex >= 0 && (!process.argv[accIndex + 1] || process.argv[accIndex + 1].startsWith('--'))) throw new Error('--acc-offline-source requires a path');
+const gemmaIndex = process.argv.indexOf('--gemma2-profile');
+if (gemmaIndex >= 0 && (!process.argv[gemmaIndex + 1] || process.argv[gemmaIndex + 1].startsWith('--'))) throw new Error('--gemma2-profile requires a path');
+const gemmaProfile = gemmaIndex >= 0 ? path.resolve(process.argv[gemmaIndex + 1]) : '';
+const gemmaArgs = gemmaProfile ? ['-Gemma2Profile', gemmaProfile] : [];
+const packageEnv = gemmaProfile ? packagingEnvironment(releaseEnv, gemmaProfile) : releaseEnv;
 let fail = 0;
 const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
-const run = (cmd, args, cwd, opts = {}) => cp.execFileSync(cmd, args, { cwd, env: releaseEnv, windowsHide: true, stdio: opts.quiet ? 'pipe' : 'inherit', timeout: opts.timeout || 300000 });
+const run = (cmd, args, cwd, opts = {}) => cp.execFileSync(cmd, args, { cwd, env: opts.env || releaseEnv, windowsHide: true, stdio: opts.quiet ? 'pipe' : 'inherit', timeout: opts.timeout || 300000 });
 const listArchive = zip => run('tar.exe', ['-tf', zip], WB, { quiet: true }).toString('utf8');
 const cleanupStage = (dir, label) => {
   try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 500 }); }
@@ -38,6 +48,10 @@ const NPM_RUN = process.platform === 'win32'
   : { cmd: 'npm', args: ['run', 'build:exe'] };
 
 (async () => {
+  try {
+    const semantic = require('./lib/semantic-release-gates.cjs').check(ROOT);
+    ok(true, semantic.applicable ? '3.1 semantic release gates and evidence bindings' : '3.1 semantic gates remain pending for the current pre-3.1 version');
+  } catch (e) { ok(false, e.message); }
   // ① 产物新鲜度
   try { run(process.execPath, [path.join(WB, 'app', 'build.js'), '--check'], WB, { quiet: true }); ok(true, '① 产物新鲜度(build.js --check)'); }
   catch (e) { ok(false, '① 产物新鲜度 —— 陈旧产物: ' + ((e.stdout || e.message) + '').slice(0, 200)); }
@@ -142,9 +156,9 @@ const NPM_RUN = process.platform === 'win32'
   try {
     const stageDir = path.join(WB, 'dist', 'Ruyi-slim-dryrun');
     cleanupStage(stageDir, 'Slim');
-    const keyFiles = ['app/server.js', 'app/public/app.js', 'package.json', 'Start-Workbench.cmd', 'docs'];
+    const keyFiles = ['app/server.js', 'app/public/app.js', 'package.json', 'Start-Workbench.cmd', 'docs', ...RELEASE_DOCUMENTS];
     packageAndCheck({ stage: stageDir, zip: stageDir + '.zip', keys: keyFiles, listArchive,
-      invoke: () => run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(WB, 'tools', 'package-offline.ps1'), '-SkipExeBuild', '-Variant', 'slim-dryrun'], WB, { quiet: true, timeout: 180000 }) });
+      invoke: () => run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(WB, 'tools', 'package-offline.ps1'), '-SkipExeBuild', '-Variant', 'slim-dryrun', ...gemmaArgs], WB, { quiet: true, timeout: 600000, env: packageEnv }) });
     ok(true, 'A1 Slim 构包成功且实际 ZIP 清单可读取');
     cleanupStage(stageDir, 'Slim');
   } catch (e) { ok(false, 'A1 Slim 离线包清单检查失败: ' + (e.message || e)); }
@@ -158,9 +172,9 @@ const NPM_RUN = process.platform === 'win32'
       const fullStage = path.join(WB, 'dist', 'Ruyi-full-dryrun');
       cleanupStage(fullStage, 'Full');
       const fullKeys = ['app/server.js', 'app/public/app.js', 'package.json', 'Start-Workbench.cmd', 'runtime/node/node.exe',
-        'mcp/ai-computer-control/install.py', 'mcp/ai-computer-control/offline-manifest.json', 'mcp/ai-computer-control/python_embed/python.exe'];
+        'mcp/ai-computer-control/install.py', 'mcp/ai-computer-control/offline-manifest.json', 'mcp/ai-computer-control/python_embed/python.exe', ...RELEASE_DOCUMENTS];
       packageAndCheck({ stage: fullStage, zip: fullStage + '.zip', keys: fullKeys, listArchive,
-        invoke: () => run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(WB, 'tools', 'package-offline.ps1'), '-SkipExeBuild', '-IncludeAcc', '-AccOfflineSource', accOffline, '-Variant', 'full-dryrun'], WB, { quiet: true, timeout: 600000 }) });
+        invoke: () => run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(WB, 'tools', 'package-offline.ps1'), '-SkipExeBuild', '-IncludeAcc', '-AccOfflineSource', accOffline, '-Variant', 'full-dryrun', ...gemmaArgs], WB, { quiet: true, timeout: 600000, env: packageEnv }) });
       ok(true, 'A1 Full 构包成功且实际 ZIP 清单可读取');
       cleanupStage(fullStage, 'Full');
     }

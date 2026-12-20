@@ -29,7 +29,12 @@ async function runCase(label, desktopMcp, wantPresent, port) {
     ok(st && st.desktopMcp && st.desktopMcp.enabled === (desktopMcp.enabled !== false), 'status.desktopMcp.enabled=' + (desktopMcp.enabled !== false));
     // Read the generated global mcp config on disk.
     const cfgPath = path.join(HOME, 'generated', 'workbench.mcp.json');
-    let generated = null; try { generated = JSON.parse(fs.readFileSync(cfgPath, 'utf8')); } catch { /* ignore */ }
+    // Startup generates the manifest independently of the read-only status route.
+    let generated = null;
+    for (let i = 0; i < 120 && !generated; i++) {
+      try { generated = JSON.parse(fs.readFileSync(cfgPath, 'utf8')); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; await sleep(100); }
+    }
     ok(generated && generated.mcpServers && generated.mcpServers['ruyi'], 'generated config always has ruyi');
     const acc = generated && generated.mcpServers && generated.mcpServers['ai-computer-control'];
     if (wantPresent) {

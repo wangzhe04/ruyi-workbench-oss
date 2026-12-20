@@ -1,0 +1,1380 @@
+{
+  "rows": [
+    {
+      "id": "qe46c8a0ca0",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "ma24239e521",
+      "reason": "The item is mentioned, the donor is unknown."
+    },
+    {
+      "id": "q01fb8ea376",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "md51be8f7f6",
+      "reason": "The species of bamboo is unspecified."
+    },
+    {
+      "id": "q995df572e6",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m56496e5b39"
+      ],
+      "nearMemoryId": null,
+      "reason": "Mae sent the snowy owl postcard."
+    },
+    {
+      "id": "q94bea0bb4a",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m1ee3196b19"
+      ],
+      "nearMemoryId": null,
+      "reason": "The theatre society gets the clothing receipts."
+    },
+    {
+      "id": "qd0ba3a568d",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "me7e8750aab"
+      ],
+      "nearMemoryId": null,
+      "reason": "It was too close to a heating vent."
+    },
+    {
+      "id": "q2323cdaa9d",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m8bd6896a39",
+      "reason": "There is no clock repair shop on record."
+    },
+    {
+      "id": "qf34dab70f6",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A conversational selection with no specific remembered context."
+    },
+    {
+      "id": "q0246180b48",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m0af53015a3",
+      "reason": "The case repair identifies no brand of strings."
+    },
+    {
+      "id": "q29a1100b98",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m56496e5b39"
+      ],
+      "nearMemoryId": null,
+      "reason": "The cards are kept in a green recipe box."
+    },
+    {
+      "id": "qfea614152d",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A conversational acknowledgement without a specified referent."
+    },
+    {
+      "id": "q80d2eb23dc",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m13c81d6f69",
+      "reason": "No count of boardwalk lights is recorded."
+    },
+    {
+      "id": "q1c4afde116",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m6da76c3e4d"
+      ],
+      "nearMemoryId": null,
+      "reason": "The back records the water temperature."
+    },
+    {
+      "id": "q08c97743f5",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A reaction without a request for recall."
+    },
+    {
+      "id": "qf60322b91e",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m5b6fe90d23"
+      ],
+      "nearMemoryId": null,
+      "reason": "The crew filed the edge with a nail file."
+    },
+    {
+      "id": "q781ff671f0",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A creative request with supplied terms."
+    },
+    {
+      "id": "q63aa1fef20",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m655180240b",
+      "reason": "The project note omits the recorder model."
+    },
+    {
+      "id": "q1ebaba0539",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m65e79d0233"
+      ],
+      "nearMemoryId": null,
+      "reason": "The speaker's catchphrase was retained verbatim."
+    },
+    {
+      "id": "qe5fadc3eb8",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m777806c02f"
+      ],
+      "nearMemoryId": null,
+      "reason": "It is pencilled inside the oat jar lid."
+    },
+    {
+      "id": "qf3472a7dcc",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m6f4ae76bd1"
+      ],
+      "nearMemoryId": null,
+      "reason": "The button belongs on the right wing."
+    },
+    {
+      "id": "qad4d407ed1",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A conversation closer."
+    },
+    {
+      "id": "q05a7c3ef8e",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m655180240b"
+      ],
+      "nearMemoryId": null,
+      "reason": "The take was from the shadow side."
+    },
+    {
+      "id": "qce3d49c11b",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m13c81d6f69",
+      "reason": "The note identifies the route, not a swallow species."
+    },
+    {
+      "id": "qbbb5eac939",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m65e79d0233",
+      "reason": "There is no microphone make or model in the interview note."
+    },
+    {
+      "id": "qabe22d8444",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m72bc0416c5"
+      ],
+      "nearMemoryId": null,
+      "reason": "It is on the corkboard behind the door."
+    },
+    {
+      "id": "q70e00c0f01",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m72bc0416c5"
+      ],
+      "nearMemoryId": null,
+      "reason": "The downstairs teacher Jian borrowed it."
+    },
+    {
+      "id": "q44b6d93d99",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m56496e5b39",
+      "reason": "Only the storage for her bird cards is described."
+    },
+    {
+      "id": "q5ffde9e78f",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A conversational interruption."
+    },
+    {
+      "id": "qc903ba747b",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "md0a195f2cf",
+      "reason": "The caption legend has no symbol for voices in unison."
+    },
+    {
+      "id": "q121848662f",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m5b6fe90d23"
+      ],
+      "nearMemoryId": null,
+      "reason": "The cut cardboard edge had frayed."
+    },
+    {
+      "id": "q6d2bb01ab4",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A conversational reaction."
+    },
+    {
+      "id": "q6e013cda30",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "mb9b92faecb"
+      ],
+      "nearMemoryId": null,
+      "reason": "The user brought a speckled pitcher."
+    },
+    {
+      "id": "q5718c33ff8",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m6f4ae76bd1"
+      ],
+      "nearMemoryId": null,
+      "reason": "A brass shirt button was clipped on."
+    },
+    {
+      "id": "q6b99ef7782",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "mb9b92faecb",
+      "reason": "No future event date is given."
+    },
+    {
+      "id": "q37def3189f",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m8bd6896a39"
+      ],
+      "nearMemoryId": null,
+      "reason": "The thick chain keeps the pendulum moving."
+    },
+    {
+      "id": "qa7424a0e64",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "md0a195f2cf"
+      ],
+      "nearMemoryId": null,
+      "reason": "A pencil dot in the margin marks an unfinished caption."
+    },
+    {
+      "id": "q9e5264fc50",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m5b6fe90d23",
+      "reason": "The recorded line is for the moon, not the sun."
+    },
+    {
+      "id": "q56e56347d2",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m655180240b",
+      "reason": "No recording depth is given."
+    },
+    {
+      "id": "q9df627d7f0",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "mcdbc2e366c"
+      ],
+      "nearMemoryId": null,
+      "reason": "Half a coconut shell was used."
+    },
+    {
+      "id": "q7586b75f81",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m0d8217fb3c"
+      ],
+      "nearMemoryId": null,
+      "reason": "The stone pencil goes in a leather loop inside the lid."
+    },
+    {
+      "id": "q57314a80dd",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "mcdbc2e366c",
+      "reason": "The film note documents a different sound effect."
+    },
+    {
+      "id": "qc542971ec7",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m72bc0416c5"
+      ],
+      "nearMemoryId": null,
+      "reason": "They are sorted by back-cover color."
+    },
+    {
+      "id": "q85330b19c4",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "mb3b6948e75"
+      ],
+      "nearMemoryId": null,
+      "reason": "Ewan ran the coat table."
+    },
+    {
+      "id": "qb3d0800f0d",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m1ee3196b19",
+      "reason": "The coin counter is named, the trunk keyholder is unspecified."
+    },
+    {
+      "id": "q2bf8b1ab8b",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m5fd39b25ee"
+      ],
+      "nearMemoryId": null,
+      "reason": "The square is made of cork."
+    },
+    {
+      "id": "qef96934ac4",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "me7e8750aab"
+      ],
+      "nearMemoryId": null,
+      "reason": "It is a chipped sauce dish."
+    },
+    {
+      "id": "qbc69335f62",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A creative naming request."
+    },
+    {
+      "id": "q2c3dd8e242",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m0d8217fb3c"
+      ],
+      "nearMemoryId": null,
+      "reason": "Master Bai handles the tool count."
+    },
+    {
+      "id": "q1e340d5306",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m5dbc20a70e",
+      "reason": "The billing unit is given, the ordered quantity is absent."
+    },
+    {
+      "id": "q8a61c07505",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "md0a195f2cf"
+      ],
+      "nearMemoryId": null,
+      "reason": "Mara keeps it."
+    },
+    {
+      "id": "qaa1995e7f0",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "mcce5aa4142"
+      ],
+      "nearMemoryId": null,
+      "reason": "The user brings a wide-mouth jar."
+    },
+    {
+      "id": "qe4e8e5eda9",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m1ee3196b19"
+      ],
+      "nearMemoryId": null,
+      "reason": "Drink proceeds go to the animal hospital's stray-cat fund."
+    },
+    {
+      "id": "qb0de492d18",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m65e79d0233"
+      ],
+      "nearMemoryId": null,
+      "reason": "Long pauses have a pair of empty square brackets."
+    },
+    {
+      "id": "q7342185738",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m05dcd8f686",
+      "reason": "The meeting point is known, the headcount is absent."
+    },
+    {
+      "id": "q33b961b69b",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m5b6fe90d23"
+      ],
+      "nearMemoryId": null,
+      "reason": "The line is stored in a toothpick tube."
+    },
+    {
+      "id": "q69e4e04b3c",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A general language question."
+    },
+    {
+      "id": "qa5960f3da2",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m72bc0416c5",
+      "reason": "The borrower is known, the editor is not identified."
+    },
+    {
+      "id": "qc3902d4b20",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "mb9b92faecb"
+      ],
+      "nearMemoryId": null,
+      "reason": "The lid knob has a scratched crescent."
+    },
+    {
+      "id": "q26e9865a6c",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m72bc0416c5",
+      "reason": "The borrower is named, the due date is absent."
+    },
+    {
+      "id": "qd6365d9be8",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A short continuation with no retrieval target."
+    },
+    {
+      "id": "q7997dc7970",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m777806c02f",
+      "reason": "The location of the reading is known, its value is absent."
+    },
+    {
+      "id": "q5bad4bfb81",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A creative request with its answer supplied."
+    },
+    {
+      "id": "qd43750a269",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m0af53015a3",
+      "reason": "Only the case and its contents are described, not the luthier."
+    },
+    {
+      "id": "qb1bf7e02e6",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "md51be8f7f6"
+      ],
+      "nearMemoryId": null,
+      "reason": "The crew used a folding fan."
+    },
+    {
+      "id": "q179963ef3b",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m655180240b"
+      ],
+      "nearMemoryId": null,
+      "reason": "The ferry chain made the click."
+    },
+    {
+      "id": "qee889f2e66",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m13c81d6f69"
+      ],
+      "nearMemoryId": null,
+      "reason": "The bench faces west."
+    },
+    {
+      "id": "q10fac5c524",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m13c81d6f69"
+      ],
+      "nearMemoryId": null,
+      "reason": "The binocular sleeve was left in the bicycle basket."
+    },
+    {
+      "id": "q5b444de45b",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "mc50e2435e4"
+      ],
+      "nearMemoryId": null,
+      "reason": "Nan used an empty wooden barrel."
+    },
+    {
+      "id": "q1afa076a35",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "mf387c00f5d"
+      ],
+      "nearMemoryId": null,
+      "reason": "She dusted the stencil with chalk."
+    },
+    {
+      "id": "q91748c4547",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m56496e5b39"
+      ],
+      "nearMemoryId": null,
+      "reason": "Val wants the stamps left attached."
+    },
+    {
+      "id": "q6dafc295bc",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "ma24239e521"
+      ],
+      "nearMemoryId": null,
+      "reason": "The number was left on a paper napkin."
+    },
+    {
+      "id": "q73fff904f9",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "mf387c00f5d"
+      ],
+      "nearMemoryId": null,
+      "reason": "The spoiled sheets became registration scraps."
+    },
+    {
+      "id": "qdc06018d80",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "mb3b6948e75",
+      "reason": "The coat-table attendant is known, the cash counter is unspecified."
+    },
+    {
+      "id": "q4c696468e1",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "mf387c00f5d",
+      "reason": "The paper weight is absent."
+    },
+    {
+      "id": "q8600a590b1",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m1ee3196b19"
+      ],
+      "nearMemoryId": null,
+      "reason": "Sister Hui counted the coins."
+    },
+    {
+      "id": "q89ce6f30a3",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m65e79d0233",
+      "reason": "No founding year for the tea stall is recorded."
+    },
+    {
+      "id": "q26d4668756",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m5b6fe90d23",
+      "reason": "The dimensions of the cutout are absent."
+    },
+    {
+      "id": "qd2a7ad90fd",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A conversational closer."
+    },
+    {
+      "id": "q7769269e97",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A general spelling question."
+    },
+    {
+      "id": "qd156c79630",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m5fd39b25ee"
+      ],
+      "nearMemoryId": null,
+      "reason": "A felt foot was missing."
+    },
+    {
+      "id": "qacbbc09e8a",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "ma24239e521",
+      "reason": "The winning price is absent."
+    },
+    {
+      "id": "q9b963fed13",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "md51be8f7f6"
+      ],
+      "nearMemoryId": null,
+      "reason": "The working clearance was the width of one grain of rice."
+    },
+    {
+      "id": "q5e7980ada6",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "md51be8f7f6"
+      ],
+      "nearMemoryId": null,
+      "reason": "The cork bead on the axle was rubbing."
+    },
+    {
+      "id": "q3159028fc0",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m5dbc20a70e"
+      ],
+      "nearMemoryId": null,
+      "reason": "A deposit has already been paid."
+    },
+    {
+      "id": "q9910b9e39d",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m56496e5b39",
+      "reason": "The sender is recorded, the town is absent."
+    },
+    {
+      "id": "qa1096971a9",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m8bd6896a39",
+      "reason": "The maker of the clock is absent."
+    },
+    {
+      "id": "q9a37201474",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m0af53015a3"
+      ],
+      "nearMemoryId": null,
+      "reason": "It was put in a baby sock."
+    },
+    {
+      "id": "qfc7b92c05c",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m6da76c3e4d",
+      "reason": "The card's field is known, its numeric reading is absent."
+    },
+    {
+      "id": "q9cd1080bef",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A sorting task with all operands supplied."
+    },
+    {
+      "id": "q3874b8fd7d",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "mc50e2435e4",
+      "reason": "The tallying method is known, the total is absent."
+    },
+    {
+      "id": "qb3eeb0b0f6",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "ma24239e521"
+      ],
+      "nearMemoryId": null,
+      "reason": "Bids went into tea caddies."
+    },
+    {
+      "id": "q3b36f2eb90",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "mcce5aa4142",
+      "reason": "The broth preference belongs to the user, not the sister."
+    },
+    {
+      "id": "q7646741b20",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m05dcd8f686",
+      "reason": "The lens carrier is known, no species identification is given."
+    },
+    {
+      "id": "qc18ab64a07",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "mb3b6948e75"
+      ],
+      "nearMemoryId": null,
+      "reason": "Lost scarves went in the hamper under the stairs."
+    },
+    {
+      "id": "q37496ded43",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m5dbc20a70e"
+      ],
+      "nearMemoryId": null,
+      "reason": "The rolls were charged by the tray."
+    },
+    {
+      "id": "q68ccd4bb41",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m8bd6896a39"
+      ],
+      "nearMemoryId": null,
+      "reason": "The small brass hammer on the thin chain was removed."
+    },
+    {
+      "id": "q253b8c419b",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m5fd39b25ee",
+      "reason": "No bulb wattage is given."
+    },
+    {
+      "id": "q2a9787d545",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "ma24239e521"
+      ],
+      "nearMemoryId": null,
+      "reason": "Ren waited for the pianist to finish."
+    },
+    {
+      "id": "q5bed17641c",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "mf387c00f5d",
+      "reason": "Placement of the first good print is known, total yield is absent."
+    },
+    {
+      "id": "qe2c7fd8f4a",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m5dbc20a70e",
+      "reason": "The unit is stated, the rate is absent."
+    },
+    {
+      "id": "q9f8fbade72",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m0d8217fb3c"
+      ],
+      "nearMemoryId": null,
+      "reason": "It bears a ginkgo leaf."
+    },
+    {
+      "id": "q7eb819cf15",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m5fd39b25ee"
+      ],
+      "nearMemoryId": null,
+      "reason": "The cord runs behind the atlas stand."
+    },
+    {
+      "id": "q4f56263905",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A continuation with no specific memory target."
+    },
+    {
+      "id": "qf20357bbe8",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m13c81d6f69"
+      ],
+      "nearMemoryId": null,
+      "reason": "The entrance is behind the salt warehouse."
+    },
+    {
+      "id": "qd0eaabe20f",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "me7e8750aab",
+      "reason": "The plant's origin is unknown."
+    },
+    {
+      "id": "qfa2c2d314c",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A self-contained grammar task."
+    },
+    {
+      "id": "q49ce66e64c",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m05dcd8f686"
+      ],
+      "nearMemoryId": null,
+      "reason": "The group regrouped at the split ash tree."
+    },
+    {
+      "id": "q1903261441",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "mc50e2435e4"
+      ],
+      "nearMemoryId": null,
+      "reason": "The mint was put in a cotton tea bag."
+    },
+    {
+      "id": "q6654b60023",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m05dcd8f686"
+      ],
+      "nearMemoryId": null,
+      "reason": "Cleo carried the hand lens."
+    },
+    {
+      "id": "q7a66bb62d9",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "me7e8750aab"
+      ],
+      "nearMemoryId": null,
+      "reason": "It was moved onto the low stool in the entryway."
+    },
+    {
+      "id": "q293e3087b4",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "mc50e2435e4"
+      ],
+      "nearMemoryId": null,
+      "reason": "The lemon slices were kept loose."
+    },
+    {
+      "id": "qa18cf51375",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m0af53015a3"
+      ],
+      "nearMemoryId": null,
+      "reason": "The sleeve came from a bicycle inner tube."
+    },
+    {
+      "id": "qbf1eeb6585",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "mb3b6948e75"
+      ],
+      "nearMemoryId": null,
+      "reason": "They came from last year's song sheets."
+    },
+    {
+      "id": "q4c8852939f",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "An acknowledgement and pause."
+    },
+    {
+      "id": "q5d3c91f6dc",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m56496e5b39"
+      ],
+      "nearMemoryId": null,
+      "reason": "She goes by the postmark."
+    },
+    {
+      "id": "qc1fc4c092e",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "mcce5aa4142"
+      ],
+      "nearMemoryId": null,
+      "reason": "The user's usual drink is iced barley tea."
+    },
+    {
+      "id": "q57c5ce6978",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A self-contained arithmetic task."
+    },
+    {
+      "id": "qa3f8d421a9",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A complete numerical task."
+    },
+    {
+      "id": "qedfe091791",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "m0d8217fb3c",
+      "reason": "A lunch tool count is recorded, the shift end is absent."
+    },
+    {
+      "id": "qc6de9fc937",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A request for a pause."
+    },
+    {
+      "id": "q5a5d602499",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m65e79d0233"
+      ],
+      "nearMemoryId": null,
+      "reason": "The recipient is the tea seller's sister Biyun."
+    },
+    {
+      "id": "q10c27792f9",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "md0a195f2cf",
+      "reason": "The proof notes contain no typeface."
+    },
+    {
+      "id": "q23d9d03ce1",
+      "kind": "near",
+      "direction": "zh-en",
+      "relevant": [],
+      "nearMemoryId": "m6f4ae76bd1",
+      "reason": "The wing covering color is absent."
+    },
+    {
+      "id": "qe5747955a6",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "mcce5aa4142",
+      "reason": "Serving-size preference is absent."
+    },
+    {
+      "id": "q02156421b8",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "mb9b92faecb"
+      ],
+      "nearMemoryId": null,
+      "reason": "The user received a butter bell."
+    },
+    {
+      "id": "q098b313931",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "Translation has all the necessary input."
+    },
+    {
+      "id": "qc67325b968",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m1ee3196b19",
+      "reason": "The beneficiary is specified, the donation amount is absent."
+    },
+    {
+      "id": "qb25d82e361",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "md0a195f2cf"
+      ],
+      "nearMemoryId": null,
+      "reason": "A hollow triangle denotes a voice from another room."
+    },
+    {
+      "id": "q8c89f4bf32",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m655180240b"
+      ],
+      "nearMemoryId": null,
+      "reason": "A cork float steadied the cable."
+    },
+    {
+      "id": "q2b43916102",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "mcce5aa4142"
+      ],
+      "nearMemoryId": null,
+      "reason": "The user wants the nori on the side."
+    },
+    {
+      "id": "q7a46949606",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m05dcd8f686"
+      ],
+      "nearMemoryId": null,
+      "reason": "The sketch is on the back of a ferry ticket."
+    },
+    {
+      "id": "q2b5b68c71a",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "mcdbc2e366c"
+      ],
+      "nearMemoryId": null,
+      "reason": "The late version was reserved for the ending."
+    },
+    {
+      "id": "qfcbb1edd71",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m5dbc20a70e"
+      ],
+      "nearMemoryId": null,
+      "reason": "Sen has the carbon copy."
+    },
+    {
+      "id": "q6a31853434",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A self-contained rewrite."
+    },
+    {
+      "id": "qf1e185f12b",
+      "kind": "near",
+      "direction": "en-zh",
+      "relevant": [],
+      "nearMemoryId": "me7e8750aab",
+      "reason": "No watering schedule is specified."
+    },
+    {
+      "id": "q0e1e7d8e49",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "mb9b92faecb"
+      ],
+      "nearMemoryId": null,
+      "reason": "It was a flour sack."
+    },
+    {
+      "id": "q0fcb55c561",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "mf387c00f5d"
+      ],
+      "nearMemoryId": null,
+      "reason": "It went in the biscuit tin."
+    },
+    {
+      "id": "q3a41de0d0b",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "m6f4ae76bd1",
+      "reason": "The kite's dimensions are absent."
+    },
+    {
+      "id": "q34a9490f95",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m777806c02f"
+      ],
+      "nearMemoryId": null,
+      "reason": "The grounds land on a plum-colored saucer."
+    },
+    {
+      "id": "q5ea6490203",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "m0d8217fb3c",
+      "reason": "Tool storage is known, purchase price is absent."
+    },
+    {
+      "id": "q104dc4d6ad",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m8bd6896a39"
+      ],
+      "nearMemoryId": null,
+      "reason": "The hammer is kept in a velvet glasses case."
+    },
+    {
+      "id": "q57efa6bc91",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "mb3b6948e75",
+      "reason": "The coat arrangement is documented, the set list is absent."
+    },
+    {
+      "id": "qcb12ba4602",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "relevant": [
+        "m6f4ae76bd1"
+      ],
+      "nearMemoryId": null,
+      "reason": "The line was wound around an empty ribbon spool."
+    },
+    {
+      "id": "q146c367683",
+      "kind": "answerable",
+      "direction": "en-en",
+      "relevant": [
+        "m777806c02f"
+      ],
+      "nearMemoryId": null,
+      "reason": "The user uses a small camping scale."
+    },
+    {
+      "id": "q751c25d149",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "mcdbc2e366c",
+      "reason": "The recording date is absent."
+    },
+    {
+      "id": "q39b508f87a",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m6da76c3e4d"
+      ],
+      "nearMemoryId": null,
+      "reason": "The blue became one shade paler."
+    },
+    {
+      "id": "qa52031a8c2",
+      "kind": "offtopic",
+      "direction": "en",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A conversational interruption."
+    },
+    {
+      "id": "q24eb299eb7",
+      "kind": "offtopic",
+      "direction": "zh",
+      "relevant": [],
+      "nearMemoryId": null,
+      "reason": "A self-contained arithmetic task."
+    },
+    {
+      "id": "q2f5b87ef34",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "m1ee3196b19"
+      ],
+      "nearMemoryId": null,
+      "reason": "The bill is in the blue-check tablecloth."
+    },
+    {
+      "id": "qc213e8cd6f",
+      "kind": "answerable",
+      "direction": "zh-zh",
+      "relevant": [
+        "mcdbc2e366c"
+      ],
+      "nearMemoryId": null,
+      "reason": "The sound entry is filed under 顶楼."
+    },
+    {
+      "id": "qc9222b1944",
+      "kind": "near",
+      "direction": "zh-zh",
+      "relevant": [],
+      "nearMemoryId": "md51be8f7f6",
+      "reason": "The maker of the spinner is unspecified."
+    },
+    {
+      "id": "qf1fb6e1eeb",
+      "kind": "near",
+      "direction": "en-en",
+      "relevant": [],
+      "nearMemoryId": "mb9b92faecb",
+      "reason": "The user's trade is recorded, Rue's own haul is absent."
+    },
+    {
+      "id": "q52859826a0",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "relevant": [
+        "m6da76c3e4d"
+      ],
+      "nearMemoryId": null,
+      "reason": "The pre-wash clipping is on the left."
+    }
+  ]
+}

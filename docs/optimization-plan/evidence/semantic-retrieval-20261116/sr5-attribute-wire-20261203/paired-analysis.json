@@ -1,0 +1,719 @@
+{
+  "definition": "Each key is baseline then candidate, with 1 for a default correct hit (answerable) or an incremental wrong semantic send (near/offtopic). Counts are question-library pairs.",
+  "paired": {
+    "answerable": {
+      "11": 241,
+      "00": 45,
+      "01": 1,
+      "10": 33
+    },
+    "answerable:en-en": {
+      "11": 80
+    },
+    "hit": {
+      "11": 241,
+      "00": 45,
+      "01": 1,
+      "10": 33
+    },
+    "answerable:zh-zh": {
+      "11": 80
+    },
+    "near": {
+      "00": 138,
+      "10": 25,
+      "11": 29
+    },
+    "near:en-zh": {
+      "00": 24,
+      "10": 11,
+      "11": 13
+    },
+    "false": {
+      "00": 230,
+      "10": 26,
+      "11": 32
+    },
+    "answerable:zh-en": {
+      "11": 42,
+      "00": 20,
+      "01": 1,
+      "10": 17
+    },
+    "answerable:en-zh": {
+      "11": 39,
+      "00": 25,
+      "10": 16
+    },
+    "near:zh-en": {
+      "11": 16,
+      "00": 18,
+      "10": 14
+    },
+    "offtopic": {
+      "00": 92,
+      "11": 3,
+      "10": 1
+    },
+    "offtopic:zh": {
+      "00": 44,
+      "11": 3,
+      "10": 1
+    },
+    "offtopic:en": {
+      "00": 48
+    },
+    "near:zh-zh": {
+      "00": 48
+    },
+    "near:en-en": {
+      "00": 48
+    }
+  },
+  "examples": [
+    {
+      "id": "q026t8qb",
+      "kind": "near",
+      "direction": "en-zh",
+      "question": "The float with drinking water for the river festival — what capacity did we go for?",
+      "memoryId": "m1bpxj3s",
+      "name": "浮筒上的两道圈",
+      "description": "河道节布置参观浮筒时，我给装饮用水的那只绕了白棉绳，盛洗刷用水的那只套的是蓝橡皮圈，两只都停在鹅卵石滩。",
+      "reason": "没记饮用水浮筒容量。",
+      "cells": {
+        "128-dense": "10",
+        "128-sparse": "10",
+        "36-dense": "10",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q04acfs2",
+      "kind": "near",
+      "direction": "en-zh",
+      "question": "Which stamp marked the winter-fair woodcuts sold to walk-in customers?",
+      "memoryId": "m1lvgy2h",
+      "name": "纸上的两个落款",
+      "description": "我给冬集刻了两方小印。月牙那枚印在自己留的木版画上，送给摊邻的那批用一枚朝左的小鱼。",
+      "reason": "只记了自留和赠给摊邻的批次。",
+      "cells": {
+        "128-dense": "11",
+        "128-sparse": "11",
+        "36-dense": "11",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q096bs2a",
+      "kind": "near",
+      "direction": "zh-en",
+      "question": "学校组在声音花园走完全程，终点定在哪儿？",
+      "memoryId": "m0tt02o0",
+      "name": "The path through the listening garden",
+      "description": "In the listening garden, school walks start by the dripping cistern. The short family walk ends under the copper chimes, with room there to park a pram.",
+      "reason": "没记学校组终点，家庭组终点不能代答。",
+      "cells": {
+        "128-dense": "11",
+        "128-sparse": "11",
+        "36-dense": "11",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0cqy1xn",
+      "kind": "offtopic",
+      "direction": "zh",
+      "question": "在字处理软件里，怎么把脚注编号按章节重新开始？",
+      "memoryId": "m0qvrc40",
+      "name": "Whose handwriting is on the recipe leaves",
+      "description": "In the three-generation recipe album, Dad copied the noodle dough recipe by hand and his cousin Eve drew the fold sequence in the margin. The page numbers were stamped later at the bindery.",
+      "reason": "库中没有该问题的主题。",
+      "cells": {
+        "128-dense": "11",
+        "128-sparse": "11",
+        "36-dense": "11",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0dbmgci",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "乔阿姨生日合奏，最后一个和弦前面那次反复是哪个声部给信号？",
+      "memoryId": "m0k5qe7h",
+      "name": "Aunt Jo’s four-hand score",
+      "description": "For Aunt Jo’s birthday duet, the player on the low notes turns the pages. The player on the high notes cues the repeat before the final chord.",
+      "reason": "高声部演奏者给反复信号。",
+      "cells": {
+        "128-dense": "01",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0ibmvtn",
+      "kind": "near",
+      "direction": "zh-en",
+      "question": "科学咖啡馆月相模型上的纸板月亮直径是多少？",
+      "memoryId": "m0cdkpdn",
+      "name": "A spool for the moon model",
+      "description": "For the science café’s moon-phase model, Tara saved three handspans of thread for the orbit arm. A split pin lets the cardboard moon turn.",
+      "reason": "没记纸板月亮直径。",
+      "cells": {
+        "128-dense": "10",
+        "128-sparse": "10",
+        "36-dense": "10",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0uwmaqq",
+      "kind": "near",
+      "direction": "en-zh",
+      "question": "What deposit does the ferry canteen take per borrowed enamel plate?",
+      "memoryId": "m0zz0hmo",
+      "name": "The earthenware lemon dish",
+      "description": "A potter at the Sunday market gave us the yellow lemon dish in exchange for a ride back to the station.",
+      "reason": "没记押金数额。",
+      "cells": {
+        "128-dense": "10",
+        "128-sparse": "10"
+      }
+    },
+    {
+      "id": "q13bug8s",
+      "kind": "near",
+      "direction": "zh-en",
+      "question": "运河冰场棚子里修冰鞋的那把长钳被人拿走时，黑板画什么？",
+      "memoryId": "m0hrghyp",
+      "name": "Chalkboard at the skating shed",
+      "description": "At the canal skating shed, a zigzag on the board means the blade-grinding wheel is in use. A hollow oval means someone has taken the boot-stretching block.",
+      "reason": "没有记录长钳的黑板标记。",
+      "cells": {
+        "128-dense": "11",
+        "128-sparse": "11",
+        "36-dense": "11",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q18bkqgm",
+      "kind": "near",
+      "direction": "zh-en",
+      "question": "家传食谱册里写面团做法的人当初是跟谁学的这个方子？",
+      "memoryId": "m0qvrc40",
+      "name": "Whose handwriting is on the recipe leaves",
+      "description": "In the three-generation recipe album, Dad copied the noodle dough recipe by hand and his cousin Eve drew the fold sequence in the margin. The page numbers were stamped later at the bindery.",
+      "reason": "有抄写人和绘图人，没记授方者。",
+      "cells": {
+        "128-dense": "11",
+        "128-sparse": "11",
+        "36-dense": "11",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q18oo55z",
+      "kind": "near",
+      "direction": "zh-en",
+      "question": "海棠果酱交换会用的小罐，每只是多少毫升的规格？",
+      "memoryId": "m03u4n73",
+      "name": "Estimating the jam-jar order",
+      "description": "For the crabapple preserve swap, I budgeted six small jars for each kitchen that cooked and two for each person who brought only fruit. Lids came out of a separate stock.",
+      "reason": "记了每人或每厨房分到的数量，没记单罐容量。",
+      "cells": {
+        "128-dense": "10",
+        "128-sparse": "10",
+        "36-dense": "10",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q19v74xd",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "科学咖啡馆那个月相模型，轨道臂所用的线预留了多长？",
+      "memoryId": "m0cdkpdn",
+      "name": "A spool for the moon model",
+      "description": "For the science café’s moon-phase model, Tara saved three handspans of thread for the orbit arm. A split pin lets the cardboard moon turn.",
+      "reason": "轨道臂预留三拃线。",
+      "cells": {
+        "128-dense": "10",
+        "128-sparse": "10",
+        "36-dense": "10",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1d4z7o5",
+      "kind": "near",
+      "direction": "en-zh",
+      "question": "Where was Grandma’s story about her first day at school recorded for the oral history?",
+      "memoryId": "m03gtlaa",
+      "name": "石榴树下的录音",
+      "description": "给奶奶录口述史那天，她在石榴树下讲完了第一份工作；后来的一段迁居经历是进屋后在饭桌旁补录的。",
+      "reason": "只记了第一份工作和迁居两段的录音地点。",
+      "cells": {
+        "128-dense": "11",
+        "128-sparse": "11",
+        "36-dense": "11",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1l8n1qs",
+      "kind": "near",
+      "direction": "en-zh",
+      "question": "Which mic did they put by the stairs to record the footsteps in Rain Alley?",
+      "memoryId": "m0nr776g",
+      "name": "楼梯上的两串脚步",
+      "description": "排《雨巷》的时候，上阁楼的咚咚声是阿桐拿两半椰壳敲出来的；下楼那串碎响是她让一把干豌豆滚过木板录的。",
+      "reason": "没记收音话筒。",
+      "cells": {
+        "128-dense": "11",
+        "128-sparse": "11",
+        "36-dense": "11",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1lk5lfr",
+      "kind": "near",
+      "direction": "en-zh",
+      "question": "Which organisation took custody of the winners’ trophy after the foothill relay?",
+      "memoryId": "m0t33lio",
+      "name": "颁奖时换下的号码布",
+      "description": "山脚接力赛结束后，我们把冠军队的号码布交给村史室装框，其他队的布号交回裁判桌清点。",
+      "reason": "记录对象是号码布，没记奖杯保管方。",
+      "cells": {
+        "128-dense": "11",
+        "128-sparse": "11",
+        "36-dense": "11",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1p5sx20",
+      "kind": "near",
+      "direction": "zh-en",
+      "question": "磨坊街试吃会那款香气第一的面包得了多少票？",
+      "memoryId": "m0r4zgrx",
+      "name": "Two loaves in the tasting club’s ballot",
+      "description": "In the Mill Street tasting club’s bread vote, the walnut loaf came first for aroma. The rye braid topped the separate ballot for crust.",
+      "reason": "没记香气得票数。",
+      "cells": {
+        "128-dense": "11",
+        "128-sparse": "11",
+        "36-dense": "11",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1xcqeiv",
+      "kind": "near",
+      "direction": "zh-en",
+      "question": "乔阿姨生日那首四手联弹，开头是谁给起拍的？",
+      "memoryId": "m0k5qe7h",
+      "name": "Aunt Jo’s four-hand score",
+      "description": "For Aunt Jo’s birthday duet, the player on the low notes turns the pages. The player on the high notes cues the repeat before the final chord.",
+      "reason": "有反复信号的分工，没记开头起拍人。",
+      "cells": {
+        "128-dense": "11",
+        "128-sparse": "11",
+        "36-dense": "11",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q01u89tn",
+      "kind": "near",
+      "direction": "en-zh",
+      "question": "Which glaze went on the inside walls of the studio’s test-fired tea cups?",
+      "memoryId": "m1nstgtj",
+      "name": "茶盏的试釉样片",
+      "description": "工作室试烧那批茶盏时，外壁挑中灰蓝的“潮影”，杯底另刷透明釉，好让刻下的叶脉显出来。",
+      "reason": "外壁与杯底的釉有记载，没记内壁。",
+      "cells": {
+        "36-dense": "11",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0hlizzs",
+      "kind": "near",
+      "direction": "zh-en",
+      "question": "我们木偶戏那只苍鹭是谁做出来的？",
+      "memoryId": "m12y0l5n",
+      "name": "Elbow room in the puppet booth",
+      "description": "Mara works the heron from the left side of our puppet booth so its long neck clears the frame. Ellis works the mole from below the sill.",
+      "reason": "有操作者姓名，没记制作者。",
+      "cells": {
+        "36-dense": "11",
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q025gby5",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "学校组参观声音花园，带队的人从哪个地方开始领走？",
+      "memoryId": "m0tt02o0",
+      "name": "The path through the listening garden",
+      "description": "In the listening garden, school walks start by the dripping cistern. The short family walk ends under the copper chimes, with room there to park a pram.",
+      "reason": "学校组从滴水的蓄水池旁出发。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q06enkkk",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "我们的木偶戏里谁负责操纵那只长脖子的苍鹭？",
+      "memoryId": "m12y0l5n",
+      "name": "Elbow room in the puppet booth",
+      "description": "Mara works the heron from the left side of our puppet booth so its long neck clears the frame. Ellis works the mole from below the sill.",
+      "reason": "苍鹭由 Mara 操纵。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0bylkyc",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "运河溜冰棚的黑板出现空心椭圆，说明哪件东西被借走了？",
+      "memoryId": "m0hrghyp",
+      "name": "Chalkboard at the skating shed",
+      "description": "At the canal skating shed, a zigzag on the board means the blade-grinding wheel is in use. A hollow oval means someone has taken the boot-stretching block.",
+      "reason": "空心椭圆代表撑鞋块已被拿走。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0dh5l4q",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "我想让科学咖啡馆模型上的纸板月亮能转，当初用什么把它固定的？",
+      "memoryId": "m0cdkpdn",
+      "name": "A spool for the moon model",
+      "description": "For the science café’s moon-phase model, Tara saved three handspans of thread for the orbit arm. A split pin lets the cardboard moon turn.",
+      "reason": "用 split pin 即两脚钉固定。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0dndslr",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "Where do the unused paper trays go when I take them back to the little canteen by the ferry?",
+      "memoryId": "m0iw4ek5",
+      "name": "冷藏柜的借盘",
+      "description": "渡口的小食堂借盘时，洗净的搪瓷盘要送回切配台下层；没用过的纸托送回冷藏柜顶上的竹篮。",
+      "reason": "纸托还到冷藏柜顶上的竹篮。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0kp1h9w",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "Where do the unfinished clothes spend the night after the Saturday mending stall closes?",
+      "memoryId": "m1yejpw5",
+      "name": "修补摊的收件簿",
+      "description": "周六修补摊收衣服时，小满管针织衫，闻姐收牛仔裤。没缝完的衣服由摊主带走，放在她家楼下干洗店过夜。",
+      "reason": "隔夜寄放在摊主家楼下干洗店。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0n8a6yf",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "港街版画交换活动寄我的油毡版画，回程邮费是谁掏的？",
+      "memoryId": "m0ewqo5h",
+      "name": "What the print exchange paid for",
+      "description": "The Harbour Street print exchange covered the outward postage for my linocuts. I paid the return postage myself from the coins in my desk.",
+      "reason": "返程邮费由记录者本人承担。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0nv4ds8",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "乔阿姨生日那首钢琴四手联弹，是弹哪个声部的人来翻谱？",
+      "memoryId": "m0k5qe7h",
+      "name": "Aunt Jo’s four-hand score",
+      "description": "For Aunt Jo’s birthday duet, the player on the low notes turns the pages. The player on the high notes cues the repeat before the final chord.",
+      "reason": "低声部演奏者翻谱。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0pc3iy8",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "家里三代人的食谱册上，面团那一页边上折叠步骤的小图是谁画的？",
+      "memoryId": "m0qvrc40",
+      "name": "Whose handwriting is on the recipe leaves",
+      "description": "In the three-generation recipe album, Dad copied the noodle dough recipe by hand and his cousin Eve drew the fold sequence in the margin. The page numbers were stamped later at the bindery.",
+      "reason": "示意图由父亲的表亲 Eve 绘制。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0z37pg4",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "木偶戏里那只鼹鼠的操偶人从布景的哪个位置伸手？",
+      "memoryId": "m12y0l5n",
+      "name": "Elbow room in the puppet booth",
+      "description": "Mara works the heron from the left side of our puppet booth so its long neck clears the frame. Ellis works the mole from below the sill.",
+      "reason": "鼹鼠从窗台下方操纵。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q0zqe9w5",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "Where did we record Grandma’s account of moving house for her oral history?",
+      "memoryId": "m03gtlaa",
+      "name": "石榴树下的录音",
+      "description": "给奶奶录口述史那天，她在石榴树下讲完了第一份工作；后来的一段迁居经历是进屋后在饭桌旁补录的。",
+      "reason": "迁居经历在屋内饭桌旁补录。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q14mmnbq",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "What did the sound crew knock together for the climb up to the loft in Rain Alley?",
+      "memoryId": "m0nr776g",
+      "name": "楼梯上的两串脚步",
+      "description": "排《雨巷》的时候，上阁楼的咚咚声是阿桐拿两半椰壳敲出来的；下楼那串碎响是她让一把干豌豆滚过木板录的。",
+      "reason": "上楼声用两半椰壳敲成。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q150skcc",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "I’ve washed the enamel plates we borrowed from the ferry canteen. Where do they belong?",
+      "memoryId": "m0iw4ek5",
+      "name": "冷藏柜的借盘",
+      "description": "渡口的小食堂借盘时，洗净的搪瓷盘要送回切配台下层；没用过的纸托送回冷藏柜顶上的竹篮。",
+      "reason": "搪瓷盘还到切配台下层。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q18ocdg3",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "Which glaze did the studio settle on for the outside of the test-fired tea cups?",
+      "memoryId": "m1nstgtj",
+      "name": "茶盏的试釉样片",
+      "description": "工作室试烧那批茶盏时，外壁挑中灰蓝的“潮影”，杯底另刷透明釉，好让刻下的叶脉显出来。",
+      "reason": "外壁选择灰蓝色的潮影釉。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q18rf8ng",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "码头那座微缩灯塔按着黄铜钮不松手，演的是什么？",
+      "memoryId": "m0u1rans",
+      "name": "When the lighthouse diorama goes dark",
+      "description": "On the quay’s miniature lighthouse, a single push of the brass button starts the dawn scene. Holding it down plays the fog scene until you let go.",
+      "reason": "持续按住播放雾景。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q19kclf3",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "What went around the washing-water float as its marker for the river festival?",
+      "memoryId": "m1bpxj3s",
+      "name": "浮筒上的两道圈",
+      "description": "河道节布置参观浮筒时，我给装饮用水的那只绕了白棉绳，盛洗刷用水的那只套的是蓝橡皮圈，两只都停在鹅卵石滩。",
+      "reason": "洗刷水浮筒套蓝橡皮圈。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q19qwi3w",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "运河冰场的小棚要写黑板了，磨冰刀的砂轮正有人用该画什么？",
+      "memoryId": "m0hrghyp",
+      "name": "Chalkboard at the skating shed",
+      "description": "At the canal skating shed, a zigzag on the board means the blade-grinding wheel is in use. A hollow oval means someone has taken the boot-stretching block.",
+      "reason": "砂轮使用中画锯齿线。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1b2oqe5",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "At Sea Breeze Records, where does the counter copy go when a friend requests the song on somebody’s behalf?",
+      "memoryId": "m0bbx07o",
+      "name": "点歌柜台的底单",
+      "description": "海风唱片行点歌时会留存底单。客人自己来的夹进黑皮册，托别人来点的压在玻璃镇纸下面，月底才一起归档。",
+      "reason": "代点的底单在玻璃镇纸下。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1edpy9i",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "I’ve never sketched mushrooms before. Where should I sit in the Pine Ridge drawing class?",
+      "memoryId": "m0qz6xda",
+      "name": "蘑菇写生课的座位条",
+      "description": "松岭写生课给第一次画蘑菇的人留靠窗的长凳，来过几次的人围坐在房间中央的矮桌旁。",
+      "reason": "初学组坐靠窗长凳。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1h3qzdg",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "Which blind goes down at sunrise in the wader hide at Reed Bay?",
+      "memoryId": "m1adjd58",
+      "name": "滩涂上的遮光布",
+      "description": "芦花湾数涉禽的观察棚朝东，日出那段时间只放下面河的帘子；正午轮到靠小路的帘子放下来挡反光。",
+      "reason": "日出时拉下面河的帘子。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1iak207",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "纺织馆办服装巡展，听到什么铃声才轮到摄影师进场？",
+      "memoryId": "m1qdpwbk",
+      "name": "A bell before the costumes arrive",
+      "description": "For the wardrobe parade at the textile hall, the door steward rings a handbell twice to admit the dressers. One long ring later brings the photographers in.",
+      "reason": "摄影师听一声长铃入场。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1imkh1q",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "What did we salvage the short side ties from when we made that blue curtain for the screening room?",
+      "memoryId": "m0g7ratp",
+      "name": "蓝绸布帘的配重",
+      "description": "老放映厅换蓝绸帘时，我们在底边缝进一排铜垫圈让它垂直，侧边的短系带则从旧围裙上拆下来做。",
+      "reason": "系带拆自旧围裙。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1jx4hmz",
+      "kind": "answerable",
+      "direction": "zh-en",
+      "question": "磨坊街试吃会把外皮单独拿来投票时，最后谁赢了？",
+      "memoryId": "m0r4zgrx",
+      "name": "Two loaves in the tasting club’s ballot",
+      "description": "In the Mill Street tasting club’s bread vote, the walnut loaf came first for aroma. The rye braid topped the separate ballot for crust.",
+      "reason": "黑麦辫子面包在外皮评比中第一。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1mhjezk",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "I made my request in person at the Sea Breeze record shop. Where would the clerk file their copy at first?",
+      "memoryId": "m0bbx07o",
+      "name": "点歌柜台的底单",
+      "description": "海风唱片行点歌时会留存底单。客人自己来的夹进黑皮册，托别人来点的压在玻璃镇纸下面，月底才一起归档。",
+      "reason": "亲自来的底单夹进黑皮册。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1o28ptc",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "Who takes the knitwear at our Saturday repair stall? I have a sweater with a dropped stitch.",
+      "memoryId": "m1yejpw5",
+      "name": "修补摊的收件簿",
+      "description": "周六修补摊收衣服时，小满管针织衫，闻姐收牛仔裤。没缝完的衣服由摊主带走，放在她家楼下干洗店过夜。",
+      "reason": "小满管针织衫。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1odfxzl",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "What little shape did I stamp on the woodcuts I kept for myself from the winter fair?",
+      "memoryId": "m1lvgy2h",
+      "name": "纸上的两个落款",
+      "description": "我给冬集刻了两方小印。月牙那枚印在自己留的木版画上，送给摊邻的那批用一枚朝左的小鱼。",
+      "reason": "自留作品盖月牙印。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1oicaw3",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "How can I pick out the drinking-water float on the pebble beach at the river festival?",
+      "memoryId": "m1bpxj3s",
+      "name": "浮筒上的两道圈",
+      "description": "河道节布置参观浮筒时，我给装饮用水的那只绕了白棉绳，盛洗刷用水的那只套的是蓝橡皮圈，两只都停在鹅卵石滩。",
+      "reason": "饮用水浮筒绕白棉绳。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    },
+    {
+      "id": "q1wk60qm",
+      "kind": "answerable",
+      "direction": "en-zh",
+      "question": "Where did we send the winning team’s bibs after the foothill relay?",
+      "memoryId": "m0t33lio",
+      "name": "颁奖时换下的号码布",
+      "description": "山脚接力赛结束后，我们把冠军队的号码布交给村史室装框，其他队的布号交回裁判桌清点。",
+      "reason": "冠军队号码布送村史室。",
+      "cells": {
+        "36-sparse": "10"
+      }
+    }
+  ]
+}

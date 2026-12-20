@@ -1,0 +1,62 @@
+[
+  {
+    "fixture": "original",
+    "fixtureSha256": "f753caa8cf2c41a7cfe6f66804e8e29fc17acf1b31941369f594fa8c311ee801",
+    "temp": "canonical",
+    "protectors": "synthetic",
+    "exit": 0,
+    "switchUnavailable": false,
+    "missingOwner": false,
+    "verified": true
+  },
+  {
+    "fixture": "original",
+    "fixtureSha256": "f753caa8cf2c41a7cfe6f66804e8e29fc17acf1b31941369f594fa8c311ee801",
+    "temp": "dos-short",
+    "protectors": "synthetic",
+    "exit": 1,
+    "switchUnavailable": true,
+    "missingOwner": true,
+    "verified": false
+  },
+  {
+    "fixture": "current",
+    "fixtureSha256": "f70b4a30a418faf960084c6cab5a4c0f066e2b9cc74b123c24849ed9d368333e",
+    "temp": "dos-short",
+    "protectors": "synthetic",
+    "exit": 0,
+    "switchUnavailable": false,
+    "missingOwner": false,
+    "verified": true
+  },
+  {
+    "fixture": "current",
+    "fixtureSha256": "f70b4a30a418faf960084c6cab5a4c0f066e2b9cc74b123c24849ed9d368333e",
+    "temp": "canonical",
+    "protectors": "synthetic",
+    "exit": 0,
+    "switchUnavailable": false,
+    "missingOwner": false,
+    "verified": true
+  },
+  {
+    "fixture": "current",
+    "fixtureSha256": "f70b4a30a418faf960084c6cab5a4c0f066e2b9cc74b123c24849ed9d368333e",
+    "temp": "system-default",
+    "protectors": "synthetic",
+    "exit": 0,
+    "switchUnavailable": false,
+    "missingOwner": false,
+    "verified": true
+  },
+  {
+    "fixture": "original-with-canonical-temp-only",
+    "fixtureSha256": "feb8e0aa2c532470779ea761e8ecc970d7c425eb0332ba639e37c81142bd04fb",
+    "temp": "dos-short",
+    "protectors": "synthetic",
+    "exit": 0,
+    "switchUnavailable": false,
+    "missingOwner": false,
+    "verified": true
+  }
+]

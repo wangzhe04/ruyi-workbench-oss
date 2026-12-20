@@ -1,0 +1,354 @@
+{
+  "serverSha256": "ff26a13fd67a16a10297e989b9086760181272fb087e949df2a3721ce3a58d3c",
+  "cpu": "AMD Ryzen 5 5500                               ",
+  "logicalCpus": 12,
+  "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "summary": {
+    "repeats": 5,
+    "lengths": {
+      "300": {
+        "sends": 5,
+        "statuses": {
+          "reranked": 5
+        },
+        "medianMs": 205,
+        "maxMs": 248,
+        "budgetMs": [
+          400
+        ]
+      },
+      "876": {
+        "sends": 5,
+        "statuses": {
+          "timeout": 4,
+          "reranked": 1
+        },
+        "medianMs": 418,
+        "maxMs": 467,
+        "budgetMs": [
+          400
+        ]
+      },
+      "1100": {
+        "sends": 5,
+        "statuses": {
+          "timeout": 5
+        },
+        "medianMs": 420,
+        "maxMs": 422,
+        "budgetMs": [
+          400
+        ]
+      },
+      "1400": {
+        "sends": 5,
+        "statuses": {
+          "timeout": 5
+        },
+        "medianMs": 422,
+        "maxMs": 431,
+        "budgetMs": [
+          400
+        ]
+      }
+    },
+    "short": {
+      "sends": 20,
+      "statuses": {
+        "reranked": 20
+      },
+      "medianMs": 88,
+      "maxMs": 129,
+      "budgetMs": [
+        400
+      ]
+    },
+    "backend": {
+      "softTimeouts": 14,
+      "kills": 0,
+      "starts": 1
+    }
+  },
+  "rows": [
+    {
+      "kind": "long",
+      "chars": 300,
+      "budgetMs": 400,
+      "ms": 210,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "chars": 21,
+      "budgetMs": 400,
+      "ms": 85,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 876,
+      "budgetMs": 400,
+      "ms": 425,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 15,
+      "budgetMs": 400,
+      "ms": 80,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 1100,
+      "budgetMs": 400,
+      "ms": 420,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 13,
+      "budgetMs": 400,
+      "ms": 91,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 1400,
+      "budgetMs": 400,
+      "ms": 428,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 21,
+      "budgetMs": 400,
+      "ms": 82,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 300,
+      "budgetMs": 400,
+      "ms": 180,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "chars": 20,
+      "budgetMs": 400,
+      "ms": 77,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 876,
+      "budgetMs": 400,
+      "ms": 407,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "chars": 21,
+      "budgetMs": 400,
+      "ms": 79,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 1100,
+      "budgetMs": 400,
+      "ms": 420,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 16,
+      "budgetMs": 400,
+      "ms": 84,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 1400,
+      "budgetMs": 400,
+      "ms": 431,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 13,
+      "budgetMs": 400,
+      "ms": 88,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 300,
+      "budgetMs": 400,
+      "ms": 198,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "chars": 14,
+      "budgetMs": 400,
+      "ms": 85,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 876,
+      "budgetMs": 400,
+      "ms": 418,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 20,
+      "budgetMs": 400,
+      "ms": 80,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 1100,
+      "budgetMs": 400,
+      "ms": 422,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 22,
+      "budgetMs": 400,
+      "ms": 92,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 1400,
+      "budgetMs": 400,
+      "ms": 422,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 16,
+      "budgetMs": 400,
+      "ms": 129,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 300,
+      "budgetMs": 400,
+      "ms": 205,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "chars": 12,
+      "budgetMs": 400,
+      "ms": 96,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 876,
+      "budgetMs": 400,
+      "ms": 416,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 14,
+      "budgetMs": 400,
+      "ms": 88,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 1100,
+      "budgetMs": 400,
+      "ms": 421,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 21,
+      "budgetMs": 400,
+      "ms": 90,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 1400,
+      "budgetMs": 400,
+      "ms": 414,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 22,
+      "budgetMs": 400,
+      "ms": 102,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 300,
+      "budgetMs": 400,
+      "ms": 248,
+      "status": "reranked"
+    },
+    {
+      "kind": "short",
+      "chars": 20,
+      "budgetMs": 400,
+      "ms": 100,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 876,
+      "budgetMs": 400,
+      "ms": 467,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 12,
+      "budgetMs": 400,
+      "ms": 107,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 1100,
+      "budgetMs": 400,
+      "ms": 417,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 15,
+      "budgetMs": 400,
+      "ms": 91,
+      "status": "reranked"
+    },
+    {
+      "kind": "long",
+      "chars": 1400,
+      "budgetMs": 400,
+      "ms": 421,
+      "status": "timeout"
+    },
+    {
+      "kind": "short",
+      "chars": 21,
+      "budgetMs": 400,
+      "ms": 87,
+      "status": "reranked"
+    }
+  ]
+}

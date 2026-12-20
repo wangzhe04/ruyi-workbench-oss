@@ -1,0 +1,41 @@
+{
+  "frozenSource": "2392f25dfa880db15398c612313b14ca99d722b9",
+  "productTree": "2e567f2ae4ff586dce8b5a293167a00f92719fde",
+  "harnessTree": "ed834790054192712910c7be0621be4e8d3834e1",
+  "command": "node dev-harness/run-all.js --fast --parallel 6",
+  "exitCode": 0,
+  "unit": {
+    "total": 6284,
+    "pass": 6248,
+    "fail": 0,
+    "skip": 36
+  },
+  "static": {
+    "pass": 100,
+    "failed": 0,
+    "flaky": 0,
+    "liveFixturesExcluded": 7
+  },
+  "archives": {
+    "fast-runner.log.gz": {
+      "rawBytes": 7716,
+      "rawSha256": "92b647d018bedd833a0c6a9328a99c6f69f7ba9abda7a2262498bd21f2d867d6",
+      "archivedSha256": "6dff9d5e111a988364aa86ee9a0025810f127bcac339ce2f1b9d946517dd70df",
+      "projection": "UTF-8, user profile replaced with <user-profile>"
+    },
+    "fast-unit.log.gz": {
+      "rawBytes": 801459,
+      "rawSha256": "98af6086e93f325f3e71dee139352da5a236a49ac717d6ac191ffe1ab235d03f",
+      "archivedSha256": "2eea50086bc5b759bfa3a830c4cbe62362f12d2d16dfac29090feb09df4553fd",
+      "projection": "UTF-8, user profile and credential-shaped values redacted",
+      "redactedCredentialShapedValues": 1,
+      "additionalProfileRedactions": 2
+    },
+    "fast-cases.log.gz": {
+      "rawBytes": 4549,
+      "rawSha256": "21dedb2b5fc4f53ad0355a2d46c26040e6ca0f16affffa2e73381464ef1fc81a",
+      "archivedSha256": "653e83a7b172129d5a8cad174810ec60fa596f4f26534df94021202fb3d06c19",
+      "projection": "UTF-8, user profile replaced with <user-profile>"
+    }
+  }
+}

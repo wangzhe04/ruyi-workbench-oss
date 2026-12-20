@@ -7,10 +7,11 @@ import { $, el, fmtTokens, toast, stewardShortTitle, workflowTemplateLabel } fro
 import { getLocale, hasTranslation, t } from './i18n.js';
 import { createWorkbenchDomain } from './workbench.js';
 import { EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
+import { openThreadRelay } from './thread-relay.js';
 // 32 号文 §4（M2-b）：pause/resume 的判据与文案键搬进叶子 js/run-state.js —— 2.0 这张 run 卡与
 // 3.0 管家壳的看板行／抽屉底部同一份（修前四处各写一遍 `live && !paused` 之类的判据）。
 import { runControlAction, runIsLive, runTextKeys } from './run-state.js';
-import { appendReadHealth, appendRunFaults, readQualitySignature, hasReadNotice, validRunSnapshot, validRunList, validRunEvents } from './run-health.js';
+import { appendReadHealth, appendRunBlockingReasons, appendRunFaults, readQualitySignature, hasReadNotice, validRunSnapshot, validRunList, validRunEvents } from './run-health.js';
 
 const WORKFLOW_KEYS = runTextKeys('v2');
 
@@ -23,12 +24,18 @@ export function createAgentWorkflowsDomain({
   activeTurns = new Map(),
   newSession = async () => {},
   openToolPane = () => {},
+  openExistingThread = async () => {},
   scheduleRender = () => {},
   renderCurrentSession = () => {},
   renderSessions = () => {},
   scrollIsSticky = () => true,
 } = {}) {
+const relayButton = $('threadRelayBtn');
+if (relayButton) relayButton.onclick = () => openThreadRelay({ buildModal, openExistingThread }).catch(error => toast(apiErrText(error), 'err'));
 let agentWorkflowLibrary = [];
+// 个人 / 项目两个范围各自真存着的模板 id（/api/agent-workflows 的 saved）。合并库里同 id 的项目副本会遮住个人副本，
+// 编辑器「删除保存」按范围判有没有可删的东西，要看这份而不是合并库。
+let agentWorkflowSaved = { personal: [], project: [] };
 function cloneWorkflow(value) { return JSON.parse(JSON.stringify(value || {})); }
 // 模板标题现经 workflowTemplateLabel 按当前 locale 查表(见 util.js 头注)——这颗下拉是常驻顶栏控件,不像
 // 编辑器弹层那样每次现开现建,若不在 i18n:change 上重画,boot() 里 initI18n('auto') 先落定、bootData()
@@ -48,11 +55,29 @@ function renderWorkflowQuickSelect() {
   if (agentWorkflowLibrary.some(x => x.id === previous)) select.value = previous;
 }
 async function loadAgentWorkflows() {
-  try { const r = await api(`/api/agent-workflows?cwd=${encodeURIComponent(currentWorkspace())}`); agentWorkflowLibrary = r.workflows || []; }
-  catch { agentWorkflowLibrary = []; }
+  const ids = value => (Array.isArray(value) ? value.map(String) : []);
+  try {
+    const r = await api(`/api/agent-workflows?cwd=${encodeURIComponent(currentWorkspace())}`);
+    agentWorkflowLibrary = r.workflows || [];
+    agentWorkflowSaved = { personal: ids(r.saved && r.saved.personal), project: ids(r.saved && r.saved.project) };
+  } catch { agentWorkflowLibrary = []; agentWorkflowSaved = { personal: [], project: [] }; }
   renderWorkflowQuickSelect();
 }
 try { globalThis.addEventListener('i18n:change', () => renderWorkflowQuickSelect()); } catch { /* 无 window(单测)时不挂 */ }
+// 运行记录的标题（运行列表与班组画布共用，不含运行 ID 兜底）：模板还在库里就用按当前语言翻译的模板名；否则用运行自己
+// 记下的标题（模板名 / 任务背景或首个任务的首行）；更早的记录两样都没存，就现取首个节点任务的首行。
+function agentRunTitleText(run) {
+  if (!run) return '';
+  const wf = run.workflowId ? agentWorkflowLibrary.find(w => w.id === run.workflowId) : null;
+  const label = wf ? workflowTemplateLabel(wf).title : '';
+  if (label) return label;
+  if (run.title) return String(run.title);
+  const first = Array.isArray(run.nodes) ? run.nodes[0] : null;
+  return stewardShortTitle(String(first && first.task || '').split(/\r?\n/).map(s => s.trim()).find(Boolean) || '', 60);
+}
+function agentRunDisplayTitle(run) {
+  return agentRunTitleText(run) || run.id;
+}
 async function launchAgentWorkflow(workflow, context) {
   if (!state.currentSession?.id && !await newSession()) return;
   const wf = workflow || agentWorkflowLibrary.find(x => x.id === $('workflowQuickSelect')?.value); if (!wf) return toast(t('workflow.selectRequired'), 'err');
@@ -115,6 +140,7 @@ async function openWorkflowEditor(initialId) {
   let selectedEdge = null;
   let commitSelectedNode = null;
   let workflowEditorDirty = () => false;
+  let rebaseEditor = () => {};
   // 对抗轮 P2: 切换选中节点前 flush 检查器未应用的编辑(saveDraft 同款,堵"编辑后切走即静默丢弃"的另一半)。
   // 校验失败不阻断切换(免困死),但 doApplyNode 已弹具体错误,这里补一句"已放弃"让丢弃不再无声。
   function flushInspector() {
@@ -249,7 +275,7 @@ async function openWorkflowEditor(initialId) {
     engine.onchange=()=>{ rebuildModelOptions(true); };   // 对抗轮 P3: 换引擎时旧引擎模型重置为继承,不再结转为"自定义"(跨引擎必非法)
     role.onchange=updateModelHint;
     rebuildModelOptions();
-    const maxIters=document.createElement('input'); maxIters.type='number'; maxIters.min='1'; maxIters.max='300'; maxIters.placeholder=t('common.default'); maxIters.value=(node.maxIters!=null&&node.maxIters!=='')?node.maxIters:'';
+    const maxIters=document.createElement('input'); maxIters.type='number'; maxIters.min='1'; maxIters.max='1000'; maxIters.placeholder=t('common.default'); maxIters.value=(node.maxIters!=null&&node.maxIters!=='')?node.maxIters:'';
     const toolTier=document.createElement('select'); for(const [v,label] of [['',t('workflow.canvas.inheritRole')],['read',t('workflow.toolTier.read')],['edit',t('workflow.toolTier.edit')],['exec',t('workflow.toolTier.exec')]]){ const o=document.createElement('option'); o.value=v; o.textContent=label; toolTier.appendChild(o); } toolTier.value=node.toolTier||'';
     // ── 编排 ──
     const deps=document.createElement('select'); deps.multiple=true; deps.size=Math.min(8,Math.max(3,draft.nodes.length-1)); for(const other of draft.nodes.filter(x=>x.id!==node.id)){ const o=document.createElement('option'); o.value=other.id; o.textContent=other.id; o.selected=(node.dependsOn||[]).includes(other.id); deps.appendChild(o); }
@@ -303,7 +329,10 @@ async function openWorkflowEditor(initialId) {
       node.maxRetries=failure.value==='retry'?Math.max(1,Math.min(5,Math.round(Number(maxRetries.value)||1))):0;
       node.condition=nextCondition; node.loop=nextLoop;
       node.gate = gate.value ? { ...(node.gate&&typeof node.gate==='object'?node.gate:{}), mode:gate.value } : false;   // 对抗轮 P2: 显式 false=明确无门(null 会被服务端按 reviewer/verifier 角色回填)
-      if(mi) node.maxIters=Math.max(1,Math.min(300,Math.round(Number(mi)||100))); else delete node.maxIters;
+      if(mi) {
+        node.maxIters=Math.max(1,Math.min(1000,Math.round(Number(mi)||100)));
+        node.fixedMaxIters=true;
+      } else { delete node.maxIters; delete node.fixedMaxIters; }
       if(toolTier.value) node.toolTier=toolTier.value; else delete node.toolTier;
       if(nextId!==oldId) remapWorkflowNodeRef(oldId,nextId);
       selectedId=nextId; renderGraph(); renderInspector();
@@ -312,9 +341,17 @@ async function openWorkflowEditor(initialId) {
     apply.onclick=doApplyNode; commitSelectedNode=doApplyNode;
     inspector.appendChild(apply);
   }
-  loadBtn.onclick=()=>{const wf=agentWorkflowLibrary.find(x=>x.id===templateSelect.value);if(!wf)return;undoStack.length=0;draft=cloneWorkflow(wf);draft.source=wf.source==='project'?'project':'personal';const label=workflowTemplateLabel(wf);draft.title=label.title;draft.description=label.description;idInput.value=draft.id;titleInput.value=draft.title;descInput.value=draft.description||'';scopeSelect.value=draft.source;selectedId=draft.nodes[0]?.id;selectedEdge=null;resetConnectMode();renderGraph();renderInspector();toast(t('workflow.editor.loaded'),'');};
-  blankBtn.onclick=()=>{undoStack.length=0;draft=workflowBlank();idInput.value=draft.id;titleInput.value=draft.title;descInput.value=draft.description||'';scopeSelect.value=draft.source;selectedId=draft.nodes[0]?.id;selectedEdge=null;resetConnectMode();renderGraph();renderInspector();toast(t('workflow.editor.blankCreated'),'ok');};
-  forkBtn.onclick=()=>{undoStack.length=0;selectedEdge=null;forkWorkflowDraft();renderGraph();renderInspector();};
+  // 「删除保存」只删个人/项目的已存副本：按当前 id + 范围查有没有已保存的副本；没有（内置模板、还没存过的新草稿）就置灰并说明，
+  // 不再先弹一句「无法撤销」的确认、确认完才告诉你其实没有可删的东西。
+  // 判据用服务端按范围报的 saved 清单（与删除路由同样小写 id），不用合并库：同 id 的项目副本会在合并库里遮住个人副本。
+  const hasSavedCopy=()=>(agentWorkflowSaved[scopeSelect.value]||[]).includes(idInput.value.trim().toLowerCase());
+  const refreshRemove=()=>{const has=hasSavedCopy();remove.disabled=!has;remove.title=has?'':t('workflow.editor.delete.none');};
+  idInput.addEventListener('input',refreshRemove);scopeSelect.addEventListener('change',refreshRemove);
+  // 「编辑所选」「新建空白」会整份换掉草稿：有没存的改动先问一句，取消则草稿与选中原样不动（沿用同文件 confirm 风格）。
+  const confirmReplaceDraft=()=>!workflowEditorDirty()||confirm(t('workflow.editor.replaceDraftConfirm'));
+  loadBtn.onclick=()=>{const wf=agentWorkflowLibrary.find(x=>x.id===templateSelect.value);if(!wf)return;if(!confirmReplaceDraft())return;undoStack.length=0;draft=cloneWorkflow(wf);draft.source=wf.source==='project'?'project':'personal';const label=workflowTemplateLabel(wf);draft.title=label.title;draft.description=label.description;idInput.value=draft.id;titleInput.value=draft.title;descInput.value=draft.description||'';scopeSelect.value=draft.source;selectedId=draft.nodes[0]?.id;selectedEdge=null;resetConnectMode();renderGraph();renderInspector();refreshRemove();rebaseEditor();toast(t('workflow.editor.loaded'),'');};
+  blankBtn.onclick=()=>{if(!confirmReplaceDraft())return;undoStack.length=0;draft=workflowBlank();idInput.value=draft.id;titleInput.value=draft.title;descInput.value=draft.description||'';scopeSelect.value=draft.source;selectedId=draft.nodes[0]?.id;selectedEdge=null;resetConnectMode();renderGraph();renderInspector();refreshRemove();rebaseEditor();toast(t('workflow.editor.blankCreated'),'ok');};
+  forkBtn.onclick=()=>{undoStack.length=0;selectedEdge=null;forkWorkflowDraft();renderGraph();renderInspector();refreshRemove();};
   nodeSelect.onchange=()=>{if(selectedId!==nodeSelect.value)flushInspector();selectedId=nodeSelect.value;selectedEdge=null;renderGraph();renderInspector();};
   connectBtn.onclick=()=>{if(connectFromId){resetConnectMode();markSelectedCards();return;}selectedEdge=null;connectFromId=selectedId||draft.nodes[0]?.id||'';connectBtn.textContent=t('common.cancel');markSelectedCards();markSelectedEdges();toast(t('workflow.editor.connectHint'),'');};
   edgeDeleteBtn.onclick=()=>{if(!selectedEdge)return;snapshot();if(removeWorkflowEdge(selectedEdge)){selectedEdge=null;renderGraph();renderInspector();toast(t('workflow.editor.edgeDeleted'),'ok');}};
@@ -332,13 +369,15 @@ async function openWorkflowEditor(initialId) {
   async function saveDraft(){if(commitSelectedNode){const okc=commitSelectedNode();if(okc===false){const err=new Error(t('workflow.invalidFields'));err.__quiet=true;throw err;}}syncMeta();const r=await api('/api/agent-workflows',{method:'POST',body:JSON.stringify({scope:draft.source,cwd:currentWorkspace(),workflow:draft})});if(!r.ok)throw new Error(apiErrText(r.error)||t('workflow.saveFailed'));draft=cloneWorkflow(r.workflow);await loadAgentWorkflows();return draft;}
   // 「保存」「保存并运行」在飞时两枚一起锁住：修前连点两下「保存并运行」= 存两次、起两个一模一样的 run。
   const lockFoot=on=>{save.disabled=on;run.disabled=on;};
-  cancel.onclick=()=>modal.close();save.onclick=async()=>{if(save.disabled)return;lockFoot(true);try{await saveDraft();toast(t('workflow.editor.saved'),'ok');modal.close();}catch(e){if(!e||!e.__quiet)toast(apiErrText(e),'err');}finally{lockFoot(false);}};run.onclick=async()=>{if(run.disabled)return;lockFoot(true);try{const wf=await saveDraft();modal.close();await launchAgentWorkflow(wf);}catch(e){if(!e||!e.__quiet)toast(apiErrText(e),'err');}finally{lockFoot(false);}};remove.onclick=async()=>{syncMeta();if(draft.source==='builtin')return toast(t('workflow.editor.builtinCannotDelete'),'err');if(!confirm(t('workflow.editor.delete.confirm',{title:draft.title||draft.id})))return;try{const r=await api(`/api/agent-workflows/${encodeURIComponent(draft.id)}`,{method:'POST',headers:{'x-http-method':'DELETE'},body:JSON.stringify({scope:draft.source,cwd:currentWorkspace()})});await loadAgentWorkflows();if(r&&r.ok===false){toast(t('workflow.editor.delete.none'),'err');}else{toast(t('workflow.editor.deleted'),'ok');modal.close();}}catch(e){toast(apiErrText(e),'err');}};
+  cancel.onclick=()=>modal.close();save.onclick=async()=>{if(save.disabled)return;lockFoot(true);try{await saveDraft();toast(t('workflow.editor.saved'),'ok');modal.close();}catch(e){if(!e||!e.__quiet)toast(apiErrText(e),'err');}finally{lockFoot(false);}};run.onclick=async()=>{if(run.disabled)return;lockFoot(true);try{const wf=await saveDraft();modal.close();await launchAgentWorkflow(wf);}catch(e){if(!e||!e.__quiet)toast(apiErrText(e),'err');}finally{lockFoot(false);}};remove.onclick=async()=>{syncMeta();if(draft.source==='builtin')return toast(t('workflow.editor.builtinCannotDelete'),'err');if(!hasSavedCopy()){refreshRemove();return toast(t('workflow.editor.delete.none'),'err');}if(!confirm(t('workflow.editor.delete.confirm',{title:draft.title||draft.id})))return;try{const r=await api(`/api/agent-workflows/${encodeURIComponent(draft.id)}`,{method:'POST',headers:{'x-http-method':'DELETE'},body:JSON.stringify({scope:draft.source,cwd:currentWorkspace()})});await loadAgentWorkflows();if(r&&r.ok===false){toast(t('workflow.editor.delete.none'),'err');}else{toast(t('workflow.editor.deleted'),'ok');modal.close();}}catch(e){toast(apiErrText(e),'err');}};
   renderGraph();renderInspector();
   // 点背影／Esc／✕ 前问一句（modal.js 的 dirty 口）：画布与元信息跟打开时不一样，或检查器里敲过还没「应用」的字，
   // 都算没存的改动。基线取在首帧画完之后（renderGraph 可能给缺坐标的节点补 position）。
   const editorSig=()=>{try{return JSON.stringify([idInput.value,titleInput.value,descInput.value,scopeSelect.value,draft.nodes]);}catch{return '';}};
-  const editorBaseline=editorSig();
+  let editorBaseline=editorSig();
   let inspectorTouched=false;
+  rebaseEditor=()=>{editorBaseline=editorSig();inspectorTouched=false;};
+  refreshRemove();
   inspector.addEventListener('input',()=>{inspectorTouched=true;});
   workflowEditorDirty=()=>inspectorTouched||editorSig()!==editorBaseline;
 }
@@ -461,6 +500,7 @@ const {
   poolGraceHintMs: POOL_GRACE_HINT_MS,
   getActiveTurn: sessionId => activeTurns.get(sessionId),
   agentRunStatusLabel,
+  runTitleText: agentRunTitleText,
   poolStatusLabel,
   poolDecide,
   nodeDisplayStatus,
@@ -518,7 +558,7 @@ function renderAgentRuns(runs, quality = agentRunsQuality) {
     const done = nodes.filter(n => n.status === 'succeeded' || n.status === 'skipped').length;
     // ── 聚合头（§2.7）：状态 chip + 已运行时长 + 节点 done/total +（若有）累计 token/成本 ──
     const sum = el('summary', 'agent-run-head');
-    const title = el('span', 'ar-title', run.title || workflowTemplateLabel(agentWorkflowLibrary.find(w => w.id === run.workflowId) || { id: run.workflowId || run.id }).title || run.id);
+    const title = el('span', 'ar-title', agentRunDisplayTitle(run));
     title.title = run.id; sum.appendChild(title);
     const agg = el('div', 'ar-agg');
     agg.appendChild(el('span', `ar-agg-chip st-${run.status || 'unknown'}`, agentRunStatusLabel(run.status)));
@@ -531,6 +571,7 @@ function renderAgentRuns(runs, quality = agentRunsQuality) {
     if (proposedItems.length) agg.appendChild(el('span', 'pool-badge', t('workflow.pool.pending', { count: proposedItems.length })));
     if (issues.length) agg.appendChild(el('span', 'ar-agg-chip st-failed', t('workflow.overview.issues', { count: issues.length })));
     sum.appendChild(agg);
+    appendRunBlockingReasons(sum, run, { el, t });
     // v3 (§2.9 P2):当前活动行提升到聚合头 —— 收起态也能看到「现在谁在干嘛」。取运行中节点 progressLog 末条。
     if (run.live) {
       const runningNode = nodes.find(n => n.status === 'running') || nodes.find(n => n.status === 'waiting_resource');
@@ -668,11 +709,12 @@ function renderAgentRuns(runs, quality = agentRunsQuality) {
         body.appendChild(g);
       }
       // ── 资源锁 chip（§2.3）：等待中高亮 blocker。 ──
-      if (Array.isArray(node.resources) && node.resources.length) {
-        const waitingSet = new Set(Array.isArray(node.waitingForResources) ? node.waitingForResources : []);
+      const waitingSet = new Set(Array.isArray(node.waitingForResources) ? node.waitingForResources : []);
+      const shownResources = waitingSet.size ? [...waitingSet] : node.resources;
+      if (Array.isArray(shownResources) && shownResources.length) {
         const resourceRow = el('div', 'agent-node-resources');
         resourceRow.appendChild(el('span', 'agent-resource-label', disp === 'waiting_resource' ? t('workflow.resource.waiting') : t('workflow.resource.label')));
-        for (const resource of node.resources) resourceRow.appendChild(el('span', `agent-resource-chip${waitingSet.has(resource) ? ' blocking' : ''}`, resource));
+        for (const resource of shownResources) resourceRow.appendChild(el('span', `agent-resource-chip${waitingSet.has(resource) ? ' blocking' : ''}`, resource));
         body.appendChild(resourceRow);
       }
       if (Array.isArray(node.resourceBlockers) && node.resourceBlockers.length) body.appendChild(el('div', 'agent-resource-wait', `${t('workflow.resourceBlocked',{groups:node.resourceBlockers.map(b=>b.group).join(', ')})}`));

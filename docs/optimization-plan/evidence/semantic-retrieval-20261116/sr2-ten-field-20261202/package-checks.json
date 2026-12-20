@@ -1,0 +1,76 @@
+{
+  "packages": [
+    {
+      "package": "Slim",
+      "zipSha256": "d3e6a1886faa8908978002750fa3f43726909a7a85ffc1e8cb00e94bde62b0e0",
+      "checks": {
+        "search-node": {
+          "result": "SESSION SEARCH E2E: FAIL (6)",
+          "failures": [
+            "FAIL D6 派生manifest JSON损坏时自动重建,搜索结果不受影响",
+            "FAIL G2 只出现在摘要里的词也能搜到(摘要进了检索单元,顺带提召回;实得 [\"sess-epsilon\",\"sess-beta\",\"sess-alpha\",\"sess-gamma\"])",
+            "FAIL H1 长对话中间问过的事能搜到([\"sess-delta\",\"sess-epsilon\"])",
+            "FAIL H1b 摘录落在命中处",
+            "FAIL H3 只沾一个词的会话不进结果([\"sess-alpha\"])",
+            "FAIL H4 摘录取命中查询词最多的那一段"
+          ],
+          "sha256": "cb9d52827e3c33d7e946fd364f751011d5e49127f3d3bbe7a57171073dc8710f"
+        },
+        "search-exe": {
+          "result": "SESSION SEARCH E2E: FAIL (6)",
+          "failures": [
+            "FAIL D6 派生manifest JSON损坏时自动重建,搜索结果不受影响",
+            "FAIL G2 只出现在摘要里的词也能搜到(摘要进了检索单元,顺带提召回;实得 [\"sess-epsilon\",\"sess-beta\",\"sess-alpha\",\"sess-gamma\"])",
+            "FAIL H1 长对话中间问过的事能搜到([\"sess-delta\",\"sess-epsilon\"])",
+            "FAIL H1b 摘录落在命中处",
+            "FAIL H3 只沾一个词的会话不进结果([\"sess-alpha\"])",
+            "FAIL H4 摘录取命中查询词最多的那一段"
+          ],
+          "sha256": "cb9d52827e3c33d7e946fd364f751011d5e49127f3d3bbe7a57171073dc8710f"
+        },
+        "upgrade": {
+          "result": "OFFLINE UPGRADE DRILL E2E: ALL PASS",
+          "failures": [],
+          "sha256": "757db22c6478a644081689495801e65404b7ef742155770bc559ae180f8217a7"
+        }
+      }
+    },
+    {
+      "package": "Full-local",
+      "zipSha256": "ee9724c597f6bfd036d3ae740150b758a62d4e47fd60ea16fa1115bc194dc458",
+      "checks": {
+        "search-node": {
+          "result": "SESSION SEARCH E2E: FAIL (6)",
+          "failures": [
+            "FAIL D6 派生manifest JSON损坏时自动重建,搜索结果不受影响",
+            "FAIL G2 只出现在摘要里的词也能搜到(摘要进了检索单元,顺带提召回;实得 [\"sess-epsilon\",\"sess-beta\",\"sess-alpha\",\"sess-gamma\"])",
+            "FAIL H1 长对话中间问过的事能搜到([\"sess-delta\",\"sess-epsilon\"])",
+            "FAIL H1b 摘录落在命中处",
+            "FAIL H3 只沾一个词的会话不进结果([\"sess-alpha\"])",
+            "FAIL H4 摘录取命中查询词最多的那一段"
+          ],
+          "sha256": "cb9d52827e3c33d7e946fd364f751011d5e49127f3d3bbe7a57171073dc8710f"
+        },
+        "search-exe": {
+          "result": "SESSION SEARCH E2E: FAIL (6)",
+          "failures": [
+            "FAIL D6 派生manifest JSON损坏时自动重建,搜索结果不受影响",
+            "FAIL G2 只出现在摘要里的词也能搜到(摘要进了检索单元,顺带提召回;实得 [\"sess-epsilon\",\"sess-beta\",\"sess-alpha\",\"sess-gamma\"])",
+            "FAIL H1 长对话中间问过的事能搜到([\"sess-delta\",\"sess-epsilon\"])",
+            "FAIL H1b 摘录落在命中处",
+            "FAIL H3 只沾一个词的会话不进结果([\"sess-alpha\"])",
+            "FAIL H4 摘录取命中查询词最多的那一段"
+          ],
+          "sha256": "cb9d52827e3c33d7e946fd364f751011d5e49127f3d3bbe7a57171073dc8710f"
+        },
+        "upgrade": {
+          "result": "OFFLINE UPGRADE DRILL E2E: ALL PASS",
+          "failures": [],
+          "sha256": "757db22c6478a644081689495801e65404b7ef742155770bc559ae180f8217a7"
+        }
+      }
+    }
+  ],
+  "previousD5Control": "Previous package passed all six behavioral assertions on bundled Node. The new candidate policy identifier check failed as expected.",
+  "standardFull": "Blocked on the locked 19922194-byte OpenCV FFmpeg source sidecar. No matching standalone named file found on accessible C: or D: paths or in 401 project-related ZIPs."
+}

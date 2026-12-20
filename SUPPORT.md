@@ -19,7 +19,7 @@
 
 ### 贡献支持
 
-准备提交 Pull Request 前，请阅读 [`CONTRIBUTING.md`](./CONTRIBUTING.md)。其中定义了本项目必须保持的离线可用、clean-room、Windows 兼容及 e2e 回归约束。
+准备提交 Pull Request 前，请阅读 [`CONTRIBUTING.md`](https://github.com/wangzhe04/ruyi-workbench-oss/blob/master/CONTRIBUTING.md)。其中定义了本项目必须保持的离线可用、clean-room、Windows 兼容及 e2e 回归约束。
 
 ---
 
@@ -42,4 +42,4 @@ For a feature proposal, explain the workflow, target users, and acceptable alter
 
 ### Contribution support
 
-Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) before opening a Pull Request. It defines the project's required offline-first, clean-room, Windows-compatibility, and e2e-regression constraints.
+Read [`CONTRIBUTING.md`](https://github.com/wangzhe04/ruyi-workbench-oss/blob/master/CONTRIBUTING.md) before opening a Pull Request. It defines the project's required offline-first, clean-room, Windows-compatibility, and e2e-regression constraints.

@@ -1,0 +1,662 @@
+{
+  "source": "29de2513057aef996fb0d6db8dafbeb2e22b63fd",
+  "schema": 1,
+  "kind": "offline portable Windows x64 release candidate validation",
+  "variant": "full",
+  "package": {
+    "filename": "Ruyi-full.zip",
+    "bytes": 1171595027,
+    "sha256": "cb45c17fcf5e2da7ae5086accc395df476f143356a3b8e354c541a8605996b36",
+    "sampledMembersMatchedArchiveAndMigration": {
+      "Ruyi.exe": "57b9af598daa64bc44a7b84620b35482d2f5e3affe714f4486f400e0c3d02942",
+      "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "app/server.js": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+      "package.json": "11a8627f73b0c99c02ceb8dff64f07ae3ecac0dac2e3e148fc12aa592d07bce5"
+    },
+    "packageJsonVersion": "3.0.1"
+  },
+  "notes": [
+    "Portable Windows package unpacked to a private directory. Browser fixtures launch the actual bundled node.exe with the extracted installation as cwd.",
+    "Local synthetic providers exercise protocol history, tools and model routing. Off-host proxy configuration and HF_HUB_OFFLINE were applied. This run did not enforce OS-wide network isolation.",
+    "Each browser uses a separate temporary profile. Chromium receives the Windows account home so its remote debugger accepts the isolated profile. The application and all provider, data, settings and profile fixtures use isolated paths.",
+    "v3.0.1 baseline is a retained extracted Windows executable. Its server.js Git blob was matched to the v3.0.1 tag. This receipt does not attest hashes of the original old distribution ZIP.",
+    "Two logical processors were enforced on each of the five actual executable launches in the migration drill. Memory/IO resource limits were not applied.",
+    "The first Chrome run had one failing assertion in turn-undo.browser: the empty-state quick task card list was empty during its bounded wait. Its file change and artifact checks passed. The entire unmodified Chrome suite was repeated using the same installed ZIP. Both runs and their logs are retained."
+  ],
+  "probeSha256": {
+    "package-bind.cjs": "5a5a98ee0d8931680d56741a69bb037cd6a7a53a6f4c2159cf727a2969cacaec",
+    "migration.cjs": "8eaa5ccf1ba5a5f81022d2f3338da5f3f175ad120057d7cc492b909598342135",
+    "suite.cjs": "dc3bc17c53c53babdef601dcd213762256252f657fc0f8b8696564b5a8abd96e"
+  },
+  "migration": {
+    "schema": 1,
+    "startedAt": "2026-12-04T07:22:07.905Z",
+    "variant": "full",
+    "oldSource": "v3.0.1",
+    "baseline": {
+      "Ruyi.exe": "714f1465657b226a46e71fd30e342aee65a2871d842ea82f777a4d31efbf387b",
+      "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "app/server.js": "384b54c8f38539a335dfa1b298df00e9119286ff0509a96ec1f024c9747d079c",
+      "package.json": "11a8627f73b0c99c02ceb8dff64f07ae3ecac0dac2e3e148fc12aa592d07bce5"
+    },
+    "candidate": {
+      "Ruyi.exe": "57b9af598daa64bc44a7b84620b35482d2f5e3affe714f4486f400e0c3d02942",
+      "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "app/server.js": "7d517f839d0160ca43b6b3f5733f30378be123985e398176e5cb377317991db2",
+      "package.json": "11a8627f73b0c99c02ceb8dff64f07ae3ecac0dac2e3e148fc12aa592d07bce5"
+    },
+    "checkpoints": [
+      "actual service 7456 restricted to the verified two-logical-CPU mask",
+      "old packaged executable reads old reference, writes real artifact and completes a conversation",
+      "cleanly stopped old app backed up every synthetic data file byte for byte",
+      "actual service 31352 restricted to the verified two-logical-CPU mask",
+      "candidate EXE startup 1 preserves exact conversation, usage, settings, credential, memory and artifact",
+      "old thread continued through the new EXE with real tool result and usage",
+      "actual service 30428 restricted to the verified two-logical-CPU mask",
+      "candidate EXE startup 2 preserves exact conversation, usage, settings, credential, memory and artifact",
+      "old credential storage unchanged before explicitly enabling encryption",
+      "explicit encryption retained every old fact and the effective credential",
+      "actual service 31896 restricted to the verified two-logical-CPU mask",
+      "candidate EXE startup 3 preserves exact conversation, usage, settings, credential, memory and artifact",
+      "rollback restores the entire original backup before opening it",
+      "actual service 17908 restricted to the verified two-logical-CPU mask",
+      "old packaged EXE after rollback reads every baseline fact and original history",
+      "original backup remains byte-identical after both upgrade and rollback"
+    ],
+    "network": "loopback synthetic provider; invalid HTTP(S) proxy for non-loopback, HF_HUB_OFFLINE=1",
+    "completed": true,
+    "oldGitBlob": "52da07c2380e993e42ee00329a9e180135af83ea",
+    "harness": "9890ede2329fe886695834ef29441146739540749058d337371d2a5d3ae98d95",
+    "affinity": "3",
+    "backupInventory": [
+      18,
+      "dac6d81a00bc9a6f440324a4709ea258a33ab74b2046af9f95891975448011a9"
+    ],
+    "before": "918536f0672c333fc9acfea0a7ec005e3f785b29fb1a9cdc6a148a38001488c9",
+    "after": "91faf469276fec09336f01426ba655e41353bb631200e24b847257f51f7417e4",
+    "checkCount": 55,
+    "finishedAt": "2026-12-04T07:25:52.485Z",
+    "logMember": "migration/native-executable.txt",
+    "logSha256": "f12ecec2bd345c8b919512f563946b10376a262f38a7a0a2fe131a1e1f59f7ca"
+  },
+  "replays": [
+    {
+      "name": "agent-coordination",
+      "runner": "bundled-node",
+      "kind": "agent",
+      "startedSuiteAt": "2026-12-04T07:22:07.262Z",
+      "finishedSuiteAt": "2026-12-04T07:23:54.005Z",
+      "exitCode": 0,
+      "elapsedMs": 54370,
+      "result": "AGENT COORDINATION E2E: ALL PASS",
+      "passLines": 36,
+      "harnessGitBlob": "7a1004a95d24dd8120692b4904ea57c27e844307",
+      "harnessLocalSha256": "b96a1274e46b52b9e3f137362fcbe1720cdd399022eafe4db5cfb3045d2a19b2",
+      "logMember": "bundled-node/agent-coordination.txt",
+      "logSha256": "c05c2caec26550e0d133bacffc03b51309a6ae4ff649894307b27da36bc25d7d",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 25468,
+        "forks": [
+          {
+            "servicePid": 29768,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [
+          [
+            "activeAgentRuns",
+            "materializePoolItem",
+            "agentRunCapabilities",
+            "agentRunRoster",
+            "nodeDeliveryEligibility",
+            "defaultConfig",
+            "resolveOrchestrateFollowup"
+          ]
+        ],
+        "packagedDirectRequire": false
+      }
+    },
+    {
+      "name": "offline-upgrade-drill",
+      "runner": "bundled-node",
+      "kind": "internals",
+      "startedSuiteAt": "2026-12-04T07:22:07.262Z",
+      "finishedSuiteAt": "2026-12-04T07:23:54.005Z",
+      "exitCode": 0,
+      "elapsedMs": 7868,
+      "result": "OFFLINE UPGRADE DRILL E2E: ALL PASS",
+      "passLines": 25,
+      "harnessGitBlob": "4fdf2e0ee3b186abe2ed058a5b542851421dac03",
+      "harnessLocalSha256": "883af5518fd837a187259173e25931f46bf23719a83d5160ae0c7b02eb0f54ad",
+      "logMember": "bundled-node/offline-upgrade-drill.txt",
+      "logSha256": "a0c70a12d6e83e7bccf2c29f1b7262dd4b033e0324e7aea528cf44a3289c275b",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 30532,
+        "forks": [],
+        "packagedInternals": [
+          [
+            "CONFIG_SCHEMA",
+            "createSession",
+            "listSessions",
+            "loadSession",
+            "readConfig",
+            "saveSession",
+            "PrivacyCore"
+          ]
+        ],
+        "packagedDirectRequire": false
+      }
+    },
+    {
+      "name": "thread-batch",
+      "runner": "bundled-node",
+      "kind": "thread",
+      "startedSuiteAt": "2026-12-04T07:22:07.262Z",
+      "finishedSuiteAt": "2026-12-04T07:23:54.005Z",
+      "exitCode": 0,
+      "elapsedMs": 20902,
+      "result": "THREAD BATCH E2E: ALL PASS",
+      "passLines": 4,
+      "harnessGitBlob": "a1d932e712a1f3eb12f550def198c07e12ce796e",
+      "harnessLocalSha256": "8994c89006dcc30dc0854ad98429da42783f806e650932d393189e9fd362f1e6",
+      "logMember": "bundled-node/thread-batch.txt",
+      "logSha256": "df66cb34317f7d5c5e556d0628d4e301bdb5ffa2e99ec70d2e990a7a9ad2975b",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 35860,
+        "forks": [
+          {
+            "servicePid": 30828,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false
+      }
+    },
+    {
+      "name": "memory-batch-proposal",
+      "runner": "bundled-node",
+      "kind": "memory",
+      "startedSuiteAt": "2026-12-04T07:22:07.262Z",
+      "finishedSuiteAt": "2026-12-04T07:23:54.005Z",
+      "exitCode": 0,
+      "elapsedMs": 23279,
+      "result": "MEMORY BATCH PROPOSAL E2E: ALL PASS",
+      "passLines": 58,
+      "harnessGitBlob": "c23450d9aff4b5c20e42f24dbf265b36762930d2",
+      "harnessLocalSha256": "57cf0de9ac3714fc9010e6557e4ee54137529fc58cbbf861c531fb0750f032b5",
+      "logMember": "bundled-node/memory-batch-proposal.txt",
+      "logSha256": "930f7aec2456b153041a2c0fefe452568c774a91dc4159c949aca3b7ad4c189a",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 31432,
+        "forks": [
+          {
+            "servicePid": 35752,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": true
+      }
+    },
+    {
+      "name": "thread-batch.browser",
+      "runner": "Edge",
+      "kind": "browser",
+      "startedSuiteAt": "2026-12-04T07:22:07.592Z",
+      "finishedSuiteAt": "2026-12-04T07:24:59.414Z",
+      "exitCode": 0,
+      "elapsedMs": 23568,
+      "result": "THREAD BATCH BROWSER E2E: PASS (review three rows, uncheck one, confirm rename and deletion once)",
+      "passLines": 0,
+      "harnessGitBlob": "f1605583093d7fb40a2ca3c351c14d29093172f6",
+      "harnessLocalSha256": "74395de3889c8e5ade30c87005a0372f257d621311be97cdaf235cdb3e3484a3",
+      "logMember": "Edge/thread-batch.browser.txt",
+      "logSha256": "c9c53f387c798a8f7862e74ac0db000b793f1b58e244cff501322485e02c93a2",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 24344,
+        "forks": [
+          {
+            "servicePid": 35972,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false,
+        "browserPid": 32516,
+        "isolatedBrowserProfile": true,
+        "packagedBrowserFixtures": 1
+      }
+    },
+    {
+      "name": "provider-model-switch.browser",
+      "runner": "Edge",
+      "kind": "browser",
+      "startedSuiteAt": "2026-12-04T07:22:07.592Z",
+      "finishedSuiteAt": "2026-12-04T07:24:59.414Z",
+      "exitCode": 0,
+      "elapsedMs": 24660,
+      "result": "PROVIDER MODEL SWITCH E2E: ALL PASS",
+      "passLines": 13,
+      "harnessGitBlob": "cdea6afdbebbe86cd8e9bf6b5c7f8d2c2193f764",
+      "harnessLocalSha256": "63fd6a11528d060afc33afa12bc7cb35bb58a9f1d729e8d88bd83f3be2bc0f42",
+      "logMember": "Edge/provider-model-switch.browser.txt",
+      "logSha256": "c1438d6cf24e2cad772372bf8adc94fe34afee70a99ffd702f9a316579c88601",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 37408,
+        "forks": [
+          {
+            "servicePid": 34520,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false,
+        "browserPid": 29628,
+        "isolatedBrowserProfile": true,
+        "packagedBrowserFixtures": 1
+      }
+    },
+    {
+      "name": "thread-workspace-group.browser",
+      "runner": "Edge",
+      "kind": "browser",
+      "startedSuiteAt": "2026-12-04T07:22:07.592Z",
+      "finishedSuiteAt": "2026-12-04T07:24:59.414Z",
+      "exitCode": 0,
+      "elapsedMs": 26397,
+      "result": "THREAD WORKSPACE GROUP E2E: ALL PASS",
+      "passLines": 13,
+      "harnessGitBlob": "c06eb9d1ee59fc1bc456ab6c5909442f79209e93",
+      "harnessLocalSha256": "35d29932d251442411cf5dc4093d3b48d593853e2e94768726f2abb6b890c056",
+      "logMember": "Edge/thread-workspace-group.browser.txt",
+      "logSha256": "0ee6f88661734ecca7dd4123f7be5f58199846ff2c1b258eb2d5d65985eecb86",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 31336,
+        "forks": [
+          {
+            "servicePid": 28640,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false,
+        "browserPid": 3384,
+        "isolatedBrowserProfile": true,
+        "packagedBrowserFixtures": 1
+      }
+    },
+    {
+      "name": "memory-batch-card.browser",
+      "runner": "Edge",
+      "kind": "browser",
+      "startedSuiteAt": "2026-12-04T07:22:07.592Z",
+      "finishedSuiteAt": "2026-12-04T07:24:59.414Z",
+      "exitCode": 0,
+      "elapsedMs": 38860,
+      "result": "MEMORY BATCH CARD BROWSER E2E: ALL PASS",
+      "passLines": 21,
+      "harnessGitBlob": "c07452f6a08fb57c4bc319f2d32b0d5c27a05d8a",
+      "harnessLocalSha256": "e749599456cd5a6608cb66239d41c1c3ebd5524c29411f5807b1ad5c5ded890c",
+      "logMember": "Edge/memory-batch-card.browser.txt",
+      "logSha256": "6b0dd768c1d8d2ea3fc63580d26601ff43c248f14f153cf0abfdac8b28fce3f6",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 33172,
+        "forks": [
+          {
+            "servicePid": 11652,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false,
+        "browserPid": 37100,
+        "isolatedBrowserProfile": true,
+        "packagedBrowserFixtures": 1
+      }
+    },
+    {
+      "name": "turn-undo.browser",
+      "runner": "Edge",
+      "kind": "browser",
+      "startedSuiteAt": "2026-12-04T07:22:07.592Z",
+      "finishedSuiteAt": "2026-12-04T07:24:59.414Z",
+      "exitCode": 0,
+      "elapsedMs": 38315,
+      "result": "TURN UNDO BROWSER E2E: ALL PASS",
+      "passLines": 45,
+      "harnessGitBlob": "109a5858baacf2b50f6c43557ff15c6108c07a6f",
+      "harnessLocalSha256": "5b6e677523adbb8e88450e3d4e7323aff72a490895804e53156eacf4b49d9038",
+      "logMember": "Edge/turn-undo.browser.txt",
+      "logSha256": "e318f9293cbbea388641b132fdd817ec3ffb059861839ec884fac21f0b3cab3e",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 31840,
+        "forks": [
+          {
+            "servicePid": 34340,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false,
+        "browserPid": 18812,
+        "isolatedBrowserProfile": true,
+        "packagedBrowserFixtures": 1
+      }
+    },
+    {
+      "name": "checkpoint-reviewed-restore.browser",
+      "runner": "Edge",
+      "kind": "browser",
+      "startedSuiteAt": "2026-12-04T07:22:07.592Z",
+      "finishedSuiteAt": "2026-12-04T07:24:59.414Z",
+      "exitCode": 0,
+      "elapsedMs": 17669,
+      "result": "REVIEWED CHECKPOINT RESTORE E2E: ALL PASS",
+      "passLines": 9,
+      "harnessGitBlob": "06c2495dae5c0a98b9ee91c0bf8bde2c7c6f8870",
+      "harnessLocalSha256": "ae05da75906fa3182bf68d50a9b1dbbe8c9b3434ebc04dbbbf54e5766475eb2b",
+      "logMember": "Edge/checkpoint-reviewed-restore.browser.txt",
+      "logSha256": "009b4171dee2ab05b22fb37872ce4bd563945b034eee7b33df3c0e5cba8c4414",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 19264,
+        "forks": [
+          {
+            "servicePid": 36096,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false,
+        "browserPid": 23992,
+        "isolatedBrowserProfile": true,
+        "packagedBrowserFixtures": 1
+      }
+    },
+    {
+      "name": "thread-batch.browser",
+      "runner": "Chrome",
+      "kind": "browser",
+      "startedSuiteAt": "2026-12-04T07:26:38.423Z",
+      "finishedSuiteAt": "2026-12-04T07:28:04.815Z",
+      "exitCode": 0,
+      "elapsedMs": 11254,
+      "result": "THREAD BATCH BROWSER E2E: PASS (review three rows, uncheck one, confirm rename and deletion once)",
+      "passLines": 0,
+      "harnessGitBlob": "f1605583093d7fb40a2ca3c351c14d29093172f6",
+      "harnessLocalSha256": "74395de3889c8e5ade30c87005a0372f257d621311be97cdaf235cdb3e3484a3",
+      "logMember": "Chrome/thread-batch.browser.txt",
+      "logSha256": "c9c53f387c798a8f7862e74ac0db000b793f1b58e244cff501322485e02c93a2",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 32724,
+        "forks": [
+          {
+            "servicePid": 5600,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false,
+        "browserPid": 29840,
+        "isolatedBrowserProfile": true,
+        "packagedBrowserFixtures": 1
+      }
+    },
+    {
+      "name": "provider-model-switch.browser",
+      "runner": "Chrome",
+      "kind": "browser",
+      "startedSuiteAt": "2026-12-04T07:26:38.423Z",
+      "finishedSuiteAt": "2026-12-04T07:28:04.815Z",
+      "exitCode": 0,
+      "elapsedMs": 10268,
+      "result": "PROVIDER MODEL SWITCH E2E: ALL PASS",
+      "passLines": 13,
+      "harnessGitBlob": "cdea6afdbebbe86cd8e9bf6b5c7f8d2c2193f764",
+      "harnessLocalSha256": "63fd6a11528d060afc33afa12bc7cb35bb58a9f1d729e8d88bd83f3be2bc0f42",
+      "logMember": "Chrome/provider-model-switch.browser.txt",
+      "logSha256": "c1438d6cf24e2cad772372bf8adc94fe34afee70a99ffd702f9a316579c88601",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 36512,
+        "forks": [
+          {
+            "servicePid": 31988,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false,
+        "browserPid": 34688,
+        "isolatedBrowserProfile": true,
+        "packagedBrowserFixtures": 1
+      }
+    },
+    {
+      "name": "thread-workspace-group.browser",
+      "runner": "Chrome",
+      "kind": "browser",
+      "startedSuiteAt": "2026-12-04T07:26:38.423Z",
+      "finishedSuiteAt": "2026-12-04T07:28:04.815Z",
+      "exitCode": 0,
+      "elapsedMs": 14645,
+      "result": "THREAD WORKSPACE GROUP E2E: ALL PASS",
+      "passLines": 13,
+      "harnessGitBlob": "c06eb9d1ee59fc1bc456ab6c5909442f79209e93",
+      "harnessLocalSha256": "35d29932d251442411cf5dc4093d3b48d593853e2e94768726f2abb6b890c056",
+      "logMember": "Chrome/thread-workspace-group.browser.txt",
+      "logSha256": "0ee6f88661734ecca7dd4123f7be5f58199846ff2c1b258eb2d5d65985eecb86",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 8460,
+        "forks": [
+          {
+            "servicePid": 32868,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false,
+        "browserPid": 388,
+        "isolatedBrowserProfile": true,
+        "packagedBrowserFixtures": 1
+      }
+    },
+    {
+      "name": "memory-batch-card.browser",
+      "runner": "Chrome",
+      "kind": "browser",
+      "startedSuiteAt": "2026-12-04T07:26:38.423Z",
+      "finishedSuiteAt": "2026-12-04T07:28:04.815Z",
+      "exitCode": 0,
+      "elapsedMs": 13744,
+      "result": "MEMORY BATCH CARD BROWSER E2E: ALL PASS",
+      "passLines": 21,
+      "harnessGitBlob": "c07452f6a08fb57c4bc319f2d32b0d5c27a05d8a",
+      "harnessLocalSha256": "e749599456cd5a6608cb66239d41c1c3ebd5524c29411f5807b1ad5c5ded890c",
+      "logMember": "Chrome/memory-batch-card.browser.txt",
+      "logSha256": "6b0dd768c1d8d2ea3fc63580d26601ff43c248f14f153cf0abfdac8b28fce3f6",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 16688,
+        "forks": [
+          {
+            "servicePid": 30548,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false,
+        "browserPid": 16692,
+        "isolatedBrowserProfile": true,
+        "packagedBrowserFixtures": 1
+      }
+    },
+    {
+      "name": "turn-undo.browser",
+      "runner": "Chrome",
+      "kind": "browser",
+      "startedSuiteAt": "2026-12-04T07:26:38.423Z",
+      "finishedSuiteAt": "2026-12-04T07:28:04.815Z",
+      "exitCode": 0,
+      "elapsedMs": 24626,
+      "result": "TURN UNDO BROWSER E2E: ALL PASS",
+      "passLines": 45,
+      "harnessGitBlob": "109a5858baacf2b50f6c43557ff15c6108c07a6f",
+      "harnessLocalSha256": "5b6e677523adbb8e88450e3d4e7323aff72a490895804e53156eacf4b49d9038",
+      "logMember": "Chrome/turn-undo.browser.txt",
+      "logSha256": "a348a5dd2af3c06e6626e4acb2965d165f6b5c42375688bced9539fa86b8bb5d",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 31244,
+        "forks": [
+          {
+            "servicePid": 35380,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false,
+        "browserPid": 22488,
+        "isolatedBrowserProfile": true,
+        "packagedBrowserFixtures": 1
+      }
+    },
+    {
+      "name": "checkpoint-reviewed-restore.browser",
+      "runner": "Chrome",
+      "kind": "browser",
+      "startedSuiteAt": "2026-12-04T07:26:38.423Z",
+      "finishedSuiteAt": "2026-12-04T07:28:04.815Z",
+      "exitCode": 0,
+      "elapsedMs": 11625,
+      "result": "REVIEWED CHECKPOINT RESTORE E2E: ALL PASS",
+      "passLines": 9,
+      "harnessGitBlob": "06c2495dae5c0a98b9ee91c0bf8bde2c7c6f8870",
+      "harnessLocalSha256": "ae05da75906fa3182bf68d50a9b1dbbe8c9b3434ebc04dbbbf54e5766475eb2b",
+      "logMember": "Chrome/checkpoint-reviewed-restore.browser.txt",
+      "logSha256": "009b4171dee2ab05b22fb37872ce4bd563945b034eee7b33df3c0e5cba8c4414",
+      "binding": {
+        "bundledNode": true,
+        "hostPid": 34000,
+        "forks": [
+          {
+            "servicePid": 17912,
+            "server": "app/server.js",
+            "cwd": "<extracted-package>",
+            "executable": "runtime/node/node.exe"
+          }
+        ],
+        "packagedInternals": [],
+        "packagedDirectRequire": false,
+        "browserPid": 21220,
+        "isolatedBrowserProfile": true,
+        "packagedBrowserFixtures": 1
+      }
+    }
+  ],
+  "totalUniqueHarnesses": 10,
+  "observedHarnessExecutions": 22,
+  "earlierChromeRun": {
+    "started": "2026-12-04T07:22:07.764Z",
+    "finished": "2026-12-04T07:25:52.059Z",
+    "cases": [
+      {
+        "name": "thread-batch.browser",
+        "passed": true,
+        "exitCode": 0,
+        "logMember": "Chrome-first-attempt/thread-batch.browser.txt",
+        "logSha256": "c9c53f387c798a8f7862e74ac0db000b793f1b58e244cff501322485e02c93a2",
+        "failedChecks": []
+      },
+      {
+        "name": "provider-model-switch.browser",
+        "passed": true,
+        "exitCode": 0,
+        "logMember": "Chrome-first-attempt/provider-model-switch.browser.txt",
+        "logSha256": "c1438d6cf24e2cad772372bf8adc94fe34afee70a99ffd702f9a316579c88601",
+        "failedChecks": []
+      },
+      {
+        "name": "thread-workspace-group.browser",
+        "passed": true,
+        "exitCode": 0,
+        "logMember": "Chrome-first-attempt/thread-workspace-group.browser.txt",
+        "logSha256": "0ee6f88661734ecca7dd4123f7be5f58199846ff2c1b258eb2d5d65985eecb86",
+        "failedChecks": []
+      },
+      {
+        "name": "memory-batch-card.browser",
+        "passed": true,
+        "exitCode": 0,
+        "logMember": "Chrome-first-attempt/memory-batch-card.browser.txt",
+        "logSha256": "6b0dd768c1d8d2ea3fc63580d26601ff43c248f14f153cf0abfdac8b28fce3f6",
+        "failedChecks": []
+      },
+      {
+        "name": "turn-undo.browser",
+        "passed": false,
+        "exitCode": 1,
+        "logMember": "Chrome-first-attempt/turn-undo.browser.txt",
+        "logSha256": "36daf41d904552e9472c7622f4596a2394185e0a9688533e98ec82eaaa08a720",
+        "failedChecks": [
+          "FAIL E2 用不了的一键任务卡都排在能用的后面（实测 []）"
+        ]
+      },
+      {
+        "name": "checkpoint-reviewed-restore.browser",
+        "passed": true,
+        "exitCode": 0,
+        "logMember": "Chrome-first-attempt/checkpoint-reviewed-restore.browser.txt",
+        "logSha256": "009b4171dee2ab05b22fb37872ce4bd563945b034eee7b33df3c0e5cba8c4414",
+        "failedChecks": []
+      }
+    ]
+  },
+  "latestPassedExecutions": 16,
+  "rawLogArchive": {
+    "file": "package-journey-logs.zip",
+    "sha256": "6155db5543ce1e539f5e147eb9f076110072d63414a00638a2e5b187efbc1356",
+    "members": 23
+  },
+  "completedAt": "2026-12-04T07:28:21.445797+00:00"
+}

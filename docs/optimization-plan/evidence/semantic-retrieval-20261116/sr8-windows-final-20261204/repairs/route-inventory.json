@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "result": "pass",
+  "assertions": 20,
+  "generator": "node dev-harness/route-inventory.js",
+  "checkedBy": "node dev-harness/route-inventory.static.e2e.js",
+  "firstObservedOn": "131339c80f28895e84c3090eb23d5915699c94a3",
+  "scope": "Only timestamp and the generated reference to the mission-result regression. Route and authentication maps are identical.",
+  "files": [
+    {
+      "path": "docs/architecture/route-inventory.json",
+      "sha256": "8be015d0b560dc7b863c37c4220d6077b405aabbaa3d5a0b25c3d03711ee97c7"
+    },
+    {
+      "path": "docs/architecture/route-inventory.md",
+      "sha256": "d44be5a25eff07ac2c982c272a49d352a94ca839c814f6cb71ea75bf78cbf6a4"
+    }
+  ]
+}

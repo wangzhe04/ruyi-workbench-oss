@@ -130,6 +130,10 @@ ok(/case 'tool_progress':/.test(classic) && classic.includes('turnActivity.tool.
 ok(/case 'subagent_no_progress':/.test(classic) && /case 'adaptive_tool_budget':/.test(classic)
   && classic.includes('turnActivity.subagent.stalled') && classic.includes('turnActivity.subagent.budget'),
   'D6 经典壳子代理卡片认领停滞与预算调整');
+const skillProgressCase = classic.match(/case 'skill_progress':([\s\S]*?)(?=\n\s*case '|$)/);
+ok(ignored.has('skill_progress') && classicHandled.has('skill_progress')
+  && skillProgressCase && /renderSkillProgress\(evt\.items\b/.test(skillProgressCase[1]),
+  'D6b 技能步骤由聊天区清单单独渲染，状态条不重复处理');
 
 // ── 壳层接线:状态机被两壳真正用起来 ──────────────────────────────────────────────────────────
 ok(classic.includes('turnActivity.consume(evt)') && classic.includes('createTurnActivity'),

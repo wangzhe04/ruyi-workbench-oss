@@ -1,0 +1,56 @@
+{
+  "variant": "slim",
+  "platform": "Windows x64",
+  "sourceCommit": "5443091cdd27b6a135bdc5093ed5cfdbb3720650",
+  "packageEntry": "ruyi-workbench/tools/package-offline.ps1",
+  "buildFlags": [
+    "-Variant",
+    "slim",
+    "-OutputDir",
+    "<output>",
+    "-Gemma2Profile",
+    "<frozen-profile>"
+  ],
+  "zip": {
+    "filename": "Ruyi-slim.zip",
+    "bytes": 254886040,
+    "sha256": "72848fdc32a998d3ca1a8e309d0dbee0c4e814fc1b2a3553826504fb109d3268",
+    "entries": 1113,
+    "files": 985,
+    "directories": 128,
+    "unpackedBytes": 485916066,
+    "compressedPayloadBytes": 254591200,
+    "headersAndDirectoryBytes": 294840
+  },
+  "serverSha256": "336ad69a7667016fd9f91fea070f66fa249d6462e91163cad82e82e39926caa2",
+  "bundledNode": "v24.14.0",
+  "packageDisplayVersion": "3.0.1",
+  "model": {
+    "fingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+    "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+    "weight": "onnx/model_q4.onnx_data",
+    "weightSha256": "c3975f2d1ab7a1878ae31a7d7a9b7804a827aff3800b60dfceafce21cac3df49",
+    "weightBytes": 174028800
+  },
+  "rawQualificationSha256": "cf476ad1eb6797a9b16caff39f46e3350613294c57546fa20d5aead8a50a1337",
+  "qualificationProjection": "Replaced four host-absolute fixture and package path strings with relative logical paths.",
+  "readbackProjection": "zip-readback.json.gz and stage-census.json.gz contain the complete original path-safe JSON byte streams.",
+  "compressedEntryColumns": [
+    "archiveRelativePath",
+    "compressedBytes",
+    "crc32Hex",
+    "zipCompressionMethod"
+  ],
+  "networkCoverage": "A preload checked non-loopback TCP in the packaged Node service and genuine model worker. UDP creation and external DNS through the instrumented Node APIs were denied. Windows host interfaces stayed online.",
+  "qualificationProvider": "Synthetic local HTTP provider. Genuine bundled offline EmbeddingGemma search was measured independently in semantic.json.",
+  "payloadHashes": {
+    "network-guard.ndjson": "70ab8acac421097adf673d12fbfafa212c98a6c0c47774fac07937deb511066e",
+    "qualification.json": "29fff875430e293c1d5c058c17c462de0f3e6bf165eab003f28abd4542431760",
+    "semantic.json": "3cdc6cd9c2e3abb5d179de18b9f783c73d9ac9ce93cb4311251f6cfb26017259",
+    "sr7-egress-guard.cjs": "8324dbc0f36ac18e51583d3cf6210c8a3a30edfb5dd8036aa74b37d7a3b9d3f5",
+    "sr7-semantic.cjs": "709962b598f1e7eb160fb8146fef99e910e1b05c027dd6e3734e267c8aed6fa3",
+    "stage-census.json.gz": "64e6b467bcd2249f63a1a2c1629cfb611e6c41d9cf40b63e63b63f145f7f4b1f",
+    "zip-compressed-entries.jsonl.gz": "ced45df856173bf939f2a70a4cf9a2b9d4f074034072626f21bc1158b10b17a3",
+    "zip-readback.json.gz": "37194b65493c976e75b12af3c9b12dba3b2cb9f831da2f2db47e40578cfe1581"
+  }
+}

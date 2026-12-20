@@ -152,6 +152,7 @@
 .steward-drawer-dot[data-state="running"] { background: var(--accent); }
 .steward-drawer-dot[data-state="needs_you"] { background: var(--warn); }
 .steward-drawer-dot[data-state="done"] { background: var(--ok); }
+.steward-drawer-dot[data-state="review"] { background: var(--gold); }
 .steward-drawer-dot[data-state="stopped"] { background: var(--muted); }
 .steward-drawer-dot[data-state="dispatching"] { background: var(--accent-2); }
 .steward-drawer-dot[data-state="quick_ask"] { background: var(--line-2); }
@@ -230,12 +231,14 @@
    只收 .steward-drawer-chips：2.0 视窗顶栏那一份（.steward-chips）不参与，它是「定一档」的最后
    一条路，不能跟着一起消失。 */
 .steward-drawer-chips[hidden] { display: none; }
-/* 117u-G3b（主会话裁决，§11.15.8）：本面【只收值，不收控件】—— 详情栏这一行是「给这条线程单独
-   定一档」的入口，藏掉整行等于把入口收走，而用户要的只是「不印默认值」。看板那一面仍然整条不印
-   （那里它是重复 N 遍的信息，不是入口）。判据仍是同一份 chipsWorthPrinting，这里只是拿它的答案
-   做了不同的事。chip 本来就是「键 ＋ 值」两个节点，所以这条规则不需要 JS 分叉、不动 valueFor。
+/* 117u-G3b（主会话裁决，§11.15.8）：本面【只收墨，不收控件】—— 详情栏这一行是「给这条线程单独
+   定一档」的入口，藏掉整行等于把入口收走。看板那一面仍然整条不印（那里它是重复 N 遍的信息，不是入口）。
+   判据仍是同一份 chipsWorthPrinting，这里只是拿它的答案做了不同的事。
+   3.1 走查（右栏「权限 · 模型 · 引擎」三个词后面什么都没有，读着像坏了）：跟全局一样的那一态【值照印】，
+   只是与键同一档弱墨、不加粗 —— 三个没有值的标签是三句空话；值弱下去而不是藏起来，「只有不同于全局的
+   设置才被提起来」那条层级仍然成立（is-default 摘掉后回到描边药丸、值恢复加粗）。
    上面那条 [hidden] 守卫留着：它是「整行都不印」那条退路的落点（renderChips 的注释写了怎么切）。 */
-.steward-drawer-chips.is-default .steward-chip-value { display: none; }
+.steward-drawer-chips.is-default .steward-chip-value { color: inherit; font-weight: 400; }
 /* W4b（用户 2026-09-25 走查④「权限／模型／引擎三枚 chip……减少同时出现的控件」）：跟全局一样的那一态
    （.is-default）不再画三枚描边药丸 —— 三个没有值的标签框在一起，看着是三枚要人去按的控件、读着又是
    三个没内容的系统词。收成一行安静小字「权限 · 模型 · 引擎」：仍是【同一批按钮】（117u-G3b 的裁决：
@@ -459,6 +462,9 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+/* 3.1 走查：「它最后说」的交付原文经注入的 markdown 渲染器画成块级元素（.md 一族排版，与对话流交付卡同源）；
+   pre-wrap 会把渲染器输出里块与块之间的换行符画成空行，所以 .md 这一态回到常规折行。 */
+.steward-drawer-quote.md { white-space: normal; }
 .steward-drawer-link {
   display: inline-flex;
   align-items: center;

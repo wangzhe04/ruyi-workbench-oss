@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  e2e:
+  windows-unit:
     runs-on: windows-latest
     steps:
       # 第49波49e (E4): action 钉 SHA(防供应链劫持 tag 漂移),注释保留版本标签便于审计。
@@ -34,24 +34,65 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: node dev-harness/external-bot-credentials.e2e.js
       # 第46波46a: unit 快通道(node:test,秒级)—— run-all 内也会跑,此处单独一步求最早反馈。
+      # The runner's own TEMP is an 8.3 short name (RUNNER~1). Work data refuses directories whose name is
+      # not their real path, so tests that build fixtures under TEMP need the long one. release-dryrun keeps
+      # the short TEMP on purpose: there the packaged program itself has to start with it.
       - name: Unit tests (node --test)
         working-directory: ${{ github.workspace }}
+        timeout-minutes: 40
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: node --test "dev-harness/unit/*.test.js"
-      # 第46波46b: run-all 自带失败重试一次 + [flaky] 标记。
-      # 注:hosted Windows runner 仅 2 vCPU,串行是刻意选择(并行实测会被静默杀进程,见第38波);
-      # 本地开发机可用 --parallel 4,全量反馈 ~25min -> 个位数分钟。
-      - name: Run e2e suite
+
+  # 第46波46b: run-all 自带失败重试一次 + [flaky] 标记。
+  # 注:hosted Windows runner 仅 2 vCPU,单机内串行是刻意选择(并行实测会被静默杀进程,见第38波);
+  # 所以把清单分给 8 台机器同时跑,每台内部仍串行:全量从两个多小时降到二十多分钟。
+  # 每件恰好属于一份(unit/harness.test.js 钉着);unit 由 windows-unit 跑,这里不重复。
+  e2e-part:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: Build freshness (artifact == concat(src))
         working-directory: ${{ github.workspace }}
-        run: node dev-harness/run-all.js
+        run: node ruyi-workbench/app/build.js --check
+      - name: Run this part of the e2e suite
+        working-directory: ${{ github.workspace }}
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+        run: node dev-harness/run-all.js --shard ${{ matrix.part }}/8
       - name: Upload failure log on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-failure-log
+          name: e2e-failure-log-${{ matrix.part }}
           path: |
             dev-harness/*.log
           if-no-files-found: ignore
           retention-days: 7
+
+  # The required check. It is green only when the gates, the unit tests and all eight parts are: a failed,
+  # cancelled or skipped job must not pass, so it always runs and looks at the results itself.
+  e2e:
+    needs: [windows-unit, e2e-part]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every Windows job passed
+        env:
+          UNIT: ${{ needs.windows-unit.result }}
+          PARTS: ${{ needs.e2e-part.result }}
+        run: |
+          echo "unit $UNIT, e2e parts $PARTS"
+          test "$UNIT" = success && test "$PARTS" = success
 
   # 第46波46d (E6): ACC smoke 统一入口进 CI。tests/run_all.py 是 stdlib 零依赖 runner,
   # --ci 只跑无显示依赖的协议/注册面件(registry/stdio/async_contracts/toolsets/descriptions)。
@@ -121,6 +162,12 @@ jobs:
       - name: Install pkg toolchain (ruyi-workbench)
         working-directory: ${{ github.workspace }}/ruyi-workbench
         run: npm ci --no-audit --no-fund
+      # The offline package carries the EmbeddingGemma model, which is not in the repository. Take it from the
+      # already public Preview 4 package: the script pins size and SHA-256 and checks every file, or fails the job.
+      - name: Fetch the EmbeddingGemma profile from the public Preview 4 package
+        working-directory: ${{ github.workspace }}
+        timeout-minutes: 15
+        run: node ruyi-workbench/tools/fetch-gemma2-profile.cjs "${{ runner.temp }}/gemma2"
       - name: Release dry-run (overlay + manifest + pkg smoke)
         working-directory: ${{ github.workspace }}
-        run: node dev-harness/release-dryrun.js --pkg
+        run: node dev-harness/release-dryrun.js --pkg --gemma2-profile "${{ runner.temp }}/gemma2/profile"

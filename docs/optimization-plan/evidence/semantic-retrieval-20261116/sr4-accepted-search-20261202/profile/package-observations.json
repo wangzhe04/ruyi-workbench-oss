@@ -1,0 +1,283 @@
+{
+  "checks": {
+    "workbench starts": true,
+    "session created": true,
+    "turn ok: CMD_READ1": true,
+    "turn ok: CMD_READ2": true,
+    "turn ok: CMD_CHAT": true,
+    "precondition: the raw file_read result (with the needle) is in providerHistory": true,
+    "M1 manual compact stops at L1 when it is enough (got level=1, err=undefined)": true,
+    "M1 L1 really shrank the estimate": true,
+    "M1 a snapshot was written, the folded outputs are recoverable": true,
+    "M1 no summary request was sent to the provider": true,
+    "M1 old tool results became reduced views carrying a rawRef": true,
+    "M1 the needle is no longer in the model-visible history": true,
+    "M2 mode:summary runs the L2 summary (got level=2)": true,
+    "M2 the summary model was called": true,
+    "M2 manual L2 still collapses to [summary, ack]": true,
+    "M2 the summary carries the machine-built tool-call index": true,
+    "M2 both file_read calls are indexed with a rawRef": true,
+    "M2 index lines name the call arguments (path)": true,
+    "M2 index footer tells the model how to recall and to pin facts in the scratchpad": true,
+    "M4 compacting again right after a summary is a no-op (got {\"ok\":true,\"level\":0,\"nothingToCompact\":true,\"freshTokens\":0,\"beforeTokens\":435,\"afterTokens\":435,\"evaporated\":0})": true,
+    "M4 no summary request was sent": true,
+    "M4 the history is untouched": true,
+    "M4 the reply carries the numbers the toast shows (fresh / before = after)": true,
+    "M5 one more chat turn ok": true,
+    "M5 a short chat after the summary still is not worth a summary call (got level=0)": true,
+    "M5 the summary and the new turn are kept as they are": true,
+    "M3 recall turn ok": true,
+    "M3 the recovery index next to the newest user message lists a rawRef after L2": true,
+    "M3 observation_recall returned the original output with the needle": true,
+    "M6 mode:summary still re-summarizes on request (got level=2)": true,
+    "new committed tool output between the two full summaries": true,
+    "both successive full L2 compactions reduce committed history": true,
+    "neither test fact is in the model-facing summary": true,
+    "bundled model ready with complete retrieval before SR4 recall": true,
+    "SR4_INDEX turn completed": true,
+    "SR4_RAW turn completed": true,
+    "the original tool snapshot can still be read after consecutive L2 summaries": true,
+    "SR4_MESSAGE turn completed": true,
+    "real model completed the same-session display message search": true,
+    "locate and reopen the original user message by its typed reference after consecutive L2 summaries": true,
+    "SR4_MEANING_1 turn completed": true,
+    "SR4_MEANING_2 turn completed": true,
+    "SR4_MEANING_3 turn completed": true,
+    "complete prespecified natural question matrix executed in order": true,
+    "SR4_DENY_MESSAGE turn completed": true,
+    "SR4_DENY_RAW turn completed": true,
+    "second real provider session is refused both authenticated reference types": true
+  },
+  "model": {
+    "snapshot": {
+      "status": "unavailable"
+    },
+    "display": {
+      "status": "ready",
+      "answerability": "not-assessed"
+    },
+    "index": "partial",
+    "coverage": {
+      "source": "committed-display-messages",
+      "complete": true,
+      "selection": "most-recent",
+      "eligibleMessages": 17,
+      "scannedMessages": 17,
+      "omittedMessages": 0,
+      "retainedMessageFragments": 17,
+      "scannedFragments": 17,
+      "truncated": false
+    },
+    "queryError": null,
+    "hit": {
+      "role": "user",
+      "kind": "message",
+      "rankScore": 103,
+      "lexicalScore": 3
+    }
+  },
+  "history": {
+    "compactions": [
+      {
+        "level": 1,
+        "ok": true,
+        "recoverable": true,
+        "beforeTokens": 6230,
+        "afterTokens": 3267
+      },
+      {
+        "level": 2,
+        "ok": true,
+        "beforeTokens": 3267,
+        "afterTokens": 435
+      },
+      {
+        "level": 2,
+        "ok": true,
+        "beforeTokens": 3787,
+        "afterTokens": 435
+      },
+      {
+        "level": 2,
+        "ok": true,
+        "beforeTokens": 3553,
+        "afterTokens": 503
+      }
+    ],
+    "summaryCalls": 6,
+    "freshRecoveryIndex": {
+      "references": 3,
+      "pagesRead": 1,
+      "exact": true
+    },
+    "rawPage": {
+      "ok": true,
+      "exact": true,
+      "refKind": "history:v2"
+    },
+    "messagePage": {
+      "ok": true,
+      "exact": true,
+      "coordinate": "privacy-projected-utf16"
+    },
+    "referenceDigests": {
+      "raw": "41be6be6f66702fe232b331a66ae99d118e5a26a74cb12efa999123ce5ecdafb",
+      "message": "b5d64a5066b48a6d1aa9601f79ed1be27e19da4449a9a1d36fb7944000e2d8e6"
+    },
+    "sr4_deny_message": {
+      "denied": true,
+      "error": "observation_recall.invalid_ref",
+      "returnedOriginal": false
+    },
+    "sr4_deny_raw": {
+      "denied": true,
+      "error": "invalid rawRef",
+      "returnedOriginal": false
+    }
+  },
+  "warm": {
+    "attempts": 4,
+    "elapsedMs": 2978,
+    "status": "ready",
+    "coverage": "complete",
+    "policy": "embeddinggemma2-global-eligible-k1-cos070-window-v1"
+  },
+  "fixedFixtureSha256": "591b11b595a7c614ef775e0119018a3497eb9c0f6c521d90e8d9bc1c0f1ee32a",
+  "meaningResults": [
+    {
+      "query": "How much yuan did the bookkeeper enter for the golden luggage?",
+      "attemptInSameTurn": 1,
+      "toolRoundTripMs": 2272,
+      "eligibleMessages": 19,
+      "scannedFragments": 19,
+      "toolOk": true,
+      "toolError": null,
+      "displayStatus": "ready",
+      "displayComplete": true,
+      "found": true,
+      "semanticScore": 0.782703668354491,
+      "lexicalScore": null,
+      "exact": true,
+      "referenceSha256": "83f33b7eb28a8321211f35ac27345291758adea9896dd8c1165b761dbd19ba3d"
+    },
+    {
+      "query": "How much yuan did the bookkeeper enter for the golden luggage?",
+      "attemptInSameTurn": 2,
+      "toolRoundTripMs": 1926,
+      "eligibleMessages": 19,
+      "scannedFragments": 19,
+      "toolOk": true,
+      "toolError": null,
+      "displayStatus": "ready",
+      "displayComplete": true,
+      "found": true,
+      "semanticScore": 0.782703668354491,
+      "lexicalScore": null,
+      "exact": true,
+      "referenceSha256": "01120f3ce03e6b175c2bd70cef27ae9fa3b54ddb08077be0730049ee7d07b63f"
+    },
+    {
+      "query": "How much yuan did the bookkeeper enter for the golden luggage?",
+      "attemptInSameTurn": 3,
+      "toolRoundTripMs": 1937,
+      "eligibleMessages": 19,
+      "scannedFragments": 19,
+      "toolOk": true,
+      "toolError": null,
+      "displayStatus": "timeout",
+      "displayComplete": false,
+      "found": false,
+      "semanticScore": null,
+      "lexicalScore": null
+    },
+    {
+      "query": "What was the recorded price for the amber-coloured bag?",
+      "attemptInSameTurn": 1,
+      "toolRoundTripMs": 2018,
+      "eligibleMessages": 21,
+      "scannedFragments": 21,
+      "toolOk": true,
+      "toolError": null,
+      "displayStatus": "timeout",
+      "displayComplete": false,
+      "found": false,
+      "semanticScore": null,
+      "lexicalScore": null
+    },
+    {
+      "query": "What was the recorded price for the amber-coloured bag?",
+      "attemptInSameTurn": 2,
+      "toolRoundTripMs": 2022,
+      "eligibleMessages": 21,
+      "scannedFragments": 21,
+      "toolOk": true,
+      "toolError": null,
+      "displayStatus": "timeout",
+      "displayComplete": false,
+      "found": false,
+      "semanticScore": null,
+      "lexicalScore": null
+    },
+    {
+      "query": "What was the recorded price for the amber-coloured bag?",
+      "attemptInSameTurn": 3,
+      "toolRoundTripMs": 2214,
+      "eligibleMessages": 21,
+      "scannedFragments": 21,
+      "toolOk": true,
+      "toolError": null,
+      "displayStatus": "timeout",
+      "displayComplete": false,
+      "found": true,
+      "semanticScore": 0.7420556939368091,
+      "lexicalScore": null,
+      "exact": true,
+      "referenceSha256": "0f569802db63fbe3e167ad9b3d9f06d271a22b7b27ca1fee50a4a3991772a0a0"
+    },
+    {
+      "query": "How much was written down for that honey-coloured piece of luggage?",
+      "attemptInSameTurn": 1,
+      "toolRoundTripMs": 1974,
+      "eligibleMessages": 23,
+      "scannedFragments": 23,
+      "toolOk": true,
+      "toolError": null,
+      "displayStatus": "timeout",
+      "displayComplete": false,
+      "found": false,
+      "semanticScore": null,
+      "lexicalScore": null
+    },
+    {
+      "query": "How much was written down for that honey-coloured piece of luggage?",
+      "attemptInSameTurn": 2,
+      "toolRoundTripMs": 2145,
+      "eligibleMessages": 23,
+      "scannedFragments": 23,
+      "toolOk": true,
+      "toolError": null,
+      "displayStatus": "timeout",
+      "displayComplete": false,
+      "found": false,
+      "semanticScore": null,
+      "lexicalScore": null
+    },
+    {
+      "query": "How much was written down for that honey-coloured piece of luggage?",
+      "attemptInSameTurn": 3,
+      "toolRoundTripMs": 2128,
+      "eligibleMessages": 23,
+      "scannedFragments": 23,
+      "toolOk": true,
+      "toolError": null,
+      "displayStatus": "timeout",
+      "displayComplete": false,
+      "found": false,
+      "semanticScore": null,
+      "lexicalScore": null
+    }
+  ],
+  "executableSha256": "cc5720f29db6ac69e7bd18df6bb142240c40bd7962b0379316c13c6759766df0",
+  "serverSha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+  "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002"
+}

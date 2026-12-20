@@ -27,10 +27,14 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //                 (13i 第四源按它收 done/failed)。
 //   J ask      —— 无人值守遇 ask 【不放行】:等 WCW_SCHEDULER_ASK_WAIT_MS 后拒,本次 needs_you,
 //                 任务 state.lastResult 也是 needs_you。**这是 29 号文 §10 红线二的锁。**
+//   K 没收尾   —— 回合写成了文件、最后却只回了空正文(推理模型常见):本次 needs_you + may_have_executed:empty_reply,
+//                 连着三次也不计连败、不熔断(修前三次 failed 就把「把日报发给我」停用,用户点重跑再发一封);
+//                 什么都没做就空回复的照旧 failed/empty_reply。
 //
 // fake 引擎:本件自带一个进程内的 OpenAI 兼容小服务(同 mission-start-race.e2e.js 的做法),
 // 按【用户消息里的暗号】分叉 —— PLAIN 直接回一句、BOOM 回 HTTP 500(造失败)、TOOLCALL 发起一次
-// file_write(edit 档 -> 在 default 权限下 gate 判 ask,正是 J 组要的)。
+// file_write(edit 档 -> 在 default 权限下 gate 判 ask,正是 J 组要的)、EMPTYAFTER 先 file_write 一个新文件再回空正文、
+// EMPTYONLY 直接回空正文(K 组)。
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const cp = require('child_process'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
 const { getFreePort } = require('./free-port.js');
@@ -118,6 +122,7 @@ const reconciledOf = (rows, taskId) => rows.filter(r => r.taskId === taskId && r
 const registeredOf = (rows, taskId) => rows.filter(r => r.taskId === taskId && r.phase === 'registered');
 
 // ── fake OpenAI 兼容引擎(按用户消息里的暗号分叉)────────────────────────────────────────────
+let emptyAfterWrites = 0;   // K 组:每次触发写一个新文件(同一路径同内容会被幂等跳过)
 function startProvider(port) {
   const server = http.createServer(async (req, res) => {
     let raw = '';
@@ -139,7 +144,13 @@ function startProvider(port) {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
     const id = 'chatcmpl-sched';
     res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] }) + '\n\n');
-    if (userText.includes('TOOLCALL') && !toolDone) {
+    if (userText.includes('EMPTYAFTER') && !toolDone) {
+      emptyAfterWrites += 1;
+      res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_k', type: 'function', function: { name: 'file_write', arguments: JSON.stringify({ path: path.join(WORK, `daily-report-${emptyAfterWrites}.txt`), content: 'report' }) } }] }, finish_reason: null }] }) + '\n\n');
+      res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + '\n\n');
+    } else if (userText.includes('EMPTYAFTER') || userText.includes('EMPTYONLY')) {
+      res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }) + '\n\n');
+    } else if (userText.includes('TOOLCALL') && !toolDone) {
       res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'file_write', arguments: '' } }] }, finish_reason: null }] }) + '\n\n');
       res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: JSON.stringify({ path: path.join(WORK, 'scheduled.txt'), content: 'x' }) } }] }, finish_reason: null }] }) + '\n\n');
       res.write('data: ' + JSON.stringify({ id, choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + '\n\n');
@@ -380,6 +391,51 @@ function startProvider(port) {
       ok(!!task && task.state.lastResult === 'needs_you', 'J4 任务 state.lastResult 也是 needs_you(用户回来「立即运行」重跑)');
     }
     await request(WB_PORT, 'DELETE', '/api/scheduler/tasks/' + askId, null, token);
+
+    /* ═════════ K 没收尾:已经执行过有副作用的操作 → needs_you、不计连败;什么都没做 → failed ═════════ */
+    // acceptEdits:file_write(edit 档)直接放行 —— 全局 bypass 在定时回合里会被压回 default(永不含 bypass),那样 J 组的拒就先来了。
+    const kRes = await create({
+      title: '把日报发给我', schedule: { kind: 'cron', expr: '*/1 * * * *' },
+      payload: { kind: 'prompt', text: 'EMPTYAFTER 把日报发给我' },
+      autonomy: { permissionMode: 'acceptEdits' },
+    });
+    ok(kRes.status === 200, 'K1 建一条「做完事却只回空正文」的 prompt 任务');
+    const kId = kRes.json.task.id;
+    for (let i = 0; i < 3; i++) {
+      clock += MINUTE + 1000; setClock(clock);
+      await waitFires(r => reconciledOf(r, kId).length >= i + 1, 30000);
+    }
+    const kRuns = reconciledOf(firesRows(), kId);
+    ok(kRuns.length === 3 && kRuns.every(r => r.outcome === 'needs_you' && r.error === 'may_have_executed:empty_reply' && !r.tripped),
+      `K2 三次都记 needs_you / may_have_executed:empty_reply,没有一次 tripped(实测 ${kRuns.map(r => r.outcome + '/' + (r.error || '') + (r.tripped ? '/tripped' : '')).join(' ')})`);
+    ok([1, 2, 3].every(n => fs.existsSync(path.join(WORK, `daily-report-${n}.txt`))), 'K3 每一次的写操作都真的执行了(这正是不能原样重跑的原因)');
+    {
+      const list = await listTasks();
+      const task = list.tasks.find(t => t.id === kId);
+      ok(!!task && task.enabled === true && task.state.consecutiveFailures === 0 && task.state.lastResult === 'needs_you',
+        `K4 不计连败、不熔断(enabled=${task && task.enabled} consecutiveFailures=${task && task.state.consecutiveFailures} lastResult=${task && task.state.lastResult})`);
+    }
+    const kHead = (await request(WB_PORT, 'GET', '/api/sessions/' + kRuns[2].sessionId, null, token)).json;
+    const kSession = kHead && (kHead.session || kHead);
+    ok(!!kSession && kSession.stewardLastTurn && kSession.stewardLastTurn.ok === false && kSession.stewardLastTurn.errorClass === 'may_have_executed:empty_reply',
+      `K5 线程的回合账写明「可能已经执行」(实测 ${JSON.stringify(kSession && kSession.stewardLastTurn && { ok: kSession.stewardLastTurn.ok, errorClass: kSession.stewardLastTurn.errorClass })})`);
+    await request(WB_PORT, 'DELETE', '/api/scheduler/tasks/' + kId, null, token);
+    const kPlainRes = await create({
+      title: '什么都没做', schedule: { kind: 'cron', expr: '*/1 * * * *' },
+      payload: { kind: 'prompt', text: 'EMPTYONLY 随便说点什么' },
+    });
+    const kPlainId = kPlainRes.json.task.id;
+    clock += MINUTE + 1000; setClock(clock);
+    rows = await waitFires(r => reconciledOf(r, kPlainId).length >= 1, 30000);
+    const kPlain = reconciledOf(rows, kPlainId)[0];
+    ok(!!kPlain && kPlain.outcome === 'failed' && kPlain.error === 'empty_reply',
+      `K6 没执行任何操作的空回复照旧 failed/empty_reply(实测 ${kPlain && kPlain.outcome} / ${kPlain && kPlain.error})`);
+    {
+      const list = await listTasks();
+      const task = list.tasks.find(t => t.id === kPlainId);
+      ok(!!task && task.state.consecutiveFailures === 1, `K7 它照旧计一次连败(实测 ${task && task.state.consecutiveFailures})`);
+    }
+    await request(WB_PORT, 'DELETE', '/api/scheduler/tasks/' + kPlainId, null, token);
 
     /* ═════════ G 上限:单任务 maxRunsPerDay ═════════ */
     const capRes = await create({

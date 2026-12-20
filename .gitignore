@@ -2,6 +2,15 @@
 node_modules/
 dist/
 runtime/
+# Keep only reviewed license/source metadata for the independent bundled Node.
+!/ruyi-workbench/runtime/
+/ruyi-workbench/runtime/*
+!/ruyi-workbench/runtime/node/
+/ruyi-workbench/runtime/node/*
+!/ruyi-workbench/runtime/node/LICENSE
+!/ruyi-workbench/runtime/node/NOTICE.md
+!/ruyi-workbench/runtime/node/SHASUMS256.txt
+!/ruyi-workbench/runtime/node/provenance.lock.json
 
 # Python
 __pycache__/
@@ -27,6 +36,9 @@ offline_wheels/
 # Live model benchmark outputs (may contain local paths and provider responses)
 /benchmark-results/
 
+# Local acceptance fixtures and raw receipts; curated evidence belongs in docs.
+/output/
+
 # Archives & logs
 *.zip
 *.log
@@ -34,6 +46,16 @@ offline_wheels/
 # OS cruft
 .DS_Store
 Thumbs.db
+# Isolated Windows probes must not publish unresolved system-data fallbacks.
+/%SystemDrive%/
+# Unresolved Windows-generated state from isolated probes; never publish it.
+/dev-harness/Microsoft/
+# Same PowerShell ModuleAnalysisCache fallback (LOCALAPPDATA missing in some probe's env, cwd = repo root);
+# first seen 2026-11-18, origin not yet identified (151 phase 0). Ignored, not deleted.
+/Microsoft/
+# Unconsumed independent holdouts stay local until the frozen one-shot review.
+/dev-harness/semantic/acceptance-v7*
+/dev-harness/semantic/acceptance-zh-v1*
 
 # 第29波监控冒烟测试隔离工作区(不入库)
 /.wave29-livetest/
@@ -49,6 +71,7 @@ Thumbs.db
 # Desktop shell build outputs (source in ruyi-workbench/desktop/)
 /.tmp-csc-probe/
 /ruyi-workbench/RuyiDesktop.exe
+/ruyi-workbench/resources/native-fbx/
 /ruyi-workbench/WebView2Loader.dll
 
 # bench-voice 的合成音频与假设产物(不进 git;README 说明如何重造)
@@ -63,3 +86,5 @@ dev-harness/bench-voice/manifest.json
 dev-harness/bench-voice/pmanifest.json
 dev-harness/bench-voice/scores.json
 dev-harness/bench-voice/pscores.json
+/ruyi-workbench/RuyiTower.exe
+/ruyi-workbench/Ruyi/TowerWebView/

@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "python": "3.12.10",
+  "artifact": {
+    "name": "opencv-windows-ffmpeg-source-sidecar.zip",
+    "bytes": 185666470,
+    "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7"
+  },
+  "sourceContentLockSha256": "eb2b62481b55342a77dc0e70ffe4ecba8cd6adc70bbd20cb1c24913e6d99120e",
+  "entries": 58,
+  "manifestMembersIndividuallyVerified": 57,
+  "upstreamLengthAndDigestsVerified": 36,
+  "emptyLegacyHeaderObjectBytes": 32,
+  "actualOpenH264Headers": [
+    "headers/codec/api/wels/codec_api.h",
+    "headers/codec/api/wels/codec_app_def.h",
+    "headers/codec/api/wels/codec_def.h",
+    "headers/codec/api/wels/codec_ver.h"
+  ],
+  "sourceArchiveRegularFiles": {
+    "archives/ffmpeg-src-n7.1.tar.xz": 8563,
+    "archives/libvpx-src-v1.16.0.tar.xz": 1250,
+    "archives/aom-src-v3.14.1.tar.xz": 1445,
+    "archives/opencv-videoio-ffmpeg.tar.xz": 5,
+    "archives/opencv_ffmpeg.tar.xz": 19,
+    "opencv/opencv-a0a660fcb1e58a295e6caa6aee64ed4d369b0181.tar.gz": 6877,
+    "wheel/opencv_python_headless-5.0.0.93.tar.gz": 6965
+  },
+  "standaloneRebuildFromEmbeddedScriptsWithCrlfCheckout": {
+    "path": "opencv-windows-ffmpeg-source-sidecar.zip",
+    "bytes": 185666470,
+    "sha256": "ac32408f35c66791b53407c75e3b51f04842afa47c41ef17f8a2edd122e491e7",
+    "sourceContentLockSha256": "eb2b62481b55342a77dc0e70ffe4ecba8cd6adc70bbd20cb1c24913e6d99120e",
+    "upstreamFiles": 37,
+    "packagedUpstreamFiles": 36,
+    "noticeContainers": 1,
+    "archiveEntries": 58
+  },
+  "zipReadToCrcEof": true,
+  "fixedMetadataChecked": true,
+  "noticeContainerVerification": {
+    "sourceSha256": "cf1560b05cc67795852d4ec32ce58ceee466a8d996404af27dfaaea5f1da2760",
+    "selectedDocuments": 3,
+    "vendorSdkArchiveAbsentFromZip": true
+  },
+  "verifiedCv2FontSources": [
+    "WenQuanYiMicroHei.ttf.gz",
+    "Rubik.ttf.gz",
+    "Rubik-Italic.ttf.gz"
+  ],
+  "negativeCases": {
+    "missing": {
+      "status": "PASS",
+      "error": "FileNotFoundError",
+      "outputPreserved": true
+    },
+    "corrupt": {
+      "status": "PASS",
+      "error": "ValueError",
+      "outputPreserved": true
+    },
+    "existing-output": {
+      "status": "PASS",
+      "error": "FileExistsError",
+      "outputPreserved": true
+    },
+    "corruptVendorNoticeContainer": {
+      "status": "PASS",
+      "error": "ValueError",
+      "outputPreserved": true
+    }
+  }
+}

@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const cp = require('node:child_process');
+const assert = require('node:assert/strict');
 const { fixtureChildEnv } = require('./lib/fixture-home');
 const { killOwnTree } = require('./lib/kill-own-tree');
 const { createRunner } = require('./lib/harness');
@@ -20,10 +21,38 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const isolated = fixtureChildEnv({ perTest: true }); const home = isolated.home; const work = path.join(home, 'work'); fs.mkdirSync(work);
   const stateFile = path.join(home, 'external-bots', 'state-v1.json');
   const holdFlag = path.join(home, 'hold-inbox'), heldFlag = path.join(home, 'inbox-held'), failCompletedFlag = path.join(home, 'fail-completed');
+  const failCancelFlag = path.join(home, 'fail-cancel'), holdCancelFlag = path.join(home, 'hold-cancel'), cancelHeldFlag = path.join(home, 'cancel-held');
   const faults = path.join(home, 'control-faults.cjs');
   fs.writeFileSync(faults, `const fs=require('fs'),p=fs.promises,rename=p.rename;p.rename=async function(from,to){if(String(to).replaceAll('\\\\','/').endsWith('/external-bots/state-v1.json')){const data=JSON.parse(fs.readFileSync(from,'utf8'));if(fs.existsSync(${JSON.stringify(failCompletedFlag)})&&data.items.some(x=>x.messageId==='completion_failure'&&x.execution&&x.execution.status==='completed'))throw Object.assign(new Error('synthetic completion write failure'),{code:'ENOSPC'});if(fs.existsSync(${JSON.stringify(holdFlag)})){fs.writeFileSync(${JSON.stringify(heldFlag)},'held');while(fs.existsSync(${JSON.stringify(holdFlag)}))await new Promise(r=>setTimeout(r,10));}}return rename.call(this,from,to);};`);
-  let server, fake, apiServer, port, apiPort, token = '', targetId = '', heldTokenResponse = null, holdToken = false, deliveryMode = 'ok';
+  const cancelFaults = path.join(home, 'cancel-faults.cjs');
+  fs.writeFileSync(cancelFaults, `const fs=require('node:fs'),p=fs.promises,rename=p.rename;p.rename=async function(from,to){if(String(to).replaceAll('\\\\','/').endsWith('/external-bots/state-v1.json')){const state=JSON.parse(fs.readFileSync(from,'utf8'));if(state.items.some(item=>item.messageId==='cancel_token'&&item.delivery?.status==='cancelled')&&fs.existsSync(${JSON.stringify(failCancelFlag)}))throw Object.assign(Error('synthetic cancellation write failure'),{code:'ENOSPC'});if(state.items.some(item=>item.messageId==='cancel_lost_ack'&&item.delivery?.status==='cancelled')&&fs.existsSync(${JSON.stringify(holdCancelFlag)})){fs.writeFileSync(${JSON.stringify(cancelHeldFlag)},'held');while(fs.existsSync(${JSON.stringify(holdCancelFlag)}))await new Promise(resolve=>setTimeout(resolve,10));}}return rename.call(this,from,to);};`);
+  const holdRetryFlag = path.join(home, 'hold-retry'), retryHeldFlag = path.join(home, 'retry-held');
+  const loseRetryCommitFlag = path.join(home, 'lose-retry-commit-result'), retryCommitLostFlag = path.join(home, 'retry-commit-lost');
+  const retryFaults = path.join(home, 'retry-faults.cjs');
+  const installRetryFaults = flags => {
+    const fs = require('node:fs'), io = fs.promises, rename = io.rename;
+    io.rename = async function(from, to) {
+      if (!String(to).replaceAll('\\', '/').endsWith('/external-bots/state-v1.json')) return rename.call(this, from, to);
+      const state = JSON.parse(fs.readFileSync(from, 'utf8'));
+      const owns = (messageId, retryRequestId) => state.items.some(item => item.messageId === messageId && item.delivery?.status === 'pending'
+        && item.replyHistory?.some(record => record.retryRequestId === retryRequestId && record.nextAttemptId === item.delivery.attemptId));
+      if (owns('reply_retry_lost', 'retry_http_lost_00000001') && fs.existsSync(flags.hold)) {
+        fs.writeFileSync(flags.held, 'held-before-rename');
+        while (fs.existsSync(flags.hold)) await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      const loseResult = owns('reply_retry_write', 'retry_http_write_00000001') && fs.existsSync(flags.lose);
+      const result = await rename.call(this, from, to);
+      if (loseResult) {
+        fs.unlinkSync(flags.lose); fs.writeFileSync(flags.lost, 'actual-rename-committed');
+        throw Object.assign(Error('synthetic lost retry commit result'), { code: 'EIO' });
+      }
+      return result;
+    };
+  };
+  fs.writeFileSync(retryFaults, '(' + installRetryFaults.toString() + ')(' + JSON.stringify({ hold:holdRetryFlag, held:retryHeldFlag, lose:loseRetryCommitFlag, lost:retryCommitLostFlag }) + ');');
+  let server, fake, apiServer, port, apiPort, token = '', targetId = '', heldTokenResponse = null, holdToken = false, deliveryMode = 'ok', holdMessage = false, heldMessageResponse = null, retryTokenMode = 'ok';
   const commandCalls = new Map(), toolReceipts = [], outbound = [];
+  const progressRequests = new Map(); // Original held fake-provider request references only.
   const request = async (method, route, body, headers = {}, admin = true) => {
     const response = await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { 'content-type':'application/json', ...(admin ? { 'x-wcw-token': token } : {}), ...headers },
       ...(body === undefined ? {} : { body: Buffer.isBuffer(body) ? body : JSON.stringify(body) }), signal: AbortSignal.timeout(30000) });
@@ -39,11 +68,18 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const connection = () => ({ ...feishuConnection(), mode: 'control', ownerSenderId: 'ou_person', ownerConversationId: 'oc_room', ownerConversationType: 'group', appSecretEnv: 'RUYI_BOT_TEST_F_APP' });
   const configure = value => request('POST', '/api/external-bots/connections', { op:'upsert', connection: value, controlConfirmed: true });
   const start = async () => {
-    server = cp.spawn(process.execPath, ['--require', path.join(__dirname,'lib/external-channel-delivery-preload.js'), '--require', faults, 'app/server.js', 'serve', '--port', String(port)], {
+    server = cp.spawn(process.execPath, ['--require', path.join(__dirname,'lib/external-channel-delivery-preload.js'), '--require', faults, '--require', cancelFaults, '--require', retryFaults, 'app/server.js', 'serve', '--port', String(port)], {
       cwd: WB, windowsHide:true, stdio:'ignore', env:{ ...process.env, ...isolated.env, ...FAKE_BOT_ENV, RUYI_BOT_TEST_F_APP:'synthetic-app-secret', RUYI_FAKE_EXTERNAL_API_PORT:String(apiPort), RUYI_HOME:home, WIN_CLAUDE_WORKBENCH_HOME:home },
     });
     await until(async()=>{try{return(await request('GET','/health',undefined,{},false)).status===200;}catch{return false;}},'server');
-    token=await until(()=>{try{return JSON.parse(fs.readFileSync(path.join(home,'runtime.json'),'utf8')).token;}catch{return false;}},'token');
+    token=await until(async()=>{
+      try {
+        const runtime=JSON.parse(fs.readFileSync(path.join(home,'runtime.json'),'utf8'));
+        if(runtime.pid!==server.pid||typeof runtime.token!=='string'||!runtime.token)return false;
+        const probe=await request('GET','/api/external-bots/connections',undefined,{'x-wcw-token':runtime.token},false);
+        return probe.status===200?runtime.token:false;
+      } catch {return false;}
+    },'token');
   };
   const stop=async()=>{if(server){const child=server;killOwnTree(child);await until(()=>child.exitCode!==null||child.signalCode!==null,'server exit');server=null;}};
   const findExecution = content => {
@@ -55,9 +91,11 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     apiServer = http.createServer(async(req,res)=>{let bytes='';for await(const chunk of req)bytes+=chunk;const body=JSON.parse(bytes||'{}');
       if(req.url.includes('token')||req.url==='/app/getAppAccessToken'){
         if(holdToken){heldTokenResponse=res;return;}
+        if(retryTokenMode==='unavailable'){res.writeHead(503,{'content-type':'application/json'});res.end('{"code":1,"msg":"synthetic token unavailable"}');return;}
         res.setHeader('content-type','application/json');res.end(JSON.stringify(req.headers.host==='api.bot.qq.com'?{access_token:'synthetic-token',expires_in:'7200'}:{code:0,tenant_access_token:'synthetic-token',expire:7200}));return;
       }
       outbound.push({host:req.headers.host,path:req.url,body});
+      if(holdMessage){heldMessageResponse=res;return;}
       if(deliveryMode==='drop'){res.destroy();return;}
       if(deliveryMode==='reject'){res.writeHead(429,{'content-type':'application/json'});res.end('{"code":999,"msg":"synthetic rate limit"}');return;}
       res.setHeader('content-type','application/json');res.end(JSON.stringify(req.headers.host==='api.bot.qq.com'?{id:'qq_sent_'+outbound.length}:{code:0,data:{message_id:'f_sent_'+outbound.length}}));
@@ -69,8 +107,10 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
       const marker=latest.match(/CONTROL_[A-Z]+(?:_[0-9]+)?/)?.[0];
       if(!marker)return textFrames(JSON.stringify({say:'已查看，无需额外动作。',why:'系统事件',acts:[],actions:[]}));
       const step=(commandCalls.get(marker)||0)+1;commandCalls.set(marker,step);
-      const recentTool=req.messages.filter(row=>row.role==='tool').at(-1);if(recentTool)toolReceipts.push({marker,content:recentTool.content});
+      if (['CONTROL_PROGRESS', 'CONTROL_QPROGRESS'].includes(marker) && step === 1) { req.open(); progressRequests.set(marker, req); return; }
+      const recentTool=req.messages.filter(row=>row.role==='tool').at(-1);if(recentTool)toolReceipts.push({marker,callId:recentTool.tool_call_id,content:recentTool.content});
       const call=(name,args)=>toolCallFrames(name,args,'call_'+marker+'_'+step);
+      if(marker==='CONTROL_TIMEOUTCREATE'&&step===1)return call('steward_thread_new',{title:'M5_TIMEOUT_TASK',cwd:work,tier:'fast',brief:{userText:'输出一条就绪回执。',goal:'验证冷重启后的任务身份',acceptance:['同一回调只创建一个任务']}});
       if(marker==='CONTROL_CREATE'&&step===1)return call('steward_thread_new',{title:'REMOTE_TASK',cwd:work,tier:'fast',brief:{userText:'准备一句子任务已就绪，等待后续指令。',goal:'输出就绪回执',acceptance:['真实任务存在']}});
       if(marker==='CONTROL_CREATE'&&step===2){try{targetId=JSON.parse(recentTool.content).sessionId||'';}catch{}return textFrames(JSON.stringify({say:'已新建任务，子任务进展请以任务状态为准。',why:'真实工具回执',acts:[],actions:[]}));}
       if(marker==='CONTROL_QUERY'&&step===1)return call('steward_threads_search',{q:'REMOTE_TASK',limit:10});
@@ -82,7 +122,9 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     }});
     fs.writeFileSync(path.join(home,'config.json'),JSON.stringify({configSchema:CURRENT_CONFIG_SCHEMA,activeProvider:'fake',engineMode:'interactive',permissionMode:'default',defaultWorkspace:work,workspaces:[{path:work,read:true,write:true,exec:true}],
       includeWorkbenchMcp:false,autoImportClaudeCodeMcp:false,enableMcpDropIn:false,schedulerEnabledV1:false,stewardEnabledV1:true,stewardPollMs:120000,stewardMaxParallelThreads:4,missionAutoContinue:false,
-      desktopMcp:{enabled:false,autodetect:false},providers:[{id:'fake',label:'Fake',type:'openai-compat',baseUrl:fake.url,apiKey:'synthetic-key',model:'fake-model',models:[{id:'fake-model',label:'Fake'}]}]}));
+      // 3.1:假端点在 127.0.0.1 是本机端点,未知模型按 32K 保守兜底,管家预算随之缩到窗口的六成、剧本中途会压缩(摘要请求打乱
+      // 按步数编排的假模型)。本件钉的是远程控制,显式给 1M(修前远端兜底的同一数值)。
+      desktopMcp:{enabled:false,autodetect:false},providers:[{id:'fake',label:'Fake',type:'openai-compat',baseUrl:fake.url,apiKey:'synthetic-key',model:'fake-model',models:[{id:'fake-model',label:'Fake'}],contextWindow:1000000}]}));
     port=await getFreePort();await start();
     const unconfirmed=await request('POST','/api/external-bots/connections',{op:'upsert',connection:connection()});
     ok(unconfirmed.status===409,'C0 control owner authority requires explicit local confirmation');
@@ -145,7 +187,212 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
       &&Number.isFinite(Date.parse(recovered.execution.finishedAt))&&commandCalls.get('CONTROL_FINISHFAIL')===completedCalls,'C17 restart settles running-to-unknown without replaying a command after failed result persistence');
     await callback('control_create','请创建任务 CONTROL_CREATE，并告诉我真实结果。','feishu','restart_duplicate');await sleep(100);
     ok(commandCalls.get('CONTROL_CREATE')===before,'C18 actual process restart preserves source-message execution dedupe');
+    const list = await request('GET', '/api/external-bots/deliveries?limit=2&archive=all');
+    ok(list.status === 200 && list.json.items.length === 2 && list.json.nextCursor && list.json.items.every(item => item.acceptance.status === 'accepted'), 'B1a delivery page exposes separate accepted execution and delivery facts');
+    const secondPage = await request('GET', '/api/external-bots/deliveries?limit=2&archive=all&cursor=' + list.json.nextCursor);
+    ok(secondPage.status === 200 && secondPage.json.items.length === 2 && secondPage.json.items.every(item => !list.json.items.some(first => first.id === item.id)), 'B1b acceptance-order cursor has no overlap after actual delivery status changes');
+    ok((await request('GET', '/api/external-bots/deliveries', undefined, {}, false)).status === 403
+      && (await request('POST', '/api/external-bots/deliveries/archive', { id: created.id, archived: true }, { origin: 'https://foreign.invalid' })).status === 403, 'B1c local token and same-origin archive checks precede mutation');
+    ok((await request('POST', '/api/external-bots/deliveries/archive', { id: created.id, archived: true }, {}, false)).status === 403
+      && (await request('GET', '/api/external-bots/deliveries/archive')).status === 403, 'B1i authorization table admits only the two intended authenticated method/path pairs');
+    const factsBeforeArchive = JSON.parse(fs.readFileSync(stateFile, 'utf8')).items.find(item => item.id === created.id);
+    const archiveResult = await request('POST', '/api/external-bots/deliveries/archive', { id: created.id, archived: true });
+    const factsAfterArchive = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    const archivedItem = factsAfterArchive.items.find(item => item.id === created.id), { archivedAt, ...unchangedFacts } = archivedItem;
+    ok(archiveResult.status === 200 && archivedAt && factsAfterArchive.schema === 2 && JSON.stringify(unchangedFacts) === JSON.stringify(factsBeforeArchive)
+      && archiveResult.json.retained === factsAfterArchive.items.length && archiveResult.json.capacity === 1000, 'B1d logical archive atomically upgrades payload without changing dedupe execution or attempt facts or claiming free capacity');
+    const archivedPage = await request('GET', '/api/external-bots/deliveries?archive=archived');
+    ok(archivedPage.json.items.some(item => item.id === created.id) && !(await request('GET', '/api/external-bots/deliveries')).json.items.some(item => item.id === created.id), 'B1e archive changes only management list visibility');
+    const sentBeforeArchiveRetry = outbound.length;
+    await callback('control_create', '请创建任务 CONTROL_CREATE，并告诉我真实结果。', 'feishu', 'archived_duplicate'); await sleep(100);
+    ok(commandCalls.get('CONTROL_CREATE') === before && outbound.length === sentBeforeArchiveRetry, 'B1f archived platform duplicate repeats neither business nor delivery');
+    await stop(); await start();
+    ok((await request('GET', '/api/external-bots/deliveries?archive=archived')).json.items.some(item => item.id === created.id)
+      && (await readItem('control_create')).delivery.attemptId === created.delivery.attemptId, 'B1g restart retains archived identity and original sending attempt');
+    ok((await request('POST', '/api/external-bots/deliveries/archive', { id: created.id, archived: false })).status === 200
+      && (await request('GET', '/api/external-bots/deliveries')).json.items.some(item => item.id === created.id), 'B1h unarchive restores visibility without a downgrade or second queue');
+    const cancelRoute = '/api/external-bots/deliveries/cancel', cancelBody = item => ({ id:item.id, attemptId:item.delivery.attemptId });
+    ok((await request('POST',cancelRoute,cancelBody(created),{},false)).status===403
+      &&(await request('POST',cancelRoute,cancelBody(created),{origin:'https://foreign.invalid'})).status===403
+      &&(await request('GET',cancelRoute)).status===403,'X1 cancel requires exact authenticated POST and same-origin authority');
+    ok((await request('POST',cancelRoute+'?extra=1',cancelBody(created))).status===400
+      &&(await request('POST',cancelRoute,{...cancelBody(created),extra:true})).status===400,'X2 cancel rejects query parameters and extra body authority');
+    holdToken=true;await callback('cancel_token','请汇报 CONTROL_CANCELTOKEN');await until(()=>heldTokenResponse,'cancel token held');
+    const cancellable=await readItem('cancel_token'),cancelCalls=commandCalls.get('CONTROL_CANCELTOKEN');
+    ok(cancellable.cancelAvailable===true&&cancellable.delivery.status==='sending','X3 current unsubmitted sender advertises cancellation through real HTTP');
+    fs.writeFileSync(failCancelFlag,'fail');const beforeFailedCancel=fs.readFileSync(stateFile,'utf8');
+    const failedCancel=await request('POST',cancelRoute,cancelBody(cancellable));
+    ok(failedCancel.status===503&&fs.readFileSync(stateFile,'utf8')===beforeFailedCancel
+      &&(await readItem('cancel_token')).delivery.status==='sending','X4 failed durable cancellation gives no ACK or early abort');
+    fs.unlinkSync(failCancelFlag);
+    const cancelled=await request('POST',cancelRoute,cancelBody(cancellable));
+    holdToken=false;heldTokenResponse.end('{"code":0,"tenant_access_token":"late-cancel-token","expire":7200}');heldTokenResponse=null;
+    const cancelReceipt=cancelled.json?.item;
+    ok(cancelled.status===200&&cancelReceipt.delivery.status==='cancelled'&&cancelReceipt.delivery.attemptId===cancellable.delivery.attemptId
+      &&JSON.stringify(cancelReceipt.execution)===JSON.stringify(cancellable.execution),'X5 persisted cancellation retires only the original reply attempt and preserves business result');
+    const repeatCancel=await request('POST',cancelRoute,cancelBody(cancellable));
+    ok(repeatCancel.status===200&&repeatCancel.json.alreadyCancelled===true&&repeatCancel.json.item.delivery.cancelledAt===cancelReceipt.delivery.cancelledAt
+      &&outbound.every(row=>!row.path.includes('/cancel_token/reply')),'X6 same attempt is idempotent and aborted token never creates a message request');
+    holdMessage=true;await callback('cancel_submitted','请汇报 CONTROL_CANCELSUBMITTED');await until(()=>heldMessageResponse,'message request submitted');
+    const submitted=await readItem('cancel_submitted');
+    ok(submitted.cancelAvailable!==true&&(await request('POST',cancelRoute,cancelBody(submitted))).status===409,'X7 synchronous message submission closes cancellation before the platform response');
+    holdMessage=false;heldMessageResponse.end('{"code":0,"data":{"message_id":"submitted-before-cancel"}}');heldMessageResponse=null;await delivered('cancel_submitted');
+    holdToken=true;await callback('cancel_lost_ack','请汇报 CONTROL_CANCELLOSTACK');await until(()=>heldTokenResponse,'lost cancellation token held');
+    const lostItem=await readItem('cancel_lost_ack'),cancelBytes=Buffer.from(JSON.stringify(cancelBody(lostItem)));
+    fs.writeFileSync(holdCancelFlag,'hold');
+    const lostCancel=http.request({host:'127.0.0.1',port,path:cancelRoute,method:'POST',headers:{'x-wcw-token':token,'content-type':'application/json','content-length':cancelBytes.length}});
+    lostCancel.on('error',()=>{});lostCancel.end(cancelBytes);await until(()=>fs.existsSync(cancelHeldFlag),'cancel durable rename held');lostCancel.destroy();fs.unlinkSync(holdCancelFlag);
+    await until(async()=> (await readItem('cancel_lost_ack')).delivery.status==='cancelled','lost ACK still persists cancellation');
+    holdToken=false;heldTokenResponse.end('{"code":0,"tenant_access_token":"late-lost-ack-token","expire":7200}');heldTokenResponse=null;
+    ok((await request('POST',cancelRoute,cancelBody(lostItem))).json.alreadyCancelled===true
+      &&outbound.every(row=>!row.path.includes('/cancel_lost_ack/reply')),'X8 lost local cancellation ACK is reconciled by the same durable receipt with zero message requests');
+    await stop();await start();
+    await callback('cancel_token','请汇报 CONTROL_CANCELTOKEN','feishu','cancel_restart_duplicate');
+    await sleep(100);
+    const afterRestart=await readItem('cancel_token'),ledger3=JSON.parse(fs.readFileSync(stateFile,'utf8'));
+    ok(afterRestart.delivery.status==='cancelled'&&afterRestart.delivery.cancelledAt===cancelReceipt.delivery.cancelledAt
+      &&commandCalls.get('CONTROL_CANCELTOKEN')===cancelCalls&&ledger3.schema===3
+      &&outbound.every(row=>!row.path.includes('/cancel_token/reply')&&!row.path.includes('/cancel_lost_ack/reply')),'X9 process restart and callback redelivery retain payload3 cancellation without re-executing business');
+    await request('POST','/api/external-bots/deliveries/archive',{id:afterRestart.id,archived:true});
+    await request('POST','/api/external-bots/deliveries/archive',{id:afterRestart.id,archived:false});
+    ok(JSON.parse(fs.readFileSync(stateFile,'utf8')).schema===3&&(await readItem('cancel_token')).delivery.status==='cancelled'
+      &&(await request('POST',cancelRoute,{...cancelBody(afterRestart),attemptId:'different_attempt'})).status===409,'X10 archive cycles retain schema3 and a different attempt cannot reuse cancellation authority');
+    // R: retry only a real producer's known pre-message failure; no ledger seeding.
+    const retryRoute = '/api/external-bots/deliveries/retry';
+    const retryBody = (item, retryRequestId) => ({ id:item.id, expectedAttemptId:item.delivery.attemptId, retryRequestId });
+    const failedTokenReply = async (messageId, marker) => {
+      retryTokenMode = 'unavailable'; await callback(messageId, '请汇报 ' + marker);
+      return until(async () => {
+        const inbox = (await request('GET','/api/external-bots/inbox')).json;
+        const item = inbox.items.find(row=>row.messageId===messageId);
+        return item?.delivery?.status === 'failed' && inbox.worker.running === false && item;
+      }, 'known token failure and actual worker idle ' + messageId);
+    };
+    ok((await request('POST',retryRoute,retryBody(created,'retry_http_auth_00000001'),{},false)).status===403
+      &&(await request('POST',retryRoute,retryBody(created,'retry_http_auth_00000001'),{origin:'https://foreign.invalid'})).status===403
+      &&(await request('GET',retryRoute)).status===403,'R1 retry requires exact local token POST and origin authority');
+    ok((await request('POST',retryRoute+'?extra=1',retryBody(created,'retry_http_auth_00000001'))).status===400
+      &&(await request('POST',retryRoute,{...retryBody(created,'retry_http_auth_00000001'),extra:true})).status===400,'R2 retry rejects query and extra authority fields');
+    const retryFailed = await failedTokenReply('reply_retry','CONTROL_RETRY'), retryCalls = commandCalls.get('CONTROL_RETRY');
+    ok(retryFailed.execution.status==='completed'&&retryFailed.delivery.errorCode==='external_delivery.token_unavailable'
+      &&outbound.every(row=>!row.path.includes('/reply_retry/reply')),'R3 actual callback and Steward produce known token-phase failure with zero MESSAGE');
+    retryTokenMode='ok';const retryRequest=retryBody(retryFailed,'retry_http_simple_00000001'),retried=await request('POST',retryRoute,retryRequest);
+    const retrySent=await delivered('reply_retry');
+    ok(retried.status===200&&retried.json.alreadyRetried===false&&retrySent.delivery.attemptId===retried.json.receipt.attemptId
+      &&retrySent.delivery.attemptId!==retryFailed.delivery.attemptId&&retrySent.replyHistory.length===1
+      &&JSON.stringify(retrySent.replyHistory[0].attempt)===JSON.stringify(retryFailed.delivery)
+      &&JSON.stringify(retrySent.execution)===JSON.stringify(retryFailed.execution)&&commandCalls.get('CONTROL_RETRY')===retryCalls
+      &&outbound.filter(row=>row.path.includes('/reply_retry/reply')).length===1,'R4 manual retry persists prior attempt and sends original reply once without business rerun');
+    const repeatedRetry=await request('POST',retryRoute,retryRequest);
+    ok(repeatedRetry.status===200&&repeatedRetry.json.alreadyRetried===true
+      &&JSON.stringify(repeatedRetry.json.receipt)===JSON.stringify(retried.json.receipt)
+      &&outbound.filter(row=>row.path.includes('/reply_retry/reply')).length===1&&commandCalls.get('CONTROL_RETRY')===retryCalls,'R5 stable request after sent returns original durable receipt without another MESSAGE');
+    const lostRetryFailed=await failedTokenReply('reply_retry_lost','CONTROL_RETRYLOST'),lostRetryCalls=commandCalls.get('CONTROL_RETRYLOST');
+    retryTokenMode='ok';const lostRetryBody=retryBody(lostRetryFailed,'retry_http_lost_00000001'),lostRetryBytes=Buffer.from(JSON.stringify(lostRetryBody));
+    fs.writeFileSync(holdRetryFlag,'hold');
+    const lostRetry=http.request({host:'127.0.0.1',port,path:retryRoute,method:'POST',headers:{'x-wcw-token':token,'content-type':'application/json','content-length':lostRetryBytes.length}});
+    lostRetry.on('error',()=>{});lostRetry.end(lostRetryBytes);await until(()=>fs.existsSync(retryHeldFlag),'retry durable rename held');lostRetry.destroy();fs.unlinkSync(holdRetryFlag);
+    const lostRetrySent=await delivered('reply_retry_lost'),lostRetryReconciled=await request('POST',retryRoute,lostRetryBody);
+    ok(lostRetryReconciled.status===200&&lostRetryReconciled.json.alreadyRetried===true
+      &&lostRetryReconciled.json.receipt.attemptId===lostRetrySent.delivery.attemptId&&lostRetrySent.replyHistory.length===1
+      &&commandCalls.get('CONTROL_RETRYLOST')===lostRetryCalls&&outbound.filter(row=>row.path.includes('/reply_retry_lost/reply')).length===1,'R6 dropped local ACK still commits one retry and stable request reconciles one MESSAGE');
+    await stop();await start();await callback('reply_retry_lost','请汇报 CONTROL_RETRYLOST','feishu','retry_payload4_duplicate');
+    const coldRetry=await request('POST',retryRoute,lostRetryBody),coldRetryItem=await readItem('reply_retry_lost');
+    ok(coldRetry.status===200&&coldRetry.json.alreadyRetried===true
+      &&JSON.stringify(coldRetry.json.receipt)===JSON.stringify(lostRetryReconciled.json.receipt)
+      &&coldRetryItem.delivery.attemptId===lostRetrySent.delivery.attemptId&&coldRetryItem.replyHistory.length===1
+      &&commandCalls.get('CONTROL_RETRYLOST')===lostRetryCalls&&outbound.filter(row=>row.path.includes('/reply_retry_lost/reply')).length===1,'R7 restart and callback duplicate retain payload4 history and same request without business/send replay');
+    const cancelRetryFailed=await failedTokenReply('reply_retry_cancel','CONTROL_RETRYCANCEL'),cancelRetryCalls=commandCalls.get('CONTROL_RETRYCANCEL');
+    retryTokenMode='ok';holdToken=true;const cancelRetryBody=retryBody(cancelRetryFailed,'retry_http_cancel_00000001'),cancelRetry=await request('POST',retryRoute,cancelRetryBody);
+    await until(()=>heldTokenResponse,'retry token held for cancellation');const cancelRetrySending=await readItem('reply_retry_cancel');
+    const cancelRetryResult=await request('POST',cancelRoute,cancelBody(cancelRetrySending));
+    holdToken=false;heldTokenResponse.end('{"code":0,"tenant_access_token":"late-retry-cancel-token","expire":7200}');heldTokenResponse=null;
+    const cancelledRetry=await until(async()=>{const item=await readItem('reply_retry_cancel');return item?.delivery?.status==='cancelled'&&item;},'retried attempt cancelled');
+    const cancelledRetryReplay=await request('POST',retryRoute,cancelRetryBody);
+    ok(cancelRetry.status===200&&cancelRetryResult.status===200&&cancelledRetry.delivery.attemptId===cancelRetry.json.receipt.attemptId
+      &&cancelledRetryReplay.json.alreadyRetried===true&&cancelledRetryReplay.json.item.delivery.status==='cancelled'
+      &&cancelledRetry.replyHistory.length===1&&JSON.parse(fs.readFileSync(stateFile,'utf8')).schema===4
+      &&commandCalls.get('CONTROL_RETRYCANCEL')===cancelRetryCalls&&outbound.every(row=>!row.path.includes('/reply_retry_cancel/reply')),'R8 precise successor cancellation retains schema4 history; old receipt cannot resurrect it');
+    const writeRetryFailed=await failedTokenReply('reply_retry_write','CONTROL_RETRYWRITE'),writeRetryCalls=commandCalls.get('CONTROL_RETRYWRITE');
+    retryTokenMode='ok';const writeRetryBody=retryBody(writeRetryFailed,'retry_http_write_00000001');fs.writeFileSync(loseRetryCommitFlag,'lose-result');
+    const lostWriteResult=await request('POST',retryRoute,writeRetryBody),retainedRetry=await readItem('reply_retry_write');
+    ok(lostWriteResult.status===503&&fs.existsSync(retryCommitLostFlag)&&retainedRetry.delivery.status==='pending'
+      &&retainedRetry.replyHistory.length===1&&outbound.every(row=>!row.path.includes('/reply_retry_write/reply')),'R9 actual rename may commit pending retry before reported failure; no fabricated success or MESSAGE');
+    const resumedRetry=await request('POST',retryRoute,writeRetryBody),resumedSent=await delivered('reply_retry_write');
+    ok(resumedRetry.status===200&&resumedRetry.json.alreadyRetried===true&&resumedSent.delivery.attemptId===retainedRetry.delivery.attemptId
+      &&resumedSent.replyHistory.length===1&&commandCalls.get('CONTROL_RETRYWRITE')===writeRetryCalls
+      &&outbound.filter(row=>row.path.includes('/reply_retry_write/reply')).length===1,'R10 same explicit human receipt resumes only its durable pending attempt after lost write result');
+    const ledger4=JSON.parse(fs.readFileSync(stateFile,'utf8')),vm=require('node:vm'),crypto=require('node:crypto');
+    const { historicalSource }=require('./lib/external-bots-source-history');
+    const oldRejected=['v1','v2','v3'].every(version=>vm.runInNewContext(historicalSource(version)+';externalBotValidState(ledger)',{ledger:ledger4,Buffer,ExternalBotHooks:{},crypto,path})===false);
+    ok(ledger4.schema===4&&oldRejected,'R11 exact historical v1/v2/v3 validators reject entire real producer payload4 ledger');
+    // B2 actual acceptance entrance: original HTTP callback/worker/model turn,
+    // held at the real fakeProvider request, and original official API adapter.
+    // Kept after all B1 payload4 assertions so their semantics remain unchanged.
+    for (const platform of ['feishu', 'qq']) {
+      const marker = platform === 'qq' ? 'CONTROL_QPROGRESS' : 'CONTROL_PROGRESS', messageId = 'b2_' + platform;
+      const selected = platform === 'qq' ? { ...qqConnection(), mode:'control', ownerSenderId:'qq_person', ownerConversationId:'qq_room', ownerConversationType:'group' } : connection();
+      const configured = await request('POST','/api/external-bots/connections',{op:'upsert',connection:{...selected,progressUpdates:true},controlConfirmed:true});
+      ok(configured.status===200, 'B2 ' + platform + ' progress setting uses original owner confirmation/API');
+      const text = '请汇报 ' + marker;
+      await callback(messageId,text,platform);
+      await until(()=>progressRequests.get(marker),'held original B2 provider');
+      const running = await until(async()=>{const row=await readItem(messageId);return row?.feedback?.progress?.status==='sent'&&row;},'B2 committed progress');
+      ok(running.execution.status==='running'&&running.delivery===null&&commandCalls.get(marker)===1,'B2 '+platform+' automatic notice arrives while original provider/owner is still pending');
+      const providerBefore=fake.requests.length,queryId=messageId+'_status';await callback(queryId,'/status '+running.id,platform);
+      const queried=await delivered(queryId);
+      ok(queried.feedback?.queryId===running.id&&queried.execution.turnSeq===0&&/processing/.test(queried.execution.replyText)
+        &&fake.requests.length===providerBefore&&commandCalls.get(marker)===1,'B2 '+platform+' active query traverses callback/worker/adapter without a second business/provider call');
+      const held=progressRequests.get(marker);for(const frame of textFrames(JSON.stringify({say:'B2_ACTUAL_FINAL',why:'original held provider completed',acts:[],actions:[]})))held.sse(frame);held.end();progressRequests.delete(marker);
+      const final=await delivered(messageId),replies=outbound.filter(row=>platform==='qq'?row.body.msg_id===messageId:row.path.includes('/'+messageId+'/reply'));
+      ok(final.execution.status==='completed'&&final.feedback.progress.status==='sent'&&replies.length===2
+        &&(platform==='qq'?replies[0].body.msg_seq===1&&replies[1].body.msg_seq===2:replies[0].body.uuid!==replies[1].body.uuid),'B2 '+platform+' final keeps original execution and a separate stable sequence/attempt from progress');
+      const requestsBefore=outbound.length;await stop();await start();await callback(messageId,text,platform,'b2_repeat_'+platform);
+      const repeated=await readItem(messageId);
+      ok(repeated.feedback.progress.attemptId===final.feedback.progress.attemptId&&repeated.delivery.attemptId===final.delivery.attemptId
+        &&commandCalls.get(marker)===1&&outbound.length===requestsBefore,'B2 '+platform+' actual cold restart and duplicate callback preserve progress/final receipts without business/send replay');
+    }
+    // The platform receives the message, but withholds its response through the real
+    // adapter deadline. A redelivery after cold start must preserve the unknown outcome.
+    await configure(connection());
+    const messageId='m5_timeout_create', text='请创建任务 CONTROL_TIMEOUTCREATE';
+    const replies=()=>outbound.filter(row=>row.path==='/open-apis/im/v1/messages/'+messageId+'/reply');
+    const taskIds=async()=>(await request('GET','/api/sessions')).json.sessions.filter(row=>row.title==='M5_TIMEOUT_TASK').map(row=>row.id);
+    holdMessage=true;
+    assert.equal((await callback(messageId,text)).status,200);
+    const timedOut=await until(async()=>{
+      const item=await readItem(messageId);
+      return item?.delivery?.status==='unknown'&&item;
+    },'M5 real message deadline');
+    holdMessage=false;
+    assert.equal(timedOut.execution.status,'completed');
+    assert.equal(timedOut.delivery.errorCode,'external_delivery.timeout');
+    assert.equal(replies().length,1);
+    const receipt=toolReceipts.find(row=>row.callId==='call_CONTROL_TIMEOUTCREATE_1');
+    assert.ok(receipt,'model received the result of this task creation');
+    const sessionId=JSON.parse(receipt.content).sessionId;
+    assert.ok(sessionId);
+    assert.deepEqual(await taskIds(),[sessionId]);
+    const callsBefore=commandCalls.get('CONTROL_TIMEOUTCREATE'),oldToken=token;
+    await stop();
+    await start();
+    assert.ok(token!==oldToken,'new serve owns a fresh token');
+    for(const eventId of [messageId,'m5_reissued_event']){
+      const replay=await callback(messageId,text,'feishu',eventId);
+      assert.equal(replay.status,200);
+      assert.deepEqual(replay.json,{});
+    }
+    // Wait for a later command on this same owner to finish before comparing effects.
+    assert.equal((await callback('m5_after_replay','请汇报 CONTROL_REPLAYBARRIER')).status,200);
+    await delivered('m5_after_replay');
+    const retained=await readItem(messageId);
+    assert.deepEqual(retained.execution,timedOut.execution);
+    assert.deepEqual(retained.delivery,timedOut.delivery);
+    assert.equal(commandCalls.get('CONTROL_TIMEOUTCREATE'),callsBefore);
+    assert.deepEqual(await taskIds(),[sessionId]);
+    assert.equal(replies().length,1);
+    ok(true,'M5 cold restart after a real reply timeout retains one created task, one platform send and the unknown receipt across both duplicate event IDs');
     ok(fake.errors.length===0,'C19 scripted model fixture has no hidden handler failures');
   } catch(error){runner.fail(error.stack||String(error));}
-  finally{if(fs.existsSync(holdFlag))fs.unlinkSync(holdFlag);if(heldTokenResponse)heldTokenResponse.destroy();await stop();if(fake)await fake.close();if(apiServer){apiServer.closeAllConnections();await new Promise(resolve=>apiServer.close(resolve));}runner.done({exit:true});}
+  finally{if(fs.existsSync(holdRetryFlag))fs.unlinkSync(holdRetryFlag);if(fs.existsSync(holdFlag))fs.unlinkSync(holdFlag);if(fs.existsSync(holdCancelFlag))fs.unlinkSync(holdCancelFlag);if(heldTokenResponse)heldTokenResponse.destroy();if(heldMessageResponse)heldMessageResponse.destroy();await stop();if(fake)await fake.close();if(apiServer){apiServer.closeAllConnections();await new Promise(resolve=>apiServer.close(resolve));}runner.done({exit:true});}
 })();

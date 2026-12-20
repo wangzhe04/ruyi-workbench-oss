@@ -50,6 +50,86 @@ function dirSize(dir) {
 }
 const sessDirExists = sid => fs.existsSync(path.join(CK, sid));
 
+async function checkSealedRetention(ok) {
+  const assert = require('node:assert/strict');
+  const { gzipSync } = require('node:zlib');
+  const root = path.join(HOME, 'sealed-fault');
+  const data = path.join(root, 'data');
+  const env = require('./lib/release-checks').releaseEnvironment(path.join(root, 'home'), data);
+  const previous = new Map(Object.keys(env).map(key => [key, process.env[key]]));
+  Object.assign(process.env, env);
+  try {
+    const api = require('./lib/server-internals').loadServerInternals([
+      'readConfig', 'writeConfig', 'workDataKeys', 'journalDir', 'journalWriteIndex',
+      'journalGzipStore', 'journalGc', 'journalGcProbe', 'journalGlobalSweepOnce',
+      'journalResumeRetirements', 'WorkDataMaintenanceHooks', 'WorkDataVerifierEntry', 'flushWorkbenchLogs',
+    ]);
+    const config = await api.readConfig();
+    await api.writeConfig({ ...config, workDataEncryptionV1: true });
+    const key = await api.workDataKeys.ensure();
+    key.fill(0);
+    const sid = 'sess_ckgc_sealed_fault', dir = api.journalDir(sid);
+    const index = Array.from({ length: 22 }, (_, i) => ({ turnSeq: i + 1, entrySeq: 0, op: i < 2 ? 'modify' : 'create' }));
+    await api.journalWriteIndex(sid, index);
+    for (const turn of [1, 2]) await api.journalGzipStore(sid, turn + '-0.gz').write(gzipSync('DPAPI checkpoint ' + turn));
+    const indexPath = path.join(dir, 'index.json'), first = path.join(dir, '1-0.gz'), second = path.join(dir, '2-0.gz');
+    const indexBefore = fs.readFileSync(indexPath), firstBefore = fs.readFileSync(first);
+    const secondBefore = fs.readFileSync(second);
+    assert.equal(JSON.parse(firstBefore.toString('utf8').split('\n')[0]).workData, 3);
+    fs.writeFileSync(second, secondBefore.subarray(0, secondBefore.length - 1));
+    const refused = await api.journalGc(sid);
+    assert.equal(refused.ok, false);
+    assert.deepEqual(api.journalGcProbe.lastRetentionFault, { scope: 'session', reason: refused.reason, sessionId: sid });
+    assert.deepEqual(fs.readFileSync(indexPath), indexBefore);
+    assert.deepEqual(fs.readFileSync(first), firstBefore);
+    assert.deepEqual(fs.readFileSync(second), secondBefore.subarray(0, secondBefore.length - 1));
+    ok(true, '⑥ real Windows DPAPI checkpoint retention refuses a damaged selected original before deleting another');
+
+    const oldId = 'sess_ckgc_sealed_old', old = api.journalDir(oldId);
+    const rootDir = path.dirname(old), name = '2-0.gz';
+    await api.journalWriteIndex(oldId, [1, 2].map(turnSeq => ({ turnSeq, entrySeq: 0, op: 'modify' })));
+    for (const turn of [1, 2]) await api.journalGzipStore(oldId, turn + '-0.gz').write(gzipSync(rnd(28 * 1024)));
+    const oldSecond = fs.readFileSync(path.join(old, name));
+    const native = api.WorkDataVerifierEntry.createVerifier();
+    api.WorkDataMaintenanceHooks.flushJournalRetirement = directory => native.flush([directory]);
+    fs.writeFileSync(path.join(old, name), oldSecond.subarray(0, oldSecond.length - 1));
+    assert.equal((await api.journalGlobalSweepOnce(sid)).ok, false);
+    assert.equal(fs.existsSync(path.join(old, '1-0.gz')), true);
+    assert.equal(fs.readdirSync(rootDir).some(value => value.startsWith('.retired-v1-')), false);
+    fs.writeFileSync(path.join(old, name), oldSecond);
+
+    const io = require('node:fs/promises'), unlink = io.unlink;
+    io.unlink = async function (file, ...args) {
+      if (path.basename(path.dirname(file)).startsWith('.retired-v1-') && path.basename(file) === name)
+        throw Object.assign(Error('synthetic interruption after the first unlink'), { code: 'EACCES' });
+      return unlink.call(this, file, ...args);
+    };
+    try {
+      assert.deepEqual(await api.journalGlobalSweepOnce(sid), { ok: false, reason: 'EACCES' });
+    } finally { io.unlink = unlink; }
+    const detached = fs.readdirSync(rootDir).filter(value => value.startsWith('.retired-v1-'));
+    assert.equal(detached.length, 1);
+    assert.equal(fs.existsSync(old), false);
+    assert.equal(fs.existsSync(path.join(rootDir, detached[0], '1-0.gz')), false);
+    assert.deepEqual(fs.readFileSync(path.join(rootDir, detached[0], name)), oldSecond);
+    const fresh = gzipSync('a new checkpoint in the same session');
+    await api.journalGzipStore(oldId, '3-0.gz').write(fresh);
+    await api.journalResumeRetirements();
+    assert.equal((await api.journalGlobalSweepOnce(sid)).ok, true);
+    assert.equal(fs.existsSync(path.join(rootDir, detached[0])), false);
+    assert.deepEqual(await api.journalGzipStore(oldId, '3-0.gz').read(), fresh);
+    assert.deepEqual(fs.readFileSync(indexPath), indexBefore);
+    ok(true, '⑦ Windows sealed eviction authenticates before detach and retries a partial unlink without touching the new session directory');
+    await api.flushWorkbenchLogs({ allowFailure: true });
+    api.workDataKeys.clear();
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
 (async () => {
   let fail = 0;
   const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
@@ -141,6 +221,7 @@ const sessDirExists = sid => fs.existsSync(path.join(CK, sid));
     ok(protFiles.includes('1-0.gz'), '⑤ 它的文件回滚点(1-0.gz)一份没动');
     ok(protSnaps.length >= 4, '⑤ 最近几份历史快照被保留(≥4,实际 ' + protSnaps.length + ')');
     ok(!sessDirExists('sess_ckgc_old_unrelated'), '⑤ 与本会话无关的旧会话照旧被按上限清掉(上限没被放弃)');
+    if (process.platform === 'win32') await checkSealedRetention(ok);
   } catch (e) {
     console.log('ERROR ' + (e && e.stack || e.message || e)); fail++;
   } finally {

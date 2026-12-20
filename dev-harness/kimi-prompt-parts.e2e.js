@@ -220,7 +220,7 @@ const resetCounters = () => { statCalls = 0; readCalls = 0; openCalls = 0; guard
     ok(JSON.stringify(context.config) === configBefore, 'prompt-part processing does not mutate config');
 
     const engine = fs.readFileSync(ENGINE, 'utf8');
-    const snippetStart = engine.indexOf('  const recoveryHistory =');
+    const snippetStart = engine.indexOf('  const recoveryHistorySource =');
     const recoveryEndMarker = '  const historyRecoveryInjected = Boolean(recoveryHistory);\n';
     const recoveryEnd = engine.indexOf(recoveryEndMarker, snippetStart) + recoveryEndMarker.length;
     const promptStart = engine.indexOf('  const currentUserEnvelope =', recoveryEnd);
@@ -231,7 +231,7 @@ const resetCounters = () => { statCalls = 0; readCalls = 0; openCalls = 0; guard
       && snippetStart >= 0 && recoveryEnd > snippetStart && promptStart >= 0 && snippetEnd > promptStart,
     '05 entry contains the slash/recovery/prompt policy block');
     const policySnippet = engine.slice(snippetStart, recoveryEnd) + engine.slice(promptStart, promptEnd);
-    const policy = vm.runInNewContext(`(function(input) {
+    const policy = vm.runInNewContext(`(async function(input) {
       const agentCliType = input.agentCliType;
       const message = input.message;
       const slashCommand = String(message || '').trim().startsWith('/');
@@ -239,6 +239,7 @@ const resetCounters = () => { statCalls = 0; readCalls = 0; openCalls = 0; guard
       const _recoveryHistoryOverride = input.override;
       const agentRecoverySummary = input.summary;
       const recoverySource = input.recoverySource;
+      const session = { id: 'prompt-parts-fixture' };
       const basePrompt = input.basePrompt;
       const indexInjection = input.indexInjection;
       const memoryTurnCheck = input.memoryTurnCheck;
@@ -246,18 +247,22 @@ const resetCounters = () => { statCalls = 0; readCalls = 0; openCalls = 0; guard
       return { slashCommand, kimiNativeSlashCommand, recoveryHistory, historyRecoveryInjected, fullPrompt };
     })`, {
       buildClaudeRecoveryHistory: () => 'claude-history',
+      ObservationRecoveryHooks: { sealRuntimeText: async (id, text) => {
+        if (id !== 'prompt-parts-fixture') throw Error('unexpected recovery session');
+        return text;
+      } },
       // 137 代理模式 v2:这段抽出来的策略里多了一行「下一回合拼入后台代理信封」(EventStreamHooks.drainAgentEnvelopesText)。
       // 抽源件给「钩子未填充」的真实形态(00-boot 里是空对象,13r 加载后才填),斜杠命令分支本就短路不读它。
       EventStreamHooks: {},
     });
     const runPolicy = policy;
     const slashInput = { agentCliType: 'kimi', message: '  /compact now', summary: 'summary', override: 'override', recoverySource: [], basePrompt: '  /compact now\n<attached_files>', indexInjection: '', memoryTurnCheck: 'memory' };
-    const kimiPolicy = runPolicy(slashInput);
+    const kimiPolicy = await runPolicy(slashInput);
     ok(kimiPolicy.kimiNativeSlashCommand === true && kimiPolicy.recoveryHistory === '' && kimiPolicy.historyRecoveryInjected === false, 'Kimi slash with summary keeps recovery un-injected metadata accurate');
     ok(kimiPolicy.fullPrompt === slashInput.message, 'Kimi slash prompt remains the original message text');
-    const claudePolicy = runPolicy({ ...slashInput, agentCliType: 'claude', override: null });
+    const claudePolicy = await runPolicy({ ...slashInput, agentCliType: 'claude', override: null });
     ok(claudePolicy.kimiNativeSlashCommand === false && claudePolicy.recoveryHistory.includes('summary') && claudePolicy.historyRecoveryInjected === true, 'Claude slash recovery behavior remains on its original path');
-    const regularClaudePolicy = runPolicy({ ...slashInput, agentCliType: 'claude', message: 'continue normally', summary: '', override: null });
+    const regularClaudePolicy = await runPolicy({ ...slashInput, agentCliType: 'claude', message: 'continue normally', summary: '', override: null });
     ok(regularClaudePolicy.recoveryHistory === 'claude-history', 'Claude non-slash recovery history remains available');
     // 架构还债批 3 A:ACP 接管那一支改为问 CLI 适配器(AGENT_CLI_ADAPTERS.kimi.runPreparedTurn → runKimiAcpTurnPrepared),锚跟着换。
     const acpAnchor = '  if (adapter.runPreparedTurn && !fakeClaude)';

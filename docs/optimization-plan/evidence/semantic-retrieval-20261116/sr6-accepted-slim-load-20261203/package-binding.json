@@ -1,0 +1,10 @@
+{
+  "packagedProduct": "6013d1a4ff0bd340e3ab6b647ec7d13605c1f51f",
+  "integrationHead": "ce81e38542060e661067f4b91fcfbd2f93508afc",
+  "zipSha256": "0bc5d72d6231a224436bb6829b20b9bc7c065f70b7bff1c01ebcd2aa73b3cf60",
+  "membersComparedToZip": 981,
+  "sourceFilesComparedToIntegrationTree": 276,
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "lockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "serverSha256": "906e20b1d93d75aacc2a09f25bc1dd8c801e08c2421ca4cbeaa6dbfb2c09c53a"
+}

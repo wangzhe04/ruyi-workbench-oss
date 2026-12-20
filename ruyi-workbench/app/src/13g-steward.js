@@ -30,14 +30,6 @@
 // ────────────────────────────────────────────────────────────────────────────
 // 形态与 handleOverlayApiRoutes 一致:命中即 send(调用方以 res.writableEnded 为命中信号),
 // 不命中就自然返回让路由链继续(不写前缀早退守卫 —— 那会在路由清册里多出一个无鉴权首配的裸前缀判定点)。
-// 116-2e 记忆面板六条路由共用的两道闸:token 级鉴权 + 管家总开关。命中返回要 send 的响应对象,
-// 放行返回 null。抽出来是为了让每条路由只多一行 —— 而不是为了少写一个前缀守卫就把闸也省了。
-async function stewardPanelGate(req) {
-  if (!tokenOk(req)) return apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403);
-  const config = await readConfig();
-  if (config.stewardEnabledV1 !== true) return apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409);
-  return null;
-}
 // 域层稳定信封 -> 路由层 apiFailure(不转的话会被 normalizeApiErrorPayload 归一成 api.request_failed)。
 function stewardPanelFailure(result) {
   const code = String((result && result.error) || 'invalid_request');
@@ -124,7 +116,14 @@ async function handleStewardApiRoutes(req, res, pathname) {
 
   if (req.method === 'GET' && pathname === '/api/steward/memory/export') {
     const gate = await stewardPanelGate(req); if (gate) return send(res, gate);
-    return send(res, json(await stewardMemoryPanelExport()));
+    try {
+      const prepared = await StewardHooks.prepareMemoryExportCopy();
+      const response = json(prepared.payload, 200, { 'cache-control': 'no-store' });
+      prepared.assert(); return send(res, response);
+    } catch (error) {
+      const code = /^privacy\.[a-z_]+$/.test(error.code || '') ? error.code : 'privacy.request_failed';
+      return send(res, apiFailure(code, {}, code, 409));
+    }
   }
 
   if (req.method === 'POST' && pathname === '/api/steward/memory/edit') {
@@ -136,6 +135,7 @@ async function handleStewardApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/steward/memory/veto') {
     const gate = await stewardPanelGate(req); if (gate) return send(res, gate);
     const body = await readJsonBody(req).catch(() => ({}));
+    await stewardPreflightDecision();
     const result = await stewardImplMemoryVeto({ id: (body && body.id) || '' });
     return send(res, result.ok === false ? stewardPanelFailure(result) : json(result));
   }
@@ -269,6 +269,35 @@ function stewardTaintGateApplies(toolName, args) {
 
 // 17 个工具共用的门控壳:开关 -> 身份 -> 实现 -> 异常兜底。单一判定点(12 的 handler 不重复判断)。
 async function stewardImplBotSetup(args, ctx) { return ExternalBotHooks.stewardSetup(args, ctx); }
+// Receipt producers have a separate admission policy from taint gates: even a
+// tightening action must authenticate its journal before changing business state.
+const STEWARD_DECISION_TOOLS = new Set([
+  'steward_thread_new', 'steward_thread_continue', 'steward_thread_rename', 'steward_thread_workspace',
+  'steward_thread_permission', 'steward_thread_note', 'steward_thread_prioritize', 'steward_thread_stop',
+  'steward_decide', 'steward_run_action', 'steward_memory_write', 'steward_memory_veto', 'steward_notify',
+  'steward_config_set', 'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
+  'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
+]);
+// 同一管家回合重复直调时复用首次创建的回执。以真实会话对象隔离，不跨回合、按钮或失败重试。
+const stewardDirectLaunches = new WeakMap();
+async function stewardDirectLaunch(tool, args, ctx, execute) {
+  const session = ctx.session;
+  let turn = stewardDirectLaunches.get(session);
+  if (!turn || turn.seq !== session.turnSeq) {
+    turn = { seq: session.turnSeq, requests: new Map() };
+    stewardDirectLaunches.set(session, turn);
+  }
+  const key = configCanonicalJson([tool, args]);
+  if (turn.requests.has(key)) return turn.requests.get(key);
+  const request = execute();
+  turn.requests.set(key, request);
+  let result;
+  try { result = await request; return result; }
+  finally {
+    if (!result?.sessionId || !(result.ok || result.reason === 'launch_unconfirmed')) turn.requests.delete(key);
+  }
+}
+
 function stewardToolHandler(toolName, impl) {
   return async (args, ctx) => {
     let config = null;
@@ -297,8 +326,13 @@ function stewardToolHandler(toolName, impl) {
           });
         }
       }
-      return await impl(clean, turnCtx, config);
+      if (STEWARD_DECISION_TOOLS.has(toolName)) await stewardPreflightDecision();
+      if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask')) {
+        return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
+      }
+      return toolName==='steward_threads_search' ? await SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(turnCtx,toolName,null,work,limits), () => SessionFullTextHooks.withSearchTotals(() => impl(clean,turnCtx,config)), clean.q, { signal: turnCtx?.signal, own: turnCtx?.session?.id }) : await impl(clean, turnCtx, config);
     } catch (error) {
+      if (String(error && error.code || '').startsWith('work_data')) return stewardFail(error.code, error.code);
       if (error && error.code === 'external_channel.control_revoked') return stewardFail(error.code, 'external owner authorization was revoked');
       const message = String((error && error.message) || error);
       logEvent({ kind: 'steward_tool_error', tool: toolName, message: message.slice(0, 400) });
@@ -374,6 +408,7 @@ async function stewardMemoryPanelEdit(body) {
     return stewardFail('sensitive_rejected', 'the text looks like a credential/secret and will never be stored in steward memory');
   }
   const version = body && body.version != null ? String(body.version) : '';
+  await stewardPreflightDecision();
   return stewardMutateMemory(async store => {
     const entry = store.entries.find(e => e.id === id);
     if (!entry) return { persist: false, result: stewardFail('not_found', `memory ${stewardSanitizeText(id)} not found`) };
@@ -396,6 +431,7 @@ async function stewardMemoryPanelEdit(body) {
 async function stewardMemoryPanelRestore(idArg) {
   const id = String(idArg || '');
   if (!id) return stewardFail('invalid_request', 'id is required');
+  await stewardPreflightDecision();
   return stewardMutateMemory(async store => {
     const entry = store.entries.find(e => e.id === id);
     if (!entry) return { persist: false, result: stewardFail('not_found', `memory ${stewardSanitizeText(id)} not found`) };
@@ -410,6 +446,7 @@ async function stewardMemoryPanelRestore(idArg) {
 // 清空:confirm 必须【逐字】等于 'clear'(同 DELETE /api/skills 的「输入 id 才解锁」摩擦)。
 async function stewardMemoryPanelClear(confirm) {
   if (String(confirm) !== 'clear') return stewardFail('invalid_request', "confirm must be exactly 'clear'");
+  await stewardPreflightDecision();
   return stewardMutateMemory(async store => {
     const removed = store.entries.length;
     store.entries = [];
@@ -418,17 +455,53 @@ async function stewardMemoryPanelClear(confirm) {
   });
 }
 
-// 导出:只含 active,字段就是条目本身那几个(不含 isNew 这类派生视图字段,也不含任何别处的东西)。
-async function stewardMemoryPanelExport() {
-  const store = await stewardReadMemoryStore();
-  return {
-    ok: true,
-    schema: STEWARD_MEMORY_SCHEMA,
-    exportedAt: nowIso(),
-    entries: store.entries.filter(e => e.state === 'active'),
-  };
+
+// 几个词连着搜要求每个词都在,多一个不搭界的词就整个落空。落空时逐词再搜一遍,按命中词数排,并说清哪个词哪里都没有。
+async function threadSearchByWords(args, ctx, search) {
+  const began = Date.now(), whole = await search(args), slow = Date.now() - began > 3000;
+  const words = [...new Set(String(args && args.q || '').trim().split(/[\s,，、]+/).filter(w => w.length >= SESSION_SEARCH_MIN_QUERY))];
+  if (!whole || whole.ok !== true || !Array.isArray(whole.results) || whole.results.length || slow || whole.reason === 'deadline' || words.length < 2 || words.length > 6) return whole;
+  const found = new Map(), missing = [];
+  for (const word of words) {
+    if (ctx && ctx.signal && ctx.signal.aborted || Date.now() - began > 6000) return whole;
+    const part = await search({ ...args, q: word });
+    if (!part || part.ok !== true || !Array.isArray(part.results)) return whole;
+    if (!part.results.length) missing.push(word);
+    for (const row of part.results) {
+      const seen = found.get(row.sessionId);
+      if (seen) seen.matchedWords.push(word); else found.set(row.sessionId, { ...row, matchedWords: [word] });
+    }
+  }
+  if (!found.size) return whole;
+  const results = [...found.values()].sort((a, b) => b.matchedWords.length - a.matchedWords.length || (b.score || 0) - (a.score || 0)).slice(0, stewardClampInt(args.limit, 1, STEWARD_SEARCH_LIMIT_MAX, STEWARD_SEARCH_LIMIT_DEFAULT));
+  return { ...whole, results, someWordsOnly: true, ...(missing.length ? { wordsFoundNowhere: missing } : {}),
+    note: 'No chat holds all the words; these hold some of them (see matchedWords).' };
 }
 
+// 这条对话用 thread_read 读过哪些别的聊天、读到第几回合。对方后来又往下说了,下一回合开头提醒一句 ——
+// 修前 B 照 A 定的规则干活,A 改了规则,B 毫不知情地继续用旧的。只提醒,不替它重读;每次变化只说一次。
+const THREAD_READS_MAX = 12;
+// head 取自【读之前】:读的时候对方又往下走了,要算成读过以后的变化。
+async function rememberThreadRead(session, out, head) {
+  if (!head) return;
+  const rest = (Array.isArray(session.threadReads) ? session.threadReads : []).filter(r => r && r.id !== out.sessionId);
+  session.threadReads = [...rest, { id: out.sessionId, title: String(out.title || '').slice(0, 80), turnSeq: Number(head.turnSeq) || 0, messages: Number(head.messageCount) || 0 }].slice(-THREAD_READS_MAX);
+}
+async function noteChangedThreadReads(session) {
+  const reads = session && session.kind !== 'steward' && Array.isArray(session.threadReads) ? session.threadReads : [];
+  const changed = [];
+  for (const row of reads) {
+    const head = await stewardReadSessionHead(row.id);
+    if (!head) continue;
+    const turnSeq = Number(head.turnSeq) || 0, messages = Number(head.messageCount) || 0;
+    // 回合号不变、条数变了 = 读的时候对方那一回合还没答完。
+    if (turnSeq !== row.turnSeq || messages !== (row.messages ?? messages)) { changed.push(row); Object.assign(row, { turnSeq, messages }); }
+  }
+  if (!changed.length) return;
+  session.providerHistory.push({ role: 'user', content: '[工作台通知；不是用户的话] 你先前读过的聊天在那之后又有新内容:'
+    + changed.map(r => `「${stewardSanitizeText(r.title)}」(${r.id})`).join('、')
+    + '。本回合若要用到从那里得来的规则、数字或决定,先用 thread_read 看最新的再答;用不到就不必管,也不必提。' });
+}
 
 // 延迟绑定(先例 06c AgentLoopHooks):06i 声明空命名空间,本文件在加载时填充实现。
 // 消费者(13-http-router 的路由链、13-http-router 的关服收尾、116c 的管家工具 handler)全程只看
@@ -436,11 +509,19 @@ async function stewardMemoryPanelExport() {
 Object.assign(StewardHooks, {
   relatedThreads: threadRelatedThreads,
   relationsIndex: threadRelationsIndex,
-  threadHistorySearch: async (args, ctx) => stewardImplThreadsSearch({ includeClosed: true, ...args }, ctx || {}, await readConfig()),
+  threadHistorySearch: (args, ctx) => threadSearchByWords(args, ctx, args => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(ctx,'threads_search',null,work,limits),
+    () => SessionFullTextHooks.withSearchTotals(async()=>stewardImplThreadsSearch({ includeClosed: true, ...args },ctx,await readConfig())), args?.q, { signal: ctx?.signal, own: ctx?.session?.id })),
+  threadBatchProposal:(args,ctx)=>prepareModelThreadBatch(args,ctx,false),
+  stewardThreadBatchProposal: stewardToolHandler('steward_threads_batch_propose', stewardImplThreadBatchProposal),
+  noteChangedThreadReads,
   threadHistoryRead: async (args, ctx) => {
     const session = (ctx && ctx.session) || await loadSession(process.env.WCW_SESSION_ID || '').catch(() => null);
     if (!session) return stewardFail('invalid_request', 'thread_read requires a calling session');
-    return stewardImplThreadRead(args, { ...ctx, session }, await readConfig());
+    const before = ctx && ctx.mainTurn === true ? await stewardReadSessionHead(String(args && args.sessionId || '')) : null;   // 子代理读的不算这条对话读过
+    const out = await stewardImplThreadRead(args, { ...ctx, session }, await readConfig());
+    if (out && out.ok && out.sessionId === session.id) return { ...out, currentThread: true, note: 'This is the conversation you are in, not another chat.' };
+    if (out && out.ok) await rememberThreadRead(session, out, before);
+    return out;
   },
   handleApiRoutes: handleStewardApiRoutes,
   stopInbox: stopStewardInbox,

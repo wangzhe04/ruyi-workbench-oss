@@ -33,9 +33,9 @@ Start-Workbench.cmd                    # convenience launcher (runs one of the a
 | Subcommand | What it does |
 |---|---|
 | `serve` | Starts the front end and HTTP API (the main entry). |
-| `mcp` | Starts the MCP stdio server for the Claude CLI (a one-shot child process). |
-| `mcp-config` | Prints MCP JSON importable by the Claude CLI (including desktop and external MCP). |
-| `install` | Tries to register the MCP with the Claude CLI automatically (`claude mcp add-json`). |
+| `mcp` | Starts stdio MCP. The legacy `ruyi` entry requires a live Ruyi-launched CLI identity; independent apps require a dedicated connection from Settings. |
+| `mcp-config` | Prints Ruyi-managed CLI MCP configuration, including desktop and external MCP; it does not issue independent-app credentials. |
+| `install` | Registers the internal MCP configuration for Ruyi-managed CLI sessions; independent apps still require a dedicated grant. |
 | `doctor` | Prints local diagnostics (CLI / git / python / port / overlay integrity and more). |
 
 ### Overlay packages
@@ -125,7 +125,7 @@ $env:RUYI_HOME = "D:\workbench-data"
 
 The default HTTP port is 8765 (`--port <n>` → `PORT` → 8765). Ruyi binds `127.0.0.1` only; `--host` with any non-loopback address is refused at startup unless you also pass `--allow-remote` explicitly (and even then non-local peers never receive the page token — see `SECURITY.md`). Ruyi is not a multi-user or public web service.
 
-Each data directory permits one service. Ownership is acquired before startup recovery or migration; a second service is refused even on a different port, preserving the first service's pending tasks and handshake. Use the existing window or stop the existing service first. Ruyi no longer ends any process to take its port. For a different data directory, it tries original+1 … original+9 and records the actual port in `runtime.json`, the console URL and the UI banner. Only when all candidates are occupied does startup fail. `killPortOnStart` and `WCW_KILL_PORT` remain legacy configuration fields and no longer enable takeover.
+Each data directory permits one service. Ownership is acquired before startup recovery or migration; a second service is refused even on a different port, preserving the first service's pending tasks and handshake. Use the existing window or stop the existing service first. Ruyi no longer ends any process to take its port. For a different data directory, it tries original+1 … original+9 and records the actual port in `runtime.json`, the console URL and the UI banner. Only when all candidates are occupied does startup fail. Since 3.1 the `killPortOnStart` setting is removed: a leftover key in an old configuration is ignored and dropped on read; `WCW_KILL_PORT` has no effect either.
 
 ### Windows 10/11 requirements
 
@@ -143,7 +143,7 @@ chosen by `config.activeProvider`.
 `activeProvider` empty or `'claude-cli'` (the default). Ruyi spawns the internal `claude` CLI over `stream-json`.
 Point Settings to an internal Claude CLI executable or configure it during installation. Ruyi generates and can
 register its workbench MCP configuration. If PowerShell JSON quoting breaks Claude's add-json command, use the
-non-JSON add form or import the file printed by mcp-config.
+non-JSON add form or import the file printed by mcp-config. This internal entry requires a Ruyi-launched CLI session; it does not authorize an independent app.
 
 - **`claudePath`**: the CLI executable (blank means auto-detect common locations).
 - **Third-party endpoint and key (`modelsApiBase` / `modelsApiKey` / `claudeAuthMode`)**: since v1.4.4 these three
@@ -193,8 +193,8 @@ API key from the endpoint vendor.
    (`Invalid configuration: : Invalid input`); the non-JSON `claude mcp add` avoids that. The workbench's own
    `install` goes through Node and passes an argument array, and the bundled `install-workbench.ps1` builds its own
    command line, so neither is affected.
-6. **Verify.** `claude mcp list` should show `ruyi - ✔ Connected` (remove a pre-3.0 `win-claude-workbench`
-   registration first; `install` does it for you), and `node app\server.js doctor` should show `claudeWorks: true`.
+6. **Verify.** `claude mcp list` checks the registration; a standalone process may request a dedicated connection.
+   A registration is not an independent-app grant. `node app\server.js doctor` should show `claudeWorks: true`.
    Then pick the Claude CLI engine in the top bar. The model can be switched in the top-bar model drop-down or under
    Settings → Models & Services → Agent CLI; both take effect on the next turn. With no specific model, the vendor console decides.
 
@@ -525,6 +525,23 @@ Skills, workbench memories and inter-node messages can come from **untrusted sou
   automatic write (the poisoning defence). Storage is `dataRoot/memory/{global,project/<projectKey>}`, where
   `projectKey` is a truncated sha256 of the normalized (win32 lowercased) cwd, so case differences do not split it.
 
+### Merged, unreleased privacy and recovery capabilities
+
+PR #58 merged credential encryption and redaction before sending; the application version remains 3.0.1. This does not mean the existing 3.0.1 release package includes them. Open Local privacy protection in settings or More → Privacy protection in the composer. Both default to off on a new install; upgrades preserve choices. Encryption protects local configuration secrets. Redaction substitutes reversible tokens in model/tool text, requires explicit opt-in to credential encryption, and keeps existing tool permissions. Local encryption currently depends on Windows account protection; automatic unlocking on another machine is not guaranteed.
+
+The basic/enhanced/strict profiles protect credentials, add personal information, then add explicitly marked confidential content. Technical information is separate. Custom terms, fields and regex rules support local trials using the unsaved draft without a cloud-model call; save to apply changes. Recognition does not guarantee protection against every meaning, encoding or script-derived output.
+
+Tool registration no longer grants original-value disclosure. Supported local file, text-search and session operations restore only authorized fields for a bound recipient and purpose, keeping existing permissions without extra routine passwords or confirmations. Permission edits and policy or destination changes are rechecked. Unadapted scripts, arbitrary HTTP, MCP inputs and network-drive recipients cannot obtain originals merely by registering a tool; no-reference and off calls retain existing behavior. This does not prevent arbitrary scripts from reading files or networking and is not OS isolation. See the [current contract](../../../docs/optimization-plan/84-privacy-tool-transport-and-profiles-31.md) for support limits.
+
+A credential recovery package uses an independent password and merges only supported provider, connector and related credential settings. It **does not restore chats, privacy rules or token mappings**. For another Windows account/machine, preserve the old data and preview/import into a separate new data root; do not overwrite the old root with a new master key. **Downgrading after encrypting data requires the complete pre-upgrade backup and matching old application.** Rolling back program files or importing a credential recovery package does not restore the original work data.
+
+M2-7 covers managed MCP text results, resources and bounded notifications in native turns; original-value inputs still require purpose adapters. M2-8 independent MCP passed this batch’s runtime validation: only a local connection explicitly created for a named app, limited to granted workspace file tools and safe summary resources, with no OS isolation. Direct access without issued credentials, protected CLI execution and original media remain unsupported. Encryption of all work data, including chats, attachments and indexes, is not complete.
+
+- App copy buttons use a protected copy bound to its source. For content without a verifiable source, literal copying requires the host to confirm protection is currently off; aliases are never restored by this fallback. The startup-failure diagnostic-copy button always produces a safe summary. Manual text selection and Ctrl+C remain under your control.
+- Review settings and Choose engine in a privacy error only open the relevant page; they do not disable protection or resend. Explicitly save recovered settings or select a native engine, then start a fresh request. If a result was withheld, check local changes or delivery status before repeating any operation.
+
+Independent MCP setup: start Ruyi and open a thread in the required workspace, or set the default workspace. Then open Settings → Tools & integrations → Integrations & MCP. Check the fixed directory displayed by the panel, configure grants for the named app, download the standard MCP JSON configuration once, and import it in that app. The directory stays fixed after the panel opens; switching threads does not update that panel or an issued connection’s workspace grant. Normal calls do not require setup again. The displayed directory matches the actual grant; ordinary local tools add no routine dialogs. Up to seven file tools and two fixed summary resources are intersected with existing workbench permissions; the ruyi://consumer/{kind} template covers only granted capabilities/workspace kinds, with subscribe/unsubscribe and update notifications for those two fixed resources. Updates are checked every 15 seconds through the existing connection, with bounded connection state; arbitrary resource URIs and binary paths remain unavailable. The JSON contains a dedicated access token, provided only in this one download and never recoverable from the connection list. Keep it in the target app configuration, not in chat or logs. Grants can be revoked; revocation or disconnect retires connection-owned aliases. Off does not remove authentication or workspace restrictions. No routine port entry or repeated password is needed. This is an application grant boundary; support is limited to the M2-8 scope described here. 3.1 remains unreleased; implementation and acceptance follow the [completion roadmap](../../../docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md).
+
 ## 4. Pro mode and diagnostics
 
 The right-hand workspace keeps seven tabs in both simple and pro mode: Files, Artifacts, Changes, Memory, Workflows,
@@ -586,7 +603,7 @@ timeline when escalating an issue; do not paste unmasked keys or chat content in
 | **Stream drops / failover notice** | A `failover` event means the primary endpoint was unavailable before the first byte and a backup was used (connection failure or 502/503/504). If the backup is down too the turn finally errors. A break after the SSE body has started never switches endpoints (replay protection); resend the turn. |
 | **Search backend unreachable** | Check `searchBackend.type` and its baseUrl (required for searxng/custom) and apiKey (required for bing/brave and tavily, optional for bocha). The search backend is a **trusted endpoint, outside SSRF checks**, but must still be reachable. Offline, `web_fetch` falls back to the local webcache (`fromCache: true`). |
 | **PDF fonts / CID fallback** | On a machine without Microsoft YaHei or SimSun, `write_pdf` (an ACC tool) falls back to the built-in `STSong-Light` (CID, no external file, Chinese rendered by the reader); this is **expected**, and the returned `font` field names the font actually used. Without reportlab the whole of `write_pdf` degrades gracefully without affecting other tools. |
-| **Performance / large sessions** | Long conversations are virtualized and paged in the UI; near the window limit, automatic or manual compaction runs (`autoCompactThreshold` defaults to 0.8 × `contextWindow`), and the providerHistory snapshot is stored first at `checkpoints/<sid>/history-*.json.gz`. |
+| **Performance / large sessions** | Long conversations are virtualized and paged in the UI; near the window limit, automatic or manual compaction runs (`autoCompactThreshold` defaults to 0.85 × `contextWindow`, preserving existing settings), and the providerHistory snapshot is stored first at `checkpoints/<sid>/history-*.json.gz`. |
 | **Permission prompt timeout** | Permission and question prompts **default to no time limit**: `permissionTimeoutMs` and `questionTimeoutMs` ship as 0, so a prompt waits for you and folds into the small tray at the bottom right. If you set a limit (Settings → General → Permissions & safety → "How long to wait for you"; permission 5–600 s, question 1–60 min), a permission request is **rejected** at the deadline and a question is cancelled (Ruyi never grants permission for you). An unattended scheduled task rejects after `schedulerAskWaitMinutes` (30 minutes by default). |
 
 ## 7. Secret masking and the launch-target gate (2.8.0)

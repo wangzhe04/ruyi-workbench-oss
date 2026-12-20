@@ -1,0 +1,30 @@
+build --check: 产物与 src 一致(新鲜),manifest 行区间自洽
+> pkg@6.21.0
+> Warning Cannot resolve 'path.join(__dirname, 'src', 'context-governance-rules.json')'
+  <candidate-workbench>/app\server.js
+  Dynamic require may fail at run time, because the requested file
+  is unknown at compilation time and not included into executable.
+  Use a string literal as an argument for 'require', or leave it
+  as is and specify the resolved file name in 'scripts' option.
+> Warning Cannot resolve 'name'
+  <candidate-workbench>/app\server.js
+  Dynamic require may fail at run time, because the requested file
+  is unknown at compilation time and not included into executable.
+  Use a string literal as an argument for 'require', or leave it
+  as is and specify the resolved file name in 'scripts' option.
+> Warning Cannot stat, ENOENT
+  <candidate-workbench>/mcp\ai-computer-control
+  The file was required from '<candidate-workbench>/app\server.js'
+[Ruyi] Compiling RuyiDesktop.cs ...
+[Ruyi] Built: <candidate-workbench>/RuyiDesktop.exe
+[Ruyi] Copied: <candidate-workbench>/WebView2Loader.dll
+Optional vendor payload included: app\public\vendor\mermaid.min.js
+Optional vendor payload included: app\vendor-bin\rg.exe
+media.component_missing
+Media dependency or corresponding-source artifact verification failed; refusing this Full payload.
+At <candidate-workbench>/tools\package-offline.ps1:348 char:30
++ ... DE -ne 0) { throw "Media dependency or corresponding-source artifact  ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : OperationStopped: (Media dependenc...s Full payload.:String) [], RuntimeException
+    + FullyQualifiedErrorId : Media dependency or corresponding-source artifact verification failed; refusing this Ful
+   l payload.

@@ -1,0 +1,131 @@
+{
+  "schema": 1,
+  "entry": "Windows production ServerHost built from repository source under hidden console probe. Its service and worker used Node, JavaScript and default real Gemma from the ZIP extraction.",
+  "package": {
+    "build": "ruyi-workbench/tools/package-offline.ps1 -Variant slim (with exe), default bundled Gemma",
+    "baseCommit": "9ad9a7518acb06f5ac72627341211f9dc35c7b7b",
+    "zipSha256": "cf1aae6b4bf93e20a348c5566bd3935dba847290279ad3685d991583361cf666",
+    "zipBytes": 254770213,
+    "membersReadAndComparedWithPackageStage": 982,
+    "trackedPackagedAppAndRuntimeFilesMatchingWorktree": 281,
+    "files": {
+      "app/server.js": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+      "app/src/06hb-semantic-runtime.js": "9dabd68d5cc16e9e58a30f259e6b28ac1c2c88917c165f828c2d496095ac60a8",
+      "app/src/13-http-router.js": "cf7ab2deaeb4daebccd34fa8b3ec5649904c2df32a2a5bb8b8239b478f66d208",
+      "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+      "resources/gemma2/portable-lock.json": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+      "resources/gemma2/embeddinggemma2-live-worker.cjs": "02fc57603f9211bf4641e9126dd2f3796720f1ea4459c835e9c62bb9b6e01ca7",
+      "semantic-runtime/gemma2-provider.cjs": "4cf940b0ed0fb9473a376b15411072ff8be17f990ceab71cac6a853914dcd465",
+      "semantic-runtime/gemma2-resident-homes.cjs": "b702f737f4b0590c0235a476c3cb479c55d9394c4bb44a7ed5d3ff42718e052a",
+      "RuyiDesktop.exe": "5c2f87259f10216fc2e9e3697ddfcaaff67deeeed85eabc1510ce099d40aea71",
+      "Ruyi.exe": "4d0f229b9c3c778c7b24aa32eba0ed95e640fc9dc0b0433321a5bcada49a08cd"
+    },
+    "inventorySha256": "631455194eb9cf59c028ff685319605115d730df5037a3fff15d744584cbf93f"
+  },
+  "harnessHashes": {
+    "dev-harness/desktop-lifetime.e2e.js": "7da398655652edeb4456e5a89378713bceb6465d0651a542c37e0284ea79db02",
+    "dev-harness/lib/resident-restart-homes.cjs": "6b7257c3687baf66337161f79621eba7e45579aad00b346f1aacc7417a850cac",
+    "dev-harness/lib/windows-lifetime-processes.cjs": "cb0c12da625854718164e345b6c435e58e89b633646029fc62b626ef641c7e9c",
+    "dev-harness/lib/lifetime-loopback-json.cjs": "a722047f0854cf452865f6ba2fa58d733798fd142b197d4541620c30026071fd",
+    "dev-harness/fixtures/desktop-lifetime-probe.cs": "6b5f3d867553d850edef51766267f524c385912dff7127bc35dae25203708bfd",
+    "ruyi-workbench/desktop/RuyiDesktop.cs": "cffe62f80a131d373abcbb8e770632ab2fa31b6f91535b62aeec08885bd95531",
+    "ruyi-workbench/desktop/DesktopLifetimeHost.cs": "f143bb7bca66192b12a1303ad45617065d8e1ab7c75dd07121314ea78455aac0",
+    "dev-harness/lib/desktop-handoff-export.cjs": "84a7fbca5b5bdf794b5ddd9e3b951be37d93f3f7357fce4c845acf0b2d5bedf2"
+  },
+  "runs": {
+    "dual-1-r3": {
+      "originalConsoleSha256": "56f017b7b54f83cb840202eb92e0e5e056627386d5fba1527a481866e14ac978",
+      "originalCheckpointSha256": {
+        "dual-before.json": "39df82cd39cbf04d016e134f2aa4ec4051d9c414f9d6dde594e58f94941bbe33",
+        "dual-complete.json": "805fdcd533297f3f69f75b533ba84c42604b3d70f95814b57783364f7307e162",
+        "dual-peer-survives.json": "2b35eb2dd2d319923a934780e89b6ffd5e69e2d2ed5db3fb062c7a965045373a",
+        "events.json": "8d94df4e83fbea0fe81a34863b7c963ef1b3b293e7ba242cfa2a8a0d739400e5",
+        "package-binding.json": "2e296e456e0d7d242a0a4ab3c82589a2e8ec3f33f9886e424f53fd15684ab7e1",
+        "peer-events.json": "957a2d0192c622386f3e51235e9d74518271d9dc21b115bb8b1e7b2edd046703",
+        "peer-terminal.json": "bb8b0a251cd118fe3fea899b631bb865a0a1d25b694a2bb7568f88d3e136167b",
+        "restart-1-closed.json": "573d210a9f87579bdda90e737101c9b233094f480f811d3d2ea861a402fa3b00",
+        "restart-1-ready.json": "e4eb5db575fc6e321d8f09ac42c199c2013cb4de1352b3aa418fb1ec111a2ff3",
+        "restart-2-closed.json": "d7e586fd2a335ff6e0dbf3cef51684acb65d9e5d5629d21b67d23e38d5e37bdc",
+        "restart-2-ready.json": "af0717048c7dc86406a4fed56b3d494ebd47140fd1a8f1364f1f5238a8b7f8b5",
+        "restart-baseline.json": "dd6a7a51590ba06712f7437232e2a7e8517630d7a12137b683272654cceb96de",
+        "restart-final.json": "44ea91f0527d9c88652fa08cdf9a8fdcd36d2ce9705c688976662c2eee332902",
+        "semantic-after.json": "7ecc264d1054aca5838615d5a230a09cdcc82c5bb7ab93ebcc2519c68012c99c",
+        "semantic-before.json": "cf8f61df1773c361db93ff556df4a4ee69500412fb312089e1975dbe81485304",
+        "semantic-startup.json": "8917e1088e852ad8a85aa0da1b330e843d63d7c8cc7b3f41d3b4f05b2341d878",
+        "terminal.json": "e90c132f4e9dbbef4efdb0bfd8042b963be76b81022141a776c35b2efa585975"
+      },
+      "forcedExits": 2,
+      "sameRootRestarts": 2,
+      "retiredOriginalHomesReclaimed": 2,
+      "readyModelHomesAfterEachRestart": [
+        2,
+        2
+      ],
+      "peerPreservedAcrossBothRestarts": true,
+      "distinctServeAndWorkerIdentities": 8,
+      "ownedServeAndWorkerRemaining": 0,
+      "ownedHomesRemaining": 0,
+      "legacyControlsRemaining": 1
+    },
+    "dual-2-r3": {
+      "originalConsoleSha256": "d9d3ea06480d8e34ec22695e4048c4e94cf4a629dbc6ec868f1ef81ccd35ef03",
+      "originalCheckpointSha256": {
+        "dual-before.json": "4a28823f6b0a66c8c0570497b97cbf7169906a900c681227550c1a6ce5df02ba",
+        "dual-complete.json": "805fdcd533297f3f69f75b533ba84c42604b3d70f95814b57783364f7307e162",
+        "dual-peer-survives.json": "0335b04ae86e28be8474ea9aeb438b1905834496422718da22c55cb473801672",
+        "events.json": "89a4a80e52b577e7cb5222431fe32cb24cd0f71d4a1f9694225ed251e52f02a9",
+        "package-binding.json": "2e296e456e0d7d242a0a4ab3c82589a2e8ec3f33f9886e424f53fd15684ab7e1",
+        "peer-events.json": "36262605c3e4b870f4c75e41c7c0a4f8ee9d7caf3ef6d0d81419eb10d31c95e5",
+        "peer-terminal.json": "bb8b0a251cd118fe3fea899b631bb865a0a1d25b694a2bb7568f88d3e136167b",
+        "restart-1-closed.json": "d062fcfb0d860f5071582d3026ba468e9f9800a555c9b7d3b969863177a0d4a1",
+        "restart-1-ready.json": "5415219207335723becb319357168e8b5bbec5b7a0ee054d246fe32b63580bdf",
+        "restart-2-closed.json": "ad9c16e2be74d9934896ce42f3d2a9621398b3b42ea3bd4c4fde7e38c5738494",
+        "restart-2-ready.json": "62f95e29ee3b71a414b0236b5e93b6395f9c5301bee67ff48e8ad156c0e93eb2",
+        "restart-baseline.json": "8cb401a41a38dbee4bbff4b47a0c8e48b880757a8973303d406a12c9f4980087",
+        "restart-final.json": "641d5367ccc73afd66074ba46ec09bd8a48eae82d8d082a9e9dbe6ad38d9e6e7",
+        "semantic-after.json": "815aec8d959230b7c87f3211260ef9030045f2874a673f7ebb7f35adeef54805",
+        "semantic-before.json": "165c366c34024ff20182f629a4de7f2c66066fe0020fad0ba6798f8e9468511a",
+        "semantic-startup.json": "4d22bcbb3e752dafed68bc870bd9c264c0a45e3f64cead7d0d994b4197ebd92f",
+        "terminal.json": "e90c132f4e9dbbef4efdb0bfd8042b963be76b81022141a776c35b2efa585975"
+      },
+      "forcedExits": 2,
+      "sameRootRestarts": 2,
+      "retiredOriginalHomesReclaimed": 2,
+      "readyModelHomesAfterEachRestart": [
+        2,
+        2
+      ],
+      "peerPreservedAcrossBothRestarts": true,
+      "distinctServeAndWorkerIdentities": 8,
+      "ownedServeAndWorkerRemaining": 0,
+      "ownedHomesRemaining": 0,
+      "legacyControlsRemaining": 1
+    }
+  },
+  "strictExportHandoff": {
+    "originalConsoleSha256": "1e89d84d183db07bcb79e8bf78992daf0388720fe65b7d34e3648d11e53a8ae5",
+    "originalCheckpointSha256": {
+      "events.json": "85de3434827b9677b441a7148155840d03b950ddb76fe2ef08fb19a4d28c7bb5",
+      "handoff-accepted.json": "f6d2df6734925c0980aae4c8c669eb44798e34796e8f62d16743e27670dd5451",
+      "handoff-complete.json": "b22f75ad892efd6898abf042f03b2c23232b109d7af13176e83742c81015b251",
+      "handoff-retired.json": "4806b73a3dc8dc85152f834275a19e1c37f5f2ba85580a6326fb122a37493d27",
+      "package-binding.json": "2e296e456e0d7d242a0a4ab3c82589a2e8ec3f33f9886e424f53fd15684ab7e1",
+      "semantic-after.json": "f0a69e06a12c1c76d9b98c2fbb0027cc6a9a5bb564bf478c6c4153df8b4ab897",
+      "semantic-before.json": "49104f1f4a8128b052ff7e45bd619644bd150f1a9876eb0974b1756992fd494e",
+      "semantic-startup.json": "f3209398a408c4070f69ea842e38dae3c8fa23a83a1c6c0dc99c84c408fbee24",
+      "terminal.json": "15bc9623f6b223f9c9c6713313a66f9376cb0a84c047d67d14663f90aa76ebb5"
+    },
+    "verifiedDownload": {
+      "bytes": 8453,
+      "sha256": "e4758af67ca82b5474ddce40696291b5493dec9a35d3b48342a63e80110d3870",
+      "recordSha256": "047584c7503c4872cb7b9f35172f6e0cfb6d9eb5551dd221e9cf73127927ca1a"
+    },
+    "previousServiceAndWorkerRemaining": 0,
+    "oldHomeRemovedBeforeSuccessorClose": true,
+    "successorServiceAndWorkerRemaining": 0,
+    "residentHomesRemaining": 0,
+    "successorTookOriginalPort": true
+  },
+  "checkpointsSha256": "add94cca212e9a00426507705c7bff86c97d6a42e39f7dab5ff8dc40cd25c6cc",
+  "redaction": "Isolated absolute paths and random directory names replaced by stable per-run labels. Stored hashes identify original checkpoint bytes."
+}

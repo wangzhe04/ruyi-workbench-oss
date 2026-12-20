@@ -1,0 +1,193 @@
+{
+  "sourceCommit": "0970bcb9bfdcfc9f689151d90286dfe986d65d3c",
+  "sourceDirectory": "sr6-slim-soak-20261203",
+  "sha256": {
+    "queries.jsonl.gz": "64863a78a55faf12ae93dfbe7799ac67c38552c76f78e31274276d17ad76a0a7",
+    "worker.jsonl.gz": "c447c4c842f680ecb7a89e9bc1e49f33a0bddb03658c0db9ace622f844ca44d5"
+  },
+  "clock": "Cross-process monotonic intervals from the original HTTP client and worker pipe observer.",
+  "httpRequests": 4896,
+  "timeoutPartial": 9,
+  "distinctTimeoutSlots": 6,
+  "timeoutsOverlappingAnotherHttpRequest": 9,
+  "timeoutsWithValidQueryVector": 8,
+  "timeoutsWithWorkerTimeout": 1,
+  "validReplyToHttpEndRangeMs": [
+    1338.098,
+    2125.365
+  ],
+  "completeRequestReplyToHttpEndMs": {
+    "count": 4887,
+    "median": 20.788,
+    "p95": 112.192,
+    "max": 1860.78
+  },
+  "interpretation": "The old HTTP and worker observers did not record which server-side check set timeout. Time before worker input includes all prior request handling. Time after worker reply includes all remaining processing and HTTP delivery.",
+  "cases": [
+    {
+      "phase": "cycle-3-parallel-two",
+      "slot": 50,
+      "lane": 0,
+      "queryHash": "b71119a579b065ddc7a8aa081a3d00c73290c709c45abf1c664b524482725b4f",
+      "workerRequestId": "1926",
+      "modelOutcome": "valid-query-vector",
+      "httpStartUtc": "2026-12-03T09:39:10.820Z",
+      "httpStartToWorkerInputMs": 1372.108,
+      "workerInputToReplyMs": 606.024,
+      "workerReplyToHttpEndMs": 1431.577,
+      "httpTotalMs": 3409.709,
+      "overlappingHttpRequests": 2,
+      "modelInputsBetweenReplyAndHttpEnd": []
+    },
+    {
+      "phase": "cycle-3-parallel-two",
+      "slot": 72,
+      "lane": 0,
+      "queryHash": "0ca130b327df61102d5274e57b3e53b56817ff116426d3c0e17a060dd53b259a",
+      "workerRequestId": "1952",
+      "modelOutcome": "valid-query-vector",
+      "httpStartUtc": "2026-12-03T09:39:32.813Z",
+      "httpStartToWorkerInputMs": 12.158,
+      "workerInputToReplyMs": 313.227,
+      "workerReplyToHttpEndMs": 2038.01,
+      "httpTotalMs": 2363.395,
+      "overlappingHttpRequests": 1,
+      "modelInputsBetweenReplyAndHttpEnd": [
+        {
+          "id": "1953",
+          "role": "query",
+          "matchesOverlappingRequest": true
+        }
+      ]
+    },
+    {
+      "phase": "cycle-3-parallel-two",
+      "slot": 78,
+      "lane": 0,
+      "queryHash": "92f7699de01903fffb5494129d0c2c6fb67ffaf2d5072ecb3a73dfd13784f8c7",
+      "workerRequestId": "1961",
+      "modelOutcome": "worker-timeout",
+      "httpStartUtc": "2026-12-03T09:39:38.810Z",
+      "httpStartToWorkerInputMs": 3341.565,
+      "workerInputToReplyMs": 1346.861,
+      "workerReplyToHttpEndMs": 187.197,
+      "httpTotalMs": 4875.623,
+      "overlappingHttpRequests": 1,
+      "modelInputsBetweenReplyAndHttpEnd": []
+    },
+    {
+      "phase": "cycle-3-parallel-two",
+      "slot": 78,
+      "lane": 1,
+      "queryHash": "63042be9a15d029ac757975be906c8b9d518ed1cc8f60d37e790ac443cceb2b0",
+      "workerRequestId": "1960",
+      "modelOutcome": "valid-query-vector",
+      "httpStartUtc": "2026-12-03T09:39:38.811Z",
+      "httpStartToWorkerInputMs": 1210.507,
+      "workerInputToReplyMs": 2126.553,
+      "workerReplyToHttpEndMs": 1507.835,
+      "httpTotalMs": 4844.896,
+      "overlappingHttpRequests": 1,
+      "modelInputsBetweenReplyAndHttpEnd": [
+        {
+          "id": "1961",
+          "role": "query",
+          "matchesOverlappingRequest": true
+        }
+      ]
+    },
+    {
+      "phase": "cycle-4-parallel-two",
+      "slot": 85,
+      "lane": 1,
+      "queryHash": "e5b6113f4b8297cb346f7aeb3759425c770c94db523bab8b0b9b0eebe470b440",
+      "workerRequestId": "2796",
+      "modelOutcome": "valid-query-vector",
+      "httpStartUtc": "2026-12-03T09:49:45.866Z",
+      "httpStartToWorkerInputMs": 215.34,
+      "workerInputToReplyMs": 1929.405,
+      "workerReplyToHttpEndMs": 1817.219,
+      "httpTotalMs": 3961.964,
+      "overlappingHttpRequests": 1,
+      "modelInputsBetweenReplyAndHttpEnd": [
+        {
+          "id": "2797",
+          "role": "query",
+          "matchesOverlappingRequest": true
+        }
+      ]
+    },
+    {
+      "phase": "cycle-4-parallel-two",
+      "slot": 85,
+      "lane": 0,
+      "queryHash": "3c062511a3a877374e5c4c3dc855dc319b2fc46528009699cd46d534256dc038",
+      "workerRequestId": "2797",
+      "modelOutcome": "valid-query-vector",
+      "httpStartUtc": "2026-12-03T09:49:45.867Z",
+      "httpStartToWorkerInputMs": 2146.689,
+      "workerInputToReplyMs": 926.485,
+      "workerReplyToHttpEndMs": 1338.098,
+      "httpTotalMs": 4411.271,
+      "overlappingHttpRequests": 2,
+      "modelInputsBetweenReplyAndHttpEnd": []
+    },
+    {
+      "phase": "cycle-4-parallel-four",
+      "slot": 112,
+      "lane": 3,
+      "queryHash": "70f1ebcec741bac747738030bf7a995003c273929ce7397b085dc106f130530c",
+      "workerRequestId": "3258",
+      "modelOutcome": "valid-query-vector",
+      "httpStartUtc": "2026-12-03T09:52:12.862Z",
+      "httpStartToWorkerInputMs": 17.853,
+      "workerInputToReplyMs": 456.2,
+      "workerReplyToHttpEndMs": 1573.262,
+      "httpTotalMs": 2047.314,
+      "overlappingHttpRequests": 3,
+      "modelInputsBetweenReplyAndHttpEnd": [
+        {
+          "id": "3259",
+          "role": "query",
+          "matchesOverlappingRequest": true
+        }
+      ]
+    },
+    {
+      "phase": "cycle-5-parallel-two",
+      "slot": 3,
+      "lane": 1,
+      "queryHash": "854f961c276e8e8fc42b890709e27586e7eeccaa483a077c1d2735ea15a78bad",
+      "workerRequestId": "3401",
+      "modelOutcome": "valid-query-vector",
+      "httpStartUtc": "2026-12-03T09:58:23.912Z",
+      "httpStartToWorkerInputMs": 104.622,
+      "workerInputToReplyMs": 1233.241,
+      "workerReplyToHttpEndMs": 1718.793,
+      "httpTotalMs": 3056.655,
+      "overlappingHttpRequests": 2,
+      "modelInputsBetweenReplyAndHttpEnd": []
+    },
+    {
+      "phase": "cycle-5-parallel-two",
+      "slot": 3,
+      "lane": 0,
+      "queryHash": "973cfa2ea44546a45697c56d96129ce089264bfcb35369eac9e49258f25721bb",
+      "workerRequestId": "3400",
+      "modelOutcome": "valid-query-vector",
+      "httpStartUtc": "2026-12-03T09:58:23.913Z",
+      "httpStartToWorkerInputMs": 19.568,
+      "workerInputToReplyMs": 81.244,
+      "workerReplyToHttpEndMs": 2125.365,
+      "httpTotalMs": 2226.176,
+      "overlappingHttpRequests": 1,
+      "modelInputsBetweenReplyAndHttpEnd": [
+        {
+          "id": "3401",
+          "role": "query",
+          "matchesOverlappingRequest": true
+        }
+      ]
+    }
+  ]
+}

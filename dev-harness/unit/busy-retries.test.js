@@ -1,0 +1,155 @@
+'use strict';
+// Short refusals are settled by the workbench itself: a file held for a moment, and a search across conversations that are being written.
+const test = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), path = require('node:path');
+const { functionBlock, constBlock } = require('../lib/source-slice');
+const source = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', name), 'utf8');
+function load(file, constants, name, context = {}) {
+  const text = source(file), parts = [...constants.map(key => constBlock(text, key)), functionBlock(text, name)];
+  for (const part of parts) assert.ok(part.length > 30, name + ' was found');
+  const clock = { now: 0, waits: [] };
+  const box = vm.createContext({ ...context, String, Object, Error, Promise, Date: { now: () => clock.now }, setTimeout: (run, ms) => { clock.now += ms; clock.waits.push(ms); queueMicrotask(run); } });
+  return { run: vm.runInContext(parts.join('\n') + '\n' + name, box), clock };
+}
+const busy = brief => Object.assign(new Error('busy'), { code: 'resource_busy', brief });
+
+test('a file that another call holds for a moment is asked for again, within a bound', async () => {
+  let calls = 0, until = 3;
+  const { run, clock } = load('06g-resource-leases.js', ['BRIEF_LEASE_WAIT_MS', 'BRIEF_LEASE_POLL_MS'], 'acquireBriefLease', { acquireResourceLease: async () => { if (++calls < until) throw busy(true); return 'token'; } });
+  assert.equal(await run('g', []), 'token'); assert.equal(calls, 3);
+  calls = 0; until = Infinity; clock.now = 0;
+  await assert.rejects(run('g', []), { code: 'resource_busy' });
+  assert.ok(clock.now >= 1200 && clock.now < 1400 && calls > 5);
+});
+
+test('a lease for a whole task and any other failure are reported at once', async () => {
+  for (const error of [busy(false), Object.assign(new Error('x'), { name: 'AbortError' })]) {
+    let calls = 0;
+    const { run } = load('06g-resource-leases.js', ['BRIEF_LEASE_WAIT_MS', 'BRIEF_LEASE_POLL_MS'], 'acquireBriefLease', { acquireResourceLease: async () => { calls++; throw error; } });
+    await assert.rejects(run('g', []), thrown => thrown === error); assert.equal(calls, 1);
+  }
+});
+
+const changed = (code = 'session_search.source_changed') => Object.assign(new Error(code), { code });
+// A library of made-up conversations: open() is one scope over the given ones, and refuses as told. step() runs before each scope.
+function library({ resting, active = [], waiting = [], refuse = () => null, supported = true, answer = null, step = () => {}, other = [], real = null }) {
+  const scopes = [], text = source('13as-session-fulltext-consumers.js'), turnSettlers = new Map([['me', {}]]); let scope = null;
+  const hooks = { restingThreads: async () => supported ? { resting: resting.filter(id => !active.includes(id)), active: [...active] } : null, newestThreads: async (ids, n) => ids.slice(0, n),
+    threadCounts: async id => !other.includes(id) && (resting.includes(id) || active.includes(id)),
+    search: async () => answer?.(scope) || { ok: true, results: scope.ids.filter(id => id.startsWith('hit')).map(id => ({ id, score: id.startsWith('hitexact') ? 31 : 1 })), coverage: { sessions: scope.ids.length, indexedSessions: scope.ids.filter(id => !waiting.includes(id)).length, pendingSessions: scope.ids.filter(id => waiting.includes(id)).length, complete: !scope.ids.some(id => waiting.includes(id)) } },
+    pendingThreads: () => waiting.filter(id => scope.ids.includes(id)), searchTotals: () => scope && scope.totals };
+  const box = vm.createContext({ SessionFullTextHooks: hooks, turnSettlers, logEvent() {}, setTimeout: run => queueMicrotask(run), Date });
+  vm.runInContext(text.split(/\r?\n/).find(row => row.startsWith('const SEARCH_GROUP')) + '\n' + functionBlock(text, 'searchSettledThreads') + '\n' + functionBlock(text, 'withSearchTotals'), box);
+  const open = async (limits, work) => { scopes.push(limits); scope = limits || { ids: [...resting, ...active] }; step(scopes.length); const code = refuse(limits, scopes.length); if (code) throw changed(code); return work(); };
+  const search = real || (async () => ({ ok: true, results: scope.ids.filter(id => /^(hit|new)/.test(id)), coverage: { pendingSessions: 0 } }));
+  return { scopes, turnSettlers, run: (options = {}) => box.searchSettledThreads(open, options.work ? () => options.work(() => box.withSearchTotals(search)) : () => box.withSearchTotals(search), 'q', { own: 'me', ...options }) };
+}
+const moving = limits => limits ? null : 'session_search.source_changed';
+
+test('a quiet library is searched once, as a whole', async () => {
+  const { run, scopes } = library({ resting: ['hit1', 'b'] });
+  assert.deepEqual([...(await run()).results], ['hit1']); assert.deepEqual(scopes, [null]);
+});
+
+test('while others write, small groups name the candidates and only those go through the real search', async () => {
+  const resting = Array.from({ length: 150 }, (_, n) => (n % 50 ? 'x' : 'hit') + n); resting.push('new1');
+  const { run, scopes } = library({ resting, active: ['me', 'busy1', 'busy2', 'steward'], other: ['steward'], waiting: ['new1', 'hit50'], refuse: moving });
+  const found = await run();
+  assert.deepEqual([...found.results].sort(), ['hit0', 'hit100', 'hit50', 'new1']);
+  assert.deepEqual(scopes.slice(1).map(limits => [limits.ids.length, limits.lexicalOnly === true]), [[64, true], [64, true], [23, true], [4, false]]);
+  assert.deepEqual([found.skippedActive, found.coverage.sessions, found.coverage.indexedSessions, found.coverage.pendingSessions, found.coverage.complete, found.partial], [2, 151, 151, 0, false, true]);
+  assert.match(found.skippedNote, /2 条聊天正在运行/);
+});
+
+test('a group that changes is asked again on its own; one that never rests is counted, not waited for', async () => {
+  const resting = Array.from({ length: 128 }, (_, n) => 'hit' + n); let first = 0;
+  const once = library({ resting, refuse: limits => !limits || limits.lexicalOnly && limits.ids[0] === 'hit0' && !first++ ? 'session_fulltext_source.busy' : null });
+  assert.equal((await once.run()).skippedActive, undefined); assert.equal(once.scopes.length, 5);
+  const never = library({ resting, refuse: limits => !limits || limits.ids[0] === 'hit0' ? 'session_search.index_changed' : null });
+  assert.equal((await never.run()).skippedActive, 64);
+});
+
+test('a group that ran out of time, or whose index moved, is not taken for one without hits', async () => {
+  const soft = reason => ({ ok: true, results: [], partial: true, reason, coverage: {} });
+  const slow = await library({ resting: ['hit1', 'b'], refuse: moving, answer: () => soft('deadline') }).run();
+  assert.deepEqual([slow.results.length, slow.skippedActive, slow.coverage.complete, slow.partial], [0, 2, false, true]);
+  let asked = 0; const moved = await library({ resting: ['hit1'], refuse: moving, answer: () => asked++ ? null : soft('index_changed') }).run();
+  assert.deepEqual([[...moved.results], moved.coverage.complete], [['hit1'], true]);
+  const last = await library({ resting: ['hit1'], refuse: moving, real: async () => ({ ...soft('deadline'), indexed: null, coverage: { phase: 'timeout', pendingSessions: null, complete: false } }) }).run();
+  assert.deepEqual([last.reason, last.indexed, last.coverage.pendingSessions, last.coverage.complete, last.partial], ['deadline', null, null, false, true]);
+});
+
+test('a conversation that writes for a moment while its group is chosen is counted, and one that is deleted is dropped', async () => {
+  const active = [], brief = library({ resting: ['a', 'hit1'], active, refuse: moving, step: n => { if (n === 1) active.push('hit1'); if (n === 2) active.pop(); } });
+  const found = await brief.run(); assert.deepEqual([found.results.length, found.skippedActive, found.coverage.complete], [0, 1, false]);
+  const resting = ['a', 'hit1', 'hit2'], gone = library({ resting, refuse: limits => !limits ? 'session_search.source_changed' : !limits.lexicalOnly && resting.includes('hit1') ? (resting.splice(1, 1), 'session_fulltext_source.deleted') : null });
+  const rest = await gone.run(); assert.deepEqual([[...rest.results], rest.skippedActive], [['hit2'], undefined]);
+});
+
+test('more hits than are looked at: the exact ones come first and the answer says that some were left', async () => {
+  const resting = Array.from({ length: 90 }, (_, n) => 'hit' + n); resting.push('hitexact');
+  const found = await library({ resting, refuse: moving }).run();
+  assert.ok(found.results.includes('hitexact')); assert.equal(found.results.length, 50);
+  assert.deepEqual([found.coverage.complete, found.partial, /更具体/.test(found.omittedNote)], [false, true, true]);
+});
+
+test('the second way does not claim to have found every match by meaning', async () => {
+  const real = async () => ({ ok: true, results: [], coverage: { pendingSessions: 0 }, semantic: { status: 'ready', coverage: 'complete' } });
+  const found = await library({ resting: ['hit1'], refuse: moving, real }).run();
+  assert.deepEqual([found.semantic.coverage, found.partial], ['partial', true]);
+});
+
+test('an answer that was already sent is not followed by a second one', async () => {
+  for (const supported of [true, false]) {
+    let sent = 0, first = 0;
+    const { run } = library({ supported, resting: ['hit1'], refuse: limits => supported ? moving(limits) : first++ ? null : 'session_search.source_changed' });
+    assert.equal(await run({ work: async search => { await search(); sent++; } }), undefined); assert.equal(sent, 1);
+  }
+});
+
+test('a search that cannot finish says so instead of reporting nothing found', async () => {
+  for (const supported of [true, false]) {
+    const { run } = library({ supported, resting: ['hit1'], refuse: limits => limits?.lexicalOnly ? null : 'session_search.source_changed' });
+    const gaveUp = await run(); assert.deepEqual([gaveUp.ok, gaveUp.retryable, gaveUp.code], [false, true, 'threads_search.busy']);
+  }
+});
+
+test('a search that lost its permission or was stopped does not start over', async () => {
+  for (const [code, signal] of [['session_search.destination_changed'], ['session_search.tool_denied'], ['session_search.source_changed', { aborted: true }]]) {
+    const { run, scopes } = library({ resting: ['hit1'], refuse: () => code });
+    await assert.rejects(run({ signal }), { code }); assert.equal(scopes.length, 1);
+  }
+  const ended = library({ resting: ['hit1'], refuse: moving, step: n => { if (n === 2) ended.turnSettlers.set('me', {}); } });
+  await assert.rejects(ended.run(), { code: 'session_search.destination_changed' }); assert.equal(ended.scopes.length, 2);
+});
+
+test('the two-step search on a real index: the moving conversation is left out, counted, and not purged', async t => {
+  const { fixture } = require('../lib/fulltext-consumer-fixture.js');
+  const f = await fixture(); t.after(() => f.close());
+  for (const id of ['Quiet', 'Writing', 'Destination', 'Other']) await f.put(id, [{ role: 'user', id: 'm1', turnSeq: 1, content: (id === 'Other' ? 'unrelated' : 'zebra quokka needle text ') + id }], { head: { title: id + ' thread', cwd: f.directory, kind: 'mission', updatedAt: '2026-10-24T08:00:00.000Z' } });
+  const entry = f.installEntrypoints(), hooks = f.context.SessionFullTextHooks;
+  const found = async () => { const value = await entry.threadHistorySearch({ q: 'zebra quokka' }, f.ctx); return JSON.parse(JSON.stringify([(value.results || []).map(row => row.sessionId).sort(), value.skippedActive ?? null, value.ok])); };
+  assert.deepEqual(await found(), [['Quiet', 'Writing'], null, true], 'the asking conversation is not its own hit');
+  entry.withRestarts(); f.context.turnSettlers.set('Writing', {});
+  const metadata = hooks.metadata; let whole = 0;
+  hooks.metadata = async (...args) => { if (!hooks.searchTotals()) { whole++; throw changed(); } return metadata(...args); };
+  assert.deepEqual(await found(), [['Quiet'], 1, true]); assert.equal(whole, 1);
+  f.context.turnSettlers.delete('Writing'); hooks.metadata = metadata;
+  assert.deepEqual(await found(), [['Quiet', 'Writing'], null, true], 'nothing was purged from the index');
+});
+
+test('a turn learns how many other chats work in its folder at that moment', () => {
+  const turnSettlers = new Map([['a', { folder: 'x' }], ['b', {}], ['c', { folder: 'y' }]]), activeChildren = new Map([['b', { session: { cwd: 'X' } }]]), owner = {};
+  turnSettlers.set('me', owner);
+  const box = vm.createContext({ turnSettlers, activeChildren, samePathKey: value => String(value).toLowerCase() });
+  const count = vm.runInContext(functionBlock(source('04-permission-runtime.js'), 'otherTurnsInFolder') + '\notherTurnsInFolder', box);
+  assert.equal(count('me', 'X', owner), 2); assert.equal(owner.folder, 'x');
+  assert.equal(count('me', 'Z', owner), 0); assert.equal(count('c', 'Z', null), 1);
+});
+
+test('with the index off the numbers of the whole library are not called complete', async () => {
+  const off = { ok: true, results: [], degraded: 'index_disabled' };
+  const found = await library({ resting: ['a', 'b'], refuse: moving, real: async () => off }).run();
+  assert.equal(found.coverage, undefined); assert.equal(found.degraded, 'index_disabled');
+  const ui = await library({ resting: ['a', 'b'], refuse: moving, real: async () => ({ ok: true, results: [], scope: { messageText: false }, coverage: { sessions: 1, complete: true } }) }).run();
+  assert.deepEqual([ui.coverage.sessions, ui.coverage.complete], [2, false]);
+});

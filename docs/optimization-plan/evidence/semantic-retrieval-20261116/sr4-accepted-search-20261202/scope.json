@@ -1,0 +1,23 @@
+{
+  "commit": "18013ed9188d7a03543ca2a021dba2e6716f8de9",
+  "argv": [
+    "node",
+    "--test",
+    "--test-concurrency=1",
+    "--test-reporter=tap",
+    "dev-harness/unit/observation-index-scope.test.js",
+    "dev-harness/unit/observation-owner-proof.test.js"
+  ],
+  "env": {
+    "RUYI_DISABLE_SEMANTIC": "1"
+  },
+  "start": "2026-12-02T10:17:18.331825+00:00",
+  "end": "2026-12-02T10:17:21.611031+00:00",
+  "log": "scope.log",
+  "logSha256": "dd2be80349b66404d96903d3146bb918a0b184128d622d7486cea57686290cd8",
+  "sourceHashes": {
+    "dev-harness/unit/observation-index-scope.test.js": "487cf948ec849c57c47f2580d280a5bfbeae5fce73c3729c5087df32271f55ca",
+    "dev-harness/unit/observation-owner-proof.test.js": "af36fb80ee8bdff7ebe9d55cfde7d3ab8a2da4f681ba51c8ed21186808728770"
+  },
+  "exitCode": 0
+}

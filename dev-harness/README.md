@@ -1,5 +1,11 @@
 # dev-harness —— 如意 Ruyi 后端契约验证脚手架
 
+运行 `node dev-harness/native-recordings.e2e.js` 可通过本机模拟端点检查原生音视频附件、主对话和子代理的 `file_read`、按模型开关、拒收降级、隐私切换与临时文件清理。抽帧用合成返回值，解码器测试另见 `unit/media-video-sampling.test.js` 与 `protected-document-video.e2e.js`。
+
+历史一次性迁移和临时复现见 [归档清册](archive/README.md)；这些文件不是当前测试或维护入口。
+
+3.1 新增隐私边界的可行性实验统一放在 [privacy-m1](privacy-m1/README.md)：外发清册、Windows CLI 隔离和本地媒体。它们有独立依赖与证据，不将缺组件或尚未打通的 CLI 闭环计入普通离线回归通过数。
+
 本目录维护工作台(`ruyi-workbench`)与桌面控制(`ai-computer-control`)的**离线 e2e** 与假件(fake)。
 纯 Node、零 npm;路径已改为 `__dirname` 相对解析(dev-harness 与两子项目同级),**无需手改 WB 路径**。
 
@@ -17,15 +23,28 @@ node dev-harness\run-all.js --fast --parallel 4
 node dev-harness\run-all.js --parallel 4
 ```
 
+`media-image-http-lifecycle.e2e.js` 默认验证真实 HTTP 入口取消和缺组件拒绝；`--full-components` 使用显式 `RUYI_MEDIA_LIFECYCLE_ROOT` 资格目录、`RUYI_MEDIA_RUNTIME_ROOT`、`RUYI_MEDIA_SOURCES_ROOT` 和 `RUYI_MEDIA_OCR_LANGUAGE` 验证真实媒体组件。它按票据原始到期时间等待，随后持续四次准备，每次立即核验预览 200 和 PNG 摘要；较早票据可以在后续处理期间自然到期，此时仅接受已到原期限的 `privacy.image_expired`。该门不要求四张票同时有效，不修改产品的 60 秒期限，也不模拟原生处理超时。
+
+远程待决的密封浏览器组合可在 Windows 串行运行 `node dev-harness/external-bots-human-decisions.e2e.js --sealed-browser`，用 `RUYI_C2_EVIDENCE_DIR` 指定全新或空的绝对证据目录。该 opt-in 使用真实 CurrentUser DPAPI、活动加密代与 Edge/Chrome，覆盖飞书签名提问作答、飞书任务池批准及 QQ 本机拒绝后旧 Allow 的三种重放；提问完成后还会等待原服务退出并冷启同一目录，核验浏览器成功刷新后已回答问题不再进入待决、没有该问题的可执行控件，并从实际 HTTP 历史复核原终态及回答。重复回调不得新增执行或发送。平台令牌、回调、模型和外发均为隔离本地合成件，不操作真实账号；缺 DPAPI、浏览器或读取凭证会失败。密文原始字节与生产 reader 的逻辑事实分别核验，观察接口只读，不参与业务写入。默认五种待决九个动作及原 `--stale-browser-offer` 明文门保持，群聊成员版本权限仍不在本件验收范围。
+
+未认领旧 offer 的加密冷启拒绝另用 `node dev-harness/external-bots-human-decisions.e2e.js --sealed-unclaimed-offer` 单独运行，同样使用全新证据目录。它先从真实原 permission consumer 发布完整已发送的 QQ Allow offer，确认仍为 `offered`、没有 claim 或执行阶段，再等待原服务退出并冷启同一活动加密代。启动正常产生的 `cancelled_restart` 与版本变化单独留证；之后旧代码的首次提交、同消息换事件和新消息复用都须在原期限内同步拒绝，回调前后均记录实际时间并核对原 `expiresAt`，不续期或注入时钟，且不得新增 inbox、claim、模型、发送、文件效应或改写冷启后的密文。真实浏览器还须成功刷新并排除已结算待决。本件证明真实重启后未认领代码不能授权；重启也取消了原 live consumer，因此不单独归因于 boot 绑定检查，也不替代已认领动作的冷启幂等门。
+
+线程接力和定时 Playbook 的加密浏览器组合分别用 `node dev-harness/thread-relay.browser.e2e.js --sealed`、`node dev-harness/scheduled-playbooks.browser.e2e.js --sealed` 串行运行。它们保留默认真实 UI、双语及原有业务断言，另以真实 Windows owner 和 CurrentUser DPAPI 建立活动加密代；原服务退出后，用全新只读生产进程核对完整任务、Playbook 和运行收据，要求密文无业务明文、没有稳定根回退，也不新增模型或文件效应。成功和失败的进程事实均留在输出的资格目录；测试收尾不追认先前的清理未知。
+
 ### 实际发布包验收（Windows，按需）
 
 先用 `ruyi-workbench/tools/package-offline.ps1` 分别生成真正包含 EXE 的 Slim 和 Full，保留打包退出码、日志、ZIP 及其同名 stage。Full 需要已验证的 ACC 离线载荷。不要用 `-SkipExeBuild` 的源码运行包代替 EXE 验收。
 
 ```powershell
-node dev-harness/release-package-acceptance.js --slim <Slim.zip> --full <Full.zip> --baseline-ref v3.0.1 --output <新的短路径目录>
+node dev-harness/release-package-acceptance.js --slim <Slim.zip> --full <Full.zip> --output <新的短路径目录>
+# 换升级基线：--baseline-tag v3.0.3；再加 --baseline-zip <该版本实际发布的 ZIP> 则用真实下载件产旧数据
 ```
 
-脚本验证实际 ZIP 及当前源码字节、随包 Node 和 EXE 的四份全新数据目录、候选特有的隐私保护行为、丢失配置后的两种冷恢复、旧版数据副本升级/重启/续写/备份回退、每包 19 项核心旅程，以及 Full 安装版 Python 的完整性、重复安装、WinSDK OCR 和两个真实 MCP stdio 入口。旧数据由固定 `v3.0.1` 标签源码和随包 Node 生成，不冒充下载的旧发行二进制。`validation.json` 逐项记录结果和来源 SHA-256；失败保留现场，已有输出目录会拒绝复用。测试采用离线 Fake provider，原用户配置及工具箱目录被隔离。桌面窗口的实际启动/操作/关闭仍须另行观察，并核对 GUI 与后台的进程归属。
+只对可信发行包使用 `--baseline-zip`。先按发行方公布的校验值核对下载文件的 SHA-256。验收脚本会运行包内的 Node，核对标签版本和 `server.js` 无法验证可执行文件的来源。
+
+脚本验证实际 ZIP 及当前源码字节、随包 Node 和 EXE 的四份全新数据目录、候选特有的隐私保护行为、丢失配置后的两种冷恢复、旧版数据副本升级/重启/续写/备份回退、每包 19 项核心旅程，以及 Full 安装版 Python 的完整性、重复安装、WinSDK OCR 和两个真实 MCP stdio 入口。旧数据默认由 `v3.0.1` 标签源码和随包 Node 生成，不冒充下载的旧发行二进制；`--baseline-tag <tag>` 换基线（该标签树内 `ruyi-workbench/package.json` 的版本须与标签一致，未知或重复参数直接拒绝），`--baseline-zip` 改用该标签实际发布的 ZIP（其 `package.json` 版本与 `app/server.js` 字节须与标签一致，优先用包内 Node）。旧写法 `--baseline-ref v3.0.1` 仍可用，但须与基线标签指向同一提交。`validation.json` 逐项记录结果和来源 SHA-256；失败保留现场，已有输出目录会拒绝复用。测试采用离线 Fake provider，原用户配置及工具箱目录被隔离。桌面窗口的实际启动/操作/关闭仍须另行观察，并核对 GUI 与后台的进程归属。
+
+包内 EXE 的工作数据加密及默认媒体路径另用 `node dev-harness/lib/offline-package-qualification.cjs --stage <绝对目录> --zip <绝对ZIP路径> --output <全新或空的绝对目录> --expected-server-sha <server.js的SHA256>`。它逐项解压读取 ZIP 至 CRC 校验结束，并与完整 stage 双向核对字节；随后在两个全新目录直接启动 `Ruyi.exe`，核验真实模型／原生文件工具回环。加密分支使用真实 CurrentUser DPAPI、独立生产冷读取和密封盘面检查。Full-local 加 `--full-media`，通过 EXE 默认组件与来源路径准备、预览并发送同一受保护 PNG；不会用环境变量重定向到开发组件。归档核验使用宿主 Python 标准库（默认 `py.exe -3`，可用 `--python <绝对exe>`），并非应用运行依赖。该手动入口不进入默认回归，也不替代上面的升级／安装门、桌面 GUI 验收或公开分发来源审核；Full-local 仍仅为本机开发资格包。
 
 隐私规则另有按需真实输入框验证：`node dev-harness/privacy-31/browser-input-validation.js --output=ruyi-workbench/dist/privacy-validation`。它在独立 home 启动真实浏览器，通过聊天与管家输入框填写、点击发送 45 条目录及对抗语料，检查四档位／技术开关、公开负例、未保存草稿和工具代号读写闭环；另用三代自然段验证整段输入、实际文件返回及代号回填，最新一代含 27 个敏感正例、25 个公开或已打码负例，并审计递归 JSON 解码后的完整模型请求。使用本地假模型，不连接用户实例或真实模型。标题截断与策略切换另由 `unit/privacy-thread-brief-boundary.test.js` 验证；用户显示与 HTTP／历史隔离由 `unit/privacy-display.test.js` 和 `unit/privacy-display-http.test.js` 验证。真实端点矩阵为 `privacy-31/live-matrix.js --live --report=<path>`，含 28 个场景（包括第二／三轮六场景正反例、管家自然语言规则管理和类型异常历史续跑），须显式启用并使用合成材料。
 
@@ -90,7 +109,7 @@ LANG=zh_CN.UTF-8 RUYI_E2E_BROWSER=/tmp/chromium-ruyi node dev-harness/run-all.js
 | `FAKE_PLAN_TEXT` | (v0.9-S5)覆盖 `FAKE_PLAN_FIRST` 的计划正文(默认 `PLAN:\n1. 读取文件\n2. 修改配置`)。 |
 | `FAKE_SUBAGENT_SCRIPT` | (v0.9-S6)子代理 `spawn_agent` 测试地基。JSON `{parent:[…],sub:[…],subText?,parentText?}`——按请求 `system` 是否含子代理身份标记「子任务执行体」(`runSubAgent` 前置)**分流**:命中→走 `sub` 剧本(被交办的子回合,可含 `file_write` 等)、否则→ `parent` 剧本(顶层回合,可含 `spawn_agent` tool_call)。每份剧本按请求 role:'tool' 数步进(仿 `FAKE_TOOL_SEQUENCE`):步为 `{name,args}`(吐**一个** tool_call)或 `{text}`(吐最终文本收尾);耗尽 → 吐 `subText`/`parentText`(默认定长句)。子回合工具消息在子的**独立** history,故父的 role:'tool' 计数只反映父的 spawn_agent 结果,互不干扰。优先级高于 tool/echo 分支。 |
 | `FAKE_SUBAGENT_PARALLEL` | (v0.9-S6)JSON 数组 `[{name,args}]`(通常 N 个 `spawn_agent`)。**父的首个请求**(history 无 role:'tool'、非子请求)在**一条** assistant 消息里吐全部 N 个 tool_call(单批次扇出上限测试);父的后续请求落 `parent` 剧本收尾。子请求永不走此分支。 |
-| `FAKE_SEQUENCE_PRIORITY` | (v0.9-S7)`=1`:令**未耗尽**的 `FAKE_TOOL_SEQUENCE` 优先于 image-echo 分支。默认 image-echo 一见 history 里有 image part 就回显 `SEEN_IMAGE:` 停手;保图≤2 测试需在图片累积后仍连开截图,故此标志让序列跑完再让 image-echo 恢复(耗尽后最终答仍回显最后一张图,证图到达)。仅在同时设 `FAKE_TOOL_SEQUENCE` 时有意义。 |
+| `FAKE_SEQUENCE_PRIORITY` | (v0.9-S7)`=1`:令**未耗尽**的 `FAKE_TOOL_SEQUENCE` 优先于 image-echo 分支。默认 image-echo 一见 history 里有 image part 就回显 `SEEN_IMAGE:` 停手;历史图片测试需在图片累积后仍连开截图,故此标志让序列跑完再让 image-echo 恢复(耗尽后最终答仍回显最后一张图,证图到达)。仅在同时设 `FAKE_TOOL_SEQUENCE` 时有意义。 |
 
 ### fake-mcp.js —— 假 stdio JSON-RPC MCP server(MCP 2024-11-05)
 
@@ -163,7 +182,7 @@ LANG=zh_CN.UTF-8 RUYI_E2E_BROWSER=/tmp/chromium-ruyi node dev-harness/run-all.js
 | **9005-9006** | **artifacts(v0.9-S4)**(9005 = fake-openai[FAKE_TOOL_SEQUENCE file_write ×3];9006 = WB;turn_summary.artifacts 分类 + GET session 累计 + /api/file/preview 文本/图片/html/binary + 路径穿越 403 + >1MB 截断) |
 | **9007-9008** | **plan-mode(v0.9-S5)**(9007 = fake-openai[FAKE_PLAN_FIRST + FAKE_TOOL_SEQUENCE file_write];9008 = WB;plan 事件→approve 放行执行/reject 收尾 plan_rejected + 无 token 403 + 未知 planId 幂等 + FAKE_PLAN_FIRST 关时非读工具仍硬拦截;fake 按场景在同段串行重启复用) |
 | **9009-9010** | **subagent(v0.9-S6)**(9009 = fake-openai[FAKE_SUBAGENT_SCRIPT / FAKE_SUBAGENT_PARALLEL];9010 = WB;基本派生 file_write + subagent start/end 事件对 + 子 tool_use/result 带 subagentId + journal 同父 turnSeq + 父收子结论 · 禁嵌套拒绝 · 单批次扇出上限[第 3 个拒] · read tier 子回合写不成 · subagentMaxPerTurn:0 工具不注册 + 直调 /api/tools 拒) |
-| **9011-9012** | **vision-loop(v0.9-S7)**(9011 = fake-openai[FAKE_VISION + FAKE_TOOL_SEQUENCE(fake__screenshot_full) + FAKE_SEQUENCE_PRIORITY];9012 = WB;fake-mcp 桥入令 screenshot_full 可用 + desktopMcp.present=true。(a) vision 路径图片附件走 parts + SEEN_IMAGE 回显 + 视觉规程;(b) 工具截图入回路:tool 图字段剥离占位 + 批后 user 图片消息 + tool_image 事件 + 连续性;(c) 保图≤2 淘汰最老;(d) 无 vision 路径 user content 是字符串 + 文本规程 + 工具图字段保留不转图;(e) 全程配对+连续性。WB 起一次、fake 按场景在同段串行重启复用) |
+| **9011-9012** | **vision-loop(v0.9-S7)**(9011 = fake-openai[FAKE_VISION + FAKE_TOOL_SEQUENCE(fake__screenshot_full) + FAKE_SEQUENCE_PRIORITY];9012 = WB;fake-mcp 桥入令 screenshot_full 可用 + desktopMcp.present=true。(a) vision 路径图片附件走 parts + SEEN_IMAGE 回显 + 视觉规程;(b) 工具截图入回路:tool 图字段剥离占位 + 批后 user 图片消息 + tool_image 事件 + 连续性;(c) 保留连续截图并检查追问中的图片前缀;(d) 无 vision 路径 user content 是字符串 + 文本规程 + 工具图字段保留不转图;(e) 全程配对+连续性。WB 起一次、fake 按场景在同段串行重启复用) |
 | **9013-9014** | **audit(v0.9-S8)**(9013 = fake-openai;9014 = WB;跑一 turn → GET /api/audit 断言含 workbench turn_start/end + ts 降序 + summary 人话化 + 无 token 403 + source=workbench 过滤 + desktop unavailable degraded + redact 脱敏[注入 sk- 秘钥断言明文不入响应]+ limit=9999 钳≤500。config `desktopMcp.enabled:false` 令桌面源确定性 unavailable) |
 | **9015-9017** | **websearch(v0.9-S9)**(9015 = fake-openai[FAKE_TOOL_SEQUENCE web_search];9016 = WB;9017 = 本地 fake searxng JSON 端点[后端 baseUrl 可信不过 SSRF]。**纯函数直测**:ssrfCheck 逐条拒内网/回环/元数据/协议 + 放行公网、extractMainText 剥 script/style/head·段落换行·实体解、缓存往返 + SSRF 拒不落缓存 + 离线回落 fromCache、webSearch searxng 分流、maskSecrets/unmaskSecrets 覆盖 providers+searchBackend。**live**:type none → web_search 被过滤 + system「当前不可用」;searxng 配好 → web_search/web_fetch 出现 + D6 指令句渲染 + 真调 web_search 结果回流;apiKey `bing-secret-key-123456` → status/config 掩为 `••••3456` + 掩码回存不丢真 key) |
 | **9018-9019** | **ssrf-hardening(v0.9 收官修复批)**(**保留登记但实际不用**:每条断言都是纯函数调用[`embeddedIpv4FromV6`/`ssrfCheck`/`isPrivateIpv4`],不开任何 socket) |

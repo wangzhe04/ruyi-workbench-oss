@@ -9,6 +9,8 @@
                > .app-shell           工作台视角：中栏 .chat-pane ｜ 右栏 .tool-pane
                > #stewardShell        管家视角：中栏 .steward-stage ｜ 右栏 .steward-side
    两个视角容器的列宽【逐字相同】（都读 var(--right-w)），所以切视角时三栏栅格一动不动（§2.9）。 */
+html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior: none; }
+#messages, #stewardFeed { overscroll-behavior-y: contain; }
 .app-frame {
   position: relative;
   z-index: 1; /* 第50波:抬到 body::before 噪点层(z:0)之上 */

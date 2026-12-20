@@ -1,0 +1,18 @@
+Ruyi Workbench EmbeddingGemma 2 runtime for Windows x64
+
+Ruyi uses the CPU execution provider from Microsoft ONNX Runtime.
+onnxruntime-node and onnxruntime-common 1.30.0 use the MIT license.
+The Hugging Face tokenizer package @huggingface/tokenizers 0.2.0
+uses the Apache License 2.0. Package versions, sources and integrity
+digests are recorded in resources/gemma2/runtime/package-lock.json.
+resources/gemma2/portable-lock.json records the model assets, the runtime
+inventory and the SHA-256 digests of the accompanying notices.
+
+This directory includes the ONNX Runtime LICENSE and ThirdPartyNotices.
+The tokenizer license is in
+resources/gemma2/runtime/node_modules/@huggingface/tokenizers/LICENSE.
+Model notices are in resources/gemma2/model/licenses.
+
+Ruyi omits DirectML.dll, dxcompiler.dll and dxil.dll from the runtime.
+ONNX Runtime requires the Microsoft Visual C++ v14 x64 runtime on the
+Windows host. Provision that prerequisite separately before offline use.

@@ -227,7 +227,8 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 
   /* ① 导出面 */
   for (const name of ['ONBOARDING_VERSION', 'ONBOARDING_STEP_IDS', 'ONBOARDING_SAFETY_MODES', 'ONBOARDING_PLAYBOOK_IDS',
-    'shouldShowOnboarding', 'onboardingStepsFor', 'validateApiKeyShape', 'validateBaseUrlShape', 'createOnboardingWizardDomain']) {
+    'shouldShowOnboarding', 'onboardingStepsFor', 'validateApiKeyShape', 'validateBaseUrlShape', 'createOnboardingWizardDomain',
+    'stewardModelCandidates']) {
     ok(mod[name] !== undefined, `A1 导出 ${name}`);
   }
   ok(mod.ONBOARDING_VERSION === 1, 'A2 ONBOARDING_VERSION === 1');
@@ -312,7 +313,9 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   const presets = [{ id: 'fakeco', label: 'FakeCo', baseUrl: 'http://127.0.0.1:9/v1', defaultModel: 'fake-model', reasoning: true, models: [{ id: 'fake-model', label: 'Fake Model' }] }];
   function makeHost(overrides = {}) {
     const calls = [];
-    const state = { config: { locale: 'zh-CN', permissionMode: 'default', providers: [] }, sessions: [], status: { providerPresets: presets }, playbooks: [] };
+    const pickCalls = [];
+    const state = { config: { locale: 'zh-CN', permissionMode: 'default', providers: [], ...(overrides.config || {}) }, sessions: [],
+      status: { providerPresets: presets, ...(overrides.status || {}) }, playbooks: [] };
     const api = async (url, init) => {
       const body = init && init.body ? JSON.parse(init.body) : null;
       calls.push({ url, body });
@@ -327,6 +330,7 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
         return { ok: true, config: state.config };
       }
       if (url === '/api/provider/test') return overrides.testResult || { ok: true, models: [{ id: 'fake-model' }, { id: 'fake-reasoner' }] };
+      if (url === '/api/workspace/dedicated') return { ok: true, path: 'C:/Users/u/Documents/如意工作区' };
       return { ok: true };
     };
     const domain = mod.createOnboardingWizardDomain({
@@ -342,14 +346,17 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
         model: preset.defaultModel || '', models: (preset.models || []).map(m => ({ id: m.id, label: m.label || m.id })),
         reasoning: !!preset.reasoning, systemPrompt: '', temperature: '',
       }),
-      pickWorkspace: async () => { state.config.defaultWorkspace = 'C:/chosen'; },
+      // 走查 P1：两个工作区写口都记下向导带过来的 opts（replaceHomeDefault）；overrides.workspaceResult 模拟宿主回的
+      // { ok, removedHome }（宿主真的拿掉了首跑默认那一行时）。
+      pickWorkspace: async opts => { pickCalls.push({ via: 'pick', opts: opts || null }); state.config.defaultWorkspace = 'C:/chosen'; return overrides.workspaceResult || { ok: true, path: 'C:/chosen' }; },
+      setWorkspacePath: async (dir, opts) => { pickCalls.push({ via: 'path', dir, opts: opts || null }); state.config.defaultWorkspace = dir; return overrides.workspaceResult || { ok: true, path: dir }; },
       openSettings: () => {},
       openPlaybook: () => {},
       // 118a-fix: 完成页手册入口注入的是应用内阅读器,不再有剪贴板/路径出口。
       openHelpViewer: options => { helpOpens.push(options || {}); },
       doc: fakeDoc,
     });
-    return { domain, state, calls };
+    return { domain, state, calls, pickCalls };
   }
 
   // 骨架 + a11y
@@ -385,9 +392,16 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   // 121-K7：密钥步之后先是「管家用哪个模型」（两张卡 + 一个模型名框），再是文件夹。
   const stewardCards = findAll(backdrop, 'onboard-wiz-card');
   const findById = (node, id) => { let hit = null; const visit = n => { for (const c of n.children) { if (c.id === id) hit = c; visit(c); } }; visit(node); return hit; };
+  // 走查 P2：选着「跟随对话主模型」（默认）时没有模型名框 —— 修前两张卡下面常驻一个可编辑的框。
+  ok(findOne(backdrop, 'onboard-wiz-steward') !== null && stewardCards.length === 2 && stewardCards[0].getAttribute('aria-checked') === 'true'
+    && findById(backdrop, 'onboardStewardModel') === null,
+    'D11b 第 4 步是「管家用哪个模型」（跟随主端点 / 另挑一个 两张卡）；默认「跟随」，此时不露模型名框');
+  stewardCards[1].onclick();
+  await flush();
   const stewardInput = findById(backdrop, 'onboardStewardModel');
-  ok(findOne(backdrop, 'onboard-wiz-steward') !== null && stewardCards.length === 2 && Boolean(stewardInput),
-    'D11b 第 4 步是「管家用哪个模型」（跟随主端点 / 另挑一个 两张卡 + 一个模型名框）');
+  ok(Boolean(stewardInput) && findAll(backdrop, 'onboard-wiz-card')[1].getAttribute('aria-checked') === 'true'
+    && stewardInput.getAttribute('list') === null && stewardInput.placeholder === 'onboarding.wizard.steward.modelPlaceholder',
+    'D11b-ter 点「另挑一个」才露出模型名框；这台还没有任何已知模型（密钥步跳过了）时只留手填，不挂空候选清单');
   // 123-P1 ③（38 号文；用户 2026-09-14 真机 bug 的上游）：那台机器配的是 deepseek-v4-flash 这个
   // 快档，模型七轮都只回一个 say 键、一个工具都不调，却把动作说成已办。系统侧只兜得住「说清楚」，
   // 兜不出一个能用的管家 —— 真正的修法是别在这一步挑一个守不住输出契约的模型。所以这句提示挂在
@@ -402,14 +416,17 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     `D11c 填模型名即落 config.stewardModel（与设置·管家页同一个字段；实测 ${host1.state.config.stewardModel}）`);
   await findAll(backdrop, 'onboard-wiz-card')[0].onclick();
   await flush();
-  ok(host1.state.config.stewardModel === '',
-    `D11d 「跟随主端点」写空串（实测 ${JSON.stringify(host1.state.config.stewardModel)}）`);
+  ok(host1.state.config.stewardModel === '' && findById(backdrop, 'onboardStewardModel') === null,
+    `D11d 「跟随主端点」写空串，模型名框随之收起（实测 ${JSON.stringify(host1.state.config.stewardModel)}）`);
   findOne(backdrop, 'onboard-wiz-next').onclick();
   await flush();
   ok(findOne(backdrop, 'onboard-wiz-drop') !== null, 'D12 第 5 步是工作文件夹拖放/选择区');
   await findOne(backdrop, 'onboard-wiz-pick').onclick();
   await flush();
   ok(host1.state.config.defaultWorkspace === 'C:/chosen', 'D13 「选择文件夹」走注入的原生选择器');
+  ok(host1.pickCalls.length === 1 && host1.pickCalls[0].opts && host1.pickCalls[0].opts.alsoDefault === true && host1.pickCalls[0].opts.replaceHomeDefault === true,
+    `D13b 选择器那条路带 replaceHomeDefault（宿主据此拿掉首跑默认的「整个用户目录」那一行；实测 ${JSON.stringify(host1.pickCalls)}）`);
+  ok(findOne(backdrop, 'onboard-wiz-status').textContent === '', 'D13c 宿主没拿掉任何一行时不说「已拿掉」');
   findOne(backdrop, 'onboard-wiz-next').onclick();
   await flush();
   const safetyCards = findAll(backdrop, 'onboard-wiz-card');
@@ -565,6 +582,13 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   await flush();
   ok(findOne(deep, 'onboard-wiz-safety') !== null && findAll(deep, 'onboard-wiz-card').length === 4,
     'D6b openOnboardingWizard({startStep}) 直接打开指定步骤');
+  // 3.1 走查(P1 披露):安全步就地说一句「没人看着的智能自动线程,管家可以按规则替你批停问的动作」与在哪儿关。
+  {
+    const note = findOne(deep, 'onboard-wiz-safety-delegation');
+    ok(note !== null && note.tagName === 'P' && note.textContent === 'onboarding.wizard.safety.stewardDelegation'
+      && findAll(deep, 'onboard-wiz-safety-delegation').length === 1,
+      'D6b2 安全步带一句管家代批的披露(onboarding.wizard.safety.stewardDelegation),只一句');
+  }
   deep.__cancel();
   await flush();
   // 2026-10:全自动(不在四张卡里)的用户:一张卡都不亮;点「每步都问」要真的落盘收紧(修前档被折成 'default' 显示选中,
@@ -580,6 +604,87 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     await flush();
     ok(hostBypass.state.config.permissionMode === 'default', 'D6d 全自动用户点「每步都问」真的落盘收紧');
     wizB.__cancel();
+    await flush();
+  }
+
+  // 走查 P2：管家步「另挑一个」的候选 = 管家那个服务商（显式 stewardProviderId，否则主端点）已知的模型，
+  // 上一步测试连接探到、随「保存并继续」并进 models 的那份也在里面；去重保序，删过的与只做语音的不进。
+  {
+    const cfg = {
+      activeProvider: 'fakeco',
+      providers: [
+        { id: 'fakeco', model: 'fake-model', models: [{ id: 'fake-model' }, { id: 'fake-reasoner' }, { id: 'gone' }, { id: 'asr-1', caps: ['asr'] }, 'fake-model'], hiddenModels: ['gone'] },
+        { id: 'other', model: 'other-model', models: [{ id: 'other-model' }, { id: 'other-mini' }] },
+      ],
+    };
+    ok(JSON.stringify(mod.stewardModelCandidates(cfg)) === JSON.stringify(['fake-model', 'fake-reasoner']),
+      `S1 跟随主端点：候选是主端点的模型（去重、删过的与只做语音的不进；实测 ${JSON.stringify(mod.stewardModelCandidates(cfg))}）`);
+    ok(JSON.stringify(mod.stewardModelCandidates({ ...cfg, stewardProviderId: 'other' })) === JSON.stringify(['other-model', 'other-mini']),
+      'S2 显式挑过管家服务商：候选换成那一家的');
+    ok(mod.stewardModelCandidates({ ...cfg, activeProvider: 'claude-cli' }).length === 0 && mod.stewardModelCandidates({}).length === 0
+      && mod.stewardModelCandidates(null).length === 0, 'S3 主端点不是一个已知服务商（命令行引擎／空配置）：没有候选，只留手填');
+
+    const hostS = makeHost({ config: cfg });
+    const wizS = hostS.domain.openOnboardingWizard({ startStep: 'steward' });
+    await flush();
+    const byIdS = id => { let hit = null; const visit = n => { for (const c of n.children) { if (c.id === id) hit = c; visit(c); } }; visit(wizS); return hit; };
+    ok(findOne(wizS, 'onboard-wiz-steward') !== null && byIdS('onboardStewardModel') === null && byIdS('onboardStewardModelList') === null,
+      'S4 「跟随」选中：既没有模型名框，也没有候选清单');
+    findAll(wizS, 'onboard-wiz-card')[1].onclick();
+    await flush();
+    const inputS = byIdS('onboardStewardModel');
+    const listS = byIdS('onboardStewardModelList');
+    ok(Boolean(inputS) && Boolean(listS) && listS.tagName === 'DATALIST' && inputS.getAttribute('list') === 'onboardStewardModelList'
+      && JSON.stringify(listS.children.map(o => o.value)) === JSON.stringify(['fake-model', 'fake-reasoner'])
+      && inputS.placeholder === 'onboarding.wizard.steward.modelPickPlaceholder',
+      `S5 「另挑一个」：模型名框挂上 datalist，候选就是上一步找到的模型，占位说「从已找到的里挑或直接填」（实测 ${JSON.stringify(listS && listS.children.map(o => o.value))}）`);
+    // 逐字敲（insertText）到一半不存；从候选里点选（Chromium：insertReplacementText 的 input 事件）当场就存，不等失焦。
+    const writes = () => hostS.calls.filter(c => c.url === '/api/config' && c.body && 'stewardModel' in c.body).length;
+    inputS.value = 'fake';
+    inputS.oninput({ inputType: 'insertText' });
+    await flush();
+    ok(writes() === 0 && !hostS.state.config.stewardModel, 'S6 逐字敲到一半：不落盘');
+    inputS.value = 'fake-reasoner';
+    inputS.oninput({ inputType: 'insertReplacementText' });
+    await flush();
+    ok(hostS.state.config.stewardModel === 'fake-reasoner' && writes() === 1 && byIdS('onboardStewardModel') && byIdS('onboardStewardModel').value === 'fake-reasoner'
+      && findOne(wizS, 'onboard-wiz-status').textContent === 'onboarding.wizard.steward.saved{model=fake-reasoner}',
+      'S6b 从候选里点选一项：当场落 config.stewardModel（同一条写口）并回执，重画后框里是它、卡片仍是「另挑一个」');
+    await inputS.onchange();
+    await flush();
+    ok(writes() === 1, 'S6c 点选之后那一下失焦（change）不再重复写盘');
+    wizS.__cancel();
+    await flush();
+  }
+
+  // 走查 P1：「整个用户目录」提示下的「用一个专用文件夹」与手填那条路都带 replaceHomeDefault；宿主回了 removedHome
+  // （真的拿掉了首跑默认那一行）就在状态行说一句「拿掉了，在哪能加回来」，没拿就不说。
+  {
+    const HOME = 'C:/Users/u';
+    const hostW = makeHost({ config: { defaultWorkspace: HOME, workspaces: [{ path: HOME, read: true, write: true, execute: true }] }, status: { homeDir: HOME },
+      workspaceResult: { ok: true, path: 'C:/Users/u/Documents/如意工作区', removedHome: HOME } });
+    const wizW = hostW.domain.openOnboardingWizard({ startStep: 'workspace' });
+    await flush();
+    const dedicated = findOne(wizW, 'onboard-wiz-dedicated');
+    ok(Boolean(dedicated) && findOne(wizW, 'onboard-wiz-warn') !== null, 'W1s 默认工作区是整个用户目录：醒目提示＋「用一个专用文件夹」');
+    await dedicated.onclick();
+    await flush();
+    const viaDedicated = hostW.pickCalls.find(c => c.via === 'path');
+    ok(Boolean(viaDedicated) && viaDedicated.dir === 'C:/Users/u/Documents/如意工作区' && viaDedicated.opts && viaDedicated.opts.replaceHomeDefault === true,
+      `W2s 「用一个专用文件夹」把服务端建好的那个文件夹交给 setWorkspacePath，并带 replaceHomeDefault（实测 ${JSON.stringify(hostW.pickCalls)}）`);
+    const statusW = findOne(wizW, 'onboard-wiz-status');
+    ok(statusW.textContent === 'onboarding.wizard.workspace.homeRemoved{path=' + HOME + '}' && statusW.classList.contains('ok')
+      && findOne(wizW, 'onboard-wiz-warn') === null,
+      `W3s 拿掉了就在状态行说一句（带被拿掉的路径）、提示随之消失（实测 ${JSON.stringify(statusW.textContent)}）`);
+    const input = findOne(wizW, 'onboard-wiz-path-input');
+    input.value = 'D:\\work\\reports';
+    input.oninput();
+    await findOne(wizW, 'onboard-wiz-path-use').onclick();
+    await flush();
+    const viaPath = hostW.pickCalls.filter(c => c.via === 'path').pop();
+    ok(viaPath && viaPath.dir === 'D:\\work\\reports' && viaPath.opts && viaPath.opts.replaceHomeDefault === true,
+      `W4s 手填那条路同样带 replaceHomeDefault（实测 ${JSON.stringify(viaPath)}）`);
+    wizW.__cancel();
     await flush();
   }
 
@@ -715,6 +820,20 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   ok(!/复制/.test(zh['onboarding.wizard.done.manualHint'] || '') && !/copy/i.test(en['onboarding.wizard.done.manualHint'] || ''),
     'H6 完成页手册提示语不再教用户复制路径');
 
+  // 3.1 走查(P1 披露):那句话指的关闭位置必须与设置页上真实的页签名、分组名逐字一致(改了界面名这里会红,提醒同步改披露)。
+  {
+    const key = 'onboarding.wizard.safety.stewardDelegation';
+    const pointsAt = (catalog) => typeof catalog[key] === 'string' && catalog[key].includes(catalog['settings.steward.tab'])
+      && catalog[key].includes(catalog['settings.steward.group.auto']);
+    ok(pointsAt(zh) && pointsAt(en), 'H7 安全步的管家代批披露指向设置页真实的「管家」页签与「管家可以自己做的事」分组(中英两份)');
+  }
+  // 3.1 复核第三轮:智能自动的停问是按命令文字的规则认【常见写法】(先存进变量 / 写成脚本再跑这类认不全,见 SECURITY.md),
+  // 卡片上的承诺不能写成「一律」—— 中英两份都要带上限定。
+  {
+    const key = 'onboarding.wizard.safety.auto.description';
+    ok(/常见写法/.test(zh[key] || '') && /不是沙箱/.test(zh[key] || '') && /common forms/.test(en[key] || '') && /not a sandbox/.test(en[key] || ''),
+      'H8 智能自动卡片的停问承诺带「常见写法 / 不是沙箱」的限定(中英两份)');
+  }
   ok(unresolved.length === 0, 'H3 模块引用的每个向导文案键都能解析' + (unresolved.length ? ' (缺: ' + unresolved.join(', ') + ')' : ''));
 
   console.log('\nONBOARDING STATIC E2E: ' + (fail ? `FAIL (${fail})` : 'ALL PASS'));

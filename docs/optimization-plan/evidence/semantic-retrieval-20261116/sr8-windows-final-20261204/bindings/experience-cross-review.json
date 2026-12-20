@@ -1,0 +1,375 @@
+{
+  "schema": 1,
+  "kind": "sr8-independent-experience-source-and-package-review",
+  "frozen": "2392f25dfa880db15398c612313b14ca99d722b9",
+  "scope": "只读核查六项产品入口、源代码与 SR7 包内既有最终执行记录。此记录没有自行再启动浏览器或模型。",
+  "status": "pass-with-scoped-coverage",
+  "newConfirmedRegressions": [],
+  "checks": [
+    {
+      "id": "agent-mail",
+      "finding": "父回合和子节点共用收件地址解析，空白可选字段、同一组别名和本会话限定会归并到同一收件人。真正冲突的目标会在投递前被拒绝。",
+      "source": [
+        {
+          "path": "ruyi-workbench/app/src/07-autonomy.js",
+          "line": 349
+        },
+        {
+          "path": "ruyi-workbench/app/src/09-workflow.js",
+          "line": 45
+        },
+        {
+          "path": "ruyi-workbench/app/src/09-workflow.js",
+          "line": 548
+        },
+        {
+          "path": "ruyi-workbench/app/src/09-workflow.js",
+          "line": 3521
+        }
+      ],
+      "checkedPackageCases": [
+        "agent-coordination"
+      ]
+    },
+    {
+      "id": "workspace-peers",
+      "finding": "普通线程显式加入同一物理目录下同名协作组。原生文件工具成功写入后，其他成员的模型请求收到操作与相对路径；覆盖别人刚写的文件前需要重新读取。同一工作流内的节点另有独立的文件操作记录。",
+      "source": [
+        {
+          "path": "ruyi-workbench/app/public/js/session-experience.js",
+          "line": 298
+        },
+        {
+          "path": "ruyi-workbench/app/src/03aa-thread-workspace.js",
+          "line": 44
+        },
+        {
+          "path": "ruyi-workbench/app/src/12-tool-dispatch.js",
+          "line": 157
+        },
+        {
+          "path": "ruyi-workbench/app/src/09-workflow.js",
+          "line": 2870
+        },
+        {
+          "path": "ruyi-workbench/app/src/06g-resource-leases.js",
+          "line": 193
+        },
+        {
+          "path": "ruyi-workbench/app/src/09-workflow.js",
+          "line": 941
+        }
+      ],
+      "checkedPackageCases": [
+        "thread-workspace-group.browser"
+      ],
+      "boundary": "源树另有 agent-workspace-changes.e2e.js，覆盖同一工作流兄弟节点同时写不同文件、相互观察和读后覆盖。SR7 的两个包均未单列该用例。shell 和外部编辑器的修改没有可核实的作者。"
+    },
+    {
+      "id": "memory-batch",
+      "finding": "普通 agent 的记忆工具可在一张卡上追加新增、修订和删除。界面按选择发一次应用请求，后端复核目标；失效项有逐项结果。单批上限为 12 条。",
+      "source": [
+        {
+          "path": "ruyi-workbench/app/src/12-tool-dispatch.js",
+          "line": 558
+        },
+        {
+          "path": "ruyi-workbench/app/src/06d-memory-domain.js",
+          "line": 22
+        },
+        {
+          "path": "ruyi-workbench/app/src/06d-memory-domain.js",
+          "line": 1278
+        },
+        {
+          "path": "ruyi-workbench/app/public/js/skills-memory.js",
+          "line": 1221
+        },
+        {
+          "path": "ruyi-workbench/app/src/06d-memory-domain.js",
+          "line": 2106
+        }
+      ],
+      "checkedPackageCases": [
+        "memory-batch-proposal",
+        "memory-batch-card.browser"
+      ]
+    },
+    {
+      "id": "thread-batch",
+      "finding": "普通 agent、管家或用户准备线程提案。在同一工作区一次勾选并确认，后端按项改名或删除。重复确认复用先前结果，跳过忙碌或已变化的目标。单批上限为 30 条。",
+      "source": [
+        {
+          "path": "ruyi-workbench/app/src/13f-native-tool-schemas.js",
+          "line": 886
+        },
+        {
+          "path": "ruyi-workbench/app/src/13g-steward.js",
+          "line": 443
+        },
+        {
+          "path": "ruyi-workbench/app/src/13k-steward-threads.js",
+          "line": 1377
+        },
+        {
+          "path": "ruyi-workbench/app/public/js/session-experience.js",
+          "line": 1085
+        },
+        {
+          "path": "ruyi-workbench/app/src/13d-core-domain-routes.js",
+          "line": 204
+        },
+        {
+          "path": "ruyi-workbench/app/src/02-session-store.js",
+          "line": 2654
+        }
+      ],
+      "checkedPackageCases": [
+        "thread-batch",
+        "thread-batch.browser"
+      ]
+    },
+    {
+      "id": "model-history",
+      "finding": "线程选择器与命令面板选择已配置的兼容端点。型号包含 Claude 时匹配 Anthropic Messages，其他 API 型号匹配 Responses 或 Chat。历史转换保留可见消息和配对的工具调用／结果。协议不兼容提示配置，显式 CLI 选择保留。",
+      "source": [
+        {
+          "path": "ruyi-workbench/app/public/js/model-protocol-selection.js",
+          "line": 4
+        },
+        {
+          "path": "ruyi-workbench/app/public/js/model-protocol-selection.js",
+          "line": 17
+        },
+        {
+          "path": "ruyi-workbench/app/public/js/navigation-controls.js",
+          "line": 242
+        },
+        {
+          "path": "ruyi-workbench/app/src/04i-provider-wire.js",
+          "line": 105
+        },
+        {
+          "path": "ruyi-workbench/app/src/04i-provider-wire.js",
+          "line": 175
+        },
+        {
+          "path": "ruyi-workbench/app/src/04i-provider-wire.js",
+          "line": 609
+        }
+      ],
+      "checkedPackageCases": [
+        "provider-model-switch.browser"
+      ],
+      "boundary": "SR7 使用真实浏览器和实际工作台服务，通过合成的本地三协议服务检查请求与历史。未调用商业模型账户。"
+    },
+    {
+      "id": "turn-files",
+      "finding": "实时与重载回合使用同一卡片，按路径合并产物与改动，四个不同文件起默认收起。每行提供适用的打开、定位、差异和撤销操作，按钮携带该行路径及线程。",
+      "source": [
+        {
+          "path": "ruyi-workbench/app/public/js/chat-stream-runtime.js",
+          "line": 1579
+        },
+        {
+          "path": "ruyi-workbench/app/public/js/chat-static-renderer.js",
+          "line": 628
+        },
+        {
+          "path": "ruyi-workbench/app/public/js/session-experience.js",
+          "line": 628
+        },
+        {
+          "path": "ruyi-workbench/app/public/js/session-experience.js",
+          "line": 722
+        },
+        {
+          "path": "ruyi-workbench/app/public/js/session-experience.js",
+          "line": 799
+        },
+        {
+          "path": "ruyi-workbench/app/public/js/session-experience.js",
+          "line": 812
+        }
+      ],
+      "checkedPackageCases": [
+        "turn-undo.browser"
+      ],
+      "boundary": "浏览器通过 CDP 核对八次真实按钮请求的路径、线程和打开或定位模式。该测试在网络层回执 /api/file/reveal，未观察原生 Explorer 窗口。差异和局部撤销有独立实际结果。"
+    }
+  ],
+  "sr7LogReadback": {
+    "slim": {
+      "journeys": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/journeys/package-journeys.json",
+      "journeysSha256": "71f40fabadcd1b75ed58c0c2eed4a0b5e24646a84f0a7371b176bdee49dfa928",
+      "archive": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/journeys/package-journey-logs.zip",
+      "archiveSha256": "fadbed3e5944e8f43a5b8e16f70db171d0eeed699a8edd9a348887dd211fd515",
+      "executions": [
+        {
+          "case": "agent-coordination",
+          "runner": "bundled-node",
+          "logMember": "bundled-node/agent-coordination.txt",
+          "sha256": "c05c2caec26550e0d133bacffc03b51309a6ae4ff649894307b27da36bc25d7d"
+        },
+        {
+          "case": "thread-batch",
+          "runner": "bundled-node",
+          "logMember": "bundled-node/thread-batch.txt",
+          "sha256": "df66cb34317f7d5c5e556d0628d4e301bdb5ffa2e99ec70d2e990a7a9ad2975b"
+        },
+        {
+          "case": "memory-batch-proposal",
+          "runner": "bundled-node",
+          "logMember": "bundled-node/memory-batch-proposal.txt",
+          "sha256": "9bfbc50bce1ef38c022c0b159937c228fe997d195e64a681703396fcba0bf4d0"
+        },
+        {
+          "case": "thread-batch.browser",
+          "runner": "Edge",
+          "logMember": "Edge/thread-batch.browser.txt",
+          "sha256": "c9c53f387c798a8f7862e74ac0db000b793f1b58e244cff501322485e02c93a2"
+        },
+        {
+          "case": "provider-model-switch.browser",
+          "runner": "Edge",
+          "logMember": "Edge/provider-model-switch.browser.txt",
+          "sha256": "c1438d6cf24e2cad772372bf8adc94fe34afee70a99ffd702f9a316579c88601"
+        },
+        {
+          "case": "thread-workspace-group.browser",
+          "runner": "Edge",
+          "logMember": "Edge/thread-workspace-group.browser.txt",
+          "sha256": "0ee6f88661734ecca7dd4123f7be5f58199846ff2c1b258eb2d5d65985eecb86"
+        },
+        {
+          "case": "memory-batch-card.browser",
+          "runner": "Edge",
+          "logMember": "Edge/memory-batch-card.browser.txt",
+          "sha256": "6b0dd768c1d8d2ea3fc63580d26601ff43c248f14f153cf0abfdac8b28fce3f6"
+        },
+        {
+          "case": "turn-undo.browser",
+          "runner": "Edge",
+          "logMember": "Edge/turn-undo.browser.txt",
+          "sha256": "ab14025e908ed94a2e9917bebb441dda812f911331ac57414fe9af4936027a59"
+        },
+        {
+          "case": "thread-batch.browser",
+          "runner": "Chrome",
+          "logMember": "Chrome/thread-batch.browser.txt",
+          "sha256": "c9c53f387c798a8f7862e74ac0db000b793f1b58e244cff501322485e02c93a2"
+        },
+        {
+          "case": "provider-model-switch.browser",
+          "runner": "Chrome",
+          "logMember": "Chrome/provider-model-switch.browser.txt",
+          "sha256": "c1438d6cf24e2cad772372bf8adc94fe34afee70a99ffd702f9a316579c88601"
+        },
+        {
+          "case": "thread-workspace-group.browser",
+          "runner": "Chrome",
+          "logMember": "Chrome/thread-workspace-group.browser.txt",
+          "sha256": "0ee6f88661734ecca7dd4123f7be5f58199846ff2c1b258eb2d5d65985eecb86"
+        },
+        {
+          "case": "memory-batch-card.browser",
+          "runner": "Chrome",
+          "logMember": "Chrome/memory-batch-card.browser.txt",
+          "sha256": "6b0dd768c1d8d2ea3fc63580d26601ff43c248f14f153cf0abfdac8b28fce3f6"
+        },
+        {
+          "case": "turn-undo.browser",
+          "runner": "Chrome",
+          "logMember": "Chrome/turn-undo.browser.txt",
+          "sha256": "99412d7a0496e902997504eeda62df86048c1a91580e5608ec375c2f36df8812"
+        }
+      ]
+    },
+    "full": {
+      "journeys": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/journeys/package-journeys.json",
+      "journeysSha256": "1972866d05e3a913ac7eb89f513da69cbeb1c29eb2d94b48ee0bb3a07ff200be",
+      "archive": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/full/journeys/package-journey-logs.zip",
+      "archiveSha256": "6155db5543ce1e539f5e147eb9f076110072d63414a00638a2e5b187efbc1356",
+      "executions": [
+        {
+          "case": "agent-coordination",
+          "runner": "bundled-node",
+          "logMember": "bundled-node/agent-coordination.txt",
+          "sha256": "c05c2caec26550e0d133bacffc03b51309a6ae4ff649894307b27da36bc25d7d"
+        },
+        {
+          "case": "thread-batch",
+          "runner": "bundled-node",
+          "logMember": "bundled-node/thread-batch.txt",
+          "sha256": "df66cb34317f7d5c5e556d0628d4e301bdb5ffa2e99ec70d2e990a7a9ad2975b"
+        },
+        {
+          "case": "memory-batch-proposal",
+          "runner": "bundled-node",
+          "logMember": "bundled-node/memory-batch-proposal.txt",
+          "sha256": "930f7aec2456b153041a2c0fefe452568c774a91dc4159c949aca3b7ad4c189a"
+        },
+        {
+          "case": "thread-batch.browser",
+          "runner": "Edge",
+          "logMember": "Edge/thread-batch.browser.txt",
+          "sha256": "c9c53f387c798a8f7862e74ac0db000b793f1b58e244cff501322485e02c93a2"
+        },
+        {
+          "case": "provider-model-switch.browser",
+          "runner": "Edge",
+          "logMember": "Edge/provider-model-switch.browser.txt",
+          "sha256": "c1438d6cf24e2cad772372bf8adc94fe34afee70a99ffd702f9a316579c88601"
+        },
+        {
+          "case": "thread-workspace-group.browser",
+          "runner": "Edge",
+          "logMember": "Edge/thread-workspace-group.browser.txt",
+          "sha256": "0ee6f88661734ecca7dd4123f7be5f58199846ff2c1b258eb2d5d65985eecb86"
+        },
+        {
+          "case": "memory-batch-card.browser",
+          "runner": "Edge",
+          "logMember": "Edge/memory-batch-card.browser.txt",
+          "sha256": "6b0dd768c1d8d2ea3fc63580d26601ff43c248f14f153cf0abfdac8b28fce3f6"
+        },
+        {
+          "case": "turn-undo.browser",
+          "runner": "Edge",
+          "logMember": "Edge/turn-undo.browser.txt",
+          "sha256": "e318f9293cbbea388641b132fdd817ec3ffb059861839ec884fac21f0b3cab3e"
+        },
+        {
+          "case": "thread-batch.browser",
+          "runner": "Chrome",
+          "logMember": "Chrome/thread-batch.browser.txt",
+          "sha256": "c9c53f387c798a8f7862e74ac0db000b793f1b58e244cff501322485e02c93a2"
+        },
+        {
+          "case": "provider-model-switch.browser",
+          "runner": "Chrome",
+          "logMember": "Chrome/provider-model-switch.browser.txt",
+          "sha256": "c1438d6cf24e2cad772372bf8adc94fe34afee70a99ffd702f9a316579c88601"
+        },
+        {
+          "case": "thread-workspace-group.browser",
+          "runner": "Chrome",
+          "logMember": "Chrome/thread-workspace-group.browser.txt",
+          "sha256": "0ee6f88661734ecca7dd4123f7be5f58199846ff2c1b258eb2d5d65985eecb86"
+        },
+        {
+          "case": "memory-batch-card.browser",
+          "runner": "Chrome",
+          "logMember": "Chrome/memory-batch-card.browser.txt",
+          "sha256": "6b0dd768c1d8d2ea3fc63580d26601ff43c248f14f153cf0abfdac8b28fce3f6"
+        },
+        {
+          "case": "turn-undo.browser",
+          "runner": "Chrome",
+          "logMember": "Chrome/turn-undo.browser.txt",
+          "sha256": "a348a5dd2af3c06e6626e4acb2965d165f6b5c42375688bced9539fa86b8bb5d"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,231 @@
+{
+  "baselineCommit": "a8306ff06ff12add168e0ded0770b3fa5750630b",
+  "baselineServerSha256": "1d228c396921cb41b2a225b9f2c599a4b43b425796a694d7889b9c871de56b8d",
+  "candidateServerSha256": "33a95b5a96b9ddbd84803840a93e5fccb06959ad2f9687be12634292c59e0304",
+  "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "baselineLayoutReproductionSha256": "998d76fdad5757a29dc2d4ad97f420db4cc7772f0e6835184abb7f6096bd02fd",
+  "bindings": {
+    "ruyi-workbench/app/server.js": "33a95b5a96b9ddbd84803840a93e5fccb06959ad2f9687be12634292c59e0304",
+    "ruyi-workbench/app/src/13ap-session-fulltext-index.js": "74651bf28ec5b981cf50adecea7926cf3c6fc650af4d1ca1b91687599a7df8f6",
+    "ruyi-workbench/app/src/13as-session-fulltext-consumers.js": "f030bfb4f24021dc584524ee7ef4fd825ad04f3a7ab8331aba1c80e47a0e502c",
+    "dev-harness/lib/fulltext-consumer-fixture.js": "58811da559cd0fb5fced0d37bafc4c5361fdf29e546b760838780b493b6eafad",
+    "dev-harness/lib/work-data-session-fulltext-fixture.js": "55bc93e4cb744af0e617373c0908090dbf105d9330b52e5c63980b671e190c44",
+    "dev-harness/semantic/sr2-product-evaluation.cjs": "92347c0b2de850ce746e80c18129186e8725a6686ad8b178f5d32d38bf72d4c5",
+    "packageServer": "33a95b5a96b9ddbd84803840a93e5fccb06959ad2f9687be12634292c59e0304",
+    "packageLock": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+    "packageNode": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "layoutRunner": "0c1a58e03215e531b9ec072a76c84708a147d47fe1d233b7571d370a212eb135"
+  },
+  "layout": {
+    "baseline": {
+      "splitCitationHits": 23,
+      "groupedCitationHits": 13,
+      "falseAnswers": 27,
+      "groupedCorrectAndAbsentEmpty": 0
+    },
+    "candidate": {
+      "splitCitationHits": 23,
+      "groupedCitationHits": 14,
+      "falseAnswers": 27,
+      "groupedCorrectAndAbsentEmpty": 0
+    },
+    "byLayout": {
+      "split": {
+        "complete": 32,
+        "changes": [],
+        "gains": 0,
+        "losses": 0
+      },
+      "grouped": {
+        "complete": 32,
+        "changes": [
+          {
+            "i": 0,
+            "group": "zh-zh/number",
+            "baseline": {
+              "hits": 2,
+              "rank": 0
+            },
+            "candidate": {
+              "hits": 3,
+              "rank": 0
+            }
+          },
+          {
+            "i": 4,
+            "group": "zh-zh/attribute",
+            "baseline": {
+              "hits": 2,
+              "rank": 0
+            },
+            "candidate": {
+              "hits": 2,
+              "rank": 1
+            }
+          },
+          {
+            "i": 9,
+            "group": "en-en/number",
+            "baseline": {
+              "hits": 0,
+              "rank": 0
+            },
+            "candidate": {
+              "hits": 1,
+              "rank": 0
+            }
+          }
+        ],
+        "gains": 1,
+        "losses": 0
+      },
+      "absent": {
+        "complete": 32,
+        "changes": [],
+        "gains": 0,
+        "losses": 0
+      }
+    }
+  },
+  "development": {
+    "baseline": {
+      "questions": 268,
+      "complete": 268,
+      "positive": 136,
+      "hits5": 126,
+      "positivesMRR5": 0.7685049019607844,
+      "negative": 132,
+      "falsePositives": 13
+    },
+    "candidate": {
+      "questions": 268,
+      "complete": 268,
+      "positive": 136,
+      "hits5": 126,
+      "positivesMRR5": 0.7685049019607844,
+      "negative": 132,
+      "falsePositives": 13
+    },
+    "differingResultDigestIndices": [],
+    "byGroup": {
+      "correction": {
+        "questions": 12,
+        "complete": 12,
+        "positive": 12,
+        "hits5": 12,
+        "positivesMRR5": 0.9166666666666666,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "en-en": {
+        "questions": 24,
+        "complete": 24,
+        "positive": 24,
+        "hits5": 22,
+        "positivesMRR5": 0.8125,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "en-zh": {
+        "questions": 24,
+        "complete": 24,
+        "positive": 24,
+        "hits5": 23,
+        "positivesMRR5": 0.7444444444444445,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "exact-entity": {
+        "questions": 12,
+        "complete": 12,
+        "positive": 12,
+        "hits5": 12,
+        "positivesMRR5": 1.0,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "mixed-ood": {
+        "questions": 16,
+        "complete": 16,
+        "positive": 0,
+        "hits5": 0,
+        "positivesMRR5": null,
+        "negative": 16,
+        "falsePositives": 2
+      },
+      "mixed-to-en": {
+        "questions": 8,
+        "complete": 8,
+        "positive": 8,
+        "hits5": 6,
+        "positivesMRR5": 0.6041666666666666,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "mixed-to-zh": {
+        "questions": 8,
+        "complete": 8,
+        "positive": 8,
+        "hits5": 7,
+        "positivesMRR5": 0.6875,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "near-topic": {
+        "questions": 24,
+        "complete": 24,
+        "positive": 0,
+        "hits5": 0,
+        "positivesMRR5": null,
+        "negative": 24,
+        "falsePositives": 6
+      },
+      "negative-entity": {
+        "questions": 12,
+        "complete": 12,
+        "positive": 0,
+        "hits5": 0,
+        "positivesMRR5": null,
+        "negative": 12,
+        "falsePositives": 0
+      },
+      "negative-ood": {
+        "questions": 80,
+        "complete": 80,
+        "positive": 0,
+        "hits5": 0,
+        "positivesMRR5": null,
+        "negative": 80,
+        "falsePositives": 5
+      },
+      "zh-en": {
+        "questions": 24,
+        "complete": 24,
+        "positive": 24,
+        "hits5": 22,
+        "positivesMRR5": 0.7708333333333334,
+        "negative": 0,
+        "falsePositives": 0
+      },
+      "zh-zh": {
+        "questions": 24,
+        "complete": 24,
+        "positive": 24,
+        "hits5": 22,
+        "positivesMRR5": 0.6381944444444444,
+        "negative": 0,
+        "falsePositives": 0
+      }
+    }
+  },
+  "raw": {
+    "layouts": {
+      "rawSha256": "c21aefe6fdfa72be046861c7f04db27f59f14544a1ac1ba43f3a5710389b7006",
+      "gzipSha256": "4b98a514fef99d327f1f72f4c65f2afa9cd4d76affedc7113dca4d8b3a326d6e"
+    },
+    "development": {
+      "rawSha256": "8e661025f417f2cc5d487d1b45b55b94ee17159ad6ea4305413a11fab6b90fed",
+      "gzipSha256": "011022a8454e0e6659fc89ed0648f2378cc80561c77aa28ffae372ebe4c86e4d"
+    }
+  }
+}

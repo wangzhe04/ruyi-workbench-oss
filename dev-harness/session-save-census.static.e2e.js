@@ -7,6 +7,7 @@
 // 与下面那张表逐项相等;谁新加一处,这里当场红,红的那句话告诉他回来做这道判断题(读改写 → mutateSession)。
 // 另外逐个点名 128b 改过的那十一处,钉住「它们真的走 mutateSession」,免得普查数碰巧对上而改法被撤回。
 const fs = require('fs');
+const { functionBlock } = require('./lib/source-slice');
 const path = require('path');
 const SRC = path.join(__dirname, '..', 'ruyi-workbench', 'app', 'src');
 let fail = 0;
@@ -23,10 +24,11 @@ const CENSUS = {
   '06e-mission-domain.js': 6,    // 驱动器自存(拿着聊天流那份对象;撤回后由 sessionObjectIsStale 收手);hunt2-steward ⑤ 收手时降 supervised 那一存同属回合自存(仍归本回合、不陈旧才存)
   '07-autonomy.js': 1,           // steer 排空(回合自存)
   '09-workflow.js': 11,          // runOpenAiTurn 自存(收尾走 02 saveTurnFinalSession);新增协调图执行前/信封后两处也是回合自存，均带 turnSaveOpts 的 executionOwner + dropIfTurnSuperseded，迟到回归证明不盖新回合
-  '10-context-governance.js': 1, // maybeAutoCompact(回合自存,L1 / L2 / L2 失败保 L1 三个出口并成一处);两个手动压缩已改走 mutateSession
+  '10-context-governance.js': 2, // maybeAutoCompact回合自存；observationCommitBeforeCompact保存当前executionOwner持有的原history，带ifUnwrittenSince/throwIfStale/throwIfTurnSuperseded并复核完整digest；不是后台读改写。两个手动压缩仍走mutateSession。
   // 13-http-router.js 0:Kimi 状态那个 GET 回写用量读数(2026-10 走查 W1 #4)已改走 mutateSession + keepUpdatedAt,见下面 ② 的 kimi/status 一行。
+  '13ac-mcp-consumer.js': 1, // withAuditWrite owns an admitted execution turn: keyed consumer audit admission, load/writeSeq CAS, live execution owner and turnSeq increment before conditional save; not background read-modify-write.
   '13b-api-domain-routes.js': 1, // 插话路由往活回合那份对象里追加(回合自存)
-  '13d-core-domain-routes.js': 1,// 权限暂停计时器的纯重写
+  '13ae-cli-business-services.js': 1, // 原13d权限暂停计时器的纯重写；同一owner服务提取，save总数不变
   '13k-steward-threads.js': 2,   // 建会话
   '13m-steward-runner-base.js': 2, // ensureStewardSession(建/补管家会话)
   '13s-scheduler.js': 1,         // 定时触发建会话
@@ -63,13 +65,13 @@ const routeMarker = tail => "pathname === '/" + 'api/' + tail + "'";
 const sites = [
   ['13-http-router.js setSessionSkillsCore', fnBody('13-http-router.js', 'async function setSessionSkillsCore('), false],
   ['13-http-router.js 线程记忆设置路由', routeBlock('13-http-router.js', routeMarker('session/memories'), 60), false],
-  ['13-http-router.js todo 回写路由', routeBlock('13-http-router.js', routeMarker('todo'), 25), false],
+  ['13ae-cli-business-services.js cliTodoService', functionBlock(read('13ae-cli-business-services.js'), 'cliTodoService'), false],
   ['13-http-router.js Kimi 状态读数回写路由', routeBlock('13-http-router.js', routeMarker('kimi/status'), 30), false],
-  ['13-http-router.js 任务账本路由(check／start／update)', routeBlock('13-http-router.js', routeMarker('mission'), 110), true],
+  ['13ae-cli-business-services.js cliMissionService(check／start／update)', functionBlock(read('13ae-cli-business-services.js'), 'cliMissionService'), true],
   ['10-context-governance.js runProviderCompact', fnBody('10-context-governance.js', 'async function runProviderCompact('), true],
   ['10-context-governance.js runAgentExternalCompact', fnBody('10-context-governance.js', 'async function runAgentExternalCompact('), true],
   ['05b-kimi-bridge.js runKimiCompact', fnBody('05b-kimi-bridge.js', 'async function runKimiCompact('), false],
-  ['08-agent-runs.js appendAgentWorkflowSummaryToSession', fnBody('08-agent-runs.js', 'async function appendAgentWorkflowSummaryToSession('), false],
+  // 3.1 精简:08 的 appendAgentWorkflowSummaryToSession 零调用点(代理 v2 改走 deliverAgentRunEnvelope)已删,本行随之退役。
   ['13p-steward-runner-actions.js stewardStampReply', fnBody('13p-steward-runner-actions.js', 'async function stewardStampReply('), false],
   ['13q-steward-runner-turn.js stewardArchiveConversation', fnBody('13q-steward-runner-turn.js', 'async function stewardArchiveConversation('), true],
   ['02-session-store.js missionControlCommand', fnBody('02-session-store.js', 'async function missionControlCommand('), false],
@@ -98,8 +100,19 @@ ok(/\['rewind_superseded', 'session\.rewind_superseded'\]/.test(boot), "⑤ 裸�
 const app = fs.readFileSync(path.join(SRC, '..', 'public', 'app.js'), 'utf8');
 const drawer = fs.readFileSync(path.join(SRC, '..', 'public', 'js', 'steward-drawer.js'), 'utf8');
 const codes = ['session.rewind_superseded', 'session.rewound_during_write', 'session.history_changed_during_compact'];
-ok(codes.every(c => app.includes(`'${c}':`) && drawer.includes(`'${c}':`)), '⑤ 工作台与管家抽屉都给这三个码配了人话键');
+const presenterSource = fs.readFileSync(path.join(SRC, '..', 'public', 'js', 'api-error-i18n.js'), 'utf8');
+ok(app.includes("import { createApiErrorPresenter } from './js/api-error-i18n.js';")
+  && app.includes('const apiErrText = createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privacyFailure });'), '⑤ 工作台实际导入并组合 API 人话呈现器');
+ok(codes.every(c => presenterSource.includes(`'${c}':`) && drawer.includes(`'${c}':`)), '⑤ 工作台与管家抽屉都给这三个码配了人话键');
 const keys = ['error.api.rewindSuperseded', 'error.api.rewoundDuringWrite', 'error.api.historyChangedDuringCompact'];
+// Execute the real pure presenter with the real HTTP parser; no DOM, transport or product exports.
+const netSource = fs.readFileSync(path.join(SRC, '..', 'public', 'js', 'net.js'), 'utf8');
+const privacySource = fs.readFileSync(path.join(SRC, '..', 'public', 'js', 'privacy-failure.js'), 'utf8');
+const presenterContext = { codes };
+require('node:vm').runInNewContext([netSource, privacySource, presenterSource].map(source => source.replace(/^export /gm, '')).join('\n') +
+  '\nconst present = createApiErrorPresenter({ t: key => key, apiErrorInfo, rawApiErrText: apiErrText, privacyFailure });' +
+  '\nthis.presentedKeys = codes.map(code => present(new Error(JSON.stringify({ error: { code, message: code } }))));', presenterContext);
+ok(keys.every((key, index) => presenterContext.presentedKeys[index] === key), '⑤ 实际 API 呈现器解析 HTTP 错误信封并返回这三个本地化键');
 const localeFiles = ['ruyi-workbench/app/public/locales/zh-CN.json', 'ruyi-workbench/app/public/locales/en-US.json', 'docs/i18n/locales/zh-CN.json', 'docs/i18n/locales/en-US.json']
   .map(r => JSON.parse(fs.readFileSync(path.join(__dirname, '..', r), 'utf8')));
 ok(localeFiles.every(l => keys.every(k => typeof l[k] === 'string' && l[k].length > 8)), '⑤ 四份 locale 都有这三句人话');

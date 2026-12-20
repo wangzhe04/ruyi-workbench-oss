@@ -60,6 +60,33 @@ const TIMEOUT_MS = 120000; // 单件超时;最硬的 autonomy-durability 实测 
 // 实测撞 120s 硬超时(单跑无争用 ~39s),这些墙钟窗口本身就是在测「收件箱 tick 到达」这件事,
 // 挤在一起量不准,排到并行功能桶之后单独跑。
 const PARALLEL_EXCLUSIVE = new Set([
+  'ruyi-hyperlink.e2e.js', // steer and revocation latency assertions exercise real timers
+  // Native clipboard writes require the foreground browser on the Windows desktop.
+  'privacy-clipboard-copy.e2e.js',
+  'privacy-mermaid-export.e2e.js',
+  // The three protocol checks and the browser's theme, viewport and mode matrix share the 120s deadline.
+  'privacy-gateway.e2e.js',
+  // 152 L1:冷记忆头的发送预检必须在 500 ms 内返回关键词结果。
+  'memory-preflight-snapshot.e2e.js',
+  // Real NTFS/owner qualification: serialize both complete representation and
+  // focused short-name ABI fixtures. Default/focused stay120s; the complete
+  // representation fixture has its user-approved240s whole-file override below.
+  'migration-skill-backup-representation.e2e.js',
+  'migration-native-short-rename.e2e.js',
+  'work-data-preserved-snapshot.e2e.js',
+  'work-data-cold-preserved-snapshot.e2e.js',
+  'work-data-migration-preserved-source.e2e.js',
+  'work-data-cold-operations.e2e.js',
+  // Production recovery acceptance owns a real browser/native lifecycle and
+  // records bounded process transitions. Keep its first execution budgets free
+  // from competing functional buckets; phase deadlines remain unchanged.
+  'work-data-production-restore.browser.e2e.js',
+  'work-data-production-restore-encrypted.browser.e2e.js',
+  'work-data-production-enable.browser.e2e.js',
+  'work-data-owned-source-recovery.e2e.js',
+  'work-data-completed-intent-recovery.e2e.js',
+  // 151 阶段 3A: real serve -> cold -> recovered successor rounds (two injected faults + one verified export).
+  'work-data-cold-failure-recovery.e2e.js',
   // The hand-off undo button has a real 10-second expiry. CDP inspection and the
   // subsequent click share that window; competing browser fixtures can exhaust it.
   // Keep all existing rewind/identity/grouping assertions, run this clock-bound UI alone.
@@ -178,6 +205,18 @@ const PARALLEL_EXCLUSIVE = new Set([
 // 第46波46b: 按件超时表(默认 120s 之外的特例)。只收"实测稳定超过默认 60%"的件,
 // 每条附实测依据 —— 表不是兜底借口,能优化掉的慢件应优化而非加薪。
 const TIMEOUT_OVERRIDES = {
+  // Complete native representation is a whole-file hang guard: multiple
+  // transitions/cancellations/undo and a cold verifier, including two real24s
+  // alias windows. User-approved240s contract on2026-11-02; keep every native
+  // command120s/close2s and all assertions unchanged. Prior120s failures remain.
+  'migration-skill-backup-representation.e2e.js': 240000,
+  // Six archive undo cases provision real NTFS capsules and cold DPAPI runtimes.
+  // The existing per-command and helper-close deadlines still apply.
+  'migration-skill-backups-work-data.e2e.js': 420000,
+  // M2-8b fixed resources: real 15s heartbeats and complete 17s negative windows
+  // across cancel/ABA/revoke/parser/backpressure/idle. Complete run was 231s (partial 207s);
+  // keep the actual heartbeat and per-wait bounds, with a 360s owned-case watchdog.
+  'mcp-consumer-resources.e2e.js': 420000,
   // 3.1 privacy release acceptance adds G: eleven real PS5 rollback fixtures, including
   // complete 3 MB reader compilation/fingerprints and rejection/audit/zero-write checks.
   // Both default 120 s attempts reached G and were killed before finishing, with all reached
@@ -232,6 +271,47 @@ const TIMEOUT_OVERRIDES = {
   // 设置页签 3 档 × 2 语言、抽屉 Tab 序、定时任务表单……)再加 M 组的真回合,单跑实测 128 s,已越过默认 120 s
   // (本机 4 路全量里撞墙 TIMEOUT,断言全 PASS)。豁免到 300 s,与同族走查件同一档。
   'frontend-wave3.browser.e2e.js': 300000,
+  // 3.1 production maintenance: three real handoffs (enable/export/disable). Each one
+  // pays a real cold worker, actual DPAPI/NTFS work, a rehearsal restore, a cold
+  // verifier child and a fresh same-port successor; five more real serves decide the
+  // boot verdicts. This is a whole-file hang guard, not a product latency claim -
+  // every product wait above keeps its own explicit deadline and is never widened.
+  // 2026-11-05: the file runs three handoff rounds and each one waits up to the
+  // successor window (225s now that it covers a real cold publish). Worst case is
+  // 3x225s of pure waiting before the rest of the file; at 900s the whole-file wall
+  // could fire before the round's own red names the cold phase. Measured green run: 417s.
+  'work-data-production-maintenance.e2e.js': 1200000,
+  // User-approved 2026-11-04: this four-operation native cold regression may
+  // need more than 240s after preserved source scopes; only the whole-file
+  // guard becomes 490s. command120/close2/metadata30 and every safety
+  // assertion stay fixed; earlier 120/240s RED remain failures.
+  'work-data-cold-operations.e2e.js': 490000,
+  'work-data-bound-directory-deep-path.e2e.js': 900000,
+  'desktop-lifetime.e2e.js': 210000,
+  // 3.1 production restore: four real handoffs in two journeys (plain restore, then
+  // enable/export/restore on an encrypted source), each with a real cold worker,
+  // actual DPAPI/NTFS/package work, the product's own cold verifier child, a
+  // same-port successor and owned outer-Job reclamation. Measured 171 s locally
+  // (all assertions passing); 900 s is the same whole-file guard as production
+  // maintenance, and every product wait inside keeps its own explicit deadline.
+  'work-data-production-restore.e2e.js': 900000,
+  // New completed-claim acceptance: one real enable handoff, a Job-owned native
+  // claim producer, two strict refusal boots and the final normal recovery boot.
+  // Freeze its first overall budget explicitly; existing phase deadlines and
+  // the older maintenance/restore gates remain unchanged.
+  'work-data-completed-claim-recovery.e2e.js': 900000,
+  // Initial whole-file budgets for the real settings restore and explicit
+  // source recovery matrix. No existing inner wait or older gate is widened.
+  'work-data-production-restore.browser.e2e.js': 900000,
+  'work-data-production-restore-encrypted.browser.e2e.js': 900000,
+  'work-data-production-enable.browser.e2e.js': 900000,
+  'work-data-owned-source-recovery.e2e.js': 900000,
+  // New C11 acceptance constructs two native complete-intent windows around
+  // real enable/disable results; phase bounds remain those of the shared world.
+  'work-data-completed-intent-recovery.e2e.js': 1200000,
+  // 151 阶段 3A cold failure recovery: three full maintenance handoffs (~5 min idle); inner phase deadlines are
+  // those of the shared restore world and are not widened.
+  'work-data-cold-failure-recovery.e2e.js': 900000,
 };
 function timeoutFor(file) { return TIMEOUT_OVERRIDES[file] || TIMEOUT_MS; }
 
@@ -421,7 +501,11 @@ async function main() {
         + `留下 ${stats.keptFresh} 个新的与 ${stats.keptExcluded} 个非夹具,删不掉 ${stats.failed} 个`);
     }
   }
-  const argv = process.argv.slice(2);
+  let argv = process.argv.slice(2);
+  // --shard 3/8: only that part of the list, without the unit gate (CI runs the unit tests in a job of their own).
+  const shardIdx = argv.indexOf('--shard');
+  const SHARD = shardIdx >= 0 ? String(argv[shardIdx + 1] || '') : '';
+  if (shardIdx >= 0) argv = argv.filter((_, i) => i !== shardIdx && i !== shardIdx + 1);
   // --parallel N: 并行路数(默认1=串行)
   const parallelIdx = argv.indexOf('--parallel');
   const PARALLEL = parallelIdx >= 0 ? Math.max(1, parseInt(argv[parallelIdx + 1], 10) || 4) : 1;
@@ -440,7 +524,9 @@ async function main() {
     files = [...files.filter(isFast), ...files.filter(f => !isFast(f))];
   }
 
-  console.log(`# Ruyi e2e runner`);
+  if (shardIdx >= 0) files = require('./lib/shard.js').shardFiles(files, SHARD);
+
+  console.log(`# Ruyi e2e runner${SHARD ? ` (part ${SHARD})` : ''}`);
   console.log(`# 件数: ${files.length} ran / ${SKIP.size} skipped(live)`);
   console.log(`# 超时: ${TIMEOUT_MS / 1000}s/件,${PARALLEL > 1 ? `并行(${PARALLEL}路)` : '串行(killOwnTree 收整树)'}`);
   console.log(`# Node ${process.version}, platform ${process.platform}`);
@@ -459,15 +545,17 @@ async function main() {
   console.log(`# 端口审计: ${audit.count} 个带内端口,跨文件零撞车\n`);
   // 第46波46a: unit/ 不再是孤儿 —— 快通道最前跑 node --test(秒级),挂即拒跑。
   // 单测测的是 runner/安全关键逻辑(端口审计/注释剥离/XSS 规则),先挂先知道,别等 25 分钟全量。
-  {
+  if (shardIdx < 0) {
     const unitDir = path.join(HARNESS, 'unit');
     if (fs.existsSync(unitDir) && fs.readdirSync(unitDir).some(f => f.endsWith('.test.js'))) {
       // 注意:传目录会被 Node 当作入口模块(MODULE_NOT_FOUND),--test 要吃 glob 串(正斜杠)。
       const unitGlob = (unitDir + '/*.test.js').replace(/\\/g, '/');
       // Honor the explicit local resource budget in both stages. Otherwise node:test uses every
       // CPU for the unit gate even when E2E was limited to four lanes; CI's default is unchanged.
-      const unitArgs = ['--test', ...(parallelIdx >= 0 ? ['--test-concurrency=' + PARALLEL] : []), unitGlob];
-      const u = cp.spawnSync(process.execPath, unitArgs, { encoding: 'utf8', windowsHide: true });
+      // A test that waits forever is named after ten minutes instead of holding the whole run.
+      const unitArgs = ['--test', '--test-timeout=600000', ...(parallelIdx >= 0 ? ['--test-concurrency=' + PARALLEL] : []), unitGlob];
+      // The default limit of 1 MiB is close to what the whole suite prints; beyond it a passing run would count as failed.
+      const u = cp.spawnSync(process.execPath, unitArgs, { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
       fs.writeFileSync(path.join(HARNESS, 'last-unit-run.log'), String(u.stdout || '') + String(u.stderr || ''));
       const tail = String(u.stdout + u.stderr).split(/\r?\n/).filter(l => /^(?:#|ℹ) (pass|fail|tests|skipped)\b/.test(l));
       if (u.status !== 0) {

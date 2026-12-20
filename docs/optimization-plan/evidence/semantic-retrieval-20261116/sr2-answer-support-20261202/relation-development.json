@@ -1,0 +1,414 @@
+{
+  "scope": "development",
+  "fixtureSha256": "63a03095d788dbf4cb0275037145cb6584cb971501f42ccd9999456d55e89dc3",
+  "protocolSha256": "1f231176647561dffc76ae8cd1b4fd84c09960675a7c169da3aebfccb733d343",
+  "scriptSha256": "acc01c661f484e6607a5565ae12a3fa9b77490caaf788061f77fc86985a044e6",
+  "selectorSha256": "1107e2da9602af5cb14eda5297e5cb699a529446a8ac4a083907124c4ec676b5",
+  "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "serverSha256": "33a95b5a96b9ddbd84803840a93e5fccb06959ad2f9687be12634292c59e0304",
+  "anchorsSha256": "06580af42abb07a8954097f773cc0238a63a8a688afeddeec4a79cfdcd620908",
+  "questions": 268,
+  "transformed": 216,
+  "methods": {
+    "baseline": {
+      "all": {
+        "positives": 136,
+        "hits": 126,
+        "negatives": 132,
+        "falsePositives": 13,
+        "mrr5": 0.7685
+      },
+      "zh-zh/positive": {
+        "positives": 24,
+        "hits": 22,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.63819
+      },
+      "en-zh/positive": {
+        "positives": 24,
+        "hits": 23,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.74444
+      },
+      "zh-en/positive": {
+        "positives": 24,
+        "hits": 22,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.77083
+      },
+      "en-en/positive": {
+        "positives": 24,
+        "hits": 22,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.8125
+      },
+      "exact-entity/positive": {
+        "positives": 12,
+        "hits": 12,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 1
+      },
+      "correction/positive": {
+        "positives": 12,
+        "hits": 12,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.91667
+      },
+      "mixed-to-zh/positive": {
+        "positives": 8,
+        "hits": 7,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.6875
+      },
+      "mixed-to-en/positive": {
+        "positives": 8,
+        "hits": 6,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.60417
+      },
+      "near-topic/missing-field": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 12,
+        "falsePositives": 6,
+        "mrr5": null
+      },
+      "near-topic/missing-number": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 12,
+        "falsePositives": 0,
+        "mrr5": null
+      },
+      "negative-entity/entity-mismatch": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 12,
+        "falsePositives": 0,
+        "mrr5": null
+      },
+      "negative-ood/ood": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 80,
+        "falsePositives": 5,
+        "mrr5": null
+      },
+      "mixed-ood/ood": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 16,
+        "falsePositives": 2,
+        "mrr5": null
+      }
+    },
+    "rawPositive": {
+      "all": {
+        "positives": 136,
+        "hits": 91,
+        "negatives": 132,
+        "falsePositives": 8,
+        "mrr5": 0.57782
+      },
+      "zh-zh/positive": {
+        "positives": 24,
+        "hits": 11,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.38194
+      },
+      "en-zh/positive": {
+        "positives": 24,
+        "hits": 21,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.71528
+      },
+      "zh-en/positive": {
+        "positives": 24,
+        "hits": 17,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.63542
+      },
+      "en-en/positive": {
+        "positives": 24,
+        "hits": 17,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.60417
+      },
+      "exact-entity/positive": {
+        "positives": 12,
+        "hits": 6,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.5
+      },
+      "correction/positive": {
+        "positives": 12,
+        "hits": 9,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.66667
+      },
+      "mixed-to-zh/positive": {
+        "positives": 8,
+        "hits": 4,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.3125
+      },
+      "mixed-to-en/positive": {
+        "positives": 8,
+        "hits": 6,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.75
+      },
+      "near-topic/missing-field": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 12,
+        "falsePositives": 5,
+        "mrr5": null
+      },
+      "near-topic/missing-number": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 12,
+        "falsePositives": 0,
+        "mrr5": null
+      },
+      "negative-entity/entity-mismatch": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 12,
+        "falsePositives": 0,
+        "mrr5": null
+      },
+      "negative-ood/ood": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 80,
+        "falsePositives": 3,
+        "mrr5": null
+      },
+      "mixed-ood/ood": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 16,
+        "falsePositives": 0,
+        "mrr5": null
+      }
+    },
+    "centeredPositive": {
+      "all": {
+        "positives": 136,
+        "hits": 103,
+        "negatives": 132,
+        "falsePositives": 10,
+        "mrr5": 0.65858
+      },
+      "zh-zh/positive": {
+        "positives": 24,
+        "hits": 14,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.45764
+      },
+      "en-zh/positive": {
+        "positives": 24,
+        "hits": 21,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.73264
+      },
+      "zh-en/positive": {
+        "positives": 24,
+        "hits": 20,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.75
+      },
+      "en-en/positive": {
+        "positives": 24,
+        "hits": 19,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.70833
+      },
+      "exact-entity/positive": {
+        "positives": 12,
+        "hits": 8,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.66667
+      },
+      "correction/positive": {
+        "positives": 12,
+        "hits": 10,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.75
+      },
+      "mixed-to-zh/positive": {
+        "positives": 8,
+        "hits": 5,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.4375
+      },
+      "mixed-to-en/positive": {
+        "positives": 8,
+        "hits": 6,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.6875
+      },
+      "near-topic/missing-field": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 12,
+        "falsePositives": 4,
+        "mrr5": null
+      },
+      "near-topic/missing-number": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 12,
+        "falsePositives": 0,
+        "mrr5": null
+      },
+      "negative-entity/entity-mismatch": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 12,
+        "falsePositives": 0,
+        "mrr5": null
+      },
+      "negative-ood/ood": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 80,
+        "falsePositives": 5,
+        "mrr5": null
+      },
+      "mixed-ood/ood": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 16,
+        "falsePositives": 1,
+        "mrr5": null
+      }
+    },
+    "centeredSoft": {
+      "all": {
+        "positives": 136,
+        "hits": 125,
+        "negatives": 132,
+        "falsePositives": 13,
+        "mrr5": 0.78064
+      },
+      "zh-zh/positive": {
+        "positives": 24,
+        "hits": 21,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.61111
+      },
+      "en-zh/positive": {
+        "positives": 24,
+        "hits": 23,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.75
+      },
+      "zh-en/positive": {
+        "positives": 24,
+        "hits": 22,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.8125
+      },
+      "en-en/positive": {
+        "positives": 24,
+        "hits": 22,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.83333
+      },
+      "exact-entity/positive": {
+        "positives": 12,
+        "hits": 12,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 1
+      },
+      "correction/positive": {
+        "positives": 12,
+        "hits": 12,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.91667
+      },
+      "mixed-to-zh/positive": {
+        "positives": 8,
+        "hits": 7,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.6875
+      },
+      "mixed-to-en/positive": {
+        "positives": 8,
+        "hits": 6,
+        "negatives": 0,
+        "falsePositives": 0,
+        "mrr5": 0.6875
+      },
+      "near-topic/missing-field": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 12,
+        "falsePositives": 6,
+        "mrr5": null
+      },
+      "near-topic/missing-number": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 12,
+        "falsePositives": 0,
+        "mrr5": null
+      },
+      "negative-entity/entity-mismatch": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 12,
+        "falsePositives": 0,
+        "mrr5": null
+      },
+      "negative-ood/ood": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 80,
+        "falsePositives": 5,
+        "mrr5": null
+      },
+      "mixed-ood/ood": {
+        "positives": 0,
+        "hits": 0,
+        "negatives": 16,
+        "falsePositives": 2,
+        "mrr5": null
+      }
+    }
+  }
+}

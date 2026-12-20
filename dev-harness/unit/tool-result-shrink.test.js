@@ -17,7 +17,7 @@ const est = fs.readFileSync(path.join(SRC, '09d-token-estimation.js'), 'utf8');
 const region = sliceBlock(gov, '// <<TOOL-RESULT-SHRINK BEGIN', '// >>TOOL-RESULT-SHRINK END');
 // 区间不存在(修前的源码)时退回抽 4 个常量,让 truncateToolResult 至少能跑 —— 这样红的是行为断言,不是加载。
 const constsOnly = ['TOOL_RESULT_CAP', 'FILE_READ_HEAD', 'FILE_READ_TAIL', 'IMG_B64_TRIM_RE'].map(n => constBlock(gov, n)).join('\n');
-const deps = [functionBlock(est, 'countCjkCodeUnits'), functionBlock(est, 'tokensFromTextCounts')].join('\n');
+const deps = [functionBlock(est, 'countCjkCodeUnits'), functionBlock(est, 'countDenseText'), functionBlock(est, 'tokensFromTextCounts')].join('\n');
 const ESTIMATION_RULES = { factors: { json: 3.6, code: 3.6 } };
 const T = new Function('ESTIMATION_RULES', `${deps}\n${region || constsOnly}\n${functionBlock(gov, 'truncateToolResult')}
 return { truncateToolResult, shrinkToolResultForDisplay: typeof shrinkToolResultForDisplay === 'function' ? shrinkToolResultForDisplay : null,
@@ -267,4 +267,12 @@ test('N3 图片:附件先写 tmp 再 rename;带会话标签的目录名;同一�
     const plain = await bound('ai_computer_control__screenshot', res);
     assert.match(plain.imageAttachments[0].id, /^toolimg_[0-9a-f]{24}$/, '不传 sessionId 沿用旧命名');
   } finally { fs.rmSync(uploads, { recursive: true, force: true }); }
+});
+
+test('high-density tool output has a smaller budget without punching holes in a read page', () => {
+  const data = 'x8Y1'.repeat(10000);
+  assert.equal(T.toolResultCharCap(data), 24000);
+  assert.equal(T.toolResultCharCap('word '.repeat(8000)), 60000);
+  const page = { ok: true, content: data, nextOffset: data.length, truncated: true };
+  assert.equal(JSON.parse(T.truncateToolResult('file_read', JSON.stringify(page))).content, data);
 });

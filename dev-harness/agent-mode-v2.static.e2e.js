@@ -10,7 +10,8 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //  ④ 界面零泄漏:04 appendLiveTail 对 subagentId 早退;chat-stream-runtime 的 compact 分支先判 subagentId、tool_use 无子卡
 //     不画到顶层;turn-activity 的 compact/subagent/agent_workflow 三处过滤;静态重绘有 narrativeWorkflowCard(信封摘要)。
 //  ⑤ 账本:recordCompactUsage 带 subagentId/runId 归属;00 appendUsageLedger 保留 runId。
-//  ⑥ 窗口一致:agentNodeContextWindow —— Claude 节点未知模型 1M(不再 200K)、手填优先;09 runNode 不再出现 `|| 200000`。
+//  ⑥ 窗口一致:agentNodeContextWindow —— Claude 节点未知模型 1M(不再 200K)、手填优先;09 runNode 不再出现 `|| 200000`;
+//     openai 节点在本机 / 局域网端点不抬 1M(3.1)。
 //  ⑦ 旧会话兼容:interaction-prompts 工具动词表仍认 spawn_agent;两份 locale 保留 tools.verb.spawn_agent 且新增 agent_result。
 //  ⑧ 提示词:06b 四段子代理文字(zh/en)不再提 spawn_agent;09 volatile 规则提 background:true / agent_result。
 const fs = require('fs');
@@ -70,6 +71,11 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   ok(env.nodes[0].artifacts[0] === 'C:/out/0.txt' && env.usage.toolCalls === 24 && env.usage.tokens.input === 100 && env.usage.costUsd === 0.01 && env.usage.durationMs === 8500, '② artifacts/usage 齐全');
   ok(/agent_result\(\{runId, nodeId\}\)/.test(env.more), '② more 指向 agent_result(多节点带 nodeId)');
   ok(JSON.stringify(env).length < 16000, '② 12 节点 × 40k 字全文的信封 < 16KB');
+  const wide = srv.buildAgentRunEnvelope({ ...big, nodes: Array.from({length:256}, (_, i) => ({
+    ...big.nodes[i % 12], id:'wide'+i, status:i===145?'failed':'succeeded', artifacts:['a'.repeat(230)],
+  })) });
+  ok(wide.compact && wide.nodes.length === 256 && wide.nodes[145].nodeId === 'wide145' &&
+    wide.nodes[145].status === 'failed' && JSON.stringify(wide).length < 40000, 'large fan-in keeps every outcome, including failures in the middle');
   const cut = srv.cutAtSentence('一句话。第二句话很长很长很长很长很长很长很长。第三句。', 25); // 27 字原文,25 上限 → 在第 23 字的句号后截
   ok(cut === '一句话。第二句话很长很长很长很长很长很长很长。…', '② cutAtSentence 在句末截 + 省略号(' + cut + ')');
   ok(srv.cutAtSentence('一句话。' + '长'.repeat(40), 30).length === 31 && srv.cutAtSentence('一句话。' + '长'.repeat(40), 30).endsWith('…'), '② 句末切点太靠前(<60%)时硬切 + 省略号');
@@ -84,22 +90,22 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   ok(/onEvent: detachedOnEvent, ctrl: null, onComplete: run => deliverAgentRunEnvelope\(session\.id, run\)/.test(s09), '③ 09 后台分支:不传 ctrl(回合结束不杀)、完成走信封投递');
   ok(/onEvent = evt => baseOnEvent\(evt && typeof evt === 'object' && !evt\.background \? \{ \.\.\.evt, background: true \} : evt\);/.test(s09), '③ 09 runAgentWorkflow 后台 run 的事件打 background:true');
   ok(/background: isBackgroundRun,/.test(s09), '③ 09 run 记录 background 字段');
-  ok(/const AGENT_RUN_TERMINAL = new Set\(\['succeeded', 'failed', 'partial', 'stopped', 'interrupted', 'cancelled'\]\);/.test(s09), '③ 09 终态集');
+  ok(/const AGENT_RUN_TERMINAL = new Set\(\['succeeded', 'failed', 'partial', 'stopped', 'interrupted', 'cancelled'\]\);/.test(src('07-autonomy.js')), '③ 后台与前台代理共用的终态集');
   ok(/if \(subagentTurnCap > 0 && subagentTotal \+ nodeCount > subagentTurnCap\)/.test(s09), '③ 09 subagentMaxPerTurn 语义平移:本回合累计节点数上限');
   ok(!/spawnDispatches|subagentFanoutMax|reservedSubagentKeys/.test(s09), '③ 09 旧 spawn 批处理旁路已删');
   const s02c = src('02c-turn-segments.js');
   ok(/if \(seg\.background === true && \(seg\.type === 'subagent' \|\| seg\.type === 'workflow'\)\) \{\s*if \(seg\.status === 'running' \|\| seg\.status === 'paused'\) seg\.status = 'background';\s*continue;/.test(s02c), '③ 02c finalizeAll:后台段标 background 不标 cancelled');
   const s11 = src('11-native-tools.js');
-  ok(/EventStreamHooks\.markAgentEnvelopeDelivered = \(session, runId\)/.test(s11) && /EventStreamHooks\.notifyAgentRunEnvelope = \(sessionId, run, envelope\)/.test(s11) && /EventStreamHooks\.drainAgentEnvelopesText = session =>/.test(s11), '③ 11 一次投递三件套(登记已读 / 完成入账 / Claude 侧文本 drain)');
+  ok(/EventStreamHooks\.markAgentEnvelopeDelivered = \(session, runId\)/.test(s11) && /EventStreamHooks\.notifyAgentRunEnvelope = \(sessionId, run, envelope\)/.test(s11) && /EventStreamHooks\.drainAgentEnvelopesText = (?:async )?session =>/.test(s11), '③ 11 一次投递三件套(登记已读 / 完成入账 / Claude 侧文本 drain)');
   // wave137 集成期竞态:通知先到、wait 后到 → wait 只回短回执;wait 先到 → 登记已读。两种先后顺序都恰好一次。
   ok(/EventStreamHooks\.isAgentEnvelopeDelivered = \(session, runId\)/.test(s11), '③ 11 已读查询钩子 isAgentEnvelopeDelivered');
   ok(/function settleWaitEnvelopes\(session, out\)/.test(s09) && /kind: 'agent_envelope_receipt', runId: env\.runId, status: env\.status, delivered: 'already'/.test(s09) && /resultObj = settleWaitEnvelopes\(session, await waitForAgentRunResults\(session\.id, requestedRunIds/.test(s09), '③ 09 wait_agents 经 settleWaitEnvelopes 结算:已送达 → 短回执,否则登记已读');
-  ok(/if \(liveReg && liveReg\.session\) settleWaitEnvelopes\(liveReg\.session, out\);/.test(src('13-http-router.js')) && /settleWaitEnvelopes\(snapshot, out\);/.test(src('13-http-router.js')), '③ 13 MCP 回环 wait 同一套结算(活回合内存会话 / 无活回合读快照 + mutateSession 落已读)');
+  ok(/if \(liveReg && liveReg\.session\) settleWaitEnvelopes\(liveReg\.session, out\);/.test(src('13ae-cli-business-services.js')) && /settleWaitEnvelopes\(snapshot, out\);/.test(src('13ae-cli-business-services.js')), '③ 13 MCP 回环 wait 同一套结算(活回合内存会话 / 无活回合读快照 + mutateSession 落已读)');
   ok(!/function markDeliveredEnvelopes\(/.test(s09), '③ 09 旧的单向登记 markDeliveredEnvelopes 已被结算函数取代');
   ok(/const prefix = job\.kind === 'agent'/.test(s11) && /\[代理完成通知；以下是交付信封/.test(s11), '③ 11 drainBackgroundJobs 对代理 job 用信封口径');
   const s05 = src('05-claude-engine.js');
   ok(/EventStreamHooks\.drainAgentEnvelopesText\(session\)/.test(s05) && /\[recoveryHistory, indexInjection, agentDeliveries, turnMemoryEnvelope\]/.test(s05), '③ 05 Claude/Kimi 下一回合开头拼入未读信封(同一张已读表)');
-  const s13 = src('13-http-router.js');
+  const s13 = src('13ae-cli-business-services.js');
   ok(/const completion = run => deliverAgentRunEnvelope\(session\.id, run\);/.test(s13) && !/appendAgentWorkflowSummaryToSession\(session\.id, run, \{ title/.test(s13), '③ 13 launch 完成不再追加整份助手摘要消息(那条会被抄进模型上下文)');
 }
 
@@ -125,7 +131,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   const s10 = src('10-context-governance.js');
   ok(/function recordCompactUsage\(session, provider, sc, attribution\)/.test(s10) && /attr && attr\.subagentId \? \{ subagentId/.test(s10) && /attr && attr\.runId \? \{ runId/.test(s10), '⑤ recordCompactUsage 带 subagentId/runId 归属');
   ok(/recordCompactUsage\(parentSession, r\.summaryProvider, r\.sc, \{ subagentId, runId \}\)/.test(s10), '⑤ 子代理自动压缩记账带归属');
-  ok(/recordCompactUsage\(parentSession, provider, forced\.sc, \{ subagentId, runId \}\)/.test(src('08-agent-runs.js')), '⑤ 子代理 forced_400 压缩记账带归属');
+  ok(/recordCompactUsage\(parentSession, forced\.summaryProvider, forced\.sc, \{ subagentId, runId \}\)/.test(src('08-agent-runs.js')), '⑤ 子代理 forced_400 压缩记账带归属');
   ok(/rec\.runId = String\(entry\.runId\)\.slice\(0, 120\)/.test(src('00-boot.js')), '⑤ 00 appendUsageLedger 保留 runId');
   ok(/kind: 'subagent', agentKey, subagentId, runId,/.test(src('08-agent-runs.js')), '⑤ 子代理主行也带 runId');
 }
@@ -136,7 +142,13 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
   const key = srv.contextWindowOverrideKey('agent', 'claude', 'm-x');
   ok(srv.agentNodeContextWindow({ engine: 'claude', model: 'm-x' }, null, { contextWindowOverrides: { [key]: 300000 } }) === 300000, '⑥ Claude 节点手填窗口优先');
   ok(srv.agentNodeContextWindow({ engine: 'openai', model: 'm' }, { id: 'p', contextWindow: 64000 }, {}) === 64000, '⑥ openai 节点走 providerContextWindow(手填)');
-  ok(!/contextWindowFromTable\(node\.model\) \|\| 200000/.test(src('09-workflow.js')) && /const dsWindow = agentNodeContextWindow\(node, provider, config\);/.test(src('09-workflow.js')), '⑥ 09 runNode 用同一条链,200K 兜底已删');
+  // 3.1:本机 / 局域网端点的节点与主会话同一口径 —— 不抬 1M:未知模型 32768 保守兜底、名称表命中用表原值;远端同名照旧 ≥1M。
+  const lanNode = { id: 'lan', baseUrl: 'http://192.168.1.50:11434/v1' };
+  ok(srv.agentNodeContextWindow({ engine: 'openai', model: 'no-such-model-zz' }, lanNode, {}) === 32768
+    && srv.agentNodeContextWindow({ engine: 'openai', model: 'llama3.1:8b' }, lanNode, {}) === 131072
+    && srv.agentNodeContextWindow({ engine: 'openai', model: 'llama3.1:8b' }, { id: 'r', baseUrl: 'https://api.example.com/v1' }, {}) === srv.CONTEXT_WINDOW_FALLBACK,
+    '⑥ openai 节点在本机端点不抬 1M(未知 32768 / 表原值),远端照旧');
+  ok(!/contextWindowFromTable\(node\.model\) \|\| 200000/.test(src('09-workflow.js')) && /const subProvider = providerForNode\(node\);\s+const dsWindow = agentNodeContextWindow\(node, subProvider, config\);/.test(src('09-workflow.js')), '⑥ 09 runNode 按节点选 provider 后计算窗口,200K 兜底已删');
 }
 
 // ⑦ 旧会话兼容

@@ -56,6 +56,16 @@ function handler(req) {
   if (!req.stream) return messageEvents({ text: 'draft ok: ' + (allText(req).includes('<system-reminder>') ? 'reminder-seen' : 'no-reminder') });
   if (isSub(req)) return messageEvents({ text: 'sub done', usage: { input_tokens: 9, output_tokens: 2 } });
   const all = allText(req);
+  if (all.includes('MISSION_CHANGE')) {
+    const results = blocksOf(req).filter(b => b.type === 'tool_result');
+    if (!results.some(b => b.tool_use_id === 'toolu_mission')) return messageEvents({
+      thinking: 'Update one milestone', signature: 'SIG-MISSION',
+      toolUses: [{ id: 'toolu_mission', name: 'mission_update', input: { milestones: [{ id: 'cache_one', status: 'done' }] } }],
+    });
+    if (hasThinking(req)) return { status: 400, json: { type: 'error', error: { type: 'invalid_request_error',
+      message: 'Invalid signature: mission_update changed the user prefix bound to this thinking block.' } } };
+    return messageEvents({ text: 'mission cache done' });
+  }
   if (all.includes('REFERENCE_CHANGE')) {
     const results = blocksOf(req).filter(b => b.type === 'tool_result');
     if (!results.some(b => b.tool_use_id === 'toolu_ref1')) {
@@ -129,6 +139,10 @@ async function waitFor(fn, tries = 150, gap = 100) {
     const provider = { id: 'claude', label: 'Claude(假)', type: 'openai-compat', apiStyle: 'anthropic', baseUrl: fake.url + '/anthropic', apiKey: 'sk-ant-fake-key', model: MODEL, models: [{ id: MODEL, label: MODEL }, { id: 'REF_MODEL_A', label: 'REF_MODEL_A' }] };
     fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
       configSchema: 12, permissionMode: 'bypass', defaultWorkspace: WORK, stewardThreadBriefV1: false, toolLoadingMode: 'full',
+      // Hold the tool set fixed for the byte-for-byte system prefix check.
+      // Slow ACC discovery and snapshot promotion have dedicated integration tests.
+      autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false, autodetect: false },
+      enableMcpDropIn: false, toolbox: { autoDiscover: false },
       providers: [provider], activeProvider: 'claude', extraModels: ['catalog-seed'],
     }));
     const port = await getFreePort();
@@ -180,6 +194,8 @@ async function waitFor(fn, tries = 150, gap = 100) {
     const usage = ev1.filter(e => e.type === 'usage').pop();
     ok(usage && usage.usage && usage.usage.input_tokens === (20 + 300 + 40) + (25 + 300) && usage.usage.cached_input_tokens === 600 && usage.usage.output_tokens === 18,
       'M4 用量按 Anthropic 口径归一(input+cache_read+cache_creation;' + JSON.stringify(usage && usage.usage) + ')');
+    ok(usage?.cacheUsage?.calls === 2 && usage.cacheUsage.input === 685 && usage.cacheUsage.read === 600 &&
+      usage.cacheUsage.writeReports === 2 && usage.cacheUsage.writes === 40, 'M4a 本轮缓存读取、写入和总输入分开累计，不重复计费');
     ok((ev1.find(e => e.type === 'result') || {}).ok === true, 'M4 回合成功');
     // 会话存储 v2:providerHistory 在 sessions/<id>.provider.ndjson 旁车里,一行一条消息
     const providerFile = path.join(HOME, 'sessions', sessionId + '.provider.ndjson');
@@ -219,6 +235,7 @@ async function waitFor(fn, tries = 150, gap = 100) {
     const beforeRef = fake.requests.length;
     const evRef = await chatStream(port, { sessionId, cwd: WORK, message: 'REFERENCE_CHANGE 检查代理编排 orchestrate_agents 的角色与模型目录，验证引用实时失效，只用 file_read 读取文件' }, headers);
     const refRequests = fake.requests.slice(beforeRef);
+    ok(refRequests.every(r => !cacheBlocks(r.body).length), 'M7c 端点明确拒绝后，后续工具循环保留内容并跳过不兼容的缓存标记');
     ok(refRequests.length === 3 && (evRef.find(e => e.type === 'result') || {}).ok === true, 'M11 引用变化的真实三发工具循环成功，无400重试');
     ok(allText(refRequests[0]).includes('REFERENCE_A') && !allText(refRequests[1]).includes('REFERENCE_A') && allText(refRequests[1]).includes('REFERENCE_B')
       && !allText(refRequests[2]).includes('REFERENCE_A') && !allText(refRequests[2]).includes('REFERENCE_B'), 'M11 改写与删除项目引用在下次请求立即生效');
@@ -228,6 +245,22 @@ async function waitFor(fn, tries = 150, gap = 100) {
       'M11 前缀变化在发包前停用旧签名，保留工具调用与结果配对');
     const persisted = fs.readFileSync(providerFile, 'utf8');
     ok(!persisted.includes('REFERENCE_A') && !persisted.includes('REFERENCE_B') && !persisted.includes('<ruyi-reference-context>'), 'M11 临时引用不进入持久历史');
+
+    // Mission state is rebuilt in the current user tail, independently of reference data.
+    const missionCreated = await request(port, 'POST', '/api/sessions', { title: 'cache mission', cwd: WORK }, headers);
+    const missionSessionId = missionCreated.session.id;
+    const missionStart = await request(port, 'POST', '/api/mission', { action: 'start', sessionId: missionSessionId,
+      mission: { goal: 'Cache mission', milestones: [{ id: 'cache_one', desc: 'Update this step' }, { id: 'cache_two', desc: 'Keep pending' }] } }, headers);
+    ok(missionStart.ok === true, 'M12 初始化真实任务账本');
+    const beforeMission = fake.requests.length;
+    const evMission = await chatStream(port, { sessionId: missionSessionId, cwd: WORK, message: 'MISSION_CHANGE 更新第一个里程碑并汇报' }, headers);
+    const missionRequests = fake.requests.slice(beforeMission);
+    ok(missionRequests.length === 2 && (evMission.find(e => e.type === 'result') || {}).ok === true,
+      'M12 mission_update改变用户尾部的真实工具循环两发成功，不依赖签名400重试');
+    ok(evMission.some(e => e.type === 'mission' && e.mission?.milestones?.some(m => m.id === 'cache_one' && m.status === 'done')),
+      'M12 真实mission_update已把里程碑改为done');
+    ok(!hasThinking(missionRequests[1]) && blocksOf(missionRequests[1]).some(b => b.type === 'tool_result' && b.tool_use_id === 'toolu_mission'),
+      'M12 用户尾部变化在发包前停用签名并保留工具结果配对');
 
     // ── 子代理 ───────────────────────────────────────────────────────────────────────────
     const launch = await request(port, 'POST', '/api/agent-workflow/launch', { token, sessionId, async: true, nodes: [{ id: 'reader', task: '子任务:说一句完成', toolTier: 'read' }] }, headers);
@@ -262,8 +295,12 @@ async function waitFor(fn, tries = 150, gap = 100) {
     const draftReq = fake.requests.filter(r => !r.stream).pop();
     ok(draftReq && !JSON.stringify(draftReq.body).includes('cache_control'), 'M9 非流式摘要/起草不新增需要兼容重打的缓存字段');
     ok(draft.ok && draft.content === 'draft ok: reminder-seen', `M9 非流式取字正确(${JSON.stringify(draft)})`);
-    ok(draftReq && draftReq.body.stream === false && draftReq.body.max_tokens === 8192 && JSON.stringify(draftReq.body.messages).includes('<system-reminder>\\nSTRICT JSON RULE\\n</system-reminder>'),
+    ok(draftReq && draftReq.body.stream === false && JSON.stringify(draftReq.body.messages).includes('<system-reminder>\\nSTRICT JSON RULE\\n</system-reminder>'),
       'M9 后插的 system 规则以 <system-reminder> 留在对话里');
+    // 31 版:起草是辅助调用,Claude 家族走 10 callPolicy 的 Claude 行(aux 档 16000 + effort low);修前这里钉的 8192 是编码缺省,
+    // 新 Claude 的思考计入 max_tokens,8192 常在作答前就被吃光。
+    ok(draftReq && draftReq.body.max_tokens === 16000 && draftReq.body.output_config && draftReq.body.output_config.effort === 'low',
+      `M9 Claude 辅助调用带 aux 输出档与最低推理档(${JSON.stringify(draftReq && { m: draftReq.body.max_tokens, oc: draftReq.body.output_config })})`);
     const draftBlocks = (draftReq && draftReq.body.messages || []).flatMap(m => m.content);
     ok(!('tools' in draftReq.body) && draftBlocks.every(b => b.type === 'text') && draftBlocks.some(b => b.text === '[工具结果 toolu_d]\nX 内容'),
       'M9 不带 tools 的请求里没有 tool_use / tool_result 块(改写成文字,Messages 不收没有 tools 定义的工具块)');

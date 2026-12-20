@@ -1,0 +1,164 @@
+{
+  "schema": 1,
+  "source": "windows-2025",
+  "target": "windows-11-arm",
+  "packageRuntime": "Windows x64 Node",
+  "jobs": [
+    {
+      "run": "47266507426",
+      "nativeJobSha256": "ecd9dc4d8cf66de3cb0e7d37f332536fdb94a1b3b03a6a3d0de5332bd8fddfa7",
+      "exportJobSha256": "db4a95734c5f89fb663c74c3347f5e34abb41b53a0d25665ed136f6da83980ad",
+      "restoreJobSha256": "0224263e7ec61b435259fc37f313e1fb3602e69c7ef38d1727c85d6fdab25a1d",
+      "exportArchiveHashVerifiedOnTarget": true,
+      "crossMachine": {
+        "status": "PASS",
+        "productionPath": "13ak.WorkDataColdOperations.restore -> 01ab.WorkDataFullSnapshot.restore -> fresh application process",
+        "masterPreserved": true,
+        "instancePreserved": true,
+        "vaultMasterAndInstancePreserved": true,
+        "ownerProofBytesPreserved": true,
+        "freshProcessQueryAndRead": true,
+        "preBackupMessageRefFreshProcessProtectedRead": true,
+        "restoredReferenceRejectsCrossSessionRewindSourceChange": true,
+        "observedRejections": {
+          "crossSession": "observation_recall.invalid_ref",
+          "rewind": "observation_recall.source_unavailable",
+          "sourceRewrite": "observation_recall.source_changed"
+        },
+        "originalRefReadAfterRestoringOriginalMessage": true,
+        "secondRestartQueryAndRead": true,
+        "protector": "Windows DPAPI CurrentUser",
+        "scope": "portable restore under a distinct Windows identity",
+        "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+        "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+        "adapters": "fixture ownership, flush and verifyFresh dispatch; production snapshot, restore, native key re-protection and fresh reads",
+        "sourceIdentity": {
+          "sidSha256": "cfdb544b6912a4ce9c96490e147d79ebc395c7e635aee927e72fd2e6a3c60ef8",
+          "hostnameSha256": "fc1c6659390fe507bd21b726d1ba9538c554354961031d856e1690ccc9e7a1bd"
+        },
+        "targetIdentity": {
+          "sidSha256": "4b70d787b0ffad7e162cb0160359a267c8d32c6323895f368e91c1c7f1354571",
+          "hostnameSha256": "4c64054a3a0b1b1da0e208bf93f8a22870abb23311e79eac1f46755163f160d0"
+        },
+        "backupSha256": "5c9a766c67b6be09a13eca3ee5b43ae7d0185f8f477191389951c50069d019ab",
+        "expectedSha256": "72c474f4db4c43e5cee478f16bf6b04a8775fcb97412c4be4c5245ca922c7f39",
+        "changedSid": true,
+        "changedMachine": true
+      },
+      "lifecycleUnitTests": 19,
+      "lifecycleUnitPasses": 19,
+      "nativeColdChecks": [
+        "actual native enable publishes encrypted generation and preserves original source",
+        "enable seals both upload faces without plaintext in the encrypted generation",
+        "after-enable full export survives real native portable restore and independent cold process verification",
+        "actual reverse migration publishes complete plain generation",
+        "disable unseals both upload faces back to the plain generation",
+        "second full export and durable result retain all generations without pending intent"
+      ]
+    },
+    {
+      "run": "47267589271",
+      "nativeJobSha256": "5b1abc953a842c39e5c2f41045e2ae5e74b0fdf9914323b3a8cc5a422fb5a371",
+      "exportJobSha256": "6c2be519fe8ef275176480171a95da8e7ec84ab4a178a2d10e176d785e378dcc",
+      "restoreJobSha256": "717a6ca106d58373297240998bd4af87c2e8b248a289db03d3a3f6e870309007",
+      "exportArchiveHashVerifiedOnTarget": true,
+      "crossMachine": {
+        "status": "PASS",
+        "productionPath": "13ak.WorkDataColdOperations.restore -> 01ab.WorkDataFullSnapshot.restore -> fresh application process",
+        "masterPreserved": true,
+        "instancePreserved": true,
+        "vaultMasterAndInstancePreserved": true,
+        "ownerProofBytesPreserved": true,
+        "freshProcessQueryAndRead": true,
+        "preBackupMessageRefFreshProcessProtectedRead": true,
+        "restoredReferenceRejectsCrossSessionRewindSourceChange": true,
+        "observedRejections": {
+          "crossSession": "observation_recall.invalid_ref",
+          "rewind": "observation_recall.source_unavailable",
+          "sourceRewrite": "observation_recall.source_changed"
+        },
+        "originalRefReadAfterRestoringOriginalMessage": true,
+        "secondRestartQueryAndRead": true,
+        "protector": "Windows DPAPI CurrentUser",
+        "scope": "portable restore under a distinct Windows identity",
+        "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+        "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+        "adapters": "fixture ownership, flush and verifyFresh dispatch; production snapshot, restore, native key re-protection and fresh reads",
+        "sourceIdentity": {
+          "sidSha256": "cfdb544b6912a4ce9c96490e147d79ebc395c7e635aee927e72fd2e6a3c60ef8",
+          "hostnameSha256": "fc1c6659390fe507bd21b726d1ba9538c554354961031d856e1690ccc9e7a1bd"
+        },
+        "targetIdentity": {
+          "sidSha256": "4b70d787b0ffad7e162cb0160359a267c8d32c6323895f368e91c1c7f1354571",
+          "hostnameSha256": "4c64054a3a0b1b1da0e208bf93f8a22870abb23311e79eac1f46755163f160d0"
+        },
+        "backupSha256": "d6552f7dbd8fd5cc0fdc854383db4b52c55449bf1ad493b9c05c2d365404b08b",
+        "expectedSha256": "1300977ab467e22fb40c5be324736d25b8300415cb29b963b3b6c858a75d3800",
+        "changedSid": true,
+        "changedMachine": true
+      },
+      "lifecycleUnitTests": 19,
+      "lifecycleUnitPasses": 19,
+      "nativeColdChecks": [
+        "actual native enable publishes encrypted generation and preserves original source",
+        "enable seals both upload faces without plaintext in the encrypted generation",
+        "after-enable full export survives real native portable restore and independent cold process verification",
+        "actual reverse migration publishes complete plain generation",
+        "disable unseals both upload faces back to the plain generation",
+        "second full export and durable result retain all generations without pending intent"
+      ]
+    },
+    {
+      "run": "47268511428",
+      "nativeJobSha256": "ffa7a5e658a2ecd03a723529b4b540a7ec9904f604dea1c16c0cf676ec10b5f7",
+      "exportJobSha256": "17591e0d9b7456c352068ad6366f7b115c63a983a5edb05bfeb96d84f4362381",
+      "restoreJobSha256": "c3f7aac4d56952f81ef9ff1fd79ed85557808074233a864521325732f6fca396",
+      "exportArchiveHashVerifiedOnTarget": true,
+      "crossMachine": {
+        "status": "PASS",
+        "productionPath": "13ak.WorkDataColdOperations.restore -> 01ab.WorkDataFullSnapshot.restore -> fresh application process",
+        "masterPreserved": true,
+        "instancePreserved": true,
+        "vaultMasterAndInstancePreserved": true,
+        "ownerProofBytesPreserved": true,
+        "freshProcessQueryAndRead": true,
+        "preBackupMessageRefFreshProcessProtectedRead": true,
+        "restoredReferenceRejectsCrossSessionRewindSourceChange": true,
+        "observedRejections": {
+          "crossSession": "observation_recall.invalid_ref",
+          "rewind": "observation_recall.source_unavailable",
+          "sourceRewrite": "observation_recall.source_changed"
+        },
+        "originalRefReadAfterRestoringOriginalMessage": true,
+        "secondRestartQueryAndRead": true,
+        "protector": "Windows DPAPI CurrentUser",
+        "scope": "portable restore under a distinct Windows identity",
+        "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+        "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+        "adapters": "fixture ownership, flush and verifyFresh dispatch; production snapshot, restore, native key re-protection and fresh reads",
+        "sourceIdentity": {
+          "sidSha256": "958c64e810d75a552b88cb119012d6269b9e69dddb8b37ba9505a1bfc0698e24",
+          "hostnameSha256": "a39e0ba36c4a6ed4005728dfa535a0c58237d1786c98ad4117bb8cafe151fc65"
+        },
+        "targetIdentity": {
+          "sidSha256": "17c91b1c9ebfcd53f8a93a3583f9c3fd9e157ea7e8e39abd4e8ed76e02ac7960",
+          "hostnameSha256": "614ab9d41cd10f2254fd98ce1fbd30c0576edbb7f2fb33a932415f044a627840"
+        },
+        "backupSha256": "4a8c9589161601e8024fe0980beee54450f6900a5a892cdb9df00b551a263ea3",
+        "expectedSha256": "85eba69ec7bad4f247d42550a49d688f254298e57ab08fea592cae3458d1c800",
+        "changedSid": true,
+        "changedMachine": true
+      },
+      "lifecycleUnitTests": 19,
+      "lifecycleUnitPasses": 19,
+      "nativeColdChecks": [
+        "actual native enable publishes encrypted generation and preserves original source",
+        "enable seals both upload faces without plaintext in the encrypted generation",
+        "after-enable full export survives real native portable restore and independent cold process verification",
+        "actual reverse migration publishes complete plain generation",
+        "disable unseals both upload faces back to the plain generation",
+        "second full export and durable result retain all generations without pending intent"
+      ]
+    }
+  ]
+}

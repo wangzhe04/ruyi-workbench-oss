@@ -6,7 +6,7 @@
 //   F4  file_read 默认预算让模型看到的 = 工具返回的(序列化 <= 60000),truncated 时给 nextOffset/nextLine 可接着读;有界读不整文件读入;
 //   F5  non_ascii 只报真可疑字符(中文文件不再白加 ~51%),优先级在全部命中上排;
 //   F6  file_edit 未命中:空白差异专门诊断、整段 oldText 最接近窗口、多命中列行号、信封带 path/hint;
-//   F10 file_delete 大于 5MB 也删(带 checkpointWarn),且不整文件读入;
+//   F10 file_delete 大于 5MB 也删(带 checkpointWarn),且不整文件读入(3.1:智能自动 / 改文件不问下不删,另见 file-delete-not-undoable.test.js);
 //   F11 原子写 + 瞬时锁重试、写失败不留幽灵检查点、EISDIR/ENOSPC 有 hint;
 //   F15 totalLines 无幽灵末行;file_write 覆盖大文件不整文件读入。
 'use strict';
@@ -37,6 +37,7 @@ function freshWs() {
   return ws;
 }
 const ctxFor = (ws, sessionId, turnSeq) => ({ sessionId, turnSeq, workingDir: ws, session: { cwd: ws }, config: {} });
+const askedWrite = (args, ws, turn) => srv.toolCall('file_write', args, { ...ctxFor(ws, 'sess_core_bigw', turn), effectivePermissionMode: 'default' });
 const indexOf = sid => {
   try { return JSON.parse(fs.readFileSync(path.join(dataRootDir, 'checkpoints', sid, 'index.json'), 'utf8')); } catch { return []; }
 };
@@ -328,7 +329,9 @@ describe('单文件工具优化批(files-core)', () => {
     fs.writeFileSync(bigF, Buffer.alloc(6 * 1024 * 1024, 'z'));
     const spy = spyHook('readFile', f => String(f) === bigF);
     let r;
-    try { r = await tc('file_delete', { path: bigF }, ws, 'sess_core_del_big'); } finally { spy.restore(); }
+    // 3.1 复核 #1:F10「照删」只在问过用户(每步都问)或用户自己放开(bypass)的档位成立 —— 智能自动 / 改文件不问下超限文件不删,
+    // 见 unit/file-delete-not-undoable.test.js。这里显式给「每步都问」(ctxFor 的 config 不带档,会按盘上配置落到新装默认的智能自动)。
+    try { r = await srv.toolCall('file_delete', { path: bigF }, { ...ctxFor(ws, 'sess_core_del_big', 1), config: { permissionMode: 'default' } }); } finally { spy.restore(); }
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.ok(r.checkpointWarn, '要如实披露没做检查点');
     assert.ok(r.hint);
@@ -393,12 +396,15 @@ describe('单文件工具优化批(files-core)', () => {
     fs.writeFileSync(f, Buffer.alloc(6 * 1024 * 1024, 'q'));
     const spy = spyHook('readFile', file => String(file) === f);
     let r;
-    try { r = await tc('file_write', { path: f, content: 'small now' }, ws, 'sess_core_bigw'); } finally { spy.restore(); }
+    const refused = await tc('file_write', { path: f, content: 'small now' }, ws, 'sess_core_bigw');
+    assert.equal(refused.code, 'overwrite_not_undoable');   // 不逐个询问的档位:撤不回的整份覆写先停住
+    assert.equal(fs.statSync(f).size, 6 * 1024 * 1024);
+    try { r = await askedWrite({ path: f, content: 'small now' }, ws, 1); } finally { spy.restore(); }
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal(spy.calls.length, 0);
     assert.ok(r.checkpointWarn);
     assert.equal(fs.readFileSync(f, 'utf8'), 'small now');
-    const again = await tc('file_write', { path: f, content: 'small now' }, ws, 'sess_core_bigw', 2);
+    const again = await askedWrite({ path: f, content: 'small now' }, ws, 2);
     assert.equal(again.op, 'skip');
     assert.equal(again.unchanged, true);
   });

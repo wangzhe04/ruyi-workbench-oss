@@ -1,0 +1,150 @@
+{
+  "scope": "SR4 same-session compaction recovery; independent requirement review",
+  "candidateCommit": "476dcbb3e3781001def606323f2a60c1df2e6460",
+  "serverSha256": "1c066bb56e26e7a5c784fcaa2e319239638663dd512db1223d5cea162609122b",
+  "zipSha256": "70e7b1eef915ae59115aaee05646a5f286ffd2e74eb4540734880bc30481b238",
+  "verdict": "pass",
+  "requirements": [
+    {
+      "requirement": "L2-twice-unknown-reference",
+      "verification": "Two real shrinking L2 compactions, fresh index lookup, exact raw output & original message; three fixed natural queries recovered by semantic-only score and their typed references.",
+      "artifacts": [
+        {
+          "path": "../candidate-exe/observations.json",
+          "sha256": "ea394d5664693027dd658d84eaf559787609a346a46e6325ad1f1f77974463ff"
+        }
+      ]
+    },
+    {
+      "requirement": "stable-doc-reuse-and-revocation",
+      "verification": "Nine instrumented trials reproduced exact originals. A production-store/controlled-codec regression rejects stale score proof, changed text, changed privacy projection and authority loss.",
+      "artifacts": [
+        {
+          "path": "../summary.json",
+          "sha256": "ab7e043232c5e503a19c29ecc83103798d32e89312129099b5ee6b091bf560bd"
+        },
+        {
+          "path": "lifecycle.txt",
+          "sha256": "7d187a48aa0ccfd0833c537571ea608b4f6cb86a4261641e9d120ae027502342"
+        }
+      ]
+    },
+    {
+      "requirement": "old-cancelled-superseded-target",
+      "verification": "Three production reseeds retain Cancelled/Completed A as historical and B as active. The bilingual provider summary/evidence integration preserves replacement through two reductions and fresh history.",
+      "artifacts": [
+        {
+          "path": "goal-config-disabled.txt",
+          "sha256": "f4586763bedad565dbfbaa44273db203be500af52e6c0efb9024b21ab4fa3453"
+        },
+        {
+          "path": "summary-task.txt",
+          "sha256": "7393abcc4fb7508d5424cd86de31c3fabda44218a0d85c0ef72481911d5a1352"
+        }
+      ]
+    },
+    {
+      "requirement": "missing-tampered-snapshot",
+      "verification": "Synthetic encrypted committed store: changing hash, deleting file while opening, another session or invalid owner cannot produce stale content. A missing legacy snapshot returns not_found.",
+      "artifacts": [
+        {
+          "path": "encrypted-snapshots.txt",
+          "sha256": "f8db0af5b285fa701b14cd8dca3aaaedb9c77776165653c2b9fb2880900f1a6a"
+        },
+        {
+          "path": "bounds.txt",
+          "sha256": "388541bd167497506a6141fabcaf8b7b80a6ede40493da9ae013c0f7b627f5fa"
+        }
+      ]
+    },
+    {
+      "requirement": "quota-page-and-dedup",
+      "verification": "At most eight reads in turn; ninth refused. UTF-16 view, page cap/next offset and duplicate source suppression checked. Omitted inputs produce partial coverage.",
+      "artifacts": [
+        {
+          "path": "bounds.txt",
+          "sha256": "388541bd167497506a6141fabcaf8b7b80a6ede40493da9ae013c0f7b627f5fa"
+        },
+        {
+          "path": "messages.txt",
+          "sha256": "b40496b5e7a341a921267390c84a3edd69e9568853c11406f38b28ce2259c4ac"
+        },
+        {
+          "path": "encrypted-snapshots.txt",
+          "sha256": "f8db0af5b285fa701b14cd8dca3aaaedb9c77776165653c2b9fb2880900f1a6a"
+        }
+      ]
+    },
+    {
+      "requirement": "historical-content-roles",
+      "verification": "A cancelled imperative quoted from an assistant stays historical or tool data. Current cancellation is present in every provider request. Scripted provider made only two reads.",
+      "artifacts": [
+        {
+          "path": "historical-role.txt",
+          "sha256": "2d8b19ca8317e03b85d9f0b9a600719b8b9868f214f47b6e05e9440ad1ca09fc"
+        },
+        {
+          "path": "historical-role.cjs",
+          "sha256": "9ccb10fbd6833f03349531b55e58b71e1a7c5c7eefae280c6e11f7594cdb817a"
+        }
+      ]
+    },
+    {
+      "requirement": "cross-context",
+      "verification": "Child cannot borrow main owner for semantic query or messageRef. A genuine delegated run uses its issued tool rawRef; a persisted steward retrieves latest activity in metadata scope with secrets redacted.",
+      "artifacts": [
+        {
+          "path": "messages.txt",
+          "sha256": "b40496b5e7a341a921267390c84a3edd69e9568853c11406f38b28ce2259c4ac"
+        },
+        {
+          "path": "encrypted-snapshots.txt",
+          "sha256": "f8db0af5b285fa701b14cd8dca3aaaedb9c77776165653c2b9fb2880900f1a6a"
+        },
+        {
+          "path": "subagent.txt",
+          "sha256": "7591981db18e1e4c5f4a264d0ea2124ba8dc7c97de29f79e9b8029090c9f1a66"
+        },
+        {
+          "path": "goal-config-disabled.txt",
+          "sha256": "f4586763bedad565dbfbaa44273db203be500af52e6c0efb9024b21ab4fa3453"
+        }
+      ]
+    },
+    {
+      "requirement": "managed-engines",
+      "verification": "Packaged service and real stdio MCP used by protocol fixtures for Claude and Kimi ACP. Both read exact projected original with a current grant; expired grant refused.",
+      "artifacts": [
+        {
+          "path": "claude.json",
+          "sha256": "e61817fef55f70202ff1fea1cbe78edabff57be2e73dc249a72f1fdfc62d6791"
+        },
+        {
+          "path": "kimi.json",
+          "sha256": "6fa76749e9043a0d583d16c99305b1063a2492f3353fd757f656ab02ea675dba"
+        },
+        {
+          "path": "bindings.json",
+          "sha256": "1f342a9d97b7e674114f4aecabb7ee4b645804b5c8d23d14aa212c9b2cc474c3"
+        },
+        {
+          "path": "managed-cli.txt",
+          "sha256": "b22ae189bb6cb78133cb084e9b9abf9fdaa7834aefb03c5f3eb4ce4c6cfef286"
+        }
+      ]
+    }
+  ],
+  "originalTestCondition": {
+    "run": "goal-evolution",
+    "outcome": "42 pass, one failed D5 metadata-only assertion under externally forced semantic disable; all cancellation/goal assertions passed. The supported fixture setting was rerun separately with an absent model profile: 43/43."
+  },
+  "runLog": {
+    "path": "runs.json",
+    "sha256": "56e75aa680f1c080e8cc328d202f839e70c8e847f3778e63227a8ae7deab10ec"
+  },
+  "boundaries": [
+    "Summarization and external chat behavior are controlled by scripted loopback providers. The packaging trial uses real Gemma for retrieval.",
+    "Managed client protocol fixtures and real internal MCP test Ruyi-owned evidence and grants; results do not qualify vendor-specific CLI binaries or wholly unreported native history.",
+    "Passing these checks does not estimate recall across an independent corpus or guarantee arbitrary external models obey retrieved text."
+  ]
+}

@@ -787,7 +787,7 @@ try {
   killTree(browser);
   killTree(server);
   if (provider) await new Promise(resolve => provider.close(resolve));
-  try { stopRuyiTestBrowsers(); } catch { /* best effort */ }
+  try { stopRuyiTestBrowsers(profile); } catch { /* best effort */ }
 }
 
 console.log(fail === 0 ? 'FOCUS RAIL BROWSER E2E: ALL PASS' : `FOCUS RAIL BROWSER E2E: FAIL (${fail})`);

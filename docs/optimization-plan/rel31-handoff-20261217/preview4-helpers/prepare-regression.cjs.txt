@@ -1,0 +1,34 @@
+'use strict';
+// From the repository root, node output/rel31-continue/prepare-regression.cjs REG_DIR CANDIDATE STAGE
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
+const [reg,commit,stage]=process.argv.slice(2);
+const git=(...args)=>require('node:child_process').execFileSync('git',args,{encoding:'utf8',windowsHide:true}).trim();
+const sha=data=>crypto.createHash('sha256').update(data).digest('hex');
+const read=f=>fs.readFileSync(path.join(reg,f),'utf8');
+const candidateCommit=git('rev-parse',commit+'^{commit}'), productTree=git('rev-parse',commit+':ruyi-workbench');
+assert.equal(git('rev-parse','HEAD:ruyi-workbench'),productTree);
+assert.equal(git('status','--porcelain','--','ruyi-workbench'),'');
+const serverSha256=sha(fs.readFileSync('ruyi-workbench/app/server.js'));
+const version='3.1.0-preview.4';
+assert.equal(JSON.parse(fs.readFileSync('ruyi-workbench/package.json')).version,version);
+const files=['syntax.log','unit.log','results.log','full.log'];
+const logDigests=Object.fromEntries(files.map(f=>[f,sha(fs.readFileSync(path.join(reg,f)))]));
+const syn=read('syntax.log').match(/# syntax-gate: (\d+) files checked, 0 failed/);
+assert.ok(syn);
+const unit=Object.fromEntries(Array.from(read('unit.log').matchAll(/^(?:ℹ|#) (pass|tests|fail|todo|cancelled|skipped|suites) (\d+)\s*$/gm),m=>[m[1],+m[2]]));
+assert.ok(unit.pass>0 && unit.fail===0 && unit.cancelled===0 && unit.todo===0 && unit.pass+unit.skipped===unit.tests);
+const facts=JSON.parse(fs.readFileSync('facts.json'));
+const skip=Array.from(fs.readFileSync('dev-harness/run-all.js','utf8').split('const SKIP = new Set([')[1].split(']);')[0].matchAll(/^\s*'([^']+\.e2e\.js)'/gm),m=>m[1]);
+const required=fs.readdirSync('dev-harness').filter(f=>f.endsWith('.e2e.js')&&!skip.includes(f)).sort();
+assert.equal(facts.e2eCount,required.length+skip.length);
+const rows=read('results.log').split(/\r?\n/).filter(l=>l&&!l.startsWith('#')).map(l=>l.split('\t'));
+assert.deepEqual(rows.map(r=>r[2]).sort(),required);
+for(const [result,,name] of rows)assert.ok(['PASS','FLAKY_PASS','UNEXPECTED_PASS'].includes(result),name+' failed');
+assert.ok(read('full.log').includes('0 fail / 0 known-fail'));
+const suites=group=>{const list=required.filter(f=>f.endsWith('.static.e2e.js')===group);return {pass:list.length,fail:0,suites:list};};
+const report={schema:1,version,candidateCommit,productTree,serverSha256,unit,static:suites(true),e2e:suites(false),
+ syntax:{pass:+syn[1],fail:0},passedOnRetry:rows.filter(r=>r[0]==='FLAKY_PASS').map(r=>r[2]),liveSkipped:skip,
+ logDigests:Object.values(logDigests),logs:logDigests,scope:'Windows x64. Full unit suite, syntax checks, default regression with four workers and isolated fixture homes. Built-in live probes excluded. No clean VM or paid provider calls.'};
+fs.mkdirSync(stage,{recursive:true});
+fs.writeFileSync(path.join(stage,'regression.json'),JSON.stringify(report,null,2)+'\n',{flag:'wx'});
+console.log({candidateCommit,productTree,unit,static:report.static.pass,e2e:report.e2e.pass,syntax:report.syntax,flaky:report.passedOnRetry.length});

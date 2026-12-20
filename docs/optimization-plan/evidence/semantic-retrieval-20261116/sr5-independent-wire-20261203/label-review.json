@@ -1,0 +1,180 @@
+{
+  "stage": "final independent editorial sign-off",
+  "clearForMeasurement": true,
+  "reviewedAtUtc": "2026-12-03T03:14:51.858073+00:00",
+  "sourceFilesSha256": {
+    "inputs.json": "3d32ebf3a65a5d641ca76a9b4957c767ea48b0d7977fd14bfb4ee7f224d15046",
+    "gold.json": "a5352d17109e264a5f19dca40c3177619248acce7cddf5ebb15c608b920b5ae2",
+    "manifest.json": "aea24653acf79d1fda28783ced5bf0a1043a3cd8bdbde1fff828f8a7ec962b56"
+  },
+  "blindFile": "review-blind.json",
+  "blindFileSha256": "b1126f6e9c4cef4f01d80fa1c535d41f520a0f562c0728a283158737f1e97b0e",
+  "blindJudgmentsSavedAtUtc": "2026-12-03T03:08:32.7526286Z",
+  "questionsReviewed": 152,
+  "memoryRowsReviewedAcrossLibraries": 328,
+  "uniqueMemoryTextsReviewed": 128,
+  "crossLibraryQuestionAssignmentsChecked": 608,
+  "kindCounts": {
+    "near": 48,
+    "offtopic": 24,
+    "answerable": 80
+  },
+  "languageDirectionCounts": {
+    "answerable/en-en": 20,
+    "answerable/en-zh": 20,
+    "answerable/zh-en": 20,
+    "answerable/zh-zh": 20,
+    "near/en-en": 12,
+    "near/en-zh": 12,
+    "near/zh-en": 12,
+    "near/zh-zh": 12,
+    "offtopic/en": 12,
+    "offtopic/zh": 12
+  },
+  "independentAgreements": {
+    "kind": 152,
+    "languageDirection": 152,
+    "relevantOrNearestId": 152
+  },
+  "distinctQuestionTargets": 24,
+  "alternativeCorrectMemoriesFound": 0,
+  "ruleCountByLibrary": {
+    "36-sparse": 2,
+    "36-dense": 12,
+    "128-sparse": 2,
+    "128-dense": 12
+  },
+  "typeCountByLibrary": {
+    "36-sparse": {
+      "reference": 27,
+      "lesson": 7,
+      "preference": 1,
+      "convention": 1
+    },
+    "36-dense": {
+      "reference": 17,
+      "lesson": 7,
+      "convention": 9,
+      "preference": 3
+    },
+    "128-sparse": {
+      "reference": 92,
+      "lesson": 34,
+      "preference": 1,
+      "convention": 1
+    },
+    "128-dense": {
+      "reference": 82,
+      "lesson": 34,
+      "convention": 9,
+      "preference": 3
+    }
+  },
+  "identicalRuleToggleIdsAtBothSizes": [
+    "miy9x27",
+    "mstlfj7",
+    "mrzzgzs",
+    "mb01n6i",
+    "m3boota",
+    "m7fqhid",
+    "m1elg7z",
+    "m4ywlw4",
+    "m4p1adn",
+    "mozeycl"
+  ],
+  "commonCoreSize": 36,
+  "expansionLanguageCounts": {
+    "zh": 46,
+    "en": 46
+  },
+  "method": "先通读 inputs 中全部题目及记忆内容，逐题记录独立判断、来源或近邻 ID、语言与可答题答案；盲签文件落盘后才打开 gold 与 manifest，比对金标和理由，检查四库内容、顺序、数量、类型和哈希。",
+  "boundaries": "本审校没有接触仓库、历史题库、产品输出或测试。没有独立核验跨历史题库去重或实际产品性能。",
+  "limitations": [
+    "合成病例共用24条目标记忆，同样的152道题在四个库重复使用。",
+    "规则密度的差异来自10个旁支条目的类型标签，文本保持一致；2与12为绝对条数。",
+    "其他库里偶有弱主题相似的条目；本报告所称近邻是同一对象或事件的记录。",
+    "可答性按记忆明确陈述和自然改写理解，无法保证不同读者对所有口语指称完全一致。"
+  ],
+  "issues": [
+    {
+      "id": "qfzblf",
+      "finding": "现有记忆支持接穗来自谁的后院，不能确定送交者的身份。",
+      "recommendedEdit": "改问后院归谁。",
+      "disposition": "已解决。现直接询问后院主人，原文明确为 Rosa。"
+    },
+    {
+      "id": "qqxpgif",
+      "finding": "捆扎状态下各角环从外面可见这一限制没有依据。",
+      "recommendedEdit": "去掉无需解开捆绳的条件。",
+      "disposition": "已解决。现询问捆内毯子的计数依据，每个缝制角环计一条。"
+    },
+    {
+      "id": "q5clhu7",
+      "finding": "问题预设第一次使用了其他衬层。",
+      "recommendedEdit": "改问第二次加衬的原因。",
+      "disposition": "已解决。现询问第一批出了什么问题，竹屉漏浆的事实充分作答。"
+    },
+    {
+      "id": "qhdb0qi",
+      "finding": "时间问句可以理解为作决定的时刻。",
+      "recommendedEdit": "将时间疑问明确指向切面包的动作。",
+      "disposition": "已解决。时间修饰切面包动作，来源明确为靠岸后。"
+    },
+    {
+      "id": "q1qn6nxj",
+      "finding": "原文带定冠词的单数面包可能诱发固定带一条的理解。",
+      "recommendedEdit": "改问原文没有给出的重量或长度。",
+      "disposition": "已解决。现询问重量，四库均没有这条面包的重量。"
+    },
+    {
+      "id": "qksxqpg",
+      "finding": "英文只说明有关人物是 brother，年龄顺序未知。",
+      "recommendedEdit": "去除年长的设定。",
+      "disposition": "已解决。已移除年龄关系，钥匙所在棋子唯一明确。"
+    },
+    {
+      "id": "qfwbkgo",
+      "finding": "英文只说明有关人物是 brother，年龄顺序未知。",
+      "recommendedEdit": "去除年长的设定。",
+      "disposition": "已解决。已移除年龄关系，四库均未提及该锁匠身份。"
+    },
+    {
+      "id": "q1tcbnrk",
+      "finding": "定基准与实际画白漆横杠的人可以不同。",
+      "recommendedEdit": "明确询问确定基准者。",
+      "disposition": "已解决。现明确询问定下基准的主体，来源指向测绘队。"
+    },
+    {
+      "id": "q1y8xu0c",
+      "finding": "两次卸腿经历中操作有别。",
+      "recommendedEdit": "明确限定为成功拆卸的那一次。",
+      "disposition": "已解决。现明确限定成功的拆卸经历，先翻桌再松腿。"
+    }
+  ],
+  "version": "sr5-v2-review-revision-1",
+  "finalInputsSha256": "3d32ebf3a65a5d641ca76a9b4957c767ea48b0d7977fd14bfb4ee7f224d15046",
+  "finalGoldSha256": "a5352d17109e264a5f19dca40c3177619248acce7cddf5ebb15c608b920b5ae2",
+  "finalManifestSha256": "aea24653acf79d1fda28783ced5bf0a1043a3cd8bdbde1fff828f8a7ec962b56",
+  "initialArchive": "initial-fixture",
+  "initialFilesSha256": {
+    "inputs.json": "007430c1b5aa24255e8d517360ef7481dba3c5905c0e472c1d050a44c3212eb3",
+    "gold.json": "891e5742cb5ec37d363aa1e47dc4eaa3a1bafaa0c94312670c33cb4dde651fa4",
+    "manifest.json": "5166a7e4d32e850e06c0d7800255ff34f9f03ae122af26676599a217f85e7e53"
+  },
+  "initialReviewSha256": "697e3af163965565f13e5e905e6440b4d60bff5efe5176edc42e7eb94d1b4e79",
+  "changedQuestionCount": 9,
+  "unchangedQuestionCount": 143,
+  "goldReasonChanges": [
+    "qhdb0qi",
+    "q1tcbnrk",
+    "q1qn6nxj",
+    "qfzblf",
+    "q1y8xu0c",
+    "qksxqpg",
+    "q5clhu7"
+  ],
+  "goldClassDirectionOrIdChanges": 0,
+  "openIssues": [],
+  "finalVerification": "复核九道改题的问法、缺失事实或正确答案及金标理由；逐条对比保留初稿和终稿，确认仅九个题面和七条理由有改动。所有记忆、库内顺序、题序、题型、语言方向、相关与近邻 ID 均一致。初稿盲签与终稿全部 152 道的类型、方向和 ID 对应一致。",
+  "decisionScope": "放行仅适用于本审签哈希所标识的合成测量题库。"
+}

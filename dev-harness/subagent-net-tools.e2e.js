@@ -3,20 +3,23 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //  能力面: ①Claude 子代理 read/edit 白名单含 WebSearch/WebFetch(两引擎联网能力对齐);②内置 explorer/reviewer/
 //    verifier 角色 claudeTools 含联网;③OpenAI 子代理桥接 MCP 工具按 BRIDGED_TOOL_TIERS 分级参与所有层
 //    (bridgedToolTier 过滤,不再 exec 一刀切)。
-//  安全不变量(开放的边界,防未来误扩): ④Claude 路径 mcp-config 仍 exec-only(bypass 下 --allowed-tools 非硬限,
-//    提前挂桥接面=桌面全控泄漏);⑤web_search/web_fetch 保持 read 级但 http_request 保持 exec、git_commit 保持
+//  安全不变量(开放的边界,防未来误扩): ④Claude 外部桥接 MCP 仍 exec-only(bypass 下 --allowed-tools 非硬限,
+//    提前挂桥接面=桌面全控泄漏),加密记忆的受限 relay 单独绑定;⑤web_search/web_fetch 保持 read 级但 http_request 保持 exec、git_commit 保持
 //    exec、spawn_agent 保持 exec + 子回合 noSpawnAgent;⑥bridgedToolTier 未知工具缺省 exec、用户覆盖生效。
 'use strict';
 const { readServerSource } = require('./src-reader');
-const { functionBlock } = require('./lib/source-slice.js');
-const fs = require('fs');
-const path = require('path');
+const { functionBlock, constBlock, bracedBlock } = require('./lib/source-slice.js');
+const { loadServerInternals } = require('./lib/server-internals');
 // 架构还债批 3·D:②⑤⑥ 断言的都是运行时可达的值(BUILTIN_AGENT_ROLES / NATIVE_TOOL_TIER / bridgedToolTier 经
 // server.js 导出),改成直读产物;修前是逐行正则抠角色行、切 `const NATIVE_TOOL_TIER = {…};` 文本、
 // 再把 bridgedToolTier 与两张依赖表 new Function 拼起来跑 —— 表挪文件、改成派生或换引号就静默失明。
 // ①(CLAUDE_SUBAGENT_TIER_TOOLS 未导出)仍抽字面量求值;③④ 是「某函数体里有/没有某条调用」的结构判据,
 // 改用公共切片取整个函数体(修前按 5000/6000 字截,函数一长就截断)。
-const srv = require(path.join(__dirname, '..', 'ruyi-workbench', 'app', 'server.js'));
+// 3.1 门修复:d5648f98(线程级技能/MCP 选择)给两条桥接面都加了【只收窄】的线程范围 —— OpenAI 子代理的桥接目录过
+// sessionBridgedCatalog(·, parentSession),Claude exec 节点的完整 MCP 配置多传 parentSession?.mcpServers。③④ 的调用形状锁
+// 随之重钉到新调用(安全门条件原样逐字),并在运行时直调 sessionBridgedCatalog 钉住「线程范围只收窄、不扩大」。
+// 取值改走 loadServerInternals(真 server.js 的模块绑定;sessionBridgedCatalog 不在导出面上,不为测试加导出)。
+const srv = loadServerInternals(['BUILTIN_AGENT_ROLES', 'NATIVE_TOOL_TIER', 'bridgedToolTier', 'sessionBridgedCatalog']);
 
 let failures = 0;
 function ok(cond, label) { if (cond) { console.log(`PASS ${label}`); } else { failures++; console.log(`FAIL ${label}`); } }
@@ -52,15 +55,33 @@ const src = readServerSource();
   const fnSlice = functionBlock(src, 'runSubAgentCoreBody');
   ok(fnSlice.length > 0, '③ runSubAgentCore 存在');
   ok(!/if \(tier === 'exec'\) \{ try \{ bridged = await collectBridgedTools/.test(fnSlice), '③ 桥接收集不再被 tier===exec 一刀切门控');
-  ok(/bridged = await collectBridgedTools\(config\)/.test(fnSlice), '③ 所有层级都收集桥接工具');
+  ok(/\n {2}try \{ bridged = sessionBridgedCatalog\(await collectBridgedTools\(config\), parentSession\); \}/.test(fnSlice), '③ 所有层级都收集桥接工具(函数体顶层、不在任何 tier 分支里;按父会话线程范围收窄)');
+  const scoped = srv.sessionBridgedCatalog;
+  const tool = name => ({ type: 'function', function: { name, parameters: { type: 'object', properties: {} } } });
+  const catalog = { tools: [tool('a__x'), tool('b__y')], route: { a__x: { serverId: 'a', toolName: 'x' }, b__y: { serverId: 'b', toolName: 'y' } } };
+  const names = r => r.tools.map(t => t.function.name).join(',') + '|' + Object.keys(r.route).join(',');
+  ok(typeof scoped === 'function' && scoped(catalog, {}) === catalog && scoped(catalog, null) === catalog,
+    '③ 父会话未选线程 MCP 时桥接目录原样(未指定 = 默认全量,不误裁)');
+  ok(typeof scoped === 'function' && names(scoped(catalog, { mcpServers: ['a', 'zz'] })) === 'a__x|a__x' && names(scoped(catalog, { mcpServers: [] })) === '|',
+    '③ 线程范围只收窄:只留所选服务器的工具与路由,选了目录里没有的也不会凭空多出,空选择 = 零桥接');
   ok(/bridgedToolTier\(/.test(fnSlice) && /rank\[tier\]/.test(fnSlice), '③ read/edit 按 bridgedToolTier 分级过滤(含 config.bridgedToolTiers 用户覆盖)');
 }
 
-// ---- ④ Claude 路径 mcp-config 仍 exec-only(安全不变量) ----
+// ---- ④ Claude 外部桥接仍 exec-only,加密记忆 relay 不变成完整桥接(安全不变量) ----
 {
   const fnSlice = functionBlock(src, 'runClaudeSubAgentOnce');
-  // 2026-10:按权限档收紧(grant.capped,default/acceptEdits 下 exec 级被拒)时连 exec 档也不挂 —— 只许比 exec-only 更窄。
-  ok(/\(?tier === 'exec'(?: && !grant\.capped\))? \? await generateAgentNodeMcpConfig/.test(fnSlice), "④ Claude 子代理 mcp-config 仍仅 exec 级挂载(bypass 下 allowlist 非硬限,不得提前开放)");
+  const full = constBlock(fnSlice, 'nodeFullMcpPath');
+  const selected = constBlock(fnSlice, 'mcpConfigPath');
+  const internal = bracedBlock(fnSlice, 'if (nodeFullMcpPath)');
+  // The added encrypted-memory condition only narrows complete external MCP.
+  ok(Boolean(full) && /const nodeFullMcpPath = \(tier === 'exec' && !grant\.capped && \(config\.workDataEncryptionV1 !== true \|\| config\.includeWorkbenchMcp\)\)\s*\? await generateAgentNodeMcpConfig\(subagentId, config\.mcpCommandMode, roleMcpServers, parentSession\?\.mcpServers\) : '';/.test(full),
+    '④ Claude 完整外部 MCP 仍仅 exec 且未 capped 时生成,加密策略与线程 MCP 范围只会进一步收窄');
+  ok(Boolean(selected && internal)
+    && /const mcpConfigPath = config\.workDataEncryptionV1 === true\s*\? path\.join\(paths\.generated, `workbench\.memory-mcp\.\$\{subagentId\}\.json`\) : nodeFullMcpPath;/.test(selected)
+    && internal.includes("const raw = JSON.parse(await fsp.readFile(nodeFullMcpPath, 'utf8'));")
+    && internal.includes('InternalMcpHooks.createNode({ config, context: memoryCliContext })')
+    && /MemoryCliHooks\.createNode\(\{ config, context: memoryCliContext, subagentId, baseConfigPath: nodeFullMcpPath \}\)/.test(fnSlice),
+    '④ 加密记忆使用独立受限配置,完整桥接与原执行上下文仍受各自真实入口约束');
 }
 
 // ---- ⑤ NATIVE_TOOL_TIER 分级不变量 ----

@@ -18,6 +18,10 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //  (N8) desktop_screenshot 的脚本先设 DPI 感知(SetProcessDPIAware)再碰 System.Windows.Forms —— 【Windows 真机未验证】,
 //       这里对生成的脚本文本做断言(运行时值:fake powershell 记录下来的脚本 + 对生成函数的静态切片)。
 //  (N9) 空 / 非法参数给 {ok:false} 信封而不是抛异常或「打开服务进程的当前目录」。
+//  (N10) PowerShell 前导只看脚本首部:函数内 param 不妨碍 UTF-8,根参数块仍可绑定;块注释不嵌套(第一个 #> 就结束);
+//        属性与根 param 写在同一行(`[OutputType([string])] param(...)`)也认得出;
+//        用户自带 BOM 只落一个(修前第二个 BOM 落在前导之后,成了首个命令名的一部分)。Windows 跑真 PowerShell,
+//        其它平台看假 powershell.exe 记下的脚本。
 //
 // Linux 上用一个假 powershell.exe(node 脚本)记录收到的 -File 脚本 / 撑住交互 shell;Windows 上 PATH 假件不适用,
 // 相关块 `process.platform !== 'win32'` 才跑(Windows CI 不会跑到它们,改这些断言要留意)。
@@ -110,7 +114,32 @@ setInterval(() => {}, 1000);
 const records = () => (fs.existsSync(REC) ? fs.readFileSync(REC, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l).script) : []);
 
 const openShells = [];
+// N10 的脚本:帮助注释里提到 param、函数体里有 param() —— 都不是根参数块,必须照常加 UTF-8 前导。
+const N10_NESTED = '<# help mentioning #Requires and param($x) #>\nfunction Write-Chinese {\n param()\n Write-Output "函数中文"\n}\nWrite-Chinese\nWrite-Output ([Console]::OutputEncoding.CodePage)';
+// 真正的根参数块(前面有帮助注释与脚本属性;第二条帮助注释里多一个 <#,块注释不嵌套,第一个 #> 就结束)。
+const N10_ROOT_PARAM = [
+  '\uFEFF<# help #>\n[OutputType([string])]\n[CmdletBinding()]\nparam([string]$Name="bound-value")\nWrite-Output ("BOUND:"+$Name)',
+  '\uFEFF<# a <# b #>\nparam([string]$Name="bound-value")\n#>\nWrite-Output ("BOUND:"+$Name)',
+  // 属性与根 param 同一行(旧判据只看行首,修前加上前导后 PowerShell 报解析错)。
+  '\uFEFF<# help #> [OutputType([string])] param([string]$Name="bound-value")\nWrite-Output ("BOUND:"+$Name)',
+];
 try {
+  /* ═════════ (N10) 首部语法与函数参数不混淆 ═════════ */
+  if (IS_WIN) {
+    for (const code of [N10_NESTED, '\uFEFF' + N10_NESTED]) {
+      for (const [name, args] of [['powershell_run', { command: code }], ['script_run', { language: 'powershell', code }]]) {
+        const r = await call(name, args);
+        ok(r.ok === true && /函数中文/.test(r.stdout || '') && /65001/.test(r.stdout || '') && !r.stderr,
+          `N10 ${name}${code.startsWith('\uFEFF') ? '(带 BOM)' : ''}:函数内 param 仍设 UTF-8 并正确输出中文(got ${JSON.stringify(r).slice(0, 240)})`);
+      }
+    }
+    for (const [i, code] of N10_ROOT_PARAM.entries()) {
+      for (const [name, args] of [['powershell_run', { command: code }], ['script_run', { language: 'powershell', code }]]) {
+        const r = await call(name, args);
+        ok(r.ok === true && /BOUND:bound-value/.test(r.stdout || '') && !r.stderr, `N10 ${name} 真正根参数块 #${i + 1} 仍合法并绑定默认值(got ${JSON.stringify(r).slice(0, 240)})`);
+      }
+    }
+  }
   /* ═════════ (N7 前半) 没有 PowerShell 的环境(Linux 且假件还没装进 PATH)═════════ */
   if (!IS_WIN) {
     const shot0 = await call('desktop_screenshot', {});
@@ -127,6 +156,21 @@ try {
     const list0 = await call('shell_list', {});
     ok(list0.ok === true && list0.shells.length === 0, `N5e 起不来的 shell 不留空壳会话(got ${JSON.stringify(list0.shells)})`);
     installFakePowerShell();
+
+    /* (N10 · 非 Windows)假 powershell.exe 剥掉一个 BOM 后记下脚本:不应再剩 BOM;普通脚本带前导,根参数块一字不动。 */
+    for (const [name, key] of [['powershell_run', 'command'], ['script_run', 'code']]) {
+      const before = records().length;
+      const r = await call(name, { [key]: '\uFEFF' + N10_NESTED, ...(name === 'script_run' ? { language: 'powershell' } : {}) });
+      const seen = records().slice(before);
+      ok(r.ok === true && seen.length === 1 && seen[0].startsWith('try{[Console]::OutputEncoding=') && seen[0].endsWith(N10_NESTED) && !seen[0].includes('\uFEFF'),
+        `N10 ${name}(假 PS):函数内 param 照常加前导,用户 BOM 只写一个(got ${JSON.stringify(seen).slice(0, 240)})`);
+      for (const [i, code] of N10_ROOT_PARAM.entries()) {
+        const at = records().length;
+        await call(name, { [key]: code, ...(name === 'script_run' ? { language: 'powershell' } : {}) });
+        const got = records().slice(at);
+        ok(got.length === 1 && got[0] === code.slice(1), `N10 ${name}(假 PS):根参数块 #${i + 1} 一字不动、不剩第二个 BOM(got ${JSON.stringify(got).slice(0, 200)})`);
+      }
+    }
   }
 
   /* ═════════ (N1) 内容编码 ═════════ */

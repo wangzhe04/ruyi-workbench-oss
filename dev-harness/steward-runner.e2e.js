@@ -137,7 +137,9 @@ function writeConfig(patch) {
     stewardMaxTurnsPerHour: 12, stewardMaxCostPerDay: 1,
     stewardContextBudgetTokens: 200000, stewardReadBudgetChars: 48000,
     stewardVisitIdleMinutes: 60, stewardConversationRetention: 'visit',
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${PROVIDER_PORT}`, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
+    // 3.1:假端点在 127.0.0.1 是本机端点,未知模型按 32K 保守兜底 —— 管家预算随之缩到窗口的六成,本件这么长的管家对话会中途
+    // 压缩(压缩记账是 note:'compact',K2 的口径就对不上)。本件钉的不是窗口,显式给 1M(修前远端兜底的同一数值)。
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${PROVIDER_PORT}`, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }], contextWindow: 1000000 }],
     ...patch,
   };
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify(config, null, 2), 'utf8');
@@ -231,7 +233,7 @@ try {
     // 123-M2 重钉:27 -> 33(六件定时任务 steward_schedule_*)。
     // 129b 重钉:33 -> 36(三张只读清单);129d 重钉:36 -> 40(眼睛四件);129e 重钉:40 -> 41(改线程工作目录);129f 重钉:41 -> 42(主动叫人)。
     // 67 adds one bounded bot-setup tool; the normal tool surface remains steward-only.
-    ok(stewardBody && stewardBody.tools.length === 43, `B7b 管家回合拿到全部 43 个 steward_*(按需装载对管家强制 full;got ${stewardBody && stewardBody.tools.length})`);
+    ok(stewardBody && stewardBody.tools.length === 44, `B7b 管家回合拿到全部 44 个 steward_*(按需装载对管家强制 full;got ${stewardBody && stewardBody.tools.length})`);
     ok(stewardBody && stewardBody.tools.some(t => String(t.function && t.function.name) === 'steward_bot_setup'),
       'B7d 67:真实 provider 工具面包含本机机器人准备工具');
     ok(stewardBody && stewardBody.tools.some(t => String(t.function && t.function.name) === 'steward_thread_stop'),
@@ -541,8 +543,8 @@ try {
       lastResult = await srv.runStewardTurn({ trigger: 'inbox', events: [{ inboxSeq: 100 + i, kind: 'done', sessionId: FIXED_THREAD, missionId: FIXED_THREAD, seq: 100 + i, at: new Date().toISOString(), payload: { summary: '收工' }, count: 1 }] });
       if (lastResult && lastResult.circuit) break;
     }
-    ok(lastResult && lastResult.circuit && lastResult.circuit.kind === 'no_progress',
-      `H5 连续 ${5} 次收件箱回合零 acts 零 actions -> no_progress 退避(got ${lastResult && JSON.stringify(lastResult.circuit)})`);
+    ok(lastResult && lastResult.ok === true && !lastResult.circuit,
+      'H5 连续 6 批无需动作的通知不停止后续监工');
     const afterUser = await srv.runStewardTurn({ trigger: 'user', message: '你还在吗' });
     ok(afterUser && afterUser.ok === true && !afterUser.circuit, 'H6 用户消息永远优先:一说话就解除无进展退避');
   }
@@ -612,13 +614,13 @@ try {
     const session = { id: 'steward', kind: 'steward' };
     const big = srv.stewardContextBudget(session, config, 1000000);
     const small = srv.stewardContextBudget(session, config, 50000);
-    ok(big === Math.round(200000 * 0.6), `I1 模型窗口够大时预算 = stewardContextBudgetTokens × 60%(got ${big})`);
+    ok(big === Math.round(1000000 * 0.6), `I1 模型窗口够大时预算 = stewardContextBudgetTokens × 60%(got ${big})`);
     ok(small === Math.round(50000 * 0.6), `I2 模型窗口更小时取小值 × 60%(got ${small})`);
     // 136(用户 2026-09-23「上下文太紧」):触发线系数可配。这里直传 raw 键值(不走 normalize),
     // 顺便钉住 13o 那道「防旁路」的再夹。
-    ok(srv.stewardContextBudget(session, { ...config, stewardContextBudgetRatio: 0.9 }, 1000000) === Math.round(200000 * 0.9),
-      `I5 136 系数可配:0.9 → ${Math.round(200000 * 0.9)}(got ${srv.stewardContextBudget(session, { ...config, stewardContextBudgetRatio: 0.9 }, 1000000)})`);
-    ok(srv.stewardContextBudget(session, { ...config, stewardContextBudgetRatio: 0.01 }, 1000000) === Math.round(200000 * 0.3),
+    ok(srv.stewardContextBudget(session, { ...config, stewardContextBudgetRatio: 0.9 }, 1000000) === Math.round(1000000 * 0.9),
+      `I5 136 系数可配:0.9 → ${Math.round(1000000 * 0.9)}(got ${srv.stewardContextBudget(session, { ...config, stewardContextBudgetRatio: 0.9 }, 1000000)})`);
+    ok(srv.stewardContextBudget(session, { ...config, stewardContextBudgetRatio: 0.01 }, 1000000) === Math.round(1000000 * 0.3),
       'I6 136 系数越界低,夹到下限 0.3(不经过 normalize 也守得住)');
     ok(typeof srv.StewardHooks.contextBudget === 'function' && typeof srv.StewardHooks.visitNotesPrompt === 'function',
       'I3 分叉经 StewardHooks 挂接(10-context-governance 不认识 13h)');

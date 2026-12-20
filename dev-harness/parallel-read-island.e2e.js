@@ -5,6 +5,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //  C [edit, read, read]                    -> 第一个就是阻塞调用,岛为空,整批串行(与修前一致)
 //  D [read, edit, read]                    -> 岛只有 1 个(无并发收益),串行(read-pool.e2e 的 mixed 口径)
 //  E [read ×3]                             -> 纯只读批照旧 parallel, 宽度 3
+// 窗口写明 128K:默认窗口下系统提示和工具表已贴着自动压缩线,工具一多就会在回合中途压缩,测的就不是并发了。
 // 每例都核:全部工具执行完成、落盘 toolCalls 的顺序 = 模型发出的顺序。
 'use strict';
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
@@ -68,7 +69,7 @@ async function runCase(label, buildBatch) {
     runtimeOptimizationShadowV1: true, runtimeToolRetrievalV1: false, runtimeFailureTelemetryV1: false,
     defaultWorkspace: HOME, desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
     externalMcpServers: [], bridgeExternalToolsToProvider: false,
-    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${fakePort}`, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
+    providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${fakePort}`, apiKey: 'k', model: 'fake-model', contextWindow: 128000, models: [{ id: 'fake-model', label: 'Fake' }] }],
     activeProvider: 'fake',
   }, null, 2));
   const fake = cp.spawn(process.execPath, [path.join(__dirname, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(fakePort), FAKE_PARALLEL_TOOLS: JSON.stringify(parallel) }, windowsHide: true, stdio: 'ignore' });

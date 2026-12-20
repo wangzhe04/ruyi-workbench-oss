@@ -1,0 +1,251 @@
+{
+  "schema": 1,
+  "environment": "local x64 development Windows; actual corrected Slim, isolated roots, synthetic loopback receiver, no Gemma, sequential",
+  "productServerSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+  "fixtureSha256": "23c452f79d977ab4f51e082caa98449a5701d21ff9d1d5631b54034181377b86",
+  "firstStartedAt": "2026-12-04T04:49:52.988Z",
+  "lastStartedAt": "2026-12-04T04:51:41.739Z",
+  "runs": [
+    {
+      "trial": 1,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 2,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 3,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 4,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 5,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 6,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 7,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 8,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 9,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 10,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 11,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 12,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 13,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 14,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 15,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 16,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 17,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 18,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 19,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    },
+    {
+      "trial": 20,
+      "passed": true,
+      "providerRequests": 2,
+      "responseShapeObservationCount": 2,
+      "anySubstringMatch": false
+    }
+  ],
+  "shapeSharedByAllTrials": [
+    [
+      {
+        "path": [
+          "messages",
+          "3",
+          "tool_calls",
+          "0",
+          "function",
+          "arguments"
+        ],
+        "referenceLengths": [
+          144
+        ],
+        "hexTokenLengths": [
+          32
+        ]
+      },
+      {
+        "path": [
+          "messages",
+          "4",
+          "content"
+        ],
+        "referenceLengths": [
+          144
+        ],
+        "hexTokenLengths": [
+          32,
+          32
+        ]
+      }
+    ],
+    [
+      {
+        "path": [
+          "messages",
+          "3",
+          "tool_calls",
+          "0",
+          "function",
+          "arguments"
+        ],
+        "referenceLengths": [
+          144
+        ],
+        "hexTokenLengths": [
+          32
+        ]
+      },
+      {
+        "path": [
+          "messages",
+          "4",
+          "content"
+        ],
+        "referenceLengths": [
+          144
+        ],
+        "hexTokenLengths": [
+          32,
+          32
+        ]
+      },
+      {
+        "path": [
+          "messages",
+          "7",
+          "tool_calls",
+          "0",
+          "function",
+          "arguments"
+        ],
+        "referenceLengths": [
+          144
+        ],
+        "hexTokenLengths": [
+          32
+        ]
+      },
+      {
+        "path": [
+          "messages",
+          "8",
+          "content"
+        ],
+        "referenceLengths": [
+          144
+        ],
+        "hexTokenLengths": [
+          32,
+          32
+        ]
+      }
+    ]
+  ],
+  "firstRequestIncludes": "A history:v2 authenticated reference embedded in both previous tool arguments and tool result; each contains the same 32-hex instance component when issued for the same data root. Returned arrays record token lengths only.",
+  "candidateRandomField": "01o-work-data-keys.js creates a uniform 16-byte instance ID serialized as 32 lowercase hex characters; 10-context-governance.js includes it in the sealed token. Nonce, ciphertext and tag use base64url.",
+  "probabilityForOneUniform32HexId": 0.0004424292191449464,
+  "scopeOfProbability": "Probability of substring 3141 at least once in a single independently generated 32-character hexadecimal instance ID. Calculated with prefix-state recurrence over 32 draws. Other fields and repeated references excluded. It is not a measured request-level rate.",
+  "historicalFieldKnown": false
+}

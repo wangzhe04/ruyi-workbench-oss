@@ -51,7 +51,9 @@ function killp(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore 
   let fail = 0;
   const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.log('FAIL ' + l); } };
   fs.rmSync(HOME, { recursive: true, force: true }); fs.mkdirSync(HOME, { recursive: true });
-  fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ configSchema: 7, version: '1.0.0', permissionMode: 'bypass' }, null, 2));
+  fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ configSchema: 7, version: '1.0.0', permissionMode: 'bypass',
+    // (k) needs the desktop component to count as installed (the gate only points at write_excel & co. when they exist). A hosted runner has none, so declare it explicitly instead of relying on detection; script_run never launches it.
+    desktopMcp: { enabled: true, command: 'ai-computer-control', args: [] } }, null, 2));
 
   // ---- fake download server: /small (12 bytes), /big (5MB) ----
   const BIG = Buffer.alloc(5 * 1024 * 1024, 0x41);

@@ -1,0 +1,160 @@
+{
+  "boundary": "Synthetic 36-header development corpus; real packaged single Gemma and native runSessionTurn; observer reads the production preflight return, local chat provider records the actual HTTP chat request. Retains only known fixture memory IDs and digests of prompt bytes.",
+  "serverSha256": "1c066bb56e26e7a5c784fcaa2e319239638663dd512db1223d5cea162609122b",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "modelLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "corpusSha256": "3d522d8618ac91222dbef7602d1cca1f24fee88d1c9d6e2fd7111dfdf65779b3",
+  "codeSha256": "cd2ed0470917645efc5d7701509ac76a297accc32996f3119d7508fbbde884d1",
+  "librarySize": 36,
+  "arm": "off",
+  "rows": [
+    {
+      "id": "q003",
+      "query": "How do I usually get to the office?",
+      "group": "paraphrase",
+      "relevant": [
+        "z01"
+      ],
+      "preflight": {
+        "status": "reranked",
+        "semanticOnlyMatches": 0,
+        "addition": null,
+        "entries": [
+          "e15",
+          "e13",
+          "e10",
+          "e09",
+          "z19",
+          "z17",
+          "z14",
+          "z13"
+        ]
+      },
+      "provider": [
+        {
+          "requestSha256": "d06415e1969bd86a94a31387488873122788c47c224614acb295fda0cff68856",
+          "memoryIds": [
+            "z13",
+            "z14",
+            "z17",
+            "z19",
+            "e09",
+            "e10",
+            "e13",
+            "e15"
+          ],
+          "memoryRoles": [
+            "user"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q006",
+      "query": "How much does my commute cost each month?",
+      "group": "near-topic",
+      "relevant": [],
+      "preflight": {
+        "status": "reranked",
+        "semanticOnlyMatches": 0,
+        "addition": null,
+        "entries": [
+          "e06",
+          "e15",
+          "e13",
+          "e10",
+          "e09",
+          "z19",
+          "z17",
+          "z14"
+        ]
+      },
+      "provider": [
+        {
+          "requestSha256": "9791631e3a1c8bd27c80b5a445f993e27645f2b51daea63f864c0ff874416843",
+          "memoryIds": [
+            "z14",
+            "z17",
+            "z19",
+            "e06",
+            "e09",
+            "e10",
+            "e13",
+            "e15"
+          ],
+          "memoryRoles": [
+            "user"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "q145",
+      "query": "解释一下什么是闭包",
+      "group": "off-topic",
+      "relevant": [],
+      "preflight": {
+        "status": "reranked",
+        "semanticOnlyMatches": 0,
+        "addition": null,
+        "entries": [
+          "e15",
+          "e13",
+          "e10",
+          "e09",
+          "z19",
+          "z17",
+          "z14",
+          "z13"
+        ]
+      },
+      "provider": [
+        {
+          "requestSha256": "47a3097666161b65fd6c41c55df005c9f518c28d530509d44f2bcbea7a458f44",
+          "memoryIds": [
+            "z13",
+            "z14",
+            "z17",
+            "z19",
+            "e09",
+            "e10",
+            "e13",
+            "e15"
+          ],
+          "memoryRoles": [
+            "user"
+          ]
+        }
+      ]
+    }
+  ],
+  "config": {
+    "storedKey": true,
+    "storedValue": false,
+    "readValue": false
+  },
+  "descriptor": {
+    "ready": true,
+    "model": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+  },
+  "prewarmMs": 5344,
+  "shutdown": {
+    "ok": true,
+    "cleanupStatus": "observed",
+    "workerExited": true,
+    "identity": {
+      "exists": true,
+      "pid": 6540,
+      "creationFileTime": "134406847522190991"
+    },
+    "postStopOs": {
+      "exists": false
+    },
+    "close": {
+      "observed": true,
+      "code": 0,
+      "signal": null
+    },
+    "state": "shutdown"
+  }
+}

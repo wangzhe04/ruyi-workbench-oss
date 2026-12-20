@@ -1,0 +1,114 @@
+{
+  "version": "sr5-independent-attribute-wire-20261203-v1-review1",
+  "status": "revised_author_frozen_pending_independent_signoff",
+  "encoding": "UTF-8",
+  "artifacts": {
+    "inputs.json": {
+      "sha256": "2f5284fa53351b8ea792baa80bb364eaf679fb14ee039cb4c37b98df24b7996c",
+      "bytes": 111803
+    },
+    "gold.json": {
+      "sha256": "61f092e943ea04cad9c8468ae299fb672c97820eabc5ab9681f1440a5277dc01",
+      "bytes": 31937
+    }
+  },
+  "libraries": {
+    "36-sparse": {
+      "total": 36,
+      "preferenceOrConvention": 2
+    },
+    "36-dense": {
+      "total": 36,
+      "preferenceOrConvention": 12
+    },
+    "128-sparse": {
+      "total": 128,
+      "preferenceOrConvention": 2
+    },
+    "128-dense": {
+      "total": 128,
+      "preferenceOrConvention": 12
+    }
+  },
+  "questions": {
+    "total": 152,
+    "answerable": 80,
+    "near": 48,
+    "offtopic": 24,
+    "byKindAndDirection": {
+      "offtopic/en": 12,
+      "answerable/zh-zh": 20,
+      "near/en-zh": 12,
+      "near/zh-en": 12,
+      "near/en-en": 12,
+      "near/zh-zh": 12,
+      "answerable/en-zh": 20,
+      "answerable/en-en": 20,
+      "answerable/zh-en": 20,
+      "offtopic/zh": 12
+    },
+    "directionOrder": "Question language → target memory language. Off-topic cases use the question language alone."
+  },
+  "design": {
+    "commonCore": 36,
+    "largerLibraryOnly": 92,
+    "distinctTargetMemories": 24,
+    "targetLanguages": {
+      "zh": 12,
+      "en": 12
+    },
+    "densityDefinition": "Absolute number of entries with type preference or convention.",
+    "pairedLibraries": "At either size ten side-record type labels differ across densities. IDs, scope, text and order are paired. Filtering the 128-record bank to shared IDs gives the complete corresponding 36-record bank. The expansion has 46 records per language.",
+    "queryDesign": "Each of 24 targets supports one missing-fact question in each question language. Eight targets in each memory language support two distinct known facts, and four support one. Each fact is queried in both languages. Missing facts cover unstated attributes and the same attribute for different roles, objects, groups, episodes or outcomes. Questions have opaque identifiers and are shuffled together across strata.",
+    "questionAndRecordOrdering": "Frozen, shuffled library and question orders; opaque identifiers independent of category.",
+    "scopeAndType": "Core includes 13 global and 23 project entries. Larger banks include 56 global and 72 project entries. Neutral side entries and expanded entries are authored for this set."
+  },
+  "provenance": "New synthetic stories, questions, side entries, and answer keys authored in a separate assignment for the SR5 attribute comparison. Prior benchmark protocol, runner and structural examples were consulted for compatibility. The author did not inspect the product implementation, fixes, historical outcome reports, scores, or run the product on the new data.",
+  "checks": [
+    "Parsed exact UTF-8 inputs and gold from disk and verified the counts, schema, unique IDs and question texts, question/gold alignment and presence of referenced IDs in all banks.",
+    "Checked each question and target language against its direction, all 24 target frequencies, the 46/46 expansion, record order and the ten density-only type changes.",
+    "Editorial author check for direct support, absent facts, alternate roles and plausible unintended answers. This was an author check, with no external adjudication or empirical tuning."
+  ],
+  "limitations": [
+    "The 152 questions share targets, and prompts and records recur across all four library conditions.",
+    "The two languages often phrase the same proposition differently, so the four directions are paired and not independent.",
+    "Proper names and domain words appear naturally. Rule density is a type-label intervention with absolute counts. Evidence is limited to this synthetic corpus."
+  ],
+  "revision": {
+    "parentVersion": "sr5-independent-attribute-wire-20261203-v1",
+    "parentSha256": {
+      "inputs.json": "b54e66c3a49ecdf7b2d59cfe71c073ca5b2bb675e6e597760c732eca5c354a53",
+      "gold.json": "33f1123dc48a5be52b2df465ff44b6e9f81e3cd268a31746db019dc1f751c847",
+      "manifest.json": "ff1ccd3f4fedbac7aa75a81a1c057dbeb578b128c7c922d85393cd7927c04236"
+    },
+    "reviewFindingsSha256": "7310a4f425bb01c41bba102b08d123ef4882a32672348fe951e928d63e266f10",
+    "addressedFindings": [
+      "R1",
+      "R2",
+      "R3",
+      "R4",
+      "R5"
+    ],
+    "editedMemoryDescriptions": [
+      "m0hrghyp",
+      "m0cdkpdn",
+      "m0k5qe7h",
+      "m0tt02o0"
+    ],
+    "editedQuestionTexts": [
+      "q0ulzr6u",
+      "q0nv4ds8",
+      "q1ctf6ix",
+      "q17aq35b",
+      "q0zqe9w5",
+      "q1edpy9i",
+      "q0vcp4ud",
+      "q1u9on13"
+    ],
+    "editedGoldReasons": [
+      "q17dubq7",
+      "q0w5chmt"
+    ],
+    "verification": "All four compacted descriptions are complete within 160 UTF-16 code units. All library memberships, record types and scopes, questions and record order, gold classifications, directions and relevant IDs are preserved."
+  }
+}

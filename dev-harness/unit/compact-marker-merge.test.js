@@ -49,6 +49,19 @@ test('同一压缩集原位合并:行数不增,起点保留,计数累计', () =>
   assert.match(m3.content, /105K→约 91\.6K（估算）/);
 });
 
+test('合并压缩记录只展示最新待办计数，不带入原文', () => {
+  const session = { messages: [], todos: [{ status: 'done' }, { status: 'in_progress', text: 'PRIVATE' }, { status: 'pending' }] };
+  const opts = { kind: 'auto', label: '自动压缩', beforeTokens: 90000, afterTokens: 60000 };
+  const marker = upsertCompactMarker(session, opts);
+  assert.equal(marker.compactMeta.todosDone, 1);
+  assert.equal(marker.compactMeta.todosOpen, 2);
+  assert.doesNotMatch(JSON.stringify(marker), /PRIVATE/);
+  session.todos = [];
+  upsertCompactMarker(session, opts);
+  assert.equal(marker.compactMeta.todosOpen, undefined);
+  assert.equal(marker.compactMeta.todosDone, undefined);
+});
+
 test('对话行闭环压缩集:user/assistant 之后才允许开新行', () => {
   const session = { messages: [msg(0, 'user', { content: 'x' })] };
   const m1 = upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', evaporated: 30, saved: 25000, beforeTokens: 90000, afterTokens: 60000 });
@@ -118,6 +131,7 @@ function autoCompactHarness(estimates, { overhead = 3000, failures = new Map() }
   const ctx = {
     providerConversationContextWindow: () => 131072,
     CompactionPlan: {
+      ...srv.CompactionPlan,
       create: ({ config }) => ({ window: 131072, budget: (Number(config && config.autoCompactThreshold) || 0.8) * 131072 }),
       reseed: () => [],
     },
@@ -134,6 +148,7 @@ function autoCompactHarness(estimates, { overhead = 3000, failures = new Map() }
     CONTEXT_GOVERNANCE_RULES: require('../../ruyi-workbench/app/src/context-governance-rules.json'),
     sessionObjectIsStale: srv.sessionObjectIsStale, // 128b:历史快照前判「是不是撤回之前的对象」—— 同上,注真函数(沙箱里缺了它照样红成「没压缩」)
     writeHistorySnapshot: async (...a) => { snapshots.push(a); return 'raw'; },
+    rememberObservationSnapshot: async () => {},
     evaporateHistory: history => {
       let n = 0;
       // 蒸发后的占位保持"长内容",模拟真实追加节奏 —— 短占位会让同一会话的后续 pass 无料可蒸。
@@ -235,6 +250,24 @@ test('L1 无斩获、L2 失败:也落水位,贴线不再每个迭代边界重打
   const h3 = autoCompactHarness([budget + 500 + 2621 + 100]);
   await h3.turn(session);
   assert.equal(summaryCalls.n, 2);
+});
+
+test('同一路由在阈值处触发，失败水位在过期或切换摘要路由后不再挡住下一次尝试', async () => {
+  const session = { id: 'wm', messages: [], providerHistory: [{ role: 'user', content: '短' }] };
+  const budget = 0.8 * 131072;
+  const attempts = async () => {
+    const h = autoCompactHarness([budget]);
+    await h.turn(session);
+    return h.snapshots.length;
+  };
+  assert.equal(await attempts(), 1);
+  assert.equal(await attempts(), 0);
+  session.autoCompactWatermarkUntil = Date.now() - 1;
+  assert.equal(await attempts(), 1);
+  session.autoCompactWatermarkKey = srv.CompactionPlan.watermarkKey({
+    compactProviderId: 'other', providers: [{ id: 'other', apiStyle: 'anthropic', model: 's' }],
+  }, { id: 'p', model: 'm' }, 'm', budget);
+  assert.equal(await attempts(), 1);
 });
 
 test('低水位升级的两道闸:摘要服务刚失败过 → 冷却期内不为腾余量再碰它;重播种压不到低水位以下 → 不升(都退回 L1 算够)', async () => {

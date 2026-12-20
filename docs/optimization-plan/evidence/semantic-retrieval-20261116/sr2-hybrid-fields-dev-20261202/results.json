@@ -1,0 +1,988 @@
+{
+  "kind": "consumed-development-window-score-replay",
+  "model": "sha256:9d41595d7508ff328b6c5a4223c7af26a91ed2fe53662cc9d633c1373eb4163e",
+  "fixtureHash": "63a03095d788dbf4cb0275037145cb6584cb971501f42ccd9999456d55e89dc3",
+  "matrixHash": "002b825765a69708234ec680d02d1c8619cfab386feb2c864de68843dbae740b",
+  "queries": 268,
+  "sameRankOrEmptyAsProduct": 268,
+  "documents": 96,
+  "windows": 324,
+  "policies": {
+    "semantic-local": {
+      "all": {
+        "positives": 136,
+        "hits1": 89,
+        "hits5": 126,
+        "negatives": 132,
+        "falsePositives": 13,
+        "mrr5": 0.7685
+      },
+      "change": {
+        "positiveGained": 0,
+        "positiveLost": 0,
+        "falsePositiveAdded": 0,
+        "falsePositiveRemoved": 0
+      },
+      "groups": {
+        "zh-zh/positive": {
+          "positives": 24,
+          "hits1": 11,
+          "hits5": 22,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.63819
+        },
+        "en-zh/positive": {
+          "positives": 24,
+          "hits1": 15,
+          "hits5": 23,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.74444
+        },
+        "zh-en/positive": {
+          "positives": 24,
+          "hits1": 16,
+          "hits5": 22,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.77083
+        },
+        "en-en/positive": {
+          "positives": 24,
+          "hits1": 17,
+          "hits5": 22,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.8125
+        },
+        "exact-entity/positive": {
+          "positives": 12,
+          "hits1": 12,
+          "hits5": 12,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 1
+        },
+        "correction/positive": {
+          "positives": 12,
+          "hits1": 10,
+          "hits5": 12,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.91667
+        },
+        "mixed-to-zh/positive": {
+          "positives": 8,
+          "hits1": 4,
+          "hits5": 7,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.6875
+        },
+        "mixed-to-en/positive": {
+          "positives": 8,
+          "hits1": 4,
+          "hits5": 6,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.60417
+        },
+        "near-topic/missing-field": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 6,
+          "mrr5": null
+        },
+        "near-topic/missing-number": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-entity/entity-mismatch": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 80,
+          "falsePositives": 5,
+          "mrr5": null
+        },
+        "mixed-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 16,
+          "falsePositives": 2,
+          "mrr5": null
+        }
+      }
+    },
+    "semantic-local-reference": {
+      "all": {
+        "positives": 136,
+        "hits1": 89,
+        "hits5": 126,
+        "negatives": 132,
+        "falsePositives": 10,
+        "mrr5": 0.7685
+      },
+      "change": {
+        "positiveGained": 0,
+        "positiveLost": 0,
+        "falsePositiveAdded": 0,
+        "falsePositiveRemoved": 3
+      },
+      "groups": {
+        "zh-zh/positive": {
+          "positives": 24,
+          "hits1": 11,
+          "hits5": 22,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.63819
+        },
+        "en-zh/positive": {
+          "positives": 24,
+          "hits1": 15,
+          "hits5": 23,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.74444
+        },
+        "zh-en/positive": {
+          "positives": 24,
+          "hits1": 16,
+          "hits5": 22,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.77083
+        },
+        "en-en/positive": {
+          "positives": 24,
+          "hits1": 17,
+          "hits5": 22,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.8125
+        },
+        "exact-entity/positive": {
+          "positives": 12,
+          "hits1": 12,
+          "hits5": 12,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 1
+        },
+        "correction/positive": {
+          "positives": 12,
+          "hits1": 10,
+          "hits5": 12,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.91667
+        },
+        "mixed-to-zh/positive": {
+          "positives": 8,
+          "hits1": 4,
+          "hits5": 7,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.6875
+        },
+        "mixed-to-en/positive": {
+          "positives": 8,
+          "hits1": 4,
+          "hits5": 6,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.60417
+        },
+        "near-topic/missing-field": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 6,
+          "mrr5": null
+        },
+        "near-topic/missing-number": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-entity/entity-mismatch": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 80,
+          "falsePositives": 4,
+          "mrr5": null
+        },
+        "mixed-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 16,
+          "falsePositives": 0,
+          "mrr5": null
+        }
+      }
+    },
+    "fusion-local": {
+      "all": {
+        "positives": 136,
+        "hits1": 43,
+        "hits5": 96,
+        "negatives": 132,
+        "falsePositives": 13,
+        "mrr5": 0.44363
+      },
+      "change": {
+        "positiveGained": 1,
+        "positiveLost": 31,
+        "falsePositiveAdded": 0,
+        "falsePositiveRemoved": 0
+      },
+      "groups": {
+        "zh-zh/positive": {
+          "positives": 24,
+          "hits1": 7,
+          "hits5": 20,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.46944
+        },
+        "en-zh/positive": {
+          "positives": 24,
+          "hits1": 0,
+          "hits5": 13,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.16458
+        },
+        "zh-en/positive": {
+          "positives": 24,
+          "hits1": 0,
+          "hits5": 7,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.07569
+        },
+        "en-en/positive": {
+          "positives": 24,
+          "hits1": 9,
+          "hits5": 20,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.53542
+        },
+        "exact-entity/positive": {
+          "positives": 12,
+          "hits1": 12,
+          "hits5": 12,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 1
+        },
+        "correction/positive": {
+          "positives": 12,
+          "hits1": 9,
+          "hits5": 11,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.83333
+        },
+        "mixed-to-zh/positive": {
+          "positives": 8,
+          "hits1": 3,
+          "hits5": 7,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.54583
+        },
+        "mixed-to-en/positive": {
+          "positives": 8,
+          "hits1": 3,
+          "hits5": 6,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.51042
+        },
+        "near-topic/missing-field": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 6,
+          "mrr5": null
+        },
+        "near-topic/missing-number": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-entity/entity-mismatch": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 80,
+          "falsePositives": 5,
+          "mrr5": null
+        },
+        "mixed-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 16,
+          "falsePositives": 2,
+          "mrr5": null
+        }
+      }
+    },
+    "fusion-cross-typed": {
+      "all": {
+        "positives": 136,
+        "hits1": 43,
+        "hits5": 96,
+        "negatives": 132,
+        "falsePositives": 14,
+        "mrr5": 0.44363
+      },
+      "change": {
+        "positiveGained": 1,
+        "positiveLost": 31,
+        "falsePositiveAdded": 1,
+        "falsePositiveRemoved": 0
+      },
+      "groups": {
+        "zh-zh/positive": {
+          "positives": 24,
+          "hits1": 7,
+          "hits5": 20,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.46944
+        },
+        "en-zh/positive": {
+          "positives": 24,
+          "hits1": 0,
+          "hits5": 13,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.16458
+        },
+        "zh-en/positive": {
+          "positives": 24,
+          "hits1": 0,
+          "hits5": 7,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.07569
+        },
+        "en-en/positive": {
+          "positives": 24,
+          "hits1": 9,
+          "hits5": 20,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.53542
+        },
+        "exact-entity/positive": {
+          "positives": 12,
+          "hits1": 12,
+          "hits5": 12,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 1
+        },
+        "correction/positive": {
+          "positives": 12,
+          "hits1": 9,
+          "hits5": 11,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.83333
+        },
+        "mixed-to-zh/positive": {
+          "positives": 8,
+          "hits1": 3,
+          "hits5": 7,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.54583
+        },
+        "mixed-to-en/positive": {
+          "positives": 8,
+          "hits1": 3,
+          "hits5": 6,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.51042
+        },
+        "near-topic/missing-field": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 6,
+          "mrr5": null
+        },
+        "near-topic/missing-number": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 1,
+          "mrr5": null
+        },
+        "negative-entity/entity-mismatch": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 80,
+          "falsePositives": 5,
+          "mrr5": null
+        },
+        "mixed-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 16,
+          "falsePositives": 2,
+          "mrr5": null
+        }
+      }
+    },
+    "fusion-cross-reference": {
+      "all": {
+        "positives": 136,
+        "hits1": 44,
+        "hits5": 100,
+        "negatives": 132,
+        "falsePositives": 11,
+        "mrr5": 0.45772
+      },
+      "change": {
+        "positiveGained": 1,
+        "positiveLost": 27,
+        "falsePositiveAdded": 1,
+        "falsePositiveRemoved": 3
+      },
+      "groups": {
+        "zh-zh/positive": {
+          "positives": 24,
+          "hits1": 7,
+          "hits5": 20,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.47153
+        },
+        "en-zh/positive": {
+          "positives": 24,
+          "hits1": 0,
+          "hits5": 14,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.18194
+        },
+        "zh-en/positive": {
+          "positives": 24,
+          "hits1": 0,
+          "hits5": 10,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.11181
+        },
+        "en-en/positive": {
+          "positives": 24,
+          "hits1": 9,
+          "hits5": 20,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.53542
+        },
+        "exact-entity/positive": {
+          "positives": 12,
+          "hits1": 12,
+          "hits5": 12,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 1
+        },
+        "correction/positive": {
+          "positives": 12,
+          "hits1": 9,
+          "hits5": 11,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.83333
+        },
+        "mixed-to-zh/positive": {
+          "positives": 8,
+          "hits1": 3,
+          "hits5": 7,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.54583
+        },
+        "mixed-to-en/positive": {
+          "positives": 8,
+          "hits1": 4,
+          "hits5": 6,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.58333
+        },
+        "near-topic/missing-field": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 6,
+          "mrr5": null
+        },
+        "near-topic/missing-number": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 1,
+          "mrr5": null
+        },
+        "negative-entity/entity-mismatch": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 80,
+          "falsePositives": 4,
+          "mrr5": null
+        },
+        "mixed-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 16,
+          "falsePositives": 0,
+          "mrr5": null
+        }
+      }
+    },
+    "semantic-cross-reference": {
+      "all": {
+        "positives": 136,
+        "hits1": 89,
+        "hits5": 126,
+        "negatives": 132,
+        "falsePositives": 11,
+        "mrr5": 0.7685
+      },
+      "change": {
+        "positiveGained": 0,
+        "positiveLost": 0,
+        "falsePositiveAdded": 1,
+        "falsePositiveRemoved": 3
+      },
+      "groups": {
+        "zh-zh/positive": {
+          "positives": 24,
+          "hits1": 11,
+          "hits5": 22,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.63819
+        },
+        "en-zh/positive": {
+          "positives": 24,
+          "hits1": 15,
+          "hits5": 23,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.74444
+        },
+        "zh-en/positive": {
+          "positives": 24,
+          "hits1": 16,
+          "hits5": 22,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.77083
+        },
+        "en-en/positive": {
+          "positives": 24,
+          "hits1": 17,
+          "hits5": 22,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.8125
+        },
+        "exact-entity/positive": {
+          "positives": 12,
+          "hits1": 12,
+          "hits5": 12,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 1
+        },
+        "correction/positive": {
+          "positives": 12,
+          "hits1": 10,
+          "hits5": 12,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.91667
+        },
+        "mixed-to-zh/positive": {
+          "positives": 8,
+          "hits1": 4,
+          "hits5": 7,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.6875
+        },
+        "mixed-to-en/positive": {
+          "positives": 8,
+          "hits1": 4,
+          "hits5": 6,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.60417
+        },
+        "near-topic/missing-field": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 6,
+          "mrr5": null
+        },
+        "near-topic/missing-number": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 1,
+          "mrr5": null
+        },
+        "negative-entity/entity-mismatch": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 80,
+          "falsePositives": 4,
+          "mrr5": null
+        },
+        "mixed-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 16,
+          "falsePositives": 0,
+          "mrr5": null
+        }
+      }
+    },
+    "bounded-lexical-reference": {
+      "all": {
+        "positives": 136,
+        "hits1": 88,
+        "hits5": 125,
+        "negatives": 132,
+        "falsePositives": 10,
+        "mrr5": 0.76299
+      },
+      "change": {
+        "positiveGained": 0,
+        "positiveLost": 1,
+        "falsePositiveAdded": 0,
+        "falsePositiveRemoved": 3
+      },
+      "groups": {
+        "zh-zh/positive": {
+          "positives": 24,
+          "hits1": 11,
+          "hits5": 21,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.62986
+        },
+        "en-zh/positive": {
+          "positives": 24,
+          "hits1": 15,
+          "hits5": 23,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.74444
+        },
+        "zh-en/positive": {
+          "positives": 24,
+          "hits1": 15,
+          "hits5": 22,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.74792
+        },
+        "en-en/positive": {
+          "positives": 24,
+          "hits1": 17,
+          "hits5": 22,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.8125
+        },
+        "exact-entity/positive": {
+          "positives": 12,
+          "hits1": 12,
+          "hits5": 12,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 1
+        },
+        "correction/positive": {
+          "positives": 12,
+          "hits1": 10,
+          "hits5": 12,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.91667
+        },
+        "mixed-to-zh/positive": {
+          "positives": 8,
+          "hits1": 4,
+          "hits5": 7,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.6875
+        },
+        "mixed-to-en/positive": {
+          "positives": 8,
+          "hits1": 4,
+          "hits5": 6,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.60417
+        },
+        "near-topic/missing-field": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 6,
+          "mrr5": null
+        },
+        "near-topic/missing-number": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-entity/entity-mismatch": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 80,
+          "falsePositives": 4,
+          "mrr5": null
+        },
+        "mixed-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 16,
+          "falsePositives": 0,
+          "mrr5": null
+        }
+      }
+    },
+    "bounded-lexical-margin": {
+      "all": {
+        "positives": 136,
+        "hits1": 87,
+        "hits5": 113,
+        "negatives": 132,
+        "falsePositives": 8,
+        "mrr5": 0.72047
+      },
+      "change": {
+        "positiveGained": 0,
+        "positiveLost": 13,
+        "falsePositiveAdded": 0,
+        "falsePositiveRemoved": 5
+      },
+      "groups": {
+        "zh-zh/positive": {
+          "positives": 24,
+          "hits1": 11,
+          "hits5": 17,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.55694
+        },
+        "en-zh/positive": {
+          "positives": 24,
+          "hits1": 15,
+          "hits5": 21,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.71528
+        },
+        "zh-en/positive": {
+          "positives": 24,
+          "hits1": 15,
+          "hits5": 22,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.74792
+        },
+        "en-en/positive": {
+          "positives": 24,
+          "hits1": 17,
+          "hits5": 20,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.77083
+        },
+        "exact-entity/positive": {
+          "positives": 12,
+          "hits1": 12,
+          "hits5": 12,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 1
+        },
+        "correction/positive": {
+          "positives": 12,
+          "hits1": 10,
+          "hits5": 11,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.875
+        },
+        "mixed-to-zh/positive": {
+          "positives": 8,
+          "hits1": 3,
+          "hits5": 5,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.5
+        },
+        "mixed-to-en/positive": {
+          "positives": 8,
+          "hits1": 4,
+          "hits5": 5,
+          "negatives": 0,
+          "falsePositives": 0,
+          "mrr5": 0.5625
+        },
+        "near-topic/missing-field": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 5,
+          "mrr5": null
+        },
+        "near-topic/missing-number": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-entity/entity-mismatch": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 12,
+          "falsePositives": 0,
+          "mrr5": null
+        },
+        "negative-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 80,
+          "falsePositives": 3,
+          "mrr5": null
+        },
+        "mixed-ood/ood": {
+          "positives": 0,
+          "hits1": 0,
+          "hits5": 0,
+          "negatives": 16,
+          "falsePositives": 0,
+          "mrr5": null
+        }
+      }
+    }
+  }
+}

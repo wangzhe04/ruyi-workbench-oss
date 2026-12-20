@@ -8,6 +8,9 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // file_reads(显式 limit:50000 —— 工具集优化批把缺省页收到 40K 字符). Each truncated file_read result (~48KB → ~13K est-tokens) accumulates until the iteration
 // boundary est crosses the budget, at which point LEVEL 1 (evaporate) rewrites the oldest tool result's
 // content in place and the turn continues.
+// 3.1 resize: windows < 128K now scale every tool-result budget (10 toolResultBudgetChars), so the fixture runs at
+// contextWindow 131072 (budgets identical to before) + autoCompactThreshold 0.5 (budget 65536) with FIVE full reads;
+// the numbers in the notes below describe the pre-3.1 50K/0.8/three-read sizing and the same crossing logic.
 //
 // NOTE on contextWindow value (design deviation, see delivery notes): the slice spec text suggested
 // contextWindow:3000, but with a 200KB full read the FIRST truncated result alone (~13K est-tokens) is
@@ -64,11 +67,14 @@ fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
     id: 'fake', label: 'Fake', type: 'openai-compat',
     baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'test-key',
     model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake Model' }], reasoning: true,
-    contextWindow: 50000, // small window so three full reads cross the budget (see NOTE above; 105e: resized 40000→50000 for buckets-on fixed overhead)
+    // 3.1:窗口 < 128K 时工具结果预算按窗口同比例缩(10 toolResultBudgetChars),50K 窗口下一页只剩 ~10K 字符、三次读再也跨不过
+    // 预算。改用 131072(≥128K,工具预算与修前逐字一致)+ 阈值 0.5(预算 65536)+ 五次整读:第 4 个边界 ≈ 6.1K + 4×13.3K ≈ 59K
+    // 不跨、第 5 个 ≈ 72K 跨,L1 蒸发掉前三次读之后 ≈ 38K < 0.75×预算,蒸发足够(两侧余量各 ~6K)。
+    contextWindow: 131072,
   }],
   activeProvider: 'fake',
   autoImportClaudeCodeMcp: false,
-  autoCompactThreshold: 0.8, // budget = 40000 est-tokens
+  autoCompactThreshold: 0.5, // budget = 65536 est-tokens (3.1: see contextWindow note)
   // This fixture isolates the pre-existing reducer/L1 mechanics. Recall's default-on recovery index is
   // covered by observation-recall-replay; explicitly opt out here to keep this scripted 3-read fixture
   // focused and prove the legacy-compatible fallback remains deterministic.
@@ -145,6 +151,8 @@ function postStream(port, payload) {
       { name: 'file_read', args: { path: BIGFILE, limit: 50000 } },
       { name: 'file_read', args: { path: BIGFILE, limit: 50000 } },
       { name: 'file_read', args: { path: BIGFILE, limit: 50000 } },
+      { name: 'file_read', args: { path: BIGFILE, limit: 50000 } },
+      { name: 'file_read', args: { path: BIGFILE, limit: 50000 } },
     ]) },
   });
   fake.stdout.on('data', d => String(d).trim() && console.log('[fake] ' + String(d).trim()));
@@ -156,7 +164,7 @@ function postStream(port, payload) {
     let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench listening on :' + WB_PORT);
 
-    // Turn 1: three full file_reads → threshold crossing → auto-compaction.
+    // Turn 1: five full file_reads → threshold crossing at the 5th boundary → auto-compaction (L1 evaporate).
     const events = await postStream(WB_PORT, { message: '请读三次 big.txt 然后总结' });
     const sid = (events.find(e => e.type === 'session') || {}).session?.id;
     ok(!!sid, 'session id captured');
@@ -197,23 +205,22 @@ function postStream(port, payload) {
     const ckDir = path.join(HOME, 'checkpoints', sid);
     const snaps = fs.existsSync(ckDir) ? fs.readdirSync(ckDir).filter(f => /^history-\d+-[a-f0-9]{16}\.json\.gz$/.test(f)) : [];
     ok(snaps.length > 0, 'checkpoints/<sid>/history-*.json.gz snapshot exists (' + snaps.join(',') + ')');
-    let snapOk = false, rawRefOk = false;
-    const ref = reducedEvents[0] && /^history:(\d+):([a-f0-9]{16}):(\d+):([a-f0-9]{16})$/.exec(reducedEvents[0].rawRef || '');
-    const refFile = ref ? `history-${ref[1]}-${ref[2]}.json.gz` : '';
+    let snapOk = false, rawRefOk = false, rehydrated = null;
+    const Module=require('node:module'),appFile=path.join(WB,'app','server.js'),privateMod=new Module(appFile,module);privateMod.filename=appFile;privateMod.paths=Module._nodeModulePaths(path.dirname(appFile));privateMod._compile(fs.readFileSync(appFile,'utf8')+'\nmodule.exports.__openObservationRef=observationOpenRawRef;',appFile);
+    const publicRef=reducedEvents[0]?.rawRef||'';let legacy='';
+    try { legacy=await privateMod.exports.__openObservationRef(sid,publicRef); } catch {}
+    const ref=/^history:(\d+):([a-f0-9]{16}):(\d+):([a-f0-9]{16})$/.exec(legacy),refFile=ref?`history-${ref[1]}-${ref[2]}.json.gz`:'';
     if (ref && snaps.includes(refFile)) {
       try {
-        const raw = zlib.gunzipSync(fs.readFileSync(path.join(ckDir, refFile)));
-        const parsed = JSON.parse(raw.toString('utf8'));
-        snapOk = Array.isArray(parsed);
-        const item = parsed[Number(ref[3])];
-        const actual = item && typeof item.content === 'string' ? require('crypto').createHash('sha256').update(item.content).digest('hex').slice(0, 16) : '';
-        rawRefOk = actual === ref[4];
-      } catch { snapOk = false; }
+        const raw=zlib.gunzipSync(fs.readFileSync(path.join(ckDir,refFile))),parsed=JSON.parse(raw.toString('utf8'));
+        snapOk=Array.isArray(parsed);const item=parsed[Number(ref[3])];
+        const actual=item&&typeof item.content==='string'?require('crypto').createHash('sha256').update(item.content).digest('hex').slice(0,16):'';
+        rawRefOk=actual===ref[4];rehydrated=await mod.rehydrateObservation(sid,legacy);
+      } catch { snapOk=false; }
     }
-    ok(snapOk, 'snapshot gunzips to a valid JSON array');
-    ok(rawRefOk, '20-C1 rawRef resolves to canonical snapshot observation with matching hash');
-    const rehydrated = ref ? await mod.rehydrateObservation(sid, reducedEvents[0].rawRef) : null;
-    ok(rehydrated && rehydrated.ok && typeof rehydrated.content === 'string' && rehydrated.content.length === reducedEvents[0].originalChars, '20-C1 exported internal rehydrate primitive returns the canonical bytes');
+    ok(snapOk,'snapshot gunzips to a valid JSON array');
+    ok(/^history:v2:/.test(publicRef)&&rawRefOk,'sealed rawRef resolves to canonical snapshot observation with matching hash');
+    ok(rehydrated&&rehydrated.ok&&typeof rehydrated.content==='string'&&rehydrated.content.length===reducedEvents[0].originalChars,'legacy rehydrate primitive returns canonical bytes');
 
     // (e) 🗜 system message present.
     const msgs = (s1 && s1.session && s1.session.messages) || [];

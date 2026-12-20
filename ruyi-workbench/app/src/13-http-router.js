@@ -1,3 +1,84 @@
+// One trusted host installation; the pure core owns fixed-code transport issuance.
+const semanticRuntimeHostPorts = (() => {
+// Resolve the packaged, portable lock only when a semantic client is requested.
+// An explicit profile is useful for development and must supply its own pin.
+function gemmaSettings() {
+  const base = externalRoot();
+  const directory = process.env.RUYI_SEMANTIC_GEMMA2_ROOT, pin = process.env.RUYI_SEMANTIC_GEMMA2_LOCK_SHA256;
+  const getOwnerRoot = () => paths.data;
+  if (directory || pin) return {base, directory, pin, getOwnerRoot};
+  const portable = path.join(base, 'resources', 'gemma2', 'portable-lock.json');
+  let lock;
+  try { lock = JSON.parse(fs.readFileSync(portable, 'utf8')); }
+  catch (error) { if (error.code === 'ENOENT') return {base}; throw error; }
+  function resolveMember(relative) {
+    const file = path.resolve(base, relative);
+    if (path.isAbsolute(relative) || !file.startsWith(path.resolve(base) + path.sep)) throw Error('semantic.invalid_package_member');
+    return file;
+  }
+  for (const key of ['assetsRoot', 'runtimeRoot', 'workerFile']) lock[key] = resolveMember(lock[key]);
+  for (const binding of [...lock.sourceBindings, ...lock.licenseBindings, lock.node]) binding.file = resolveMember(binding.file);
+  const bytes = Buffer.from(JSON.stringify(lock)), digest = crypto.createHash('sha256').update(bytes).digest('hex');
+  const profile = path.join(fs.realpathSync(os.tmpdir()), 'ruyi-gemma2-' + digest);
+  fs.mkdirSync(profile, {recursive:true, mode:0o700});
+  if (fs.realpathSync(profile) !== profile) throw Error('semantic.invalid_profile_directory');
+  const file = path.join(profile, 'asset-lock.json');
+  if (!fs.existsSync(file)) {
+    const staging = path.join(profile, crypto.randomUUID() + '.tmp');
+    fs.writeFileSync(staging, bytes, {flag:'wx', mode:0o600});
+    try { fs.linkSync(staging, file); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; }
+    finally { fs.unlinkSync(staging); }
+  }
+  if (fs.realpathSync(file) !== file || !fs.readFileSync(file).equals(bytes)) throw Error('semantic.invalid_profile_lock');
+  return {base, directory:profile, pin:digest, getOwnerRoot};
+}
+
+return SemanticRuntimeCore.installHost({
+ enabled:async()=>process.env.RUYI_DISABLE_SEMANTIC!=='1'&&(await readConfig()).semanticRetrievalV1!==false,
+ selectedMethod:()=>process.env.RUYI_DISABLE_SEMANTIC!=='1',
+ gemma2Settings:gemmaSettings,
+ selection:async()=>{const config=await readConfig(),id='gemma2';return {enabled:process.env.RUYI_DISABLE_SEMANTIC!=='1'&&config.semanticRetrievalV1!==false,id,signature:JSON.stringify([id,process.env.RUYI_SEMANTIC_GEMMA2_ROOT||'',process.env.RUYI_SEMANTIC_GEMMA2_LOCK_SHA256||''])};},
+ policyDescriptor:value=>value?.modelId!=='embeddinggemma-2-text-q4'?value:{...value,policyReady:value.modelFingerprint===SemanticWindowPolicy.CONTRACT.modelFingerprint&&['session','memory','observation-snapshot','observation-message'].every(kind=>SemanticPolicyConsumers.has(kind))},
+});
+})();
+Object.assign(SemanticRuntimeHooks,semanticRuntimeHostPorts);
+
+// 150 U10：设置页语义开关那一行要看得见本地语义模型此刻的状态（修前只有搜索框下一句「暂不可用」）。
+// 只读 descriptor —— 不起进程、不预热、不改冷却（/api/status 是开放读口，零副作用）。归成五个稳定态给前端
+// （public/js/settings-catalog.js 的 SEMANTIC_RUNTIME_STATES 与这里同名同序），外加一个可选 reason：
+//   off         开关关着，或宿主禁用（RUYI_DISABLE_SEMANTIC=1）
+//   loading     还没起（cold）、在起、在预热、刚因配置/模型变化重起；首启（本进程还没有过预热好的 worker）超时也算这一态：
+//               不进冷却，06hb 立刻有界重试（151 首启：descriptor 带 diagnosticCode semantic.startup_timeout 与 startupStage）
+//   ready       模型已加载并预热过
+//   cooldown    可用性失败（缺文件、进程观测前退出、预热失败、超时、工作进程退出）—— 06hb 的冷却退避（30 s 起倍增、
+//               封顶 5 min）过了之后，【下一次用到语义检索的请求】才会再试（没有后台轮询），修好组件不必重启
+//   unavailable 契约违例等（06hb startingFailure，要重启或修复）、清理未完成
+// reason：assets_missing（组件文件缺失）/ assets_mismatch（组件与本版本记录的锁不一致，多见于升级后组件没跟上）。
+// 06hb 的 legacy 后端在 worker 回 ready ok:false 时不保留工作进程给的码（descriptor 只剩 failed），那一种只能报 cooldown。
+const SEMANTIC_STATUS_COOLDOWN_CODES = new Set(['semantic.owner_identity', 'semantic.invalid_pid', 'semantic.process_observer_unavailable',
+  'semantic.warmup_unavailable', 'semantic.assets_unavailable', 'semantic.worker_exited', 'semantic.gemma2_profile_unavailable', 'semantic.startup_timeout',
+  'unavailable', 'ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'ENOEXEC', 'UNKNOWN']);
+// 每个码只落一个态：与锁不一致(SEMANTIC_STATUS_ASSETS_MISMATCH)不会自己好，一律报 unavailable，不进冷却集。
+const SEMANTIC_STATUS_ASSETS_MISSING = new Set(['semantic.assets_unavailable', 'semantic.gemma2_profile_unavailable', 'ENOENT']);
+const SEMANTIC_STATUS_ASSETS_MISMATCH = new Set(['semantic.gemma2_lock_integrity', 'semantic.gemma2_profile_contract', 'semantic.provider_source_integrity']);
+const SEMANTIC_STATUS_LOADING = new Set(['cold', 'loading', 'warming', 'preparing', 'disabled', 'config-change', 'model-change', 'cancelled']);
+function semanticRuntimeStatusView(config, descriptor, env = process.env) {
+  if ((env && env.RUYI_DISABLE_SEMANTIC === '1') || !config || config.semanticRetrievalV1 === false) return { state: 'off' };
+  const d = descriptor && typeof descriptor === 'object' ? descriptor : {};
+  const code = typeof d.diagnosticCode === 'string' ? d.diagnosticCode : '';
+  const reason = SEMANTIC_STATUS_ASSETS_MISMATCH.has(code) ? 'assets_mismatch' : SEMANTIC_STATUS_ASSETS_MISSING.has(code) ? 'assets_missing' : '';
+  const withReason = state => (reason ? { state, reason } : { state });
+  if (d.available === true && d.state === 'ready') return { state: 'ready' };
+  if (SEMANTIC_STATUS_LOADING.has(d.state)) return { state: 'loading' };
+  if (d.state === 'failed' || d.state === 'timeout' || d.state === 'fault') return withReason(!code || SEMANTIC_STATUS_COOLDOWN_CODES.has(code) ? 'cooldown' : 'unavailable');
+  return withReason('unavailable');
+}
+function semanticRuntimeStatusNow(config) {
+  try { return semanticRuntimeStatusView(config, typeof SemanticRuntimeHooks.descriptor === 'function' ? SemanticRuntimeHooks.descriptor() : null); }
+  catch { return { state: 'unavailable' }; }
+}
+
 // 118a-fix: 应用内手册阅读器的服务端事实源。
 // 反模式治理:118a 的完成页只给了一行相对路径 + 「复制路径」,等于把用户推到文件管理器里自己找手册。
 // 产品口径是「每件事都能在如意里做完」,所以手册改为应用内直接读:本端点只吐 markdown 原文,
@@ -9,6 +90,23 @@ const HELP_DOC_FILES = Object.freeze({
   'admin-guide': Object.freeze({ 'zh-CN': 'ADMIN-GUIDE_CN.md', 'en-US': 'ADMIN-GUIDE_EN.md' }),
 });
 const HELP_DOC_LANGS = Object.freeze(['zh-CN', 'en-US']);
+// Single byte range for attachment downloads (raw and sealed share the parser).
+// Unknown units, multi-ranges and unsatisfiable bounds return null so callers
+// answer 416 with `bytes */size` instead of serving the whole body.
+function singleByteRange(header, total) {
+  const parsed = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim());
+  if (!parsed || !Number.isSafeInteger(total) || total < 1) return null;
+  const [, from, to] = parsed;
+  let start = -1, end = -1;
+  if (from === '' && to === '') return null;
+  if (from === '') { const suffix = Number(to); if (!Number.isSafeInteger(suffix) || suffix <= 0) return null; start = Math.max(0, total - suffix); end = total - 1; }
+  else {
+    start = Number(from); end = to === '' ? total - 1 : Number(to);
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return null;
+    end = Math.min(end, total - 1); if (end < start || start >= total) return null;
+  }
+  return { start, end };
+}
 // 手册体量在 30~60KB 量级;512KB 上限只是防止有人把巨型文件放进 docs/manuals 后一次性灌进浏览器。
 const HELP_DOC_MAX_BYTES = 512 * 1024;
 
@@ -36,11 +134,6 @@ const OPEN_PATH_TARGETS = Object.freeze(['data', 'logs', 'workspace', 'manuals']
 
 // 118d: 应用内看日志。不是所有环境都有图形外壳(远程桌面/受控终端/精简部署),「打开日志目录」不能是
 // 唯一出路,所以再给一条只读的尾部读取通道。日志文件名由服务端按当天日期自己生成,请求只能给行数。
-const LOG_TAIL_MAX_LINES = 2000;
-const LOG_TAIL_DEFAULT_LINES = 200;
-// 只读文件尾部这么多字节再切行:日志按天滚动,单份也可能到几十 MB,整份读进内存没有必要。
-const LOG_TAIL_MAX_BYTES = 2 * 1024 * 1024;
-
 // 枚举 -> 绝对目录。data/logs 是 00-boot 的 paths 常量,manuals 复用手册阅读器的同一份目录解析,
 // workspace 取当前会话 cwd;取不到就让调用方报 400,绝不去猜一个目录打开。
 function openPathTargetDir(target, session) {
@@ -49,27 +142,6 @@ function openPathTargetDir(target, session) {
   if (target === 'manuals') return helpDocsDir();
   if (target === 'workspace') return String((session && session.cwd) || '');
   return '';
-}
-
-// 最近一份工作台日志(04-permission-runtime 的 logEvent 按天写 workbench-YYYY-MM-DD.ndjson)。
-// 只在【服务端已知目录】里按【固定正则】筛文件名,不接受任何外部路径入参。
-function latestLogFile() {
-  let names = [];
-  try { names = fs.readdirSync(paths.logs); } catch { return ''; }
-  const hits = names.filter(n => /^workbench-\d{4}-\d{2}-\d{2}\.ndjson$/.test(n)).sort();
-  return hits.length ? path.join(paths.logs, hits[hits.length - 1]) : '';
-}
-
-// 尾部若干行。startedMidFile 时首行大概率被切断(字节偏移不是行/字符边界),直接丢掉半行。
-function tailLinesFromBuffer(buf, startedMidFile, wanted) {
-  let text = buf.toString('utf8');
-  if (startedMidFile) {
-    const nl = text.indexOf('\n');
-    text = nl >= 0 ? text.slice(nl + 1) : '';
-  }
-  const all = text.split(/\r?\n/).filter(line => line.length > 0);
-  const lines = all.slice(Math.max(0, all.length - wanted));
-  return { lines, more: all.length > lines.length };
 }
 
 // 118c: 启动体验。两件用户看得见的事,都通过 GET /api/status 的【一个】只读字段 startNotice 上线:
@@ -126,6 +198,21 @@ async function consumeStartError() {
   };
 }
 
+// 两个入口都锁定注册表解析出的来源，绝不信任来参的 source。
+function sessionSkillRecords(registry, skills) {
+  const byId = new Map(registry.filter(e => e.kind === 'skill').map(e => [e.id, e]));
+  const cleaned = [];
+  for (const raw of (Array.isArray(skills) ? skills : [])) {
+    const id = String((raw && typeof raw === 'object') ? (raw.id || '') : (raw || '')).trim();
+    const entry = byId.get(id);
+    if (!entry) continue;
+    byId.delete(id);
+    cleaned.push({ id, source: entry.source || '' });
+    if (cleaned.length >= 8) break;
+  }
+  return cleaned;
+}
+
 // 第 116 波 116-2e:POST /api/session/skills 的核心,零行为抽出为 setSessionSkillsCore。
 // 为什么抽:`steward_skill_toggle`(§3.5「内容管理」行)必须与路由【共用同一段判据】—— 校验 id 在
 // 注册表里存在且 kind==='skill'、去重、截 8、来源锁定(P2-2 防调包)、活动回合同步(P2-3 防被回合
@@ -137,27 +224,23 @@ async function setSessionSkillsCore(sessionId, skills) {
   if (!session) return { ok: false, error: 'session not found' };
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
-  const registry = await loadSkillRegistry(cwd, config).catch(() => []);
-  const byIdReg = new Map(registry.filter(e => e.kind === 'skill').map(e => [e.id, e]));
-  const cleaned = [];
-  const seen = new Set();
-  for (const raw of (Array.isArray(skills) ? skills : [])) {
-    const id = String((raw && typeof raw === 'object') ? (raw.id || '') : (raw || '')).trim(); // 兼容前端传 id 或 {id,source}
-    const e = byIdReg.get(id);
-    if (!e || seen.has(id)) continue; // 只收注册表里存在的技能 id;去重
-    seen.add(id);
-    cleaned.push({ id, source: e.source || '' }); // P2-2: 从注册表带上 source 落盘 —— 锁定「启用当时的来源」,解析时据此防调包
-    if (cleaned.length >= 8) break; // 上限 8
-  }
-  // 128b:落盘走 mutateSession —— 撤回插在 load 与 save 之间时,在新读的副本上重放这一改动,而不是被闸静默丢掉、
-  // 照样回 ok:true(cleaned 只依赖 cwd 与注册表,撤回不改 cwd,重放安全)。
+  const registry = await loadSkillRegistry(cwd, config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
+  const requested = sessionSkillRecords(registry, skills);
+  // 在 mutateSession 的最新快照上应用更新，避免撤回期间静默丢失选择。
+  // 已启用的 id 保留服务端记录的来源。勾选另一项不能同时授权同名覆盖项，须先取消再启用。
   let written;
-  try { written = await mutateSession(session.id, fresh => { fresh.skills = cleaned; }, { writer: 'session_skills' }); }
+  try {
+    written = await mutateSession(session.id, fresh => {
+      const pinned = new Map((fresh.skills || []).filter(s => s?.source).map(s => [s.id, s.source]));
+      fresh.skills = requested.map(s => ({ id: s.id, source: pinned.get(s.id) || s.source }));
+    }, { writer: 'session_skills' });
+  }
   catch (error) {
     if (error && error.code === 'session.rewound_during_write') return { ok: false, error: error.code, status: 409 };
     throw error;
   }
   if (!written.session) return { ok: false, error: 'session not found' };
+  const cleaned = written.session.skills;
   // P2-3: 若该会话正有活动回合(内存另持一份 session 快照),同步把新启用集写进该活动 session,避免回合收尾整体
   // saveSession 覆盖本次变更(与两个 turn 函数收尾前的磁盘合并互为兜底)。
   { const reg = activeChildren.get(session.id); if (reg && reg.session && reg.session !== written.session) reg.session.skills = cleaned; }
@@ -172,33 +255,34 @@ async function setSessionSkillsCore(sessionId, skills) {
 async function agentWorkflowLoopbackRoute(req, res, kind) {
   const body = await readJsonBody(req);
   if (!(tokenMatches(body.token) || tokenOk(req))) return send(res, json({ ok: false, error: 'bad token' }, 403));
-  const sessionId = safeSessionId(body.sessionId);
-  if (!sessionId) return send(res, apiSessionIdInvalid());
-  const liveReg = activeChildren.get(sessionId);
-  const markSession = async runIds => {
-    if (!EventStreamHooks.markAgentEnvelopeDelivered || !runIds.length) return;
-    if (liveReg && liveReg.session) { for (const id of runIds) EventStreamHooks.markAgentEnvelopeDelivered(liveReg.session, id); return; }
-    // 没有活回合:读-改-写走 mutateSession(撤回闸/写链纪律,见 02 头注),不直接 saveSession。
-    await mutateSession(sessionId, fresh => { for (const id of runIds) EventStreamHooks.markAgentEnvelopeDelivered(fresh, id); }, { writer: 'agent_envelope_delivered' }).catch(() => {});
-  };
-  if (kind === 'wait') {
-    const out = await waitForAgentRunResults(sessionId, body.runIds, resolveWaitAgentsMs(body.timeoutMs), null, () => { if (liveReg) liveReg.lastEventAt = Date.now(); });   // 等待窗内 Claude/Kimi 父回合的看门狗不算空闲(MCP 子进程里的 wait_agents 期间 CLI 没有任何输出)
-    // 与 provider 回合同一套结算(settleWaitEnvelopes):通知先到 → 短回执;wait 先到 → 登记已读。
-    if (liveReg && liveReg.session) settleWaitEnvelopes(liveReg.session, out);
-    else {
-      const snapshot = await loadSession(sessionId);
-      if (snapshot) {
-        settleWaitEnvelopes(snapshot, out);
-        const marked = Array.isArray(snapshot.backgroundJobSeen) ? snapshot.backgroundJobSeen : [];
-        await mutateSession(sessionId, fresh => { fresh.backgroundJobSeen = [...new Set([...(Array.isArray(fresh.backgroundJobSeen) ? fresh.backgroundJobSeen : []), ...marked])].slice(-100); }, { writer: 'agent_envelope_delivered' }).catch(() => {});
-      }
-    }
-    return send(res, json(out));
-  }
-  const out = await agentRunResultSlice({ sessionId, runId: body.runId, nodeId: body.nodeId, maxChars: body.maxChars, offset: body.offset });
-  if (out && out.ok && out.live !== true && AGENT_RUN_TERMINAL.has(String(out.runStatus))) await markSession([out.runId]);
-  return send(res, json(out));
+  return send(res, await CliBusinessHooks.agentResult(body, kind));
 }
+// Read the exact bytes shown for a restore. The limit applies even if an editor
+// grows or replaces the file after the initial stat.
+async function readCheckpointDiffCurrent(file, limit) {
+  let handle, initial;
+  const unavailable = {state:'unavailable',bytes:null,content:null};
+  const same = (a,b) => ['dev','ino','size','mtimeNs','ctimeNs'].every(key => a[key] === b[key]);
+  try {
+    initial = await fsp.lstat(file,{bigint:true});
+    if (!initial.isFile() || initial.isSymbolicLink()) return unavailable;
+    if (initial.size > BigInt(limit)) return {state:'file',bytes:Number(initial.size),content:null};
+    handle = await fsp.open(file,'r');
+    if (!same(initial,await handle.stat({bigint:true}))) return unavailable;
+    const content = Buffer.alloc(Number(initial.size));
+    let offset = 0;
+    while (offset < content.length) {
+      const {bytesRead} = await handle.read(content,offset,content.length-offset,offset);
+      if (!bytesRead) return unavailable;
+      offset += bytesRead;
+    }
+    if (!same(initial,await handle.stat({bigint:true})) || !same(initial,await fsp.lstat(file,{bigint:true}))) return unavailable;
+    return {state:'file',bytes:content.length,content};
+  } catch (error) {
+    return !initial && error.code === 'ENOENT' ? {state:'missing',bytes:0,content:null} : unavailable;
+  } finally { if (handle) await handle.close(); }
+}
+
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -215,6 +299,13 @@ async function handleApi(req, res, pathname) {
     return send(res, apiFailure(code, {}, authErr, 403));
   }
 
+  if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.handle && await WorkDataSetupHooks.handle(req, res, pathname)) return;
+  if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.closing?.()&&typeof WorkDataSetupHooks.bypasses==='function'&&!WorkDataSetupHooks.bypasses(req,pathname))DesktopLifetimeHooks.admit();
+  if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.runHttp && !WorkDataSetupHooks.bypasses(req, pathname) && !WorkDataMaintenanceHooks.entered('http')) return WorkDataSetupHooks.runHttp(req, pathname, () => handleApi(req, res, pathname));
+
+  if (pathname === '/api/mcp/internal/request' && await InternalMcpHooks.handle(req, res, pathname)) return;
+  if (req.method === 'POST' && pathname === '/api/memory-cli' && typeof MemoryCliHooks.handle === 'function'
+    && await MemoryCliHooks.handle(req, res, pathname)) return;
   if (typeof PrivacyCore !== 'undefined' && typeof PrivacyCore.configHooks.handleApiRoutes === 'function' && await PrivacyCore.configHooks.handleApiRoutes(req, res, pathname)) return;
   if (typeof ExternalBotHooks.handleApiRoutes === 'function') {
     const handled = await ExternalBotHooks.handleApiRoutes(req, res, pathname);
@@ -231,15 +322,34 @@ async function handleApi(req, res, pathname) {
   }
   if (req.method === 'GET' && pathname === '/api/status') {
     const config = await readConfig();
+    const statusQuery = new URL(req.url, 'http://127.0.0.1').searchParams;
     let conversationConfig = config;
     try {
-      const requestedSessionId = safeSessionId(new URL(req.url, 'http://127.0.0.1').searchParams.get('sessionId') || '');
+      const requestedSessionId = safeSessionId(statusQuery.get('sessionId') || '');
       if (requestedSessionId) {
         // 开放读口只读会话头(02 readSessionRouteHead 头注):不装载、不回写。
         const statusHead = await readSessionRouteHead(requestedSessionId);
         if (statusHead) conversationConfig = configForSessionEngineRoute(config, statusHead);
       }
     } catch { /* status without a valid session keeps the global new-session default */ }
+    const conversationStatus = {
+      contextWindowResolved: await (async () => {
+        const p = activeOpenAiProvider(conversationConfig);
+        if (!p) {
+          const meta = await agentConversationContextMeta(conversationConfig, null);
+          return { value: meta.contextWindow, source: meta.contextWindowSource, engine: 'agent', agentCliType: meta.contextAgentCliType, provider: '', model: String(conversationConfig.model || '') };
+        }
+        const model = p ? String(p.model || (p.models && p.models[0] && p.models[0].id) || '').trim() : '';
+        const manual = configuredConversationWindow(conversationConfig, 'openai', p.id, model);
+        if (manual) return { value: manual, source: 'manual', provider: p.id, model };
+        const r = resolveContextWindow(p, model);
+        // 45f 对抗轮 P3-5:窗口学习生效时如实展示 —— 否则用户看到「才用一半就压缩」会对不上账。
+        const cap = p ? learnedWindowCap(p, model) : 0;
+        return { value: cap ? Math.min(r.value, cap) : r.value, source: cap && cap < r.value ? 'learned' : r.source, provider: p ? p.id : '', model, learnedCap: cap || undefined };
+      })(),
+      models: await agentCliAdapter(conversationConfig.agentCliType).modelCatalog.offline(conversationConfig), // instant offline list for the requested conversation route (per-CLI adapter, 05)
+    };
+    if (statusQuery.get('view') === 'conversation') return send(res, json({ ok: true, ...conversationStatus }));
     // 128f-③(48 号文 §2-c):桌面组件的 Python 探测还在飞(缓存冷)时,本路由【不等、也不走同步探针】——
     // 健康项报 preparing、desktopMcp 报 probing、mcpConfigPath 只回路径;前端见 probing 自己有界跟进。
     // 修前这里三处 await 预热:Full 包首个 /api/status 实测 8.7–8.9 s,整个界面跟着等内嵌 Python 导入 FastMCP。
@@ -258,30 +368,17 @@ async function handleApi(req, res, pathname) {
       exePresent: fs.existsSync(path.join(externalRoot(), 'Ruyi.exe')) || fs.existsSync(path.join(externalRoot(), 'WinClaudeWorkbench.exe')),
       isPkg: isPkg(),
       config: maskProviders(config), // F2: never emit plaintext provider api keys in the response
+      semanticRuntime: semanticRuntimeStatusNow(config),   // 150 U10：设置页语义开关那一行的模型状态(只读视图,见 semanticRuntimeStatusView)
 
       permissionModes: PERMISSION_MODES,
-      // Resolve the conversation route (including CLI/manual overrides), never the summary provider.
-      contextWindowResolved: await (async () => {
-        const p = activeOpenAiProvider(conversationConfig);
-        if (!p) {
-          const meta = await agentConversationContextMeta(conversationConfig, null);
-          return { value: meta.contextWindow, source: meta.contextWindowSource, engine: 'agent', agentCliType: meta.contextAgentCliType, provider: '', model: String(conversationConfig.model || '') };
-        }
-        const model = p ? String(p.model || (p.models && p.models[0] && p.models[0].id) || '').trim() : '';
-        const manual = configuredConversationWindow(conversationConfig, 'openai', p.id, model);
-        const r = resolveContextWindow(manual ? { ...p, contextWindow: manual } : p, model);
-        // 45f 对抗轮 P3-5:窗口学习生效时如实展示 —— 否则用户看到「才用一半就压缩」会对不上账。
-        const cap = p ? learnedWindowCap(p.id, model) : 0;
-        return { value: cap ? Math.min(r.value, cap) : r.value, source: r.source, provider: p ? p.id : '', model, learnedCap: cap || undefined };
-      })(),
-      models: agentCliAdapter(conversationConfig.agentCliType).modelCatalog.offline(conversationConfig), // instant offline list for the requested conversation route (per-CLI adapter, 05)
+      ...conversationStatus,
       providerPresets: PROVIDER_PRESETS, // v0.5: built-in OpenAI-compatible provider templates (local Ollama/LM Studio + custom; no vendor presets)
       toolbox: typeof ToolboxHooks.statusView === 'function' ? ToolboxHooks.statusView(config) : { autoDiscover: false, components: [] },   // ruyi-toolbox 已登记的组件与各自状态(只读视图;命令不出进程)
       claudeEndpointPresets: CLAUDE_ENDPOINT_PRESETS, // v1.4.4: third-party Anthropic-compatible endpoint templates for the Claude CLI engine (custom only; no vendor presets)
       detectedClaudePath: detectClaudePath(),
       detectedKimiPath: detectKimiPath(),
       agentCliDrivers: Object.values(AGENT_CLI_TYPES).map(d => ({ ...d, path: selectedAgentCli({ ...config, agentCliType: d.id }).detected })),
-      mcpConfigPath: desktopPending ? mcpConfigFilePath() : await generateMcpConfig(config.mcpCommandMode),
+      mcpConfigPath: mcpConfigFilePath(),
       // v0.7d: desktop MCP discovery status for the settings UI. `detected` is the autodetect result
       // (null when not found); `resolved` is what would actually be launched (honors explicit overrides).
       desktopMcp: desktopPending ? {
@@ -327,10 +424,12 @@ async function handleApi(req, res, pathname) {
   }
   // ── v0.9-S2 Playbooks (§7.8 / §4 C2) ──────────────────────────────────────────────────────────────
   // GET: 内置 ∪ 用户 playbook,每项经能力矩阵评 available + unavailableReason(read-only, same-origin only).
+  // 3.1:首页任务卡开机就要出来 —— 不等冷能力探测;矩阵还会变时带 capabilitiesPending:true,前端隔一会儿再取(06 listPlaybooksNonBlocking)。
+  // 也不等开机首批 CLI 路径探测(01 150 S17,实测 0.8–4.7 s):清单与能力矩阵都用不到 claudePath / kimiPath,其余字段与正常读逐字节相同。
   if (req.method === 'GET' && pathname === '/api/playbooks') {
-    const config = await readConfig();
-    const playbooks = await listPlaybooksWithAvailability(config);
-    return send(res, json({ ok: true, playbooks }));
+    const config = await readConfig({ cliPaths: 'provisional' });
+    const { playbooks, capabilitiesPending } = await listPlaybooksNonBlocking(config);
+    return send(res, json({ ok: true, playbooks, capabilitiesPending }));
   }
   // 127-A-S02(41 号文 §5.9):自然语言 → 服务入口匹配。read-only 计算(评既有清单,零持久化),
   // 鉴权在 ROUTE_AUTH 按 token-browser 档(与 GET 同);匹配逻辑与引导上限全在 06 的 matchServiceEntry。
@@ -437,7 +536,7 @@ async function handleApi(req, res, pathname) {
       const add = (id, label, contextLength, caps) => {
         const k = String(id || ''); if (!k || hidden.has(k)) return;
         const cl = (Number.isFinite(contextLength) && contextLength > 0) ? Math.round(contextLength)
-          : (cachedContextLength(provider.id, k) || contextWindowFromTable(k));
+          : (cachedContextLength(provider, k) || contextWindowFromTable(k, provider));   // 本机端点:表原值,不抬 1M
         if (!seen.has(k)) { const o = { id: k, label: label || k }; if (cl) o.contextLength = cl; if (Array.isArray(caps) && caps.length) o.caps = caps.slice(); seen.set(k, o); }
         else if (cl && !seen.get(k).contextLength) seen.get(k).contextLength = cl;
       };
@@ -450,9 +549,16 @@ async function handleApi(req, res, pathname) {
   }
   if (req.method === 'POST' && pathname === '/api/config') {
     const body = await readJsonBody(req);
+    // Settings-only request metadata is not a persisted configuration field.
+    const hasFirstProviderIntent = body && typeof body === 'object' && Object.hasOwn(body, 'selectFirstChatProvider');
+    if (hasFirstProviderIntent && (typeof body.selectFirstChatProvider !== 'boolean' || body.selectFirstChatProvider && !Array.isArray(body.providers))) {
+      return send(res, apiFailure('config.first_provider_intent_invalid', {}, 'selectFirstChatProvider must be a boolean accompanying providers', 400));
+    }
+    const selectFirstChatProvider = hasFirstProviderIntent && body.selectFirstChatProvider === true;
+    if (hasFirstProviderIntent) delete body.selectFirstChatProvider;
     let next = null;
     try {
-      next = await ConfigPatchHooks.applyConfigPatch(body); // 06k 填入(见 01 的 ConfigPatchHooks 头注)
+      next = await ConfigPatchHooks.applyConfigPatch(body, { selectFirstChatProvider }); // 06k 填入(见 01 的 ConfigPatchHooks 头注)
     } catch (error) {
       // 116-3 B1:切全局默认权限到「全自动」缺 confirm:true -> 409,错误码与 13d 的线程级 PATCH 同一个。
       if (error && error.code === 'permission.confirm_required') {
@@ -510,13 +616,20 @@ async function handleApi(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/agent-workflows') {
     const config = await readConfig(); const u = new URL(req.url, 'http://x');
     const cwd = normalizeCwd(u.searchParams.get('cwd') || config.defaultWorkspace, config.defaultWorkspace);
-    return send(res, json({ ok: true, cwd, workflows: await getAgentWorkflows(cwd) }));
+    const layers = await getAgentWorkflowLayers(cwd);
+    return send(res, json({ ok: true, cwd, workflows: layers.workflows, saved: layers.saved }));
   }
   if (req.method === 'POST' && pathname === '/api/agent-workflows') {
     const body = await readJsonBody(req); const scope = body && body.scope === 'project' ? 'project' : 'personal';
     const config = await readConfig(); const cwd = normalizeCwd(body && body.cwd || config.defaultWorkspace, config.defaultWorkspace);
     if (scope === 'project') { const cwdBad = await projectCwdDirectoryFailure(cwd); if (cwdBad) return send(res, cwdBad); }   // 同 /api/agent-roles(先于工作流本体校验:目录都不对就没必要往下)
     const draft = normalizeAgentWorkflow(body && body.workflow, { source: scope });
+    if (!draft && Array.isArray(body?.workflow?.nodes)) {
+      const submitted = body.workflow.nodes;
+      if (submitted.length > AGENT_LIMITS.nodes) return send(res, apiFailure('api.request_failed', {}, '工作流最多支持 ' + AGENT_LIMITS.nodes + ' 个节点，请拆分后再保存。', 400));
+      const index = submitted.findIndex(n => [n?.task, n?.context].some(value => String(value || '').trim().length > AGENT_INSTRUCTION_MAX));
+      if (index >= 0) return send(res, apiFailure('api.request_failed', {}, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
+    }
     const problem = draft ? agentWorkflowSaveProblem(draft, new Set((await getAgentRoleLibrary(cwd, config)).map(r => r.id))) : null;
     if (problem) return send(res, apiFailure(problem.code, problem.params, `无效工作流：${problem.message}`, 400));
     const workflow = await saveAgentWorkflow(scope, cwd, body && body.workflow);
@@ -604,7 +717,7 @@ async function handleApi(req, res, pathname) {
       const resolved = normalizeCwd(cwdQ, config.defaultWorkspace);
       if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved;
     }
-    const registry = await loadSkillRegistry(cwd, config).catch(() => []);
+    const registry = await loadSkillRegistry(cwd, config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const skills = registry.map(e => ({
       id: e.id, name: e.name, description: e.description, detail: e.detail || '', kind: e.kind, type: e.kind,
       source: e.source, insert: e.insert, dir: e.dir, requires: e.requires,
@@ -640,7 +753,7 @@ async function handleApi(req, res, pathname) {
     if (!id || !SKILL_ID_RE.test(id)) return send(res, json({ ok: false, error: '无效的技能 id' }, 400));
     if (confirm !== id) return send(res, json({ ok: false, error: '确认不匹配:请输入该技能的 id 以确认删除' }, 400));
     const config = await readConfig();
-    const registry = await loadSkillRegistry('', config).catch(() => []);
+    const registry = await loadSkillRegistry('', config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const entry = registry.find(e => e && e.id === id && e.kind === 'skill');
     if (!entry) return send(res, json({ ok: false, error: '未找到该技能: ' + id }, 404));
     if (entry.source !== 'user') return send(res, json({ ok: false, error: `仅可删除用户技能(当前来源: ${entry.source || '未知'})。内置/项目/Claude Code 技能请到对应位置管理。` }, 403));
@@ -660,7 +773,7 @@ async function handleApi(req, res, pathname) {
     if (!session) return send(res, apiSessionNotFound());
     const config = await readConfig();
     const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
-    const registry = await loadMemoryRegistry(cwd).catch(() => []);
+    const registry = await loadMemoryRegistry(cwd).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const byKey = new Map(registry.map(e => [e.scope + ':' + e.id, e]));
     const projKey = projectKeyForCwd(cwd); // P3-3: 权威 projectKey(取自 session.cwd),给 project 条目落盘锁定来源
     // 128b:三个字段一起走 mutateSession 落盘(撤回插在中间时在新读的副本上重放,不被闸静默丢掉还回 ok)。
@@ -715,7 +828,7 @@ async function handleApi(req, res, pathname) {
     const cwdQ = new URL(req.url, 'http://x').searchParams.get('cwd') || '';
     let cwd = normalizeCwd(config.defaultWorkspace, config.defaultWorkspace);
     if (cwdQ) { const resolved = normalizeCwd(cwdQ, config.defaultWorkspace); if (pathWithinAnyRoot(path.resolve(resolved), fileAllowedRoots(null, config))) cwd = resolved; }
-    const registry = await loadMemoryRegistry(cwd).catch(() => []);
+    const registry = await loadMemoryRegistry(cwd).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const coreState = await resolveCoreMemoryState(cwd, registry, config).catch(() => ({ all: registry, active: [], standby: [], expired: [], stats: { total: registry.length, coreRequested: 0, active: 0, standby: 0, expired: 0, reviewDue: 0, charsUsed: 0, charLimit: coreMemoryCharBudget(config), itemLimit: coreMemoryMaxItems(config) } }));
     const projectKey = projectKeyForCwd(cwd);
     const otherProjects = await listMemoryProjectGroups(projectKey).catch(() => []);
@@ -818,16 +931,11 @@ async function handleApi(req, res, pathname) {
     const proposalSourceSessionId = body && body.proposalId ? String(body.sourceSessionId || '') : '';
     const proposalId = body && body.proposalId ? String(body.proposalId || '') : '';
     if (proposalId) {
-      const sourceCheck = await validateMemoryProposalSave(proposalSourceSessionId, proposalId, cwd);
-      if (!sourceCheck.ok) return send(res, json(sourceCheck, sourceCheck.conflict ? 409 : 404));
+      const result = await saveConfirmedNewMemory(proposalSourceSessionId, proposalId, memIn, cwd);
+      return send(res, memoryFailureResponse(result, result.ok ? 200 : result.conflict ? 409 : result.missingProposal ? 404 : 400));
     }
-    // moveFromScope:编辑弹窗里改了作用域 = 换作用域(另存到新作用域 + 删旧的,服务端一步做完、失败回滚),见 moveMemoryScope。
     const toScope = memIn.scope === 'global' ? 'global' : 'project';
     const r = moveFrom && moveFrom !== toScope && memIn.id ? await moveMemoryScope({ ...memIn, scope: toScope }, moveFrom, cwd) : await saveMemory(memIn, cwd);
-    // The memory write and proposal acknowledgement belong to the same server-side
-    // operation from the UI's perspective. Settle here so a dropped browser response
-    // does not normally leave a successfully saved candidate pending.
-    if (r.ok && proposalId) await decideMemoryProposal(proposalSourceSessionId, proposalId, 'saved').catch(() => {});
     return send(res, memoryFailureResponse(r, r.ok ? 200 : (r.conflict ? 409 : 400)));
   }
   // R4 Local Memory Graph(设计稿 15-r4-memory-graph.md)。relations 路由须在通配 /api/memory/<id>(下文 DELETE)之前,
@@ -972,162 +1080,16 @@ async function handleApi(req, res, pathname) {
   // EC-D Wave 65: question, permission, and plan routes live in 13d-core-domain-routes.js.
   await handleInterventionApiRoutes(req, res, pathname); if (res.writableEnded) return;
   if (req.method === 'POST' && pathname === '/api/todo') {
-    // v0.8-S3: called by the todo_write tool running in the MCP child (Claude engine) over loopback. The
-    // child must NOT write session files itself (races the serve process's saveSession), so it delegates
-    // the persist here. Body-token authenticated (same pattern as /api/permission/request). Validates →
-    // loadSession → session.todos = items → saveSession → if a live turn owns this session, emit `todo`.
     const body = await readJsonBody(req);
     if (!tokenMatches(body.token)) return send(res, json({ ok: false, error: 'bad token' }, 403));
-    const sessionId = safeSessionId(body.sessionId); // F4
-    if (!sessionId) return send(res, apiSessionIdInvalid());
-    const items = normalizeTodoItems(body.items);
-    // 128b:mutateSession —— 撤回插在读与存之间时在新读的副本上重放,不被闸静默丢掉还回 ok。
-    let written;
-    try { written = await mutateSession(sessionId, fresh => { fresh.todos = items; }, { writer: 'todo' }); }
-    catch (error) {
-      if (error && error.code === 'session.rewound_during_write') return send(res, apiFailure(error.code, {}, error.message, 409));
-      throw error;
-    }
-    if (!written.session) return send(res, apiSessionNotFound());
-    const reg = activeChildren.get(sessionId);
-    if (reg && reg.onEvent) { try { reg.onEvent({ type: 'todo', items }); } catch { /* stream gone */ } }
-    return send(res, json({ ok: true, count: items.length }));
+    return send(res, await CliBusinessHooks.todo(body, { isClosed: () => res.writableEnded || res.destroyed }));
   }
   // ── 第26波b: 任务账本 API。GET 读(header token);POST 改(header token 或 body token —— 后者供 MCP 子进程
   //    的 mission_update 工具 loopback,同 /api/todo 纪律)。action: start(全量设)/update(合并)/stop/check(跑验收)。──
   if (pathname === '/api/mission') {
     const bodyOrQ = req.method === 'GET' ? Object.fromEntries(new URL(req.url, 'http://x').searchParams) : await readJsonBody(req);
-    const bodyTokenOk = tokenMatches(bodyOrQ.token);
-    if (!tokenOk(req) && !bodyTokenOk) return send(res, json({ ok: false, error: 'missing or invalid workbench token' }, 403));
-    const sessionId = safeSessionId(bodyOrQ.sessionId);
-    if (!sessionId) return send(res, apiSessionIdInvalid());
-    let session = await loadSession(sessionId);
-    if (!session) return send(res, apiSessionNotFound());
-    if (req.method === 'GET') return send(res, json({ ok: true, mission: session.mission || null }));
-    // 128b:check／start／update 都走 mutateSession 落盘;撞上撤回回 409 稳定码,不回成功、不记变更流水。
-    const rewoundReply = error => send(res, apiFailure(error.code, {}, error.message, 409));
-    if (req.method !== 'POST') return send(res, json({ ok: false, error: 'method not allowed' }, 405));
-    const action = String(bodyOrQ.action || 'update');
-    const emitMission = () => { const reg = activeChildren.get(sessionId); if (reg && reg.onEvent) { try { reg.onEvent({ type: 'mission', mission: session.mission }); } catch { /* stream gone */ } } };
-    if (action === 'stop') {
-      const result = await missionControlCommand(sessionId, 'stop');
-      return send(res, json(result.body, result.status));
-    }
-    if (action === 'check') {
-      // 跑全部里程碑机器验收;autoMark!==false 时把 pass 的 pending/blocked 里程碑标 done(证据落 detail)。
-      const cwd = normalizeCwd(session.cwd, (await readConfig()).defaultWorkspace);
-      const baseGen = Number(session.rewindGen) || 0;
-      const results = [];
-      for (const m of ((session.mission && session.mission.milestones) || [])) {
-        const r = await evaluateMissionCheck(m.check, cwd);
-        results.push({ id: m.id, checkType: m.check ? m.check.type : 'none', result: r });
-      }
-      const byId = new Map(results.map(item => [item.id, item.result]));
-      let resultBefore = '';
-      let written;
-      try {
-        written = await mutateSession(sessionId, async fresh => {
-          for (const m of ((fresh.mission && fresh.mission.milestones) || [])) {
-            const r = byId.get(m.id);
-            if (!r) continue;
-            recordMissionCheckResult(m, r);   // 124-P1:落章(唯一写入口在 02);done 不回退的既有语义不变
-            if (r.pass && bodyOrQ.autoMark !== false && m.status !== 'done') { m.status = 'done'; m.evidence = String(r.detail || '机器验收通过').slice(0, MISSION_MAX_TEXT); }
-            if (!r.pass && m.status === 'done') { /* 不自动回退 done → 避免抖动;仅 report */ }
-          }
-          if (fresh.mission) fresh.mission.updatedAt = nowIso();
-          resultBefore = String(fresh.mission && fresh.mission.result && fresh.mission.result.status || '');
-          await maybeFinalizeMission(fresh, 'check'); // 第72波:全 done 盖 complete 章
-        }, { writer: 'mission_check', expectGen: baseGen });
-      } catch (error) {
-        if (error && error.code === 'session.rewound_during_write') return rewoundReply(error);
-        throw error;
-      }
-      if (!written.session) return send(res, apiSessionNotFound());
-      session = written.session;
-      if (session.mission) {
-        const resultAfter = String(session.mission.result && session.mission.result.status || '');
-        const revision = await bumpMissionChangeSeq(sessionId, {
-          type: resultAfter && resultAfter !== resultBefore ? 'result' : 'progress',
-          cursor: { action: 'check' },
-          detail: { checks: results.length, passed: results.filter(item => item.result && item.result.pass).length, status: resultAfter },
-        });
-        if (revision) session.mission.changeSeq = revision;
-      }
-      emitMission();
-      return send(res, json({ ok: true, mission: session.mission || null, checks: results }));
-    }
-    // start = 全量新建(normalizeMission,prev=null);update = 按 id 增量合并(applyMissionUpdate,不抹其它里程碑)。
-    // autoMode 可作 body 兄弟字段或 mission.autoMode 传入,两条路径都尊重。
-    // 对抗轮 P1: trusted = 【header token】(UI/用户)——只有它能定义机器 check;body-token loopback(模型经 MCP 子进程)
-    // 视为不可信,不能设 check.cmd。header token 存在即 UI 直连(浏览器 CORS 拿不到该 token)。
-    const trusted = tokenOk(req);
-    let resultBefore = '';
-    let written;
-    try {
-      written = await mutateSession(sessionId, async fresh => {
-        resultBefore = String(fresh.mission && fresh.mission.result && fresh.mission.result.status || '');
-        if (action === 'start') {
-          const input = { ...(bodyOrQ.mission || bodyOrQ) };
-          if (bodyOrQ.autoMode != null && input.autoMode == null) input.autoMode = bodyOrQ.autoMode;
-          fresh.mission = normalizeMission(input, null, trusted);
-          fresh.mission.startedTurnSeq = Math.max(1, (Number(fresh.turnSeq) || 0) + 1);
-          fresh.kind = 'mission'; // 第70波(EC-E):start 是显式任务动作 → Quick Ask 翻转 Mission(非启发式)
-          return undefined;
-        }
-        if (!fresh.mission) return { abort: 'no_mission' };
-        fresh.mission = applyMissionUpdate(fresh.mission, bodyOrQ.patch || bodyOrQ, trusted);
-        if (bodyOrQ.autoMode != null) fresh.mission.autoMode = ['off', 'until-done', 'supervised'].includes(bodyOrQ.autoMode) ? bodyOrQ.autoMode : fresh.mission.autoMode;
-        await maybeFinalizeMission(fresh, 'update'); // 第72波:全 done 盖 complete 章 / 再武装清旧章
-        return undefined;
-      }, { writer: 'mission_' + (action === 'start' ? 'start' : 'update') });
-    } catch (error) {
-      if (error && error.code === 'session.rewound_during_write') return rewoundReply(error);
-      throw error;
-    }
-    if (!written.session) return send(res, apiSessionNotFound());
-    if (!written.ok && written.value === 'no_mission') return send(res, json({ ok: false, error: '当前会话没有活动任务账本;请先 action:start' }, 400));
-    session = written.session;
-    if (action === 'start') logEvent({ kind: 'mission_start', sessionId, trusted, autoMode: session.mission.autoMode }); // 29c: 预算超支率的分母
-    if (session.mission) {
-      const resultAfter = String(session.mission.result && session.mission.result.status || '');
-      const revision = await bumpMissionChangeSeq(sessionId, {
-        type: action === 'start' ? 'mission_started' : (resultAfter && resultAfter !== resultBefore ? 'result' : 'progress'),
-        cursor: { action },
-        detail: {
-          status: resultAfter,
-          autoMode: session.mission.autoMode || 'off',
-          milestonesTotal: Array.isArray(session.mission.milestones) ? session.mission.milestones.length : 0,
-          milestonesDone: Array.isArray(session.mission.milestones) ? session.mission.milestones.filter(item => item && item.status === 'done').length : 0,
-        },
-      });
-      if (revision) session.mission.changeSeq = revision;
-    }
-    emitMission();
-    // C4 (75a-3): sync the mission change to the active turn's in-memory session, so the provider round-tail
-    // saveSession (09:1924) doesn't cover back this route mutation. provider engine updates mission in-process
-    // (09:1719) and saves only at round-tail; without sync the turn's stale in-memory mission clobbers the
-    // route mutation. 'update' applies the patch (merge via applyMissionUpdate, preserving in-process
-    // mission_update changes); start/stop/check replace (full-state action). claude engine re-reads at 05:765
-    // instead (its mission_update loops back to disk), so it doesn't need this sync.
-    { const reg = activeChildren.get(sessionId); if (reg && reg.session && reg.session !== session) {
-      if (action === 'update' && reg.session.mission) {
-        reg.session.mission = applyMissionUpdate(reg.session.mission, bodyOrQ.patch || bodyOrQ, trusted);
-        if (bodyOrQ.autoMode != null) reg.session.mission.autoMode = ['off', 'until-done', 'supervised'].includes(bodyOrQ.autoMode) ? bodyOrQ.autoMode : reg.session.mission.autoMode;
-        // 第97波对抗复审(B2):本路由已把磁盘权威侧落盘(含 maybeFinalizeMission 盖的 complete/stopped 章
-        // 与归档的 resultHistory);reg 内存侧只是 applyMissionUpdate 深拷旧值,result/resultHistory 仍是旧的。
-        // 若不同步,09/provider 回合收尾 saveSession(reg.session)会用陈旧内存覆盖磁盘,新章与归档整条丢失。
-        // 同步磁盘权威的 result 与 resultHistory(归档历史是追加语义,以磁盘为准)。
-        reg.session.mission.result = session.mission && session.mission.result || null;
-        reg.session.mission.resultHistory = Array.isArray(session.mission && session.mission.resultHistory) ? session.mission.resultHistory.slice(-10) : [];
-        if (session.mission && session.mission.result && session.mission.result.status === 'complete' && resultBefore !== 'complete') {
-          Object.defineProperty(reg.session, '__missionFinalizeHow', { value: 'update', writable: true, configurable: true, enumerable: false });
-        }
-      } else {
-        reg.session.mission = session.mission;
-        if (action === 'start') reg.session.kind = 'mission';
-      }
-    } }
-    return send(res, json({ ok: true, mission: session.mission }));
+    if (!tokenOk(req) && !tokenMatches(bodyOrQ.token)) return send(res, json({ ok: false, error: 'missing or invalid workbench token' }, 403));
+    return send(res, await CliBusinessHooks.mission(bodyOrQ, { method: req.method, trusted: tokenOk(req) }));
   }
   // ── 第27波:自主性授权书 API。全部 header-token 白名单路由(需 needsToken 命中 + 此处再自查 tokenOk,【绝不】带
   //    body-token 兜底 —— R-P2-2 签发主权律:被注入的模型经 MCP 子进程 loopback 拿的是 body-token,永无签发/撤销能力)。──
@@ -1180,99 +1142,12 @@ async function handleApi(req, res, pathname) {
     return send(res, json({ ok: true, revoked: n, grants: listGrantsView(sessionId) }));
   }
   if (req.method === 'POST' && pathname === '/api/agent-workflow/launch') {
-    // Claude CLI's one-shot MCP child proxies the persistent DAG into the serve process. v1.4.4: the DAG
-    // is genuinely dual-engine now — each node picks 'openai' (HTTP against a configured Provider) or
-    // 'claude' (a native one-shot `claude` CLI spawn, runClaudeSubAgentOnce) via runAgentWorkflow's
-    // per-node engine resolution, so a Claude-CLI-only setup no longer needs a Provider configured at all.
     const body = await readJsonBody(req);
     if (!tokenMatches(body.token)) return send(res, json({ ok: false, error: 'bad token' }, 403));
-    const sessionId = safeSessionId(body.sessionId);
-    if (!sessionId) return send(res, apiSessionIdInvalid());
-    const session = await loadSession(sessionId);
-    if (!session) return send(res, apiSessionNotFound());
-    const config = await readConfig();
-    const reg = activeChildren.get(sessionId);
-    const provider = resolveProvider(config, body.providerId)
-      || activeOpenAiProvider(config)
-      || (config.providers || []).find(p => p && p.baseUrl && (p.model || (p.models && p.models.length)));
-    // A direct UI/MCP launch has no active parent registry. In a Claude-only installation, defaulting such
-    // a launch to OpenAI manufactured an unusable route with provider=null and failed before the fake/real
-    // Claude child could start. Choose from actual availability when no live parent turn exists.
-    // 2026-10:只有活着的 Claude / provider 父回合才决定默认引擎。Kimi Code 父回合(reg.kind 'kimi-acp')修前被一律当成
-    // 'openai',没配 provider 时路由成 provider=null,节点一启动就抛 Cannot read properties of null —— 节点引擎只有
-    // openai / claude 两种,Kimi 父回合与「没有父回合」一样按实际可用的引擎挑。
-    const parentEngine = reg && reg.kind === 'claude' ? 'claude'
-      : (reg && reg.kind === 'openai' ? 'openai' : (provider ? 'openai' : 'claude'));
-    const parentModel = parentEngine === 'claude'
-      ? String(config.model || '')
-      : String(provider && (provider.model || (provider.models && provider.models[0] && (provider.models[0].id || provider.models[0]))) || '');
-    const claudeCli = config.claudePath || detectClaudePath();
-    const claudeCliUsable = Boolean(process.env.WCW_FAKE_CLAUDE) || Boolean(claudeCli && await existsExecutableAsync(claudeCli)); // test seam, see runClaudeTurn; 128f-⑬ 异步
-    // Only reject up front when NEITHER engine could possibly run anything; a specific node explicitly
-    // requesting an unavailable engine still fails gracefully per-node inside runAgentWorkflow.
-    if (!provider && !claudeCliUsable) {
-      // 61-C6:说清 Claude CLI 找的是哪(修前探测对不存在的 claude.cmd 也判可用,走不到这里;现在走得到,就要说得清)。
-      const where = claudeCli ? `找过 ${claudeCli},不可用` : '没有配置 claudePath,PATH 里也找不到 claude';
-      return send(res, json({ ok: false, error: `Agent DAG 需要至少配置一个 OpenAI 兼容 Provider，或安装并配置 Claude CLI(${where})（Kimi Code 不能作为工作流节点的引擎）` }, 400));
-    }
-    // 2026-10:工作流按【这条线程】的生效权限档跑 —— 修前直接取全局 config.permissionMode,线程在自己的权限 chip 上收紧过也照
-    // 全局放。有活着的父回合就用它起回合时解析出的档(请求级 > 会话级 > 全局,05/09 登记在 reg.permissionMode),否则按
-    // 会话级 > 全局解析(与续跑、恢复分级 agentRunPermissionMode 同一个解析器)。
-    // provider 回合登记了 effectivePermissionMode()(回合中途在线程 chip 上收紧会被它看到),优先用它;其次是起回合时的快照。
-    const liveMode = reg && typeof reg.effectivePermissionMode === 'function' ? (() => { try { return reg.effectivePermissionMode(); } catch { return ''; } })() : (reg && reg.permissionMode);
-    const launchPermissionMode = PERMISSION_MODES.includes(liveMode) ? liveMode : resolvePermissionMode({ session, config });
-    // 代理模式 v2:事件只在【发起时的那个回合】仍是活回合时进它的流(回合结束后 run 继续跑,但不往关掉的 SSE
-    // 写、也不串进后来的回合);run 自己的事件日志与 GET /api/agent-runs 始终是权威实时面。
-    const onEvent = reg && reg.onEvent ? (evt => { const live = activeChildren.get(sessionId); if (live === reg && live.onEvent) live.onEvent(evt); }) : () => {};
-    const resolved = await resolveOrchestrateNodes(body, normalizeCwd(session.cwd, config.defaultWorkspace));
-    if (resolved.error) return send(res, json({ ok: false, error: resolved.error, startedCount: 0 }));
-    const wantEnvelope = body.envelope === true;
-    // v1.4.4: a persisted DAG's node-count ceiling is agentWorkflowMaxNodes, NOT subagentMaxPerTurn (that's
-    // an ad hoc, single-CHAT-TURN spawn_agent/orchestrate_agents fan-out budget — a 4-node default there
-    // used to reject any real pipeline with 5+ nodes outright here, even though resuming the same run used
-    // a hardcoded 32).
-    const contextText = String(body.context || '').trim();
-    // 代理模式 v2:完成 → 交付信封进后台任务账本(隐藏的数据面回执 + toast + 下一回合开头注入一次),不再往对话里
-    // 追加整份「Agent 工作流已结束」助手消息(那条会被 syncProviderHistoryFromDisplay 抄进模型上下文)。
-    const completion = run => deliverAgentRunEnvelope(session.id, run);
-    const background = body.async === true || body.background === true;
-    // 只有 Claude/Kimi 的 MCP 子进程回环(envelope:true)替模型发起的 background:true 才算「模型起的」:跑完才会唤醒主会话。
-    // 面板 / HTTP 的 async:true 是用户点的,信封照常进账本、随下一回合送达,但不替模型起回合。
-    const launchedByModel = body.envelope === true && body.background === true;
-    if (background) {
-      const runId = makeId('run');
-      // 与 launchPersistedAgentRun 同款:等到登记进 activeAgentRuns(或登记前就退出)再回。修前发起即回 accepted ——
-      // 校验失败(重复节点 id、缺角色、依赖坏)以 { ok:false } 返回却没人看,调用方拿到 runId 却永远等不到这次运行;
-      // 受理后立刻 pause / stop / 插话也会被 409「工作流当前未运行」拒掉。
-      let markRegistered = null;
-      const registered = new Promise(resolve => { markRegistered = resolve; });
-      const finished = runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, runIdOverride: runId, onComplete: completion, poolPolicy: body.poolPolicy, parentEngine, parentModel, background: true, launchedByModel, onRegistered: () => markRegistered() }).catch(async e => {
-        activeAgentRuns.delete(runId); // 对抗轮 P2: 启动期抛出时兜底清注册(与 launchPersistedAgentRun 的 catch 对齐)
-        const run = { schemaVersion: 4, id: runId, sessionId: session.id, turnSeq: session.turnSeq, providerId: provider && provider.id || '', status: 'failed', background: true, launchedByModel, createdAt: nowIso(), updatedAt: nowIso(), completedAt: nowIso(), error: String(e && e.message || e), nodes: [] };
-        await saveAgentRun(run).catch(() => {});
-        await completion(run).catch(() => {});
-        return { ok: false, error: run.error, reported: true };
-      });
-      const first = await Promise.race([registered.then(() => null), finished]);
-      if (first && first.ok === false && !first.reported) return send(res, json({ ok: false, error: first.error || '工作流未能启动', startedCount: 0 }));
-      return send(res, json({ ok: true, accepted: true, background: true, status: 'running', runId, nodes: resolved.nodes.map(n => n && n.id).filter(Boolean), note: '代理已在后台运行;完成后交付信封会自动送达一次(也可 wait_agents 收件);全文用 agent_result 取。' }));
-    }
-    // 同步:MCP 回环(envelope:true)拿信封,并登记已读(它就是投递本身);UI/管理面(不带 envelope)照旧拿整份结果,
-    // 且当没有活回合时把信封投进账本,让模型下一回合知道这件事。
-    let completedRun = null;
-    const result = await runAgentWorkflow({ parentSession: session, provider, config, nodes: resolved.nodes, onEvent, permModeOverride: launchPermissionMode, maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText, onComplete: async run => { completedRun = run; }, poolPolicy: body.poolPolicy, parentEngine, parentModel });
-    if (wantEnvelope) {
-      if (!completedRun) return send(res, json({ ok: false, error: (result && result.error) || '代理启动失败', runId: result && result.runId || '', startedCount: 0 }));
-      if (EventStreamHooks.markAgentEnvelopeDelivered) {
-        const liveReg = activeChildren.get(sessionId);
-        if (liveReg && liveReg.session) EventStreamHooks.markAgentEnvelopeDelivered(liveReg.session, completedRun.id);
-        else await mutateSession(sessionId, fresh => { EventStreamHooks.markAgentEnvelopeDelivered(fresh, completedRun.id); }, { writer: 'agent_envelope_delivered' }).catch(() => {}); // 读-改-写走 mutateSession
-      }
-      return send(res, json(buildAgentRunEnvelope(completedRun)));
-    }
-    if (completedRun && !activeChildren.has(session.id)) await completion(completedRun).catch(() => {});
-    return send(res, json(result));
+    return send(res, await CliBusinessHooks.agentLaunch(body, { isClosed: () => res.writableEnded || res.destroyed }));
   }
+  if (req.method === 'GET' && pathname === '/api/thread-relays') { await ThreadRelayHooks.route(req, res, pathname); return; }
+  if (req.method === 'POST' && pathname === '/api/thread-relays') { await ThreadRelayHooks.route(req, res, pathname); return; }
   // 代理模式 v2:MCP 子进程(Claude/Kimi)的 wait_agents / agent_result 回环(实现见 agentWorkflowLoopbackRoute)。
   if (req.method === 'POST' && pathname === '/api/agent-workflow/wait') return agentWorkflowLoopbackRoute(req, res, 'wait');
   if (req.method === 'POST' && pathname === '/api/agent-workflow/result') return agentWorkflowLoopbackRoute(req, res, 'result');
@@ -1297,7 +1172,7 @@ async function handleApi(req, res, pathname) {
     if (!tokenOk(req)) return send(res, json({ ok: false, error: 'missing or invalid workbench token' }, 403));
     const daysQ = new URL(req.url, 'http://x').searchParams.get('days');
     try { return send(res, json(await buildOpsMetrics(daysQ))); }
-    catch { return send(res, json({ ok: true, days: 7, interventions: { total: 0, bySource: {} }, missions: { started: 0, budgetExhausted: 0, budgetOverrunRate: 0 } })); }
+    catch (error) { if (String(error && error.code || '').startsWith('work_data')) return sendError(res, error); return send(res, json({ ok: true, days: 7, interventions: { total: 0, bySource: {} }, missions: { started: 0, budgetExhausted: 0, budgetOverrunRate: 0 } })); }
   }
   // v0.8-S4a: checkpoint query (read-only → same-origin gate is enough; not in needsToken).
   // EC-D Wave 65: Agent Run query, event, and control routes live in 13d-core-domain-routes.js.
@@ -1314,7 +1189,8 @@ async function handleApi(req, res, pathname) {
     const enriched = await Promise.all(entries.map(async e => {
       let currentBytes = null;
       if (e && e.path) { try { const st = await fsp.stat(e.path); currentBytes = st.isFile() ? st.size : null; } catch { currentBytes = null; } }
-      return { ...e, currentBytes };
+      const {afterImage,physicalTarget,mutationId,...visible} = e || {};
+      return { ...visible, currentBytes };
     }));
     const totalBytes = entries.reduce((s, e) => s + (Number(e.bytes) || 0), 0);
     return send(res, json({ ok: true, entries: enriched, totalBytes }));
@@ -1391,7 +1267,7 @@ async function handleApi(req, res, pathname) {
     return send(res, json({ ok: true, action, opened, failed, limited: !hasEntrySeq && turnEntries.length > targets.length }));
   }
   // v1.4.1: 单条变更的「改动前↔现在」对比。GET /api/checkpoints/diff?sessionId=&turnSeq=&entrySeq=
-  // before = 本地 .gz 快照(create 无);after = 当前磁盘文件(delete 无)。文本文件返回内容(前端渲染 diff),
+  // before = 本地 .gz 快照(create 无);after = 当前磁盘文件,包括曾删除又重新创建的文件。文本文件返回内容(前端渲染 diff),
   // 二进制/过大只返回字节数。token-gated(GET 不走上面的变更类鉴权块,此处显式校验)。path 取自我方 journal
   // 索引(非用户输入,零穿越面);内容为工作台自身写过的文件,不新增暴露面(是 /api/file/preview 的严格子集)。
   if (req.method === 'GET' && pathname === '/api/checkpoints/diff') {
@@ -1400,34 +1276,52 @@ async function handleApi(req, res, pathname) {
     const sessionId = safeSessionId(q.get('sessionId'));
     if (!sessionId) return send(res, apiSessionIdInvalid());
     const turnSeq = Number(q.get('turnSeq')), entrySeq = Number(q.get('entrySeq'));
-    if (!Number.isInteger(turnSeq) || !Number.isInteger(entrySeq) || turnSeq < 0 || entrySeq < 0) {
+    if (!q.get('turnSeq') || !q.get('entrySeq') || !Number.isSafeInteger(turnSeq) || !Number.isSafeInteger(entrySeq) || turnSeq < 0 || entrySeq < 0) {
       return send(res, apiFailure('checkpoint.reference_invalid', {}, 'invalid turnSeq or entrySeq', 400));
     }
     const idx = await journalReadIndex(sessionId);
     const entry = idx.find(e => e && Number(e.turnSeq) === turnSeq && Number(e.entrySeq) === entrySeq);
     if (!entry) return send(res, apiFailure('checkpoint.not_found', {}, 'entry not found', 404));
     const p = String(entry.path || '');
+    const session = await loadSession(sessionId);
+    const config = await readConfig();
+    if (!path.isAbsolute(p)) return send(res, apiFailure('checkpoint.reference_invalid', {}, 'Invalid checkpoint path', 409));
+    const gate = await guardFileToolPath(p, {session,config}, {tool:'checkpoint_rollback',write:true,rootSet:'read'});
+    if (!gate.ok) return send(res, apiFailure('file.not_in_workspace', {}, 'The checkpoint path is outside the allowed workspace', 403));
+    const targetAtStart = await journalPhysicalTarget(p).catch(() => null);
+    const checkedTarget = await journalPhysicalTarget(gate.absPath).catch(() => null);
     const ext = String(path.extname(p).replace(/^\./, '')).toLowerCase();
     const DIFF_TEXT_MAX = 256 * 1024; // 单侧文本上限;超限只给大小
     const textish = PREVIEW_TEXT_EXTS.has(ext) || ext === '' || ext === 'log';
-    let beforeBuf = null, afterBuf = null;
+    let beforeBuf = null;
     if (entry.op !== 'create' && !entry.skipped) {
-      try { beforeBuf = zlib.gunzipSync(await fsp.readFile(path.join(journalDir(sessionId), `${turnSeq}-${entrySeq}.gz`))); } catch { beforeBuf = null; }
+      try { beforeBuf = await journalReadBefore(sessionId, turnSeq, entrySeq); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; beforeBuf = null; }
     }
-    if (entry.op !== 'delete') { try { afterBuf = await fsp.readFile(p); } catch { afterBuf = null; } }
+    const {state:afterState,bytes:afterSize,content:afterBuf} = targetAtStart === checkedTarget
+      ? await readCheckpointDiffCurrent(gate.absPath,DIFF_TEXT_MAX) : {state:'unavailable',bytes:null,content:null};
+    const targetAtEnd = await journalPhysicalTarget(p).catch(() => null);
+    if (targetAtEnd !== targetAtStart) return send(res, apiFailure('checkpoint.reference_invalid', {}, 'The checkpoint directory changed during comparison', 409));
     const looksBinary = b => !!b && b.slice(0, 8192).includes(0);
     const tooBig = b => !!b && b.length > DIFF_TEXT_MAX;
-    const out = { ok: true, op: entry.op, path: p, skipped: !!entry.skipped,
+    const beforeState = entry.op === 'create' ? 'missing' : beforeBuf ? 'file' : 'unavailable';
+    const out = { ok: true, op: entry.op, path: p, skipped: !!entry.skipped, beforeState, afterState,
       beforeBytes: beforeBuf ? beforeBuf.length : (entry.op === 'create' ? 0 : (Number(entry.bytes) || null)),
-      afterBytes: afterBuf ? afterBuf.length : (entry.op === 'delete' ? 0 : (Number(entry.currentBytes) || null)) };
-    if (textish && !looksBinary(beforeBuf) && !looksBinary(afterBuf) && !tooBig(beforeBuf) && !tooBig(afterBuf)) {
+      afterBytes: afterSize ?? (afterState === 'missing' ? 0 : null) };
+    if (textish && !looksBinary(beforeBuf) && !looksBinary(afterBuf) && !tooBig(beforeBuf) && !tooBig(afterBuf) && !(afterSize > DIFF_TEXT_MAX)) {
       out.isText = true;
       out.before = beforeBuf ? beforeBuf.toString('utf8') : '';
       out.after = afterBuf ? afterBuf.toString('utf8') : '';
+      const exactText = (buf, value) => !buf || (Buffer.from(value,'utf8').equals(buf) && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value));
+      if (q.get('review') === '1' && session && targetAtEnd && typeof entry.ts === 'string' && !entry.skipped && ['create','modify','delete'].includes(entry.op) &&
+          beforeState !== 'unavailable' && afterState !== 'unavailable' && exactText(beforeBuf,out.before) && exactText(afterBuf,out.after)) {
+        const current = afterState === 'missing' ? {state:'missing'} : journalBytesImage(afterBuf);
+        out.reviewToken = CheckpointDiffReviews.issue(sessionId, turnSeq, entrySeq, {...current,
+          checkpoint:{path:p, op:entry.op, ts:entry.ts, physicalTarget:targetAtEnd, beforeSha256:beforeBuf ? journalBytesImage(beforeBuf).sha256 : null}});
+      }
     } else {
       out.isText = false; out.binary = true;
     }
-    return send(res, json(out));
+    return send(res, json(out, 200, {'cache-control':'no-store'}));
   }
   // 118a-fix: 应用内手册阅读器的取文端点。GET /api/help/doc?id=<docId>&lang=<zh-CN|en-US>
   // 只吐 markdown 原文,渲染在前端走既有 marked + sanitizeNode 白名单管线(help-viewer.js)。
@@ -1498,27 +1392,13 @@ async function handleApi(req, res, pathname) {
     const q = new URL(req.url, 'http://x').searchParams;
     const asked = Number.parseInt(q.get('lines') || '', 10);
     const wanted = Number.isFinite(asked) ? Math.min(Math.max(asked, 1), LOG_TAIL_MAX_LINES) : LOG_TAIL_DEFAULT_LINES;
-    const file = latestLogFile();
-    if (!file) return send(res, json({ ok: false, error: 'logs.none', maxLines: LOG_TAIL_MAX_LINES }));
-    let handle = null;
     try {
-      const st = await fsp.stat(file);
-      const size = Math.min(st.size, LOG_TAIL_MAX_BYTES);
-      const start = Math.max(0, st.size - size);
-      const buf = Buffer.alloc(size);
-      handle = await fsp.open(file, 'r');
-      if (size > 0) await handle.read(buf, 0, size, start);
-      const { lines, more } = tailLinesFromBuffer(buf, start > 0, wanted);
-      // 只回文件名不回目录:面板抬头要能说清这是哪一天的日志,但界面上不出现任何可以「照着去找」的路径。
-      return send(res, json({ ok: true, file: path.basename(file), lines, count: lines.length,
-        requested: wanted, maxLines: LOG_TAIL_MAX_LINES, more }));
+      const { assert: assertSource, check: checkSource, ...view } = await readLogTailSnapshot(wanted);
+      return send(res, json({ ok: true, ...view }));
     } catch (e) {
-      // 只回一个机器码,【不回 e.message】:Node 的 ENOENT/EPERM 文本里带着日志文件的绝对路径,
-      // 回给前端就等于又把路径印到界面上了(本波要消灭的正是这类出口)。原因进结构化日志。
-      logEvent({ kind: 'logs_tail_failed', error: String(e && e.message || e) });
-      return send(res, json({ ok: false, error: 'logs.read_failed', maxLines: LOG_TAIL_MAX_LINES }));
-    } finally {
-      if (handle) await handle.close().catch(() => {});
+      if (String(e && e.code || '').startsWith('work_data')) return sendError(res, e);
+      if (e.code !== 'logs.none') logEvent({ kind: 'logs_tail_failed', error: String(e && e.message || e) });
+      return send(res, json({ ok: false, error: e.code === 'logs.none' ? 'logs.none' : 'logs.read_failed', maxLines: LOG_TAIL_MAX_LINES }));
     }
   }
   // v0.9-S4 (C4): local file PREVIEW. GET /api/file/preview?path=&sessionId= — returns file content for the
@@ -1559,6 +1439,26 @@ async function handleApi(req, res, pathname) {
       return send(res, json({ ok: false, error: 'path not in an allowed workspace' }, 403));
     }
     try {
+      if (q.get('playback') === '1') {
+        const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
+          '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
+        const mime = types[path.extname(real).toLowerCase()];
+        if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
+        const handle = await fsp.open(real, 'r');
+        try {
+          const st = await handle.stat();
+          if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
+            return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
+          }
+          const headers = { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+          res.writeHead(200, { ...headers, 'content-length': String(st.size) });
+          await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
+          return;
+        } catch (error) {
+          if (res.headersSent) { res.destroy(); return; }
+          throw error;
+        } finally { await handle.close(); }
+      }
       return send(res, json(await readFilePreview(target)));
     } catch (e) {
       return send(res, json({ ok: false, error: String(e && e.message || e) }, 500));
@@ -1574,9 +1474,15 @@ async function handleApi(req, res, pathname) {
     const mode = (body && body.mode === 'select') ? 'select' : 'open';
     const rawPath = body && typeof body.path === 'string' ? body.path : '';
     const sessionId = safeSessionId(body && body.sessionId);
-    const session = sessionId ? await loadSession(sessionId) : null;
+    const session = sessionId ? await readSessionRouteHead(sessionId) : null;
     const config = await readConfig();
-    const guard = await guardWorkspacePath(rawPath, session, config);
+    let targetPath = rawPath;
+    if (body?.relativeToSession === true && rawPath && !path.isAbsolute(rawPath)) {
+      const cwd = session?.cwd || (session && config.defaultWorkspace);
+      if (!cwd || !path.isAbsolute(cwd) || /^[a-z]:/i.test(rawPath)) return send(res, json({ ok: false, error: '无法确定此链接所属的工作目录' }, 400));
+      targetPath = path.resolve(cwd, rawPath);
+    }
+    const guard = await guardWorkspacePath(targetPath, session, config);
     if (!guard.ok) return send(res, json({ ok: false, error: guard.error }, guard.code === 'bad-path' ? 400 : 403));
     // 文件必须存在(realpath 已解析符号链接;此处确认目标本身在盘上)。
     let stat = null;
@@ -1584,8 +1490,9 @@ async function handleApi(req, res, pathname) {
     if (!stat) return send(res, json({ ok: false, error: '文件不存在' }, 404));
     // buildRevealSpawn 仍是「模式决策」的权威:决定 open vs select + 对可执行/脚本扩展名把 open 降级为 select。
     // 但【执行】改走 revealInExplorer(前台助手),不再直接 spawn explorer(后台服务直接 spawn 会开在浏览器后面)。
-    const spawnSpec = buildRevealSpawn(mode, guard.absPath);
-    const okStarted = DesktopShell.revealInExplorer(guard.absPath, spawnSpec.mode);
+    const spawnSpec = stat.isDirectory() ? { mode, degraded: false } : buildRevealSpawn(mode, guard.absPath);
+    const absoluteTarget = stat.isDirectory() && mode === 'open' ? path.join(guard.absPath, path.sep) : guard.absPath;
+    const okStarted = DesktopShell.revealInExplorer(absoluteTarget, spawnSpec.mode);
     if (!okStarted) return send(res, json({ ok: false, error: '无法打开资源管理器(系统未提供 PowerShell/Explorer)' }));
     logEvent({ kind: 'file_reveal', sessionId: sessionId || '', mode: spawnSpec.mode, degraded: !!spawnSpec.degraded, pathLen: guard.absPath.length });
     // 把关加固:可执行/脚本类「打开」被降级为「定位」时明确告知前端(前端可提示用户)。
@@ -1610,6 +1517,7 @@ async function handleApi(req, res, pathname) {
     try {
       return send(res, json(await collectAudit(config, { limit, sourceFilter, typeFilter })));
     } catch (e) {
+      if (String(e && e.code || '').startsWith('work_data')) return sendError(res, e);
       return send(res, json({ ok: false, error: String(e && e.message || e) }, 500));
     }
   }
@@ -1662,6 +1570,20 @@ async function handleApi(req, res, pathname) {
   await handleSchedulerApiRoutes(req, res, pathname); if (res.writableEnded) return;
   if (req.method === 'POST' && pathname === '/api/upload') {
     const body = await readJsonBody(req);
+    const uploadConfig = await readConfig();
+    if (uploadConfig.workDataEncryptionV1 === true) {
+      // Encryption is on: the attachment must never touch the disk as plaintext.
+      // The sealed writer lives in a transport module loaded after this one
+      // (13ax), reached through a hook namespace so 13 keeps no static edge to it.
+      if (typeof WorkDataAttachmentUploadHooks === 'undefined' || typeof WorkDataAttachmentUploadHooks.sealUpload !== 'function') {
+        return send(res, apiFailure('upload.sealed_unavailable', {}, 'attachment could not be sealed', 503));
+      }
+      let sealedFile;
+      try { sealedFile = await WorkDataAttachmentUploadHooks.sealUpload(body); }
+      catch (error) { return send(res, apiFailure('upload.sealed_unavailable', {}, 'attachment could not be sealed', 503)); }
+      if (!sealedFile) return send(res, apiFailure('upload.empty', {}, 'attachment is empty', 400));
+      return send(res, json({ ok: true, file: sealedFile }));
+    }
     const file = await makeAttachmentRecord(body);
     // 127-114c②:音频附件尽力转写(函数内部绝不 throw —— 未配置零行为,失败只落 transcribeError,
     // 文件已落盘可下载,转写是增量)。13→13b 既有边,委派行形状同下楼几条域路由。
@@ -1671,6 +1593,7 @@ async function handleApi(req, res, pathname) {
     await maybeCompressImageAttachment(file);
     return send(res, json({ ok: true, file }));
   }
+  if (typeof MediaImageHooks.handleApiRoutes === 'function' && await MediaImageHooks.handleApiRoutes(req, res, pathname)) return;
   // 图片/附件回显:读取 makeAttachmentRecord 写下的上传件原字节(聊天气泡里的图片缩略图/大图)。
   // 只读内容型 GET:token 门 + handler 自查(同 /api/file/preview 纵深);第二道闸把目标锁死在
   // uploads 根内(词法 + realpath 双校验,符号链接也逃不出),服务面 = 工作台自己写过的上传目录。
@@ -1684,6 +1607,28 @@ async function handleApi(req, res, pathname) {
     if (!name || name.length > 255 || name !== path.basename(name) || name === '.' || name === '..') {
       return send(res, apiFailure('upload.name_invalid', {}, 'invalid attachment name', 400));
     }
+    // Sealed attachments (encryption on): resolve through the transport hook before
+    // any raw-path containment check, because a sealed attachment has no raw file.
+    const downloadConfig = await readConfig();
+    if (downloadConfig.workDataEncryptionV1 === true && typeof WorkDataAttachmentUploadHooks !== 'undefined'
+      && typeof WorkDataAttachmentUploadHooks.info === 'function' && typeof WorkDataAttachmentUploadHooks.read === 'function') {
+      let info = null;
+      try { info = await WorkDataAttachmentUploadHooks.info(id); } catch { info = null; }
+      if (info) {
+        const sealedHeaders = { 'content-type': info.mime, 'cache-control': 'private, max-age=86400', 'accept-ranges': 'bytes' };
+        const header = req.headers && req.headers.range;
+        try {
+          if (!header) {
+            const whole = await WorkDataAttachmentUploadHooks.read({ id, start: 0, end: info.totalBytes });
+            return send(res, { status: 200, headers: { ...sealedHeaders, 'content-length': String(whole.bytes.length) }, body: whole.bytes });
+          }
+          const range = singleByteRange(header, info.totalBytes);
+          if (!range) return send(res, { status: 416, headers: { ...sealedHeaders, 'content-range': 'bytes */' + info.totalBytes }, body: '' });
+          const part = await WorkDataAttachmentUploadHooks.read({ id, start: range.start, end: range.end + 1 });
+          return send(res, { status: 206, headers: { ...sealedHeaders, 'content-range': `bytes ${range.start}-${range.end}/${info.totalBytes}`, 'content-length': String(part.bytes.length) }, body: part.bytes });
+        } catch (error) { return send(res, apiFailure('upload.not_found', {}, 'attachment not found', 404)); }
+      }
+    }
     const uploadsRoot = await fsp.realpath(paths.uploads).catch(() => paths.uploads);
     const target = path.resolve(path.join(paths.uploads, id, name));
     if (!pathWithinRoot(target, path.normalize(paths.uploads))) return send(res, apiFailure('upload.not_found', {}, 'attachment not found', 404));
@@ -1692,19 +1637,38 @@ async function handleApi(req, res, pathname) {
     let buffer = null;
     try { buffer = await fsp.readFile(real); } catch { buffer = null; }
     if (!buffer) return send(res, apiFailure('upload.not_found', {}, 'attachment not found', 404));
-    return send(res, { status: 200, headers: { 'content-type': contentTypeFor(name), 'cache-control': 'private, max-age=86400' }, body: buffer });
+    const baseHeaders = { 'content-type': contentTypeFor(name), 'cache-control': 'private, max-age=86400', 'accept-ranges': 'bytes' };
+    const range = req.headers && req.headers.range;
+    if (!range) return send(res, { status: 200, headers: { ...baseHeaders, 'content-length': String(buffer.length) }, body: buffer });
+    // Single-range only; unknown units, multiple ranges and unsatisfiable bounds
+    // answer 416 with `bytes */size` instead of silently serving the whole file.
+    const parsed = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+    let start = -1, end = -1;
+    if (parsed && buffer.length > 0) {
+      const [, from, to] = parsed;
+      if (from === '' && to === '') { start = -1; }
+      else if (from === '') { const suffix = Number(to); if (Number.isSafeInteger(suffix) && suffix > 0) { start = Math.max(0, buffer.length - suffix); end = buffer.length - 1; } }
+      else {
+        start = Number(from); end = to === '' ? buffer.length - 1 : Number(to);
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) start = -1;
+        else { end = Math.min(end, buffer.length - 1); if (end < start || start >= buffer.length) start = -1; }
+      }
+    }
+    if (start < 0 || end < start || end >= buffer.length) return send(res, { status: 416, headers: { ...baseHeaders, 'content-range': 'bytes */' + buffer.length }, body: '' });
+    const slice = buffer.subarray(start, end + 1);
+    return send(res, { status: 206, headers: { ...baseHeaders, 'content-range': `bytes ${start}-${end}/${buffer.length}`, 'content-length': String(slice.length) }, body: slice });
   }
   if (req.method === 'POST' && pathname === '/api/chat/stream') {
-    // 116-3 A2:管家会话不接受普通聊天入口发起的回合(判据与抛点在 10 的 runSessionTurn 顶部;
-    // 那里抛得比 onStart 早,响应头还没发出,所以这里能给一条正经的 403 稳定信封)。
+    // runSessionTurn 在 onStart 前拒绝策略未确认、管家专用会话（116-3 A2）和其他入口持有的回合（117s-G）。
     try {
       return await streamChat(req, res);
     } catch (error) {
+      if (!res.headersSent && error?.code === 'privacy.policy_unavailable') {
+        return send(res, apiFailure(error.code, {}, error.code, 409));
+      }
       if (error && error.code === 'STEWARD_SESSION_FORBIDDEN') {
         return send(res, apiFailure('steward.forbidden', {}, String(error.message || 'forbidden'), 403));
       }
-      // 117s-G:活回合是【别处】起的 —— 回「忙」,不杀。判据与抛点同在 10 的 runSessionTurn 顶部,
-      // 抛得比 onStart 早,所以这里响应头还没发出,能给一条正经的 409 稳定信封。
       if (error && error.code === 'SESSION_TURN_BUSY_ELSEWHERE') {
         return send(res, apiFailure('session.turn_busy_elsewhere', { turnSource: String(error.turnSource || '') },
           String(error.message || 'the session is running a turn started elsewhere'), 409));
@@ -1734,7 +1698,7 @@ async function handleApi(req, res, pathname) {
     // 未知工具名是 404,不是服务端故障(修前 toolCall 抛「Unknown tool」→ 500 + http_unhandled;
     // 原型链上的名字如 constructor 更会在 entry.handler 上抛 TypeError)。
     if (!Object.prototype.hasOwnProperty.call(TOOL_HANDLERS, name)) {
-      return send(res, apiFailure('tool.unknown', { name }, `Unknown tool: ${name}`, 404));
+      return send(res, apiFailure('tool.unknown', { name, ...(({ didYouMean, hint }) => ({ didYouMean, hint }))(unknownToolError(name).toolFailure) }, `Unknown tool: ${name}`, 404));
     }
     let result;
     try { result = await toolCall(name, body, ctx); }
@@ -1753,141 +1717,6 @@ async function handleApi(req, res, pathname) {
   return send(res, apiFailure('api.route_not_found', {}, 'Not found', 404));
 }
 
-// --- startup port fallback: if the port is held by a STALE workbench, free it and retry ---
-function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
-
-// PIDs LISTENING on `port` (any local interface). Parses `netstat -ano`. Returns [] on any error.
-function pidsOnPort(port) {
-  return new Promise(resolve => {
-    cp.execFile('netstat', ['-ano'], { windowsHide: true, timeout: 5000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
-      if (err || !stdout) return resolve([]);
-      const suffix = ':' + port;
-      const pids = new Set();
-      for (const line of stdout.split(/\r?\n/)) {
-        if (!/\bLISTENING\b/i.test(line)) continue;
-        const parts = line.trim().split(/\s+/);
-        if (parts.length < 5) continue;
-        if (!String(parts[1]).endsWith(suffix)) continue; // local address column ends with :port
-        const pid = parseInt(parts[parts.length - 1], 10);
-        if (Number.isInteger(pid) && pid > 0) pids.add(pid);
-      }
-      resolve([...pids]);
-    });
-  });
-}
-function processImage(pid) {
-  return new Promise(resolve => {
-    cp.execFile('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 5000 }, (err, stdout) => {
-      const m = !err && stdout ? /^"([^"]+)"/.exec(stdout.trim()) : null;
-      resolve(m ? m[1] : '');
-    });
-  });
-}
-// 第36波(v1.7): 命令行取证 —— node.exe 镜像名单独不足以证明"这是我们的 stale workbench"(见 freeStalePort
-// 的 image:node 分支)。返回 CommandLine+ExecutablePath 的小写合并串供证据匹配,拿不到返回 ''。pid 是 netstat
-// 解析出的整数,execFile 直调无 shell,无注入面;CIM 首次查询较慢,给 8s。
-function processCommandLine(pid) {
-  return new Promise(resolve => {
-    const ps = `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${pid}"; if ($p) { $p.CommandLine; $p.ExecutablePath }`;
-    // 按行判 UTF-8 / GBK:工作台装在中文路径下时,命令行里的中文按 UTF-8 解是乱码,取证就对不上自己。
-    cp.execFile('powershell.exe', ['-NoLogo', '-NoProfile', '-Command', ps], { windowsHide: true, timeout: 8000, encoding: 'buffer' }, (err, stdout) => {
-      resolve(err || !stdout || !stdout.length ? '' : decodeConsoleText(stdout).toLowerCase());
-    });
-  });
-}
-// 128i:占端口的旧工作台连同它自己的子孙一起收 —— 走 04 的 killOwnProcessTree(按创建时间认子孙、动手前核启动时间),
-// 不再用 taskkill /T(父号过期撞号时会带走别人的树)。等它跑完再回:调用方紧接着要重试监听。
-async function killPid(pid) {
-  await killOwnProcessTree(pid);
-}
-function probeHealth(port, host) {
-  return new Promise(resolve => {
-    const req = http.get({ host, port, path: '/health', timeout: 900 }, res => {
-      let body = '';
-      res.setEncoding('utf8');   // app 字段是中文品牌名:按 Buffer 拼接遇到跨块的多字节字符会损坏
-      res.on('data', c => { body += c; if (body.length > 65536) req.destroy(); });
-      res.on('end', () => resolve(safeJsonParse(body, null)));
-    });
-    req.on('error', () => resolve(null));
-    req.on('timeout', () => { req.destroy(); resolve(null); });
-  });
-}
-// /health 的回包像不像工作台。修前判据是 `app === APP_NAME || overlayId || version`,而 /health 从不带 app,
-// 于是退化成「有 version 字段就算」—— 本机别的服务(任何回 {version:…} 的 /health)占了端口会被当成陈旧工作台杀掉。
-// 现在 /health 带 app: APP_NAME(见 startServerInner);识别口径:
-//   · app 等于本应用名;或有 overlayId(每个进程一个的重启证明,别的服务不会有);
-//   · 旧版工作台的 /health 没有 app:只认「version 同时带着工作台 /health 的另外两个特征字段(launchMode + uptimeSec)」,
-//     单有 version 不够。旧版若连这个形状都不满足,下面还有 runtime.json 的 pid / 镜像名 / 命令行三道证据兜底。
-function healthLooksLikeWorkbench(health) {
-  if (!health || typeof health !== 'object') return false;
-  if (health.app === APP_NAME) return true;
-  if (typeof health.overlayId === 'string' && health.overlayId) return true;
-  return typeof health.version === 'string' && !!health.version
-    && typeof health.launchMode === 'string' && Number.isFinite(health.uptimeSec);
-}
-// 端口被占时,只在「占着它的正是【本数据目录】登记的那个实例」时才接管(结束它再原端口重来);除此之外一律不动、顺延到下一个端口。
-// 安全走查(端口接管):修前对「任何像如意的占用者」都动手 —— /health 像工作台、或镜像名是 Ruyi / node + server.js,就杀。
-// 两份不同安装目录(或不同数据目录)的如意先后启动,后者会把前者连同它正在跑的回合一起结束。现在的唯一凭据是
-// 本数据目录 runtime.json 里记的 pid:那是本数据目录上一次启动写下的「我是谁」,pid 对上才说明它是自己的陈旧实例。
-// 别的数据目录的实例、别的安装里的如意、别人的服务,pid 都对不上 → blocked,调用方顺延端口。
-// 纯函数(不碰进程、不碰盘),单测直调:入参是已取好的证据,返回 { ours:boolean, why?, reason? }。
-//   · pid 必须等于 runtime.json 的 pid;runtime.json 记了端口的话,必须就是这个端口(登记的实例本不在这个端口上 = 号被别人撞了);
-//   · /health 在应答且带 overlayId、runtime.json 也记了 overlayId 时必须一致(pid 被回收给另一个如意进程时 overlayId 不同);
-//   · 取得到镜像名时必须像工作台:Ruyi / WinClaudeWorkbench 直接认,node 须命令行里有 server.js(取不到命令行不加否决),其余一律不认。
-function portHolderTakeoverVerdict({ pid, port, runtime, health, image, commandLine }) {
-  if (!runtime || !Number.isInteger(runtime.pid) || runtime.pid <= 0 || runtime.pid !== pid) return { ours: false, reason: 'not-recorded-pid' };
-  if (Number.isInteger(runtime.port) && runtime.port !== port) return { ours: false, reason: 'recorded-on-other-port' };
-  if (healthLooksLikeWorkbench(health) && typeof health.overlayId === 'string' && health.overlayId
-    && typeof runtime.overlayId === 'string' && runtime.overlayId && health.overlayId !== runtime.overlayId) {
-    return { ours: false, reason: 'overlay-mismatch' };
-  }
-  let why = null;
-  const img = String(image || '');
-  if (!img) why = 'runtime.json';
-  else if (/Ruyi|WinClaudeWorkbench/i.test(img)) why = 'runtime.json+image:' + img; // v1.0-S9 exe 改名 Ruyi.exe;双名兼容(旧构建/存量进程仍可能名 WinClaudeWorkbench)
-  else if (/^node(\.exe)?$/i.test(img)) {
-    // 第36波(v1.7)起 node.exe 镜像名【不是】充分证据:登记 pid 只是前提,这里再核命令行,防「pid 被回收给一个无关的 node 服务」。
-    const evidence = String(commandLine || '').toLowerCase();
-    if (evidence && !/server\.js/.test(evidence)) return { ours: false, reason: 'node-not-workbench' };
-    if (evidence) why = 'image:node+cmdline';
-    else why = 'runtime.json';
-  }
-  else return { ours: false, reason: 'foreign-image' };
-  return { ours: true, why };
-}
-async function readOwnRuntimeRecord() {
-  try {
-    const rt = safeJsonParse(await fsp.readFile(path.join(paths.data, 'runtime.json'), 'utf8'), null);
-    return rt && typeof rt === 'object' && !Array.isArray(rt) ? rt : null;
-  } catch { return null; /* 没有上一次的 runtime.json:没有可接管的自己人 */ }
-}
-// 返回 { ok:true, killed:[…] } 或 { ok:false, blocked:{ pid, image, reason, workbench } }(blocked = 占用者不是自己人,没动它)。
-// deps 只给单测换桩(netstat / tasklist / CIM / taskkill 在 Linux 上都不存在)。
-async function freeStalePort(port, host, deps = {}) {
-  const d = { pidsOnPort, probeHealth, processImage, processCommandLine, killPid, readOwnRuntimeRecord, ...deps };
-  const pids = await d.pidsOnPort(port);
-  if (!pids.length) return { ok: true, killed: [] }; // maybe TIME_WAIT with no live listener — retry handles it
-  const health = await d.probeHealth(port, host);
-  const runtime = await d.readOwnRuntimeRecord();
-  // 两遍走:先给每个占用者下判决,有一个不是自己人就整体放弃、谁也不杀(不会杀了自己人的一半、再因为别人占着而失败);都是自己人才动手。
-  const verdicts = [];
-  for (const pid of pids) {
-    if (pid === process.pid) continue; // never kill self
-    const image = await d.processImage(pid);
-    // 只有「登记的就是它」且镜像是 node 时才花那一发 CIM(8s 上限)取命令行。
-    const commandLine = runtime && pid === runtime.pid && /^node(\.exe)?$/i.test(String(image || '')) ? await d.processCommandLine(pid) : '';
-    const verdict = portHolderTakeoverVerdict({ pid, port, runtime, health, image, commandLine });
-    if (!verdict.ours) return { ok: false, blocked: { pid, image: image || '(unknown)', reason: verdict.reason, workbench: healthLooksLikeWorkbench(health) } };
-    verdicts.push({ pid, why: verdict.why });
-  }
-  const killed = [];
-  for (const { pid, why } of verdicts) {
-    await d.killPid(pid);
-    killed.push({ pid, why });
-    console.log(`[port] :${port} held by this data dir's stale instance — killed PID ${pid} (${why})`);
-  }
-  return { ok: true, killed };
-}
 // One listen attempt on an explicit port. Extracted from listenWithFallback so the 118c fallback scan can
 // reuse it. A failed listen leaves the server unbound, so calling it again on another port is legal.
 function listenOnce(server, port, host) {
@@ -1922,9 +1751,8 @@ async function listenOnNextFreePort(server, port, host, why) {
   throw error;
 }
 
-// Listen; on EADDRINUSE, free a stale workbench (if allowed + safe) and retry a few times.
-// 118c: 每一条「拿不到原端口」的岔路都不再是死路 -- 统一交给 listenOnNextFreePort 往后找。
-// 自动接管被禁用时同样往后找:那个开关的语义是「不许杀别人的进程」,不是「必须占住这个端口不放」。
+// Listen; on EADDRINUSE never kill the holder -- hand over to listenOnNextFreePort (118c).
+// 3.1 精简:修前的「接管陈旧实例」链(freeStalePort / pidsOnPort / killPid …)自 62 号所有权闸起已无调用点,整段删除。
 async function listenWithFallback(server, port, host, config) {
   const attempt = () => listenOnce(server, port, host);
   try { await attempt(); return port; }
@@ -1940,22 +1768,46 @@ async function listenWithFallback(server, port, host, config) {
 // 118c: 启动失败必须在【应用里】看得见,而不是只打在一个用户根本没打开的终端上。
 // 这层薄包装把三类致命失败落成 <data>/last-start-error.json(人话 + 下一步),
 // 下一次成功启动由 startServerInner 读出来交给前端顶部条;console 输出与退出码一字未改。
+async function listenForWorkbenchServe(server, port, host, config, opts) {
+  const strict = typeof WorkDataMaintenanceRuntimeHooks.strictSamePort === 'function' && WorkDataMaintenanceRuntimeHooks.strictSamePort(opts) === true;
+  if (strict) { await listenOnce(server, port, host); return port; }
+  return listenWithFallback(server, port, host, config);
+}
+
 async function startServer(opts) {
+  if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.connect)await DesktopLifetimeHooks.connect();
   // S13:绑定地址的合法性是命令行用法问题,不是「启动失败」—— 在 try 之外判,拒绝时不落 last-start-error.json(否则下次成功启动
   // 顶部条会冒出一条「再启动一次通常就好」的误导文字),也不碰数据目录。
   const bindHost = resolveBindHost(opts);
   // Acquire before any recovery, imports, index invalidation, or startup error writes.
   // Only the real pending legacy migration also owns its destination; mkdir(next) here
   // would disable migration, so canonicalRoot resolves absent leaves via their real ancestor.
-  const roots = [paths.data];
+  const roots = [dataRoot()];
   const defaults = defaultDataRoots();
   const old = lstatOrNull(defaults.legacy);
+  // A live boot-root preference already names the serving root: the default pair is not
+  // this launch's source, so neither legacy nor next may join ownership and no migration runs.
+  const bootRootPreference = dataRootSource() === 'preference';
   const migrate = isDirectServeInvocation() && !process.env.RUYI_HOME && !process.env.WIN_CLAUDE_WORKBENCH_HOME
-    && !lstatOrNull(defaults.next) && old && old.isDirectory() && !old.isSymbolicLink();
+    && !bootRootPreference && !lstatOrNull(defaults.next) && old && old.isDirectory() && !old.isSymbolicLink();
   if (migrate) roots.push(defaults.legacy, defaults.next);
-  const ownership = await ServerOwnership.acquire(roots); // Refusal must not touch the owner's files.
+  const ownership = typeof WorkDataMaintenanceRuntimeHooks.acquireServe === 'function'
+    ? await WorkDataMaintenanceRuntimeHooks.acquireServe({base:dataRoot(),roots})
+    : await ServerOwnership.acquire(roots); // Refusal must not touch the owner's files.
+  // A pending-maintenance refusal must never enter the startup-error writer,
+  // including a programmatic caller whose old root hook is already bound.
   try {
-    if (isDirectServeInvocation()) {
+    if (typeof WorkDataMaintenanceRuntimeHooks.inspectBoot === 'function') await WorkDataMaintenanceRuntimeHooks.inspectBoot({base:await ServerOwnership.canonicalRoot(dataRoot()),ownership});
+  } catch (error) {
+    if(typeof WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe==='function')await WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe({ownership});
+    else await ownership.release();
+    throw error;
+  }
+  try {
+    if (isDirectServeInvocation() && bootRootPreference) {
+      // Preference is effective: the migration gate is closed and migrateLegacyDataRoot is not called.
+      DATA_ROOT_MIGRATION = { moved: false, reason: 'boot-root-preference' };
+    } else if (isDirectServeInvocation() && !fs.existsSync(path.join(paths.data, '.work-data'))) {
       DATA_ROOT_MIGRATION = migrateLegacyDataRoot();
       if (DATA_ROOT_MIGRATION.moved) {
         // All module-level DurableJsonStore files use callbacks; no store has read yet.
@@ -1965,14 +1817,38 @@ async function startServer(opts) {
         for (const key of Object.keys(paths)) paths[key] = path.join(to, path.relative(from, paths[key]));
       }
     }
-    const result = await startServerInner(opts, bindHost);
+    const selected = await WorkDataRootHooks.bind(ownership);
+    if (typeof WorkDataMaintenanceRuntimeHooks.configureServe === 'function') await WorkDataMaintenanceRuntimeHooks.configureServe({base:dataRoot(),ownership});
+    await journalResumeRetirements();
+    if (selected.present && typeof MigrationHooks.activateBackupAuthority === 'function') {
+      const base = selected.canonicalBase, manifest = WorkDataManifest.create({ base });
+      await MigrationHooks.activateBackupAuthority({
+        base, ownership, sourceKeys: workDataKeys,
+        assertExclusive: owner => owner === ownership && ServerOwnership.owns(owner, base),
+        async readActive() {
+          const active = await manifest.readActive();
+          if (active.proof.raw !== selected.proof.raw || active.root !== selected.root) {
+            throw Object.assign(Error('work_data_backup.generation_changed'), { code:'work_data_backup.generation_changed' });
+          }
+          return active;
+        },
+      });
+    }
+    const result = await startServerInner(opts, bindHost, ownership);
     // Kernel-only endpoints are held through every exit-time flush and released by the OS.
     // Portable socket cleanup is last, after the inner startup registered its synchronous flushes.
     if (ownership.portable) process.once('exit', () => { void ownership.release(); });
     return result;
   } catch (error) {
+    // The joint host must keep the actual owner alive on native/source uncertainty.
+    // Do not enter an extra startup-error writer after that revocation.
+    if (typeof WorkDataMaintenanceRuntimeHooks.helperMayStillRun === 'function') {
+      let uncertain=true;try{uncertain=WorkDataMaintenanceRuntimeHooks.helperMayStillRun()!==false;}catch{}
+      if(uncertain)throw error;
+    }
+    if (!WorkDataRootHooks.ready()) throw error; // Invalid authority must not trigger a startup error writer.
     const kind = error && START_ERROR_KINDS.includes(error.ruyiStartErrorKind) ? error.ruyiStartErrorKind : 'startup-failed';
-    const recoveryHelp = typeof PrivacyCore !== 'undefined' ? PrivacyCore.configHooks.startupGuidance?.(error) : '';
+    const recoveryHelp = (typeof workDataKeyGuidance === 'function' ? workDataKeyGuidance(error) : '') || (typeof PrivacyCore !== 'undefined' ? PrivacyCore.configHooks.startupGuidance?.(error) : '');
     const message = String(recoveryHelp || (error && error.message) || error || '').slice(0, 800)
       || '如意启动时出错了,没能开起来。';
     await writeStartError(kind, message);
@@ -1996,14 +1872,14 @@ async function resetOrphanedMissionDrivers() {
   let files = [];
   try { files = await fsp.readdir(paths.sessions); } catch { return 0; }
   let reset = 0;
-  for (const f of files) {
+  await mapPool(files, 4, async f => {
     const hit = /^(sess_[A-Za-z0-9_-]+)\.json$/.exec(f);
-    if (!hit) continue;
-    const text = await fsp.readFile(path.join(paths.sessions, f), 'utf8').catch(() => '');
-    if (!/"autoMode"\s*:\s*"until-done"/.test(text)) continue;
+    if (!hit) return;
+    const text = await readSessionHeadText(hit[1]).catch(() => '');   // M3-2c: 解密后再做关键词判定
+    if (!/"autoMode"\s*:\s*"until-done"/.test(text)) return;
     const head = safeJsonParse(text, null);
     const hm = head && head.mission;
-    if (!hm || hm.autoMode !== 'until-done' || (hm.result && hm.result.status === 'complete')) continue;
+    if (!hm || hm.autoMode !== 'until-done' || (hm.result && hm.result.status === 'complete')) return;
     const r = await mutateSession(hit[1], session => {
       if (!session.mission || session.mission.autoMode !== 'until-done') return { abort: 'not_armed' };
       session.mission.autoMode = 'supervised';
@@ -2011,7 +1887,7 @@ async function resetOrphanedMissionDrivers() {
       return null;
     }, { writer: 'mission_driver_boot_reset' }).catch(() => null);
     if (r && r.ok) reset += 1;
-  }
+  });
   if (reset) logEvent({ kind: 'mission_driver_boot_reset', sessions: reset });
   return reset;
 }
@@ -2045,8 +1921,93 @@ function stopAllActiveTurnsSync(reason = 'shutdown') {
   return stopped;
 }
 
-async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
+// Keep the original asynchronous warmup order, but its real promises now belong
+// to one existing maintenance admission, including every derived background task.
+async function warmWorkbenchServices(config){
+  const settle=pending=>Promise.resolve(pending).catch(()=>{});
+  await Promise.all([
+    settle(startScheduler(config)),
+    typeof ToolboxHooks.reconcile==='function'?settle(ToolboxHooks.reconcile()):Promise.resolve(),
+    settle(ensureDesktopMcpWarm(config).then(()=>Promise.all([
+      settle(syncMcpServersToClaude(config)),settle(syncAgentCliMcpManifests(config)),
+      settle(getCapabilities(config)),settle(generateMcpConfig().then(file=>{console.log(`MCP config: ${file}`);})),
+    ]))),
+  ]);
+}
+
+// 150 W6: work-data key header boot check (the rewrap CLI host lives in 14-main). Both run only after
+// WorkDataRootHooks.bind, so paths.data is the selected generation (or the legacy flat root).
+// 'manifest' = active generation is encrypted; 'legacy' = generation-zero root with the config flag on
+// (an unreadable config is treated as on: fail closed). Plain roots never refuse here.
+async function workDataKeyEncryptionMode() {
+  if (!WorkDataRootHooks.ready()) return false;
+  if (WorkDataRootHooks.guarded()) return WorkDataRootHooks.mode(false) === true ? 'manifest' : false;
+  try { return JSON.parse(await fsp.readFile(paths.config, 'utf8'))?.workDataEncryptionV1 === true ? 'legacy' : false; }
+  catch (error) { return error?.code === 'ENOENT' ? false : 'legacy'; }
+}
+async function assertWorkDataKeyUsableAtBoot() {
+  // Boot needs only the classification; the package/vault host lives with the CLI (14), outside the cycle.
+  const { refusal, status } = await WorkDataKeyRewrap.create({ keys: workDataKeys, encrypted: workDataKeyEncryptionMode }).inspect();
+  if (refusal) throw refusal;
+  // Helper slow/unstartable or header not readable this time: not key loss. Boot continues (sealed
+  // reads/writes still fail closed on their own and retry); leave a visible diagnostic instead.
+  if (status === 'unavailable') {
+    console.log('[start] work-data key could not be unlocked right now (work_data_key.unlock_unavailable); encrypted data stays unavailable until Windows data protection answers. Retry later; this is not key loss.');
+    try { logEvent({ kind: 'work_data_key_boot_check', status: 'unavailable' }); } catch { /* diagnostics never block boot */ }
+  }
+}
+function workDataRewrapCommandText() {
+  const quote = value => '"' + value + '"';
+  const launcher = isPkg() ? quote(process.execPath) : quote(process.execPath) + ' ' + quote(__filename);
+  return `${launcher} ${WorkDataKeyRewrap.COMMAND} --package "<完整恢复包文件>"`;
+}
+// Plain-language guidance for the work-data key refusals and the rewrap CLI. Codes only; it never
+// echoes a password, master or package content. '' means "not ours" (callers fall back).
+function workDataKeyGuidance(error) {
+  const code = String(error?.code || '');
+  const steps = () => `处理方法：关闭如意，用之前导出的「完整恢复包」和它的导出口令重新包裹密钥，在命令提示符运行：${workDataRewrapCommandText()}`
+    + '。按提示输入口令（只从键盘、管道或 --password-file 指定的文件读取，不要写在命令行里）。命令先核对恢复包确属这个数据目录，不符就拒绝且不改任何文件，中途失败会原样回滚；完成后照常启动如意。'
+    + (process.env.RUYI_HOME ? '运行时保持同样的 RUYI_HOME 设置。' : '')
+    + '请保留原数据目录，不要删除密钥文件或改用新目录；用过的口令文件请在完成后删除。'
+    + ` / Rewrap the key with your full recovery package: ${WorkDataKeyRewrap.COMMAND} --package <file> (password from stdin or --password-file, never argv).`;
+  const untouched = '没有改动任何文件。';
+  const rolled = error?.rolledBack === true ? '已回滚，密钥头、凭据库与机器人凭据恢复为原来的字节。' : untouched;
+  const table = {
+    'work_data_key.rewrap_required': () => `工作数据密钥在当前 Windows 账户下解不开（${code}），常见于重装系统、换电脑或管理员重置了密码；加密数据仍在。` + steps(),
+    'work_data_key.header_damaged': () => `工作数据密钥头文件损坏或读不出（${code}）；加密数据仍在。` + steps(),
+    'work_data_key.header_missing': () => `加密的工作数据缺少密钥头文件（${code}）；加密数据仍在。` + steps(),
+    'work_data_key.unlock_unavailable': () => `暂时无法调用 Windows 数据保护解开工作数据密钥（${code}）。这通常是系统繁忙或 PowerShell 被策略禁用，并不代表密钥丢失；请稍后再试，反复出现时请检查 PowerShell 是否可用。不需要重新包裹密钥。`,
+    'work_data_key.rewrap_unsupported': () => `重新包裹工作数据密钥只能在 Windows 上进行（${code}）。` + untouched,
+    'work_data_key.rewrap_usage': () => `用法：${WorkDataKeyRewrap.COMMAND} --package <完整恢复包文件> [--password-file <口令文件>]（${code}）。` + untouched,
+    'work_data_key.rewrap_password_argv_forbidden': () => `不接受在命令行参数里写口令（${code}）：请按提示输入，或用 --password-file 指定只含口令的文件。` + untouched,
+    'work_data_key.rewrap_password_unreadable': () => `没有读到口令（${code}）：请按提示输入，或用 --password-file 指定只含口令的文件。` + untouched,
+    'work_data_key.rewrap_package_unreadable': () => `读不出指定的恢复包文件（${code}）。请确认路径正确、文件完整。` + untouched,
+    'work_data_key.rewrap_package_mismatch': () => `这个恢复包不属于当前数据目录：包里没有能解开现有加密数据的工作数据密钥（${code}）。` + untouched + '请换用从这个数据目录导出的完整恢复包。',
+    'work_data_key.rewrap_credential_mismatch': () => `本地凭据库也需要重新包裹，但这个恢复包里没有与它对应的凭据库密钥（${code}）。` + untouched + '请换用从这个数据目录导出的完整恢复包。',
+    'work_data_key.rewrap_target_unknown': () => `找不到可核对的加密数据或密钥头，无法确认恢复包与当前数据目录的对应关系（${code}）。` + untouched,
+    'work_data_key.rewrap_target_invalid': () => `密钥头或凭据库不是普通文件，无法安全替换（${code}）。` + untouched,
+    'work_data_key.rewrap_root_busy': () => `这个数据目录正被如意或另一个重新包裹命令占用（${code}）。请先完全关闭如意（包括托盘与桌面窗口），等另一个命令结束后再运行。` + untouched,
+    'work_data_key.rewrap_changed': () => `核对期间密钥头或凭据库被改动（${code}）。请确认如意已关闭后再运行一次。` + untouched,
+    'work_data_key.rewrap_verify_failed': () => `新密钥写入后核对失败（${code}）。` + rolled,
+    'work_data_key.rewrap_test_fault': () => `测试注入的失败（${code}）。` + rolled,
+    'work_data_key.rewrap_rollback_failed': () => `新密钥核对失败，且没能确认原文件已恢复（${code}）。请不要启动如意或删除数据目录，保留恢复包，再运行一次本命令。`,
+    'work_data_recovery.authentication': () => `恢复包口令不对，或恢复包文件已损坏（${code}）。` + untouched
+      + (error?.passwordTrailingSpace === true ? '读到的口令末尾带空格或制表符（例如 echo 口令 | 命令 会多出一个空格）；口令原样使用、不会自动去掉，若导出时没有这个空格，请去掉后重试。' : ''),
+    'work_data_recovery.password_invalid': () => `口令格式不对：恢复包口令至少 12 个字符（${code}）。` + untouched,
+    'work_data_recovery.busy': () => `正在核对另一个恢复包，请稍后再试（${code}）。` + untouched,
+  };
+  if (table[code]) return table[code]();
+  if (/^work_data_recovery\./.test(code)) return `这个文件不是有效的完整恢复包（${code}）。` + untouched;
+  if (code === 'credential_vault.unlock_failed' && WorkDataRootHooks.ready() && WorkDataRootHooks.guarded() && WorkDataRootHooks.mode(false) === true) {
+    return `本地凭据库无法在当前 Windows 账户下解锁（${code}）。若是重装系统、换电脑或重置密码导致，可以用工作数据「完整恢复包」把凭据库与工作数据密钥一并重新包裹：${workDataRewrapCommandText()}。没有完整恢复包时：`
+      + (PrivacyCore.configHooks.startupGuidance?.(error) || '');
+  }
+  return '';
+}
+
+async function startServerInner(opts, bindHost = resolveBindHost(opts), maintenanceOwnership) {
   beginBootCliPathProbes();
+  const windowsProcessStart = ServerOwnership.windowsProcessStart();
   try {
     await ensureDirs();
   } catch (error) {
@@ -2054,6 +2015,8 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
     if (error && !error.ruyiStartErrorKind) error.ruyiStartErrorKind = 'data-dir-unwritable';
     throw error;
   }
+  // Resolve any interrupted original-object skill capsule before boot consumers or listen.
+  if (typeof MigrationHooks.recover === 'function') await MigrationHooks.recover();
   // 118c: 上一次启动失败的人话记录 -- 读出来挂进 START_NOTICE 并把文件删掉(一次性提示,不反复骚扰)。
   // 【必须在 listen 之前做】:listen 之后到 RUNTIME.port/host/token 赋值之间【不许有任何 await】。
   // 服务一旦开始监听,健康探针立刻就能通,而握手常量还没写好 -- 那段窗口里进来的请求会看到空 token,
@@ -2061,10 +2024,15 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   START_NOTICE.lastError = await consumeStartError();
   if (START_NOTICE.lastError) console.log(`[start] previous launch failed (${START_NOTICE.lastError.kind}): ${START_NOTICE.lastError.message}`);
   // 3.0 数据目录改名(00-boot migrateLegacyDataRoot):搬了、或该搬没搬成,都在启动行与日志里留一笔。
-  if (DATA_ROOT_MIGRATION && (DATA_ROOT_MIGRATION.moved || !['next-exists', 'no-legacy', 'env'].includes(DATA_ROOT_MIGRATION.reason))) {
+  if (DATA_ROOT_MIGRATION && (DATA_ROOT_MIGRATION.moved || !['next-exists', 'no-legacy', 'env', 'boot-root-preference'].includes(DATA_ROOT_MIGRATION.reason))) {
     console.log(`[start] data dir ${DATA_ROOT_MIGRATION.moved ? `migrated ${DATA_ROOT_MIGRATION.from} -> ${DATA_ROOT_MIGRATION.to}${DATA_ROOT_MIGRATION.junction ? ' (old path kept as a junction)' : ''}` : `migration skipped (${DATA_ROOT_MIGRATION.reason}); still using ${paths.data}`}`);
     try { logEvent({ kind: 'data_root_migration', ...DATA_ROOT_MIGRATION }); } catch { /* 日志绝不阻断启动 */ }
   }
+  // 150 W6: an encrypted root whose key header cannot be unlocked (reinstall, new machine, password
+  // reset) or is damaged/missing refuses here with a stable code and rewrap guidance, before any
+  // boot consumer reads or rewrites sealed data. A helper timeout is a distinct, retryable code.
+  await assertWorkDataKeyUsableAtBoot();
+  let config = await readConfig(); // Surface credential failures before scanning session history.
   await markInterruptedAgentRuns();
   await markInterruptedInterventions(); // 第71波:重启终态化 pending Intervention(与 markInterruptedAgentRuns 对称,不重挂)
   await resetOrphanedMissionDrivers().catch(() => 0); // hunt2-steward ⑤:重启后没有驱动器了,until-done 账本降成 supervised(见 resetOrphanedMissionDrivers 头注)
@@ -2083,7 +2051,6 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // files. One full scan, boot-only (the pre-PF2 behavior); every read after that uses the incremental index.
   await invalidateSessionIndex();
   LAUNCH_MODE = isPkg() ? 'exe' : 'node';
-  let config = await readConfig(); // let: autoImportClaudeCodeMcp 写回后需重绑到最新引用
   // v2 工作台记忆接管 ACC Memory：启动期一次性、幂等导入。失败只记审计且保留 ACC memory 工具，
   // 不阻断工作台；成功标记会让后续生成/桥接的 ACC 进程隐藏旧工具面。
   const accMemoryMigration = await migrateLegacyAccMemory().catch(e => ({ ok: false, error: (e && e.message) || String(e) }));
@@ -2164,15 +2131,20 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   });
   // 118c: 实际监听端口可能不是请求的那个(原端口被别的程序占着时自动往后找)。下面的 runtime.json、
   // 控制台 URL 与 --open 全部用【实际】端口,前端顶部条另有 START_NOTICE.portFallback 说明改用了谁。
-  const port = await listenWithFallback(server, requestedPort, host, config);
+  const processStartFileTime = await windowsProcessStart;
+  const port = await listenForWorkbenchServe(server, requestedPort, host, config, opts);
   finishBootCliPathProbes(); // No await before the runtime token handshake below.
   const url = `http://${host}:${port}/`;
   // Port+token handshake file for the permission-bridge MCP child; also useful for tooling.
   const runtimeToken = crypto.randomBytes(16).toString('hex');
   RUNTIME.port = port; RUNTIME.host = host; RUNTIME.token = runtimeToken;
-  await atomicWriteJson(path.join(paths.data, 'runtime.json'),
-    { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso() },
+  await atomicWriteJson(path.join(dataRoot(), 'runtime.json'),
+    { port, host, pid: process.pid, token: runtimeToken, overlayId: OVERLAY_ID, version: VERSION, launchMode: LAUNCH_MODE, startedAt: nowIso(),
+      ...(processStartFileTime ? { processStartFileTime } : {}) },
     { mode: 0o600 }).catch(() => {});   // 安全走查 S11:里面是接口令牌,只给属主读写(POSIX;Windows 靠用户目录 ACL)
+  if (maintenanceOwnership && typeof WorkDataMaintenanceRuntimeHooks.captureServe === 'function') await WorkDataMaintenanceRuntimeHooks.captureServe({base:await ServerOwnership.canonicalRoot(dataRoot()),ownership:maintenanceOwnership,server,listener:{host,port}});
+  if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.capture)DesktopLifetimeHooks.capture({server,listener:{host,port}});
+  if (typeof PrivacyCore.configHooks.consumerListen === 'function') await PrivacyCore.configHooks.consumerListen();
   console.log(`${APP_NAME} ${VERSION}  (launch: ${LAUNCH_MODE}, overlay ${OVERLAY_ID})`);
   console.log(`UI: ${url}`);
   console.log(`Data: ${paths.data}`);
@@ -2180,6 +2152,9 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // /health and the token handshake are live already. Boot consumers must now use
   // the real discovered CLI paths, including verified shim-to-exe upgrades.
   config = await readConfig();
+  // Fixed public warm input is encoded by the resident transport itself. No
+  // user query/cache is involved, and HTTP/UI readiness does not await loading.
+  if (typeof SemanticRuntimeHooks.prewarm === 'function') setImmediate(() => { void SemanticRuntimeHooks.prewarm().then(result => { if (result?.available) MemorySemanticHooks.prewarmGlobal?.(); }).catch(() => {}); });
   logEvent({ kind: 'server_start', port, launchMode: LAUNCH_MODE, version: VERSION });
   if (typeof ExternalBotHooks.start === 'function') ExternalBotHooks.start();
   // 122-§2.5:启动探针一律排在 listen 之后的 setImmediate 里(挪家详情见上面 autoImport 前那段注释)。
@@ -2201,31 +2176,11 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // /api/status 里 generateMcpConfig/detectDesktopMcp 也仍是同步路径 —— 首个请求最多付一次探针,这是接受的。
   const BOOT_PROBE_WARMUP_MS = 500;
   setTimeout(() => setImmediate(() => {
-    // 第123波 M1(37 号文 §3.2「启动恢复」):调度器起在这一段的【最前面】,不在 listen 之后的
-    // 关键路径上。理由是实测出来的:第一版把 `await startScheduler(config)` 直接写在 server_start
-    // 那一行之后,walkthrough-round2 的 B1(「全新 HOME 启动落管家视角」)从 0/6 红变成 3/10 红 ——
-    // 那一件量的正是「首屏 bind 期 config 到没到」,startScheduler 里那一次 readConfig 与两次落空的
-    // 文件读把最初那一两个请求往后挤了。本段的存在理由就是「把起跑那一刻让出去」(见上面的头注),
-    // 调度器与 MCP 同步、能力矩阵预热是同一类活:都该等首屏拿到东西之后再做。
-    // 排在本段最前而不是最后:它比下面三件都轻,而且恢复那一步可能要立刻补跑一个回合,
-    // 不该排在 detectDesktopMcp 那 2 s 同步探针后面。schedulerEnabledV1 显式 false 时它立即返回,
-    // 不建目录、不读盘、不起 interval、零写入;开着但零任务时同样不起 interval(29 号文 §4「开关」)。
-    // fire-and-forget:调度器是旁路,失败绝不阻断已经开起来的服务。
-    void startScheduler(config).catch(() => {});
-    // v2.7.1 (boot fix): claude add-json 串行慢,await 拖死 boot(10 MCP x <=10s)。fire-and-forget:
-    // 后台同步最多 15s 预算,超预算余量丢弃(add-json 幂等,下次 boot 补齐)。
-    // 39 号文:下面四件的【同步前缀】都要走 resolveExternalMcpServers -> detectDesktopMcp -> pickPython。
-    // 先用 ensureDesktopMcpWarm() 异步探一趟(execFile,不占事件循环),两张缓存热了再放它们跑,
-    // 于是这一整段里一发 spawnSync 都不会有。预热失败也照跑(它自己 catch 成 null),最坏退回旧行为。
-    // ruyi-toolbox:登记过的服务类组件在这里拉起并接成能力端点(04f)。void —— 绝不挡启动,失败只记日志与状态。
-    if (typeof ToolboxHooks.reconcile === 'function') void ToolboxHooks.reconcile().catch(() => {});
-    void ensureDesktopMcpWarm(config).then(() => {
-      void syncMcpServersToClaude(config).catch(() => {});
-      void syncAgentCliMcpManifests(config).catch(() => {});   // 选中的 CLI 若从用户配置读 MCP(Kimi),推一次(01)
-      // G1: 预热能力矩阵。首个用户回合或子代理调用 getCapabilities 时命中 60s 缓存,冷启动不再吃满探测耗时。
-      void getCapabilities(config).catch(() => {});
-      void generateMcpConfig(config.mcpCommandMode).then(p => { console.log(`MCP config: ${p}`); }).catch(() => {});
-    });
+    const work=()=>warmWorkbenchServices(config);
+    if(typeof WorkDataMaintenanceHooks.fresh==='function'){
+      if(!WorkDataMaintenanceHooks.accepting()){WorkDataMaintenanceHooks.deferBootWarmup(work);return;}
+      void WorkDataMaintenanceHooks.fresh('boot-warmup',work).catch(()=>{});
+    }else void work().catch(()=>{});
   }), BOOT_PROBE_WARMUP_MS).unref();
   // v0.7d: reap any bridged desktop/external MCP children on shutdown so they aren't orphaned.
   let cleanedUp = false;
@@ -2234,14 +2189,18 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   // 第123波 M1:关服收尾一并停掉调度器 tick(clearInterval + 代际自增,在途 tick 尽快退出)——
   // 与上面那条管家收件箱同款。直调(前向边 13 → 13s 已登记);开关关时它从未起过 timer,调用是无操作。
   // 走查 2026-10-08:在途的 Agent CLI 回合子进程一并收掉(stopAllActiveTurnsSync,见其头注),修前它们在这条路上变孤儿。
-  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { if (typeof ExternalBotHooks.stop === 'function') ExternalBotHooks.stop(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox(); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
+  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof ExternalBotHooks.stop === 'function') ExternalBotHooks.stop(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox(); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
+  let semanticShutdown = null;
+  const shutdownSemanticRuntime = () => { if (!semanticShutdown) semanticShutdown = Promise.resolve().then(() => SemanticRuntimeHooks.shutdown?.()); return semanticShutdown; };
+  const exitAfterCleanup = async code => { cleanupMcp(); server.close(); let result;try { result=await shutdownSemanticRuntime(); } catch { process.exitCode=1;return; }if(result&&(result.cleanupStatus!=='observed'||result.workerExited!==true)){process.exitCode=1;return;}process.exit(code); };
   // PF2 fix: flush the pending session-index batch synchronously on the way out. 'exit' runs for a normal exit,
   // for the SIGINT/SIGTERM handlers below (they call process.exit), and for the uncaughtException handler — so a
   // single registration here covers every graceful termination path.
   // 128f-⑥:用量账本还没轮到的那几行也在这里同步补写(Brief §4.2 第 5 条「账本即发即忘」)。
   process.on('exit', () => { try { flushSessionIndexSync(); } catch { /* ignore */ } try { flushUsageLedgerSync(); } catch { /* ignore */ } cleanupMcp(); });
-  process.once('SIGINT', () => { cleanupMcp(); process.exit(0); });
-  process.once('SIGTERM', () => { cleanupMcp(); process.exit(0); });
+  server.once('close', () => { void shutdownSemanticRuntime().catch(() => {}); });
+  process.once('SIGINT', () => { void exitAfterCleanup(0); });
+  process.once('SIGTERM', () => { void exitAfterCleanup(0); });
   // v1.4.6-S5: top-level crash safety net (serve mode only — registered here, not at module load, so a
   // require()'d unit test keeps Node's default handling). Before this, an uncaught exception left no journal
   // trace and an unhandled rejection could die silently. Policy: a stray REJECTION is logged and the process
@@ -2255,8 +2214,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts)) {
   process.on('uncaughtException', (err) => {
     try { logEvent({ kind: 'uncaught_exception', error: (err && err.stack) || (err && err.message) || String(err) }); } catch { /* logging must never re-throw */ }
     try { console.error('uncaughtException (exiting):', (err && err.stack) || err); } catch { /* ignore */ }
-    try { cleanupMcp(); } catch { /* ignore */ }
-    process.exit(1);
+    void exitAfterCleanup(1);
   });
   if (opts.open) {
     // cmd.exe 起不来(被策略拦)时只提示手动打开,不让上面的 uncaughtException 兜底把刚起来的服务带走。
@@ -2276,44 +2234,100 @@ const MODEL_PRESETS = [
 // 兜底 + buildModelHint 的 Claude 组。【不】写进 config.json:GET /api/models 是读路径,把缓存合并进 config 再
 // writeConfig 会让陈旧全量快照与用户的 POST /api/config 竞态互踩(25.1 对抗轮教训);sidecar 独占写点、零竞态。
 const PROXY_MODELS_CACHE_PATH = () => path.join(paths.data, 'proxy-models-cache.json');
-let proxyModelsCacheMemo = null; // null=未读盘;读后为 {at, models:[{id,label}]}(可为空数组)
-function getProxyModelsCache() {
-  if (proxyModelsCacheMemo === null) {
-    proxyModelsCacheMemo = { at: '', models: [] };
-    try {
-      const j = JSON.parse(fs.readFileSync(PROXY_MODELS_CACHE_PATH(), 'utf8'));
-      if (j && Array.isArray(j.models)) {
-        proxyModelsCacheMemo = {
-          at: String(j.at || ''),
-          models: j.models.filter(m => m && m.id).map(m => ({ id: String(m.id), label: String(m.label || m.id) })).slice(0, 50),
-        };
-      }
-    } catch { /* 无缓存文件/坏 JSON → 空缓存 */ }
-  }
-  return proxyModelsCacheMemo;
+let proxyModelsCacheMemo = null;
+let proxyModelsCacheMemoState = null;
+const proxyModelsCacheChains = new Map();
+function proxyModelsCacheFailure(error) {
+  if (String(error?.code || '').startsWith('work_data')) return error;
+  return Object.assign(new Error('work_data_store.storage_unavailable'), { code: 'work_data_store.storage_unavailable', apiCode: 'work_data_store.storage_unavailable', statusCode: 503 });
 }
-// 发现成功时调用:归一化 + 去重 + cap 50;内容没变则不写盘(避免每次 /api/models 都动文件)。尽力而为,不抛。
-function setProxyModelsCache(models) {
-  const seen = new Map();
-  for (const m of (Array.isArray(models) ? models : [])) {
-    const id = String((m && m.id) || '').trim();
-    if (id && !seen.has(id)) seen.set(id, { id, label: String((m && m.label) || id) });
-    if (seen.size >= 50) break;
+function proxyModelsCacheStore(onSealed) {
+  return WorkDataStore.createText({
+    file: PROXY_MODELS_CACHE_PATH, purpose: 'cache', schema: 1, scopeId: 'global', recordId: 'proxy-models-cache',
+    chunked: true, maxPlaintextBytes: 256 * 1024 * 1024,
+    keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
+    enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
+    writeJson: atomicWriteJson,
+    validateSealedText: text => {
+      const value = JSON.parse(text);
+      if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['at', 'models'].includes(key))
+        || typeof value.at !== 'string' || !Array.isArray(value.models) || value.models.length > 50
+        || value.models.some(model => !model || typeof model !== 'object' || Array.isArray(model)
+          || Object.keys(model).some(key => !['id', 'label'].includes(key)) || typeof model.id !== 'string' || !model.id
+          || typeof model.label !== 'string')) return false;
+      if (onSealed) onSealed();
+      return true;
+    },
+  });
+}
+async function readProxyModelsCache() {
+  let enabled, authority = 'off';
+  try {
+    try { enabled = (await readConfig()).workDataEncryptionV1 === true; } catch (error) { throw proxyModelsCacheFailure(error); }
+    // Plain memo can survive enabling, but never bypass current key/instance authority once ON.
+    if (enabled) {
+      const credential = await WorkDataStore.acquireSnapshot();
+      try { authority = 'on:' + credential.instanceId + ':' + crypto.createHash('sha256').update(credential.key).digest('hex'); }
+      finally { await credential.release(); }
+    }
+    const file = PROXY_MODELS_CACHE_PATH();
+    const stat = await fsp.stat(file).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+    const signature = file + ':' + (stat ? [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':') : 'absent');
+    // Sealed data is deliberately reauthenticated on every use. Its plaintext is never served from
+    // a warm process memo, even if filesystem timestamps and the previously-unlocked key match.
+    if (proxyModelsCacheMemo && proxyModelsCacheMemoState && !proxyModelsCacheMemoState.sealed
+      && proxyModelsCacheMemoState.signature === signature && proxyModelsCacheMemoState.authority === authority) return proxyModelsCacheMemo;
+    let sealed = false, value = { at: '', models: [] };
+    if (stat) {
+      let raw;
+      try { raw = await proxyModelsCacheStore(() => { sealed = true; }).read(); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (raw !== undefined) {
+        let parsed;
+        try { parsed = JSON.parse(raw); } catch { /* Legacy malformed cache remains a miss. */ }
+        if (parsed && Array.isArray(parsed.models)) value = { at: String(parsed.at || ''),
+          models: parsed.models.filter(model => model && model.id).map(model => ({ id: String(model.id), label: String(model.label || model.id) })).slice(0, 50) };
+      }
+    }
+    proxyModelsCacheMemo = value; proxyModelsCacheMemoState = { signature, authority, sealed };
+    return value;
+  } catch (error) {
+    proxyModelsCacheMemo = null; proxyModelsCacheMemoState = null;
+    if (String(error?.code || '').startsWith('work_data')) throw error;
+    return { at: '', models: [] }; // Ordinary cache I/O remains a derived-data miss.
   }
-  const next = { at: new Date().toISOString(), models: [...seen.values()] };
-  const prev = getProxyModelsCache();
-  if (JSON.stringify(prev.models) === JSON.stringify(next.models)) return;
-  proxyModelsCacheMemo = next;
-  atomicWriteJson(PROXY_MODELS_CACHE_PATH(), next).catch(() => { /* 失败只影响下次离线兜底 */ });
+}
+async function getProxyModelsCache() {
+  return runKeyedChain(proxyModelsCacheChains, 'cache', readProxyModelsCache);
+}
+ProxyModelHooks.read = getProxyModelsCache;
+// Normalize/dedupe/cap 50, retain the original pretty bytes and avoid unchanged-content writes.
+async function setProxyModelsCache(models) {
+  return runKeyedChain(proxyModelsCacheChains, 'cache', async () => {
+    const seen = new Map();
+    for (const model of (Array.isArray(models) ? models : [])) {
+      const id = String((model && model.id) || '').trim();
+      if (id && !seen.has(id)) seen.set(id, { id, label: String((model && model.label) || id) });
+      if (seen.size >= 50) break;
+    }
+    const next = { at: new Date().toISOString(), models: [...seen.values()] };
+    const prev = await readProxyModelsCache();
+    if (JSON.stringify(prev.models) === JSON.stringify(next.models)) return;
+    // Publish no uncommitted memo. A failed encrypted write cannot turn the old ledger into an
+    // empty in-memory fallback and an ordinary OFF disk failure remains best effort.
+    proxyModelsCacheMemo = null; proxyModelsCacheMemoState = null;
+    try { await proxyModelsCacheStore().write(JSON.stringify(next, null, 2)); }
+    catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; }
+  });
 }
 
 // Offline list = 默认+别名预设 ∪ 代理发现缓存 ∪ manual (extraModels: "id" or "id|Label") ∪ remembered (knownModels)
 // ∪ the current custom model. Deduped by id; the empty '默认' entry stays first. No network.
-function offlineModelList(config) {
+async function offlineModelList(config, proxyCache) {
   const seen = new Map();
   const add = (id, label) => { const k = String(id ?? ''); if (!seen.has(k)) seen.set(k, { id: k, label: label || (k || '默认 (CLI 配置)') }); };
   for (const m of MODEL_PRESETS) add(m.id, m.label);
-  for (const m of getProxyModelsCache().models) add(m.id, m.label); // 第44波: API 发现的版本化型号由此进列表
+  for (const m of (proxyCache || await getProxyModelsCache()).models) add(m.id, m.label); // 第44波: API 发现的版本化型号由此进列表
   for (const raw of (config.extraModels || [])) { const [id, label] = String(raw).split('|'); if (id && id.trim()) add(id.trim(), (label || '').trim() || undefined); }
   for (const id of (config.knownModels || [])) if (id) add(id);
   if (config.model && !seen.has(String(config.model))) add(config.model, config.model + ' (自定义)');
@@ -2343,7 +2357,12 @@ function kimiModelList(config, discovered) {
 
 // Query the installed Kimi Code CLI itself, which is the source of truth for OAuth-managed and custom
 // providers. This is local/read-only and avoids baking account-specific aliases into Ruyi.
+const kimiModelProbeChildren = new Set();
+function stopKimiModelProbes() {
+  for(const child of kimiModelProbeChildren)if(child.exitCode===null&&child.signalCode===null)killChildTree(child.pid);
+}
 function discoverKimiModels(config) {
+  if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
   const fallback = kimiModelList(config);
   const selected = selectedAgentCli({ ...(config || {}), agentCliType: 'kimi' });
   if (!selected.path) return Promise.resolve({ ok: false, models: fallback, discoveredCount: 0, error: '未检测到 Kimi Code CLI' });
@@ -2360,6 +2379,8 @@ function discoverKimiModels(config) {
     }, 10000);
     try {
       child = cp.spawn(launch.command, launch.args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...launch.opts });
+      if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
+      kimiModelProbeChildren.add(child);child.once('close',()=>kimiModelProbeChildren.delete(child));
     } catch (error) {
       finish({ ok: false, models: fallback, discoveredCount: 0, error: `无法启动 Kimi Code CLI: ${redact(error && error.message || String(error))}` });
       return;
@@ -2418,8 +2439,9 @@ const CLAUDE_ALIAS_IDS = new Set(['opus', 'sonnet', 'haiku']); // Claude CLI 内
 // 供编排者(AI)选型的可选模型清单 + 能力档位 + 按难度选型指引。【引擎分组】:OpenAI 节点用 provider 模型 + 用户
 // 自定义(非预设);Claude 节点用代理发现缓存 ∪ 用户持有的别名(第44波,替代原硬编码版本型号;44e 别名出列表)。防 AI 给
 // openai 节点选 Claude 别名(必失败)。label 扁平化防注入。
-function buildModelHint(config, provider) {
-  const all = offlineModelList(config).filter(m => m.id);
+async function buildModelHint(config, provider) {
+  const proxyCache = await getProxyModelsCache();
+  const all = (await offlineModelList(config, proxyCache)).filter(m => m.id);
   if (!all.length) return '';
   // OpenAI 组【优先用当前激活 provider 声明的模型】—— 只有它们对该 provider 真实可用;knownModels/config.model 可能
   // 是【别的 provider】的模型(如 deepseek 激活时 knownModels 里的 qwen 属 dashscope),混进来会诱导 AI 选了必失败。
@@ -2429,7 +2451,7 @@ function buildModelHint(config, provider) {
   if (provider) { if (Array.isArray(provider.models)) for (const x of provider.models) addP((x && x.id) || x); if (provider.model) addP(provider.model); }
   // provider 声明了模型 → 只列这些;什么都没声明(自建单模型)→ 退回非预设自定义(尽力)。
   // 第44波: Claude 组 = 别名 ∪ 代理发现缓存(API 真实清单);openai 兜底池同步排除两者(防跨引擎诱导选错必失败)。
-  const claudeCacheIds = new Set(getProxyModelsCache().models.map(m => m.id));
+  const claudeCacheIds = new Set(proxyCache.models.map(m => m.id));
   const openaiModels = provList.length ? provList : all.filter(m => !CLAUDE_ALIAS_IDS.has(m.id) && !claudeCacheIds.has(m.id));
   const claudeModels = all.filter(m => CLAUDE_ALIAS_IDS.has(m.id) || claudeCacheIds.has(m.id)); // 别名(用户持有的) + 代理缓存(Claude)
   const fmt = m => { const t = modelCapabilityTier(m.id, m.label); const lb = m.label && m.label !== m.id ? '（' + String(m.label).replace(/\s+/g, ' ').trim() + '）' : ''; return `- ${m.id}【${MODEL_TIER_LABEL[t]}·${MODEL_TIER_USE[t]}】${lb}`; };
@@ -2445,7 +2467,7 @@ function buildModelHint(config, provider) {
 // 目标档缺则顺位降级,全无则空(继承)。【引擎感知】:claude→空(继承 CLI 默认,不替它挑贵模型);openai 从 provider
 // 模型 ∪ 用户自定义模型(knownModels/config.model/extraModels)里挑,【排除 Claude 预设别名】(对 openai 无意义)。
 // 对抗轮 P3:池扩到 knownModels/config.model,修 provider.models=[] (常见自建配置)时 tier 兜底静默失效。
-function tierModelForNode(toolTier, engine, config, provider) {
+function tierModelForNode(toolTier, engine, config, provider, proxyCache) {
   if (engine === 'claude') return '';
   // 优先【当前激活 provider 声明的模型】(对该 provider 真实可用);只有 provider 什么都没声明时才退回用户全局
   // 自定义模型(knownModels/config.model,尽力兜底,可能跨 provider —— 但总比 provider.models=[] 时静默失效强)。
@@ -2455,7 +2477,7 @@ function tierModelForNode(toolTier, engine, config, provider) {
   let ids;
   if (provIds.length) ids = provIds;
   else { ids = []; for (const raw of (config.extraModels || [])) { const id = String(raw).split('|')[0].trim(); if (id) ids.push(id); } for (const id of (config.knownModels || [])) if (id) ids.push(String(id)); if (config.model) ids.push(String(config.model)); }
-  const claudeCacheIds = new Set(getProxyModelsCache().models.map(m => m.id)); // 第44波: 缓存的 Claude 端模型同样排除
+  const claudeCacheIds = new Set((proxyCache?.models || []).map(m => m.id)); // 第44波: 缓存的 Claude 端模型同样排除
   const pool = [...new Set(ids)].filter(id => !CLAUDE_ALIAS_IDS.has(id) && !claudeCacheIds.has(id)); // 排除 Claude 别名+代理缓存
   if (!pool.length) return '';
   const want = toolTier === 'exec' ? 'strong' : (toolTier === 'edit' ? 'balanced' : 'fast');
@@ -2466,7 +2488,7 @@ function tierModelForNode(toolTier, engine, config, provider) {
 // 节点最终 model 解析:显式(原样尊重,'inherit'→空)> 角色按引擎默认 > 按 tier 兜底(opt-in,引擎感知)> 继承(空)。
 // 对抗轮:【不】做白名单丢弃 —— 显式 model 无论人工/AI 一律尊重(避免误杀 live 发现/未记住的真实模型,消除回归);
 // 'inherit' 归一为空(两引擎都用空表达"用默认";OpenAI runner 不剥 inherit 字面量会当真模型发失败)。
-function resolveNodeModel(rawModel, roleModel, toolTier, engine, config, provider) {
+function resolveNodeModel(rawModel, roleModel, toolTier, engine, config, provider, proxyCache) {
   let m = String(rawModel || '').trim().slice(0, 160);
   if (m === 'inherit') m = '';                      // 归一:两引擎"用默认"都用空
   if (m) return m;                                  // 显式非空 → 原样尊重(不白名单丢弃)
@@ -2474,7 +2496,7 @@ function resolveNodeModel(rawModel, roleModel, toolTier, engine, config, provide
   if (rm && rm !== 'inherit') return rm;            // 角色默认(用户配置)
   // 52x: 全局子 agent 优先模型(openai 引擎,跨 provider)--用户显式选择,优先于自动 tier
   if (engine === 'openai' && config && config.subagentPreferredModel) { const pm = String(config.subagentPreferredModel).trim().slice(0, 160); if (pm) return pm; }
-  if (config && config.agentAutoModelTiering) { const t = tierModelForNode(toolTier, engine, config, provider); if (t) return t; }
+  if (config && config.agentAutoModelTiering) { const t = tierModelForNode(toolTier, engine, config, provider, proxyCache); if (t) return t; }
   return '';                                        // 继承 / provider 兜底链
 }
 
@@ -2509,146 +2531,24 @@ async function fetchProxyModels(config, timeoutMs = 2500) {
 // 第44波: 发现成功即更新 sidecar 缓存(setProxyModelsCache 内部做变更比对,没变不写盘)。
 async function discoverModels(config) {
   const proxy = (config && config.discoverModelsFromProxy !== false) ? await fetchProxyModels(config).catch(() => []) : [];
-  if (proxy.length) setProxyModelsCache(proxy);
+  if (proxy.length) await setProxyModelsCache(proxy);
   const seen = new Map();
   const add = (id, label) => { const k = String(id ?? ''); if (!seen.has(k)) seen.set(k, { id: k, label: label || k }); };
   add('', '默认 (CLI 配置)');
   for (const m of proxy) add(m.id, m.label);
-  for (const m of offlineModelList(config)) if (m.id !== '') add(m.id, m.label);
+  for (const m of await offlineModelList(config)) if (m.id !== '') add(m.id, m.label);
   return { models: [...seen.values()], proxyCount: proxy.length };
 }
 
 // 110-1: MCP_TOOLS 原生工具 schema 数组抽至 13f-native-tool-schemas.js。
 
-function sendMcp(id, result, error) {
-  const payload = error
-    ? { jsonrpc: '2.0', id, error: { code: -32000, message: error.message || String(error) } }
-    : { jsonrpc: '2.0', id, result };
-  process.stdout.write(`${JSON.stringify(payload)}\n`);
-}
-function sendMcpNotification(method, params) {
-  process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`);
-}
-
 async function startMcp() {
-  await ensureDirs();
-  // v0.8-S2: mark this process as the one-shot MCP child. Shell-session tools detect this and return a
-  // guiding error instead of pretending to work — their state (the powershell child + ring buffer) lives
-  // in the serve process and cannot survive across this transient child's turns.
-  RUNTIME.isMcpChild = true;
-  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-  rl.on('line', line => {
-    void (async () => {
-      if (!line.trim()) return;
-      const msg = safeJsonParse(line);
-      if (!msg || !msg.method) return;
-      try {
-        if (msg.method === 'initialize') {
-          return sendMcp(msg.id, {
-            protocolVersion: msg.params?.protocolVersion || '2024-11-05',
-            capabilities: { tools: {}, resources: {} },
-            serverInfo: { name: RUYI_MCP_SERVER_ID, version: VERSION }, // MCP 服务端标识名与 server id 一致
-          });
-        }
-        if (msg.method === 'tools/list') {
-          // 代理模式 v2:orchestrate_agents / wait_agents / agent_result 三个代理工具都可以 advertise —— 在 Claude/Kimi
-          // 会话里它们回环到 serve 进程(/api/agent-workflow/launch|wait|result),节点由配置的 provider 或 Claude CLI 跑。
-          const userInputEnabled = Boolean(process.env.WCW_SESSION_ID) && process.env.WCW_DISABLE_USER_INPUT !== '1';
-          const mode = process.env.WCW_TOOL_LOADING_MODE || 'full';
-          const routedPacks = new Set(String(process.env.WCW_TOOL_PACKS || '').split(',').filter(Boolean));
-          routedPacks.add('core');
-          const adaptiveAlways = new Set(['permission_prompt', 'list_tools', 'tool_search', 'tool_load', 'tool_invoke_read', 'tool_invoke_edit', 'tool_invoke_exec']);
-          const listConfig = await readConfig();
-          PrivacyGateway.assertPolicyAvailable(listConfig);
-          if (PrivacyGateway.enabled(listConfig)) return sendMcp(msg.id, { tools: [], _meta: { privacy: 'privacy.engine_not_supported' } });
-          const recallEnabled = observationRecallEnabled(listConfig);
-          // 116c: Claude/Kimi CLI 桥的 offer 面。管家会话由注入的 WCW_SESSION_KIND 标识;缺失/非
-          // 'steward' 一律隐藏 steward_*(fail-closed —— 普通 CLI 会话永远看不到管家工具)。
-          const stewardSession = process.env.WCW_SESSION_KIND === 'steward';
-          const listed = MCP_TOOLS.filter(t => {
-            if (t.name === 'request_user_input' && !userInputEnabled) return false;
-            if (t.name === 'observation_recall' && !recallEnabled) return false; // 105a: 双开关门
-            if (isStewardToolName(t.name) && !stewardSession) return false; // 116c: 管家工具族门
-            if (mode !== 'auto') return true;
-            return adaptiveAlways.has(t.name) || routedPacks.has(toolPackForName(t.name, {}));
-          });
-          return sendMcp(msg.id, { tools: listed });
-        }
-        if (msg.method === 'tools/call') {
-          const name = msg.params?.name;
-          const args = msg.params?.arguments || {};
-          const progressToken = msg.params?._meta?.progressToken;
-          const progressStartedAt = Date.now();
-          // Claude CLI may attach an MCP progress token to a long tool call. Report elapsed liveness while
-          // orchestrate_agents is waiting on the synchronous DAG result; this is in addition to the app-level
-          // workflow heartbeat and helps MCP clients distinguish "still running" from a dead server.
-          const progressTimer = (name === 'orchestrate_agents' || name === 'wait_agents') && progressToken != null ? setInterval(() => {
-            const elapsedSec = Math.max(1, Math.round((Date.now() - progressStartedAt) / 1000));
-            try { sendMcpNotification('notifications/progress', { progressToken, progress: elapsedSec, message: `Agent 工作流仍在运行 · ${elapsedSec}s` }); } catch {}
-          }, 10000) : null;
-          if (progressTimer && progressTimer.unref) progressTimer.unref();
-          try {
-            const result = await toolCall(name, args);
-            PrivacyGateway.assertSupported(await readConfig(), 'external-tool-result');
-            // S1 修复:MCP tools/call 路径(Claude 引擎)原样直出大结果会灌爆 CLI context。
-            // 经 truncateToolResult 截断(file_read 走 head/tail,其余 60KB+标记),与 OpenAI 引擎 push 路径一致。
-            const images = VisualPipeline.extractToolImages(result);
-            const modelResult = images.length ? VisualPipeline.stripToolImageFields(result, '[image attached in MCP content]') : result;
-            const text = truncateToolResult(name, JSON.stringify(modelResult, null, 2));
-            return sendMcp(msg.id, {
-              content: [{ type: 'text', text }, ...images.map(uri => {
-                const split = uri.indexOf(';base64,');
-                return { type: 'image', mimeType: uri.slice(5, split), data: uri.slice(split + 8) };
-              })],
-              isError: result.ok === false,
-            });
-          } finally {
-            if (progressTimer) clearInterval(progressTimer);
-          }
-        }
-        if (msg.method === 'resources/list') {
-          const resourceConfig = await readConfig();
-          PrivacyGateway.assertPolicyAvailable(resourceConfig);
-          if (PrivacyGateway.enabled(resourceConfig)) return sendMcp(msg.id, { resources: [], _meta: { privacy: 'privacy.engine_not_supported' } });
-          return sendMcp(msg.id, {
-            resources: [
-              {
-                uri: `file://${paths.config.replace(/\\/g, '/')}`,
-                name: 'Workbench config',
-                description: 'Local workbench configuration file',
-                mimeType: 'application/json',
-              },
-            ],
-          });
-        }
-        if (msg.method === 'resources/read') {
-          const resourceConfig = await readConfig();
-          PrivacyGateway.assertSupported(resourceConfig, 'external-resource');
-          const uri = String(msg.params?.uri || '');
-          if (!uri.startsWith('file://')) throw new Error('Only file:// resources are supported');
-          const p = decodeURIComponent(uri.replace(/^file:\/\//, '')).replace(/^\/+/, '');
-          // resources/list only exposes the config file — confine reads to exactly it (no traversal,
-          // no UNC/SMB egress from an "offline" tool).
-          const resolved = path.resolve(p);
-          if (resolved.toLowerCase() !== path.resolve(paths.config).toLowerCase()) throw new Error('resource not found');
-          // 128e(48 号文 §1,实测坐实):修前这里把 config.json【原样】读出来返回 —— 明文的 provider apiKey、Claude CLI 的
-          // modelsApiKey、外部 MCP 连接器 env 里的令牌,连到工作台 MCP 的模型用读资源的工具就能拿走(GET /api/status 早在
-          // 107-S0／S0b 掩了同一批值,文件工具也把 config.json 列为敏感路径拒读 —— 这是绕过两道门的第三条路)。
-          // 现在交出去的是与 /api/status 同一份掩码视图(maskProviders,不另写一套),并且是归一化后的整份配置 ——
-          // 128a 之后盘上是稀疏文件,原样读反而给不出「当前生效的配置」。
-          const view = maskProviders(resourceConfig);
-          return sendMcp(msg.id, { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(view, null, 2) }] });
-        }
-        if (msg.id !== undefined) return sendMcp(msg.id, {});
-      } catch (err) {
-        // A long tool may fail after protection was enabled in the serving process.
-        // Error text can contain private paths or stdout too; recheck before exposing it.
-        try { PrivacyGateway.assertSupported(await readConfig(), 'external-error'); }
-        catch (policyError) { err = new Error(policyError.code === 'privacy.engine_not_supported' ? policyError.code : 'privacy.policy_unavailable'); }
-        return sendMcp(msg.id, null, err);
-      }
-    })();
-  });
+  if (process.argv.includes('--memory-read-only')) {
+    if (typeof MemoryCliHooks.startRelay !== 'function') throw new Error('memory_cli.unavailable');
+    return MemoryCliHooks.startRelay();
+  }
+  if (process.argv.includes('--consumer') || process.env.RUYI_MCP_CONSUMER_ID || process.env.RUYI_MCP_CONSUMER_TOKEN) return PrivacyCore.configHooks.startConsumerMcp();
+  return InternalMcpHooks.startRelay();
 }
 
 async function installIntegration() {
@@ -2657,6 +2557,7 @@ async function installIntegration() {
   const mcpPath = await generateMcpConfig();
   const installer = path.join(externalRoot(), 'resources', 'scripts', 'install-workbench.ps1');
   console.log(`${APP_NAME} integration`);
+  console.log('The ruyi entry is the internal active-CLI bridge. Independent apps: create a dedicated connection in Settings > MCP. / ruyi 条目仅用于工作台启动的 CLI；独立应用请在设置的 MCP 页面生成专用连接。');
   console.log(`Data root: ${paths.data}`);
   console.log(`MCP config: ${mcpPath}`);
   console.log(`Claude CLI: ${config.claudePath || '(not configured)'}`);

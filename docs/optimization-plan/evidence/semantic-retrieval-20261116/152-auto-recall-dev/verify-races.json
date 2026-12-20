@@ -1,0 +1,74 @@
+{
+ "kind": "152-auto-recall-verify-races",
+ "createdAt": "2026-12-01T04:02:35.506Z",
+ "per-field": {
+  "control": {
+   "status": "reranked",
+   "entries": "semantic",
+   "semanticOnly": 1,
+   "checks": 23,
+   "statted": 8
+  },
+  "s1": {
+   "recovered": "stale",
+   "status": "stale",
+   "entries": ""
+  },
+  "s2": {
+   "recovered": "stale",
+   "entries": ""
+  },
+  "s3": {
+   "recovered": "stale",
+   "entries": ""
+  },
+  "s4": {
+   "mode": "stale",
+   "entries": ""
+  },
+  "s5": {
+   "observedOtherRead": true,
+   "recovered": "stale",
+   "entries": ""
+  },
+  "s6": {
+   "keyError": "work_data_chunk.authenticate_failed",
+   "disclosed": null
+  }
+ },
+ "batch": {
+  "control": {
+   "status": "reranked",
+   "entries": "semantic",
+   "semanticOnly": 1,
+   "checks": 11,
+   "statted": 7
+  },
+  "s1": {
+   "recovered": "stale",
+   "status": "stale",
+   "entries": ""
+  },
+  "s2": {
+   "recovered": "stale",
+   "entries": ""
+  },
+  "s3": {
+   "recovered": "stale",
+   "entries": ""
+  },
+  "s4": {
+   "mode": "stale",
+   "entries": ""
+  },
+  "s5": {
+   "observedOtherRead": true,
+   "recovered": "stale",
+   "entries": ""
+  },
+  "s6": {
+   "keyError": "work_data_chunk.authenticate_failed",
+   "disclosed": null
+  }
+ }
+}

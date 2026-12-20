@@ -233,7 +233,8 @@ function buildStewardDigestLine(thread) {
     const lead = [idText, titleBits.join(' / ')].filter(Boolean).join(' ');
     if (lead) segments.push(lead);
   }
-  if (stewardHasText(t.state)) segments.push(stewardStateLabel(t.state));
+  // 3.1 复审:收工了、验收还没齐的线程说「待验收」(与界面同一句;判据 stewardThreadAwaitingReview,调用方算好递进来)。
+  if (stewardHasText(t.state)) segments.push(t.state === 'done' && t.awaitingReview === true ? '待验收' : stewardStateLabel(t.state));
   // 121-K3(§4.5「管家对你正坐着的线程」):用户此刻就坐在这条线程前面(在场快照说 lens=classic 且
   // sessionId 命中)。总览行上直说一句,管家读提示词那一眼就知道这条不该动手 —— 工具门(13k 的
   // seated_by_user)是硬拦,这一句是软告知:光有硬拦,模型会反复去试然后反复被拒。
@@ -323,6 +324,88 @@ const STEWARD_EXEMPT_CONTENT_GROUPS = Object.freeze([
     /\bshutil\.rmtree\b/i, /\brimraf\b/i, /\.(?:rm|rmSync|rmdir|rmdirSync)\s*\([^\n]{0,300}?recursive/i,
     /\[\s*(?:system\.)?io\.directory\s*\]\s*::\s*delete\b/i,
   ]) }),
+  // 3.1 走查(P0,智能自动删文件不问):上面那组只认【递归 / 强制】删除,删单个文件的写法一条都不咬 —— 实测
+  // `powershell_run {command:"Remove-Item -LiteralPath notes.md"}` 在智能自动下直接执行(07 nativeToolGate 对 exec 档默认放行),
+  // 而向导与档位菜单写的是「删数据……仍会停下来问你」。这里补【单文件删除】,只加不改(上面那组逐字未动),单独成一个子组:
+  // 类别键与上面那组相同、紧挨着排 —— stewardExemptReason 的首中报类、stewardExemptHits 的同类合并与底线标记都与放在同一组里没有区别;
+  // 单独成组为两件事:① 散文 / 载荷字段的工具(编排类的任务描述、git_commit 的提交说明、ACC write_file 要写进文件的正文)不吃这一组;
+  // ② 这一组不止是正则 —— 带 shellHeads 的组另按【命令头】判(stewardSingleDeleteTest),而且按【真正要跑的那个工具】逐个判
+  //    (tool_invoke_* 代叫的目标、ACC batch_actions / macro_run 的每一步,见 stewardExemptCallTree)。
+  // 【命令头判据】(3.1 复核第二轮:修前 del / erase / rd / unlink 靠两条正则 —— 「操作数像路径(扩展名 1~5 位)」与「整段开头的裸文件名」——
+  //   `del data.parquet`、`del notes.md, todo.md`、`del notes.txt>nul`、`(del notes)`、`pwsh -Command del notes`、多行脚本第二行的 `del notes`、
+  //   shell_send 的 `del notes` 都漏;再补正则只会越堆越多。):
+  //   把命令文本按 shell 的最小语法切成简单命令(换行、; & && | || { } )、命令头位置的 ( 与 $( @( 开头处;成对的引号里不切),
+  //   切法按外壳的方言(3.1 复核第三轮,见 stewardShellLex 头注):PowerShell / bash 的成对引号可以跨行、here-string 与 heredoc 的正文、
+  //   `#` 注释都是数据,双引号里的 $( … ) 是命令;判不准的地方退回逐行(修前口径);cmd 一律逐行。
+  //   每段取第一个词(去掉引号、路径与 .exe、cmd 的 @ 前缀;跳过 do / then / else / call / sudo / env、`FOO=1`、`$r =`、cmd 的 `if exist x`),
+  //   词是删除动词(del erase rd rmdir unlink rm ri Remove-Item —— cmd、PowerShell 别名与 POSIX 的同一组)且后面跟着【操作数】(不是开关的词:
+  //   -x、--x 是开关,del 家族另把 /s /q /a:h /? 与单独的 / 当开关;`--` 之后都算;引号串都算)就是删除;管道末端的删除动词(`gci *.log | rm`)
+  //   没有操作数也算 —— 管道送来的就是要删的东西。外壳与转调递归进去判:cmd /c|/k(开关可以与命令粘在一起:`/c"del x"`、`/cdel x`、`/q/c`;
+  //   cmd 去掉首尾引号的那种读法也判)、powershell / pwsh 的 -Command | /Command(及前缀缩写)或位置参数、bash / sh -c
+  //   (外壳不必在命令头:`start /b cmd /c del x`、`psexec \\h cmd /c del x` 里它是参数;外壳名带引号也算)、forfiles /c、xargs、find -exec、
+  //   Start-Process / saps / start 要起的程序 + -ArgumentList(数组逗号当空格:`Start-Process powershell -ArgumentList "-c del notes"`)、
+  //   以 `/c ` 或外壳名开头的引号串(`runas /user:x "cmd /c del notes"`)、经管道或 heredoc 喂给外壳 / iex 的东西(`@'…'@ | powershell -`、
+  //   `echo del x | cmd`、`bash <<EOF`),以及 ForEach-Object 按方法名调 Delete(`gci | ForEach-Object Delete`、`% -MemberName Delete`)。
+  //   递归有深度上限,叠得比上限还深的只要出现独立的删除动词就按删除算;全程线性。
+  //   Python 的 `del x` 与命令 `del x` 在文本上分不开:script_run 声明了非 shell 语言(python / node …)时不按命令头判,只看下面的脚本 API;
+  //   其余(powershell_run、shell_send、Bash、ACC run_command、type_text、没写 language 的 script_run 默认就是 PowerShell)每一行都是命令。
+  //   动词不分大小写(cmd 与 PowerShell 都不分,`Del notes` 照删)。
+  //   【每条都要求删除动词与它的操作数(或管道来源)落在同一个字符串里】:107-S1 ③ stewardExemptAbsoluteDeleteTarget 按叶子找「删除写在哪个词上」,
+  //     一个只有动词的叶子(argv ['Remove-Item','C:\Users','-Recurse'] 里的 'Remove-Item')若自己就命中,会被当成「找到了删除、目标是相对的」,
+  //     绕开它的 fail-closed;命令头判据天然满足(只有动词、没有操作数的叶子不算),下面的正则也都要操作数。
+  // 【只读的段不扫】(同一轮复核:修前这组正则对整段文本扫,`grep -rn "os.remove(" .`、`Select-String -Pattern 'unlink('`、`git grep "\.delete()"`、
+  //   `Get-Help Remove-Item`、`git commit -am 'rm stale config'` 都停下来问):命令头是搜索 / 帮助(grep 家族、rg、findstr、Select-String / sls、
+  //   Get-Help / help / man、Get-Command / gcm、which)或 git grep|log|show|blame|commit 的段,下面的正则与命令头都不看 ——
+  //   除非这段里有 `$(`、反引号(命令替换照样会跑),或带了能跑外部命令的开关(rg --pre、ack / ag --pager、man -P、git -c)。
+  // 下面的正则(在「只读的段」抹掉之后的文本上扫):
+  //   · Remove-Item 后面同一行跟着参数,或在管道末端(`| Remove-Item`);Remove-ItemProperty / Remove-Variable / Remove-Module 不是它(`\b` 咬不到)。
+  //   · rm / ri(POSIX rm 与 PowerShell 别名)后面【同一行】跟任何操作数(先跳过开关)。不算命令词的:`--rm`(docker run)、`$rm`、`.rm`、`rm-x`、
+  //     乘号后面的(Python 的 `math.pi * ri * ri`);npm|pnpm|yarn|bun|cargo rm 是包依赖的增删(与不带 -g 的 npm install 同口径,归不到删数据);
+  //     docker|podman|nerdctl [container|image|network|compose] rm 与 docker-compose rm 删的是容器对象(volume rm 删的是卷里的数据,照样认);
+  //     git remote rm 删的是远端配置;`git rm --cached` 只把文件移出索引、盘上文件原样还在,不算 —— 只认【git 后面的 rm】,且 --cached 与它在同一段里、
+  //     排在 `#` 注释与单独的 ` -- ` 之前(`git rm x -- --cached` 里的 --cached 是路径,照删);不带 --cached 的 git rm 会删掉工作区文件,算;
+  //     提交说明开头的 rm(`-m "rm …"`、`-am 'rm …'`)不算;脚本里叫 rm / ri 的循环变量(`for ri in …`、`ri of`)不算;
+  //   · 脚本把删除命令交给 shell 跑的字符串:`subprocess.run('del notes', shell=True)`、`os.system("del x")`、`execSync('del x')`(非 shell 语言里只有这条能认 del);
+  //   · 管道末端的删除别名(`gci *.log | rm`、`| del -Force`;后面跟 `)` 或 `|` 的不算 —— 那是代码里正则的分支 `(del|erase)`)、`xargs rm`、
+  //     argv 形态(['rm','x']、spawn('rm', [...])、['git','rm','x']、['cmd','/c','del','x'];带 '--cached' 的除外(排在 '--' 之后的不算);
+  //     第一个元素才认,`addLine('del', …)` 不算);
+  //   · 脚本 API:python os.remove / os.unlink / os.removedirs / Path.unlink、`from os import remove` / `from shutil import rmtree` 之后的裸调用、
+  //     node fs.unlink / unlinkSync / rm / rmSync(不带 recursive 的单文件形态;`function rm(` / `def rm(` 这类【定义】不算)、go os.Remove / RemoveAll、
+  //     .NET [IO.File]::Delete、VB FileSystem::DeleteFile / DeleteDirectory、FileInfo / DirectoryInfo 的 .Delete() 与 `.ForEach('Delete')`;
+  //   · 其他「删盘上文件」的命令:git clean -f / --force(git 与 clean 之间的 -C / -c 取值可以是带空格的引号串:`git -C "My Projects\repo" clean -fdx`)、
+  //     robocopy /MIR | /PURGE、rsync --delete | --remove-source-files、Clear-RecycleBin
+  //     (清回收站没有相对工作夹的目标,管家代批的绝对目标闸把它与绝对路径同判,见 stewardExemptAbsoluteDeleteTarget)。
+  // 误伤纪律:Remove-Variable、Remove-ItemProperty(注册表那条归改系统,类别不变)、npm rm、docker rm / run --rm / compose rm、git rm --cached、
+  //   git remote rm、git clean -n、Python 的 del 语句、JS 的 map.delete(k) / delete obj.x、list.remove(x)、编排类任务描述与提交说明里提到的
+  //   os.remove() / rm()、搜索 / 帮助命令里的删除词、ACC write_file 写进文件的脚本正文一条都不咬(unit/auto-exec-egress-gate.test.js 的正反两张表钉着);
+  //   3.1 复核第三轮:多行引号串(多行提交说明)、here-string / heredoc 的正文行(喂给 python 的 `del cfg['debug']`、CLI 写提交说明的
+  //   `git commit -m "$(cat <<'EOF' … EOF)"`)、注释行、写进文件的 here-string / heredoc 正文(`@'…'@ | Set-Content f`、`cat > f <<'EOF'`)也不咬。
+  //   接受的代价(诚实):echo / Write-Host 字符串里的 `rm x`(`echo "rm x" | bash` 真会删,echo 不能算只读;多行串、没写进文件的
+  //   here-string 正文同理 —— 上面这些正则看字符串内容,只有命令头判据把正文当数据)、Python 算式里的 `x = ri * 2`、
+  //   零参数的 `.delete()`(Django 查询集)、Remove-Item … -WhatIf;判不准退回逐行规则的那截(弯引号、没配对的引号)与三种方言都判的工具
+  //   (ACC run_command 是 cmd.exe,它本来就逐行)里,多行串的正文行照修前口径当命令 —— 各多问一次。
+  //   已知没覆盖(诚实,与 EGRESS 头注同一类):删除命令先存进变量 / 文件再跑(`$c = 'del x'; cmd /c $c`、先写 .ps1 / .bat 再运行)、
+  //   经别的程序的脚本 API 间接删(python / node 的常见删除 API 正则照认,但任意解释器、任意库认不全);由执行闸、审计与线程档位兜底。
+  //   向导因此写「按命令文字认常见写法」,不写「一律」(SECURITY.md「自动档的拦截是规则判据」同一条)。
+  // 回溯纪律:「跳过开关」一律写成 `--?` 加一个非 `-` 的字符(`--?[\w:$][\w:$-]*`)—— 写成 `-{1,2}[\w-]+` 时每个 `--x` 有两种切法,
+  //   一长串开关后面没有操作数就是指数回溯(实测 24 个开关 3 秒多),而这些正则扫的是模型给的任意文本(同一个测试文件钉着耗时)。
+  //   git clean 那条同理:-c 的取值不能以 `-` 开头 —— 否则 `git -c -c -c …` 里每个 -c 既可当开关、又可当上一个 -c 的取值,切法按斐波那契数增长
+  //   (实测 40 个 -c 要 3 秒多);引号串整个吃掉、引号外的字符不含引号与空白,切法仍唯一。「git rm --cached」的回看最多跨 6 个词,
+  //   往后看到 `#` / ` -- ` / 换行 / ; & | 为止。命令头判据是手写的线性扫描,不经正则引擎。
+  Object.freeze({ category: 'delete_data', floor: false, proseSkip: true, shellHeads: true, patterns: Object.freeze([
+    /\bremove-item\b[ \t]+[^\s|;&]/i, /\|\s*remove-item\b/i,
+    /(?<![\w.$-]|\*[ \t]*|\bremote[ \t]+|(?:npm|pnpm|yarn|bun|cargo)(?:\.exe|\.cmd)?["']?[ \t]+|(?:docker|podman|nerdctl)(?:\.exe)?["']?[ \t]+(?:(?:container|image|network|compose)[ \t]+)?|docker-compose(?:\.exe)?["']?[ \t]+|(?:-[a-z]*m|--message)[=\s]*["'])(?:rm|ri)(?:\.exe)?(?!(?<=\bgit(?:\.exe)?["']?(?:[ \t]+[^\s;&|#]+){0,6}[ \t]+rm)(?:(?![ \t]--(?:[ \t]|$))[^\n;&|#])*[ \t]--cached\b)[ \t]+(?!(?:in|of|is|and|or|not)(?:[ \t]|$))(?:--?[\w:$][\w:$-]*[ \t]+)*(?:--[ \t]+\S|["'](?=[^\s"'])|[\w.\\~*$[{\u0080-\uFFFF]|[/%@](?=\S))/i,
+    /\b(?:os\.(?:system|popen)|subprocess\.(?:run|call|check_call|check_output|Popen|getoutput|getstatusoutput)|execSync|child_process\.exec)\s*\(\s*[rbuf]?["'`][ \t]*(?:cmd(?:\.exe)?[ \t]+\/[ck][ \t]+)?(?:del|erase|rd|unlink)(?:\.exe)?[ \t]+[^\s"'`]/i,
+    /\|\s*(?:rm|ri|del|erase|rd)(?:\.exe)?(?=[ \t]*(?:$|[;&}\r\n]|-{1,2}[a-z]))/i,
+    /\bxargs\b[^\n;&|]{0,120}?\s(?:rm|unlink|del)\b(?!-)/i, /[(\[,]\s*['"](?:rm|unlink)(?:\.exe)?['"]\s*,\s*(?:\[\s*)?(?:['"`]|[\w$])(?!(?:(?!['"]--['"])[^\n\]])*?--cached\b)/i,
+    /['"]\/[ck]['"]\s*,\s*['"](?:del|erase)\b/i,
+    /(?<![\w$]|\b(?:function|def|func|fn)\s+)(?:unlink|unlinkSync|rm|rmSync)\s*\(/i, /\bos\.remove(?:all|dirs)?\s*\(/i,
+    /\bfrom\s+(?:os|shutil)\s+import\b[^\n]*\b(?:remove|unlink|removedirs|rmtree)\b/i,
+    /\[\s*(?:system\.)?io\.file\s*\]\s*::\s*delete\b/i, /::\s*delete(?:file|directory)\s*\(/i, /\.delete\s*\(\s*(?:\$?(?:true|false))?\s*\)/i,
+    /\bgit(?:\.exe)?["']?(?:\s+-[cC]\s+(?:[^\s"'-]|"[^"\n]*"|'[^'\n]*')(?:[^\s"']|"[^"\n]*"|'[^'\n]*')*|\s+--?\w[\w-]*(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?)*\s+clean\b(?=[^\n;&|]*\s(?:-[a-z]*f|--force\b))/i,
+    /\brobocopy(?:\.exe)?\b[^\n]{0,300}?\s\/(?:mir|purge)\b/i, /\brsync\b[^\n]{0,300}?\s--(?:delete|remove-source-files)\b/i, /\bclear-recyclebin\b/i,
+    /\.foreach\s*\(\s*['"]delete['"]\s*[,)]/i,
+  ]) }),
   Object.freeze({ category: 'delete_data', floor: true, patterns: Object.freeze([
     /\bformat\s+[a-z]:/i, /\bdiskpart\b/i, /\bmkfs\b/i,
   ]) }),
@@ -364,7 +447,11 @@ const STEWARD_EXEMPT_CONTENT_GROUPS = Object.freeze([
     /\bgit\s+push\b/i,
     // 安全走查 S2:`git.exe push`、`git -c k=v push`、`git -C dir push`、`git --no-pager push`(开关夹在 git 与 push 之间,上面的 `git\s+push` 认不出),
     // argv 数组形态(['git','push']);包管理器 / 镜像仓库的发布同属「把东西推出去」:npm|pnpm|yarn publish、twine upload、cargo publish、docker push、nuget push、gem push、vsce publish。
-    /\bgit(?:\.exe)?["']?(?:\s+(?:-[cC]\s+(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+|--[\w-]+(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?|-[a-zA-Z]\b))*\s+push\b/i,
+    // 3.1 复核 #4(回溯,只此一条破「逐字未动」):修前这条里 `-c` 的取值可以是任何词 —— 包括另一个开关,而 `-c` 自己又能单独当开关
+    // (`-[a-zA-Z]\b`),于是 `git -c -c -c … x`(不以 push 结尾)每个 -c 都有两种切法,判不中之前要试遍斐波那契数那么多种(实测 40 个 -c 近 5 秒,
+    // 全在服务主线程上)。现在 -c 的取值【不能恰好是一个完整的开关词】(`(?!开关(?:\s|$))`):被拒的切法总能改切成「-c 单独当开关 + 那个开关」,
+    // 吃掉的是同一段文字,所以认的语言一字不差(unit/auto-exec-egress-gate.test.js 用修前那条做对照逐串比对),只是切法唯一了。
+    /\bgit(?:\.exe)?["']?(?:\s+(?:-[cC]\s+(?!(?:--[\w-]+(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?|-[a-zA-Z]\b)(?:\s|$))(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+|--[\w-]+(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?|-[a-zA-Z]\b))*\s+push\b/i,
     /\bgit['"]?\s*,\s*['"]push\b/i,
     /\b(?:npm|pnpm|yarn)(?:\.cmd)?\s+(?:[\w:@./-]+\s+)*?publish\b/i,
     /\b(?:twine\s+upload|cargo\s+publish|docker\s+push|(?:dotnet\s+)?nuget\s+push|gem\s+push|vsce\s+publish)\b/i,
@@ -492,6 +579,16 @@ const STEWARD_AUTO_ASK_DATAROOT_PATTERNS = Object.freeze([
 // 这两张表只扫【命令类】工具的入参。编排类工具(orchestrate_agents / spawn_agent)的入参是给子代理的任务描述文字 —— 「重构一下 fetch( ) 封装」「用 curl 测接口」
 // 在那里是散文,不是命令;子代理自己的每一步工具调用在它自己的回合里照样过闸。
 const STEWARD_AUTO_ASK_PROSE_TOOLS = Object.freeze(['orchestrate_agents', 'spawn_agent']);
+// 3.1 发布前复核:media_generate 不带 taskId = 一次新的付费生成提交。钱花出去收不回,图片 / 语音 / 音效连任务号都没有。
+// 智能自动档对它恒停下来问(07 nativeToolGate),管家在【任何档位】都不替用户批(13l steward_decide,排在永久豁免与
+// 代批十道闸之前 —— 代批闸放得行的类别也不能把它带过去)。判据只住这里,两边同读。带非空 taskId = 续取已提交的任务,
+// 不产生新计费,口径不变。工具名按裸名认(MCP 前缀形态同样算,宁可多问)。返回 '' / 'paid_generation'。
+function stewardPaidSubmissionReason(toolName, input) {
+  const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
+  if (bare !== 'media_generate') return '';
+  const taskId = input && typeof input === 'object' && !Array.isArray(input) ? input.taskId : undefined;
+  return typeof taskId === 'string' && taskId !== '' ? '' : 'paid_generation';
+}
 // 返回 '' / 'egress' / 'dataroot'(同时命中报 dataroot —— 读密钥更要紧)。toolName 可缺省(= 扫)。
 function stewardAutoAskSensitiveKind(toolName, input) {
   if (input == null) return '';
@@ -527,6 +624,7 @@ function stewardAutoAskScanIncomplete(toolName, input) {
 // 智能自动停下来问的原因(给子代理的拒绝文案 / 日志用):命中哪一类就说哪一类;没有命中返回 ''。
 function stewardAutoAskReason(toolName, input) {
   if (input == null && !toolName) return '';
+  if (stewardPaidSubmissionReason(toolName, input)) return '新的付费生成提交,会向服务商计费';
   const hit = stewardExemptReason(toolName, input);
   if (hit) return hit.category && STEWARD_EXEMPT_CATEGORY_LABELS[hit.category] ? STEWARD_EXEMPT_CATEGORY_LABELS[hit.category] : '高风险工具';
   if (stewardAutoAskIndirect(input)) return '命令是拼接 / 编码 / 求值出来的,看不出真正要跑什么';
@@ -552,17 +650,28 @@ function stewardAutoAskReason(toolName, input) {
 // 一个叶子都没能复现删数据命中(命中是跨叶子拼出来的 argv 形态,如 ['Remove-Item','C:\Users','-Recurse'])
 // → 判不出目标在哪个词上,按最坏情况算(fail-closed)。
 const STEWARD_EXEMPT_ABSOLUTE_TARGET = /(?:[a-z]:[\\/]|\\\\[a-z0-9._$-]|(?:^|[\s"'(=;|])\/(?:[a-z0-9._-]{2,}|[a-z0-9._-]*\/)|(?:^|[\s"'(=;|])~(?:[\\/]|$)|\$env:|\$home\b|%[a-z_][a-z0-9_]*%)/i;
-function stewardExemptAbsoluteDeleteTarget(scanParts) {
-  const parts = (Array.isArray(scanParts) ? scanParts : []).filter(part => typeof part === 'string' && part !== '');
-  const deletes = part => STEWARD_EXEMPT_CONTENT_GROUPS
-    .some(group => group.category === 'delete_data' && group.patterns.some(pattern => pattern.test(part)));
+// 3.1 复核第二轮:入参是【真正要跑的那几个调用】(stewardExemptCallTree 的 leaves:直调就是它自己;tool_invoke_* 是代叫的目标;
+// ACC batch_actions / macro_run 是每一步),逐个调用摊平出叶子、按那个调用自己的口径(单文件删除那组对散文 / 载荷工具不适用、
+// 声明了非 shell 语言的脚本不按命令头判)判「删除写在哪个叶子上」。直调时叶子与修前那份摊平逐个相同(只看摊平窗口之内的,
+// 与单文件删除那组同一个预算,见 stewardSingleDeleteLeafTexts;窗口之外的没人看过,scannedFully:false 已让管家不代批)。
+function stewardExemptAbsoluteDeleteTarget(leafCalls) {
   let located = false;
-  for (const part of parts) {
-    if (!deletes(part)) continue;
-    located = true;
-    if (STEWARD_EXEMPT_ABSOLUTE_TARGET.test(part)) return true;
-  }
-  return !located;
+  const absolute = stewardSingleDeleteLeafTexts(leafCalls, (call, cmdText, leafParts) => {
+    const single = stewardSingleDeleteApplies(call && call.name);
+    const nonShellCode = stewardExemptNonShellCode(call && call.input);
+    const dialects = stewardShellToolDialects(call && call.name);
+    const deletes = part => STEWARD_EXEMPT_CONTENT_GROUPS.some(group => group.category === 'delete_data'
+      && (group.shellHeads ? single && stewardSingleDeleteTest(part, group.patterns, nonShellCode, null, dialects) : group.patterns.some(pattern => pattern.test(part))));
+    for (const part of leafParts) {
+      if (typeof part !== 'string' || part === '' || !deletes(part)) continue;
+      located = true;
+      if (STEWARD_EXEMPT_ABSOLUTE_TARGET.test(part)) return true;
+      // 3.1 走查:Clear-RecycleBin(删数据组新补的一条)删的是整台机器的回收站,没有「相对工作夹」的目标可言 —— 与绝对目标同判,不代批。
+      if (/\bclear-recyclebin\b/i.test(part)) return true;
+    }
+    return false;
+  }, false);
+  return absolute || !located;
 }
 const STEWARD_EXEMPT_INPUT_CHARS = 4000;   // 命令文本扫描的硬顶(超长 input 不该让判据变慢)
 const STEWARD_EXEMPT_INPUT_DEPTH = 4;
@@ -619,24 +728,898 @@ function stewardExemptStructuredWrite(input) {
   if (!method) return false;
   return !STEWARD_EXEMPT_READ_METHODS.includes(method);
 }
+// 3.1 走查复核 #2(与 A3 那道结构化对外写同一个模具):删除也不一定长成命令行。内置桌面 MCP 的
+// `ai-computer-control__delete_file {path:'D:\\Photos', confirm:true}` 是 exec 档,入参只有一个路径,一条命令正则都不命中 ——
+// 智能自动下直接放行,ACC 那边 os.remove / shutil.rmtree 直接删(不进回收站),工作夹外的目标与整个文件夹又都不进检查点:不问、也撤不回。
+// 所以第四道:桥接工具的【裸名】(去掉 `<serverId>__` / `mcp__<server>__` 前缀)是删文件 / 文件夹的动词 + 对象,就归「删数据」。
+// 只认动词在前的桥接命名法(delete_file / remove_directory / rm_files …);原生的 file_delete 是 edit 档、走检查点,
+// 本来就不经这里(edit 档的待决不交入参,见 stewardExemptScanInput),名字也不命中 —— 它超过检查点上限、删了撤不回的那一类,
+// 在智能自动 / 改文件不问下由执行点直接拒删(12 fileDeleteUnaskedMode,复核 #1)。
+// 代批:这类工具的目标由另一个进程按它自己的口径解析(ACC 只收绝对路径,相对路径在分发点就被拒),「目标在工作夹里」这个代批前提
+// 永远证不出 —— stewardExemptHits 对它恒报 absoluteDeleteTarget,管家一律不代批,只能用户亲自按。
+// 经代叫 / 批量派发到达的同一个工具同判(见下面 stewardExemptCallTree)。
+const STEWARD_EXEMPT_DELETE_TOOL_NAME = /^(?:delete|remove|rm|unlink|erase|trash)_(?:files?|dirs?|director(?:y|ies)|folders?|paths?)$/i;
+function stewardExemptStructuredDelete(toolName) {
+  return STEWARD_EXEMPT_DELETE_TOOL_NAME.test(stewardExemptBareName(toolName));
+}
+function stewardExemptBareName(toolName) {
+  return String(toolName == null ? '' : toolName).replace(/^.*__/, '');
+}
+function stewardExemptToolNameHit(toolName) {
+  const exact = String(toolName == null ? '' : toolName);
+  return exact !== '' && STEWARD_EXEMPT_TOOL_PATTERNS.test(exact) && !STEWARD_EXEMPT_NAME_CARVEOUTS.includes(exact);
+}
+// ── 3.1 复核第二轮(重大):按【真正要跑的那个工具】判,不按代理 / 派发器自己的名字判 ──────────────────────────────
+// 修前判据只看外层工具名:`tool_invoke_exec {name:'ai-computer-control__delete_file', arguments:{path:'D:\\Photos'}}`(自适应装载下桥接工具的
+// 默认调法)与 `ai-computer-control__batch_actions {actions:[{tool:'delete_file', args:{path:'D:\\Photos'}}]}` 在智能自动下直接放行 ——
+// 外层名字既不是删文件工具、入参摊平后也只剩 'delete_file D:\Photos' 这串字,一条命令正则都不命中;ACC 那边 shutil.rmtree 照删,不问、也撤不回。
+// 同一个根因让名字判据也被代叫绕开(tool_invoke_exec {name:'gmail__send_email'})、结构化对外写也是(tool_invoke_exec {name:'http_request',
+// arguments:{method:'POST'}})。修法:把一次调用展开成「外层 + 真正要跑的调用」:
+//   · tool_invoke_read/edit/exec(含 mcp__ruyi__ 前缀):目标是 input.name、参数是 input.arguments(JSON 串照解析);写歪的两种壳
+//     (self_wrap:name 是代理名、arguments 里又包一层 {name, arguments};nested_name:没写 name、arguments 里包一层)与 02f
+//     toolInvokeEnvelopeRepair 同形还原,最多 3 跳(06i 零外部引用,不调 02f,只照抄它认的形状);
+//   · ACC 的 batch_actions(actions)/ macro_run(steps):每一步 {tool|name, args|arguments} 都是一次调用(名字补上外层的服务器前缀;
+//     args 与 arguments 合起来看 —— batch.py 用 `args or arguments`,空的 args 会落到 arguments)。ACC 自己不让这两个嵌套(_NON_BATCHABLE),
+//     步骤里不再往下展开;超过 200 步 ACC 整批拒、一步不跑,只看前 200 步。
+// 名字判据(工具名清单、结构化对外写、结构化删除)对展开后的【每一个】调用都判;单文件删除那组(shellHeads)只对【叶子】—— 真正执行的那些调用 ——
+// 逐个按它自己的名字与语言判;其余各组照旧扫外层摊平的整段文本(展开后的参数都在里面,口径不变)。目标读不出来的代理照旧当叶子扫它自己。
+// 3.1 复核第三轮(重大):步骤清单也可能是【JSON 串】。FastMCP 的 pre_parse_json 对类型不是 str 的顶层参数先 json.loads 再校验
+// (Claude Desktop 一类客户端惯于把嵌套数组串成字符串,SDK 专门兼容),ACC 的 batch_actions(actions: list[dict]) 收到
+// `actions:'[{"tool":"delete_file",…}]'` 照样逐步执行 —— 修前判据只看见一个不透明的字符串叶子,智能自动直接放行。
+// 修法:判据看的是【服务器真正收到的形状】—— 桥接调用(名字带 `<server>__` 前缀)的顶层字符串参数能解析成对象 / 数组的,按解析后的值判
+// (06i 拿不到参数 schema,按「都可能被解析」从严;act_and_verify 的 action 等同理);派发器的 actions / steps 是字符串时同样先解析。
+const STEWARD_EXEMPT_PROXY_HOPS = 3;
+const STEWARD_EXEMPT_DISPATCH_TOOLS = Object.freeze({ batch_actions: 'actions', macro_run: 'steps' });
+const STEWARD_EXEMPT_DISPATCH_STEPS = 200;
+function stewardExemptObjectArg(argValue) {
+  let parsed = argValue;
+  if (typeof parsed === 'string') { try { parsed = JSON.parse(parsed); } catch { return null; } }
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+}
+// 桥接调用的入参按 FastMCP pre_parse_json 的样子先解析一遍(只解析顶层、只认解析出对象 / 数组的;原 input 不动)。
+// 超长的串不解析:摊平窗口(STEWARD_EXEMPT_INPUT_CHARS)之外本来就没扫全 —— 智能自动照样停问、管家不代批,解析只会白花时间。
+const STEWARD_EXEMPT_PARSE_CHARS = 1000000;
+function stewardExemptJsonArg(value) {
+  if (typeof value !== 'string' || value.length > STEWARD_EXEMPT_PARSE_CHARS) return value;
+  const trimmed = value.trim();
+  if (trimmed[0] !== '[' && trimmed[0] !== '{') return value;
+  try { const parsed = JSON.parse(trimmed); return parsed && typeof parsed === 'object' ? parsed : value; } catch { return value; }
+}
+function stewardExemptBridgedArgs(toolName, input) {
+  if (!String(toolName == null ? '' : toolName).includes('__') || !input || typeof input !== 'object' || Array.isArray(input)) return input;
+  let parsedInput = null;
+  for (const [key, value] of Object.entries(input)) {
+    if (key === '__proto__') continue;
+    const parsed = stewardExemptJsonArg(value);
+    if (parsed === value) continue;
+    if (!parsedInput) parsedInput = { ...input };
+    parsedInput[key] = parsed;
+  }
+  return parsedInput || input;
+}
+// 返回 null(不是代理 / 派发器)或展开出的调用数组 [{name, input, dispatched?}](可能为空:目标读不出来)。
+function stewardExemptInnerCalls(toolName, input, dispatched) {
+  if (dispatched || !input || typeof input !== 'object' || Array.isArray(input)) return null;
+  const exact = String(toolName == null ? '' : toolName);
+  const bare = stewardExemptBareName(exact);
+  if (bare.startsWith('tool_invoke_')) {
+    let envelope = input;
+    for (let hop = 0; hop < STEWARD_EXEMPT_PROXY_HOPS; hop++) {
+      const target = typeof envelope.name === 'string' ? envelope.name.trim() : '';
+      const inner = stewardExemptObjectArg(envelope.arguments);
+      if (inner && typeof inner.name === 'string' && inner.name.trim() && (!target || stewardExemptBareName(target).startsWith('tool_invoke_'))) {
+        envelope = inner;
+        continue;
+      }
+      return target ? [{ name: target, input: inner || {} }] : [];
+    }
+    return [];
+  }
+  if (Object.prototype.hasOwnProperty.call(STEWARD_EXEMPT_DISPATCH_TOOLS, bare)) {
+    const steps = stewardExemptJsonArg(input[STEWARD_EXEMPT_DISPATCH_TOOLS[bare]]);
+    if (!Array.isArray(steps)) return [];
+    const serverPrefix = exact.slice(0, exact.length - bare.length);
+    return steps.slice(0, STEWARD_EXEMPT_DISPATCH_STEPS)
+      .filter(step => step && typeof step === 'object' && !Array.isArray(step))
+      .map(step => ({
+        name: serverPrefix + String(step.tool || step.name || ''),
+        input: { ...(stewardExemptObjectArg(step.arguments) || {}), ...(stewardExemptObjectArg(step.args) || {}) },
+        dispatched: true,
+      }));
+  }
+  return null;
+}
+// calls:外层在前、深度优先的全部调用;leaves:真正执行的那些(不是代理 / 派发器的,或展开不出目标的代理本身)。
+function stewardExemptCallTree(toolName, input) {
+  const calls = [];
+  const leaves = [];
+  const visit = (callName, callInput, depth, dispatched) => {
+    const entry = { name: callName, input: stewardExemptBridgedArgs(callName, callInput) };
+    calls.push(entry);
+    const inner = depth < STEWARD_EXEMPT_PROXY_HOPS ? stewardExemptInnerCalls(callName, entry.input, dispatched) : null;
+    if (!inner || !inner.length) { leaves.push(entry); return; }
+    for (const next of inner) visit(next.name, next.input, depth + 1, dispatched || next.dispatched === true);
+  };
+  visit(String(toolName == null ? '' : toolName), input, 0, false);
+  return { calls, leaves };
+}
+// 3.1 走查复核 #5 / 复核第二轮:单文件删除那组【不适用】的调用 —— 入参是散文或要写进文件的载荷,不是要执行的命令:
+//   · 编排类(orchestrate_agents / spawn_agent,与 STEWARD_AUTO_ASK_PROSE_TOOLS 同一份名单)的任务描述、git_commit 的提交说明 ——
+//     「修一下 os.remove() 在 Windows 路径上报错」「chore: rm stale fixtures」在那里都是散文;子代理的每一步工具调用在它自己的回合里照样过闸,
+//     git_commit 不删盘上的文件(execFile 无 shell);
+//   · 写文件的工具(ACC write_file / edit_file / write_document …、原生 file_write / file_edit 经 tool_invoke_exec 代叫时、memory_save):
+//     正文是写进文件的字,`write_file {content:'rm -f notes.md'}` 写的是一个脚本、不是执行它(先写脚本再运行是已知没覆盖的那一类,见 EGRESS 头注)。
+// 其余各组(递归删除、推送、改系统……)对这些工具照扫,口径不动。
+const STEWARD_EXEMPT_PAYLOAD_TOOLS = Object.freeze([
+  'git_commit', 'file_write', 'file_edit', 'write_file', 'edit_file', 'write_document', 'write_docx', 'write_excel', 'write_pdf', 'write_pptx', 'memory_save',
+]);
+function stewardSingleDeleteApplies(toolName) {
+  const bare = stewardExemptBareName(toolName);
+  return !STEWARD_AUTO_ASK_PROSE_TOOLS.includes(bare) && !STEWARD_EXEMPT_PAYLOAD_TOOLS.includes(bare);
+}
+// 同一组也不看调用入参里顶层的说明字段(CLI 的 Bash 有 description、ACC 的弹窗 / 通知有 title / message):那是给人看的话,
+// 「Erase the board?」「Unlink your account」不是命令。只摘顶层这几个键;命令藏在别的键下照扫。
+const STEWARD_EXEMPT_PROSE_KEY = /^(?:description|title|message|summary|reason|explanation|comment|note|notes|label|caption|subject)$/i;
+function stewardExemptCommandInput(callInput) {
+  if (!callInput || typeof callInput !== 'object' || Array.isArray(callInput)) return callInput;
+  return Object.fromEntries(Object.entries(callInput).filter(([key]) => !STEWARD_EXEMPT_PROSE_KEY.test(key)));
+}
+// 声明了非 shell 语言的脚本(script_run 的 language:python / node / javascript;没写就是 PowerShell):那里的 `del x` 是语言自己的语句,
+// 不按命令头判(只看脚本 API 与「把命令串交给 shell」的那几条正则)。
+const STEWARD_EXEMPT_CODE_LANGUAGE = /^(?:python[23]?|py|node(?:js)?|javascript|js|typescript|ts|deno|ruby|rb|perl|php|lua|go|golang|rust|java|kotlin|csharp|c#|r|julia|swift)$/i;
+function stewardExemptNonShellCode(callInput) {
+  return !!(callInput && typeof callInput === 'object' && !Array.isArray(callInput) && typeof callInput.language === 'string'
+    && STEWARD_EXEMPT_CODE_LANGUAGE.test(callInput.language.trim()));
+}
+// ── 3.1 复核第二轮 / 第三轮:命令头判据(单文件删除那组的 shellHeads,口径见那组头注)。全是手写的线性扫描,零正则回溯 ──────────────
+const STEWARD_SHELL_MAX_DEPTH = 4;
+// 叠得比上限还深时的兜底:文本里出现了一个独立的删除动词就算(宁可误判成要人按)。
+const STEWARD_SHELL_DEEP_DELETE = /(?:^|[\s"'(;&|{@])(?:del|erase|rd|rmdir|unlink|rm|ri|remove-item)(?:\.exe)?(?=[\s"')]|$)/i;
+const STEWARD_SHELL_DELETE_VERBS = Object.freeze(['del', 'erase', 'rd', 'rmdir', 'unlink', 'rm', 'ri', 'remove-item']);
+// 这几个动词的 `/x` 也是开关(cmd 语法);单独的 `/` 同样不算操作数(`rd /`、`del /?` 不删东西)。
+const STEWARD_SHELL_SLASH_SWITCH_VERBS = Object.freeze(['del', 'erase', 'rd', 'rmdir']);
+// 命令头前面可以垫的词:shell 关键字、cmd 的 call、提权 / 计时 / 后台包装。它们后面紧跟的 -x 开关一并跳过。
+const STEWARD_SHELL_PREFIX_WORDS = Object.freeze(['do', 'then', 'else', 'time', 'nohup', 'exec', 'command', 'builtin', 'call', 'sudo', 'doas', 'nice', '!']);
+// 只读的命令头(值 = 让它能跑外部命令的开关;带了就不算只读)。git 另判(见 stewardShellInertSegment)。
+const STEWARD_SHELL_INERT_HEADS = Object.freeze({
+  grep: null, egrep: null, fgrep: null, zgrep: null, findstr: null, 'select-string': null, sls: null,
+  'get-help': null, help: null, info: null, 'get-command': null, gcm: null, which: null, whereis: null,
+  rg: /^--pre(?:-glob)?(?:=|$)/i, ag: /^--pager(?:=|$)/i, ack: /^--pager(?:=|$)/i, man: /^(?:-P|-H|--pager(?:=|$)|--html(?:=|$))/,
+});
+const STEWARD_SHELL_INERT_GIT = Object.freeze(['grep', 'log', 'show', 'blame', 'shortlog', 'commit']);
+// ── 3.1 复核第三轮:分方言的词法 ──────────────────────────────────────────────────────────────────────────────
+// 修前引号不跨行、每一行都是命令:多行的提交说明(`git commit -m "fix: x⏎⏎rm stale helpers"`)、喂给 python 的 here-string
+// (`@'⏎…⏎del cfg['debug']⏎'@ | python -`)、写文件的 heredoc,正文里以 rm / del 开头的行都被当成删除停下来问(HEAD 放行;无人值守的线程
+// 每条要么耗一次管家代批、要么等 30 分钟后被拒)。现在按外壳把哪段文字当命令跑来切:
+//   方言:'ps'(PowerShell)/ 'sh'(bash 一类)/ 'cmd'(cmd.exe)。工作台自己的 PowerShell 工具(powershell_run、script_run、shell_send、
+//     shell_start,以及 CLI 经 MCP 中继叫的同名工具)只按 'ps' 判,CLI 自带的 Bash 只按 'sh'、PowerShell 只按 'ps';其余(ACC run_command
+//     —— shell=True 就是 cmd.exe、type_text / 键盘、第三方 MCP 的命令参数……)三种方言都判,任一判出删除就算。
+//   'ps' / 'sh' 先按【精确】规则:成对的引号可以跨行(两种外壳都如此,正文是数据);ps 的 @'…'@ / @"…"@ here-string 与 sh 的 <<EOF heredoc
+//     的正文是数据;`#` 注释(ps 另有 <# … #>)里的引号不算引号;ps 的反引号、sh 的反斜杠转义下一个字符(也只有它们算续行);
+//     双引号里的 $( … )(sh 另有反引号)、@"…"@ 与没加引号定界符的 heredoc 正文里的 $( … ) 是要跑的命令 —— 记成 code 区间,递归判。
+//   精确规则判不准的地方 —— 没配对的引号、没收尾的 here-string / heredoc / 块注释、ps 的弯引号(PowerShell 把 ‘’“” 也当引号)、
+//     嵌套过深 —— 从那个字符起退回【逐行】规则(修前口径:引号不跨行、每一行都是命令):宁可多问,不可漏问。'cmd' 一律逐行,且 ' 不是引号。
+//   正文是数据,但送进外壳就是命令:here-string / heredoc / 引号串经管道喂给 cmd / powershell / pwsh / bash / sh / iex(`@'…'@ | powershell -`、
+//     `cat <<EOF | sh`、`echo del x | cmd`)、heredoc 直接喂给外壳(`bash <<EOF`)时,喂进去的东西按那个外壳的方言再判一遍。
+const STEWARD_SHELL_ALL_DIALECTS = Object.freeze(['ps', 'sh', 'cmd']);
+const STEWARD_SHELL_TOOL_DIALECTS = Object.freeze({
+  powershell_run: Object.freeze(['ps']), script_run: Object.freeze(['ps']), shell_send: Object.freeze(['ps']), shell_start: Object.freeze(['ps']),
+  PowerShell: Object.freeze(['ps']), Bash: Object.freeze(['sh']),
+});
+function stewardShellToolDialects(toolName) {
+  const exact = String(toolName == null ? '' : toolName);
+  const own = exact.startsWith('mcp__ruyi__') ? exact.slice('mcp__ruyi__'.length) : exact;
+  return Object.prototype.hasOwnProperty.call(STEWARD_SHELL_TOOL_DIALECTS, own) ? STEWARD_SHELL_TOOL_DIALECTS[own] : STEWARD_SHELL_ALL_DIALECTS;
+}
+const STEWARD_SHELL_NEST_LIMIT = 6;   // 双引号里 $( 套 $( 的层数上限(再深就当判不准)
+const STEWARD_SHELL_PS_SMART_QUOTE = /[\u2018-\u201e]/;   // ‘ ’ ‚ ‛ “ ” „:PowerShell 也当引号
+// 从标准输入读命令的外壳 → 它的方言(管道 / heredoc 喂进去的东西按这个方言判)。
+const STEWARD_SHELL_STDIN_DIALECT = Object.freeze({
+  cmd: 'cmd', powershell: 'ps', pwsh: 'ps', iex: 'ps', 'invoke-expression': 'ps', bash: 'sh', sh: 'sh', zsh: 'sh', dash: 'sh', ksh: 'sh',
+});
+function stewardShellNewSeg(start, piped, exact) {
+  return { start, end: start, piped, exact, toks: [], bodies: [], code: [] };
+}
+// 逐行规则(修前口径):同一行里与 src[at] 配对的引号的下标;不配对 / 跨行返回 -1。
+function stewardShellLineQuoteEnd(src, at, end) {
+  const quote = src[at];
+  for (let j = at + 1; j < end; j++) {
+    if (src[j] === quote) return j;
+    if (src[j] === '\n' || src[j] === '\r') return -1;
+  }
+  return -1;
+}
+// 精确规则:sh 反引号命令替换的收尾(反斜杠转义下一个字符);-1 = 没收尾。
+function stewardShellBacktickEnd(src, at, end) {
+  for (let j = at + 1; j < end; j++) {
+    if (src[j] === '\\') { j++; continue; }
+    if (src[j] === '`') return j;
+  }
+  return -1;
+}
+// 精确规则:单引号串的收尾下标;-1 = 判不准(没配对;串里出现弯引号)。ps 的 '' 是串里的一个 ';sh 的 $'…' 里反斜杠转义。
+function stewardShellSingleEnd(src, at, end, dialect) {
+  const ansi = dialect === 'sh' && src[at - 1] === '$';
+  for (let j = at + 1; j < end; j++) {
+    const c = src[j];
+    if (ansi && c === '\\') { j++; continue; }
+    if (c === "'") {
+      if (dialect === 'ps' && src[j + 1] === "'") { j++; continue; }
+      return j;
+    }
+    if (dialect === 'ps' && STEWARD_SHELL_PS_SMART_QUOTE.test(c)) return -1;
+  }
+  return -1;
+}
+// 精确规则:[from, to) 里一个会执行的命令替换 —— $( … ) 按配对的 ) 收尾(里面的引号、heredoc 照规则走),sh 的反引号按下一个反引号收尾。
+// 返回替换之后的下标(code 里记下内容区间);不是替换返回 from;判不准返回 -1。
+function stewardShellSubstitution(src, at, to, dialect, nest, code) {
+  if (src[at] === '$' && src[at + 1] === '(') {
+    if (nest >= STEWARD_SHELL_NEST_LIMIT) return -1;
+    const inner = stewardShellLex(src, dialect, at + 2, to, nest + 1, true);
+    if (!inner) return -1;
+    code.push([at + 2, inner.stop]);
+    return inner.stop + 1;
+  }
+  if (dialect === 'sh' && src[at] === '`') {
+    const close = stewardShellBacktickEnd(src, at, to);
+    if (close < 0) return -1;
+    code.push([at + 1, close]);
+    return close + 1;
+  }
+  return at;
+}
+// 精确规则:双引号串 → { close, code };null = 判不准。ps 的 "" 是串里的一个 ",ps 的反引号 / sh 的反斜杠转义下一个字符。
+function stewardShellDoubleEnd(src, at, end, dialect, nest) {
+  const code = [];
+  for (let j = at + 1; j < end; j++) {
+    const c = src[j];
+    if ((dialect === 'ps' && c === '`') || (dialect === 'sh' && c === '\\')) { j++; continue; }
+    if (c === '"') {
+      if (dialect === 'ps' && src[j + 1] === '"') { j++; continue; }
+      return { close: j, code };
+    }
+    if (dialect === 'ps' && STEWARD_SHELL_PS_SMART_QUOTE.test(c)) return null;
+    const after = stewardShellSubstitution(src, j, end, dialect, nest, code);
+    if (after < 0) return null;
+    if (after > j) j = after - 1;
+  }
+  return null;
+}
+// 精确规则:@"…"@ 与没加引号定界符的 heredoc 正文里会执行的命令替换推进 code;判不准返回 false。
+function stewardShellExpandCode(src, from, to, dialect, nest, code) {
+  for (let j = from; j < to; j++) {
+    const c = src[j];
+    if ((dialect === 'ps' && c === '`') || (dialect === 'sh' && c === '\\')) { j++; continue; }
+    const after = stewardShellSubstitution(src, j, to, dialect, nest, code);
+    if (after < 0) return false;
+    if (after > j) j = after - 1;
+  }
+  return true;
+}
+// ps 的 here-string:@' / @" 之后到行尾只能是空白,收尾是【行首】的 '@ / "@。
+// 返回 0(不是 here-string 的开头,@ 当普通字符)/ null(没收尾)/ { bodyStart, bodyEnd, next }。
+function stewardShellHereString(src, at, end) {
+  const quote = src[at + 1];
+  let j = at + 2;
+  while (j < end && (src[j] === ' ' || src[j] === '\t')) j++;
+  if (src[j] === '\r' && src[j + 1] === '\n') j++;
+  if (j >= end || src[j] !== '\n') return 0;
+  const close = src.indexOf('\n' + quote + '@', j);
+  if (close < 0 || close + 3 > end) return null;
+  const bodyStart = j + 1;
+  let bodyEnd = Math.max(bodyStart, close);
+  if (bodyEnd > bodyStart && src[bodyEnd - 1] === '\r') bodyEnd--;
+  return { bodyStart, bodyEnd, next: close + 3 };
+}
+// sh 的 heredoc 开头 `<<[-] 定界符`:返回 { delim, strip, expand, next };读不出定界符返回 null。定界符带了引号 / 反斜杠 → 正文不展开。
+function stewardShellHeredocOpen(src, at, end) {
+  let j = at + 2;
+  const strip = src[j] === '-';
+  if (strip) j++;
+  while (j < end && (src[j] === ' ' || src[j] === '\t')) j++;
+  let delim = '';
+  let quoted = false;
+  while (j < end && !/[\s;&|()<>]/.test(src[j])) {
+    const c = src[j];
+    if (c === "'" || c === '"') {
+      let close = j + 1;
+      while (close < end && src[close] !== c && src[close] !== '\n') close++;
+      if (close >= end || src[close] !== c) return null;
+      delim += src.slice(j + 1, close);
+      quoted = true;
+      j = close + 1;
+      continue;
+    }
+    if (c === '\\') { quoted = true; delim += src[j + 1] || ''; j += 2; continue; }
+    delim += c;
+    j++;
+  }
+  return delim ? { delim, strip, expand: !quoted, next: j } : null;
+}
+// heredoc 正文:从 bodyStart 起找只有定界符的那一行(<<- 先去掉行首的 tab)。返回 { bodyEnd, next }(next = 收尾那行行尾)或 null(没收尾)。
+function stewardShellHeredocBody(src, bodyStart, end, doc) {
+  let lineStart = bodyStart;
+  while (lineStart < end) {
+    let lineEnd = src.indexOf('\n', lineStart);
+    if (lineEnd < 0 || lineEnd > end) lineEnd = end;
+    let line = src.slice(lineStart, lineEnd);
+    if (line.endsWith('\r')) line = line.slice(0, -1);
+    if (doc.strip) line = line.replace(/^\t+/, '');
+    if (line === doc.delim) return { bodyEnd: lineStart, next: lineEnd };
+    lineStart = lineEnd + 1;
+  }
+  return null;
+}
+// `#` 从词首开始才是注释(sh 的 `${#x}`、`a#b` 不是;ps 的 `{#` 是)。
+function stewardShellCommentAt(src, at, from, dialect) {
+  if (at === from) return true;
+  const prev = src[at - 1];
+  return /[\s;&|()]/.test(prev) || (dialect === 'ps' && (prev === '{' || prev === '}'));
+}
+// 跳过一个重定向(> >> < 2> >&1 >nul > "a b.txt"),返回它之后的下标(碰到切分符就停,留给主循环)。
+function stewardShellSkipRedirect(src, at, end, dialect, exact, nest) {
+  let i = at + 1;
+  if (src[i] === '>' || (src[at] === '<' && src[i] === '<')) i++;
+  if (src[i] === '&') { i++; while (i < end && /[\d-]/.test(src[i])) i++; return i; }
+  while (i < end && (src[i] === ' ' || src[i] === '\t')) i++;
+  while (i < end && !/[\s;&|(){}<>]/.test(src[i])) {
+    const c = src[i];
+    if (exact && ((dialect === 'ps' && c === '`') || (dialect === 'sh' && c === '\\'))) { i += 2; continue; }
+    if (c === '"' || (c === "'" && dialect !== 'cmd')) {
+      let close = -1;
+      if (!exact) close = stewardShellLineQuoteEnd(src, i, end);
+      else if (c === "'") close = stewardShellSingleEnd(src, i, end, dialect);
+      else { const dq = stewardShellDoubleEnd(src, i, end, dialect, nest); close = dq ? dq.close : -1; }
+      if (close > i) { i = close + 1; continue; }
+      if (exact) return i;   // 判不准的引号交回主循环(它会退回逐行规则)
+    }
+    i++;
+  }
+  return i;
+}
+// 词法主体:把 [from, end) 切成简单命令(段)。段 = { start, end, piped, exact, toks, bodies, code }:
+//   toks   —— 段里的词 [{value, quoted, start, end, hereString?}](引号去掉、内容原样;转义字符原样保留;重定向与它的目标不算词;
+//             here-string 是一个带引号的词,值是正文);
+//   bodies —— 这一段的 heredoc 正文的原文区间(不在任何段的区间里);
+//   code   —— 引号 / here-string / heredoc 里会执行的命令替换的原文区间;
+//   exact  —— 这一段全程按精确规则切的(中途退回逐行规则的为 false)。
+// 另返回 comments:按精确规则认出的注释的原文区间(只给正则扫描抹掉用 —— 注释里的「rm 旧文件」不是命令)。
+// 切分点:换行、; & && | || { } )、命令头位置的 ( 与 $( @( 的开头;piped = 这一段在 | 后面。
+// untilParen:扫到配对的 ) 为止(给双引号里的 $( 找收尾),返回 { segs, stop: ) 的下标};判不准返回 null。顶层判不准时退回逐行规则,总有结果。
+function stewardShellLex(src, dialect, from = 0, end = src.length, nest = 0, untilParen = false) {
+  const segs = [];
+  let exact = dialect !== 'cmd';
+  let seg = stewardShellNewSeg(from, false, exact);
+  let tok = null;
+  let atHead = true;
+  let depth = 0;
+  const pending = [];   // 这一行上开了头、正文还没读的 heredoc
+  const comments = [];
+  const endTok = at => { if (tok) { tok.end = at; seg.toks.push(tok); tok = null; } };
+  const word = at => { if (!tok) tok = { value: '', quoted: false, start: at, end: at }; return tok; };
+  const cut = (at, next, nextPiped) => { endTok(at); seg.end = at; segs.push(seg); seg = stewardShellNewSeg(next, nextPiped, exact); atHead = true; };
+  // 精确规则判不准:顶层从这个字符起退回逐行规则(同一个字符重新处理);找 $( 配对的嵌套扫描直接报判不准。
+  const giveUp = () => { if (untilParen) return false; exact = false; seg.exact = false; pending.length = 0; return true; };
+  let i = from;
+  while (i < end) {
+    const ch = src[i];
+    const next = src[i + 1];
+    // 续行:ps 是反引号、sh 是反斜杠(cmd 的 ^ 不认 —— 多切一段只会多问)。
+    if (((dialect === 'ps' && ch === '`') || (dialect === 'sh' && ch === '\\')) && (next === '\n' || (next === '\r' && src[i + 2] === '\n'))) {
+      endTok(i);
+      i += next === '\r' ? 3 : 2;
+      continue;
+    }
+    if (exact) {
+      if ((dialect === 'ps' && ch === '`') || (dialect === 'sh' && ch === '\\')) {   // 转义:下一个字符原样进词,不当引号 / 分隔符
+        word(i).value += src.slice(i, Math.min(i + 2, end));
+        atHead = false;
+        i += 2;
+        continue;
+      }
+      if (!tok && ch === '#' && stewardShellCommentAt(src, i, from, dialect)) {
+        const start = i;
+        while (i < end && src[i] !== '\n' && src[i] !== '\r') i++;
+        comments.push([start, i]);
+        continue;
+      }
+      if (!tok && dialect === 'ps' && ch === '<' && next === '#') {
+        const close = src.indexOf('#>', i + 2);
+        if (close >= 0 && close + 2 <= end) { comments.push([i, close + 2]); i = close + 2; continue; }
+        if (!giveUp()) return null;
+        continue;
+      }
+      if (!tok && dialect === 'ps' && ch === '@' && (next === "'" || next === '"')) {
+        const here = stewardShellHereString(src, i, end);
+        if (here === null) { if (!giveUp()) return null; continue; }
+        if (here) {
+          const code = [];
+          if (next === '"' && !stewardShellExpandCode(src, here.bodyStart, here.bodyEnd, dialect, nest, code)) { if (!giveUp()) return null; continue; }
+          const t = word(i);
+          t.quoted = true;
+          t.hereString = true;
+          t.value += src.slice(here.bodyStart, here.bodyEnd);
+          seg.code.push(...code);
+          atHead = false;
+          i = here.next;
+          continue;
+        }
+      }
+      if (dialect === 'sh' && ch === '<' && next === '<' && src[i + 2] !== '<') {
+        const doc = stewardShellHeredocOpen(src, i, end);
+        if (!doc) { if (!giveUp()) return null; continue; }
+        if (tok && !tok.quoted && /^\d*$/.test(tok.value)) tok = null;
+        else endTok(i);
+        pending.push({ delim: doc.delim, strip: doc.strip, expand: doc.expand, seg });
+        i = doc.next;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        if (ch === '"') {
+          const dq = stewardShellDoubleEnd(src, i, end, dialect, nest);
+          if (dq) {
+            const t = word(i);
+            t.quoted = true;
+            t.value += src.slice(i + 1, dq.close);
+            seg.code.push(...dq.code);
+            atHead = false;
+            i = dq.close + 1;
+            continue;
+          }
+        } else {
+          const close = stewardShellSingleEnd(src, i, end, dialect);
+          if (close > i) {
+            const t = word(i);
+            t.quoted = true;
+            t.value += src.slice(i + 1, close);
+            atHead = false;
+            i = close + 1;
+            continue;
+          }
+        }
+        if (!giveUp()) return null;
+        continue;
+      }
+      if (dialect === 'ps' && STEWARD_SHELL_PS_SMART_QUOTE.test(ch)) { if (!giveUp()) return null; continue; }
+      if (dialect === 'sh' && ch === '`') {
+        const code = [];
+        const after = stewardShellSubstitution(src, i, end, dialect, nest, code);
+        if (after < 0) { if (!giveUp()) return null; continue; }
+        seg.code.push(...code);
+        word(i).value += src.slice(i, after);
+        atHead = false;
+        i = after;
+        continue;
+      }
+    } else if (ch === '"' || (ch === "'" && dialect !== 'cmd')) {
+      // 逐行规则:引号不跨行,没配对的引号当普通字符;双引号里的 $( 之后到串尾当命令再判一遍(cmd 没有 $( 这回事)。
+      const close = stewardShellLineQuoteEnd(src, i, end);
+      if (close > i) {
+        const t = word(i);
+        t.quoted = true;
+        const part = src.slice(i + 1, close);
+        t.value += part;
+        const sub = ch === '"' && dialect !== 'cmd' ? part.indexOf('$(') : -1;
+        if (sub >= 0) seg.code.push([i + 1 + sub + 2, close]);
+        atHead = false;
+        i = close + 1;
+        continue;
+      }
+    }
+    if (ch === '\n' || ch === '\r') {
+      cut(i, i + 1, false);
+      if (pending.length && !(ch === '\r' && next === '\n')) {
+        // 这一行读完了:依次读掉各个 heredoc 的正文(正文不进任何段,挂在开头那一段的 bodies 上)。
+        let at = i + 1;
+        let ok = true;
+        for (const doc of pending) {
+          const body = stewardShellHeredocBody(src, at, end, doc);
+          const code = [];
+          if (!body || (doc.expand && !stewardShellExpandCode(src, at, body.bodyEnd, dialect, nest, code))) { ok = false; break; }
+          doc.seg.bodies.push({ start: at, end: body.bodyEnd });
+          doc.seg.code.push(...code);
+          at = body.next;
+        }
+        pending.length = 0;
+        if (!ok) {   // 没收尾:正文逐行当命令判
+          if (!giveUp()) return null;
+          i++;
+          continue;
+        }
+        seg.start = at;
+        i = at;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (ch === ';' || ch === '{' || ch === '}') { cut(i, i + 1, false); i++; continue; }
+    if (ch === ')') {
+      if (untilParen && depth === 0) {
+        if (pending.length) return null;
+        cut(i, i, false);
+        return { segs, stop: i };
+      }
+      if (depth > 0) depth--;
+      cut(i, i + 1, false);
+      i++;
+      continue;
+    }
+    if (ch === '&') {
+      const pair = next === '&';
+      cut(i, i + (pair ? 2 : 1), false);
+      i += pair ? 2 : 1;
+      continue;
+    }
+    if (ch === '|') {
+      const pair = next === '|';
+      cut(i, i + (pair ? 2 : 1), !pair);
+      i += pair ? 2 : 1;
+      continue;
+    }
+    if (ch === '(') {
+      depth++;
+      if (atHead || src[i - 1] === '$' || src[i - 1] === '@') { cut(i, i + 1, false); i++; continue; }
+    }
+    if (ch === '>' || ch === '<') {
+      if (tok && !tok.quoted && /^\d*$/.test(tok.value)) tok = null;   // 2>nul 的 2 是重定向的一部分
+      else endTok(i);
+      i = stewardShellSkipRedirect(src, i, end, dialect, exact, nest);
+      continue;
+    }
+    if (/\s/.test(ch)) { endTok(i); i++; continue; }
+    word(i).value += ch;
+    if (ch !== '$' && ch !== '@') atHead = false;
+    i++;
+  }
+  if (untilParen) return null;
+  endTok(end);
+  seg.end = end;
+  segs.push(seg);
+  return { segs, stop: end, comments };
+}
+// 命令名:去掉 cmd 的 @ 前缀、路径(C:\Windows\System32\cmd.exe、/usr/bin/rm、Microsoft.PowerShell.Management\Remove-Item)与 .exe,小写。
+function stewardShellHead(tok) {
+  if (!tok) return '';
+  const word = tok.quoted ? tok.value : tok.value.replace(/^@+/, '');
+  return word.slice(Math.max(word.lastIndexOf('\\'), word.lastIndexOf('/')) + 1).replace(/\.(?:exe|com)$/i, '').toLowerCase();
+}
+// cmd 的 `if [/i] [not] exist x <命令>` / `if a==b <命令>` / `if errorlevel 1 <命令>`:返回条件之后那个词的下标;认不出就原样返回 i。
+function stewardShellCmdIfEnd(toks, i) {
+  const word = n => (toks[n] && !toks[n].quoted ? toks[n].value.toLowerCase() : '');
+  let k = i + 1;
+  if (word(k) === '/i') k++;
+  if (word(k) === 'not') k++;
+  const w = word(k);
+  if (w === 'exist' || w === 'defined' || w === 'errorlevel' || w === 'cmdextversion') return k + 2;
+  if (!toks[k]) return i;
+  if (toks[k].value.includes('==')) return toks[k].value.endsWith('==') ? k + 2 : k + 1;
+  if (toks[k + 1] && /^(?:==|equ|neq|lss|leq|gtr|geq)$/i.test(toks[k + 1].value)) return k + 3;
+  return i;
+}
+// 跳过命令头前面垫的东西,返回命令名所在的下标。
+function stewardShellCommandStart(toks) {
+  let i = 0;
+  for (let guard = 0; guard < 16 && i < toks.length; guard++) {
+    const tok = toks[i];
+    const head = stewardShellHead(tok);
+    if (tok.value === '') { i++; continue; }
+    if (!tok.quoted && STEWARD_SHELL_PREFIX_WORDS.includes(head)) {
+      i++;
+      while (i < toks.length && !toks[i].quoted && /^-./.test(toks[i].value)) i++;
+      continue;
+    }
+    if (!tok.quoted && head === 'env') {
+      i++;
+      while (i < toks.length && !toks[i].quoted && /^(?:-.|[A-Za-z_]\w*=)/.test(toks[i].value)) i++;
+      continue;
+    }
+    if (!tok.quoted && /^[A-Za-z_]\w*=/.test(tok.value)) { i++; continue; }                     // FOO=1 rm x
+    if (!tok.quoted && /^\$[\w:]+$/.test(tok.value) && toks[i + 1] && !toks[i + 1].quoted && /^[+*/-]?=$/.test(toks[i + 1].value)) { i += 2; continue; }   // $r = del x
+    if (!tok.quoted && head === 'if') { const k = stewardShellCmdIfEnd(toks, i); if (k > i) { i = k; continue; } }
+    break;
+  }
+  return i;
+}
+// powershell / pwsh 后面哪个词开始是要跑的命令:-Command(及其前缀缩写)之后;没写 -Command 就是第一个不是开关的词
+// (跳过带取值的开关);-File 跑的是脚本文件、-EncodedCommand 归间接构造那张表 —— 两者都不在这里判。
+// 3.1 复核第三轮:开关也可以用 / 起头(`powershell /c "del x"`、`/Command` —— 两种 PowerShell 都认)。
+function stewardShellPwshCommandAt(rest) {
+  const k = rest.findIndex(tok => !tok.quoted && /^[-/](?:c|co|com|comm|comma|comman|command)$/i.test(tok.value));
+  if (k >= 0) return k + 1;
+  let j = 0;
+  while (j < rest.length && !rest[j].quoted && /^[-/]/.test(rest[j].value)) {
+    if (/^[-/](?:f|fi|fil|file|e|ec|en|enc|encodedcommand)$/i.test(rest[j].value)) return rest.length;
+    j += /^[-/](?:executionpolicy|ep|ex|windowstyle|w|version|v|outputformat|of|o|inputformat|if|i|workingdirectory|wd|configurationname|psconsolefile|settingsfile)$/i.test(rest[j].value) ? 2 : 1;
+  }
+  return j;
+}
+// 3.1 复核第三轮:cmd 的 /c、/k 可以与命令粘在一起(`cmd /c"del x"`、`cmd /cdel x`),前面也可以先粘别的开关(`/q/c`)。
+// 每段 `/X[:值]` 都以 / 起头、取值里没有 /,切法唯一。
+const STEWARD_SHELL_CMD_SWITCH = /^(?:\/(?![ck])[a-z?](?::[a-z0-9]*)?)*\/[ck]/i;
+// cmd /c 之后要跑的那段:开关之后的原文;cmd 还会去掉首尾各一个引号再跑(`/c "del "a b.txt""`),两种读法都判。
+function stewardShellCmdNested(src, tok, end, depth) {
+  const sw = STEWARD_SHELL_CMD_SWITCH.exec(tok.value)[0];
+  const raw = src.slice(tok.start, tok.end);
+  const rest = (raw.slice(0, sw.length).toLowerCase() === sw.toLowerCase()
+    ? src.slice(tok.start + sw.length, end) : tok.value.slice(sw.length) + ' ' + src.slice(tok.end, end)).trim();
+  const readings = [rest];
+  const last = rest.lastIndexOf('"');
+  if (rest[0] === '"' && last > 0) readings.push(rest.slice(1, last) + rest.slice(last + 1));
+  return readings.some(text => text !== '' && stewardShellDeleteAt(text, depth + 1, 'cmd') >= 0);
+}
+// 3.1 复核第三轮:Start-Process / saps / start 要起的程序 + 它的参数拼成一条命令(-ArgumentList 是数组时 Start-Process 用空格接起来,
+// 逗号当空格;`Start-Process powershell -ArgumentList "-c del notes"`、`saps pwsh '-NoProfile','-Command','del notes'`)。
+const STEWARD_SHELL_SAPS_VALUED = Object.freeze(['credential', 'runas', 'workingdirectory', 'redirectstandarderror', 'redirectstandardinput',
+  'redirectstandardoutput', 'rse', 'rsi', 'rso', 'windowstyle', 'verb', 'environment']);
+function stewardShellStartProcessLine(rest) {
+  let file = '';
+  const args = [];
+  for (let k = 0; k < rest.length; k++) {
+    const tok = rest[k];
+    const param = !tok.quoted && /^-[a-z]/i.test(tok.value) ? tok.value.slice(1).replace(/:.*$/, '').toLowerCase() : '';
+    if (param) {
+      if ('filepath'.startsWith(param) || param === 'pspath' || param === 'path') {
+        if (k + 1 < rest.length) { file = rest[k + 1].value; k++; }
+        continue;
+      }
+      if (!('argumentlist'.startsWith(param) || param === 'args') && STEWARD_SHELL_SAPS_VALUED.some(name => name.startsWith(param))) k++;
+      continue;   // -ArgumentList 的取值当普通参数收;其余是开关(-Wait / -NoNewWindow / -PassThru …)
+    }
+    if (!file) file = tok.value;
+    else args.push(tok.value);
+  }
+  return file ? [file, ...args].join(' ').replace(/,/g, ' ') : '';
+}
+// 删除动词后面有没有操作数(见那组头注:-x / --x 是开关,del 家族另把 /x 与单独的 / 当开关;`--` 之后、引号串都算;
+// PowerShell 的 `-Path:notes.md` 冒号写法里冒号后面的是操作数,`-Recurse:$true` 不是)。
+function stewardShellHasOperand(verb, rest) {
+  const slashSwitches = STEWARD_SHELL_SLASH_SWITCH_VERBS.includes(verb);
+  for (let k = 0; k < rest.length; k++) {
+    const tok = rest[k];
+    if (tok.quoted) { if (tok.value !== '') return true; continue; }
+    const word = tok.value;
+    if (word === '--') return k + 1 < rest.length;
+    if (word.length > 1 && word[0] === '-') {
+      const glued = /^--?[\w-]+:(.+)$/.exec(word);
+      if (glued && !/^\$?(?:true|false)$/i.test(glued[1])) return true;
+      continue;
+    }
+    if (slashSwitches && /^\/(?:[a-z?]+(?::\S*)?)?$/i.test(word)) continue;
+    return true;
+  }
+  return false;
+}
+const STEWARD_SHELL_LAUNCHERS = Object.freeze(['cmd', 'powershell', 'pwsh', 'bash', 'sh', 'zsh', 'dash', 'ksh']);
+function stewardShellTokensDelete(src, toks, piped, end, depth, dialect) {
+  // 外壳叠得比上限还深:判不完就按「是删除」算(只在真的出现删除动词时;正常命令叠不到这么深)。
+  if (depth > STEWARD_SHELL_MAX_DEPTH) return STEWARD_SHELL_DEEP_DELETE.test(src.slice(toks.length ? toks[0].start : end, end));
+  const i = stewardShellCommandStart(toks);
+  const verb = i < toks.length ? stewardShellHead(toks[i]) : '';
+  const rest = toks.slice(i + 1);
+  const argAfter = pattern => { const k = rest.findIndex(tok => !tok.quoted && pattern.test(tok.value)); return k >= 0 && k + 1 < rest.length ? k + 1 : -1; };
+  if (STEWARD_SHELL_DELETE_VERBS.includes(verb)) {
+    // `rd = 1`、`rm += 1`:是赋值(PowerShell 多行哈希表里的一行、脚本里的变量),不是命令。
+    const assignment = rest.length && !rest[0].quoted && /^[+*/:-]?=/.test(rest[0].value);
+    if (!assignment && (stewardShellHasOperand(verb, rest) || piped)) return true;
+  }
+  // 3.1 复核第三轮:ForEach-Object 按方法名调 Delete(`gci *.log | ForEach-Object Delete`、`% -MemberName Delete`)= 对每个文件调 FileInfo.Delete()。
+  if (verb === 'foreach-object' || verb === '%' || verb === 'foreach') {
+    for (let k = 0; k < rest.length; k++) {
+      if (rest[k].value.toLowerCase() !== 'delete') continue;
+      const prev = k > 0 && !rest[k - 1].quoted ? rest[k - 1].value.toLowerCase() : '';
+      if (k === 0 || (prev.length >= 2 && '-membername'.startsWith(prev))) return true;
+    }
+  }
+  if (verb === 'forfiles') { const k = argAfter(/^\/c$/i); if (k >= 0 && stewardShellDeleteAt(rest[k].value, depth + 1, 'cmd') >= 0) return true; }
+  if (verb === 'xargs') {
+    let k = 0;
+    while (k < rest.length && !rest[k].quoted && rest[k].value.startsWith('-')) k += /^-[nILPdasE]$/.test(rest[k].value) ? 2 : 1;
+    if (k < rest.length && stewardShellTokensDelete(src, rest.slice(k), true, end, depth + 1, dialect)) return true;
+  }
+  if (verb === 'find') { const k = argAfter(/^-(?:exec|execdir|ok|okdir)$/); if (k >= 0 && stewardShellTokensDelete(src, rest.slice(k), true, end, depth + 1, dialect)) return true; }
+  if (verb === 'start-process' || verb === 'saps' || verb === 'start') {
+    const line = stewardShellStartProcessLine(rest);
+    if (line && stewardShellDeleteAt(line, depth + 1, dialect) >= 0) return true;
+  }
+  // 外壳把剩下的文字当命令跑 —— 不只在命令头:`start /b cmd /c del x`、`psexec \\h cmd /c del x`、`Start-Process powershell -c …` 里的外壳是参数;
+  // 外壳名带引号也算(`"C:\Program Files\PowerShell\7\pwsh.exe" -c …`)。每种外壳只看这一段里【第一个】(cmd 的 /c 之后整行都是它的命令,
+  // 后面再出现的 /c 是那条命令自己的事),递归一层、换成那个外壳的方言;全程线性。只剩一个引号串就判它的内容,否则判原文的剩余部分。
+  const nested = (list, from, nestedDialect) => from < list.length && stewardShellDeleteAt(
+    list.length - from === 1 && list[from].quoted ? list[from].value : src.slice(list[from].start, end), depth + 1, nestedDialect) >= 0;
+  const launcherAt = names => toks.findIndex(tok => names.includes(stewardShellHead(tok)));
+  const cmdAt = launcherAt(['cmd']);
+  if (cmdAt >= 0) {
+    const k = toks.findIndex((tok, at) => at > cmdAt && STEWARD_SHELL_CMD_SWITCH.test(tok.value));
+    if (k >= 0 && stewardShellCmdNested(src, toks[k], end, depth)) return true;
+  }
+  const pwshAt = launcherAt(['powershell', 'pwsh']);
+  if (pwshAt >= 0) {
+    const after = toks.slice(pwshAt + 1);
+    if (nested(after, stewardShellPwshCommandAt(after), 'ps')) return true;
+  }
+  const shAt = launcherAt(['bash', 'sh', 'zsh', 'dash', 'ksh']);
+  if (shAt >= 0) {
+    const k = toks.findIndex((tok, at) => at > shAt && !tok.quoted && /^-[a-z]*c[a-z]*$/i.test(tok.value));
+    if (k >= 0 && k + 1 < toks.length && stewardShellDeleteAt(toks[k + 1].value, depth + 1, 'sh') >= 0) return true;
+  }
+  // 引号串里交给外壳跑的命令:以 `/c ` 开头(交给 cmd 的参数),或本身就以外壳开头
+  // (runas /user:x "cmd /c del notes"、wmic process call create "cmd /c del notes")。
+  for (const tok of toks) {
+    if (!tok.quoted) continue;
+    const slashC = /^\s*\/[ck]\s/i.test(tok.value);
+    const quotedCmd = slashC ? tok.value.replace(/^\s*\/[ck]\s+/i, '')
+      : (STEWARD_SHELL_LAUNCHERS.includes(stewardShellHead({ value: (tok.value.trim().split(/\s/)[0] || ''), quoted: false })) ? tok.value : '');
+    if (quotedCmd && stewardShellDeleteAt(quotedCmd, depth + 1, slashC ? 'cmd' : dialect) >= 0) return true;
+  }
+  return false;
+}
+// 一段的全部判据:命令头与外壳(stewardShellTokensDelete)、引号 / 正文里的命令替换(code)、喂给外壳的正文与管道上游(feed)。
+function stewardShellSegmentDelete(src, seg, depth, dialect, feed) {
+  if (stewardShellTokensDelete(src, seg.toks, seg.piped, seg.end, depth, dialect)) return true;
+  for (const [from, to] of seg.code) if (stewardShellDeleteAt(src.slice(from, to), depth + 1, dialect) >= 0) return true;
+  const at = stewardShellCommandStart(seg.toks);
+  const head = at < seg.toks.length ? stewardShellHead(seg.toks[at]) : '';
+  if (!Object.prototype.hasOwnProperty.call(STEWARD_SHELL_STDIN_DIALECT, head)) return false;
+  const fedDialect = STEWARD_SHELL_STDIN_DIALECT[head];
+  const inputs = seg.bodies.map(body => src.slice(body.start, body.end));
+  if (seg.piped) inputs.push(...feed.splice(0));   // 管道上游的东西只判一次
+  return inputs.some(text => stewardShellDeleteAt(text, depth + 1, fedDialect) >= 0);
+}
+// 双引号里的命令替换只是 `cat` 一段 heredoc(CLI 写提交说明的惯用法 `git commit -m "$(cat <<'EOF' … EOF)"`):只产出文字,不跑别的。
+function stewardShellHarmlessSub(text, dialect) {
+  return stewardShellLex(text, dialect).segs.every(seg => seg.exact && !seg.code.length
+    && (seg.toks.length ? seg.toks.length === 1 && !seg.toks[0].quoted && stewardShellHead(seg.toks[0]) === 'cat' : !seg.bodies.length));
+}
+// 只读的段(见那组头注):搜索 / 帮助命令、git grep|log|show|blame|commit;带命令替换或能跑外部命令的开关的不算。
+// 按精确规则切的段看 code 区间(只是 cat 一段 heredoc 的不算);退回逐行规则的段照修前看 `$(` 与反引号。
+function stewardShellInertSegment(src, seg, dialect) {
+  if (seg.exact) {
+    if (seg.code.some(([from, to]) => !stewardShellHarmlessSub(src.slice(from, to), dialect))) return false;
+  } else {
+    const piece = src.slice(seg.start, seg.end);
+    if (piece.includes('$(') || piece.includes('`')) return false;
+  }
+  const toks = seg.toks;
+  if (!toks.length) return false;
+  const head = stewardShellHead(toks[0]);
+  if (head === 'git') {
+    let k = 1;
+    while (k < toks.length && !toks[k].quoted && toks[k].value.startsWith('-')) {
+      if (/^(?:-c$|--config-env\b|--exec-path\b)/.test(toks[k].value)) return false;
+      k += toks[k].value === '-C' ? 2 : 1;
+    }
+    return k < toks.length && STEWARD_SHELL_INERT_GIT.includes(toks[k].value.toLowerCase());
+  }
+  if (!Object.prototype.hasOwnProperty.call(STEWARD_SHELL_INERT_HEADS, head)) return false;
+  const risky = STEWARD_SHELL_INERT_HEADS[head];
+  return !(risky && toks.some(tok => !tok.quoted && risky.test(tok.value)));
+}
+// 第一段「删东西」的命令的起点下标;没有返回 -1(只读的段跳过)。
+function stewardShellDeleteAt(shellText, depth = 0, dialect = 'ps') {
+  const src = String(shellText == null ? '' : shellText);
+  // 外壳叠得比上限还深:判不完就按「是删除」算(只在真的出现删除动词时;正常命令叠不到这么深)。
+  if (depth > STEWARD_SHELL_MAX_DEPTH) return STEWARD_SHELL_DEEP_DELETE.test(src) ? 0 : -1;
+  let feed = [];   // 当前这条管道上游产出、可能被下游外壳当命令读的东西:引号串、heredoc 正文、命令名之后的原文
+  for (const seg of stewardShellLex(src, dialect).segs) {
+    if (!seg.piped) feed = [];
+    if (seg.end > seg.start && !stewardShellInertSegment(src, seg, dialect) && stewardShellSegmentDelete(src, seg, depth, dialect, feed)) return seg.start;
+    for (const tok of seg.toks) if (tok.quoted) feed.push(tok.value);
+    for (const body of seg.bodies) feed.push(src.slice(body.start, body.end));
+    const at = stewardShellCommandStart(seg.toks);
+    if (at + 1 < seg.toks.length) feed.push(src.slice(seg.toks[at + 1].start, seg.end));
+  }
+  return -1;
+}
+// 写进文件的正文(与 ACC write_file 的 content、git_commit 的提交说明同一个口径:写脚本不等于跑脚本):
+// sh 的 `cat <<'EOF' > f` / `tee f <<'EOF'`(后面不再接管道)的 heredoc 正文;ps 的 here-string 交给 Set-Content / Add-Content / Out-File
+// (`@'…'@ | Set-Content f`、`Set-Content f -Value @'…'@`,后面不再接管道)。带命令替换的不算(替换照样会跑)。
+const STEWARD_SHELL_PS_FILE_WRITERS = Object.freeze(['set-content', 'add-content', 'out-file', 'sc', 'ac']);
+// 把只读的段、注释与写进文件的正文抹成空白(换行保留、下标不变),再交给那组正则 —— `grep "os.remove(" .` 里的 os.remove( 是要找的字,不是要跑的代码。
+function stewardShellBlankInert(shellText, dialect = 'ps') {
+  const src = String(shellText == null ? '' : shellText);
+  let chars = null;
+  const blank = (from, to) => {
+    if (!chars) chars = src.split('');
+    for (let i = from; i < to; i++) if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = ' ';
+  };
+  const lexed = stewardShellLex(src, dialect);
+  const segs = lexed.segs;
+  for (const [from, to] of lexed.comments) blank(from, to);
+  const headOf = seg => { const at = seg ? stewardShellCommandStart(seg.toks) : 0; return seg && at < seg.toks.length ? stewardShellHead(seg.toks[at]) : ''; };
+  const pipedOn = k => !!(segs[k] && segs[k].piped);
+  for (let k = 0; k < segs.length; k++) {
+    const seg = segs[k];
+    if (seg.end <= seg.start) continue;
+    if (stewardShellInertSegment(src, seg, dialect)) {
+      blank(seg.start, seg.end);
+      for (const body of seg.bodies) blank(body.start, body.end);
+      continue;
+    }
+    if (!seg.exact || seg.code.length || pipedOn(k + 1)) continue;
+    if (dialect === 'sh' && (headOf(seg) === 'cat' || headOf(seg) === 'tee')) for (const body of seg.bodies) blank(body.start, body.end);
+    if (dialect === 'ps' && STEWARD_SHELL_PS_FILE_WRITERS.includes(headOf(seg))) for (const tok of seg.toks) if (tok.hereString) blank(tok.start, tok.end);
+  }
+  // `@'…'@ | Set-Content f`:here-string 自成一段,下一段是写文件的命令、且后面不再接管道。
+  for (let k = 0; k + 1 < segs.length; k++) {
+    const seg = segs[k];
+    if (seg.exact && !seg.code.length && seg.toks.length === 1 && seg.toks[0].hereString && pipedOn(k + 1) && !pipedOn(k + 2)
+      && dialect === 'ps' && STEWARD_SHELL_PS_FILE_WRITERS.includes(headOf(segs[k + 1]))) blank(seg.toks[0].start, seg.toks[0].end);
+  }
+  return chars ? chars.join('') : src;
+}
+// 单文件删除那组对一段文本的判定:只读的段抹掉之后扫正则;不是声明了非 shell 语言的脚本时,再按命令头判这段文本与各个叶子(headParts)。
+// dialects:这次调用的外壳方言(stewardShellToolDialects),任一方言判出删除就算。
+function stewardSingleDeleteTest(cmdText, patterns, nonShellCode, headParts, dialects = STEWARD_SHELL_ALL_DIALECTS) {
+  const src = String(cmdText == null ? '' : cmdText).slice(0, STEWARD_EXEMPT_INPUT_CHARS);
+  if (nonShellCode) return !!src && patterns.some(pattern => pattern.test(src));
+  if (src) {
+    for (const dialect of dialects) {
+      const scan = stewardShellBlankInert(src, dialect);
+      if (patterns.some(pattern => pattern.test(scan))) return true;
+      if (stewardShellDeleteAt(src, 0, dialect) >= 0) return true;
+    }
+  }
+  for (const part of (Array.isArray(headParts) ? headParts : [])) {
+    if (typeof part !== 'string' || part === '' || part === src) continue;
+    const text = part.slice(0, STEWARD_EXEMPT_INPUT_CHARS);
+    if (dialects.some(dialect => stewardShellDeleteAt(text, 0, dialect) >= 0)) return true;
+  }
+  return false;
+}
+// 逐个叶子调用判(散文 / 载荷工具跳过;顶层说明字段不看;各按自己的语言)。
+// 所有叶子【合起来】只看 STEWARD_EXEMPT_INPUT_CHARS 个字(与摊平窗口同一个量):批量派发 200 步、每步几千字的入参不该让判据线性放大;
+// 超出窗口的那截没人看过 —— 智能自动因「没扫全」停下来问(stewardAutoAskScanIncomplete),管家因 scannedFully:false 不代批。
+// commandOnly:摘掉顶层说明字段(判命中用);判「目标写在哪个叶子上」时传 false,说明字段也算(宁可多拦代批)。
+function stewardSingleDeleteLeafTexts(leafCalls, visitLeaf, commandOnly = true) {
+  let budget = STEWARD_EXEMPT_INPUT_CHARS;
+  for (const call of (Array.isArray(leafCalls) ? leafCalls : [])) {
+    if (budget <= 0) return false;
+    const parts = [];
+    const callInput = call && call.input;
+    const cmdText = stewardExemptInputText(commandOnly ? stewardExemptCommandInput(callInput) : callInput, 0, null, parts).slice(0, budget);
+    const leafParts = [];
+    let left = budget;
+    for (const part of parts) {
+      if (left <= 0) break;
+      leafParts.push(part.slice(0, left));
+      left -= part.length + 1;
+    }
+    budget -= cmdText.length + 1;
+    if (visitLeaf(call, cmdText, leafParts)) return true;
+  }
+  return false;
+}
+function stewardSingleDeleteHit(group, leafCalls) {
+  return stewardSingleDeleteLeafTexts(leafCalls, (call, cmdText, leafParts) => stewardSingleDeleteApplies(call && call.name)
+    && stewardSingleDeleteTest(cmdText, group.patterns, stewardExemptNonShellCode(call && call.input), leafParts, stewardShellToolDialects(call && call.name)));
+}
+// 摘录居中用:命中处的下标(正则与命令头取靠前的那个;摘录不知道是哪个工具,三种方言都看),没有返回 -1。
+function stewardSingleDeleteLocate(cmdText, patterns) {
+  const src = String(cmdText == null ? '' : cmdText);
+  let center = -1;
+  const take = at => { if (at >= 0 && (center < 0 || at < center)) center = at; };
+  for (const dialect of STEWARD_SHELL_ALL_DIALECTS) {
+    const scan = stewardShellBlankInert(src, dialect);
+    for (const pattern of patterns) { const found = pattern.exec(scan); if (found) take(found.index); }
+    take(stewardShellDeleteAt(src, 0, dialect));
+  }
+  return center;
+}
 // 127 波 2-bis ③:永久豁免的【唯一】判据。返回 null(不豁免)或 { by, category }:
 //   by       —— 'tool_name'(名字就在清单里)/ 'structured_write'(结构化入参里的写型 HTTP 方法)/
-//               'command_text'(命令文本命中上面五组之一);
+//               'structured_delete'(3.1:桥接的删文件工具,见 stewardExemptStructuredDelete)/
+//               'command_text'(命令文本命中上面五组之一);三种名字判据对代叫目标与批量派发的每一步同样适用(stewardExemptCallTree)。
 //   category —— STEWARD_EXEMPT_CATEGORY_LABELS 的键;工具名命中时为 null(名字本身就说明了是什么动作,
 //               消息里直接点名工具)。结构化对外写归「对外发送」。
 // stewardToolPermanentlyExempt 由它派生:07 nativeToolGate 只要布尔,13l steward_decide 还要说清原因 ——
 // 布尔与原因各写一份判据必然漂移,所以布尔只是「原因非空」。
+// 3.1 复核第二轮:它本身也只是 stewardExemptHits 的首条命中 —— 修前两边各写一份同序判据、靠单测逐样本对齐;
+// 判据多了「展开代叫 / 派发」这一层之后再各写一份就是第三处漂移点。
 function stewardExemptReason(toolName, input) {
-  const name = String(toolName == null ? '' : toolName);
-  if (name !== '' && STEWARD_EXEMPT_TOOL_PATTERNS.test(name) && !STEWARD_EXEMPT_NAME_CARVEOUTS.includes(name)) {
-    return { by: 'tool_name', category: null };
-  }
-  if (input == null) return null;
-  if (stewardExemptStructuredWrite(input)) return { by: 'structured_write', category: 'outbound_send' };
-  const composed = stewardExemptInputText(input).slice(0, STEWARD_EXEMPT_INPUT_CHARS);
-  if (!composed) return null;
-  const hitGroup = STEWARD_EXEMPT_CONTENT_GROUPS.find(group => group.patterns.some(pattern => pattern.test(composed)));
-  return hitGroup ? { by: 'command_text', category: hitGroup.category } : null;
+  const first = stewardExemptHits(toolName, input).hits[0];
+  return first ? { by: first.by, category: first.category } : null;
 }
 function stewardToolPermanentlyExempt(toolName, input) {
   return stewardExemptReason(toolName, input) !== null;
@@ -644,8 +1627,8 @@ function stewardToolPermanentlyExempt(toolName, input) {
 // 127 波 2-quater B1 ②(45 号文 §2-quater.1 取证 4/5):【全部】命中 + 底线标记 + 扫没扫全。
 // stewardExemptReason 是首中即返 —— `rm -rf x && shutdown /s` 只报「删数据」,藏在后面的关机(底线项)看不见;
 // 输入过 4000 字 / 嵌套过 4 层的部分又是静默不扫。代批(B2)要看的恰恰是这两样,所以另立一个【只读】的全量视图:
-//   hits        —— [{by, category, floor}],顺序与 stewardExemptReason 的判定顺序一致(工具名 → 结构化对外写 →
-//                  五组按组序),所以 hits[0] 永远等于 stewardExemptReason 的返回(单测逐样本钉住);同一类别的
+//   hits        —— [{by, category, floor}],顺序即判定顺序(工具名 → 结构化对外写 → 结构化删除(3.1)→ 五组按组序;
+//                  前三种对展开后的每一个调用判,各报一条),stewardExemptReason 就是 hits[0];同一类别的
 //                  底线 / 非底线子组合并成一条,floor 取「任一命中的子组是底线」;工具名命中恒为底线;
 //                  删数据那一条再经 stewardExemptCatastrophicDelete 判一次,删的是整个盘 / 家目录就升成底线。
 //   scannedFully —— 摊平时没有触发截断,且摊平后的文本没有超过 STEWARD_EXEMPT_INPUT_CHARS(超出的那截判据看不到);
@@ -653,26 +1636,26 @@ function stewardToolPermanentlyExempt(toolName, input) {
 //   indirect     —— 107-S1 ②:命令里有间接构造(拼接 / 求值 / 编码),判不出真正要跑的是什么;
 //   absoluteDeleteTarget —— 107-S1 ③:删数据命中,且那个叶子里写着绝对 / 家目录起点的目标(或命中是跨叶子拼的)。
 // 后两个【只给代批闸看】,不进 hits、不影响 floor。
-// 判定口径与 stewardExemptReason 完全同源(同一组正则、同一个 4000 字切片、同一条结构化判据),它不改变任何
-// 「算不算豁免」的结论:hits 非空 ⇔ stewardExemptReason 非 null。
 function stewardExemptHits(toolName, input) {
   const name = String(toolName == null ? '' : toolName);
   const hits = [];
-  if (name !== '' && STEWARD_EXEMPT_TOOL_PATTERNS.test(name) && !STEWARD_EXEMPT_NAME_CARVEOUTS.includes(name)) {
-    hits.push({ by: 'tool_name', category: null, floor: true });
-  }
+  const tree = stewardExemptCallTree(name, input);
+  if (tree.calls.some(call => stewardExemptToolNameHit(call.name))) hits.push({ by: 'tool_name', category: null, floor: true });
   if (input == null) return { hits, scannedFully: true, textLength: 0 };
-  if (stewardExemptStructuredWrite(input)) hits.push({ by: 'structured_write', category: 'outbound_send', floor: false });
+  if (tree.calls.some(call => stewardExemptStructuredWrite(call.input))) hits.push({ by: 'structured_write', category: 'outbound_send', floor: false });
+  const structuredDelete = tree.calls.some(call => stewardExemptStructuredDelete(call.name));
+  if (structuredDelete) hits.push({ by: 'structured_delete', category: 'delete_data', floor: false });
   const scanNote = { truncated: false };
-  const scanParts = [];
-  const full = stewardExemptInputText(input, 0, scanNote, scanParts);
+  const full = stewardExemptInputText(input, 0, scanNote);
   const composed = full.slice(0, STEWARD_EXEMPT_INPUT_CHARS);
   let indirect = false;
-  let absoluteDeleteTarget = false;
+  // 3.1 复核 #2:桥接删文件工具的目标在另一个进程里解析,「在工作夹里」永远证不出 —— 恒按绝对目标算(见 stewardExemptStructuredDelete)。
+  let absoluteDeleteTarget = structuredDelete;
   if (composed) {
     const byCategory = new Map();
     for (const group of STEWARD_EXEMPT_CONTENT_GROUPS) {
-      if (!group.patterns.some(pattern => pattern.test(composed))) continue;
+      const matched = group.shellHeads ? stewardSingleDeleteHit(group, tree.leaves) : group.patterns.some(pattern => pattern.test(composed));
+      if (!matched) continue;
       const seen = byCategory.get(group.category);
       if (seen) { seen.floor = seen.floor || group.floor === true; continue; }
       const hit = { by: 'command_text', category: group.category, floor: group.floor === true };
@@ -684,7 +1667,7 @@ function stewardExemptHits(toolName, input) {
     // 107-S1 ②③:两条【只给代批闸看】的形状判据。算在这里是因为摊平文本与叶子表只在本函数里有;
     // 它们不进 hits、不改 floor —— 什么算豁免逐字节不变(上面那几行就是全部判据)。
     indirect = stewardExemptIndirectConstruction(composed);
-    absoluteDeleteTarget = !!deleting && stewardExemptAbsoluteDeleteTarget(scanParts);
+    absoluteDeleteTarget = structuredDelete || (!!deleting && stewardExemptAbsoluteDeleteTarget(tree.leaves));
   }
   return {
     hits, scannedFully: !scanNote.truncated && full.length <= STEWARD_EXEMPT_INPUT_CHARS, textLength: full.length,
@@ -714,6 +1697,11 @@ function stewardExemptExcerpt(redactedText, hits, maxChars = STEWARD_EXEMPT_EXCE
     if (!hit || hit.by !== 'command_text') continue;
     for (const group of STEWARD_EXEMPT_CONTENT_GROUPS) {
       if (group.category !== hit.category) continue;
+      if (group.shellHeads) {   // 3.1 复核第二轮:单文件删除那组另有命令头判据;只读的段不算命中处
+        const at = stewardSingleDeleteLocate(body, group.patterns);
+        if (at >= 0 && (center < 0 || at < center)) center = at;
+        continue;
+      }
       for (const pattern of group.patterns) {
         const found = pattern.exec(body);
         if (found && (center < 0 || found.index < center)) center = found.index;
@@ -763,7 +1751,7 @@ const STEWARD_EXEMPT_TAINT_CATEGORIES = Object.freeze(['outbound_send', 'push_re
 // `browser_` 前缀整族、名字里带 `__` 的一律算(原生引擎的桥接 MCP 恒为 `<serverId>__<工具名>`,CLI 恒为
 // `mcp__<server>__<工具名>` —— 外部服务器返回什么内容工作台管不着,按最坏情况算)。
 const STEWARD_TAINT_TOOL_NAMES = Object.freeze([
-  'web_fetch', 'web_search', 'http_request', 'http_download', 'WebFetch', 'WebSearch', 'audio_transcribe',
+  'web_fetch', 'web_search', 'http_request', 'http_download', 'WebFetch', 'WebSearch', 'audio_transcribe', 'media_generate',
 ]);
 // 十道闸的机器名,顺序即判定顺序(信封 details.blockedBy 取其一;单测按这张表逐条造反例)。
 // 107-S1 ②③ 新增的两道【排在 scan_limit 之后】:它们判的是摊平后的命令文本,而「扫没扫全」正是
@@ -931,7 +1919,7 @@ function stewardPlaybookMissingInputs(pb, values) {
 //   ③ 补充整体 ≤1200 字,超出截断并就地标注;
 //   ④ 没有任何补充时不吐围栏(原话逐字 === 整条消息)。
 // 返回 { text, userText, supplement, truncated, memoryIds } —— supplement 供 sessionMeta.brief 分开落盘。
-function buildStewardBrief(brief) {
+function buildStewardBrief(brief, selection = {}) {
   const b = (brief && typeof brief === 'object') ? brief : {};
   const userText = b.userText == null ? '' : String(b.userText);
   const clipItem = value => stewardSanitizeBlock(value).replace(/\n+/g, ' ').trim().slice(0, STEWARD_BRIEF_LIMITS.itemChars);
@@ -944,6 +1932,14 @@ function buildStewardBrief(brief) {
     const rows = (Array.isArray(value) ? value : []).map(clipItem).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems);
     if (rows.length) lines.push(label + '：\n' + rows.map(r => '- ' + r).join('\n'));
   };
+  // 只展示服务端已校验的分配结果，沿用可展开的交办要点。权限和实际可用性仍由工具面决定。
+  if (selection.requiredSkills?.length) pushOne('必须读取并遵循的技能', selection.requiredSkills.join('、'));
+  if (selection.requiredMcpServers?.length) pushOne('必须实际调用的 MCP', selection.requiredMcpServers.join('、'));
+  const preferredSkills = selection.skills?.filter(id => !selection.requiredSkills?.includes(id));
+  if (preferredSkills?.length) pushOne('优先使用的技能', preferredSkills.join('、'));
+  if (Array.isArray(selection.mcpServers)) {
+    pushOne('可用的桥接 MCP 范围', selection.mcpServers.length ? JSON.stringify(selection.mcpServers) : '本线程不使用桥接 MCP');
+  }
   pushOne('目标', b.goal);
   pushList('验收项', b.acceptance);
   pushList('相关文件与上下文', b.context);
@@ -995,7 +1991,6 @@ function buildStewardBrief(brief) {
 // 架构还债批 4:判据从一串 if/else 换成与前端 RULES【同 id、同顺序】的判定表,两份抄写件由
 // dev-harness/unit/thread-state-differential.test.js 在整张证据网格上逐格比对输出(state/sources/label)
 // 钉住 —— 不再按源码字面量对账。改判据必须两边同改。
-const STEWARD_THREAD_STATES = Object.freeze(['dispatching', 'running', 'needs_you', 'done', 'stopped', 'quick_ask']);
 // 判定表:自上而下【第一条命中】的规则决定状态,顺序即优先级;各条的理由见 mission-state.js RULES 的逐条注释。
 // 117p-S2 的无账本分支(ledgerless_ran)排在 untouched 之后、兜底之前;账缺席(lastTurn 为 null)按成功算。
 const STEWARD_THREAD_STATE_RULES = Object.freeze([
@@ -1006,8 +2001,27 @@ const STEWARD_THREAD_STATE_RULES = Object.freeze([
   { id: 'untouched', state: 'dispatching',
     when: s => s.runCount === 0 && s.turnSeq === 0 && s.milestonesDone === 0 && s.resultStatus !== 'stopped' },
   { id: 'ledgerless_ran', state: s => (s.lastTurnFailed ? 'stopped' : 'done'), when: s => s.ledgerless && s.turnSeq > 0 },
+  // 3.1 走查:有账本、末回合账明说成功、没人叫停、驱动档 off(暂停/预算待命都是 supervised)、最近一次班组运行
+  // 没有停在半路(lastRunIncomplete)-> 已收工(验收没齐由前端显示层说「待验收」)。理由与 budgetExhausted
+  // 为何不进判据见 mission-state.js 的同 id 规则。
+  { id: 'ledger_delivered', state: 'done',
+    when: s => !s.ledgerless && s.turnSeq > 0 && s.lastTurnOk && !s.lastRunIncomplete && s.autoMode === 'off' && s.resultStatus !== 'stopped' },
   { id: 'fallback', state: 'stopped', when: () => true },
 ].map(Object.freeze));
+// 3.1 复审(交办的两步任务被叫停 / 第二步失败之后,四面一起说「待验收」):协调回合把班组运行交出去、等它收尾、
+// 再如实总结 —— 运行停了或败了,那一回合照样 ok:true 收工,所以末回合账说不出「活没干完」。这件事只有运行账本
+// 自己知道。「没跑成」= 终态但不是 succeeded(失败 / 部分 / 停止 / 中断 / 取消),或者此刻停在暂停里。
+// 白名单而不是「!== succeeded」:running / queued 这类在途状态不是「没跑成」(会话头适配器那一路不带 liveRuns,
+// 拿「不是 succeeded」判会把正在执行的接力运行说成停工,09c 的接力门会当场拒掉自己),relay_ready 这类接力
+// 主控记录的状态同理。thread_relay 是接力链的【主控记录】(住在源线程名下、不执行任何东西),它的取消或待验收
+// 说的是下游,不是这条线程自己的活 —— 不算。入参是 13d missionRunDigest 的摘要形状(卡片 lastRun /
+// 08 stewardThreadLastRunIncomplete 现取的那一份),前端 mission-state.js 的 runIncomplete 是逐字抄写件。
+const STEWARD_RUN_INCOMPLETE_STATUSES = Object.freeze(['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused']);
+function stewardRunIncomplete(run) {
+  if (!run || typeof run !== 'object') return false;
+  if (String(run.kind || '') === 'thread_relay') return false;
+  return run.paused === true || STEWARD_RUN_INCOMPLETE_STATUSES.includes(String(run.status || ''));
+}
 function stewardPendingTotal(p) {
   const o = (p && typeof p === 'object') ? p : {};
   return (Number(o.permissions) || 0) + (Number(o.questions) || 0) + (Number(o.plans) || 0) + (Number(o.pool) || 0);
@@ -1038,6 +2052,10 @@ function deriveStewardThreadState(n) {
     // 不许用 milestonesTotal === 0 之类的近似,那会把还没定里程碑的 2.0 任务单误判成无账本线程。
     ledgerless: input.ledgerless === true,
     lastTurnFailed: input.lastTurnFailed === true,
+    // 3.1 走查:末回合账在场、盖得住当前回合且成功(与 lastTurnFailed 都为假 = 账缺席)。
+    lastTurnOk: input.lastTurnOk === true,
+    // 3.1 复审:这条线程最近一次班组运行没跑成(判据单点 stewardRunIncomplete)。只有 ledger_delivered 读它。
+    lastRunIncomplete: input.lastRunIncomplete === true,
     // 117r-D5(用户第八轮走查③的三条子症状):守卫从「是不是速查」换成「调用方手上有没有这条
     // 线程的事实」。默认【有事实】—— 只有明说 factsUnknown:true 的调用面才短路(全仓唯一一处:
     // 13d buildMissionAggregateRows 那条「没卡片、也不是 mission 会话」的 else 支,它刻意不读
@@ -1092,6 +2110,8 @@ function stewardThreadStateFromCard(card) {
     turnSeq: card && card.turnSeq,
     ledgerless: !!(card && card.status === 'none'),
     lastTurnFailed: !!(lastTurn && (lastTurn.ok === false || lastTurn.aborted === true)),
+    lastTurnOk: !!(lastTurn && lastTurn.ok !== false && lastTurn.aborted !== true),
+    lastRunIncomplete: stewardRunIncomplete(lr),
     milestonesTotal: m.milestonesTotal,
     milestonesDone: m.done,
   });
@@ -1103,20 +2123,44 @@ function stewardThreadStateFromCard(card) {
 // 这里只收【从会话头就能读出来】的那几个键;因调用面而异的(kind / pending / activeTurn / runCount)由 extra 递进来。
 // 117p-S2:无账本判据只认「头上没有 mission 容器」,与卡片侧 card.status === 'none' 同义;
 // 不许拿 milestonesTotal === 0 之类的近似顶替。head 为 null 与「读不出会话头」同义,各键按缺省归一。
+// 3.1 复审:lastRunIncomplete(最近一次班组运行没跑成)【不在会话头上】—— 它住在运行账本里。调用方经 extra 递
+// `lastRunIncomplete: await stewardThreadLastRunIncomplete(id, head)`(08,与卡片 lastRun 同一个选法、同一个判据);
+// 不递就按「没有没跑成的运行」算。现有五处调用面(13d ②支 / 13k thread_status / 13o 总览 / 13r 事件流 / 09c 接力门)都递。
 function stewardThreadStateFromHead(head, extra) {
   const h = (head && typeof head === 'object') ? head : {};
   const mission = h.mission || null;
+  const milestones = Array.isArray(mission?.milestones) ? mission.milestones : [];
   const last = stewardCoveringLastTurn(h.stewardLastTurn, h.turnSeq);   // hunt2-steward ④
   return deriveStewardThreadState({
     autoMode: mission && mission.autoMode,
     resultStatus: (mission && mission.result && mission.result.status) || '',
     turnSeq: h.turnSeq,
     ledgerless: !mission,
+    milestonesTotal: milestones.length,
+    milestonesDone: milestones.filter(item => item && item.status === 'done').length,
     lastTurnFailed: !!(last && (last.ok === false || last.aborted === true)),
+    lastTurnOk: !!(last && last.ok !== false && last.aborted !== true),
     // hunt3:排队中的回合是此刻的内存事实,与会话头无关 —— 按 id 现问仲裁器(调用方 extra 显式给了就以它为准)。
     queued: stewardThreadTurnQueued(h.id),
     ...((extra && typeof extra === 'object') ? extra : {}),
   });
+}
+
+// 3.1 复审(界面上每条线程说「待验收」,管家自己读的总览与 thread_status 却说「已收工」,它就会对用户说「做完了」):
+// 「待验收」是【显示层】的一档 —— 五态 done、有自己的验收账本、账本里还有没过的里程碑。五态判据一个字不动,
+// 这里只读已经算好的那一份(derived = deriveStewardThreadState 的出参:state + sources),不再碰卡片或会话头。
+// **本函数是前端 thread-facts.js threadAwaitingReview 的服务端抄写件**(那边读卡片的 status/mission 计数,
+// 这边读同一张卡派生出来的 sources:ledgerless ⇔ status 'none';结果章 complete ⇔ 里程碑全齐,total>done 自然不成立),
+// unit/thread-state-differential.test.js [D9] 在卡片网格上逐格比对两边。
+function stewardThreadAwaitingReview(derived) {
+  const d = (derived && typeof derived === 'object') ? derived : {};
+  const s = (d.sources && typeof d.sources === 'object') ? d.sources : {};
+  if (d.state !== 'done' || s.ledgerless === true) return false;
+  return Math.max(0, Number(s.milestonesTotal) || 0) > Math.max(0, Number(s.milestonesDone) || 0);
+}
+
+function stewardThreadDisplayLabel(derived) {
+  return stewardThreadAwaitingReview(derived) ? '待验收' : derived.label;
 }
 
 // 事项级聚合状态(§3.1)。**这是全仓唯一的事项状态定义** —— 入参是子线程五态字符串数组,规则:
@@ -1642,7 +2686,7 @@ const STEWARD_CONFIG_TIER_FREE = Object.freeze([
   // 132b:等待时长 —— 变短只会更早拒／更早算卡住,变长只是多等,不放行任何东西(用户实报「线程提问的等待时长」改不了)。
   'permissionTimeoutMs', 'questionTimeoutMs', 'turnIdleTimeoutMs', 'autonomyPauseOnTimeout', 'autonomyPauseTtlMs',
   // 132b:显示粒度、启停整洁度、本地开销 —— 都是「看一眼就发现、一键改回」那一类。
-  'dismissedMcpIds', 'monitorIncremental', 'includePartialMessages', 'storagePolicy', 'killOnDisconnect', 'killPortOnStart',
+  'dismissedMcpIds', 'monitorIncremental', 'includePartialMessages', 'storagePolicy', 'killOnDisconnect',
   'toolCatalogCacheTtlMs', 'enableToolRequiresProbe', 'sessionSearchIndexV1', 'runtimeFailureTelemetryV1',
 ]);
 
@@ -1668,7 +2712,7 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   'runtimeSummaryFactTableV1', 'summaryFactTableMaxSamplesV1', 'runtimeSummaryRefineV1', 'runtimeBudgetGuardV1', 'budgetGuardWarnRatioV1',
   'runtimeToolTimeBudgetShadowV1', 'runtimeToolTimeBudgetV1', 'toolTimeBudgetWarnMsV1', 'toolTimeBudgetHardMsV1', 'toolByteBudgetShadowBytesV1',
   'runtimeVolatileTailLayoutV1', 'runtimeAppendOnlyToolSchemasV1', 'runtimeExecResultCacheV1', 'execResultCacheMaxEntriesV1',
-  'runtimeMemoryVectorRecallV1', 'coreMemoryMaxItemsV1', 'coreMemoryCharBudgetV1', 'memoryRelevanceMaxV1', 'memoryFixedSelectionMaxV1', 'memoryIndexCharCapV1',
+  'runtimeMemoryVectorRecallV1', 'memoryAutoSemanticAdditionsV1', 'semanticRetrievalV1', 'coreMemoryMaxItemsV1', 'coreMemoryCharBudgetV1', 'memoryRelevanceMaxV1', 'memoryFixedSelectionMaxV1', 'memoryIndexCharCapV1',
   'toolEconomicsShadowV1', 'boundedReadSchedulerV1', 'boundedReadConcurrencyV1', 'metaToolHintsV1', 'actionArgumentModelViewV1', 'toolLoadingMode',
   'autoCompactThreshold', 'contextWindowOverrides', 'thinkingBudget', 'claudeThinkingEffort', 'betaInterleavedThinking', 'maxTurns', 'openaiMaxToolIterations',
   // 136:管家压缩触发线系数 —— 调高 = 管家每回合更贵,归「会花钱」那一类;管家只能递按钮。
@@ -1699,10 +2743,14 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   'claudePath', 'kimiPath', 'extraClaudeArgs', 'appendSystemPrompt', 'agentRoleOverrides', 'residentSkills',   // 命令行与提示词注入面
   'allowCommandTools', 'allowDesktopTools', 'desktopMcp', 'toolAllowRules', 'bridgedToolTiers',
   'mcpCommandMode', 'permissionBridge', 'autonomyAutoResume', 'bridgeExternalToolsToProvider', 'toolbox', 'autoImportClaudeCodeMcp',
+  'mediaProtocolProfiles', 'stewardWorkspaceParallelV1',                // 媒体请求协议与同工作区并发策略由用户配置
   'capabilityProbeUrl',                                                  // 出网探针地址(SSRF 面)
   // 127 波 2-quater B2(拍板 2「默认开,设置可关,管家自己改不了」):代批开关。**不是 confirm** —— confirm 档
   // 管家提一枚按钮、用户随手一按就翻了,等于管家能劝用户替它扩权。
   'stewardExemptDelegationV1',
+  // 151 阶段 3H:工作数据加密的实验开关 —— 它放出的是「整个数据根换存储格式与密钥生命周期」的入口(与 workDataEncryptionV1
+  // 同属数据根一类)。不是 confirm:管家递一枚按钮、用户随手一按,就等于管家把用户引上一条实验性的整根迁移路径。
+  'workDataEncryptionExperimentalV1',
   // 簿记与用户行为记录:能改它们 = 能伪造「用户上次选的是我」/ 把任意键去显式化。
   'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'subagentBudgetMigrated', 'searchBackendMigrated',
 ]);
@@ -1740,7 +2788,6 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['includePartialMessages', '流式时显示部分消息(关了只显示整段)', 'Show partial messages while streaming'],
   ['storagePolicy', '本地数据保留策略:日志保留天数等', 'Local data retention policy (log keep days, etc.)'],
   ['killOnDisconnect', '浏览器断开时结束正在跑的引擎进程', 'Kill the running engine process when the browser disconnects'],
-  ['killPortOnStart', '启动时清掉占着端口的旧进程', 'Kill a stale process holding the port on start'],
   ['toolCatalogCacheTtlMs', '工具目录缓存多久,毫秒', 'Tool catalog cache lifetime, ms'],
   ['enableToolRequiresProbe', '启用工具前先探测依赖是否齐', 'Probe dependencies before enabling a tool'],
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
@@ -1800,6 +2847,8 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['runtimeExecResultCacheV1', '命令结果缓存', 'Cache exec results'],
   ['execResultCacheMaxEntriesV1', '命令结果缓存最多多少条', 'Max exec cache entries'],
   ['runtimeMemoryVectorRecallV1', '记忆向量召回', 'Vector recall for memory'],
+  ['memoryAutoSemanticAdditionsV1', '发送时补入纯语义记忆', 'Add pure-semantic memories on send'],
+  ['semanticRetrievalV1', '本地语义检索与记忆重排', 'Local semantic retrieval and memory reranking'],
   ['coreMemoryMaxItemsV1', '核心记忆最多多少条', 'Max core memory items'],
   ['coreMemoryCharBudgetV1', '核心记忆总字数预算', 'Core memory character budget'],
   ['memoryRelevanceMaxV1', '每轮按相关性带几条记忆', 'Memories recalled by relevance per turn'],
@@ -1817,10 +2866,10 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['claudeThinkingEffort', 'Claude 思考强度', 'Claude thinking effort'],
   ['betaInterleavedThinking', '交错思考(beta)', 'Interleaved thinking (beta)'],
   ['maxTurns', '一次任务最多多少回合;空 = 不限', 'Max turns per task; empty = unlimited'],
-  ['openaiMaxToolIterations', 'OpenAI 兼容引擎一回合最多调几次工具(1–200)', 'Max tool iterations per turn on OpenAI-compatible engines (1–200)'],
+  ['openaiMaxToolIterations', '兼容模型普通任务的首次工具检查轮数（1–200，有进展时自动续增）', 'Initial tool checkpoint for standard provider tasks (1–200, extends with progress)'],
   ['subagentMaxConcurrent', '子代理同时最多几个', 'Max concurrent sub-agents'],
   ['subagentMaxPerTurn', '一回合最多派几个子代理', 'Max sub-agents per turn'],
-  ['agentAutoWake', '后台代理跑完后自动唤醒对话', 'Wake the conversation when background agents finish'],
+  ['agentAutoWake', '后台任务跑完后自动唤醒对话', 'Wake the conversation when background tasks finish'],
   ['agentWorkflowMaxNodes', '工作流最多多少个节点', 'Max workflow nodes'],
   ['agentNodeWrapUpMs', '节点自动收尾时限,毫秒(默认 30 分钟;到点只催收尾、不中止,之后无进展或达硬上限(约 2 倍)才中止;0 = 关)', 'Node auto wrap-up time, ms (default 30 min; only nudges at this mark, then stops the node on no progress or at the hard cap (about 2x); 0 = off)'],
   ['agentTaskPoolPolicy', '任务池策略:manual / auto', 'Task pool policy: manual / auto'],
@@ -1892,6 +2941,17 @@ function stewardActConfirmSpec(tool, args) {
     const items = Object.keys(patch).slice(0, 32).map(key => ({ key, value: patch[key], tier: stewardConfigTierFor(key) }));
     const keys = items.filter(item => item.tier === 'confirm').map(item => item.key);
     return keys.length ? { keys, items } : null;
+  }
+  if (name === 'steward_thread_new' || name === 'steward_quick_ask') {
+    const skills = [...new Set([...(Array.isArray(a.skills) ? a.skills : []), ...(Array.isArray(a.requiredSkills) ? a.requiredSkills : [])])];
+    if (!skills.length) return null;
+    const items = skills.slice(0, 8).map(value => ({ key: a.requiredSkills?.includes?.(value) ? 'requiredSkills' : 'skills', value, tier: 'confirm' }));
+    for (const key of ['requiredMcpServers', 'mcpServers']) {
+      if (!Array.isArray(a[key])) continue;
+      for (const value of new Set(a[key].slice(0, 32))) items.push({ key, value, tier: 'confirm' });
+      if (key === 'mcpServers' && !a[key].length) items.push({ key, value: '不使用桥接 MCP', tier: 'confirm' });
+    }
+    return { keys: ['skills'], items, threadResources: true };
   }
   if (name === 'steward_skill_toggle') {
     const skills = Array.isArray(a.skills) ? a.skills : null;
@@ -2298,14 +3358,16 @@ function prerouteText(q, index, memory, opts) {
 // `ctx.userPressed === true` 的唯一来源是 13h 的 `POST /api/steward/act` 执行路径 —— 用户在界面上
 // 【亲手按下】了那个按钮,13h 在构造 ctx 时置 true。模型回合里的工具调用 ctx 【永远】没有它,
 // 13g 的 stewardToolHandler 在进实现前把 args 里任何同名字段剥掉(模型自称「用户按了」不算数)。
-// 读它的地方只有三处(117z-E2 之前是两处):
+// 读它的地方只有四处:
 //   ① steward_config_set 的「须确认」判定(13l);
-//   ② steward_skill_toggle 的「须确认」判定(13l);
+//   ② steward_skill_toggle、steward_thread_new、steward_quick_ask 启用技能共用的「须确认」判定(13l);
 //   ③ 117z-E2(§11.21.3):steward_thread_permission 的 `capabilities.desktop === true` ——
 //      给一条线程【开】桌面权限是这个工具上唯一的放宽方向,它恒 propose_required(含 auto 档),
 //      只有用户亲手按下那枚按钮的那一次能穿过去。收紧方向(desktop:false)与档位轴的收紧一样
 //      不读它。这一处【不是】把按钮变成扩权能力的口子:它开的是【会话级】覆盖,全局
 //      allowDesktopTools 仍在下面的 forbidden 清册里,管家一个字都改不了。
+//   ④ steward_run_action 通过目标线程权限检查后，区分用户手动重跑与管家自动重试。
+//      自动重试只处理仍然失败的节点，受重试预算约束。按钮不能用来切换服务商、模型或引擎。
 // `stewardMayAct`、永久豁免清单、线程【档位】判定一概【不读】它 ——
 // 用户按下一个按钮 ≠ 管家从此获得放宽权限的能力(§3.3 永久豁免第 2 条)。
 // 【只降不升的机械规则在新那条轴上原样成立】:能自动的只有降,升永远要人按。
@@ -2315,6 +3377,8 @@ function prerouteText(q, index, memory, opts) {
 //           contextBudget(session,config,window) -> number(§11.2 预算 = min(配置, 模型窗口) 的触发线)
 //           visitNotesPrompt(config) -> string(到访内 L2 压缩用的摘要 prompt)
 //           onInboxBatch(rows)(116b 每轮写完箱子后调,13h 去抖后起一个收件箱回合)
+//           onThreadSettled()(线程结果落定后补拍轮询；13i 注册)
+//           recoverWatchedThreads(config)(启动时从线程持久委托重建未完成任务的处置机会)
 //           runnerState(config) -> object(并进 GET /api/steward/state 的响应)
 //           handleRunnerApiRoutes(req,res,pathname)(/api/steward/{visit,message,act})
 //           stopRunner()/resumeRunner()(一键停机同时停回合队列;start 恢复)
@@ -2351,4 +3415,6 @@ function prerouteText(q, index, memory, opts) {
 //           preroute(q,config?,extra?) -> { kind, hits }(装配 index/memory 后调纯函数 prerouteText;
 //           extra.focus = 用户此刻看着的那条线程,128h-J03,可缺;
 //           零模型、缓存命中不重装配)
+// Library owner adapters filled by 13k: normalizePlaybook(raw) -> template|null;
+// loadAllPlaybooks() -> Promise<template[]>; no parallel template repository.
 const StewardHooks = {};

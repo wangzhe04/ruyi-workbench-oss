@@ -44,22 +44,26 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     id: 'claude',
     interactive: config => config.engineMode === 'interactive',
     slashCommandVerbatim: false,
-    async buildArgs({ config, session, basePrompt, attachments, interactive }) {
+    async buildArgs({ config, session, basePrompt, attachments, interactive, memoryReadOnlyConfigPath, internalMcpGrant }) {
       const args = ['-p', '--output-format', 'stream-json', '--verbose'];
       if (interactive) args.push('--input-format', 'stream-json');
       if (config.includePartialMessages) args.push('--include-partial-messages');
       if (config.betaInterleavedThinking) args.push('--betas', 'interleaved-thinking');
       if (config.includeWorkbenchMcp) {
-        const claudeToolPacks = classifyToolPacks(basePrompt, attachments);
+        const claudeToolPacks = classifyToolPacks(basePrompt, attachments, config);
         // 会话级 desktopTools 一并交过去:full 模式直挂的 ACC 按这条线程的桌面闸裁剪(01 desktopMcpPolicyEnv)。
-        args.push('--mcp-config', await generateSessionMcpConfig(session.id, config.mcpCommandMode, claudeToolPacks, { desktopOverride: sessionDesktopToolsOf(session) }));
+        args.push('--mcp-config', await generateSessionMcpConfig(session.id, config.mcpCommandMode, claudeToolPacks, { desktopOverride: sessionDesktopToolsOf(session), internalMcpGrant }));
         // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
         // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
         if (interactive) args.push('--disallowedTools', 'AskUserQuestion');
       }
+      if (!config.includeWorkbenchMcp && memoryReadOnlyConfigPath) {
+        args.push('--mcp-config', memoryReadOnlyConfigPath, '--allowedTools',
+          [RUYI_MCP_CLI_TOOL_PREFIX + 'workbench_memory_list', RUYI_MCP_CLI_TOOL_PREFIX + 'workbench_memory_read'].join(','));
+      }
       // cmd8191 防线: --agents 的推送延后到 runClaudeTurn 的「预算核算与降级阶梯」——角色定义吃 append 之后的剩余预算。
       // v1.4.3: 'auto' mode uses the CLI's built-in risk classifier, no workbench bridge needed.
-      if (config.permissionBridge && config.permissionMode !== 'bypass' && config.permissionMode !== 'auto') {
+      if (config.permissionBridge && (config.includeWorkbenchMcp || config.workDataEncryptionV1 !== true) && config.permissionMode !== 'bypass' && config.permissionMode !== 'auto') {
         // permission-prompt-tool 名派生自 MCP server id,须与之一致(RUYI_MCP_CLI_TOOL_PREFIX)。
         args.push('--permission-prompt-tool', `${RUYI_MCP_CLI_TOOL_PREFIX}permission_prompt`);
       }
@@ -84,6 +88,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     cmdLineBudget: command => cmdLineBudgetFor(command),
     appendSystemPromptFlag: '--append-system-prompt',
     runPreparedTurn: null,
+    memoryMcpViaLifecycle: false,
     buildAgentDefinitions: (workingDir, config, budget) => buildClaudeAgentDefinitions(workingDir, config, budget),
     // v1.4.4: effectiveAnthropicEnv overlays the config-driven third-party endpoint/model (modelsApiBase/
     // modelsApiKey/claudeAuthMode/model) onto process.env, so a frontend change to any of those actually
@@ -105,7 +110,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     // Claude 交互模式禁了原生 AskUserQuestion(--disallowedTools),提问走如意的 MCP 工具。
     nativeAskUserQuestion: false,
     modelCatalog: Object.freeze({
-      offline: config => offlineModelList(config),
+      offline: async config => offlineModelList(config),
       discover: async config => ({ ok: true, engine: 'claude', agentCliType: 'claude', ...(await discoverModels(config)) }),
     }),
     // Claude 的上下文占用来自流内用量帧;没有可查询的原生状态面,也没有可从外部触发的原生压缩(用户在 CLI 里打 /compact)。
@@ -167,6 +172,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     cmdLineBudget: () => 0,
     appendSystemPromptFlag: '',
     runPreparedTurn: context => runKimiAcpTurnPrepared(context),
+    memoryMcpViaLifecycle: true,
     buildAgentDefinitions: async () => ({ definitions: {}, roles: [], omitted: [] }),
     buildEnv: (config, common) => ({ ...process.env, ...common }),
     async beforeSpawn(config, onEvent) {
@@ -211,6 +217,14 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
 });
 // 未登记的类型同 selectedAgentCli(01) 口径归到 claude(01f normalizeAgentCliType)。
 function agentCliAdapter(type) { return AGENT_CLI_ADAPTERS[normalizeAgentCliType(type)]; }
+
+// Optional memory failures may fall back to an empty preflight. Authority,
+// privacy, cancellation, staleness and work-data guard failures must reach the
+// turn owner. 150 号文 S1:语义运行时自己的失败(semantic.owner_identity、编解码契约等)不再整轮上抛 ——
+// 06hc/13ap/10 已就地退回关键词基线;这里只认 SemanticFailurePolicy 的守卫判据(单测钉着这条边界)。
+function memoryPreflightMustPropagate(error) {
+  return SemanticFailurePolicy.isGuard(error);
+}
 
 async function runClaudeTurn({
   session, message, attachments, cwd, onEvent, config: turnConfig, driverAuto, agentTeam, messageMeta, executionOwner,
@@ -292,13 +306,16 @@ async function runClaudeTurn({
   const crossEngineGap = lastAssistantEngine(session.messages) === 'openai';
   const recoverySource = crossEngineGap ? claudeProviderTailSince(session.messages) : session.messages;
   const agentRecoverySummary = String(session.agentRecoverySummary || '').trim();
-  const recoveryHistory = kimiNativeSlashCommand
+  const recoveryHistorySource = kimiNativeSlashCommand
     ? ''
     : (typeof _recoveryHistoryOverride === 'string'
       ? _recoveryHistoryOverride
       : (agentRecoverySummary
         ? `[Ruyi 已压缩的前文摘要；请把它作为此前会话的权威连续性上下文]\n${agentRecoverySummary}`
         : (!slashCommand ? buildClaudeRecoveryHistory(recoverySource) : '')));
+  const recoveryHistory = recoveryHistorySource
+    ? await ObservationRecoveryHooks.sealRuntimeText(session.id, recoveryHistorySource)
+    : '';
   const historyRecoveryInjected = Boolean(recoveryHistory);
   // 第35波 P2(索引去重注入): fullPrompt 的组装延后到 appendSys 块之后 —— 技能/记忆/编排三类「稳定索引段」
   // 在那里算好并经内容 hash 决定去重,再以 <workbench-context> 块并入 stdin 消息流(见下方注释)。
@@ -373,12 +390,15 @@ async function runClaudeTurn({
   const interactive = adapter.interactive(config);
 
   // 回合主参数(输出格式/MCP/权限/模型/思考强度……)由适配器给;--agents 的推送延后到下方「预算核算与降级阶梯」。
-  const args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive });
+  const internalMcpGrant = InternalMcpHooks.create({ session, executionOwner, config, packs: classifyToolPacks(basePrompt, attachments, config) });
+  const memoryCliGrant = config.workDataEncryptionV1 === true && (!config.includeWorkbenchMcp || adapter.memoryMcpViaLifecycle)
+    ? await MemoryCliHooks.create({ session, executionOwner, config }) : null;
+  const args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, memoryReadOnlyConfigPath: memoryCliGrant?.configPath, internalMcpGrant });
   const memoryPreflight = await resolveMemoryPreflight(session, workingDir, promptTaskContext,
     (id, was, now) => { try { onEvent({ type: 'stderr', text: `[记忆] 记忆 ${id} 来源项目已变化(启用时项目组 ${was || '未知'},当前 ${now || '未知'}),已暂停注入,请在记忆库重新启用。` }); } catch { /* 通知失败不阻断 */ } },
     config, // 113a: 召回层开关的唯一数据源；不传则 06d 会自己再读一次配置文件
-    { cliType: agentCliType }, // 本 CLI 原生会读的导入条目在核心预算之前摘掉(下面 filterMemoryForNativeCli 保留作兜底)
-  ).catch(() => ({ entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }));
+    { cliType: agentCliType, signal: executionOwner?.signal, executionOwner, executionOwnerCurrent: () => !executionOwner || turnSettlers.get(session.id) === executionOwner, executionOwnerRevalidate: () => revalidateSessionExecutionPermission(session.id, executionOwner) }, // 本 CLI 原生会读的导入条目在核心预算之前摘掉(下面 filterMemoryForNativeCli 保留作兜底)
+  ).catch(error => { if (memoryPreflightMustPropagate(error)) throw error; return { entries: [], coreEntries: [], status: { mode: 'unavailable', enabled: true, checked: false, candidateCount: 0, matchCount: 0, projectMatches: 0, globalMatches: 0, excludedCount: 0, coreActiveCount: 0 } }; });
   // 本条消息的记忆检索结果:回执,稍后(记忆段)再把相关记忆索引接在它后面 —— 都随每条消息变化,所以走每回合信封(turnMemoryEnvelope),
   // 不进按 hash 去重的稳定索引(#10)。用 let 并沿用这个名字,是因为 kimi-prompt-parts 把下面那段信封装配抽出来单独执行,只认这个变量。
   let memoryTurnCheck = buildMemoryCheckPrompt(memoryPreflight.status, config);
@@ -398,7 +418,7 @@ async function runClaudeTurn({
     const memDirs = new Set();
     if (memDirEntries.some(e => e && e.scope === 'global')) memDirs.add(memoryGlobalDir());
     if (memDirEntries.some(e => e && e.scope === 'project')) memDirs.add(memoryProjectDir(workingDir));
-    for (const d of memDirs) { if (path.resolve(d) !== path.resolve(workingDir || '')) tailArgs.push('--add-dir', d); }
+    if (config.workDataEncryptionV1 !== true) for (const d of memDirs) { if (path.resolve(d) !== path.resolve(workingDir || '')) tailArgs.push('--add-dir', d); }
   } catch { /* ignore */ }
   // v1.4.3: additional directories from config
   if (Array.isArray(config.additionalDirectories)) {
@@ -502,12 +522,12 @@ async function runClaudeTurn({
         const capsForSkills = await getCapabilities(config).catch(() => null);
         // P2-2: 传 onSourceMismatch —— 某技能的注册表来源与启用时锁定的 source 不一致(换 cwd 被顶替)→ 跳过注入并通知一次。
         const skillEntries = await resolveEnabledSkillEntries(session, config, workingDir, capsForSkills,
-          (id, was, now) => { try { onEvent({ type: 'stderr', text: `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
-        ).catch(() => []);
+          (id, was, now, reason) => { try { onEvent({ type: 'stderr', text: reason ? `[技能] ${id} 未载入，${reason}。` : `[技能] 技能 ${id} 来源已变化(启用时为 ${was || '未知'},现为 ${now || '未知'}),已暂停注入,请在技能库重新启用。` }); } catch { /* 通知失败不阻断 */ } }
+        ).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
         const skillSec = buildSkillsPromptSection(skillEntries, 'claude', config);
         // 第35波 P2: 技能索引改走 stdin(indexSecs),不再经 cmd.exe 命令行 —— 无需 %/! 全角中和,原文注入保真。
         if (skillSec) indexSecs.push(skillSec);
-      } catch { /* 技能注入绝不可阻断回合 */ }
+      } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; /* ordinary skill injection errors remain optional */ }
     }
     // 108b 两引擎对称: Playbook 精简索引与技能索引同信道(stdin indexSecs)、同一段位置注入。与技能索引不同,
     // 它不受 session.skills 选择门控: playbook 是工作台级预置流程,始终列出可用项。空列表 -> 零注入。
@@ -528,7 +548,7 @@ async function runClaudeTurn({
       }
     } catch { /* Playbook 索引注入绝不可阻断回合 */ }
     // v2 跨会话记忆: 已启用记忆的紧凑索引。第35波 P2 起与技能索引同走 stdin 一次性注入(原文,不中和);
-    // P3-2 的 fits-or-drop 契约由段内构建自带截断(MEMORY_INDEX_CAP)替代,不再有命令行预算丢弃面。
+    // P3-2 的 fits-or-drop 契约由段内构建自带截断(01c memoryIndexCharCap)替代,不再有命令行预算丢弃面。
     try {
       // W2 迁移中心:CLI 自己原生会读的全局指令文件(Claude Code 读 ~/.claude/CLAUDE.md、Kimi Code 读
       // ~/.kimi-code/AGENTS.md)导成的记忆,在【那个】CLI 的回合里不再注入一遍(去重;provider 引擎照常有)。
@@ -539,9 +559,9 @@ async function runClaudeTurn({
       // #10:稳定索引(经 hash 去重、resume 时不重发)里只放跨回合稳定的核心胶囊;随每条消息变化的相关记忆索引改拼进每回合信封
       // (下面 turnMemoryEnvelope,与检索回执同处)。修前相关索引也在 indexSecs 里:召回一变 hash 就变,整块 <workbench-context>
       // (playbook 索引、记忆指南…≈5KB)带着新的相关列表全量重发进 transcript,旧回合的列表还不标过期。
-      const memSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'core' });
+      const memSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'core', readTool: memoryCliGrant ? MemoryCliHooks.readerTool(config) : undefined });
       if (memSec) indexSecs.push(memSec);
-      const relatedSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'related' });
+      const relatedSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'related', readTool: memoryCliGrant ? MemoryCliHooks.readerTool(config) : undefined });
       if (relatedSec) memoryTurnCheck = memoryTurnCheck ? memoryTurnCheck + '\n' + relatedSec : relatedSec;
     } catch { /* 记忆注入绝不可阻断回合 */ }
     // 第26波b(两引擎对称): 任务账本 digest 并入 append —— 与 Provider 侧 buildMissionPromptSection 同源,
@@ -561,7 +581,7 @@ async function runClaudeTurn({
         const wfs = await getAgentWorkflows(workingDir).catch(() => []);
         const oh = buildOrchestrateHint(wfs);
         if (oh) indexSecs.push(oh);
-        const mh = buildModelHint(config, activeOpenAiProvider(config)); // openai 组模型取当前激活 provider
+        const mh = await buildModelHint(config, activeOpenAiProvider(config)); // openai 组模型取当前激活 provider
         if (mh) indexSecs.push(mh);
       }
     } catch { /* 编排提示注入绝不阻断回合 */ }
@@ -605,7 +625,7 @@ async function runClaudeTurn({
   const turnMemoryEnvelope = !slashCommand && memoryTurnCheck ? memoryTurnCheck + '\n\n' + currentUserEnvelope : currentUserEnvelope;
   // 代理模式 v2:Claude/Kimi 没有 providerHistory 可在迭代边界注入 —— 后台代理的交付信封在下一回合开头拼进 prompt,
   // 同一张已读表(11 drainAgentEnvelopesText),只投递一次;斜杠命令回合不拼。
-  const agentDeliveries = (!slashCommand && EventStreamHooks.drainAgentEnvelopesText) ? EventStreamHooks.drainAgentEnvelopesText(session) : '';
+  const agentDeliveries = (!slashCommand && EventStreamHooks.drainAgentEnvelopesText) ? await EventStreamHooks.drainAgentEnvelopesText(session) : '';
   const assembledPrompt = (recoveryHistory || indexInjection || agentDeliveries || (!slashCommand && memoryTurnCheck))
     ? [recoveryHistory, indexInjection, agentDeliveries, turnMemoryEnvelope].filter(Boolean).join('\n\n')
     : basePrompt;
@@ -623,7 +643,7 @@ async function runClaudeTurn({
     return adapter.runPreparedTurn({
       executionOwner,
       session, message, attachments, onEvent, config, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
-      additionalDirectories, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
+      additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
       currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
       resumeResetReason, promptTaskContext, workspaceTurnBaseline, agentRecoverySummary, kimiNativeSlashCommand,
     });
@@ -677,7 +697,8 @@ async function runClaudeTurn({
   }
 
   // 子进程环境由适配器给(Claude:effectiveAnthropicEnv 叠第三方端点/模型 + MAX_THINKING_TOKENS;Kimi:process.env)。
-  const env = adapter.buildEnv(config, { RUYI_HOME: paths.data }); // 数据根交给 CLI/MCP 子进程(3.0 起只写 RUYI_HOME)
+  const env = adapter.buildEnv(config, { RUYI_HOME: dataRoot() });
+  for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key]; // Claude gets the capability only in its per-execution MCP definition.
   if (fakeClaude && interactive) env.WCW_FAKE_INTERACTIVE = '1';
   // Let the bridge child outlive the server's auto-deny so the timeouts don't race.
   env.WCW_PERMISSION_TIMEOUT_MS = String(permissionWaitMs(session.id, config, session));   // 128f-⑪:与服务端那一侧同一个数(定时／管家盯着的线程更长)
@@ -718,9 +739,14 @@ async function runClaudeTurn({
   // 把先登记的从表里挤掉 —— Stop 只杀得到一个,另一个成了孤儿。这里在「最后一个 await 之后、spawn 之前」
   // 再判一次(从这行到 activeChildren.set 全是同步代码,中间没有让出点),保证同会话同一时刻只有一个子进程。
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
+  const spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
   assertSessionExecutionOwner(session.id, executionOwner);
+  if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
   if (activeChildren.has(session.id)) stopSession(session.id, 'superseded');
+  if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
+  if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
   const child = cp.spawn(spawnCmd, spawnArgs, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawnOpts });
+  if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
   // P2-3: hold a reference to the in-memory session so a mid-turn POST /api/session/skills can update
   // session.skills on the LIVE turn object (otherwise the turn's end-of-turn saveSession clobbers it).
   const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, permissionMode: String(config.permissionMode || ''), liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合 spawn CLI 时用的解析档(请求级 > 会话级 > 全局),13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
@@ -732,6 +758,12 @@ async function runClaudeTurn({
   installActiveChildEventFanout(reg);   // 121-K2a:上面那个引擎订阅者仍第一个收到,旁路排在它后面
   liveTailReg = reg;   // 117l D4:从此刻起,上面那个包装把尾巴攒到这份 reg 上
   registerSessionExecutionChild(session.id, reg, executionOwner);
+  try { InternalMcpHooks.bind(internalMcpGrant, reg, executionOwner); }
+  catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
+  if (memoryCliGrant) {
+    try { MemoryCliHooks.bind(memoryCliGrant, reg, executionOwner); }
+    catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
+  }
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
   onEvent({ type: 'process', state: 'running', pid: child.pid, interactive });
@@ -886,14 +918,26 @@ async function runClaudeTurn({
   };
 
   child.stdin.on('error', () => {}); // ignore EPIPE if the child exits first
+  try {
+  const groupView = !slashCommand && (interactive || adapter.promptViaStdin)
+    ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
+  const deliveredPrompt = groupView ? ThreadWorkspace.notice(groupView) + '\n\n' + fullPrompt : fullPrompt;
+  if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence, true);
+  groupView?.assert();
   if (interactive) {
     // stream-json input: send the user turn as a JSON envelope, keep stdin OPEN for tool_result /
     // AskUserQuestion answers written via /api/chat/answer. Closed when the turn's `result` arrives.
-    child.stdin.write(JSON.stringify(buildUserEnvelope(fullPrompt)) + '\n', 'utf8');
+    child.stdin.write(JSON.stringify(buildUserEnvelope(deliveredPrompt)) + '\n', 'utf8');
   } else if (adapter.promptViaStdin) {
-    child.stdin.write(fullPrompt, 'utf8');
+    child.stdin.write(deliveredPrompt, 'utf8');
     child.stdin.end();
   } else child.stdin.end();
+  } catch (error) {
+    // A synchronous post-spawn callback may invalidate the fence. Retire through
+    // the original stop/exit path so listeners, leases and timers still settle.
+    logEvent({ kind: 'relay_dispatch_refused', sessionId: session.id, code: String(error.code || 'io') });
+    stopSession(session.id, 'relay_dispatch_refused');
+  }
 
   const stderrDecodeStream = {};   // hunt2-engines#8:一条 stderr 一个解码状态,块边界切开的汉字不再被误判成 GB18030
   child.stderr.on('data', chunk => {
@@ -942,7 +986,7 @@ async function runClaudeTurn({
       // Interactive: an AskUserQuestion tool_use is ours to answer — surface a modal instead of a plain card.
       if (interactive && isAskUserTool(ev.name)) {
         registerUserQuestion(session.id, ev.id, (ev.input && ev.input.questions) || ev.input || {}, onEvent, config.questionTimeoutMs,
-          answer => writeToChild(session.id, buildUserEnvelope(formatQuestionGuidance(answer))), assistantText);
+          answer => writeToChild(session.id, buildUserEnvelope(formatQuestionGuidance(answer))), assistantText, { reg, owner: executionOwner });
       }
     } else if (ev.kind === 'tool_result') {
       const tc = toolCalls.find(t => t.id === ev.id);
@@ -1135,7 +1179,7 @@ async function runClaudeTurn({
   // child looped back to /api/todo, which already persisted session.todos + emitted the `todo` event.
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
   const turnJournal = (await journalReadIndex(session.id)).filter(e => e && Number(e.turnSeq) === Number(session.turnSeq));
-  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'claude', turnJournal);
+  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'claude', turnJournal, workingDir);
   if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   if (agentRecoverySummary && exit.code === 0 && !wasStopped) {
     delete session.agentRecoverySummary;
@@ -1171,9 +1215,9 @@ async function runClaudeTurn({
   // 50-fix(标题卡死):前端曾把本地化占位名(新会话)当标题落库,旧的 `=== 'New session'` 判定永不
   // 匹配 → 所有会话标题卡死。未命名判定拓宽为中英占位集,历史会话下一轮自动补名。
   if (isUntitledSessionTitle(session.title)) {
-    session.title = message.replace(/\s+/g, ' ').trim().slice(0, 60) || 'Session';
+    session.title = sessionAutoTitle(message) || 'Session';   // 150 P1:截断边界不切开敏感值(02 sessionTextPrefix)
   }
-  session.summary = (finalText.replace(/\s+/g, ' ').trim().slice(0, 160)) || session.summary || '';
+  session.summary = sessionAutoSummary(finalText) || session.summary || '';
   // v0.8-S3 cross-process reconcile: todo_write in the MCP child looped back to /api/todo, which wrote
   // session.todos to DISK. Our in-memory `session` predates that write; re-read the persisted todos before
   // the final save so we don't clobber them (the child never writes session files itself — double-write
@@ -1287,7 +1331,7 @@ const CLAUDE_ENDPOINT_PRESETS = [
 // 环境能力矩阵】(PLAYBOOK_REQUIRES: network/desktopMcp/vision —— 这台机器有什么)是【两个正交
 // 取值域】,仅仅同名 caps。两处白名单【不许互相引用】,asr-config-ui.static.e2e.js 钉死这条隔离。
 // 清洗口径:非字符串/空白/白名单外一律静默丢弃,去重,保序;空结果由调用方「可加不加」不落字段。
-const PROVIDER_MODEL_CAPS = new Set(['asr', 'embedding', 'asr-stream']);   // 130:asr-stream = 流式识别(有会话的 HTTP,只给麦克风用)
+const PROVIDER_MODEL_CAPS = new Set(['asr', 'embedding', 'asr-stream', 'audio-input', 'video-input', 'no-audio-input', 'no-video-input']);
 function providerModelCaps(rawCaps) {
   if (!Array.isArray(rawCaps)) return [];
   const out = [];
@@ -1314,13 +1358,20 @@ function sanitizeProvider(raw) {
       return { id: String(m.id || '').trim(), label: String(m.label || m.id || '').trim(), ...(caps.length ? { caps } : {}) };
     }).filter(m => m && m.id)
     : [];
-  // 2026-09-20（用户真机）：清单上限 100。修前是「前 100 条」—— 百炼一刷新就是满 100 条，设置页「添加语音识别模型」
-  // 追加在末尾的那一条（带 caps:['asr']）当场被截掉：选择器永远没有候选，用户看到的就是「保存了又消失」。
-  // 超限时先留带能力标记的条目（它们是用户亲手标的，不是发现来的名字），再按原顺序补满；没超限顺序一字不动。
-  if (models.length > 100) {
-    const marked = models.filter(m => m.caps);
-    const rest = models.filter(m => !m.caps).slice(0, Math.max(0, 100 - marked.length));
-    const keep = new Set([...marked.slice(0, 100), ...rest]);
+  // Keep the selected route and explicit capability flags even when a gateway
+  // returns more candidates than we persist. Preserve the catalog's display order.
+  const modelLimit = 1000;
+  if (models.length > modelLimit) {
+    const selected = models.find(m => m.id === str(raw.model, 120).trim());
+    const keep = new Set(selected ? [selected] : []);
+    for (const m of models) {
+      if (keep.size === modelLimit) break;
+      if (m.caps) keep.add(m);
+    }
+    for (const m of models) {
+      if (keep.size === modelLimit) break;
+      keep.add(m);
+    }
     models.splice(0, models.length, ...models.filter(m => keep.has(m)));
   }
   // 模型候选「已移除」名单（provider 级）：线程头模型菜单行尾那枚「×」删一行 = 在这里记下那个 id。
@@ -1328,7 +1379,7 @@ function sanitizeProvider(raw) {
   // 刚删掉的那一行原样还回来，删除就成了只活一次画面的装饰。
   // 与 pricing 同款「可加不加」：空名单不落字段，存量 config.json 逐字节零漂移。
   const hiddenModels = Array.isArray(raw.hiddenModels)
-    ? [...new Set(raw.hiddenModels.map(v => String(v || '').trim().slice(0, 120)).filter(Boolean))].slice(0, 100)
+    ? [...new Set(raw.hiddenModels.map(v => String(v || '').trim().slice(0, 120)).filter(Boolean))].slice(0, modelLimit)
     : [];
   // 107-S2 最后一道闸(与 S0b 给 externalMcpServers 加的 mcpSecretValueOrCleared 同一个模具):走到
   // sanitize 还带着掩码前缀的值不是真值 —— 能还原的上面已经还原了,正常写口更会被 maskedSecretConflicts
@@ -1344,11 +1395,11 @@ function sanitizeProvider(raw) {
   if (raw.temperature !== '' && raw.temperature != null && Number.isFinite(Number(raw.temperature))) {
     temperature = Math.min(2, Math.max(0, Number(raw.temperature)));
   }
-  // v0.8-S5: contextWindow (model window size in tokens). Clamp 8000..2000000; '' when unset so the
+  // v0.8-S5: contextWindow (model window size in tokens). Clamp 8000..10000000; '' when unset so the
   // runtime falls back to CONTEXT_WINDOW_FALLBACK (1000000). A garbage value must never disable compaction.
   let contextWindow = '';
   if (raw.contextWindow !== '' && raw.contextWindow != null && Number.isFinite(Number(raw.contextWindow))) {
-    contextWindow = Math.round(Math.min(2000000, Math.max(8000, Number(raw.contextWindow))));
+    contextWindow = Math.round(Math.min(10000000, Math.max(8000, Number(raw.contextWindow))));
   }
   // v1.0-S6 (B1): extraBaseUrls — optional 备用端点 for provider failover. Cleanse to a string array:
   // trim each, drop empties, length-cap 400 (same as baseUrl), dedupe (case-sensitive — a URL's path can
@@ -1388,7 +1439,9 @@ function sanitizeProvider(raw) {
   // AND a currency is present; otherwise dropped (the ledger then records tokens with cost null). ADDITIVE +
   // optional: a provider without pricing round-trips byte-identical (no spurious config rewrite).
   const pricing = normalizePricing(raw.pricing);
+  const visionHistoryBudgetMiB = normalizeVisionHistoryBudgetMiB(raw.visionHistoryBudgetMiB);
   return {
+    ...(visionHistoryBudgetMiB === undefined ? {} : { visionHistoryBudgetMiB }),
     id,
     label: str(raw.label, 80).trim() || id,
     type: 'openai-compat',
@@ -2137,7 +2190,7 @@ function asrFixMessages(firstPass, audioText, context, glossary) {
 // 写面两处:设置页(13b POST /api/audio/lexicon)与从修改里学(13b POST /api/audio/lexicon/observe,59 号文 §6),
 // 都经 voiceLexiconUpdate 按同一个键串行「读-改-写」。日志只记条数,不记词。
 // 容量:词条 500(04j 学词时自己先腾位置,手加的不挤);还没攒够证据的候选 300(从最久没见的裁起)。
-const voiceLexiconStore = DurableJsonStore.create({
+const voiceLexiconStore = WorkDataStore.createJson({
   id: 'voice-lexicon',
   file: () => path.join(paths.data, 'voice-lexicon.json'),
   schemaVersion: VoiceLexicon.SCHEMA,
@@ -2148,15 +2201,42 @@ const voiceLexiconStore = DurableJsonStore.create({
   onCorrupt(error) {
     try { logEvent({ kind: 'voice_lexicon_corrupt', error: String(error && error.message || error).slice(0, 200) }); } catch { /* 诊断永不阻断 */ }
   },
+  // M3-2d: 工作数据加密（开关关时与旧 DurableJsonStore 逐字节一致）。键集经 01p 的延迟绑定钩子拿，
+  // 免得本模块静态依赖 02、把 01o 拖进依赖环。
+  purpose: 'user-config', scopeId: 'global', recordId: 'voice-lexicon',
+  keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
+  writeJson: atomicWriteJson,
+  quarantine: true,
+  enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
 });
 const voiceLexiconChains = new Map();
+// 读失败分两类：明文坏文件（旧契约：当空 + 诊断）与加密记录读不出来（缺钥/认证失败/开关不可知）。
+// 后者绝不能当成"空词表"——否则紧接着的 update 会拿空表把密文覆盖掉（2026-10 审查实测的数据丢失）。
+const voiceLexiconFailureIsWorkData = error => {
+  const code = String((error && error.code) || '');
+  return code.startsWith('work_data');
+};
 function voiceLexiconRead() {
-  return voiceLexiconStore.read().catch(() => VoiceLexicon.defaultState());
+  return voiceLexiconStore.read().catch(error => {
+    if (voiceLexiconFailureIsWorkData(error)) {
+      try { logEvent({ kind: 'voice_lexicon_unreadable', error: String(error.code || error).slice(0, 120) }); } catch { /* 诊断永不阻断 */ }
+      throw error;
+    }
+    return VoiceLexicon.defaultState();
+  });
+}
+// 只在"能读到"时才回写；读不出来就抛，绝不拿空表覆盖。
+async function voiceLexiconReadStrict() {
+  try { return await voiceLexiconStore.read(); }
+  catch (error) {
+    throw Object.assign(new Error('voice lexicon could not be read'),
+      { code: 'voice.lexicon_unreadable', apiCode: 'voice.lexicon_unreadable', statusCode: 503, cause: error });
+  }
 }
 // mutate(当前状态) → 新状态(或 null = 不写)。返回落盘后的状态。
 function voiceLexiconUpdate(mutate) {
   return runKeyedChain(voiceLexiconChains, 'voice-lexicon', async () => {
-    const next = await mutate(await voiceLexiconRead());
+    const next = await mutate(await voiceLexiconReadStrict());
     return next ? voiceLexiconStore.write(next) : voiceLexiconRead();
   });
 }
@@ -2186,23 +2266,41 @@ function asrFixSanity(input, output) {
 //     端点不认这两个字段回 400 时去掉再打一次;正文为空当失败(usage 照样带回来给记账)。
 // 架构还债批 2·A:URL/请求头/「超时 + 读回体 + SSE 兜底」的一次 POST 都走 04h 的原语;58 号批 1 起请求体形状(encodeQuick)
 // 与回体取字(decodeCompletion)按协议问 04i 的登记表。
-async function providerFixCompletion(provider, model, messages) {
+async function providerFixCompletion(provider, model, messages, options) {
   const wire = providerWireProtocol(provider);
   const url = wire.completionUrl(provider.baseUrl);
   if (!url || !model || typeof fetch !== 'function') {
     return { ok: false, error: !url ? 'provider base URL is not set' : (!model ? 'no model' : 'fetch unavailable') };
   }
   const headers = wire.requestHeaders(provider, { model });
+  const signal = options && options.signal;
   const build = plain => wire.encodeQuick({ model, messages, plain, provider });
   const once = async bodyObj => {
     // 20 s 超时;有的端点／代理不理 stream:false 照样回 SSE —— 由 04h 拼成一份非流式回体(sseFallback)。
-    const r = await providerPostJsonOnce({ url, headers, body: bodyObj, timeoutMs: 20000, sseFallback: true });
-    if (r.threw) { const e = r.error; return { status: 0, ok: false, j: null, error: (e && e.name === 'AbortError') ? 'timeout (20s)' : ((e && e.message) || 'request failed') }; }
-    return { status: r.status, ok: r.ok, j: r.parsed };
+    // 调用方的 signal(回合/请求取消)与那个 20 s 超时在 04h 合流,但取消不报成超时。
+    const r = await providerPostJsonOnce({ url, headers, body: bodyObj, timeoutMs: 20000, sseFallback: true, signal });
+    if (r.threw) { const e = r.error; return { status: 0, ok: false, j: null, cancelled: r.cancelled, error: r.cancelled ? 'request cancelled' : ((e && e.name === 'AbortError') ? 'timeout (20s)' : ((e && e.message) || 'request failed')) }; }
+    return { status: r.status, ok: r.ok, j: r.parsed, raw: r.raw };
   };
-  let r = await once(build(false));
-  if (!r.ok && r.status === 400) r = await once(build(true));
-  if (!r.ok) return { ok: false, error: r.error || ('HTTP ' + r.status + (r.j ? ': ' + redact(JSON.stringify(r.j).slice(0, 300)) : '')) };
+  // 400 的两种已知原因:端点不认思考开关(plain:true 去掉重打),与推理模型(OpenAI o 系、gpt-5.x)只收缺省 temperature ——
+  // 后者问协议登记表(retryBeforeToolsOn400:去掉 temperature 并按「端点 + 模型」记住,之后 encodeQuick 就不带 temperature:0)。
+  // 两种可能先后各报一次(OpenAI 推理模型先报不认 thinking,去掉之后再报 temperature),所以第二发又是另一种时再补一发,至多三发;
+  // 修前只有 plain 那一发,推理模型上的句尾改字每次都失败。
+  const first = build(false);
+  let r = await once(first);
+  if (!r.ok && r.status === 400) {
+    const sampling = wire.retryBeforeToolsOn400(first, r.raw, { url });
+    const second = sampling || build(true);
+    r = await once(second);
+    if (!r.ok && r.status === 400) {
+      const third = sampling ? build(true) : wire.retryBeforeToolsOn400(second, r.raw, { url });
+      if (third) r = await once(third);
+    }
+  }
+  if (!r.ok) {
+    if (r.cancelled) return { ok: false, error: r.error, cancelled: true };
+    return { ok: false, error: r.error || ('HTTP ' + r.status + (r.j ? ': ' + redact(JSON.stringify(r.j).slice(0, 300)) : '')) };
+  }
   const decoded = wire.decodeCompletion(r.j);
   const content = decoded.text.trim();
   const usage = (decoded.usage && typeof decoded.usage === 'object') ? decoded.usage : null;
@@ -2258,23 +2356,102 @@ function asrDashscopeNativeText(parsed) {
   }
   return parsed.output ? asrChatContentText(parsed.output) : null;
 }
+// HyperLink v1: only a live local Toolbox ASR service may supply a receipt.
+// Verify the exact bytes that crossed the boundary. Never relay arbitrary fields,
+// paths, or claims of word-level accuracy from a provider to an agent.
+// Validate PCM durations independently when a complete little-endian RIFF
+// layout is present. Compressed inputs retain component-reported timing.
+function hyperlinkPcmDuration(audio) {
+  if (!Buffer.isBuffer(audio) || audio.length < 44 || audio.toString('ascii', 0, 4) !== 'RIFF' ||
+      audio.toString('ascii', 8, 12) !== 'WAVE' || audio.readUInt32LE(4) !== audio.length - 8) return null;
+  let rate = 0, size = 0;
+  for (let at = 12; at + 8 <= audio.length;) {
+    const id = audio.toString('ascii', at, at+4), length = audio.readUInt32LE(at+4);
+    at += 8;
+    if (at + length > audio.length) return null;
+    if (id === 'fmt ') {
+      if (rate || length < 16 || audio.readUInt16LE(at) !== 1) return null;
+      const channels = audio.readUInt16LE(at+2), bits = audio.readUInt16LE(at+14);
+      const stride = audio.readUInt16LE(at+12);
+      rate = audio.readUInt32LE(at+4) * stride;
+      if (!rate || channels * bits !== stride * 8 || rate !== audio.readUInt32LE(at+8)) return null;
+    }
+    if (id === 'data') size += length;
+    at += length + length % 2;
+  }
+  return rate && size ? Math.round(1000 * size / rate) : null;
+}
+function asrHyperlinkReceipt(wire, audio, text) {
+  const transcript = Buffer.from(text, 'utf8');
+  const item = (type, role, data) => ({ type, role, bytes: data.length, sha256: crypto.createHash('sha256').update(data).digest('hex') });
+  const source = item('audio', 'source', audio), artifact = item('transcript', 'master', transcript);
+  const receipt = {
+    schema: 'ruyi.hyperlink.v1', profile: 'asr', sources: [source], artifacts: [artifact],
+    origin: wire === undefined ? 'legacy' : 'invalid',
+    timeline: { unit: 'ms', precision: 'unavailable', durationMs: null, segments: [] },
+    checks: [
+      { name: 'receipt_integrity', status: wire === undefined ? 'not_checked' : 'failed' },
+      { name: 'chunk_coverage', status: 'not_checked' },
+      { name: 'word_alignment', status: 'not_checked' },
+    ],
+  };
+  const matches = (list, expected) => Array.isArray(list) && list.length === 1 &&
+    Object.keys(expected).every(key => list[0]?.[key] === expected[key]);
+  if (wire?.schema !== receipt.schema || wire.profile !== receipt.profile ||
+      !matches(wire.sources, source) || !matches(wire.artifacts, artifact)) return receipt;
+  const { unit, precision, durationMs, segments } = wire.timeline || {};
+  const measured = hyperlinkPcmDuration(audio);
+  if (measured !== null && Math.abs(measured - durationMs) > 2) return receipt;
+  if (unit !== 'ms' || !Number.isSafeInteger(durationMs) || durationMs < 0 ||
+      !Array.isArray(segments) || segments.length > 128 || durationMs > 86400000 ||
+      (segments.length ? precision !== 'chunk' : precision !== 'unavailable')) return receipt;
+  let t = 0, offset = 0;
+  const verified = [];
+  const boundary = i => i === transcript.length || (transcript[i] & 0xc0) !== 0x80;
+  for (const segment of segments) {
+    const { startMs, endMs, startByte, endByte } = segment || {};
+    if (![startMs, endMs, startByte, endByte].every(Number.isSafeInteger) ||
+        startMs !== t || endMs <= startMs || endMs > durationMs ||
+        !(startByte === offset || (startByte === offset + 1 && transcript[offset] === 32)) ||
+        endByte < startByte || endByte > transcript.length || !boundary(startByte) || !boundary(endByte)) return receipt;
+    verified.push({ startMs, endMs, startByte, endByte });
+    t = endMs; offset = endByte;
+  }
+  if (verified.length && (t !== durationMs || offset !== transcript.length)) return receipt;
+  receipt.origin = 'component';
+  receipt.durationSource = measured === null ? 'component' : 'pcm';
+  receipt.timeline = { unit, precision, durationMs, segments: verified };
+  if (typeof wire.resolvedModel === 'string' && /^qwen3-asr-\d{1,3}(?:\.\d{1,3})?b$/.test(wire.resolvedModel)) receipt.resolvedModel = wire.resolvedModel;
+  receipt.checks[0].status = 'passed';
+  if (verified.length) receipt.checks[1].status = 'passed';
+  return receipt;
+}
+
 // 107-A1(46 号文 §5 A1;45 号文 §9.6.3 真机实测):两种出站协议共用这一支。协议只决定三件事 ——
 // 打哪个路径、请求体长什么样、回体的文本/usage 从哪个字段读。端点解析、鉴权头、120s 超时、
 // 回体 8KB 上限、错误体【先脱敏再裁 1000】、三个错误码、kind:'aux'/note:'asr' 记账全部只有一份:
 // 抄第二份迟早分叉(一边补了脱敏一边没补)。
 // 133f:warmup=true 是 /api/audio/warmup 装模型用的静音探针 —— 走的就是这一条出站路径(所以「预热好了」＝「真请求不会再等加载」),
 // 但它不是用户的一次转写:成功时不记账、不记 asr_transcribe_ok(调用方自己记 asr_warmup);失败照记,并标 warmup。
-async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup }) {
+async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal }) {
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
   //   chat-audio    :application/json + input_audio data URI → {base}/chat/completions。
   // 语音识别指着的是 ruyi-toolbox 的本地组件、而它这会儿没在跑(崩了／上次没起来)→ 就地再起一次(04f)。
   // 非 toolbox 的服务商这一行立即返回;起来之后端口若变了,配置已被改写,所以重取一次 provider。
+  let rlink = false, shim = false;
   if (String(provider.id || '').startsWith('toolbox-')) {
     if (typeof ToolboxHooks.ensureForProvider === 'function') await ToolboxHooks.ensureForProvider(provider.id);
-    const fresh = resolveProvider(await readConfig(), provider.id);
+    const current = await readConfig();
+    const fresh = resolveProvider(current, provider.id);
     if (fresh) provider = fresh;
+    if (fresh && provider.id === 'toolbox-asr-shim') {
+      const local = ToolboxHooks.statusView?.(current)?.components?.find(c =>
+        c.kind === 'service' && c.enabled && c.state === 'running' && c.provides.includes('asr') && 'toolbox-' + c.id === provider.id);
+      shim = local?.id === 'asr-shim' && providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl) === 'http://127.0.0.1:' + local.port + '/v1';
+      rlink = shim && hyperlink === true && !warmup && process.env.RUYI_HYPERLINK !== '0';
+    }
   }
   const base = providerBaseWithV1(provider.audioBaseUrl || provider.baseUrl);
   if (!base) return { failure: { code: 'asr.not_configured', params: {}, message: '语音识别端点 baseUrl 为空', status: 409 } };
@@ -2285,6 +2462,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   // 失败码、上游状态、走的哪种协议、哪家哪个模型、音频字节数、耗时;上游错误体只留脱敏后的前 200 字。
   // protocol 同时进失败信封的 params:前端据此把「404 + Whisper 形」说成「接口类型选错了」,而不是一句「稍后再试」。
   const protocol = dashscopeNative ? 'dashscope-native' : (chatAudio ? 'chat-audio' : 'transcriptions');
+  rlink = rlink && protocol === 'transcriptions';
   const failed = (failure, detail) => {
     failure.params = { ...(failure.params || {}), protocol };
     logEvent({ kind: 'asr_transcribe_failed', code: failure.code, upstreamStatus: failure.params.status || 0, protocol, provider: provider.id, model: asrModel, bytes: audio ? audio.length : 0, durationMs: Date.now() - t0, ...(warmup ? { warmup: true } : {}), ...(detail ? { detail: String(detail).slice(0, 200) } : {}) });
@@ -2293,6 +2471,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   const t0 = Date.now();
   const headers = { ...(provider.extraHeaders || {}) };
   if (provider.apiKey) headers.authorization = `Bearer ${provider.apiKey}`;
+  if (rlink) headers['X-Ruyi-HyperLink'] = '1';
   let target = '', payload = null;
   if (dashscopeNative) {
     // 同 chat-audio 一样用 input_audio data URI(mime 原样);提示词不带(原生口的这条路不认),语言给 language_hints。
@@ -2331,8 +2510,23 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     payload = form;
   }
   let upstream = null, upstreamText = '';
+  // All entry points (voice, CLI relay and provider tools) share the same shim.
+  // Read its local capability only for an endpoint verified against the registry.
+  let snapshot = null;
+  if (shim) {
+    try {
+      const health = await ToolboxHooks.healthForProvider(provider.id);
+      if (health?.running) snapshot = RuyiHyperLink.computeSnapshot(health.body?.compute);
+    } catch { /* No device evidence: use the exclusive fallback. */ }
+  }
+  // Toolbox startup/config refresh can await after the initial media check. Commit
+  // against the current process policy, with no await or stale config before fetch.
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+  signal?.throwIfAborted();
+  const slot = provider.id === 'toolbox-asr-shim' ? RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot) : null;
+  if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
-    upstream = await fetch(target, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000) });
+    upstream = await fetch(target, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();
@@ -2341,7 +2535,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   } catch (err) {
     const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
     return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? 'ASR 上游超时(120s)' : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
-  }
+  } finally { slot?.release(); }
   const durationMs = Date.now() - t0;
   if (!upstream.ok) {
     // 107-S1 ⑦(46 号文 §5 ⑦b L1a):上游错误体【先脱敏再裁】。这一段会进 API 失败信封
@@ -2398,5 +2592,6 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     estimated: !hasUsage, kind: 'aux', note: 'asr',
   });
   logEvent({ kind: 'asr_transcribe_ok', protocol, provider: provider.id, model: asrModel, bytes: audio.length, textLen: text.length, durationMs });
-  return { ok: true, text, outLanguage, durationMs, providerId: provider.id, model: asrModel, estimated: !hasUsage };
+  return { ok: true, text, outLanguage, durationMs, providerId: provider.id, model: asrModel, estimated: !hasUsage,
+    ...(rlink ? { rlink: asrHyperlinkReceipt(parsed.rlink, audio, text) } : {}) };
 }

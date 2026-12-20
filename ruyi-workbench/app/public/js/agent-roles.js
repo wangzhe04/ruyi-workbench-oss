@@ -30,6 +30,8 @@ function splitRoleList(value) { return String(value || '').split(/[\n,]/).map(s 
 export function readRoleCard(card) {
   const field = name => card.querySelector(`[data-role-field="${name}"]`);
   const colorField = field('color');
+  const budgetInput = { openai: field('openaiBudget'), claude: field('claudeBudget') };
+  const budgetValue = input => Number(input.value) || Number(input.dataset?.defaultBudget) || 100;
   return {
     id: field('id').value.trim(),
     label: field('label').value.trim(),
@@ -41,7 +43,10 @@ export function readRoleCard(card) {
     claudeTools: splitRoleList(field('claudeTools').value),
     mcpServers: splitRoleList(field('mcpServers').value),
     permissionMode: field('permissionMode').value,
-    budgets: { openai: Number(field('openaiBudget').value) || 100, claude: Number(field('claudeBudget').value) || 100 },
+    budgets: { openai: budgetValue(budgetInput.openai), claude: budgetValue(budgetInput.claude) },
+    ...(card.dataset.inheritableBudget === '1' ? {
+      budgetOverrides: { openai: budgetInput.openai.value !== '', claude: budgetInput.claude.value !== '' },
+    } : {}),
     isolation: field('isolation').value,
     color: colorField ? String(colorField.value || '').trim() : '',
     builtin: card.dataset.builtin === '1',
@@ -63,6 +68,7 @@ function roleComparable(role) {
     color: String(r.color || '').trim(),
     models: { openai: text(r.models && r.models.openai), claude: text(r.models && r.models.claude) || 'inherit' },
     budgets: { openai: Number(r.budgets && r.budgets.openai) || 100, claude: Number(r.budgets && r.budgets.claude) || 100 },
+    budgetOverrides: { openai: r.budgetOverrides?.openai === true, claude: r.budgetOverrides?.claude === true },
     openaiTools: list(r.openaiTools), claudeTools: list(r.claudeTools), mcpServers: list(r.mcpServers),
   };
 }
@@ -131,6 +137,18 @@ function renderAgentRoleEditors() {
   $('agentRoleScopeHint').textContent = scope === 'project' ? t('role.saveToLocal') : t('role.saveGlobal');
   for (const role of agentRoleDraft) {
     const card = el('details', 'agent-role-edit-card'); card.open = agentRoleDraft.length <= 5; card.dataset.builtin = role.builtin ? '1' : '0';
+    const base = (agentRoleLibraryData?.builtinRoles || []).find(item => item.id === role.id);
+    if (base) card.dataset.inheritableBudget = '1';
+    const budgetInput = engine => {
+      const value = role.budgets?.[engine] || 100;
+      const input = roleInput(engine + 'Budget', base && !role.budgetOverrides?.[engine] ? '' : value, 'number');
+      if (base) {
+        input.dataset.defaultBudget = String(base.budgets[engine]);
+        input.placeholder = t('role.inheritBudget');
+      }
+      input.min = '1'; input.max = '300';
+      return input;
+    };
     const head = el('summary', 'agent-role-edit-head');
     const dot = el('span', 'agent-role-dot'); dot.setAttribute('aria-hidden', 'true');
     // 安全走查 S3:项目来源的角色被线程权限夹过时(后端给 roleClamped / effective*),标题行如实注明实际生效的档位;声明值(下面的下拉)不动。
@@ -148,8 +166,8 @@ function renderAgentRoleEditors() {
       roleField(t('role.isolation'), roleSelect('isolation', role.isolation || 'none', [['none',t('role.noIsolation')],['worktree','Git worktree']])),
       roleField(t('role.openaiModel'), roleModelSelect('openaiModel', role.models?.openai || '')),
       roleField(t('role.claudeModel'), roleModelSelect('claudeModel', role.models?.claude || 'inherit')),
-      roleField(t('role.openaiIter'), roleInput('openaiBudget', role.budgets?.openai || 100, 'number')),
-      roleField(t('role.claudeRounds'), roleInput('claudeBudget', role.budgets?.claude || 100, 'number')),
+      roleField(t('role.openaiIter'), budgetInput('openai')),
+      roleField(t('role.claudeRounds'), budgetInput('claude')),
       roleField(t('role.openaiTools'), roleInput('openaiTools', (role.openaiTools || []).join(', '))),
       roleField(t('role.claudeTools'), roleInput('claudeTools', (role.claudeTools || []).join(', '))),
       roleField(t('role.mcpServiceId'), roleInput('mcpServers', (role.mcpServers || []).join(', ')))

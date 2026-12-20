@@ -141,6 +141,48 @@ function schedulerDayKey(schedMs) {
 }
 function schedulerEnabled(schedConfig) { return !!(schedConfig && schedConfig.schedulerEnabledV1 === true); }
 
+// A library revision is selected at creation/edit time, then kept as ordinary
+// scheduler data under the existing tasks owner and encrypted fire journal.
+function schedulerNormalizePlaybookPayload(raw) {
+  if (!raw.playbookId || !raw.revision) return schedulerFail('invalid_request', 'payload.kind must be one of reminder/prompt, or playbook with a selected saved template revision');
+  const template = StewardHooks.normalizePlaybook(raw.template);
+  if (!template || raw.playbookId !== template.id || raw.revision !== template.revision) return schedulerFail('playbook_changed', 'the template changed; select it again');
+  const values = raw.values;
+  if (!values || typeof values !== 'object' || Array.isArray(values)) return schedulerFail('playbook_inputs_invalid', 'complete the template inputs');
+  const declared = new Set(template.inputs.map(input => input.key));
+  if (declared.size !== template.inputs.length) return schedulerFail('playbook_inputs_invalid', 'each template input must have a unique name');
+  if (Object.keys(values).some(key => !declared.has(key))) return schedulerFail('playbook_inputs_invalid', 'an input is no longer part of the template');
+  const boundValues = {};
+  for (const input of template.inputs) {
+    const value = values[input.key] === undefined ? '' : values[input.key];
+    if (typeof value !== 'string' || value.length > 4000 || (input.required && !value.trim())) return schedulerFail('playbook_inputs_invalid', 'complete the required inputs: ' + input.label);
+    if (value && input.type !== 'text' && (!/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(value) || /[\r\n]/.test(value))) return schedulerFail('playbook_inputs_invalid', 'choose a full ' + input.type + ' path: ' + input.label);
+    boundValues[input.key] = value;
+  }
+  if (!Array.isArray(raw.checks) || !raw.checks.length || raw.checks.length > 8 || raw.checks.some(check => typeof check !== 'string' || !check.trim() || check.length > 300)) return schedulerFail('playbook_checks_required', 'add at least one acceptance condition');
+  const checks = raw.checks.map(check => check.trim());
+  const prompt = stewardAssemblePlaybookPrompt(template, boundValues)
+    + '\n\n[Acceptance conditions / 验收条件]\n' + checks.map((check, index) => (index + 1) + '. ' + check).join('\n')
+    + '\nReport the actual result and evidence; say clearly when blocked, incomplete or unchanged. / 说明实际结果与证据，明确受阻、未完成或无变化。';
+  return { ok: true, payload: { kind: 'playbook', playbookId: template.id, revision: template.revision, template, values: boundValues, checks, text: prompt } };
+}
+SchedulerHooks.normalizePlaybookPayload = schedulerNormalizePlaybookPayload;
+
+async function schedulerBindPlaybookBody(body, current = null) {
+  if (!body || !body.payload || body.payload.kind !== 'playbook') return body;
+  const requested = body.payload;
+  if (current && current.payload.kind === 'playbook' && requested.playbookId === current.payload.playbookId && requested.revision === current.payload.revision) {
+    return { ...body, payload: { ...requested, template: current.payload.template } };
+  }
+  const template = (await StewardHooks.loadAllPlaybooks()).find(row => row.id === requested.playbookId);
+  if (!template || requested.revision !== template.revision) return { ...body, payload: { ...requested, template: null } };
+  return { ...body, payload: { ...requested, template } };
+}
+function schedulerOccurrenceSnapshot(task) {
+  return JSON.parse(JSON.stringify({ id: task.id, title: task.title, revision: task.revision, schedule: task.schedule,
+    payload: task.payload, target: task.target, autonomy: task.autonomy, policy: task.policy, ...(task.workdir ? { workdir: task.workdir } : {}) }));
+}
+
 // 事件:任务或 fires 变了。13r 只转发,不承载正文(§6.1 红线)—— 帧里只有「哪条任务、到了哪一段、
 // 什么结果」,标题与文案都不进这条线(前端从 GET /api/scheduler/tasks 那一份拿)。
 function schedulerEmitChanged(schedTaskId, schedPhase, schedOutcome) {
@@ -161,6 +203,99 @@ function schedulerNotify(schedHookName, schedRow) {
   return Promise.resolve(null);
 }
 
+// Task definitions are live in memory, but encrypted storage authority remains
+// current on warm API/tick paths. Never export a cached key into the scheduler.
+const SCHEDULER_TASK_ENGINEERING_BYTES = 256 * 1024 * 1024;
+const schedulerIsWorkDataError = error => String(error?.code || '').startsWith('work_data');
+function schedulerStorageFailure(suffix) {
+  return Object.assign(new Error('work_data.scheduler_' + suffix), { code: 'work_data.scheduler_' + suffix, apiCode: 'work_data.scheduler_' + suffix, statusCode: 503 });
+}
+function schedulerTaskStore(operation, metadata = {}) {
+  return WorkDataStore.createText({
+    file: schedulerTasksPath, purpose: 'task', schema: SCHEDULER_TASKS_SCHEMA,
+    scopeId: 'scheduler', recordId: 'scheduler-tasks', chunked: true,
+    maxPlaintextBytes: SCHEDULER_TASK_ENGINEERING_BYTES,
+    keys: operation.keys, enabled: () => operation.enabled,
+    writeJson: atomicWriteJson,
+    validateSealedText: text => {
+      let parsed; try { parsed = JSON.parse(text); } catch { return false; }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+        || parsed.schema !== SCHEDULER_TASKS_SCHEMA || !Array.isArray(parsed.tasks)) return false;
+      metadata.sealed = true; return true;
+    },
+  });
+}
+async function withSchedulerTaskOperation(work, supplied = null) {
+  if (supplied) return work(supplied);
+  let config;
+  try { config = await readConfig(); }
+  catch { throw Object.assign(new Error('work_data_store.switch_unavailable'), { code: 'work_data_store.switch_unavailable', apiCode: 'work_data_store.switch_unavailable', statusCode: 503 }); }
+  let pending = null, failed = false;
+  const credential = () => pending || (pending = WorkDataStore.acquireSnapshot());
+  const operation = { enabled: config.workDataEncryptionV1 === true, credential,
+    keys: { snapshot: async () => { const lease = await credential(); return { key: lease.key, instanceId: lease.instanceId, release: () => {} }; } },
+  };
+  try {
+    // ON legacy/plain warm state still needs current key authority. This never
+    // creates a key; OFF ordinary files retain their zero-unlock behavior.
+    if (operation.enabled) await credential();
+    return await work(operation);
+  } catch (error) { failed = true; throw error; }
+  finally {
+    let lease; try { if (pending) lease = await pending; } catch { /* original failure wins */ }
+    if (lease) { try { await lease.release(); } catch (error) { if (!failed) throw error; } }
+  }
+}
+function schedulerTaskPayload() {
+  return { schema: SCHEDULER_TASKS_SCHEMA, updatedAt: new Date(schedulerClockNow()).toISOString(),
+    globalRuns: schedulerRuntime.globalRuns, tasks: [...schedulerRuntime.tasks, ...schedulerRuntime.opaqueTasks] };
+}
+function schedulerTaskEncodingPreflight(payload, operation, growthBytes = 0) {
+  const text = JSON.stringify(payload, null, 2); // exact OFF atomicWriteJson object serialization
+  if (operation.enabled && Buffer.byteLength(text, 'utf8') + growthBytes > SCHEDULER_TASK_ENGINEERING_BYTES) throw schedulerStorageFailure('tasks_limit');
+  return text;
+}
+async function schedulerAuthenticateLoaded() {
+  return withSchedulerTaskOperation(async operation => {
+    try { await schedulerTaskStore(operation).read(); }
+    catch (error) { if (error?.code !== 'ENOENT') throw error; }
+  });
+}
+// Only normalized live rows are copied (at most maxTasks); payload strings and opaque
+// definitions are shared. Roll back unpublished mutations without replacing task identities.
+function schedulerTaskSnapshot() {
+  return { tasks: schedulerRuntime.tasks.slice(), rows: schedulerRuntime.tasks.map(task => [task, { ...task, state: { ...task.state } }]),
+    globalRuns: schedulerRuntime.globalRuns, loadedFromDisk: schedulerRuntime.loadedFromDisk, lateQueue: schedulerRuntime.lateQueue.slice() };
+}
+function schedulerRestoreTaskSnapshot(snapshot) {
+  for (const [task, previous] of snapshot.rows) {
+    for (const key of Object.keys(task)) if (!Object.hasOwn(previous, key)) delete task[key];
+    Object.assign(task, previous);
+  }
+  schedulerRuntime.tasks = snapshot.tasks;
+  schedulerRuntime.globalRuns = snapshot.globalRuns;
+  schedulerRuntime.loadedFromDisk = snapshot.loadedFromDisk;
+  schedulerRuntime.lateQueue = snapshot.lateQueue;
+}
+async function schedulerTaskAdmission(work, growthBytes = 0) {
+  // The existing tasks chain owns both admission and publication. A borrowed operation
+  // saves directly inside it, so nested writes cannot deadlock or outlive their lease.
+  const next = schedulerTasksChain.catch(() => {}).then(() => withSchedulerTaskOperation(async operation => {
+    const metadata = {};
+    try { await schedulerTaskStore(operation, metadata).read(); }
+    catch (error) { if (error?.code !== 'ENOENT') throw error; }
+    if (metadata.sealed && !operation.enabled) throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', apiCode: 'work_data_store.downgrade_refused', statusCode: 503 });
+    schedulerTaskEncodingPreflight(schedulerTaskPayload(), operation, growthBytes);
+    const snapshot = schedulerTaskSnapshot();
+    operation.committed = false;
+    try { return await work(operation); }
+    catch (error) { if (!operation.committed) schedulerRestoreTaskSnapshot(snapshot); throw error; }
+  }));
+  schedulerTasksChain = next.catch(() => {});
+  return next;
+}
+
+
 // ── 落盘:tasks-v1.json(atomicWriteJson)────────────────────────────────────────────────────
 async function schedulerReadTasksFile() {
   const file = schedulerTasksPath();
@@ -169,8 +304,9 @@ async function schedulerReadTasksFile() {
   // EBUSY/EPERM、句柄耗尽)都答成 missing:true,调度器按空表装载 —— 下一次 schedulerSaveTasks 就把
   // 用户整张任务表冲成空的。瞬时错误先有界重试,仍失败回 unreadable:schedulerLoad 不置 loaded、不许写盘。
   for (let attempt = 0; ; attempt++) {
-    try { text = await fsp.readFile(file, 'utf8'); break; }
+    try { text = await withSchedulerTaskOperation(operation => schedulerTaskStore(operation).read()); break; }
     catch (e) {
+      if (schedulerIsWorkDataError(e)) throw e;
       const code = String((e && e.code) || '');
       if (code === 'ENOENT') return { tasks: [], globalRuns: { date: '', count: 0 }, missing: true };
       if (!['EBUSY', 'EPERM', 'EACCES', 'EMFILE', 'ENFILE', 'EAGAIN'].includes(code) || attempt >= 4) {
@@ -198,42 +334,88 @@ async function schedulerReadTasksFile() {
 }
 // 写盘。**零任务时也要写**(用户刚把最后一条删掉,那份空表就是事实);但 startScheduler 在
 // schedulerEnabledV1 关时压根不会走到这里(红线⑤:关着一个字节都不写)。
-function schedulerSaveTasks() {
-  // hunt2-P6:没装载成功(任务表存在却读不出来)就不许写 —— 此刻内存里的空表不是事实,写下去就是删用户的任务。
+function schedulerSaveTasks(operation = null) {
   if (!schedulerRuntime.loaded) {
-    try { logEvent({ kind: 'scheduler_save_refused', reason: 'not_loaded' }); } catch { /* ignore */ }
+    try { logEvent({ kind: 'scheduler_save_refused', reason: 'not_loaded' }); } catch { /* diagnostic only */ }
     return Promise.resolve();
   }
-  const payload = {
-    schema: SCHEDULER_TASKS_SCHEMA,
-    updatedAt: new Date(schedulerClockNow()).toISOString(),
-    globalRuns: schedulerRuntime.globalRuns,
-    // hunt2-P6:装载时归一化不过的行原样写回(见 schedulerLoad),不因为「这一版读不懂」就从盘上消失。
-    tasks: [...schedulerRuntime.tasks, ...schedulerRuntime.opaqueTasks],
+  const payload = schedulerTaskPayload();
+  const write = async scope => {
+    const value = await schedulerTaskStore(scope).write(schedulerTaskEncodingPreflight(payload, scope));
+    scope.committed = true;
+    return value;
   };
-  const next = schedulerTasksChain.catch(() => {}).then(async () => {
-    await fsp.mkdir(schedulerDir(), { recursive: true });
-    await atomicWriteJson(schedulerTasksPath(), payload);
-  });
+  if (operation) return write(operation);
+  const next = schedulerTasksChain.catch(() => {}).then(() => withSchedulerTaskOperation(write));
   schedulerTasksChain = next.catch(() => {});
   return next;
 }
 
-// ── 落盘:fires-v1.ndjson(append-only;与 session-changes / inbox 同款原语)──────────────────
-function schedulerAppendFire(schedRow) {
-  schedulerRuntime.fireSeq += 1;
-  const row = { seq: schedulerRuntime.fireSeq, at: new Date(schedulerClockNow()).toISOString(), ...schedRow };
-  const file = schedulerFiresPath();
-  const payload = JSON.stringify(row) + '\n';
-  const next = schedulerFiresChain.catch(() => {}).then(async () => {
-    await fsp.mkdir(schedulerDir(), { recursive: true });
-    await repairMissionChangeTornTail(file);   // 尾部半行先截干净,再整行 append(防焊接)
-    await fsp.appendFile(file, payload, 'utf8');
-  });
-  schedulerFiresChain = next.catch(() => {});
-  return next.then(() => row);
+// ── 落盘:fires-v1.ndjson(append-only;共享物理序号与认证窗口)──────────────────
+function schedulerFireRowValid(row) {
+  return !!row && typeof row === 'object' && !Array.isArray(row)
+    && Number.isSafeInteger(Number(row.seq)) && SCHEDULER_PHASES.includes(String(row.phase || ''));
 }
-async function schedulerReadFiresText() {
+function schedulerFireJournal() {
+  return WorkDataJournals.create({ file: schedulerFiresPath,
+    context: { kind: 'scheduler-fires', sessionId: 'scheduler-global' },
+    enabled: async () => (await readConfig()).workDataEncryptionV1 === true,
+    writeJson: atomicWriteJson,
+    validateSealedLine: text => { try { return schedulerFireRowValid(JSON.parse(text)); } catch { return false; } },
+    onRollbackFailure: () => { schedulerRuntime.lastError = 'work_data_journal.recovery_required'; },
+  });
+}
+function withSchedulerFireLock(work) {
+  const next = schedulerFiresChain.catch(() => {}).then(work);
+  schedulerFiresChain = next.catch(() => {});
+  return next;
+}
+// Must be called under the task owner: Tasks -> Fires is the sole nested lock
+// order. UI reads cannot acknowledge recovery or publish new business counters.
+async function schedulerFirePreflight() {
+  return withSchedulerFireLock(() => {
+    const journal = schedulerFireJournal();
+    return journal.withOperation(async operation => {
+      if (journal.recoveryPending()) {
+        let maxSeq = 0;
+        const attempts = new Map();
+        const proof = await journal.readWindow(0, 0, text => {
+          let row; try { row = JSON.parse(text); } catch { return; }
+          if (!schedulerFireRowValid(row)) return;
+          maxSeq = Math.max(maxSeq, Number(row.seq));
+          if (row.phase === 'registered' && row.occurrenceKey) {
+            const key = String(row.occurrenceKey); attempts.set(key, (attempts.get(key) || 0) + 1);
+          }
+        }, false, null, operation);
+        const previousSeq = schedulerRuntime.fireSeq, previousAttempts = schedulerRuntime.attempts;
+        schedulerRuntime.fireSeq = Math.max(previousSeq, maxSeq);
+        schedulerRuntime.attempts = attempts;
+        try { await journal.acknowledgeRecovery(proof.recoveryTicket); }
+        catch (error) { schedulerRuntime.fireSeq = previousSeq; schedulerRuntime.attempts = previousAttempts; throw error; }
+      }
+      await journal.preflight(operation);
+    });
+  });
+}
+function schedulerAppendFire(schedRow) {
+  const at = new Date(schedulerClockNow()).toISOString();
+  return withSchedulerFireLock(async () => {
+    const journal = schedulerFireJournal();
+    return journal.withOperation(async operation => {
+      await journal.preflight(operation);
+      const seq = schedulerRuntime.fireSeq + 1, row = { seq, at, ...schedRow };
+      const file = schedulerFiresPath(), text = JSON.stringify(row);
+      await journal.append([text], async () => {
+        await fsp.mkdir(schedulerDir(), { recursive: true });
+        await repairMissionChangeTornTail(file);
+        await fsp.appendFile(file, text + '\n', 'utf8');
+      }, operation);
+      schedulerRuntime.fireSeq = seq;
+      return row;
+    });
+  });
+}
+async function schedulerReadLegacyFiresText() {
   const file = schedulerFiresPath();
   let size = -1;
   try { size = (await fsp.stat(file)).size; } catch { return { text: '', droppedHead: false }; }
@@ -249,6 +431,11 @@ async function schedulerReadFiresText() {
   } catch { return { text: '', droppedHead: false }; }
   finally { if (fh) await fh.close().catch(() => {}); }
 }
+function schedulerReadFiresText() {
+  return withSchedulerFireLock(() => schedulerFireJournal().readWindow(
+    SCHEDULER_FIRES_FULL_READ_BYTES, SCHEDULER_FIRES_TAIL_BYTES,
+    null, false, schedulerReadLegacyFiresText));
+}
 // 坏行/尾部半行一律跳过(append-only 日志的既有纪律)。
 async function schedulerReadFireRows() {
   const { text, droppedHead } = await schedulerReadFiresText();
@@ -259,8 +446,7 @@ async function schedulerReadFireRows() {
     if (!line) continue;
     let row = null;
     try { row = JSON.parse(line); } catch { row = null; }
-    if (!row || typeof row !== 'object') continue;
-    if (!Number.isSafeInteger(Number(row.seq)) || !SCHEDULER_PHASES.includes(String(row.phase || ''))) continue;
+    if (!schedulerFireRowValid(row)) continue;
     rows.push(row);
   }
   return rows;
@@ -276,46 +462,59 @@ function schedulerRestorePersistedState(schedTask, schedRawTask) {
   if (Number.isFinite(persistedNext)) schedTask.state.nextFireAt = new Date(persistedNext).toISOString();
   const persistedUpdated = Date.parse(String(schedRawTask && schedRawTask.updatedAt));
   if (Number.isFinite(persistedUpdated)) schedTask.updatedAt = new Date(persistedUpdated).toISOString();
+  for (const key of ['queuedOccurrence', 'inFlightSnapshot']) {
+    if (!rawState[key]) continue;
+    const snapshot = key === 'queuedOccurrence' ? rawState[key].snapshot : rawState[key];
+    const checked = normalizeSchedulerTask(snapshot, 0);
+    if (!checked.ok || checked.task.id !== schedTask.id || (key === 'queuedOccurrence' && !Number.isFinite(Number(rawState[key].dueMs)))) throw schedulerStorageFailure('snapshot_invalid');
+    schedTask.state[key] = JSON.parse(JSON.stringify(rawState[key]));
+  }
   return schedTask;
 }
 async function schedulerLoad() {
-  if (schedulerRuntime.loaded) return;
-  const now = schedulerClockNow();
-  const file = await schedulerReadTasksFile();
-  if (file.unreadable) {
-    // hunt2-P6:不置 loaded —— 路由闸据此答 503、写盘被拒;下一次路由请求会再试着装载。
-    schedulerRuntime.lastError = 'tasks-v1.json 暂时读不出来(' + file.code + '),调度器未装载,任务表原样保留';
-    try { logEvent({ kind: 'scheduler_tasks_unreadable', code: file.code }); } catch { /* ignore */ }
-    return null;
-  }
-  const tasks = [];
-  const opaque = [];
-  for (const rawTask of file.tasks) {
-    const normalized = normalizeSchedulerTask(rawTask, now);
-    // 坏行 / 没有 id 的行 / 超出上限的行:不调度,但原样留着写回去(不静默改写用户的定义)。
-    if (!normalized.ok || !normalized.task.id || tasks.length >= SCHEDULER_LIMITS.maxTasks) { opaque.push(rawTask); continue; }
-    tasks.push(schedulerRestorePersistedState(normalized.task, rawTask));
-  }
-  schedulerRuntime.tasks = tasks;
-  schedulerRuntime.opaqueTasks = opaque;
-  schedulerRuntime.loadedFromDisk = new Set(tasks.map(task => task.id));
-  schedulerRuntime.globalRuns = file.globalRuns;
-  // fires 的单调 seq 与「同 occurrence 试过几次」都从盘上的账重建 —— 进程内计数器不跨重启。
-  const rows = await schedulerReadFireRows();
-  let maxSeq = 0;
-  const attempts = new Map();
-  for (const row of rows) {
-    const seq = Number(row.seq) || 0;
-    if (seq > maxSeq) maxSeq = seq;
-    if (String(row.phase) === 'registered') {
-      const key = String(row.occurrenceKey || '');
-      if (key) attempts.set(key, (attempts.get(key) || 0) + 1);
+  // Cold publication and warm readers share admission's existing owner. Otherwise
+  // a late first-load could discard a concurrent CRUD, or expose a tentative write.
+  const next = schedulerTasksChain.catch(() => {}).then(async () => {
+    if (schedulerRuntime.loaded) { await schedulerAuthenticateLoaded(); return; }
+    const now = schedulerClockNow();
+    const file = await schedulerReadTasksFile();
+    if (file.unreadable) {
+      // hunt2-P6:不置 loaded —— 路由闸据此答 503、写盘被拒;下一次路由请求会再试着装载。
+      schedulerRuntime.lastError = 'tasks-v1.json 暂时读不出来(' + file.code + '),调度器未装载,任务表原样保留';
+      try { logEvent({ kind: 'scheduler_tasks_unreadable', code: file.code }); } catch { /* ignore */ }
+      return null;
     }
-  }
-  schedulerRuntime.fireSeq = maxSeq;
-  schedulerRuntime.attempts = attempts;
-  schedulerRuntime.loaded = true;
-  return rows;
+    const tasks = [];
+    const opaque = [];
+    for (const rawTask of file.tasks) {
+      const normalized = normalizeSchedulerTask(rawTask, now);
+      // 坏行 / 没有 id 的行 / 超出上限的行:不调度,但原样留着写回去(不静默改写用户的定义)。
+      if (!normalized.ok || !normalized.task.id || tasks.length >= SCHEDULER_LIMITS.maxTasks) { opaque.push(rawTask); continue; }
+      tasks.push(schedulerRestorePersistedState(normalized.task, rawTask));
+    }
+    // fires 的单调 seq 与「同 occurrence 试过几次」都从盘上的账重建 —— 进程内计数器不跨重启。
+    const rows = await schedulerReadFireRows();
+    let maxSeq = 0;
+    const attempts = new Map();
+    for (const row of rows) {
+      const seq = Number(row.seq) || 0;
+      if (seq > maxSeq) maxSeq = seq;
+      if (String(row.phase) === 'registered') {
+        const key = String(row.occurrenceKey || '');
+        if (key) attempts.set(key, (attempts.get(key) || 0) + 1);
+      }
+    }
+    schedulerRuntime.tasks = tasks;
+    schedulerRuntime.opaqueTasks = opaque;
+    schedulerRuntime.loadedFromDisk = new Set(tasks.map(task => task.id));
+    schedulerRuntime.globalRuns = file.globalRuns;
+    schedulerRuntime.fireSeq = maxSeq;
+    schedulerRuntime.attempts = attempts;
+    schedulerRuntime.loaded = true;
+    return rows;
+  });
+  schedulerTasksChain = next.catch(() => {});
+  return next;
 }
 
 // 一个错过的时点按策略【不补】:记一行 reconciled/skipped(mode:'late')并通知。启动恢复与 tick(hunt2-P5)共用。
@@ -332,6 +531,7 @@ async function schedulerRecordMissedSkip(task, missed, now) {
     phase: 'reconciled',
     outcome: 'skipped',
     error: reason,
+    ...(task.payload.kind === 'playbook' ? { snapshot: schedulerOccurrenceSnapshot(task) } : {}),
   });
   void schedulerNotify('onSchedulerNotice', {
     kind: 'skipped', taskId: task.id, title: task.title,
@@ -346,77 +546,179 @@ async function schedulerRecordMissedSkip(task, missed, now) {
 //      **那一次 occurrence 就此消费掉**(nextFireAt 推过它),否则重启会把同一个 occurrence 再触发
 //      一遍 —— 而它上一次可能已经真的动过文件了(J11「不重发」)。
 //   ② 错过的时点 —— 必须排在 ① 之后:被崩溃消费掉的那个时点不该再算作「错过」。
-async function schedulerRecover(schedFireRows) {
-  const now = schedulerClockNow();
-  const rows = Array.isArray(schedFireRows) ? schedFireRows : await schedulerReadFireRows();
-  const byRun = new Map();          // runId -> { occurrenceKey, dueAt, mode, reconciled }
+async function schedulerRetireSessionTurn(taskId, runId, entry) {
+  if (!entry.sessionId) return null; // no dispatched session was durably identified
+  const head = await loadSession(entry.sessionId);
+  if (!head) return null; // deleted session; never create or guess another target
+  const last = head.stewardLastTurn, receipt = sessionSchedulerTurnReceipt(last?.scheduler);
+  if (!receipt) return { sessionId: head.id, legacyTurnThrough: Number.isSafeInteger(entry.legacyTurnThrough) ? entry.legacyTurnThrough : Math.max(0, Number(head.turnSeq) || 0) };
+  if (receipt.taskId !== taskId || receipt.runId !== runId || receipt.occurrenceKey !== entry.occurrenceKey) return null;
+  const identity = { sessionId: head.id, turnSeq: Number(last.seq) };
+  if (receipt.state !== 'pending') return identity; // real settled result / prior durable unknown
+  const current = await updateSessionMeta(head.id, { stewardLastTurn: { ...last, ok: false, aborted: false,
+    errorClass: 'scheduler_unknown', scheduler: { ...receipt, state: 'unknown' } } },
+  { waitForCommit: true, preserveSchedulerPendingIfBusy: true, expectedSchedulerOutcome: { ...receipt, seq: Number(last.seq) } });
+  // Busy recovery preserves the original durable pending head; the fire below
+  // records unknown with this same identity, without claiming a head rewrite.
+  if (!current) throw Object.assign(new Error('Scheduler recovery outcome was not committed'), { code: 'SCHEDULER_OUTCOME_UNCERTAIN' });
+  return identity;
+}
+function schedulerRecoveryEntries(rows, byRun = new Map()) {
   for (const row of rows) {
-    const runId = String(row.runId || '');
-    if (!runId) continue;
-    const entry = byRun.get(runId) || { occurrenceKey: '', dueAt: '', mode: 'ontime', reconciled: false };
-    if (row.occurrenceKey) entry.occurrenceKey = String(row.occurrenceKey);
-    if (row.dueAt) entry.dueAt = String(row.dueAt);
-    if (row.mode) entry.mode = String(row.mode);
-    if (String(row.phase) === 'reconciled') entry.reconciled = true;
+    const runId = String(row.runId || ''); if (!runId) continue;
+    const entry = byRun.get(runId) || { runId, occurrenceKey: '', dueAt: '', mode: 'ontime', reconciled: false };
+    for (const key of ['taskId', 'occurrenceKey', 'dueAt', 'mode', 'sessionId', 'phase', 'outcome']) if (row[key]) entry[key] = String(row[key]);
+    if (row.snapshot) entry.snapshot = row.snapshot;
+    if (Number.isSafeInteger(row.legacyTurnThrough) && row.legacyTurnThrough >= 0) entry.legacyTurnThrough = row.legacyTurnThrough;
+    if (Number.isSafeInteger(row.turnSeq) && row.turnSeq > 0) entry.turnSeq = row.turnSeq;
+    if (row.phase === 'reconciled') entry.reconciled = true;
     byRun.set(runId, entry);
   }
-  let dirty = false;
-
-  // 只走「装载那一刻盘上就有的」那些任务(见 loadedFromDisk 的头注)。
-  const fromDisk = schedulerRuntime.tasks.filter(task => schedulerRuntime.loadedFromDisk.has(task.id));
-
-  // ① 崩溃残留
-  for (const task of fromDisk) {
-    const runId = String(task.state.inFlightRunId || '');
-    if (!runId) continue;
-    const entry = byRun.get(runId) || { occurrenceKey: occurrenceKey(task.id, now), dueAt: '', mode: 'ontime', reconciled: false };
-    if (!entry.reconciled) {
-      await schedulerAppendFire({
-        taskId: task.id,
-        title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX),
-        occurrenceKey: entry.occurrenceKey,
-        dueAt: entry.dueAt,
-        runId,
-        executionGeneration: schedulerRuntime.attempts.get(entry.occurrenceKey) || 1,
-        mode: entry.mode,
-        phase: 'reconciled',
-        outcome: 'unknown',
-        error: 'interrupted',
-      });
-      void schedulerNotify('onSchedulerNotice', {
-        kind: 'unknown', taskId: task.id, title: task.title,
-        occurrenceKey: entry.occurrenceKey, mode: entry.mode, at: new Date(now).toISOString(),
-      });
-      schedulerEmitChanged(task.id, 'reconciled', 'unknown');
+  return byRun;
+}
+async function schedulerReadRecoveryEntries(sessionId = '', runIds = null) {
+  // History's bounded UI tail cannot prove that an old association is absent.
+  // Use the original authenticated full visitor, retaining only matching runs.
+  return withSchedulerFireLock(() => {
+    const journal = schedulerFireJournal();
+    return journal.withOperation(async operation => {
+      const wanted = new Set(runIds || []), byRun = new Map();
+      const scan = async visit => {
+        const proof = await journal.readWindow(0, 0, text => {
+          if (!String(text).trim()) return;
+          let row; try { row = JSON.parse(text); } catch { throw schedulerStorageFailure('fire_history_incomplete'); }
+          if (!schedulerFireRowValid(row)) throw schedulerStorageFailure('fire_history_incomplete');
+          visit(row);
+        }, false, null, operation);
+        if (proof.tornBytes) throw schedulerStorageFailure('fire_history_incomplete');
+        return proof;
+      };
+      const first = runIds ? null : await scan(row => { if (row.sessionId === sessionId && row.runId) wanted.add(String(row.runId)); });
+      if (!wanted.size) return byRun;
+      const proof = await scan(row => { if (wanted.has(String(row.runId || ''))) schedulerRecoveryEntries([row], byRun); });
+      if (first && (first.stamp !== proof.stamp || first.digest !== proof.digest)) throw schedulerStorageFailure('fire_history_changed');
+      return byRun;
+    });
+  });
+}
+async function schedulerSessionTurnAdmission(head, { interactive = false } = {}) {
+  const seq = Math.max(0, Number(head?.turnSeq) || 0), last = head?.stewardLastTurn;
+  if (!seq || Number(last?.seq) >= seq && !['pending', 'unknown'].includes(last?.scheduler?.state)) return true;
+  if (Number(last?.seq) === seq && ['pending', 'unknown'].includes(last?.scheduler?.state)) return false;
+  // Ordinary sessions on installations with no scheduler history never load
+  // task/key owners or create a scheduler directory merely to check a turn.
+  try { await fsp.stat(schedulerFiresPath()); } catch (error) { if (error.code === 'ENOENT') return true; throw error; }
+  await schedulerLoad();
+  return schedulerTaskAdmission(async () => {
+    await schedulerFirePreflight();
+    // Missing is empty; every other read/key failure must hold the old cursor.
+    try { await fsp.stat(schedulerFiresPath()); } catch (error) { if (error.code === 'ENOENT') return true; throw error; }
+    let allowed = true;
+    let entries;
+    try { entries = await schedulerReadRecoveryEntries(head.id); }
+    catch (error) {
+      // A manual turn can proceed without acknowledging an older ambiguous turn.
+      // Polling, scheduled recovery and all key/storage failures remain strict.
+      if (!interactive || error?.code !== 'work_data.scheduler_fire_history_incomplete') throw error;
+      logEvent({ kind: 'scheduler_history_incomplete_manual_turn', sessionId: head.id, turnSeq: seq });
+      return false;
     }
-    task.state.inFlightRunId = '';
-    task.state.lastResult = 'unknown';
-    // 把 nextFireAt 推过那个已经消费掉的时点。dueAt 读不出来时用「现在」兜底(仍然只往前走)。
-    const consumedMs = Date.parse(entry.dueAt);
-    const fromMs = Number.isFinite(consumedMs) ? Math.max(now, consumedMs) : now;
-    const nextMs = nextFireAt(task.schedule, fromMs);
-    task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
-    dirty = true;
-  }
-
-  // ② 错过的时点
-  for (const task of fromDisk) {
-    if (!task.state.enabled) continue;
-    const missed = missedOccurrence(task, now);
-    if (!missed) continue;
-    if (missed.runLate) {
-      schedulerRuntime.lateQueue.push({ taskId: task.id, dueMs: missed.dueMs });
-    } else {
-      await schedulerRecordMissedSkip(task, missed, now);
+    for (const entry of entries.values()) {
+      if (entry.sessionId !== head.id || entry.reconciled && entry.outcome !== 'unknown') continue;
+      const receipt = sessionSchedulerTurnReceipt(last?.scheduler);
+      if (entry.turnSeq && entry.turnSeq !== seq || receipt && receipt.runId === entry.runId && Number(last.seq) !== seq) continue;
+      let through = entry.legacyTurnThrough;
+      if (!Number.isSafeInteger(through)) {
+        // This bounds ambiguity observed in an old head; it does NOT assert
+        // that its current assistant/turn was executed by this scheduled run.
+        through = seq;
+        await schedulerAppendFire({ taskId: entry.taskId, runId: entry.runId, occurrenceKey: entry.occurrenceKey,
+          dueAt: entry.dueAt, mode: entry.mode, phase: entry.reconciled ? 'reconciled' : entry.phase || 'running',
+          ...(entry.reconciled ? { outcome: 'unknown', error: 'interrupted' } : {}), sessionId: head.id,
+          legacyTurnThrough: through, ...(entry.snapshot ? { snapshot: entry.snapshot } : {}) });
+      }
+      if (seq <= through) allowed = false;
     }
-    // 两条路都推进 nextFireAt ——「补跑只补一次」由 lateQueue 保证,不靠「还留着旧时点」。
-    const nextMs = nextFireAt(task.schedule, now);
-    task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
-    dirty = true;
-  }
-  // 恢复只做一次:清掉集合,此后任何任务都只能走正常的 tick(mode:'ontime')。
-  schedulerRuntime.loadedFromDisk = new Set();
-  if (dirty) await schedulerSaveTasks();
+    return allowed;
+  });
+}
+SchedulerHooks.sessionTurnAdmission = schedulerSessionTurnAdmission;
+async function schedulerRecover(schedFireRows) {
+  return schedulerTaskAdmission(async operation => {
+    await schedulerFirePreflight();
+    const now = schedulerClockNow();
+    let dirty = false;
+
+    // 只走「装载那一刻盘上就有的」那些任务(见 loadedFromDisk 的头注)。
+    const fromDisk = schedulerRuntime.tasks.filter(task => schedulerRuntime.loadedFromDisk.has(task.id));
+    // The load-time tail is only a hint. Recovery decisions use complete current
+    // authenticated history for the original in-flight run identities.
+    const byRun = await schedulerReadRecoveryEntries('', fromDisk.map(task => String(task.state.inFlightRunId || '')).filter(Boolean));
+
+    // ① 崩溃残留
+    for (const task of fromDisk) {
+      const runId = String(task.state.inFlightRunId || '');
+      if (!runId) continue;
+      const bound = task.state.inFlightSnapshot && task.state.inFlightSnapshot.occurrence;
+      const entry = byRun.get(runId) || { occurrenceKey: bound ? bound.key : occurrenceKey(task.id, now), dueAt: bound ? bound.dueAt : '', mode: bound ? bound.mode : 'ontime', reconciled: false };
+      const turnIdentity = await schedulerRetireSessionTurn(task.id, runId, entry);
+      if (!entry.reconciled) {
+        await schedulerAppendFire({
+          taskId: task.id,
+          title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX),
+          occurrenceKey: entry.occurrenceKey,
+          dueAt: entry.dueAt,
+          runId,
+          executionGeneration: schedulerRuntime.attempts.get(entry.occurrenceKey) || 1,
+          mode: entry.mode,
+          phase: 'reconciled',
+          outcome: 'unknown',
+          error: 'interrupted',
+          ...(turnIdentity || (entry.sessionId ? { sessionId: entry.sessionId } : {})),
+          ...(task.state.inFlightSnapshot ? { snapshot: task.state.inFlightSnapshot } : {}),
+        });
+        void schedulerNotify('onSchedulerNotice', {
+          kind: 'unknown', taskId: task.id, title: task.title,
+          occurrenceKey: entry.occurrenceKey, mode: entry.mode, at: new Date(now).toISOString(),
+        });
+        schedulerEmitChanged(task.id, 'reconciled', 'unknown');
+      }
+      task.state.inFlightRunId = '';
+      delete task.state.inFlightSnapshot;
+      delete task.state.queuedOccurrence;
+      task.state.lastResult = 'unknown';
+      // 把 nextFireAt 推过那个已经消费掉的时点。dueAt 读不出来时用「现在」兜底(仍然只往前走)。
+      const consumedMs = Date.parse(entry.dueAt);
+      const fromMs = Number.isFinite(consumedMs) ? Math.max(now, consumedMs) : now;
+      const nextMs = nextFireAt(task.schedule, fromMs);
+      task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
+      dirty = true;
+    }
+
+    // ② 错过的时点
+    for (const task of fromDisk) {
+      if (!task.state.enabled) continue;
+      if (task.state.queuedOccurrence) {
+        schedulerRuntime.lateQueue.push({ taskId: task.id, dueMs: task.state.queuedOccurrence.dueMs });
+        continue;
+      }
+      const missed = missedOccurrence(task, now);
+      if (!missed) continue;
+      if (missed.runLate) {
+        if (task.payload.kind === 'playbook') task.state.queuedOccurrence = { dueMs: missed.dueMs, snapshot: schedulerOccurrenceSnapshot(task) };
+        schedulerRuntime.lateQueue.push({ taskId: task.id, dueMs: missed.dueMs });
+      } else {
+        await schedulerRecordMissedSkip(task, missed, now);
+      }
+      // 两条路都推进 nextFireAt ——「补跑只补一次」由 lateQueue 保证,不靠「还留着旧时点」。
+      const nextMs = nextFireAt(task.schedule, now);
+      task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
+      dirty = true;
+    }
+    // 恢复只做一次:清掉集合,此后任何任务都只能走正常的 tick(mode:'ontime')。
+    schedulerRuntime.loadedFromDisk = new Set();
+    if (dirty) await schedulerSaveTasks(operation);
+  });
 }
 
 // ── 触发四段(§3.2)────────────────────────────────────────────────────────
@@ -427,138 +729,251 @@ async function schedulerRecover(schedFireRows) {
 // → 定时回合按 auto 跑),全局是 bypass 而任务没给档时也原样拿到 bypass(与「永不含 bypass」相悖)。
 // 现在按 06i 的全序(plan < default < acceptEdits < auto < bypass)取 min(任务档 || 全局档, 全局档),
 // 结果若仍是 bypass(只可能来自全局档)一律落到 default。全局档本身不认识 → 按 default 算(fail-closed)。
-function schedulerPermissionModeFor(schedTask, schedConfig) {
+function schedulerPermissionModeFor(schedTask, schedConfig, schedLiveTask = schedTask) {
+  if (!schedLiveTask) throw Object.assign(new Error('scheduler authority revoked: task removed'), { code: 'SCHEDULER_AUTHORITY_REVOKED' });
   const wanted0 = String((schedTask && schedTask.autonomy && schedTask.autonomy.permissionMode) || '');
+  const liveWanted0 = String((schedLiveTask.autonomy && schedLiveTask.autonomy.permissionMode) || '');
   const globalRaw = String((schedConfig && schedConfig.permissionMode) || 'default');
   const globalMode = stewardPermissionRank(globalRaw) >= 0 ? globalRaw : 'default';
   const wanted = (wanted0 && wanted0 !== 'bypass' && wanted0 !== 'bypassPermissions' && PERMISSION_MODES.includes(wanted0)) ? wanted0 : globalMode;
-  const narrowest = stewardPermissionRank(wanted) <= stewardPermissionRank(globalMode) ? wanted : globalMode;
+  const liveWanted = (liveWanted0 && liveWanted0 !== 'bypass' && liveWanted0 !== 'bypassPermissions' && PERMISSION_MODES.includes(liveWanted0)) ? liveWanted0 : globalMode;
+  const narrowest = [wanted, liveWanted, globalMode].reduce((left, right) => stewardPermissionRank(left) <= stewardPermissionRank(right) ? left : right);
   return (narrowest === 'bypass' || narrowest === 'bypassPermissions') ? 'default' : narrowest;
 }
 
+// Content stays immutable. Authority remains live and can only retire this
+// execution, never replace its message or manufacture a new occurrence.
+function schedulerExecutionAuthority(snapshot, liveTask, runId, mode, sessionId) {
+  let ceiling = '', currentConfig = null, revoked = false;
+  const initiallyPaused = liveTask.state.enabled === false;
+  const failure = () => Object.assign(new Error('scheduler authority revoked; review this run before starting a new occurrence'), { code: 'SCHEDULER_AUTHORITY_REVOKED' });
+  const revoke = () => {
+    revoked = true;
+    const owner = turnSettlers.get(sessionId);
+    if (owner && owner.source === 'scheduler' && owner.requestMeta && owner.requestMeta.runId === runId) owner.cancel('scheduler_authority_revoked');
+  };
+  const assertCurrent = () => {
+    const current = schedulerRuntime.tasks.find(row => row.id === snapshot.id);
+    if (revoked || current !== liveTask || current.state.inFlightRunId !== runId
+        || (current.state.enabled === false && (mode !== 'manual' || !initiallyPaused))) {
+      revoke(); throw failure();
+    }
+    if (currentConfig) {
+      const currentMode = schedulerPermissionModeFor(snapshot, currentConfig, current);
+      if (ceiling && stewardPermissionRank(currentMode) < stewardPermissionRank(ceiling)) { revoke(); throw failure(); }
+      return currentMode;
+    }
+    return '';
+  };
+  const unsubscribe = RUYI_EVENTS.subscribe((name, payload) => {
+    if (name === 'config.written' && payload && typeof payload.permissionMode === 'string') currentConfig = { permissionMode: payload.permissionMode };
+    else if (name !== 'schedule.changed' || !payload || payload.taskId !== snapshot.id) return;
+    try { assertCurrent(); } catch { /* the original owner cancellation retires pending decisions */ }
+  });
+  return {
+    assertCurrent,
+    async revalidate() {
+      currentConfig = await readConfig();
+      await schedulerLoad(); // same task owner / key authority as dispatch admission
+      const currentMode = assertCurrent();
+      if (!ceiling) ceiling = currentMode;
+      return ceiling;
+    },
+    dispose: () => { if (typeof unsubscribe === 'function') unsubscribe(); },
+  };
+}
+
 // 一次触发。mode ∈ ontime|late|manual。返回本次的 outcome(e2e 与 run-now 都读它)。
-async function schedulerFireOnce(schedTask, schedMode, schedDueMs) {
+function schedulerTurnOutcome(result, options = {}) {
+  const inner = result?.result && typeof result.result === 'object' ? result.result : null;
+  const neverRan = !inner && !!result?.stopped;
+  const turnOk = inner ? inner.ok === true : !!(result?.ok && !neverRan);
+  let outcome, error = String(options.error || ''), mayHaveExecuted = false;
+  if (options.queueTimedOut) { outcome = 'skipped'; error = 'queue_timeout'; }
+  else if (options.timedOut) { outcome = 'failed'; error = error || 'timeout'; }
+  else if (!result || !turnOk) { outcome = 'failed'; error = error || (neverRan ? 'stopped' : String(inner?.errorClass || 'turn_failed')); }
+  else if (options.permissionDenied > 0) { outcome = 'needs_you'; error = 'permission_denied'; }
+  // 已正常收到服务商响应，但没有完整答复(09 providerTurnIncompleteReason:空回复 / 截断 / 拦截 / 死循环护栏 / 工具调用上限)。
+  // 任务记录和会话收尾共用此判据，不能静默报成功。此前已经成功执行过有副作用的操作(09 result.effectsApplied)时不是
+  // 「什么都没做成」:记 needs_you —— 不计入连败熔断(收尾段只给 failed 记连败),错误码(06j SCHEDULER_MAY_HAVE_EXECUTED
+  // 前缀)写明操作可能已经生效,管家也不会替它自动「继续」(13p stewardSelfServePlan),由用户核对线程后再决定要不要重跑;
+  // 原样重跑会把已经发出去的东西再发一遍。没有副作用的照旧 failed。
+  else if (inner?.incompleteReason) {
+    const reason = String(inner.incompleteReason);
+    mayHaveExecuted = inner.effectsApplied === true;
+    if (mayHaveExecuted) { outcome = 'needs_you'; error = SCHEDULER_MAY_HAVE_EXECUTED + reason; }
+    else { outcome = 'failed'; error = reason; }
+  }
+  else outcome = 'succeeded';
+  return { outcome, error, patch: {
+    seq: Math.max(0, Number(result?.turnSeq) || 0), ok: outcome === 'succeeded',
+    aborted: !!(inner ? inner.aborted : result?.stopped),
+    // 「可能已经执行」优先于回合自带的 errorClass(死循环护栏停下的回合自带 tool_loop):管家读这一格判断要不要动手
+    // (13p stewardSelfServePlan),它不能被盖掉。等你批准(permission_denied)的口径不变。
+    errorClass: String((mayHaveExecuted && error) || inner?.errorClass || (options.timedOut ? 'timeout' : error)), at: nowIso(),
+    ...(options.quiet && outcome === 'succeeded' ? { quiet: true } : {}),
+  } };
+}
+
+// receipt(可选):收尾时把这一次的错误码 / 原因写进 receipt.error(与 fires 行的 error 同一个值)。只有「立即运行」用它
+// (schedulerRunNow → 管家 steward_schedule_run_now 要把原因带给模型:needs_you 既可能是等你批准,也可能是操作可能已经执行)。
+async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQueue = false, receipt = null) {
+  if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('scheduler-fire')) return WorkDataMaintenanceHooks.run('scheduler-fire', () => schedulerFireOnce(...arguments));
   const task = schedTask;
   const startedMs = schedulerClockNow();
   const day = schedulerDayKey(startedMs);
-  if (schedulerRuntime.globalRuns.date !== day) schedulerRuntime.globalRuns = { date: day, count: 0 };
-  if (!task.state.runsToday || task.state.runsToday.date !== day) task.state.runsToday = { date: day, count: 0 };
   const occKey = occurrenceKey(task.id, schedDueMs);
   const dueAt = new Date(schedDueMs).toISOString();
-
-  // ── 上限(29 号文 §4)。撞上限不是失败,是【这一次不跑】:记一行 skipped 并推进下一次。
-  const globalFull = schedulerRuntime.globalRuns.count >= SCHEDULER_LIMITS.globalRunsPerDay;
-  const taskFull = task.state.runsToday.count >= task.policy.maxRunsPerDay;
-  if (globalFull || taskFull) {
-    await schedulerAppendFire({
-      taskId: task.id, title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX),
-      occurrenceKey: occKey, dueAt, runId: '', executionGeneration: 0, mode: schedMode,
-      phase: 'reconciled', outcome: 'skipped', error: globalFull ? 'global_daily_cap' : 'task_daily_cap',
-    });
-    if (schedMode !== 'manual') {
-      const bumped = nextFireAt(task.schedule, startedMs);
-      task.state.nextFireAt = bumped == null ? '' : new Date(bumped).toISOString();
-    }
-    task.state.lastResult = 'skipped';
-    task.state.lastMode = schedMode;
-    await schedulerSaveTasks();
-    schedulerEmitChanged(task.id, 'reconciled', 'skipped');
-    return 'skipped';
-  }
-
-  const runId = makeId('srun');
-  const attempts = (schedulerRuntime.attempts.get(occKey) || 0) + 1;
-  schedulerRuntime.attempts.set(occKey, attempts);
-  const fireBase = {
-    taskId: task.id,
-    title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX),
-    occurrenceKey: occKey,
-    dueAt,
-    runId,
-    executionGeneration: attempts,
-    mode: schedMode,
-  };
-
-  // ── ① 登记(原子写 inFlightRunId + lastFiredAt,再落一行 registered)────────────────────
-  task.state.inFlightRunId = runId;
-  task.state.lastFiredAt = new Date(startedMs).toISOString();
-  task.state.lastMode = schedMode;
-  task.state.runsToday = { date: day, count: task.state.runsToday.count + 1 };
-  schedulerRuntime.globalRuns = { date: day, count: schedulerRuntime.globalRuns.count + 1 };
-  // hunt3:从这里起到收尾之前,任何一步抛错(tasks-v1.json / fires-v1.ndjson 写不进去、readConfig、
-  // createSession/saveSession ……)都【不许】越过收尾段直接冒出去。修前异常冒到 schedulerDispatchFire 只落一条
-  // 日志:inFlightRunId 永远留在任务上(盘上也是)、没有 reconciled 行、nextFireAt 不推进 —— tick 从此永远跳过它,
-  // run-now 永远 409,直到重启走崩溃残留恢复。现在一律按 failed 走同一段收尾(清 inFlightRunId、推进 nextFireAt、
-  // 计入连败熔断、补 reconciled 行);收尾自己再写不进去,内存里的状态也已经先摆正了,下一拍照常能派。
+  let runId = '', fireBase = null;
+  let executionTask = null;
   let outcome = 'succeeded';
   let error = '';
   let sessionId = '';
   let costTokens = 0;
+  let refundDailyCounts = false;
   let targetBusy = false;   // 8a:目标线程正被别处的回合占着(SESSION_TURN_BUSY_ELSEWHERE),见下
   let targetBusySource = '';   // 占着它的回合是谁发起的(runSessionTurn 的 source:'http' / 'steward' / 'scheduler' / 'agent_wake')
   try {
-    await schedulerSaveTasks();
-    await schedulerAppendFire({ ...fireBase, phase: 'registered' });
-    schedulerRuntime.firedTotal += 1;
-    schedulerEmitChanged(task.id, 'registered', '');
-    schedulerMaybeCrash('after-register');
+    const skipped = await schedulerTaskAdmission(async operation => {
+      if (!schedulerRuntime.tasks.includes(task)) throw schedulerStorageFailure('task_changed');
+      // Tick selections can wait behind a pause or calendar edit. Recovery has
+      // already advanced nextFireAt, so only its queued occurrence can use an old due.
+      const queued = task.state.queuedOccurrence;
+      const recoveredDue = schedMode === 'late' && (queued?.dueMs === schedDueMs
+        || (fromRecoveryQueue && task.payload.kind !== 'playbook'));
+      if (schedMode !== 'manual' && (!task.state.enabled
+        || (!recoveredDue && Date.parse(task.state.nextFireAt) !== schedDueMs))) return 'skipped';
+      if (schedMode === 'late' && !recoveredDue && !missedOccurrence(task, schedulerClockNow())?.runLate) return 'skipped';
+      executionTask = queued && queued.dueMs === schedDueMs ? JSON.parse(JSON.stringify(queued.snapshot)) : schedulerOccurrenceSnapshot(task);
+      if (executionTask.payload.kind === 'playbook' && schedulerRuntime.attempts.has(occKey)) return 'skipped';
+      executionTask.occurrence = { key: occKey, dueAt, mode: schedMode };
+      await schedulerFirePreflight();
+      if (schedulerRuntime.globalRuns.date !== day) schedulerRuntime.globalRuns = { date: day, count: 0 };
+      if (!task.state.runsToday || task.state.runsToday.date !== day) task.state.runsToday = { date: day, count: 0 };
+
+      // ── 上限(29 号文 §4)。撞上限不是失败,是【这一次不跑】:记一行 skipped 并推进下一次。
+      const globalFull = schedulerRuntime.globalRuns.count >= SCHEDULER_LIMITS.globalRunsPerDay;
+      const taskFull = task.state.runsToday.count >= Math.min(task.policy.maxRunsPerDay, executionTask.policy.maxRunsPerDay);
+      if (globalFull || taskFull) {
+        await schedulerAppendFire({
+          taskId: task.id, title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX),
+          occurrenceKey: occKey, dueAt, runId: '', executionGeneration: 0, mode: schedMode,
+          phase: 'reconciled', outcome: 'skipped', error: globalFull ? 'global_daily_cap' : 'task_daily_cap',
+          ...(executionTask.payload.kind === 'playbook' ? { snapshot: executionTask } : {}),
+        });
+        if (schedMode !== 'manual') {
+          const bumped = nextFireAt(task.schedule, startedMs);
+          task.state.nextFireAt = bumped == null ? '' : new Date(bumped).toISOString();
+        }
+        task.state.lastResult = 'skipped';
+        task.state.lastMode = schedMode;
+        if (queued && queued.dueMs === schedDueMs) delete task.state.queuedOccurrence;
+        await schedulerSaveTasks(operation);
+        schedulerEmitChanged(task.id, 'reconciled', 'skipped');
+        return 'skipped';
+      }
+
+      runId = makeId('srun');
+      const attempts = (schedulerRuntime.attempts.get(occKey) || 0) + 1;
+      fireBase = {
+        taskId: task.id,
+        title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX),
+        occurrenceKey: occKey,
+        dueAt,
+        runId,
+        executionGeneration: attempts,
+        mode: schedMode,
+        ...(executionTask.payload.kind === 'playbook' ? { snapshot: executionTask } : {}),
+      };
+
+      // ── ① 登记(原子写 inFlightRunId + lastFiredAt,再落一行 registered)────────────────────
+      task.state.inFlightRunId = runId;
+      if (executionTask.payload.kind === 'playbook') task.state.inFlightSnapshot = executionTask;
+      if (queued && queued.dueMs === schedDueMs) delete task.state.queuedOccurrence;
+      task.state.lastFiredAt = new Date(startedMs).toISOString();
+      task.state.lastMode = schedMode;
+      task.state.runsToday = { date: day, count: task.state.runsToday.count + 1 };
+      schedulerRuntime.globalRuns = { date: day, count: schedulerRuntime.globalRuns.count + 1 };
+
+      await schedulerSaveTasks(operation);
+      schedulerRuntime.attempts.set(occKey, fireBase.executionGeneration);
+      await schedulerAppendFire({ ...fireBase, phase: 'registered' });
+      schedulerRuntime.firedTotal += 1;
+      schedulerEmitChanged(task.id, 'registered', '');
+      schedulerMaybeCrash('after-register');
+      return '';
+    }, 4096);
+    if (skipped) return skipped;
 
     // ── ② 派单 ────────────────────────────────────────────────────────────────
+    {
+    const task = executionTask; // immutable content; the outer task owns live state
     const config = await readConfig();
 
     if (task.payload.kind === 'reminder') {
       // reminder 【不调模型】(29 号文 §5:永远安全)。出箱那一头是 M2 的活,这里只敲回调口。
-      await schedulerAppendFire({ ...fireBase, phase: 'dispatched' });
-      schedulerEmitChanged(task.id, 'dispatched', '');
-      schedulerMaybeCrash('after-dispatch');
-      schedulerMaybeCrash('mid-run');
-      await schedulerNotify('onReminderDue', {
-        taskId: task.id, title: task.title, text: task.payload.text,
-        occurrenceKey: occKey, dueAt, firedAt: new Date(startedMs).toISOString(), mode: schedMode,
-        ...(task.payload.sourceRef ? { sourceRef: task.payload.sourceRef } : {}),
+      await schedulerTaskAdmission(async () => {
+        await schedulerFirePreflight();
+        await schedulerAppendFire({ ...fireBase, phase: 'dispatched' });
+        schedulerEmitChanged(task.id, 'dispatched', '');
+        schedulerMaybeCrash('after-dispatch');
+        schedulerMaybeCrash('mid-run');
+        await schedulerNotify('onReminderDue', {
+          taskId: task.id, title: task.title, text: task.payload.text,
+          occurrenceKey: occKey, dueAt, firedAt: new Date(startedMs).toISOString(), mode: schedMode,
+          ...(task.payload.sourceRef ? { sourceRef: task.payload.sourceRef } : {}),
+        });
       });
     } else {
-      let session = null;
-      if (task.target.mode === 'existing-session' && task.target.sessionId) {
-        session = await loadSession(task.target.sessionId).catch(() => null);
-        // 第二轮工具走查(F15):指名的既有线程不存在(被删了 / 一开始就填错),或者就是管家自己的会话时,修前会落到下面
-        // 「没有会话就新开一条」的分支 —— 悄悄开新线程、照样记 succeeded,用户以为它一直在原线程里接着做。
-        // 目标是用户明确指的那一条,找不到就是这一次失败(进 failed / 连败计数,三次熔断停用,用户能看见),不替他改目标。
-        if (!session || session.kind === 'steward' || session.id === STEWARD_SESSION_ID) {
-          throw new Error(`target_session_not_found: ${String(task.target.sessionId).slice(0, 64)}`);
+      const session = await schedulerTaskAdmission(async operation => {
+        await schedulerFirePreflight();
+        let session = null;
+        if (task.target.mode === 'existing-session' && task.target.sessionId) {
+          session = await loadSession(task.target.sessionId).catch(() => null);
+          // 第二轮工具走查(F15):指名的既有线程不存在(被删了 / 一开始就填错),或者就是管家自己的会话时,修前会落到下面
+          // 「没有会话就新开一条」的分支 —— 悄悄开新线程、照样记 succeeded,用户以为它一直在原线程里接着做。
+          // 目标是用户明确指的那一条,找不到就是这一次失败(进 failed / 连败计数,三次熔断停用,用户能看见),不替他改目标。
+          if (!session || session.kind === 'steward' || session.id === STEWARD_SESSION_ID) {
+            throw new Error(`target_session_not_found: ${String(task.target.sessionId).slice(0, 64)}`);
+          }
         }
-      }
-      if (!session) {
-        // 与 13k stewardImplThreadNew 同一条路:createSession → 三个身份字段 → saveSession → 起回合。
-        // origin 用 'schedule'(02-session-store:2819 早已为 119/123 波留好的第三值);launchedBy/createdBy
-        // 仍是 'steward' —— 13i 的第四源按 launchedBy 收 done/failed,那条路不能断。
-        session = await createSession({ title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX), origin: 'schedule' });
-        session.kind = 'mission';
-        session.launchedBy = 'steward';
-        session.createdBy = 'steward';
-        session.titleSource = 'steward';
-        // 127 波 2-ter(45 号文 §2-quinquies):档位(S-a)与这条任务自己固定的工作文件夹(S-b)。
-        // 位置与 13k stewardImplThreadNew 同款:createSession 之后改内存副本,跟着下面那一次 saveSession
-        // 落盘,零额外写;下面起回合传的 cwd 正是这里换过的 session.cwd,所以仲裁器的写锁键跟着变
-        // (修前所有定时线程都在 defaultWorkspace 上,互相抢、也跟手工线程抢同一把 cwd-write 锁)。
-        // 实现住 13t(SchedulerHooks.prepareThread,契约见 06j):它要 13k 的派生原语与管家的 applyThreadTier,
-        // 本文件直调 13k 会是一条把 13k 拉进环的新边。没填 = 两件都不做,与修前逐字节同路;填充方两件各自
-        // 兜住自己的异常,哪件出错哪件回落(档位跟随全局 / 文件夹回落 defaultWorkspace)。
-        const workdirBefore = String(task.workdir || '');
-        const prepared = await schedulerNotify('prepareThread', { session, task, config });
-        // 派生不成(表满 / 根不可用 / 撞名试满 / 写配置失败)不让触发失败:线程照旧落在 defaultWorkspace,
-        // 但留一条日志 —— 否则用户只会看到「又在等锁」而无从知道是表满了。
-        if (prepared && prepared.workdir === 'fallback') {
-          try {
-            logEvent({ kind: 'scheduler_workdir_fallback', taskId: task.id, sessionId: session.id, reason: String(prepared.fallbackReason || '') });
-          } catch { /* 观测不反噬触发 */ }
+        if (!session) {
+          // 与 13k stewardImplThreadNew 同一条路:createSession → 三个身份字段 → saveSession → 起回合。
+          // origin 用 'schedule'(02-session-store:2819 早已为 119/123 波留好的第三值);launchedBy/createdBy
+          // 仍是 'steward' —— 13i 的第四源按 launchedBy 收 done/failed,那条路不能断。
+          session = await createSession({ title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX), origin: 'schedule' });
+          session.kind = 'mission';
+          session.launchedBy = 'steward';
+          session.createdBy = 'steward';
+          session.titleSource = 'steward';
+          // 127 波 2-ter(45 号文 §2-quinquies):档位(S-a)与这条任务自己固定的工作文件夹(S-b)。
+          // 位置与 13k stewardImplThreadNew 同款:createSession 之后改内存副本,跟着下面那一次 saveSession
+          // 落盘,零额外写;下面起回合传的 cwd 正是这里换过的 session.cwd,所以仲裁器的写锁键跟着变
+          // (修前所有定时线程都在 defaultWorkspace 上,互相抢、也跟手工线程抢同一把 cwd-write 锁)。
+          // 实现住 13t(SchedulerHooks.prepareThread,契约见 06j):它要 13k 的派生原语与管家的 applyThreadTier,
+          // 本文件直调 13k 会是一条把 13k 拉进环的新边。没填 = 两件都不做,与修前逐字节同路;填充方两件各自
+          // 兜住自己的异常,哪件出错哪件回落(档位跟随全局 / 文件夹回落 defaultWorkspace)。
+          const workdirBefore = String(task.workdir || '');
+          const prepared = await schedulerNotify('prepareThread', { session, task, config });
+          // 派生不成(表满 / 根不可用 / 撞名试满 / 写配置失败)不让触发失败:线程照旧落在 defaultWorkspace,
+          // 但留一条日志 —— 否则用户只会看到「又在等锁」而无从知道是表满了。
+          if (prepared && prepared.workdir === 'fallback') {
+            try {
+              logEvent({ kind: 'scheduler_workdir_fallback', taskId: task.id, sessionId: session.id, reason: String(prepared.fallbackReason || '') });
+            } catch { /* 观测不反噬触发 */ }
+          }
+          await saveSession(session);
+          // 首次派生(或原文件夹不在表里、重新派生)出了新路径:立刻写回任务表,不等回合收尾 ——
+          // 回合可能跑半个小时,期间进程没了的话下一次会再派生一个 `-2` 目录、再占一行候选表。
+          if (String(task.workdir || '') !== workdirBefore) {
+            schedTask.workdir = task.workdir;
+            await schedulerSaveTasks(operation);
+          }
         }
-        await saveSession(session);
-        // 首次派生(或原文件夹不在表里、重新派生)出了新路径:立刻写回任务表,不等回合收尾 ——
-        // 回合可能跑半个小时,期间进程没了的话下一次会再派生一个 `-2` 目录、再占一行候选表。
-        if (String(task.workdir || '') !== workdirBefore) await schedulerSaveTasks();
-      }
+        return session;
+      }, 65536);
       sessionId = session.id;
+      await schedulerLoad();
       await schedulerAppendFire({ ...fireBase, phase: 'dispatched', sessionId });
       schedulerEmitChanged(task.id, 'dispatched', '');
       schedulerMaybeCrash('after-dispatch');
@@ -567,9 +982,11 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs) {
 
       // 无人值守的 ask:只把「等多久」换掉(见 07-autonomy 的 schedulerAskWaitSessions);
       // 成对写/清 —— finally 里删,否则一条被换过窗口的会话会把这个值带到后面的手动回合上。
+      await schedulerLoad(); // recheck after fire-log I/O, before starting the actual turn
       const askWaitMs = schedulerAskWaitMs(config);
       schedulerAskWaitSessions.set(sessionId, askWaitMs);
       let permissionDenied = 0;
+      let meaningfulChange = false;
       // 超时只计回合真正在干活的时间,【不含】卡在「等你批准」上的那一段。无人值守的批准窗口(schedulerAskWaitMinutes,
       // 缺省 30 分)与回合超时(timeoutMinutes,缺省 30 分,从回合开始算)同量级:修前回合头一个动作就是要批准的话,
       // 超时计时器与批准窗口同刻到期,超时那一支又排在 permissionDenied 之前判 —— needs_you 实际走不到,
@@ -585,6 +1002,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs) {
       const askSpentMs = () => askClosedMs + (askOpenSince ? Math.min(Date.now() - askOpenSince, askCapMs) : 0);
       const onEvent = evt => {
         if (!evt || typeof evt !== 'object') return;
+        if (evt.type === 'turn_summary' && ((evt.filesChanged || []).length || (evt.artifacts || []).length)) meaningfulChange = true;
         if (evt.type === 'permission_request' && evt.requestId) {
           if (!pendingAsks.size) askOpenSince = Date.now();
           pendingAsks.add(String(evt.requestId));
@@ -613,12 +1031,14 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs) {
       // (装载会话 / 引擎还没登记中止器)或刚好收尾 —— 不判超时,稍后再看,而不是留一个永远不会再触发的计时器。
       const turnStartedMs = Date.now();
       let timer = null;
+      let executionFinished = false;
       const armTimeout = delayMs => {
         timer = setTimeout(onTimeout, Math.max(1, Math.round(delayMs)));
         if (timer && typeof timer.unref === 'function') timer.unref();
       };
       const onTimeout = () => {
         timer = null;
+        if (executionFinished) return;
         const leftMs = turnTimeoutMs - (Date.now() - turnStartedMs - askSpentMs());
         if (leftMs > 50) { armTimeout(leftMs); return; }   // 扣掉等批准的时间,还没到
         let stopped = false;
@@ -631,23 +1051,35 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs) {
       };
       armTimeout(turnTimeoutMs);
       let result = null;
+      const authority = task.payload.kind === 'playbook' ? schedulerExecutionAuthority(task, schedTask, runId, schedMode, sessionId) : null;
       try {
         result = await runSessionTurn({
           sessionId,
           message: task.payload.text,
           cwd: session.cwd,
-          permissionMode: schedulerPermissionModeFor(task, config),
+          permissionMode: authority ? await authority.revalidate() : schedulerPermissionModeFor(task, config, schedTask),
+          ...(authority ? { executionAuthority: authority } : {}),
           source: 'scheduler',
-          requestMeta: { taskId: task.id, runId },
+          schedulerOutcome: turn => {
+            executionFinished = true;
+            if (timer) { clearTimeout(timer); timer = null; }
+            if (queueTimedOut) return null;
+            return { ...schedulerTurnOutcome(turn, {
+              timedOut, permissionDenied, quiet: task.payload.kind === 'playbook' && !meaningfulChange,
+            }).patch, scheduler: { taskId: task.id, runId, occurrenceKey: occKey, state: 'settled' } };
+          },
+          requestMeta: { taskId: task.id, runId, occurrenceKey: occKey, ...(task.payload.kind === 'playbook' ? { playbookRevision: task.payload.revision } : {}) },
           onEvent,
         });
       } catch (e) {
+        if (e?.code === 'SCHEDULER_OUTCOME_UNCERTAIN') throw e;
         error = String((e && e.message) || e).slice(0, 400);
         // 8a:目标线程(existing-session)此刻有一个别处发起的回合在跑 —— runSessionTurn 在起回合【之前】
         // 就回 409,一个字节都没动那条线程。这不是这条任务的失败:修前记成 failed、计入连败,用户在那条线程里
         // 连着聊三次就把任务熔断停用了。判据只认稳定错误码,不认文案。
         if (e && e.code === 'SESSION_TURN_BUSY_ELSEWHERE') { targetBusy = true; targetBusySource = String(e.turnSource || ''); }
       } finally {
+        if (authority) authority.dispose();
         if (timer) { clearTimeout(timer); timer = null; }
         // 挡回我们的若是【另一个定时回合】(两条任务同刻指向同一条既有线程,见 10 runSessionTurn 的同源忙判定),
         // 表里那一格是它正在用的无人值守等待窗口(两边写进去的值相同)—— 在这里删掉,它后面的批准就退回 120 秒的默认窗口。
@@ -655,16 +1087,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs) {
       }
       // 成败口径与 13k stewardRecordLaunchOutcome 逐字同源:取【内层】 result.result.ok ——
       // 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层仍然是 ok:true(116-4 实测)。
-      const inner = (result && typeof result === 'object' && result.result && typeof result.result === 'object') ? result.result : null;
-      // 没有内层 result 事件而 stopped:回合是在【排队时】被撤的(runSessionTurn 的 STEWARD_TURN_CANCELLED 分支只发 process/stopped,
-      // 返回 ok:true、result:null)—— 它一个字都没跑,不能顺着外层 ok 记成 succeeded。
-      const neverRan = !inner && !!(result && result.stopped);
-      const turnOk = inner ? inner.ok === true : !!(result && result.ok && !neverRan);
-      if (queueTimedOut) { outcome = 'skipped'; error = 'queue_timeout'; }
-      else if (timedOut) { outcome = 'failed'; error = error || 'timeout'; }
-      else if (!result || !turnOk) { outcome = 'failed'; error = error || (neverRan ? 'stopped' : String((inner && inner.errorClass) || 'turn_failed')); }
-      else if (permissionDenied > 0) { outcome = 'needs_you'; error = 'permission_denied'; }
-      else outcome = 'succeeded';
+      ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied }));
       if (targetBusy || queueTimedOut) {
         // 8a:按「这一次不跑」记 skipped(与撞上限同一个结果值,原因 target_busy),不计连败;日程推进到【下一个】
         // 时点(收尾段对非 manual 一律如此)—— 不选「下一拍重试」:用户在那条线程里一聊半小时,每 30 秒一拍的
@@ -674,29 +1097,14 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs) {
         // 计时器已把它撤出队列、什么都没跑 —— 那是工作台忙,不是这条任务的错,不该计入连败(修前记 failed/timeout 还让回合排到后照跑)。
         outcome = 'skipped';
         error = targetBusy ? 'target_busy' : 'queue_timeout';
-        if (task.state.runsToday && task.state.runsToday.date === day) task.state.runsToday = { date: day, count: Math.max(0, task.state.runsToday.count - 1) };
-        if (schedulerRuntime.globalRuns.date === day) schedulerRuntime.globalRuns = { date: day, count: Math.max(0, schedulerRuntime.globalRuns.count - 1) };
+        refundDailyCounts = true;
       }
-      // 第四源(13i 按 launchedBy:'steward' 收 done/failed):把身份与成败落到【会话头】上。
-      // 为什么必须落盘:收件箱只读磁盘上的账,runSessionTurn 的返回值只活在这一个闭包里(116-4 的教训)。
-      // 判据与 13k stewardRecordLaunchOutcome 【同口径】—— 取内层 result.result.ok、aborted 看内层、
-      // errorClass 从内层拿;这里不调它而是就地写,是因为上面那三行已经把 inner/turnOk 算出来了,
-      // 再调一遍等于把同一个判断算两次(两次的口径将来会各自漂)。走 updateSessionMeta 而不是
-      // loadSession+saveSession:它会避开活回合的写竞态。旁路纪律:写失败只是少一条账,绝不反噬触发。
-      // 8a:target_busy 时这条线程上根本没有定时回合,不往别人的回合头上记一笔「管家末回合」。
-      // queue_timeout 同理:回合没跑过,线程上没有它的成败可记。
-      if (!targetBusy && !queueTimedOut) void updateSessionMeta(sessionId, {
-        launchedBy: 'steward',
-        stewardLastTurn: {
-          seq: Math.max(0, Number(result && result.turnSeq) || 0),
-          ok: outcome === 'succeeded',
-          aborted: !!(inner ? inner.aborted : (result && result.stopped)),
-          errorClass: String((inner && inner.errorClass) || (timedOut ? 'timeout' : '')),
-          at: nowIso(),
-        },
-      }).catch(() => null);
+      // runSessionTurn commits schedulerOutcome behind its existing outcome fence.
+      // A returned turn has published result/quiet before inbox consumption.
+    }
     }
   } catch (e) {
+    if (!fireBase || schedulerIsWorkDataError(e) || e?.code === 'SCHEDULER_OUTCOME_UNCERTAIN') throw e;
     outcome = 'failed';
     error = 'dispatch_error: ' + String((e && (e.code || e.message)) || e).slice(0, 380);
     try { logEvent({ kind: 'scheduler_fire_error', taskId: task.id, runId, detail: String((e && e.message) || e).slice(0, 400) }); } catch { /* 观测不反噬 */ }
@@ -704,46 +1112,62 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs) {
 
   // ── ④ 收尾 ────────────────────────────────────────────────────────────────
   schedulerMaybeCrash('before-reconcile');
-  const finishedMs = schedulerClockNow();
-  task.state.inFlightRunId = '';
-  task.state.lastResult = outcome;
-  // skipped(撞上限 / 8a 目标线程忙)既不是失败也不是成功:连败计数原样不动(与上面撞上限那一支同口径)。
-  if (outcome === 'failed') task.state.consecutiveFailures = (Number(task.state.consecutiveFailures) || 0) + 1;
-  else if (outcome !== 'skipped') task.state.consecutiveFailures = 0;
-  let tripped = false;
-  if (task.state.consecutiveFailures >= SCHEDULER_LIMITS.consecutiveFailuresTrip) {
-    task.state.enabled = false;      // 熔断优先于重试(29 号文 §10)
-    tripped = true;
-  }
-  // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
-  if (schedMode !== 'manual') {
-    const nextMs = nextFireAt(task.schedule, finishedMs);
-    task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
-  }
-  task.updatedAt = new Date(finishedMs).toISOString();
-  await schedulerSaveTasks();
-  await schedulerAppendFire({
-    ...fireBase, phase: 'reconciled', outcome,
-    ...(error ? { error } : {}),
-    ...(sessionId ? { sessionId } : {}),
-    durationMs: Math.max(0, finishedMs - startedMs),
-    costTokens,
-    ...(tripped ? { tripped: true } : {}),
-  });
-  schedulerEmitChanged(task.id, 'reconciled', outcome);
-  if (tripped) {
-    void schedulerNotify('onSchedulerNotice', {
-      kind: 'tripped', taskId: task.id, title: task.title,
-      occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(),
-      consecutiveFailures: task.state.consecutiveFailures,
+  return schedulerTaskAdmission(async operation => {
+    await schedulerFirePreflight();
+    const finishedMs   = schedulerClockNow();
+    if (refundDailyCounts) {
+      if (task.state.runsToday && task.state.runsToday.date === day) task.state.runsToday = { date: day, count: Math.max(0, task.state.runsToday.count - 1) };
+      if (schedulerRuntime.globalRuns.date === day) schedulerRuntime.globalRuns = { date: day, count: Math.max(0, schedulerRuntime.globalRuns.count - 1) };
+    }
+    task.state.inFlightRunId = '';
+    delete task.state.inFlightSnapshot;
+    task.state.lastResult = outcome;
+    // skipped(撞上限 / 8a 目标线程忙)既不是失败也不是成功:连败计数原样不动(与上面撞上限那一支同口径)。
+    // needs_you(等你批准 / 操作可能已经执行)不计连败,并与其它非失败结果一样把连败清零:回合确实跑起来并动了手,
+    // 停在要人核对的地方 —— 它不是「这条任务本身坏了」的证据,连着几次也不熔断;每一次都单独发 needs_you 通知。
+    if (outcome === 'failed') task.state.consecutiveFailures = (Number(task.state.consecutiveFailures) || 0) + 1;
+    else if (outcome !== 'skipped') task.state.consecutiveFailures = 0;
+    let tripped = false;
+    if (task.state.consecutiveFailures >= SCHEDULER_LIMITS.consecutiveFailuresTrip) {
+      task.state.enabled = false;      // 熔断优先于重试(29 号文 §10)
+      tripped = true;
+    }
+    // manual(「再跑一次」)不动 nextFireAt:它是计划之外的一个新 occurrence,不该把日程往后推。
+    if (schedMode !== 'manual') {
+      const nextMs = nextFireAt(task.schedule, finishedMs);
+      task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
+    }
+    task.updatedAt = new Date(finishedMs).toISOString();
+    await schedulerSaveTasks(operation);
+    await schedulerAppendFire({
+      ...fireBase, phase: 'reconciled', outcome,
+      ...(error ? { error } : {}),
+      ...(sessionId ? { sessionId } : {}),
+      durationMs: Math.max(0, finishedMs - startedMs),
+      costTokens,
+      ...(tripped ? { tripped: true } : {}),
     });
-  } else if (outcome === 'needs_you') {
-    void schedulerNotify('onSchedulerNotice', {
-      kind: 'needs_you', taskId: task.id, title: task.title,
-      occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId,
-    });
-  }
-  return outcome;
+    schedulerEmitChanged(task.id, 'reconciled', outcome);
+    if (tripped) {
+      void schedulerNotify('onSchedulerNotice', {
+        kind: 'tripped', taskId: task.id, title: task.title,
+        occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(),
+        consecutiveFailures: task.state.consecutiveFailures,
+      });
+    } else if (outcome === 'needs_you') {
+      // reason 让通知分清「等你批准」与「操作可能已经执行、先核对」(13t SCHEDULER_NOTICE_TEXT.needs_you)。
+      void schedulerNotify('onSchedulerNotice', {
+        kind: 'needs_you', taskId: task.id, title: task.title,
+        occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId,
+        ...(error ? { reason: error } : {}),
+      });
+    } else if (outcome === 'failed' && executionTask.payload.kind === 'playbook') {
+      void schedulerNotify('onSchedulerNotice', { kind: 'failed', taskId: task.id, title: executionTask.title,
+        occurrenceKey: occKey, mode: schedMode, at: new Date(finishedMs).toISOString(), sessionId, reason: error });
+    }
+    if (receipt && error) receipt.error = error;
+    return outcome;
+  }, 4096);
 }
 
 // ── tick ────────────────────────────────────────────────────────────────────
@@ -753,9 +1177,10 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs) {
 // 同一拍里排在它后面的其它到点任务【连派单都派不出去】—— 不是「跟着变慢」,是「压根没被尝试」。
 // 现在 for/while 循环体只管调用 schedulerDispatchFire(不 await 它),真正的登记 / 派单 / 收尾仍在
 // schedulerFireOnce 内部完成,只是不再拿一条任务的完成来做另一条任务能不能开始的闸门。
-function schedulerDispatchFire(task, mode, dueMs) {
+function schedulerDispatchFire(task, mode, dueMs, fromRecoveryQueue = false) {
+  if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.accepting && !WorkDataMaintenanceHooks.accepting()) return;
   schedulerRuntime.inFlightTaskIds.add(task.id);
-  schedulerFireOnce(task, mode, dueMs)
+  schedulerFireOnce(task, mode, dueMs, fromRecoveryQueue)
     .catch(e => {
       schedulerRuntime.lastError = String((e && e.message) || e).slice(0, 400);
       try { logEvent({ kind: 'scheduler_tick_error', detail: schedulerRuntime.lastError, taskId: task.id }); } catch { /* ignore */ }
@@ -771,22 +1196,28 @@ function schedulerDispatchFire(task, mode, dueMs) {
 // occurrenceKey = taskId@dueIso,而 dueIso 取「此刻」—— 同一毫秒里按两下(假时钟下更是必然,时钟是钉死的)
 // 会撞出同一个 key,那就变成「同一 occurrence 的第二次尝试」,与承诺投影的语义相反。往后挪到第一个没被用过的
 // 毫秒:生产上这一步恒是无操作,只有钉死时钟的 e2e 会走进循环。
-// 返回 { busy: true }(这一条正在跑,调用方各按自己的信封拒)或 { busy: false, outcome }。
+// 返回 { busy: true }(这一条正在跑,调用方各按自己的信封拒)或 { busy: false, outcome, error? }(error 同 fires 行的 error)。
 function schedulerTaskBusy(task) {
   return !!(task && (task.state.inFlightRunId || schedulerRuntime.inFlightTaskIds.has(task.id)));
 }
 async function schedulerRunNow(task) {
+  if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('scheduler-manual')) return WorkDataMaintenanceHooks.run('scheduler-manual', () => schedulerRunNow(...arguments));
   if (schedulerTaskBusy(task)) return { busy: true, outcome: '' };
   let manualDueMs = schedulerClockNow();
   while (schedulerRuntime.attempts.has(occurrenceKey(task.id, manualDueMs))) manualDueMs += 1;
   schedulerRuntime.inFlightTaskIds.add(task.id);
-  try { return { busy: false, outcome: await schedulerFireOnce(task, 'manual', manualDueMs) }; }
+  try {
+    const receipt = {};
+    const outcome = await schedulerFireOnce(task, 'manual', manualDueMs, false, receipt);
+    return { busy: false, outcome, ...(receipt.error ? { error: receipt.error } : {}) };
+  }
   finally { schedulerRuntime.inFlightTaskIds.delete(task.id); }
 }
 
 // `ticking` 只挡「同一个定时器触发两次并发 tick」的重入 —— 不再是「等全部到点任务跑完」的闸,
 // 派单全走 schedulerDispatchFire,tick 本体现在是一段纯同步的派单决策(见上)。
 async function schedulerTick() {
+  if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.accepting && !WorkDataMaintenanceHooks.accepting()) return;
   if (schedulerRuntime.ticking) return;
   schedulerRuntime.ticking = true;
   const generation = schedulerRuntime.generation;
@@ -798,42 +1229,64 @@ async function schedulerTick() {
     const liveConfig = await readConfig().catch(() => null);
     if (liveConfig && !schedulerEnabled(liveConfig)) return;
     if (generation !== schedulerRuntime.generation) return;
+    await schedulerLoad();
+    if (generation !== schedulerRuntime.generation) return;
+    await schedulerTaskAdmission(() => schedulerFirePreflight());
+    // A failed registration can leave the durable queued snapshot intact after
+    // its in-memory selection was consumed. Re-select that same identity only.
+    for (const task of schedulerRuntime.tasks) {
+      const pending = task.state.queuedOccurrence;
+      if (pending && !schedulerRuntime.lateQueue.some(row => row.taskId === task.id && row.dueMs === pending.dueMs)) schedulerRuntime.lateQueue.push({ taskId: task.id, dueMs: pending.dueMs });
+    }
     // ① 启动恢复排的补跑(只跑一次:出队即消费)
-    while (schedulerRuntime.lateQueue.length) {
+    for (let queuedCount = schedulerRuntime.lateQueue.length; queuedCount > 0; queuedCount--) {
+      if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.accepting && !WorkDataMaintenanceHooks.accepting()) return;
       if (generation !== schedulerRuntime.generation) return;
       const queued = schedulerRuntime.lateQueue.shift();
       const task = schedulerRuntime.tasks.find(row => row.id === queued.taskId);
-      if (!task || !task.state.enabled || task.state.inFlightRunId || schedulerRuntime.inFlightTaskIds.has(task.id)) continue;
-      schedulerDispatchFire(task, 'late', queued.dueMs);
+      if (!task) continue;
+      if (!task.state.enabled || task.state.inFlightRunId || schedulerRuntime.inFlightTaskIds.has(task.id)) {
+        schedulerRuntime.lateQueue.push(queued);
+        continue;
+      }
+      schedulerDispatchFire(task, 'late', queued.dueMs, true);
     }
     // ② 到点的任务。按 nextFireAt 升序派单 —— 同一拍里两条都到点时,先到的先派单,但谁先【收尾】
     // 不再由派单顺序决定(哪条的回合先跑完,哪条先 reconciled)。
     const now = schedulerClockNow();
     const due = schedulerRuntime.tasks
-      .filter(task => task.state.enabled && !task.state.inFlightRunId && !schedulerRuntime.inFlightTaskIds.has(task.id)
-        && task.state.nextFireAt && Date.parse(task.state.nextFireAt) <= now)
-      .sort((a, b) => Date.parse(a.state.nextFireAt) - Date.parse(b.state.nextFireAt));
-    let skippedAny = false;
-    for (const task of due) {
+      .map(task => ({ task, dueMs: Date.parse(task.state.nextFireAt) }))
+      .filter(({ task, dueMs }) => task.state.enabled && !schedulerTaskBusy(task) && dueMs <= now)
+      .sort((a, b) => a.dueMs - b.dueMs);
+    for (const { task, dueMs } of due) {
+      if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.accepting && !WorkDataMaintenanceHooks.accepting()) return;
       if (generation !== schedulerRuntime.generation) return;
-      // 上面记 skipped 那一段有 await,期间 run-now 可能已把这条派出去了:再核一次。
-      if (task.state.inFlightRunId || schedulerRuntime.inFlightTaskIds.has(task.id)) continue;
+      // A previous missed-skip can await task ownership. Keep its peers'
+      // selected due times, and let the next tick see any calendar edits.
+      if (!task.state.enabled || schedulerTaskBusy(task) || Date.parse(task.state.nextFireAt) !== dueMs) continue;
       // hunt2-P5:进程一直活着、但机器睡过去/时钟跳过去的那一类「错过」,修前 tick 一律当准点跑
       // (onMissed:'skip' 与 graceMinutes 只在启动恢复里生效;实测晚 11 小时仍记 ontime)。
       // 迟到在 SCHEDULER_ONTIME_SLACK_MS 之内是 tick 粒度的正常抖动,照旧准点;超过它才按与启动恢复
       // 同一套判据(missedOccurrence):宽限内且 run-once-late → 以 late 补跑一次;否则记 skipped、推进。
       const missed = missedOccurrence(task, now);
       if (missed && missed.lateByMs > SCHEDULER_ONTIME_SLACK_MS) {
-        if (missed.runLate) { schedulerDispatchFire(task, 'late', missed.dueMs); continue; }
-        const nextMs = nextFireAt(task.schedule, now);
-        task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
-        await schedulerRecordMissedSkip(task, missed, now);
-        skippedAny = true;
+        if (missed.runLate) { schedulerDispatchFire(task, 'late', dueMs); continue; }
+        await schedulerTaskAdmission(async operation => {
+          await schedulerFirePreflight();
+          if (generation !== schedulerRuntime.generation || !schedulerRuntime.tasks.includes(task)
+            || !task.state.enabled || schedulerTaskBusy(task)) return;
+          const skippedAt = schedulerClockNow(), currentMiss = missedOccurrence(task, skippedAt);
+          if (!currentMiss || currentMiss.dueMs !== dueMs || currentMiss.runLate
+            || currentMiss.lateByMs <= SCHEDULER_ONTIME_SLACK_MS) return;
+          const nextMs = nextFireAt(task.schedule, skippedAt);
+          task.state.nextFireAt = nextMs == null ? '' : new Date(nextMs).toISOString();
+          await schedulerRecordMissedSkip(task, currentMiss, skippedAt);
+          await schedulerSaveTasks(operation);
+        }, 4096);
         continue;
       }
-      schedulerDispatchFire(task, 'ontime', Date.parse(task.state.nextFireAt));
+      schedulerDispatchFire(task, 'ontime', dueMs);
     }
-    if (skippedAny) await schedulerSaveTasks();
   } catch (e) {
     schedulerRuntime.lastError = String((e && e.message) || e).slice(0, 400);
     try { logEvent({ kind: 'scheduler_tick_error', detail: schedulerRuntime.lastError }); } catch { /* ignore */ }
@@ -848,7 +1301,7 @@ function schedulerEnsureTimer() {
   if (!schedulerRuntime.enabled || !schedulerRuntime.started) return;
   const wanted = schedulerRuntime.tasks.length > 0 || schedulerRuntime.lateQueue.length > 0;
   if (wanted && !schedulerRuntime.timer) {
-    schedulerRuntime.timer = setInterval(() => { void schedulerTick(); }, schedulerTickMs());
+    schedulerRuntime.timer = setInterval(() => { void (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.schedulerTick ? WorkDataMaintenanceHooks.schedulerTick() : schedulerTick()); }, schedulerTickMs());
     if (schedulerRuntime.timer && typeof schedulerRuntime.timer.unref === 'function') schedulerRuntime.timer.unref();
   } else if (!wanted && schedulerRuntime.timer) {
     clearInterval(schedulerRuntime.timer);
@@ -865,7 +1318,13 @@ async function startScheduler(schedConfig) {
   schedulerRuntime.enabled = true;
   schedulerRuntime.started = true;
   schedulerRuntime.generation += 1;
-  const rows = await schedulerLoad();
+  let rows;
+  try { rows = await schedulerLoad(); }
+  catch (error) {
+    schedulerRuntime.started = false; schedulerRuntime.startDeferred = true;
+    schedulerRuntime.generation += 1;
+    throw error;
+  }
   if (!schedulerRuntime.loaded) {
     // hunt2-P6:任务表在却读不出来 —— 不恢复、不起 interval(恢复会写盘)。退回「未启动」,路由闸下次装载成功时再起。
     schedulerRuntime.started = false;
@@ -873,7 +1332,8 @@ async function startScheduler(schedConfig) {
     return false;
   }
   schedulerRuntime.startDeferred = false;
-  await schedulerRecover(rows);
+  try { await schedulerRecover(rows); }
+  catch (error) { schedulerRuntime.started = false; schedulerRuntime.startDeferred = true; schedulerRuntime.generation += 1; throw error; }
   schedulerEnsureTimer();
   // 起完就先跑一拍(不等第一个 30 s):补跑队列与「服务没开着的时候刚好到点」都该立刻见效。
   setImmediate(() => { void schedulerTick(); });
@@ -959,10 +1419,12 @@ function schedulerMergeRuns(schedRows, schedTaskId) {
     entry.executionGeneration = Number(row.executionGeneration) || entry.executionGeneration || 0;
     entry.phase = String(row.phase || entry.phase || '');
     if (row.sessionId) entry.sessionId = String(row.sessionId);
+    if (Number.isSafeInteger(Number(row.turnSeq)) && Number(row.turnSeq) > 0) entry.turnSeq = Number(row.turnSeq);
     if (row.outcome) entry.outcome = String(row.outcome);
     if (row.error) entry.error = String(row.error);
     if (row.durationMs != null) entry.durationMs = Number(row.durationMs) || 0;
     if (row.costTokens != null) entry.costTokens = Number(row.costTokens) || 0;
+    if (row.snapshot) entry.snapshot = row.snapshot;
     if (row.tripped) entry.tripped = true;
     byRun.set(key, entry);
   }
@@ -996,6 +1458,26 @@ async function schedulerRouteGate(req, res) {
 }
 
 async function handleSchedulerApiRoutes(req, res, pathname) {
+  if (req.method === 'POST' && pathname === '/api/scheduler/tasks/preview') {
+    const locale = await schedulerRouteGate(req, res); if (!locale) return;
+    let body;
+    try {
+      body = await readJsonBody(req);
+      body = await schedulerBindPlaybookBody(body, schedulerRuntime.tasks.find(task => task.id === body.taskId));
+    }
+    catch (error) { if (schedulerIsWorkDataError(error)) throw error; return send(res, apiFailure('api.body_invalid', {}, 'invalid JSON body', 400)); }
+    const now = schedulerClockNow();
+    const normalized = normalizeSchedulerTask({ ...body, id: '', revision: 0, workdir: '' }, now);
+    if (!normalized.ok) return send(res, apiFailure('scheduler.' + normalized.code, {}, normalized.message, 400));
+    const times = [];
+    let cursor = now;
+    for (let index = 0; index < 5; index++) {
+      const next = nextFireAt(normalized.task.schedule, cursor);
+      if (next == null) break;
+      times.push(new Date(next).toISOString()); cursor = next;
+    }
+    return send(res, json({ ok: true, times, timezone: normalized.task.schedule.tz, task: schedulerPublicTask(normalized.task, locale) }));
+  }
   if (req.method === 'GET' && pathname === '/api/scheduler/tasks') {
     const locale = await schedulerRouteGate(req, res); if (!locale) return;
     return send(res, json({
@@ -1009,16 +1491,21 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     const locale = await schedulerRouteGate(req, res); if (!locale) return;
     let body = {};
     try { body = await readJsonBody(req); } catch { return send(res, apiFailure('api.body_invalid', {}, 'invalid JSON body', 400)); }
+    body = await schedulerBindPlaybookBody(body);
     if (schedulerRuntime.tasks.length >= SCHEDULER_LIMITS.maxTasks) {
       return send(res, apiFailure('scheduler.capacity_exceeded', { max: SCHEDULER_LIMITS.maxTasks },
         'at most ' + SCHEDULER_LIMITS.maxTasks + ' scheduler tasks', 409));
     }
     // workdir 是服务端自有字段(127 波 2-ter S-b,见 06j ⑦ 段):新建时一律剥掉,调用方写不进来。
-    const normalized = normalizeSchedulerTask({ ...body, id: '', revision: 0, workdir: '' }, schedulerClockNow());
+    const normalized = normalizeSchedulerTask({ ...body, id: '', revision: 0, workdir: '', state: { enabled: !body.state || body.state.enabled !== false } }, schedulerClockNow());
     if (!normalized.ok) return send(res, apiFailure('scheduler.' + normalized.code, {}, normalized.message, 400));
     normalized.task.id = makeId('sch');
-    schedulerRuntime.tasks.push(normalized.task);
-    await schedulerSaveTasks();
+    await schedulerTaskAdmission(async operation => {
+      if (schedulerRuntime.tasks.length >= SCHEDULER_LIMITS.maxTasks) throw Object.assign(new Error('scheduler.capacity_exceeded'), { code: 'scheduler.capacity_exceeded', apiCode: 'scheduler.capacity_exceeded', statusCode: 409 });
+      schedulerTaskEncodingPreflight({ ...schedulerTaskPayload(), tasks: [...schedulerRuntime.tasks, normalized.task, ...schedulerRuntime.opaqueTasks] }, operation);
+      schedulerRuntime.tasks.push(normalized.task);
+      await schedulerSaveTasks(operation);
+    });
     schedulerEnsureTimer();
     schedulerEmitChanged(normalized.task.id, 'created', '');
     return send(res, json({ ok: true, task: schedulerPublicTask(normalized.task, locale) }));
@@ -1036,45 +1523,55 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     // 读 body 期间表可能变过(并发 DELETE):按 id 重新找,不拿旧下标。
     const current = schedulerRuntime.tasks.find(task => task.id === id);
     if (!current) return send(res, apiFailure('scheduler.not_found', { id }, 'no such scheduler task', 404));
+    body = await schedulerBindPlaybookBody(body, current);
     // 部分更新:只认这五个顶层键,其余一律不动(id/createdAt/createdBy/revision 由服务端管)。
     // 127 波 2-ter:改档位就走这里 —— target 是整份替换(target.tier 随之生效或消失),不另开工具。
     // workdir 同属服务端自有(S-b):body 里带了也不认,永远取 current 那一份(显式写出来,不靠 ...current 的顺序)。
-    const merged = {
-      ...current,
-      ...(body.title !== undefined ? { title: body.title } : {}),
-      ...(body.schedule !== undefined ? { schedule: body.schedule } : {}),
-      ...(body.payload !== undefined ? { payload: body.payload } : {}),
-      ...(body.target !== undefined ? { target: body.target } : {}),
-      ...(body.autonomy !== undefined ? { autonomy: body.autonomy } : {}),
-      ...(body.policy !== undefined ? { policy: body.policy } : {}),
-      state: { ...current.state, ...(body.enabled !== undefined ? { enabled: body.enabled !== false } : {}) },
-      id: current.id,
-      createdAt: current.createdAt,
-      createdBy: current.createdBy,
-      revision: current.revision,
-      workdir: String(current.workdir || ''),
-    };
-    const normalized = normalizeSchedulerTask(merged, schedulerClockNow());
-    if (!normalized.ok) return send(res, apiFailure('scheduler.' + normalized.code, {}, normalized.message, 400));
-    normalized.task.revision = (Number(current.revision) || 0) + 1;
-    // 计划没变时保住盘上的 nextFireAt(改个标题不该把下一次往后推);变了才用新算的那个。
-    // 例外:从暂停(含熔断停用)里被重新打开 —— 暂停期间 tick 不碰这条任务,盘上的 nextFireAt 还停在暂停那一刻的
-    // 旧时点上;保住它的话,恢复后第一拍就把暂停期间的时点当「错过」补跑一次(或记一条没人错过的 skipped)。
-    // 此时用 normalizeSchedulerTask 刚按「此刻」算好的那个(与 13t schedulerToolSetEnabled 同口径)。
-    const resumedFromPause = normalized.task.state.enabled && !current.state.enabled;
-    if (!resumedFromPause && JSON.stringify(normalized.task.schedule) === JSON.stringify(current.schedule)) {
-      normalized.task.state.nextFireAt = current.state.nextFireAt;
-    }
-    normalized.task.state.inFlightRunId = current.state.inFlightRunId;
-    // 从熔断里被重新打开:连败计数清零,否则下一次失败立刻再熔断。
-    if (normalized.task.state.enabled && !current.state.enabled) normalized.task.state.consecutiveFailures = 0;
-    // hunt2-P1:【原地】换内容,不换对象。在飞的 schedulerFireOnce 攥着的就是 current 这个对象 —— 修前这里
-    // 换成新对象,在飞那一次收尾时把 inFlightRunId 清在已经不在表里的旧对象上,表里的新对象永远带着一个
-    // 不会被清的 inFlightRunId(run-now 永远 409、tick 永远跳过,落盘后重启还会被当成崩溃残留)。
-    // 在飞那一次此后读 task.state 拿到的是这里的新 state(已带着 inFlightRunId),收尾照常清掉它。
-    for (const key of Object.keys(current)) if (!Object.prototype.hasOwnProperty.call(normalized.task, key)) delete current[key];
-    Object.assign(current, normalized.task);
-    await schedulerSaveTasks();
+    const expectedRevision = current.revision;
+    const invalid = await schedulerTaskAdmission(async operation => {
+      if (!schedulerRuntime.tasks.includes(current) || current.revision !== expectedRevision) throw schedulerStorageFailure('task_changed');
+      // Fire registration/reconciliation changes runtime state without changing the
+      // user revision. Merge it only after entering the task owner, never before queuing.
+      const merged = {
+        ...current,
+        ...(body.title !== undefined ? { title: body.title } : {}),
+        ...(body.schedule !== undefined ? { schedule: body.schedule } : {}),
+        ...(body.payload !== undefined ? { payload: body.payload } : {}),
+        ...(body.target !== undefined ? { target: body.target } : {}),
+        ...(body.autonomy !== undefined ? { autonomy: body.autonomy } : {}),
+        ...(body.policy !== undefined ? { policy: body.policy } : {}),
+        state: { ...current.state, ...(body.enabled !== undefined ? { enabled: body.enabled !== false } : {}) },
+        id: current.id,
+        createdAt: current.createdAt,
+        createdBy: current.createdBy,
+        revision: current.revision,
+        workdir: String(current.workdir || ''),
+      };
+      const normalized = normalizeSchedulerTask(merged, schedulerClockNow());
+      if (!normalized.ok) return normalized;
+      normalized.task.revision = (Number(current.revision) || 0) + 1;
+      // 计划没变时保住盘上的 nextFireAt(改个标题不该把下一次往后推);变了才用新算的那个。
+      // 例外:从暂停(含熔断停用)里被重新打开 —— 暂停期间 tick 不碰这条任务,盘上的 nextFireAt 还停在暂停那一刻的
+      // 旧时点上;保住它的话,恢复后第一拍就把暂停期间的时点当「错过」补跑一次(或记一条没人错过的 skipped)。
+      // 此时用 normalizeSchedulerTask 刚按「此刻」算好的那个(与 13t schedulerToolSetEnabled 同口径)。
+      const resumedFromPause = normalized.task.state.enabled && !current.state.enabled;
+      if (!resumedFromPause && JSON.stringify(normalized.task.schedule) === JSON.stringify(current.schedule)) {
+        normalized.task.state.nextFireAt = current.state.nextFireAt;
+      }
+      normalized.task.state.inFlightRunId = current.state.inFlightRunId;
+      for (const key of ['queuedOccurrence', 'inFlightSnapshot']) if (current.state[key]) normalized.task.state[key] = current.state[key];
+      // 从熔断里被重新打开:连败计数清零,否则下一次失败立刻再熔断。
+      if (normalized.task.state.enabled && !current.state.enabled) normalized.task.state.consecutiveFailures = 0;
+      // hunt2-P1:【原地】换内容,不换对象。在飞的 schedulerFireOnce 攥着的就是 current 这个对象 —— 修前这里
+      // 换成新对象,在飞那一次收尾时把 inFlightRunId 清在已经不在表里的旧对象上,表里的新对象永远带着一个
+      // 不会被清的 inFlightRunId(run-now 永远 409、tick 永远跳过,落盘后重启还会被当成崩溃残留)。
+      // 在飞那一次此后读 task.state 拿到的是这里的新 state(已带着 inFlightRunId),收尾照常清掉它。
+      schedulerTaskEncodingPreflight({ ...schedulerTaskPayload(), tasks: [...schedulerRuntime.tasks.map(task => task === current ? normalized.task : task), ...schedulerRuntime.opaqueTasks] }, operation);
+      for (const key of Object.keys(current)) if (!Object.prototype.hasOwnProperty.call(normalized.task, key)) delete current[key];
+      Object.assign(current, normalized.task);
+      await schedulerSaveTasks(operation);
+    });
+    if (invalid) return send(res, apiFailure('scheduler.' + invalid.code, {}, invalid.message, 400));
     schedulerEnsureTimer();
     schedulerEmitChanged(id, 'updated', '');
     return send(res, json({ ok: true, task: schedulerPublicTask(current, locale) }));
@@ -1087,10 +1584,14 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     if (id === null) return send(res, apiFailure('scheduler.not_found', {}, 'no such scheduler task', 404));   // 坏编码(%zz):不是任何任务的 id,不再 URIError 500
     const index = schedulerRuntime.tasks.findIndex(task => task.id === id);
     if (index < 0) return send(res, apiFailure('scheduler.not_found', { id }, 'no such scheduler task', 404));
-    schedulerRuntime.tasks.splice(index, 1);
+    await schedulerTaskAdmission(async operation => {
+      const liveIndex = schedulerRuntime.tasks.findIndex(task => task.id === id);
+      if (liveIndex < 0) throw schedulerStorageFailure('task_changed');
+      schedulerRuntime.tasks.splice(liveIndex, 1);
+      await schedulerSaveTasks(operation);
+    });
     // **删定义不删历史回执**(37 号文 §1):fires-v1.ndjson 一个字节都不动 —— 它是 append-only 的账,
     // 「这条任务当初真的跑过」是既成事实,不因为定义没了就该消失。
-    await schedulerSaveTasks();
     schedulerEnsureTimer();
     schedulerEmitChanged(id, 'deleted', '');
     return send(res, json({ ok: true, id }));

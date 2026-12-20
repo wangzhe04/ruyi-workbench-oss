@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "source": "2392f25dfa880db15398c612313b14ca99d722b9",
+  "fixture": "dev-harness/mission-result.e2e.js",
+  "originalFixtureSha256": "b0ca37d9574ab67acf2532eae2dafccde0b1ff77a69e51c6661a9c42afe29015",
+  "proposedFixtureSha256": "8f4e0524e5f692849c6eeec722da43c9131a0be0e4170ea483f992836cf02670",
+  "patchSha256": "af4f66222f1017f72db66c041bc1c462c080a83a753e46fb95c69835628e6a87",
+  "scope": "Isolated synthetic loopback mission fixture, real workbench provider/turn and process restart. Frozen checkout untouched.",
+  "diagnosis": "The prior regex required a literal immediate object return in precisely one spelling and order. The producer now assigns that object to a local variable, optionally adds workingDir for relative outputs, and returns it; all ledger fields survive.",
+  "regressionCheck": "Read the authenticated session after a real restart, select the original assistant summary by its turn number, and require the stored irreversible ledger to strictly deep-equal the nonempty actual event ledger plus command count, artifact and changed-file arrays. Earlier assertions already verify the single PowerShell tool, exec kind, detail and exclusion of read-only file_read.",
+  "control": "The negative probe changed only the received test-side JSON after the real authenticated GET: delete persisted.irreversible. Every other assertion passed.",
+  "assertionLogs": {
+    "file": "mission-result-review-logs.zip",
+    "sha256": "833db02b12ecc4d1b1b71847d79ba6a11e418567307ef16f1d21216347390bf3",
+    "projection": "Raw lines beginning PASS, FAIL or MISSION RESULT E2E. Local environment diagnostics excluded."
+  },
+  "runs": {
+    "positive": {
+      "exit": 0,
+      "passedAssertions": 62,
+      "failedAssertions": 0,
+      "rawLength": 3525,
+      "rawSha256": "8b535052249f3ed7723e99b12f333cc0e2673010085e658ae7f5fa83014f0163",
+      "assertionLog": "positive.log",
+      "assertionLogSha256": "d0a694af76c609dc63e2d82a81344a3c8bddfd80fd1d2735082eeafdf19a65e6"
+    },
+    "ledgerMissing": {
+      "exit": 1,
+      "passedAssertions": 61,
+      "failedAssertions": 1,
+      "rawLength": 3525,
+      "rawSha256": "ea469101c6d4f3315842e90b5d609f662342873a89457b5f7f4dd0d6dea31e01",
+      "assertionLog": "ledgerMissing.log",
+      "assertionLogSha256": "85ccacd9728bcfd8854f32965276b64ab0a6c480220b3ad8865edbd268cd402a"
+    }
+  }
+}

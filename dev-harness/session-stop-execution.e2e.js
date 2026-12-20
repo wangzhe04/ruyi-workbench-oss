@@ -89,7 +89,8 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
       configSchema: 14, activeProvider: 'fake', engineMode: 'interactive', permissionMode: 'default',
       defaultWorkspace: work, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false,
       enableMcpDropIn: false, schedulerEnabledV1: false, stewardEnabledV1: true,
-      stewardMaxParallelThreads: 4, missionAutoContinue: false,
+      // Provider turns may share a workspace. Use a single slot to exercise actual queue cancellation.
+      stewardWorkspaceParallelV1: true, stewardMaxParallelThreads: 1, missionAutoContinue: false,
       desktopMcp: { enabled: false, autodetect: false },
       providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url,
         apiKey: 'synthetic-key', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
@@ -123,11 +124,15 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     const oldButton = await stop(id, a);
     ok(oldButton.status === 409 && code(oldButton.json) === 'execution_changed', 'I9 retained A button cannot stop B');
     ok((await readSession(id)).execution.driverRunId === b.driverRunId, 'I10 B remains owned after old A request');
-    const queuedId = await make('same cwd queued');
+    await until(async () => (await request('GET', '/api/steward/arbiter')).json.running
+      .some(row => row.sessionId === id && row.execution?.driverRunId === b.driverRunId), 'B occupies the only slot');
+    const queuedId = await make('waiting for a free slot');
     const queued = await begin(queuedId);
     await until(async () => (await request('GET', '/api/steward/arbiter')).json.queue.some(row => row.sessionId === queuedId), 'queued owner');
     const queueView = await request('GET', '/api/steward/arbiter');
-    ok(queueView.json.queue.find(row => row.sessionId === queuedId).execution.driverRunId === queued.driverRunId, 'I11 queue read surface carries the same driver identity');
+    const queuedRow = queueView.json.queue.find(row => row.sessionId === queuedId);
+    ok(queueView.json.maxParallel === 1 && queuedRow.wait?.reason === 'slot', 'queued peer is waiting for capacity');
+    ok(queuedRow.execution.driverRunId === queued.driverRunId, 'I11 queue read surface carries the same driver identity');
     const queueStop = await stop(queuedId, queued);
     ok(queueStop.json.stopped === true && queueStop.json.queuedStopped === true, 'I12 actual queue cancellation is acknowledged before abort removes its evidence');
     await idle(queuedId);

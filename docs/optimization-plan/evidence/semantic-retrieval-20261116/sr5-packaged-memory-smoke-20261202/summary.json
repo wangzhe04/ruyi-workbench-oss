@@ -1,0 +1,104 @@
+{
+  "kind": "sr5-packaged-memory-development-precheck",
+  "gateStatus": "pending",
+  "candidateCommit": "476dcbb3e3781001def606323f2a60c1df2e6460",
+  "zipSha256": "70e7b1eef915ae59115aaee05646a5f286ffd2e74eb4540734880bc30481b238",
+  "serverSha256": "1c066bb56e26e7a5c784fcaa2e319239638663dd512db1223d5cea162609122b",
+  "portableLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "explicit": {
+    "correct": 6,
+    "possible": 6,
+    "wrong": 0,
+    "empty": 2,
+    "noAnswer": 2
+  },
+  "automatic": {
+    "syntheticLibrarySize": 36,
+    "defaultOmitsSwitch": true,
+    "defaultReadValue": true,
+    "explicitFalseReadValue": false,
+    "rows": [
+      {
+        "queryId": "q003",
+        "relevantIds": [
+          "z01"
+        ],
+        "defaultSemanticOnlyMatches": 1,
+        "offSemanticOnlyMatches": 0,
+        "newIdsInDefaultProviderRequest": [
+          "z01"
+        ],
+        "targetDescriptionWitnessed": true
+      },
+      {
+        "queryId": "q006",
+        "relevantIds": [],
+        "defaultSemanticOnlyMatches": 1,
+        "offSemanticOnlyMatches": 0,
+        "newIdsInDefaultProviderRequest": [
+          "z01"
+        ],
+        "targetDescriptionWitnessed": true
+      },
+      {
+        "queryId": "q145",
+        "relevantIds": [],
+        "defaultSemanticOnlyMatches": 0,
+        "offSemanticOnlyMatches": 0,
+        "newIdsInDefaultProviderRequest": [],
+        "targetDescriptionWitnessed": false
+      }
+    ],
+    "notedFalseInjection": "q006",
+    "scope": "Selected development smoke; no qualification of population-level rates or independent release rows."
+  },
+  "fixtures": [
+    {
+      "path": "dev-harness/gemma2-memory-quality.cjs",
+      "sha256": "98118b638a67c30391732ea94a2b639aa47859fc2c12022c2404fe380bb0eac8"
+    },
+    {
+      "path": "dev-harness/semantic/auto-recall-dev-corpus.cjs",
+      "sha256": "3d522d8618ac91222dbef7602d1cca1f24fee88d1c9d6e2fd7111dfdf65779b3"
+    },
+    {
+      "path": "dev-harness/lib/fake-openai-provider.js",
+      "sha256": "f770479cb7950effcd5467c0c37a49aded565b64604bb8710c448f54c1b29202"
+    }
+  ],
+  "evidence": [
+    {
+      "path": "capture-line.cjs",
+      "sha256": "582476f68421dfd984f2ee64cee9f73f2ee7ca99b4da8b52d671ba2dc6ed8f8d"
+    },
+    {
+      "path": "default.json",
+      "sha256": "de02b0a8f99f8aa85da836f547e93bd767a276f2b446bd55f195925b94a1cca1"
+    },
+    {
+      "path": "explicit.log",
+      "sha256": "31afea1e339aebcd26269c2bb7f816cb000aaccb6f56585a2e1168ee33947f2d"
+    },
+    {
+      "path": "line-default.json",
+      "sha256": "427e9f384a0243a5e74466958fcd02ae6ea8fce0fe03ea12f0049588abd72e33"
+    },
+    {
+      "path": "line-off.json",
+      "sha256": "3e8cc76a61dd678c416efa26bf7a1efc8a9035086dcad7126f1608c224098981"
+    },
+    {
+      "path": "off.json",
+      "sha256": "9161cbc63174ef14e892e72bc8cbe3ca1b64aa781b572c2a00f2ab736c03ae42"
+    },
+    {
+      "path": "wire-original.cjs.gz",
+      "sha256": "8ec7a1d43dec8d38dce4727f04222e1a9509441f22444bbf5ff003bb8091f9d7"
+    },
+    {
+      "path": "wire.cjs",
+      "sha256": "d618c86b9978ab0b0b8e8c86fad4810131ded0c34c15b01f11390c747df218fc"
+    }
+  ],
+  "originalWireSourceSha256": "cd2ed0470917645efc5d7701509ac76a297accc32996f3119d7508fbbde884d1"
+}

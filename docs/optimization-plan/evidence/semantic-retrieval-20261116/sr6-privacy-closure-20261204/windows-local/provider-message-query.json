@@ -1,0 +1,105 @@
+{
+  "schema": 1,
+  "createdAt": "2026-12-04T04:22:39.360Z",
+  "status": "PASS",
+  "shape": "message-query",
+  "sourceBindings": {
+    "server.js": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+    "src/05-claude-engine.js": "02e4d2ad9e8d70cf391dac2caaeb5847224ce689454bd998ea3508c193109d99",
+    "src/09-workflow.js": "4da8aaee0500cea9807ae267326fce50ed1a0f5d0012e503f203dd37d477de01",
+    "src/10-context-governance.js": "d80aa5b76241e1a33fda7d7f62b9add950c534267b9ee386018467853ab8d062",
+    "src/12-tool-dispatch.js": "e829cc3a60a5169946dc52e61ff614d5e783a8f76f9114f2999ffa0c0acb0908",
+    "src/13as-session-fulltext-consumers.js": "b11f146974e125cb91d995cf380b60018ee670472dc6f25842e192a72e306f3f"
+  },
+  "checks": [
+    {
+      "name": "fixture has an actual verifiable old snapshot",
+      "passed": true
+    },
+    {
+      "name": "actual workbench server starts",
+      "passed": true
+    },
+    {
+      "name": "real HTTP CSRF token obtained",
+      "passed": true
+    },
+    {
+      "name": "provider request 1 contains no legacy digest reference",
+      "passed": true
+    },
+    {
+      "name": "provider request 1 hides protected PIN",
+      "passed": true
+    },
+    {
+      "name": "provider request 2 contains no legacy digest reference",
+      "passed": true
+    },
+    {
+      "name": "provider request 2 hides protected PIN",
+      "passed": true
+    },
+    {
+      "name": "model receives usable enhanced-privacy message query",
+      "passed": true
+    },
+    {
+      "name": "model receives opaque message reference",
+      "passed": true
+    },
+    {
+      "name": "model query preserves an actual protected alias",
+      "passed": true
+    },
+    {
+      "name": "one committed source is deduplicated across query branches",
+      "passed": true
+    },
+    {
+      "name": "provider request 3 contains no legacy digest reference",
+      "passed": true
+    },
+    {
+      "name": "provider request 3 hides protected PIN",
+      "passed": true
+    },
+    {
+      "name": "opaque reference reads original evidence through actual tool execution",
+      "passed": true
+    },
+    {
+      "name": "actual provider turn completes after opaque reference read",
+      "passed": true
+    },
+    {
+      "name": "source stays unchanged during acceptance",
+      "passed": true
+    }
+  ],
+  "limitations": [
+    "Actual local HTTP provider and tool execution with deterministic scripted responses; no real language model.",
+    "Synthetic privacy rule and synthetic history in isolated temporary root; not a desktop or installer check."
+  ],
+  "messageQuery": {
+    "ok": true,
+    "snippets": [
+      "publicneedle [[RUYI_PVT:INTERNAL:eba9978a95d6e311039164d16f771bb8]]; receipt-id=7."
+    ]
+  },
+  "transport": {
+    "status": 200,
+    "providerCalls": 3,
+    "events": [
+      {
+        "type": "result",
+        "ok": true,
+        "aborted": false,
+        "traceId": "trace_c4551a59c0807475",
+        "ts": "2026-12-04T04:22:43.913Z"
+      }
+    ]
+  },
+  "providerCalls": 3,
+  "referenceChars": 482
+}

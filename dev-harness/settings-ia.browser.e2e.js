@@ -61,16 +61,18 @@ const SIMPLE_TABS = PRO_TABS;
     };
     // 服务端落盘了还不够：页面这一侧要等保存的回包回来（state.config 换成新值、保存期间置灰的下拉恢复）再点下一枚 ——
     // 真人手速不会在几十毫秒里连点两枚，测试会，不等就是在量竞态而不是在量功能。
-    const settled = clientPred => fx.waitForEval(`(() => {
-      // 「保存期间置灰」才算在等回包;服务商卡片里「推理链」没开时置灰的思考强度(.prov-effort-select)是常态不是保存中。
-      if ([...document.querySelectorAll('#settingsModal select')].some(s => s.disabled && !s.classList.contains('prov-effort-select'))) return null;
+    const settled = (selector, clientPred) => fx.waitForEval(`(() => {
+      // S2 只操作模型分配表。生成设置未选服务商时，模型和协议始终置灰，与分配表的保存无关。
+      const list = document.querySelector('#settingsModal #modelAssignList');
+      const target = document.querySelector(${JSON.stringify(selector)});
+      if (!target || !list?.contains(target) || list.querySelector('select:disabled')) return null;
       const c = (window.state && window.state.config) || {};
       try { return (${clientPred})(c) ? 1 : null; } catch { return null; }
     })()`, 150);
     const pickSaved = async (selector, value, serverPred, clientPred) => {
       if (!(await pick(selector, value))) return false;
       if (!(await waitConfig(serverPred))) return false;
-      return Boolean(await settled(clientPred || String(serverPred)));
+      return Boolean(await settled(selector, clientPred || String(serverPred)));
     };
     configReader = await require('./lib/privacy-backup-fixture').createConfigRecoveryReader(fx.home);
     const diskConfig = () => configReader.recover(JSON.parse(fs.readFileSync(path.join(fx.home, 'config.json'), 'utf8')));
@@ -289,7 +291,10 @@ const SIMPLE_TABS = PRO_TABS;
       'S7d 模型分配：子代理那一行简易档也看得见（不再收起），管家那一行照常');
     await switchTab('limits');
     ok(await visible('#cfgOpenaiMaxToolIterations') && await visible('#settingsSecWorkflow') && await visible('#cfgUsageBudgetMonthly'),
-      'S7e 用量与限额：工具调用上限、工作流、月度预算简易档都看得见');
+      'S7e 用量与限额：工具调用起始轮数、工作流、月度预算简易档都看得见');
+    const budgetCopy = await ev(`document.getElementById('cfgOpenaiMaxToolIterations').closest('.field-block').innerText`);
+    ok(/工具调用起始轮数/.test(budgetCopy) && /1–200/.test(budgetCopy) && /每次增加 50 轮/.test(budgetCopy) &&
+      /没有固定总上限/.test(budgetCopy) && !/300/.test(budgetCopy), 'S7e2 显示起始范围和续增规则，移除旧的 300 轮上限');
     await switchTab('security');
     // 命令行引擎那一段只对 Claude Code 显示（data-agent-cli-only，S2d 把命令行引擎切成了 Kimi）—— 这里只钉「简易档不再额外藏它」：
     // 它若不显示，唯一的原因只能是按引擎显隐的 .hidden。

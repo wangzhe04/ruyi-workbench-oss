@@ -6,7 +6,7 @@ import { getLocale } from './i18n.js';
 import { runFaults, validProjectedRunHealth, validExecutionSnapshot, appendResourceReadHealth } from './run-health.js';
 // 注（走查 S-14）：elapsedLabel 自此本模块不再直接调用（左栏在跑行改说「3 分钟前」，不印 `2s` 缩写）；import 保留，
 // 因为 steward-board.static B3 逐字钉着「时长文案是 import 复用、不是复制」。
-import { acceptanceRecorded, dockToneForMissionState, elapsedLabel, focusThreadFor, missionStateSettled, stewardAskText, stewardWaitBlockerId, stewardWaitText, threadIsBlank, threadLastTurnFailed, threadShownTitle } from './thread-facts.js';
+import { acceptanceRecorded, dockToneForMissionState, elapsedLabel, focusThreadFor, missionDisplayState, missionStateSettled, stewardAskText, stewardWaitBlockerId, stewardWaitText, threadIsBlank, threadLastTurnFailed, threadShownTitle } from './thread-facts.js';
 // 117u-G2 B3 →（117u-G3 搬家）：「这一行的权限与模型跟全局一样吗」这条判据 G2 是写在本模块闭包里的，
 // G3 把它原样搬进 steward-chips.js 给【看板与线程详情栏】共用（抽屉不能反过来 import 看板，见那边的
 // 注释）。所以这里接过来的是 chipsWorthPrinting 本身，而不再是 resolveEngineRoute —— 本模块自此
@@ -30,7 +30,7 @@ import { runControlAction, runIsLive, runTextKeys, pausableRunsOf, hasPausableRu
 // 而 D4 要守的是「动作走抽屉同一段原语」这件事，不该为一次收编去动它（32 号文 §4 纪律 5）。
 // 121-K4（34 号文 §7.2「费用规则」）：stewardCostText 从这一行【删掉】—— 左栏（含看板密度）一律
 // 不印钱，而「少调一个函数」是拦不住的；连文案键都不 import，本模块自此长不出第二处金额。
-import { stewardThreadStateOf, stewardAcceptanceText } from './steward-drawer.js';
+import { stewardThreadStateOf, stewardAcceptanceText, stewardThreadRunUnfinished } from './steward-drawer.js';
 // 117n-M1②（用户第六轮走查后走查「合并功能」）：failNote 原来只是 String(error.message || error)，
 // 既不解结构化信封也不特判 steward.queued 的 wait.label —— 同一种排队失败，看板上的提示比抽屉里
 // （steward-drawer.js:287 的 failNote）差。改成引用 steward-conversation.js 的权威实现，不再自己
@@ -274,6 +274,8 @@ export function createStewardBoard({
   // 33 号文 §4：五态判据的正身已住 steward-drawer.js（本模块本来就 import 它的动作函数），这里只剩
   // 短名 —— 全仓判五态的地方仍然只有 mission-state.js 一处，看板与抽屉读的也是同一个函数。
   const threadStateOf = stewardThreadStateOf;
+  // 3.1 复审：多线程任务行那一枚药丸的显示态 —— 聚合态（只读）按组里各线程的显示态折一次（thread-facts）。
+  const taskShownState = group => missionDisplayState(group && group.aggregateState, ((group && group.rows) || []).map(threadStateOf));
   // 本界面的那一套文案键（判据共享、措辞各说各的）。
   const ACCEPTANCE_KEYS = Object.freeze({
     none: 'stewardShell.board.acceptanceNone',
@@ -298,12 +300,8 @@ export function createStewardBoard({
   // dockToneForMissionState 在本模块全文仍然只被调用这一次。
   // 121-K1：它随交办台退役从 preview-shell.js 搬进叶子 thread-facts.js（与 elapsedLabel 同族的
   // 「五态显示事实」），只改 import 来源，调用一个字未变。
+  // 3.1 精简:原来唯一写 data-state/data-tone 的 paintDot 自 121-K4 起零调用点,已删;tone 只由 toneOf 给出。
   function toneOf(value) { return dockToneForMissionState(value, { settleDone: true }); }
-  function paintDot(node, value) {
-    node.dataset.state = value;
-    node.dataset.tone = toneOf(value);
-    return node;
-  }
 
   // ── 117u-G2：三面共用的那枚线程卡（27 号文 §11.15.3）───────────────────────────
   // 骨架 = 3px 色条 ＋ 色点 ＋ 名 ＋ 五态药丸；长相住 steward-conversation.css 的
@@ -389,12 +387,16 @@ export function createStewardBoard({
       // 「这条线程属于哪个任务、任务叫什么、这个任务有几条线程」这三件事只有它第一手知道。
       // 登记一次，四面（对话流卡头／焦点卡／左栏行／看板密度行）问同一张表拿同一个号，也拿到
       // 同一份「任务 › 线程」面包屑 —— 本模块自己【不算】色号、不存第二份任务名。
+      // 3.1 走查（对话流卡头 16 分钟后还说「进行中」，左右栏早就「已停工」）：顺带登记这一行此刻的
+      // 【显示态】—— 就是左栏行／右栏／工作台线程头读的那一个 threadStateOf(row)，不另算。卡头订阅
+      // 登记表（steward-conversation.js stewardOnThreadFacts），值一变就地改药丸。
       for (const row of rows) {
         if (!row || !row.sessionId) continue;
         stewardRegisterThreadMission(String(row.sessionId), {
           missionId: String(row.missionId || ''),
           missionTitle: String(row.missionTitle || ''),
           threadCount: Number(row.threadCount) || 0,
+          state: threadStateOf(row),
         });
       }
       return true;
@@ -704,6 +706,7 @@ export function createStewardBoard({
   // 修两处「搜不全」:①后端命中与标题子串【并集】—— 修前后端结果一到就只认它(前 30 条),标题里明明有这个词的
   // 会话反而被滤掉;② 左栏只取了最新 200 条会话的行,更早的会话后端搜到了也画不出来 —— 缺的那几条按 id 补取
   // (loadSearchExtras),只在搜索时并进来。命中的摘录挂在行下面,看得出为什么搜到它。
+  const RAIL_MATCH_KEYS = { lexical: 'session.searchMatchLexical', semantic: 'session.searchMatchSemantic', both: 'session.searchMatchBoth' };
   function railFilter() {
     const input = byId('sessionSearch');
     const query = String((input && input.value) || '').trim().toLowerCase();
@@ -711,9 +714,11 @@ export function createStewardBoard({
     const snapshot = searchState() || null;
     const results = snapshot && Array.isArray(snapshot.results) && String(snapshot.query || '').toLowerCase() === query ? snapshot.results : null;
     const hit = results ? new Set(results.map(item => String((item && item.id) || ''))) : null;
-    const snippets = new Map();
+    const snippets = new Map(), modes = new Map();
     for (const item of results || []) if (item && item.id && item.snippet) snippets.set(String(item.id), String(item.snippet));
-    return { query, ids: hit, snippets };
+    // 151 阶段 4A(150 U5):每条命中标命中方式(关键词 / 按意思 / 两者),挂在摘录前面。
+    for (const item of results || []) if (item && item.id && RAIL_MATCH_KEYS[item.matchMode]) modes.set(String(item.id), item.matchMode);
+    return { query, ids: hit, snippets, modes, results };
   }
   function railRowMatches(row, filter) {
     if (!filter) return true;
@@ -726,14 +731,22 @@ export function createStewardBoard({
   let searchExtraRows = [];
   let searchExtraKey = '';
   let searchExtraSeq = 0;
+  function searchExtraHas(sessionId) {
+    const id = String(sessionId || '');
+    return Boolean(id) && searchExtraRows.some(row => row && String(row.sessionId || '') === id);
+  }
   function loadSearchExtras(filter) {
     if (!filter || !filter.ids) { searchExtraRows = []; searchExtraKey = ''; return; }
     const have = new Set(rows.map(row => String((row && row.sessionId) || '')));
     const missing = [...filter.ids].filter(id => id && !have.has(id)).slice(0, 60);
     const key = filter.query + '|' + missing.join(',');
     if (key === searchExtraKey) return;
+    // 150 号文 U2:同一查询词续搜(命中集合变了)时,仍被命中的那几条补取行先留着,等新的一发回来再换 ——
+    // 修前这里一律先清空,左栏在每次续搜之间闪成「没有匹配」。换了查询词才整份作废。
+    const sameQuery = searchExtraKey.slice(0, searchExtraKey.lastIndexOf('|')) === filter.query;
+    const still = new Set(missing);
     searchExtraKey = key;
-    searchExtraRows = [];
+    searchExtraRows = sameQuery ? searchExtraRows.filter(row => row && still.has(String(row.sessionId || ''))) : [];
     if (!missing.length) return;
     const seq = ++searchExtraSeq;
     fetchMissionRows('?sessionIds=' + encodeURIComponent(missing.join(',')))
@@ -1174,6 +1187,7 @@ export function createStewardBoard({
     actions.appendChild(boardButton(pinned ? 'session.unpin' : 'session.pin', () => {},
       { sessionAction: 'pin', sessionId, pinned: pinned ? '1' : '' }, 'pin'));
     actions.appendChild(boardButton('session.rename', () => {}, { sessionAction: 'rename', sessionId }, 'edit'));
+    if (sessionId !== 'steward') actions.appendChild(boardButton('workspaceGroup.title', () => {}, { sessionAction: 'workspace-group', sessionId }, 'folder'));
     actions.appendChild(boardButton('session.delete', () => {}, { sessionAction: 'delete', sessionId }, 'trash'));
     tail.appendChild(actions);
     item.appendChild(tail);
@@ -1197,7 +1211,10 @@ export function createStewardBoard({
       String((group.rows[0] || {}).sessionId || group.missionId), String(group.missionId || ''));
     item.dataset.missionId = group.missionId;
     const aggregate = String(group.aggregateState || '');
-    if (aggregate) item.dataset.state = aggregate;
+    // 3.1 复审：任务行药丸说的是【显示态】—— 组里有线程「待验收」时同一个 done 换成 review（thread-facts
+    // missionDisplayState），与展开的线程行一个说法。聚合判据本身仍只读 aggregateState。
+    const shown = taskShownState(group);
+    if (shown) item.dataset.state = shown;
     const lead = group.rows[0] || {};
     const open = railTaskOpen(group);
     if (open) item.classList.add('is-open');
@@ -1214,7 +1231,7 @@ export function createStewardBoard({
     title.onclick = () => toggleTask(group.missionId, !open);
     head.appendChild(title);
     head.appendChild(el('span', 'rail-task-count num', String(group.threadCount || group.rows.length)));
-    head.appendChild(statePill(aggregate));
+    head.appendChild(statePill(shown));
     const mark = originMark(group.origin);
     if (mark) head.appendChild(mark);
     const chev = el('button', 'rail-chev');
@@ -1329,7 +1346,7 @@ export function createStewardBoard({
       const aggregate = String(group.aggregateState || '');
       parts.push([railTaskOpen(group) ? 1 : 0, group.rows.some(row => String(row.sessionId || '') === String(selected || '')) ? 1 : 0,
         threadHueOf(String(lead.sessionId || group.missionId), String(group.missionId || '')),
-        stateLabel(aggregate), railSubLine(lead, aggregate) ? 1 : 0].join('\u0001'));
+        stateLabel(taskShownState(group)), railSubLine(lead, aggregate) ? 1 : 0].join('\u0001'));
     }
     for (const row of group.rows) parts.push(railRowSig(row, selected));
     parts.push(String(snippet || ''));
@@ -1376,7 +1393,8 @@ export function createStewardBoard({
     const multi = group.rows.length > 1;
     const key = (multi ? 'm:' : 's:') + group.missionId;
     const snippet = !multi && filter ? filter.snippets.get(String(group.rows[0].sessionId || '')) : '';
-    const sig = railUnitSig(group, selected, snippet);
+    const matchMode = snippet && filter.modes ? filter.modes.get(String(group.rows[0].sessionId || '')) || '' : '';
+    const sig = railUnitSig(group, selected, matchMode ? snippet + '\u0001' + matchMode : snippet);
     const cached = railUnits.get(key);
     if (cached && cached.sig === sig && group.rows.every(row => {
       const chips = cached.chips.get(String(row.sessionId || ''));
@@ -1391,7 +1409,12 @@ export function createStewardBoard({
     if (multi) return [key, { sig, timeSig, chips, nodes: [railTaskRow(group, selected), railThreadList(group, selected, chips)] }];
     // 单线程任务：那一行【就是】它的线程行（不画任务层）。验收 a/b 落在它的卡尾。
     const threadRow = renderThreadRow(group.rows[0], { missionId: group.missionId, selected, facts: missionFacts(group), chips });
-    if (snippet) threadRow.appendChild(el('div', 'steward-board-sub rail-search-snippet', snippet));
+    if (snippet) {
+      const line = el('div', 'steward-board-sub rail-search-snippet');
+      if (matchMode) { const badge = el('span', 'rail-search-match rail-search-match-' + matchMode, t(RAIL_MATCH_KEYS[matchMode])); badge.dataset.matchMode = matchMode; line.appendChild(badge); }
+      line.appendChild(doc().createTextNode(snippet));
+      threadRow.appendChild(line);
+    }
     return [key, { sig, timeSig, chips, nodes: [threadRow] }];
   }
   // 按 wanted 的顺序对账 parent 的子节点：已在位的不动，其余插入／挪动，多出来的摘掉。
@@ -1496,7 +1519,9 @@ export function createStewardBoard({
     const selected = railSelectedId();
     const buckets = new Map(RAIL_GROUP_KEYS.map(key => [key, []]));
     const now = new Date();
-    for (const group of groups) buckets.get(railGroupFor(group.aggregateState, group.updatedAt, now, group.rows.some(threadLastTurnFailed), group.rows.length > 0 && group.rows.every(threadIsBlank))).push(group);
+    // 3.1 复审：「今天没做完」除了末回合失败／被叫停，还认「停工了、最近一次班组运行没跑成」（stewardThreadRunUnfinished）——
+    // 交办的多步任务被叫停或某一步失败时，协调回合自己 ok:true 收工，只看回合账会把它归进「今天收工」。
+    for (const group of groups) buckets.get(railGroupFor(group.aggregateState, group.updatedAt, now, group.rows.some(row => threadLastTurnFailed(row) || stewardThreadRunUnfinished(row)), group.rows.length > 0 && group.rows.every(threadIsBlank))).push(group);
     const units = new Map();
     const sections = new Map();
     let printed = 0;
@@ -1624,7 +1649,8 @@ export function createStewardBoard({
     const id = String(sessionId || '');
     if (!id) return '';
     if (isStewardMode()) return openThread(id);
-    Promise.resolve(openSession(id)).catch(() => { /* 打不开那条会话不该把左栏打回去 */ });
+    const hit = railFilter()?.results?.find(item => item?.id === id && item.reference);
+    Promise.resolve(openSession(id, hit ? { searchHit: hit } : undefined)).catch(() => { /* 打不开那条会话不该把左栏打回去 */ });
     renderRail();
     return id;
   }
@@ -1791,7 +1817,7 @@ export function createStewardBoard({
   }
 
   // 一条小行：色点＋名字＋状态药丸；在跑／等你的多一行「它刚说／它在问你」，已收工／已停工折成
-  // 一行。「展开还是折成一行」的判据【只有一处】—— paintDot 出的 data-tone（dockToneForMissionState
+  // 一行。「展开还是折成一行」的判据【只有一处】—— toneOf 给出的 tone（dockToneForMissionState
   // 的四档，与看板行那颗点、交办台 dock 座同一份判据），所以本模块不因为多了这一面而多认一个
   // 五态字面量；那一行说什么也只读行上既有的两个事实：asksYou.text（06i 的 stewardPendingOneLine
   // 单点算出，与抽屉问答卡同源）与 lastSay（13d 投影出的 head.summary），本模块不编第三句。
@@ -1839,7 +1865,7 @@ export function createStewardBoard({
   // 重画判据：行的「身份／五态／名字／那一句」有一处变了才重画 —— 否则用户正按着某一行时，
   // 每一拍都会把它连根拔掉（chip 菜单那条 304 纪律的同一条道理）。
   // 121-K6b（34 号文 §2.6「其它在途：其余【非收工】线程的最紧密度行」）：焦点栏下面那一叠只留
-  // 还在路上的线程。判据【不新增】—— 复用 paintDot 那四档 tone（dockToneForMissionState 一处算），
+  // 还在路上的线程。判据【不新增】—— 复用 toneOf 那四档 tone（dockToneForMissionState 一处算），
   // settled/quiet 两档就是「这件事此刻没在动」，与左栏「今天收工／更早」两组同一条界线。
   // 收工的线程没有消失：它们在左栏里，点一下就换成焦点。
   function inFlight(row) {
@@ -1895,6 +1921,9 @@ export function createStewardBoard({
     // closeDrawer()，恰好把抽屉刚打开的那一份关掉。所以「还没被行核实」的那一小段无条件认这一钉；
     // 核实完（verifyPinnedRow 的 finally）立刻交回下面这道原判据，一个字不改。
     if (pinnedId && (pinnedUnverified || rows.some(row => String(row.sessionId) === pinnedId))) return pinnedId;
+    // 150 号文 U1:搜索时按 id 补取进左栏的那几行(searchExtraRows,不在 rows 那一页里)同样是「行核实过」的线程 ——
+    // 修前点了它,钉子立刻被上面那道门否掉、焦点回落到别的线程,管家视角下搜到的较早线程点不开。上面那条原判据一字不动。
+    if (pinnedId && searchExtraHas(pinnedId)) return pinnedId;
     const focus = focusThreadFor(threadViews());
     return focus ? String(focus.sessionId) : '';
   }
@@ -2005,14 +2034,22 @@ export function createStewardBoard({
   // 不随行数据变（走查 S-03：304 分支只刷状态行，停留的时间标签与跨午夜分组永远不动）。renderRail 按件签名复用
   // （签名里已含 railAgoLabel／第二行），没变的件一个节点都不碰，成本很低；用户正开着某个行内菜单时它自己会暂缓
   // （railInteractionLive），不会把菜单连根拔掉。
+  let firstRefreshResolve = null;
+  const firstRefreshDone = new Promise(resolve => { firstRefreshResolve = resolve; });
   async function refreshBoard() {
     lastRefreshAt = Date.now();   // 117j W2-5：手动刷新也重置节拍，不让下一拍紧跟着再拉一次
-    const changed = await loadMissions();
-    await loadArbiter();
-    renderRail();
-    syncNow();
-    if (changed) { try { onRowsChanged(rows.length); } catch { /* 宿主重画失败不该把看板打回去 */ } }
-    return rows.length;
+    try {
+      const changed = await loadMissions();
+      await loadArbiter();
+      renderRail();
+      syncNow();
+      if (changed) { try { onRowsChanged(rows.length); } catch { /* 宿主重画失败不该把看板打回去 */ } }
+      return rows.length;
+    } finally {
+      // 150 U8：首屏定形闸（steward-shell.js armStewardBoot）等的就是这一拍 —— 第一批行到了、右栏已按焦点定了宽。
+      // 只报第一次；取行失败也报（闸只管「别在定形前露出来」，不替取行判对错）。
+      if (firstRefreshResolve) { firstRefreshResolve(); firstRefreshResolve = null; }
+    }
   }
 
   // 33 号文 §4「抽屉 /api/missions 改经看板 rows」：抽屉要新鲜的那一批时走这里。只刷行，并在行真的
@@ -2201,7 +2238,6 @@ export function createStewardBoard({
     // 「松开」），而行里再也找不到它时 currentFocusId() 自己回落到自动挑选。
     syncNow();      // 仍要跑：show 的第一个条件就是 isStewardMode()，所以这一下把右栏收起
     polling.stop();
-    renderRail();
     return true;
   }
 
@@ -2269,8 +2305,7 @@ export function createStewardBoard({
       // 选中态（管家＝焦点线程，工作台＝当前会话）、行的点击语义。切到管家那一路原来只有
       // enterSteward()，而它第一件事是 await refreshBoard()（一发 GET /api/missions）——于是
       // 切过去那一瞬间左栏还写着「新线程」，要等一次网络往返才改口（本件 H0 第一轮实测到的就是
-      // 这一帧）。出壳那一路 leaveSteward() 里本来就有 renderRail，这里多跑一次是幂等的
-      // （纯重画，零请求）；放在前面是为了让两条路的【第一帧】都已经是对的。
+      // 这一帧）。两条路共享这次同步重画，离开管家时只需另外停表、收起右栏。
       new MutationObserver(() => {
         renderRail();
         if (isStewardMode()) void enterSteward(); else leaveSteward();
@@ -2308,6 +2343,7 @@ export function createStewardBoard({
     renderRail,
     refreshBoard,
     enterSteward,
+    firstRefresh: () => firstRefreshDone,   // 150 U8：首屏定形闸的一个输入（见 refreshBoard 末尾）
     closeNow,
     syncNow,
     // 2026-09-24：右栏收起／展开的唯一写口与只读判据（真夹具与组合根都不必碰 localStorage 或 DOM 属性）。

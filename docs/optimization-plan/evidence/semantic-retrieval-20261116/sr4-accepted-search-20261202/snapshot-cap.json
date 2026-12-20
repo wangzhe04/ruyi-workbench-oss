@@ -1,0 +1,18 @@
+{
+  "commit": "18013ed9188d7a03543ca2a021dba2e6716f8de9",
+  "argv": [
+    "node",
+    "dev-harness/observation-recall-snapshot-cap.e2e.js"
+  ],
+  "env": {
+    "RUYI_DISABLE_SEMANTIC": "1"
+  },
+  "start": "2026-12-02T10:17:18.331825+00:00",
+  "end": "2026-12-02T10:17:31.426951+00:00",
+  "log": "snapshot-cap.log",
+  "logSha256": "72aad273be5dfccccc9e4ddbb256d96bff9217dda52952d340f546a4187c7030",
+  "sourceHashes": {
+    "dev-harness/observation-recall-snapshot-cap.e2e.js": "acb79764f9d9e00bec45fcebd708d2845ffe7f8e75c0271ea8313166c04da9ed"
+  },
+  "exitCode": 0
+}

@@ -34,6 +34,7 @@ process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR = '1'; // 2026-10:本机假 provider 
 //  (O8)W7 清单每行带最近在那儿做过的线程与默认标,尾巴给出选目录顺序。
 //
 // 端口全部 getFreePort() 动态取(run-all 端口审计口径)。判定行:`STEWARD TOOLS E2E: ALL PASS`。
+const { spawnInternalMcpHost, spawnAuthenticatedMcp, spawnMcpWithOwnedHost, closeFixtureMcp } = require('./lib/internal-mcp-fixture');
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const cp = require('child_process'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
 const { getFreePort } = require('./free-port.js');
@@ -345,13 +346,38 @@ try {
     const found = await call('steward_threads_search', { q: '季度报告' }, stewardCtx());
     ok(found && found.ok === true && found.results.some(r => r.sessionId === threadId), 'C11 steward_threads_search 能按标题/内容找到线程');
     ok(found && found.results.every(r => r.kind !== 'steward'), 'C11b 搜索结果永不包含管家自己的会话');
+    // C11c–e:走【真实派发链路】(srv.toolCall → 12-tool-dispatch → StewardHooks → 13g withModel →
+    // 13as modelAuthority → 13k)。116-5b 的 K4/K5 只在直接调用钩子那一层验过;那里一旦有人把 ctx 写成
+    // 没有 session.id,搜索会整体被作用域拒掉,而「行里有没有 brief」的断言只会表现为「结果空」——
+    // 2026-11 就是这么误读了一版。
+    // brief 只在会话头带 threadBrief 时才出现在结果行里:写一份再搜一次,验三件事——投影进结果行、
+    // displayTitle 换成 brief.title、title 仍是原话。写完立刻还原并 keepUpdatedAt,否则这条改写会把该线程
+    // 的显示名与热度留给后面的块((O8) 读的就是 HOME 那行的「最近线程名」)。
+    const headBefore = await srv.loadSession(threadId);
+    const rowBefore = found.results.find(r => r.sessionId === threadId) || null;
+    const previousBrief = headBefore.threadBrief || null;
+    headBefore.threadBrief = { schema: 1, title: '季度报告分析', gist: '按季度汇总并给三条结论', at: new Date().toISOString(), model: 'fake-model', stage: 'settled' };
+    await srv.saveSession(headBefore);
+    const again = await call('steward_threads_search', { q: '季度报告' }, stewardCtx());
+    const rowAfter = ((again && again.results) || []).find(r => r.sessionId === threadId) || null;
+    ok(again && again.ok === true && rowAfter && rowAfter.brief && rowAfter.brief.title === '季度报告分析' && rowAfter.brief.gist === (process.env.RUYI_DISABLE_SEMANTIC === '1' ? '按季度汇总并给三条结论' : ''),
+      'C11c 派发链路把会话头的 threadBrief 投影进搜索结果(brief 标题+概括)');
+    const byGist = await call('steward_threads_search', { q: '三条结论' }, stewardCtx());
+    ok(byGist.results?.some(row => row.sessionId === threadId && row.brief?.gist === '按季度汇总并给三条结论'),
+      'C11f 直接命中概括时派发链路返回该字段');
+    ok(rowAfter && rowBefore && rowAfter.displayTitle === rowBefore.displayTitle,
+      `C11d 写 brief 不改已有显示名(显示优先级:已有的名字 > brief;got ${JSON.stringify(rowAfter && rowAfter.displayTitle)})`);
+    ok(rowAfter && rowAfter.title === headBefore.title, 'C11e 写了 brief 之后 title 仍是原话(管家凭它认出用户当时的说法),不被显示名顶替');
+    const restored = await srv.loadSession(threadId);
+    if (previousBrief) restored.threadBrief = previousBrief; else delete restored.threadBrief;
+    await srv.saveSession(restored, { keepUpdatedAt: true });
   }
 
   /* ═════════ (F) thread_read 配额与预算 ═════════ */
   console.log('── (F) 读预算 ──');
   {
     const okRead = await call('steward_thread_read', { sessionId: threadId, tail: 2, maxChars: 1000 }, stewardCtx('steward-quota'));
-    ok(okRead && okRead.ok === true && Array.isArray(okRead.rows) && okRead.quota.callsMax === 6,
+    ok(okRead && okRead.ok === true && Array.isArray(okRead.rows) && okRead.quota.callsMax === null,
       'F1 thread_read 正向返回回合原话行 + 配额账面');
     ok(okRead && okRead.rows.every(r => r.role !== 'tool' || /→ \d+ 字符|不可序列化/.test(r.text)),
       'F1b 工具调用只给一行摘要与结果长度(不给工具输出全文)');
@@ -371,10 +397,13 @@ try {
       ok(!!toolRow && !JSON.stringify(read).includes(FAKE) && String(toolRow.text).includes('«redacted»'),
         `F1c 入参提示已脱敏:整份结果搜不到明文 key、那一行留着「Authorization: Bearer «redacted»」的形状(got ${JSON.stringify(String((toolRow && toolRow.text) || '').slice(0, 140))})`);
     }
-    // 配额:同一 ctx(同会话 + 同回合键)第 7 次必红。
+    // 同一回合重复短页读取不受旧的 6 次配额影响；后面单独验证字符预算。
+    const quotaThread = await srv.createSession({ title: '短页读取', cwd: HOME });
+    quotaThread.messages.push({ role: 'assistant', content: '短回执。', createdAt: new Date().toISOString() });
+    await srv.saveSession(quotaThread);
     let quota = null;
-    for (let i = 0; i < 6; i++) quota = await call('steward_thread_read', { sessionId: threadId, tail: 1, maxChars: 1000 }, stewardCtx('steward-quota'));
-    ok(quota && quota.ok === false && quota.error === 'quota_exceeded', 'F2 每回合第 7 次深读 -> quota_exceeded');
+    for (let i = 0; i < 7; i++) quota = await call('steward_thread_read', { sessionId: quotaThread.id, tail: 1, maxChars: 1000 }, stewardCtx('steward-many-reads'));
+    ok(quota && quota.ok === true, 'F2 每回合第 7 次深读仍成功，字符预算继续生效');
     // 预算:stewardReadBudgetChars=4000;上面的递话是一条 ≥2500 字的真回合,两次全量深读即读满(换一个
     // 桶,避开配额)。第三次必须撞预算而不是配额 —— 两个信封要分得开。
     let budget = null, budgetCalls = 0;
@@ -563,7 +592,7 @@ try {
     // 123-M2 重钉 27 -> 33(六件定时任务 steward_schedule_*;理由同上:本波真的多了六个工具,
     // 这条断言的语义仍是等号)。
     // 前序 73 号交付片已增加 steward_thread_artifact_read；HEAD 基线实测也是 43 个。
-    ok(stewardOffered.length === 43, `K1b 面 1 管家会话拿到全部 43 个(含交付原件读取)(got ${stewardOffered.length})`);
+    ok(stewardOffered.length === 44, `K1b 面 1 管家会话拿到全部 44 个(含交付原件读取、线程批量提案)(got ${stewardOffered.length})`);
     const stewardRegistered = Object.keys(srv.TOOL_HANDLERS).filter(n => n.startsWith('steward_')).sort();
     ok(JSON.stringify(stewardOffered) === JSON.stringify(stewardRegistered),
       `K1c offer 出去的那一份与 12 的注册表【逐名】相同(缺: ${stewardRegistered.filter(n => !stewardOffered.includes(n)).join(',') || '无'};多: ${stewardOffered.filter(n => !stewardRegistered.includes(n)).join(',') || '无'})`);
@@ -577,16 +606,16 @@ try {
   {
     const mcpToolList = text => text.split(/\r?\n/).map(line => { try { return JSON.parse(line); } catch { return null; } })
       .find(row => row && row.id === 2 && Array.isArray(row.result && row.result.tools))?.result.tools;
-    const mcpOut = await new Promise(resolve => {
-      const child = cp.spawn(process.execPath, [SERVER, 'mcp'], { cwd: path.join(WB, 'app'), env: { ...process.env, RUYI_HOME: HOME, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
+    const child = await spawnMcpWithOwnedHost({ cwd: path.join(WB, 'app'), env: { ...process.env, RUYI_HOME: HOME, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
+    const mcpOut = await new Promise((resolve, reject) => {
       let out = '';
       // 128c:修前判「输出里出现 "tools"」—— initialize 的回包 capabilities 里就有 "tools",于是 K3 在 tools/list
       // 发出去之前就算过了、子进程被杀,800 ms 那一发再往死进程的 stdin 里写。killOwnTree 同步取进程表会占住
       // 事件循环几百毫秒,那一写落在子进程退出事件被处理之前,变成异步 EPIPE 'error' 事件,没人接就把整件带崩。
       // 现在等的是 tools/list 自己的回包(id 2),定时器在收尾时一并清掉,stdin 的错误有人接。
       child.stdin.on('error', () => { /* 子进程已被收尸,迟到的写入无所谓 */ });
-      let listTimer = null;
-      const finish = () => { clearTimeout(timer); clearTimeout(listTimer); kill(child); resolve(out); };
+      let listTimer = null, finished = false;
+      const finish = () => { if (finished) return; finished = true; clearTimeout(timer); clearTimeout(listTimer); void closeFixtureMcp(child).then(() => resolve(out), reject); };
       const timer = setTimeout(finish, 25000);
       child.stdout.on('data', d => {
         out += String(d);

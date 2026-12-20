@@ -9,7 +9,7 @@ const { startFakeProvider, textFrames, toolCallFrames } = require('./lib/fake-op
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-privacy-channels-')), data = path.join(root, 'data'), work = path.join(root, 'work');
 fs.mkdirSync(data); fs.mkdirSync(work);
 process.env.RUYI_HOME = data; process.env.WIN_CLAUDE_WORKBENCH_HOME = data;
-const app = loadServerInternals(['readConfig', 'mutateConfig', 'McpStdioClient', 'audioStreamUpstream', 'handleAudioStreamOpen', 'handleAudioStreamSession', 'maybeOcrImageAttachment', 'maybeCompressImageAttachment', 'runSessionTurn', 'runStewardTurn', 'createSession', 'saveSession', 'loadSession', 'stewardImplThreadRead', 'stewardPrerouteIndexRows', 'runAgentExternalCompact', 'compactHistoryFromSession', 'AgentLoopHooks', 'PrivacyGateway', 'createKimiAcpRpc', 'writeToChild'], { withEval: true });
+const app = loadServerInternals(['readConfig', 'mutateConfig', 'McpStdioClient', 'handleApi', 'RUNTIME', 'recordSessionExecutionOwner', 'registerSessionExecutionChild', 'activeChildren', 'turnSettlers', 'InternalMcpRelay', 'audioStreamUpstream', 'handleAudioStreamOpen', 'handleAudioStreamSession', 'maybeOcrImageAttachment', 'maybeCompressImageAttachment', 'runSessionTurn', 'runStewardTurn', 'createSession', 'saveSession', 'loadSession', 'stewardImplThreadRead', 'stewardPrerouteIndexRows', 'runAgentExternalCompact', 'compactHistoryFromSession', 'AgentLoopHooks', 'PrivacyGateway', 'createKimiAcpRpc', 'writeToChild'], { withEval: true });
 const t = createRunner('PRIVACY CHANNELS');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(check) { for (let i = 0; i < 200; i++) { if (check()) return true; await sleep(50); } return false; }
@@ -17,7 +17,20 @@ const policy = mode => app.mutateConfig(current => { current.privacyModeV1 = mod
 const refused = async work => { try { await work(); return false; } catch (error) { return /privacy\.(?:engine|media)_not_supported/.test(error.code || error.message); } };
 
 async function main() {
-  let mcp, audioServer, summaryServer, foreignProvider;
+  let mcp, audioServer, summaryServer, foreignProvider, mcpSession, mcpOwner, mcpReg, mcpSettle, mcpHost, mcpRuntimeBefore, mcpClosed=false;
+  async function closeMcp() {
+    try {
+      const child=mcp?.child;if(child&&!mcpClosed){const closed=new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Privacy CLI child close deadline')),5000);child.once('close',()=>{clearTimeout(timer);resolve();});});closed.catch(()=>{});if(child.exitCode===null&&child.signalCode===null)await killOwnTree(child);await closed;}
+    }
+    finally {
+      if(mcpSession&&app.activeChildren.get(mcpSession.id)===mcpReg)app.activeChildren.delete(mcpSession.id);
+      if(mcpSession&&app.turnSettlers.get(mcpSession.id)===mcpOwner)app.turnSettlers.delete(mcpSession.id);
+      mcpSettle?.();mcp=null;
+      try {
+        if(mcpHost){const host=mcpHost;mcpHost=null;host.closeAllConnections();await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Privacy CLI host close deadline')),5000);host.close(error=>{clearTimeout(timer);if(error)reject(error);else resolve();});});}
+      } finally {if(mcpRuntimeBefore){Object.assign(app.RUNTIME,mcpRuntimeBefore);mcpRuntimeBefore=null;}}
+    }
+  }
   try {
     if (process.platform !== 'win32') { console.log('SKIP production channel persistence requires Windows DPAPI'); return; }
     await app.mutateConfig(current => { Object.assign(current, { credentialEncryptionV1: true, privacyModeV1: 'off', privacyRulesV1: [], defaultWorkspace: work, activeProvider: '', permissionMode: 'acceptEdits', providers: [],
@@ -26,33 +39,59 @@ async function main() {
     const delayed = path.join(work, 'delayed.txt'), delayedError = path.join(work, 'delayed-error.txt'), started = path.join(root, 'tool-started'), release = path.join(root, 'tool-release');
     fs.writeFileSync(delayed, sentinel);
     fs.writeFileSync(delayedError, sentinel);
-    // A real MCP server and real file_read; only delay its completed result to expose a policy-change race.
+    // A real registered CLI wrapper owns the MCP child under the current host.
+    // Keep the actual file_read and its completed-result delay unchanged.
+    mcpHost=http.createServer((req,res)=>{void app.handleApi(req,res,new URL(req.url,'http://local').pathname).catch(()=>{if(!res.headersSent)res.writeHead(500);res.end('{}');});});
+    await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Privacy CLI host listen deadline')),5000);mcpHost.once('error',error=>{clearTimeout(timer);reject(error);});mcpHost.listen(0,'127.0.0.1',()=>{clearTimeout(timer);resolve();});});
+    mcpRuntimeBefore={host:app.RUNTIME.host,port:app.RUNTIME.port,token:app.RUNTIME.token};
+    Object.assign(app.RUNTIME,{host:'127.0.0.1',port:mcpHost.address().port,token:'e'.repeat(32)});
+    mcpSession=await app.createSession({title:'Synthetic privacy CLI owner',cwd:work,engineRoute:{engine:'claude',agentCliType:'claude'}});
     const script = path.join(root, 'delayed-mcp.cjs');
     const internalsPath = path.resolve(__dirname, 'lib/server-internals.js');
-    const delayHook = `const original = toolCall; toolCall = async (name, args) => { const result = await original(name, args); if (name === 'file_read' && ${JSON.stringify([delayed, delayedError])}.includes(args.path)) { fs.writeFileSync(${JSON.stringify(started)}, 'ready'); const until = Date.now() + 12000; while (!fs.existsSync(${JSON.stringify(release)}) && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 30)); if (args.path === ${JSON.stringify(delayedError)}) throw new Error(${JSON.stringify('fixture error: ' + sentinel)}); } return result; };`;
-    fs.writeFileSync(script, `const app = require(${JSON.stringify(internalsPath)}).loadServerInternals(['startMcp'], { withEval: true }); app.__eval(${JSON.stringify(delayHook)}); app.startMcp();`);
-    mcp = new app.McpStdioClient({ id: 'privacy-fixture', command: process.execPath, args: [script], cwd: work, startupTimeoutMs: 20000 });
-    await mcp.start();
+    const delayHook = `const original = toolCall; toolCall = async (name, args, ctx) => { const result = await original(name, args, ctx); if (name === 'file_read' && ${JSON.stringify([delayed, delayedError])}.includes(args.path)) { fs.writeFileSync(${JSON.stringify(started)}, 'ready'); const until = Date.now() + 12000; while (!fs.existsSync(${JSON.stringify(release)}) && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 30)); if (args.path === ${JSON.stringify(delayedError)}) throw new Error(${JSON.stringify('fixture error: ' + sentinel)}); } return result; };`;
+    app.__eval(delayHook); // Tool work now belongs to the serve owner; preserve the same completed-result pause there.
+    fs.writeFileSync(script, `const app = require(${JSON.stringify(internalsPath)}).loadServerInternals(['startMcp']); app.startMcp();`);
+    const wrapper=path.join(root,'owned-delayed-cli.cjs');
+    fs.writeFileSync(wrapper,[
+      "const cp=require('node:child_process');",
+      "const child=cp.spawn(process.execPath,["+JSON.stringify(script)+"],{env:process.env,windowsHide:true,stdio:['pipe','pipe','pipe']});",
+      "child.stdin.on('error',()=>{});process.stdin.pipe(child.stdin);child.stdout.pipe(process.stdout,{end:false});child.stderr.pipe(process.stderr,{end:false});",
+      "process.stdout.on('error',()=>process.exit(1));process.stderr.on('error',()=>process.exit(1));child.once('error',()=>process.exit(1));",
+      "child.once('close',(code,signal)=>{process.stdin.unpipe(child.stdin);process.stdin.pause();const timer=setTimeout(()=>process.exit(1),5000);process.stdout.write('',()=>process.stderr.write('',()=>{clearTimeout(timer);process.exit(signal||!Number.isInteger(code)?1:code);}));});"
+    ].join('\n'));
+    mcpOwner={promise:new Promise(resolve=>{mcpSettle=resolve;}),source:'fixture-cli',driverRunId:'privacy-channel-cli',phase:'starting',cancelRequested:false,cancel(){this.cancelRequested=true;}};
+    app.recordSessionExecutionOwner(mcpSession.id,mcpOwner);
+    const grant=app.InternalMcpRelay.create({session:mcpSession,executionOwner:mcpOwner,config:await app.readConfig()});
+    mcp = new app.McpStdioClient({id:'privacy-fixture',command:process.execPath,args:[wrapper],cwd:work,startupTimeoutMs:20000,
+      env:{WCW_HOST:'127.0.0.1',WCW_PORT:String(app.RUNTIME.port),WCW_TOKEN:app.RUNTIME.token,WCW_SESSION_ID:mcpSession.id,...app.InternalMcpRelay.launchEnv(grant)}});
+    // start synchronously creates the real wrapper; register it before the host
+    // can process the descendant's actual initialize verification request.
+    const starting=mcp.start();starting.catch(()=>{});
+    mcpClosed=false;mcp.child?.once('close',()=>{mcpClosed=true;});
+    if(!mcp.child?.pid)throw Error('Actual CLI wrapper did not start');
+    mcpReg={child:mcp.child,pid:mcp.child.pid,kind:'kimi-acp',state:'running',exited:false,session:mcpSession};
+    app.registerSessionExecutionChild(mcpSession.id,mcpReg,mcpOwner);app.InternalMcpRelay.bind(grant,mcpReg,mcpOwner);
+    await starting;
     const listed = await mcp._rpc('resources/list', {}); const uri = listed.resources?.[0]?.uri;
-    t.ok(!!uri, 'M1 off mode retains the ordinary MCP config resource');
+    t.ok(!!uri, 'M1 off mode retains the ordinary registered CLI MCP config resource');
     const pending = mcp._rpc('tools/call', { name: 'file_read', arguments: { path: delayed } }, 20000).then(value => ({ value }), error => ({ error: error.message }));
     t.ok(await waitFor(() => fs.existsSync(started)), 'M2 actual MCP file read reaches its delayed result');
     await policy('enhanced'); fs.writeFileSync(release, 'continue');
     const result = await pending;
     t.ok(result.error?.includes('privacy.engine_not_supported') && !JSON.stringify(result).includes(sentinel), 'M3 a tool started while off cannot return plaintext after privacy is enabled');
-    const hidden = await mcp._rpc('resources/list', {});
-    t.ok(hidden.resources.length === 0 && !JSON.stringify(hidden).includes(data), 'M4 an already-running MCP child hides resource paths after a persisted policy change');
+    const hidden = await mcp._rpc('resources/list', {}).then(value=>({value}),error=>({error:error.message}));
+    t.ok(hidden.error==='privacy.engine_not_supported'&&!JSON.stringify(hidden).includes(data), 'M4 an already-running registered CLI MCP rejects resource listing with its exact privacy code and exposes no resource paths after policy change');
     t.ok(await refused(() => mcp._rpc('resources/read', { uri })), 'M5 a previously issued config URI cannot bypass privacy');
-    t.ok(await refused(() => mcp._rpc('tools/call', { name: 'file_read', arguments: { path: delayed } })), 'M6 standalone MCP tools are blocked after enabling privacy');
-    const hiddenTools = await mcp._rpc('tools/list', {});
-    t.ok(hiddenTools.tools.length === 0, 'M6b unsupported standalone MCP does not advertise usable tools');
+    t.ok(await refused(() => mcp._rpc('tools/call', { name: 'file_read', arguments: { path: delayed } })), 'M6 registered CLI MCP tools are blocked after enabling privacy');
+    const hiddenTools = await mcp._rpc('tools/list', {}).then(value=>({value}),error=>({error:error.message}));
+    t.ok(hiddenTools.error==='privacy.engine_not_supported', 'M6b unsupported registered CLI MCP rejects tool listing with its exact privacy code instead of advertising usable tools');
     await policy('off'); fs.unlinkSync(started); fs.unlinkSync(release);
     const throwing = mcp._rpc('tools/call', { name: 'file_read', arguments: { path: delayedError } }, 20000).then(value => ({ value }), error => ({ error: error.message }));
     t.ok(await waitFor(() => fs.existsSync(started)), 'M7 delayed throwing tool started while protection was off');
     await policy('enhanced'); fs.writeFileSync(release, 'continue');
     const thrown = await throwing;
     t.ok(thrown.error?.includes('privacy.engine_not_supported') && !JSON.stringify(thrown).includes(sentinel), 'M8 exception paths also recheck policy and hide private error text');
-    killOwnTree(mcp.child); mcp = null;
+    await closeMcp();
 
     const audioCalls = [];
     audioServer = http.createServer(async (req, res) => { const chunks = []; for await (const chunk of req) chunks.push(chunk); audioCalls.push({ method: req.method, bytes: Buffer.concat(chunks).length }); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ id: 'b'.repeat(32), sampleRate: 16000 })); });
@@ -150,7 +189,22 @@ async function main() {
       t.ok(recovered.result.ok && recovered.unchanged && !recovered.wire.includes('not-an-array'), 'S6b malformed non-array historical attachments preserve the existing ignored-metadata contract');
     }
 
+    async function checkSummaryDirectory(mode) {
+      const directory = 'C:/synthetic/summary-display-directory-' + mode;
+      const file = 'notes/summary-file-evidence.md', artifact = 'report/result-evidence.txt';
+      const turnSummary = {turnSeq:1,cwd:directory,filesChanged:[{path:file,op:'modify'}],artifacts:[{path:artifact,kind:'file'}],commands:2};
+      const session = await compactFixture([{role:'user',content:'Summarize the file work.'},{role:'assistant',content:'Finished.',turnSummary}]);
+      const evidence = JSON.parse(app.compactHistoryFromSession(session)[1].content.split('[Ruyi 本轮操作证据]\n')[1]).turnSummary;
+      t.ok(!Object.hasOwn(evidence,'cwd') && evidence.commands === 2 && evidence.filesChanged[0].path === file && evidence.artifacts[0].path === artifact,
+        'S6c ordinary compact evidence omits only the desktop directory (' + mode + ')');
+      const receipt = await runCompact(session);
+      t.ok(receipt.result.ok && receipt.calls.length > 0 && receipt.wire.includes(file) && receipt.wire.includes(artifact) &&
+        !receipt.wire.includes('summary-display-directory-') && receipt.unchanged && (await app.loadSession(session.id)).messages[1].turnSummary.cwd === directory,
+        'S6d actual ' + mode + ' provider request includes file evidence, omits the display directory and retains it on disk');
+    }
+    await checkSummaryDirectory('basic');
     await policy('off');
+    await checkSummaryDirectory('off');
     const offSession = await compactFixture([{ role: 'user', content: 'Public task' }, { role: 'assistant', content: 'Synthetic off source.', toolCalls: evidence.toolCalls }]);
     const off = await runCompact(offSession);
     t.ok(off.result.ok && off.unchanged && off.wire.includes(privateKey.slice(0, 8)) && !off.wire.includes(privateKey) && !off.wire.includes('RUYI_PVT:'), 'S7 privacy off keeps the original evidence cap and ordinary external compact behavior');
@@ -184,7 +238,11 @@ async function main() {
       t.ok(result.ok === true, 'F0 real same-directory source thread completes a protected model turn');
       sourceThreads.push(await app.loadSession(session.id));
     }
-    t.ok(sourceThreads[0].summary.includes(sourceAliases[0]) && sourceThreads[1].summary.includes('[[RUYI_PVT:') && !sourceThreads[1].summary.includes(sourceAliases[1]), 'F1 real settled thread heads include both complete and pre-truncated source-scope aliases');
+    // 150 P6:修后产品自己不再落半截代号(摘要截在代号边界上)。半截代号仍是存量数据的真实形状,所以照修前产品的
+    // 输出(138 个 p + 代号头 22 字)写进第二条线程的头,F2–F7 照旧拿「完整 + 半截」两种代号考管家投影。
+    t.ok(sourceThreads[0].summary.includes(sourceAliases[0]) && sourceThreads[1].summary === 'p'.repeat(138), 'F1 real settled thread heads include a complete alias and never cut one in half');
+    { const legacy = await app.loadSession(sourceThreads[1].id); legacy.summary = 'p'.repeat(138) + sourceAliases[1].slice(0, 22); await app.saveSession(legacy); sourceThreads[1] = await app.loadSession(legacy.id); }
+    t.ok(sourceThreads[1].summary.includes('[[RUYI_PVT:') && !sourceThreads[1].summary.includes(sourceAliases[1]), 'F1 legacy head with a pre-truncated source-scope alias is in place for the steward projection checks');
     const originals = sourceThreads.map(session => fs.readFileSync(path.join(data, 'sessions', session.id + '.messages.ndjson'), 'utf8'));
     const originalHeads = sourceThreads.map(session => fs.readFileSync(path.join(data, 'sessions', session.id + '.json'), 'utf8'));
     await app.mutateConfig(current => { current.stewardEnabledV1 = true; return {}; });
@@ -226,7 +284,7 @@ async function main() {
     } finally { restoreIndex(); }
   } catch (error) { t.fail('fixture failure: ' + String(error.stack || error.code || error.message).slice(0, 600)); }
   finally {
-    if (mcp?.child) killOwnTree(mcp.child);
+    await closeMcp();
     if (audioServer) await new Promise(resolve => audioServer.close(resolve));
     if (summaryServer) await new Promise(resolve => summaryServer.close(resolve));
     if (foreignProvider) await foreignProvider.close();

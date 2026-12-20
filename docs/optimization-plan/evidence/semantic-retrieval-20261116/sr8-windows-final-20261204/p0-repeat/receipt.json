@@ -1,0 +1,281 @@
+{
+  "schema": 1,
+  "source": "6c9971d983814b0384816ba43a19d3eaf0334f40",
+  "testedTree": "7df2ecf12b1f7ab0548915174d42d02d2fefc51a",
+  "mode": "p0",
+  "selectionSha256": "0756189991b625559787a60e014dc1026e38d0a0dfd678e31e5210b2b057f4eb",
+  "selected": 15,
+  "provenance": {
+    "controllerSha256": "0a9719c535bbb65a57d37c4d02d1d63d4645a3df0ea8c7065d44081c7e1ebf91",
+    "observerSha256": "502fc26118f910d9bf94af2a093caadafa03d1cefcd08121ef8e35942a66f9c8",
+    "runnerSha256": "e4b918c07ff05444a930f071a330792189d67530cecf05dbbff42866db544f5a",
+    "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+    "gitBindings": {
+      "ruyi-workbench": "72fe93de2c13051f1fd7aa31ac4757cd3ce3635f",
+      "ruyi-workbench/app/server.js": "d0adfe83a72b9ef964b5bbab3a5b40a6023032ce",
+      "ruyi-workbench/semantic-runtime": "f53934e92e65e84c6bc44fb976980a5187dc2a96",
+      "dev-harness": "d24820815b7d4216a02e091e807836005a4a4cca",
+      "mcp": "0c7e7394bfc01747197d46478dbee1decc1eebb6"
+    },
+    "externalToolSha256": {
+      "qualify.py": "0a9719c535bbb65a57d37c4d02d1d63d4645a3df0ea8c7065d44081c7e1ebf91",
+      "observe.cjs": "502fc26118f910d9bf94af2a093caadafa03d1cefcd08121ef8e35942a66f9c8",
+      "focused.cjs": "94e9e0ee8babdf571eab4895a0a4b4bd73555834d59d143e4d18a4181c1d7c62",
+      "archive-sr8.py": "4a175946de53210392cde122644672a8d06ff46d3aa38e7c5a589cd9376f748e"
+    },
+    "nodeVersion": "v24.14.0",
+    "python": {
+      "sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "versionAndBits": "3.12.10 64"
+    }
+  },
+  "rawLocalInputs": {
+    "start": {
+      "bytes": 2578,
+      "sha256": "5d83421883c5ef1d7922950def320a7cc4dc4e5067b6676bd32d91c1b3497298"
+    },
+    "terminal": {
+      "bytes": 4169,
+      "sha256": "404838e3cfc575b04a271c9728c6d63ec7e2f41be68aca198860f1b9bfb9f841"
+    },
+    "plan": {
+      "bytes": 1857,
+      "sha256": "b3278a0d274e09052a29bd26518e9373c99ec9d993b1b58b3232f854059c0ed5"
+    },
+    "journal": {
+      "bytes": 8485,
+      "sha256": "fbd454eb2be52358704ed6dbdec17cf1fb44be8359ba3746bc2f46856370d2b6"
+    },
+    "stdout.log": {
+      "bytes": 752,
+      "sha256": "9d82ea577caca04b5c4c7ce04bf1507daf62e9a78c1e5be4e02459db608a7abb"
+    },
+    "stderr.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "last-run.log": {
+      "bytes": 780,
+      "sha256": "1f5ad9476cad6eb6fa25b32f1b76ddaf4ffb6a87622a0d37480fc4ff1c088f30"
+    }
+  },
+  "snapshotVerification": {
+    "before": {
+      "raw": {
+        "bytes": 1320706,
+        "sha256": "b1ad96ef6bfa270a4e241c91fba0e64fa61e0f282cfeb0c963031795c1df7edd"
+      },
+      "decoded": {
+        "bytes": 3878346,
+        "sha256": "49dd55b0a2367b01dc4ec56c88a47940bf37fe83325e7598d14310471ed1123b"
+      },
+      "count": 19800,
+      "matchesController": true,
+      "clean": true
+    },
+    "after": {
+      "raw": {
+        "bytes": 1320706,
+        "sha256": "b1ad96ef6bfa270a4e241c91fba0e64fa61e0f282cfeb0c963031795c1df7edd"
+      },
+      "decoded": {
+        "bytes": 3878346,
+        "sha256": "49dd55b0a2367b01dc4ec56c88a47940bf37fe83325e7598d14310471ed1123b"
+      },
+      "count": 19800,
+      "matchesController": true,
+      "clean": true
+    }
+  },
+  "run": {
+    "state": "runner_completed",
+    "unitStage": "not-run",
+    "automaticRetry": false,
+    "scope": "independent-13-cases-15-executions",
+    "runnerExitCode": 0,
+    "started": "2026-12-04T11:48:45.590413+00:00",
+    "finished": "2026-12-04T12:00:07.302935+00:00",
+    "runnerStreamsEnded": {
+      "stdout": true,
+      "stderr": true
+    },
+    "summaries": {
+      "stdout.log": {
+        "cases": {
+          "pass": 15,
+          "fail": 0,
+          "knownFail": 0,
+          "unexpectedPass": 0,
+          "flaky": 0,
+          "ran": 15,
+          "skippedLive": 0
+        },
+        "unit": {},
+        "testBrowserCountAtEnd": null
+      },
+      "stderr.log": {
+        "cases": null,
+        "unit": {},
+        "testBrowserCountAtEnd": null
+      },
+      "last-run.log": {
+        "cases": {
+          "pass": 15,
+          "fail": 0,
+          "knownFail": 0,
+          "unexpectedPass": 0,
+          "flaky": 0,
+          "ran": 15,
+          "skippedLive": 0
+        },
+        "unit": {},
+        "testBrowserCountAtEnd": null
+      }
+    },
+    "observedExecutions": 15,
+    "uniqueObserved": 13,
+    "scheduledOccurrencesObserved": 15,
+    "automaticRetriesObserved": 0,
+    "casesWithObservedTerminalRunnerTimeout": [],
+    "failedAttempts": [],
+    "casesReportingConditionalSkips": [],
+    "casesMentioningSkipForReview": [
+      "privacy-failure.browser.e2e.js"
+    ],
+    "missingScheduledOccurrences": 0,
+    "pendingFailureWithoutObservedRetry": [],
+    "incompleteObservations": []
+  },
+  "archive": {
+    "integrity": "verified",
+    "sourceReadbackIssues": [],
+    "rawChildStreamsReadAndCompared": 30,
+    "projection": "Source line ordinals and optional public assertion labels are retained only when the complete label matches a literal in the frozen harness. Dynamic or unknown text is withheld; complete original local streams are bound by exact SHA-256 and length.",
+    "artifacts": {
+      "selection.json.gz": {
+        "bytes": 178,
+        "sha256": "4e1cd9b9ca4ecffff78a6a4b46d66370cf55f94ce243260804c224405d272ffa"
+      },
+      "attempts.ndjson.gz": {
+        "bytes": 1459,
+        "sha256": "9fc807d608865c3fda44eb5755dbf392c779b5c82c994705686345ad6a79f586"
+      },
+      "case-log-indexes.zip": {
+        "bytes": 20670,
+        "sha256": "05afae703175e4effd431c9abb7d47ef2b4850f03df86fa483510c0c0502f94c"
+      },
+      "runner-cases.tsv.gz": {
+        "bytes": 258,
+        "sha256": "bdc68b01b76e993a199584d2354cfd1a50f47af7ef06d4e9b1a28ab311f8256b"
+      },
+      "runner-summary.txt": {
+        "bytes": 168,
+        "sha256": "ca6c13445fb719190ddceb53bbe4bfb219563815a7de5496bc73c429c8c3153b"
+      }
+    }
+  },
+  "experienceCases": {
+    "previousPackageJourneyReceipt": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr7-offline-packages-20261204/slim/journeys/package-journeys.json",
+    "cases": [
+      {
+        "case": "agent-coordination.e2e.js",
+        "harnessGitBlob": "7a1004a95d24dd8120692b4904ea57c27e844307",
+        "previousPackageHarnessGitBlob": "7a1004a95d24dd8120692b4904ea57c27e844307",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "agent-workspace-changes.e2e.js",
+        "harnessGitBlob": "69ea1d934193d8a52bff6dc632de30f788f3e533",
+        "previousPackageHarnessGitBlob": null,
+        "unchangedFromPreviousPackageHarness": null,
+        "selected": false,
+        "scope": "additional sibling-workspace workflow regression",
+        "attempts": []
+      },
+      {
+        "case": "checkpoint-reviewed-restore.browser.e2e.js",
+        "harnessGitBlob": "06c2495dae5c0a98b9ee91c0bf8bde2c7c6f8870",
+        "previousPackageHarnessGitBlob": "06c2495dae5c0a98b9ee91c0bf8bde2c7c6f8870",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "memory-batch-card.browser.e2e.js",
+        "harnessGitBlob": "c07452f6a08fb57c4bc319f2d32b0d5c27a05d8a",
+        "previousPackageHarnessGitBlob": "c07452f6a08fb57c4bc319f2d32b0d5c27a05d8a",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "memory-batch-proposal.e2e.js",
+        "harnessGitBlob": "c23450d9aff4b5c20e42f24dbf265b36762930d2",
+        "previousPackageHarnessGitBlob": "c23450d9aff4b5c20e42f24dbf265b36762930d2",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "offline-upgrade-drill.e2e.js",
+        "harnessGitBlob": "4fdf2e0ee3b186abe2ed058a5b542851421dac03",
+        "previousPackageHarnessGitBlob": "4fdf2e0ee3b186abe2ed058a5b542851421dac03",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "provider-model-switch.browser.e2e.js",
+        "harnessGitBlob": "bd86f8dbead392a168449abba5365dd19366d044",
+        "previousPackageHarnessGitBlob": "cdea6afdbebbe86cd8e9bf6b5c7f8d2c2193f764",
+        "unchangedFromPreviousPackageHarness": false,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "thread-batch.browser.e2e.js",
+        "harnessGitBlob": "f1605583093d7fb40a2ca3c351c14d29093172f6",
+        "previousPackageHarnessGitBlob": "f1605583093d7fb40a2ca3c351c14d29093172f6",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "thread-batch.e2e.js",
+        "harnessGitBlob": "a1d932e712a1f3eb12f550def198c07e12ce796e",
+        "previousPackageHarnessGitBlob": "a1d932e712a1f3eb12f550def198c07e12ce796e",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "thread-workspace-group.browser.e2e.js",
+        "harnessGitBlob": "c06eb9d1ee59fc1bc456ab6c5909442f79209e93",
+        "previousPackageHarnessGitBlob": "c06eb9d1ee59fc1bc456ab6c5909442f79209e93",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      },
+      {
+        "case": "turn-undo.browser.e2e.js",
+        "harnessGitBlob": "109a5858baacf2b50f6c43557ff15c6108c07a6f",
+        "previousPackageHarnessGitBlob": "109a5858baacf2b50f6c43557ff15c6108c07a6f",
+        "unchangedFromPreviousPackageHarness": true,
+        "selected": false,
+        "scope": "named fixture in the SR7 package journey",
+        "attempts": []
+      }
+    ]
+  }
+}

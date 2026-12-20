@@ -1,5 +1,21 @@
 // 01b-route-auth.js - 110-2a: 从 01-config.js 搬出的 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)。
 const ROUTE_AUTH = [
+  { m: 'GET', p: '/api/work-data/status', auth: 'token' },
+  { m: 'POST', p: '/api/work-data/jobs', auth: 'token' },
+  { m: 'POST', p: '/api/work-data/uploads', auth: 'token' },
+  { m: 'GET', p: '/api/work-data/results/', auth: 'token', prefix: true },
+  { m: 'GET', p: '/api/work-data/jobs/', auth: 'token', prefix: true },
+  { m: 'POST', p: '/api/work-data/jobs/', auth: 'token', prefix: true },
+  // 151 阶段 3G:数据根体检(只读)、残留移入隔离区的计划/执行与撤销(13ah)。
+  { m: 'GET', p: '/api/work-data/hygiene', auth: 'token' },
+  { m: 'GET', p: '/api/work-data/hygiene/plan', auth: 'token' },
+  { m: 'POST', p: '/api/work-data/hygiene/quarantine', auth: 'token' },
+  { m: 'POST', p: '/api/work-data/hygiene/undo', auth: 'token' },
+  { m: 'POST', p: '/api/mcp/internal/request', auth: 'internal-mcp' },
+  { m: 'POST', p: '/api/memory-cli', auth: 'memory-cli' },
+  { m: 'POST', p: '/api/mcp/consumer', auth: 'mcp-consumer' },
+  { m: 'POST', p: '/api/mcp/consumers', auth: 'token' },
+  { m: 'POST', p: '/api/mcp/internal/verify', auth: 'token' },
   { m: 'GET', p: '/api/privacy/status', auth: 'token' },
   { m: 'GET', p: '/api/privacy/settings', auth: 'token' },
   { m: 'POST', p: '/api/privacy/settings', auth: 'token' },
@@ -7,6 +23,7 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/privacy/rules/test', auth: 'token' },
   { m: 'POST', p: '/api/privacy/use-native', auth: 'token' },
   { m: 'POST', p: '/api/privacy/backup/export', auth: 'token' },
+  { m: 'POST', p: '/api/privacy/export', auth: 'token' },
   { m: 'POST', p: '/api/privacy/backup/preview', auth: 'token' },
   { m: 'POST', p: '/api/privacy/backup/import', auth: 'token' },
   { m: 'GET', p: '/api/external-bots/connections', auth: 'token' },
@@ -17,6 +34,12 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/external-bots/discover', auth: 'token' },
   { m: 'GET', p: '/api/external-bots/inbox', auth: 'token' },
   { m: 'POST', p: '/api/external-bots/inbox/read', auth: 'token' },
+  { m: 'GET', p: '/api/external-bots/deliveries', auth: 'token' },
+  { m: 'POST', p: '/api/external-bots/deliveries/archive', auth: 'token' },
+  { m: 'POST', p: '/api/external-bots/deliveries/cancel', auth: 'token' },
+  { m: 'POST', p: '/api/external-bots/deliveries/retry', auth: 'token' },
+  { m: 'POST', p: '/api/external-bots/retention/preview', auth: 'token' },
+  { m: 'POST', p: '/api/external-bots/retention/commit', auth: 'token' },
   { m: 'POST', p: '/api/external-bots/callback/qq', auth: 'external-callback' },
   { m: 'POST', p: '/api/external-bots/callback/feishu', auth: 'external-callback' },
   // open: 低敏读(host 门已过,无 token 需求)
@@ -48,6 +71,8 @@ const ROUTE_AUTH = [
   // (前缀条目带尾斜杠,按 startsWith 匹配不到本裸路径,两条不冲突。)
   { m: 'GET', p: '/api/interventions', auth: 'token-browser' },
   { m: 'POST', p: '/api/agent-workflow/launch', auth: 'body-token' },
+  { m: 'POST', p: '/api/thread-relays', auth: 'body-token' },
+  { m: 'GET', p: '/api/thread-relays', auth: 'token' },
   // 代理模式 v2:MCP 子进程(Claude/Kimi)的 wait_agents / agent_result 回环 —— 同 launch 的 body-token 门(handler 内
   // 另接受 UI 头 token,供管理面/测试直调)。
   { m: 'POST', p: '/api/agent-workflow/wait', auth: 'body-token' },
@@ -69,10 +94,15 @@ const ROUTE_AUTH = [
   // fetch + ReadableStream 读这条流(前端本来就是这么发 /api/chat/stream 的),不用 EventSource。
   { m: 'GET', p: '/api/events/stream', auth: 'token-browser' },
   { m: 'POST', p: '/api/upload', auth: 'token-browser' },
+  { m: 'POST', p: '/api/media/images/prepare', auth: 'token-browser' },
+  { m: 'GET', p: '/api/media/images/', auth: 'token', prefix: true },
+  { m: 'DELETE', p: '/api/media/images/', auth: 'token-browser', prefix: true },
   // 图片/附件回显:聊天里已发送附件的原字节只读读取。内容型 GET,token 级同 /api/file/preview;
   // handler 内再做 uploads 目录 realpath 包含校验(只服务 makeAttachmentRecord 写下的文件)。
   { m: 'GET', p: '/api/upload/content', auth: 'token' },
   { m: 'POST', p: '/api/sessions', auth: 'token-browser' },
+  { m: 'POST', p: '/api/session/thread-batch', auth: 'token' },
+  { m: 'POST', p: '/api/session/workspace-group', auth: 'token' },
   { m: 'POST', p: '/api/sessions/', auth: 'token-browser', prefix: true },
   { m: 'PATCH', p: '/api/sessions/', auth: 'token-browser', prefix: true },
   { m: 'DELETE', p: '/api/sessions/', auth: 'token-browser', prefix: true },
@@ -94,6 +124,9 @@ const ROUTE_AUTH = [
   // origin: UI 变更但仅同源基线(现状保持,不收紧)
   // token: 始终 tokenOk(敏感变更 + 内容型 GET,handler 多有自查作纵深)
   { m: 'POST', p: '/api/tools/', auth: 'token', prefix: true },
+  { m: 'POST', p: '/api/hyperlink/project', auth: 'token' },
+  { m: 'POST', p: '/api/hyperlink/preview', auth: 'token' },
+  { m: 'POST', p: '/api/hyperlink/master', auth: 'token' },
   { m: 'POST', p: '/api/config', auth: 'token' },
   { m: 'POST', p: '/api/provider/test', auth: 'token' },
   // 127-114b(26 号文 §3): ASR 语音转写 —— 全波唯一出网面(用户音频字节出网到所配 ASR 端点),

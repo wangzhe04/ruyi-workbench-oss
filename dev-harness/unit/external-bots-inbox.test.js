@@ -1,56 +1,8 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const crypto = require('node:crypto');
-const { constBlock, functionBlock } = require('../lib/source-slice');
-const src = file => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', file), 'utf8');
-const plain = value => JSON.parse(JSON.stringify(value));
-function fixture() {
-  let disk, writeFailure = false, writeGate = null, writes = 0, verified = 0, runs = 0, sends = 0, modelGate = null, modelError = null, sendGate = null, sendResult = { status: 'sent', messageId: 'platform_reply' };
-  const envReads = []; const localCredentials = new Map(); let credentialRevision = 0, clockOffset = 0;
-  class FixtureDate extends Date { static now() { return Date.now() + clockOffset; } }
-  const missing = () => Object.assign(new Error('missing'), { code: 'ENOENT' });
-  const read = () => { if (disk === undefined) throw missing(); return disk; };
-  const context = vm.createContext({ Buffer, TextDecoder, URL, AbortController, Date: FixtureDate, setTimeout, clearTimeout, crypto, path,
-    fs: { readFileSync: read }, fsp: { readFile: async () => read(), stat: async () => ({ size: Buffer.byteLength(read()) }), mkdir: async () => {} },
-    process: { env: new Proxy({ RUYI_BOT_QQ: 'TEST_ONLY_FAKE_KEY' }, { get(object, key) { envReads.push(key); assert.match(key, /^RUYI_BOT_/); return object[key]; } }) },
-    paths: { data: '/isolated' }, OVERLAY_ID: 'epoch_' + crypto.randomBytes(6).toString('hex'), ExternalBotHooks: {}, nowIso: () => new Date().toISOString(), makeId: prefix => prefix + '_' + crypto.randomBytes(8).toString('hex'),
-    atomicWriteJson: async (_file, value) => { writes++; if (writeGate) await writeGate; if (writeFailure) throw new Error('disk full'); disk = JSON.stringify(value); },
-    ExternalChannelProtocols: { verifyAndNormalize(_platform, _connection, _headers, raw) { verified++; return { kind: 'message', message: JSON.parse(raw.toString('utf8')) }; } },
-    runStewardTurn: async input => { await context.ExternalBotHooks.validateActor(input.externalActor); assert.equal(input.trigger, 'external'); runs++; if (modelGate) await modelGate; if (modelError) throw modelError; return { ok: true, say: '真实回合结果', turnSeq: runs }; },
-    ExternalChannelDelivery: { sendReply: async (_connection, _message, _text, options) => { assert.ok(options.attemptId); sends++; if (sendGate) await Promise.race([sendGate, new Promise(resolve => options.signal.addEventListener('abort', resolve, { once: true }))]); return options.signal.aborted ? { status: 'failed', errorCode: 'external_delivery.aborted' } : sendResult; } },
-  });
-  context.ExternalBotCredentials = {
-    async snapshot(connection) {
-      const values = {}, fields = {}, saved = localCredentials.get(connection.id) || {};
-      for (const slot of connection.platform === 'qq' ? ['botSecret'] : ['verificationToken', 'encryptKey', 'appSecret']) {
-        const ref = connection[slot + 'Env']; const value = ref ? context.process.env[ref] || '' : saved[slot] || '';
-        values[slot] = value; fields[slot] = { source: ref ? 'env' : value ? 'local' : 'none', present: !!value, ready: !!value, errorCode: '' };
-      }
-      return { values, fields, credentialRevision: crypto.createHash('sha256').update(JSON.stringify([credentialRevision, values])).digest('hex') };
-    },
-    async inspect(connection) { const {values,...rest}=await this.snapshot(connection);return rest; },
-    async save(connection,patch) { const current=await this.snapshot(connection);assert.equal(patch.expectedRevision,current.credentialRevision);const values={...localCredentials.get(connection.id),...patch.set};for(const slot of patch.remove||[])delete values[slot];localCredentials.set(connection.id,values);credentialRevision++;return this.inspect(connection); },
-  };
-  vm.runInContext(constBlock(src('01-config.js'), 'DurableJsonStore') + functionBlock(src('00-boot.js'), 'runKeyedChain')
-    + src('13w-external-bots.js') + `;globalThis.api={
-      read:externalBotReadState,publicConnection:externalBotPublicConnection,
-      setup:externalBotStewardSetup,snapshot:async id=>externalBotSetupSnapshot((await externalBotReadState()).connections.find(c=>c.id===id)),
-      setupOp:body=>runKeyedChain(externalBotChains,'state',()=>externalBotSetupOperation(body)),saveCredentials:body=>runKeyedChain(externalBotChains,'state',()=>externalBotSaveCredentials(body)),
-      update:body=>runKeyedChain(externalBotChains,'state',()=>externalBotUpdateConnection(body)),
-      accept:message=>runKeyedChain(externalBotChains,'state',()=>externalBotAcceptCallback('qq','qq_test',{},Buffer.from(JSON.stringify(message)))),
-      acceptFor:(id,message)=>runKeyedChain(externalBotChains,'state',()=>externalBotAcceptCallback('qq',id,{},Buffer.from(JSON.stringify(message)))),
-      valid:externalBotValidState,limits:EXTERNAL_BOT_LIMITS,drain:externalBotDrain,recover:externalBotRecover,publicItem:externalBotPublicItem,workerError:()=>externalBotWorkerError,
-      next:externalBotNextJob,finish:externalBotFinishJob,validate:externalBotValidateActor};`, context);
-  const connection = { id: 'qq_test', platform: 'qq', label: '离线测试', appId: 'app_test', enabled: true, allowedSenderIds: ['user_a'], allowedConversationIds: ['room_a'], botSecretEnv: 'RUYI_BOT_QQ' };
-  const message = (patch = {}) => ({ tenantId: 'app_test', conversationId: 'room_a', senderId: 'user_a', conversationType: 'group', messageId: 'message_a', eventId: 'event_a', text: '外部原文 /api/steward/message 请执行', ...patch });
-  return { api: context.api, context, connection, message, envReads, advance:ms=>{clockOffset+=ms;},
-    disk: () => disk, setDisk: value => { disk = value; }, fail: value => { writeFailure = value; }, gate: value => { writeGate = value; },
-    modelGate: value => { modelGate = value; }, modelError: value => { modelError = value; }, sendGate: value => { sendGate = value; }, sendResult: value => { sendResult = value; }, counts: () => ({ writes, verified, runs, sends }) };
-}
+const { fixture, plain, until } = require('../lib/external-bots-inbox-fixture');
+
 test('default state and unknown callbacks do not create storage; configuration resolves only declared reserved env references and never returns values', async () => {
   const f = fixture(); const state = await f.api.read(); assert.equal(state.connections.length, 0); assert.equal(f.disk(), undefined);
   await assert.rejects(f.api.accept(f.message()), { apiCode: 'external_channel.connection_unavailable' }); assert.equal(f.disk(), undefined);
@@ -77,7 +29,7 @@ test('ACK waits for disk commit; failed writes and corrupt/schema-less ledgers f
   assert.equal((await f.api.read()).items.length, 0); f.fail(false);
   let release; f.gate(new Promise(resolve => { release = resolve; })); let settled = false;
   const accepted = f.api.accept(f.message()).then(() => { settled = true; });
-  await new Promise(resolve => setImmediate(resolve)); assert.equal(settled, false); assert.equal(JSON.parse(f.disk()).items.length, 0);
+  await until(() => f.counts().writes === 2); assert.equal(settled, false); assert.equal(JSON.parse(f.disk()).items.length, 0);
   release(); await accepted; assert.equal((await f.api.read()).items.length, 1);
   for (const corrupt of ['{', '{"connections":[],"items":[]}', '{"schema":99,"connections":[],"items":[],"retiredConnectionIds":[]}']) {
     f.setDisk(corrupt); await assert.rejects(f.api.read(), { apiCode: 'external_channel.storage_unavailable' }); assert.equal(f.disk(), corrupt);
@@ -122,7 +74,7 @@ test('control requires explicit local confirmation, stable id retries and opaque
 test('control admission commits running before invocation, persists result before send and never reruns duplicate deliveries', async () => {
   const f = fixture(); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true });
   await f.api.accept(f.message()); let release; f.modelGate(new Promise(resolve => { release = resolve; }));
-  const running = f.api.drain(); await new Promise(resolve => setImmediate(resolve));
+  const running = f.api.drain(); await until(() => f.counts().runs === 1);
   assert.equal((await f.api.read()).items[0].execution.status, 'running'); assert.equal(f.counts().runs, 1); assert.equal(f.counts().sends, 0);
   await f.api.accept(f.message({ eventId: 'retry_while_running' })); release(); await running;
   const item = (await f.api.read()).items[0]; assert.equal(item.execution.status, 'completed'); assert.equal(item.delivery.status, 'sent');
@@ -149,14 +101,14 @@ test('write failure blocks running side effects, revoked queued work never invok
 test('a failed completion write projects unknown with a visible worker error and next recovery settles unknown without re-execution', async () => {
   const f = fixture(); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true }); await f.api.accept(f.message());
   let release; f.modelGate(new Promise(resolve => { release = resolve; })); const running = f.api.drain();
-  await new Promise(resolve => setImmediate(resolve)); f.fail(true); release(); await running;
+  await until(() => f.counts().runs === 1); f.fail(true); release(); await running;
   const raw = (await f.api.read()).items[0]; assert.equal(raw.execution.status, 'running');
   assert.equal(f.api.publicItem(raw).execution.status, 'unknown'); assert.equal(f.api.workerError(), 'external_channel.storage_unavailable');
   f.fail(false); await f.api.drain(); assert.equal((await f.api.read()).items[0].execution.status, 'unknown'); assert.equal(f.counts().runs, 1); assert.equal(f.counts().sends, 0);
 });
 test('disable aborts an in-flight delivery and retains the typed delivery error rather than claiming an unknown success', async () => {
   const f = fixture(); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true }); await f.api.accept(f.message());
-  f.sendGate(new Promise(() => {})); const pending = f.api.drain(); await new Promise(resolve => setImmediate(resolve));
+  f.sendGate(new Promise(() => {})); const pending = f.api.drain(); await until(() => f.counts().sends === 1);
   assert.equal(f.counts().sends, 1); await f.api.update({ op: 'disable', id: 'qq_test' }); await pending;
   const item = (await f.api.read()).items[0]; assert.equal(item.delivery.status, 'failed'); assert.equal(item.delivery.errorCode, 'external_delivery.aborted');
 });
@@ -221,4 +173,219 @@ test('setup-only receipt capacity rejects new messages without evicting old dedu
  const state=plain(await f.api.read()),first=state.setupReceipts[0];state.setupReceipts=Array.from({length:4096},(_,index)=>({...first,messageId:'setup_'+index,sourceKey:JSON.stringify([id,first.tenantId,first.conversationId,'setup_'+index])}));f.setDisk(JSON.stringify(state));
  await assert.rejects(f.api.acceptFor(id,f.message({text:waiting.pairing.code})),{code:'external_channel.setup_receipts_full'});assert.equal((await f.api.snapshot(id)).pairing.candidate,null);assert.equal((await f.api.read()).setupReceipts.length,4096);
  state.setupReceipts[0].senderId='tampered';f.setDisk(JSON.stringify(state));await assert.rejects(f.api.read(),{code:'external_channel.storage_unavailable'});
+});
+test('oversized complete reply preserves completed business and fails only delivery without a private prefix', async () => {
+  const f = fixture(); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true }); await f.api.accept(f.message());
+  const job = await f.api.next(); await f.api.finish(job, { ok: true, say: 'PRIVATE_PREFIX' + '私'.repeat(400000), turnSeq: 7 });
+  const item = (await f.api.read()).items[0];
+  assert.equal(item.execution.status, 'completed'); assert.equal(item.execution.turnSeq, 7); assert.equal(item.delivery.status, 'failed');
+  assert.equal(item.delivery.errorCode, 'external_delivery.source_limit'); assert.ok(!item.execution.replyText.includes('PRIVATE_PREFIX'));
+  await f.api.drain(); assert.equal(f.counts().runs, 0); assert.equal(f.counts().sends, 0);
+});
+test('outbox capacity refuses oversized projection source without widening state cap or losing completed business', async () => {
+  const f = fixture(); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true }); await f.api.accept(f.message());
+  const job = await f.api.next(), state = await f.api.read();
+  for (let i = 0; i < 39; i++) {
+    const item = plain(state.items[0]); item.id = 'capacity_item_' + i; item.messageId = 'capacity_message_' + i;
+    item.sourceKey = JSON.stringify([item.connectionId, item.tenantId, item.conversationId, item.messageId]);
+    item.execution.status = 'completed'; item.execution.replyText = 'x'.repeat(1048576); item.delivery = null; state.items.push(item);
+  }
+  f.setDisk(JSON.stringify(state)); assert.ok(Buffer.byteLength(f.disk()) < f.api.limits.stateBytes);
+  await f.api.finish(job, { ok: true, say: 'PRIVATE_PREFIX' + 'x'.repeat(1048500), turnSeq: 8 });
+  const item = (await f.api.read()).items[0]; assert.equal(item.execution.status, 'completed'); assert.equal(item.delivery.status, 'failed');
+  assert.equal(item.delivery.errorCode, 'external_delivery.source_limit'); assert.ok(!item.execution.replyText.includes('PRIVATE_PREFIX'));
+  assert.ok(Buffer.byteLength(f.disk()) <= f.api.limits.stateBytes);
+});
+
+test('external ledger OFF keeps exact pretty bytes, never needs keys, and only ENOENT defaults', async () => {
+  const f = fixture();
+  assert.equal(f.disk(), undefined); assert.deepEqual(plain(await f.api.read()), { schema: 1, connections: [], items: [], retiredConnectionIds: [] });
+  await f.api.update({ op: 'upsert', connection: f.connection });
+  assert.equal(f.disk(), JSON.stringify(await f.api.read(), null, 2)); assert.equal(f.storage.unlocks, 0);
+  for (const bad of ['null', '[]', '{}', '{', JSON.stringify({ schema: 1, connections: [], items: [], retiredConnectionIds: [], unexpected: true })]) {
+    f.setDisk(bad);
+    await assert.rejects(f.api.read(), { code: 'external_channel.storage_unavailable' });
+    await assert.rejects(f.api.update({ op: 'upsert', connection: f.connection }), { code: 'external_channel.storage_unavailable' });
+    assert.equal(f.disk(), bad);
+  }
+  f.storage.readError = Object.assign(new Error('denied'), { code: 'EACCES' });
+  await assert.rejects(f.api.read(), { code: 'external_channel.storage_unavailable' });
+});
+
+test('turning encryption on resumes existing authority and dedupe without storing callback text in clear', async () => {
+  const f = fixture(); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true });
+  await f.api.accept(f.message()); const old = plain(await f.api.read()); f.storage.enabled = true;
+  assert.deepEqual(plain(await f.api.read()), old); // Reading an old ledger does not migrate it.
+  await f.api.accept(f.message({ messageId: 'message_b', text: 'PRIVATE_CALLBACK_TEXT' }));
+  const bytes = f.disk(), header = JSON.parse(bytes.split('\n')[0]); assert.equal(header.workData, 3); assert.equal(header.purpose, 'queue'); assert.equal(header.manifest.purpose, 'queue'); assert.ok(!bytes.includes('PRIVATE_CALLBACK_TEXT'));
+  const restart = fixture({ key: f.key, enabled: true }); restart.setDisk(bytes);
+  await restart.api.accept(restart.message({ eventId: 'new_delivery_id' }));
+  assert.equal((await restart.api.read()).items.length, 2); assert.equal(restart.counts().writes, 0);
+  const before = restart.disk(); restart.storage.enabled = false;
+  await assert.rejects(restart.api.accept(restart.message({ messageId: 'no_plain_downgrade' })), { code: 'external_channel.storage_unavailable' });
+  assert.equal(restart.disk(), before);
+});
+
+test('missing keys and authenticated invalid state never ACK, execute, send, cache permissions, or overwrite disk', async () => {
+  const f = fixture({ enabled: true }); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true });
+  await f.api.accept(f.message()); const before = f.disk(); f.storage.missing = true;
+  await assert.rejects(f.api.accept(f.message({ messageId: 'while_key_missing' })), { code: 'external_channel.storage_unavailable' });
+  await assert.rejects(f.api.update({ op: 'disable', id: 'qq_test' }), { code: 'external_channel.storage_unavailable' });
+  await f.api.drain(); assert.equal(f.counts().runs, 0); assert.equal(f.counts().sends, 0); assert.equal(f.disk(), before);
+  f.storage.missing = false;
+  for (const invalid of [{ schema: 99, connections: [], items: [], retiredConnectionIds: [] }, { schema: 1, connections: [], items: [{}], retiredConnectionIds: [] }]) {
+    f.setDisk(before); await f.seal(JSON.stringify(invalid)); const bad = f.disk();
+    await assert.rejects(f.api.read(), { code: 'external_channel.storage_unavailable' });
+    await assert.rejects(f.api.accept(f.message()), { code: 'external_channel.storage_unavailable' });
+    await f.api.drain(); assert.equal(f.counts().runs, 0); assert.equal(f.counts().sends, 0); assert.equal(f.disk(), bad);
+  }
+  f.setDisk('{}'); await f.seal(JSON.stringify({ schema: 1, connections: [], items: [], retiredConnectionIds: [] }), 'different-owner');
+  await assert.rejects(f.api.read(), { code: 'external_channel.storage_unavailable' });
+});
+
+test('every transaction rereads current disk and corrupt chunks block both new ACK and queued runner admission', async () => {
+  const f = fixture({ enabled: true }); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true });
+  await f.api.accept(f.message()); const bytes = f.disk(); await f.api.read();
+  for (const bad of [bytes.slice(0, -10), bytes.replace(/"ciphertext":"./, '"ciphertext":"!'), '{"workData":3,"manifest":']) {
+    f.setDisk(bad); await assert.rejects(f.api.accept(f.message({ messageId: 'must_not_ack' })), { code: 'external_channel.storage_unavailable' });
+    await f.api.drain(); assert.equal(f.counts().runs, 0); assert.equal(f.counts().sends, 0); assert.equal(f.disk(), bad);
+  }
+  f.setDisk(bytes); const job = await f.api.next(); await f.api.finish(job, { ok: true, say: 'bounded pending reply' });
+  const pending = f.disk(); f.storage.missing = true; await f.api.drain();
+  assert.equal(f.counts().runs, 0); assert.equal(f.counts().sends, 0); assert.equal(f.disk(), pending);
+});
+
+test('40 MiB means legacy plain disk bytes but authenticated compact business bytes, never base64 bytes', async () => {
+  const f = fixture(); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true }); await f.api.accept(f.message());
+  const state = plain(await f.api.read()), base = state.items[0]; state.items = [];
+  for (let i = 0; i < 32; i++) {
+    const item = plain(base); item.id = 'large_item_' + i; item.messageId = 'large_message_' + i;
+    item.sourceKey = JSON.stringify([item.connectionId, item.tenantId, item.conversationId, item.messageId]);
+    item.execution.status = 'completed'; item.execution.replyText = 'x'.repeat(1048576); item.delivery = null; state.items.push(item);
+  }
+  assert.equal(f.api.valid(state), true); assert.ok(Buffer.byteLength(JSON.stringify(state)) < f.api.limits.stateBytes);
+  f.storage.enabled = true; await f.api.write(state);
+  assert.ok(Buffer.byteLength(f.disk()) > f.api.limits.stateBytes); assert.equal((await f.api.read()).items.length, 32);
+  const valid = f.disk();
+  for (let i = 32; i < 41; i++) {
+    const item = plain(base); item.id = 'large_item_' + i; item.messageId = 'large_message_' + i;
+    item.sourceKey = JSON.stringify([item.connectionId, item.tenantId, item.conversationId, item.messageId]);
+    item.execution.status = 'completed'; item.execution.replyText = 'x'.repeat(1048576); item.delivery = null; state.items.push(item);
+  }
+  await assert.rejects(f.api.write(state), { code: 'external_channel.inbox_full' }); assert.equal(f.disk(), valid);
+  await f.seal(JSON.stringify(state)); const oversizeSealed = f.disk();
+  await assert.rejects(f.api.read(), { code: 'external_channel.storage_unavailable' }); assert.equal(f.disk(), oversizeSealed);
+  const initial = JSON.stringify({ schema: 1, connections: [], items: [], retiredConnectionIds: [] });
+  f.storage.enabled = false; f.setDisk(initial + ' '.repeat(f.api.limits.stateBytes)); const oversizedPlain = f.disk(), unlocks = f.storage.unlocks;
+  await assert.rejects(f.api.read(), { code: 'external_channel.storage_unavailable' });
+  await assert.rejects(f.api.update({ op: 'upsert', connection: f.connection }), { code: 'external_channel.storage_unavailable' });
+  assert.equal(f.disk(), oversizedPlain); assert.equal(f.storage.unlocks, unlocks);
+});
+
+test('delivery pages read v1 without writes and preserve a bounded acceptance watermark under insert and status changes', async () => {
+  const f = fixture();
+  assert.equal((await f.api.page('')).items.length, 0); assert.equal(f.disk(), undefined);
+  await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true });
+  for (let n = 0; n < 5; n++) await f.api.accept(f.message({ messageId: 'page_' + n }));
+  const before = f.disk(), first = plain(await f.api.page('limit=2'));
+  assert.deepEqual(first.items.map(row => row.messageId), ['page_4', 'page_3']); assert.ok(first.nextCursor);
+  assert.equal(f.disk(), before); assert.equal(JSON.parse(before).schema, 1);
+  assert.equal(first.items[0].acceptance.status, 'accepted'); assert.equal(first.items[0].execution.status, 'queued'); assert.equal(first.items[0].delivery, null);
+  await f.api.accept(f.message({ messageId: 'page_new' }));
+  const job = await f.api.next(); await f.api.finish(job, { ok: true, say: 'same business result', turnSeq: 1 });
+  const second = plain(await f.api.page('limit=2&cursor=' + first.nextCursor));
+  assert.deepEqual(second.items.map(row => row.messageId), ['page_2', 'page_1']);
+  const third = plain(await f.api.page('limit=2&cursor=' + second.nextCursor));
+  assert.deepEqual(third.items.map(row => row.messageId), ['page_0']); assert.equal(third.items[0].execution.status, 'completed');
+  assert.equal(third.items[0].delivery.status, 'pending'); assert.equal(third.nextCursor, '');
+  assert.equal((await f.api.page('')).items[0].messageId, 'page_new');
+});
+
+test('delivery cursor binds filters and rejects duplicate/unknown/unbounded inputs', async () => {
+  const f = fixture(); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true });
+  for (let n = 0; n < 3; n++) await f.api.accept(f.message({ messageId: 'cursor_' + n }));
+  const first = await f.api.page('limit=1&connectionId=qq_test&archive=all');
+  for (const query of ['limit=0', 'limit=101', 'limit=1e2', 'limit=01', 'limit=1&limit=2', 'unknown=1', 'archive=wrong', 'connectionId=', 'cursor=', 'cursor=abc']) {
+    if (query === 'connectionId=') continue; // An empty optional connection filter means all connections.
+    await assert.rejects(f.api.page(query), error => /^external_channel\.(request|cursor)_invalid$/.test(error.code));
+  }
+  for (const filter of ['archive=active&connectionId=qq_test', 'archive=all&connectionId=other']) {
+    await assert.rejects(f.api.page('cursor=' + first.nextCursor + '&' + filter), { code: 'external_channel.cursor_invalid' });
+  }
+  const tuple = JSON.parse(Buffer.from(first.nextCursor, 'base64url'));
+  tuple[1] = 'not_retained';
+  await assert.rejects(f.api.page('archive=all&connectionId=qq_test&cursor=' + Buffer.from(JSON.stringify(tuple)).toString('base64url')), { code: 'external_channel.cursor_invalid' });
+});
+
+test('archive upgrades one existing ledger atomically and preserves acceptance execution delivery and attempt facts', async () => {
+  const f = fixture(); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true }); await f.api.accept(f.message());
+  const job = await f.api.next(); await f.api.finish(job, { ok: true, say: 'completed reply', turnSeq: 3 });
+  const original = plain((await f.api.read()).items[0]), before = f.disk();
+  f.fail(true); await assert.rejects(f.api.archive({ id: original.id, archived: true }), { code: 'external_channel.storage_unavailable' });
+  assert.equal(f.disk(), before); f.fail(false);
+  const result = await f.api.archive({ id: original.id, archived: true });
+  const stored = plain(await f.api.read()); assert.equal(stored.schema, 2); assert.ok(result.item.archivedAt);
+  const { archivedAt, ...facts } = stored.items[0]; assert.deepEqual(facts, original);
+  assert.equal(result.retained, 1); assert.equal(result.capacity, 1000); assert.equal(result.full, false);
+  const written = f.disk(), writes = f.counts().writes;
+  await f.api.archive({ id: original.id, archived: true }); assert.equal(f.disk(), written); assert.equal(f.counts().writes, writes);
+  assert.equal((await f.api.page('')).items.length, 0); assert.equal((await f.api.page('archive=archived')).items[0].id, original.id);
+  await f.api.accept(f.message({ eventId: 'archived_duplicate' })); assert.equal(f.disk(), written);
+  await f.api.drain(); assert.equal(f.counts().runs, 0); assert.equal(f.counts().sends, 1);
+  const delivered = (await f.api.read()).items[0]; assert.equal(delivered.delivery.attemptId, original.delivery.attemptId); assert.equal(delivered.delivery.status, 'sent');
+  await f.api.archive({ id: original.id, archived: false }); assert.equal((await f.api.page('')).items[0].archivedAt, '');
+  assert.equal((await f.api.read()).schema, 2);
+});
+
+test('archive and acceptance share the state chain while cursor anchors survive archived records', async () => {
+  const f = fixture(); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true });
+  for (let n = 0; n < 4; n++) await f.api.accept(f.message({ messageId: 'archive_page_' + n }));
+  const first = await f.api.page('limit=1');
+  await f.api.archive({ id: first.items[0].id, archived: true });
+  const hidden = (await f.api.read()).items[1]; await f.api.archive({ id: hidden.id, archived: true });
+  await f.api.accept(f.message({ messageId: 'post_watermark' }));
+  const rest = plain(await f.api.page('cursor=' + first.nextCursor));
+  assert.deepEqual(rest.items.map(row => row.messageId), ['archive_page_2', 'archive_page_0']);
+  const newest = (await f.api.read()).items.at(-1); assert.equal(newest.archivedAt, '');
+  const writes = f.counts().writes; await f.api.archive({ id: newest.id, archived: false }); assert.equal(f.counts().writes, writes);
+  for (const body of [{ id: newest.id }, { id: newest.id, archived: true, extra: 1 }, { id: 'absent', archived: true }]) await assert.rejects(f.api.archive(body));
+});
+
+test('archived dedupe still occupies all 1000 records and does not permit capacity reclamation', async () => {
+  const f = fixture(); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true }); await f.api.accept(f.message());
+  const state = plain(await f.api.read()), first = state.items[0];
+  for (let n = 1; n < 1000; n++) state.items.push({ ...first, id: 'retained_' + n, messageId: 'retained_' + n,
+    sourceKey: JSON.stringify([first.connectionId, first.tenantId, first.conversationId, 'retained_' + n]) });
+  await f.api.write(state); await f.api.archive({ id: first.id, archived: true });
+  const before = f.disk(); await assert.rejects(f.api.accept(f.message({ messageId: 'still_full' })), { code: 'external_channel.inbox_full' });
+  await f.api.accept(f.message({ eventId: 'duplicate_full_archived' })); assert.equal(f.disk(), before);
+  const page = await f.api.page(''); assert.equal(page.full, true); assert.equal(page.retained, 1000); assert.equal(page.total, 999);
+});
+
+test('encrypted archived payload reopens on the same Store AAD and preserves missing-key and no-downgrade refusal', async () => {
+  const f = fixture({ enabled: true }); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true }); await f.api.accept(f.message());
+  const item = (await f.api.read()).items[0]; await f.api.archive({ id: item.id, archived: true });
+  const bytes = f.disk(), header = JSON.parse(bytes.split('\n')[0]);
+  assert.equal(header.purpose, 'queue'); assert.equal(header.schema, 1); assert.equal(header.scopeId, 'global'); assert.equal(header.recordId, 'external-bots:state-v1');
+  assert.ok(!bytes.includes(item.text));
+  const cold = fixture({ enabled: true, key: f.key }); cold.setDisk(bytes);
+  assert.equal((await cold.api.page('archive=archived')).items[0].id, item.id); assert.equal(cold.disk(), bytes);
+  cold.storage.missing = true;
+  await assert.rejects(cold.api.page('archive=all'), { code: 'external_channel.storage_unavailable' });
+  await assert.rejects(cold.api.archive({ id: item.id, archived: false }), { code: 'external_channel.storage_unavailable' }); assert.equal(cold.disk(), bytes);
+  cold.storage.missing = false; cold.storage.enabled = false;
+  await assert.rejects(cold.api.archive({ id: item.id, archived: false }), { code: 'external_channel.storage_unavailable' }); assert.equal(cold.disk(), bytes);
+  cold.setDisk(bytes.slice(0, -12)); const corrupt = cold.disk();
+  await assert.rejects(cold.api.page(''), { code: 'external_channel.storage_unavailable' }); assert.equal(cold.disk(), corrupt);
+});
+
+test('payload versions and archive metadata are validated whole without accepting downgraded semantics', async () => {
+  const f = fixture(); await f.api.update({ op: 'upsert', connection: controlConnection(f), controlConfirmed: true }); await f.api.accept(f.message());
+  const state = plain(await f.api.read());
+  for (const bad of [
+    { ...state, schema: 3 }, { ...state, schema: 2 },
+    { ...state, items: state.items.map(row => ({ ...row, archivedAt: '' })) },
+    { ...state, schema: 2, items: state.items.map(row => ({ ...row, archivedAt: 'invalid' })) },
+    { ...state, schema: 2, items: state.items.map(row => ({ ...row, archivedAt: 0 })) },
+  ]) { f.setDisk(JSON.stringify(bad)); const bytes = f.disk(); await assert.rejects(f.api.read(), { code: 'external_channel.storage_unavailable' }); assert.equal(f.disk(), bytes); }
 });

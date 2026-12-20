@@ -1,0 +1,113 @@
+{
+  "source": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "frozenPriorProbeSha256": "d8757e660205eacf6331b2bbfcba630ea5e8d1c3fda326f57e0b82862eec0613",
+  "onlyProbeChanges": "Rebind the two SR7 exact package and server digests to current readback. No assertion or input change.",
+  "runs": [
+    {
+      "freshRoot": "region-a",
+      "inputProbeSha256": "88061a396ac70dcdf75243e7c9d78ac610dcd7c93b2972bdd5c4eae79098642e",
+      "rawSha256": "dd139aca956c26185fbef6d646ae08a182366f0555253cb200fd0308e7d326e3",
+      "receipt": {
+        "fullZipSha256": "5d2a2cc2b838ff0df98048c376b10f7327137e438c364451d944f24e6d14fe93",
+        "status": "PASS",
+        "steps": [
+          "encrypted EXE ready",
+          "baseline preview verified",
+          "all selected and retained pixels checked",
+          "provider and original readback checked"
+        ],
+        "exeSha256": "6f86944f5ab49c78bef48de1e7b3a9f7064389ba27a9bc081162e45b293e1592",
+        "packagedServerSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+        "mode": "encrypted",
+        "dpapi": "Windows CurrentUser; production LocalSecretCrypto",
+        "actualServicePid": 30564,
+        "mask": {
+          "width": 320,
+          "height": 192,
+          "boxes": [
+            [
+              96,
+              64,
+              192,
+              144
+            ]
+          ],
+          "sourcePixels": 61440,
+          "blackMaskedPixels": 7680,
+          "unchangedOutside": 53760,
+          "sourceBmpSha256": "bdd92fcb5d8a21bdff710f68100e39d25a13f39849f5949310296e1476875bf4",
+          "baselinePngSha256": "c9ab58b12d36384218f329319d9339f03d342796182159d447343ac4c6089181",
+          "protectedPngSha256": "81ac4ad63c557208857d25a54764ddf0d3e8e30e226ef9039cc98284125d7181"
+        },
+        "delivery": {
+          "provider": "synthetic loopback HTTP",
+          "posts": 1,
+          "images": 1,
+          "pngSha256": "81ac4ad63c557208857d25a54764ddf0d3e8e30e226ef9039cc98284125d7181",
+          "rawBmpAbsent": true,
+          "unmaskedPreviewAbsent": true,
+          "originalNamesAbsent": true,
+          "referenceAbsent": true,
+          "originalDownloadUnchanged": true
+        },
+        "controlledServiceStop": {
+          "code": 1,
+          "signal": null
+        }
+      }
+    },
+    {
+      "freshRoot": "region-b",
+      "inputProbeSha256": "88061a396ac70dcdf75243e7c9d78ac610dcd7c93b2972bdd5c4eae79098642e",
+      "rawSha256": "ef1dd8e060368b8614464199ffc09d2bfe3a0eb0c5558c42a3a7dd03fab10dad",
+      "receipt": {
+        "fullZipSha256": "5d2a2cc2b838ff0df98048c376b10f7327137e438c364451d944f24e6d14fe93",
+        "status": "PASS",
+        "steps": [
+          "encrypted EXE ready",
+          "baseline preview verified",
+          "all selected and retained pixels checked",
+          "provider and original readback checked"
+        ],
+        "exeSha256": "6f86944f5ab49c78bef48de1e7b3a9f7064389ba27a9bc081162e45b293e1592",
+        "packagedServerSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+        "mode": "encrypted",
+        "dpapi": "Windows CurrentUser; production LocalSecretCrypto",
+        "actualServicePid": 10044,
+        "mask": {
+          "width": 320,
+          "height": 192,
+          "boxes": [
+            [
+              96,
+              64,
+              192,
+              144
+            ]
+          ],
+          "sourcePixels": 61440,
+          "blackMaskedPixels": 7680,
+          "unchangedOutside": 53760,
+          "sourceBmpSha256": "bdd92fcb5d8a21bdff710f68100e39d25a13f39849f5949310296e1476875bf4",
+          "baselinePngSha256": "c9ab58b12d36384218f329319d9339f03d342796182159d447343ac4c6089181",
+          "protectedPngSha256": "81ac4ad63c557208857d25a54764ddf0d3e8e30e226ef9039cc98284125d7181"
+        },
+        "delivery": {
+          "provider": "synthetic loopback HTTP",
+          "posts": 1,
+          "images": 1,
+          "pngSha256": "81ac4ad63c557208857d25a54764ddf0d3e8e30e226ef9039cc98284125d7181",
+          "rawBmpAbsent": true,
+          "unmaskedPreviewAbsent": true,
+          "originalNamesAbsent": true,
+          "referenceAbsent": true,
+          "originalDownloadUnchanged": true
+        },
+        "controlledServiceStop": {
+          "code": 1,
+          "signal": null
+        }
+      }
+    }
+  ]
+}

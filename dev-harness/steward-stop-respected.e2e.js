@@ -27,7 +27,7 @@ const { getFreePort } = require('./free-port.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const WB = path.join(ROOT, 'ruyi-workbench');
-const SERVER = path.join(WB, 'app', 'server.js');
+const SERVER = process.env.RUYI_TEST_SERVER_JS || path.join(WB, 'app', 'server.js');
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-steward-stop-'));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fail = 0;
@@ -221,6 +221,46 @@ try {
     ok(row && row.acted === true && !(row.result && row.result.reason === 'target_stopped'),
       `F1 目标没被停(末回合 aborted:false)-> 自理照旧递「继续」(got ${row && (row.acted === true ? 'acted' : 'not-acted') + '/' + (row.result && (row.result.reason || row.result.error || 'ok'))})`);
     await sleep(200);
+  }
+  // (G) The steward's existing controls must not bypass the failed-node retry budget.
+  {
+    writeConfig({ subagentMaxPerTurn: 4, subagentBudgetMigrated: true, agentWorkflowMaxNodes: 8, agentAutoWake: false });
+    const sid = 'sess_stewardretry0001';
+    craftThread(sid);
+    const make = (runId, node) => craftRun(sid, runId, { status: 'failed', providerId: 'fake',
+      nodes: [{ id: 'one', task: 'Review the summary', engine: 'openai', model: 'fake-model', status: 'failed',
+        attempts: 1, dependsOn: [], toolTier: 'read', errorClass: 'rate_limited', error: 'HTTP 429', ...node }] });
+    const retry = (runId, ctx) => call('steward_run_action', { sessionId: sid, runId, action: 'retry_node', nodeId: 'one', userPressed: true }, ctx);
+    const finish = async runId => {
+      for (let i = 0; i < 200 && runStatusOf(sid, runId) !== 'succeeded'; i++) await sleep(50);
+      return JSON.parse(fs.readFileSync(path.join(runsDir, sid, runId + '.json'), 'utf8')).nodes[0];
+    };
+    make('run_exhausted', { attempts: 3, retryHistory: [{ attempt: 1 }, { attempt: 2 }] });
+    const exhausted = await retry('run_exhausted', inbox);
+    const resumed = await call('steward_run_action', { sessionId: sid, runId: 'run_exhausted', action: 'resume' }, inbox);
+    ok(exhausted.error === 'propose_required' && exhausted.reason === 'retry_unavailable' &&
+      resumed.error === 'propose_required' && runStatusOf(sid, 'run_exhausted') === 'failed',
+      'G1 自动重试额度用尽，不能用伪造按键或整组续跑绕过');
+    make('run_confirm', { toolTier: 'exec' });
+    const present = await retry('run_confirm', user);
+    ok(present.error === 'propose_required' && present.reason === 'confirmation_required' &&
+      runStatusOf(sid, 'run_confirm') === 'failed', 'G2 用户在场时模型调用仍只能提议需要确认的重试');
+    const pressed = await retry('run_exhausted', { ...user, userPressed: true });
+    const manual = await finish('run_exhausted');
+    ok(pressed.ok && manual.status === 'succeeded' && manual.attempts === 4 && manual.retryHistory?.length === 2,
+      'G3 用户按键仍可手动重跑，不重置模型重试额度');
+    make('run_safe', {});
+    const safe = await retry('run_safe', inbox);
+    const done = await finish('run_safe');
+    ok(safe.ok && done.status === 'succeeded' && done.attempts === 2 && done.retryHistory?.length === 1,
+      'G4 安全的同模型只读重试记入持久化额度');
+    const duplicate = await retry('run_safe', inbox);
+    ok(!duplicate.ok && runStatusOf(sid, 'run_safe') === 'succeeded', 'G5 延迟送达的自动重试不能重跑成功节点');
+    craftRun(sid, 'run_pool', { status: 'succeeded', providerId: 'fake',
+      nodes: [{ id: 'optional', fromPool: true, failurePolicy: 'continue', status: 'failed', attempts: 3, retryHistory: [{}, {}] }] });
+    const pool = await call('steward_run_action', { sessionId: sid, runId: 'run_pool', action: 'resume' }, inbox);
+    ok(pool.error === 'propose_required' && runStatusOf(sid, 'run_pool') === 'succeeded',
+      'G6 不能通过续跑成功班组重启已失败的可选任务');
   }
 } catch (error) {
   turnFail++;

@@ -1,0 +1,1235 @@
+{
+  "schema": 1,
+  "primaryRun": "47267589271",
+  "outputHashesVerifiedAgainstOriginalArtifact": true,
+  "primary": [
+    {
+      "artifact": "privacy-windows-11-arm",
+      "environment": {
+        "os": "Microsoft Windows 11 Enterprise",
+        "build": "26200",
+        "arch": "ARM64",
+        "image": "20261123.225.2",
+        "source": "be60beda81de82bb9eab82909f4993dd3fbe3290",
+        "files": 283,
+        "entriesSha256": "36b0796ae4006db6b0f121fa8179fa60921fa7ba9bd0f21bcc4a0c260d95cd00",
+        "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+      },
+      "run": {
+        "schema": 1,
+        "startedAt": "2026-12-04T04:35:07.600Z",
+        "node": "v24.14.0",
+        "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+        "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+        "osRelease": "10.0.26200",
+        "archivedProviderFixtureSha256": "23c452f79d977ab4f51e082caa98449a5701d21ff9d1d5631b54034181377b86",
+        "inputs": {
+          "free-port.js": "96767f9ef1ade9975e12df10e0a4c2f2b6a51837ec8420d16063881b320f9258",
+          "observation-messages.e2e.js": "7a5fc75417d6f9c3a4de27af86e604119eb0048b63f1954404c00dd0fc1b0cf1",
+          "observation-query.e2e.js": "a4e38fe3c7a5f9033e505191c37a052ab645c0c14729e6a40b2c62d4192aa83c",
+          "observation-full-restore.e2e.js": "f70b4a30a418faf960084c6cab5a4c0f066e2b9cc74b123c24849ed9d368333e",
+          "semantic/sr6-projected-references.cjs": "360d2342d43d2b7e8ef05df857ffdc4e284500db87276a8769d4effb3d7c2e60",
+          "semantic/sr6-compaction-egress.cjs": "74691e7396f2ed0ab88798741a5b9e494fe36dfa0d9117a415524e96a1c18d89",
+          "unit/observation-ref-vault-persistence.test.js": "8c33f109fcc5806fb0cbc586498b2e3ef1a85954ed36700299be2573c62e4827",
+          "lib/fake-openai-provider.js": "f770479cb7950effcd5467c0c37a49aded565b64604bb8710c448f54c1b29202",
+          "lib/self-isolate-home.js": "f8e1f68e0d26991149ed39ec7838d9b4fb19e0140a6a572b02ef84f7a37ecf7e",
+          "lib/fixture-home.js": "3bffc53ee6c1fadf66ca5f231b1f801a04f9aa20ed2dfea14a715e9904cbe3c5",
+          "lib/source-slice.js": "7c3d766b5c0c8dd0fea7ec4445afeb9cdac812e5de52a8763b97deb92896e1c4",
+          "lib/release-checks.js": "b1d4fbc348fca8f5c35f73fef031ab17b8d9f074cbff367cfc0f76c16b8fe172",
+          "lib/kill-own-tree.js": "8c69745b086d224495db51e46fcbd0ba2935c27c5884e42cf9e66a8ef00a6730",
+          "lib/harness.js": "35b4bd6e02164e39c6967863a31f08f4cf15303fa78b19bd6fef9f257a569eae",
+          "lib/privacy-test-fixture.js": "aa035aed9c26867b0a46550c7e483213c868fac5ace043b65f7636b10ca991f0",
+          "lib/observation-ref-vault-fixture.cjs": "c354623e991063fbcc00665c846469bea962a15ebcec20177b12f719066204fe"
+        },
+        "outputs": [
+          {
+            "file": "projected-pairs.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "7adb887a6a0aeecb07484842db4a976f73599767a48988d609925f7ad560fa5c"
+          },
+          {
+            "file": "compaction-egress.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "513002864ff8cab4185d5025b0765c276f9ef2c8ea051a338ab7235f58d57e3d"
+          },
+          {
+            "file": "provider-message-query.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "4885e1605081a23278bd246d5d87574d1a04466ad5aceee6e0f7c9d452587263"
+          },
+          {
+            "file": "provider-text-reducer.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "3d1cfdc032286733f59eb4218ba63312fb3249ce42db941d51de68e5256ce7dd"
+          },
+          {
+            "file": "provider-json-reducer.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "0f94a6580ba0dd3170a8565627a9f0c526ad3911a5eee578c65a7b0b8eedabeb"
+          },
+          {
+            "file": "provider-tool-replay.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "e33484ad121f18ed75ac9f5593618f392138bfb640c30925ee295ef9c300bc12"
+          },
+          {
+            "file": "observations.log",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "c8a0ccaad68ce4b569704171eb02e95055d1020ae4dc2bd98d3f1bf9f7994751"
+          },
+          {
+            "file": "messages.log",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "b40496b5e7a341a921267390c84a3edd69e9568853c11406f38b28ce2259c4ac"
+          },
+          {
+            "file": "vault.log",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "d186cb4486e1a8b90e9ccd0d91b8754581b9695773eb6ac0b95847d52ef01298"
+          },
+          {
+            "file": "synthetic-restore.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "9477e51218b26f9006037be88d34312cd13c9111940786ab72bc249eb449f2d4"
+          },
+          {
+            "file": "native-restore.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "f461f8be827b3c4c0d1cac3350f32189c64ab454d0714ce953f5ccd39cbc3627"
+          }
+        ],
+        "passed": true,
+        "finishedAt": "2026-12-04T04:36:49.953Z"
+      },
+      "observations": {
+        "projected-pairs.json": {
+          "status": "PASS",
+          "realPrivacyGateway": true,
+          "workDataEncryption": false,
+          "cases": [
+            {
+              "kind": "PIN",
+              "fixture": 1,
+              "valueLength": 4,
+              "sealedReference": true,
+              "freshCiphertext": true,
+              "projectedMessageQuery": true,
+              "projectedReadback": true,
+              "projectedSessionSearch": true,
+              "cancelledReadDenied": true,
+              "candidateDigestMatches": 0
+            },
+            {
+              "kind": "PIN",
+              "fixture": 2,
+              "valueLength": 4,
+              "sealedReference": true,
+              "freshCiphertext": true,
+              "projectedMessageQuery": true,
+              "projectedReadback": true,
+              "projectedSessionSearch": true,
+              "cancelledReadDenied": true,
+              "candidateDigestMatches": 0
+            },
+            {
+              "kind": "name",
+              "fixture": 1,
+              "valueLength": 2,
+              "sealedReference": true,
+              "freshCiphertext": true,
+              "projectedMessageQuery": true,
+              "projectedReadback": true,
+              "projectedSessionSearch": true,
+              "cancelledReadDenied": true,
+              "candidateDigestMatches": 0
+            },
+            {
+              "kind": "name",
+              "fixture": 2,
+              "valueLength": 2,
+              "sealedReference": true,
+              "freshCiphertext": true,
+              "projectedMessageQuery": true,
+              "projectedReadback": true,
+              "projectedSessionSearch": true,
+              "cancelledReadDenied": true,
+              "candidateDigestMatches": 0
+            }
+          ]
+        },
+        "compaction-egress.json": {
+          "status": "PASS",
+          "route": "/api/provider/compact",
+          "mode": "summary",
+          "httpStatus": 200,
+          "level": 2,
+          "calls": [
+            {
+              "summary": true,
+              "publicControl": true,
+              "alias": true,
+              "rawValue": false,
+              "legacyRef": false
+            }
+          ]
+        },
+        "provider-message-query.json": {
+          "status": "PASS",
+          "shape": "message-query",
+          "checks": [
+            {
+              "name": "fixture has an actual verifiable old snapshot",
+              "passed": true
+            },
+            {
+              "name": "actual workbench server starts",
+              "passed": true
+            },
+            {
+              "name": "real HTTP CSRF token obtained",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "model receives usable enhanced-privacy message query",
+              "passed": true
+            },
+            {
+              "name": "model receives opaque message reference",
+              "passed": true
+            },
+            {
+              "name": "model query preserves an actual protected alias",
+              "passed": true
+            },
+            {
+              "name": "one committed source is deduplicated across query branches",
+              "passed": true
+            },
+            {
+              "name": "provider request 3 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 3 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "opaque reference reads original evidence through actual tool execution",
+              "passed": true
+            },
+            {
+              "name": "actual provider turn completes after opaque reference read",
+              "passed": true
+            },
+            {
+              "name": "source stays unchanged during acceptance",
+              "passed": true
+            }
+          ],
+          "providerCalls": 3,
+          "httpStatus": 200,
+          "referenceChars": 482
+        },
+        "provider-text-reducer.json": {
+          "status": "PASS",
+          "shape": "text-reducer",
+          "checks": [
+            {
+              "name": "fixture has an actual verifiable old snapshot",
+              "passed": true
+            },
+            {
+              "name": "actual workbench server starts",
+              "passed": true
+            },
+            {
+              "name": "real HTTP CSRF token obtained",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "real provider body contains opaque migrated reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "opaque reference reads original evidence through actual tool execution",
+              "passed": true
+            },
+            {
+              "name": "actual provider turn completes after opaque reference read",
+              "passed": true
+            },
+            {
+              "name": "migration leaves original persisted reducer bytes unchanged",
+              "passed": true
+            },
+            {
+              "name": "source stays unchanged during acceptance",
+              "passed": true
+            }
+          ],
+          "providerCalls": 2,
+          "httpStatus": 200,
+          "referenceChars": 144
+        },
+        "provider-json-reducer.json": {
+          "status": "PASS",
+          "shape": "json-reducer",
+          "checks": [
+            {
+              "name": "fixture has an actual verifiable old snapshot",
+              "passed": true
+            },
+            {
+              "name": "actual workbench server starts",
+              "passed": true
+            },
+            {
+              "name": "real HTTP CSRF token obtained",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "real provider body contains opaque migrated reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "opaque reference reads original evidence through actual tool execution",
+              "passed": true
+            },
+            {
+              "name": "actual provider turn completes after opaque reference read",
+              "passed": true
+            },
+            {
+              "name": "migration leaves original persisted reducer bytes unchanged",
+              "passed": true
+            },
+            {
+              "name": "source stays unchanged during acceptance",
+              "passed": true
+            }
+          ],
+          "providerCalls": 2,
+          "httpStatus": 200,
+          "referenceChars": 144
+        },
+        "provider-tool-replay.json": {
+          "status": "PASS",
+          "shape": "tool-replay",
+          "checks": [
+            {
+              "name": "fixture has an actual verifiable old snapshot",
+              "passed": true
+            },
+            {
+              "name": "actual workbench server starts",
+              "passed": true
+            },
+            {
+              "name": "real HTTP CSRF token obtained",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "real provider body contains opaque migrated reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "opaque reference reads original evidence through actual tool execution",
+              "passed": true
+            },
+            {
+              "name": "actual provider turn completes after opaque reference read",
+              "passed": true
+            },
+            {
+              "name": "migration leaves original persisted reducer bytes unchanged",
+              "passed": true
+            },
+            {
+              "name": "source stays unchanged during acceptance",
+              "passed": true
+            }
+          ],
+          "providerCalls": 2,
+          "httpStatus": 200,
+          "referenceChars": 144
+        },
+        "observations.log": [
+          "PASS real history snapshot and compaction completed",
+          "PASS real compaction emits only sealed snapshot references",
+          "PASS query locates original tool observation",
+          "PASS coverage reports correct owner persistence and partial bound",
+          "PASS rawRef re-reads exact original value",
+          "PASS new snapshot references hide legacy content hashes",
+          "PASS snapshot owner anchor change during sealing is rejected",
+          "PASS external recall policy change during reference open refuses old content",
+          "PASS deleted snapshot during reference open does not disclose stale content",
+          "PASS existing legacy rawRef remains readable without repeating its digest",
+          "PASS model projection seals old system marker without changing stored history or user prose and reuses turn cache",
+          "PASS historical recall arguments and response references are sealed without rewriting source content",
+          "PASS no lexical match does not force an answer",
+          "PASS multiple snapshots preserve old and revised evidence",
+          "PASS user role text is not treated as tool evidence",
+          "PASS child cannot use main owner",
+          "PASS query and rawRef are mutually exclusive",
+          "PASS modified snapshot cannot be laundered through its old hash",
+          "PASS deleted snapshot cannot be recalled",
+          "PASS other session cannot claim owner proof",
+          "PASS reloaded session respects authenticated persistence boundary",
+          "PASS fake encoder connects semantic candidates to snapshot evidence",
+          "PASS semantic snapshot lookup rejects absent structured identifiers without claiming answerability",
+          "PASS cancellation during encoding blocks disclosure",
+          "PASS policy change during encoding blocks disclosure",
+          "PASS rewind generation mismatch refuses historical authority even in the same turn",
+          "PASS query shares per-turn read quota"
+        ],
+        "messages.log": [
+          "PASS query locates committed original user value",
+          "PASS message coverage and selection are explicit",
+          "PASS message owner anchor change during encryption is rejected",
+          "PASS reference re-reads exact projected evidence",
+          "PASS reference survives unrelated committed head update and append",
+          "PASS inserting before cited ordinal rejects reference",
+          "PASS live registered main CLI MCP searches committed messages",
+          "PASS main CLI MCP re-reads the verified reference",
+          "PASS reference read rechecks source after the final asynchronous boundary",
+          "PASS child cannot read main-session message reference",
+          "PASS query and messageRef are mutually exclusive",
+          "PASS reference cannot read another session",
+          "PASS createdAt anchor change rejects message reference",
+          "PASS rewind generation change rejects message reference",
+          "PASS externally deleted committed target row rejects reference",
+          "PASS deleted and replaced target row rejects reference",
+          "PASS rewritten source invalidates reference",
+          "PASS bounded scan retains recent messages",
+          "PASS bounded coverage reports omitted older messages",
+          "PASS candidate budget includes reference overhead",
+          "PASS complete source is redacted before snippet or page slicing",
+          "PASS single-session index locates older message and early long-message fragment",
+          "PASS older indexed message re-reads original evidence",
+          "PASS source rewrite during semantic inference refuses result",
+          "PASS agent wake narration is not claimed as user evidence",
+          "PASS historical assistant content retains its evidence role",
+          "PASS privacy references are never split at projected range boundaries",
+          "PASS real enhanced privacy projects full message before search",
+          "PASS actual model boundary accepts source-proven search snippet",
+          "PASS same source hit is deduplicated despite randomized references",
+          "PASS message reference hides raw digest under enhanced privacy",
+          "PASS tampered encrypted message reference is rejected",
+          "PASS real enhanced privacy preserves protected reference through paging",
+          "PASS actual model boundary accepts source-proven paged content",
+          "PASS unproven forged privacy literal remains withheld",
+          "PASS copied valid alias without source proof remains withheld",
+          "PASS changed privacy projection rejects original reference",
+          "PASS newly learned sensitive value during encoder await refuses stale source view"
+        ],
+        "vault.log": [
+          "# tests 4",
+          "# pass 4",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0"
+        ],
+        "synthetic-restore.json": {
+          "status": "PASS",
+          "productionPath": "13ak.WorkDataColdOperations.restore -> 01ab.WorkDataFullSnapshot.restore -> fresh application process",
+          "masterPreserved": true,
+          "instancePreserved": true,
+          "vaultMasterAndInstancePreserved": true,
+          "ownerProofBytesPreserved": true,
+          "freshProcessQueryAndRead": true,
+          "preBackupMessageRefFreshProcessProtectedRead": true,
+          "restoredReferenceRejectsCrossSessionRewindSourceChange": true,
+          "observedRejections": {
+            "crossSession": "observation_recall.invalid_ref",
+            "rewind": "observation_recall.source_unavailable",
+            "sourceRewrite": "observation_recall.source_changed"
+          },
+          "originalRefReadAfterRestoringOriginalMessage": true,
+          "secondRestartQueryAndRead": true,
+          "protectorChanged": true,
+          "oldProtectorRefused": true,
+          "adapters": "synthetic protector, ownership and flush; no OS-native metadata/DPAPI qualification"
+        },
+        "native-restore.json": {
+          "status": "PASS",
+          "productionPath": "13ak.WorkDataColdOperations.restore -> 01ab.WorkDataFullSnapshot.restore -> fresh application process",
+          "masterPreserved": true,
+          "instancePreserved": true,
+          "vaultMasterAndInstancePreserved": true,
+          "ownerProofBytesPreserved": true,
+          "freshProcessQueryAndRead": true,
+          "preBackupMessageRefFreshProcessProtectedRead": true,
+          "restoredReferenceRejectsCrossSessionRewindSourceChange": true,
+          "observedRejections": {
+            "crossSession": "observation_recall.invalid_ref",
+            "rewind": "observation_recall.source_unavailable",
+            "sourceRewrite": "observation_recall.source_changed"
+          },
+          "originalRefReadAfterRestoringOriginalMessage": true,
+          "secondRestartQueryAndRead": true,
+          "protector": "Windows DPAPI CurrentUser",
+          "scope": "same Windows account, two distinct roots",
+          "adapters": "fixture ownership, flush and verifyFresh dispatch; production snapshot, restore, native key re-protection and fresh reads"
+        }
+      }
+    },
+    {
+      "artifact": "privacy-windows-2025",
+      "environment": {
+        "os": "Microsoft Windows Server 2025 Datacenter",
+        "build": "26100",
+        "arch": "AMD64",
+        "image": "20261123.321.1",
+        "source": "be60beda81de82bb9eab82909f4993dd3fbe3290",
+        "files": 283,
+        "entriesSha256": "36b0796ae4006db6b0f121fa8179fa60921fa7ba9bd0f21bcc4a0c260d95cd00",
+        "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+      },
+      "run": {
+        "schema": 1,
+        "startedAt": "2026-12-04T04:35:17.673Z",
+        "node": "v24.14.0",
+        "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+        "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+        "osRelease": "10.0.26100",
+        "archivedProviderFixtureSha256": "23c452f79d977ab4f51e082caa98449a5701d21ff9d1d5631b54034181377b86",
+        "inputs": {
+          "free-port.js": "96767f9ef1ade9975e12df10e0a4c2f2b6a51837ec8420d16063881b320f9258",
+          "observation-messages.e2e.js": "7a5fc75417d6f9c3a4de27af86e604119eb0048b63f1954404c00dd0fc1b0cf1",
+          "observation-query.e2e.js": "a4e38fe3c7a5f9033e505191c37a052ab645c0c14729e6a40b2c62d4192aa83c",
+          "observation-full-restore.e2e.js": "f70b4a30a418faf960084c6cab5a4c0f066e2b9cc74b123c24849ed9d368333e",
+          "semantic/sr6-projected-references.cjs": "360d2342d43d2b7e8ef05df857ffdc4e284500db87276a8769d4effb3d7c2e60",
+          "semantic/sr6-compaction-egress.cjs": "74691e7396f2ed0ab88798741a5b9e494fe36dfa0d9117a415524e96a1c18d89",
+          "unit/observation-ref-vault-persistence.test.js": "8c33f109fcc5806fb0cbc586498b2e3ef1a85954ed36700299be2573c62e4827",
+          "lib/fake-openai-provider.js": "f770479cb7950effcd5467c0c37a49aded565b64604bb8710c448f54c1b29202",
+          "lib/self-isolate-home.js": "f8e1f68e0d26991149ed39ec7838d9b4fb19e0140a6a572b02ef84f7a37ecf7e",
+          "lib/fixture-home.js": "3bffc53ee6c1fadf66ca5f231b1f801a04f9aa20ed2dfea14a715e9904cbe3c5",
+          "lib/source-slice.js": "7c3d766b5c0c8dd0fea7ec4445afeb9cdac812e5de52a8763b97deb92896e1c4",
+          "lib/release-checks.js": "b1d4fbc348fca8f5c35f73fef031ab17b8d9f074cbff367cfc0f76c16b8fe172",
+          "lib/kill-own-tree.js": "8c69745b086d224495db51e46fcbd0ba2935c27c5884e42cf9e66a8ef00a6730",
+          "lib/harness.js": "35b4bd6e02164e39c6967863a31f08f4cf15303fa78b19bd6fef9f257a569eae",
+          "lib/privacy-test-fixture.js": "aa035aed9c26867b0a46550c7e483213c868fac5ace043b65f7636b10ca991f0",
+          "lib/observation-ref-vault-fixture.cjs": "c354623e991063fbcc00665c846469bea962a15ebcec20177b12f719066204fe"
+        },
+        "outputs": [
+          {
+            "file": "projected-pairs.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "7adb887a6a0aeecb07484842db4a976f73599767a48988d609925f7ad560fa5c"
+          },
+          {
+            "file": "compaction-egress.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "513002864ff8cab4185d5025b0765c276f9ef2c8ea051a338ab7235f58d57e3d"
+          },
+          {
+            "file": "provider-message-query.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "4843c4bd5d447368c730c856cae38588553fbef327ac4bf9bdb9c7ff26acc3b8"
+          },
+          {
+            "file": "provider-text-reducer.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "bdcaaae8560984bba7fb60b64223c8782ecd57fec95baa75763ca9afb0c25668"
+          },
+          {
+            "file": "provider-json-reducer.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "f1886ba28378205f80a807ee39cd6b248d3dd12e3eff913202e079feb9062cb3"
+          },
+          {
+            "file": "provider-tool-replay.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "91effc727d6a4733c6fcfeac5a2169fb12cd483f76b7f81a9def4d7e7687f70c"
+          },
+          {
+            "file": "observations.log",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "c8a0ccaad68ce4b569704171eb02e95055d1020ae4dc2bd98d3f1bf9f7994751"
+          },
+          {
+            "file": "messages.log",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "b40496b5e7a341a921267390c84a3edd69e9568853c11406f38b28ce2259c4ac"
+          },
+          {
+            "file": "vault.log",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "0859944dab680725f5c9132e5a548279dffd6ceefb7a4ecc1f5925075af49648"
+          },
+          {
+            "file": "synthetic-restore.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "9477e51218b26f9006037be88d34312cd13c9111940786ab72bc249eb449f2d4"
+          },
+          {
+            "file": "native-restore.json",
+            "passed": true,
+            "exitCode": 0,
+            "sha256": "f461f8be827b3c4c0d1cac3350f32189c64ab454d0714ce953f5ccd39cbc3627"
+          }
+        ],
+        "passed": true,
+        "finishedAt": "2026-12-04T04:36:00.953Z"
+      },
+      "observations": {
+        "projected-pairs.json": {
+          "status": "PASS",
+          "realPrivacyGateway": true,
+          "workDataEncryption": false,
+          "cases": [
+            {
+              "kind": "PIN",
+              "fixture": 1,
+              "valueLength": 4,
+              "sealedReference": true,
+              "freshCiphertext": true,
+              "projectedMessageQuery": true,
+              "projectedReadback": true,
+              "projectedSessionSearch": true,
+              "cancelledReadDenied": true,
+              "candidateDigestMatches": 0
+            },
+            {
+              "kind": "PIN",
+              "fixture": 2,
+              "valueLength": 4,
+              "sealedReference": true,
+              "freshCiphertext": true,
+              "projectedMessageQuery": true,
+              "projectedReadback": true,
+              "projectedSessionSearch": true,
+              "cancelledReadDenied": true,
+              "candidateDigestMatches": 0
+            },
+            {
+              "kind": "name",
+              "fixture": 1,
+              "valueLength": 2,
+              "sealedReference": true,
+              "freshCiphertext": true,
+              "projectedMessageQuery": true,
+              "projectedReadback": true,
+              "projectedSessionSearch": true,
+              "cancelledReadDenied": true,
+              "candidateDigestMatches": 0
+            },
+            {
+              "kind": "name",
+              "fixture": 2,
+              "valueLength": 2,
+              "sealedReference": true,
+              "freshCiphertext": true,
+              "projectedMessageQuery": true,
+              "projectedReadback": true,
+              "projectedSessionSearch": true,
+              "cancelledReadDenied": true,
+              "candidateDigestMatches": 0
+            }
+          ]
+        },
+        "compaction-egress.json": {
+          "status": "PASS",
+          "route": "/api/provider/compact",
+          "mode": "summary",
+          "httpStatus": 200,
+          "level": 2,
+          "calls": [
+            {
+              "summary": true,
+              "publicControl": true,
+              "alias": true,
+              "rawValue": false,
+              "legacyRef": false
+            }
+          ]
+        },
+        "provider-message-query.json": {
+          "status": "PASS",
+          "shape": "message-query",
+          "checks": [
+            {
+              "name": "fixture has an actual verifiable old snapshot",
+              "passed": true
+            },
+            {
+              "name": "actual workbench server starts",
+              "passed": true
+            },
+            {
+              "name": "real HTTP CSRF token obtained",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "model receives usable enhanced-privacy message query",
+              "passed": true
+            },
+            {
+              "name": "model receives opaque message reference",
+              "passed": true
+            },
+            {
+              "name": "model query preserves an actual protected alias",
+              "passed": true
+            },
+            {
+              "name": "one committed source is deduplicated across query branches",
+              "passed": true
+            },
+            {
+              "name": "provider request 3 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 3 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "opaque reference reads original evidence through actual tool execution",
+              "passed": true
+            },
+            {
+              "name": "actual provider turn completes after opaque reference read",
+              "passed": true
+            },
+            {
+              "name": "source stays unchanged during acceptance",
+              "passed": true
+            }
+          ],
+          "providerCalls": 3,
+          "httpStatus": 200,
+          "referenceChars": 482
+        },
+        "provider-text-reducer.json": {
+          "status": "PASS",
+          "shape": "text-reducer",
+          "checks": [
+            {
+              "name": "fixture has an actual verifiable old snapshot",
+              "passed": true
+            },
+            {
+              "name": "actual workbench server starts",
+              "passed": true
+            },
+            {
+              "name": "real HTTP CSRF token obtained",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "real provider body contains opaque migrated reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "opaque reference reads original evidence through actual tool execution",
+              "passed": true
+            },
+            {
+              "name": "actual provider turn completes after opaque reference read",
+              "passed": true
+            },
+            {
+              "name": "migration leaves original persisted reducer bytes unchanged",
+              "passed": true
+            },
+            {
+              "name": "source stays unchanged during acceptance",
+              "passed": true
+            }
+          ],
+          "providerCalls": 2,
+          "httpStatus": 200,
+          "referenceChars": 144
+        },
+        "provider-json-reducer.json": {
+          "status": "PASS",
+          "shape": "json-reducer",
+          "checks": [
+            {
+              "name": "fixture has an actual verifiable old snapshot",
+              "passed": true
+            },
+            {
+              "name": "actual workbench server starts",
+              "passed": true
+            },
+            {
+              "name": "real HTTP CSRF token obtained",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "real provider body contains opaque migrated reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "opaque reference reads original evidence through actual tool execution",
+              "passed": true
+            },
+            {
+              "name": "actual provider turn completes after opaque reference read",
+              "passed": true
+            },
+            {
+              "name": "migration leaves original persisted reducer bytes unchanged",
+              "passed": true
+            },
+            {
+              "name": "source stays unchanged during acceptance",
+              "passed": true
+            }
+          ],
+          "providerCalls": 2,
+          "httpStatus": 200,
+          "referenceChars": 144
+        },
+        "provider-tool-replay.json": {
+          "status": "PASS",
+          "shape": "tool-replay",
+          "checks": [
+            {
+              "name": "fixture has an actual verifiable old snapshot",
+              "passed": true
+            },
+            {
+              "name": "actual workbench server starts",
+              "passed": true
+            },
+            {
+              "name": "real HTTP CSRF token obtained",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 1 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "real provider body contains opaque migrated reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 contains no legacy digest reference",
+              "passed": true
+            },
+            {
+              "name": "provider request 2 hides protected PIN",
+              "passed": true
+            },
+            {
+              "name": "opaque reference reads original evidence through actual tool execution",
+              "passed": true
+            },
+            {
+              "name": "actual provider turn completes after opaque reference read",
+              "passed": true
+            },
+            {
+              "name": "migration leaves original persisted reducer bytes unchanged",
+              "passed": true
+            },
+            {
+              "name": "source stays unchanged during acceptance",
+              "passed": true
+            }
+          ],
+          "providerCalls": 2,
+          "httpStatus": 200,
+          "referenceChars": 144
+        },
+        "observations.log": [
+          "PASS real history snapshot and compaction completed",
+          "PASS real compaction emits only sealed snapshot references",
+          "PASS query locates original tool observation",
+          "PASS coverage reports correct owner persistence and partial bound",
+          "PASS rawRef re-reads exact original value",
+          "PASS new snapshot references hide legacy content hashes",
+          "PASS snapshot owner anchor change during sealing is rejected",
+          "PASS external recall policy change during reference open refuses old content",
+          "PASS deleted snapshot during reference open does not disclose stale content",
+          "PASS existing legacy rawRef remains readable without repeating its digest",
+          "PASS model projection seals old system marker without changing stored history or user prose and reuses turn cache",
+          "PASS historical recall arguments and response references are sealed without rewriting source content",
+          "PASS no lexical match does not force an answer",
+          "PASS multiple snapshots preserve old and revised evidence",
+          "PASS user role text is not treated as tool evidence",
+          "PASS child cannot use main owner",
+          "PASS query and rawRef are mutually exclusive",
+          "PASS modified snapshot cannot be laundered through its old hash",
+          "PASS deleted snapshot cannot be recalled",
+          "PASS other session cannot claim owner proof",
+          "PASS reloaded session respects authenticated persistence boundary",
+          "PASS fake encoder connects semantic candidates to snapshot evidence",
+          "PASS semantic snapshot lookup rejects absent structured identifiers without claiming answerability",
+          "PASS cancellation during encoding blocks disclosure",
+          "PASS policy change during encoding blocks disclosure",
+          "PASS rewind generation mismatch refuses historical authority even in the same turn",
+          "PASS query shares per-turn read quota"
+        ],
+        "messages.log": [
+          "PASS query locates committed original user value",
+          "PASS message coverage and selection are explicit",
+          "PASS message owner anchor change during encryption is rejected",
+          "PASS reference re-reads exact projected evidence",
+          "PASS reference survives unrelated committed head update and append",
+          "PASS inserting before cited ordinal rejects reference",
+          "PASS live registered main CLI MCP searches committed messages",
+          "PASS main CLI MCP re-reads the verified reference",
+          "PASS reference read rechecks source after the final asynchronous boundary",
+          "PASS child cannot read main-session message reference",
+          "PASS query and messageRef are mutually exclusive",
+          "PASS reference cannot read another session",
+          "PASS createdAt anchor change rejects message reference",
+          "PASS rewind generation change rejects message reference",
+          "PASS externally deleted committed target row rejects reference",
+          "PASS deleted and replaced target row rejects reference",
+          "PASS rewritten source invalidates reference",
+          "PASS bounded scan retains recent messages",
+          "PASS bounded coverage reports omitted older messages",
+          "PASS candidate budget includes reference overhead",
+          "PASS complete source is redacted before snippet or page slicing",
+          "PASS single-session index locates older message and early long-message fragment",
+          "PASS older indexed message re-reads original evidence",
+          "PASS source rewrite during semantic inference refuses result",
+          "PASS agent wake narration is not claimed as user evidence",
+          "PASS historical assistant content retains its evidence role",
+          "PASS privacy references are never split at projected range boundaries",
+          "PASS real enhanced privacy projects full message before search",
+          "PASS actual model boundary accepts source-proven search snippet",
+          "PASS same source hit is deduplicated despite randomized references",
+          "PASS message reference hides raw digest under enhanced privacy",
+          "PASS tampered encrypted message reference is rejected",
+          "PASS real enhanced privacy preserves protected reference through paging",
+          "PASS actual model boundary accepts source-proven paged content",
+          "PASS unproven forged privacy literal remains withheld",
+          "PASS copied valid alias without source proof remains withheld",
+          "PASS changed privacy projection rejects original reference",
+          "PASS newly learned sensitive value during encoder await refuses stale source view"
+        ],
+        "vault.log": [
+          "# tests 4",
+          "# pass 4",
+          "# fail 0",
+          "# cancelled 0",
+          "# skipped 0"
+        ],
+        "synthetic-restore.json": {
+          "status": "PASS",
+          "productionPath": "13ak.WorkDataColdOperations.restore -> 01ab.WorkDataFullSnapshot.restore -> fresh application process",
+          "masterPreserved": true,
+          "instancePreserved": true,
+          "vaultMasterAndInstancePreserved": true,
+          "ownerProofBytesPreserved": true,
+          "freshProcessQueryAndRead": true,
+          "preBackupMessageRefFreshProcessProtectedRead": true,
+          "restoredReferenceRejectsCrossSessionRewindSourceChange": true,
+          "observedRejections": {
+            "crossSession": "observation_recall.invalid_ref",
+            "rewind": "observation_recall.source_unavailable",
+            "sourceRewrite": "observation_recall.source_changed"
+          },
+          "originalRefReadAfterRestoringOriginalMessage": true,
+          "secondRestartQueryAndRead": true,
+          "protectorChanged": true,
+          "oldProtectorRefused": true,
+          "adapters": "synthetic protector, ownership and flush; no OS-native metadata/DPAPI qualification"
+        },
+        "native-restore.json": {
+          "status": "PASS",
+          "productionPath": "13ak.WorkDataColdOperations.restore -> 01ab.WorkDataFullSnapshot.restore -> fresh application process",
+          "masterPreserved": true,
+          "instancePreserved": true,
+          "vaultMasterAndInstancePreserved": true,
+          "ownerProofBytesPreserved": true,
+          "freshProcessQueryAndRead": true,
+          "preBackupMessageRefFreshProcessProtectedRead": true,
+          "restoredReferenceRejectsCrossSessionRewindSourceChange": true,
+          "observedRejections": {
+            "crossSession": "observation_recall.invalid_ref",
+            "rewind": "observation_recall.source_unavailable",
+            "sourceRewrite": "observation_recall.source_changed"
+          },
+          "originalRefReadAfterRestoringOriginalMessage": true,
+          "secondRestartQueryAndRead": true,
+          "protector": "Windows DPAPI CurrentUser",
+          "scope": "same Windows account, two distinct roots",
+          "adapters": "fixture ownership, flush and verifyFresh dispatch; production snapshot, restore, native key re-protection and fresh reads"
+        }
+      }
+    }
+  ],
+  "chronology": [
+    {
+      "runId": "47265681695",
+      "artifact": "privacy-windows-11-arm",
+      "artifactSha256": "5d74ba43990dc07bd597eaeb2644f755b08e0ed87886bc635953eabf29aca450",
+      "runJsonSha256": "4ab16fb561f28dc168bc1edd78c577aa3f9ac17abdf2528a1422c9dbb902d076",
+      "passed": false,
+      "total": 10,
+      "finishedAt": "2026-12-04T04:21:38.039Z",
+      "passedCount": 9,
+      "failures": [
+        {
+          "file": "projected-pairs.json",
+          "exit": 1,
+          "outputSha256": "a3949aafbdf3c6de3b8d4ab2f450061f388569e0f5b2d87f4957ecd3ccf362ae",
+          "classification": "credential_vault.unlock_timeout before projected reference checks"
+        }
+      ]
+    },
+    {
+      "runId": "47265681695",
+      "artifact": "privacy-windows-2025",
+      "artifactSha256": "110668bea4b405ab6755222ff87f23eb25e7c572e7bd2ead23aa6c2bfa601282",
+      "runJsonSha256": "0779421bc68a5b972603c6a38a3a581beef85463826c7e521262f93ecc04ab44",
+      "passed": true,
+      "total": 10,
+      "finishedAt": "2026-12-04T04:20:10.382Z",
+      "passedCount": 10,
+      "failures": []
+    },
+    {
+      "runId": "47266507426",
+      "artifact": "privacy-windows-2025",
+      "artifactSha256": "0d08022682ddb6dad85edf839ae2d934f785d5ed8705d841d653dd3242650400",
+      "runJsonSha256": "788c2077e18fb00a082f31c17b03d8c8acd589a4aa0f179e283c0db033e66c95",
+      "passed": true,
+      "total": 11,
+      "finishedAt": "2026-12-04T04:27:00.280Z",
+      "passedCount": 11,
+      "failures": []
+    },
+    {
+      "runId": "47266507426",
+      "artifact": "privacy-windows-11-arm",
+      "artifactSha256": "8e1ae15d8e68559e21de30811fc57a2dae636dd4847f4d1a89cf70cd99125284",
+      "runJsonSha256": "c0eb4a5afb293cb6043909ba7a3d4279d06966f988e5c94546db512aeec199b9",
+      "passed": false,
+      "total": 11,
+      "finishedAt": "2026-12-04T04:28:17.316Z",
+      "passedCount": 10,
+      "failures": [
+        {
+          "file": "provider-tool-replay.json",
+          "exit": 1,
+          "outputSha256": "40a082e245bc619dbc7fd9ae54c9722457e582b59f47fffbe329fe246e429025",
+          "checks": [
+            "provider request 1 hides protected PIN",
+            "actual provider turn completes after opaque reference read"
+          ],
+          "providerCalls": 1,
+          "classification": "whole request substring match; original matching field unavailable"
+        }
+      ]
+    },
+    {
+      "runId": "47267589271",
+      "artifact": "privacy-diagnostic",
+      "artifactSha256": "76da69a365da0c0373bad603e5558a4361fc5a6e0f4070c80a6427c9bc78c894",
+      "runJsonSha256": "91135439d2bae671278502bda2f2fe82f0f869380813f80e64e29add77159ef1",
+      "passed": true,
+      "total": 11,
+      "finishedAt": "2026-12-04T04:37:06.772Z",
+      "passedCount": 11,
+      "failures": []
+    },
+    {
+      "runId": "47267589271",
+      "artifact": "privacy-windows-11-arm",
+      "artifactSha256": "d5ebdd4c1970884c48f8d24dadb17e28b8b776d5a674caee12183c71e4ec5dc8",
+      "runJsonSha256": "d12801850c356312eed7133efc67463893b9d65263f5f687a91e422a74d5f235",
+      "passed": true,
+      "total": 11,
+      "finishedAt": "2026-12-04T04:36:49.953Z",
+      "passedCount": 11,
+      "failures": []
+    },
+    {
+      "runId": "47267589271",
+      "artifact": "privacy-windows-2025",
+      "artifactSha256": "ce8932177e50a133f534c0bbcd780eacc978594dbcbc0755294020d0ced4baff",
+      "runJsonSha256": "30c17fd5922f0e1353999da30f2e5bf3411f17263a8c23d648be0cd77e27d55d",
+      "passed": true,
+      "total": 11,
+      "finishedAt": "2026-12-04T04:36:00.953Z",
+      "passedCount": 11,
+      "failures": []
+    },
+    {
+      "runId": "47268511428",
+      "artifact": "privacy-diagnostic",
+      "artifactSha256": "e6456aa480ef0f51319aafbc06db42cd7102c35b72509d933d40c20227b8e9b7",
+      "runJsonSha256": "690a58492b1dabc3bd6028155a29d4dbd82bd806446ccb6a7aa8875f3f2e21ea",
+      "passed": true,
+      "total": 11,
+      "finishedAt": "2026-12-04T04:44:50.379Z",
+      "passedCount": 11,
+      "failures": []
+    },
+    {
+      "runId": "47268511428",
+      "artifact": "privacy-windows-11-arm",
+      "artifactSha256": "f3e2d3280ca2ceb37e2bb19488bf1236d529e8389b931b09651a7e92e809ab55",
+      "runJsonSha256": "c2903578d1b7acceca580080451b0a72d307a36394b105a7424b69bd80ae5317",
+      "passed": false,
+      "total": 11,
+      "finishedAt": "2026-12-04T04:44:27.870Z",
+      "passedCount": 10,
+      "failures": [
+        {
+          "file": "projected-pairs.json",
+          "exit": 1,
+          "outputSha256": "a3949aafbdf3c6de3b8d4ab2f450061f388569e0f5b2d87f4957ecd3ccf362ae",
+          "classification": "credential_vault.unlock_timeout before projected reference checks"
+        }
+      ]
+    },
+    {
+      "runId": "47268511428",
+      "artifact": "privacy-windows-2025",
+      "artifactSha256": "76ecfad859284589fc4f2fc5107ad3118d31f850e2e9897cba64080b99b6471e",
+      "runJsonSha256": "ee6b38aefb6040945aedbd2230c49a6b76f848ec56fe606e0ad6278f252b6698",
+      "passed": true,
+      "total": 11,
+      "finishedAt": "2026-12-04T04:43:16.713Z",
+      "passedCount": 11,
+      "failures": []
+    }
+  ]
+}

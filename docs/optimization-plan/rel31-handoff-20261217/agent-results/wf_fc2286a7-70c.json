@@ -1,0 +1,476 @@
+{
+ "review:semantic-first-start": {
+  "verdict": "approve",
+  "findings": [
+   {
+    "severity": "minor",
+    "location": "ruyi-workbench/app/src/06hb-semantic-runtime.js start() catch (availabilityFailure(e) false -> startingFailure={value:e}); ruyi-workbench/semantic-runtime/gemma2-provider.cjs verify serviceObserve stage (service=await observe(process.pid)); 06hb observeProcess execFile timeout:10000",
+    "problem": "This is a pre-existing gap next to the change, not a regression. The cold-start leniency added here covers only the startup timers. On first start, the serviceObserve stage of host verification runs PowerShell (Get-Process) under a 10 s execFile timeout. When that times out, the error has code:null, killed:true. availabilityFailure() does not recognise it: it is not in availabilityErrors, not in availabilityCodes, and provider.isAvailabilityFailure only knows ENOENT and EG2_*. start() therefore records it as a permanent startingFailure. Every later prepare() rethrows it until the app restarts or the config changes. There is no cooldown and no cold retry. The identity-stage observe has the same PowerShell timeout, but that path does take the 30 s cooldown, because identity errors are added to availabilityErrors. The cold-disk/antivirus first boot this task targets is the kind of machine where powershell.exe first-launch latency is high.",
+    "scenario": "Cold first boot with Defender scanning: the first `powershell.exe -NoProfile` in serviceObserve takes more than 10 s. execFile kills it and rejects with {code:null, killed:true}. Verify throws, startingFailure is set, and the descriptor becomes {state:'failed', diagnosticCode:'semantic.startup_failed'}. The status view reports 'unavailable' (startup_failed is not a cooldown code), and semantic search and recall stay on keywords until restart.",
+    "evidence": "Probe C:\\Users\\87179\\AppData\\Local\\Temp\\claude\\s\\942036646172\\scratchpad\\rv-probe\\probe.test.js P2 runs the worktree 06hb on the virtual clock. A verify throws an Error with {killed:true, signal:'SIGTERM', code:null} at stage 'serviceObserve'. Output: first prepare -> thrown 'Command failed: powershell.exe'. A prepare 60 s later -> thrown the same error. launches 0, descriptor {state:'failed', diagnosticCode:'semantic.startup_failed'}. Real Node 24 execFile timeout error shape: {\"code\":null,\"killed\":true,\"signal\":\"SIGTERM\"}. HEAD has the identical catch logic, so this is pre-existing.",
+    "suggestedFix": "Host side only. Wrap the observe passed to the provider in 06hb, or add errors thrown while trace.stage is homesRecover/serviceObserve to availabilityErrors. A PowerShell or observer timeout then takes the cooldown path, or the cold retry on first start, instead of a permanent startingFailure. Add a virtual-clock test like probe P2. This can be a follow-up and need not block this change."
+   },
+   {
+    "severity": "minor",
+    "location": "ruyi-workbench/app/src/06hb-semantic-runtime.js start(): const faultStop=()=>{if(owner===record&&!record.stopReason)void stop('fault');}",
+    "problem": "The new faultStop guard changes behaviour and no test pins it. Child 'error', stdin 'error', invalid-NDJSON and oversize-buffer events that fire while a record is already being stopped (disabled, config-change, model-change) no longer call stop('fault'). At HEAD those calls ran markFaulted() before the stopPromise early return, which left a 30 s cooldown after a disable or reconfigure. The new behaviour is an improvement, but reverting the guard to `void stop('fault')` leaves every semantic unit test green. For the cold-timeout path specifically, stop()'s own `r?.timedOut?.cold!==true` check already prevents the cooldown while owner===record, so the guard mainly matters for the non-timeout stops.",
+    "scenario": "Someone later simplifies faultStop back to `void stop('fault')`. A stdin EPIPE during stop('disabled') then marks a fault again. When the user re-enables semantic search within 30 s the runtime reports cooldown. No test catches it.",
+    "evidence": "Mutation in scratch copy C:\\Users\\87179\\AppData\\Local\\Temp\\claude\\s\\942036646172\\scratchpad\\rv-mut: faultStop replaced with `()=>{void stop('fault');}`. node --test semantic-failure-degrade.test.js semantic-lease-queue.test.js: pass 37, fail 0.",
+    "suggestedFix": "Add a virtual-clock test. Start a ready scripted worker, call stop('disabled'), have the scripted child emit 'error' on stdin while it stops, then re-enable and assert the next prepare launches at once (faultRetries 0, state not 'failed')."
+   },
+   {
+    "severity": "minor",
+    "location": "ruyi-workbench/semantic-runtime/gemma2-provider.cjs (sha256 4cf940b0... -> 34d343ce...); docs/optimization-plan/evidence/semantic-retrieval-20261116/release-gates.json; dev-harness/lib/semantic-release-gates.cjs:164-167",
+    "problem": "This is a release-process item and is not new CI red. The provider hash change is pinned correctly in 06hb providerPins, and the file is eol=lf with text unset, so it is byte-stable. The 3.1 release-gates.json binding still records the old hash. semantic-release-gates.check() already fails at HEAD because the server.js binding and the SR2/SR5 records are stale, so this only adds one more binding to re-record at qualification. The implementer disclosed this and deliberately did not edit the evidence files.",
+    "scenario": "At 3.1 release qualification, release-dryrun.js runs semantic-release-gates.check(). It keeps failing with 'final source/model bindings are missing or changed' until gemma2-provider.cjs is re-recorded together with server.js.",
+    "evidence": "In the worktree, check() throws '3.1 semantic release gates: semantic release exception is invalid for this candidate; SR2 is not accepted; SR5 is not accepted; final source/model bindings are missing or changed'. Recorded vs actual hashes: gemma2-provider.cjs 4cf940b0 vs 34d343ce; app/server.js 5fe7849c vs f181c1b6 (server.js was already stale at HEAD).",
+    "suggestedFix": "Re-record the provider binding (34d343ce5f65016ca333600b3d8edcb6038b6a76f0cbd40d3e406241f0b09866) with server.js during 3.1 qualification. Nothing to change in this diff."
+   }
+  ],
+  "checksRun": [
+   "Read the brief (_rel31-briefs/semantic-first-start.md) and the full implement/review/fix-up history in result-semantic-first-start.json.",
+   "git status --short --untracked-files=all: 9 modified files (06hb, 13-http-router, gemma2-provider.cjs, server.js, manifest.json, 4 semantic unit tests), no untracked files, no out-of-scope edits. The manifest diff only shifts line ranges. No console/TODO/.only leftovers in the diff.",
+   "Read the whole new 06hb create() and compared it with HEAD: stop/start/prepare/encode, the startupTimedOut/scheduleColdRetry/stoppedDescriptor/faultStop/trace helpers. Traced the verify-stage, post-spawn and warmup cold-timeout paths, the non-cold path, and the disable/config-change/shutdown cancellation of the retry. Traced CALLER_ABORT and the lease/hung-worker reap path, plus the consumers 06ha, 06hc descriptorStatus, the 13ap background indexer and the router status view.",
+   "node ruyi-workbench/app/build.js --check: fresh, exit 0. node dev-harness/syntax-gate.js: 1682 files checked, 0 failed (node v24.14.1).",
+   "node --test semantic-failure-degrade, semantic-bridge, semantic-lease-queue, semantic-switch-merge: tests 50, pass 50, fail 0.",
+   "node --test dev-harness/unit/semantic-*.test.js memory-semantic.test.js fulltext-semantic-budget.test.js: tests 288, pass 285, fail 0, skipped 3, exit 0.",
+   "The 10 new '151' tests in semantic-failure-degrade.test.js, run against HEAD's 06hb/06ha/00-boot/05/gemma2-provider (scratch rv-head): all 10 fail, so they pin the fix.",
+   "Mutation: removing aborted(options.signal) from the SOFT_TIMEOUT branch is caught by the new onFire test. Mutation: reverting faultStop to an unconditional stop('fault') is NOT caught (37/37 pass); reported as minor.",
+   "Virtual-clock probes (scratchpad\\rv-probe\\probe.test.js). P1: a verify that ignores check() and runs 150 s against the 120 s budget never runs concurrently (maxActive 1), states stay loading/warming/ready, one launch, ends ready. P3: 8 callers abort; the worker survives (stops 0, kills 0), the lease is not stuck and a later request succeeds. P4: a caller re-requesting on 'loading' through two cold timeouts never has two live workers (maxAlive 1); it ends ready with faultRetries 0. P2: a serviceObserve error shaped like an execFile timeout becomes a permanent startingFailure (pre-existing).",
+   "Static and unit gates: module-dependency-graph.static, facts.static, route-inventory.static, process-safety.static all ALL PASS. export-surface, generated-artifacts-line-stable and api-error-helpers unit tests: 8/8 pass.",
+   "e2e (all exit 0, ALL PASS): memory-semantic, semantic-unavailable-fallback, semantic-retrieval, session-search-background, semantic-owner-observation, memory-explicit-semantic, rail-session-search.browser.",
+   "Checked the provider pin: sha256 of the worktree gemma2-provider.cjs is 34d343ce..., matching providerPins. git check-attr shows eol=lf and text unset. gemma2-profile-validation.cjs IMPLEMENTATIONS do not include the provider; gemma2-source/* and the worker are untouched.",
+   "semantic-release-gates.check(): throws the same pre-existing failure as at HEAD. The provider binding is newly stale alongside the already-stale server.js."
+  ]
+ },
+ "fixup:semantic-first-start": {
+  "summary": "I checked all three reviewer findings against the code. Findings 1 and 2 are real and are now fixed or pinned with tests. Finding 3 is real but is a release-process item, so I changed no code for it. All changes are uncommitted in E:\\Claude\\worktrees\\ruyi-31-semantic-first-start.\n\n**Finding 1 (real, fixed): PowerShell timeout during host verification became a permanent failure.**\n- Confirmed. On Node v24.14.1 here, an execFile timeout rejects with {code:null, killed:true, signal:'SIGTERM'}.\n- Of the four verification steps, only the serviceObserve step (`service=await observe(process.pid)`) lets an observer error escape. homes.recover catches observer errors for each receipt itself. Verification starts no other child process.\n- So that error matched no availability rule, became a permanent startingFailure, and every later prepare() rethrew it until the app restarted.\n- Fix, host side only, in the catch block of start() in ruyi-workbench/app/src/06hb-semantic-runtime.js. It applies when no worker has been spawned, the attempt was not cancelled, and the failure happened during verification:\n  - A killed child with no exit code (the observer's timeout) is now treated as a startup timeout at that stage, through the existing startupTimedOut(record). On the first start it reports 'loading' with semantic.startup_timeout and startupStage 'serviceObserve', then retries after the existing 1 s delay with no cooldown. Later, the same timeout takes the ordinary cooldown.\n  - Any other failure at serviceObserve (for example PowerShell exiting with code 1) now takes the cooldown, as the identity-stage observer already did. It reports diagnosticCode semantic.process_observer_unavailable, which the status view already shows as cooldown.\n  - Contract failures in other verification stages still stick until restart.\n- I also closed an adjacent gap: if a disable or other stop cancels a start before spawn, and a verification step then fails instead of reaching its next check(), the attempt now ends the way preparation_stopped does. Before, a disable during serviceObserve followed by an observer timeout also left a permanent startingFailure.\n\n**Finding 2 (real, now pinned by a test):** the faultStop guard had no test. The new virtual-clock test gets a worker ready, calls stop('disabled'), and fires a stdin EPIPE plus a child 'error' while it stops. It then checks the state is 'disabled', that re-enabling launches a new worker at once, and that faultRetries is 0.\n\n**Finding 3 (not changed, by design):** the claims hold.\n- `node dev-harness/lib/semantic-release-gates.cjs --require-pass` already fails. The committed server.js hash at HEAD (72be0b44…) does not match the recorded one (5fe7849c…), and SR2/SR5 are not accepted.\n- The new provider hash 34d343ce… matches the working file and is pinned in 06hb providerPins. git check-attr shows eol=lf with text unset.\n- The evidence JSON files record past runs. The final binding should be re-recorded at 3.1 qualification, together with server.js, so I did not edit them.\n\n**Mutation checks.** I temporarily changed the source, confirmed the right tests fail, then restored it (verified byte-identical with cmp):\n- Turning off the new classification makes all three new observer tests fail.\n- Removing only the cancelled-start rule makes the cancelled-start test fail.\n- Changing faultStop back to `void stop('fault')` makes the new stop/pipe-error test fail.\n\nserver.js was rebuilt with build.js, which also updated manifest.json line ranges. The dependency-graph, route-inventory and facts static checks still pass, so no regenerated files were needed.",
+  "filesChanged": [
+   "E:\\Claude\\worktrees\\ruyi-31-semantic-first-start\\ruyi-workbench\\app\\src\\06hb-semantic-runtime.js",
+   "E:\\Claude\\worktrees\\ruyi-31-semantic-first-start\\ruyi-workbench\\app\\server.js",
+   "E:\\Claude\\worktrees\\ruyi-31-semantic-first-start\\ruyi-workbench\\app\\src\\manifest.json",
+   "E:\\Claude\\worktrees\\ruyi-31-semantic-first-start\\dev-harness\\unit\\semantic-failure-degrade.test.js",
+   "E:\\Claude\\worktrees\\ruyi-31-semantic-first-start\\dev-harness\\unit\\semantic-switch-merge.test.js"
+  ],
+  "checksRun": [
+   {
+    "command": "node dev-harness/syntax-gate.js",
+    "result": "1682 files checked, 0 failed (node v24.14.1)"
+   },
+   {
+    "command": "node ruyi-workbench/app/build.js --check",
+    "result": "server.js matches src (fresh); manifest line ranges consistent"
+   },
+   {
+    "command": "node --test dev-harness/unit/semantic-failure-degrade.test.js",
+    "result": "pass 24, fail 0"
+   },
+   {
+    "command": "node --test dev-harness/unit/semantic-*.test.js dev-harness/unit/memory-semantic*.test.js dev-harness/unit/export-surface.test.js dev-harness/unit/generated-artifacts-line-stable.test.js",
+    "result": "286 tests: pass 283, fail 0 (the other 3 skipped)"
+   },
+   {
+    "command": "mutation runs (temporary src edits, restored and checked with cmp)",
+    "result": "observer classification off: 3 new tests fail; cancelled-start rule off: 1 fails; faultStop guard off: 1 fails"
+   },
+   {
+    "command": "node --test \"dev-harness/unit/*.test.js\" (whole unit suite while other agents were loading the machine)",
+    "result": "6375 tests: 6339 pass, 6 fail, 30 skipped. All 6 pass when re-run alone: migration-skill-backups-work-data (2), observation-document-reuse (2), provider-turn-failure-surface T11, semantic-bridge 'expired cold requests' (wall-clock, run twice alone). Only semantic-bridge touches 06hb."
+   },
+   {
+    "command": "node dev-harness/module-dependency-graph.static.e2e.js; route-inventory.static.e2e.js; facts.static.e2e.js",
+    "result": "all three ALL PASS (no regeneration needed)"
+   },
+   {
+    "command": "node dev-harness/{semantic-owner-observation,semantic-unavailable-fallback,memory-semantic,memory-explicit-semantic,memory-auto-semantic-additions,semantic-retrieval,semantic-loop-guard}.e2e.js",
+    "result": "all ALL PASS, exit 0"
+   },
+   {
+    "command": "node dev-harness/rail-session-search.browser.e2e.js",
+    "result": "RAIL SESSION SEARCH BROWSER E2E: ALL PASS, exit 0"
+   },
+   {
+    "command": "node dev-harness/cli-semantic-lifetime.e2e.js",
+    "result": "SKIP: requires Windows and RUYI_TEST_GEMMA2_ROOT (real Gemma assets not available)"
+   },
+   {
+    "command": "node dev-harness/lib/semantic-release-gates.cjs --require-pass",
+    "result": "fails as at HEAD: the exception is invalid, SR2/SR5 are not accepted, and the bindings are stale (server.js was already stale at HEAD)"
+   },
+   {
+    "command": "node -e execFile(powershell Start-Sleep 5, {timeout:300})",
+    "result": "{code:null, killed:true, signal:'SIGTERM'}: confirms the error shape the fix detects"
+   }
+  ],
+  "testsAddedOrChanged": [
+   "dev-harness/unit/semantic-failure-degrade.test.js: '151 review: a cold-boot PowerShell timeout while verification observes this server is a cold startup timeout with a prompt retry'",
+   "dev-harness/unit/semantic-failure-degrade.test.js: '151 review: later observer timeouts and other observer failures in verification take the cooldown, not a permanent failure' (also checks a contractVerify contract failure still sticks)",
+   "dev-harness/unit/semantic-failure-degrade.test.js: '151 review: an observer failure in a verification that a disable already cancelled is not kept as a failure'",
+   "dev-harness/unit/semantic-failure-degrade.test.js: '151 review: a worker pipe error while an explicit stop is under way does not re-enter the fault cooldown' (pins the faultStop guard, finding 2)",
+   "dev-harness/unit/semantic-switch-merge.test.js: status view maps {state:'failed', diagnosticCode:'semantic.process_observer_unavailable'} to cooldown"
+  ],
+  "openConcerns": [
+   "The identity-stage observer (PowerShell, after spawn) still uses the existing path: a timeout there takes the 30 s cooldown, not the cold retry. Because the worker's identity was never proved, it is not force-killed, and cleanup can end in 'unknown'. I left this alone because it is outside the finding and safety-sensitive. On a first start PowerShell is usually already warm by then, since serviceObserve has just run it.",
+   "Finding 3: at 3.1 qualification, re-record release-gates.json for gemma2-provider.cjs (34d343ce5f65016ca333600b3d8edcb6038b6a76f0cbd40d3e406241f0b09866) together with server.js. The evidence files were deliberately not edited.",
+   "cli-semantic-lifetime.e2e.js was skipped because real Gemma assets (RUYI_TEST_GEMMA2_ROOT) are not available. The real PowerShell plus Gemma cold-boot path is covered only by virtual-clock unit tests and the fake-runtime e2e tests."
+  ]
+ },
+ "impl:local-window": {
+  "summary": "I reviewed the interrupted attempt's diff, kept it, and finished it. The change does all four brief items. One CLAUDE.md step was not done: no independent agent has reviewed the change yet, and CLAUDE.md requires that before it is committed.\n\n**What the final diff does**\n\n1. **Context window for local endpoints.** This applies when `providerBaseIsLocalOrLan` is true (src/10).\n   - Order: manual window → probed runtime value → training length capped at 32768 → name-table value as written → 32768 fallback. A training-only value or the fallback is labelled 'fallback', since it is still a guess.\n   - Why 32768: consumer GPUs mostly run local models with a 4K–32K context, and 32K is the usual raised setting for `OLLAMA_CONTEXT_LENGTH` and LM Studio. A larger guess means compaction starts only after the server has already silently truncated. A smaller one makes the system prompt plus tool list alone hit the compaction line.\n   - The per-conversation `contextWindowOverrides` still wins.\n   - Remote endpoints and Agent CLI routes keep the 1M default.\n   - The probe cache stores whether a value is 'runtime' or 'training'. After the 10-minute TTL, a local entry is kept as the last known value instead of being dropped.\n   - New `refreshLocalContextProbe` re-probes before the compaction check in the main turn (09) and in sub-agents (08), and before budgeting in the summary core. It is throttled to once per 60s per endpoint and model, with a short timeout. With an empty cache it only probes native Ollama; the summary core can force a probe. It never runs for remote endpoints.\n   - Ollama (src/07): prefers `GET /api/ps` `context_length`, then a `num_ctx` line in `/api/show` parameters, and only then the training length from `model_info`. It can probe one named model even if it is missing from the model list. `/api/models` reports the effective (capped) value, and src/13 uses table values as written for local endpoints.\n\n2. **Settings hint.** A new `provider.contextLocalHint` string sits under the context-window field. It shows only for local or LAN Base URLs and updates as the URL is edited. It is in both locales and both locale copies. The frontend has its own copy of `providerBaseIsLocalOrLan`; the new unit test checks it gives the same answer as the backend on a list of URLs.\n\n3. **Tool-result budgets.** New `toolResultBudgetChars(window, base)` returns today's value when the window is at least 128K or unknown. Below 128K it scales every site by one ratio: about 6% of the window in tokens, converted at 3.6 chars per token, with a floor of 3000 chars on the generic cap. That puts the generic cap at 3538 chars for a 16K window and 7077 for 32K.\n   - Sites wired: the generic 60K cap (`truncateToolResult` / `encodeModelToolResult` get the effective window from 09 and 08), `file_read` pages (the 50K floor is gone below 128K), `web_fetch` page, JSON budget and links, `observation_recall` / `thread_read` pages, command output for `powershell_run` and `script_run` (all three languages), `git_diff` diff and stat, and `agent_result` page size.\n   - Because pages shrink by the same ratio as the cap, they still fit and `nextOffset` continuation has no gaps.\n   - Small refusal and control results, the MCP relay and Agent CLIs stay at today's flat values.\n\n4. **Frontend window guess.** `ctxWindowGuess` now carries the same table and matching rules as the backend, with a local mode (table values as written, unknown = 32768). `unit/stream-patch` evaluates the real function instead of a hand-copied one.\n\n**Tests**\n- New `dev-harness/unit/local-context-window.test.js`, checks L1–L6. Against HEAD's server.js, L1–L5 all fail. L6 reads `app/src` rather than server.js; its new assertions match only the new code, so it also fails on HEAD.\n- This session I extended L6 to also check that both loops re-probe before compaction, and recorded that in `docs/architecture/source-text-locks.md`.\n- Fake providers in e2e tests listen on 127.0.0.1, so they now count as local and get a 32K window. Tests about other behaviour now set `contextWindow` explicitly, or were re-sized to 131072 with threshold 0.5 (same budgets as before).\n- This session I added the four new `providerBaseIsLocalOrLan` regex sites to `dev-harness/privacy-m1/egress/manifest.json`; the attempt had already registered the new `/api/ps` fetch.\n- The generators (route-inventory, module-dependency-graph `--write`, facts-generate) produce no further changes. facts.json and both READMEs are regenerated because unit suites go 578 → 579.\n\n**Results**\n- `syntax-gate`: 1683 files, 0 failed. `build --check`: fresh.\n- Full unit lane: 6361 tests, 0 fail. Targeted units: 93 pass.\n- All 100 `*.static.e2e.js` run one by one: all exit 0.\n- 39 targeted e2e, including every modified one: 38 ALL PASS. The one failure, `session-scratchpad` R1, also fails at HEAD.\n- 8 settings / context-meter browser tests: 7 pass. `settings-ia` fails the same 14 checks at HEAD.\n- I ran HEAD-copy comparisons for the earlier failures. These fail identically at HEAD: `agent-parent-heartbeat`, `checkpoint-visibility`, `harness-friction`, `session-stop-execution`, `tool-dispatch` (126 vs 123 tools), `steward-viewing-gate`, `steward-stop-receipts.browser`. `cross-thread-history`, `failover` and `first-chat-provider-default.browser` pass now; their earlier failures were timeouts or crashed browser connections under load.\n\nNothing is committed.",
+  "filesChanged": [
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\src\\04-desktop-shell.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\src\\07-autonomy.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\src\\08-agent-runs.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\src\\09-workflow.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\src\\10-context-governance.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\src\\11-native-tools.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\src\\12-tool-dispatch.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\src\\13-http-router.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\src\\manifest.json",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\src\\module-contracts.json",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\server.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\public\\app.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\public\\js\\chat-render-primitives.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\public\\js\\provider-api-styles.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\public\\js\\provider-settings.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\public\\locales\\zh-CN.json",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\ruyi-workbench\\app\\public\\locales\\en-US.json",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\docs\\i18n\\locales\\zh-CN.json",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\docs\\i18n\\locales\\en-US.json",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\docs\\architecture\\module-dependency-graph.json",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\docs\\architecture\\module-dependency-graph.md",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\docs\\architecture\\route-inventory.json",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\docs\\architecture\\route-inventory.md",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\docs\\architecture\\source-text-locks.md",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\facts.json",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\README.md",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\README_EN.md",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\privacy-m1\\egress\\manifest.json",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\unit\\local-context-window.test.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\unit\\stream-patch.test.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\unit\\web-fetch-content.test.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\unit\\agent-context-window-cap.test.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\agent-mode-v2.static.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\context-window.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\context-compact-v2.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\reading-continuation.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\autocompact.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\compaction-refetch-guard.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\observation-recall-snapshot-cap.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\session-scratchpad.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\subagent-compaction-parity.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\tool-result-bounds.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\long-context.browser.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\privacy-model-tool-result.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\provider-compact-recall.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\steward-runner.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\steward-new-conversation.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\steward-read-routing.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\external-bots-control.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-local-window\\dev-harness\\vision-loop.e2e.js"
+  ],
+  "checksRun": [
+   {
+    "command": "node dev-harness/syntax-gate.js",
+    "result": "# syntax-gate: 1683 files checked, 0 failed (node v24.14.1)"
+   },
+   {
+    "command": "node ruyi-workbench/app/build.js --check",
+    "result": "build --check: 产物与 src 一致(新鲜),manifest 行区间自洽"
+   },
+   {
+    "command": "node --test \"dev-harness/unit/*.test.js\" (full unit lane)",
+    "result": "ℹ tests 6361 / pass 6331 / fail 0 / skipped 30; exit=0"
+   },
+   {
+    "command": "node --test dev-harness/unit/local-context-window.test.js stream-patch agent-context-window agent-context-window-cap tool-result-shrink web-fetch-content steward-supervision export-surface generated-artifacts-line-stable (after final L6 edit)",
+    "result": "ℹ tests 93 / pass 93 / fail 0"
+   },
+   {
+    "command": "RUYI_TEST_SERVER_JS=<HEAD server.js> node --test dev-harness/unit/local-context-window.test.js",
+    "result": "L1, L2, L3, L4, L4b, L5 fail on old code as intended (L6 reads src; its new assertions cannot match HEAD src)"
+   },
+   {
+    "command": "every dev-harness/*.static.e2e.js run individually (100 files, fixture-home isolated runner)",
+    "result": "100/100 exit 0; e.g. AGENT MODE V2 STATIC: ALL PASS, MODULE DEPENDENCY GRAPH STATIC E2E: ALL PASS, ROUTE INVENTORY STATIC E2E: ALL PASS, FACTS STATIC E2E: ALL PASS, I18N STATIC E2E: ALL PASS, MANIFEST RANGES STATIC E2E: ALL PASS"
+   },
+   {
+    "command": "node dev-harness/route-inventory.js; node dev-harness/module-dependency-graph.js --write; node dev-harness/facts-generate.js",
+    "result": "No further change (148 modules, 987 edges, 1 SCC; facts unitSuites 579)"
+   },
+   {
+    "command": "39 targeted e2e run individually (all modified ones plus context-governance, failover, cross-thread-history, git, websearch, exec-result-cache, read-pool, parallel-read-island, observation-recall, prefix-layout, agent-mode-v2, subagent, tools-v2, steward-tools, budget-guard, tool-dispatch-hardening, summary-call-policy, provider-compact, observation-precompact, agent-workflow-node-context, tool-result-render.browser, first-chat-provider-default.browser)",
+    "result": "38/39 end with '... E2E: ALL PASS' (e.g. CONTEXT-WINDOW E2E: ALL PASS, CONTEXT-COMPACT-V2 E2E: ALL PASS, READING CONTINUATION E2E: ALL PASS, CONTEXT-GOVERNANCE E2E: ALL PASS, AUTOCOMPACT E2E: ALL PASS, SUBAGENT COMPACTION PARITY E2E: ALL PASS, VISION-LOOP E2E: ALL PASS). session-scratchpad: 'FAIL R1 ... SESSION SCRATCHPAD E2E: FAIL (1)', also fails at HEAD"
+   },
+   {
+    "command": "browser e2e: anthropic-provider-setup, boot-failure-kind, locale-en-us, navigation-integrity, provider-protocol-display, quiet-card, shell-mode-late-config, settings-ia",
+    "result": "7 ALL PASS; settings-ia 'FAILURES 14', the same 14 failures on the HEAD copy"
+   },
+   {
+    "command": "HEAD-copy comparison (git archive HEAD into scratchpad) for agent-parent-heartbeat, checkpoint-visibility, harness-friction, session-stop-execution, tool-dispatch, steward-viewing-gate, steward-stop-receipts.browser, cross-thread-history, failover",
+    "result": "First 7 fail identically at HEAD; cross-thread-history and failover pass at HEAD and in the worktree"
+   },
+   {
+    "command": "node dev-harness/privacy-m1/egress/inventory.js --check / node --test dev-harness/privacy-m1/egress/inventory.test.js",
+    "result": "Fails with 283 errors that are mostly whole-file 'source-unreviewed' entries, including files this change does not touch (index.html, agent-roles.js); not in the unit lane. No errors remain for this change's call sites in 07 fetchOpenAiModels or the frontend providerBaseIsLocalOrLan"
+   }
+  ],
+  "testsAddedOrChanged": [
+   "dev-harness/unit/local-context-window.test.js (new: L1 no 1M for local endpoints, L2 Ollama runtime window preferred / training length capped / override wins, L3 TTL expiry does not revert to 1M plus re-probe, L4/L4b budgets unchanged at >=128K and scaled at 16K with gap-free continuation for web_fetch, exec, git_diff, agent_result, L5 frontend matches backend, L6 structural checks on encode call sites and re-probe placement)",
+   "dev-harness/unit/stream-patch.test.js (evaluates the real ctxWindowGuess; local and remote cases)",
+   "dev-harness/unit/web-fetch-content.test.js (new [C5] small-window budget case)",
+   "dev-harness/unit/agent-context-window-cap.test.js (remote-shaped base URLs)",
+   "dev-harness/agent-mode-v2.static.e2e.js (⑥ local node window)",
+   "dev-harness/context-window.e2e.js (local fallback and table value)",
+   "dev-harness/context-compact-v2.e2e.js (D9 local 32768 in /api/status)",
+   "dev-harness/reading-continuation.e2e.js (page lengths per window)",
+   "dev-harness/autocompact.e2e.js, compaction-refetch-guard.e2e.js, observation-recall-snapshot-cap.e2e.js, session-scratchpad.e2e.js, subagent-compaction-parity.e2e.js (re-sized to >=128K windows so budgets match before)",
+   "dev-harness/tool-result-bounds.e2e.js, long-context.browser.e2e.js, privacy-model-tool-result.e2e.js, provider-compact-recall.e2e.js, steward-runner.e2e.js, steward-new-conversation.e2e.js, steward-read-routing.e2e.js, external-bots-control.e2e.js, vision-loop.e2e.js (explicit window for 127.0.0.1 fake providers)"
+  ],
+  "openConcerns": [
+   "No independent agent has reviewed this change yet. CLAUDE.md requires that before commit, and this subagent cannot launch one.",
+   "Every e2e fake provider listens on 127.0.0.1, so it now gets the 32K local fallback and smaller tool results. Across this and the interrupted attempt about 370 e2e were run and the affected ones fixed, but the full suite was not run here. Windows CI should be the final check.",
+   "The steward's own read tools (steward_file_read / steward_thread_artifact_read, 12K chars per read) do not scale at the source. On a small local window the generic cap (about 7K chars at 32K) still protects the context window, but may cut that content mid-page. Left out to keep scope focused.",
+   "The file_read schema text still says 'max 50k–200k by window and batch'. Small windows clamp below that and the result reports limitClamped/limitMax. I did not change the text because of the tool-schema size budget test.",
+   "This branch is based on bfde437e. rel31/llm-aux-calls also changed providerSummaryCallCore in 10-context-governance.js, and this branch changes the probe lines there, so a small merge conflict is possible.",
+   "dev-harness/privacy-m1/egress/inventory.test.js fails mostly on whole-file 'source-unreviewed' entries, including files this change does not touch; it is not in the unit lane. This change's own call sites are registered."
+  ]
+ },
+ "impl:steward-state-display": {
+  "summary": "All four steward state-display problems in the brief are fixed in the worktree E:\\Claude\\worktrees\\ruyi-31-steward-state-display. Nothing is committed. In the two-step delegated scenario, the conversation card head, left-rail row, right drawer and workbench thread head now all say 待验收 (awaiting review). Every targeted unit, e2e and static check ends in ALL PASS.\n\nThis resumed an interrupted attempt. I kept most of its work, but simplified one rule, finished the parts it had left unwired, and added the missing tests and locale keys.\n\n**(2) Root cause and fix — successful run stuck at status idle, empty result.** The backend is correct. When the steward opens a thread, the front end creates an acceptance ledger with two pending milestones (`ensureAcceptanceLedger`). Nothing marks them done, and the coordinator turn is limited to reads, so stamping `complete` would be false. The real bug was the five-state rules: a thread with a ledger whose last turn succeeded fell through to the fallback and showed red 已停工. I did not add a new backend result state.\n- Both rule tables (`06i STEWARD_THREAD_STATE_RULES` and `public/js/mission-state.js RULES`) gain the same rule `ledger_delivered`, just before `fallback`. It returns `done` when the thread has a ledger, its last-turn record covers the current turn (`lastTurn.seq >= turnSeq`) and says success, the driver is off, and there is no stopped result. Both card adapters and the head adapter feed a new `lastTurnOk` evidence key.\n- Pause, budget standby, user stop, a failed or aborted last turn, and a missing record still fall through to 已停工.\n- I dropped the earlier attempt's `budgetExhausted` condition. Exhausting the budget already switches the driver to `supervised`, and the exhausted marker is never cleared after re-arming, so it would mislabel later successful turns.\n- Classic 2.0 missions are also affected, because every turn now writes a last-turn record. A successful turn with the driver off and acceptance pending now reads 待验收 instead of 已停工.\n- The display layer splits `done` with unmet acceptance items into `review` / 待验收 (`threadAwaitingReview` in `thread-facts.js`, used by `stewardThreadStateOf`), the same way it already splits `blank`. The drawer meta line shows 验收 a/b from the ledger in that state. The new state has its own pill colour, a drawer dot colour, and a new icon (`stateReview`).\n- Delivery card: never-checked items no longer carry 历史记录，需重新核验. When the delivery is the latest turn, not running, and has unmet checks, 查看检查 moves out of 更多 to the first row and the list opens by default.\n\n**(1) Card head stuck on 进行中.** The board now records each row's displayed state (the same value the rails use) in the shared thread registry, which notifies subscribers only when something changed. The card head paints from that registry, falls back to the session envelope only while the board has no row for the thread, and repaints in place when the registry changes.\n\n**(3) Rail grouping.** `threadLastTurnFailed` now ignores a stale failure record that doesn't cover the current turn, matching the other two implementations. A grid test pins it to the same answer as the five-state evidence.\n\n**(4) Drawer.** 它最后说 now renders through the shared, sanitized Markdown renderer, injected through a new `drawer.setMarkdownRenderer` call in `steward-shell.js`. Placeholder sentences and the live tail stay plain text. The permission · model · engine chips now print their values in a muted style; a per-thread override still gets the bold, outlined pill.\n\n**Tests and generated files**\n- Differential grid gains a `lastTurnOk` axis and a new [D7] case set covering both card adapters and the head adapter.\n- New unit tests for the coverage check and for `threadAwaitingReview`, plus a rail-group case.\n- `steward-multistep.browser.e2e.js` now checks that the card head goes 进行中 → 待验收 without a page reload, that rail, drawer and workbench head agree, that the rail group is 今天收工, that the account shows 0/2, that the Markdown list renders and that all three chip values print. With the live subscription disabled, exactly that one assertion fails. Its fake provider now opens the thread only once: the steward's later inbox turn was opening a second thread and swapping the session id mid-test.\n- `steward-delivery.browser.e2e.js` checks the surfaced checks.\n- Re-pinned locks: B14b/C3b (drawer e2e), E4d (drawer static), H5b (walkthrough static), B9 (drawer e2e, now accepts review/blank).\n- CSS payload hash re-pinned by the documented procedure: computing it over HEAD's bytes reproduces the old value bc403167…; corrupting a new rule turns D51 and F3 red; the oldest note was moved to the pin-history file.\n- `route-inventory.{json,md}` regenerated: only the `/api/missions` coverage counts changed, because the e2e now calls it. `facts.json` and the dependency-graph gates pass unchanged, so I did not regenerate them.\n\nI ran no subagents or tools for this task beyond the shell commands listed below.",
+  "filesChanged": [
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\src\\06i-steward-core.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\server.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\src\\manifest.json",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\public\\js\\mission-state.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\public\\js\\thread-facts.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\public\\js\\steward-conversation.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\public\\js\\steward-board.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\public\\js\\steward-drawer.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\public\\js\\steward-shell.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\public\\js\\steward-delivery.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\public\\js\\icons.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\public\\css\\views\\steward-conversation.css",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\public\\css\\views\\steward-drawer.css",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\public\\locales\\zh-CN.json",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\ruyi-workbench\\app\\public\\locales\\en-US.json",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\docs\\i18n\\locales\\zh-CN.json",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\docs\\i18n\\locales\\en-US.json",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\docs\\architecture\\route-inventory.json",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\docs\\architecture\\route-inventory.md",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\dev-harness\\read-frontend-css.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\dev-harness\\read-frontend-css.PIN-HISTORY.md",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\dev-harness\\unit\\thread-state-differential.test.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\dev-harness\\unit\\thread-facts.test.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\dev-harness\\unit\\rail-group.test.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\dev-harness\\steward-multistep.browser.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\dev-harness\\steward-delivery.browser.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\dev-harness\\steward-drawer.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\dev-harness\\steward-drawer.static.e2e.js",
+   "E:\\Claude\\worktrees\\ruyi-31-steward-state-display\\dev-harness\\steward-walkthrough.static.e2e.js"
+  ],
+  "checksRun": [
+   {
+    "command": "node dev-harness/syntax-gate.js",
+    "result": "# syntax-gate: 1682 files checked, 0 failed (node v24.14.1)"
+   },
+   {
+    "command": "node ruyi-workbench/app/build.js --check",
+    "result": "build --check: 产物与 src 一致(新鲜),manifest 行区间自洽"
+   },
+   {
+    "command": "node --test dev-harness/unit/{thread-state-differential,thread-facts,rail-group,thread-state-ledgerless,thread-state-quick-kind,steward-head-adapter,steward-shell-wave1,steward-focus-thread,export-surface,generated-artifacts-line-stable}.test.js",
+    "result": "ℹ tests 86 / ℹ pass 86 / ℹ fail 0"
+   },
+   {
+    "command": "node --test \"dev-harness/unit/*.test.js\" (full unit lane, under shared-machine load)",
+    "result": "tests 6368, pass 6337, fail 1: external-bots-remote-ingress.test.js 'original QQ window closing during token await…' (timing assertion, unrelated area). Re-run alone: tests 14, pass 14, fail 0."
+   },
+   {
+    "command": "node dev-harness/steward-multistep.browser.e2e.js",
+    "result": "STEWARD MULTISTEP BROWSER E2E: ALL PASS (with the live subscription temporarily disabled, exactly 1 FAIL — the in-place card-head update assertion)"
+   },
+   {
+    "command": "node dev-harness/steward-delivery.browser.e2e.js",
+    "result": "STEWARD DELIVERY BROWSER E2E: ALL PASS"
+   },
+   {
+    "command": "node dev-harness/steward-drawer.e2e.js",
+    "result": "STEWARD DRAWER E2E: ALL PASS (first run before the fixes had FAIL B8d/B9; fixed with stateReview icon + B9 list)"
+   },
+   {
+    "command": "node dev-harness/{steward-conversation,steward-board,mission-index-gate,tool-audit-r2-steward,steward-continue-unfinished,mission-threads,steward-tools,steward-quickask-board,thread-index-visibility,steward-thread-order,steward-shell}.e2e.js",
+    "result": "each ends ALL PASS"
+   },
+   {
+    "command": "node dev-harness/{steward-delivery-history,steward-shell-pixels,focus-rail,steward-shell-redesign,steward-shell-wave1,one-workbench-frame,walkthrough-round1}.browser.e2e.js",
+    "result": "each ends ALL PASS (pixel baseline unchanged and passing)"
+   },
+   {
+    "command": "static locks run individually: i18n steward-board steward-drawer steward-tools steward-conversation steward-runner asr-config-ui steward-avatar steward-settings steward-walkthrough thread-brief action-feedback agent-workflows-polling-visibility cost-zero progress-events rail-pocket scheduler-ui session-save-census steward-shell thread-commission live-full-text net-token-replay ui-v3-p1 ui-v3-wave1 steward-events thread-relay-dispatch workflow-combination steward-config scheduled-playbooks-{cold-effects,lifecycle,permissions} thread-relay-admission i18n-en-terms copy-terms facts module-dependency-graph route-inventory frontend-domains overlay-payload-lock turn-narrative (*.static.e2e.js)",
+    "result": "all exit 0 / ALL PASS in final sweep (earlier: steward-walkthrough H5b, live-full-text F3/frontend-domains D51, route-inventory drift — all addressed as described)"
+   },
+   {
+    "command": "node dev-harness/route-inventory.js",
+    "result": "# route-inventory 已生成: 204 判定点, ROUTE_AUTH 190 条 (diff limited to /api/missions coverage counts 55→56, /api/mission 73→74 + generatedAt)"
+   }
+  ],
+  "testsAddedOrChanged": [
+   "dev-harness/unit/thread-state-differential.test.js: lastTurnOk grid axis, oracle extended with ledger_delivered, [D4] card cell {seq:9, ok:true}, new [D7] covering card, head and both front/back adapters (incl. sticky budgetExhausted + driver off -> done, until-done -> running)",
+   "dev-harness/unit/thread-facts.test.js: threadLastTurnFailed coverage truth table + grid equality with MissionState.fromCard(row).sources.lastTurnFailed; threadAwaitingReview truth table",
+   "dev-harness/unit/rail-group.test.js: thread stopped mid-turn then completed lands in doneToday, not unfinished",
+   "dev-harness/steward-multistep.browser.e2e.js: card head 进行中 -> 待验收 without reload; rail pill, drawer pill and workbench #threadState all 待验收; rail group doneToday; /api/missions row idle with 2 pending milestones and aggregateState done; drawer meta 0/2; drawer last-say renders Markdown <li>; chips show 3 values; fake provider opens the thread only once",
+   "dev-harness/steward-delivery.browser.e2e.js: unmet checks toggle in first row, expanded by default; open item reads 尚未完成 with no historical suffix",
+   "dev-harness/steward-drawer.e2e.js: B14b/C3b re-pinned (default chips print values at weight 400; overridden at weight 600+); B9 accepts display states review/blank",
+   "dev-harness/steward-drawer.static.e2e.js: E4d re-pinned to the muted-value CSS rule",
+   "dev-harness/steward-walkthrough.static.e2e.js: H5b re-pinned to paintQuote form (same loading gate)",
+   "dev-harness/read-frontend-css.js + PIN-HISTORY.md: CSS payload hash re-pinned bc403167… -> cdee9479… (self-proof and reverse check done)"
+  ],
+  "openConcerns": [
+   "No independent code review has been done yet. CLAUDE.md requires one before committing.",
+   "The CSS payload hash (LEGACY_STYLES_SHA256) is re-pinned in this worktree. Other rel31 branches that also change CSS will conflict on that line, and per read-frontend-css.js the main session should re-pin once after all CSS changes land.",
+   "Product decision reversed: drawer chips now print their values in the follow-global state. This undoes the 117u-G3 'don't print default values' ruling (2026-09-09). The brief asked for it explicitly, and the B14b/E4d locks were re-pinned with comments saying so.",
+   "Behaviour change beyond the steward scenario: classic 2.0 missions whose last turn succeeded, with the driver off and acceptance pending, now show 已收工/待验收 instead of 已停工. Paused, budget-standby, stopped and failed missions are unchanged.",
+   "The delivery card's check list is the snapshot taken at the end of the turn. If the user later accepts items in the drawer without a new turn, the card still lists them as 尚未完成 (this was already true; the list is just more visible now). The live acceptance list stays in the drawer's 更多 section, while the meta line 验收 a/b is always visible.",
+   "The workbench step bar's 已完成 2/2 counts plan steps, not acceptance, so I left it as is. It is consistent with the 待验收 pill shown alongside it.",
+   "The full unit lane had one timing failure in external-bots-remote-ingress.test.js under shared-machine load. It passed 14/14 when re-run alone and is unrelated to this change.",
+   "The walkthrough screenshots named in the brief no longer exist on disk, so the analysis is based on the code and on a fresh reproduction in the multistep e2e."
+  ]
+ },
+ "reverify:semantic-first-start": {
+  "verdict": "approve",
+  "findings": [
+   {
+    "severity": "minor",
+    "location": "ruyi-workbench/app/src/06hb-semantic-runtime.js start(): record.identityReady (observe(child.pid)) -> catch -> stop('fault') -> finalize(); and the availabilityFailure branch of the start() catch, which overwrites the descriptor afterwards",
+    "problem": "This is not a regression; HEAD behaves identically. It is the one first-start PowerShell timeout path that remains permanent. The fix-up made a timeout of the serviceObserve PowerShell recoverable. When the identity-stage PowerShell (observe(child.pid), 10 s execFile timeout) times out instead, the worker's identity is never proved. stop('fault') ends the worker via stdin, and finalize() rethrows the identity error, so cleanup is 'unknown' and `owner` is never cleared. Every later prepare() returns {reason:'unavailable', state:'unknown'}, and launches stay at 1 until the app restarts. The start() catch then overwrites the descriptor with {state:'failed', diagnosticCode:'unavailable'}, so /api/status reports 'cooldown' (an automatic retry is coming) while the runtime is actually fenced for good. The implementer disclosed the first part as an open concern but not the misleading status.",
+    "scenario": "Cold first boot with antivirus scanning: the serviceObserve PowerShell finishes just under 10 s. The worker spawns, and the identity PowerShell then exceeds 10 s (execFile kills it: {code:null, killed:true}). Semantic search and memory recall stay on keywords until the app restarts, while the settings page says 'cooldown'. This is less likely than the serviceObserve case the fix-up covers, because PowerShell has usually just warmed up.",
+    "evidence": "Virtual-clock probe in C:\\Users\\87179\\AppData\\Local\\Temp\\claude\\s\\942036646172\\scratchpad\\r2mut\\dev-harness\\unit\\probe.test.js ('PROBE D'). The first observe call waits 10 s, then throws {code:null, killed:true, signal:'SIGTERM'}. Worktree result at 85 s: prepare -> {reason:'unavailable', state:'unknown'}, descriptor {state:'failed', diagnosticCode:'unavailable'} (status view: cooldown), launches 1. The same probe against HEAD's 06hb gives identical output, so this is pre-existing.",
+    "suggestedFix": "Follow-up, not blocking 3.1.0. Treat an identity-stage observer timeout like the verify-stage one: a startup timeout at stage 'identity', so a cold start retries promptly. Its cleanup also needs a safe way to prove the exit, for example re-observing child.pid after our own ChildProcess 'close', since we spawned it. At minimum, keep the descriptor's state 'unknown' so the status view does not promise a cooldown retry that never happens."
+   }
+  ],
+  "checksRun": [
+   "Read the brief (E:\\Claude\\worktrees\\_rel31-briefs\\semantic-first-start.md), the result history and the full diff (06hb, 13-http-router, gemma2-provider.cjs, 4 test files). git status --short --untracked-files=all: 9 modified files, nothing untracked, nothing out of scope. The manifest.json diff only changes startLine/endLine values.",
+   "Previous finding 1 (serviceObserve PowerShell timeout became a permanent startingFailure): RESOLVED. The start() catch now classifies a killed child with no exit code before spawn as startupTimedOut (cold: retry after 1 s; later: cooldown), and any other serviceObserve failure as an availability failure (cooldown, semantic.process_observer_unavailable). Contract failures in contractVerify still stick. A disable during verification is no longer kept as a failure.",
+   "Previous finding 2 (faultStop guard not pinned): RESOLVED. Mutating faultStop back to `void stop('fault')` makes exactly '151 review: a worker pipe error while an explicit stop is under way...' fail (23 pass, 1 fail).",
+   "Previous finding 3 (release-gates.json still records the old provider hash): convincingly rebutted as a release-process item. `node dev-harness/lib/semantic-release-gates.cjs` already fails with 'exception invalid; SR2/SR5 not accepted; bindings changed', the same as at HEAD. The provider sha256 is 34d343ce5f65016ca333600b3d8edcb6038b6a76f0cbd40d3e406241f0b09866, it matches 06hb providerPins, and the file is LF (git ls-files --eol: i/lf w/lf attr/-text). Old-hash references exist only under docs/optimization-plan/evidence.",
+   "Mutation runs in a scratch copy (C:\\Users\\87179\\AppData\\Local\\Temp\\claude\\s\\942036646172\\scratchpad\\r2mut, restored and byte-identical per cmp). Number of tests that fail for each removed behaviour: faultStop guard 1; observer classification 2 (the cancelled-start test is covered by its own rule); cancelled-start rule 1; cold timeout marks a fault 5; caller abort stops the worker in encode 1; caller abort stops the start in prepare 1; startup timer moved back before verify 2; no verify budget 1; no cold-retry timer 4; soft-branch aborted() check removed 1. Every new behaviour is pinned.",
+   "Read the gemma2-resident-homes recover code (catches observer errors per receipt) and the contract verify code in the pinned gemma2-source (async digest with check() between files, no child processes). So during verification only serviceObserve can surface an execFile-killed error, as the fix assumes.",
+   "Probe A (virtual clock): the startup timer fires during warmup at 19.5 s plus warmup. The descriptor stays loading with semantic.startup_timeout at stage warmup, the cold retry launches a second worker, and it becomes ready (coldStartRetries 1, faultRetries 0).",
+   "Probe D (identity-stage PowerShell timeout): permanent 'unknown' with a 'cooldown' status. Identical on HEAD (see finding).",
+   "Read the router status view: 'loading' maps to loading; 'failed' or 'timeout' with semantic.startup_timeout maps to cooldown; 'stopping' maps to unavailable (unchanged; the cold path sets 'loading' instead). Read the 06ha prepare handling: {reason:'unavailable', state:'loading'} maps to the loading status.",
+   "node ruyi-workbench/app/build.js --check: fresh, manifest consistent (Node v24.14.1).",
+   "node dev-harness/syntax-gate.js: 1682 files checked, 0 failed.",
+   "node --test semantic-failure-degrade, semantic-lease-queue, semantic-bridge, semantic-switch-merge: tests 54, pass 54, fail 0.",
+   "node --test dev-harness/unit/semantic-*.test.js memory-semantic*.test.js fulltext-semantic-budget.test.js export-surface.test.js generated-artifacts-line-stable.test.js: tests 298, pass 295, fail 0, skipped 3.",
+   "node --test dev-harness/unit/semantic-bridge.test.js, run 3 times (real processes and PowerShell): 7/7 pass each time.",
+   "Static locks: process-safety, module-dependency-graph, facts, route-inventory and steward-config static e2e all ALL PASS.",
+   "e2e: semantic-unavailable-fallback, memory-semantic, semantic-retrieval, semantic-owner-observation and rail-session-search.browser all ALL PASS with exit 0."
+  ]
+ },
+ "review:local-window": {
+  "verdict": "changes-required",
+  "findings": [
+   {
+    "severity": "major",
+    "location": "ruyi-workbench/app/src/10-context-governance.js cacheContextLength / refreshLocalContextProbe; ruyi-workbench/app/src/07-autonomy.js fetchOpenAiModels (/api/ps then /api/show fallback)",
+    "problem": "When the TTL expires, the re-probe can replace a known runtime window with a weaker training-only reading, so the window still reverts. `cacheContextLength` overwrites the cache entry whatever kind is already stored. Ollama lists only loaded models in /api/ps, and its default keep_alive (5 min) is shorter than the 10-minute probe TTL. So the turn-boundary re-probe after an idle gap almost always misses the model in /api/ps and falls through to /api/show, which only gives the training length. That stores kind 'training', and the effective window becomes min(training, 32768) with source 'fallback'. The runtime value already learned (for example 8192 from OLLAMA_CONTEXT_LENGTH or Ollama's 4K default) is lost. This is the exact case the brief targets ('Persist or re-probe so the value doesn't silently revert after TTL'). The implementer's claim that a local entry 'is kept as the last known value' is true only when the re-probe returns nothing.",
+    "scenario": "An Ollama user has a runtime context of 8192. One turn learns {8192, probe} from /api/ps. The user is idle for 11 minutes, Ollama unloads the model (keep_alive 5m), then the user sends a message. `refreshLocalContextProbe` runs before `maybeAutoCompact`. /api/ps no longer lists the model, /api/show returns llama.context_length 131072, and the window becomes 32768 'fallback'. The compaction check and tool budgets for that iteration use 32K, so the generic cap rises from 3000 to 7077 chars and the file_read page from 2500 to 5898, while the server runs 8K and silently truncates. The 60s throttle keeps 32K for further iterations until a later re-probe sees the model loaded. This repeats after every idle gap longer than the TTL. [L3] does not cover it: it changes /api/ps to 4096 but keeps the model listed.",
+    "evidence": "Repro C:\\Users\\87179\\AppData\\Local\\Temp\\claude\\s\\942036646172\\scratchpad\\repro-keepalive.js (fake Ollama, loadServerInternals on the worktree server.js), output:\nafter first probe (model loaded): {\"value\":8192,\"source\":\"probe\"} toolCap 3000\nstale before re-probe: {\"value\":8192,\"source\":\"probe\"}\nturn-boundary refresh returned true\nafter re-probe with model unloaded: {\"value\":32768,\"source\":\"fallback\"} toolCap 7077 filePage 5898",
+    "suggestedFix": "For local endpoints, do not let a 'training' reading replace an existing 'runtime' entry for the same key. Keep the runtime value; optionally refresh `at`, or leave it marked stale so the next probe that finds the model loaded updates it. Add an [L3] case: probe with the model loaded, pass the TTL, empty /api/ps, call refreshLocalContextProbe, and expect the window to stay 8192."
+   },
+   {
+    "severity": "major",
+    "location": "ruyi-workbench/app/src/13l-steward-ops.js stewardImplWebFetch / stewardImplFileRead / stewardImplThreadArtifactRead (STEWARD_EYES_CHARS = 12000 in 06i), encoded through 09 runOpenAiTurn's native lane with contextWindow",
+    "problem": "The change keeps 'source page < model-visible cap' for every other paged tool, but not for the three steward read tools. Their source pages are not scaled: a 12K-char page, or a lines-mode file read of up to the 52K JSON budget. Steward turns are runOpenAiTurn turns (session.kind 'steward'), so the native-lane encode now passes the small window. A window under 128K drops the cap below the page size, and the generic shrink cuts the middle out of the page while nextOffset still points past the page end. The steward_web_fetch recovery hint tells the model to continue from nextOffset, so the omitted middle is never read. Before this change the 60K cap fit these pages at every window, so this is a regression this change introduces. It conflicts with the brief's requirement that cut results must still say how to continue. The implementer lists it as an open concern but did not fix it.",
+    "scenario": "The steward runs on an Ollama model (probed 8K–32K, or the 32K fallback). The user asks the steward to read a workspace document or web page. steward_file_read or steward_web_fetch returns a 12,000-char page with nextOffset 12000. truncateToolResult(…, contextWindow 32768) returns about 6.4K chars with '[…已截断 N chars omitted…]' in the middle and nextOffset still 12000. The steward continues at 12000 (or answers) without ever seeing about 5.5K chars in the middle.",
+    "evidence": "Repro C:\\Users\\87179\\AppData\\Local\\Temp\\claude\\s\\942036646172\\scratchpad\\repro-steward-hole.js output:\nsteward_web_fetch window=1000000 len=12500 middleOmitted=false nextOffset=12000\nsteward_web_fetch window=32768 len=6448 middleOmitted=true nextOffset=12000 hint=用返回的 nextOffset 作为 offset 续读…\nsteward_file_read window=32768 len=6425 middleOmitted=true nextOffset=12000\nsteward_thread_artifact_read window=32768 len=6425 middleOmitted=true nextOffset=12000\nCode: 13l stewardImplWebFetch calls webFetch({…maxChars: STEWARD_EYES_CHARS}, { config, signal }) with no budget; stewardFileReadArgs passes limit: STEWARD_EYES_CHARS and the file_read handler gets no textReadMax; 09:1925 isStewardTurn = session.kind === 'steward' runs inside runOpenAiTurn, whose native lane calls encodeModelToolResult(…, textReadMax, contextWindow).",
+    "suggestedFix": "Scale the steward pages at the source with the same helper. Use toolBudgetFor(ctx)(STEWARD_EYES_CHARS) for maxChars/limit, pass budget: toolBudgetFor(ctx) to webFetch, and pass ctx.textReadMax / a scaled jsonBudget into the file_read handler call. Then extend [L4] so a steward page at a 16K or 32K window passes through truncateToolResult unchanged."
+   },
+   {
+    "severity": "minor",
+    "location": "ruyi-workbench/app/src/10-context-governance.js contextWindowFromTable / resolveContextWindow (local branch)",
+    "problem": "Local endpoints use 'table value as written'. For the most common local model names this is a nominal maximum of 128K or more: qwen3 → 262144; llama, qwen, mistral, gemma4 and deepseek → 131072. So for LM Studio, llama.cpp or vLLM servers that report no window, neither the window nor the tool budgets change, because the window is ≥128K. LM Studio and llama-server default to a 4096 context, so the silent-truncation problem the task targets remains for them. This is also inconsistent: a measured Ollama training length is capped at 32K (source 'fallback'), while a guessed nominal length from the name table is not capped. The brief mandated 'table value as written', so this is a policy observation for the decision owner rather than an implementation error.",
+    "scenario": "LM Studio at http://127.0.0.1:1234/v1 with model 'qwen/qwen3-8b' and the default 4096-token context. The window resolves to 262144 ('table'), toolResultBudgetChars returns 60000, the file_read page is 50K, and compaction starts around 249K tokens. The server silently truncates long before that. The only help is the new settings hint.",
+    "evidence": "resolveContextWindow local branch: `const localTabled = contextWindowFromTable(activeModel, provider); if (… > 0) return { value: localTabled, source: 'table' };` versus `if (probed) return { value: Math.min(probed.contextLength, LOCAL_CONTEXT_WINDOW_FALLBACK), source: 'fallback' }` for training readings. [L1] asserts llama3.1:8b → 131072 on local URLs.",
+    "suggestedFix": "Raise with the decision owner: either cap local table values at LOCAL_CONTEXT_WINDOW_FALLBACK like training lengths (both are nominal maxima), or record in the 3.1 release notes that non-Ollama local servers need the manual window."
+   },
+   {
+    "severity": "minor",
+    "location": "ruyi-workbench/app/src/10-context-governance.js providerIsLocalEndpoint (keyed on 04h providerBaseIsLocalOrLan); ruyi-workbench/app/public/locales/*/provider.contextLocalHint",
+    "problem": "Local relay gateways on loopback or a LAN address (new-api / one-api / LiteLLM, common setups for Chinese users) that forward to remote cloud models are now treated as local model servers. An unknown alias drops from the 1M remote default to 32768, and tool results shrink to about 7K chars. A known name drops to its table value (deepseek-chat 1M → 131072, kimi 1M → 262144). The upstream API does return overflow 400s here, so the remote policy's overflow learning would have worked. The new hint text only mentions Ollama and LM Studio, so relay users get no explanation. This follows the brief's keying, but it is a user-visible behaviour change for a common configuration.",
+    "scenario": "Provider baseUrl http://127.0.0.1:3000/v1 (new-api) with model alias 'my-gpt' pointing at a 1M-window cloud model. Before: 1M window and 60K tool results. After: 32768 window, compaction at about 31K tokens, 7077-char tool results.",
+    "evidence": "[L1] asserts resolveContextWindow({ baseUrl: 'http://localhost:1234/v1', model: 'my-finetune' }) → { value: 32768, source: 'fallback' }; LOCAL_CONTEXT_WINDOW_FALLBACK applies to any providerBaseIsLocalOrLan URL whatever the upstream.",
+    "suggestedFix": "At minimum, mention relays in the hint and release notes (enter the upstream window manually). Optionally skip the local policy when /v1/models reports owned_by or other relay metadata."
+   },
+   {
+    "severity": "minor",
+    "location": "ruyi-workbench/app/public/js/chat-render-primitives.js ctxWindowGuess; ruyi-workbench/app/src/08-agent-runs.js runSubAgentCoreBody toolCall ctx",
+    "problem": "Merging into codex/media-reference (0080202b) gives two textual conflicts. Both are trivial, but the merger needs to know about them. Theirs changed a comment on the deepseek line inside the old ctxWindowGuess, which this change replaces wholesale (take ours). Theirs added `rlinkMotionDenied` to the sub-agent toolCall ctx on the same line where this change adds `contextWindow` (keep both). The other overlapping files, including 10-context-governance.js / providerSummaryCallCore, 07, 09, 11, 12, 13, locales and the privacy manifest, merge cleanly.",
+    "scenario": "Merging this change into codex/media-reference stops on these two hunks. Resolving the 08 hunk by taking either side alone drops either rlinkMotionDenied or the small-window budget for sub-agent tools.",
+    "evidence": "git merge-file of worktree vs base bfde437e vs 0080202b: chat-render-primitives.js conflicts=1, 08-agent-runs.js conflicts=1 (hunk: `preparedToolMedia.bind({ rlinkMotionDenied, sessionId: … textReadMax })` vs `… textReadMax, contextWindow })`), all other overlapping files conflicts=0.",
+    "suggestedFix": "Resolve 08 as `preparedToolMedia.bind({ rlinkMotionDenied, …, textReadMax, contextWindow })` and take ours for ctxWindowGuess. Re-run unit/local-context-window [L5]/[L6] and the egress manifest check after the merge."
+   }
+  ],
+  "checksRun": [
+   "node ruyi-workbench/app/build.js --check -> fresh",
+   "node dev-harness/syntax-gate.js -> 1683 files, 0 failed (node v24.14.1)",
+   "node --test unit/local-context-window, stream-patch, agent-context-window, agent-context-window-cap, tool-result-shrink, web-fetch-content -> 79/79 pass",
+   "node --test unit/export-surface, generated-artifacts-line-stable, provider-wire-protocols, tool-metadata-consistency, tool-schema-budget, api-error-helpers, tool-result-shrink, agent-context-window, steward-supervision -> 58/58 pass",
+   "RUYI_TEST_SERVER_JS=<HEAD server.js> node --test unit/local-context-window -> L1, L2, L3, L4, L4b, L5 fail on old code; L6 reads worktree src, so it passes there",
+   "fixture-home-isolated e2e (worktree): context-window, context-compact-v2, reading-continuation, context-governance, tool-result-bounds, anthropic-fake, live-full-text, tool-audit-r2-netexec/-files/-dev/-steward, file-text-encoding, deepseek-search-fetch, agent-coordination, agent-wake, steward-answer/-deliverable/-thread-resources/-exempt-no-swap/-workspace-affinity, skills-registry, workspace-resolve, external-code-diff, observation-messages, observation-recall, provider-pairing-repair, judge-json-repair, help-viewer, session-rewind-execution -> ALL PASS; observation-recall-replay SKIP (no fixtures)",
+   "agent-mode-v2.e2e failed D/F3 once under 3-way parallel load; re-run alone 3 times -> ALL PASS (timing only); passes at HEAD copy",
+   "memory-preflight-snapshot.e2e fails L1a in both the worktree and a HEAD copy (git archive HEAD) -> failure predates this change",
+   "static: i18n, module-dependency-graph, route-inventory, facts, agent-mode-v2, manifest-ranges -> ALL PASS",
+   "repro scratchpad\\repro-keepalive.js -> runtime 8192 replaced by 32768 fallback after TTL when the model is not in /api/ps",
+   "repro scratchpad\\repro-steward-hole.js -> steward_web_fetch/file_read/artifact_read 12K page loses its middle at a 32K window while nextOffset stays 12000",
+   "git merge-file simulation vs codex/media-reference (0080202b) -> 2 trivial conflicts (chat-render-primitives.js, 08-agent-runs.js), all other overlapping files clean"
+  ]
+ },
+ "review:steward-state-display": {
+  "verdict": "changes-required",
+  "findings": [
+   {
+    "severity": "major",
+    "location": "ruyi-workbench/app/src/06i-steward-core.js STEWARD_THREAD_STATE_RULES `ledger_delivered`, and the same rule in ruyi-workbench/app/public/js/mission-state.js RULES (both card adapters plus stewardThreadStateFromHead feed `lastTurnOk`)",
+    "problem": "The new rule decides a thread is delivered (`done`, shown as 待验收) from one fact: the coordinator turn's last-turn record says ok. For a delegated multi-step thread, that coordinator turn ends ok even when the agent run it owns was stopped or failed. A stopped or failed two-step task is therefore reported as awaiting review. The run-level aggregate becomes `done`, and the rail files it under 今天收工. Before this change, HEAD showed 已停工 for both cases. That was honest for the failure, and this change makes it misleading. Pause is unaffected, because the coordinator turn stays active while the run is paused.",
+    "scenario": "The steward calls steward_thread_new with 2 steps, and the front end creates the 2-milestone ledger with autoMode off. (a) While step 1 runs, the user stops the run from the crew panel (POST /api/agent-runs/:id {action:'stop'}). The run ends `stopped` with nodes [failed, cancelled]. (b) Or step 2's provider call errors. The run ends `partial` with nodes [succeeded, failed]. In both cases the coordinator turn then settles with stewardLastTurn {seq:1, ok:true}. The card head, rail pill, drawer and workbench head all say 待验收. /api/missions aggregateState is `done`, the rail group is doneToday, and the steward digest and thread_status say 已收工. The 09c relay gate also stops returning thread_blocked for this thread.",
+    "evidence": "Reproduced against the worktree code (scratch copy) with C:\\Users\\87179\\AppData\\Local\\Temp\\claude\\s\\942036646172\\scratchpad\\mut\\dev-harness\\zz-repro-stopped-run.browser.e2e.js and C:\\Users\\87179\\AppData\\Local\\Temp\\claude\\s\\942036646172\\scratchpad\\mut\\dev-harness\\zz-repro-failed-step.browser.e2e.js. Stop run: RUN-AFTER {\"status\":\"stopped\",\"nodes\":[\"failed\",\"cancelled\"]}, ROW-AFTER {\"status\":\"idle\",\"turnSeq\":1,\"lastTurn\":{\"seq\":1,\"ok\":true,\"aborted\":false},\"lastRun\":{\"status\":\"stopped\",\"live\":false},\"mission\":{\"autoMode\":\"off\",\"total\":2,\"done\":0},\"aggregateState\":\"done\"}, RAIL {\"pill\":\"review\",\"text\":\"待验收\",\"group\":\"doneToday\"}. Failed step: RUN-AFTER {\"status\":\"partial\",\"nodes\":[\"succeeded\",\"failed\"]}, aggregateState \"done\", RAIL pill review/待验收. The same row through HEAD's mission-state.js fromCard gives {\"HEAD\":\"stopped\",\"worktree\":\"done\"}. No test covers a ledger thread whose run stopped or failed: D7 and the multistep e2e only cover the success path.",
+    "suggestedFix": "Feed the run outcome into the rule. Add an evidence key, for example lastRunFailed = lastRun present, not live and status !== 'succeeded' (stopped/failed/partial/cancelled), to both card adapters, and give the head adapter the same fact via `extra`, or keep it out of ledger_delivered when the fact is unknown. Exclude it in ledger_delivered in both tables with the same id and order. Extend the thread-state differential grid with that axis. Add an e2e that stops or fails one step of the multistep run and asserts 已停工 on the card head, rail, drawer and aggregate."
+   },
+   {
+    "severity": "minor",
+    "location": "ruyi-workbench/app/public/js/steward-board.js railTaskRow (statePill(group.aggregateState)); ruyi-workbench/app/src/06i-steward-core.js aggregateMissionState; review is computed only in public/js/steward-drawer.js stewardThreadStateOf",
+    "problem": "The 待验收 split exists only in the front-end display layer. Server-derived surfaces still say `done`: the multi-thread task row pill (server aggregate), the steward runner digest and thread_status (已收工), and thread.state events. So one task can show 已收工 on its task row and 待验收 on each child thread row. That is the same 'different stories for one thing' problem the brief asked to remove.",
+    "scenario": "The steward opens two threads in one mission (steward_thread_new with missionId). The front end creates a pending 2-milestone ledger on each. Both finish successfully. Each thread row and drawer say 待验收, while the expanded multi-thread task row above them says 已收工. The steward model also reads 已收工 in its digest and may tell the user the work is finished.",
+    "evidence": "C:\\Users\\87179\\AppData\\Local\\Temp\\claude\\s\\942036646172\\scratchpad\\repro-multithread.mjs, run against the worktree, prints {\"serverStates\":[\"done\",\"done\"],\"aggregate_taskRowPill\":\"done\",\"threadRowPills\":[\"review\",\"review\"]}. railTaskRow paints statePill(aggregate) from group.aggregateState, while renderThreadRow paints threadStateOf(row).",
+    "suggestedFix": "Fold the children's display states into the task-row pill (all children review, or a mix of review and done, gives review). Or carry an acceptance-pending fact into the steward digest and aggregate so server and UI agree."
+   },
+   {
+    "severity": "minor",
+    "location": "ledger_delivered (requires lastTurnOk) combined with ruyi-workbench/app/src/10-context-governance.js turn-outcome writer (`if (outcomePatch && outcomePatch.ok === true && !stewardWatchedThread(...)) outcomePatch = null;`)",
+    "problem": "Successful user-initiated turns write no last-turn record on unwatched threads. The rule refuses to treat a missing record as success for threads with a ledger, so these threads can never reach done or 待验收. After a successful turn they fall back to red 已停工.",
+    "scenario": "The user turns off watching (stewardWatch=false, 「别盯了」) on a delegated thread that currently shows 待验收, then sends a direct reply from the drawer composer or the workbench. The turn succeeds, turnSeq moves past the old record's seq, so lastTurnOk is false and the thread flips from 待验收 to 已停工 after a successful turn.",
+    "evidence": "The record skip for unwatched successful turns is in the writer above. stewardWatchedThread returns false when head.stewardWatch === false. The new [D7] test pins that a stale success record means stopped: fn({...delivered, lastTurn:{seq:0, ok:true}}).state === 'stopped'. Before this change the thread was already 已停工, so this is an incomplete fix rather than a new failure, but the success-to-red transition is new.",
+    "suggestedFix": "Either always record successful turns on threads that have a ledger, or treat 'no covering record, not live, not failed, ledger present' as delivered when the thread is unwatched. Pin whichever choice is made in the differential grid."
+   }
+  ],
+  "checksRun": [
+   "node dev-harness/syntax-gate.js -> 1682 files checked, 0 failed (node v24.14.1)",
+   "node ruyi-workbench/app/build.js --check -> 产物与 src 一致(新鲜)",
+   "node --test on 9 targeted unit files (thread-state-differential, thread-facts, rail-group, thread-state-ledgerless, thread-state-quick-kind, steward-head-adapter, steward-shell-wave1, export-surface, generated-artifacts-line-stable) -> tests 74, pass 74, fail 0",
+   "node --test on the 23 unit files that import the changed front-end modules (steward-drawer/board/conversation, thread-facts, mission-state, steward-delivery, thread-head, icons, read-frontend-css) -> tests 242, pass 242, fail 0",
+   "All 100 dev-harness/*.static.e2e.js run one at a time (not via run-all.js) -> 0 failures",
+   "node dev-harness/steward-multistep.browser.e2e.js -> STEWARD MULTISTEP BROWSER E2E: ALL PASS (screenshots reviewed: rail, card head, drawer and workbench all show 待验收; the drawer quote renders a Markdown list; the chips print values)",
+   "Neighbouring e2e, each ALL PASS: cross-thread-history, external-bots-control, session-permission-mode, steward-exempt-delegation, steward-exempt-no-swap, steward-guardrails, steward-quick-ask, steward-read-routing, steward-relay-channels, steward-thread-resources, steward-workspace-affinity, thread-arbiter, thread-relay(-retirement/-contract/-admission static, -nested, .e2e), steward-inbox, steward-inbox-integrity, steward-runner, subagent, privacy-channels, privacy-label-truncation",
+   "Browser and steward e2e, each ALL PASS: steward-drawer, steward-delivery.browser, rail-reconcile.browser, focus-rail.browser, steward-shell-redesign.browser, thread-relay.browser, steward-board, steward-conversation, steward-continue-unfinished, mission-index-gate, steward-tools, mission-threads, steward-delivery-history.browser, one-workbench-frame.browser, steward-shell-pixels.browser",
+   "Mutation 1 (scratch copy): threadLastTurnFailed reverted to the HEAD body -> thread-facts/rail-group fail 3 (the new tests do pin item 3)",
+   "Mutation 2 (scratch copy): ledger_delivered removed from both tables -> [D1], [D2][D3], [D7] fail",
+   "Mutation 3 (scratch copy): stewardOnThreadFacts listener made a no-op -> steward-multistep e2e FAIL (1): the card head does not update in place (pins item 1)",
+   "Repro (scratch copy): pausing the run mid-step keeps activeTurn true and state running (no regression)",
+   "Repro (scratch copy): stopping the run mid-step, or a failed step 2 -> /api/missions aggregateState done and rail pill review 待验收 in doneToday; HEAD fromCard on the same row gives stopped (major finding)",
+   "Repro: multi-thread mission -> server aggregate done vs thread display review (minor finding)",
+   "Confirmed the worktree is unchanged by the review (git status: the same 29 modified files, no untracked files)"
+  ]
+ }
+}

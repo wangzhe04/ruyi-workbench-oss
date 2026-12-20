@@ -1,0 +1,10 @@
+{
+  "commit": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "productTree": "72fe93de2c13051f1fd7aa31ac4757cd3ce3635f",
+  "serverSha256": "f1a44ae5da6ab2c617f06bc56b3be8389d0049c6ec1c12d34b28065c32565383",
+  "zipSha256": "5de90616b8f996d920a674d75a06e54e66771088a4c90659e5717479fbdc9dcc",
+  "zipBytes": 254887408,
+  "sourceRoot": "git archive of ruyi-workbench/",
+  "variant": "slim",
+  "buildLogSha256": "f81b6c24e74d77f1dba6b2a42000394e06131f6eaea17617fbb3be7d055cab3e"
+}

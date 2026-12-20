@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "kind": "semantic-preview-release-exception",
+  "version": "3.1.0-preview.4",
+  "date": "2026-12-17",
+  "scope": "windows-x64-slim-and-full",
+  "decision": "maintainer-accepted-known-limitations",
+  "gates": [
+    "SR2",
+    "SR5"
+  ],
+  "serverSha256": "e2988311e000476013c48b778f8f5dd38cc714dbb1d890f3cec3bed07a62ea1e",
+  "packages": {
+    "full": "f7dd58ab76eea40f3ef055fdb69c0d83a46f82ac1f732d6011e03f35cbfc1018",
+    "slim": "31801ac815cdd4c09883d8d5050a748d671ae1bdfb1460eaf713770335bc97ab"
+  },
+  "basis": "The maintainer approved these two exceptions only for Windows Preview 4 Slim and Full, subject to all other checks passing and disclosure in the release notes. The independent evaluation improved recall but still found unsupported memories on questions without an answer. Historical SR2 and SR5 failures remain recorded."
+}

@@ -2,7 +2,7 @@
 // 覆盖:
 //   ① STEWARD_SOURCE_EVENT_MAP 四张子表的形状:值只能是五类之一 / null / '@resolver';
 //      五类白名单以外的 kind 一个都不许出现。
-//   ② 三个源的归一化穷举:mission change 11 种 type、agent run 24 种 type、intervention 5 种 type,
+//   ② 三个源的归一化穷举:mission change、agent run、intervention,
 //      (116-2b 各加两条停滞/预算 type:stalled/budget_tripped 与 run_stalled/run_budget_tripped),
 //      逐个断言映射结果(期望值是照 116b 设计逐条抄写的字面量表,不是对生产实现分支的镜像重写)。
 //   ③ 条件解析器:result(complete/stopped±错误)、run_end(succeeded/stopped/failed/partial)、
@@ -116,7 +116,7 @@ ok(stewardNormalizeMissionChange({ type: 'failure', seq: 0 }) === null, 'mission
 ok(stewardNormalizeMissionChange(null) === null, 'missionChange null 入参 -> 丢弃');
 ok(mc('未登记的新类型', {}) === null, 'missionChange 未登记 type -> 丢弃(表查询默认 null)');
 
-/* ═══════════════ ③ agent run 22 种 type 穷举 ═══════════════ */
+/* ═══════════════ ③ agent run type 穷举 ═══════════════ */
 
 const ar = (type, data, extra) => stewardNormalizeRunEvent('session_b', 'session_b', 'run_1',
   { seq: 12, ts: AT, runId: 'run_1', type, data: data || {}, ...(extra || {}) });
@@ -138,6 +138,7 @@ const AGENT_RUN_EXPECT = [
   ['node_wait', {}, null],
   ['node_settled', { status: 'failed' }, 'failed'],
   ['node_requeued', {}, null],
+  ['node_retry_requested', { attempt: 2, errorClass: 'tool_error', confirmed: true }, null],
   ['node_wrapup_requested', {}, null],
   ['node_wrapup_forced', {}, null],
   ['node_idle_aborted', {}, 'stalled'],

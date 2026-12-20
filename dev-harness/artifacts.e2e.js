@@ -146,6 +146,13 @@ const PNG_1x1 = Buffer.from(
   {
     const tc = (name, result) => ({ id: 'c', name, input: {}, result });
     const arts = sum => ((sum && sum.artifacts) || []).map(a => a.path.replace(/\\/g, '/'));
+    const turnDir = path.resolve('summary-original-workspace');
+    const relativeOutput = [tc('srv__write_document', { success: true, output_path: 'nested/report.md' })];
+    ok(srv.buildTurnSummary(1, relativeOutput, 'openai', [], turnDir).cwd === turnDir,
+      'relative output retains the actual turn directory even if the thread later moves');
+    ok(!Object.hasOwn(srv.buildTurnSummary(1, relativeOutput, 'openai', []), 'cwd') &&
+      !Object.hasOwn(srv.buildTurnSummary(1, [tc('srv__write_document', { success: true, output_path: path.join(turnDir, 'report.md') })], 'openai', [], turnDir), 'cwd'),
+      'unknown historical roots are never guessed and absolute output needs no extra directory');
     const s1 = srv.buildTurnSummary(1, [tc('fake__write_docx', { success: true, path: 'C:\\ws\\made.docx' })], 'openai', []);
     ok(arts(s1).some(p => p.endsWith('made.docx')), '(T1 unit) bridged write_docx {success,path} → 入产物');
     const s2 = srv.buildTurnSummary(1, [tc('srv__read_document', { success: true, path: 'C:\\ws\\readonly.docx', content: 'x' })], 'openai', []);
@@ -303,7 +310,11 @@ const PNG_1x1 = Buffer.from(
     const revMissing = await postJson(WB_PORT, '/api/file/reveal', { sessionId: sid, path: path.join(WS, 'no-such-file.txt'), mode: 'open' }, hdr);
     ok(revMissing.status === 404 && revMissing.json && /不存在/.test(errorText(revMissing.json.error)), '(f) reveal 不存在文件 → 404 人话');
     // ④ 合法(工作区内已存在的 report.md)→ ok:true(spawn explorer, 不真验证弹窗)。
-    const revOk = await postJson(WB_PORT, '/api/file/reveal', { sessionId: sid, path: mdPath, mode: 'select' }, hdr);
+    const relMissing = await postJson(WB_PORT, '/api/file/reveal', { sessionId: sid, path: 'absent.md', relativeToSession: true }, hdr);
+    ok(relMissing.status === 404, '(f) relative chat link resolves inside its thread workspace');
+    const relOutside = await postJson(WB_PORT, '/api/file/reveal', { sessionId: sid, path: path.relative(WS, outsideFile), relativeToSession: true }, hdr);
+    ok(relOutside.status === 403, '(f) relative chat link outside allowed roots is refused');
+    const revOk = await postJson(WB_PORT, '/api/file/reveal', { sessionId: sid, path: path.relative(WS, mdPath), relativeToSession: true, mode: 'select' }, hdr);
     ok(revOk.status === 200 && revOk.json && revOk.json.ok === true, '(f) reveal 合法路径 → ok:true');
     // 107 前置（45 号文 §9.5 插曲）：④ 是真的会开资源管理器的 —— 产品经 PowerShell 助手 Start-Process explorer 并提到前台
     // （04-desktop-shell revealInExplorer）。修前本件从不收这个窗口：收尾删掉 HOME 之后窗口退到上一级停在 Temp，

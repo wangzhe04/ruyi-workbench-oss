@@ -82,8 +82,11 @@ const src01b = read('01b-route-auth.js');
   // 117 波 T2 重钉:上一版这里写着「13h 本身 2523 行已经超了,是既有债,不在这里新钉一条红」——
   // T2 已经把那笔债还了(13h 拆成六个文件,纯搬家)。故那条豁免删掉,运行器族六个文件与工具族三个
   // 一起进这道闸:以后再往管家回合层加东西,超线的是哪个文件当场就看得见。
+  // 3.1 交办资源收窄:13l 的文字推断一段零行为搬进 13l1-steward-resource-scope.js(13l 顶到了目标线),
+  // 新文件同样进这道闸 —— 拆出去的债不能在锁外面继续长。
   for (const [name, text] of [['13j-steward-tool-base.js', src13j], ['13k-steward-threads.js', src13k],
-    ['13l-steward-ops.js', src13l], ...STEWARD_RUNNER_FAMILY.map(f => [f, read(f)])]) {
+    ['13l-steward-ops.js', src13l], ['13l1-steward-resource-scope.js', read('13l1-steward-resource-scope.js')],
+    ...STEWARD_RUNNER_FAMILY.map(f => [f, read(f)])]) {
     const n = text.split('\n').length;
     ok(n < 2000, `① ${name} 也在 SPEC 目标 2000 行以内(got ${n};拆分不许把债换个文件放)`);
   }
@@ -162,7 +165,7 @@ const src01b = read('01b-route-auth.js');
   // 现在多了一个 13h 外的消费者:13g 的 stewardToolHandler 要按它给工具循环的 ctx 补上 trigger。
   // 不补的话 09-workflow 造的 ctx 里没有这个字段,所有按 trigger 分档的闸在【模型直接调工具】
   // 这条面上整个失灵(129g 的头注记了全程)。13g -> 13h 是前向边,只能经 06i 迟绑定取。
-  ok(hookKeys.length === 21, `② 13h 填充 21 个实现键(116f 8 + 116-pre 1 + 116h 5 + 117l 2 + 117m-A4 1 + 117s-G 1 + 121-K5 1 + 129g 1 + external context 1;got ${hookKeys.length}: ${hookKeys.join(',')})`);
+  ok(hookKeys.length === 22, `② 13h 填充 22 个实现键(含启动监工恢复;got ${hookKeys.length}: ${hookKeys.join(',')})`);
   ok(hookKeys.includes('threadStop') && /async function stewardImplThreadStop/.test(src13h) && !/async function stewardImplThreadStop/.test(src13g),
     '② 117m-A4 companion:新增的键是 threadStop,且它的实现真的在 13h、不在 13g(13g 的 2000 行闸就是这么守住的)');
   ok(hookKeys.includes('relayDeliver') && hookKeys.includes('applyThreadTier'),
@@ -409,7 +412,7 @@ const srv = require(path.join(APP, 'server.js'));
   // 本条仍钉「管家段不单独 bump 普通包」—— 版本号只随普通包文字变。
   // 138 重钉:W9 提示词审查同时改了普通包(toolProtocol.rules / questioning / onDemand / answerShape)与管家 stable,
   // 普通包文字变了所以 bump 是对的;钉的口径不变 —— 只改管家段时这个值不许动。
-  ok(srv.PROMPT_PACK_VERSION === '2026-w138-2', `④ PROMPT_PACK_VERSION 为 138 波值(普通包文字新增跨线程回读指引;管家段不单独 bump 普通包;got ${srv.PROMPT_PACK_VERSION})`);
+  ok(srv.PROMPT_PACK_VERSION === '2026-w138-6', `④ 普通包包含按需动作预检提示，管家段不单独更新版本 (got ${srv.PROMPT_PACK_VERSION})`);
   const provider = { id: 'fake', label: 'Fake端点', model: 'fake-model' };
   const tools = [{ function: { name: 'file_read' } }, { function: { name: 'tool_search' } }];
   const stable = srv.buildStableSystemPrompt(provider, 'fake-model', 'C:\\proj', tools, false, {});

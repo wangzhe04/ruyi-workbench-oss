@@ -48,9 +48,49 @@ function ok(condition, label) {
   ok(desktop.some(r => r.type === 'desktop'), 'desktop hotkey is automatically recognized');
   const moved = inferToolResources('file_move', { source: path.join(cwd, 'a'), destination: path.join(cwd, 'b') }, null, cwd, 'edit');
   ok(moved.filter(r => r.type === 'file' && r.mode === 'write').length === 2, 'file move locks source and destination');
+  const copied = inferToolResources('file_copy', {items:[{from:'a',to:'b'},{from:'b',to:'c'}]}, null, cwd, 'edit');
+  ok(copied.some(r => r.target === path.join(cwd,'a') && r.mode === 'read') &&
+    copied.filter(r => r.mode === 'write').map(r => r.target).sort().join('|') === [path.join(cwd,'b'),path.join(cwd,'c')].sort().join('|'),
+    'batch copy leases each actual destination and shares source reads');
+  const deleted = inferToolResources('file_delete', {paths:['src'],recursive:true}, null, cwd, 'edit');
+  ok(deleted.some(r => agentResourcesConflict(r,file)) && !deleted.some(r => agentResourcesConflict(r,other)),
+    'recursive deletion covers the specified subtree and permits unrelated sibling file work');
   const shell = inferToolResources('shell_start', { cwd }, null, cwd, 'exec');
   ok(shell.some(r => r.type === 'workspace' && r.mode === 'write'), 'shell execution locks its workspace');
 
+  const write = name => inferToolResources('file_write', {path:name}, null, cwd, 'edit');
+  const read = name => inferToolResources('file_read', {path:name}, null, cwd, 'read');
+  const clashes = (a,b) => a.some(x=>b.some(y=>agentResourcesConflict(x,y)));
+  const proxyWrite = inferToolResources('tool_invoke_edit', {name:'file_edit',arguments:{path:'a'}}, null, cwd, 'edit');
+  ok(clashes(proxyWrite, read('a')) && !clashes(proxyWrite, write('b')), 'proxy calls acquire the concrete file lease');
+  for (const name of ['powershell_run','script_run','shell_send']) {
+    ok(clashes(inferToolResources(name, {}, null, cwd, 'exec'), write('a')), name+' reserves the workspace');
+  }
+  const archive = inferToolResources('archive_unzip', {src:'in.zip',destDir:'out'}, null,cwd,'edit');
+  ok(clashes(archive, write('out/file')) && !clashes(archive, write('other/file')), 'archive output protects descendants only');
+  const owners = await Promise.all(Array.from({length:32}, (_,n)=>acquireResourceLease('writer-'+n,write('f'+n))));
+  const ctrl = new AbortController();
+  const waiting = acquireResourceLease('another-writer', write('f1'),ctrl.signal).then(()=>false, e=>e.name==='AbortError');
+  const independent = await acquireResourceLease('elsewhere',read('another'));
+  ctrl.abort();
+  ok(await waiting && !!independent, '32 independent writers progress while a same-file waiter can cancel');
+  owners.forEach(releaseResourceLease);
+  releaseResourceLease(independent);
+  // A colleague that reserved one document for its whole task does not close the folder to everybody who looks into it.
+  const list = inferToolResources('file_list', { root: cwd }, null, cwd, 'read'), shellRun = inferToolResources('powershell_run', {}, null, cwd, 'exec');
+  const task = await acquireResourceLease('crew:one', write('mine.txt'), undefined, undefined, undefined, undefined, { lifetime: true });
+  ok(!resourceBlockers('crew:two', list).length && resourceBlockers('crew:two', shellRun).length === 1 && resourceBlockers('crew:two', read('mine.txt')).length === 1,
+    'a whole-task document lease lets others list the folder, not run commands in it or read that document');
+  const look = await acquireResourceLease('crew:two', list, undefined, undefined, undefined, undefined, { yieldOnBusy: true });
+  ok(!!look, 'listing the folder goes ahead at once'); releaseResourceLease(look);
+  const writing = await acquireResourceLease('crew:one', write('mine.txt'));
+  const refused = await acquireResourceLease('crew:two', list, undefined, undefined, undefined, undefined, { yieldOnBusy: true }).catch(error => error);
+  ok(refused.code === 'resource_busy' && refused.brief === true, 'the write itself still keeps a listing out while it lasts');
+  releaseResourceLease(writing); releaseResourceLease(task);
+  const folder = await acquireResourceLease('crew:one', normalizeAgentResources(['workspace:' + cwd], cwd), undefined, undefined, undefined, undefined, { lifetime: true });
+  const closed = await acquireResourceLease('crew:two', list, undefined, undefined, undefined, undefined, { yieldOnBusy: true }).catch(error => error);
+  ok(closed.code === 'resource_busy' && closed.brief === false, 'a folder reserved as a whole for a task stays closed');
+  releaseResourceLease(folder);
   const exclusive = normalizeAgentResources(['desktop'], cwd);
   const first = await acquireResourceLease('agent-a', exclusive);
   let secondAcquired = false;
@@ -81,6 +121,26 @@ function ok(condition, label) {
   await new Promise(resolve => setTimeout(resolve, 20));
   ok(!!writerToken && !lateReaderToken, 'writer receives the lease before the late reader');
   releaseResourceLease(writerToken); await lateReader; releaseResourceLease(lateReaderToken);
+
+  for (const reason of ['abort', 'timeout']) {
+    const holder = await acquireResourceLease('cancel-reader', fairRead);
+    const controller = new AbortController();
+    const writerExit = acquireResourceLease('cancel-writer', fairWrite, controller.signal, null, reason === 'timeout' ? 30 : 0)
+      .catch(error => error);
+    const reader = acquireResourceLease('waiting-reader', fairRead, null, null, 250).catch(error => error);
+    const keepAlive = setTimeout(() => {}, 300);
+    if (reason === 'abort') controller.abort();
+    try {
+      const error = await writerExit;
+      ok(reason === 'abort' ? error.name === 'AbortError' : error.code === 'RESOURCE_TIMEOUT', 'queued writer exits on ' + reason);
+      const token = await reader;
+      ok(typeof token === 'string' && token.length > 0, 'compatible reader advances after writer ' + reason + ' while the original reader still holds its lease');
+      if (typeof token === 'string') releaseResourceLease(token);
+    } finally {
+      clearTimeout(keepAlive);
+      releaseResourceLease(holder);
+    }
+  }
 
   const ownDeclared = await acquireResourceLease('same-agent', normalizeAgentResources(['workspace:' + cwd], cwd));
   const ownTool = await acquireResourceLease('same-agent', normalizeAgentResources(['file:' + path.join(cwd, 'nested.txt')], cwd));

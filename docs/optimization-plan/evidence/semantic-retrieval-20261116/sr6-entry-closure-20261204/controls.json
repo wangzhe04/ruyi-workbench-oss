@@ -1,0 +1,881 @@
+{
+  "sha256": {
+    "ruyi-workbench/app/server.js": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+    "dev-harness/semantic-owner-observation.e2e.js": "e1c84919229ce2f7f063c4536e6b86702a8479d2399adfde8fd15bcc40f0c15a",
+    "dev-harness/cli-semantic-lifetime.e2e.js": "e78da8e413d95a93737486ac416b4fdf4f4c80806eb6bdad0e69d4beee576538",
+    "dev-harness/lib/cli-host-bootstrap.cjs": "0fb4e37d2ba1277483552d706de216615b4020eca4a5f217fe8403877704e348",
+    "dev-harness/fixtures/cli-host-bootstrap-observer.cjs": "ec105327b8879391c12226d59ccde3ab8b960c54e874ca7d571b3c80eb513280"
+  },
+  "ownerObservation": {
+    "passed": 28,
+    "caseNames": [
+      "terminal missing creation time",
+      "initial missing creation time",
+      "terminal wrong PID",
+      "initial wrong PID",
+      "terminal missing PID",
+      "initial missing PID",
+      "terminal numeric creation time",
+      "initial numeric creation time",
+      "terminal zero creation time",
+      "initial zero creation time",
+      "terminal noncanonical creation time",
+      "initial noncanonical creation time",
+      "terminal outside DateTime range",
+      "initial outside DateTime range",
+      "terminal overflow creation time",
+      "initial overflow creation time",
+      "terminal malformed exists",
+      "initial malformed exists",
+      "terminal absence with live birth identity",
+      "initial absence with live birth identity",
+      "terminal absence for another PID",
+      "initial absence for another PID",
+      "Windows observed this real child live and then absent",
+      "same process remains",
+      "original PID has a new creation time",
+      "original PID absent",
+      "original PID explicitly absent",
+      "absent before initial identity and stream closed"
+    ],
+    "observations": [
+      {
+        "label": "terminal missing creation time",
+        "initial": true,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 17028,
+            "exists": true,
+            "pid": 17028,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 17028,
+            "exists": true,
+            "pid": 17028
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "initial missing creation time",
+        "initial": false,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 4872,
+            "exists": true,
+            "pid": 4872
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "terminal wrong PID",
+        "initial": true,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 25496,
+            "exists": true,
+            "pid": 25496,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 25496,
+            "exists": true,
+            "pid": 25497,
+            "creationFileTime": "134400000000000002"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "initial wrong PID",
+        "initial": false,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 3796,
+            "exists": true,
+            "pid": 3797,
+            "creationFileTime": "134400000000000002"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "terminal missing PID",
+        "initial": true,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 22192,
+            "exists": true,
+            "pid": 22192,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 22192,
+            "exists": true,
+            "creationFileTime": "134400000000000001"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "initial missing PID",
+        "initial": false,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 9556,
+            "exists": true,
+            "creationFileTime": "134400000000000001"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "terminal numeric creation time",
+        "initial": true,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 3408,
+            "exists": true,
+            "pid": 3408,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 3408,
+            "exists": true,
+            "pid": 3408,
+            "creationFileTime": 42
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "initial numeric creation time",
+        "initial": false,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 5720,
+            "exists": true,
+            "pid": 5720,
+            "creationFileTime": 42
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "terminal zero creation time",
+        "initial": true,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 12428,
+            "exists": true,
+            "pid": 12428,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 12428,
+            "exists": true,
+            "pid": 12428,
+            "creationFileTime": "0"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "initial zero creation time",
+        "initial": false,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 12128,
+            "exists": true,
+            "pid": 12128,
+            "creationFileTime": "0"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "terminal noncanonical creation time",
+        "initial": true,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 17744,
+            "exists": true,
+            "pid": 17744,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 17744,
+            "exists": true,
+            "pid": 17744,
+            "creationFileTime": "0134400000000000001"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "initial noncanonical creation time",
+        "initial": false,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 5028,
+            "exists": true,
+            "pid": 5028,
+            "creationFileTime": "0134400000000000001"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "terminal outside DateTime range",
+        "initial": true,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 27760,
+            "exists": true,
+            "pid": 27760,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 27760,
+            "exists": true,
+            "pid": 27760,
+            "creationFileTime": "2650467744000000000"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "initial outside DateTime range",
+        "initial": false,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 27012,
+            "exists": true,
+            "pid": 27012,
+            "creationFileTime": "2650467744000000000"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "terminal overflow creation time",
+        "initial": true,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 25656,
+            "exists": true,
+            "pid": 25656,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 25656,
+            "exists": true,
+            "pid": 25656,
+            "creationFileTime": "99999999999999999999"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "initial overflow creation time",
+        "initial": false,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 28896,
+            "exists": true,
+            "pid": 28896,
+            "creationFileTime": "99999999999999999999"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "terminal malformed exists",
+        "initial": true,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 9752,
+            "exists": true,
+            "pid": 9752,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 9752,
+            "exists": "true",
+            "pid": 9752,
+            "creationFileTime": "134400000000000002"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "initial malformed exists",
+        "initial": false,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 13248,
+            "exists": "true",
+            "pid": 13248,
+            "creationFileTime": "134400000000000002"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "terminal absence with live birth identity",
+        "initial": true,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 18580,
+            "exists": true,
+            "pid": 18580,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 18580,
+            "exists": false,
+            "pid": 18580,
+            "creationFileTime": "134400000000000001"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "initial absence with live birth identity",
+        "initial": false,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 632,
+            "exists": false,
+            "pid": 632,
+            "creationFileTime": "134400000000000001"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "terminal absence for another PID",
+        "initial": true,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 3756,
+            "exists": true,
+            "pid": 3756,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 3756,
+            "exists": false,
+            "pid": 3757
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "initial absence for another PID",
+        "initial": false,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 19312,
+            "exists": false,
+            "pid": 19313
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "Windows observed this real child live and then absent",
+        "initial": true,
+        "switched": true,
+        "samples": [
+          {
+            "requestedPid": 23052,
+            "exists": true,
+            "pid": 23052,
+            "creationFileTime": "134408315371506640"
+          },
+          {
+            "requestedPid": 23052,
+            "exists": false
+          }
+        ],
+        "factories": [
+          "original",
+          "legacy"
+        ],
+        "starts": [
+          "original",
+          "legacy"
+        ],
+        "cleaned": [
+          "original"
+        ],
+        "fenced": false
+      },
+      {
+        "label": "same process remains",
+        "initial": true,
+        "switched": false,
+        "state": "unknown",
+        "samples": [
+          {
+            "requestedPid": 5028,
+            "exists": true,
+            "pid": 5028,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 5028,
+            "exists": true,
+            "pid": 5028,
+            "creationFileTime": "134400000000000001"
+          }
+        ],
+        "factories": [
+          "original"
+        ],
+        "starts": [
+          "original"
+        ],
+        "cleaned": [],
+        "fenced": true
+      },
+      {
+        "label": "original PID has a new creation time",
+        "initial": true,
+        "switched": true,
+        "samples": [
+          {
+            "requestedPid": 29072,
+            "exists": true,
+            "pid": 29072,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 29072,
+            "exists": true,
+            "pid": 29072,
+            "creationFileTime": "134400000000000002"
+          }
+        ],
+        "factories": [
+          "original",
+          "legacy"
+        ],
+        "starts": [
+          "original",
+          "legacy"
+        ],
+        "cleaned": [
+          "original"
+        ],
+        "fenced": false
+      },
+      {
+        "label": "original PID absent",
+        "initial": true,
+        "switched": true,
+        "samples": [
+          {
+            "requestedPid": 23240,
+            "exists": true,
+            "pid": 23240,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 23240,
+            "exists": false
+          }
+        ],
+        "factories": [
+          "original",
+          "legacy"
+        ],
+        "starts": [
+          "original",
+          "legacy"
+        ],
+        "cleaned": [
+          "original"
+        ],
+        "fenced": false
+      },
+      {
+        "label": "original PID explicitly absent",
+        "initial": true,
+        "switched": true,
+        "samples": [
+          {
+            "requestedPid": 632,
+            "exists": true,
+            "pid": 632,
+            "creationFileTime": "134400000000000001"
+          },
+          {
+            "requestedPid": 632,
+            "exists": false,
+            "pid": 632
+          }
+        ],
+        "factories": [
+          "original",
+          "legacy"
+        ],
+        "starts": [
+          "original",
+          "legacy"
+        ],
+        "cleaned": [
+          "original"
+        ],
+        "fenced": false
+      },
+      {
+        "label": "absent before initial identity and stream closed",
+        "initial": false,
+        "switched": true,
+        "samples": [
+          {
+            "requestedPid": 23940,
+            "exists": false
+          }
+        ],
+        "factories": [
+          "original",
+          "legacy"
+        ],
+        "starts": [
+          "original",
+          "legacy"
+        ],
+        "cleaned": [
+          "original"
+        ],
+        "fenced": false
+      }
+    ]
+  },
+  "hostBootstrap": {
+    "passed": 5,
+    "normal": {
+      "before": {
+        "mode": "graceful",
+        "port": 60609,
+        "launchMode": "node",
+        "originals": [
+          {
+            "pid": 7360,
+            "parent": 4800,
+            "created": "134408313920840460",
+            "image": "node.exe"
+          },
+          {
+            "pid": 7292,
+            "parent": 7360,
+            "created": "134408314012896420",
+            "image": "node.exe"
+          }
+        ],
+        "cliNativeCreated": "134408313920840463",
+        "state": "ready",
+        "homeCount": 1
+      },
+      "after": {
+        "terminal": {
+          "code": 0,
+          "signal": null
+        },
+        "stdoutEOF": true,
+        "stderrEOF": true,
+        "cliExitCode": 0,
+        "remaining": [],
+        "homeCount": 0,
+        "originalHomeRemoved": true,
+        "observations": [
+          "fixture-sigterm-armed",
+          "fixture-sigterm"
+        ]
+      }
+    },
+    "declarations": [
+      {
+        "mode": "unsupported-schema",
+        "pid": 19412,
+        "diagnostic": "Error: desktop_lifetime.bootstrap_invalid",
+        "naturalExit": {
+          "code": 1,
+          "signal": null
+        },
+        "runtimePublished": false,
+        "modelHomes": [],
+        "finalExit": {
+          "code": 1,
+          "signal": null
+        },
+        "startupEvents": [
+          {
+            "pid": 19412,
+            "kind": "started",
+            "declaration": "present"
+          }
+        ]
+      },
+      {
+        "mode": "empty",
+        "pid": 29224,
+        "diagnostic": "Error: desktop_lifetime.bootstrap_invalid",
+        "naturalExit": {
+          "code": 1,
+          "signal": null
+        },
+        "runtimePublished": false,
+        "modelHomes": [],
+        "finalExit": {
+          "code": 1,
+          "signal": null
+        },
+        "startupEvents": [
+          {
+            "pid": 29224,
+            "kind": "started",
+            "declaration": "empty"
+          }
+        ]
+      },
+      {
+        "mode": "closed-channel",
+        "pid": 18664,
+        "diagnostic": "work_data_setup.native_helper_uncertain",
+        "owner": {
+          "pid": 18664,
+          "parent": 4800,
+          "created": "134408314066458470",
+          "image": "node.exe"
+        },
+        "children": [
+          {
+            "pid": 19180,
+            "parent": 18664,
+            "created": "134408314066559790",
+            "image": "conhost.exe"
+          }
+        ],
+        "listeningPorts": [],
+        "runtimePublished": false,
+        "modelHomes": [],
+        "finalExit": {
+          "code": null,
+          "signal": "SIGTERM"
+        },
+        "remaining": [],
+        "startupEvents": [
+          {
+            "pid": 18664,
+            "kind": "started",
+            "declaration": "present"
+          }
+        ]
+      }
+    ]
+  }
+}

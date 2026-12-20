@@ -31,7 +31,7 @@ function isSubRequest(msgs) {
 }
 
 let subToolRequests = 0;
-let subFinalizerRequests = 0;
+let subFinalizerRequests = 0, spokenFinalizers = 0, finalizerDown = false;
 const GOOD = JSON.stringify({ verdict: 'pass', confidence: 0.91, summary: 'budget finalizer produced a valid conclusion', findings: [] });
 const FRAME_ID = { id: 'chatcmpl-budget-finalizer' };
 // 脚本化假 provider(lib/fake-openai-provider):子代理带工具时一直要工具,工具预算耗尽后的无工具收尾请求回结论 JSON。
@@ -39,6 +39,11 @@ function handleChat(req) {
   const msgs = req.messages;
   const hasTools = req.tools.length > 0;
   const isSub = isSubRequest(msgs);
+  if (isSub && JSON.stringify(msgs).includes('SPEAK_THEN_READ')) {
+    if (hasTools) return [textFrames('我先看一下。', FRAME_ID)[0], ...toolCallFrames('file_read', { path: path.join(HOME, 'evidence.txt') }, 'call_s' + msgs.length, FRAME_ID)];
+    spokenFinalizers += 1;
+    return textFrames(finalizerDown ? '' : '读了 evidence.txt,总结文件还没有写。', FRAME_ID);
+  }
   if (isSub && hasTools) {
     subToolRequests += 1;
     return toolCallFrames('file_read', { path: path.join(HOME, 'evidence.txt') }, 'call_' + subToolRequests, FRAME_ID);
@@ -108,6 +113,14 @@ async function up(port) { // 117q:预算 50×120ms=6s 小于本机冷启动实�
     ok(subFinalizerRequests === 1, 'runtime made one no-tool finalizer request after budget exhaustion');
     ok(result.ok === true && node.status === 'succeeded' && node.structuredResult && node.structuredResult.verdict === 'pass',
       'DAG node succeeds with structured output instead of failing at the iteration limit');
+    // 边说边调工具、到上限还没做完:「我先看一下」不是结论。
+    const speak = () => post(WP, '/api/agent-workflow/launch', { token, sessionId: sid, nodes: [{ id: 'speak', task: 'SPEAK_THEN_READ', maxIters: 2 }] }, hdr);
+    const half = (await speak()).results[0];
+    ok(spokenFinalizers >= 1 && half.status === 'succeeded' && /总结文件还没有写/.test(half.result || half.summary) && /用完了 2 轮/.test(half.result || half.summary) && !/我先看一下/.test(half.result || half.summary),
+      'out of rounds: the closing answer replaces the opening words and says the rounds ran out: ' + JSON.stringify(half).slice(0, 400));
+    finalizerDown = true;
+    const none = (await speak()).results[0];
+    ok(none.status !== 'succeeded', 'out of rounds without a closing answer is not a success: ' + none.status + ' ' + String(none.error || '').slice(0, 120));
   } finally {
     kill(wb);
     await fake.close();

@@ -1,0 +1,135 @@
+{
+  "frozenSha256": "144a11236de489c18984cc73dfe706b93ff2eaf0ce714a8b5f38e1c5821aee1e",
+  "launchedAtUtc": "2026-12-03T05:19:04.936377+00:00",
+  "verifiedSessions": 2432,
+  "schedule": [
+    {
+      "version": "baseline",
+      "cell": "36-sparse",
+      "arm": "off",
+      "firstReady": "2026-12-03T05:19:20.167Z",
+      "lastReturn": "2026-12-03T05:20:05.103Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "candidate",
+      "cell": "36-sparse",
+      "arm": "off",
+      "firstReady": "2026-12-03T05:20:21.493Z",
+      "lastReturn": "2026-12-03T05:21:15.248Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "candidate",
+      "cell": "36-sparse",
+      "arm": "default",
+      "firstReady": "2026-12-03T05:21:38.341Z",
+      "lastReturn": "2026-12-03T05:23:36.204Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "baseline",
+      "cell": "36-sparse",
+      "arm": "default",
+      "firstReady": "2026-12-03T05:24:05.821Z",
+      "lastReturn": "2026-12-03T05:24:59.261Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "candidate",
+      "cell": "128-dense",
+      "arm": "off",
+      "firstReady": "2026-12-03T05:25:38.528Z",
+      "lastReturn": "2026-12-03T05:26:33.432Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "baseline",
+      "cell": "128-dense",
+      "arm": "off",
+      "firstReady": "2026-12-03T05:27:15.222Z",
+      "lastReturn": "2026-12-03T05:28:27.281Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "baseline",
+      "cell": "128-dense",
+      "arm": "default",
+      "firstReady": "2026-12-03T05:29:11.436Z",
+      "lastReturn": "2026-12-03T05:29:56.517Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "candidate",
+      "cell": "128-dense",
+      "arm": "default",
+      "firstReady": "2026-12-03T05:30:28.099Z",
+      "lastReturn": "2026-12-03T05:31:11.388Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "baseline",
+      "cell": "36-dense",
+      "arm": "default",
+      "firstReady": "2026-12-03T05:31:29.085Z",
+      "lastReturn": "2026-12-03T05:32:08.558Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "candidate",
+      "cell": "36-dense",
+      "arm": "default",
+      "firstReady": "2026-12-03T05:32:27.723Z",
+      "lastReturn": "2026-12-03T05:33:09.893Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "candidate",
+      "cell": "36-dense",
+      "arm": "off",
+      "firstReady": "2026-12-03T05:33:24.348Z",
+      "lastReturn": "2026-12-03T05:34:07.147Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "baseline",
+      "cell": "36-dense",
+      "arm": "off",
+      "firstReady": "2026-12-03T05:34:21.242Z",
+      "lastReturn": "2026-12-03T05:35:18.146Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "candidate",
+      "cell": "128-sparse",
+      "arm": "default",
+      "firstReady": "2026-12-03T05:36:03.539Z",
+      "lastReturn": "2026-12-03T05:36:49.051Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "baseline",
+      "cell": "128-sparse",
+      "arm": "default",
+      "firstReady": "2026-12-03T05:37:24.971Z",
+      "lastReturn": "2026-12-03T05:38:09.908Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "baseline",
+      "cell": "128-sparse",
+      "arm": "off",
+      "firstReady": "2026-12-03T05:38:41.805Z",
+      "lastReturn": "2026-12-03T05:39:25.928Z",
+      "firstRequests": 152
+    },
+    {
+      "version": "candidate",
+      "cell": "128-sparse",
+      "arm": "off",
+      "firstReady": "2026-12-03T05:39:57.936Z",
+      "lastReturn": "2026-12-03T05:40:41.702Z",
+      "firstRequests": 152
+    }
+  ]
+}

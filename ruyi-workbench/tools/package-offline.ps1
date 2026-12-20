@@ -4,6 +4,11 @@ param(
   [switch]$IncludeAcc,
   [switch]$BuildAccOffline,
   [string]$AccOfflineSource = "",
+  [string]$MediaSourcesRoot = "",
+  [switch]$LocalMediaSources,
+  [string]$BuildPython = "",
+  [string]$SemanticRuntimeSource = "",
+  [Alias('Gemma2CandidateProfile')][string]$Gemma2Profile = "",
   [string]$Variant = "offline"
 )
 
@@ -15,6 +20,8 @@ param(
 #                       regenerated, so a code-only ACC fix is deployed by --ensure as well.
 #   -BuildAccOffline  : build that ACC payload now (requires internet on the packaging machine).
 #   -AccOfflineSource : existing ACC build_offline folder; defaults to mcp/ai-computer-control/build_offline.
+#   -MediaSourcesRoot : existing corresponding-source sidecar directory; defaults to media-sources beside this package.
+#   -LocalMediaSources : use the pinned replacement source set for Full-local developer qualification.
 #   -Variant       : label for the stage dir and zip name.
 
 $ErrorActionPreference = "Stop"
@@ -33,6 +40,12 @@ function Get-Sha256Hex {
 }
 
 $variantLooksFull = $Variant -match '(^|[-_])full($|[-_])'
+if ($LocalMediaSources -and (-not $IncludeAcc -or $Variant -cne 'full-local' -or -not $MediaSourcesRoot)) {
+  throw "Replacement media sources require -IncludeAcc -Variant full-local and an explicit -MediaSourcesRoot."
+}
+if ($Variant -ieq 'full-local' -and -not $LocalMediaSources) {
+  throw "The full-local variant requires explicit -LocalMediaSources."
+}
 if ($variantLooksFull -and -not $IncludeAcc) {
   throw "A package named Full must use -IncludeAcc; refusing to emit a Full ZIP without ACC/winsdk."
 }
@@ -274,12 +287,24 @@ if (Test-Path $desktopBuilder) {
     throw "Desktop shell build failed; refusing to package a previous executable: $_"
   }
 }
-foreach ($desktopFile in @("RuyiDesktop.exe", "WebView2Loader.dll")) {
+foreach ($desktopFile in @("RuyiDesktop.exe", "RuyiTower.exe", "RuyiTower-Private.cmd", "WebView2Loader.dll")) {
   $desktopSrc = Join-Path $root $desktopFile
   if (Test-Path $desktopSrc) { Copy-Item $desktopSrc (Join-Path $stage $desktopFile) -Force }
 }
 
 Copy-Item (Join-Path $root "app") (Join-Path $stage "app") -Recurse
+
+# Ship the CPU Q4 runtime only. Legacy runtime sources have a different layout.
+if (-not $Gemma2Profile) { $Gemma2Profile = $env:RUYI_SEMANTIC_GEMMA2_ROOT }
+if (-not $Gemma2Profile -and $SemanticRuntimeSource -and (Test-Path -LiteralPath (Join-Path $SemanticRuntimeSource 'asset-lock.json'))) {
+  $Gemma2Profile = $SemanticRuntimeSource
+}
+if (-not $Gemma2Profile) { throw 'Supply -Gemma2Profile with the verified EmbeddingGemma offline profile.' }
+$semanticTarget = Join-Path $stage "semantic-runtime"
+New-Item -ItemType Directory -Force -Path $semanticTarget | Out-Null
+foreach ($file in @('gemma2-provider.cjs','gemma2-profile-validation.cjs','gemma2-resident-homes.cjs')) {
+  Copy-Item -LiteralPath (Join-Path $root "semantic-runtime/$file") -Destination $semanticTarget
+}
 
 # Optional callback gateway ships as a standalone opt-in tool in every variant. Do not copy developer tools.
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "tools") | Out-Null
@@ -299,10 +324,50 @@ foreach ($optionalVendor in @("app\public\vendor\mermaid.min.js", "app\vendor-bi
   }
 }
 Copy-Item (Join-Path $root "resources") (Join-Path $stage "resources") -Recurse
+& (Join-Path $root "tools/build-fbx.ps1") -Destination (Join-Path $stage "resources/native-fbx")
 Copy-Item (Join-Path $root "config") (Join-Path $stage "config") -Recurse
 Copy-Item (Join-Path $root "docs") (Join-Path $stage "docs") -Recurse
 Copy-Item (Join-Path $root "package.json") (Join-Path $stage "package.json")
 Copy-Item (Join-Path $root "README-START-HERE.txt") (Join-Path $stage "README-START-HERE.txt")
+# Release documents: every redistributed package (Slim and Full alike) carries the repo-root Apache-2.0 LICENSE,
+# the third-party notices and the security/support policies. A missing document fails the build instead of shipping without it.
+foreach ($releaseDocument in @('LICENSE', 'THIRD-PARTY-NOTICES.md', 'SECURITY.md', 'SUPPORT.md')) {
+  $documentSource = Join-Path $repoRoot $releaseDocument
+  if (-not (Test-Path -LiteralPath $documentSource -PathType Leaf)) {
+    throw "Required release document is missing: $documentSource"
+  }
+  Copy-Item -LiteralPath $documentSource -Destination (Join-Path $stage $releaseDocument) -Force
+}
+
+# M4 inventory is a packaging prerequisite, not media processing or egress authority.
+function Assert-MediaArtifactInventory([string]$WorkbenchRoot, [string]$AccRoot, [string]$SourceRoot, [switch]$LocalSources) {
+  $mediaNode = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $mediaNode) { throw "Node.js is required to verify the frozen media artifact inventory." }
+  $mediaTools = @{
+    "media-runtime-lock.cjs" = "aa1b2e1be25775d2469a4b7e2b3e9fe7281e754ccae9dfe92060c1f6f13f4c6e"
+    "verify-media-artifacts.cjs" = "eb28d1ace4479e2a3d900e6e3819ec47416e8271eec739dc149a0442065cd4b6"
+  }
+  foreach ($entry in $mediaTools.GetEnumerator()) {
+    $tool = Join-Path $WorkbenchRoot ("tools\" + $entry.Key)
+    if (-not (Test-Path -LiteralPath $tool -PathType Leaf) -or (Get-Sha256Hex $tool) -cne $entry.Value) {
+      throw "Media inventory verifier is absent or differs from its reviewed source: $($entry.Key)."
+    }
+  }
+  $verifier = Join-Path $WorkbenchRoot "tools\verify-media-artifacts.cjs"
+  $mediaOutput = & $mediaNode.Source $verifier $AccRoot $SourceRoot
+  if ($LASTEXITCODE -ne 0) { throw "Media dependency or corresponding-source artifact verification failed; refusing this Full payload." }
+  $inventory = ConvertFrom-Json -InputObject ([string]::Join([Environment]::NewLine, @($mediaOutput)))
+  if ($inventory.schema -ne 1 -or $inventory.verificationKind -cne "offline-artifact-inventory") { throw "Invalid media inventory receipt." }
+  $expectedProfile = if ($LocalSources) { 'local-full-v2' } else { 'upstream-full-v1' }
+  if ($inventory.sourceProfile -cne $expectedProfile) { throw "Media source profile does not match the requested package variant." }
+  foreach ($field in @("dependencyFilesVerified", "sourceArchiveVerified")) {
+    if ($inventory.$field -isnot [bool] -or $inventory.$field -ne $true) { throw "Unconfirmed media inventory receipt." }
+  }
+  foreach ($field in @("installsPerformed", "mediaProcessingEnabled", "mediaEgressEnabled")) {
+    if ($inventory.$field -isnot [bool] -or $inventory.$field -ne $false) { throw "Media inventory cannot install, process or authorize egress." }
+  }
+  Write-Host "Media dependency and source subset verified; processing and egress remain disabled."
+}
 
 $accSummary = "(no ACC)"
 if ($IncludeAcc) {
@@ -324,6 +389,20 @@ if ($IncludeAcc) {
     if ($manifestJson.wheelOnly -ne $true -or -not (Test-Path -LiteralPath (Join-Path $offlineSrc "python_embed\python.exe"))) {
       throw "ACC offline payload is invalid: it must be wheel-only and include python_embed\python.exe."
     }
+    $mediaSources = if ($MediaSourcesRoot) { (Resolve-Path -LiteralPath $MediaSourcesRoot).Path } else { Join-Path $root "media-sources" }
+    foreach ($mediaTool in @("media-runtime-lock.cjs", "verify-media-artifacts.cjs")) {
+      Copy-Item -LiteralPath (Join-Path $root ("tools\" + $mediaTool)) -Destination (Join-Path $stage ("tools\" + $mediaTool)) -Force
+    }
+    if ($LocalMediaSources) {
+      Copy-Item -LiteralPath (Join-Path $root 'tools\media-runtime-sources-local-full.json') -Destination (Join-Path $stage 'resources\media-runtime-sources.json') -Force
+      Assert-MediaArtifactInventory $stage $offlineSrc $mediaSources -LocalSources
+      Set-Content -LiteralPath (Join-Path $stage 'LOCAL-MEDIA-QUALIFICATION.txt') -Encoding ASCII -Value @(
+        'Full-local developer qualification. The exact alternative source inventory passed the package gate.',
+        'Public distribution review and exact upstream build-environment attestation remain pending.'
+      )
+    } else {
+      Assert-MediaArtifactInventory $root $offlineSrc $mediaSources
+    }
     Assert-FullAccOcrPayload $offlineSrc (Join-Path $offlineSrc "python_embed\python.exe")
     $accDst = Join-Path $stage "mcp\ai-computer-control"
     New-Item -ItemType Directory -Force -Path $accDst | Out-Null
@@ -344,6 +423,25 @@ if ($IncludeAcc) {
     $releaseSourcePackage = Sync-AccReleaseRuntime $accSrc $accDst $stage
     Write-AccReleaseManifest $accDst $releaseSourcePackage
     $accPython = Join-Path $accDst "python_embed\python.exe"
+    $mediaDestination = Join-Path $stage "resources\media-runtime-sources"
+    New-Item -ItemType Directory -Force -Path $mediaDestination | Out-Null
+    if ($LocalMediaSources) {
+      if (-not $BuildPython) { throw 'BuildPython required for Full-local source supplement validation.' }
+      $supplementValidator = Join-Path $root 'tools\validate-openh264-supplement.py'
+      $supplementLock = Join-Path $root 'tools\openh264-supplement.lock.json'
+      . (Join-Path $root 'tools\invoke-supplement-validator.ps1')
+      Invoke-SupplementValidator $BuildPython @($supplementValidator, $supplementLock, $mediaSources, $mediaSources)
+      foreach ($file in @('opencv-windows-ffmpeg-sources-v2-local.zip', 'opencv_python_headless-5.0.0.93.tar.gz', 'openh264-headers-v2.5.0-supplement.tar.xz')) {
+        Copy-Item -LiteralPath (Join-Path $mediaSources $file) -Destination $mediaDestination -Force
+      }
+    } else {
+      Copy-Item -LiteralPath (Join-Path $mediaSources "opencv-windows-ffmpeg-source-sidecar.zip") -Destination $mediaDestination -Force
+    }
+    if ($LocalMediaSources) {
+      Copy-Item -LiteralPath $supplementLock -Destination (Join-Path $mediaDestination 'openh264-supplement.lock.json') -Force
+      Invoke-SupplementValidator $BuildPython @($supplementValidator, (Join-Path $mediaDestination 'openh264-supplement.lock.json'), $mediaDestination, $mediaDestination)
+    }
+    Assert-MediaArtifactInventory $stage $accDst $mediaDestination -LocalSources:$LocalMediaSources
     Assert-FullAccOcrPayload $accDst $accPython -RequireReleaseManifest
     $oldPythonPath = $env:PYTHONPATH
     try {
@@ -389,7 +487,8 @@ if ($nodeBytes -lt 20MB) {
   throw "'$nodeSource' is only $([math]::Round($nodeBytes / 1MB, 1)) MB: that is a version-manager shim, not a Node runtime. Put a real node.exe first on PATH (or run the packager from a shell where it is)."
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "runtime\node") | Out-Null
-Copy-Item $nodeSource (Join-Path $stage "runtime\node\node.exe")
+& $nodeSource (Join-Path $root "tools\node-license-materials.cjs") $nodeSource (Join-Path $root "runtime\node") (Join-Path $stage "runtime\node")
+if ($LASTEXITCODE -ne 0) { throw "Node runtime or its complete license/source materials failed verification; refusing this package." }
 Write-Host "Bundled Node runtime: $(([string]$nodeVersionText).Trim()) from $nodeSource"
 
 $accPreflight = ""
@@ -518,6 +617,9 @@ $zip = Join-Path $dist "$archiveBase.zip"
 $explorerDefaultPathBudget = 200
 # Node's Unicode filesystem APIs can enumerate deep Chromium resources even when PS5.1's
 # Get-ChildItem fails before the relative-path budget can be measured. Do not skip unreadable paths.
+& $nodeSource (Join-Path $root 'tools/bundle-gemma2.cjs') $stage $Gemma2Profile
+if ($LASTEXITCODE -ne 0) { throw "EmbeddingGemma bundle verification failed." }
+
 $measurePaths = @'
 const fs=require('node:fs'),path=require('node:path');let longest=0;function walk(dir,prefix){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const relative=prefix?prefix+'/'+entry.name:entry.name;if(entry.isDirectory())walk(path.join(dir,entry.name),relative);else longest=Math.max(longest,relative.length);}}walk(process.argv[1],'');process.stdout.write(String(longest));
 '@
@@ -529,6 +631,7 @@ if ($projectedExplorerPath -gt $explorerDefaultPathBudget) {
 }
 
 if (Test-Path $zip) { Remove-Item -LiteralPath $zip -Force }
+if (Test-Path -LiteralPath "$zip.incomplete") { Remove-Item -LiteralPath "$zip.incomplete" -Force }
 $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
 if ($tar) {
   # Windows bsdtar is long-path aware and chooses ZIP from the output suffix. Pass the stage's children
@@ -540,6 +643,21 @@ if ($tar) {
 } else {
   Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -Force
 }
+
+# Archive completeness gate. RC1's first Full ZIP silently omitted one staged file although bsdtar exited 0, so the
+# archiver's exit code is not evidence of a complete package. Compare every staged file (relative '/' path + byte size,
+# long-path safe) with the ZIP central directory, case-insensitively: any missing, extra or size-mismatched entry fails
+# the build, and the ZIP is set aside under a non-.zip name so it cannot be published by mistake.
+$zipVerifier = Join-Path $root 'tools\verify-offline-zip.cjs'
+& $nodeSource $zipVerifier $stage $zip
+$zipVerifyCode = $LASTEXITCODE
+if ($zipVerifyCode -ne 0) {
+  $rejectedZip = "$zip.incomplete"
+  if (Test-Path -LiteralPath $rejectedZip) { Remove-Item -LiteralPath $rejectedZip -Force }
+  if (Test-Path -LiteralPath $zip) { Move-Item -LiteralPath $zip -Destination $rejectedZip }
+  throw "ZIP completeness verification failed (exit $zipVerifyCode): the archive does not contain exactly the staged files (see the report above). It was moved to '$rejectedZip'; rebuild the package instead of publishing it."
+}
+# End of archive completeness gate.
 
 # Reject structurally unreadable output and the Explorer-incompatible "./" layout before release.
 Add-Type -AssemblyName System.IO.Compression.FileSystem

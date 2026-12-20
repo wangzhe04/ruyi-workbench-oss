@@ -1,0 +1,77 @@
+{
+  "commands": [
+    "node ruyi-workbench/app/build.js --check",
+    "node dev-harness/syntax-gate.js",
+    "node --test dev-harness/unit/desktop-lifetime-pure.test.js dev-harness/unit/resident-restart-homes.test.js dev-harness/unit/semantic-resident-admission.test.js dev-harness/unit/semantic-resident-lifecycle.test.js",
+    "node dev-harness/run-all.js --fast --parallel 3"
+  ],
+  "intermediateRuns": {
+    "fourLaneAfterSamplerRelocation": "one media fixture expired before its last assertion",
+    "unchangedMediaFixtureRecheck": {
+      "tests": 23,
+      "pass": 23,
+      "fail": 0,
+      "skipped": 0
+    }
+  },
+  "benchLocationChecks": {
+    "archiveInventory": {
+      "tests": 16,
+      "pass": 16,
+      "fail": 0,
+      "skipped": 0
+    },
+    "sameSamplerSha256": "22a791d77053723a24c7fc961302d1b229c9325bd34c1bb33a853d3568b84b17",
+    "smoke": true
+  },
+  "syntaxFiles": 1656,
+  "unit": {
+    "tests": 6266,
+    "pass": 6230,
+    "fail": 0,
+    "skipped": 36
+  },
+  "focused": {
+    "tests": 53,
+    "pass": 53,
+    "fail": 0,
+    "skipped": 0
+  },
+  "fast": {
+    "pass": 100,
+    "fail": 0,
+    "knownFail": 0,
+    "unexpectedPass": 0,
+    "flaky": 0,
+    "ran": 100,
+    "skipped": 7
+  },
+  "sourceLogSha256": {
+    "build.log": "2b54d266d01dd4fa0c70c7114d171fde9d928fc015963c3f7313d1a446cc5df9",
+    "syntax.log": "f7f036b3acd90ba4aa036f18ed7e6fa90a024d05ac8138bed0b6ca7a0d52fd21",
+    "sr6-unit.log": "c8e675d8bcce04cf73319c9d404d4ddc461a673fabe060ea33892ce9bfc9a427",
+    "fast.log": "bfd12f61e4ee2deb64762913da8d7dcde56f7d16b158624e0cedf68d5b728525",
+    "bench-placement.log": "737387bbe3d659a7593fbd7e1cf82238b4b9a22e1f40de39af3e40794ad45e2d",
+    "bench-smoke.log": "c7f9181807f8136d65c3848aa360129ce62625f08d2b383d87a4b8ba3565cb1e",
+    "fast-before-bench-location.log": "b74c62370be1f8ec3a9b31c70c507e044a13aab493b942b27690945b443e6dbe",
+    "fast-media-timeout.log": "1135a2fad37e837cb096d7fb6d64cb04e6310710782f9b5daa9caaebad856ee7",
+    "media-timeout-recheck.log": "cfc21bcaaee1f82f6f37f87d8fb88c649db04befa443339b87322a41c6b9e0b0",
+    "full-unit.log": "b499afaa9f5f26e9100c4af2963a47a22c94c942b4179fc85ccce2c35d9e6f37"
+  },
+  "logSha256": {
+    "build.log": "2b54d266d01dd4fa0c70c7114d171fde9d928fc015963c3f7313d1a446cc5df9",
+    "syntax.log": "f7f036b3acd90ba4aa036f18ed7e6fa90a024d05ac8138bed0b6ca7a0d52fd21",
+    "sr6-unit.log": "c8e675d8bcce04cf73319c9d404d4ddc461a673fabe060ea33892ce9bfc9a427",
+    "fast.log": "bfd12f61e4ee2deb64762913da8d7dcde56f7d16b158624e0cedf68d5b728525",
+    "bench-placement.log": "737387bbe3d659a7593fbd7e1cf82238b4b9a22e1f40de39af3e40794ad45e2d",
+    "bench-smoke.log": "c7f9181807f8136d65c3848aa360129ce62625f08d2b383d87a4b8ba3565cb1e",
+    "fast-before-bench-location.log": "b74c62370be1f8ec3a9b31c70c507e044a13aab493b942b27690945b443e6dbe",
+    "fast-media-timeout.log": "1135a2fad37e837cb096d7fb6d64cb04e6310710782f9b5daa9caaebad856ee7",
+    "media-timeout-recheck.log": "cfc21bcaaee1f82f6f37f87d8fb88c649db04befa443339b87322a41c6b9e0b0",
+    "full-unit.log": "66e1f52cfcb3168ac4457c91922e07dbd9ebf92063d3933cc03035d153abdf2c"
+  },
+  "redactedPatterns": {
+    "full-unit.log": 1
+  },
+  "archiveSha256": "cb856f27bed8ffe3da86ee916c3d7724449022c925ebe296ad09e275ca7a15d1"
+}

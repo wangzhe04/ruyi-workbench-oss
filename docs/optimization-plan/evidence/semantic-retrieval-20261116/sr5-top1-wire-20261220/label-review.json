@@ -1,0 +1,14 @@
+{
+  "status": "independent_label_review_passed",
+  "reviewedAtUtc": "2026-12-20T06:18:30.507Z",
+  "inputsSha256": "4aea4d0b19dafc6c0eb6850635da0016bd662ffe25c5a34fec9bfb2a9e7e6fb3",
+  "goldSha256": "af5a9bb891f4913755f69a3324810d97340eec6cd587082b9dc9c5c8187f5cab",
+  "authorInputsSha256": "4aea4d0b19dafc6c0eb6850635da0016bd662ffe25c5a34fec9bfb2a9e7e6fb3",
+  "authorGoldSha256": "af5a9bb891f4913755f69a3324810d97340eec6cd587082b9dc9c5c8187f5cab",
+  "blindAgreement": {
+    "same": 152,
+    "of": 152
+  },
+  "changes": [],
+  "remainingDoubts": []
+}

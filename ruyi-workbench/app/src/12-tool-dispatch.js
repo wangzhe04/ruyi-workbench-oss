@@ -104,7 +104,6 @@ function normalizeTextLineEndings(text, lineEnding) {
   return value;
 }
 function hasTextLineBreak(text) { return /[\r\n]/.test(String(text || '')); }
-function isUtf8Encoding(encoding) { return !encoding || /^utf-?8$/i.test(String(encoding)); }
 function defaultTextLineEnding(filePath) { return /\.(?:cmd|bat|ps1)$/i.test(String(filePath || '')) ? 'crlf' : 'lf'; }
 // Windows PowerShell 5.1 把无 BOM 的 .ps1 按 ANSI(中文系统 = GBK)读,脚本里的中文字面量就成了乱码;
 // 工具箱约定与 04 runPowerShell 头注同一条:PowerShell 脚本一律 UTF-8 with BOM。
@@ -135,6 +134,35 @@ function withFileToolWriteLock(filePaths, work) {
   const enter = i => (i >= keys.length ? work() : runKeyedChain(fileToolWriteChains, keys[i], () => enter(i + 1)));
   return enter(0);
 }
+async function confirmFileCheckpoints(results) {
+  const pending = results.filter(r=>r?.receipt && !r.skipped);
+  if (!pending.length) return '';
+  try {
+    if ((await journalConfirmAfterImages(pending)).ok) return '';
+  } catch {}
+  return '文件已更改，但新版本未能写入检查点。恢复前请查看当前差异。';
+}
+async function withNativeFileChange(ctx, name, paths, work) {
+  const sessionId = safeSessionId(ctx?.sessionId || ctx?.session?.id);
+  if (!ctx?.workspaceFiles && !sessionId) return withFileToolWriteLock(paths, work);
+  const physical = await Promise.all(paths.map(realpathForContainment));
+  return withFileToolWriteLock([...paths, ...physical], async () => {
+    const mutations = name === 'file_copy' ? physical.slice(1) : physical;
+    const conflict = ctx.workspaceFiles?.before(name, mutations);
+    if (conflict) return conflict;
+    const release = reserveWorkspaceJournalFiles(mutations);
+    if (!release) return {ok:false,code:'workspace_file_busy',error:'该文件正在恢复检查点，请重新读取后重试。'};
+    try {
+      const result = await work();
+      if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {
+        // A patch can still apply after a sibling edit. Only mark a conflict if matching the original text failed.
+        result.workspaceConflict = true;
+      }
+      ctx.workspaceFiles?.observe(result, physical, ctx.workspaceScope);
+      return result;
+    } finally { release(); }
+  });
+}
 
 // 工作区目录(相对路径的基准):ctx.workingDir > 会话 cwd > MCP 会话 > 默认工作区。
 async function fileToolWorkspaceDir(ctx) {
@@ -148,7 +176,7 @@ async function fileToolWorkspaceDir(ctx) {
       if (s && s.cwd) return path.resolve(String(s.cwd));
     } catch { /* fall through */ }
   }
-  const cfg = (ctx && ctx.config) || await readConfig().catch(() => null);
+  const cfg = (ctx && ctx.config) || await readConfig().catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
   return normalizeCwd(null, cfg && cfg.defaultWorkspace);
 }
 // 2026-10 走查(R2):路径开头的 `~`(~ / ~/ / ~\\)与 %USERPROFILE% / %HOMEPATH% / %APPDATA% / %LOCALAPPDATA% / %TEMP% / %TMP% 先展开成真实目录。
@@ -158,7 +186,7 @@ async function fileToolWorkspaceDir(ctx) {
 // 纯函数:env / home 可注入,便于单测。
 function expandFileToolPathVars(raw, env, home) {
   const s = String(raw == null ? '' : raw);
-  // 路径里混进 NUL(\0)在最前面就拦:Node 的 fs 会抛 ERR_INVALID_ARG_VALUE,而 stat(...).catch(() => null) 这类写法会把它读成
+  // 路径里混进 NUL(\0)在最前面就拦:Node 的 fs 会抛 ERR_INVALID_ARG_VALUE,而 stat(...).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }) 这类写法会把它读成
   // 「文件不存在」(file_delete)。这里抛带 code 的 TypeError,toolCall 的出口把它变成 bad_path 信封。
   if (s.includes('\0')) { const e = new TypeError('The argument \'path\' must be a string without null bytes'); e.code = 'ERR_INVALID_ARG_VALUE'; throw e; }
   const E = env || process.env;
@@ -233,20 +261,29 @@ async function policySessionFor(ctx) {
   if (!sid) return null;
   try { return (await loadSession(sid)) || null; } catch { return null; }
 }
-async function policyDesktopOverrideFor(ctx) {
+async function adaptiveSessionOptions(ctx) {
   const session = await policySessionFor(ctx);
-  return session ? sessionDesktopToolsOf(session) : null;
+  return { session, desktopOverride: sessionDesktopToolsOf(session) };
+}
+function mcpCatalogForContext(catalog, ctx) {
+  return typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)
+    ? catalog.filter(tool => !InternalMcpHooks.resourceRefusal(ctx, tool.function?.name)) : catalog;
 }
 
 async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
+  if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) {
+    const refusal = InternalMcpHooks.resourceRefusal(ctx, targetName); if (refusal) return refusal;
+  }
   // 控制面工具(含内部的 permission_prompt、tool_load)不能经代理调:先于目录查找判,给明确的拒绝而不是「tool not found」。
   // 注意作用面:模型服务商回合里,代理到 list_tools / tool_search / tool_load / todo_write / mission_update / 代理工具族的调用
   // 在 09 入批处就被 unwrapProxiedControlCall 【有意】解开成直调(它们要活的回合闭包,经这里会是静默空操作),到不了这一行;
   // 这道闸拦的是 MCP / CLI 路径,以及没被解开的 permission_prompt 与 tool_invoke_* 自指(壳还原最多剥两层,剩下的在这里拒)。
+  if (!nativeToolAvailableInContext(targetName)) return ManagedMcp.rejected({ code: 'privacy.mcp_native_turn_required' });
   if (isControlPlaneToolName(targetName)) return { ok: false, error: 'control-plane tools cannot be invoked through a proxy' };
   const config = await readConfig();
-  const desktopOverride = await policyDesktopOverrideFor(ctx);
-  const { bridged, catalog } = await adaptiveCatalogForMcp(config, { desktopOverride });
+  const options = await adaptiveSessionOptions(ctx);
+  const { desktopOverride } = options;
+  const { bridged, catalog } = await adaptiveCatalogForMcp(config, options);
   // 2026-10 能力总闸补桥接面:内置桌面 MCP 里被设置关掉的目标在【目录查找之前】拒,回与原生一致的 tool-disabled ——
   // 目录里已经没有它(11 adaptiveCatalogForMcp 滤掉了),先查目录只会得到一句误导的 unknown-tool。判据与 09 / 08 同一个
   // toolDisabledByPolicy;配置优先用回合 ctx 里那份(主循环),MCP 子进程里没有就用盘上的。原生目标照旧由下面的 toolCall 判。
@@ -268,7 +305,7 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
   // tool_invoke_edit{file_read} 这种无害的高报被拒,模型白跑一轮。
   if (!bridge && !toolInvokeTierCovers(proxyTier, item.tier)) return { ok: false, code: 'tier-mismatch', error: `risk tier mismatch: ${targetName} is '${item.tier}', higher than '${proxyTier}'`, hint: `call tool_invoke_${item.tier} for this tool` };
   if (bridge) {  // B1:resolveBridge 后强制重校 tier(不依赖 catalog 单一来源,防 drop-in/override 声明与实际不符)
-    const actualTier = bridgedToolTier(bridge.toolName, config, targetArgs || {});
+    const actualTier = bridgedToolTier(bridge, config, targetArgs || {});
     if (!toolInvokeTierCovers(proxyTier, actualTier)) return { ok: false, code: 'tier-mismatch', error: `tier mismatch (bridged recheck): ${bridge.toolName} is '${actualTier}' for these arguments, higher than '${proxyTier}'`, hint: `call tool_invoke_${actualTier} for this tool with these arguments` };
   }
   const targetSchema = item.tool && item.tool.function ? item.tool.function.parameters : null;
@@ -292,15 +329,27 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
   const relArg = bridgedWriteRelativePathArg(targetName, targetArgs || {});
   if (relArg) return { ok: false, error: `desktop/document writes require an absolute path; '${relArg}' is relative` };
   try {
-    const sid = process.env.WCW_SESSION_ID || '';
-    const sidSession = sid ? await loadSession(sid).catch(() => null) : null;
+    const sid = ctx?.sessionId || process.env.WCW_SESSION_ID || '';
+    const sidSession = sid ? await loadSession(sid).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }) : null;
     const session = (ctx && ctx.session) || sidSession;
     // 审计 A②:桥接读文件过读边界(与 09/08 两个分发点同一个函数)。MCP 子进程里 ctx 为空 → 按 WCW_SESSION_ID 装会话。
     const readRefusal = await bridgedReadPathGate(targetName, targetArgs || {}, { ...(ctx || {}), session, config: (ctx && ctx.config) || config });
     if (readRefusal) return readRefusal;
-    if (sidSession) await journalBridgedWrite(targetName, targetArgs || {}, sidSession, config, { sessionId: sid, turnSeq: sidSession.turnSeq });
-    const res = await client.callTool(bridge.toolName, targetArgs || {}, undefined, ctx && ctx.signal ? { signal: ctx.signal } : undefined);   // 审计 N1:中止信号一路带到桥接目标
-    return withToolArgsGuide(res, targetSchema, true);
+    if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, targetName);
+    const checkpoint = session ? await journalBridgedWrite(targetName, targetArgs || {}, session, config, { sessionId: sid, turnSeq: ctx?.turnSeq ?? session.turnSeq }) : undefined;
+    try {
+      if (typeof PrivacyGateway !== 'undefined') targetArgs = await PrivacyGateway.revalidateExecution(targetName, targetArgs || {}, { ...(ctx || {}), bridge });
+      if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, targetName);
+      const res = client.toolboxKimodo ? await RuyiHyperLink.call(client, bridge, targetArgs || {}, {
+        ...ctx, session, config, restricted: typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx),
+        canPoll: (cfg = config) => toolInvokeTierCovers(proxyTier, bridgedToolTier('kimodo_status', cfg, {})),
+        // Same session execution recheck as the direct bridged route, at every wait boundary.
+        recheck: ctx?.recheck || (ctx?.executionOwner?.authority ? () => revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner) : undefined),
+      }) : await client.callTool(bridge.toolName, targetArgs || {}, undefined, ctx && ctx.signal ? { signal: ctx.signal } : undefined);   // 审计 N1:中止信号一路带到桥接目标
+      if (session?.resourceUsage) recordThreadResource(session, 'mcpServers', bridge.serverId, res);
+      await checkpoint?.complete(res);
+      return withToolArgsGuide(res, targetSchema, true);
+    } finally { checkpoint?.release(); }
   } catch (e) {
     return withToolArgsGuide({ ok: false, error: (e && e.message) || String(e) }, targetSchema, true);
   }
@@ -374,6 +423,46 @@ function observationRecallError(err) {
 // 与活回合抢写、绕过用户的决定;撤销只能由用户在界面做,模型能做的是告诉用户「第几回合的哪次修改可以撤销」。
 const CHECKPOINT_LIST_LIMIT = Object.freeze({ dflt: 20, max: 50 });
 const CHECKPOINT_LIST_PATHS_MAX = 5;
+function officeToolsAvailable(config) {
+  try { return resolveExternalMcpServersForTurn(config).some(entry => entry.id === 'ai-computer-control' || isEquivalentDesktopAccServer(entry)); }
+  catch { return false; }
+}
+
+// file_search 的文档部分:Word / Excel / PPT / PDF 的正文读出来(读取器与 file_read 同一个)再逐行匹配。
+// 一次最多 60 份、12 秒;没搜到的、读不了的都列出来,不让「没命中」冒充「没有」。
+const SEARCH_DOCUMENTS_MAX = 60, SEARCH_DOCUMENTS_SECONDS = 12;
+// 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
+const DOCUMENT_HEADING_RE = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
+async function searchDocuments(documents, pattern, opts, signal) {
+  const norm = normalizeSearchPattern(pattern);
+  const picked = documents.slice(0, SEARCH_DOCUMENTS_MAX);
+  const helper = path.join(externalRoot(), 'resources', 'native-file-read.py');
+  const texts = await FileVisualIo.documentTexts(picked.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS);
+  const read = [], unread = documents.slice(SEARCH_DOCUMENTS_MAX).map(d => ({ relativePath: d.relativePath, reason: 'too_many_documents' }));
+  for (const d of picked) {
+    const got = texts.get(d.path);
+    if (got && typeof got.text === 'string') {
+      const body = got.text.split(/\r?\n/).map(line => (DOCUMENT_HEADING_RE.test(line) ? '' : line)).join('\n');
+      // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
+      if (!/\S/.test(body)) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) ? 'no_text_only_images' : 'no_text' }); continue; }
+      read.push({ ...d, text: got.text, body });
+      if (got.partial) unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read' });
+    } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
+  }
+  const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || '');
+  const scan = await regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(d.body, 'utf8') })),
+    norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
+  const byPath = new Map(read.map(d => [d.path, d.text.split(/\r?\n/)]));
+  for (const hit of scan.results) {
+    // 行号数的是抽出来的正文;人要的是第几页、哪张表。
+    const lines = byPath.get(hit.path) || [];
+    let at = hit.line - 1;
+    while (at >= 0 && !DOCUMENT_HEADING_RE.test(lines[at] || '')) at -= 1;
+    hit.document = at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : true;
+  }
+  return { results: scan.results, unread, searched: read.length, timedOut: scan.timedOut === true };
+}
+
 async function checkpointListResult(sessionId, args) {
   const rawTurn = args && args.turnSeq;
   const turnFilter = (rawTurn === undefined || rawTurn === null || rawTurn === '') ? null : Number(rawTurn);
@@ -498,12 +587,11 @@ async function scratchpadWriteTool(args, ctx) {
 // 新工具忘了声明 = 锁红 —— archive 漏 guard(第27波)、desktop_screenshot 越界写(第36波)这类漏审整类收口。
 async function workbenchMemoryReadLoopback(name, args) {
   const sessionId = safeSessionId(process.env.WCW_SESSION_ID || '');
-  const session = sessionId ? await loadSession(sessionId).catch(() => null) : null;
-  if (!session) return { ok: false, error: 'memory session unavailable' };
+  if (!sessionId) return { ok: false, error: 'memory session unavailable' };
   try {
     const response = await httpRequest({ url: `http://${process.env.WCW_HOST || '127.0.0.1'}:${process.env.WCW_PORT}/api/tools/${name}`,
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': process.env.WCW_TOKEN }, timeoutMs: 15000, maxBodyChars: 300000,
-      body: JSON.stringify({ ...args, sessionId, turnSeq: session.turnSeq, memoryLiveRead: true }) });
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': process.env.WCW_TOKEN }, timeoutMs: 15000, maxBodyChars: 2 * 1024 * 1024,
+      body: JSON.stringify({ ...args, sessionId, memoryLiveRead: true }) });
     const data = safeJsonParse(response.body, null);
     return data && data.ok && data.result || { ok: false, error: 'memory parent read unavailable' };
   } catch { return { ok: false, error: 'memory parent read unavailable' }; }
@@ -539,17 +627,46 @@ const CORE_TOOL_HANDLERS = {
       const session = (ctx && ctx.session) || null;
       const sessionId = String((session && session.id) || process.env.WCW_SESSION_ID || '');
       if (!sessionId) return { ok: false, error: 'not_found', message: 'no current session to resolve rawRef against' };
+      const hasQuery=typeof args?.query==='string'&&args.query.trim()!=='';
+      if(args?.query!==undefined&&!hasQuery)return {ok:false,error:'invalid_query',message:'query must contain 2–256 characters'};
+      if(hasQuery){
+        if(args.rawRef!==undefined||args.messageRef!==undefined||args.offset!==undefined||args.sessionId!==undefined||!session||!observationMainReadAllowed(ctx)||safeSessionId(sessionId)!==sessionId)return {ok:false,error:'invalid_query',message:'query requires the current main session and cannot be combined with a reference, offset, or sessionId'};
+        const query=args.query.trim();if(query.length<2||query.length>256)return {ok:false,error:'invalid_query',message:'query must contain 2–256 characters'};
+        const turnKey=providerTurnQuotaKey(session);if(!observationRecallQuotaTake(sessionId,turnKey))return {ok:false,error:'quota_exceeded',message:`observation_recall quota exhausted for this turn (${OBSERVATION_RECALL_QUOTA})`};
+        const raw=Number(args.maxChars),maxChars=Number.isFinite(raw)?Math.min(8000,Math.max(1000,Math.round(raw))):4000;
+        const result=await searchObservationSnapshots(session,query,ctx,maxChars),messages=await observationCommittedMessages(session,ctx,{query,maxChars});
+        const indexed=await SessionFullTextHooks.withObservation(ctx,()=>SessionFullTextHooks.search(query,1)),reference=indexed.results.find(hit=>hit.reference?.session?.id===sessionId&&hit.reference?.source==='content'&&Number.isSafeInteger(hit.reference?.messageOrdinal))?.reference;
+        const indexedMessage=reference?await observationCommittedMessages(session,ctx,{query,maxChars,ordinal:reference.messageOrdinal}):null,used=_recallQuota.get(sessionId)?.get(turnKey)||0;
+        const candidates=[],seen=new Set();let candidateChars=2,budgetTruncated=false;for(const candidate of [...result.candidates,...messages.candidates,...(indexedMessage?.candidates||[])].sort((a,b)=>b.rankScore-a.rankScore)){const key=observationCandidateKey.get(candidate)||candidate.messageRef||candidate.rawRef;if(seen.has(key))continue;seen.add(key);const size=JSON.stringify(candidate).length+(candidates.length?1:0);if(candidates.length>=8||candidateChars+size>maxChars){budgetTruncated=true;continue;}candidates.push(candidate);candidateChars+=size;}
+        if(indexedMessage&&observationResultChecks.has(indexedMessage))await observationResultChecks.get(indexedMessage)();if(observationResultChecks.has(messages))await observationResultChecks.get(messages)();if(observationResultChecks.has(result))await observationResultChecks.get(result)();if(observationResultFinal.has(indexedMessage))observationResultFinal.get(indexedMessage)();if(observationResultFinal.has(messages))observationResultFinal.get(messages)();
+        return {ok:true,...result,candidates,messageCoverage:messages.coverage,messageSemantic:messages.semantic,messageIndexCoverage:{...indexed.coverage,semantic:indexed.semantic?.coverage||'partial',selection:'one-session-one-citation',complete:false,reason:indexed.reason==='deadline'?'deadline':indexed.coverage?.phase==='disabled'?'index-disabled':indexed.coverage?.pendingSessions?'index-pending':'one-citation-limit'},budget:{callsRemaining:Math.max(0,OBSERVATION_RECALL_QUOTA-used),maxChars,candidateChars,truncated:budgetTruncated}};
+      }
+      if(args?.messageRef!==undefined){
+        if(args.rawRef!==undefined||args.query!==undefined||args.sessionId!==undefined||!session||!observationMainReadAllowed(ctx)||safeSessionId(sessionId)!==sessionId)return {ok:false,error:'invalid_ref',message:'messageRef requires the current main session and excludes query, rawRef, and sessionId'};
+        const messageRef=String(args.messageRef||'');if(!/^message:v2:[A-Za-z0-9_.-]{1,2048}$/.test(messageRef))return {ok:false,error:'invalid_ref',message:'invalid messageRef'};
+        const turnKey=providerTurnQuotaKey(session);if(!observationRecallQuotaTake(sessionId,turnKey))return {ok:false,error:'quota_exceeded',message:`observation_recall quota exhausted for this turn (${OBSERVATION_RECALL_QUOTA})`};
+        const result=await observationCommittedMessages(session,ctx,{messageRef}),raw=Number(args.maxChars),maxChars=Number.isFinite(raw)?Math.min(OBSERVATION_RECALL_MAX_CHARS.max,Math.max(OBSERVATION_RECALL_MAX_CHARS.min,Math.round(raw))):OBSERVATION_RECALL_MAX_CHARS.dflt;
+        await observationResultChecks.get(result)();observationResultFinal.get(result)();
+        const spans=observationProjectedSpans(result.text),requested=Math.min(result.text.length,Math.max(0,Math.floor(Number(args.offset)||0))),start=observationProjectedRange(result.text,requested,requested,spans).start;
+        const page=boundedReadPage(result.text,start,maxChars,(_content,end,offset)=>{const range=observationProjectedRange(result.text,offset,end,spans);return {ok:true,content:result.text.slice(range.start,range.end),messageRef,role:result.role,coordinate:'privacy-projected-utf16',totalChars:result.text.length,offset:range.start,truncated:range.end<result.text.length,...(range.end<result.text.length?{nextOffset:range.end}:{})};},toolBudgetFor(ctx)(READ_PAGE_JSON_BUDGET));if(observationResultMark.has(result))observationResultMark.get(result)(page);return page;
+      }
       // 精简视图里印的是 `rawRef=history:…`,模型常连前缀、引号、换行一起抄回来:先剥掉再认。形状不对的直接回
       // invalid_ref,【不】扣本回合配额(修前先扣后判,8 次抄错之后正确的 ref 也只能拿到 quota_exceeded)。
       const rawRef = String(args && args.rawRef || '').trim().replace(/^["'`]+|["'`]+$/g, '').replace(/^rawRef\s*[=:]\s*/i, '').trim();
-      if (!/^history:\d+:[a-f0-9]{16}:\d+:[a-f0-9]{16}$/.test(rawRef)) {
+      if (!/^history:\d+:[a-f0-9]{16}:\d+:[a-f0-9]{16}$/.test(rawRef) && !/^history:v2:[A-Za-z0-9_.-]{1,2048}$/.test(rawRef)) {
         return { ok: false, error: 'invalid_ref', message: 'rawRef must look like history:<turn>:<hash16>:<index>:<hash16> (copy it exactly from the reduced observation, without the "rawRef=" label)' };
       }
       const turnKey = providerTurnQuotaKey(session);
       if (!observationRecallQuotaTake(sessionId, turnKey)) {
         return { ok: false, error: 'quota_exceeded', message: `observation_recall quota exhausted for this turn (${OBSERVATION_RECALL_QUOTA}); do not retry the same ref` };
       }
-      const result = await rehydrateObservation(sessionId, rawRef);
+      let rawGeneration=configReadGeneration;const rawConfigSnapshot=JSON.stringify(config),rawAnchor=session?.createdAt,rawRewind=Number(session?.rewindGen)||0,rawGuard=typeof PrivacyGateway!=='undefined'?PrivacyGateway.disclosurePolicyGuard():()=>{};
+      const rawCheck=(checkGeneration=true)=>{rawGuard();if(ctx?.signal?.aborted||ctx?.executionOwner?.cancelRequested||checkGeneration&&configReadGeneration!==rawGeneration||session&&(ctx.session!==session||session.id!==sessionId||session.createdAt!==rawAnchor||(Number(session.rewindGen)||0)!==rawRewind||sessionObjectIsStale(session)||providerTurnQuotaKey(session)!==turnKey)||(ctx?.sessionId!==undefined&&ctx.sessionId!==sessionId))throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});};
+      const resolvedRef=rawRef.startsWith('history:v2:')?await observationOpenRawRef(sessionId,rawRef):rawRef;
+      const publicRef=rawRef.startsWith('history:v2:')?rawRef:await observationSealRawRef(sessionId,rawRef);rawCheck();
+      if(ctx?.executionOwner?.authority){assertSessionExecutionOwner(sessionId,ctx.executionOwner);await revalidateSessionExecutionPermission(sessionId,ctx.executionOwner);assertSessionExecutionOwner(sessionId,ctx.executionOwner);}rawCheck();
+      const currentConfig=await readConfig();rawCheck(false);if(JSON.stringify(currentConfig)!==rawConfigSnapshot)throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});rawGeneration=configReadGeneration;if(!observationRecallEnabled(currentConfig)||nativeToolDisabledByPolicy('observation_recall',currentConfig,sessionDesktopToolsOf(session))||nativeToolGate(resolvePermissionMode({session,config:currentConfig}),'read','observation_recall',{})!=='allow')throw Object.assign(Error('observation_recall.tool_denied'),{code:'observation_recall.tool_denied'});rawCheck();
+      const result=await rehydrateObservation(sessionId,resolvedRef);rawCheck();
       if (!result.ok) {
         const code = observationRecallError(result.error);
         // 快照文件不在了(ENOENT)时,裸「ENOENT」对模型没有可行动信息(它会以为是引擎故障、反复重试同一个 rawRef)。
@@ -563,10 +680,10 @@ const CORE_TOOL_HANDLERS = {
       const maxChars = Number.isFinite(raw) ? Math.min(OBSERVATION_RECALL_MAX_CHARS.max, Math.max(OBSERVATION_RECALL_MAX_CHARS.min, Math.round(raw))) : OBSERVATION_RECALL_MAX_CHARS.dflt;
       const original = String(result.content || '');
       return boundedReadPage(original, args && args.offset, maxChars, (content, end, offset) => ({
-        ok: true, content, toolCallId: result.toolCallId, rawRef: result.rawRef,
+        ok: true, content, toolCallId: result.toolCallId, rawRef:publicRef,
         originalChars: original.length, totalChars: original.length, offset, truncated: end < original.length,
         ...(end < original.length ? { nextOffset: end } : {}),
-      }));
+      }), toolBudgetFor(ctx)(READ_PAGE_JSON_BUDGET));   // 整页(含元数据)按窗口缩;不知道窗口时仍是 52K
   } },
   checkpoint_list: { paths: null, guardNote: "C4: 只读当前会话的检查点索引与撤销记录(index.json + reverts.json),不触文件路径、不回滚;sessionId 取自 ctx/WCW_SESSION_ID 而非参数,拿不到别的会话的检查点", handler: async (args, ctx) => {
       // 授权:会话归属只取 ctx / 桥 env,绝不接受 args 传入(与 observation_recall 同一做法)。
@@ -584,16 +701,17 @@ const CORE_TOOL_HANDLERS = {
   } },
   list_tools: { paths: null, guardNote: "紧凑工具目录控制面,不触文件路径", handler: async (args, ctx) => {
       const config = await readConfig();
-      const { catalog } = await adaptiveCatalogForMcp(config, { desktopOverride: await policyDesktopOverrideFor(ctx) });   // 被能力总闸关掉的桥接工具不进目录
-      return listCompactTools(catalog, args);
+      const { catalog } = await adaptiveCatalogForMcp(config, await adaptiveSessionOptions(ctx));   // 被能力总闸关掉的桥接工具不进目录
+      return listCompactTools(mcpCatalogForContext(catalog, ctx), args);
   } },
   tool_search: { paths: null, guardNote: "目录检索控制面,不触文件路径", handler: async (args, ctx) => {
       const config = await readConfig();
-      const { catalog } = await adaptiveCatalogForMcp(config, { desktopOverride: await policyDesktopOverrideFor(ctx) });   // 同上
-      const result = searchToolCatalog(catalog, args, config, { legacyNameBoost: 3 });   // 与引擎路径同一档名字加权(修前 1 = 不加权,read file 排不出 file_read)
+      const { catalog } = await adaptiveCatalogForMcp(config, await adaptiveSessionOptions(ctx));   // 同上
+      const visibleCatalog = mcpCatalogForContext(catalog, ctx);
+      const result = searchToolCatalog(visibleCatalog, args, config, { legacyNameBoost: 3 });   // 与引擎路径同一档名字加权(修前 1 = 不加权,read file 排不出 file_read)
       if (config.runtimeOptimizationShadowV1 === true && config.runtimeToolRetrievalV1 !== true) {
         try {
-          const candidate = searchToolCatalog(catalog, args, config, { forceV1: true, legacyNameBoost: 3 });
+          const candidate = searchToolCatalog(visibleCatalog, args, config, { forceV1: true, legacyNameBoost: 3 });
           const comparison = compareToolRetrievalShadow(result, candidate);
           const sessionId = (ctx && ctx.session && ctx.session.id) || process.env.WCW_SESSION_ID || '';
           logEvent({ kind: 'tool_retrieval_shadow', engine: 'mcp', sessionId, ...comparison });
@@ -616,6 +734,7 @@ const CORE_TOOL_HANDLERS = {
       return invokeAdaptiveMcpTool('exec', String(args.name || ''), args.arguments || {}, ctx);
   } },
   permission_prompt: { paths: null, guardNote: "CLI 权限桥 loopback,不触文件路径(fail-closed)", handler: async (args, ctx) => {
+      if ((typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return InternalMcpHooks.business('permission_prompt', args, ctx);
       // Bridge: the CLI (via --permission-prompt-tool) asks us to approve a tool call. We run inside
       // the MCP child, so we call back to the web server's loopback, which prompts the UI.
       const port = process.env.WCW_PORT, host = process.env.WCW_HOST || '127.0.0.1';
@@ -638,6 +757,7 @@ const CORE_TOOL_HANDLERS = {
       }
   } },
   request_user_input: { paths: null, guardNote: "loopback 提问,不触文件路径", handler: async (args, ctx) => {
+      if ((typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return InternalMcpHooks.business('request_user_input', args, ctx);
       // Provider turns intercept this in their live closure. Claude reaches it through the per-session MCP
       // child, which loops back to the serve process so the visible chat stream owns the modal and answer.
       if (RUNTIME.isMcpChild) {
@@ -657,6 +777,7 @@ const CORE_TOOL_HANDLERS = {
       return { ok: false, error: 'request_user_input requires a live turn' };
   } },
   todo_write: { paths: null, guardNote: "任务清单经 loopback /api/todo 落会话,不触任意文件路径", handler: async (args, ctx) => {
+      if ((typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return InternalMcpHooks.business('todo_write', args, ctx);
       // v0.8-S3: FULL-REPLACE task list. Two execution contexts:
       //  - serve process (provider engine): the runOpenAiTurn tool loop special-cases todo_write BEFORE
       //    dispatching here (it holds the session + onEvent to persist session.todos and emit the `todo`
@@ -690,6 +811,7 @@ const CORE_TOOL_HANDLERS = {
       return { ok: true, count: items.length, persisted: false, note: '仅校验通过,未写入会话(当前不在对话回合内)' };
   } },
   mission_update: { paths: null, guardNote: "任务账本经 loopback /api/mission 落会话,不触任意文件路径", handler: async (args, ctx) => {
+      if ((typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return InternalMcpHooks.business('mission_update', args, ctx);
       // 第26波b: 与 todo_write 同款双路径。serve 进程(provider)由 runOpenAiTurn 特例拦截(持 session);
       // 此处是 MCP 子进程(Claude)与无回合上下文的兜底:子进程 loopback POST /api/mission(不写会话文件)。
       if (RUNTIME.isMcpChild) {
@@ -729,6 +851,7 @@ async function buildWorkbenchSelfStatus(args, ctx) {
       const out = {
         ok: true, app: identity.appName, version: identity.version, launchMode: identity.launchMode,
         installDir: identity.installDir, dataDir: identity.dataDir, address: identity.address, instanceId: identity.instanceId,
+        execution: ctx && ctx.execution ? { ...ctx.execution } : { status: 'unknown', source: 'host_execution_context_unavailable' },
       };
       if (section === 'identity') return out;
 
@@ -741,9 +864,9 @@ async function buildWorkbenchSelfStatus(args, ctx) {
       if (section === 'all' || section === 'counts') {
         const cwd = (ctx && ctx.workingDir) || (ctx && ctx.session && ctx.session.cwd) || process.cwd();
         const [caps, entries, workflows] = await Promise.all([
-          getCapabilities(config).catch(() => null),
-          loadSkillRegistry(cwd, config).catch(() => []),
-          getAgentWorkflows(cwd).catch(() => null),
+          getCapabilities(config).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }),
+          loadSkillRegistry(cwd, config).catch(error => { if (String(error?.code || '').startsWith('privacy.') || String(error?.code || '').startsWith('work_data')) throw error; return []; }),
+          getAgentWorkflows(cwd).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }),
         ]);
         const kindCount = k => entries.filter(e => e.kind === k).length;
         out.counts = {
@@ -755,10 +878,19 @@ async function buildWorkbenchSelfStatus(args, ctx) {
         };
       }
       if (section === 'all' || section === 'config' || section === 'capabilities') {
-        const p = (ctx && ctx.provider) || activeOpenAiProvider(config);
+        const p = activeOpenAiProvider(config);
+        const capabilityProvider = (ctx && ctx.provider) || p;
         const cli = selectedAgentCli(config);
-        const modalities = { vision: p ? p.vision === true : null, audio: false, asr: !resolveAsrProvider(config).failure };
+        const asr = !resolveAsrProvider(config).failure;
+        const mediaSettings = (provider, model) => {
+          const adapter = provider && providerWireProtocol(provider).nativeMedia(provider, model || provider.model || provider.models?.[0]?.id || '');
+          return { vision: provider ? provider.vision === true : null, audio: !!adapter?.audio,
+            video: adapter?.video === true, fileVideo: adapter?.fileVideo === true, asr };
+        };
+        const modalities = mediaSettings(capabilityProvider, ToolPreparedMedia.requestModel(ctx) || ctx?.execution?.requestModel);
+        const configModalities = mediaSettings(p);
         out.config = {
+          provenance: 'configuration_defaults', identityAuthority: false,
           engine: p ? 'openai' : cli.id,
           providerId: p ? p.id : '',
           providerLabel: p ? (p.label || p.id) : cli.label,
@@ -766,21 +898,25 @@ async function buildWorkbenchSelfStatus(args, ctx) {
           permissionMode: String(config.permissionMode || ''),
           outputStyle: String(config.outputStyle || ''),
           locale: String(config.locale || ''),
-          modalities,
-          providerCapabilities: { protocol: p ? providerWireProtocol(p).id : 'cli', visionConfigured: p ? p.vision === true : null, source: 'configuration', modelSupportProbed: false },
+          modalities: configModalities,
+          providerCapabilities: { protocol: p ? providerWireProtocol(p).id : 'cli', visionConfigured: p ? p.vision === true : null, source: 'configuration_defaults', modelSupportProbed: false },
         };
         out.capabilities = {
           modalities,
+          providerCapabilities: { providerId: capabilityProvider ? capabilityProvider.id : '', protocol: capabilityProvider ? providerWireProtocol(capabilityProvider).id : 'cli', visionConfigured: capabilityProvider ? capabilityProvider.vision === true : null, source: ctx && ctx.provider ? 'host_execution_provider_configuration' : 'configuration_defaults', modelSupportProbed: false },
           matrix: [
             { modality: 'image', tools: ['file_read'], input: 'as:image or auto', providerVisionEnabled: modalities.vision },
             { modality: 'document', tools: ['file_read'], input: 'PDF/OOXML/ODF; embedded images and page windows' },
-            { modality: 'audio', tools: ['audio_inspect', 'audio_transcribe'], analysis: 'local FFmpeg measurements', listening: false, transcriptionConfigured: modalities.asr },
+            { modality: 'audio', tools: ['file_read', 'audio_inspect', 'audio_transcribe'], analysis: 'local FFmpeg measurements', originalInputConfigured: modalities.audio, transcriptionConfigured: modalities.asr },
+            { modality: 'video', tools: ['file_read'], attachmentInputConfigured: modalities.video, fileInputEnabled: modalities.fileVideo,
+              input: 'For authorized originals use only path, as:auto and videoMode:native. Responses requires Files and video_read.' },
             { modality: 'code', tools: ['code_check', 'file_edit', 'file_write'], input: 'validateSyntax:true checks candidate before writing' },
-            { modality: 'background', tools: ['shell_start', 'shell_poll', 'shell_kill'], available: !!p && !RUNTIME.isMcpChild, engine: 'native provider turns', fallback: 'CLI engine native background-command tools' },
+            { modality: 'background', tools: ['shell_start', 'shell_poll', 'shell_kill'], available: !!capabilityProvider && !RUNTIME.isMcpChild && !(typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)), engine: 'native provider turns', fallback: 'CLI engine native background-command tools' },
             { modality: 'verification', tools: ['acceptance_report', 'media_probe', 'checkpoint_list'] },
           ],
           checkpointScope: 'Native journaled file operations only. Shell/script/ffmpeg/browser/application side effects are not checkpointed; recursive operations restore file contents, not empty-directory metadata.',
-          audioInputNote: 'This harness does not send raw audio to the chat model. ASR transcription and objective audio analysis do not constitute listening.',
+          originalMediaBlockedByPrivacy: !!PrivacyGateway.active() || !!config.privacyModeV1 && config.privacyModeV1 !== 'off',
+          audioInputNote: 'Media flags describe routing, not verified endpoint support or delivery. Privacy blocks originals. Stills, transcripts and measurements do not establish listening.',
         };
         if (section === 'capabilities') delete out.config;
       }
@@ -796,6 +932,8 @@ async function buildWorkbenchSelfStatus(args, ctx) {
 const STEWARD_GUARD_NOTE = '116c: 管家工具只操作如意自身账面(线程/待决/班组/用量/审计/管家记忆),不接受也不触碰任何文件路径;实现在 13g,开关(stewardEnabledV1)与会话身份(kind==="steward")双重 fail-closed';
 const STEWARD_TOOL_HANDLERS = {
   threads_search: { paths: null, guardNote: '只读已有会话索引与摘要;排除管家会话', handler: async (args, ctx) => StewardHooks.threadHistorySearch(args, ctx) },
+  threads_batch_propose: { paths:null,guardNote:'只准备同工作区的线程操作提案；仅用户可以确认',handler:(args,ctx)=>StewardHooks.threadBatchProposal(args,ctx) },
+  steward_threads_batch_propose: { paths:null,guardNote:STEWARD_GUARD_NOTE,handler:(args,ctx)=>StewardHooks.stewardThreadBatchProposal(args,ctx) },
   thread_read: { paths: null, guardNote: '只读已有会话;脱敏、分页及回合预算;排除管家会话', handler: async (args, ctx) => StewardHooks.threadHistoryRead(args, ctx) },
   steward_self_status: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.selfStatus(args, ctx) },
   steward_threads_search: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.threadsSearch(args, ctx) },
@@ -913,7 +1051,7 @@ function execCacheContext(name, args, ctx, resolvedPath) {
 async function execCacheLookup(c) {
   const t0 = Date.now();
   let st = null;
-  try { st = await fsp.stat(c.path); } catch { st = null; }
+  try { st = await privacyLocalIo(c.path, false, () => fsp.stat(c.path)); } catch { st = null; }
   const version = execCacheVersionOf(st);
   const sess = execCacheSessionMap(c.sessionId, false);
   const entry = sess && sess.get(c.key);
@@ -939,7 +1077,7 @@ async function execCacheStore(c, result) {
   if (!result || result.ok !== true) return;
   if (c.signal && c.signal.aborted) return; // 中断结果不缓存(22 §6.1)
   let st = null;
-  try { st = await fsp.stat(c.path); } catch { st = null; }
+  try { st = await privacyLocalIo(c.path, false, () => fsp.stat(c.path)); } catch { st = null; }
   const statAfter = execCacheVersionOf(st);
   if (c.statBefore && !execCacheSameVersion(c.statBefore, statAfter)) {
     logEvent({ kind: 'exec_result_cache', outcome: 'skip', reason: 'race', tool: c.tool, sessionId: c.sessionId });
@@ -965,6 +1103,173 @@ async function execCacheStore(c, result) {
 // 不再落到服务进程的 process.cwd()(安装目录/启动目录)。此前 file_read('notes.txt') 会被「工作区外」拒绝并报一个根本不存在的
 // 路径;开了「允许工作区外读写」或本机模型时更糟 —— 相对路径的写入静默落进服务的启动目录并回 ok:true。
 // 绝对路径原样规范化(与旧行为一致);报错里的 path 一律是【解析后的绝对路径】。
+// Explicit adapters for private original inputs. Registration/tier/schema never grants disclosure.
+const PRIVACY_LOCAL_TOOL_ADAPTERS = Object.freeze({
+  file_read: { paths: [['path', false]], fields: ['path'] },
+  file_write: { paths: [['path', true]], fields: ['path', 'content'] },
+  file_edit: { paths: [['path', true]], fields: ['path', 'oldText', 'newText'] },
+  file_delete: { paths: [['path', true], ['paths', true]], fields: ['path', 'paths'], batch: true },
+  file_move: { paths: [['from', true], ['to', true]], fields: ['from', 'to', 'items'], batch: true },
+  file_copy: { paths: [['from', false], ['to', true]], fields: ['from', 'to', 'items'], batch: true },
+  file_list: { root: true, fields: ['root', 'pattern', 'glob', 'ignoreDirs'] },
+  file_search: { root: true, fields: ['root', 'pattern', 'glob', 'ignoreDirs'] },
+  glob: { root: true, fields: ['root', 'pattern', 'ignoreDirs'] },
+  project_snapshot: { root: true, fields: ['root', 'pattern', 'glob', 'ignoreDirs'] },
+  dependency_inventory: { root: true, fields: ['root'] },
+  code_review_scan: { root: true, fields: ['root', 'pattern', 'glob', 'ignoreDirs'] },
+  frontend_audit: { root: true, fields: ['root', 'pattern', 'glob', 'ignoreDirs'] },
+  claude_md_audit: { root: true, fields: ['root'] },
+  docs_search: { root: true, fields: ['root', 'query', 'ignoreDirs'] },
+  codebase_symbol_search: { root: true, fields: ['root', 'symbol', 'ignoreDirs'] },
+  data_profile: { paths: [['path', false]], fields: ['path', 'delimiter'] },
+  todo_write: { session: true, fields: [] },
+  mission_update: { session: true, fields: [] },
+  scratchpad_write: { session: true, fields: ['text', 'content', 'note', 'value'] },
+  thread_title_update: { session: true, fields: ['title', 'gist'] },
+  request_user_input: { session: true, fields: [] },
+});
+Object.values(PRIVACY_LOCAL_TOOL_ADAPTERS).forEach(adapterDefinition => { Object.freeze(adapterDefinition.fields); if (adapterDefinition.paths) { for (const row of adapterDefinition.paths) Object.freeze(row); Object.freeze(adapterDefinition.paths); } Object.freeze(adapterDefinition); });
+async function privacyLocalCleanup(targets, operation) {
+  // Only host-owned temporary files/restorative renames call this, never model input.
+  // Cancellation/policy revocation must not block local rollback; a changed/unknown medium still does.
+  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.isExecutingOriginal()) {
+    for (const target of Array.isArray(targets) ? targets : [targets]) await privacyInspectLocalPath(target);
+  }
+  return operation();
+}
+async function planPrivacyToolDisclosure(name, original, execution, restorePath) {
+  const denied = code => { throw Object.assign(new Error(code), { code: 'privacy.' + code }); };
+  const adapter = Object.hasOwn(PRIVACY_LOCAL_TOOL_ADAPTERS, name) ? PRIVACY_LOCAL_TOOL_ADAPTERS[name] : null;
+  if (!adapter) denied('disclosure_not_supported');
+  // Syntax validators may start optional external parsers; no original payload is released to those parsers.
+  if (original.validateSyntax === true) denied('disclosure_not_supported');
+  const ctx = execution || {};
+  if (adapter.session) {
+    const session = ctx.session;
+    if (!session || !session.id || ctx.sessionId && ctx.sessionId !== session.id) denied('recipient_denied');
+    const identity = String(session.id), kind = session.kind;
+    const authorize = ref => {
+      const pointer = ref.pointer;
+      if (name === 'todo_write') return /^\/(?:items|todos)\/\d+$/.test(pointer) || /^\/(?:items|todos)\/\d+\/(?:text|content|title|activeForm)$/.test(pointer);
+      if (name === 'mission_update') return /^\/(?:goal|title|summary)$/.test(pointer) || /^\/constraints\/\d+$/.test(pointer) || /^\/milestones\/\d+\/(?:title|text|description)$/.test(pointer);
+      if (name === 'request_user_input') return /^\/questions\/\d+\/(?:question|header)$/.test(pointer) || /^\/questions\/\d+\/options\/\d+\/(?:label|description)$/.test(pointer);
+      return adapter.fields.some(field => pointer === '/' + field);
+    };
+    const check = next => {
+      if (next?.signal?.aborted) denied('execution_cancelled');
+      if (ctx.session !== session || String(session.id) !== identity || session.kind !== kind || next?.session && next.session !== session) denied('recipient_changed');
+    };
+    return { recipient: 'native-current-session:' + identity + ':' + name + ':v1', purpose: 'current-session-text', credentialEmbedding: true, authorize: ref => { if (!authorize(ref)) denied('disclosure_not_supported'); return true; },
+      revalidate: async next => check(next), assertCurrent: check,
+      beforeIo: async () => denied('recipient_denied') };
+  }
+  const selectAuthority = config => JSON.stringify({
+    defaultWorkspace: config.defaultWorkspace, recentWorkspaces: config.recentWorkspaces, workspaces: config.workspaces,
+    allowOutsideWorkspace: config.allowOutsideWorkspace, permissionMode: config.permissionMode, activeProvider: config.activeProvider,
+    providers: (config.providers || []).map(provider => [provider.id, provider.type, provider.baseUrl]),
+    mcpIdentity: crypto.createHash('sha256').update(JSON.stringify(config.externalMcpServers || [])).digest('hex'),
+  });
+  const authority = await readConfig(), authoritySignature = selectAuthority(authority);
+  if (ctx.config && selectAuthority(normalizeConfig(ctx.config).config) !== authoritySignature) denied('recipient_changed');
+  let checkedGeneration = PrivacyRecipientHooks.configState?.().generation;
+  const assertAuthority = () => {
+    const current = PrivacyRecipientHooks.configState?.();
+    if (current && current.generation !== checkedGeneration) {
+      if (!current.config || selectAuthority(current.config) !== authoritySignature) denied('recipient_changed');
+      checkedGeneration = current.generation;
+    }
+  };
+  const currentExecution = async next => {
+    const config = await readConfig();
+    if (selectAuthority(config) !== authoritySignature) denied('recipient_changed');
+    checkedGeneration = PrivacyRecipientHooks.configState?.().generation;
+    return { ...ctx, ...next, config };
+  };
+  const targets = [];
+  const add = async (value, pointer, write) => {
+    if (typeof value !== 'string' || !value) denied('recipient_denied');
+    const raw = restorePath(value, pointer), abs = await resolveFileToolPath(raw, ctx);
+    targets.push({ abs, raw, write });
+  };
+  if (adapter.root) {
+    const raw = original.root ? restorePath(String(original.root), '/root') : undefined;
+    targets.push({ abs: await resolveFileToolRoot(raw ? { root: raw } : {}, ctx), rootRaw: raw, root: true, write: false });
+  } else if (adapter.batch && Array.isArray(original.items)) {
+    for (let i = 0; i < original.items.length; i++) {
+      await add(original.items[i]?.from, '/items/' + i + '/from', name !== 'file_copy');
+      await add(original.items[i]?.to, '/items/' + i + '/to', true);
+    }
+  } else if (name === 'file_delete' && Array.isArray(original.paths)) {
+    for (let i = 0; i < original.paths.length; i++) await add(original.paths[i], '/paths/' + i, true);
+  } else for (const [field, write] of adapter.paths || []) if (field !== 'paths') await add(original[field], '/' + field, write);
+  if (!targets.length || targets.length > 200) denied('recipient_denied');
+  const inspect = async (currentExecution = ctx) => privacyInspectionSegment(async () => {
+    if (ctx.signal?.aborted) denied('execution_cancelled');
+    const found = [];
+    for (const target of targets) {
+      const latest = target.root ? await resolveFileToolRoot(target.rootRaw ? { root: target.rootRaw } : {}, currentExecution) : await resolveFileToolPath(target.raw, currentExecution);
+      if (latest !== target.abs) denied('recipient_changed');
+      // Independent local-medium proof comes before guardFileToolPath (which can allow authorized UNC).
+      const local = await privacyInspectLocalPath(target.abs, ctx.signal);
+      const guard = await guardFileToolPath(target.abs, ctx, { tool: name, write: target.write, privateOriginal: true });
+      if (!guard.ok) denied('recipient_denied');
+      const after = await privacyInspectLocalPath(target.abs, ctx.signal, true);
+      if (local.identity !== after.identity) denied('recipient_changed');
+      found.push(after);
+    }
+    return found;
+  });
+  const initial = await inspect();
+  const allowed = pointer => {
+    if (adapter.batch && pointer.startsWith('/items/')) return /^\/items\/\d+\/(?:from|to)$/.test(pointer);
+    if (pointer.startsWith('/paths/')) return name === 'file_delete' && /^\/paths\/\d+$/.test(pointer);
+    return adapter.fields.some(field => pointer === '/' + field || ['content', 'oldText', 'newText', 'ignoreDirs'].includes(field) && pointer.startsWith('/' + field + '/'));
+  };
+  return {
+    recipient: 'native-local-file:' + name + ':v1', purpose: 'local-file-operation', credentialEmbedding: true, assertCurrent: assertAuthority,
+    authorize: ref => { if (!allowed(ref.pointer)) denied('disclosure_not_supported'); return true; },
+    async revalidate(nextExecution) {
+      if (PRIVACY_LOCAL_TOOL_ADAPTERS[name] !== adapter || nextExecution?.signal?.aborted) denied('recipient_changed');
+      const current = await inspect(await currentExecution(nextExecution));
+      for (let i = 0; i < initial.length; i++) {
+        if (initial[i].identity !== current[i].identity) denied('recipient_changed');
+      }
+    },
+    async beforeIo(actualPaths, write, nextExecution, kind) {
+      return privacyInspectionSegment(async () => {
+      const activeExecution = await currentExecution(nextExecution);
+      for (const actual of actualPaths) {
+        const temporaryFor = actual && typeof actual === 'object' ? actual.temporaryFor : null;
+        const abs = path.resolve(String(temporaryFor || actual));
+        const actualPath = path.resolve(String(temporaryFor ? actual.path : actual));
+        if (temporaryFor && path.dirname(actualPath) !== path.dirname(abs)) denied('recipient_denied');
+        const target = targets.find((row, index) => abs === row.abs || abs === initial[index].path
+          || (adapter.root || adapter.batch || original.recursive === true) && pathWithinRoot(abs, initial[index].path)
+          || (adapter.root || adapter.batch || original.recursive === true) && !path.relative(row.abs, abs).startsWith('..')
+          || (!write || kind === 'mkdir') && pathWithinRoot(row.abs, abs));
+        if (!target) denied('recipient_denied');
+        const index = targets.indexOf(target);
+        const receiver = await privacyInspectLocalPath(target.abs, activeExecution.signal);
+        if (receiver.identity !== initial[index].identity) denied('recipient_changed');
+        const local = await privacyInspectLocalPath(abs, activeExecution.signal);
+        if (temporaryFor) await privacyInspectLocalPath(actualPath, activeExecution.signal);
+        const gate = await guardFileToolPath(abs, activeExecution, { tool: name, write: target.write, privateOriginal: true });
+        if (!gate.ok) denied('recipient_denied');
+        const [after, receiverAfter] = await privacyInspectionSegment(async () => {
+          const actualAfter = await privacyInspectLocalPath(abs, activeExecution.signal);
+          const boundAfter = abs === target.abs ? actualAfter : await privacyInspectLocalPath(target.abs, activeExecution.signal);
+          return [actualAfter, boundAfter];
+        });
+        if (receiverAfter.identity !== initial[index].identity) denied('recipient_changed');
+        if (local.identity !== after.identity) denied('recipient_changed');
+
+      }
+      });
+    },
+    targets,
+  };
+}
+
 async function resolveFileToolPath(raw, ctx) {
   const s = expandFileToolPathVars(raw);
   if (path.isAbsolute(s)) return path.resolve(s);
@@ -981,18 +1286,93 @@ function fileToolFsFailure(e, p, extra) {
   const env = FileTextIo.fsErrorEnvelope(e, p);
   return env ? { ...env, ...(extra || {}) } : null;
 }
-// F4:file_read 的体积预算。模型侧(10 truncateToolResult)对序列化后 > TOOL_RESULT_CAP(60000)的 file_read 结果只留
-// 头 40000 + 尾 8000,中间静默丢掉而工具自己还回 truncated:false。这里让【内容序列化后】≤ 预算(给信封/non_ascii 留 8K),
-// 于是模型看到的就是工具返回的全部,截断时给 nextOffset/nextLine 让它接着读。默认 40000 字符(中文/代码序列化后一般 <50K)。
+// Standard text pages reserve 8K for metadata. The provider loop can grant a
+// larger page together with the matching model-side serialization budget.
 const FILE_EDIT_MAX_BYTES = 50 * 1024 * 1024;   // file_edit 整文件进内存的体积上限(先 stat 判,不先读)
 const FILE_READ_CHAR_DEFAULT = 40000;
 const FILE_READ_CHAR_MAX = 50000;
 const FILE_READ_LINE_DEFAULT = 2000;
 const FILE_READ_JSON_BUDGET = READ_PAGE_JSON_BUDGET;
+// 工具结果的【源头】预算随回合实际生效窗口缩放(10 toolResultBudgetChars;ctx.contextWindow 由 09/08 的工具批给出)。
+// 不知道窗口(MCP 子进程、Agent CLI、内部调用)时原样返回 base —— 今日数值。页大小与模型可见上限同比例缩,续读不挖洞。
+function toolBudgetFor(ctx) {
+  const contextWindow = ctx && ctx.contextWindow;
+  return base => toolResultBudgetChars(contextWindow, base);
+}
 // 检查点「改前内容」:超过日志上限的不读进内存(只给一个 skippedBytes 标记,journalRecord 会如实记成 skipped)。
 async function fileToolBeforeForCheckpoint(p, size) {
   if (size > JOURNAL_MAX_BEFORE_BYTES) return { skippedBytes: size };
-  return fsp.readFile(p);
+  return privacyLocalIo(p, false, () => fsp.readFile(p));
+}
+// 3.1 走查复核 #1(与 06i 单文件删除那组同一句承诺):超过检查点上限的文件,删了就撤不回(F10 只记一条 skipped)。
+// 智能自动(auto)与「改文件不问」(acceptEdits)对 edit 档工具不逐个问,凭的正是「文件改动可一键撤销」—— 07 nativeToolGate 里
+// auto / acceptEdits + edit → allow;向导的原话是「删数据……仍会停下来问你」「文件改动可回滚」。撤不回的删除在这两档里
+// 既不问、也撤不回,两句承诺一起落空。闸门是纯函数、不碰盘,判不出文件多大;所以在执行点判:这两档下删除超限的文件一律拒绝
+// (批量在动手之前整批拒,不留半截),文件原样保留,回一条指路 —— 改用会先停下来问的删除命令(06i 删数据组),或请用户手动删。
+// 不改成「这一步弹窗问」:edit 档的待决不把入参交给管家(06i stewardExemptScanInput),管家判不出它删的是什么,
+// 代批的十道闸(相对目标、污染……)一道都不会过 —— 删除命令那条路上这些闸都在。
+// 其余档位不变:每步都问已经问过用户(F10 照常执行、如实披露),bypass 是用户自己放开的,plan / dontAsk 本来就挡。
+// 档位取法(宁严勿松):子代理派发注入的 effectivePermissionMode 就是它闸门用的那一档(08),有就只认它;
+// 否则回合快照 config.permissionMode(主回合与 MCP 消费端,与各自闸门同一份)与回合中途在线程 chip 上改过的会话级档(02d)
+// 各算一票,任一票是这两档就拒 —— 与 09 effectivePermissionModeNow 相比只会更严(把智能自动改成每步都问的那个回合里,
+// 超限删除多绕一次命令确认);请求级档位(定时任务 / 交办卡)不被会话级改动接管,同口径。
+// ctx 里没有 config(一次性 MCP 子进程)→ 按盘上配置解析(新装默认就是智能自动)。
+// 3.1 复核第二轮:Claude / Kimi CLI 经内部 MCP 中继(13af)调 file_delete 时,ctx.config 是 readConfig() 读出来的【全局】配置,
+// 不是这条线程的回合快照 —— 修前拿它的 permissionMode 当第一票:线程 chip 设成智能自动、全局是每步都问时(重启后
+// sessionPermissionModeOverrides 也空了)超限删除不拒,保证全靠 CLI 自己;反过来全局智能自动、线程每步都问时,CLI 已经问过用户、
+// 用户批了,这里又按「智能自动」拒掉。所以再加一票【活回合此刻真正按哪一档在跑】(活回合登记表:09 挂 effectivePermissionMode(),
+// Claude CLI 记 spawn 时的解析档 permissionMode —— 请求级 > 会话级 > 全局,13ae CLI 权限桥按的也是它;Kimi 两样都没有 →
+// 按会话头 + 全局解析),中继 ctx 的全局配置那一票不算。主回合(回合快照)与 MCP 消费端(13ac,闸门按的就是那份全局配置)照旧算它。
+const FILE_DELETE_UNASKED_MODES = Object.freeze(['auto', 'acceptEdits']);
+function fileDeleteLiveTurnMode(sessionId) {
+  const reg = sessionId ? activeChildren.get(sessionId) : null;
+  if (!reg) return '';
+  try {
+    if (typeof reg.effectivePermissionMode === 'function') return String(reg.effectivePermissionMode() || '');
+  } catch { return ''; }
+  return typeof reg.permissionMode === 'string' ? reg.permissionMode : '';
+}
+async function fileDeleteUnaskedMode(ctx) {
+  const c = ctx && typeof ctx === 'object' ? ctx : {};
+  if (typeof c.effectivePermissionMode === 'string' && c.effectivePermissionMode) {
+    return FILE_DELETE_UNASKED_MODES.includes(c.effectivePermissionMode) ? c.effectivePermissionMode : '';
+  }
+  const cfg = c.config && typeof c.config === 'object' ? c.config : null;
+  const sessionId = String(c.sessionId || (c.session && c.session.id) || '');
+  const votes = [];
+  if (cfg && cfg.permissionModeFromRequest === true) votes.push(cfg.permissionMode);
+  else {
+    const relay = typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx);
+    if (cfg && !relay && typeof cfg.permissionMode === 'string' && cfg.permissionMode) votes.push(cfg.permissionMode);
+    const turnMode = fileDeleteLiveTurnMode(sessionId);
+    if (turnMode) votes.push(turnMode);
+    if (!votes.length) votes.push(resolvePermissionMode({ session: c.session, config: (relay && cfg) || await readConfig() }));
+    const live = liveSessionPermissionMode(sessionId);
+    if (live) votes.push(live);
+  }
+  return votes.find(mode => FILE_DELETE_UNASKED_MODES.includes(mode)) || '';
+}
+function fileDeleteNotUndoableRefusal(mode, items, batch = false) {
+  const capMb = Math.round(JOURNAL_MAX_BEFORE_BYTES / 1024 / 1024);
+  const mb = size => Math.round(size / 1024 / 1024 * 10) / 10;
+  const label = mode === 'acceptEdits' ? '改文件不问' : '智能自动';
+  return { ok: false, code: 'delete_not_undoable', permissionMode: mode,
+    error: (batch ? `这批里有 ${items.length} 个文件` : `文件 ${mb(items[0].size)}MB `) + `超过检查点快照上限(${capMb}MB),删了无法一键撤销;`
+      + `当前权限档「${label}」对文件工具不逐个询问,所以${batch ? '整批' : ''}没有删除任何文件(原样保留)。`,
+    ...(batch ? { files: items.slice(0, 20).map(x => ({ path: x.path, sizeBytes: x.size })) } : { path: items[0].path, sizeBytes: items[0].size }),
+    hint: `确实要删:改用终端删除命令(如 powershell_run 执行 Remove-Item -LiteralPath '<完整路径>'${batch ? '(文件夹加 -Recurse)' : ''};`
+      + `这一档里删除命令会先停下来请用户确认),或请用户手动删除;不超过 ${capMb}MB 的文件仍可直接用 file_delete(可一键撤销)。` };
+}
+function fileOverwriteNotUndoableRefusal(mode, file, size) {
+  const { permissionMode, path: target, sizeBytes } = fileDeleteNotUndoableRefusal(mode, [{ path: file, size }]), mb = bytes => +(bytes / 1048576).toFixed(1);
+  return { ok: false, code: 'overwrite_not_undoable', permissionMode, path: target, sizeBytes, written: false,
+    error: `原文件 ${mb(size)}MB 超过检查点快照上限(${mb(JOURNAL_MAX_BEFORE_BYTES)}MB),整份覆写后无法一键撤销;当前权限档不逐个询问,所以没有写入(原文件不变)。`,
+    hint: '确实要换掉整份,先用 file_move 把原文件改名留作备份,再写新文件。只改其中一部分可以用 file_edit,但这么大的文件改了同样不能一键撤销。' };
+}
+// 复制、移动盖掉一个大文件,和整份覆写它是同一件事:目标的旧内容没有快照。
+async function fileOverwriteRefusal(ctx, file, size) {
+  const unasked = size > JOURNAL_MAX_BEFORE_BYTES ? await fileDeleteUnaskedMode(ctx) : '';
+  return unasked ? fileOverwriteNotUndoableRefusal(unasked, file, size) : null;
 }
 // 写失败后撤掉刚记的检查点条目(它描述的是一次没发生的写入,否则之后撤回会去「还原」一个没被改过的文件)。
 async function fileToolDropPhantom(jctx, tool, p, jr) {
@@ -1011,6 +1391,14 @@ const FILE_EDIT_ENCODING_HINT_UNDECODABLE = '先确认文件编码:file_read 的
   + '要改内容就用 file_write 带同一 encoding 整体写回,或征得用户同意后整体转存为 UTF-8(file_write 传 encoding:"utf8")。' + FILE_EDIT_PS_ENCODING_TIP;
 const FILE_EDIT_ENCODING_HINT_NOT_ROUNDTRIP = '这类文件按文本替换无法保证其余字节不变。先用 file_read(自动识别编码)看内容;'
   + '要改就征得用户同意后整体转存为 UTF-8(file_write 传 encoding:"utf8")。必须保留原编码的,' + FILE_EDIT_PS_ENCODING_TIP;
+// 改动起始行(1 起,三种换行都认;oldText 开头的空行不算)。全部替换时另列前 20 处的行号。
+function editedLines(raw, matchText, all) {
+  const skip = matchText.length - matchText.replace(/^[\r\n]+/, '').length, starts = [];
+  for (let at = raw.indexOf(matchText); at >= 0 && starts.length < (all ? 20 : 1); at = raw.indexOf(matchText, at + matchText.length)) starts.push(at + (skip < matchText.length ? skip : 0));
+  let line = 1, from = 0;
+  const lines = starts.map(at => { line += (raw.slice(from, at).match(/\r\n|\r|\n/g) || []).length; from = at; return line; });
+  return { line: lines[0], ...(lines.length > 1 ? { lines } : {}) };
+}
 function fileToolUnencodable(e, p, encoding, what) {
   const hint = `${what}含有 ${encoding} 无法表示的字符 ${JSON.stringify(e.char)};文件未被改动。如确需写入该字符,请显式传 encoding:"utf8" 把文件转存为 UTF-8(先征得用户同意),或换用 ${encoding} 能表示的字符`;
   return { ok: false, code: 'unencodable', error: e.message, path: p, encoding, hint };
@@ -1105,7 +1493,7 @@ function buildFileEditMiss(p, raw, oldText, sourceLineEnding, sourceView = null,
       }
     }
   }
-  const out = { ok: false, code: 'not_found', error: 'oldText was not found', path: p, closest, sourceLineEnding };
+  const out = { ok: false, code: 'not_found', error: 'oldText was not found', originalTextMismatch: true, path: p, closest, sourceLineEnding };
   let hint;
   if (ws) {
     out.code = 'whitespace_mismatch';
@@ -1146,6 +1534,11 @@ function fileMoveSameFileKind(from, to, fromSt, toSt, platform) {
   return sameStat && String(from).toLowerCase() === String(to).toLowerCase() ? 'case-only' : null;
 }
 
+// 路径闸放行之后再看名字写不写得出来(闸的拒绝理由优先)。
+function invalidNameFailure(target) {
+  const name = invalidFileName(target);
+  return name ? { ok: false, code: 'invalid_name', path: target, error: `文件名 ${JSON.stringify(name.slice(0, 120))} 含有 Windows 不允许的字符(< > : " | ? * 或控制字符),换一个名字` } : null;
+}
 // Preflight the complete explicit batch before any mutation. Each file then uses the existing
 // guarded, locked, journaled primitive. A batch is deliberately not advertised as a transaction.
 async function fileToolBatch(operation, args, ctx) {
@@ -1155,27 +1548,27 @@ async function fileToolBatch(operation, args, ctx) {
   let changedDirectories = 0, entries = 0;
   const fail = (code, error) => { throw Object.assign(new Error(error), { code }); };
   const inside = (a, b) => { const rel = path.relative(a, b); return !rel || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel)); };
-  const check = async (p, write) => { const g = await guardFileToolPath(p, ctx, { tool: operation, write }); if (!g.ok) fail(g.code, g.error); return g.absPath || p; };
+  const check = async (p, write) => { const g = await guardFileToolPath(p, ctx, { tool: operation, write }); if (!g.ok) fail(g.code, g.error); if (write) { const bad = invalidNameFailure(p); if (bad) fail(bad.code, bad.error); } return g.absPath || p; };
   const workspaceRaw = await fileToolWorkspaceDir(ctx);
-  const workspace = await fsp.realpath(workspaceRaw).catch(() => workspaceRaw);
+  const workspace = await privacyLocalIo(workspaceRaw, false, () => fsp.realpath(workspaceRaw)).catch(() => workspaceRaw);
   async function visit(from, to, depth) {
-    if (++entries > 1000 || depth > 32) fail('batch_limit', 'Batch exceeds 1000 entries or depth 32; split it into smaller batches.');
+    if (++entries > 1000 || depth > 32) fail('batch_limit', 'Batch exceeds 1000 entries or depth 32; nothing was changed. Split it into smaller batches, or use powershell_run for a very large tree.');
     const realFrom = await check(from, operation !== 'file_copy');
     if (to) await check(to, true);
-    const st = await fsp.lstat(from);
+    const st = await privacyLocalIo(from, false, () => fsp.lstat(from));
     if (st.isSymbolicLink()) fail('symlink_refused', 'Directory/batch operations do not follow symlinks: ' + from);
-    const dest = to ? await fsp.lstat(to).catch(e => { if (e.code !== 'ENOENT') throw e; return null; }) : null;
+    const dest = to ? await privacyLocalIo(to, false, () => fsp.lstat(to)).catch(e => { if (e.code !== 'ENOENT') throw e; return null; }) : null;
     if (dest?.isSymbolicLink()) fail('symlink_refused', 'Destination is a symlink: ' + to);
     if (st.isDirectory()) {
       if (!args.recursive) fail('recursive_required', 'Directory operations require recursive:true.');
       if (operation !== 'file_copy' && (inside(realFrom, workspace) || realFrom === path.parse(realFrom).root)) fail('protected_root', 'Refusing to delete/move the workspace root or its ancestors.');
       if (dest && !dest.isDirectory()) fail('target_type_mismatch', 'Destination is not a directory: ' + to);
       directories.push({ from, to });
-      for (const entry of await fsp.readdir(from)) await visit(path.join(from, entry), to && path.join(to, entry), depth + 1);
+      for (const entry of await privacyLocalIo(from, false, () => fsp.readdir(from))) await visit(path.join(from, entry), to && path.join(to, entry), depth + 1);
     } else {
       if (!st.isFile()) fail('unsupported_file', 'Only regular files/directories are supported.');
       if (dest && (dest.isDirectory() || !args.overwrite)) fail('target_exists', 'Destination exists; use overwrite:true for files: ' + to);
-      files.push({ from, to });
+      files.push({ from, to, size: st.size, lost: dest ? dest.size : 0 });
     }
   }
   try {
@@ -1184,40 +1577,136 @@ async function fileToolBatch(operation, args, ctx) {
       if (!input || !input.from || (!deleting && !input.to)) fail('invalid_batch', 'Every item requires a source and, for copy/move, a destination.');
       const from = await resolveFileToolPath(input.from, ctx), to = deleting ? null : await resolveFileToolPath(input.to, ctx);
       const realFrom = await check(from, operation !== 'file_copy'), realTo = to && await check(to, true);
-      const endpoints = [realFrom, realTo].filter(Boolean);
+      const endpoints = [{ at: realFrom, source: true }, ...(realTo ? [{ at: realTo }] : [])];
       if (realTo && (inside(realFrom, realTo) || inside(realTo, realFrom))) fail('overlapping_paths', 'Source and destination must not overlap.');
-      if (roots.some(p => endpoints.some(q => inside(p, q) || inside(q, p)))) fail('overlapping_paths', 'Batch roots must not overlap.');
+      // 复制只读来源:同一个来源可以复制到几个目标。其余的重叠(目标相同、一条的目标是另一条的来源)结果取决于先后,整批不做。
+      for (const q of endpoints) {
+        const p = roots.find(r => !(operation === 'file_copy' && r.source && q.source) && (inside(r.at, q.at) || inside(q.at, r.at)));
+        if (p) fail('overlapping_paths', `Two entries of this batch touch the same path: ${p.at} and ${q.at}. Nothing was changed; do them in separate calls.`);
+      }
       roots.push(...endpoints);
       await visit(from, to, 0);
     }
+    // 3.1 复核 #1:智能自动 / 改文件不问下,批里只要有一个超限(撤不回)的文件就整批不动 —— 逐个删到它才拒会留下半截。
+    // 逐个删时单文件那一层还会再判一次(预检之后文件长大的情形)。
+    if (deleting) {
+      const oversize = files.filter(file => file.size > JOURNAL_MAX_BEFORE_BYTES);
+      const unasked = oversize.length ? await fileDeleteUnaskedMode(ctx) : '';
+      if (unasked) return { ...fileDeleteNotUndoableRefusal(unasked, oversize.map(file => ({ path: file.from, size: file.size })), true), partial: false, results };
+    } else for (const file of files) {
+      const refused = await fileOverwriteRefusal(ctx, file.to, file.lost);
+      if (refused) return { ...refused, error: refused.error + '整批都没有动。', partial: false, results };
+    }
     for (const dir of directories) if (dir.to) {
       await check(dir.to, true);
-      if (!(await fsp.lstat(dir.to).catch(() => null))) { await fsp.mkdir(dir.to, { recursive: true }); changedDirectories++; }
+      if (!(await privacyLocalIo(dir.to, false, () => fsp.lstat(dir.to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }))) { await privacyLocalIo(dir.to, true, () => fsp.mkdir(dir.to, { recursive: true }), 'mkdir'); changedDirectories++; }
     }
     for (const file of files) {
       // Recheck type immediately before the guarded primitive; reject links introduced since preflight.
-      if ((await fsp.lstat(file.from)).isSymbolicLink() || (file.to && (await fsp.lstat(file.to).catch(() => null))?.isSymbolicLink())) fail('symlink_refused', 'A batch path changed into a symlink.');
+      if ((await privacyLocalIo(file.from, false, () => fsp.lstat(file.from))).isSymbolicLink() || (file.to && (await privacyLocalIo(file.to, false, () => fsp.lstat(file.to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }))?.isSymbolicLink())) fail('symlink_refused', 'A batch path changed into a symlink.');
       const result = await FILE_TOOL_HANDLERS[operation].handler(deleting ? { path: file.from } : { from: file.from, to: file.to, overwrite: args.overwrite }, ctx);
       results.push(result);
-      if (!result.ok) return { ok: false, code: 'batch_failed', partial: results.some(r => r.ok) || changedDirectories > 0, results, error: result.error };
+      if (!result.ok) return { ok: false, code: 'batch_failed', partial: results.some(r => r.ok) || changedDirectories > 0, results, error: result.error, ...(result.hint ? { hint: result.hint } : {}) };
     }
     if (operation !== 'file_copy') for (const dir of directories.slice().reverse()) {
       await check(dir.from, true);
-      if ((await fsp.lstat(dir.from)).isSymbolicLink()) fail('symlink_refused', 'A source directory changed into a symlink.');
-      await fsp.rmdir(dir.from); changedDirectories++;
+      if ((await privacyLocalIo(dir.from, false, () => fsp.lstat(dir.from))).isSymbolicLink()) fail('symlink_refused', 'A source directory changed into a symlink.');
+      await privacyLocalIo(dir.from, true, () => fsp.rmdir(dir.from)); changedDirectories++;
     }
     return { ok: true, operation, files: results.length, directories: directories.length, results,
       checkpointWarn: results.some(r => !!r.checkpointWarn), checkpointScope: 'File contents only, subject to per-file snapshot limits. Empty directories and directory metadata are not restored.' };
-  } catch (error) { return { ok: false, code: error.code || 'batch_failed', error: error.message, partial: results.some(r => r.ok) || changedDirectories > 0, results }; }
+  } catch (error) {
+    const partial = results.some(r => r.ok) || changedDirectories > 0;
+    return { ok: false, code: error.code || 'batch_failed', error: error.message, partial, results,
+      ...(error.code === 'ENOENT' ? { hint: `找不到 ${error.path || '其中一项'};${partial ? '前面的项已经做完,见 results' : '没有改动任何文件'}。先用 glob 或 file_list 确认路径。` } : {}) };
+  }
 }
 
-NativeSourceHooks.readTextWindow = (filePath, st, req) => FileTextIo.readTextWindow(filePath, st, req);
+NativeSourceHooks.readTextWindow = (filePath, st, req) => FileTextIo.readTextWindow(filePath, st, { ...req, io: privacyLocalIo });
+
+async function readNativeMedia(file, kind, args, ctx, protectedRead) {
+  if (kind === 'image' && (args.as === 'text' || args.includeImages === false && args.as !== 'image')) {
+    return { ok: false, code: 'not_text', hint: 'Use file_read with as:"image" to receive a locally protected image. Image text extraction is not supported.' };
+  }
+  const visual = kind === 'image' || args.as === 'image';
+  const wire = typeof ToolPreparedMedia === 'undefined' ? null : ToolPreparedMedia;
+  const route = protectedRead && visual ? wire?.route(ctx) : null;
+  if (protectedRead && visual && !route) return { ok: false, code: 'privacy.media_not_supported',
+    hint: 'Choose a vision-enabled native model to receive protected visual samples. For documents, use as:"text" to read the supported text.' };
+  const signal = route?.signal || ctx?.signal || wire?.signal?.(ctx);
+  const policy = protectedRead ? PrivacyGateway.captureMediaPolicy() : null;
+  const helper = path.join(externalRoot(), 'resources', 'native-file-read.py');
+  const produce = async () => {
+    // The original stays behind the local file guard. Native workers receive a bounded copy on stdin.
+    await privacyInspectLocalPath(file, signal, true);
+    const { value, source } = await privacyLocalIo(file, false, () => MediaImageHooks.readLocalMediaFile(file, signal, async (bytes, source) => {
+      policy?.assert();
+      const value = kind === 'image'
+        ? bytes.length > 4 * 1024 * 1024
+          ? { ok: false, code: 'file_too_large', hint: 'Resize or compress a copy to at most 4 MiB before reading it.' }
+          : { ok: true, mode: 'image', content: 'Locally protected image attached. Original filename, path and metadata withheld.',
+            images: [{ name: 'image.png', mimeType: 'image/png', data: bytes.toString('base64') }] }
+        : kind === 'fbx' ? await MediaInspection.inspectFbx(args, bytes, signal)
+        : kind === 'video' ? await MediaInspection.videoFrames(file, { ...args, as: args.as || 'auto', protectedVideo: protectedRead }, signal, bytes)
+          : await FileVisualIo.protectedDocument(file, args, helper, signal, bytes, policy);
+      policy?.assert(); source.assert();
+      if (value.ok && !protectedRead && (kind === 'video' || kind === 'fbx')) value.mediaRevision = source.revision;
+      return { value, source };
+    }, ['video', 'fbx'].includes(kind) ? { maxBytes: 128 * 1024 * 1024 } : undefined));
+    const { images, ...result } = value;
+    if (!result.ok || !visual) return { result };
+    if (!Array.isArray(images) || images.length < 1 || images.length > (kind === 'video' && !protectedRead ? 24 : 4)) throw Object.assign(Error('Invalid media projection'), { code: 'privacy.image_render_invalid' });
+    if (!protectedRead) return { result: { ...result, images } };
+    const pages = images.map(item => ({ name: item.name, bytes: Buffer.from(item.data, 'base64') }));
+    return { result, pages, source };
+  };
+  try {
+    if (protectedRead && !policy) return { ok: false, code: 'privacy.media_not_supported' };
+    if (!route) return (await produce()).result;
+    const { result, prepared } = await MediaImageHooks.prepareToolVisual(route, produce);
+    if (!prepared) return result;
+    return await wire.register(ctx, result, prepared);
+  } catch (error) {
+    const code = typeof error?.code === 'string' && /^privacy\.[a-z0-9_]+$/.test(error.code) ? error.code : 'file_read_failed';
+    return { ok: false, code, hint: code === 'privacy.image_runtime_unavailable'
+      ? 'Protected document and video reads need the verified Windows Full media runtime. Use a supported offline installation, or read a text export.'
+      : 'Local media preparation could not complete. Verify the source and try a smaller document or sample window.' };
+  }
+}
 function fileToolPrivacySourceOptions(ctx, tool) {
   if (!privacySourceActive()) return {};
   return { privacyGuard: async target => {
     const gate = await guardFileToolPath(target, ctx, { tool, write: false });
     if (!gate.ok) throw Object.assign(new Error('Privacy source access was refused.'), { code: 'privacy.source_access_denied' });
   } };
+}
+let motionSemanticRetrieval;
+// Hard links are NTFS-only on Windows: exFAT/FAT32 drives and some shares refuse them (EPERM, ENOTSUP, EISDIR ...).
+// A generated image or voice clip has no taskId to resume, so a refused link must not discard the paid result.
+// The fallback creates the destination exclusively ('wx') and removes only a file it created itself. The staged
+// copy is never touched here; on any failure the caller decides whether it must be kept (media_generate keeps it).
+const STAGED_PUBLISH_LINK_UNSUPPORTED = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'EINVAL', 'EISDIR', 'EXDEV', 'ENOSYS', 'EMLINK']);
+async function publishStagedFileExclusive(staged, dest, data) {
+  try { await fsp.link(staged, dest); return 'link'; }
+  catch (error) { if (!STAGED_PUBLISH_LINK_UNSUPPORTED.has(error?.code)) throw error; }
+  const handle = await fsp.open(dest, 'wx', 0o600);
+  try {
+    try { await handle.writeFile(data); } finally { await handle.close(); }
+  } catch (error) {
+    await fsp.unlink(dest).catch(() => {});
+    throw error;
+  }
+  return 'copy';
+}
+// A generated image, voice clip or sound effect is billed and has no taskId to fetch it again, so a taken name must
+// not throw it away. Taken names: an earlier JPEG already sits on cube.jpg when the provider again answers a
+// request for cube.png with JPEG, or another writer created the file while the provider worked. The result then
+// goes to the next free numbered name (cube-2.jpg ... cube-9.jpg, then one random suffix). Nothing is overwritten.
+const MEDIA_SAVE_NAME_ATTEMPTS = 10;
+function mediaSaveCandidate(stem, suffix, attempt) {
+  if (attempt === 0) return stem + suffix;
+  if (attempt < MEDIA_SAVE_NAME_ATTEMPTS - 1) return stem + '-' + (attempt + 1) + suffix;
+  return stem + '-' + crypto.randomUUID().slice(0, 8) + suffix;
 }
 const FILE_TOOL_HANDLERS = {
   acceptance_report: { paths: 'both', guardNote: '', handler: async (args, ctx) => {
@@ -1232,7 +1721,7 @@ const FILE_TOOL_HANDLERS = {
         const p = await resolveFileToolPath(item, ctx);
         const g = await guardFileToolPath(p, ctx, { tool: 'acceptance_report', write: false });
         if (!g.ok) return { ok: false, code: g.code, error: g.error };
-        const st = await fsp.stat(p).catch(() => null);
+        const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (!st?.isFile()) return { ok: false, code: 'evidence_missing', error: 'Evidence file missing: ' + p };
         evidence.push({ path: p, bytes: st.size, modifiedAt: st.mtime.toISOString() });
       }
@@ -1245,12 +1734,190 @@ const FILE_TOOL_HANDLERS = {
     const output = await toolCall('file_write', { path: args.path, content: JSON.stringify(report, null, 2) + '\n' }, ctx);
     return output.ok ? { ...output, report } : output;
   } },
+  hyperlink: { paths: null, guardNote: 'Bounded receipt IDs within the current project. No user paths.', handler: async (args, ctx) =>
+    RuyiHyperLink.inspect(args, ctx, await readConfig()) },
+  hyperlink_select: { paths: null, guardNote: 'Project selection metadata only. No user paths.', handler: async (args, ctx) =>
+    RuyiHyperLink.inspect(args, ctx, await readConfig(), true) },
+  motion_search: { paths: 'read', guardNote: '', handler: async (args, ctx) => {
+    const config = await readConfig();
+    const check = () => { ctx?.signal?.throwIfAborted(); PrivacyGateway.assertMediaAllowed(); };
+    PrivacyGateway.assertMediaAllowed(config);
+    const root = await fileToolWorkspaceDir(ctx);
+    const library = await resolveFileToolPath(args.path || 'motions', ctx);
+    const allowed = async file => {
+      const guard = await guardFileToolPath(file, { ...ctx, config }, { tool: 'motion_search', write: false });
+      return guard.ok && pathWithinRoot(file, root) && pathWithinRoot(await realpathForContainment(file), await realpathForContainment(root));
+    };
+    if (!await allowed(library)) return { ok: false, error: 'Use a readable workspace folder.' };
+    return MotionReference.search(args.query, library, { allowed, check, rank: async (texts, docs) => {
+      const semantic = motionSemanticRetrieval ||= SemanticRetrieval.create(SemanticRuntimeHooks);
+      try {
+        return await semantic.score(args.query, texts, { scopeId: 'motion:' + (ctx?.sessionId || root), signal: ctx?.signal,
+          identities: docs.map(doc => [doc.motion]), purpose: 'rerank', waitForCompletion: true,
+          maxEncodeDocuments: 16, deadline: Date.now() + 3000, beforeEncode: check });
+      } catch (error) {
+        check();
+        if (String(error?.code || '').startsWith('privacy.')) throw error;
+        return { status: 'unavailable' };
+      }
+    } });
+  } },
+  motion_build: { paths: 'both', guardNote: '', handler: async (args, ctx) => {
+    const config = await readConfig();
+    PrivacyGateway.assertMediaAllowed(config);
+    const component = enabledToolboxComponents(config).find(c => c.kind === 'worker' && c.id === 'motion-reference');
+    if (!component || config.allowCommandTools === false) return { ok: false, code: 'motion.disabled', error: 'Enable the motion-reference toolbox worker and command tools.' };
+    const source = await resolveFileToolPath(args.path, ctx), dest = await resolveFileToolPath(args.dest, ctx);
+    const root = await fileToolWorkspaceDir(ctx);
+    const check = () => { ctx?.signal?.throwIfAborted(); PrivacyGateway.assertMediaAllowed(); };
+    const verify = async () => {
+      for (const file of [source, dest]) {
+        const guard = await guardFileToolPath(file, { ...ctx, config }, { tool: 'motion_build', write: file === dest });
+        if (!guard.ok) return guard;
+        if (/[:\0]/.test(file.replace(/^[A-Za-z]:[\\/]/, '')) || !pathWithinRoot(file, root)
+            || !pathWithinRoot(await realpathForContainment(file), await realpathForContainment(root))) {
+          return { ok: false, code: 'not-allowed', error: 'Use workspace paths.' };
+        }
+      }
+      try { await fsp.lstat(dest); return { ok: false, code: 'EEXIST', error: 'Choose a new motion folder.' }; }
+      catch (e) { if (e.code !== 'ENOENT') return describeFsWriteError(e, dest); }
+      if (ctx?.executionOwner?.authority) await revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner);
+      return null;
+    };
+    const denied = await verify();
+    if (denied) return denied;
+    const slot = RuyiHyperLink.admit('motion-reference', ctx);
+    if (slot.busy) return slot.busy;
+    return MotionReference.build(args, { source, run: component.run, check, signal: ctx?.signal, kill: killChildTree,
+      audit: (action, pid, code) => logEvent({ kind: 'toolbox_worker', id: component.id, action, pid, code, command: path.basename(component.run.command) }),
+      publish: async (files, summary) => {
+        const entries = Object.entries(files).map(([name, data]) => ({ file: path.join(dest, name), data }));
+        return withNativeFileChange(ctx, 'motion_build', entries.map(e => e.file), async function publishMotion() {
+          const refused = await verify();
+          if (refused) return refused;
+          const jctx = await journalSessionCtx(ctx);
+          let created = false;
+          try {
+            check();
+            await fsp.mkdir(path.dirname(dest), { recursive: true });
+            await fsp.mkdir(dest);
+            created = true;
+            for (const entry of entries) {
+              const guard = await guardFileToolPath(entry.file, { ...ctx, config }, { tool: 'motion_build', write: true });
+              if (!guard.ok || !pathWithinRoot(await realpathForContainment(entry.file), await realpathForContainment(root))) throw Error('motion.output_denied');
+              entry.jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'motion_build', entry.file, 'create', null, journalBytesImage(entry.data));
+              check();
+              const handle = await fsp.open(entry.file, 'wx', 0o600);
+              entry.created = true;
+              try { await handle.writeFile(entry.data); } finally { await handle.close(); }
+            }
+          } catch (error) {
+            for (const entry of entries) {
+              if (entry.created) await fsp.unlink(entry.file).catch(() => {});
+              if (entry.jr) await fileToolDropPhantom(jctx, 'motion_build', entry.file, entry.jr);
+            }
+            if (created) await fsp.rmdir(dest).catch(() => {});
+            if (ctx?.signal?.aborted || String(error?.code || '').startsWith('privacy.')) throw error;
+            return describeFsWriteError(error, dest);
+          }
+          const journals = entries.map(e => e.jr);
+          const warn = journals.map(journalCheckpointWarn).find(Boolean) || await confirmFileCheckpoints(journals);
+          const rlink = await RuyiHyperLink.reference(files, summary, ctx, config);
+          return { ok: true, ...(rlink ? { rlink } : {}), op: 'create', kind: 'video', path: dest, output_path: path.join(dest, 'review.mp4'),
+            blend: path.join(dest, 'animation.blend'), motion: path.join(dest, 'motion.json'), report: path.join(dest, 'report.json'),
+            summary, ...(warn ? { checkpointWarn: warn } : {}) };
+        });
+      } }).finally(slot.release);
+  } },
+  media_generate: { paths: 'write', guardNote: '', handler: async (args, ctx) => {
+    const config = await readConfig();
+    PrivacyGateway.assertMediaAllowed(config);
+    const route = config.mediaGeneration?.[args.kind];
+    const provider = resolveProvider(config, route?.providerId);
+    const base = providerBaseWithV1(provider?.baseUrl);
+    if (!route?.model || !base) return { ok: false, code: 'media.not_configured', error: 'Configure this kind under Settings > Model assignment > Media generation.' };
+    if (route.protocol === 'tower-web' && config.allowCommandTools === false) {
+      return {ok:false, code:'media.web_disabled', error:'Tower Web requires the RuyiTower desktop helper and command tools.'};
+    }
+    const ext = args.kind === 'video' ? '.mp4' : args.kind === 'image' ? '.png' : '.mp3';
+    if (path.extname(args.dest).toLowerCase() !== ext || /[:\0]/.test(args.dest.replace(/^[A-Za-z]:[\\/]/, ''))) {
+      return { ok: false, code: 'media.invalid_dest', error: 'Use a new workspace file ending in ' + ext };
+    }
+    const requested = await resolveFileToolPath(args.dest, ctx);
+    const root = await fileToolWorkspaceDir(ctx);
+    const check = async dest => {
+      const guard = await guardFileToolPath(dest, { ...ctx, config }, { tool: 'media_generate', write: true });
+      if (!guard.ok) return guard;
+      if (!pathWithinRoot(dest, root) || !pathWithinRoot(await realpathForContainment(dest), await realpathForContainment(root))) {
+        return { ok: false, code: 'not-allowed', error: 'Use a file inside the current workspace.' };
+      }
+      try { await fsp.lstat(dest); return { ok: false, code: 'EEXIST', error: 'Choose a new destination.' }; }
+      catch (e) { if (e.code !== 'ENOENT') return describeFsWriteError(e, dest); }
+      return null;
+    };
+    const refusal = await check(requested);
+    if (refusal) return refusal;
+    const assertAllowed = () => { ctx?.signal?.throwIfAborted(); PrivacyGateway.assertMediaAllowed(); };
+    const publish = async (data, dest) => {
+      const refusal = await check(dest);
+      if (refusal) return refusal;
+      return withNativeFileChange(ctx, 'media_generate', [dest], async function publishGeneratedMedia() {
+        const refused = await check(dest);
+        if (refused) return refused;
+        if (ctx?.executionOwner?.authority) await revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner);
+        const jctx = await journalSessionCtx(ctx);
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'media_generate', dest, 'create', null, journalBytesImage(data));
+        // Publish the complete file without ever replacing a competing writer's output.
+        const tmp = dest + '.' + crypto.randomUUID() + '.part';
+        let created = false, staged = false, keep = false;
+        try {
+          assertAllowed();
+          await fsp.mkdir(path.dirname(dest), { recursive: true });
+          const handle = await fsp.open(tmp, 'wx', 0o600);
+          created = true;
+          try { await handle.writeFile(data); } finally { await handle.close(); }
+          staged = true;
+          assertAllowed();
+          await publishStagedFileExclusive(tmp, dest, data);
+        } catch (e) {
+          await fileToolDropPhantom(jctx, 'media_generate', dest, jr);
+          if (String(e?.code || '').startsWith('privacy.') || ctx?.signal?.aborted) throw e;
+          const failure = describeFsWriteError(e, dest);
+          // EEXIST: the caller retries under the next free name. Otherwise the complete staged file is the only copy
+          // of a billed result: keep it where it is and report it instead of deleting it.
+          if (!staged || e?.code === 'EEXIST') return failure;
+          keep = true;
+          return { ...failure, recoverable_path: tmp,
+            hint: 'The generated file is complete and was kept at recoverable_path. Move it to a final name with file_move. Do not generate it again.' };
+        } finally { if (created && !keep) await fsp.unlink(tmp).catch(() => {}); }
+        const warn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
+        return { ok: true, path: dest, output_path: dest, op: 'create', bytes: data.length, ...(warn ? { checkpointWarn: warn } : {}) };
+      });
+    };
+    return MediaGeneration.generate(args, {
+      provider, model: route.model, protocol: route.protocol, base, signal: ctx?.signal, assertAllowed, getAsset: httpGetGuarded,
+      autoLimit: route.autoLimit, turn: ctx?.mainTurn === true ? ctx.session : null,
+      initialRoute: ctx?.config?.mediaGeneration?.[args.kind],
+      save: async (data, extension) => {
+        const stem = requested.slice(0, -ext.length);
+        const suffix = extension && extension !== ext ? extension : requested.slice(-ext.length);
+        let taken = null;
+        for (let attempt = 0; attempt < MEDIA_SAVE_NAME_ATTEMPTS; attempt++) {
+          const dest = mediaSaveCandidate(stem, suffix, attempt);
+          const result = await publish(data, dest);
+          if (result?.code !== 'EEXIST') return result?.ok && dest !== requested ? { ...result, requested_path: requested } : result;
+          taken ||= result;
+        }
+        return taken;
+      },
+    });
+  } },
   media_probe: { paths: null, guardNote: 'Read-only executable/version discovery; no installation or browser launch', handler: async args => MediaInspection.dependencies(args.refresh === true) },
   audio_inspect: { paths: 'read', guardNote: '', handler: async (args, ctx) => {
     const p = await resolveFileToolPath(args.path, ctx);
     const guard = await guardFileToolPath(p, ctx, { tool: 'audio_inspect', write: false });
     if (!guard.ok) return { ok: false, code: guard.code, error: guard.error };
-    const st = await fsp.stat(guard.path || p).catch(() => null);
+    const st = await privacyLocalIo(guard.path || p, false, () => fsp.stat(guard.path || p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
     if (!st || !st.isFile()) return { ok: false, code: 'not_found', error: 'Audio source must be an existing local file.' };
     return MediaInspection.inspectAudio(guard.absPath || p, args);
   } },
@@ -1260,10 +1927,16 @@ const FILE_TOOL_HANDLERS = {
     if (!guard.ok) return { ok: false, code: guard.code, error: guard.error };
     let content = args.content;
     if (content == null) {
-      const source = await toolCall('file_read', { path: p, limit: 50000 }, ctx);
-      if (!source.ok) return source;
-      if (source.truncated || typeof source.content !== 'string') return { ok: false, code: 'source_too_large', error: 'Supply the complete candidate content (maximum 1 MB) for a syntax check.' };
-      content = source.content;
+      // 一页最多 5 万字符,按 nextOffset 接着读完(上限 1 MB)—— 修前第二页起就说「太大」,其实离 1 MB 还远。
+      content = '';
+      for (let offset = 0; ;) {
+        const source = await toolCall('file_read', { path: p, limit: 50000, offset }, ctx);
+        if (!source.ok) return source;
+        if (typeof source.content !== 'string') return { ok: false, code: 'source_too_large', error: 'Supply the complete candidate content (maximum 1 MB) for a syntax check.' };
+        content += source.content;
+        if (!source.truncated || !(source.nextOffset > offset) || content.length > 1048576) break;
+        offset = source.nextOffset;
+      }
     }
     if (Buffer.byteLength(String(content), 'utf8') > 1048576) return { ok: false, code: 'source_too_large', error: 'Syntax check input is limited to 1 MB.' };
     return { path: p, ...await MediaInspection.checkSyntax(p, String(content)) };
@@ -1272,14 +1945,62 @@ const FILE_TOOL_HANDLERS = {
       const privacyTextRead = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
       const p = await resolveFileToolPath(args.path, ctx);
       { const g = await guardFileToolPath(p, ctx, { tool: 'file_read', write: false }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
+      if (args.hyperlinkAsset === true) {
+        try {
+          const cfg = await readConfig();
+          return await privacyLocalIo(p, false, () => RuyiHyperLink.asset(p, ctx, cfg));
+        } catch { return { ok:false, code:'rlink.asset', error:'Cannot register this local asset.' }; }
+      }
       // Native pixels/documents use the same provider image channel as MCP screenshots.
       // Always guard the source before probing bytes or starting a read-only parser.
       let visualKind;
       try {
-        visualKind = await FileVisualIo.kind(p);
-        // Text-only extraction still paginates/transforms document source and may start
-        // an external parser. It is unsupported by the privacy boundary, even without pixels.
-        if (privacyTextRead && visualKind) return { ok: false, code: 'privacy.media_not_supported' };
+        visualKind = typeof MediaInspection !== 'undefined' && MediaInspection.isVideoPath?.(p) ? 'video' : await FileVisualIo.kind(p, privacyTextRead);
+        if ((['frames','adaptive'].includes(args.videoMode) || ['firstFrame','endFrame','overviewCount','priorityRanges'].some(k => args[k] !== undefined)) &&
+            (visualKind !== 'video' || args.as !== 'image')) {
+          return { ok: false, code: 'video_options_invalid', error: 'Frame selection requires a video and as:image.' };
+        }
+        const nativeVideo = args.videoMode === 'native';
+        if (nativeVideo) {
+          if (visualKind !== 'video' || args.as !== undefined && args.as !== 'auto'
+              || Object.keys(args).some(key => !['path','as','videoMode'].includes(key))) {
+            return { ok: false, code: 'video_options_invalid', error: 'Native video requires only path, as:auto and videoMode:native.' };
+          }
+          if (privacyTextRead) return { ok: false, code: 'privacy.media_not_supported',
+            hint: 'Original video is unavailable in privacy mode. Use as:image protected stills: overview, or adaptive for short clips.' };
+        }
+        if (!privacyTextRead && (visualKind === 'video' || !visualKind && /\.(wav|mp3|m4a|ogg|flac|aac|opus)$/i.test(p))) {
+          const recording = typeof ToolPreparedMedia !== 'undefined' && await ToolPreparedMedia.readRecording?.(ctx, p, args,
+            async (signal, consume, maxBytes) => {
+              await privacyInspectLocalPath(p, signal, true);
+              return privacyLocalIo(p, false, () => MediaImageHooks.readLocalMediaFile(p, signal, consume, { maxBytes }));
+            });
+          if (recording) return recording;
+          if (nativeVideo) {
+            if (ctx?.provider?.vision !== true) return { ok: false, code: 'video_input_unavailable',
+              hint: 'Original input requires per-model video input enabled and an available native route. Read metadata with as:text.' };
+            // Seek-based overview works for any length. Adaptive decodes the whole
+            // file twice within one 30 s budget and refuses more than 6000 frames,
+            // exactly the long originals that exceed a native channel.
+            args = { ...args, as: 'image', videoMode: 'overview', frameCount: 4 };
+          }
+          if (!visualKind) return { ok: false, code: 'audio_input_unavailable',
+            hint: 'Use audio_transcribe for speech or audio_inspect for objective measurements. No listening was performed.' };
+          // A plain read on image-capable models gets stills. Explicit auto/text,
+          // subtitle and track requests keep RC.11's metadata-only behavior.
+          if (!args.as && ctx?.provider?.vision === true && args.includeImages !== false && args.subtitleStream == null && !args.includeTrackInfo) {
+            args = { ...args, as: 'image' };
+          }
+        }
+        if (!visualKind && /\.fbx$/i.test(p)) visualKind = 'fbx';
+        if (visualKind === 'video' || visualKind === 'fbx' || privacyTextRead && (visualKind === 'document' || visualKind === 'image')) {
+          return await readNativeMedia(p, visualKind, args, ctx, privacyTextRead);
+        }
+        // Future media kinds stay refused until they have an explicit protected
+        // source and preparation route. Offer a text-copy fallback while keeping
+        // the user's protection enabled.
+        if (privacyTextRead && visualKind) return { ok: false, code: 'privacy.media_not_supported',
+          hint: 'This media kind has no protected reader. Read a text copy instead: export the page or section to .txt/.md (or paste the text) and read that file.' };
         if (args.as === 'image' && !visualKind) return { ok: false, code: 'not_image', error: 'This file is not an image or supported visual document.', path: p };
         if (args.as === 'image') args = { ...args, includeImages: true };
         if (args.as === 'text' && visualKind === 'image') return { ok: false, code: 'not_text', error: 'Image bytes cannot be read as text; use as:image.', path: p };
@@ -1287,7 +2008,8 @@ const FILE_TOOL_HANDLERS = {
         if (visualKind) {
           const result = visualKind === 'image' ? await FileVisualIo.image(p, args) : null;
           if (result) return result;
-          return await FileVisualIo.document(p, args, path.join(externalRoot(), 'resources', 'native-file-read.py'), ctx && ctx.signal);
+          const read = await FileVisualIo.document(p, args, path.join(externalRoot(), 'resources', 'native-file-read.py'), ctx && ctx.signal);
+          return read?.ok && (args.lineOffset !== undefined || args.lineLimit !== undefined) ? { ...read, lineNote: 'lineOffset/lineLimit 只对文本文件有效;文档按 offset/limit(字符)分页' } : read;
         }
       } catch (e) {
         if (e && e.code === 'ENOENT') return fileToolNotFound(p, args.path);
@@ -1303,8 +2025,12 @@ const FILE_TOOL_HANDLERS = {
       // Linked images have independent versions/permissions; never serve a parent-only cache hit.
       // Off-mode entries may contain truncated text or diagnostic source copies. Never reuse
       // or store those view objects inside a privacy scope, even for a complete character read.
+      // 页长由回合按窗口给定(10 modelTextReadMax):大窗口可放大到 200K;本机小窗口(< 128K)同比例缩到 50K 以下。
+      const askedPage = Math.floor(Number(ctx?.textReadMax) || 0);
+      const pageMax = askedPage > 0 && askedPage < FILE_READ_CHAR_MAX ? Math.max(1000, askedPage) : Math.max(FILE_READ_CHAR_MAX, Math.min(200000, askedPage));
       const cctx = privacyTextRead || args.includeImages === true ? null : execCacheContext('file_read', args, ctx, p);
       if (cctx) {
+        if (pageMax !== FILE_READ_CHAR_MAX) cctx.key += '\0page=' + pageMax;   // 缓存按页长分键:大窗口的整页不能端给小窗口
         const hit = await execCacheLookup(cctx);
         if (hit) return hit;
       }
@@ -1316,7 +2042,7 @@ const FILE_TOOL_HANDLERS = {
       // instead of letting the raw ENOENT bubble up as a bare error string (the model can't self-correct
       // from "ENOENT" alone). 目录等其它已知 errno 也走结构化信封(F11)。
       let st;
-      try { st = await fsp.stat(p); }
+      try { st = await privacyLocalIo(p, false, () => fsp.stat(p)); }
       catch (e) {
         if (e && e.code === 'ENOENT') return fileToolNotFound(p, args.path);
         const f = fileToolFsFailure(e, p); if (f) return f;
@@ -1340,14 +2066,18 @@ const FILE_TOOL_HANDLERS = {
       const limitNum = Math.floor(Number(args.limit));
       // 至少 2:limit:1 落在增补平面字符(emoji / 生僻汉字,占 2 个 UTF-16 单元)上时窗口收尾会把代理对劈开、被收回成空串,
       // 同样得到「内容为空 + nextOffset 不变」的死循环。
-      let limit = args.limit != null && limitNum >= 1 ? Math.max(2, limitNum) : FILE_READ_CHAR_DEFAULT;
-      const limitClamped = limit > FILE_READ_CHAR_MAX;
-      if (limitClamped) limit = FILE_READ_CHAR_MAX;
+      // 小窗口缩过的页(< 50K):缺省页、页上限与整页 JSON 预算三者按今日 40K / 50K / 52K 的同一比例缩,给转义留的余量不变。
+      const defaultLimit = pageMax < FILE_READ_CHAR_MAX ? Math.max(2, Math.floor(pageMax * FILE_READ_CHAR_DEFAULT / FILE_READ_CHAR_MAX))
+        : Math.max(FILE_READ_CHAR_DEFAULT, Math.floor(pageMax / 2));
+      let limit = args.limit != null && limitNum >= 1 ? Math.max(2, limitNum) : defaultLimit;
+      const limitClamped = limit > pageMax;
+      if (limitClamped) limit = pageMax;
       let w;
       try {
         w = await privacyReadTextWindow(p, st, {
           encoding: encReq.enc, mode: hasLineParams ? 'lines' : 'chars', offset: start, limit, lineOffset, lineLimit,
-          jsonBudget: FILE_READ_JSON_BUDGET, xform: annotateFlag ? accAnnotateNonAscii : null,
+          jsonBudget: pageMax >= FILE_READ_CHAR_MAX ? FILE_READ_JSON_BUDGET + pageMax - FILE_READ_CHAR_MAX : Math.floor(pageMax * FILE_READ_JSON_BUDGET / FILE_READ_CHAR_MAX),
+          xform: annotateFlag ? accAnnotateNonAscii : null,
           // 2026-10 走查(R2):前 8KB 含 NUL 的(无 BOM)一律当二进制拒绝,不再只管无扩展名文件 —— 修前 .dat/.log/改了后缀的
           // 容器文件回 ok:true + 乱码。带 UTF-16 BOM 的文本不受影响(readTextWindow 里 BOM 优先);无 BOM 的 UTF-16 传 encoding 即可。
           refuseNul: true,
@@ -1369,6 +2099,7 @@ const FILE_TOOL_HANDLERS = {
         const na = privacyTextRead ? null : buildNonAsciiReport(rawLines.join('\n'), { baseLine: w.lines.length ? w.lines[0].no : 1 });
         const result = { ok: true, path: p, mode: 'lines', content: finalContent(content), size: w.size,
           ...(w.totalLines != null ? { totalLines: w.totalLines } : {}), lineOffset, lineLimit, returnedLines: w.lines.length, truncated: w.truncated,
+          ...(!w.lines.length && w.totalLines ? { hint: `lineOffset 超出文件末尾;这个文件共 ${w.totalLines} 行` } : {}),
           ...(w.truncated ? { nextLine: w.nextLine } : {}),
           ...(w.lineTruncated ? { lineTruncated: w.lineTruncated } : {}),
           ...(w.truncated ? { hint: w.lineTruncated
@@ -1384,9 +2115,13 @@ const FILE_TOOL_HANDLERS = {
       const na = privacyTextRead ? null : buildNonAsciiReport(w.content, { baseLine: w.lineBase });
       const result = { ok: true, path: p, content: finalContent(w.content), offset: privacyTextRead ? w.start : start, size: w.size, ...(w.totalChars != null ? { totalChars: w.totalChars } : {}),
         truncated: w.truncated, ...(w.truncated ? { nextOffset: w.nextOffset } : {}),
+        ...(!w.content && w.totalChars > 0 && limit > 0 ? { hint: `offset 超出文件末尾;这个文件共 ${w.totalChars} 字符` } : {}),
         ...(w.truncated && w.totalChars != null ? { remainingChars: w.totalChars - w.nextOffset } : {}),
-        ...(w.truncated ? { hint: `还有更多内容;继续读请用 offset=${w.nextOffset}(或用 lineOffset/lineLimit 行模式按行读)` } : {}),
-        ...(limitClamped ? { limitClamped: true, limitMax: FILE_READ_CHAR_MAX } : {}),
+        // limit:40 多半是想读 40 行。
+        ...(w.truncated ? { hint: args.limit != null && limitNum <= 500
+          ? `limit 是字符数,这次只给了 ${w.content.length} 个字符。要按行读请改用 lineOffset/lineLimit;接着读用 offset=${w.nextOffset}`
+          : `还有更多内容;继续读请用 offset=${w.nextOffset}(或用 lineOffset/lineLimit 行模式按行读)` } : {}),
+        ...(limitClamped ? { limitClamped: true, limitMax: pageMax } : {}),
         ...encFields, sourceLineEnding: w.eol, contentLineEnding: detectTextLineEnding(w.content), ...(na && na.total ? { non_ascii: na } : {}) };
       privacySourceMark(result, ['/content'], privacySourceViews.get(w));
       if (cctx) await execCacheStore(cctx, result);
@@ -1395,6 +2130,7 @@ const FILE_TOOL_HANDLERS = {
   file_write: { paths: "write", guardNote: '', handler: async (args, ctx) => {
       const p = await resolveFileToolPath(args.path, ctx);
       { const g = await guardFileToolPath(p, ctx, { tool: 'file_write', write: true }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
+      { const bad = invalidNameFailure(p); if (bad) return bad; }
       // hunt2 #9:content 缺省曾按 '' 处理 —— 模型漏传参数就把整个文件截成 0 字节还回 ok:true(schema 的 required
       // 没有任何地方校验)。清空文件请显式传空串。
       if (args.content == null) return { ok: false, error: 'content is required', path: p, hint: '要清空文件请显式传 content:""' };
@@ -1406,18 +2142,21 @@ const FILE_TOOL_HANDLERS = {
         if (args.encoding && Buffer.isEncoding(String(args.encoding))) legacyEncoding = String(args.encoding);
         else return { ok: false, code: 'bad_encoding', error: `unsupported encoding: ${String(args.encoding)}`, path: p, hint: `可用: ${FileTextIo.ACCEPTED_ENCODINGS_TEXT}` };
       }
-      return withFileToolWriteLock([p], async () => {
+      return withNativeFileChange(ctx, 'file_write', [p], async () => {
         // v0.8-S4a: checkpoint BEFORE writing. op = create when the file doesn't yet exist (no before to
         // store), else modify (snapshot the existing bytes). Reading the old content can't block the write.
         // F15/F10:先 stat,不为了「比一比」把 300MB 旧文件整个读进来;超过检查点上限的只读头部 64KB 用来判编码/BOM/换行。
-        const st = await fsp.stat(p).catch(() => null);
+        const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (st && st.isDirectory()) return fileToolFsFailure({ code: 'EISDIR', message: 'EISDIR' }, p);
+        // 整份覆写一个撤不回的大文件,与删掉它是同一件事:不逐个询问的权限档下同样先停住(见 fileDeleteUnaskedMode)。
+        const refused = st && await fileOverwriteRefusal(ctx, p, st.size);
+        if (refused) return refused;
         const exists = !!st;
         let before = null, head = null;
         if (exists) {
           try {
-            if (st.size <= JOURNAL_MAX_BEFORE_BYTES) { before = await fsp.readFile(p); head = before; }
-            else { before = { skippedBytes: st.size }; head = await FileTextIo.readHead(p, 65536); }
+            if (st.size <= JOURNAL_MAX_BEFORE_BYTES) { before = await privacyLocalIo(p, false, () => fsp.readFile(p)); head = before; }
+            else { before = { skippedBytes: st.size }; head = await FileTextIo.readHead(p, 65536, privacyLocalIo); }
           } catch (e) {
             if (e && e.code === 'ENOENT') { before = null; head = null; }
             else { const f = fileToolFsFailure(e, p); if (f) return f; throw e; }
@@ -1449,11 +2188,14 @@ const FILE_TOOL_HANDLERS = {
           else if (sourceLineEnding === 'lf' || sourceLineEnding === 'crlf') targetLineEnding = sourceLineEnding;
           else if (!existed) targetLineEnding = detectTextLineEnding(String(args.content)) === 'crlf' ? 'crlf' : defaultTextLineEnding(p);
         }
+        let unchecked = null;
         let content = targetLineEnding ? normalizeTextLineEndings(String(args.content), targetLineEnding) : String(args.content);
         if (args.validateSyntax === true) {
           if (legacyEncoding) return { ok: false, code: 'unsupported_syntax', error: 'Syntax validation requires text content, not a binary encoding.', written: false };
           const validation = await MediaInspection.checkSyntax(p, content);
-          if (!validation.ok) return { ...validation, path: p, written: false };
+          // 没有检查器的类型(Markdown、HTML、CSS……)照常写入并说明没检查:修前整次写入作废,模型只好把同一份内容再发一遍。
+          if (!validation.ok && validation.code !== 'unsupported_syntax') return { ...validation, path: p, written: false };
+          if (!validation.ok) unchecked = { syntaxChecked: false, syntaxNote: 'validateSyntax 只支持 .py .js .mjs .cjs .json;这个文件没有做语法检查,已照常写入' };
         }
         // hunt2 #10:保住 UTF-8 BOM。模型给的 content 从不带 BOM,整份覆写曾把原文件的 BOM 剥掉(file_edit 保得住);
         // 新建的 .ps1 也补上 BOM —— 否则 Windows PowerShell 5.1 按 ANSI 读,中文字面量变乱码。
@@ -1486,18 +2228,18 @@ const FILE_TOOL_HANDLERS = {
         if (existed) {
           let same = false;
           if (Buffer.isBuffer(before)) same = before.equals(payload);
-          else if (st.size === payload.length) { const full = await fsp.readFile(p).catch(() => null); same = !!full && full.equals(payload); }
+          else if (st.size === payload.length) { const full = await privacyLocalIo(p, false, () => fsp.readFile(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }); same = !!full && full.equals(payload); }
           if (same) {
             return { ok: true, path: p, op: 'skip', unchanged: true, bytes: payload.length, sourceLineEnding, writtenLineEnding,
               note: '目标内容已与要写入的内容一致,幂等跳过(未产生新检查点)' };
           }
         }
         const jctx = await journalSessionCtx(ctx);
-        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_write', p, existed ? 'modify' : 'create', existed ? before : null);
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_write', p, existed ? 'modify' : 'create', existed ? before : null, journalBytesImage(payload));
         // F11:原子写(同目录临时文件 + rename,瞬时锁退避重试);写失败撤掉刚记的检查点,并把 EBUSY/ENOSPC 等变成带 hint 的信封。
         try {
-          if (args.createDirs !== false) await fsp.mkdir(path.dirname(p), { recursive: true });
-          await FileTextIo.writeFileAtomic(p, payload);
+          if (args.createDirs !== false) await privacyLocalIo(path.dirname(p), true, () => fsp.mkdir(path.dirname(p), { recursive: true }), 'mkdir');
+          await FileTextIo.writeFileAtomic(p, payload, { io: privacyLocalIo, cleanup: privacyLocalCleanup });
         } catch (e) {
           const dropped = await fileToolDropPhantom(jctx, 'file_write', p, jr);
           const f = fileToolFsFailure(e, p, { checkpointRolledBack: !!(dropped && dropped.ok) });
@@ -1505,9 +2247,10 @@ const FILE_TOOL_HANDLERS = {
           throw e;
         }
         // b2-P1: 检查点失败/超限时警告式披露(写操作可重放,不中止,但模型应向用户说明不可一键撤销)。
+        const afterWarning = await confirmFileCheckpoints([jr]);
         const ret = { ok: true, path: p, op: existed ? 'modify' : 'create', bytes: payload.length, sourceLineEnding, writtenLineEnding,
-          ...(legacyEncoding ? {} : { encoding: targetEnc }) };
-        const warn = journalCheckpointWarn(jr);
+          ...(legacyEncoding ? {} : { encoding: targetEnc }), ...unchecked };
+        const warn = journalCheckpointWarn(jr) || afterWarning;
         if (warn) ret.checkpointWarn = warn;
         return ret;
       });
@@ -1521,11 +2264,11 @@ const FILE_TOOL_HANDLERS = {
       // hunt2 #9:newText 缺省曾按 '' 处理 = 模型漏传参数就静默删掉 oldText。删除文本请显式传空串。
       if (args.newText == null) return { ok: false, error: 'newText is required', path: p, hint: '要删除 oldText 请显式传 newText:""' };
       const newText = String(args.newText);
-      return withFileToolWriteLock([p], async () => {
+      return withNativeFileChange(ctx, 'file_edit', [p], async () => {
         // v0.8-S7 error guidance: distinguish "file doesn't exist" (structured hint) from other read errors.
         // 走查 W1·F8:先 stat 再读 —— 修前整份 readFile 完才判 >50MB(先吃了内存;>2GiB 时 readFile 直接抛裸 ERR_FS_FILE_TOO_LARGE)。
         let stBefore = null;
-        try { stBefore = await fsp.stat(p); }
+        try { stBefore = await privacyLocalIo(p, false, () => fsp.stat(p)); }
         catch (e) {
           if (e && e.code === 'ENOENT') return fileToolNotFound(p, args.path);
           const f = fileToolFsFailure(e, p); if (f) return f;
@@ -1533,7 +2276,7 @@ const FILE_TOOL_HANDLERS = {
         }
         let rawBytes;
         if (!(stBefore.isFile() && stBefore.size > FILE_EDIT_MAX_BYTES)) {
-          try { rawBytes = await fsp.readFile(p); }
+          try { rawBytes = await privacyLocalIo(p, false, () => fsp.readFile(p)); }
           catch (e) {
             if (e && e.code === 'ENOENT') return fileToolNotFound(p, args.path);
             const f = fileToolFsFailure(e, p); if (f) return f;
@@ -1604,10 +2347,13 @@ const FILE_TOOL_HANDLERS = {
         }
         const writeText = (sourceLineEnding === 'lf' || sourceLineEnding === 'crlf')
           ? normalizeTextLineEndings(newText, sourceLineEnding) : newText;
+        let unchecked = null;
         const updated = raw.split(matchText).join(writeText); // v2.6 fix: split/join literal replace (NOT raw.replace) - JS String.replace treats the string newText as a REPLACEMENT pattern and expands $& / $1 / $' / $$ into match content, corrupting files
         if (args.validateSyntax === true) {
           const validation = await MediaInspection.checkSyntax(p, updated);
-          if (!validation.ok) return { ...validation, path: p, written: false };
+          // 没有检查器的类型(Markdown、HTML、CSS……)照常写入并说明没检查:修前整次写入作废,模型只好把同一份内容再发一遍。
+          if (!validation.ok && validation.code !== 'unsupported_syntax') return { ...validation, path: p, written: false };
+          if (!validation.ok) unchecked = { syntaxChecked: false, syntaxNote: 'validateSyntax 只支持 .py .js .mjs .cjs .json;这个文件没有做语法检查,已照常写入' };
         }
         // 2026-10 走查(R2):替换后与原文逐字符相同(oldText == newText,或换行规范化后等价)—— 不写盘、不记检查点
         // (修前照样原子重写 + 记一条空检查点,mtime 被扰动、撤回列表里多一条什么也没改的条目)。与 file_write 的幂等跳过同口径。
@@ -1625,8 +2371,8 @@ const FILE_TOOL_HANDLERS = {
         // content already read above; only reached once we know the edit will apply (not the not-found path).
         // hunt2 #2:检查点存读到的原字节(Buffer),不存解码后的串 —— 撤销必须逐字节还原。
         const jctx = await journalSessionCtx(ctx);
-        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_edit', p, 'modify', rawBytes);
-        try { await FileTextIo.writeFileAtomic(p, payload); }
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_edit', p, 'modify', rawBytes, journalBytesImage(payload));
+        try { await FileTextIo.writeFileAtomic(p, payload, { io: privacyLocalIo, cleanup: privacyLocalCleanup }); }
         catch (e) {
           // F11:写失败 -> 撤掉刚记的检查点(否则留一条描述「没发生的改动」的条目),并把锁/磁盘满等变成带 hint 的信封。
           const dropped = await fileToolDropPhantom(jctx, 'file_edit', p, jr);
@@ -1634,25 +2380,34 @@ const FILE_TOOL_HANDLERS = {
           if (f) return f;
           throw e;
         }
+        const afterWarning = await confirmFileCheckpoints([jr]);
         const ret = { ok: true, path: p, op: 'modify', replacements: args.replaceAll ? count : 1,
-          sourceLineEnding, writtenLineEnding: detectTextLineEnding(updated), normalizedOldText, ...(fileEnc !== 'utf8' ? { encoding: fileEnc } : {}) };
-        const warn = journalCheckpointWarn(jr);
+          ...editedLines(raw, matchText, args.replaceAll), bytes: payload.length, // 改在哪一行:连改多处时每次的回执不同,模型也能对上位置
+          sourceLineEnding, writtenLineEnding: detectTextLineEnding(updated), normalizedOldText, ...(fileEnc !== 'utf8' ? { encoding: fileEnc } : {}), ...unchecked };
+        const warn = journalCheckpointWarn(jr) || afterWarning;
         if (warn) ret.checkpointWarn = warn;
         return ret;
       });
   } },
   file_delete: { paths: "write", guardNote: '', handler: async (args, ctx) => {
+      if (!args.path && !args.paths) return { ok: false, code: 'invalid_request', error: 'path 或 paths 必填' };
+      if (args.path && args.paths) return { ok: false, code: 'invalid_request', error: 'path 与 paths 只能给一个;要删多个就都写进 paths。没有删除任何文件。' };
       if (args.recursive || args.paths) return fileToolBatch('file_delete', args, ctx);
       // v0.8-S4a (moved in from S1 — a not-undoable delete could not ship before the journal existed).
       // Checkpoint the file's bytes (op delete) BEFORE unlinking so a rollback can resurrect it. Refuse
       // directories (only files are journaled/deletable here).
       const p = await resolveFileToolPath(args.path, ctx);
       { const g = await guardFileToolPath(p, ctx, { tool: 'file_delete', write: true }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
-      return withFileToolWriteLock([p], async () => {
-        const st = await fsp.stat(p).catch(() => null);
+      return withNativeFileChange(ctx, 'file_delete', [p], async () => {
+        const st = await privacyLocalIo(p, false, () => fsp.stat(p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // v0.8-S7 error guidance: same ENOENT hint as file_read/file_edit so the model confirms the path first.
         if (!st) return fileToolNotFound(p, args.path);
-        if (st.isDirectory()) return { ok: false, code: 'is_directory', error: 'is a directory', path: p, hint: '仅支持删除文件' };
+        if (st.isDirectory()) return { ok: false, code: 'is_directory', error: 'is a directory', path: p, hint: '这是文件夹;要连同里面的内容一起删,加 recursive:true' };
+        // 3.1 复核 #1:智能自动 / 改文件不问下,超限(撤不回)的删除不做 —— 见 fileDeleteUnaskedMode。
+        if (st.size > JOURNAL_MAX_BEFORE_BYTES) {
+          const unasked = await fileDeleteUnaskedMode(ctx);
+          if (unasked) return fileDeleteNotUndoableRefusal(unasked, [{ path: p, size: st.size }]);
+        }
         // F10:先 stat 再决定读不读 —— 超过检查点上限的文件不必(也不该)整个读进内存只为发现它存不下。
         let before;
         try { before = await fileToolBeforeForCheckpoint(p, st.size); }
@@ -1672,14 +2427,15 @@ const FILE_TOOL_HANDLERS = {
         // F10:>5MB 的文件与 file_write / file_move 同一口径 —— 照常执行,如实披露「没做检查点、不可一键撤销」。
         // (此前唯独删除硬性拒绝,导致清理大日志/大产物在原生工具里根本做不到;安全性由权限档位与用户审批把守,
         //  与同样会不可逆丢掉旧内容的 file_write 覆盖一致。)
-        const checkpointWarn = journalCheckpointWarn(jr);
-        try { await fsp.unlink(p); }
+        // 3.1 复核 #1:「由权限档位与用户审批把守」在智能自动 / 改文件不问下不成立(edit 档不问)—— 那两档在上面就拒了,走到这里的是问过用户或用户自己放开的。
+        try { await privacyLocalIo(p, true, () => fsp.unlink(p)); }
         catch (e) {
           const dropped = await fileToolDropPhantom(jctx, 'file_delete', p, jr);
           const f = fileToolFsFailure(e, p, { checkpointRolledBack: !!(dropped && dropped.ok) });
           if (f) return f;
           throw e;
         }
+        const checkpointWarn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
         return { ok: true, path: p, op: 'delete', ...(checkpointWarn ? { checkpointWarn, hint: `文件 ${Math.round(st.size / 1024 / 1024 * 10) / 10}MB,超过检查点快照上限(${Math.round(JOURNAL_MAX_BEFORE_BYTES / 1024 / 1024)}MB),本次删除没有检查点、无法一键撤销;如需恢复只能从用户自己的备份找回` } : {}) };
       });
   } },
@@ -1699,11 +2455,12 @@ const FILE_TOOL_HANDLERS = {
       // 的差别把区外文件系统的存在性泄给了模型(对 /etc/xxx、别的用户目录逐个探测)。
       { const gf = await guardFileToolPath(from, ctx, { tool: 'file_move', write: true }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
       { const gt = await guardFileToolPath(to, ctx, { tool: 'file_move', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
-      const fromSt = await fsp.stat(from).catch(() => null);
+      { const bad = invalidNameFailure(to); if (bad) return bad; }
+      const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
-      if (fromSt.isDirectory()) return { ok: false, error: '暂不支持移动文件夹', hint: '仅支持移动单个文件' };
-      return withFileToolWriteLock([from, to], async () => {
-        const toSt = await fsp.stat(to).catch(() => null);
+      if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '移动整个文件夹请加 recursive:true' };
+      return withNativeFileChange(ctx, 'file_move', [from, to], async () => {
+        const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         // 目标是目录:rename / 记检查点读目录都会炸(修前是裸 EISDIR 异常)—— 明说,并提示把文件名写进 to。
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_move 不会自动把文件放进目录里' };
         // 源与目标是同一个文件:路径逐字相同 → 什么也不用做(修前 overwrite:true 会记两条空检查点;没带 overwrite 还谎报「目标已存在」)。
@@ -1713,11 +2470,14 @@ const FILE_TOOL_HANDLERS = {
         const caseOnly = sameKind === 'case-only';
         const toExists = !!toSt && !caseOnly;
         if (toExists && !args.overwrite) return { ok: false, error: '目标已存在', path: to, hint: '若要覆盖请设置 overwrite=true' };
+        const refused = toExists && await fileOverwriteRefusal(ctx, to, toSt.size);
+        if (refused) return refused;
         // F10:超过检查点上限的只给 skippedBytes 标记,不把 300MB 读进内存只为记一条「存不下」。
         const fromBefore = await fileToolBeforeForCheckpoint(from, fromSt.size);
         const toBefore = toExists ? await fileToolBeforeForCheckpoint(to, toSt.size) : null;
         const jctx = await journalSessionCtx(ctx);
         // ① from 侧：op:delete（回滚=写回 from）。
+        let jrTo;
         const jrFrom = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_move', from, 'delete', fromBefore);
         // hunt2 #1:from 侧快照没存下内容(>5MB 被标 skipped,或写盘失败)时,这对条目回滚起来是【丢数据】的:
         // 逆序先撤 to(create → 删掉 to,也就是删掉唯一一份内容),再撤 from 时又报 before 没存 —— 实测 A、B 两头都没了。
@@ -1738,31 +2498,34 @@ const FILE_TOOL_HANDLERS = {
           checkpointWarn = journalCheckpointWarn(jrFrom || { ok: false, reason: 'unknown' });
         } else {
           // ② to 侧：已存在=modify（回滚=写回原 to）；不存在=create（回滚=删 to）。
-          const jrTo = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_move', to, toExists ? 'modify' : 'create', toExists ? toBefore : null);
+          jrTo = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_move', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, journalBytesImage(fromBefore));
           if (jrTo && Number.isFinite(jrTo.entrySeq)) recordedSeqs.push(jrTo.entrySeq);
           checkpointWarn = journalCheckpointWarn(jrTo);
         }
-        await fsp.mkdir(path.dirname(to), { recursive: true });
+        await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
         try {
           if (caseOnly) {
             // 大小写不敏感文件系统上的纯改大小写:经一个临时名中转两步改(直接 rename 在个别驱动 / 同步盘上不会真的改大小写)。
             const tmp = path.join(path.dirname(from), `.${path.win32.basename(from)}.${process.pid}.${Date.now().toString(36)}.rn`);
-            await fsp.rename(from, tmp);
-            try { await fsp.rename(tmp, to); }
-            catch (e2) { await fsp.rename(tmp, from).catch(() => {}); throw e2; }
-          } else await fsp.rename(from, to);
+            await privacyLocalIo([from, { path: tmp, temporaryFor: from }], true, () => fsp.rename(from, tmp));
+            try { await privacyLocalIo([{ path: tmp, temporaryFor: from }, to], true, () => fsp.rename(tmp, to)); }
+            catch (e2) {
+              try { await privacyLocalCleanup([tmp, from], () => fsp.rename(tmp, from)); }
+              catch { return { ok: false, code: e2.code || 'move_interrupted', error: '移动中断，原文件保留在中间路径；检查点已保留。 Move interrupted; the intermediate file and checkpoints were retained.', from, to, intermediatePath: tmp, partial: true, checkpointRetained: true }; }
+              throw e2;
+            }
+          } else await privacyLocalIo([from, to], true, () => fsp.rename(from, to));
         } catch (e) {
           if (e && e.code === 'EXDEV') {
             // 跨盘（EXDEV）退化：copy + delete。fs.rename 不能跨卷。
             // hunt2 #5:检查点只在退化也失败时才回滚 —— 修前 drop 在进这个分支之前就跑了,copy+unlink 成功后文件
             // 已经移走、检查点却是 0 条,撤回本轮什么也不做(Windows 上 C:→D: 就是这条路)。
             try {
-              await fsp.copyFile(from, to);
-              await fsp.unlink(from);
+              await privacyLocalIo([from, to], true, () => fsp.copyFile(from, to));
+              await privacyLocalIo(from, true, () => fsp.unlink(from));
             } catch (e2) {
               // copy+delete 也失败：from 未动、to 可能半写 —— 回滚检查点,如实披露部分状态。
-              const dropped = await dropRecorded();
-              return { ok: false, error: `跨盘移动失败: ${(e2 && e2.message) || String(e2)}。from 未移动;to 可能不完整。`, from, to, partial: true, checkpointRolledBack: !!(dropped && dropped.ok) };
+              return { ok: false, code: e2.code || 'move_failed', error: `跨盘移动中断: ${(e2 && e2.message) || String(e2)}。源与目标可能已部分变更；检查点已保留。`, from, to, partial: true, checkpointRetained: true };
             }
           } else {
             // b3-P2: 移动失败时刚写的两条检查点尚未对应任何真实变更 —— 回滚它们,避免 phantom journal
@@ -1772,6 +2535,7 @@ const FILE_TOOL_HANDLERS = {
             return { ok: false, error: `移动失败: ${(e && e.message) || String(e)}。`, from, to, ...(f ? { code: f.code, hint: f.hint } : {}), checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
           }
         }
+        if (jrTo) checkpointWarn = (await confirmFileCheckpoints([jrFrom,jrTo])) || checkpointWarn;
         return { ok: true, from, to, op: 'move', overwritten: toExists, ...(checkpointWarn ? { checkpointWarn } : {}) };
       });
   } },
@@ -1786,29 +2550,32 @@ const FILE_TOOL_HANDLERS = {
       // 2026-10 走查(R2):围栏先于 stat(同 file_move:不让区外路径的存在性经「拒绝 / not_found」的差别泄给模型)。
       { const gf = await guardFileToolPath(from, ctx, { tool: 'file_copy', write: false }); if (!gf.ok) return { ok: false, error: gf.error, code: gf.code, path: from }; }
       { const gt = await guardFileToolPath(to, ctx, { tool: 'file_copy', write: true }); if (!gt.ok) return { ok: false, error: gt.error, code: gt.code, path: to }; }
-      const fromSt = await fsp.stat(from).catch(() => null);
+      { const bad = invalidNameFailure(to); if (bad) return bad; }
+      const fromSt = await privacyLocalIo(from, false, () => fsp.stat(from)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!fromSt) return { ...fileToolNotFound(from, args.from), error: '源文件不存在', hint: '先用 glob 或 file_list 确认路径' };
-      if (fromSt.isDirectory()) return { ok: false, error: '暂不支持复制文件夹', hint: '仅支持复制单个文件' };
-      return withFileToolWriteLock([from, to], async () => {
-        const toSt = await fsp.stat(to).catch(() => null);
+      if (fromSt.isDirectory()) return { ok: false, code: 'recursive_required', error: '这是文件夹', hint: '复制整个文件夹请加 recursive:true' };
+      return withNativeFileChange(ctx, 'file_copy', [from, to], async () => {
+        const toSt = await privacyLocalIo(to, false, () => fsp.stat(to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (toSt && toSt.isDirectory()) return { ok: false, code: 'target_is_directory', error: '目标是一个已存在的目录', path: to, hint: 'to 要写成「目录/新文件名」(含文件名),file_copy 不会自动把文件放进目录里' };
         // 复制到自己身上:copyFile 会报错 / 在个别平台截断成空文件 —— 同一个文件就什么也不做。
         if (fileMoveSameFileKind(from, to, fromSt, toSt) !== null) return { ok: true, from, to, op: 'copy', overwritten: false, unchanged: true, note: '源与目标是同一个文件,未做任何改动' };
         const toExists = !!toSt;
         if (toExists && !args.overwrite) return { ok: false, error: '目标已存在', path: to, hint: '若要覆盖请设置 overwrite=true' };
+        const refused = toExists && await fileOverwriteRefusal(ctx, to, toSt.size);
+        if (refused) return refused;
         const toBefore = toExists ? await fileToolBeforeForCheckpoint(to, toSt.size) : null;
         const jctx = await journalSessionCtx(ctx);
-        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null);
+        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, await journalCurrentFileImage(from));
         try {
-          await fsp.mkdir(path.dirname(to), { recursive: true });
-          await fsp.copyFile(from, to);
+          await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
+          await privacyLocalIo([from, to], true, () => fsp.copyFile(from, to));
         } catch (e) {
           // b3-P2: 复制失败(写满/权限等)时 to 未产生(或半写),检查点尚未对应真实变更 —— 回滚 phantom 条目。
           const dropped = await journalDropEntries(jctx.sessionId, jctx.turnSeq, 'file_copy', [to]).catch(() => ({ ok: false }));
           const f = fileToolFsFailure(e, to);
           return { ok: false, error: `复制失败: ${(e && e.message) || String(e)}。`, from, to, ...(f ? { code: f.code, hint: f.hint } : {}), checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
         }
-        const checkpointWarn = journalCheckpointWarn(jr);
+        const checkpointWarn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
         return { ok: true, from, to, op: 'copy', overwritten: toExists, ...(checkpointWarn ? { checkpointWarn } : {}) };
       });
   } },
@@ -1871,6 +2638,28 @@ const FILE_TOOL_HANDLERS = {
         respellWalkPaths(matches, walkRoot, root);   // 第三波(复核 #6):敏感名单与硬链接判据已按 realpath 判完,回给模型的 path 换回调用方的写法
       }
       const resp = { ok: true, root, matches };
+      if (Array.isArray(meta.documents) && meta.documents.length) {
+        const ids = await sensitiveFileIdentities();
+        const documents = [];
+        for (const d of meta.documents) if (!isSensitiveDataPath(d.path) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) documents.push(d);
+        const room = maxResults - (args.group ? matches.reduce((n, m) => n + m.matches.length, 0) : matches.length);
+        const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
+        let unread = documents.map(d => ({ relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
+        if (!sealed && room > 0 && !meta.moreMatches) {
+          const found = await searchDocuments(documents, String(args.pattern || ''), { ignoreCase: args.ignoreCase, context: args.context, maxResults: room, seconds: matches.length ? 5 : 12 }, ctx && ctx.signal);   // 普通文件里已经有命中,文档就少等一会
+          if (found.results.length > room || found.timedOut) { found.results.length = Math.min(room, found.results.length); resp.truncated = true; }
+          unread = found.unread;
+          respellWalkPaths(found.results, walkRoot, root);
+          matches.push(...maybeGroup(found.results, args.group));
+          resp.documentsSearched = found.searched;
+          if (found.results.length) resp.documentNote = 'Hits marked document are in the text of Word/Excel/PowerPoint/PDF files; line counts lines of that extracted text. file_read shows the text around it.';
+        }
+        if (unread.length) {
+          resp.documentsNotSearched = unread.slice(0, 20); resp.documentsNotSearchedCount = unread.length;
+          resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF). Searching again goes on where the time ran out.';
+        }
+      }
+      if (Array.isArray(matches) && !matches.length && /\n|(?:^|[^\\])(?:\\\\)*\\n/.test(String(args.pattern || ''))) resp.patternNote = '逐行匹配:含换行的模式不会命中。先搜其中一行,再用 file_read 看上下文。';
       if (meta.engine) resp.engine = meta.engine;
       // 只有【上限之后确实还有命中】才报截断(修前命中数恰好等于 maxResults 也报 truncated:true,模型白白再搜一轮)。
       if (meta.moreMatches || regexTimedOut) resp.truncated = true;
@@ -1884,6 +2673,7 @@ const FILE_TOOL_HANDLERS = {
       if (meta.skippedLargeFiles) {
         resp.skippedLargeFiles = meta.skippedLargeFiles.slice(0, 20);
         resp.skippedLargeCount = meta.skippedLargeFiles.length;
+        if (!matches.length) resp.hint = (resp.hint ? resp.hint + '. ' : '') + 'Nothing found, but ' + meta.skippedLargeFiles.length + ' larger file(s) were NOT searched (see skippedLargeFiles): raise maxFileBytes and search again.';
         resp.skippedLargeHint = 'files larger than maxFileBytes (' + meta.maxFileBytes + ' bytes) were not searched; raise maxFileBytes (max 200MB) to include them';
       } else if (meta.engine === 'rg') resp.maxFileBytes = meta.maxFileBytes;
       // 2026-10 走查(R2):非 UTF-8 文件如实上报。nonUtf8Files = 已按 GBK / UTF-16 解码后搜过的文件(命中文本是解码后的,
@@ -1984,7 +2774,7 @@ const ARCHIVE_TOOL_HANDLERS = {
       }
       { const gd = await guardFileToolPath(dest, ctx, { tool: 'archive_zip', write: true }); if (!gd.ok) return { ok: false, error: gd.error, code: gd.code, path: dest }; }
       // 2026-10 走查(R2):dest 是已存在的目录 —— 修前读它当「旧 zip」做检查点,抛裸 EISDIR。
-      const destSt0 = await fsp.stat(dest).catch(() => null);
+      const destSt0 = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (destSt0 && destSt0.isDirectory()) return { ok: false, code: 'target_is_directory', error: 'dest 是一个已存在的目录,不是 .zip 文件', path: dest, hint: 'dest 要写成「目录/名字.zip」(含文件名)' };
       let entries;
       // F9:子目录默认按共用忽略清单剪枝(node_modules/.git/__pycache__/venv/dist/build …);exclude 追加目录名,
@@ -1995,7 +2785,7 @@ const ARCHIVE_TOOL_HANDLERS = {
       if (!entries.length) return { ok: false, error: '没有可打包的文件（源为空、全是符号链接,或只有 dest 自己）', ...(entries.skippedLinks ? { skippedLinks: entries.skippedLinks } : {}) };
       const zipBuf = await zipWriteAsync(entries);   // F9:压缩走线程池 + 让出事件循环,不再同步卡住服务
       // 走查 W1·F8:已存在的旧 zip 先 stat、按检查点上限决定读不读(超限只记 skippedBytes 标记),不再不看大小整份读进内存。
-      const destSt = await fsp.stat(dest).catch(() => null);
+      const destSt = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       const destExists = !!destSt;
       let destBefore = null;
       if (destSt) {
@@ -2006,7 +2796,7 @@ const ARCHIVE_TOOL_HANDLERS = {
         }
       }
       const jctx = await journalSessionCtx(ctx);
-      const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'archive_zip', dest, destExists ? 'modify' : 'create', destExists ? destBefore : null);
+      const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'archive_zip', dest, destExists ? 'modify' : 'create', destExists ? destBefore : null, journalBytesImage(zipBuf));
       // 2026-10 走查(R2):原子写(同目录临时文件 + rename),与 file_write / file_edit 同一条路 —— 修前 writeFile 直写,
       // 中途失败(磁盘满 / 被占用)会留下半个 zip 并把旧包写坏;失败时撤掉刚记的检查点,把错误变成带 hint 的信封。
       try {
@@ -2019,7 +2809,7 @@ const ARCHIVE_TOOL_HANDLERS = {
         throw e;
       }
       const fileCount = entries.filter(e => !e.isDir).length;
-      const checkpointWarn = journalCheckpointWarn(jr); // hunt2 #17
+      const checkpointWarn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]); // hunt2 #17
       return { ok: true, dest, op: destExists ? 'modify' : 'create', entries: entries.length, files: fileCount, bytes: zipBuf.length,
         // 被悄悄丢掉的东西如实报:符号链接(不入包,免得打进包外内容)、dest 自己、重复的输入、因同名而改了包内名字的输入。
         ...(entries.skippedLinks ? { skippedLinks: entries.skippedLinks, linksHint: 'symbolic links are never packed (they could point outside the packed folder)' } : {}),
@@ -2044,12 +2834,12 @@ const ARCHIVE_TOOL_HANDLERS = {
       // Zip Slip 逐条防御(下方)仍在,二者叠加:destDir 受限 + 每个解出的条目再验落在 destDir 内。
       { const gs = await guardFileToolPath(src, ctx, { tool: 'archive_unzip', write: false }); if (!gs.ok) return { ok: false, error: gs.error, code: gs.code, path: src }; }
       if (!listOnly) { const gdd = await guardFileToolPath(destDir, ctx, { tool: 'archive_unzip', write: true }); if (!gdd.ok) return { ok: false, error: gdd.error, code: gdd.code, path: destDir }; }
-      const srcSt = await fsp.stat(src).catch(() => null);
+      const srcSt = await fsp.stat(src).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!srcSt) return { ok: false, error: '压缩包不存在', path: src, hint: '先用 file_list 确认路径' };
       // 2026-10 走查(R2):src 是目录 → is_directory 信封(修前是 readFile 的 EISDIR 原话);destDir 是已存在的文件 → not_a_directory。
       if (srcSt.isDirectory()) return fileToolFsFailure({ code: 'EISDIR', message: 'EISDIR' }, src);
       if (!listOnly) {
-        const ddSt = await fsp.stat(destDir).catch(() => null);
+        const ddSt = await fsp.stat(destDir).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (ddSt && !ddSt.isDirectory()) return { ok: false, code: 'not_a_directory', error: 'destDir 是一个已存在的文件,不是目录', path: destDir, hint: '换一个目录路径作为 destDir' };
       }
       if (srcSt.size > ZIP_MAX_TOTAL) return { ok: false, error: `压缩包超过大小上限（${Math.round(ZIP_MAX_TOTAL / 1024 / 1024)}MB）` };
@@ -2131,7 +2921,8 @@ const ARCHIVE_TOOL_HANDLERS = {
         const batch = pending;
         pending = []; pendingBytes = 0;
         const results = await journalRecordMany(jctx.sessionId, jctx.turnSeq, batch.map(b => ({
-          tool: 'archive_unzip', filePath: b.absPath, op: b.exists ? 'modify' : 'create', beforeContent: b.exists ? b.before : null })));
+          tool: 'archive_unzip', filePath: b.absPath, op: b.exists ? 'modify' : 'create', beforeContent: b.exists ? b.before : null,
+          afterImage: journalBytesImage(b.data) })));
         for (const r of results) if (!checkpointWarn) checkpointWarn = journalCheckpointWarn(r); // hunt2 #17
         for (let bi = 0; bi < batch.length; bi += 1) {
           const b = batch[bi];
@@ -2140,6 +2931,7 @@ const ARCHIVE_TOOL_HANDLERS = {
             await fsp.writeFile(b.absPath, b.data);
           } catch (e) {
             writeErr = { e, absPath: b.absPath, name: b.name };
+            checkpointWarn = (await confirmFileCheckpoints(results.slice(0,bi))) || checkpointWarn;
             const rest = batch.slice(bi);
             const seqs = rest.map((_, k) => results[bi + k] && results[bi + k].entrySeq).filter(Number.isFinite);
             if (seqs.length) await journalDropEntries(jctx.sessionId, jctx.turnSeq, 'archive_unzip', rest.map(x => x.absPath), seqs).catch(() => ({ ok: false }));
@@ -2147,6 +2939,7 @@ const ARCHIVE_TOOL_HANDLERS = {
           }
           written.push(b.absPath);
         }
+        checkpointWarn = (await confirmFileCheckpoints(results)) || checkpointWarn;
       };
       const failWithWritten = async (msg, extra) => {
         await flush();
@@ -2175,7 +2968,7 @@ const ARCHIVE_TOOL_HANDLERS = {
         if (extractedBytes > ZIP_MAX_TOTAL) return failWithWritten(`解压总大小超过上限（${Math.round(ZIP_MAX_TOTAL / 1024 / 1024)}MB）`, { hint: '疑似 zip 炸弹，已中止' });
         // 同一批里前面的条目还没落盘:同名条目(包里重复的路径)先把前一批落完再判存在,免得 exists 判错。
         if (pending.some(b => fileToolWriteLockKey(b.absPath) === fileToolWriteLockKey(absPath))) { await flush(); if (writeErr) return failWithWritten('解压写入失败'); }
-        const exSt = await fsp.stat(absPath).catch(() => null);
+        const exSt = await fsp.stat(absPath).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         const exists = !!exSt;
         if (exists && !args.overwrite) return failWithWritten('目标文件已存在', { path: absPath, hint: '若要覆盖请设置 overwrite=true' });
         // 目标位置是个目录(包里的文件名与已有目录同名):读它当「旧内容」做检查点会抛 EISDIR —— 明说冲突。
@@ -2306,7 +3099,7 @@ const SHELL_TOOL_HANDLERS = {
       const badCwd = await execCwdProblem(g.cwd);
       if (badCwd) return badCwd;
       // 找不到 powershell.exe(非 Windows / 没装)→ 人话的 windows_only / powershell_missing,不再甩裸的 `spawn powershell.exe ENOENT`。
-      return powershellMissingOr(await DesktopShell.runPowerShell(String(args.command || ''), g.cwd, args.timeoutMs, ctx && ctx.signal, { shape: true }));
+      return powershellMissingOr(await DesktopShell.runPowerShell(String(args.command || ''), g.cwd, args.timeoutMs, ctx && ctx.signal, { shape: true, budget: toolBudgetFor(ctx) }));
   } },
   script_run: { paths: null, guardNote: "任意脚本执行(落 generated/scripts 应用自选目录),exec tier+权限链把守;Office 手写软闸内置", handler: async (args, ctx) => {
       if (!String(args.code == null ? '' : args.code).trim()) return { ok: false, code: 'invalid_args', error: 'code 不能为空', hint: '传入要执行的脚本源码(language 缺省为 powershell,也可选 python / node)' };
@@ -2322,7 +3115,8 @@ const SHELL_TOOL_HANDLERS = {
         const codeStr = String(args.code || '');
         const officeLib = OFFICE_WRITER_LIB_RE.test(codeStr);   // v1.4.1 (audit #7):与 bridged 软闸共用强化正则
         const officeFile = /\.(xlsx|xlsm|docx|pptx|pdf)\b/i.test(codeStr);
-        if (args.force !== true && officeLib && officeFile) {
+        // 没装桌面组件时那些现成工具并不存在:拦下来只会让模型去叫不存在的工具,脚本就是唯一的路。
+        if (args.force !== true && officeLib && officeFile && officeToolsAvailable((ctx && ctx.config) || await readConfig())) {
           return {
             ok: false,
             error: '检测到脚本在手写 Office 文件。请改用现成工具:Excel = write_excel → excel_beautify →(需图表)excel_chart;PPT = write_pptx;Word = write_document;PDF = write_pdf——统一模板、可一键撤销。若现成工具确实覆盖不了(特殊格式需求),重新调用 script_run 并加参数 force:true,同时向用户说明该产出不可自动撤销。',
@@ -2331,6 +3125,23 @@ const SHELL_TOOL_HANDLERS = {
         }
       }
       const language = String(args.language || 'powershell').toLowerCase();
+      // Never downgrade a requested scoped invocation to unrestricted execution.
+      // Node permissions constrain cooperative scripts. The exec consent and workspace gates still apply.
+      let readFiles = null, nodeCommand = process.execPath;
+      if (args.readFiles !== undefined) {
+        readFiles = nodeScriptReadFiles(args, g.cwd);
+        if (isPkg()) nodeCommand = bundledNodeExe();
+        if (!readFiles || !nodeCommand || paths.generated.includes('*') || (!isPkg() && !process.allowedNodeEnvironmentFlags.has('--permission')))
+          return { ok:false, code:'invalid_read_scope', error:'readFiles 需要支持权限模式的 Node，最多 16 个工作区相对文件路径，不另传 cwd。' };
+        for (const file of readFiles) {
+          const guard = await guardFileToolPath(file, ctx, { tool:'file_read', write:false });
+          if (!guard.ok) return { ok:false, error:guard.error, code:guard.code };
+          // Directory grants expand to a subtree in Node. Do not follow aliases, links or short names.
+          const stat = await fsp.lstat(file).catch(() => null);
+          if (!stat?.isFile() || stat.nlink !== 1 || (await fsp.realpath(file).catch(() => null)) !== file)
+            return { ok:false, code:'invalid_read_scope', error:'readFiles 只接受已存在、无链接的普通文件。' };
+        }
+      }
       const id = makeId('script');
       const dir = path.join(paths.generated, 'scripts');
       await fsp.mkdir(dir, { recursive: true });
@@ -2342,7 +3153,7 @@ const SHELL_TOOL_HANDLERS = {
       if (language === 'python') {
         const p = path.join(dir, `${id}.py`);
         await fsp.writeFile(p, String(args.code || ''), 'utf8');
-        try { return await runPythonScript(p, { cwd: g.cwd, timeoutMs: args.timeoutMs || 60000, signal: ctx && ctx.signal }); }
+        try { return await runPythonScript(p, { cwd: g.cwd, timeoutMs: args.timeoutMs || 60000, signal: ctx && ctx.signal, budget: toolBudgetFor(ctx) }); }
         finally { await dropScript(p); }
       }
       if (language === 'node' || language === 'javascript') {
@@ -2351,22 +3162,29 @@ const SHELL_TOOL_HANDLERS = {
         // 脚本文件落在应用目录(generated/scripts),Node 按脚本所在目录找模块:修前工作区里装好的 node_modules 一个都 require 不到。
         // NODE_PATH 补上工作目录的 node_modules(裸模块名);相对路径的 require 仍按脚本目录算,提示里用 path.join(process.cwd(), …)。
         const nodePath = [path.join(g.cwd, 'node_modules'), process.env.NODE_PATH].filter(Boolean).join(path.delimiter);
-        try { return await DesktopShell.runProcess(process.execPath, [p], { cwd: g.cwd, timeoutMs: args.timeoutMs || 60000, signal: ctx && ctx.signal, shape: true, env: { NODE_PATH: nodePath } }); }
+        try {
+          const argv = readFiles ? ['--permission', ...[p, ...readFiles].map(file => '--allow-fs-read=' + file), p] : [p];
+          const env = readFiles ? Object.fromEntries(Object.keys(process.env).filter(key => /^NODE_/i.test(key)).map(key => [key, undefined])) : { NODE_PATH: nodePath };
+          return await DesktopShell.runProcess(nodeCommand, argv, { cwd:g.cwd, timeoutMs:args.timeoutMs || 60000,
+            signal:ctx && ctx.signal, shape:true, budget:toolBudgetFor(ctx), env });
+        }
         finally { await dropScript(p); }
       }
       const p = path.join(dir, `${id}.ps1`);
       // hunt2 #10:带 BOM 落盘 —— Windows PowerShell 5.1 按 ANSI 读无 BOM 的 .ps1,脚本里的中文字面量会被读成乱码
       // (04 runPowerShell 头注同一条)。
-      await fsp.writeFile(p, '\ufeff' + DesktopShell.withQuietProgress(String(args.code || '')), 'utf8');
+      // 只写一次 BOM:用户代码自带的 BOM 由 withNativeExitCode 留在最前,这里剥掉再统一加(否则落在前导之后,成了首个命令名的一部分)。
+      await fsp.writeFile(p, '\ufeff' + DesktopShell.withNativeExitCode(String(args.code || '')).replace(/^\uFEFF/, ''), 'utf8');
       // NE-3:-NonInteractive(提示立刻报错而不是挂到超时);stdin 由 runProcess 关掉;NE-15:脚本头静音进度条。
       // language 缺省是 powershell:非 Windows 上没有 powershell.exe,回 windows_only 并指路 python / node(而不是裸 ENOENT)。
       try {
-        return powershellMissingOr(await DesktopShell.runProcess('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', p], {
+        return powershellMissingOr(DesktopShell.noteUnanswered(await DesktopShell.runProcess('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', p], {
           cwd: g.cwd,
           timeoutMs: args.timeoutMs || 60000,
           signal: ctx && ctx.signal,
           shape: true,
-        }), '本机没有 PowerShell;script_run 的 language 缺省就是 powershell,请显式传 language:"python" 或 language:"node"');
+          budget: toolBudgetFor(ctx),
+        })), '本机没有 PowerShell;script_run 的 language 缺省就是 powershell,请显式传 language:"python" 或 language:"node"');
       } finally { await dropScript(p); }
   } },
   shell_start: { paths: null, guardNote: "持久 shell 会话状态面,exec tier 门+MCP 子进程拒;不直接触文件路径", handler: async (args, ctx) => {
@@ -2374,28 +3192,28 @@ const SHELL_TOOL_HANDLERS = {
     // session Map cannot persist across turns, so return a guiding error rather than fake a session.
       const g = await guardWorkspaceExecute(args.cwd, ctx);
       if (!g.ok) return { ok: false, error: g.error, code: g.code };
-      if (RUNTIME.isMcpChild) return shellMcpChildGuard();
+      if (RUNTIME.isMcpChild || (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return shellMcpChildGuard();
       const badCwd = await execCwdProblem(g.cwd);
       if (badCwd) return badCwd;
-      const cfg = await readConfig().catch(() => ({ shellSessionMax: 3 }));
+      const cfg = await readConfig().catch(() => ({ shellSessionMax: 6 }));
       // 107-S0(45 号文 §9.6 发现 3):shell 起在闸判过的那个目录(显式 cwd → 回合工作目录 → 会话 cwd → defaultWorkspace
       // → 家目录),不再缺省落家目录。
       return shellStart({ ...args, cwd: g.cwd }, cfg, ctx);
   } },
   shell_send: { paths: null, guardNote: "同 shell_start", handler: async (args, ctx) => {
-      if (RUNTIME.isMcpChild) return shellMcpChildGuard();
+      if (RUNTIME.isMcpChild || (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return shellMcpChildGuard();
       return shellSend(args, ctx);
   } },
   shell_poll: { paths: null, guardNote: "同 shell_start", handler: async (args, ctx) => {
-      if (RUNTIME.isMcpChild) return shellMcpChildGuard();
+      if (RUNTIME.isMcpChild || (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return shellMcpChildGuard();
       return shellPoll(args, ctx);
   } },
   shell_kill: { paths: null, guardNote: "同 shell_start", handler: async (args, ctx) => {
-      if (RUNTIME.isMcpChild) return shellMcpChildGuard();
-      return shellKill(args, ctx);
+      if (RUNTIME.isMcpChild || (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return shellMcpChildGuard();
+      return shellKillAndWait(args, ctx);
   } },
   shell_list: { paths: null, guardNote: "会话清单只读,不触文件路径", handler: async (args, ctx) => {
-      if (RUNTIME.isMcpChild) return shellMcpChildGuard();
+      if (RUNTIME.isMcpChild || (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return shellMcpChildGuard();
       return shellList(ctx);   // 135c:只列本线程开的(见 11 shellVisibleTo)
   } },
 };
@@ -2414,7 +3232,7 @@ async function attachScreenshotImage(result, outPath) {
     try { buf = await fsp.readFile(sidecar); } catch { buf = null; }
     finally { await fsp.rm(sidecar, { force: true }).catch(() => {}); }
     if (!buf || !buf.length) {
-      const st = await fsp.stat(outPath).catch(() => null);
+      const st = await fsp.stat(outPath).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (!st || !st.isFile()) return result;
       if (st.size > SCREENSHOT_EMBED_MAX_BYTES) return { ...result, imageOmitted: `screenshot is ${st.size} bytes; not embedded (use ocr / a smaller region via the desktop control tools)` };
       buf = await fsp.readFile(outPath);
@@ -2524,7 +3342,7 @@ const DESKTOP_TOOL_HANDLERS = {
       // 定位出来,让用户自己决定要不要运行。
       const ext = path.extname(target).slice(1).toLowerCase();
       if (!REVEAL_OPEN_SAFE_EXTS.has(ext)) {
-        const st = await fsp.stat(target).catch(() => null);
+        const st = await fsp.stat(target).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (!(st && st.isDirectory())) {
           const r = buildRevealSpawn('select', target);
           const shown = await spawnDetachedChecked(r.command, r.args, { detached: true, windowsHide: true, stdio: 'ignore' });
@@ -2553,7 +3371,7 @@ const NETWORK_TOOL_HANDLERS = {
   } },
   web_fetch: { paths: null, guardNote: "纯网络读,SSRF 全套护栏内置(ssrfCheck/dnsResolvesToPrivate 逐跳)", handler: async (args, ctx) => {
       const config = await readConfig().catch(() => ({}));
-      return webFetch(args, { signal: ctx && ctx.signal, config });   // 用户 Stop / 插话要能取消进行中的抓取
+      return webFetch(args, { signal: ctx && ctx.signal, config, budget: toolBudgetFor(ctx) });   // 用户 Stop / 插话要能取消进行中的抓取;页长随窗口
   } },
   http_request: { paths: null, guardNote: "纯网络调用,不触文件路径", handler: async (args, ctx) => {
       // 3.0 收口走查(第四波):不许经这个工具调如意【自己】的本机接口 —— 那里有 /api/permission/decision、/api/tools/*、会话与记忆读接口,
@@ -2562,7 +3380,8 @@ const NETWORK_TOOL_HANDLERS = {
       if (httpRequestTargetsWorkbench(args && args.url)) {
         return { ok: false, error: '不能用 http_request 调用如意自己的本机接口', failClass: 'blocked', hint: '要查看或操作如意自身的状态,请用对应的如意工具(例如 workbench_self_status),或请用户在界面上操作' };
       }
-      return httpRequest(args, { signal: ctx && ctx.signal });
+      // 缺省 4 万字符:排查接口够看;整页 20 万字符一次就占掉半个上下文。要更多由 maxBodyChars 指定。
+      return httpRequest({ ...args, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal });
   } },
   http_download: { paths: "write", guardNote: '', handler: async (args, ctx) => {
     // v1.1-W2 (T1) http_download(url, dest, maxBytes=100MB,上限即 100MB): 下载文件到工作区。复用 web_fetch 的 SSRF 全套护栏
@@ -2585,7 +3404,7 @@ const NETWORK_TOOL_HANDLERS = {
       });
       // ① SSRF 前置拒绝（与 webFetch 同：内网/回环/非 http(s) 一律不发包）。
       const pre = ssrfCheck(url);
-      if (!pre.allowed) return { ok: false, error: pre.reason, blocked: pre.host };
+      if (!pre.allowed) return { ok: false, error: pre.reason, blocked: pre.host, ...localTargetHint(pre, true) };
       // ② 落盘目标护栏（工作区内）。
       const rawDest = String(args.dest);
       const guard = await guardDownloadDest(rawDest, ctx);
@@ -2593,7 +3412,7 @@ const NETWORK_TOOL_HANDLERS = {
       let dest = guard.absPath;
       // dest 是文件夹:已存在的目录,或以 / \ 结尾(path.resolve 会吞掉结尾分隔符,所以看原始串)—— 文件存进去,名字取响应头 / URL。
       // 修前:已存在的目录直接抛裸 EISDIR;`x/newdir/` 悄悄写成一个叫 newdir 的文件。
-      const destStat = await fsp.stat(dest).catch(() => null);
+      const destStat = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       const intoDir = /[\\/]$/.test(rawDest) || !!(destStat && destStat.isDirectory());
       if (intoDir && destStat && !destStat.isDirectory()) {
         return { ok: false, code: 'ENOTDIR', error: `dest 以 / 结尾表示文件夹,但 ${dest} 是一个已存在的文件`, hint: '去掉结尾的分隔符,或换一个文件夹路径' };
@@ -2604,7 +3423,7 @@ const NETWORK_TOOL_HANDLERS = {
       const idleMs = Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 30000;
       const totalMs = Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 30 * 60 * 1000;
       const got = await httpGetGuarded(url, { maxBytes, timeoutMs: idleMs, totalTimeoutMs: totalMs, rejectOverMaxBytes: true, signal: (ctx && ctx.signal) || null });
-      if (got.blocked) return { ok: false, error: got.error, blocked: got.blocked };
+      if (got.blocked) return { ok: false, error: got.error, blocked: got.blocked, ...(got.hint ? { hint: got.hint } : {}), ...localTargetHint({ reason: got.error }, true) };
       if (got.failClass === 'too-big') return { ok: false, ...tooBig(), contentLength: got.contentLength };
       if (!got.ok || !got.body) {
         const mapped = webFetchFailMessage(got);
@@ -2624,12 +3443,12 @@ const NETWORK_TOOL_HANDLERS = {
       // ④ 检查点 + 落盘。fs 的失败(EISDIR / ENAMETOOLONG / EACCES …)翻成 {ok:false, code, error},不再把裸异常甩出去。
       let exists = false, before = null, jr = null;
       try {
-        const st2 = await fsp.stat(dest).catch(() => null);
+        const st2 = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (st2 && st2.isDirectory()) return { ok: false, code: 'EISDIR', error: `${dest} 是一个文件夹,不能当文件写`, hint: '给 dest 一个文件名,或以 / 结尾表示存进该文件夹' };
         exists = !!st2;
         before = exists ? await fileToolBeforeForCheckpoint(dest, st2.size) : null;   // 走查 W1·F8:先 stat,超检查点上限的旧文件不整份读进内存
         const jctx = await journalSessionCtx(ctx);
-        jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'http_download', pathForJournal, exists ? 'modify' : 'create', exists ? before : null);
+        jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'http_download', pathForJournal, exists ? 'modify' : 'create', exists ? before : null, journalBytesImage(got.body));
         await fsp.mkdir(path.dirname(dest), { recursive: true });
         await fsp.writeFile(dest, got.body);
       } catch (e) {
@@ -2644,7 +3463,7 @@ const NETWORK_TOOL_HANDLERS = {
       if (/text\/html/i.test(ct) && !['.html', '.htm'].includes(destExt)) {
         ret.note = `服务器返回 text/html 且目标扩展名不是 .html —— 可能下载到了错误页/登录页/验证页,请核对内容。`;
       }
-      const warn = journalCheckpointWarn(jr); // hunt2 #17
+      const warn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]); // hunt2 #17
       if (warn) ret.checkpointWarn = warn;
       return ret;
   } },
@@ -2656,7 +3475,7 @@ const NETWORK_TOOL_HANDLERS = {
       if (await openToolUncDenied(target, ctx)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR, target };
       // 网址 / 本地 HTML 之外只放行【文件夹】(资源管理器打开)。修前 calc.exe、.bat 之类的路径会落到系统关联打开 = 执行。
       if (!isBrowserDocumentTarget(target)) {
-        const st = await fsp.stat(path.resolve(target)).catch(() => null);
+        const st = await fsp.stat(path.resolve(target)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (!(st && st.isDirectory())) {
           return { ok: false, error: 'browser_open 只打开网址(http/https/file)、本地 .html 文件或文件夹', target, hint: '打开文档用 office_open;运行程序用命令工具' };
         }
@@ -2681,7 +3500,7 @@ const CODE_TOOL_HANDLERS = {
   git_diff: { paths: null, guardNote: "同 git_status;另 --no-ext-diff/--no-textconv 关外部执行面", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx);
       if (!g.ok) return g;
-      return gitDiff({ ...args, cwd: g.cwd, ...fileToolPrivacySourceOptions(ctx, 'git_diff') });
+      return gitDiff({ ...args, cwd: g.cwd, ...fileToolPrivacySourceOptions(ctx, 'git_diff') }, { budget: toolBudgetFor(ctx) });
   } },
   git_log: { paths: null, guardNote: "同 git_status", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx);
@@ -2756,7 +3575,7 @@ const CODE_TOOL_HANDLERS = {
         return { ok: false, error: '不支持的音频扩展名(仅 wav/mp3/m4a/webm/ogg/flac)', path: p };
       }
       let audio = null;
-      try { audio = await fsp.readFile(p); }
+      try { audio = await privacyLocalIo(p, false, () => fsp.readFile(p)); }
       catch (e) {
         if (e && e.code === 'ENOENT') return { ok: false, error: '文件不存在', path: p, hint: '文件不存在;先用 glob 或 file_list 确认路径' };
         // 2026-10 走查(R2):路径是个目录(叫 x.wav 的文件夹)/ 被占用 / 无权限 —— 修前是裸 EISDIR 异常。
@@ -2772,14 +3591,31 @@ const CODE_TOOL_HANDLERS = {
       const mime = { wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', webm: 'audio/webm', ogg: 'audio/ogg', flac: 'audio/flac' }[(ext && ext[1]) || ''] || 'application/octet-stream';
       const language = String(args.language || '').trim().slice(0, 40);
       const prompt = await voiceLexiconAsrPromptFor(resolved.provider, '');   // 59 号文:语音词库里的个人词当提示
-      const result = await transcribeAudioViaProvider(resolved.provider, resolved.asrModel, { audio, contentType: mime, filename: path.basename(p), language, prompt });
+      const result = await transcribeAudioViaProvider(resolved.provider, resolved.asrModel, { audio, contentType: mime, filename: path.basename(p), language, prompt, hyperlink: true,
+        sessionId: ctx?.sessionId || ctx?.session?.id, signal: ctx?.signal });
+      if (result.busy) return result.busy;
       if (result.failure) return { ok: false, error: result.failure.message, code: result.failure.code };
-      return { ok: true, text: result.text, ...(result.outLanguage ? { language: result.outLanguage } : {}), durationMs: result.durationMs, providerId: result.providerId, model: result.model, estimated: result.estimated, untrusted: true };
+      const rlink = result.rlink && await RuyiHyperLink.capture(result.rlink, ctx, config);
+      return { ok: true, text: result.text, ...(result.outLanguage ? { language: result.outLanguage } : {}), durationMs: result.durationMs, providerId: result.providerId, model: result.model, estimated: result.estimated, untrusted: true, ...(rlink ? { rlink } : {}) };
   } },
   data_profile: { paths: "read", guardNote: '', handler: async (args, ctx) => {
       const p = await resolveFileToolPath(args.path, ctx);
       const g = await guardFileToolPath(p, ctx, { tool: 'data_profile', write: false });
       if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p };
+      const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
+      if (/\.xls[xm]$/i.test(p) && !sealed) {
+        const table = await FileVisualIo.sheetRows(p, args.sheet, 50001, path.join(externalRoot(), 'resources', 'native-file-read.py'), ctx && ctx.signal).catch(e => ({ ok: false, code: e.code === 'ENOENT' ? 'not_found' : 'read_failed', error: e.message }));
+        if (!table.ok) return { ...table, path: p };
+        const cell = v => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"' : v);   // 一行表格一行文字,行号才对得上
+        const buf = Buffer.from(table.rows.map(r => r.map(cell).join(',')).join('\n'), 'utf8');
+        const out = await dataProfileRaw(p, { ...args, delimiter: ',' }, { buf, fileBytes: buf.length }, true);
+        if (!out.ok) return { ...out, sheets: table.sheets, sheet: table.sheet };
+        const { delimiter, fileBytes, ...rest } = out;
+        // 行号换成表格里的行号(空行被跳过,序号会错位)。
+        for (const pair of rest.duplicateRows ? rest.duplicateRows.rows : []) { pair.line = table.numbers[pair.line - 1]; pair.sameAsLine = table.numbers[pair.sameAsLine - 1]; }
+        return { ...rest, ...(table.unsaved ? { unsavedFormulas: table.unsaved, unsavedFormulasNote: 'These formula cells have no saved value in the file and count as empty here. Open and save the workbook in Excel first.' } : {}), format: 'xlsx', sheet: table.sheet, sheets: table.sheets, fileBytes: table.size,
+          ...(table.more ? { sampled: true, rowsNote: 'Only the first 50000 rows were read.' } : {}) };
+      }
       return dataProfile(p, args);
   } },
 };
@@ -2845,7 +3681,7 @@ function agentToolLoopback(route, payload) {
 const AGENT_TOOL_HANDLERS = {
   spawn_agent: { paths: null, guardNote: "已并入 orchestrate_agents:MCP 子进程翻译成单节点回环,其余来路清晰拒绝", handler: async (args, ctx) => {
       // 旧模型仍可能凭记忆调 spawn_agent:MCP 子进程里翻译成单节点 orchestrate(附提示);直接 /api/tools 调用给清晰指引。
-      if (RUNTIME.isMcpChild) {
+      if (RUNTIME.isMcpChild || (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) {
         const a = args && typeof args === 'object' ? args : {};
         const translated = { task: a.task, background: a.background === true };
         for (const k of ['role', 'agentKey', 'toolTier', 'maxIters', 'model', 'resources']) if (a[k] != null) translated[k] = a[k];
@@ -2856,6 +3692,9 @@ const AGENT_TOOL_HANDLERS = {
       return { ok: false, error: 'spawn_agent 已并入 orchestrate_agents;请改用 orchestrate_agents({task, role?, toolTier?, background?})(仅在 provider 对话回合或 Claude/Kimi 工作台会话中可用)', replacedBy: 'orchestrate_agents' };
   } },
   orchestrate_agents: { paths: null, guardNote: "MCP 子进程 loopback /api/agent-workflow/launch(envelope:true;background→async);无会话上下文拒绝", handler: async (args, ctx) => {
+      // The MCP loopback cannot carry a parent turn's retry scope or approval. Never fall through to launch.
+      if (args?.action != null) return { ok:false, reason:'unsupported_action', error:'请从原服务商会话或工作流面板重试失败节点。' };
+      if ((typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return InternalMcpHooks.business('orchestrate_agents', args, ctx);
       if (RUNTIME.isMcpChild) {
         const a = args && typeof args === 'object' ? args : {};
         // v1.4.4: forward workflowId/context too — the model choosing a saved template BY REFERENCE only works if
@@ -2870,6 +3709,7 @@ const AGENT_TOOL_HANDLERS = {
       return { ok: false, error: 'orchestrate_agents 需要在 OpenAI 对话回合或 Claude CLI 工作台会话中调用' };
   } },
   wait_agents: { paths: null, guardNote: "MCP 子进程 loopback /api/agent-workflow/wait;无回合上下文拒绝(provider 回合特判在 runOpenAiTurn)", handler: async (args, ctx) => {
+      if ((typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return InternalMcpHooks.business('wait_agents', args, ctx);
       if (RUNTIME.isMcpChild) {
         const a = args && typeof args === 'object' ? args : {};
         return agentToolLoopback('/api/agent-workflow/wait', { runIds: a.runIds, timeoutMs: a.timeoutMs });
@@ -2877,6 +3717,7 @@ const AGENT_TOOL_HANDLERS = {
       return { ok: false, error: 'wait_agents 仅在 provider 对话回合或 Claude/Kimi 工作台会话中可用(收集后台代理信封)' };
   } },
   agent_result: { paths: null, guardNote: "MCP 子进程 loopback /api/agent-workflow/result;无回合上下文拒绝(provider 回合特判在 runOpenAiTurn)", handler: async (args, ctx) => {
+      if ((typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return InternalMcpHooks.business('agent_result', args, ctx);
       if (RUNTIME.isMcpChild) {
         const a = args && typeof args === 'object' ? args : {};
         return agentToolLoopback('/api/agent-workflow/result', { runId: a.runId, nodeId: a.nodeId, maxChars: a.maxChars, offset: a.offset });
@@ -2891,77 +3732,14 @@ const PLAYBOOK_READ_TEXT_MAX = 24000;   // normalizePlaybook 把模板钳在 200
 const PLAYBOOK_PARAM_CHARS_MAX = 4000;
 function clampCatalogToolLimit(value, def, max) { const n = Math.floor(Number(value)); return n >= 1 ? Math.min(max, n) : def; }
 const INTEGRATION_TOOL_HANDLERS = {
-  skill_read: { paths: null, guardNote: "技能目录内自守:注册表 dir 解析+path.relative 双保险防穿越(非工作区闸,设计录在案)", handler: async (args, ctx) => {
-      // v1 技能体系: 读取当前会话【已启用】技能的 SKILL.md 全文 + 目录内文件清单(深度≤2,数量≤50)。
-      // 白名单: 只认 ctx.session.skills 里的 id;dir 从统一注册表解析(与优先级/校验单一真源一致)。
-      // 路径安全: 遍历时每个文件解析后必须仍在该技能目录内(path.relative 不得以 .. 开头/绝对),防符号链接穿越。
-      const session = ctx && ctx.session;
-      const cfg = (ctx && ctx.config) || await readConfig().catch(() => null);
-      const enabled = effectiveSkillSelection(session, cfg);
-      const id = String(args.id || '').trim();
-      // P2-2: enabled 元素为 {id, source}(或旧裸字符串)。白名单按 id 匹配;source 非空则下方再校验注册表来源一致。
-      const enabledEntry = enabled.find(x => (typeof x === 'string' ? x : (x && x.id)) === id);
-      if (!id || !enabledEntry) return { ok: false, error: '技能未启用或不存在(只能读取当前会话已启用的技能)', id };
-      const wantSource = typeof enabledEntry === 'string' ? '' : String((enabledEntry && enabledEntry.source) || '');
-      // P3-4: cwd 单一真源 —— 优先用回合传入的 workingDir(ctx.workingDir),缺省再退 session.cwd,与注入路径一致。
-      const cwd = normalizeCwd((ctx && ctx.workingDir) || (session && session.cwd), cfg && cfg.defaultWorkspace);
-      let registry = [];
-      try { registry = await loadSkillRegistry(cwd, cfg); } catch { registry = []; }
-      const entry = registry.find(e => e && e.id === id && e.kind === 'skill');
-      if (!entry || !entry.dir) return { ok: false, error: '技能不存在或无内容目录', id };
-      // P2-2: 来源锁定 —— 启用时记录了 source,若注册表现解析出的来源不一致(换 cwd 后被项目技能顶替等)→ 明确拒绝。
-      if (wantSource && entry.source !== wantSource) {
-        return { ok: false, id, error: `技能 ${id} 来源已变化(启用时为 ${wantSource},现为 ${entry.source || '未知'}),已暂停;请在技能库重新启用该技能。` };
-      }
-      const dir = path.resolve(entry.dir);
-      const dirReal = await realpathForContainment(dir);
-      // P3-1: 传了 file(相对路径)→ 返回该文件内容(截 20000)而非清单;复用同款目录内守卫(path.relative 不得越界)。
-      const fileArg = String(args.file || '').trim();
-      if (fileArg) {
-        const fabs = path.resolve(dir, fileArg);
-        const frel = path.relative(dir, fabs);
-        if (frel.startsWith('..') || path.isAbsolute(frel)) return { ok: false, id, file: fileArg, error: '文件路径越界(只能读取该技能目录内的文件)' };
-        const freal = await fsp.realpath(fabs).catch(() => fabs); // 解析符号链接后再判一次,防穿越
-        const frelReal = path.relative(dirReal, freal);
-        if (frelReal.startsWith('..') || path.isAbsolute(frelReal)) return { ok: false, id, file: fileArg, error: '文件路径越界(只能读取该技能目录内的文件)' };
-        let fileContent = '';
-        try { const st = await fsp.stat(freal); if (!st.isFile()) return { ok: false, id, file: fileArg, error: '不是文件' }; fileContent = String(await fsp.readFile(freal, 'utf8')); }
-        catch { return { ok: false, id, file: fileArg, error: '文件不存在或无法读取' }; }
-        const fileTruncated = fileContent.length > 20000;
-        if (fileTruncated) fileContent = fileContent.slice(0, 20000);
-        return { ok: true, id, name: entry.name, dir, file: frel.split(path.sep).join('/'), content: fileContent, truncated: fileTruncated };
-      }
-      let content = '';
-      try { content = String(await fsp.readFile(path.join(dir, 'SKILL.md'), 'utf8')); } catch { content = ''; }
-      const truncated = content.length > 20000;
-      if (truncated) content = content.slice(0, 20000);
-      const files = [];
-      const walk = async (d, depth) => {
-        if (depth > 2 || files.length >= 50) return;
-        let ents = [];
-        try { ents = await fsp.readdir(d, { withFileTypes: true }); } catch { return; }
-        for (const ent of ents) {
-          if (files.length >= 50) break;
-          const abs = path.resolve(d, ent.name);
-          const rel = path.relative(dir, abs);
-          if (rel.startsWith('..') || path.isAbsolute(rel)) continue; // 越界(符号链接等)→ 跳过
-          if (ent.isDirectory()) await walk(abs, depth + 1);
-          else if (ent.isFile()) files.push(rel.split(path.sep).join('/'));
-        }
-      };
-      try { await walk(dir, 1); } catch { /* 清单尽力而为 */ }
-      return {
-        ok: true, id, name: entry.name, dir, content, truncated, files,
-        note: '需要读取清单中的某个文件时,再次调用 skill_read 并额外传 file 参数(相对该技能目录的路径),即返回该文件内容。',
-      };
-  } },
+  skill_read: { paths: null, guardNote: "技能目录内自守:注册表 dir 解析+path.relative 双保险防穿越(非工作区闸,设计录在案)", handler: readEnabledSkill },
   // ── 61 号文 C1:playbook_list / playbook_read / skill_list(只读,provider 引擎普通会话;管家用 steward_playbooks / steward_skills)──
   // 动机:模型看得到 Playbook 精简索引,却既读不到步骤、也没有清单工具;新会话没启用任何技能时连 20 个内置技能都看不见。
   // 三件都只读如意自己的注册表 / 模板目录。返回里所有「作者写的文本」(标题、描述、模板正文)一律过 neutralizeAuthoredText
   // (06,与 Playbook 索引段同一个中和函数),模板正文再包进 <playbook-reference> 围栏;结果 note 讲明「只在用户点名或明确同意后照做」。
   playbook_list: { paths: null, guardNote: "只读列出 Playbook 目录(内置 resources/playbooks ∪ dataRoot/playbooks)与可用性,不接受路径参数", handler: async (args, ctx) => {
-      const cfg = (ctx && ctx.config) || await readConfig().catch(() => null);
-      const list = await listPlaybooksWithAvailability(cfg).catch(() => []);
+      const cfg = (ctx && ctx.config) || await readConfig().catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+      const list = await listPlaybooksWithAvailability(cfg).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; });
       const q = String((args && args.query) || '').trim().toLowerCase();
       const hit = (Array.isArray(list) ? list : []).filter(pb => pb && (!q || `${pb.id} ${pb.title} ${pb.desc}`.toLowerCase().includes(q)));
       const limit = clampCatalogToolLimit(args && args.limit, 30, PLAYBOOK_TOOL_ROWS_MAX);
@@ -2983,8 +3761,8 @@ const INTEGRATION_TOOL_HANDLERS = {
   playbook_read: { paths: null, guardNote: "只读取 Playbook 目录里按 id 命中的一条并填参,id 须过 normalizePlaybook 的安全文件名白名单,不接受路径", handler: async (args, ctx) => {
       const wantId = String((args && args.id) || '').trim().replace(/^pb:/, '');
       if (!wantId) return { ok: false, code: 'invalid-arguments', tool: 'playbook_read', error: 'playbook_read: id is required', hint: 'pass the id from playbook_list' };
-      const cfg = (ctx && ctx.config) || await readConfig().catch(() => null);
-      const list = await listPlaybooksWithAvailability(cfg).catch(() => []);
+      const cfg = (ctx && ctx.config) || await readConfig().catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+      const list = await listPlaybooksWithAvailability(cfg).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; });
       const pb = (Array.isArray(list) ? list : []).find(one => one && one.id === wantId) || null;
       if (!pb) {
         return {
@@ -3039,11 +3817,11 @@ const INTEGRATION_TOOL_HANDLERS = {
       };
   } },
   skill_list: { paths: null, guardNote: "只读列出技能注册表(loadSkillRegistry:内置 / 用户 / 项目 / 其它 CLI 只读直连)的元数据,不返回目录路径、不读文件内容", handler: async (args, ctx) => {
-      const cfg = (ctx && ctx.config) || await readConfig().catch(() => null);
+      const cfg = (ctx && ctx.config) || await readConfig().catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       const session = await policySessionFor(ctx);
       const cwd = normalizeCwd((ctx && ctx.workingDir) || (session && session.cwd), cfg && cfg.defaultWorkspace);
       let registry = [];
-      try { registry = await loadSkillRegistry(cwd, cfg); } catch { registry = []; }
+      try { registry = await loadSkillRegistry(cwd, cfg); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
       // 「已启用」与 skill_read 的白名单同口径:在 effectiveSkillSelection 里,且启用时锁定的来源与注册表现在解析出的一致。
       const picked = new Map();
       for (const raw of effectiveSkillSelection(session, cfg)) {
@@ -3076,9 +3854,13 @@ const INTEGRATION_TOOL_HANDLERS = {
   mcp_list: { paths: null, guardNote: "配置盘点(env 脱敏),不触文件路径", handler: async (args, ctx) => {
       // 读盘上最新配置而不是 ctx.config(回合起点的快照):同一回合里 mcp_configure 刚 upsert 的连接器,mcp_list 要看得到。
       const cfg = await readConfig();
-      return { ok: true, servers: safeMcpInventory(cfg), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
+      const selection = (await policySessionFor(ctx))?.mcpServers;
+      const servers = safeMcpInventory(cfg).filter(s => !Array.isArray(selection) || selection.includes(s.id));
+      const disabled = (Array.isArray(cfg.externalMcpServers) ? cfg.externalMcpServers : []).filter(s => s && s.enabled === false && (!Array.isArray(selection) || selection.includes(s.id))).map(s => ({ id: s.id, label: s.label || s.id }));
+      return { ok: true, servers, ...(disabled.length ? { disabled, disabledNote: '这些连接器已配置但停用;mcp_configure 的 set-enabled 可启用,upsert 同 id 会覆盖它。' } : {}), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
         note: 'env 仅返回键名，不返回可能含密钥的值。' };
   } },
+  mcp_resource: { paths: null, guardNote: '只读受管 MCP 资源；仅宿主签发 resourceId/cursor，不接受任意 URI 或原值还原许可', handler: async (args, ctx) => nativeToolAvailableInContext('mcp_resource') ? ManagedMcp.resource(args, ctx) : ManagedMcp.rejected({ code: 'privacy.mcp_native_turn_required' }) },
   mcp_configure: { paths: null, guardNote: "写应用配置(exec tier 门),不触任意文件路径", handler: async (args, ctx) => {
       const cfg = await readConfig(); // use latest disk config, not the turn-start snapshot
       return configureMcpFromTool(args, cfg);
@@ -3145,6 +3927,7 @@ function unknownToolError(name, offered) {
 }
 // catch 点统一把工具抛出的错误变成 {ok:false,...} 结果:普通 Error 只带 error 文本(与修前逐字一致),未知工具附 did-you-mean。
 function toolFailureResult(e, offered) {
+  if (e?.code === 'resource_busy' && e.resourceBusy) return e.resourceBusy;
   const msg = (e && e.message) ? e.message : String(e);
   const tf = e && e.toolFailure;
   if (!tf) return { ok: false, error: msg };
@@ -3264,6 +4047,10 @@ function validateNativeToolArgs(name, args) {
 }
 
 async function toolCall(name, args = {}, ctx = null) {
+  if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) {
+    const refusal = InternalMcpHooks.resourceRefusal(ctx, name); if (refusal) return refusal;
+  }
+  if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, name);
   if (typeof PrivacyGateway !== 'undefined') {
     // MCP processes can outlive a settings change; consult persisted policy before every unscoped call.
     if (!PrivacyGateway.active() && typeof readConfig === 'function') PrivacyGateway.assertSupported((ctx && ctx.config) || await readConfig(), 'external-tool');
@@ -3296,14 +4083,38 @@ async function toolCall(name, args = {}, ctx = null) {
     return { ok: false, code: 'invalid-arguments', tool: name, error: `${name}: arguments must be a JSON object (got ${jsonSchemaTypeName(args)})`, hint: 'pass arguments as an object of named fields' };
   }
   if (name.startsWith('tool_invoke_')) {
-    args = normalizeToolInvokeArgs(args);   // 还原写歪的壳 / name 去空白 / arguments 给成 JSON 字符串时解析
+    const proxyOriginal = args;
+    args = normalizeToolInvokeArgs(args);
+    if (args !== proxyOriginal && typeof PrivacyGateway !== 'undefined') args = PrivacyGateway.updateExecutionInput(proxyOriginal, args, name, ctx || {});   // 还原写歪的壳 / name 去空白 / arguments 给成 JSON 字符串时解析
     const missingName = toolInvokeMissingNameResult(name, args);
     if (missingName) return missingName;
   }
-  args = normalizeMetaToolArgs(name, args);   // todo_write/mission_update:content/completed 等同义词先归一,再校验
+  const metaOriginal = args;
+  args = normalizeMetaToolArgs(name, args);
+  if (args !== metaOriginal && typeof PrivacyGateway !== 'undefined') args = PrivacyGateway.updateExecutionInput(metaOriginal, args, name, ctx || {});   // todo_write/mission_update:content/completed 等同义词先归一,再校验
   const invalid = validateNativeToolArgs(name, args);
   if (invalid) return invalid;
-  try { return await entry.handler(args, ctx); }
+  const invoke = async checked => {
+    const tracker = name === 'file_read' && ctx?.workspaceFiles;
+    if (!tracker?.readFile) return entry.handler(checked, ctx);
+    // Snapshot before I/O. A sibling write during this read requires another read.
+    const version = tracker.version(), result = await entry.handler(checked, ctx);
+    if (result?.path && (result.ok || result.code === 'not_found')) {
+      const fromStart = result.mode === 'lines' ? result.lineOffset === 1 : result.offset === 0;
+      const complete = fromStart && result.truncated === false && !result.lineTruncated;
+      tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
+    }
+    return result;
+  };
+  try {
+    if (typeof PrivacyGateway !== 'undefined') return await PrivacyGateway.withExecution(name, args, ctx || {}, async checked => {
+      if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, name);
+      if (ctx && ctx.executionOwner && ctx.executionOwner.authority) await revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner);
+      return invoke(checked);
+    });
+    if (ctx && ctx.executionOwner && ctx.executionOwner.authority) await revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner);
+    return await invoke(args);
+  }
   catch (e) {
     // 路径里混进 NUL(\0):Node 在 stat/open 上抛 ERR_INVALID_ARG_VALUE,修前是裸 TypeError 一路抛给模型。
     // 只认这一类(fsErrorEnvelope 给 bad_path),其余异常照旧向上抛。
@@ -3418,7 +4229,8 @@ async function computeHealth(config, { desktopPending = false } = {}) {
   const selectedCli = selectedAgentCli(config);
   // 128f-⑬:修前每一次 /api/status 都同步探一遍选中的 CLI(不记忆),换线程就钉一次事件循环;见 01 agentCliLauncherOk。
   const selectedCliOk = Boolean(selectedCli.path && await agentCliLauncherOk(selectedCli.path));
-  const selectedCliDetail = `${selectedCli.label}: ${selectedCli.path || '(not found — open Settings)'}`;
+  // 150 S17(审查 建议 2):开机首批 CLI 路径探测还在飞时,配置里自动探测那一格暂为空 —— 这时报「还在检测」,不报「没找到」。
+  const selectedCliDetail = `${selectedCli.label}: ${selectedCli.path || (bootCliPathProbesPending() ? '(detecting…)' : '(not found — open Settings)')}`;
   push('agent-cli', selectedCliOk, selectedCliDetail);
   // Backward-compatible health id consumed by older overlays/diagnostics.
   push('claude-cli', selectedCliOk, selectedCliDetail);
@@ -3443,7 +4255,7 @@ async function computeHealth(config, { desktopPending = false } = {}) {
   // 145-W3:随包的两件可选载荷各报一行人话。detail 以来源/状态词开头(与 desktop-control 同一个前缀约定,
   // 前端 health-i18n.js 与 CLI doctor --human 靠它挑文案):ripgrep 是 env / bundled / system / absent;
   // shell 段说模型在终端里敲裸 rg 能不能找到(RUYI_RG_PATH 只服务 file_search,不进 PATH)。
-  const rgInfo = await probeRgAsync().catch(() => null);
+  const rgInfo = await probeRgAsync().catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
   push('search-ripgrep', Boolean(rgInfo), rgInfo
     ? `${rgInfo.source}: ${rgInfo.path}; shell: ${rgInfo.shell || 'none'}`
     : 'absent: file_search falls back to the built-in scanner; no rg in shell');
@@ -3540,14 +4352,41 @@ function parseSkillRequires(val) {
 // 这里只负责读:坏的、超大的、来源不认识的一律当没有(副本照常是 user 技能,只是不显示「复制自」)。
 const SKILL_IMPORT_RECORD = '.ruyi-import.json';
 const SKILL_IMPORT_SOURCES = Object.freeze(['claude-code', 'codex', 'kimi', 'claude-plugin']);
+function skillImportRecordStore(dir, finalId = path.basename(dir), enabled) {
+  if (!SKILL_ID_RE.test(String(finalId || ''))) throw Object.assign(new Error('work_data_store.binding'), { code: 'work_data_store.binding', apiCode: 'work_data_store.binding', statusCode: 503 });
+  const id = process.platform === 'win32' ? finalId.toLowerCase() : finalId;
+  return WorkDataStore.createText({
+    file: () => path.join(dir, SKILL_IMPORT_RECORD), purpose: 'backup', schema: 1,
+    scopeId: 'skills', recordId: 'skill-import:' + id, chunked: true, maxPlaintextBytes: 16 * 1024,
+    enabled: enabled === undefined ? async () => (await readConfig()).workDataEncryptionV1 === true : () => enabled,
+    validateSealedText: text => {
+      if (Buffer.byteLength(text, 'utf8') > 16 * 1024) return false;
+      const value = safeJsonParse(text, null);
+      return !!value && typeof value === 'object' && !Array.isArray(value) && value.schema === 1 && SKILL_IMPORT_SOURCES.includes(value.source)
+        && ['plugin', 'sourcePath', 'importedAt', 'sourceTreeHash', 'copyTreeHash'].every(key => typeof value[key] === 'string');
+    },
+    writeJson: atomicWriteJson,
+  });
+}
+async function writeSkillImportRecord(dir, value, finalId) {
+  const enabled = (await readConfig()).workDataEncryptionV1 === true;
+  const text = JSON.stringify(value, null, 2) + '\n';
+  // The old read boundary is 16KiB. Do not publish a newly sealed record that its own
+  // reader must reject; OFF retains its existing uncapped writer and exact bytes.
+  if (enabled && Buffer.byteLength(text, 'utf8') > 16 * 1024) throw Object.assign(new Error('work_data_store.validate'), { code: 'work_data_store.validate', apiCode: 'work_data_store.validate', statusCode: 503 });
+  await skillImportRecordStore(dir, finalId, enabled).write(text);
+}
 async function readSkillImportRecord(dir) {
   let rec = null;
   try {
     const file = path.join(dir, SKILL_IMPORT_RECORD);
     const st = await fsp.lstat(file);
-    if (!st.isFile() || st.size > 16 * 1024) return null;
-    rec = safeJsonParse(await fsp.readFile(file, 'utf8'), null);
-  } catch { return null; }
+    if (!st.isFile()) return null;
+    if (st.size > 16 * 1024 && !(await WorkDataStore.hasContainerMarker(file))) return null;
+    const text = await skillImportRecordStore(dir).read();
+    if (Buffer.byteLength(text, 'utf8') > 16 * 1024) return null;
+    rec = safeJsonParse(text, null);
+  } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return null; }
   if (!rec || typeof rec !== 'object' || rec.schema !== 1 || !SKILL_IMPORT_SOURCES.includes(rec.source)) return null;
   const str = v => (typeof v === 'string' ? v : '');
   return { schema: 1, source: rec.source, plugin: str(rec.plugin).slice(0, 120), sourcePath: str(rec.sourcePath), importedAt: str(rec.importedAt),
@@ -3573,7 +4412,17 @@ async function readSkillDir(baseDir, source, caps) {
     }
     const file = path.join(dir, 'SKILL.md');
     let raw = '';
-    try { const st = await fsp.stat(file); if (!st.isFile() || st.size > 256 * 1024) continue; raw = await fsp.readFile(file, 'utf8'); } catch { continue; }
+    try {
+      // 允许整个技能目录是联接，但 SKILL.md 本身不能指向目录外的私人文件。
+      const local = await fsp.lstat(file);
+      if (local.isSymbolicLink()) {
+        const rel = path.relative(await fsp.realpath(dir), await fsp.realpath(file));
+        if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
+      }
+      const st = local.isSymbolicLink() ? await fsp.stat(file) : local;
+      if (!st.isFile() || st.size > 256 * 1024) continue;
+      raw = await fsp.readFile(file, 'utf8');
+    } catch { continue; }
     const meta = docMeta(raw); // { name, description(含 firstParaDesc 回退) }
     const requires = parseSkillRequires(parseFrontmatter(raw).requires);
     const avail = evalPlaybookAvailability({ requires }, caps); // 复用 playbook 能力矩阵门控
@@ -3626,15 +4475,135 @@ async function claudePluginSkillDirs() {
   }
   return out;
 }
-async function loadSkillRegistry(cwd, config, caps) {
-  if (caps === undefined) caps = await getCapabilities(config).catch(() => null);
+// 交办核验只接受同一回合、同一版本从头连续读到结尾。分页进度不进存档。
+const skillReadProgress = new WeakMap();
+async function readEnabledSkill(args, ctx, migrationOwned = false) {
+  if (!migrationOwned && typeof MigrationHooks !== 'undefined' && typeof MigrationHooks.withSkillRead === 'function') {
+    return MigrationHooks.withSkillRead(() => readEnabledSkill(args, ctx, true));
+  }
+  // v1 技能体系: 读取当前会话【已启用】技能的 SKILL.md 全文 + 目录内文件清单(深度≤2,数量≤50)。
+  // 白名单: 只认 ctx.session.skills 里的 id;dir 从统一注册表解析(与优先级/校验单一真源一致)。
+  // 路径安全: 遍历时每个文件解析后必须仍在该技能目录内(path.relative 不得以 .. 开头/绝对),防符号链接穿越。
+  const session = ctx && ctx.session;
+  const cfg = (ctx && ctx.config) || await readConfig().catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+  const enabled = effectiveSkillSelection(session, cfg);
+  const id = String(args.id || '').trim();
+  // P2-2: enabled 元素为 {id, source}(或旧裸字符串)。白名单按 id 匹配;source 非空则下方再校验注册表来源一致。
+  const enabledEntry = enabled.find(x => (typeof x === 'string' ? x : (x && x.id)) === id);
+  if (!id || !enabledEntry) return { ok: false, error: '技能未启用或不存在(只能读取当前会话已启用的技能)', id };
+  const wantSource = typeof enabledEntry === 'string' ? '' : String((enabledEntry && enabledEntry.source) || '');
+  // P3-4: cwd 单一真源 —— 优先用回合传入的 workingDir(ctx.workingDir),缺省再退 session.cwd,与注入路径一致。
+  const cwd = normalizeCwd((ctx && ctx.workingDir) || (session && session.cwd), cfg && cfg.defaultWorkspace);
+  let registry = [];
+  try { registry = await loadSkillRegistry(cwd, cfg, undefined, true); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; registry = []; }
+  const entry = registry.find(e => e && e.id === id && e.kind === 'skill');
+  if (!entry || !entry.dir) return { ok: false, error: '技能不存在或无内容目录', id };
+  if (entry.available === false) return { ok: false, id, error: '技能依赖不可用' };
+  // P2-2: 来源锁定 —— 启用时记录了 source,若注册表现解析出的来源不一致(换 cwd 后被项目技能顶替等)→ 明确拒绝。
+  if (wantSource && entry.source !== wantSource) {
+    return { ok: false, id, error: `技能 ${id} 来源已变化(启用时为 ${wantSource},现为 ${entry.source || '未知'}),已暂停;请在技能库重新启用该技能。` };
+  }
+  const dir = path.resolve(entry.dir);
+  const dirReal = await realpathForContainment(dir);
+  // P3-1: 传了 file(相对路径)→ 返回该文件内容(截 20000)而非清单;复用同款目录内守卫(path.relative 不得越界)。
+  const fileArg = String(args.file || '').trim();
+  const manifestArg = fileArg && path.relative(path.join(dir, 'SKILL.md'), path.resolve(dir, fileArg)) === '';
+  if (fileArg && !manifestArg) {
+    if (args.offset != null) return { ok: false, id, error: 'offset 只用于续读 SKILL.md，不能与 file 合用' };
+    const fabs = path.resolve(dir, fileArg);
+    const frel = path.relative(dir, fabs);
+    if (frel.startsWith('..') || path.isAbsolute(frel)) return { ok: false, id, file: fileArg, error: '文件路径越界(只能读取该技能目录内的文件)' };
+    const freal = await fsp.realpath(fabs).catch(() => fabs); // 解析符号链接后再判一次,防穿越
+    const frelReal = path.relative(dirReal, freal);
+    if (frelReal.startsWith('..') || path.isAbsolute(frelReal)) return { ok: false, id, file: fileArg, error: '文件路径越界(只能读取该技能目录内的文件)' };
+    let fileContent = '';
+    try { const st = await fsp.stat(freal); if (!st.isFile()) return { ok: false, id, file: fileArg, error: '不是文件' }; fileContent = String(await fsp.readFile(freal, 'utf8')); }
+    catch { return { ok: false, id, file: fileArg, error: '文件不存在或无法读取' }; }
+    const fileTruncated = fileContent.length > 20000;
+    if (fileTruncated) fileContent = fileContent.slice(0, 20000);
+    return { ok: true, id, name: entry.name, dir, file: frel.split(path.sep).join('/'), content: fileContent, truncated: fileTruncated };
+  }
+  let raw;
+  try {
+    const real = await fsp.realpath(path.join(dir, 'SKILL.md'));
+    const rel = path.relative(dirReal, real);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) return { ok: false, id, error: 'SKILL.md 路径越界' };
+    raw = await fsp.readFile(real, 'utf8');
+  } catch { return { ok: false, id, error: '无法读取 SKILL.md' }; }
+  const offset = args.offset ?? 0;
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset >= raw.length || !raw.trim()) {
+    return { ok: false, id, error: 'SKILL.md 为空或 offset 越界' };
+  }
+  const files = [];
+  const walk = async (d, depth) => {
+    if (depth > 2 || files.length >= 50) return;
+    let ents = [];
+    try { ents = await fsp.readdir(d, { withFileTypes: true }); } catch { return; }
+    for (const ent of ents) {
+      if (files.length >= 50) break;
+      const abs = path.resolve(d, ent.name);
+      const rel = path.relative(dir, abs);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) continue; // 越界(符号链接等)→ 跳过
+      if (ent.isDirectory()) await walk(abs, depth + 1);
+      else if (ent.isFile()) files.push(rel.split(path.sep).join('/'));
+    }
+  };
+  try { await walk(dir, 1); } catch { /* 清单尽力而为 */ }
+  // 必须在确定 nextOffset 前适配序列化预算，否则通用工具收缩会从一页中间挖掉文字。
+  const flat = ctx?.contextWindow > 0 ? toolBudgetFor(ctx)() : 0;
+  let length = Math.min(20000, raw.length - offset);
+  while (length > 0) {
+    if (offset + length < raw.length && /[\uD800-\uDBFF]/.test(raw[offset + length - 1])) length--;
+    if (!length) break;
+    const end = offset + length;
+    const truncated = end < raw.length;
+    const page = {
+      ok: true, id, name: entry.name, dir, content: raw.slice(offset, end), truncated, files, offset,
+      ...(truncated ? { nextOffset: end } : {}),
+      note: truncated ? '说明尚未读完。用同一 id 和 offset=nextOffset 继续读取，直到 truncated=false。' : '可用 skill_read 的 file 参数读取清单中的相对路径。',
+    };
+    const encoded = JSON.stringify(page);
+    if (!flat || encoded.length <= toolResultCharCap(encoded, flat)) {
+      const usage = session?.resourceUsage && session.turnSeq === session.resourceUsage.turnSeq ? session.resourceUsage : null;
+      // 独立队列不能借用另一回合/子代理的分页证据。摘要指纹只在内存保留。
+      const owner = ctx?.skillPageOwner || usage;
+      if (owner) {
+        let progress = skillReadProgress.get(owner);
+        if (!progress) skillReadProgress.set(owner, progress = new Map());
+        const version = crypto.createHash('sha256').update(dirReal).update('\0').update(raw).digest('hex');
+        const last = progress.get(id);
+        if (!offset || (last && last.turn === session.turnSeq && last.version === version && last.next === offset)) {
+          if (truncated) progress.set(id, { turn: session.turnSeq, version, next: end });
+          else {
+            progress.delete(id);
+            if (usage) recordThreadResource(session, 'skills', id, { ok: true });
+          }
+        } else if (ctx?.skillPageOwner) {
+          progress.delete(id);
+          return { ok: false, id, restartOffset: 0, error: '说明版本已变或页码不连续，请从 offset=0 重新读取 SKILL.md。' };
+        }
+      }
+      return page;
+    }
+    // 优先保障说明本身。过长的目录清单缩短后仍可按文件名读取。
+    if (files.length && JSON.stringify(files).length > flat / 5) files.length = Math.floor(files.length / 2);
+    else length = Math.floor(length * 0.75);
+  }
+  return { ok: false, id, error: '技能说明无法放入工具结果预算' };
+}
+
+async function loadSkillRegistry(cwd, config, caps, migrationOwned = false) {
+  if (!migrationOwned && typeof MigrationHooks !== 'undefined' && typeof MigrationHooks.withSkillRead === 'function') {
+    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true));
+  }
+  if (caps === undefined) caps = await getCapabilities(config).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
   const out = [];
   const tk = path.join(externalRoot(), 'resources', 'plugins', 'ruyi-offline', 'offline-toolkit');
   // ---- 技能: builtin(toolkit)→ user(dataRoot/skills)→ project(<cwd>/.ruyi/skills),后写覆盖同 id ----
   const skillMap = new Map();
   {
     const skillDir = path.join(tk, 'skills');
-    for (const d of (await fsp.readdir(skillDir, { withFileTypes: true }).catch(() => []))) {
+    for (const d of (await fsp.readdir(skillDir, { withFileTypes: true }).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; }))) {
       if (!d.isDirectory() || !SKILL_ID_RE.test(d.name)) continue;
       const dir = path.join(skillDir, d.name);
       const raw = await readIfExists(path.join(dir, 'SKILL.md'), 16000);
@@ -3673,12 +4642,12 @@ async function loadSkillRegistry(cwd, config, caps) {
     out.push({ id: name, name: meta.name || name, description: meta.description || '', detail: docBody(raw), prompt: commandPrompt(raw), kind: 'command', source: src, dir: '', insert: '/' + name, requires: [], available: true, unavailableReason: '' });
   };
   const cmdDir = path.join(tk, 'commands');
-  for (const f of (await fsp.readdir(cmdDir).catch(() => [])).filter(x => x.endsWith('.md'))) addCmd(path.basename(f, '.md'), await readIfExists(path.join(cmdDir, f), 12000), 'builtin');
+  for (const f of (await fsp.readdir(cmdDir).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; })).filter(x => x.endsWith('.md'))) addCmd(path.basename(f, '.md'), await readIfExists(path.join(cmdDir, f), 12000), 'builtin');
   const userCmd = path.join(os.homedir(), '.claude', 'commands');
-  for (const f of (await fsp.readdir(userCmd).catch(() => [])).filter(x => x.endsWith('.md'))) addCmd(path.basename(f, '.md'), await readIfExists(path.join(userCmd, f), 12000), 'user');
+  for (const f of (await fsp.readdir(userCmd).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; })).filter(x => x.endsWith('.md'))) addCmd(path.basename(f, '.md'), await readIfExists(path.join(userCmd, f), 12000), 'user');
 
   // ---- Playbook: loadAllPlaybooks + evalPlaybookAvailability 映射(id 加 'pb:' 前缀防与技能/命令撞) ----
-  for (const pb of (await loadAllPlaybooks().catch(() => []))) {
+  for (const pb of (await loadAllPlaybooks().catch(error => { if (String(error?.code || '').startsWith('privacy.') || String(error?.code || '').startsWith('work_data')) throw error; return []; }))) {
     const avail = evalPlaybookAvailability(pb, caps);
     out.push({
       id: 'pb:' + pb.id, name: pb.title || pb.id, description: pb.desc || '', kind: 'playbook',
@@ -3713,20 +4682,25 @@ function effectiveSkillSelection(session, config) {
 async function resolveEnabledSkillEntries(session, config, cwd, caps, onSourceMismatch) {
   const enabled = effectiveSkillSelection(session, config);
   if (!enabled.length) return [];
+  const selected = new Set((Array.isArray(session?.skills) ? session.skills : [])
+    .map(s => typeof s === 'string' ? s : s?.id));
   let registry = [];
-  try { registry = await loadSkillRegistry(cwd, config, caps); } catch { return []; }
+  try { registry = await loadSkillRegistry(cwd, config, caps); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }
   const byId = new Map(registry.filter(e => e.kind === 'skill').map(e => [e.id, e]));
   const out = [];
   for (const raw of enabled) {
     const id = typeof raw === 'string' ? raw : String((raw && raw.id) || '');
     const source = typeof raw === 'string' ? '' : String((raw && raw.source) || '');
     const e = byId.get(id);
-    if (!e || e.available === false) continue; // 缺失/不可用 → 不注入
+    if (!e || e.available === false) {
+      if (selected.has(id)) onSourceMismatch?.(id, source, e?.source, e ? '技能依赖不可用' : '未在当前工作区找到技能');
+      continue;
+    }
     if (source && e.source !== source) { // 来源被调包 → 跳过注入 + 通知一次(该回合)
       if (typeof onSourceMismatch === 'function') { try { onSourceMismatch(id, source, e.source); } catch { /* 通知失败不阻断 */ } }
       continue;
     }
-    out.push(e);
+    out.push(selected.has(id) ? { ...e, sessionSelected: true } : e);
   }
   return out;
 }

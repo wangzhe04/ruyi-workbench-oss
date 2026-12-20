@@ -150,6 +150,7 @@ test('[H4] /api/tools:未知工具 404、工具参数错 400,不再 500', async 
   const unknown = await request('POST', '/api/tools/no_such_tool', { body: {} });
   assert.equal(unknown.status, 404);
   assert.equal(errCode(unknown), 'tool.unknown');
+  assert.match(JSON.stringify(unknown), /didYouMean/);
   const proto = await request('POST', '/api/tools/constructor', { body: {} });
   assert.equal(proto.status, 404, '原型链上的名字也是未知工具');
   const bad = await request('POST', '/api/tools/glob', { body: {} });

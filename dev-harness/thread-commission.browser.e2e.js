@@ -338,7 +338,7 @@ try {
   const openThread = async sessionId => {
     await cdp.evaluate(`(() => {
       const probe = window.__threadOpenProbe = { done: false };
-      const originalFetch = window.fetch.bind(window), path = '/api/sessions/' + encodeURIComponent('${sessionId}');
+      const originalFetch = window.fetch.bind(window), path = '/api/sessions/' + encodeURIComponent('${sessionId}') + '?view=transcript';
       window.fetch = async (...args) => {
         if (String(args[0]) !== path) return originalFetch(...args);
         window.fetch = originalFetch;

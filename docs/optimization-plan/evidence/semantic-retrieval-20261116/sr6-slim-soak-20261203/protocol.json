@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "declaredUtc": "2026-12-03T09:13:26+00:00",
+  "artifact": "cf1aae6b4bf93e20a348c5566bd3935dba847290279ad3685d991583361cf666",
+  "cycles": 6,
+  "phaseSeconds": 120,
+  "phaseLanes": {
+    "idle-before": 0,
+    "serial": 1,
+    "parallel-two": 2,
+    "parallel-four": 4,
+    "idle-after": 0
+  },
+  "slotSeconds": 1,
+  "nominalDelayAfterCounterCollectionSeconds": 5,
+  "audit": {
+    "memory": "For each role, use the median of private commit and working-set bytes observed in seconds [60,120) of each idle-after phase. Use its declared UTC start and the counter frame UTC timestamp. Report all six medians, cycle 6 minus cycle 1 in bytes, and the whole-run peaks. Report counts, first/last coverage and maximum observation gap. A gap over 15 seconds is flagged for inspection.",
+    "search": "Report every first HTTP response, all noncomplete states and per-phase/per-lane-count p95 (nearest rank) over all observed request durations. Full-physical matches require one query vector validated by the original model with matching request hash and within the original request monotonic interval.",
+    "load": "Count missed scheduled lane slots separately from issued requests. No catch-up and no retries. Inspect per-slot timing, phase elapsed time and overlap.",
+    "lifecycle": "Verify one server and one model by PID, parent and process creation time across paired samples. Verify shutdown and zero original service, worker, private model homes and owner receipts.",
+    "scope": "One corrected Slim on one shared Windows host, one synthetic two-message session. No preexisting numeric acceptance threshold for memory growth or latency, no cross-host inference."
+  }
+}

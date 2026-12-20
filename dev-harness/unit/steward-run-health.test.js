@@ -9,7 +9,7 @@ const { pathToFileURL } = require('node:url');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-steward-health-unit-'));
 process.env.RUYI_HOME = root; process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 const { loadServerInternals } = require('../lib/server-internals');
-const srv = loadServerInternals(['agentRunHealth', 'missionRunDigest', 'missionHealthRuns', 'buildMissionCard', 'overlayMissionCard', 'pretenderLiveOverlayRevision', 'pretenderIndexRuntime', 'turnSettlers', 'activeChildren', 'activeAgentRuns', 'RUYI_EVENTS', 'saveAgentRun', 'PRETENDER_INDEX_SCHEMA'], { withEval: true });
+const srv = loadServerInternals(['agentRunHealth', 'missionRunDigest', 'missionHealthRuns', 'buildMissionCard', 'overlayMissionCard', 'pretenderLiveOverlayRevision', 'pretenderIndexRuntime', 'turnSettlers', 'activeChildren', 'activeAgentRuns', 'RUYI_EVENTS', 'saveAgentRun', 'stewardThreadLastRunIncomplete', 'stewardThreadStateFromCard', 'stewardThreadStateFromHead', 'PRETENDER_INDEX_SCHEMA'], { withEval: true });
 after(() => { srv.activeAgentRuns.clear(); assert.equal(path.dirname(root), path.resolve(os.tmpdir())); assert.ok(path.basename(root).startsWith('ruyi-steward-health-unit-')); fs.rmSync(root, { recursive: true, force: true }); });
 const make = (id = 'run_abcd') => ({ id, sessionId: 'sess_abcdef', status: 'running', createdAt: '2026-10-16T01:00:00Z', updatedAt: '2026-10-16T01:00:00Z', eventSeq: 1, nodes: [{ id: 'idle', status: 'failed' }, { id: 'wait', status: 'waiting_resource', resourceBlockers: [] }], taskPool: [] });
 
@@ -40,7 +40,7 @@ test('health cards keep the actual newest persisted run and every live run, with
     assert.equal(overlay.healthRuns.length, 2);
     assert.equal(overlay.healthRuns.find(run => run.id === older.id).health.persistenceDegraded, true);
     assert.equal(overlay.execution, null);
-    assert.equal(srv.PRETENDER_INDEX_SCHEMA, 8, 'old regenerable cards must rebuild their new fields');
+    assert.equal(srv.PRETENDER_INDEX_SCHEMA, 9, 'cached cards must rebuild lastRun for ledger threads and project run kind');
   } finally { srv.activeAgentRuns.clear(); }
 });
 
@@ -97,4 +97,28 @@ test('snapshot-save health transitions publish existing thread.state, and observ
     srv.__eval('if (globalThis.__healthAtomicWriter) { atomicWriteJson = globalThis.__healthAtomicWriter; delete globalThis.__healthAtomicWriter; }');
     unsubscribe(); srv.activeAgentRuns.clear();
   }
+});
+
+test('ledger cards and head reads use the latest execution, so retries supersede old failures but relay records do not', async () => {
+  const head = { id: 'sess_abc123', mission: { autoMode: 'off', milestones: [{ status: 'pending' }] }, turnSeq: 1, stewardLastTurn: { seq: 1, ok: true } };
+  const first = { ...make('run_aaaa'), sessionId: head.id, status: 'failed' };
+  const relay = { ...first, id: 'run_ffff', kind: 'thread_relay', status: 'cancelled', createdAt: '2026-10-16T05:00:00Z' };
+  const retry = { ...first, id: 'run_bbbb', status: 'succeeded', createdAt: '2026-10-16T02:00:00Z' };
+  await srv.saveAgentRun(first);
+  await srv.saveAgentRun(relay);
+  const verify = async (runs, latest, expected) => {
+    const card = await srv.buildMissionCard(head, runs, { persistent: true, interventions: [] });
+    assert.equal(card.lastRun.id, latest.id);
+    assert.equal(card.healthRuns[0].id, relay.id, 'health projection still covers latest persisted activity');
+    assert.equal(srv.stewardThreadStateFromCard(card).state, expected);
+    const lastRunIncomplete = await srv.stewardThreadLastRunIncomplete(head.id, head);
+    assert.equal(srv.stewardThreadStateFromHead(head, { lastRunIncomplete }).state, expected);
+  };
+  await verify([relay, first], first, 'stopped');
+  await srv.saveAgentRun(retry);
+  await verify([relay, retry, first], retry, 'done');
+  await verify([first, relay, retry], retry, 'done');
+  const interrupted = { ...retry, id: 'run_cccc', status: 'interrupted' };
+  await srv.saveAgentRun(interrupted);
+  await verify([relay, retry, interrupted, first], interrupted, 'stopped');
 });

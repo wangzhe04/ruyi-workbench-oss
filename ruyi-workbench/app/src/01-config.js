@@ -1,6 +1,28 @@
 // 浏览器目标的合法模式(normalizeConfig 清洗与 mcp_configure set-browser 的入口校验共用一份,别再各抄一个数组)。
 const BROWSER_AUTOMATION_MODES = ['system', 'managed', 'custom', 'cdp', 'bundled'];
 
+function normalizeVisionHistoryBudgetMiB(value) {
+  if (!(typeof value === 'number' || typeof value === 'string' && value.trim())) return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.max(8, Math.min(96, Math.round(number))) : undefined;
+}
+function providerVisionHistoryBudgetBytes(provider) {
+  const configured = normalizeVisionHistoryBudgetMiB(provider?.visionHistoryBudgetMiB);
+  if (configured !== undefined) return configured * 1048576;
+  // Keep enough room for text, tools, and model-specific limits. An
+  // unclassified fallback may receive the same body after a primary fails.
+  const bases = [provider?.baseUrl, ...(provider?.extraBaseUrls || [])];
+  const budgets = bases.map(base => {
+    try {
+      const { origin } = new URL(base);
+      if (origin === 'https://api.openai.com') return 96;
+      if (origin === 'https://api.anthropic.com') return 80;
+    } catch { /* same conservative default as unknown gateways */ }
+    return 24;
+  });
+  return Math.min(...budgets) * 1048576;
+}
+
 function defaultConfig() {
   return {
     configSchema: CONFIG_SCHEMA,
@@ -54,7 +76,6 @@ function defaultConfig() {
     betaInterleavedThinking: false, // adds --betas interleaved-thinking (probe first; may be rejected by older CLI)
     mcpCommandMode: 'auto',       // auto | node | exe — which command the generated MCP config points at
     killOnDisconnect: false,      // 体验走查 #4:刷新／关窗／断网不再结束回合(待决的权限与提问留在服务端,页面回来接着等;停止走「停止」键)
-    killPortOnStart: true,        // on startup, if the port is held by a STALE workbench, free it and retry
     // --- v0.4 additions (interactive engine + permission bridge) ---
     engineMode: 'interactive',    // legacy (stdin closed, safe) | interactive (stdin kept open: AskUserQuestion + permission bridge)
     permissionBridge: true,       // route tool-permission prompts to the UI via --permission-prompt-tool (needs a non-bypass permission mode)
@@ -97,6 +118,8 @@ function defaultConfig() {
     // 114a(45 号文 §7): 语音识别(ASR)端点选择 —— provider id + 模型 id。两值皆非空才算「已配置」
     // (26 号文冻结边界:未配置=麦克风不可见)。纯增量 + normalizeConfig 消毒形状,CONFIG_SCHEMA 故意
     // 不 bump(45 号文 §6.1 对 26 号文的显式改判:无旧值要改写,读回空串即「未配置」)。
+    mediaGeneration: {},
+    mediaProtocolProfiles: [],
     asrProviderId: '',
     asrModel: '',
     // 130(51 号文):实时识别(流式小模型,边说边出字)。与上面那对同口径:两个都非空才算「已配置」;
@@ -109,7 +132,7 @@ function defaultConfig() {
     asrFixMode: 'auto',
     asrFixProviderId: '',
     asrFixModel: '',
-    openaiMaxToolIterations: 100, // v1.6.3: standard base budget 1..200; long turns start at 200 and may extend to hard cap 300 while progressing
+    openaiMaxToolIterations: 100, // 起始工具检查点；持续有进展时按批扩展，不设固定总次数
     // --- v0.7d: external / desktop MCP integration ---
     // Convenience entry for the user's own ai-computer-control desktop MCP (Windows control). When
     // enabled + command empty + autodetect, detectDesktopMcp() locates it; blank command => absent => graceful.
@@ -241,12 +264,8 @@ function defaultConfig() {
     // 13a-t 字节轴【只计数,不改写】:interruptible 工具的 stdout+stderr 超过本阈值时落一条脱敏
     // 计数事件,供校准未来的截断预算;20-C1 三个 High 阻断解除前不做任何结果引用改写。0 = 不计数。
     toolByteBudgetShadowBytesV1: 0,
-    // 106 #1 G1: 易变层尾部布局(21-E4 §7.1)—— 开时 turnVolatile 从「前插历史首条 user」改为
-    // 「追加当前最新 user 尾部」(与 recall/notes 注入同位)。前插布局下易变内容跨回合变化会让
-    // 前缀缓存从 messages[1] 起全断(探针证实逐字节敏感、纪律差 ~9× 费用);尾部布局跨回合只
-    // 追加不重写。默认关,E4 §7.3 shadow 计量 + 质量非劣验收后才谈 flip;显式 false/缺省 =
-    // 请求体与现状逐字节一致。
-    runtimeVolatileTailLayoutV1: false,
+    // Keep transient prompt data off the oldest user message. Explicit false retains the legacy layout.
+    runtimeVolatileTailLayoutV1: true,
     // 106 #1 G2: tools schema 冻结+只追加(21-E4 §7.2)—— DeepSeek v4-pro Responses 真实 A/B
     // cached-input 提升约 23.9pp、质量 4/4，故默认开；显式 false 仍回退现状。会话首个回合冻结 schema 顺序,之后
     // tool_load/pack 重分类引入的新工具只追加尾部,既有条目不因分类变化重排或移除(探针 S5:
@@ -274,27 +293,39 @@ function defaultConfig() {
     // 所以 memory-recall-quality 里融合与词法同为 19/20;向量层在这批夹具上不再多拿召回,它的价值是并列时重排与偶发的高分补漏。
     // 是否继续默认开交给用户裁决(这里只给诚实的数字;关掉也不会丢掉任何召回)。
     runtimeMemoryVectorRecallV1: true,
+    // 152 文末：无人值守发送时补入至多一条纯语义记忆（过中性参照核验）。2026-12-01 维护者拍板默认开（先于独立验收集）；
+    // 显式 false 关闭。只认 JSON 布尔：手改成 "false"/"true" 之类的串一律归一（见下方布尔归一表）。
+    memoryAutoSemanticAdditionsV1: true,
     // 以下四条是记忆容量的真正治理旋钮（2026-09-04 用户：「记忆数量上限才 24…拓展到尽可能大」）。
     // 原本全是模块常量，现在可配且默认大幅抬高。成本实话：核心胶囊走【易变层】，不进前缀缓存，
     // 每一回合都按实际字数付输入 token——但它只装用户【主动标为 core】的条目，没标就不花钱，
     // 所以把天花板抬高本身是安全的，真正的闸门是字符预算。
     coreMemoryMaxItemsV1: 200,      // 核心胶囊席位数（旧常量 24）;钳位 [0, 2000]
     coreMemoryCharBudgetV1: 16000,  // 核心胶囊字符预算（旧常量 4200）;钳位 [0, 200000]
-    memoryRelevanceMaxV1: 8,        // 默认检索每轮注入条数（旧常量 3）;钳位 [0, 64]
+    memoryRelevanceMaxV1: 64,       // 相关记忆条数上限；按命中与索引预算选取
     memoryFixedSelectionMaxV1: 64,  // 会话固定选择上限（旧常量 12）;钳位 [1, 1024]
-    memoryIndexCharCapV1: 6000,     // 相关记忆索引整段字符上限（旧常量 2600）;钳位 [500, 100000]
+    memoryIndexCharCapV1: 16000,     // 相关记忆索引整段字符上限（旧常量 2600）;钳位 [500, 100000]
     // 113b: 会话内容搜索索引。侧栏搜索此前只能模 title/summary/cwd 三个字段的子串，
     // 搜不到正文——“我上周让它改过那个文件”这类回忆式查找完全无法完成。
     // 默认开：新能力，旧子串过滤作为回退保留；显式 false 即整条路径关闭（回到今天）。
     sessionSearchIndexV1: true,
+    sessionSearchIndexPausedV1: false,
+    semanticRetrievalV1: true,
+    // M3-2: 工作数据加密（默认关）。开启后新写入的受管记录写成 WorkDataCrypto v2 容器；关闭时
+    // 落盘字节与既有实现完全一致。该开关目前只从配置文件读——启用/迁移 UI、首次迁移与恢复属于
+    // M3-3，M3-2 不提供任何界面入口。
+    workDataEncryptionV1: false,
+    // 151 阶段 3H(150 §9.2 拍板):3.1.0 的工作数据加密是实验性功能,「启用加密」入口默认隐藏。只有用户在
+    // 设置 → 高级 → 实验性功能里打开这个开关,面板才提供启用,13ah 才接受新的启用作业。它只管【新启用】:
+    // 已加密的数据根、未完成的作业,以及转明文/导出/恢复/口令相关的路径都与它无关。管家不能改它(06i forbidden)。
+    workDataEncryptionExperimentalV1: false,
     // 21-E0/E1: 三层调用账本(modelCallId → assistantBatchId → toolCallId)与工具经济性 shadow。
     // 只追加脱敏观测事件(model_call_started/completed、assistant_tool_batch、tool_call_completed、
     // tool_phase_completed),不改 prompt/调度/history。默认开但带采样与每回合事件上限;false 则零事件。
     toolEconomicsShadowV1: true,
-    // 21-E2: 有界只读批次调度器 —— >8 纯 read 批用 worker pool 限流并发,混合批提取只读并行岛。
-    // 主动开关默认 false;并发 clamp 1..8(决策点 B: 并发 = min(8, max(4, batchWidth)),≤8 保留现状全量)。
-    boundedReadSchedulerV1: false,
-    boundedReadConcurrencyV1: 4,
+    // Only prefetch safe reads before the first write or other barrier.
+    boundedReadSchedulerV1: true,
+    boundedReadConcurrencyV1: 8,
     // 21-E5: 元工具链收敛 —— tool_search 紧凑调用提示(requiredArgs/callHint/state)、todo_write 内容
     // 去重(unchanged 语义)、discoverySeq 链路关联。默认 false(行为零变化);false 时只有 E0 账本照常,
     // 不加 hint 字段、todo 重复写入照常。discoverySeq 观测字段跟随 toolEconomicsShadowV1。
@@ -318,17 +349,17 @@ function defaultConfig() {
     // v0.8-S0: per-tool permission-tier overrides for BRIDGED (external/desktop MCP) tools, keyed by the
     // UNPREFIXED tool name. Merges over BRIDGED_TOOL_TIERS defaults. Values: 'read' | 'edit' | 'exec'.
     bridgedToolTiers: {},
-    // v0.8-S2: max concurrent persistent shell sessions (shell_start). Clamped 1..8 in normalizeConfig.
+    // v0.8-S2: max concurrent persistent shell sessions (shell_start). Clamped 1..24 in normalizeConfig.
     // Sessions live ONLY in the serve process (provider engine); the MCP child path returns a guiding error.
-    shellSessionMax: 3,
+    shellSessionMax: 6,
     // v0.8-S4b B3: persistent fine-grained allow rules for NATIVE tools, {toolName:'allow'}. Consulted by
     // the provider tool loop BEFORE prompting (a gate:'ask' that matches → allow). normalizeConfig cleanses
     // this HARD: only tools whose native tier is 'read' or 'edit' survive — exec/desktop tools can NEVER be
     // persistently allowed (only session-scoped, held in the front-end). A bad entry is dropped silently.
     toolAllowRules: {},
-    // v0.8-S5: auto-compaction trigger — when est(history) > autoCompactThreshold × provider.contextWindow
+    // v0.8-S5: auto-compaction trigger — when est(history) >= autoCompactThreshold × provider.contextWindow
     // at an iteration boundary, the two-level compactor runs (evaporate → summary). Clamped 0.5..0.95.
-    autoCompactThreshold: 0.8,
+    autoCompactThreshold: 0.85,
     // v0.8-S6: network-probe target for the capability matrix (§7.2). '' = probe the active provider's
     // baseUrl (HEAD, 3s, cached 60s). A non-empty value overrides it (useful when no provider is set, or
     // for an air-gapped intranet health endpoint). normalizeConfig trims + length-caps it.
@@ -369,10 +400,9 @@ function defaultConfig() {
     // Sub-agent orchestration limits. maxConcurrent controls one parallel stage; maxPerTurn controls all
     // stages combined (an ad hoc spawn_agent/orchestrate_agents fan-out WITHIN one chat turn — NOT the
     // same budget as a persisted Agent 工作流 DAG's node count, see agentWorkflowMaxNodes below).
-    // 0 total disables spawn_agent entirely. v1.4.4: defaults raised to the top of each clamp range
-    // (subagentMaxConcurrent 1..8, subagentMaxPerTurn 0..32) — most real workflows were hitting these.
-    subagentMaxConcurrent: 8,
-    subagentMaxPerTurn: 32,
+    // Zero disables in-turn delegation. Existing explicit budgets remain in effect.
+    subagentMaxConcurrent: AGENT_LIMITS.defaultConcurrency,
+    subagentMaxPerTurn: AGENT_LIMITS.defaultPerTurn,
     // 后台代理(orchestrate_agents{background:true})跑完时主回合已经结束 → 工作台自己起一个回合把交付信封送给模型
     // (10 scheduleAgentWake)。false = 旧行为:信封等用户下一句话时才随回合开头送达。
     agentAutoWake: true,
@@ -433,7 +463,7 @@ function defaultConfig() {
     // (「上次任务未完成」横幅同一判据 / 计划还有没勾完的步骤)时,管家自己给线程续一轮;默认开,有上限(13m)。
     stewardAutoActions: { retry: true, resume: null, relay: true, newThread: true, answer: false, continueUnfinished: true },
     // 第 116 波 116a(27 号文 §11.3):一次到访内管家上下文预算(token),clamp [16000,2000000]。
-    stewardContextBudgetTokens: 200000,
+    stewardContextBudgetTokens: 1000000,
     // 136(同上「上下文太紧」):预算的几成触发 L2 压缩,clamp [0.3,0.95],非法回默认 0.6。
     // 大窗口模型(百万级)下 0.6 偏保守,可调高;代价是管家每回合更贵、压缩更少触发。
     // 管家自己改不了它:confirm 档(会花钱),只能递按钮等用户按;tokens 键则撞密钥正则仍 forbidden。
@@ -446,10 +476,8 @@ function defaultConfig() {
     // 第 116 波 116a(27 号文 §11.3):判定「一次到访」结束的静默分钟数,clamp [5,1440]。
     stewardVisitIdleMinutes: 60,
     // 第 116 波 116a(27 号文 §11.3):管家会话历史保留策略,visit|24h|forever。
-    // 136(用户 2026-09-23「不记事」):默认 visit → 24h —— 「到访即忘」(60 分钟静默就整段归档清空)是
-    // 「管家不像个熟人」观感的最大来源;跨到访的长期连续性仍走管家记忆库,24h 只是把【今天】留住。
-    // 不迁移存量(同上一条纪律);normalizeConfig 的兜底值同步是 '24h',两处必须同一个值。
-    stewardConversationRetention: '24h',
+    // 默认长期保留对话；上下文按 token 预算压缩，监工委托另随线程持久保存。
+    stewardConversationRetention: 'forever',
     // 136(同上「言行不够拟人」):管家人设。两键皆空 = 用 stable 层的默认自称「如意」与默认口吻。
     // 名字 ≤20 字、口吻偏好 ≤200 字(01-config 归一截断);进提示词的【易变层】(13o 的 personaBlock),
     // 不进 stable —— 用户级变量,进了稳定层就破前缀缓存纪律。free 档:改错了一眼看得见、一键清空。
@@ -468,6 +496,7 @@ function defaultConfig() {
     // 与 stewardMaxTurnsPerHour / stewardMaxCostPerDay 的区别:那两个只管【管家自己】的回合与开销
     // (熔断,见 13h stewardCircuitCheck),这两个管【全部线程】(排队,不拒绝)。
     stewardMaxParallelThreads: 5,
+    stewardWorkspaceParallelV1: true, // Provider tools take resource leases. CLI turns retain the exclusive directory slot.
     stewardGlobalMaxTurnsPerHour: 120,
     stewardGlobalMaxCostPerDay: 50,
     // 第 123 波 M1(37 号文 §3.2/§3.4;设计权威 29 号文 §4「开关」):定时任务调度器总开关。
@@ -478,20 +507,15 @@ function defaultConfig() {
     // clamp [1,240]。它【只】换掉决定窗口的长度,不改判定 —— 到时仍然是拒(29 号文 §10 红线二:
     // 无人值守遇 ask 绝不自动放行),本次记 needs_you,用户回来「立即运行」重跑。
     schedulerAskWaitMinutes: 30,
-    // v1.4.4: max nodes a persisted Agent 工作流 DAG may have (both a fresh /api/agent-workflow/launch and
-    // a resumed run). Previously the fresh-launch path wrongly reused subagentMaxPerTurn (a per-CHAT-TURN
-    // ad hoc fan-out budget) as the DAG's node-count ceiling — a 4-node default rejected any real pipeline
-    // with 5+ nodes outright, while resuming the SAME run used a hardcoded 32. 第23波起 Clamp 1..64、默认 48
-    // (64 is also the hard systemic cap in runAgentWorkflow's own `.slice(0, 64)` and the orchestrate_agents
-    // schema's maxItems — 第36波(v1.7) 三方对齐, 此前注释与 schema 仍写 32 是漂移)。
-    agentWorkflowMaxNodes: 48,
+    // A workflow has a separate node budget, including materialized proposals.
+    agentWorkflowMaxNodes: AGENT_LIMITS.defaultNodes,
     // Long-running model nodes receive one bounded "wrap up now" instruction after this duration. Separate
     // workflow heartbeats keep the parent turn informed while the node works. 0 disables automatic wrap-up.
     // 出厂 30 分钟(修前 8 分钟:到点催收尾、再 2 分钟墙钟一到就杀,单个子代理实际只有 10 分钟)。催收尾之后节点只在
     // 「宽限期内没有任何进展」或「总时长达到硬上限(= 本值的 2 倍)」时才被中止 —— 见 09 workflowControlTimer 的头注。
-    agentNodeWrapUpMs: 1800000,
+    agentNodeWrapUpMs: 0,
     // 团队模式 v2 (A2): 共享任务池审批策略。manual=UI 运行卡逐条批准(默认);auto-capped=自动批准直到 poolAutoCap
-    // 用尽后转 manual;off=不注册 propose_task 工具。物化仍受 agentWorkflowMaxNodes(上限 64)复检(见 materializePoolItem)。
+    // 用尽后转 manual;off=不注册 propose_task 工具。物化仍受 agentWorkflowMaxNodes复检(见 materializePoolItem)。
     agentTaskPoolPolicy: 'manual',
     agentTaskPoolAutoCap: 3,
     // Global role overrides/custom roles. Built-ins are merged at read time; project roles live in
@@ -681,6 +705,8 @@ function persistableConfig(config, base) {
     if (CONFIG_BOOKKEEPING_KEYS.includes(key)) out[key] = config[key];
     else if (explicit.has(key) || !Object.prototype.hasOwnProperty.call(base, key)) out[key] = configComparableValue(config, key);
   }
+  if (typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.())
+    out.workDataEncryptionV1 = WorkDataRootHooks.mode(config.workDataEncryptionV1);
   out.configSchema = CONFIG_SCHEMA;
   out.version = VERSION;
   return out;
@@ -811,6 +837,13 @@ function normalizeConfig(raw, opts = {}) {
   if (!Array.isArray(config.privacyRulesV1)) { config.privacyRulesV1 = []; config.privacyPolicyRecoveryRequiredV1 = true; changed = true; }
   if (typeof config.privacyPolicyRecoveryRequiredV1 !== 'boolean') { config.privacyPolicyRecoveryRequiredV1 = true; changed = true; }
   if (typeof PrivacyCore !== 'undefined') PrivacyCore.createDetector({ rules: config.privacyRulesV1 });
+  // 150 P17: optional per-rule switches of the built-in catalog ({ ruleId: boolean }). Absent means none;
+  // an invalid value is dropped and the privacy policy waits for confirmation, as for the other keys.
+  if (Object.hasOwn(config, 'privacyRuleOverridesV1')) {
+    let valid = !!config.privacyRuleOverridesV1 && typeof config.privacyRuleOverridesV1 === 'object' && !Array.isArray(config.privacyRuleOverridesV1);
+    if (valid && typeof PrivacyCore !== 'undefined') { try { PrivacyCore.createDetector({ ruleOverrides: config.privacyRuleOverridesV1 }); } catch { valid = false; } }
+    if (!valid) { delete config.privacyRuleOverridesV1; config.privacyPolicyRecoveryRequiredV1 = true; changed = true; }
+  }
   if (typeof config.credentialEncryptionV1 !== 'boolean') { config.credentialEncryptionV1 = base.credentialEncryptionV1; changed = true; }
   // Earlier defaults could omit the encryption flag while privacy was selected. Do not
   // initialize a vault without consent under the new opt-in default. Hydrated references
@@ -906,7 +939,10 @@ function normalizeConfig(raw, opts = {}) {
   const it = Number(config.turnIdleTimeoutMs);
   config.turnIdleTimeoutMs = Number.isFinite(it) ? Math.min(3600000, Math.max(60000, it)) : 600000;
   const aw = Number(config.agentNodeWrapUpMs);
-  config.agentNodeWrapUpMs = Number.isFinite(aw) ? (aw <= 0 ? 0 : Math.min(7200000, Math.max(60000, aw))) : 1800000;
+  // 迁移未显式设置的旧出厂时限；保留用户自己选定的时限。
+  config.agentNodeWrapUpMs = opts.inferExplicit !== false && aw === 1800000 && !rawExplicit.has('agentNodeWrapUpMs')
+    ? 0 : Number.isFinite(aw) ? (aw <= 0 ? 0 : Math.min(7200000, Math.max(60000, aw))) : 0;
+  if (config.agentNodeWrapUpMs !== aw) changed = true;
   // 第27f波:autonomyPauseOnTimeout 布尔(默认 false=安全默认);autonomyPauseTtlMs clamp [5min, 6h] 默认 45min。
   config.autonomyPauseOnTimeout = config.autonomyPauseOnTimeout === true;
   const apt = Number(config.autonomyPauseTtlMs);
@@ -940,7 +976,10 @@ function normalizeConfig(raw, opts = {}) {
   if (configSecretValueOrCleared(config.modelsApiKey) !== config.modelsApiKey) { config.modelsApiKey = ''; changed = true; }
   if (!['auto', 'bearer', 'x-api-key'].includes(config.claudeAuthMode)) { config.claudeAuthMode = 'auto'; changed = true; }
   config.discoverModelsFromProxy = config.discoverModelsFromProxy !== false;
-  config.killPortOnStart = config.killPortOnStart !== false;
+  // 3.1 精简:killPortOnStart(启动时接管旧实例占用的端口)随端口接管链退役 —— 62 号所有权闸起启动只顺延端口,
+  // 这个开关早已不起作用。落盘投影会原样保留「本版不认识的键」(给更新的版本留),这一个是我们自己退役的:
+  // 旧配置里残留时在这里剥掉,不报错、也不被「设置保存」写回(投影与盘面不同 → 读盘那次落一遍清理后的配置)。
+  if (Object.prototype.hasOwnProperty.call(config, 'killPortOnStart')) delete config.killPortOnStart;
   // v0.5: providers (native OpenAI-compatible engines). Sanitize each, drop malformed, dedupe by id, cap count.
   {
     const rawArr = Array.isArray(config.providers) ? config.providers : [];
@@ -956,6 +995,41 @@ function normalizeConfig(raw, opts = {}) {
   if (typeof config.activeProvider !== 'string') { config.activeProvider = ''; changed = true; }
   if (config.activeProvider && config.activeProvider !== 'claude-cli' && !config.providers.some(p => p.id === config.activeProvider)) {
     config.activeProvider = ''; changed = true;
+  }
+  // Generation is opt-in. A missing endpoint never falls back to the chat provider.
+  {
+    const routes = {}, profiles = new Map();
+    const protocols = { video: ['chat','responses','gemini','videos','wan','ark','tokenhub','tower','tower-web'], image: ['chat','responses','gemini','images','tower','tower-web'] };
+    const valid = (item, kind) => {
+      const model = typeof item?.model === 'string' ? item.model.trim() : '';
+      if (!model || model.length > 160 || !config.providers.some(p => p?.type === 'openai-compat' && p.id === item.providerId)) return;
+      if (item.protocol && !protocols[kind]?.includes(item.protocol)) return;
+      return { providerId: item.providerId, model, ...(item.protocol ? { protocol: item.protocol } : {}) };
+    };
+    const remember = (kind, item) => {
+      const key = JSON.stringify([kind, item.providerId, item.model]);
+      profiles.delete(key);
+      if (item.protocol) profiles.set(key, { kind, ...item });
+    };
+    // Presets retain only protocol names, never a second copy of credentials or endpoint URLs.
+    if (Array.isArray(config.mediaProtocolProfiles)) {
+      for (const saved of config.mediaProtocolProfiles.slice(-256)) {
+        if (!['video','image'].includes(saved?.kind)) continue;
+        const item = valid(saved, saved.kind);
+        if (item) remember(saved.kind, item);
+      }
+    }
+    for (const kind of ['video', 'image', 'speech', 'sound']) {
+      const item = valid(config.mediaGeneration?.[kind], kind);
+      if (!item) continue;
+      // Automatic billing is an explicit grant for the active Tower route only, never a reusable model preset.
+      const limit = config.mediaGeneration[kind].autoLimit;
+      routes[kind] = item.protocol === 'tower-web' && [1,2,3,5].includes(limit) ? {...item, autoLimit:limit} : item;
+      remember(kind, item);
+    }
+    const saved = [...profiles.values()].slice(-256);
+    if (JSON.stringify(config.mediaProtocolProfiles) !== JSON.stringify(saved)) { config.mediaProtocolProfiles = saved; changed = true; }
+    if (JSON.stringify(config.mediaGeneration) !== JSON.stringify(routes)) { config.mediaGeneration = routes; changed = true; }
   }
   // 114a(45 号文 §7): asrProviderId/asrModel —— 与 compactProviderId 同口径(下方 :914-925 那段):
   // 字符串形状消毒(trim + 截 400);指向的 provider 没了就清成「未配置」(两个都空 = 麦克风不可见),
@@ -1053,9 +1127,22 @@ function normalizeConfig(raw, opts = {}) {
   if (!['auto', 'full'].includes(config.toolLoadingMode)) { config.toolLoadingMode = 'auto'; changed = true; }
   // Runtime-optimization flags accept only JSON booleans. A truthy string such as "true" must not silently
   // enable either shadow telemetry or active behavior in a hand-edited config file.
-  for (const key of ['runtimeOptimizationShadowV1', 'runtimeToolRetrievalV1', 'runtimeObservationReducerV1', 'runtimeEvaporateBudgetBoundaryV1', 'runtimeHistoryReadDedupV1', 'runtimeSummaryPromptI18nV1', 'runtimeReseedTailUnitsV1', 'runtimeReseedReattachFilesV1', 'runtimeObservationRecallV1', 'runtimeSessionNotesV1', 'runtimeSummaryEntityCheckV1', 'runtimeSessionNotesInjectV1', 'runtimeSessionNotesMergeV1', 'runtimeEstimateBucketsV1', 'runtimeSummarySingleShotV1', 'runtimeSummaryFactTableV1', 'runtimeSummaryRefineV1', 'runtimeBudgetGuardV1', 'runtimeToolTimeBudgetShadowV1', 'runtimeToolTimeBudgetV1', 'runtimeVolatileTailLayoutV1', 'runtimeAppendOnlyToolSchemasV1', 'runtimeExecResultCacheV1', 'runtimeFailureTelemetryV1', 'runtimeMemoryVectorRecallV1', 'sessionSearchIndexV1', 'boundedReadSchedulerV1', 'metaToolHintsV1', 'actionArgumentModelViewV1']) {
+  for (const key of ['runtimeOptimizationShadowV1', 'runtimeToolRetrievalV1', 'runtimeObservationReducerV1', 'runtimeEvaporateBudgetBoundaryV1', 'runtimeHistoryReadDedupV1', 'runtimeSummaryPromptI18nV1', 'runtimeReseedTailUnitsV1', 'runtimeReseedReattachFilesV1', 'runtimeObservationRecallV1', 'runtimeSessionNotesV1', 'runtimeSummaryEntityCheckV1', 'runtimeSessionNotesInjectV1', 'runtimeSessionNotesMergeV1', 'runtimeEstimateBucketsV1', 'runtimeSummarySingleShotV1', 'runtimeSummaryFactTableV1', 'runtimeSummaryRefineV1', 'runtimeBudgetGuardV1', 'runtimeToolTimeBudgetShadowV1', 'runtimeToolTimeBudgetV1', 'runtimeVolatileTailLayoutV1', 'runtimeAppendOnlyToolSchemasV1', 'runtimeExecResultCacheV1', 'runtimeFailureTelemetryV1', 'runtimeMemoryVectorRecallV1', 'memoryAutoSemanticAdditionsV1', 'semanticRetrievalV1', 'sessionSearchIndexV1', 'boundedReadSchedulerV1', 'metaToolHintsV1', 'actionArgumentModelViewV1', 'workDataEncryptionV1']) {
     const b = config[key] === true;
     if (b !== config[key]) { config[key] = b; changed = true; }
+  }
+  // 151 阶段 3H:实验开关只认 JSON 布尔 true;手改成 "true" 之类的串一律按关处理(与 13ah 读原始 config 的判据一致)。
+  if (typeof config.workDataEncryptionExperimentalV1 !== 'boolean') {
+    config.workDataEncryptionExperimentalV1 = false;
+    changed = true;
+  }
+  if (typeof config.sessionSearchIndexPausedV1 !== 'boolean') {
+    config.sessionSearchIndexPausedV1 = false;
+    changed = true;
+  }
+  if (typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode) {
+    const enabled = WorkDataRootHooks.mode(config.workDataEncryptionV1);
+    if (enabled !== config.workDataEncryptionV1) { config.workDataEncryptionV1 = enabled; changed = true; }
   }
   // schema<12 的三开关翻开(107-T1)与 schema<13 的 killOnDisconnect 翻关在 CONFIG_MIGRATIONS(to:12 / to:13),
   // 它们在上面这个严格布尔循环【之后】跑(脏值先压成 false 再迁),见 applyConfigMigrations 的调用点。
@@ -1108,9 +1195,9 @@ function normalizeConfig(raw, opts = {}) {
     for (const [key, lo, hi, fallback] of [
       ['coreMemoryMaxItemsV1', 0, 2000, 200],
       ['coreMemoryCharBudgetV1', 0, 200000, 16000],
-      ['memoryRelevanceMaxV1', 0, 64, 8],
+      ['memoryRelevanceMaxV1', 0, 256, 64],
       ['memoryFixedSelectionMaxV1', 1, 1024, 64],
-      ['memoryIndexCharCapV1', 500, 100000, 6000],
+      ['memoryIndexCharCapV1', 500, 100000, 16000],
     ]) {
       const next = clampInt(config[key], lo, hi, fallback);
       if (next !== config[key]) { config[key] = next; changed = true; }
@@ -1121,9 +1208,9 @@ function normalizeConfig(raw, opts = {}) {
     const nc = Number.isFinite(n) ? (n <= 0 ? 0 : Math.min(2000, Math.round(n))) : 200;
     if (nc !== config.execResultCacheMaxEntriesV1) { config.execResultCacheMaxEntriesV1 = nc; changed = true; }
   }
-  { // 21-E2: bounded read concurrency — JSON number, clamp 1..8.
+  { // 21-E2: bounded read concurrency — JSON number, clamp 1..32.
     const n = Number(config.boundedReadConcurrencyV1);
-    const clamped = Number.isFinite(n) ? Math.min(8, Math.max(1, Math.round(n))) : 4;
+    const clamped = Number.isFinite(n) ? Math.min(32, Math.max(1, Math.round(n))) : base.boundedReadConcurrencyV1;
     if (clamped !== config.boundedReadConcurrencyV1) { config.boundedReadConcurrencyV1 = clamped; changed = true; }
   }
   {
@@ -1152,11 +1239,9 @@ function normalizeConfig(raw, opts = {}) {
     if (JSON.stringify(clean) !== JSON.stringify(config.bridgedToolTiers)) { config.bridgedToolTiers = clean; changed = true; }
     else config.bridgedToolTiers = clean;
   }
-  // v0.8-S2: shellSessionMax — concurrency cap for persistent shell sessions. Clamp 1..8; a non-numeric
-  // value must never disable the cap (defaults to 3).
   {
     const sm = Number(config.shellSessionMax);
-    const clamped = Number.isFinite(sm) ? Math.min(8, Math.max(1, Math.round(sm))) : 3;
+    const clamped = Number.isFinite(sm) ? Math.min(24, Math.max(1, Math.round(sm))) : base.shellSessionMax;
     if (clamped !== config.shellSessionMax) { config.shellSessionMax = clamped; changed = true; }
   }
   // v0.8-S4b: toolAllowRules — {nativeToolName:'allow'} persistent fine-grained allowlist. HARD cleanse:
@@ -1177,10 +1262,10 @@ function normalizeConfig(raw, opts = {}) {
     else config.toolAllowRules = clean;
   }
   // v0.8-S5: autoCompactThreshold — fraction of the context window that triggers auto-compaction. Clamp
-  // 0.5..0.95; a non-numeric value must never disable compaction (defaults to 0.8).
+  // 0.5..0.95; a missing or invalid value uses the default.
   {
-    const at = Number(config.autoCompactThreshold);
-    const clamped = Number.isFinite(at) ? Math.min(0.95, Math.max(0.5, at)) : 0.8;
+    const at = config.autoCompactThreshold == null ? NaN : Number(config.autoCompactThreshold);
+    const clamped = Number.isFinite(at) ? Math.min(0.95, Math.max(0.5, at)) : base.autoCompactThreshold;
     if (clamped !== config.autoCompactThreshold) { config.autoCompactThreshold = clamped; changed = true; }
   }
   // Persist the meter's manual limits for server-side auto-compaction. Zero explicitly selects Auto.
@@ -1193,7 +1278,7 @@ function normalizeConfig(raw, opts = {}) {
         if (!Array.isArray(route) || route.length !== 3 || !['agent', 'openai'].includes(route[0])
           || route.some(v => typeof v !== 'string' || v.length > 400) || !route[1]) continue;
         if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue;
-        clean[JSON.stringify(route)] = value === 0 ? 0 : Math.round(Math.min(2000000, Math.max(8000, value)));
+        clean[JSON.stringify(route)] = value === 0 ? 0 : Math.round(Math.min(10000000, Math.max(8000, value)));
       }
     }
     if (JSON.stringify(raw) !== JSON.stringify(clean)) changed = true;
@@ -1340,7 +1425,7 @@ function normalizeConfig(raw, opts = {}) {
   }
   {
     const sc = Number(config.subagentMaxConcurrent);
-    const clamped = Number.isFinite(sc) ? Math.min(8, Math.max(1, Math.round(sc))) : 8;
+    const clamped = Number.isFinite(sc) ? Math.min(AGENT_LIMITS.concurrency, Math.max(1, Math.round(sc))) : AGENT_LIMITS.defaultConcurrency;
     if (clamped !== config.subagentMaxConcurrent) { config.subagentMaxConcurrent = clamped; changed = true; }
   }
   {
@@ -1349,7 +1434,7 @@ function normalizeConfig(raw, opts = {}) {
     // 扇出/编排被卡在 4)。仅迁移【恰为旧默认 4】的值;显式设成别的低值(1/2/3)视为用户有意,不动。flag 防重复迁移
     // (置位后用户再设 4 会被尊重)。上限从 32 放宽到 64。
     if (config.subagentBudgetMigrated !== true && sm === 4) sm = 32;
-    const clamped = Number.isFinite(sm) ? Math.min(64, Math.max(0, Math.round(sm))) : 32;
+    const clamped = Number.isFinite(sm) ? Math.min(AGENT_LIMITS.perTurn, Math.max(0, Math.round(sm))) : AGENT_LIMITS.defaultPerTurn;
     if (clamped !== config.subagentMaxPerTurn) { config.subagentMaxPerTurn = clamped; changed = true; }
   }
   if (config.subagentBudgetMigrated !== true) { config.subagentBudgetMigrated = true; changed = true; }
@@ -1449,10 +1534,11 @@ function normalizeConfig(raw, opts = {}) {
     if (JSON.stringify(aa) !== JSON.stringify(config.stewardAutoActions)) { config.stewardAutoActions = aa; changed = true; }
     else config.stewardAutoActions = aa;
   }
-  // 第 116 波 116a(27 号文 §11.3):一次到访内管家上下文预算(token),clamp [16000,2000000],非法回默认 200000。
+  // 第 116 波 116a(27 号文 §11.3):一次到访内管家上下文预算(token),clamp [16000,2000000],非法回默认 1000000。
   {
     const n = Number(config.stewardContextBudgetTokens);
-    const clamped = Number.isFinite(n) ? Math.min(2000000, Math.max(16000, Math.round(n))) : 200000;
+    const oldDefault = opts.inferExplicit !== false && n === 200000 && !rawExplicit.has('stewardContextBudgetTokens');
+    const clamped = oldDefault ? 1000000 : Number.isFinite(n) ? Math.min(2000000, Math.max(16000, Math.round(n))) : 1000000;
     if (clamped !== config.stewardContextBudgetTokens) { config.stewardContextBudgetTokens = clamped; changed = true; }
   }
   // 136(用户 2026-09-23「上下文太紧」):压缩触发线系数,clamp [0.3,0.95],非法回默认 0.6
@@ -1490,7 +1576,8 @@ function normalizeConfig(raw, opts = {}) {
   // 第 116 波 116a(27 号文 §11.3):管家会话历史保留策略,枚举 visit|24h|forever,非法回默认。
   // 136:默认 visit → 24h,兜底同步改(两处必须同一个值,否则缺省与填垃圾落到不同策略)。
   {
-    const norm = ['visit', '24h', 'forever'].includes(config.stewardConversationRetention) ? config.stewardConversationRetention : '24h';
+    const oldDefault = opts.inferExplicit !== false && config.stewardConversationRetention === '24h' && !rawExplicit.has('stewardConversationRetention');
+    const norm = oldDefault ? 'forever' : ['visit', '24h', 'forever'].includes(config.stewardConversationRetention) ? config.stewardConversationRetention : 'forever';
     if (norm !== config.stewardConversationRetention) { config.stewardConversationRetention = norm; changed = true; }
   }
   // 136(用户 2026-09-23「言行不够拟人」):管家人设两个字符串键 —— trim + 上限截断(名字 20 字 /
@@ -1504,6 +1591,7 @@ function normalizeConfig(raw, opts = {}) {
   // 第 116 波 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的三个全局闸。夹取口径与上面 116a 的
   // 各键一致(非有限数回该键自身默认;整数键取整,金额键保留小数)。
   {
+    if (typeof config.stewardWorkspaceParallelV1 !== 'boolean') { config.stewardWorkspaceParallelV1 = false; changed = true; }
     const n = Number(config.stewardMaxParallelThreads);
     const clamped = Number.isFinite(n) ? Math.min(32, Math.max(1, Math.round(n))) : 5;
     if (clamped !== config.stewardMaxParallelThreads) { config.stewardMaxParallelThreads = clamped; changed = true; }
@@ -1537,7 +1625,7 @@ function normalizeConfig(raw, opts = {}) {
   // v1.4.4: agentWorkflowMaxNodes — persisted Agent 工作流 DAG node-count ceiling (see defaultConfig())。第23波上限 32→64。
   {
     const am = Number(config.agentWorkflowMaxNodes);
-    const clamped = Number.isFinite(am) ? Math.min(64, Math.max(1, Math.round(am))) : 48;
+    const clamped = Number.isFinite(am) ? Math.min(AGENT_LIMITS.nodes, Math.max(1, Math.round(am))) : AGENT_LIMITS.defaultNodes;
     if (clamped !== config.agentWorkflowMaxNodes) { config.agentWorkflowMaxNodes = clamped; changed = true; }
   }
   {
@@ -1546,7 +1634,7 @@ function normalizeConfig(raw, opts = {}) {
     const normPp = ['manual', 'auto-capped', 'off'].includes(pp) ? pp : 'manual';
     if (normPp !== config.agentTaskPoolPolicy) { config.agentTaskPoolPolicy = normPp; changed = true; }
     const cap = Number(config.agentTaskPoolAutoCap);
-    const capN = Number.isFinite(cap) ? Math.min(16, Math.max(0, Math.round(cap))) : 3;
+    const capN = Number.isFinite(cap) ? Math.min(AGENT_LIMITS.proposals, Math.max(0, Math.round(cap))) : 3;
     if (capN !== config.agentTaskPoolAutoCap) { config.agentTaskPoolAutoCap = capN; changed = true; }
   }
   {
@@ -1670,12 +1758,31 @@ async function atomicWriteJson(finalPath, value, opts = {}) {
   const noteOwn = typeof noteSessionsDirOwnWrite === 'function' ? noteSessionsDirOwnWrite : () => {};
   noteOwn(finalPath);
   try {
-    const payload = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    let payload;
+    if (opts.stream === true) {
+      // Opt-in encrypted large-record writers pass a replayable factory. writeFile consumes it once;
+      // rename retries reuse the completed temp file and never rerun the encoder or other side effects.
+      if (typeof value !== 'function') throw new TypeError('stream writer requires an iterable factory');
+      payload = value();
+      if (!payload || typeof payload[Symbol.asyncIterator] !== 'function') throw new TypeError('stream factory requires an async iterable');
+    } else payload = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
     const tmpPath = finalPath + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
     // 对抗轮修(第25波): writeFile 自身失败(ENOSPC 典型——目录项已建、写入失败)同样必须清 tmp,否则
     // 节流重试每 1.5s 造一个新孤儿(唯一名无覆写自愈路径)。不变量③对 write 与 rename 两个失败点都成立。
-    try { await fsp.writeFile(tmpPath, payload, Number.isInteger(opts.mode) ? { encoding: 'utf8', mode: opts.mode } : 'utf8'); }
-    catch (e) { fsp.unlink(tmpPath).catch(() => {}); throw e; }
+    const durableFile = opts.syncBeforeRename === true ? await fsp.open(tmpPath, 'wx', opts.mode) : null;
+    try {
+      if (durableFile) {
+        try {
+          await durableFile.writeFile(payload, 'utf8');
+          await durableFile.sync();
+        } finally { await durableFile.close(); }
+      } else await fsp.writeFile(tmpPath, payload, Number.isInteger(opts.mode) ? { encoding: 'utf8', mode: opts.mode } : 'utf8');
+    }
+    catch (e) {
+      if (durableFile || opts.stream === true) { try { await fsp.unlink(tmpPath); } catch { /* best effort */ } }
+      else fsp.unlink(tmpPath).catch(() => {});
+      throw e;
+    }
     const retries = Number.isFinite(opts.retries) ? opts.retries : 8;
     for (let attempt = 0; ; attempt++) {
       try { await fsp.rename(tmpPath, finalPath); return; }
@@ -1871,6 +1978,7 @@ const DurableJsonStore = ((fsModule, fspModule, pathModule, atomicWriteFn) => {
         return snapshot;
       });
       writeChain = pending;
+      if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.track) WorkDataMaintenanceHooks.track(pending, id);
       return pending;
     }
 
@@ -1891,15 +1999,71 @@ const DurableJsonStore = ((fsModule, fspModule, pathModule, atomicWriteFn) => {
 // 第25波 25.1: 写体收编进 atomicWriteJson;对抗轮修: 全局写链串行化并发 config 写(同 saveSession 理由——
 // 重试窗口下旧载荷不得迟到覆写新载荷)。
 let configWriteChain = Promise.resolve();
+let configReadGeneration = 0;
+function configReadFence() {
+  const generation = configReadGeneration;
+  const stamp = () => { try { const st = fs.statSync(paths.config, { bigint: true }); return [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join(':'); } catch (error) { if (error.code === 'ENOENT') return 'missing'; throw error; } };
+  const captured = stamp();
+  return () => { if (generation !== configReadGeneration || stamp() !== captured) throw Object.assign(new Error('thread_relay.permission_changed'), { code: 'thread_relay.permission_changed', statusCode: 409 }); };
+}
+function invalidateConfigReads() { configReadGeneration++; configReadCache = null; }
+// Serialize desktop and CLI vault writers. Windows releases the pipe on process exit.
+async function withCredentialWriteLock(work) {
+  if (process.platform !== 'win32') return work();
+  const root = (await fsp.realpath(paths.data)).toLowerCase();
+  const name = '\\\\.\\pipe\\ruyi-credential-write-' + crypto.createHash('sha256').update(root).digest('hex');
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    const lock = require('node:net').createServer(socket => socket.destroy());
+    try { await new Promise((resolve, reject) => { lock.once('error', reject); lock.listen(name, resolve); }); }
+    catch (error) {
+      if (error.code !== 'EADDRINUSE' || Date.now() >= deadline) throw error;
+      await new Promise(resolve => setTimeout(resolve, 50));
+      continue;
+    }
+    try { return await work(); } finally { await new Promise(resolve => lock.close(resolve)); }
+  }
+}
 async function writeConfigAtomic(data, options = {}) {
-  configReadCache = null;   // 进程内写:读缓存立刻作废(写完后再作废一次,见下)。文件戳本来也会变,这是显式的第二道保险
-  const thisWrite = configWriteChain.catch(() => {}).then(async () => {
+  if (typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.()) {
+    const raw = safeJsonParse(data, null);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Object.assign(new Error('work_data_root.config_invalid'), { code: 'work_data_root.config_invalid' });
+    data = JSON.stringify({ ...raw, workDataEncryptionV1: WorkDataRootHooks.mode(raw.workDataEncryptionV1) }, null, 2);
+  }
+  // Only read-derived migration/recovery writes may be superseded. Ordinary
+  // writes retain their existing ordered persistence and never silently disappear.
+  const conditionalRead = options.expectedReadGeneration !== undefined;
+  if (conditionalRead && options.expectedReadGeneration !== configReadGeneration) return { saved: false };
+  invalidateConfigReads();
+  const generation = configReadGeneration;
+  const superseded = () => conditionalRead && generation !== configReadGeneration;
+  const save = async () => {
+    if (superseded()) return { saved: false };
     // 81-P1: encrypt a serialized persistence copy; never pass runtime plaintext to the disk writer.
     if (typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.protectConfig) {
-      let previous; try { previous = safeJsonParse(await fsp.readFile(paths.config, 'utf8'), null); } catch { /* The existing backup/read recovery path remains authoritative. */ }
+      let previousText = null;
+      try { previousText = await fsp.readFile(paths.config, 'utf8'); }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (options.expectedCredentialSource !== undefined && previousText !== options.expectedCredentialSource) {
+        return { saved: false };
+      }
+      const previous = safeJsonParse(previousText, null);
+      if (options.credentialBefore) {
+        const encrypted = previous && (previous.credentialRefsV1 || previous.credentialEncryptionV1 === true);
+        const live = encrypted && await PrivacyCore.configHooks.hydrateConfig(previous);
+        // A warm reader can repair malformed JSON from its last good snapshot.
+        // Bind that exception to the exact corrupt file and vault observed during this read.
+        const repair = !previous && options.credentialRepairStamp && (await configFileStamp())?.key === options.credentialRepairStamp;
+        if (!repair && (!live || !PrivacyCore.configHooks.sameCredentialSlots(normalizeConfig(live.raw).config, options.credentialBefore))) {
+          throw Object.assign(new Error('credential_vault.config_changed'), { code: 'credential_vault.config_changed', statusCode: 409 });
+        }
+      }
       const alreadyPlaintext = previous && typeof previous === 'object' && !Array.isArray(previous) && !previous.credentialRefsV1 && previous.credentialEncryptionV1 !== true;
       data = await PrivacyCore.configHooks.protectConfig(data, { allowPlaintext: options.credentialEncryptionDisable === true || !!alreadyPlaintext });
     }
+    // Validate historical backups before rotating .prev. A collision in a .bak file
+    // must not destroy the last known good recovery point on a failed upgrade.
+    let migratedBackups = false;
     // 2026-09-06 对抗审查 P2-1：覆盖前把即将被替换的那份原样留成 config.json.prev（只留最近一份）。
     // 这是 readConfig 在文件丢失/写坏时的第一恢复源；首次写入或旧文件不可读时跳过，失败不阻塞。
     // hunt2-P7:只在当前那份【读得出、是 JSON 对象】时才刷新 .prev。修前无条件拷:config.json 被写坏时
@@ -1909,6 +2073,11 @@ async function writeConfigAtomic(data, options = {}) {
       if (current && typeof current === 'object' && !Array.isArray(current)) {
         if (typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.protectBackup) {
           const backup = await PrivacyCore.configHooks.protectBackup(JSON.stringify(current), data);
+          if (PrivacyCore.configHooks.migrateBackups) {
+            await PrivacyCore.configHooks.migrateBackups(data, { replacingPrevious: true });
+            migratedBackups = true;
+          }
+          if (superseded()) return { saved: false };
           await atomicWriteJson(`${paths.config}.prev`, backup, { mode: 0o600 });
         } else await fsp.copyFile(paths.config, `${paths.config}.prev`);
         // 安全走查 S11:.prev 是 readConfig 的第一恢复源,里面是真 apiKey,不能脱敏;只收紧权限。copyFile 带的是【旧】config.json 的权限位
@@ -1919,11 +2088,17 @@ async function writeConfigAtomic(data, options = {}) {
       if (String(error?.code || '').startsWith('credential_vault.')) throw error;
       if (error?.code !== 'ENOENT' && safeJsonParse(data, null)?.credentialRefsV1) throw Object.assign(new Error('credential_vault.backup_unavailable'), { code: 'credential_vault.backup_unavailable' });
     }
-    if (typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.migrateBackups) await PrivacyCore.configHooks.migrateBackups(data);
-    return atomicWriteJson(paths.config, data, { mode: 0o600 });   // 安全走查 S11:密钥落盘文件只给属主读写
-  });
+    if (superseded()) return { saved: false };
+    if (!migratedBackups && typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.migrateBackups) await PrivacyCore.configHooks.migrateBackups(data);
+    if (superseded()) return { saved: false };
+    await atomicWriteJson(paths.config, data, { mode: 0o600 });   // 安全走查 S11:密钥落盘文件只给属主读写
+    return { saved: true };
+  };
+  const nextConfig = safeJsonParse(data, null);
+  const encrypted = options.credentialBefore || nextConfig?.credentialEncryptionV1 === true || nextConfig?.credentialRefsV1;
+  const thisWrite = configWriteChain.catch(() => {}).then(() => encrypted ? withCredentialWriteLock(save) : save());
   configWriteChain = thisWrite;
-  try { await thisWrite; }
+  try { return await thisWrite; }
   finally { configReadCache = null; }   // 写在飞的这段时间里别的读者可能按旧戳填过缓存:落盘之后再清一次
 }
 async function readConfigPrev() {
@@ -1977,12 +2152,13 @@ async function ensureDirsForConfigRead() {
 //     路径全部照旧走完整流程(它们有写盘或降级状态副作用)。
 const CONFIG_CACHE_MIN_AGE_MS = 2500;
 let configReadCache = null;   // { key, claudeProbe, kimiProbe, snapshot }
+const configRepairStamps = new WeakMap();
 async function configFileStamp() {
   try {
     const st = await fsp.stat(paths.config, { bigint: true });
     const vaultStamp = typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.stateStamp ? await PrivacyCore.configHooks.stateStamp() : '';
     // ctimeNs:任何内容写入都会推它、utimes 改不回去 —— 「同尺寸改写后把 mtime 还原」(cp -p、rsync -t、robocopy /COPY:DAT)也认得出(审查轮)
-    return { key: `${paths.config}|${os.homedir()}|${st.size}|${st.mtimeNs}|${st.ctimeNs}|${st.ino}|${vaultStamp}`, mtimeMs: Number(st.mtimeMs) };
+    return { key: `${paths.config}|${os.homedir()}|${st.size}|${st.mtimeNs}|${st.ctimeNs}|${st.ino}|${vaultStamp}`, mtimeMs: Number(st.mtimeMs), vaultStamp };
   } catch { return null; }
 }
 function cloneConfigSnapshot(config) {
@@ -2012,26 +2188,58 @@ function configRecoveryCredentialChoice(raw, lastChoice, hasNonemptyVault) {
   if (typeof lastChoice === 'boolean') return lastChoice;
   return hasNonemptyVault ? true : null;
 }
-async function readConfig() {
+// 150 S17:开机首批 CLI 路径探测(本机实测 0.8–4.7 s)期间,provider 回合的发送前阶段不等它 —— provider 回合用不到 CLI 路径。
+// 做法是一个「CLI 路径暂按开机视图」的作用域(10 runSessionTurn 在探测未落定时开、判出走 CLI 引擎或 provider 回合发出第一次
+// 模型请求时关;关是改共享令牌,作用域里起跑的后台任务也一并跟着关)。作用域内的 readConfig 不等探测:claudePath / kimiPath
+// 先按开机视图(用户手填的路径原样;自动探测的那一格暂为空),其余字段与正常读逐字节相同 —— 回合入口一路上那些只看
+// workDataEncryptionV1 之类字段的读(会话写盘的加密判定、记忆库、日志……)都不必逐个改。缓存照常:读缓存键里带着探测结果,
+// 探测落定后下一次读自然换新。显式参数优先于作用域:readConfig({ cliPaths: 'wait' }) 在作用域内也照旧等(要按 CLI 路径做
+// 决定的那几处,如 02 createSession 的「上一次用的 CLI」);readConfig({ cliPaths: 'provisional' }) 在作用域外也不等。
+// 不传参数且不在作用域内(所有既有调用点)= 修前行为:开机期间等首批探测落定。
+const cliPathsProvisionalScope = new (require('node:async_hooks').AsyncLocalStorage)();
+function runWithProvisionalCliPaths(work) {
+  const token = { provisional: true };
+  return cliPathsProvisionalScope.run(token, work);
+}
+function endProvisionalCliPaths() {
+  const token = cliPathsProvisionalScope.getStore();
+  if (token) token.provisional = false;
+}
+function cliPathsScopeEntered() { return !!cliPathsProvisionalScope.getStore(); }
+function cliPathsProvisionalActive() {
+  const token = cliPathsProvisionalScope.getStore();
+  return !!(token && token.provisional);
+}
+// 150 P15: the withheld-credential positions last logged (dedupes the log across config re-reads).
+let credentialWithheldLogged = '';
+async function readConfig(options) {
+  let generation = configReadGeneration;
+  const current = () => generation === configReadGeneration;
   try {
   // Boot may use provisional discovery defaults before listen; API/turn callers must
   // observe the completed first CLI checks, without blocking /health's event loop.
-  if (bootCliPathProbes && !bootCliPathProbes.beforeListen && bootCliPathProbes.pending.size) {
+  const cliPaths = options && options.cliPaths;
+  const skipCliWait = cliPaths === 'provisional' || (cliPaths !== 'wait' && cliPathsProvisionalActive());
+  if (bootCliPathProbes && !bootCliPathProbes.beforeListen && bootCliPathProbes.pending.size && !skipCliWait) {
     await waitForBootCliPathProbes();
   }
   await ensureDirsForConfigRead();
-  if (typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.recoverPending && await PrivacyCore.configHooks.recoverPending()) { configReadCache = null; lastGoodConfig = null; }
+  if (typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.recoverPending && await PrivacyCore.configHooks.recoverPending()) { invalidateConfigReads(); lastGoodConfig = null; generation = configReadGeneration; }
   const stamp = await configFileStamp();   // 必须在读盘之前取(见 configReadCache 头注)
   const cached = configReadCacheLookup(stamp);
-  if (cached) { configDegraded = false; if (typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.configurePrivacy?.(cached); return cached; }
+  if (cached) { if (current()) { configDegraded = false; if (typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.configurePrivacy?.(cached); } return cached; }
   let text = null; let readError = null;
   try { text = await fsp.readFile(paths.config, 'utf8'); } catch (e) { readError = e; }
   let raw = null; let recoveredFrom = '';
   const degrade = code => {
-    if (typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.();
+    if (current() && typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.();
     try { logEvent({ kind: 'config_read_failed', code, degraded: !lastGoodConfig }); } catch { /* 日志是旁路 */ }
-    if (lastGoodConfig) return { ...lastGoodConfig, privacyPolicyRecoveryRequiredV1: true };
-    configDegraded = true;
+    if (lastGoodConfig) {
+      const snapshot = { ...lastGoodConfig, privacyPolicyRecoveryRequiredV1: true };
+      if (code === 'EJSON' && stamp?.vaultStamp && stamp.vaultStamp !== 'absent') configRepairStamps.set(snapshot, stamp.key);
+      return snapshot;
+    }
+    if (current()) configDegraded = true;
     // 只供本次请求使用，绝不落盘。权限档钉最保守的 'default':读不出用户配置时不该按出厂的智能自动放权。
     return { ...normalizeConfig(null).config, permissionMode: 'default', privacyPolicyRecoveryRequiredV1: true };
   };
@@ -2060,8 +2268,8 @@ async function readConfig() {
         if (typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.protectCorrupt) {
           const enabled = !!prev.credentialRefsV1 || prev.credentialEncryptionV1 === true;
           const backup = await PrivacyCore.configHooks.protectCorrupt(text, 'config.json.corrupt', enabled);
-          await atomicWriteJson(`${paths.config}.corrupt`, backup, { mode: 0o600 });
-        } else await fsp.copyFile(paths.config, `${paths.config}.corrupt`).catch(() => {});
+          if (current()) await atomicWriteJson(`${paths.config}.corrupt`, backup, { mode: 0o600 });
+        } else if (current()) await fsp.copyFile(paths.config, `${paths.config}.corrupt`).catch(() => {});
         await fsp.chmod(`${paths.config}.corrupt`, 0o600).catch(() => {});   // S11:坏文件的留底里同样可能有真 key
       }
       else return degrade('EJSON');
@@ -2087,47 +2295,74 @@ async function readConfig() {
   }
   const credentialChoiceTrusted = typeof raw?.credentialEncryptionV1 === 'boolean' || !!raw?.credentialRefsV1;
   if (recoveredFrom) raw = { ...raw, privacyPolicyRecoveryRequiredV1: true };
-  if (raw?.privacyPolicyRecoveryRequiredV1 === true && typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.();
+  if (current() && raw?.privacyPolicyRecoveryRequiredV1 === true && typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.();
   let credentialsNeedMigration = false;
   let normalized;
   try {
   if (typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.hydrateConfig) {
     const hydrated = await PrivacyCore.configHooks.hydrateConfig(raw);
     raw = hydrated.raw; credentialsNeedMigration = hydrated.needsMigration;
+    // 150 P15: a credential whose provider/server settings were edited by hand is withheld, not a startup
+    // failure. The log names positions only; the privacy status lists them for the settings page.
+    const withheldPointers = Array.isArray(hydrated.withheld) ? hydrated.withheld.map(row => row.pointer).slice(0, 16) : [];
+    if (current() && withheldPointers.length && withheldPointers.join('\n') !== credentialWithheldLogged) {
+      credentialWithheldLogged = withheldPointers.join('\n');
+      try { logEvent({ kind: 'credential_withheld', count: hydrated.withheld.length, pointers: withheldPointers }); } catch { /* 日志是旁路 */ }
+    }
   }
     normalized = normalizeConfig(raw);
-  } catch (error) { if (typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.(); throw error; }
+  } catch (error) {
+    if (recoveredFrom === 'prev' && error?.code === 'credential_vault.reference_collision') error.historicalBackup = true;
+    if (current() && typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.();
+    throw error;
+  }
   const { config, changed, persisted } = normalized;
-  configDegraded = false;
+  if (current()) configDegraded = false;
   if (recoveredFrom) { try { logEvent({ kind: 'config_recovered', from: recoveredFrom }); } catch { /* 日志是旁路 */ } }
   // Only rewrite when a migration actually mutated the file (avoid racy write-on-every-read)；恢复自 .prev 时也落盘。
   // 128a:写的是投影(显式键 ＋ 簿记键 ＋ 不认识的键),不是整份内存视图。
-  if (changed || recoveredFrom || credentialsNeedMigration) await writeConfigAtomic(JSON.stringify(persisted, null, 2), { credentialEncryptionDisable: preserveKnownPlaintext }).catch(error => {
-    if (config.privacyPolicyRecoveryRequiredV1 === true || String(error?.code || '').startsWith('credential_vault.')) throw error;
-  });
-  else if (!readError) configReadCacheStore(stamp, config);   // 干净读才缓存;存的是深拷贝,返回给调用方的 config 仍归调用方
-  if (typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.configurePrivacy?.(config);
-  lastGoodConfig = config; // Do not advertise a successful encrypted state after a failed credential migration.
-  lastGoodCredentialEncryptionV1 = credentialChoiceTrusted ? config.credentialEncryptionV1 : null;
+  if (changed || recoveredFrom || credentialsNeedMigration) {
+    if (!current()) return config;
+    const writing = writeConfigAtomic(JSON.stringify(persisted, null, 2), { credentialEncryptionDisable: preserveKnownPlaintext, expectedReadGeneration: generation,
+      ...(config.credentialEncryptionV1 === true ? { expectedCredentialSource: text } : {}) });
+    generation = configReadGeneration; // This read's own migration reserved a generation synchronously.
+    const written = await writing.catch(error => {
+      if (config.privacyPolicyRecoveryRequiredV1 === true || String(error?.code || '').startsWith('credential_vault.')) throw error;
+    });
+    if (written?.saved === false) return config;
+  } else if (!readError && current()) configReadCacheStore(stamp, config);
+  // An old snapshot may still serve its reader, but cannot replace a newer
+  // committed policy, cache, or recovery facts after an asynchronous read/hydration.
+  if (current()) {
+    if (typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.configurePrivacy?.(config);
+    lastGoodConfig = cloneConfigSnapshot(config);
+    lastGoodCredentialEncryptionV1 = credentialChoiceTrusted ? config.credentialEncryptionV1 : null;
+  }
   return config;
-  } catch (error) { if (typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.(); throw error; }
+  } catch (error) { if (current() && typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.markPrivacyUnavailable?.(); throw error; }
 }
 
-// 配置落盘之后在进程内总线(00-boot 的 RUYI_EVENTS)上派一声 'config.written'。载荷只带订阅者要的开关位,
+// 配置落盘之后在进程内总线(00-boot 的 RUYI_EVENTS)上派一声 'config.written'。载荷只带调度开关与权限档,
 // 【不带整份配置】(里面有服务商密钥;总线纪律③:它只是一条线,不承载正文;13r 只转发它认得的名字,这一声不出进程)。
 // 订阅者:13s 的调度器 —— 启动那一刻 schedulerEnabledV1 关着就没起(红线⑤:关着零开销、零写入),修前用户之后在设置里
 // 打开要重启才生效;现在听到这一声当场补起。零订阅者时 emit 是 no-op。
 function configEmitWritten(config) {
   if (typeof PrivacyCore !== 'undefined' && PrivacyCore.configHooks.deferConfigWritten?.(config)) return;
+  invalidateConfigReads(); // Publication invalidates readers which started during the physical write.
   if (typeof config?.credentialEncryptionV1 === 'boolean') lastGoodCredentialEncryptionV1 = config.credentialEncryptionV1;
   if (typeof PrivacyCore !== 'undefined') PrivacyCore.configHooks.configurePrivacy?.(config);
-  RUYI_EVENTS.emit('config.written', { schedulerEnabledV1: !!(config && config.schedulerEnabledV1 === true) });
+  if (config?.semanticRetrievalV1 === false && lastGoodConfig?.semanticRetrievalV1 !== false && typeof SessionFullTextHooks !== 'undefined') {
+    SessionFullTextHooks.semanticDisabled?.();
+  }
+  lastGoodConfig = cloneConfigSnapshot(config);
+  RUYI_EVENTS.emit('config.written', { schedulerEnabledV1: !!(config && config.schedulerEnabledV1 === true), permissionMode: String(config && config.permissionMode || 'default') });
 }
 
 // 128a:before ＝ 这次写入之前的内存视图(mutateConfig 在 mutator 动手前拍的快照)。next 里归一化后值与它
 // 不同的键记成显式 —— 「被改过」的唯一口径,设置页、API、管家改设置、产品代用户记的状态一视同仁。
 // 没有 before 的调用(只剩单测)退回读盘语义:next 里不等于默认的键都算显式。
 async function writeConfig(next, before = null, options = {}) {
+  const semanticBefore = before || lastGoodConfig;
   await ensureDirs();
   if (configDegraded) {
     // 读失败/JSON 损坏期间拿到的「当前配置」是默认值：在它上面合并再落盘 = 把用户配置冲成默认。拒绝。
@@ -2139,6 +2374,7 @@ async function writeConfig(next, before = null, options = {}) {
     const { config, persisted } = normalizeConfig(next);
     await writeConfigAtomic(JSON.stringify(persisted, null, 2), options);
     configEmitWritten(config);
+    if (typeof SemanticRuntimeHooks !== 'undefined' && typeof SemanticRuntimeHooks.configChanged === 'function') await SemanticRuntimeHooks.configChanged(semanticBefore, config);
     return config;
   }
   const { config } = normalizeConfig(next, { inferExplicit: false });
@@ -2151,8 +2387,10 @@ async function writeConfig(next, before = null, options = {}) {
     if (!configValueEquals(configComparableValue(config, key), configComparableValue(before, key))) explicit.add(key);
   }
   finalizeConfigExplicitKeys(config, explicit);
-  await writeConfigAtomic(JSON.stringify(persistableConfig(config, base), null, 2), options);
+  await writeConfigAtomic(JSON.stringify(persistableConfig(config, base), null, 2),
+    before.credentialEncryptionV1 === true ? { ...options, credentialBefore: before } : options);
   configEmitWritten(config);
+  if (typeof SemanticRuntimeHooks !== 'undefined' && typeof SemanticRuntimeHooks.configChanged === 'function') await SemanticRuntimeHooks.configChanged(semanticBefore, config);
   return config;
 }
 
@@ -2182,7 +2420,9 @@ function mutateConfig(mutator, options = {}) {
     const decision = await mutator(current);
     const d = (decision && typeof decision === 'object') ? decision : {};
     if (Object.prototype.hasOwnProperty.call(d, 'abort')) return { ok: false, config: current, value: d.abort };
-    const next = await writeConfig(Object.prototype.hasOwnProperty.call(d, 'next') ? d.next : current, before, options);
+    const repairStamp = configRepairStamps.get(current);
+    const next = await writeConfig(Object.prototype.hasOwnProperty.call(d, 'next') ? d.next : current, before,
+      repairStamp ? { ...options, credentialRepairStamp: repairStamp } : options);
     return { ok: true, config: next, value: d.value };
   });
   configMutateChain = run.then(() => {}, () => {});
@@ -2459,7 +2699,7 @@ async function syncMcpServersToKimiNow(config, kimiDir) {
     if (!ownership.previous || typeof ownership.previous !== 'object') ownership.previous = {};
     let generatedServers = {};
     if (config.includeWorkbenchMcp !== false) {
-      const generatedPath = await generateMcpConfig(config.mcpCommandMode);
+      const generatedPath = await generateMcpConfig();
       const generated = safeJsonParse(await fsp.readFile(generatedPath, 'utf8'), {}) || {};
       generatedServers = generated.mcpServers || {};
     }
@@ -2866,6 +3106,11 @@ function beginBootCliPathProbes() {
 }
 function finishBootCliPathProbes() {
   if (bootCliPathProbes) bootCliPathProbes.beforeListen = false;
+}
+// 150 S17:开机首批 CLI 路径探测(含探测途中追加的启动器核验)是否还在飞。只在 listen 之后才有意义 ——
+// listen 之前的读本来就不等(开机视图)。readConfig({ cliPaths: 'provisional' }) 的调用方据此决定拿到的是不是开机视图。
+function bootCliPathProbesPending() {
+  return !!(bootCliPathProbes && !bootCliPathProbes.beforeListen && bootCliPathProbes.pending.size);
 }
 async function waitForBootCliPathProbes() {
   // Launcher verification discovered during a boot read can add another job while
@@ -3654,7 +3899,7 @@ const RUNTIME = { port: DEFAULT_PORT, host: '127.0.0.1', token: '', isMcpChild: 
 //   · 工作台自己 spawn 桥接服务器(04 bridgedServerSpawnEnv:直接从继承环境里删);
 //   · 交给 agent CLI 去 spawn(下面 bridgedCliServerEnv:写进 --mcp-config / Kimi mcp.json 的条目 env 块)。
 const BRIDGED_ENV_KEEP = new Set(['WCW_DATA_DIR']);
-const BRIDGED_ENV_DROP = new Set(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']);
+const BRIDGED_ENV_DROP = new Set(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']);
 function bridgedEnvKeyStripped(key) {
   const up = String(key).toUpperCase();
   if (BRIDGED_ENV_KEEP.has(up)) return false;
@@ -3666,7 +3911,7 @@ function bridgedEnvKeyStripped(key) {
 // 修前 ACC 的 get_environment_variable 一问就拿到。配置文件只能【加/盖】变量、不能删,所以把这些键在条目 env 块里
 // 盖成空串:固定一组已知凭据键,再加本进程环境里此刻存在的其它 WCW_*(被别的如意回合拉起时继承来的)。
 // 条目自己声明的 env 叠在最后,照常生效(与 04 同口径)。
-const BRIDGED_CLI_ENV_BLANK_KEYS = Object.freeze(['WCW_TOKEN', 'WCW_PORT', 'WCW_HOST', 'WCW_SESSION_ID', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']);
+const BRIDGED_CLI_ENV_BLANK_KEYS = Object.freeze(['WCW_TOKEN', 'WCW_PORT', 'WCW_HOST', 'WCW_SESSION_ID', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']);
 function bridgedCliServerEnv(ownEnv, baseEnv = process.env) {
   const blanks = {};
   for (const k of BRIDGED_CLI_ENV_BLANK_KEYS) blanks[k] = '';
@@ -3712,9 +3957,15 @@ function addExternalMcpServersToMap(mcpServers, config, opts) {
 
 // 生成的 MCP 配置文件路径(唯一一处拼它)。128f-③:探测在飞时 /api/status 只回这条路径、不重新生成。
 function mcpConfigFilePath() { return path.join(paths.generated, 'workbench.mcp.json'); }
-async function generateMcpConfig(mode) {
+let mcpConfigGeneration = Promise.resolve();
+function generateMcpConfig(mode) {
+  const task = mcpConfigGeneration.then(() => writeGeneratedMcpConfig(mode));
+  mcpConfigGeneration = task.catch(() => { logEvent({ kind: 'mcp_config_generation_failed' }); });
+  return task;
+}
+async function writeGeneratedMcpConfig(mode) {
   await ensureDirs();
-  const cfg = await readConfig().catch(() => null);
+  const cfg = await readConfig();
   // 39 号文:本函数下面 addExternalMcpServersToMap → resolveExternalMcpServers → detectDesktopMcp 是
   // 【同步】的,冷缓存时会把整个进程钉住一轮探针。它自己是 async,所以先等那趟异步预热——
   // 实测就是这一处:只在 /api/status 的 desktopMcp 那一段等预热不够,mcpConfigPath 排在它【前面】,
@@ -3733,7 +3984,10 @@ async function generateMcpConfig(mode) {
         args: self.args,
         env: {
           // MCP 子进程的数据根 = 父进程已解析的 dataRoot(3.0 起只写 RUYI_HOME;旧变量名 WIN_CLAUDE_WORKBENCH_HOME 只读兼容)。
-          RUYI_HOME: paths.data,
+          RUYI_HOME: dataRoot(),
+          // Intent marker only, not authentication. Kimi inherits actual run
+          // credentials; the host verifies the live CLI owner on every RPC.
+          RUYI_MCP_INTERNAL_ONLY: '1',
         },
       },
     },
@@ -3750,6 +4004,7 @@ async function generateMcpConfig(mode) {
 const SESSION_MCP_CONFIG_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 let sessionMcpConfigSweepDone = false;
 async function sweepStaleSessionMcpConfigs(nowMs = Date.now()) {
+  if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('mcp-cleanup')) return WorkDataMaintenanceHooks.run('mcp-cleanup', () => sweepStaleSessionMcpConfigs(...arguments));
   let removed = 0;
   let names = [];
   try { names = await fsp.readdir(paths.generated); } catch { return removed; }
@@ -3771,6 +4026,7 @@ async function sweepStaleSessionMcpConfigs(nowMs = Date.now()) {
 // screenshot-*.png 不在此列:聊天里的工具图片卡片经 /api/file/preview 按路径回读它们,清掉会让历史对话里的截图变成裂图。
 const SCRIPT_FILE_MAX_AGE_MS = 24 * 3600 * 1000;
 async function sweepStaleScriptFiles(nowMs = Date.now()) {
+  if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('script-cleanup')) return WorkDataMaintenanceHooks.run('script-cleanup', () => sweepStaleScriptFiles(...arguments));
   const dir = path.join(paths.generated, 'scripts');
   let names = [];
   try { names = await fsp.readdir(dir); } catch { return 0; }
@@ -3804,7 +4060,7 @@ async function generateSessionMcpConfig(sessionId, mode, toolPacks, opts) {
         command: self.command,
         args: self.args,
         env: {
-          RUYI_HOME: paths.data,
+          RUYI_HOME: dataRoot(),
           WCW_SESSION_ID: sessionId,
           WCW_PORT: String(RUNTIME.port),
           WCW_HOST: RUNTIME.host,
@@ -3815,6 +4071,10 @@ async function generateSessionMcpConfig(sessionId, mode, toolPacks, opts) {
       },
     },
   };
+  // A generated config without a live grant remains setup-only; shared API tokens grant no default RPC authority.
+  const own = mcp.mcpServers[RUYI_MCP_SERVER_ID];
+  if (opts?.internalMcpGrant) own.env = InternalMcpHooks.launchEnv(opts.internalMcpGrant);
+  else own.env = { RUYI_HOME: dataRoot(), WCW_TOKEN: '', WCW_SESSION_ID: '', WCW_PORT: '', WCW_HOST: '', RUYI_INTERNAL_MCP_CAP: '', RUYI_INTERNAL_MCP_PORT: '' };
   // In adaptive mode external schemas stay behind the typed invoke proxies, so a simple Claude turn
   // does not ingest an entire desktop/Office catalog. Full mode retains the historical direct servers.
   if (!cfg || cfg.toolLoadingMode === 'full') addExternalMcpServersToMap(mcp.mcpServers, cfg, { desktopOverride: opts && opts.desktopOverride });
@@ -3827,7 +4087,7 @@ async function generateSessionMcpConfig(sessionId, mode, toolPacks, opts) {
 // (role.mcpServers) the config is narrowed to just those server ids, mirroring the OpenAI subagent path's
 // own rule (runSubAgentCore): an explicit mcpServers list restricts which bridged servers a node can reach;
 // leaving it unset/empty means "everything the workbench has configured" for exec-tier nodes.
-async function generateAgentNodeMcpConfig(subagentId, mode, allowedServerIds) {
+async function generateAgentNodeMcpConfig(subagentId, mode, allowedServerIds, threadServers) {
   const configPath = await generateSessionMcpConfig(subagentId, mode, Object.keys(TOOL_PACK_DESCRIPTIONS));
   try {
     const raw = JSON.parse(await fsp.readFile(configPath, 'utf8'));
@@ -3840,8 +4100,14 @@ async function generateAgentNodeMcpConfig(subagentId, mode, allowedServerIds) {
       const allowed = new Set(allowedServerIds.map(canonicalRuyiMcpServerId)); // 3.0:未经清洗的角色(.md 前言)里的旧 id 也认
       raw.mcpServers = Object.fromEntries(Object.entries(raw.mcpServers || {}).filter(([id]) => allowed.has(id)));
     }
+    if (Array.isArray(threadServers)) {
+      raw.mcpServers = Object.fromEntries(Object.entries(raw.mcpServers || {})
+        .filter(([id]) => id === RUYI_MCP_SERVER_ID || threadServers.includes(id)));
+    }
     await atomicWriteJson(configPath, raw);
-  } catch { /* best-effort — fall through with the unfiltered config rather than fail the node */ }
+  } catch (error) {
+    if (Array.isArray(threadServers)) throw error; // 不得回退到未按线程裁剪的配置。
+  }
   return configPath;
 }
 
@@ -3885,6 +4151,7 @@ async function readBody(req) {
 }
 
 async function readJsonBody(req) {
+  if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.cachedBody) { const body = WorkDataSetupHooks.cachedBody(req); if (body) return body; }
   const raw = await readBody(req);
   if (!raw.trim()) return {};
   let value;
@@ -4034,6 +4301,29 @@ function authorizeRoute(req, method, pathname) {
     if (r.auth === 'external-callback') {
       return m === 'POST' && !r.prefix && (pathname === '/api/external-bots/callback/qq' || pathname === '/api/external-bots/callback/feishu')
         ? null : 'route not authorized';
+    }
+    // Consumer transport precheck grants no management authority. The exact
+    // owner authenticates the token hash before reading its bounded body.
+    if (r.auth === 'internal-mcp') {
+      return m === 'POST' && !r.prefix && pathname === '/api/mcp/internal/request' && !remote && !browser
+        && !req.headers.origin && !req.headers['sec-fetch-site'] && !req.headers['sec-fetch-mode']
+        && typeof req.headers['x-ruyi-internal-mcp-cap'] === 'string' && /^[a-f0-9]{64}$/.test(req.headers['x-ruyi-internal-mcp-cap'])
+        && (!req.headers['content-length'] || /^\d{1,9}$/.test(req.headers['content-length']) && Number(req.headers['content-length']) <= MAX_BODY_BYTES)
+        ? null : 'internal relay request not authorized';
+    }
+    if (r.auth === 'memory-cli') {
+      return m === 'POST' && !r.prefix && pathname === '/api/memory-cli' && !remote && !browser
+        && typeof req.headers['x-ruyi-memory-cap'] === 'string'
+        && /^[a-f0-9]{64}$/.test(req.headers['x-ruyi-memory-cap'])
+        && (!req.headers['content-length'] || /^\d{1,7}$/.test(req.headers['content-length']) && Number(req.headers['content-length']) <= 16384)
+        ? null : 'memory relay request not authorized';
+    }
+    if (r.auth === 'mcp-consumer') {
+      return m === 'POST' && !r.prefix && pathname === '/api/mcp/consumer' && !remote && !browser
+        && typeof req.headers['x-ruyi-mcp-consumer'] === 'string'
+        && /^[a-f0-9]{64}$/.test(req.headers['x-ruyi-mcp-consumer'])
+        && (!req.headers['content-length'] || /^\d{1,7}$/.test(req.headers['content-length']) && Number(req.headers['content-length']) <= 1048576)
+        ? null : 'consumer request not authorized';
     }
     if (remote && r.auth !== 'body-token') {
       if (pathname === '/api/bootstrap') return 'remote client not allowed';

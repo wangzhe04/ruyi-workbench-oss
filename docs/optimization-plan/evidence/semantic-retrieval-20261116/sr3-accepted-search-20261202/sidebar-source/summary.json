@@ -1,0 +1,98 @@
+{
+  "scope": "Sidebar navigation after an authorized session search hit",
+  "productCommit": "b4d3e8319e5ea89b39173e536e1398783862a140",
+  "localeDocsCommit": "18013ed9188d7a03543ca2a021dba2e6716f8de9",
+  "worktreeProductMatches": true,
+  "realBrowser": {
+    "sourceCheckout": true,
+    "navigation": "Native Enter on the rail title button after a search response from the local authenticated source server; 9,845 later records appended on disk after the reference was returned, bringing the opened session to 10,000 messages.",
+    "initialMountedMessages": 123,
+    "afterOneLaterPage": 243,
+    "afterReturnToLatest": 120,
+    "atBottomAfterReturn": true,
+    "semanticModel": "disabled for these UI-path checks"
+  },
+  "fallback": "Navigation requires a fresh matching visible source field. A missing, projected-only, or ambiguous citation keeps ordinary session opening.",
+  "runs": [
+    {
+      "sourceCommit": "b4d3e8319e5ea89b39173e536e1398783862a140",
+      "argv": [
+        "node",
+        "--test",
+        "--test-concurrency=1",
+        "--test-reporter=tap",
+        "dev-harness/unit/session-search-state.test.js",
+        "dev-harness/unit/session-search-refresh.test.js",
+        "dev-harness/unit/session-execution-read-epoch.test.js"
+      ],
+      "env": {
+        "RUYI_DISABLE_SEMANTIC": "1",
+        "NO_COLOR": "1"
+      },
+      "nodeVersion": "v24.14.0",
+      "startedUtc": "2026-12-02T10:08:48.726749+00:00",
+      "endedUtc": "2026-12-02T10:08:49.162898+00:00",
+      "log": "unit.log",
+      "sha256": "4c4b9f8126ae2b1f5eb64b78a94873f96c5dacd0b1bda3ad7a90db21e34d8498",
+      "exitCode": 0,
+      "passed": 27
+    },
+    {
+      "sourceCommit": "b4d3e8319e5ea89b39173e536e1398783862a140",
+      "argv": [
+        "node",
+        "dev-harness/rail-session-search.browser.e2e.js"
+      ],
+      "env": {
+        "RUYI_DISABLE_SEMANTIC": "1",
+        "NO_COLOR": "1"
+      },
+      "nodeVersion": "v24.14.0",
+      "startedUtc": "2026-12-02T10:08:48.698137+00:00",
+      "endedUtc": "2026-12-02T10:09:40.795363+00:00",
+      "log": "browser.log",
+      "sha256": "95081b1a9ee52e16c6e81ba1ffd97c0c9053b0d5092d6775ba6ad5ba81cac409",
+      "exitCode": 0,
+      "checksPassed": 29,
+      "terminal": "RAIL SESSION SEARCH BROWSER E2E: ALL PASS"
+    },
+    {
+      "sourceCommit": "18013ed9188d7a03543ca2a021dba2e6716f8de9",
+      "argv": [
+        "node",
+        "dev-harness/i18n.static.e2e.js"
+      ],
+      "env": {
+        "RUYI_DISABLE_SEMANTIC": "1",
+        "NO_COLOR": "1"
+      },
+      "nodeVersion": "v24.14.0",
+      "startedUtc": "2026-12-02T10:09:56.604378+00:00",
+      "endedUtc": "2026-12-02T10:09:58.766456+00:00",
+      "log": "i18n.log",
+      "sha256": "09443d467ad12df656047e11d7ecc9b307b6b0639dca2276c1e6d0eeb3cbc6ee",
+      "exitCode": 0,
+      "checksPassed": 8,
+      "terminal": "I18N STATIC E2E: ALL PASS"
+    },
+    {
+      "sourceCommit": "18013ed9188d7a03543ca2a021dba2e6716f8de9",
+      "argv": [
+        "node",
+        "dev-harness/perf.e2e.js"
+      ],
+      "env": {
+        "RUYI_DISABLE_SEMANTIC": "1",
+        "NO_COLOR": "1"
+      },
+      "nodeVersion": "v24.14.0",
+      "startedUtc": "2026-12-02T10:09:56.621378+00:00",
+      "endedUtc": "2026-12-02T10:10:04.112682+00:00",
+      "log": "perf.log",
+      "sha256": "d14f944cfb579f0fcdab03074bb4e5950230bd8f8281083607c30f16763b3416",
+      "exitCode": 0,
+      "checksPassed": 13,
+      "terminal": "PERF E2E: ALL PASS"
+    }
+  ]
+}

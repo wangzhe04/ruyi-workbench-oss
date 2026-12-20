@@ -65,9 +65,12 @@ async function launchStack(tag, flags, fakeEnv, wbEnv) {
     windowsHide: true,
     env: { ...process.env, FAKE_CAPTURE_DIR: CAP, ...(fakeEnv || {}) },
   });
-  const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: EHOME, RUYI_HOME: EHOME, ...(wbEnv || {}) }, windowsHide: true });
+  const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: EHOME, RUYI_HOME: EHOME, WCW_TEST_NO_NET_ANCHORS: '1', WCW_TEST_LOCAL_PROVIDER_ANCHOR: '0', ...(wbEnv || {}) }, windowsHide: true });
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!' + tag + '] ' + l.trim())));
   let h = null; for (let i = 0; i < 300 && !h; i++) { await sleep(250); h = await get(WB_PORT, '/health'); } // 117q:预算 80×250ms=20s 低于 30 号文 P1-31 建议的 300×同款间隔量级,为同批口径统一一并抬高(30 号文 P1-31)
+  // 首个回合只取已经探测完的那几格能力(联网 / git / rg),没探完就写「未知」「无」。两套服务的首个回合要逐字节比,
+  // 所以联网探测关掉(恒为未知),并等本机三项探完再开始 —— 否则慢机器上两边各取各的,E4 / E30 偶发红。
+  if (h) await getJson(WB_PORT, '/api/capabilities', { 'x-wcw-token': await tokenFor(WB_PORT) });
   const readCap = n => { try { return JSON.parse(fs.readFileSync(path.join(CAP, 'req-' + String(n).padStart(3, '0') + '.json'), 'utf8')); } catch { return null; } };
   const capCount = () => { try { return fs.readdirSync(CAP).filter(f => f.startsWith('req-')).length; } catch { return 0; } };
   // logEvent 是异步追加流 —— 轮询读当日 ndjson,容忍flush延迟。
@@ -157,6 +160,10 @@ function normalizeCapText(raw) {
       const note = ev.filter(e => e.type === 'assistant_delta').map(e => e.text || '').join('');
       ok(note.includes('预算保护') && note.includes('60'), 'E8 触顶对模型/用户可见(预算说明 note,不静默吞掉)');
       ok(!!(ev.find(e => e.type === 'result') || {}).ok, 'E9 回合正常结束(历史完整,可发消息续跑)');
+      // 定时任务记账(13s schedulerTurnOutcome):停在最终回答之前,与工具调用上限同一类 —— 带 incompleteReason,不记成功;
+      // 一次工具都没跑,不带 effectsApplied(记 failed 而不是「可能已经执行」)。修前不带原因,定时任务照样记 succeeded。
+      const resC = ev.find(e => e.type === 'result') || {};
+      ok(resC.incompleteReason === 'budget_guard' && resC.effectsApplied === undefined, 'E9b 触顶的回合带 incompleteReason:budget_guard、无 effectsApplied(实得 ' + JSON.stringify({ incompleteReason: resC.incompleteReason, effectsApplied: resC.effectsApplied }) + ')');
       const logs = await C.waitLog(l => l.kind === 'budget_guard_trip', 3000);
       ok(logs.length === 1 && logs[0].budget === 60, 'E10 触顶落脱敏审计账(恰好一条)');
     } catch (e) { console.log('ERROR ' + (e && e.stack || e)); failures++; }
@@ -251,6 +258,30 @@ function normalizeCapText(raw) {
       ok(T3.capCount() === 2 && !!(ev.find(e => e.type === 'result') || {}).ok, 'E29 主动档零触发:快命令正常完成');
       ok(t0Caps && JSON.stringify(caps) === JSON.stringify(t0Caps), 'E30 零触发路径请求体与全关基线逐字节一致(elapsedMs 墙钟已归一化)');
       const logs = await T3.waitLog(l => l.kind === 'tool_time_budget' || l.kind === 'tool_byte_budget_shadow', 1500);
+      if (logs.length !== 0) {
+        // E31-only diagnostic: emit timing and a strict event-field whitelist, never raw tool output.
+        const cap2 = T3.readCap(2);
+        const toolElapsedMs = [];
+        for (const message of Array.isArray(cap2 && cap2.messages) ? cap2.messages : []) {
+          if (!message || message.role !== 'tool') continue;
+          let result = message.content;
+          if (typeof result === 'string') { try { result = JSON.parse(result); } catch { result = null; } }
+          if (result && typeof result === 'object' && Number.isFinite(result.elapsedMs)) toolElapsedMs.push(result.elapsedMs);
+        }
+        const allowedKinds = new Set(['tool_time_budget', 'tool_byte_budget_shadow']);
+        const allowedModes = new Set(['enforce', 'shadow']);
+        const allowedStates = new Set(['soft_warning', 'hard_kill', 'would_soft_warning', 'would_hard_kill']);
+        const safeEvents = logs.filter(l => l && allowedKinds.has(l.kind)).map(l => ({
+          kind: l.kind,
+          ...(allowedModes.has(l.mode) ? { mode: l.mode } : {}),
+          ...(allowedStates.has(l.state) ? { state: l.state } : {}),
+          ...(['warnMs', 'deadlineMs', 'elapsedMs'].reduce((out, key) => {
+            if (Number.isFinite(l[key])) out[key] = l[key];
+            return out;
+          }, {})),
+        }));
+        console.error('[E31 diagnostic] ' + JSON.stringify({ toolResultElapsedMs: [...new Set(toolElapsedMs)], budgetEvents: safeEvents }));
+      }
       ok(logs.length === 0, 'E31 零触发路径零预算日志(无误报)');
     } catch (e) { console.log('ERROR ' + (e && e.stack || e)); failures++; }
     finally { await T3.cleanup(); }

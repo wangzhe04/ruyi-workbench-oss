@@ -1,0 +1,813 @@
+{
+  "schema": 1,
+  "platform": "Windows x64",
+  "version": "3.1.0-rc.1",
+  "candidateCommit": "1000a9583f8bc69a9201d5518e514fdb271365bd",
+  "gitProductTree": "e670b9b406bdc6ddd1837ce068c7313ae6eecb2d",
+  "sourceArchiveSha256": "704c71f4c614375626906cb29645c93add304d3cc02684ef41d5146d306d06ee",
+  "scope": "Existing Windows host; isolated data and application profiles",
+  "archiveNotes": "The first Full ZIP omitted one staged path despite bsdtar exit 0 and was rejected. Its replacement was built from the same validated stage using Python zipfile and passed complete independent readback.",
+  "packages": [
+    {
+      "variant": "slim",
+      "version": "3.1.0-rc.1",
+      "zip": "Ruyi-slim.zip",
+      "size": 254891599,
+      "sha256": "eab8e86a49d513ca0f13eb7e5cbc2396751b088bf9560578ed0335f2ec4870cc",
+      "files": 985,
+      "entries": 1113,
+      "serverSha256": "0aae973f59c5ff6dfad8181113d085fbe680686d792c1281e2fb9637ddca3b74",
+      "scopedExeQualification": "PASS_SCOPED_PACKAGE_QUALIFICATION",
+      "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+      "modelPhases": [
+        "cold",
+        "restart",
+        "missing",
+        "restored"
+      ],
+      "migrationChecks": 50,
+      "migrationBaseline": "v3.0.1",
+      "twoCoreAffinity": null,
+      "receipts": {
+        "archive": "b67c713f818da42f746a4b94debcb8fe37c4a370cc4171252aed16ea0e8e62da",
+        "package": "2793bd0c039a7a8155fc09f13178036dfd4ffed65dbb5eb3affc5153044603e1",
+        "model": "a11d5104a41e842cc896c0243b114d6cbd897820c9dc9431601ed9eb9bb3668c",
+        "migration": "8059288136c7858992ea8dd4b512063f49a91fa6195098af625b92079c5095a5",
+        "provenance": "97a831fc40e6d6e434df068e095089693e435d556f228943a2d6b6e39084aea5"
+      },
+      "verifiedAppAndStartGuideFiles": 280,
+      "entryPoints": {
+        "app/server.js": "0aae973f59c5ff6dfad8181113d085fbe680686d792c1281e2fb9637ddca3b74",
+        "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+        "Ruyi.exe": "f21afef53d70dfaee1158508a5c13d44729f1b941ba85d2fe7943b5dd7dcd927",
+        "RuyiDesktop.exe": "14417a339a7bab45b05bde21943b8bc46440b58f0de30283bb5ae83abdb873ac"
+      },
+      "verifiedApplicationChecks": [
+        "real application EXE, Desktop, loader and bundled Node exist; stage server matches the explicit pin",
+        "every ZIP entry reaches CRC-checked EOF and all stage files match byte-for-byte without unsafe/duplicate paths",
+        "plain: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+        "plain: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+        "encrypted: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+        "encrypted: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+        "encrypted: stage Node production cold reader matches real EXE history; physical session files are bound sealed records without base fallback",
+        "stage and ZIP remain byte-identical after both normal EXE scenarios"
+      ],
+      "observedModelPhases": [
+        {
+          "phase": "cold",
+          "runtimeState": "ready",
+          "readyAfterMs": 8520
+        },
+        {
+          "phase": "restart",
+          "runtimeState": "ready",
+          "readyAfterMs": 8784
+        },
+        {
+          "phase": "missing",
+          "runtimeState": "cooldown",
+          "readyAfterMs": 5028
+        },
+        {
+          "phase": "restored",
+          "runtimeState": "ready",
+          "readyAfterMs": 13848
+        }
+      ],
+      "migrationUpgradedExeSha256": "aca8c9ece1f3f0ec722f6febc4dfb63678bdc8dafe9deee909f266d279d23073",
+      "modelAndNodeProvenance": {
+        "archive": "Ruyi-slim.zip",
+        "sha256": "eab8e86a49d513ca0f13eb7e5cbc2396751b088bf9560578ed0335f2ec4870cc",
+        "bytes": 254891599,
+        "files": 985,
+        "sharedFiles": 610,
+        "unchangedSharedFiles": 608,
+        "portableLockSha256": "c7ab57218a00fec9696f7bdfddfac127ae8c0ee384db01a67945e671458465f5",
+        "runtimeNoticeSha256": "c01c87d48eb63f315448f4670af66f853326b0a839c3e96d1e1ae82fbc530d46"
+      },
+      "journeys": {
+        "API": {
+          "initialReceiptSha256": "7dc48a3c3556d08d7c6870b7d400e07801215e72c9d2090d3e6d6a53b2a9ff0f",
+          "initialPass": 4,
+          "cases": [
+            {
+              "name": "agent-coordination",
+              "ok": true,
+              "checks": 36,
+              "elapsedMs": 16399,
+              "logSha256": "c05c2caec26550e0d133bacffc03b51309a6ae4ff649894307b27da36bc25d7d"
+            },
+            {
+              "name": "offline-upgrade-drill",
+              "ok": true,
+              "checks": 25,
+              "elapsedMs": 5301,
+              "logSha256": "a0c70a12d6e83e7bccf2c29f1b7262dd4b033e0324e7aea528cf44a3289c275b"
+            },
+            {
+              "name": "thread-batch",
+              "ok": true,
+              "checks": 4,
+              "elapsedMs": 17443,
+              "logSha256": "df66cb34317f7d5c5e556d0628d4e301bdb5ffa2e99ec70d2e990a7a9ad2975b"
+            },
+            {
+              "name": "memory-batch-proposal",
+              "ok": true,
+              "checks": 58,
+              "elapsedMs": 14435,
+              "logSha256": "f1ffd5f0645e2c0b9cbe62bcf3265f89125eb50f646adfa690ee89e0465e6bc3"
+            }
+          ],
+          "finalPass": 4
+        },
+        "Edge": {
+          "initialReceiptSha256": "652fa5a09aa01416473709c1b92a75db350f0899b5fa997fdfbc96df04bfd8af",
+          "initialPass": 6,
+          "cases": [
+            {
+              "name": "thread-batch.browser",
+              "ok": true,
+              "checks": 0,
+              "elapsedMs": 14788,
+              "logSha256": "c9c53f387c798a8f7862e74ac0db000b793f1b58e244cff501322485e02c93a2"
+            },
+            {
+              "name": "provider-model-switch.browser",
+              "ok": true,
+              "checks": 13,
+              "elapsedMs": 21517,
+              "logSha256": "c1438d6cf24e2cad772372bf8adc94fe34afee70a99ffd702f9a316579c88601"
+            },
+            {
+              "name": "thread-workspace-group.browser",
+              "ok": true,
+              "checks": 13,
+              "elapsedMs": 25308,
+              "logSha256": "d3475ecff2ab1aff90e665ee38f46f760236663ea743907df123cb85d860178d"
+            },
+            {
+              "name": "memory-batch-card.browser",
+              "ok": true,
+              "checks": 21,
+              "elapsedMs": 23031,
+              "logSha256": "6b0dd768c1d8d2ea3fc63580d26601ff43c248f14f153cf0abfdac8b28fce3f6"
+            },
+            {
+              "name": "turn-undo.browser",
+              "ok": true,
+              "checks": 45,
+              "elapsedMs": 25420,
+              "logSha256": "578cd48d329808717e4f0fd8ad0a16ec51d54bb3e33e98f1f5a6e9b8534409b7"
+            },
+            {
+              "name": "checkpoint-reviewed-restore.browser",
+              "ok": true,
+              "checks": 9,
+              "elapsedMs": 14345,
+              "logSha256": "009b4171dee2ab05b22fb37872ce4bd563945b034eee7b33df3c0e5cba8c4414"
+            }
+          ],
+          "finalPass": 6
+        },
+        "Chrome": {
+          "initialReceiptSha256": "120804ffa847d137c5f058fe8529ae1b983bf21de27b9c85ddfe199d6f68bc63",
+          "initialPass": 6,
+          "cases": [
+            {
+              "name": "thread-batch.browser",
+              "ok": true,
+              "checks": 0,
+              "elapsedMs": 15042,
+              "logSha256": "c9c53f387c798a8f7862e74ac0db000b793f1b58e244cff501322485e02c93a2"
+            },
+            {
+              "name": "provider-model-switch.browser",
+              "ok": true,
+              "checks": 13,
+              "elapsedMs": 16080,
+              "logSha256": "c1438d6cf24e2cad772372bf8adc94fe34afee70a99ffd702f9a316579c88601"
+            },
+            {
+              "name": "thread-workspace-group.browser",
+              "ok": true,
+              "checks": 13,
+              "elapsedMs": 24080,
+              "logSha256": "d3475ecff2ab1aff90e665ee38f46f760236663ea743907df123cb85d860178d"
+            },
+            {
+              "name": "memory-batch-card.browser",
+              "ok": true,
+              "checks": 21,
+              "elapsedMs": 48679,
+              "logSha256": "6b0dd768c1d8d2ea3fc63580d26601ff43c248f14f153cf0abfdac8b28fce3f6"
+            },
+            {
+              "name": "turn-undo.browser",
+              "ok": true,
+              "checks": 45,
+              "elapsedMs": 32181,
+              "logSha256": "4c6546774c83533b8238cd2bc493f9573d58091f8decec07ad4b6b0fb1a7a2e6"
+            },
+            {
+              "name": "checkpoint-reviewed-restore.browser",
+              "ok": true,
+              "checks": 9,
+              "elapsedMs": 22376,
+              "logSha256": "009b4171dee2ab05b22fb37872ce4bd563945b034eee7b33df3c0e5cba8c4414"
+            }
+          ],
+          "finalPass": 6
+        }
+      }
+    },
+    {
+      "variant": "full",
+      "version": "3.1.0-rc.1",
+      "zip": "Ruyi-full.zip",
+      "size": 1176854489,
+      "sha256": "9516506e5d58daff349ac251b6fba043379328efb9b9b27988d74c927cd5d5c8",
+      "files": 18670,
+      "entries": 21305,
+      "serverSha256": "0aae973f59c5ff6dfad8181113d085fbe680686d792c1281e2fb9637ddca3b74",
+      "scopedExeQualification": "PASS_SCOPED_PACKAGE_QUALIFICATION",
+      "modelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+      "modelPhases": [
+        "cold",
+        "restart",
+        "missing",
+        "restored"
+      ],
+      "migrationChecks": 55,
+      "migrationBaseline": "v3.0.1",
+      "twoCoreAffinity": "3",
+      "receipts": {
+        "archive": "8181f2b5766478a948fe490f1ee586d95bea859fae05cfa15b103db0051a6baa",
+        "package": "ae9608b211f2762b1c410b070be05aefde693e2cd6c57133cd1af7882a2c0bf6",
+        "model": "5cf68d92c955f0b7cae28f9042e2ce023200e182a02718147f7dffb372c3f41a",
+        "migration": "426c0b55b6884d76eed27e4a6d662369c48ce06c75546e62b11924dd9761ea10",
+        "provenance": "32ce3b3de44d22127792791abead5a7a1bca3f4407c347e3becff8334b12fcc3"
+      },
+      "verifiedAppAndStartGuideFiles": 280,
+      "entryPoints": {
+        "Ruyi.exe": "9a334e71b0e24b26600bd2879b8392bd21900519e059ae37a82b36d14ec5d3ab",
+        "RuyiDesktop.exe": "6acf81bfaf09efcea19cc984a815df06562218f69af0b6b1a9589ae02eb3706a",
+        "app/server.js": "0aae973f59c5ff6dfad8181113d085fbe680686d792c1281e2fb9637ddca3b74",
+        "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+      },
+      "verifiedApplicationChecks": [
+        "real application EXE, Desktop, loader and bundled Node exist; stage server matches the explicit pin",
+        "every ZIP entry reaches CRC-checked EOF and all stage files match byte-for-byte without unsafe/duplicate paths",
+        "plain: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+        "plain: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+        "encrypted: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+        "encrypted: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+        "Full compiled EXE prepares an authenticated PNG and sends those exact bytes once without original BMP/name/reference; original remains intact",
+        "encrypted: stage Node production cold reader matches real EXE history; physical session files are bound sealed records without base fallback",
+        "stage and ZIP remain byte-identical after both normal EXE scenarios"
+      ],
+      "observedModelPhases": [
+        {
+          "phase": "cold",
+          "runtimeState": "ready",
+          "readyAfterMs": 8385
+        },
+        {
+          "phase": "restart",
+          "runtimeState": "ready",
+          "readyAfterMs": 5870
+        },
+        {
+          "phase": "missing",
+          "runtimeState": "cooldown",
+          "readyAfterMs": 22796
+        },
+        {
+          "phase": "restored",
+          "runtimeState": "ready",
+          "readyAfterMs": 18445
+        }
+      ],
+      "migrationUpgradedExeSha256": "714f1465657b226a46e71fd30e342aee65a2871d842ea82f777a4d31efbf387b",
+      "modelAndNodeProvenance": {
+        "archive": "Ruyi-full.zip",
+        "sha256": "9516506e5d58daff349ac251b6fba043379328efb9b9b27988d74c927cd5d5c8",
+        "bytes": 1176854489,
+        "files": 18670,
+        "sharedFiles": 610,
+        "unchangedSharedFiles": 608,
+        "portableLockSha256": "c7ab57218a00fec9696f7bdfddfac127ae8c0ee384db01a67945e671458465f5",
+        "runtimeNoticeSha256": "c01c87d48eb63f315448f4670af66f853326b0a839c3e96d1e1ae82fbc530d46"
+      },
+      "journeys": {
+        "API": {
+          "initialReceiptSha256": "4a02e3f649e39864b037670c4988a1da30eb6a0d342574be988561288c0e9526",
+          "initialPass": 4,
+          "cases": [
+            {
+              "name": "agent-coordination",
+              "ok": true,
+              "checks": 36,
+              "elapsedMs": 31823,
+              "logSha256": "c05c2caec26550e0d133bacffc03b51309a6ae4ff649894307b27da36bc25d7d"
+            },
+            {
+              "name": "offline-upgrade-drill",
+              "ok": true,
+              "checks": 25,
+              "elapsedMs": 3824,
+              "logSha256": "a0c70a12d6e83e7bccf2c29f1b7262dd4b033e0324e7aea528cf44a3289c275b"
+            },
+            {
+              "name": "thread-batch",
+              "ok": true,
+              "checks": 4,
+              "elapsedMs": 16550,
+              "logSha256": "df66cb34317f7d5c5e556d0628d4e301bdb5ffa2e99ec70d2e990a7a9ad2975b"
+            },
+            {
+              "name": "memory-batch-proposal",
+              "ok": true,
+              "checks": 58,
+              "elapsedMs": 20687,
+              "logSha256": "05021d87a9ec56f76789a1d803c6ed44cd9aea6c985fc7730b9d866c3b33b128"
+            }
+          ],
+          "finalPass": 4
+        },
+        "Edge": {
+          "initialReceiptSha256": "d1b6e7908363e73ff94e19912736b044e71357b93ec7814ac50e62459aa15177",
+          "initialPass": 5,
+          "cases": [
+            {
+              "name": "thread-batch.browser",
+              "ok": true,
+              "checks": 0,
+              "elapsedMs": 17567,
+              "logSha256": "c9c53f387c798a8f7862e74ac0db000b793f1b58e244cff501322485e02c93a2"
+            },
+            {
+              "name": "provider-model-switch.browser",
+              "ok": true,
+              "checks": 13,
+              "elapsedMs": 15490,
+              "logSha256": "c1438d6cf24e2cad772372bf8adc94fe34afee70a99ffd702f9a316579c88601"
+            },
+            {
+              "name": "thread-workspace-group.browser",
+              "ok": true,
+              "checks": 13,
+              "elapsedMs": 30486,
+              "logSha256": "d3475ecff2ab1aff90e665ee38f46f760236663ea743907df123cb85d860178d"
+            },
+            {
+              "name": "memory-batch-card.browser",
+              "ok": true,
+              "checks": 21,
+              "elapsedMs": 39564,
+              "logSha256": "6b0dd768c1d8d2ea3fc63580d26601ff43c248f14f153cf0abfdac8b28fce3f6"
+            },
+            {
+              "name": "turn-undo.browser",
+              "ok": false,
+              "checks": 44,
+              "elapsedMs": 34938,
+              "logSha256": "206e9cb6913a97b7743b21946a3fe6858903f6aca69e5592ef66304c436b6816"
+            },
+            {
+              "name": "checkpoint-reviewed-restore.browser",
+              "ok": true,
+              "checks": 9,
+              "elapsedMs": 22673,
+              "logSha256": "009b4171dee2ab05b22fb37872ce4bd563945b034eee7b33df3c0e5cba8c4414"
+            }
+          ],
+          "reruns": [
+            {
+              "phase": "journeys-retry",
+              "receiptSha256": "8bee6b13c0d39e7846598d7c7e848fea9071c6eba64d3d87ac89f1d3f3202c24",
+              "cases": [
+                {
+                  "name": "turn-undo.browser",
+                  "ok": true,
+                  "checks": 45,
+                  "elapsedMs": 50053,
+                  "logSha256": "f5a80af81e73524c7345aef19e6bba5906b7292c0407db1ffad866ac028836ac"
+                }
+              ]
+            }
+          ],
+          "finalPass": 6
+        },
+        "Chrome": {
+          "initialReceiptSha256": "928a31116c7d9dcc0577094cfa21d0d791264142a5cea0b7d4e0a95182c831f6",
+          "initialPass": 5,
+          "cases": [
+            {
+              "name": "thread-batch.browser",
+              "ok": true,
+              "checks": 0,
+              "elapsedMs": 12932,
+              "logSha256": "c9c53f387c798a8f7862e74ac0db000b793f1b58e244cff501322485e02c93a2"
+            },
+            {
+              "name": "provider-model-switch.browser",
+              "ok": true,
+              "checks": 13,
+              "elapsedMs": 17076,
+              "logSha256": "c1438d6cf24e2cad772372bf8adc94fe34afee70a99ffd702f9a316579c88601"
+            },
+            {
+              "name": "thread-workspace-group.browser",
+              "ok": true,
+              "checks": 13,
+              "elapsedMs": 44384,
+              "logSha256": "d3475ecff2ab1aff90e665ee38f46f760236663ea743907df123cb85d860178d"
+            },
+            {
+              "name": "memory-batch-card.browser",
+              "ok": true,
+              "checks": 21,
+              "elapsedMs": 47763,
+              "logSha256": "6b0dd768c1d8d2ea3fc63580d26601ff43c248f14f153cf0abfdac8b28fce3f6"
+            },
+            {
+              "name": "turn-undo.browser",
+              "ok": false,
+              "checks": 44,
+              "elapsedMs": 36558,
+              "logSha256": "aab4027edda52386e89f787ab2ff8d45d2a03ad456aa3216b74d1526b5e23f80"
+            },
+            {
+              "name": "checkpoint-reviewed-restore.browser",
+              "ok": true,
+              "checks": 9,
+              "elapsedMs": 24014,
+              "logSha256": "009b4171dee2ab05b22fb37872ce4bd563945b034eee7b33df3c0e5cba8c4414"
+            }
+          ],
+          "reruns": [
+            {
+              "phase": "journeys-retry",
+              "receiptSha256": "f53859fd8ed88d3a719ac4ef191bb1a3eb1850a71ab40c0820d00cceb4dd67f6",
+              "cases": [
+                {
+                  "name": "turn-undo.browser",
+                  "ok": false,
+                  "checks": 44,
+                  "elapsedMs": 40540,
+                  "logSha256": "7aa06ac20018f958b299260bd02881b2c2c0abcbd3c32928ea75e55dc479e62a"
+                }
+              ]
+            },
+            {
+              "phase": "journeys-observed",
+              "receiptSha256": "121e1f015dd14e26e63395167274a11cdba90f44441bdd45b60b011cc13aebef",
+              "cases": [
+                {
+                  "name": "turn-undo.browser",
+                  "ok": false,
+                  "checks": 44,
+                  "elapsedMs": 41840,
+                  "logSha256": "a22b4ce529a33f338540e91fb28bc793c2a5510749f39a1f2bad6f8d9a16f68b"
+                }
+              ]
+            },
+            {
+              "phase": "journeys-final",
+              "receiptSha256": "596e9da0c54c4c6d07ea7d4e2418cf8d92668a17f1b69359a3afdb852a1116b2",
+              "cases": [
+                {
+                  "name": "turn-undo.browser",
+                  "ok": false,
+                  "checks": 44,
+                  "elapsedMs": 38671,
+                  "logSha256": "d45e4448922ffd10a7a3d8d0e207bca7323ec464fcb161c53943674e5c9c71fb"
+                }
+              ]
+            },
+            {
+              "phase": "journeys-trace",
+              "receiptSha256": "8f77faa75b05d2ba2be68c178601c2cf3c2ba0796a0f55234b5b3178372f87b1",
+              "cases": [
+                {
+                  "name": "turn-undo.browser",
+                  "ok": false,
+                  "checks": 44,
+                  "elapsedMs": 40176,
+                  "logSha256": "f5340212e74198cd4a766038f4831b20c9dcdbe873e7c6cf0038e84e38091a52"
+                }
+              ]
+            },
+            {
+              "phase": "journeys-ready",
+              "receiptSha256": "42a0f94067d3a6196427de51a7b7f11731502f6346ed8bd654f7ed174c0d7c62",
+              "cases": [
+                {
+                  "name": "turn-undo.browser",
+                  "ok": true,
+                  "checks": 45,
+                  "elapsedMs": 37005,
+                  "logSha256": "74add519eab87e1ccc378573e23227c6ec235263d77dc4c544f9c450998caef5"
+                }
+              ]
+            },
+            {
+              "phase": "journeys-tracked",
+              "receiptSha256": "90ae7377ab373e31a806476c383db99644602e090838dec00005f7eeb127fb5c",
+              "cases": [
+                {
+                  "name": "turn-undo.browser",
+                  "ok": true,
+                  "checks": 45,
+                  "elapsedMs": 16828,
+                  "logSha256": "daf1bcf2d65e355a8a212afc4b00f470d187e919d2933996c84bd7e1a8de75c8"
+                }
+              ]
+            }
+          ],
+          "finalPass": 6
+        }
+      },
+      "acc": {
+        "initialEnsureFailure": {
+          "phase": "copied-staging",
+          "probe": "timeout",
+          "timeoutSeconds": 60,
+          "receiptSha256": "63c84f1984450d02224da265f4066510dc97f9590e17c33ba63a8bdd323ac8c8",
+          "logSha256": "78e762edaa7c326401fb41610e3f18c97f6d6c04b18783f061ecc87803a7abf9"
+        },
+        "receiptSha256": "b272d0e33e003743e7089b2dada061ab9e047ad5b533d2efd005368cc054442d",
+        "installAndRegister": true,
+        "idempotentEnsure": true,
+        "installedWinSdkOcr": true,
+        "stdioEntryPoints": {
+          "ai_computer_control.server": {
+            "protocolVersion": "2024-11-05",
+            "tools": 108,
+            "requiredToolsPresent": true
+          },
+          "ai_computer_control": {
+            "protocolVersion": "2024-11-05",
+            "tools": 108,
+            "requiredToolsPresent": true
+          }
+        },
+        "codecs": {
+          "opencv": "5.0.0",
+          "loadedPlugin": {
+            "module": "opencv_videoio_ffmpeg500_64.dll",
+            "sha256": "7aabff029d1fa47cf56ede4dbbe05dc62da3208f07cd16471d4c966a33f9aa31",
+            "fromInstalledPython": true
+          },
+          "inputFrameMeans": [
+            32,
+            64,
+            96,
+            128,
+            160
+          ],
+          "videos": [
+            {
+              "codec": "VP80",
+              "decodedFourcc": "VP80",
+              "container": ".webm",
+              "bytes": 663,
+              "decodedFrameMeans": [
+                29.33,
+                60.33,
+                93.33,
+                124.33,
+                157.33
+              ]
+            },
+            {
+              "codec": "VP90",
+              "decodedFourcc": "VP90",
+              "container": ".webm",
+              "bytes": 604,
+              "decodedFrameMeans": [
+                29.33,
+                60.33,
+                93.33,
+                124.33,
+                157.33
+              ]
+            },
+            {
+              "codec": "AV01",
+              "decodedFourcc": "AV01",
+              "container": ".mkv",
+              "bytes": 1200,
+              "decodedFrameMeans": [
+                29.33,
+                60.33,
+                93.33,
+                124.33,
+                157.33
+              ]
+            }
+          ]
+        }
+      },
+      "playbookTimingObservations": {
+        "playbook-observation-later.ndjson": {
+          "sha256": "033d86bdc294dc6090fd884688c63f1a3905c621194613930a7064b91d7997b7",
+          "observations": [
+            {
+              "phase": "original-card-predicate",
+              "elapsedMs": 15303,
+              "attempts": 300,
+              "result": null,
+              "nowMs": 20580,
+              "loadedPlaybooks": 0,
+              "cards": [],
+              "resources": []
+            },
+            {
+              "phase": "diagnostic-after-original-timeout",
+              "elapsedMs": 2263,
+              "result": [
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1
+              ],
+              "nowMs": 22879,
+              "loadedPlaybooks": 16,
+              "cards": [
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1
+              ],
+              "resources": [
+                {
+                  "route": "/api/capabilities",
+                  "status": 200,
+                  "startMs": 2613,
+                  "durationMs": 20150
+                },
+                {
+                  "route": "/api/playbooks",
+                  "status": 200,
+                  "startMs": 3023,
+                  "durationMs": 19745
+                }
+              ]
+            },
+            {
+              "phase": "later-page",
+              "nowMs": 23000,
+              "loadedPlaybooks": 16,
+              "cards": [],
+              "resources": [
+                {
+                  "route": "/api/capabilities",
+                  "status": 200,
+                  "startMs": 2613,
+                  "durationMs": 20150
+                },
+                {
+                  "route": "/api/playbooks",
+                  "status": 200,
+                  "startMs": 3023,
+                  "durationMs": 19745
+                }
+              ]
+            }
+          ]
+        },
+        "playbook-observation-ready.ndjson": {
+          "sha256": "02fc5b246557069533f66b5b5eaade2872c4f50cc58dd11c7b8e4d5493750740",
+          "observations": [
+            {
+              "phase": "standard-readiness-card-predicate",
+              "elapsedMs": 18275,
+              "attempts": 800,
+              "result": [
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1
+              ],
+              "nowMs": 22571,
+              "loadedPlaybooks": 16,
+              "cards": [
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1
+              ],
+              "resources": [
+                {
+                  "route": "/api/capabilities",
+                  "status": 200,
+                  "startMs": 1409,
+                  "durationMs": 21103
+                },
+                {
+                  "route": "/api/playbooks",
+                  "status": 200,
+                  "startMs": 1543,
+                  "durationMs": 20970
+                }
+              ]
+            },
+            {
+              "phase": "later-page",
+              "nowMs": 22683,
+              "loadedPlaybooks": 16,
+              "cards": [],
+              "resources": [
+                {
+                  "route": "/api/capabilities",
+                  "status": 200,
+                  "startMs": 1409,
+                  "durationMs": 21103
+                },
+                {
+                  "route": "/api/playbooks",
+                  "status": 200,
+                  "startMs": 1543,
+                  "durationMs": 20970
+                }
+              ]
+            }
+          ]
+        },
+        "playbook-observation.ndjson": {
+          "sha256": "88d30e96a962ca0b58376836f3dc98ae63ae4e40eabec93868064fd125cc1a0a",
+          "observations": [
+            {
+              "phase": "original-card-predicate",
+              "elapsedMs": 16806,
+              "attempts": 300,
+              "result": null,
+              "nowMs": 20882,
+              "cards": [],
+              "resources": []
+            },
+            {
+              "phase": "later-page",
+              "nowMs": 21012,
+              "cards": [],
+              "resources": []
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "gitAccTree": "3f8b788b69d367de87c36906334d04c5c7d31d82",
+  "cleanWindowsVcProvisioningAndSearch": "not-run",
+  "previousCleanWindowsWaiverApplies": false
+}

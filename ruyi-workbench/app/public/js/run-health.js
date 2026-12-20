@@ -127,3 +127,13 @@ export function appendRunFaults(host, run, { el, t, nodeStatus, onView }) {
   }
   host.appendChild(box);
 }
+
+export function appendRunBlockingReasons(host, run, { el, t }) {
+  for (const kind of ['workspace_file_conflict', 'permission_denied']) {
+    const nodes = (run.nodes || []).filter(node => node.status === 'failed' && node.errorClass === kind);
+    if (!nodes.length) continue;
+    const line = el('div', 'ar-blocking-reason', t('workflow.blockingReason.' + kind, { count: nodes.length }));
+    line.dataset.reason = kind;
+    host.appendChild(line);
+  }
+}

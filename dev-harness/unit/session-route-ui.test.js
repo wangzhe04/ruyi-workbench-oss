@@ -88,6 +88,30 @@ test('live remount, session route UI, and pre-turn context controls stay wired',
   assert.doesNotThrow(() => JSON.parse(fs.readFileSync(path.join(publicDir, 'locales', 'en-US.json'), 'utf8')));
 });
 
+test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread action', async () => {
+  const source = fs.readFileSync(path.join(publicDir, 'app.js'), 'utf8');
+  const newThread = source.slice(source.indexOf('let composerEditSequence'), source.indexOf('function bindEvents()'));
+  const keyboard = source.slice(source.indexOf("window.addEventListener('keydown', e =>"), source.indexOf('function downloadRawEvents')).trimEnd();
+  const navigation = source.slice(source.indexOf('= createNavigationControlsDomain({'), source.indexOf('runTool:', source.indexOf('= createNavigationControlsDomain({')));
+  assert.match(navigation, /newSession:\s*startFromRail,/);
+  let handle, created = 0, fresh = 0, cleared = 0, mode = 'steward';
+  const input = { value: 'working draft' };
+  const ctx = {
+    $: id => id === 'promptInput' ? input : null,
+    window: { addEventListener: (_, listener) => { handle = listener; } },
+    document: { documentElement: { getAttribute: () => mode }, dispatchEvent: () => { fresh++; } },
+    CustomEvent: Event, STEWARD_NEW_THREAD_EVENT: 'steward:new-thread',
+    newSession: async options => { created++; options?.onSelected(); },
+    captureAttachmentCleanup: () => () => { cleared++; }, autoGrow() {},
+  };
+  vm.runInNewContext(newThread + keyboard.slice(0, keyboard.lastIndexOf('});') + 3), ctx);
+  handle({ key: 'n', ctrlKey: true, preventDefault() {} });
+  assert.deepEqual([fresh, created, cleared, input.value], [1, 0, 0, 'working draft']);
+  mode = 'classic';
+  handle({ key: 'N', metaKey: true, preventDefault() {} });
+  assert.deepEqual([fresh, created, cleared, input.value], [1, 1, 1, '']);
+});
+
 test('thread state updates the streaming title without replacing conversation messages', () => {
   const source = fs.readFileSync(path.join(publicDir, 'js', 'session-experience.js'), 'utf8');
   const start = source.indexOf('function bindLiveEventStream()');
@@ -112,11 +136,50 @@ function watchHeadFixture(api, refreshRows) {
   const source = fs.readFileSync(path.join(publicDir, 'js', 'thread-head.js'), 'utf8');
   const nodes = { threadStewardBand: { dataset: {}, querySelector: () => null }, threadStewardText: {}, threadStewardWatch: { dataset: {}, checked: true } };
   const state = { currentSession: { id: 'sess_a' } }, rows = { sess_a: { watched: true }, sess_b: { watched: false } };
-  const ctx = { createQuickSwitchChips: () => ({ setSession() {} }), doc: () => ({}), byId: id => nodes[id] || null, rerenderAllQuickSwitchChips() {}, stewardBandKey: () => '', toast() {}, apiErrText: value => value };
+  const notices = [], store = new Map();
+  nodes.promptInput = { value: '', dispatchEvent() {} };
+  const ctx = { createQuickSwitchChips: () => ({ setSession() {} }), doc: () => ({ getElementById: id => nodes[id] }), byId: id => nodes[id] || null,
+    localStorage: { removeItem: key => store.delete(key) }, Event, rerenderAllQuickSwitchChips() {}, stewardBandKey: () => '', toast: key => notices.push(key), apiErrText: value => value };
   const factory = vm.runInNewContext(source.slice(source.indexOf('export function createThreadHead')).replace('export ', '') + '\ncreateThreadHead', ctx);
   const head = factory({ api, refreshRows, state, missionRowOf: id => rows[id] });
   head.render();
-  return { head, state, rows, toggle: nodes.threadStewardWatch };
+  return { head, state, rows, toggle: nodes.threadStewardWatch, input: nodes.promptInput, store, notices };
+}
+
+test('turning on watch with an overlong draft retains all text and sends no truncated handoff', async () => {
+  const writes = [];
+  const f = watchHeadFixture(async (_, options) => { writes.push(JSON.parse(options.body)); return { ok: true }; });
+  f.rows.sess_a.watched = false;
+  f.input.value = '稿'.repeat(201);
+  f.store.set('wcw.draft', f.input.value);
+  f.toggle.checked = true; f.toggle.onchange();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(writes.length, 0);
+  assert.equal(f.toggle.checked, false);
+  assert.deepEqual(f.notices, ['threadHead.steward.noteTooLong']);
+  assert.equal(f.input.value, '稿'.repeat(201));
+  assert.equal(f.store.get('wcw.draft'), f.input.value);
+});
+
+for (const change of ['same', 'edit', 'switch']) {
+  test('watch receipt clears only the submitted draft on the same thread: ' + change, async () => {
+    let sent;
+    const request = Promise.withResolvers();
+    const f = watchHeadFixture((_, options) => { sent = JSON.parse(options.body); return request.promise; });
+    f.rows.sess_a.watched = false;
+    const original = '稿'.repeat(200);
+    f.input.value = original;
+    f.toggle.checked = true; f.toggle.onchange();
+    assert.deepEqual(sent, { stewardWatch: true, stewardWatchNote: original });
+    if (change === 'edit') f.input.value += '改';
+    if (change === 'switch') f.state.currentSession = { id: 'sess_b' };
+    const before = f.input.value;
+    f.store.set('wcw.draft', before);
+    request.resolve({ ok: true, session: { id: 'sess_a', stewardWatch: true } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(f.input.value, change === 'same' ? '' : before);
+    assert.equal(f.store.get('wcw.draft'), change === 'same' ? undefined : before);
+  });
 }
 
 test('watch PATCH failure restores the authoritative checkbox after pending renders', async () => {

@@ -1,0 +1,10 @@
+{
+  "status": "pass",
+  "frozen": "131339c80f28895e84c3090eb23d5915699c94a3",
+  "stdoutSha256": "01722d6c1338eb700280005de9477a4e0e7ca45d6749258a4ef146e9ae0ff7f4",
+  "quietMissionsRequests": 1,
+  "windowMs": 58500,
+  "observedSecondTurnDomMs": 73,
+  "requestBudget": 2,
+  "domBudgetMs": 1000
+}

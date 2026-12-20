@@ -61,6 +61,18 @@
     // 末回合 ok:false 或 aborted -> 已停工;账缺席(lastTurn 为 null)按成功算,与 13i 的
     // @sessionTurn 解析器「账缺席一律 done」同口径。有账本的 2.0 任务单语义一个字不变。
     { id: 'ledgerless_ran', state: s => (s.lastTurnFailed ? 'stopped' : 'done'), when: s => s.ledgerless && s.turnSeq > 0 },
+    // 4c. 3.1 走查(管家交办两步任务跑成功之后报「已停工」):有账本的线程,盖得住当前回合的末回合账
+    // 【明说成功】(lastTurnOk,账缺席不算 —— 有账本的线程不靠「缺席按成功」推断),没人叫停(没有 stopped
+    // 结果章)、驱动档是 off -> 已收工。验收项还没齐是【显示层】的事实(thread-facts threadAwaitingReview
+    // 把它说成「待验收」),不是「停工」:修前这一格掉进兜底,左右栏与卡头把一次成功的交付说成红色的
+    // 「已停工」。暂停与预算耗尽(两者都把驱动档置 supervised,06e/02 missionControl)、用户停止、末回合
+    // 失败仍落兜底。budgetExhausted 不进判据:budgetExhaustedAt 是「本任务曾经耗尽过」的常驻标记,
+    // 再武装后也不清,拿它判「此刻在待命」会把之后跑成功的回合说错;此刻的待命由驱动档说。
+    // 3.1 复审:末回合账只说得出「协调那一回合收得干不干净」—— 管家交办的多步任务里,协调回合把班组运行交出去、
+    // 等它收尾、再如实总结,运行被叫停或某一步失败,那一回合照样 ok:true。于是再要一条:最近一次班组运行没有
+    // 停在半路(lastRunIncomplete 为假,判据见下面 runIncomplete)。修前被叫停 / 失败的两步任务被四面一起说成「待验收」。
+    { id: 'ledger_delivered', state: 'done',
+      when: s => !s.ledgerless && s.turnSeq > 0 && s.lastTurnOk && !s.lastRunIncomplete && s.autoMode === 'off' && s.resultStatus !== 'stopped' },
     // 5. 已停工:其余一切 —— 结果章 stopped / 预算耗尽(supervised 待命)/ 用户停驱(idle)——诚实:活没在干。
     { id: 'fallback', state: 'stopped', when: () => true },
   ];
@@ -68,7 +80,7 @@
 
   // 归一化输入(卡片与详情快照都可适配进来,见 fromCard/fromSnapshot):
   //   { kind, autoMode, budgetExhausted, resultStatus, pending, activeTurn, queued, liveRuns, runCount, turnSeq,
-  //     milestonesTotal, milestonesDone, ledgerless, lastTurnFailed }
+  //     milestonesTotal, milestonesDone, ledgerless, lastTurnFailed, lastTurnOk, lastRunIncomplete }
   function deriveMissionState(n) {
     const src = {
       // 117r-D5:kind 自此【只是证据】,不再参与判定 —— 「这条线程是什么」(kind)和「它在干什么」
@@ -91,6 +103,10 @@
       // 不许用 milestonesTotal === 0 之类的近似,那会把还没定里程碑的 2.0 任务单误判成无账本线程。
       ledgerless: n.ledgerless === true,
       lastTurnFailed: n.lastTurnFailed === true,
+      // 3.1 走查:末回合账【在场且盖得住、且成功】。与 lastTurnFailed 不是互补:两者都为假 = 账缺席。
+      lastTurnOk: n.lastTurnOk === true,
+      // 3.1 复审:这条线程最近一次班组运行没跑成(判据见 runIncomplete)。只有 ledger_delivered 读它。
+      lastRunIncomplete: n.lastRunIncomplete === true,
       // 117r-D5(用户第八轮走查③的三条子症状):守卫从「是不是速查」换成「调用方手上有没有这条
       // 线程的事实」。默认【有事实】—— 只有明说 factsUnknown:true 的调用面才短路(全仓唯一一处:
       // 13d buildMissionAggregateRows 那条「没卡片、也不是 mission 会话」的 else 支,它刻意不读
@@ -109,6 +125,19 @@
   function coveringLastTurn(last, turnSeq) {
     if (!last || typeof last !== 'object') return null;
     return Math.max(0, Number(last.seq) || 0) >= Math.max(0, Number(turnSeq) || 0) ? last : null;
+  }
+
+  // 3.1 复审:最近一次班组运行(卡片 lastRun,13d missionRunDigest 的摘要)「没跑成」—— 终态但不是 succeeded
+  // (失败 / 部分 / 停止 / 中断 / 取消),或此刻停在暂停里。白名单而不是「不是 succeeded」:在途状态(running /
+  // queued)与接力主控记录的 relay_ready 都不是「没跑成」;kind 'thread_relay' 是接力链的主控记录(住在源线程名下、
+  // 自己不执行),它的取消说的是下游,不算这条线程自己的活。
+  // **本函数是 06i stewardRunIncomplete 的抄写件**,改一边必须同刀改另一边
+  // (unit/thread-state-differential.test.js 的 [D4]/[D8] 在卡片网格上逐格比对两边输出)。
+  const RUN_INCOMPLETE_STATUSES = ['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused'];
+  function runIncomplete(run) {
+    if (!run || typeof run !== 'object') return false;
+    if (String(run.kind || '') === 'thread_relay') return false;
+    return run.paused === true || RUN_INCOMPLETE_STATUSES.includes(String(run.status || ''));
   }
 
   // 列表卡片(/api/missions 的 card)适配。
@@ -137,6 +166,8 @@
       turnSeq: card && card.turnSeq,
       ledgerless: !!(card && card.status === 'none'),
       lastTurnFailed: !!(lastTurn && (lastTurn.ok === false || lastTurn.aborted === true)),
+      lastTurnOk: !!(lastTurn && lastTurn.ok !== false && lastTurn.aborted !== true),
+      lastRunIncomplete: runIncomplete(lr),
       milestonesTotal: m.milestonesTotal,
       milestonesDone: m.done,
     });

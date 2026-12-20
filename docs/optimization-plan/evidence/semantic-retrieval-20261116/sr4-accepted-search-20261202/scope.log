@@ -1,0 +1,64 @@
+TAP version 13
+# Subtest: observation index prepares only its own session without purging another index
+ok 1 - observation index prepares only its own session without purging another index
+  ---
+  duration_ms: 398.6354
+  type: 'test'
+  ...
+# Subtest: session identity cannot change while the observation capability is being issued
+ok 2 - session identity cannot change while the observation capability is being issued
+  ---
+  duration_ms: 82.4509
+  type: 'test'
+  ...
+# Subtest: empty-source coverage shortcut still refuses a source created before final disclosure
+ok 3 - empty-source coverage shortcut still refuses a source created before final disclosure
+  ---
+  duration_ms: 228.4842
+  type: 'test'
+  ...
+# Subtest: external source rewrite during index revalidation cannot disclose a stale snippet
+ok 4 - external source rewrite during index revalidation cannot disclose a stale snippet
+  ---
+  duration_ms: 159.397
+  type: 'test'
+  ...
+# Subtest: index retired during its own revalidation yields pending, not stale results
+ok 5 - index retired during its own revalidation yields pending, not stale results
+  ---
+  duration_ms: 176.9627
+  type: 'test'
+  ...
+# Subtest: model and observation reject source or privacy policy changes while withPolicy exits
+ok 6 - model and observation reject source or privacy policy changes while withPolicy exits
+  ---
+  duration_ms: 884.5244
+  type: 'test'
+  ...
+# Subtest: model and observation cannot return retired citations when withPolicy exits
+ok 7 - model and observation cannot return retired citations when withPolicy exits
+  ---
+  duration_ms: 407.8787
+  type: 'test'
+  ...
+# Subtest: journal owner proof authenticates exact snapshot across a fresh runtime and rejects forgery and key changes
+ok 8 - journal owner proof authenticates exact snapshot across a fresh runtime and rejects forgery and key changes
+  ---
+  duration_ms: 571.1245
+  type: 'test'
+  ...
+# Subtest: persistent eligibility requires exact committed provider history, not turn number
+ok 9 - persistent eligibility requires exact committed provider history, not turn number
+  ---
+  duration_ms: 38.9569
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3203.4232

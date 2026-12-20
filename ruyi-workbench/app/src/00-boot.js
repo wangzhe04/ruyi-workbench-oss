@@ -10,6 +10,11 @@
 // 产物字节级可复现(build --check 校验),运行时零依赖单文件,气隙可审。
 // ─────────────────────────────────────────────────────────────────────────────
 
+const AGENT_LIMITS = Object.freeze({
+  concurrency: 64, perTurn: 256, nodes: 256, proposals: 64,
+  defaultConcurrency: 16, defaultPerTurn: 64, defaultNodes: 128,
+});
+
 const http = require('http');
 const fs = require('fs');
 const fsp = require('fs/promises');
@@ -23,14 +28,52 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.0.2'; // 如意 Ruyi 3.0.2 修复更新（2026-11-18）
+const VERSION = '3.1.0-rc.12';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
 // Runtime execution admission/cancellation hooks; early declaration also serves session rewind.
 const SessionExecutionHooks = {};
+const ThreadRelayHooks = {};
+const ThreadWorkspace = {}; // Bound in the composition root, after file receipts and privacy are available.
+// A review ticket names one exact checkpoint and the bytes displayed for it.
+// Only hashes are retained. One confirmed request consumes it before any await.
+const CheckpointDiffReviews = (() => {
+  const tickets = new Map();
+  function issue(sessionId, turnSeq, entrySeq, proof) {
+    if (tickets.size >= 256) tickets.delete(tickets.keys().next().value);
+    const token = crypto.randomBytes(24).toString('hex');
+    tickets.set(token, {sessionId, turnSeq, entrySeq, proof, until: Date.now() + 600000});
+    return token;
+  }
+  function take(token, sessionId, turnSeq, entrySeq) {
+    const ticket = tickets.get(token);
+    if (!ticket || ticket.sessionId !== sessionId || ticket.turnSeq !== turnSeq || ticket.entrySeq !== entrySeq) return null;
+    tickets.delete(token);
+    return Date.now() < ticket.until ? ticket.proof : null;
+  }
+  return {issue,take};
+})();
+const ProxyModelHooks = {};
 const DeliveryHooks = {};
+const MediaImageHooks = {};
+const RuyiHyperLink = {};
 const ExternalBotHooks = {};
+const WorkDataMaintenanceHooks = {};
+const WorkDataSetupHooks = {};
+const WorkDataAttachmentUploadHooks = {};
+const WorkDataMaintenanceWorkerHooks = {};
+const WorkDataMaintenanceRuntimeHooks = {};
+// Desktop capabilities are consumed before any provider/CLI/helper can inherit env.
+const desktopLifetimeBootstrap = (() => {
+  let value = null;
+  for (const key of Object.keys(process.env)) if (key.toUpperCase() === 'RUYI_DESKTOP_CONTROL_V1') {
+    if (value !== null) throw Error('desktop_lifetime.bootstrap_invalid');
+    value = process.env[key]; delete process.env[key];
+  }
+  return value;
+})();
+const DesktopLifetimeHooks = {};
 const DEFAULT_PORT = 8765;
 const MAX_BODY_BYTES = 128 * 1024 * 1024;
 // 127-114b(26 号文 §3/45 号文 §2 ②): ASR 转写入站专用上限 25 MB —— 早于上面的 128 MB 总闸判定
@@ -72,36 +115,223 @@ function defaultDataRoots() {
 function lstatOrNull(p) {
   try { return fs.lstatSync(p); } catch { return null; }
 }
+// ── 3.0 收口(B3):base 之外的长期启动根偏好 ──────────────────────────────────────────────
+// 一次恢复成功后,后继流程把「下次正常 serve 从哪个根启动」写进 <home>/.ruyi/boot-root-v1.json
+// (13aw)。它是【偏好】而不是权威:正常 serve 在 RUYI_HOME / WIN_CLAUDE_WORKBENCH_HOME 都为空时
+// 同步读一次;记录坏了、目标目录被替换(dev/ino 不符)或只是链接,就回退缺省根,绝不改写或删除它。
+// 目标里的 active manifest、所有权和 keeper 仍由 01z/13au 的 bind 逐项复核,任何一项不成立都 fail closed。
+// TEMP 里的 activation-v1 收据只在当次交接有效,永远不是长期权威 —— 这里只认这个文件。
+// 00-boot 必须保持零前向依赖:编解码/校验放在这里,13aw 复用;13aw 反过来绝不参与启动根解析。
+const BOOT_ROOT_PREFERENCE_DIR = '.ruyi';
+const BOOT_ROOT_PREFERENCE_NAME = 'boot-root-v1.json';
+const BOOT_ROOT_PREFERENCE_LIMIT = 16 * 1024;
+const BOOT_ROOT_PREFERENCE_KIND = 'restored-boot-root';
+const BOOT_ROOT_PREFERENCE_ID = /^[a-f0-9]{48}$/;
+const BOOT_ROOT_PREFERENCE_SHA = /^[a-f0-9]{64}$/;
+const BOOT_ROOT_PREFERENCE_KEYS = 'authority,base,baseIdentity,createdAt,kind,resultId,resultSha256,schema';
+function bootRootPreferenceFold(value) { return process.platform === 'win32' ? String(value).toLowerCase() : String(value); }
+function bootRootPreferenceAbsolute(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 4096
+    && !/[\0\r\n]/.test(value) && Buffer.from(value, 'utf8').toString('utf8') === value
+    && path.isAbsolute(value) && path.resolve(value) === value && path.parse(value).root !== value;
+}
+function bootRootPreferenceShape(value, expected) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).sort().join(',') === expected;
+}
+const bootRootPreferenceStamp = value => typeof value === 'string' && new Date(value).toISOString() === value;
+function bootRootPreferenceAuthority(value) {
+  return bootRootPreferenceShape(value, 'generation,id,mode,sha256')
+    && Number.isSafeInteger(value.generation) && value.generation >= 0
+    && ['plain', 'encrypted'].includes(value.mode)
+    && (value.generation === 0
+      ? value.id === null && value.sha256 === null
+      : BOOT_ROOT_PREFERENCE_ID.test(value.id || '') && BOOT_ROOT_PREFERENCE_SHA.test(value.sha256 || ''));
+}
+// 严格八键:多一个字段、少一个字段、类型不对都算坏记录(与 13aw 的写入口同一个判据)。
+function validateBootRootPreference(value) {
+  try {
+    return bootRootPreferenceShape(value, BOOT_ROOT_PREFERENCE_KEYS)
+      && value.schema === 1 && value.kind === BOOT_ROOT_PREFERENCE_KIND
+      && bootRootPreferenceAbsolute(value.base)
+      && bootRootPreferenceShape(value.baseIdentity, 'dev,ino')
+      && [value.baseIdentity.dev, value.baseIdentity.ino].every(item => typeof item === 'string' && /^\d{1,40}$/.test(item))
+      && bootRootPreferenceAuthority(value.authority)
+      && BOOT_ROOT_PREFERENCE_ID.test(value.resultId || '')
+      && BOOT_ROOT_PREFERENCE_SHA.test(value.resultSha256 || '')
+      && bootRootPreferenceStamp(value.createdAt);
+  } catch { return false; }
+}
+function bootRootPreferenceFreeze(value) {
+  if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) bootRootPreferenceFreeze(item);
+    Object.freeze(value);
+  }
+  return value;
+}
+// 严格 UTF-8(往返相等)、有界、JSON 对象、八键校验;任何一项不成立都返回 null —— 启动根解析只把它
+// 当成「没有偏好」,不抛错、不覆盖、不删文件。
+function decodeBootRootPreference(bytes) {
+  if (!Buffer.isBuffer(bytes) || bytes.length < 1 || bytes.length > BOOT_ROOT_PREFERENCE_LIMIT) return null;
+  try {
+    const text = bytes.toString('utf8');
+    if (!Buffer.from(text, 'utf8').equals(bytes)) return null;
+    const value = JSON.parse(text);
+    return validateBootRootPreference(value) ? value : null;
+  } catch { return null; }
+}
+function bootRootPreferenceFile(home = os.homedir()) {
+  return path.join(home, BOOT_ROOT_PREFERENCE_DIR, BOOT_ROOT_PREFERENCE_NAME);
+}
+function bootRootPreferenceAlias(stat) {
+  return stat.isSymbolicLink() || stat.reparsePoint === true || (typeof stat.reparseTag === 'number' && stat.reparseTag !== 0);
+}
+// 记录目录本身不许是链接/联接:否则「把 <home>/.ruyi 指到别处」就能绕过 03 对该文件的家目录持久化地板。
+// 目录不存在 = 没有偏好;目录存在但不是真实目录 = 记录无效(只回退,不动它)。
+function bootRootPreferenceDirectoryOk(dir, home) {
+  let stat;
+  try { stat = fs.lstatSync(dir); }
+  catch (error) { return Boolean(error && error.code === 'ENOENT'); }
+  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.reparsePoint === true
+    || (typeof stat.reparseTag === 'number' && stat.reparseTag !== 0)) return false;
+  try {
+    // Compare against the home's real path so a legitimate aliased home still works,
+    // while a junction at <home>/.ruyi (which would dodge the 03 write floor) does not.
+    return bootRootPreferenceFold(fs.realpathSync(dir)) === bootRootPreferenceFold(path.join(fs.realpathSync(home), BOOT_ROOT_PREFERENCE_DIR));
+  } catch { return false; }
+}
+const BootRootPreference = Object.freeze({
+  DIR: BOOT_ROOT_PREFERENCE_DIR, NAME: BOOT_ROOT_PREFERENCE_NAME,
+  LIMIT: BOOT_ROOT_PREFERENCE_LIMIT, KIND: BOOT_ROOT_PREFERENCE_KIND,
+  path: bootRootPreferenceFile,
+  validate: validateBootRootPreference,
+  decode: bytes => bootRootPreferenceFreeze(decodeBootRootPreference(bytes)),
+});
+// 目标必须是一条真实目录链(逐段 non-alias + realpath 相等),最后一段的 dev/ino 与记录一致。
+// 目标被替换/搬走/改成链接时这里失败,启动根回退缺省 —— 绝不把别的目录当成恢复目标。
+function bootRootPreferenceTargetMatches(target, expected) {
+  let last = null;
+  try {
+    const parsed = path.parse(target);
+    let cursor = parsed.root;
+    for (const part of ['', ...target.slice(cursor.length).split(path.sep).filter(Boolean)]) {
+      if (part) cursor = path.join(cursor, part);
+      const stat = fs.lstatSync(cursor, { bigint: true });
+      if (!stat.isDirectory() || stat.isSymbolicLink() || stat.reparsePoint === true
+        || (typeof stat.reparseTag === 'number' && stat.reparseTag !== 0)) return false;
+      if (bootRootPreferenceFold(fs.realpathSync(cursor)) !== bootRootPreferenceFold(cursor)) return false;
+      last = stat;
+    }
+  } catch { return false; }
+  return Boolean(last) && String(last.dev) === expected.dev && String(last.ino) === expected.ino;
+}
+// 受管代(genN)还要求目标里有一个普通的单链接 active-v1.json;它不在或不是普通文件就当作偏好无效。
+// 记录里的 authority 只作诊断,不与当前 manifest 硬等值 —— 之后 enable/disable 改变 authority 不应让
+// 启动根失效;真正的 manifest/owner 校验在 bind 里 fail closed。
+function bootRootPreferenceGenerationReady(value) {
+  if (!(value.authority.generation > 0)) return true;
+  try {
+    const stat = fs.lstatSync(path.join(value.base, '.work-data', 'active-v1.json'));
+    return stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1;
+  } catch { return false; }
+}
+// 进程只读一次:即便第一次读失败也不再重读。一次性恢复若在本进程里写偏好,下一次启动才生效。
+let _bootRootPreferenceRead = false, _bootRootPreferenceValue = null, _bootRootPreferenceReason = 'unread';
+function readBootRootPreferenceOnce() {
+  if (_bootRootPreferenceRead) return _bootRootPreferenceValue;
+  _bootRootPreferenceRead = true;
+  let fd = null;
+  try {
+    const file = bootRootPreferenceFile();
+    if (!bootRootPreferenceDirectoryOk(path.dirname(file), os.homedir())) { _bootRootPreferenceReason = 'invalid'; return null; }
+    let before;
+    try { before = fs.lstatSync(file, { bigint: true }); }
+    catch (error) { _bootRootPreferenceReason = error && error.code === 'ENOENT' ? 'absent' : 'unreadable'; return null; }
+    if (!before.isFile() || bootRootPreferenceAlias(before) || before.nlink !== 1n
+      || before.size < 1n || before.size > BigInt(BOOT_ROOT_PREFERENCE_LIMIT)) { _bootRootPreferenceReason = 'invalid'; return null; }
+    const identical = (left, right) => left.dev === right.dev && left.ino === right.ino && left.size === right.size
+      && left.nlink === right.nlink && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs;
+    // Bounded fd read with before/after identity+timestamp checks: a same-account
+    // process replacing the record between lstat/open/read cannot be accepted.
+    fd = fs.openSync(file, 'r');
+    const opened = fs.fstatSync(fd, { bigint: true });
+    if (!opened.isFile() || bootRootPreferenceAlias(opened) || opened.nlink !== 1n || !identical(opened, before)) { _bootRootPreferenceReason = 'invalid'; return null; }
+    const buffer = Buffer.alloc(Number(before.size) + 1);
+    let used = 0;
+    while (used < buffer.length) {
+      const read = fs.readSync(fd, buffer, used, buffer.length - used, null);
+      if (read <= 0) break;
+      used += read;
+    }
+    const after = fs.fstatSync(fd, { bigint: true });
+    const visible = fs.lstatSync(file, { bigint: true });
+    if (used !== Number(before.size) || !after.isFile() || bootRootPreferenceAlias(after) || after.nlink !== 1n || !identical(after, before)
+      || !visible.isFile() || bootRootPreferenceAlias(visible) || visible.nlink !== 1n || !identical(visible, before)) {
+      _bootRootPreferenceReason = 'invalid';
+      return null;
+    }
+    const value = BootRootPreference.decode(buffer.subarray(0, used));
+    if (!value) { _bootRootPreferenceReason = 'invalid'; return null; }
+    if (!bootRootPreferenceTargetMatches(value.base, value.baseIdentity)) { _bootRootPreferenceReason = 'target-changed'; return null; }
+    if (!bootRootPreferenceGenerationReady(value)) { _bootRootPreferenceReason = 'generation-unready'; return null; }
+    _bootRootPreferenceValue = value;
+    _bootRootPreferenceReason = 'active';
+    return value;
+  } catch { _bootRootPreferenceReason = 'invalid'; return null; }
+  finally { if (fd !== null) { try { fs.closeSync(fd); } catch { /* best effort */ } } }
+}
 // dataRoot() / dataRootAliases() 在文件遍历的热路径上逐项被调(03 isSensitiveDataPath);每次都 lstat 两个目录在大树上是秒级开销。
 // 结果按「两个环境变量 + 家目录」记住:进程内能改变答案的只有这三样(迁移发生在启动时,迁移后清一次缓存)。
 let _dataRootMemo = null;
+// 01z fills these only for a validated active manifest. Legacy root strings remain unchanged.
+let _workDataStableBase = null, _workDataStableAliases = null;
+const WorkDataRootHooks = {};
 function dataRootMemoKey() {
   return [process.env.RUYI_HOME || '', process.env.WIN_CLAUDE_WORKBENCH_HOME || '', os.homedir()].join('\0');
 }
+// 内部来源标记(env / preference / default / legacy):只给迁移闸与单测用,不进任何公开载荷。
+let _dataRootSource = '';
 function resolveDataRootUncached() {
-  if (process.env.RUYI_HOME) return process.env.RUYI_HOME;
-  if (process.env.WIN_CLAUDE_WORKBENCH_HOME) return process.env.WIN_CLAUDE_WORKBENCH_HOME;
+  // 显式根环境变量永远优先;只有两个都为空时才看长期偏好。
+  const explicit = process.env.RUYI_HOME || process.env.WIN_CLAUDE_WORKBENCH_HOME;
+  if (explicit) {
+    _dataRootSource = 'env';
+    // Legacy CLI profiles may be relative to the launch directory. Keep absolute
+    // roots and ambiguous Windows drive-relative paths under the existing checks.
+    return path.isAbsolute(explicit) || (process.platform === 'win32' && /^[a-z]:/i.test(explicit))
+      ? explicit : path.resolve(explicit);
+  }
+  const preference = readBootRootPreferenceOnce();
+  if (preference) { _dataRootSource = 'preference'; return preference.base; }
   const { next, legacy } = defaultDataRoots();
-  if (lstatOrNull(next)) return next;
+  if (lstatOrNull(next)) { _dataRootSource = 'default'; return next; }
   const old = lstatOrNull(legacy);
-  if (old && old.isDirectory() && !old.isSymbolicLink()) return legacy;
+  if (old && old.isDirectory() && !old.isSymbolicLink()) { _dataRootSource = 'legacy'; return legacy; }
   // 旧位置是用户自己建的链接 / 联接(数据挪去了别的盘)、新目录还没有:照旧用它。修前这里会落到一个空的新目录,
   // 配置、会话、密钥看起来全没了。迁移不搬链接(见 migrateLegacyDataRoot)。
-  if (old && old.isSymbolicLink()) { try { if (fs.statSync(legacy).isDirectory()) return legacy; } catch { /* 断链:当它不存在 */ } }
+  if (old && old.isSymbolicLink()) { try { if (fs.statSync(legacy).isDirectory()) { _dataRootSource = 'legacy'; return legacy; } } catch { /* 断链:当它不存在 */ } }
+  _dataRootSource = 'default';
   return next;
 }
 function dataRoot() {
+  if (_workDataStableBase !== null) return _workDataStableBase;
   const key = dataRootMemoKey();
   if (_dataRootMemo && _dataRootMemo.key === key && _dataRootMemo.root) return _dataRootMemo.root;
   const root = resolveDataRootUncached();
   _dataRootMemo = { key, root, aliases: null };
   return root;
 }
+// 迁移闸与单测读的来源:先确保解析过(模块加载时 paths 已经解析过,这里只是兜底)。
+function dataRootSource() {
+  dataRoot();
+  return _dataRootSource;
+}
 // 数据根的别名:指向同一个目录的其它写法 —— 迁移后旧位置上留的目录联接,或者新位置是指向旧目录的链接。敏感子树判定
 // (03 isSensitiveDataPath 与文件遍历的跳过)是按词法前缀比的,只认数据根本身的话,经别名的写法就能读到 config.json /
 // runtime.json(token)/ 会话。**与环境变量无关**:Claude / Kimi 的 MCP 子进程总带 RUYI_HOME,修前在那里一律返回空,
 // 旧路径上的联接就成了绕过口。判据是 realpath 相等(Windows 上不分大小写),数据根还不存在时不缓存、下次再算。
 function dataRootAliases() {
+  if (_workDataStableAliases !== null) return _workDataStableAliases;
   const root = dataRoot();
   if (_dataRootMemo && _dataRootMemo.root === root && Array.isArray(_dataRootMemo.aliases)) return _dataRootMemo.aliases;
   const norm = p => (process.platform === 'win32' ? String(p).toLowerCase() : String(p));
@@ -127,6 +357,8 @@ function pidAlive(pid) {
 // (runtime.json 的 pid 还活着就不动)时做。搬不动(被占用、跨卷、权限)就原样继续用旧目录,下次启动再试。
 function migrateLegacyDataRoot() {
   if (process.env.RUYI_HOME || process.env.WIN_CLAUDE_WORKBENCH_HOME) return { moved: false, reason: 'env' };
+  // 长期偏好已经生效时,缺省根不是本次启动的地方;把旧目录搬成 ~/.ruyi-workbench 会造出一个这次没用的新根。
+  if (dataRootSource() === 'preference') return { moved: false, reason: 'boot-root-preference' };
   const { next, legacy } = defaultDataRoots();
   if (lstatOrNull(next)) return { moved: false, reason: 'next-exists' };
   const old = lstatOrNull(legacy);
@@ -309,6 +541,7 @@ function runKeyedChain(chains, key, work) {
   const previous = chains.get(key) || Promise.resolve();
   const current = previous.catch(() => {}).then(work);
   chains.set(key, current);
+  if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.track) WorkDataMaintenanceHooks.track(current, key);
   current.then(() => {}, () => {}).then(() => { if (chains.get(key) === current) chains.delete(key); });
   return current;
 }
@@ -667,17 +900,16 @@ function normalizePricing(raw) {
     ...(modelRows.length ? { models: modelRows } : {}),
   };
 }
-function cachedInputTokensFromUsage(usage) {
-  if (!usage || typeof usage !== 'object') return 0;
-  const details = usage.prompt_tokens_details || usage.input_tokens_details || {};
+function cachedInputTokensFromUsage(usage, missing = 0) {
+  if (!usage || typeof usage !== 'object') return missing;
   // DeepSeek 原生口径是顶层 prompt_cache_hit_tokens(与 prompt_cache_miss_tokens 成对,prompt_tokens 含两者)。
   // 它不带 prompt_tokens_details,修前缓存命中恒按 0 记 —— 用量账与回合成本把命中的输入全按未命中价算。
-  const raw = details.cached_tokens != null ? details.cached_tokens
-    : details.cache_read_input_tokens != null ? details.cache_read_input_tokens
-      : usage.cache_read_input_tokens != null ? usage.cache_read_input_tokens
-        : usage.cached_tokens != null ? usage.cached_tokens : usage.prompt_cache_hit_tokens;
+  const raw = usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens
+    ?? usage.prompt_tokens_details?.cache_read_input_tokens ?? usage.input_tokens_details?.cache_read_input_tokens
+    ?? usage.cache_read_input_tokens ?? usage.cached_tokens ?? usage.prompt_cache_hit_tokens;
+  if (typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim())) return missing;
   const value = Number(raw);
-  return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+  return Number.isFinite(value) && value >= 0 ? Math.round(value) : missing;
 }
 // Cached input is part of input tokens for OpenAI-compatible usage frames. Charge the non-cached remainder at
 // inputPerM and cached tokens at cachedInputPerM; when the cache price is unset, conservatively use inputPerM.
@@ -1338,6 +1570,12 @@ const MigrationHooks = {};
 // → Promise<{ entries: 已激活核心条目[], conflicts: Map|null }>,绝不抛(调用方也 try 包着)。
 const SubAgentMemoryHooks = {};
 
+// Per-execution read-only CLI memory relay. Filled late, without a forward module dependency.
+const MemoryCliHooks = {};
+// Late internal MCP adapters keep capability/CLI business owners outside the runtime module cycle.
+const InternalMcpHooks = {};
+const CliBusinessHooks = {};
+
 // 其它 Agent CLI 的用户级目录。一律在【调用时】按 os.homedir() 与各家的覆盖变量解析(不缓存):测试把
 // USERPROFILE/HOME 指到临时家,这里立刻跟着走 —— 这就是「测试绝不碰真机家目录」的那一道闸。
 //   Claude Code:~/.claude 与 ~/.claude.json;Codex:$CODEX_HOME,缺省 ~/.codex;
@@ -1465,3 +1703,35 @@ async function recordInstallLaunch(launchMode) {
     return { ok: true, packageRoot: root };
   } catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
 }
+
+const SessionFullTextHooks = {};
+const SemanticRuntimeHooks = {};
+const MemorySemanticHooks = {};
+const ObservationRecoveryHooks = {};
+
+// 150 号文 S1:语义层失败分两类。守卫类(撤权、取消、会话/库 stale、privacy.*、work_data*、执行权)必须原样
+// 交给回合主人;其余一切从语义层抛出的异常只代表「语义不可用」,调用方退回自己的关键词基线并标
+// semantic.status:'unavailable'。调用方交给语义层的回验回调要先经 SemanticFailurePolicy.guard 包一层:回调里抛出的
+// 任何东西都记为守卫失败(它们是调用方自己的权威复核,码各不相同,不能靠前缀猜)。
+const SemanticFailurePolicy = (() => {
+  const marked = new WeakSet();
+  const isObject = value => !!value && (typeof value === 'object' || typeof value === 'function');
+  function isGuard(error) {
+    if (isObject(error) && (marked.has(error) || error.memorySemanticGuardFailure === true || error.name === 'AbortError')) return true;
+    const code = String(error?.code || ''), message = String(error?.message || '');
+    return /^(?:ABORT_ERR|work_data|privacy[._]|SESSION_EXECUTION|STEWARD_TURN_CANCELLED)/.test(code)
+      || /^memory_semantic\.(?:guard_failed|stale|aborted)$/.test(code)
+      || /^(?:memory_semantic\.(?:guard_failed|stale|aborted)|semantic\.aborted)$/.test(message);
+  }
+  // 只有「真 Error(跨 realm 也认)、信号没取消、不是守卫」才降级;冻结哨兵、裸值等非 Error 抛出物一律原样上抛。
+  function degradable(error, signal) {
+    return isObject(error) && Object.prototype.toString.call(error) === '[object Error]' && signal?.aborted !== true && !isGuard(error);
+  }
+  function guard(fn) {
+    if (typeof fn !== 'function') return fn;
+    return async (...args) => {
+      try { return await fn(...args); } catch (error) { if (isObject(error)) marked.add(error); throw error; }
+    };
+  }
+  return Object.freeze({ isGuard, degradable, guard });
+})();

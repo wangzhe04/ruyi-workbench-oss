@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "kind": "semantic-preview-release-exception",
+  "version": "3.1.0-preview.1",
+  "date": "2026-12-13",
+  "scope": "windows-x64-slim-and-full",
+  "decision": "maintainer-accepted-known-limitations",
+  "gates": [
+    "SR2",
+    "SR5"
+  ],
+  "serverSha256": "2b8ef56b99c870a0e054be81548fd47a644189e0fea88388682ed31b81892a17",
+  "packages": {
+    "full": "10c75cd8f6a61fb5c2c38db219b23044da5f80608df8bd9f1a022f1fdf6a3585",
+    "slim": "36cec8f8770e50ce0c98839b9746fc755b59fdc576d54fd05365a245bd7e1922"
+  },
+  "basis": "Approved only for this preview after regression and both archive checks. Prior bilingual retrieval and automatic memory holdout failures remain recorded and are disclosed in the release notes."
+}

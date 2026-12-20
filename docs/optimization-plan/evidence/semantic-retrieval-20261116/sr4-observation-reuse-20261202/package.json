@@ -1,0 +1,61 @@
+{
+  "candidateCommit": "476dcbb3e3781001def606323f2a60c1df2e6460",
+  "baselineZipSha256": "1aabe5d0f808ff2c5e3de509c38587aac63239fde0e4b5b3eb4b7d9d249478af",
+  "candidateZipSha256": "70e7b1eef915ae59115aaee05646a5f286ffd2e74eb4540734880bc30481b238",
+  "baselineZipBytes": 254718352,
+  "candidateZipBytes": 254719228,
+  "verifiedExtractedInventory": {
+    "files": 981,
+    "bytes": 485486310,
+    "inventorySha256": "79aa4b88098bb68d62efb0918f83a735fea61c28ef0c5d5547819c6e27dd9c46"
+  },
+  "verifiedGitSourceInventory": {
+    "files": 276,
+    "bytes": 28807467,
+    "inventorySha256": "470aaae7d77754987c749f9cd1188b7ee2ada60b6b46914d5f6508c91916ec51"
+  },
+  "sourceFiles": {
+    "app/src": 149,
+    "app/public": 126,
+    "app/server.js": "1c066bb56e26e7a5c784fcaa2e319239638663dd512db1223d5cea162609122b"
+  },
+  "unchangedBundledModelAndRuntime": {
+    "files": 605,
+    "bytes": 237932875,
+    "inventorySha256": "70ce8394602cc8b1dae3e4e63082cffafcd184d58c2b672838c9bb0bfbb70454"
+  },
+  "unchangedBundledNodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "modelLockSha256": "55e9ce2831808533f0c558001763334e4dfb7f72e56b42ac57bac73e5ce18002",
+  "changedFromBaseline": [
+    {
+      "path": "Ruyi.exe",
+      "previous": "e2a570db81298c055bd090e3c3ac93e01a38d1b38aa71cd40d84667f7d0b8cdb",
+      "candidate": "f0c93df7a2f4387aaac654b0adff2757b580f4d403a0033b9492d665db685b1e"
+    },
+    {
+      "path": "RuyiDesktop.exe",
+      "previous": "f1f8ec0f3c7ed9a25365e74102ae0218c58711abc15a883fffec542cc1b13cb0",
+      "candidate": "6496e9cb986f40b916538b8a3030590b8141bd37f7b5a05195dac24efbc9dc5b"
+    },
+    {
+      "path": "app/server.js",
+      "previous": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+      "candidate": "1c066bb56e26e7a5c784fcaa2e319239638663dd512db1223d5cea162609122b"
+    },
+    {
+      "path": "app/src/06ha-semantic-retrieval.js",
+      "previous": "76b6a2f3c2298280d13d56688e2e796cc1fb009dde21c56ea3a19e177139d916",
+      "candidate": "7453dfea04ef7a213fbe5eb4eaaa33d2241407beb23782d5b70dbca2a7b53c0e"
+    },
+    {
+      "path": "app/src/10-context-governance.js",
+      "previous": "ca34a00bb9badaffa0afee792c73a862428da750787fe873c21ed35735ef93f5",
+      "candidate": "d80aa5b76241e1a33fda7d7f62b9add950c534267b9ee386018467853ab8d062"
+    },
+    {
+      "path": "app/src/manifest.json",
+      "previous": "0bbd4da3419a8a5c57b332e093ef745f2e1c2c9f8f5726b02e12a3380e7cf6e8",
+      "candidate": "6cb6f4d1d2c54fe2024e2811e3f206f272e7cea8c07fe58c3d80073f64a59040"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "kind": "semantic-sr1-maintainer-decision",
+  "date": "2026-12-08",
+  "gate": "SR1",
+  "scope": "Windows x64 Slim and ordinary Full for 3.1.0-rc.1",
+  "version": "3.1.0-rc.1",
+  "source": "1000a9583f8bc69a9201d5518e514fdb271365bd",
+  "productTree": "e670b9b406bdc6ddd1837ce068c7313ae6eecb2d",
+  "packages": {
+    "slim": "eab8e86a49d513ca0f13eb7e5cbc2396751b088bf9560578ed0335f2ec4870cc",
+    "full": "9516506e5d58daff349ac251b6fba043379328efb9b9b27988d74c927cd5d5c8"
+  },
+  "status": "pass",
+  "decision": "The maintainer explicitly authorized skipping the clean Windows SR1 scenario for this candidate.",
+  "skippedCheck": {
+    "name": "cleanWindowsOfflineProvisioningAndSearch",
+    "status": "skipped-by-maintainer",
+    "executed": false,
+    "blocksThisCandidate": false
+  },
+  "basis": "Both candidate packages passed provenance for 610 shared members and 43 real semantic search assertions through each of their packaged Node and Ruyi.exe entry points on existing Windows. The pinned standalone Microsoft Visual C++ x64 redistributable passed Authenticode verification. Windows deployment still requires the x64 runtime.",
+  "evidence": [
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/packages.json",
+      "sha256": "24510141b58764c9408649a35c995c4fa23445ce29d5278a39f0f8f651c08bb9"
+    },
+    {
+      "path": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/followup.json",
+      "sha256": "0528b70182a309fa5a6ff44afb13a116101fa8eb958b2dd8a375ce0847a6e6df"
+    }
+  ]
+}

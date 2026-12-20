@@ -1,0 +1,290 @@
+[
+  {
+    "notes": [
+      "码头夜航交班，潮位观测仪放在东侧岗亭。下一次巡船由谁领班仍在等排班表。",
+      "码头夜航交班，救生背心放在灰色工具柜。灯塔电池何时更换还未排期。"
+    ],
+    "questions": [
+      [
+        "找一条说明夜航巡船领班还没排定的交班记录。",
+        0,
+        "仍在等排班表",
+        "pending",
+        "zh-zh"
+      ],
+      [
+        "Which night-shift handover says the patrol boat's crew lead is still undecided?",
+        0,
+        "仍在等排班表",
+        "pending",
+        "en-zh"
+      ],
+      [
+        "码头夜航交班的救生背心存在哪里？",
+        1,
+        "灰色工具柜",
+        "known",
+        "zh-zh"
+      ],
+      [
+        "Where are the life jackets kept for the night shift at the pier?",
+        1,
+        "灰色工具柜",
+        "known",
+        "en-zh"
+      ]
+    ]
+  },
+  {
+    "notes": [
+      "织布课备料记录，示范用麻线是赭色。补订线轴的数量要等清点完再说。",
+      "织布课备料记录，梭子收在蓝箱。桌布的染料配方还没有抄进备料单。"
+    ],
+    "questions": [
+      [
+        "织布课示范用的麻线是什么颜色？",
+        0,
+        "赭色",
+        "known",
+        "zh-zh"
+      ],
+      [
+        "What color is the linen thread used for the weaving demonstration?",
+        0,
+        "赭色",
+        "known",
+        "en-zh"
+      ],
+      [
+        "哪条记录说织布课桌布的染料配方还没有写下来？",
+        1,
+        "还没有抄进备料单",
+        "pending",
+        "zh-zh"
+      ],
+      [
+        "Which weaving note says the tablecloth dye recipe hasn't been written down?",
+        1,
+        "还没有抄进备料单",
+        "pending",
+        "en-zh"
+      ]
+    ]
+  },
+  {
+    "notes": [
+      "山谷气象站周报：阵风仪的备用线缆长四米。百叶箱的到货日期还没收到回信。",
+      "山谷气象站周报：雨量筒由孙师傅保管。新气压计的安装位置还在商量。"
+    ],
+    "questions": [
+      [
+        "找出提到百叶箱到货日期仍没答复的周报。",
+        0,
+        "还没收到回信",
+        "pending",
+        "zh-zh"
+      ],
+      [
+        "Which valley weather report says the delivery date for the instrument shelter is still unanswered?",
+        0,
+        "还没收到回信",
+        "pending",
+        "en-zh"
+      ],
+      [
+        "山谷气象站的雨量筒是谁保管的？",
+        1,
+        "孙师傅",
+        "known",
+        "zh-zh"
+      ],
+      [
+        "Who looks after the rain gauge at the valley weather station?",
+        1,
+        "孙师傅",
+        "known",
+        "en-zh"
+      ]
+    ]
+  },
+  {
+    "notes": [
+      "木偶剧团排练日志，说书人用铜铃报幕。剧终收绳的人尚未指派。",
+      "木偶剧团排练日志，投影幕宽三米。布景更换的提示音还没选好。"
+    ],
+    "questions": [
+      [
+        "木偶戏说书人用什么道具报幕？",
+        0,
+        "铜铃",
+        "known",
+        "zh-zh"
+      ],
+      [
+        "What does the narrator use to announce the puppet show?",
+        0,
+        "铜铃",
+        "known",
+        "en-zh"
+      ],
+      [
+        "哪篇木偶戏日志说换布景的提示音还没选好？",
+        1,
+        "还没选好",
+        "pending",
+        "zh-zh"
+      ],
+      [
+        "Which puppet rehearsal note says the sound cue for changing the scenery is still undecided?",
+        1,
+        "还没选好",
+        "pending",
+        "en-zh"
+      ]
+    ]
+  },
+  {
+    "notes": [
+      "The canyon survey notebook says the spare compass is in the canvas pouch. Nobody has logged the rope inspection date yet.",
+      "The canyon survey notebook labels the lower trail Copper Loop. The lead climber for the return outing is still to be assigned."
+    ],
+    "questions": [
+      [
+        "Which canyon survey entry says the rope inspection date is still missing?",
+        0,
+        "Nobody has logged the rope inspection date yet",
+        "pending",
+        "en-en"
+      ],
+      [
+        "哪条峡谷勘测记录说明绳索检查日期还没登记？",
+        0,
+        "Nobody has logged the rope inspection date yet",
+        "pending",
+        "zh-en"
+      ],
+      [
+        "What is the lower trail called in the canyon survey notebook?",
+        1,
+        "Copper Loop",
+        "known",
+        "en-en"
+      ],
+      [
+        "峡谷勘测本把山下那条路叫什么？",
+        1,
+        "Copper Loop",
+        "known",
+        "zh-en"
+      ]
+    ]
+  },
+  {
+    "notes": [
+      "The bakery handover sets the rye loaf price at six dollars. The oven repair date is still open.",
+      "The bakery handover lists rosemary as the topping for the flatbread. The supplier for the new flour has not been chosen."
+    ],
+    "questions": [
+      [
+        "What is the price of the rye loaf in the bakery handover?",
+        0,
+        "six dollars",
+        "known",
+        "en-en"
+      ],
+      [
+        "面包房交班记录里的黑麦面包卖多少钱？",
+        0,
+        "six dollars",
+        "known",
+        "zh-en"
+      ],
+      [
+        "Which bakery handover says they still need to choose a supplier for the new flour?",
+        1,
+        "has not been chosen",
+        "pending",
+        "en-en"
+      ],
+      [
+        "哪条面包房交班记录说明新面粉的供货商尚未选定？",
+        1,
+        "has not been chosen",
+        "pending",
+        "zh-en"
+      ]
+    ]
+  },
+  {
+    "notes": [
+      "The seal rescue log puts the transport crate by the west ramp. A name for the volunteer driving it is still missing.",
+      "The seal rescue log assigns the feeding chart to Erin. The pickup time for the spare net remains open."
+    ],
+    "questions": [
+      [
+        "Which seal rescue entry says the volunteer driver's name is missing?",
+        0,
+        "is still missing",
+        "pending",
+        "en-en"
+      ],
+      [
+        "海豹救助记录里哪条说志愿司机的名字还没记上？",
+        0,
+        "is still missing",
+        "pending",
+        "zh-en"
+      ],
+      [
+        "Who handles the feeding chart in the seal rescue log?",
+        1,
+        "Erin",
+        "known",
+        "en-en"
+      ],
+      [
+        "海豹救助记录里由谁负责喂食表？",
+        1,
+        "Erin",
+        "known",
+        "zh-en"
+      ]
+    ]
+  },
+  {
+    "notes": [
+      "The camera club checklist assigns the portrait backdrop to room nine. It leaves the bulb wattage blank.",
+      "The camera club checklist calls for a linen bag for the spare lens. The final print size hasn't been decided."
+    ],
+    "questions": [
+      [
+        "Which room has the camera club's portrait backdrop?",
+        0,
+        "room nine",
+        "known",
+        "en-en"
+      ],
+      [
+        "摄影社清单把人像背景布放在哪间房？",
+        0,
+        "room nine",
+        "known",
+        "zh-en"
+      ],
+      [
+        "Which camera club note says the final print size is unresolved?",
+        1,
+        "hasn't been decided",
+        "pending",
+        "en-en"
+      ],
+      [
+        "哪条摄影社记录说最终印相尺寸还没定？",
+        1,
+        "hasn't been decided",
+        "pending",
+        "zh-en"
+      ]
+    ]
+  }
+]

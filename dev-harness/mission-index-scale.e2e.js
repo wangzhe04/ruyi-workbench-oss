@@ -152,8 +152,16 @@ try {
   ok(page2.status === 200 && page2.body?.missions?.length === 37, '(b) 同 revision 第二页可读');
   ok(page2.body.missions.every(m => !ids1.has(m.missionId)), '(b) 稳定分页无重复');
   const etag = coldList.headers.etag;
-  const notModified = await request('/api/missions?limit=37', token, { port: WB_PORT, headers: { 'if-none-match': etag } });
-  ok(!!etag && notModified.status === 304, '(b) ETag 命中 -> 304');
+  // 冷索引装入用量账本后可以换 ETag，分页的内容修订号仍保持一致。
+  const revalidated = await request('/api/missions?limit=37', token, { port: WB_PORT, headers: { 'if-none-match': etag } });
+  const currentEtag = revalidated.headers.etag;
+  ok(
+    !!etag && !!currentEtag && ((revalidated.status === 304 && currentEtag === etag)
+      || (revalidated.status === 200 && currentEtag !== etag && revalidated.body?.projectionRevision === coldList.body.projectionRevision)),
+    '(b) 冷列表未变化则返回 304，用量修订后换 ETag 且分页仍有效',
+  );
+  const notModified = await request('/api/missions?limit=37', token, { port: WB_PORT, headers: { 'if-none-match': currentEtag } });
+  ok(!!currentEtag && notModified.status === 304, '(b) 当前 ETag 命中 -> 304');
 
   const hotList = [];
   for (let i = 0; i < 12; i++) hotList.push((await request('/api/missions?limit=50', token, { port: WB_PORT })).ms);

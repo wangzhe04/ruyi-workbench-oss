@@ -31,7 +31,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 function childEnv(home, extra = {}) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, ...extra };
   if (!('RUYI_HOME' in extra)) delete env.RUYI_HOME;
-  delete env.WIN_CLAUDE_WORKBENCH_HOME;
+  if (!('WIN_CLAUDE_WORKBENCH_HOME' in extra)) delete env.WIN_CLAUDE_WORKBENCH_HOME;
   return env;
 }
 function makeHome(name) {
@@ -60,9 +60,9 @@ async function waitFor(fn, tries = 80, gap = 150) {
   return null;
 }
 // 起一个工作台,等到 /health 通,取页面 token;返回 { port, headers, log(), stop() }
-async function serve(home, extraEnv, nodeArgs = []) {
+async function serve(home, extraEnv, nodeArgs = [], cwd = WB) {
   const port = await getFreePort();
-  const wb = cp.spawn(process.execPath, [...nodeArgs, 'app/server.js', 'serve', '--port', String(port)], { cwd: WB, windowsHide: true, env: childEnv(home, extraEnv) });
+  const wb = cp.spawn(process.execPath, [...nodeArgs, path.join(WB, 'app/server.js'), 'serve', '--port', String(port)], { cwd, windowsHide: true, env: childEnv(home, extraEnv) });
   let log = ''; wb.stdout.on('data', d => { log += d; }); wb.stderr.on('data', d => { log += d; });
   const stop = async () => { try { killOwnTree(wb); } catch { /* gone */ } await sleep(300); };
   const up = await waitFor(() => request(port, 'GET', '/health').catch(() => null));
@@ -86,6 +86,17 @@ const same = (a, b) => { try { return fs.realpathSync(a) === fs.realpathSync(b);
 (async () => {
   const running = [];
   try {
+    for (const key of ['RUYI_HOME', 'WIN_CLAUDE_WORKBENCH_HOME']) {
+      const home = makeHome(key), profile = path.join(home, 'profile');
+      fs.mkdirSync(profile);
+      fs.writeFileSync(path.join(profile, 'config.json'), JSON.stringify({ version: '3.0.2', marker: key }));
+      const relative = await serve(home, { [key]: './profile' }, [], home);
+      try {
+        const status = await request(relative.port, 'GET', '/api/status', null, relative.headers);
+        ok(same(status.dataRoot, profile) && JSON.parse(fs.readFileSync(path.join(profile, 'config.json'))).marker === key,
+          'M0 ' + key + ' resolves the existing relative CLI profile at startup');
+      } finally { await relative.stop(); }
+    }
     // ── M1–M3:只有旧目录 → 迁移 ────────────────────────────────────────────────────────────────
     const h1 = makeHome('m1');
     const legacy1 = seedLegacy(h1, 'MARK-M1');

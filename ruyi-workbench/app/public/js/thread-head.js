@@ -141,11 +141,13 @@ export function createThreadHead({
   function takeComposerDraftNote() {
     const document_ = doc();
     const input = document_ ? document_.getElementById('promptInput') : null;
-    const value = input && typeof input.value === 'string' ? input.value.trim() : '';
+    const original = input && typeof input.value === 'string' ? input.value : '';
+    const value = original.trim();
     if (!value) return { note: '', clear: () => {} };
     return {
-      note: value.slice(0, 200),
+      note: value,
       clear: () => {
+        if (input.value !== original) return;
         input.value = '';
         try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch { /* 缺 Event 构造器的环境不致命 */ }
         try { globalThis.localStorage?.removeItem('wcw.draft'); } catch { /* 本机偏好不可用不影响本次交接 */ }
@@ -162,6 +164,12 @@ export function createThreadHead({
     if (!id || watchBusy) { render(); return null; }
     const turningOn = next === true;
     const draft = turningOn ? takeComposerDraftNote() : { note: '', clear: () => {} };
+    // 与服务端 STEWARD_WATCH_NOTE_MAX 一致。不能只交出前半句，再清空整份草稿。
+    if (draft.note.length > 200) {
+      render();
+      toast(t('threadHead.steward.noteTooLong'), 'err');
+      return null;
+    }
     watchBusy = true;
     const pending = { id, next: turningOn };
     watchPending = pending;
@@ -181,8 +189,8 @@ export function createThreadHead({
       render();
       return null;
     }
-    if (turningOn && draft.note) draft.clear();
     if (state && state.currentSession && String(state.currentSession.id) === id) {
+      if (turningOn && draft.note) draft.clear();
       state.currentSession = response.session || state.currentSession;
     }
     // 开关翻面要在同一拍看得见：管家条画的是【索引行】上的 watched，所以写完让左栏重取一发。

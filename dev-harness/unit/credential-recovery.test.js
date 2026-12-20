@@ -25,6 +25,22 @@ function setup() {
     }, raw: () => disk, journal: () => journal, fault: value => { fault = value; }, busy: value => { busy = value; },
     change: async () => { const cfg = await host.readConfig(); cfg.theme = 'changed'; disk = await f.vault.protectConfig(JSON.stringify(cfg)); }, invalidations: () => invalidations };
 }
+test('a cross-vault preview cannot silently discard held credentials or issue a restore ticket', async () => {
+  const dest = setup(); await dest.init();
+  const source = fixture(), password = 'fixture-password-123';
+  const encoded = JSON.parse(await source.vault.protectConfig(JSON.stringify(dest.original)));
+  encoded.providers[0].baseUrl = 'https://changed.test';
+  const held = await source.vault.hydrateConfig(encoded);
+  const saved = await source.vault.protectConfig(JSON.stringify(held.raw));
+  assert.equal(JSON.parse(saved).credentialWithheldRefsV1.length, 1);
+  const before = dest.raw(), state = JSON.stringify(dest.f.state());
+  for (const text of [saved, JSON.stringify(encoded)]) {
+    const backup = await source.vault.exportBackup(text, password);
+    await assert.rejects(dest.api.preview(backup, password), e => e.code === 'credential_vault.backup_withheld');
+    assert.equal(dest.raw(), before); assert.equal(JSON.stringify(dest.f.state()), state);
+    assert.equal(dest.journal(), undefined); assert.equal(dest.notifications.length, 0);
+  }
+});
 test('preview is side-effect free; commit merges credentials, preserves unrelated settings and consumes ticket', async () => {
   const f = setup(); await f.init(); const backup = await f.backup(), before = f.raw(), state = JSON.stringify(f.f.state());
   await assert.rejects(() => f.api.preview(backup, 'wrong-password'), /credential_vault/);
@@ -156,7 +172,7 @@ test('an unavailable old wrapping key cannot mutate the old profile; the portabl
 });
 
 test('CLI startup prints fresh-profile recovery guidance only for a locked credential vault', async () => {
-  const f = fixture(), { bracedBlock } = require('../lib/source-slice');
+  const f = fixture(), { bracedBlock, sliceBlock } = require('../lib/source-slice');
   const mainSource = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/14-main.js'), 'utf8');
   const directCli = bracedBlock(mainSource, 'if (require.main === module)'); assert.ok(directCli);
   const startupGuidance = f.CredentialRecovery.startupGuidance;
@@ -166,7 +182,7 @@ test('CLI startup prints fresh-profile recovery guidance only for a locked crede
   for (const code of ['credential_vault.backup_authentication', 'credential_vault.backup_password', 'credential_vault.unsupported', 'EACCES']) assert.equal(startupGuidance({ code }), '');
   for (const code of ['credential_vault.unlock_failed', 'credential_vault.backup_authentication', 'EACCES']) {
     const error = Object.assign(new Error('synthetic ' + code), { code }), lines = [], exits = [], entryModule = {};
-    vm.runInNewContext(directCli, { module: entryModule, require: { main: entryModule }, main: async () => { throw error; },
+    vm.runInNewContext(sliceBlock(mainSource, 'let workDataCliHelperHeld', '// These commands read config through') + '\n' + directCli, { module: entryModule, require: { main: entryModule }, main: async () => { throw error; },
       PrivacyCore: { configHooks: { startupGuidance } }, console: { error: value => lines.push(value) }, process: { exit: value => exits.push(value) } });
     await new Promise(setImmediate);
     assert.deepEqual(exits, [1]); assert.equal(lines.length, 1);
@@ -183,7 +199,11 @@ test('startup diagnostic retains its schema, size limit and original error while
     let finished = 0;
     const start = vm.runInNewContext(functions + '\nstartServer', {
       PrivacyCore: { configHooks: { startupGuidance: f.CredentialRecovery.startupGuidance } },
-      paths: { data: 'synthetic-data' }, path, resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ legacy: 'synthetic-old', next: 'synthetic-new' }),
+      paths: { data: 'synthetic-data' }, dataRoot: () => 'synthetic-data', dataRootSource: () => 'default',
+      WorkDataMaintenanceRuntimeHooks: {}, // This case isolates the existing post-admission startup diagnostic.
+      WorkDataRootHooks: { bind: async () => ({ present: false }), ready: () => true },
+      journalResumeRetirements: async () => {}, // Already-admitted journal owner is outside this diagnostic case.
+      path, resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ legacy: 'synthetic-old', next: 'synthetic-new' }),
       lstatOrNull: () => null, isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => ({ portable: false }) },
       startServerInner: async () => { throw error; }, finishBootCliPathProbes: () => { finished++; },
       START_ERROR_KINDS: ['port-unavailable', 'data-dir-unwritable', 'startup-failed'], LAST_START_ERROR_FILE: 'last-start-error.json',

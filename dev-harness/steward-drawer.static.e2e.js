@@ -256,10 +256,14 @@ ok(/\.steward-drawer-chips\[hidden\] \{ display: none; \}/.test(cssCode)
 // （收成一行安静小字，见 steward-drawer.css 那段注释），所以第三条从「不许有任何针对 .steward-chip 的规则」
 // 改成守它的【本意】——不许把键那半或整枚按钮 display:none（那才是「把入口收走」）。反向：给
 // `.steward-drawer-chips.is-default .steward-chip {` 那条加一句 display:none → 本条红。
-ok(/\.steward-drawer-chips\.is-default \.steward-chip-value \{ display: none; \}/.test(cssCode)
+// 3.1 走查重钉（右栏「权限 · 模型 · 引擎」三个词后面什么都没有，读着像坏了）：跟全局一样的那一态【值照印】，
+// 只是弱下去（与键同墨、不加粗）—— 收的是墨量，不再是值本身。所以本条从「值那半 display:none」翻成：
+// 值那半有一条只调墨的规则、且【任何】针对 is-default 的规则都不许把值／键／按钮 display:none。
+// 反向：把值那条改回 display:none → 本条红（B14b 在真浏览器里同时钉「三个值都画出来且不加粗」）。
+ok(/\.steward-drawer-chips\.is-default \.steward-chip-value \{ color: inherit; font-weight: 400; \}/.test(cssCode)
   && !/\.steward-chips\.is-default/.test(cssCode)
-  && !/\.steward-drawer-chips\.is-default \.steward-chip(-key|-wrap)? \{[^}]*display: none/.test(cssCode),
-  'E4d 详情栏收的是 chip 的【值】那半，不是整个控件（键与按钮都还在、只许换皮不许 display:none，入口没丢）；2.0 顶栏那一份不受牵连');
+  && !/\.steward-drawer-chips\.is-default \.steward-chip(-key|-wrap|-value)? \{[^}]*display: none/.test(cssCode),
+  'E4d 详情栏跟全局一样时值照印、只是弱下去（不许把值、键或整个控件 display:none，入口没丢）；2.0 顶栏那一份不受牵连');
 for (const name of ['acceptanceItems', 'activeAcceptanceIndex', 'taskProgress', 'elapsedLabel', 'describeTurnActivity', 'deriveMissionState']) {
   ok(!new RegExp(`function ${name}\\s*\\(`).test(drawerCode),
     `E5 抽屉不定义同名函数 ${name}（复制即失去「同一份判据」）`);
@@ -534,12 +538,15 @@ ok(/function askOptionReplies\(\) \{[\s\S]{0,320}return quickRepliesFor\(\{ pend
   'J6b 选项按钮复用 quickRepliesFor（与 ⑦ 同一份判据，不另写一遍「取 label || value」）');
 // 121-K6b **重钉 J7**（§13.7 登记 ⑨）：焦点栏常驻之后，换焦点的触发者多数不是用户（管家递话、
 // 推送来帧、syncNow 的自动挑选），把光标从用户正在打字的地方抢走就是把键位丢掉。
-// 「闸落之后才移焦」这半句一个字没松，只是外面多了一道「用户没在打字」的门。
-ok(/if \(sessionId === id && drawerReadGeneration === openGeneration\) \{ loading = false; renderAll\(\); if \(wantFocus\) focusAsk\(\); \}/.test(drawer)
+// 首次读取被更新的刷新取代时，当前会话和待决都就绪的那次绘制可以交付焦点。
+const openForFocus = functionBlock(drawerCode, 'openThread');
+const paintForFocus = functionBlock(drawerCode, 'renderAll');
+ok(openForFocus.includes("pendingAskFocus = wantFocus ? id : '';")
+  && /renderAsk\(\);\s*if \(pendingAskFocus === sessionId && sessionId && drawerReadQuality\.session\.state === 'ok'\s*&& drawerReadQuality\.pending\.state === 'ok'\) \{\s*const active = doc\(\)\.activeElement;\s*if \(\(active !== byId\('stewardDrawerTitle'\) && active !== doc\(\)\.body\) \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(paintForFocus)
   && /function userIsTyping\(\)/.test(drawer)
   && /return active\.isContentEditable === true;/.test(drawer)
   && /const wantFocus = opts && opts\.focus === true \? true : \(opts && opts\.focus === false \? false : !userIsTyping\(\) && !focusInOtherDialog\(\)\);/.test(drawer),
-  'J7 焦点在【loading 闸落下之后】才给问答框，且只在用户没在输入框里打字时才移焦（§13.7 ⑨）');
+  'J7 会话与待决均就绪后才给问答框焦点；用户正在输入或已自行移焦时保留其焦点');
 // 重钉 J7（收紧，不是放宽）：自动打开时再多一道 —— 焦点在【别的】开着的模态弹层里（设置页的下拉／按钮）也不移。
 // Windows CI 实测：慢机器上抽屉晚开，把左栏直达设置·行动流水的焦点拽到抽屉标题上（rail-pocket B7c 复现）。
 ok(/function focusInOtherDialog\(\) \{[\s\S]{0,260}active\.closest\('\[role="dialog"\]\[aria-modal="true"\]'\)[\s\S]{0,120}!dialog\.closest\('#stewardDrawer'\)/.test(drawer),

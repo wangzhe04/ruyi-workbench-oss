@@ -16,6 +16,7 @@
 //     共用一份定义、写口整对象上传、六个新 i18n 键中英都非空且挂在面板里。
 const fs = require('fs');
 const path = require('path');
+const { functionBlock } = require('./lib/source-slice');
 const { pathToFileURL } = require('url');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -265,8 +266,19 @@ ok(/textContent/.test(settings)
 const count = (source, pattern) => (source.match(pattern) || []).length;
 ok(count(settingsCode, /setInterval\(/g) === 0 && count(settingsCode, /setTimeout\(/g) === 0,
   'D3 设置页零计时器（不轮询；停机态由壳层那一处已有的 setInterval 喂进来）');
-ok(count(settingsCode, /\.download = /g) === 1 && /anchor\.download = 'steward-memory\.json';/.test(settings),
-  'D4 全模块恰好一处 `<a download>`，且只用于记忆导出');
+const privacyExport = fs.readFileSync(path.join(PUBLIC, 'js/privacy-export.js'), 'utf8');
+const memoryExport = functionBlock(settings, 'exportMemory');
+// Mermaid shares the module and proof loop; memory still delegates only to the
+// text action, whose final bytes and filename must come from the host artifact.
+const textCopyAction = functionBlock(privacyExport, 'downloadPrivacyExport');
+ok(count(settingsCode, /\.download = /g) === 0
+  && memoryExport.includes("await import('./privacy-export.js')")
+  && memoryExport.includes("downloadPrivacyExport({ kind: 'memory', plaintext })")
+  && textCopyAction.includes('await validatedCopy({ ...request, expectedPrivacy },')
+  && count(stripComments(textCopyAction), /\.download = /g) === 1
+  && textCopyAction.includes('link.download = artifact.filename')
+  && textCopyAction.includes('new Blob([value.content]'),
+  'D4 记忆导出惰性委托唯一受保护下载器；设置模块零原文 Blob/下载，实际字节与文件名来自同一宿主成品');
 ok(count(stewardShell, /setInterval\(/g) === 1,
   'D5 steward-shell.js 仍然全文件恰好一处 setInterval（117b 的 C2a 未被 117e 稀释）');
 ok(count(stewardShell, /\bapi\(/g) === 1,
@@ -403,14 +415,34 @@ ok(hookNames.length >= 10 && unlabelled.length === 0,
 
 
 // ─── I 后端面：只用 116 已有的 + 117e 第 0 步那一条 ───────────────────────────────
+// Saved Playbooks adds one read in its existing schedule-form owner. Project only that
+// exact default-GET expression before applying the unchanged legacy route surface below.
+// This is a narrow source-spelling contract, not a general JavaScript scope analyzer.
+function beforeSavedSchedulePlaybooks(source) {
+  const owner = functionBlock(source, 'fillSchedulePlaybooks');
+  const call = "api('/api/playbooks')";
+  if (!owner || (source.match(/async function fillSchedulePlaybooks\s*\(/g) || []).length !== 1
+    || source.split(call).length !== 2 || owner.split(call).length !== 2
+    || (owner.match(/\/api\//g) || []).length !== 1
+    || !owner.includes('const response = await ' + call + ';')
+    || !owner.includes('scheduleTemplates = response?.playbooks || [];')) return null;
+  return source.replace(call, "api('')");
+}
+function settingsRoutePaths(source) {
+  return [...new Set([
+    ...[...source.matchAll(/'(\/api\/[a-z/-]+)[^']*'/g)].map(match => match[1]),
+    ...[...source.matchAll(/`(\/api\/[a-z/-]+)\?/g)].map(match => match[1]),
+  ])].sort();
+}
+const settingsRouteCode = beforeSavedSchedulePlaybooks(settingsCode);
 const routes = [...new Set([
-  ...[...settingsCode.matchAll(/'(\/api\/[a-z/-]+)[^']*'/g)].map(match => match[1]),
-  ...[...settingsCode.matchAll(/`(\/api\/[a-z/-]+)\?/g)].map(match => match[1]),
+  ...[...(settingsRouteCode || settingsCode).matchAll(/'(\/api\/[a-z/-]+)[^']*'/g)].map(match => match[1]),
+  ...[...(settingsRouteCode || settingsCode).matchAll(/`(\/api\/[a-z/-]+)\?/g)].map(match => match[1]),
 ])].sort();
 const ALLOWED = [
   '/api/config-is-not-called-here',  // 占位：配置写口只经注入的 saveConfigPartial，本模块不拼它
   '/api/session/rewind', '/api/steward/decisions', '/api/steward/memory', '/api/steward/memory/clear',
-  '/api/steward/memory/edit', '/api/steward/memory/export', '/api/steward/memory/restore',
+  '/api/steward/memory/edit', '/api/steward/memory/restore',
   '/api/steward/memory/veto', '/api/steward/start', '/api/steward/state', '/api/steward/stop',
   // 123-M2(37 号文 §3.6):定时任务块从只读改成可建可改 —— 六条 /api/scheduler/tasks 里的
   // GET/POST/PATCH/DELETE/run-now/runs 全部落在这一个前缀上(正则只抓到前缀,后面的 /:id 与
@@ -419,7 +451,28 @@ const ALLOWED = [
   '/api/missions', '/api/scheduler/tasks',
 ].filter(route => !route.includes('not-called-here')).sort();
 ok(JSON.stringify(routes) === JSON.stringify(ALLOWED),
-  `I1 只调 116 已有的路由 + 117e 第 0 步的 /api/steward/decisions（实测 ${JSON.stringify(routes)}）`);
+  `I1 设置模块仅调用现有路由；记忆导出已委托受保护出口（实测 ${JSON.stringify(routes)}）`);
+ok(settingsRouteCode !== null, 'I1c Saved Playbooks only adds its exact default-GET call in the schedule-form owner');
+const acceptsSettingsRoutes = source => {
+  const legacy = beforeSavedSchedulePlaybooks(source);
+  return legacy !== null && JSON.stringify(settingsRoutePaths(legacy)) === JSON.stringify(ALLOWED);
+};
+const playbookCall = "api('/api/playbooks')";
+for (const [name, source, expected] of [
+  ['owned saved-playbook read', settingsCode, true],
+  ['unknown route', settingsCode + "\napi('/api/unknown');", false],
+  ['same-prefix route', settingsCode.replace(playbookCall, "api('/api/playbooks/unknown')"), false],
+  ['duplicate read outside owner', settingsCode + "\n" + playbookCall + ';', false],
+  ['missing owned read', settingsCode.replace(playbookCall, "api('')"), false],
+  ['changed method', settingsCode.replace(playbookCall, "api('/api/playbooks', { method: 'POST' })"), false],
+  ['moved read', settingsCode.replace(playbookCall, "api('')") + "\n" + playbookCall + ';', false],
+  ['unknown route in owner', settingsCode.replace(playbookCall, playbookCall + "; await api('/api/unknown')"), false],
+  ['duplicate owner', settingsCode + "\nasync function fillSchedulePlaybooks() {}", false],
+]) ok(acceptsSettingsRoutes(source) === expected, 'I1d finite route projection: ' + name);
+const exportRoutes = [...new Set([...privacyExport.matchAll(/'(\/api\/[a-z/-]+)'/g)].map(match => match[1]))];
+ok(JSON.stringify(exportRoutes) === JSON.stringify(['/api/privacy/export'])
+  && privacyExport.includes("op: 'validate'") && !/\bfetch\(/.test(stripComments(privacyExport)),
+  'I1b 共用下载器仅经鉴权 api 调唯一 /api/privacy/export，保留最终 validate 无旁路');
 ok(!/\/api\/config/.test(settingsCode) && count(settingsCode, /saveConfigPartial\(/g) >= 1,
   'I2 配置写口只经注入的 saveConfigPartial（本模块不自己拼 POST /api/config）');
 ok(count(settingsCode, /\bfetch\(/g) === 0, 'I3 零直调 fetch（一律经注入的 api()）');

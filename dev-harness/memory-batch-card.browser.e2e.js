@@ -22,14 +22,17 @@ const ITEMS = [
 ];
 
 (async () => {
-  let fx = null;
+  let fx = null, maintenanceItems;
   try {
     fx = await startBrowserFixture({
       ok, prefix: 'ruyi-memory-batch-card-', width: 1280, height: 900,
       config: { permissionMode: 'bypass', stewardEnabledV1: false },
       provider: async ctx => {
         const offered = (ctx.body.tools || []).some(x => x && x.function && x.function.name === 'workbench_memory_propose');
-        if (!ctx.answered && offered) ctx.toolCall('workbench_memory_propose', { items: ITEMS }, 'call_mem_batch');
+        const latest = ctx.messages.findLastIndex(row => row.role === 'user');
+        const answered = ctx.messages.slice(latest + 1).some(row => row.role === 'tool');
+        if (maintenanceItems && offered && !answered) ctx.toolCall('workbench_memory_propose', { items: maintenanceItems }, 'call_mem_review');
+        else if (!ctx.answered && offered) ctx.toolCall('workbench_memory_propose', { items: ITEMS }, 'call_mem_batch');
         else ctx.text('已把这三条合成一张候选卡,等你确认。');
         ctx.stop();
       },
@@ -94,6 +97,50 @@ const ITEMS = [
     try { st = JSON.parse(fs.readFileSync(path.join(fx.home, 'memory', 'proposals', sid + '.json'), 'utf8')); } catch { st = null; }
     ok(st && st.current && st.current.status === 'saved' && st.current.proposal.items.map(x => x.status).join() === 'saved,dismissed,saved',
       'C4b 候选状态里三条各自的结论如实(saved/dismissed/saved)');
+    const stored = st.current.proposal.items.filter(x => x.status === 'saved');
+    maintenanceItems = [
+      { op: 'revise', id: stored[0].memoryId, scope:'project', body:'Updated build instructions.', reason:'Build command changed' },
+      { op: 'delete', id: stored[1].memoryId, scope:'project', reason:'Path policy retired' }
+    ];
+    await fx.evaluate(`(() => {
+      const input = document.getElementById('promptInput');
+      input.value = '复核这两条记忆的修改和删除';
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      document.getElementById('sendBtn').click();
+      return true;
+    })()`);
+    const preview = await fx.waitForEval(`(() => {
+      const c = document.querySelector('#messages .memory-proposal-batch');
+      return c && c.innerText.includes('删除') ? c.innerText : null;
+    })()`, 1200);
+    ok(preview && preview.includes('修改') && preview.includes(stored[0].memoryId) && preview.includes(stored[1].memoryId),
+      'one card displays both operation types and their precise targets before confirmation');
+    await fx.evaluate(`(() => { document.querySelector('#messages .memory-proposal-batch .memory-proposal-actions .primary').click(); return true; })()`);
+    await fx.waitForEval(`(() => document.querySelector('#messages .memory-proposal-batch') ? null : 1)()`, 400);
+    const remaining = fs.readdirSync(projectDir,{recursive:true}).map(String).filter(name => name.endsWith('.md'));
+    ok(remaining.length === 1 && fs.readFileSync(path.join(projectDir,remaining[0]),'utf8').includes('Updated build instructions.'),
+      'one confirmation applies the selected revision and deletion');
+    maintenanceItems = [
+      { op:'create', name:'Zircon release calendar', description:'Fixture for the monthly review schedule', type:'reference', scope:'project', body:'Review the manifest on the first working day.', reason:'Confirmed cadence' },
+      { op:'delete', id:stored[0].memoryId, scope:'project', reason:'Source superseded' }
+    ];
+    const sendReview = () => fx.evaluate("(() => { const i=document.getElementById('promptInput'); i.value='请提交记忆维护候选'; i.dispatchEvent(new Event('input',{bubbles:true})); document.getElementById('sendBtn').click(); return true; })()");
+    await sendReview();
+    await fx.waitForEval("document.querySelector('#messages .memory-proposal-batch .primary') ? 1 : null", 1000);
+    const restricted = await fx.request('POST', '/api/session/memories', { sessionId:sid, memories:[] });
+    ok(restricted.json?.ok, 'user can revoke the source memory before confirming');
+    await fx.evaluate("document.querySelector('#messages .memory-proposal-batch .primary').click()");
+    const redacted = await fx.waitForEval("(() => { const c=document.querySelector('#messages .memory-proposal-card'); return c?.innerText.includes('工作区或记忆选择已更改') ? c.innerText : null; })()", 600);
+    ok(redacted && !redacted.includes(stored[0].memoryId) && !redacted.includes(ITEMS[0].name), 'after partial application, the revoked review offers dismissal without the old memory details');
+    await fx.evaluate('location.reload()');
+    const dismissible = await fx.waitForEval("document.querySelector('#messages .memory-proposal-card')?.innerText.includes('工作区或记忆选择已更改') ? 1 : null", 1000);
+    ok(dismissible, 'refresh restores the redacted review');
+    await fx.evaluate("document.querySelector('#messages .memory-proposal-card button').click()");
+    await fx.waitForEval("document.querySelector('#messages .memory-proposal-card') ? null : 1", 600);
+    maintenanceItems = [{...ITEMS[1], name:'Amber fixture release', description:'Separate durable rule for amber fixtures'}];
+    await sendReview();
+    const unlocked = await fx.waitForEval("document.querySelector('#messages .memory-proposal-title')?.textContent.includes('Amber fixture release') ? 1 : null", 1000);
+    ok(unlocked, 'dismissing the partial review lets the same thread propose new memories');
     ok(fx.exceptions.length === 0, `X 页面没有未捕获异常(${fx.exceptions.join(' | ')})`);
   } catch (e) {
     t.fail('fatal: ' + (e && e.stack || e));

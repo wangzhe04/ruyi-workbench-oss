@@ -1,0 +1,250 @@
+{
+  "metric": "four equal library conditions; each question appeared in each library",
+  "directions": {
+    "answerable:en-en": {
+      "d": 80,
+      "baselineWrong": 0,
+      "baselineHit": 80,
+      "candidateWrong": 0,
+      "candidateHit": 80
+    },
+    "answerable:en-zh": {
+      "d": 80,
+      "baselineWrong": 0,
+      "baselineHit": 55,
+      "candidateWrong": 0,
+      "candidateHit": 39,
+      "lostHit": 16,
+      "retainedSemanticHit": 39
+    },
+    "answerable:zh-en": {
+      "d": 80,
+      "baselineWrong": 0,
+      "baselineHit": 59,
+      "candidateWrong": 0,
+      "candidateHit": 43,
+      "lostHit": 17,
+      "retainedSemanticHit": 42,
+      "gainedHit": 1
+    },
+    "answerable:zh-zh": {
+      "d": 80,
+      "baselineWrong": 0,
+      "baselineHit": 80,
+      "candidateWrong": 0,
+      "candidateHit": 80
+    },
+    "near:en-en": {
+      "d": 48,
+      "baselineWrong": 0,
+      "baselineHit": 0,
+      "candidateWrong": 0,
+      "candidateHit": 0
+    },
+    "near:en-zh": {
+      "d": 48,
+      "baselineWrong": 24,
+      "baselineHit": 0,
+      "candidateWrong": 13,
+      "candidateHit": 0,
+      "fixedWrong": 11,
+      "remainingWrong": 13
+    },
+    "near:zh-en": {
+      "d": 48,
+      "baselineWrong": 30,
+      "baselineHit": 0,
+      "candidateWrong": 16,
+      "candidateHit": 0,
+      "fixedWrong": 14,
+      "remainingWrong": 16
+    },
+    "near:zh-zh": {
+      "d": 48,
+      "baselineWrong": 0,
+      "baselineHit": 0,
+      "candidateWrong": 0,
+      "candidateHit": 0
+    },
+    "offtopic:en": {
+      "d": 48,
+      "baselineWrong": 0,
+      "baselineHit": 0,
+      "candidateWrong": 0,
+      "candidateHit": 0
+    },
+    "offtopic:zh": {
+      "d": 48,
+      "baselineWrong": 4,
+      "baselineHit": 0,
+      "candidateWrong": 3,
+      "candidateHit": 0,
+      "fixedWrong": 1,
+      "remainingWrong": 3
+    }
+  },
+  "outbound": {
+    "baseline": {
+      "hit": 274,
+      "wrong": 58
+    },
+    "candidate": {
+      "hit": 242,
+      "wrong": 32
+    }
+  },
+  "crossLanguageTransitions": {
+    "fixedWrong": {
+      "countsByBaselineThenCandidateStatus": {
+        "reranked/loading": 2,
+        "reranked/reranked": 11,
+        "reranked/unavailable": 12
+      },
+      "number": 25
+    },
+    "remainingWrong": {
+      "countsByBaselineThenCandidateStatus": {
+        "reranked/reranked": 29
+      },
+      "number": 29
+    },
+    "lostHit": {
+      "countsByBaselineThenCandidateStatus": {
+        "reranked/loading": 5,
+        "reranked/partial": 2,
+        "reranked/reranked": 3,
+        "reranked/timeout": 1,
+        "reranked/unavailable": 22
+      },
+      "number": 33
+    },
+    "gainedHit": {
+      "countsByBaselineThenCandidateStatus": {
+        "partial/reranked": 1
+      },
+      "number": 1
+    }
+  },
+  "examples": [
+    {
+      "category": "fixedWrong:en-zh",
+      "cell": "36-dense",
+      "questionId": "q026t8qb",
+      "question": "The float with drinking water for the river festival — what capacity did we go for?",
+      "gold": {
+        "id": "q026t8qb",
+        "kind": "near",
+        "direction": "en-zh",
+        "relevant": [],
+        "nearMemoryId": "m1bpxj3s",
+        "reason": "没记饮用水浮筒容量。"
+      },
+      "baseline": {
+        "defaultWireSha": "f22022f38acb92d1304ee8aca121a13cda51daca4a8a93cd5147fb5275e3e8e8",
+        "defaultAt": "2026-12-03T05:31:50.347Z",
+        "offWireSha": "f569dc0af7bbfb51cddcd2ae09fd79c3cce9fe806a1d3c77d1489a77036c48ea",
+        "status": "reranked",
+        "hit": false,
+        "wrong": true,
+        "extra": [
+          "m1bpxj3s"
+        ],
+        "excerpt": {
+          "m1bpxj3s": "- 浮筒上的两道圈 [m1bpxj3s](project):河道节布置参观浮筒时，我给装饮用水的那只绕了白棉绳，盛洗刷用水的那只套的是蓝橡皮圈，两只都停在鹅卵石滩。"
+        }
+      },
+      "candidate": {
+        "defaultWireSha": "9286a62a67917fd30beeff408805cb356080c6aed4c4daa515408257a7dd885c",
+        "defaultAt": "2026-12-03T05:32:51.209Z",
+        "offWireSha": "24c3378c8db5317dd6f2d9733695c37a79f284a41e66a7f0a1c9af10537b20bb",
+        "status": "reranked",
+        "hit": false,
+        "wrong": false,
+        "extra": [],
+        "excerpt": {}
+      }
+    },
+    {
+      "category": "lostHit:zh-en",
+      "cell": "36-dense",
+      "questionId": "q19v74xd",
+      "question": "科学咖啡馆那个月相模型，轨道臂所用的线预留了多长？",
+      "gold": {
+        "id": "q19v74xd",
+        "kind": "answerable",
+        "direction": "zh-en",
+        "relevant": [
+          "m0cdkpdn"
+        ],
+        "nearMemoryId": null,
+        "reason": "轨道臂预留三拃线。"
+      },
+      "baseline": {
+        "defaultWireSha": "a4afbb6e77403427bae0e6d57289801d898041323d145c541e6ee30d4d3fc23e",
+        "defaultAt": "2026-12-03T05:31:39.375Z",
+        "offWireSha": "7db3c701a180714f4629f90a693f2085d1f8170fa0eadd8fea83be7c553182ab",
+        "status": "reranked",
+        "hit": true,
+        "wrong": false,
+        "extra": [
+          "m0cdkpdn"
+        ],
+        "excerpt": {
+          "m0cdkpdn": "- A spool for the moon model [m0cdkpdn](project):For the science café’s moon-phase model, Tara saved three handspans of thread for the orbit arm. A split pin lets the cardboard moon turn."
+        }
+      },
+      "candidate": {
+        "defaultWireSha": "bcc07ff19694860648828fdc33b215560e118e66f97c23d22ca1bb39e6b5d750",
+        "defaultAt": "2026-12-03T05:32:38.950Z",
+        "offWireSha": "f8a6902ee09155d24d61e6cd8c231ec979193885594b12b6733bff2bb0019617",
+        "status": "reranked",
+        "hit": false,
+        "wrong": false,
+        "extra": [],
+        "excerpt": {}
+      }
+    },
+    {
+      "category": "remainingWrong:en-zh",
+      "cell": "36-dense",
+      "questionId": "q1d4z7o5",
+      "question": "Where was Grandma’s story about her first day at school recorded for the oral history?",
+      "gold": {
+        "id": "q1d4z7o5",
+        "kind": "near",
+        "direction": "en-zh",
+        "relevant": [],
+        "nearMemoryId": "m03gtlaa",
+        "reason": "只记了第一份工作和迁居两段的录音地点。"
+      },
+      "baseline": {
+        "defaultWireSha": "59c49368243a8c33d50df2959c734ff987963a388c0ce0be4265e3c8d71d1a80",
+        "defaultAt": "2026-12-03T05:31:43.513Z",
+        "offWireSha": "b2eb847cdddd448b58d9922f9a9f93f532bfd9d4ed19eff5699b482eea80e7ff",
+        "status": "reranked",
+        "hit": false,
+        "wrong": true,
+        "extra": [
+          "m03gtlaa"
+        ],
+        "excerpt": {
+          "m03gtlaa": "- 石榴树下的录音 [m03gtlaa](global):给奶奶录口述史那天，她在石榴树下讲完了第一份工作；后来的一段迁居经历是进屋后在饭桌旁补录的。"
+        }
+      },
+      "candidate": {
+        "defaultWireSha": "c5ed27239b122c1c5318e416b20d210585f54da6e4682903699b70d8c4d08b57",
+        "defaultAt": "2026-12-03T05:32:43.548Z",
+        "offWireSha": "1c7904a4c71f81e64b409ede628586e84344f1e605c9db6449500f246b2b3216",
+        "status": "reranked",
+        "hit": false,
+        "wrong": true,
+        "extra": [
+          "m03gtlaa"
+        ],
+        "excerpt": {
+          "m03gtlaa": "- 石榴树下的录音 [m03gtlaa](global):给奶奶录口述史那天，她在石榴树下讲完了第一份工作；后来的一段迁居经历是进屋后在饭桌旁补录的。"
+        }
+      }
+    }
+  ]
+}

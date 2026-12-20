@@ -21,6 +21,8 @@
 //   ⑪ 大编辑器的「有没存的改动」确认（modal.js dirty 口）；
 //   ⑫ 读数：fmtTokens / ctxLenBadge 不出「1000K」；等待时限的复数；时间与千分位跟界面语言走；
 //   ⑬ 批量记忆候选卡（61 号文 C3）：一张卡逐条勾选，保存只送勾上的下标；失败卡片与勾选都在、按钮还给用户；成功才收卡。
+//   ⑭ 首页任务卡（3.1）：清单不等冷能力探测，能力没定的卡先画成「正在检测」（可点、不灰）；隔一会儿再取，定了就停、有界；
+//      重取时卡片没变不动 DOM、变了只换任务卡那一段；显式刷新重置，旧回包不覆盖新的。
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -369,6 +371,123 @@ test('⑧ MCP 运维：慢的探测后到，不把新列表与计数盖回去；
   hint.remove(); button.remove(); list.remove();
 });
 
+test('发送等待连续选择的全部技能落盘，写失败时不交给模型', async ctx => {
+  const { state } = await load('state.js');
+  const { createSkillsMemoryDomain } = await load('skills-memory.js');
+  const domain = createSkillsMemoryDomain({ currentWorkspace: () => state.currentSession.cwd });
+  const search = document.mount('input', 'skillSearch'), list = document.mount('div', 'skillList');
+  const oldSession = state.currentSession;
+  const gates = [deferred(), deferred(), deferred(), deferred()], posts = [];
+  ctx.after(() => { for (const g of gates) g.resolve({ ok: true }); search.remove(); list.remove(); state.currentSession = oldSession; });
+  const rows = ['one', 'two'].map(id => ({ id, name: id, kind: 'skill', source: 'project' }));
+  state.currentSession = { id: 'queued', cwd: 'project-a' };
+  apiHandler = (url, options = {}) => {
+    if (!url.endsWith('/api/session/skills')) return { ok: true, skills: rows };
+    posts.push(JSON.parse(options.body).skills);
+    return gates[posts.length - 1].promise;
+  };
+  const pick = i => list.querySelectorAll('.skill-toggle:not(.resident)')[i].click();
+  await domain.openSkillPanel();
+  pick(0); pick(1);
+  let sent = false;
+  const ready = domain.waitForSkillSelection().then(ok => { sent = ok; });
+  gates[0].resolve({ ok: true, skills: rows.slice(0, 1) });
+  await flush();
+  assert.deepEqual(posts, [['one'], ['one', 'two']]);
+  assert.equal(sent, false);
+  gates[1].resolve({ ok: true, skills: rows });
+  await ready;
+  assert.equal(sent, true);
+  list.querySelectorAll('.skill-order')[1].querySelector('button').click();
+  const reordered = domain.waitForSkillSelection();
+  await flush();
+  assert.deepEqual(posts[2], ['two', 'one']);
+  gates[2].resolve({ ok: true, skills: rows.slice().reverse() });
+  assert.equal(await reordered, true);
+  assert.deepEqual(state.currentSession.skills.map(s => s.id), ['two', 'one']);
+  pick(0);
+  const failed = domain.waitForSkillSelection();
+  await flush();
+  gates[3].reject(new Error('update failed'));
+  assert.equal(await failed, false);
+});
+
+for (const kind of ['skills', 'memories']) {
+  test(`排队的 ${kind} 开关不串到另一条线程，另一条线程的同名开关也不必排队`, async ctx => {
+    const { state } = await load('state.js');
+    const { createSkillsMemoryDomain } = await load('skills-memory.js');
+    const domain = createSkillsMemoryDomain({ currentWorkspace: () => state.currentSession.cwd });
+    const skill = kind === 'skills';
+    const search = document.mount('input', 'skillSearch');
+    const list = document.mount('div', skill ? 'skillList' : 'memoryList');
+    const open = skill ? domain.openSkillPanel : domain.openMemoryPanel;
+    const rows = ['one', 'two'].map(id => ({ id, name: id, scope: 'project', kind: 'skill', source: 'project' }));
+    const gate = deferred(), posts = [];
+    const oldSession = state.currentSession;
+    ctx.after(() => { gate.resolve({ ok: true }); search.remove(); list.remove(); state.currentSession = oldSession; });
+    apiHandler = (url, options = {}) => {
+      if (!url.endsWith('/api/session/' + kind)) return { ok: true, [kind]: rows, projectKey: state.currentSession.cwd };
+      posts.push(JSON.parse(options.body));
+      return posts.length === 1 ? gate.promise : { ok: true };
+    };
+    const toggles = () => list.querySelectorAll('.skill-toggle:not(.resident)');
+    state.currentSession = { id: 'a', cwd: 'project-a' };
+    await open();
+    toggles()[0].click();
+    toggles()[1].click();
+    await flush();
+    assert.deepEqual(posts.map(p => p.sessionId), ['a']);
+    state.currentSession = { id: 'b', cwd: 'project-b' };
+    await open();
+    assert.equal(toggles()[0].disabled, false);
+    toggles()[0].click();
+    await flush();
+    assert.deepEqual(posts.map(p => p.sessionId), ['a', 'b']);
+    clearToasts();
+    gate.resolve({ ok: true });
+    await flush();
+    assert.deepEqual(posts.map(p => p.sessionId), ['a', 'b']);
+    const { t } = await load('i18n.js');
+    assert.deepEqual(toasts().map(item => item.text), [t('session.threadBatch.changed')]);
+    if (skill) assert.deepEqual(posts[1].skills, ['one']);
+    else assert.deepEqual(posts[1].memoryExclusions, [{ scope: 'project', id: 'one', projectKey: 'project-b' }]);
+  });
+}
+
+test('技能库可关闭已经启用但依赖失效的线程与常驻技能，不得重新开启', async ctx => {
+  const { state } = await load('state.js');
+  const { createSkillsMemoryDomain } = await load('skills-memory.js');
+  const oldSession = state.currentSession, oldConfig = state.config;
+  const search = document.mount('input', 'skillSearch'), list = document.mount('div', 'skillList');
+  ctx.after(() => { search.remove(); list.remove(); state.currentSession = oldSession; state.config = oldConfig; });
+  const entry = { id: 'offline', name: 'Offline', kind: 'skill', source: 'project', available: false };
+  state.currentSession = { id: 'session', skills: [entry.id] };
+  state.config = { residentSkills: [entry.id] };
+  const changes = [];
+  const domain = createSkillsMemoryDomain({ saveConfigPartial: async patch => {
+    changes.push(patch); Object.assign(state.config, patch); return true;
+  } });
+  apiHandler = (url, options) => {
+    if (url.endsWith('/api/session/skills')) { changes.push(JSON.parse(options.body)); return { ok: true, skills: [] }; }
+    return { ok: true, skills: [entry] };
+  };
+  await domain.openSkillPanel();
+  const sessionToggle = () => list.querySelector('.skill-toggle:not(.resident)');
+  const residentToggle = () => list.querySelector('.skill-toggle.resident');
+  assert.equal(sessionToggle().disabled, false);
+  assert.equal(residentToggle().disabled, false);
+  sessionToggle().click();
+  await flush();
+  residentToggle().click();
+  await flush();
+  assert.equal(sessionToggle().disabled, true);
+  assert.equal(residentToggle().disabled, true);
+  domain.pickSkill(0);
+  await domain.settingsSkillsApi.toggleResidentSkill(entry);
+  await flush();
+  assert.deepEqual(changes, [{ sessionId: 'session', skills: [] }, { residentSkills: [] }]);
+});
+
 // ── ① 记忆编辑 + ⑪ 大编辑器的「没存的改动」确认 ─────────────────────────────────────────────────
 // 2.0 的组合根给各域注入的 buildModal 是 interaction-prompts.js 那一层（title, body, foot, onCancel, opts），
 // 实现是 modal.js 的 buildModal —— 这里用同一个形状把真的 modal.js 接进去。
@@ -631,6 +750,89 @@ test('⑦ playbook 弹窗：required 的输入留空不发出去，填上才发'
   assert.deepEqual(sent, ['清理 D:/Downloads 备注 '], '必填项填上就发;选填项留空照旧可以');
 });
 
+// 3.1:GET /api/playbooks 不再等冷能力探测 —— 开机先画卡,能力没定(capabilitiesPending)的卡是「正在检测」(中性、可点、不灰),
+// 隔一会儿再取,定了就停;有界;重取时卡片没变不动 DOM、变了只换任务卡那一段;显式刷新重置这一串,旧回包不覆盖新的。
+test('⑭ 首页任务卡：能力没定先画、隔一会儿再取、定了就停；有界；显式刷新重置、旧回包不覆盖', async () => {
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const { state } = await load('state.js');
+  const i18n = await load('i18n.js');
+  await i18n.setLocale('zh-CN');
+  const domain = createSessionExperienceDomain({ playbookStatusText: pb => (pb.status === 'unknown' ? '状态未知' : '') });
+  const desk = status => ({ id: 'pb-desk', title: '桌面卡', requires: ['desktopMcp'], uiMode: 'both', status, available: true, unavailableReason: '', missingCaps: [] });
+  const plain = { id: 'pb-plain', title: '普通卡', requires: [], uiMode: 'both', status: 'available', available: true, unavailableReason: '', missingCaps: [] };
+  let reply = () => ({ ok: true, playbooks: [desk('unknown'), plain], capabilitiesPending: true });
+  const calls = () => apiCalls.filter(c => c.url.endsWith('/api/playbooks')).length;
+  apiHandler = url => (url.endsWith('/api/playbooks') ? reply() : { ok: true });
+  state.currentSession = null;
+  state.sessions = [{ id: 'sess_pb' }];
+  const shared = document.getElementById('messages');   // ⑬ 留下的那一个先摘下,收尾再挂回去
+  if (shared) shared.remove();
+  const box = document.mount('div', 'messages');
+  box.appendChild(domain.buildEmptyState());
+  const card = () => box.querySelectorAll('.pb-card').find(n => n.textContent.includes('桌面卡'));
+  test.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const before = calls();
+    await domain.refreshPlaybooks();
+    await flush();
+    assert.equal(calls() - before, 1);
+    assert.equal(card().tagName, 'BUTTON', '能力没定的卡可点(不是置灰的 div)');
+    assert.equal(card().classList.contains('unavailable'), false);
+    const status = card().querySelector('.pb-card-status');
+    assert.equal(status.textContent, i18n.t('skills.status.checking'), '说「正在检测」,不说「未检测到」');
+    assert.match(status.textContent, /^正在检测/, '译文在目录里(不是缺键占位)');
+    assert.equal(status.dataset.status, 'unknown');
+    assert.equal(card().querySelector('.pb-card-reason'), null, '没有 ⛔ 原因行');
+    const wrap = box.querySelector('.empty-state');
+    const section = box.querySelector('.pb-section');
+    test.mock.timers.tick(1999); await flush();
+    assert.equal(calls() - before, 1, '2 s 之内不重取');
+    test.mock.timers.tick(1); await flush();
+    assert.equal(calls() - before, 2, '隔 2 s 重取一次');
+    assert.equal(box.querySelector('.pb-section'), section, '卡片没变:不动 DOM');
+    reply = () => ({ ok: true, playbooks: [desk('available'), plain], capabilitiesPending: false });
+    test.mock.timers.tick(2000); await flush();
+    assert.equal(calls() - before, 3);
+    assert.equal(box.querySelector('.empty-state'), wrap, '首屏其余部分不重建');
+    assert.notEqual(box.querySelector('.pb-section'), section, '卡片变了:只换任务卡那一段');
+    assert.equal(card().querySelector('.pb-card-status'), null, '定了:可用的卡不出状态行');
+    test.mock.timers.tick(120000); await flush();
+    assert.equal(calls() - before, 3, '定了就停');
+
+    // 有界:一直没定也只重取 PLAYBOOK_PENDING_RETRY_MS 那几拍;预算用完不再说「正在检测」。
+    reply = () => ({ ok: true, playbooks: [desk('unknown'), plain], capabilitiesPending: true });
+    const bounded = calls();
+    await domain.refreshPlaybooks();
+    await flush();
+    for (let i = 0; i < 20; i++) { test.mock.timers.tick(10000); await flush(); }
+    assert.equal(calls() - bounded, 8, '显式 1 次 + 重取 7 次,之后不再取');
+    assert.equal(card().querySelector('.pb-card-status').textContent, '状态未知', '预算用完:回到「状态未知」');
+    assert.equal(card().tagName, 'BUTTON');
+
+    // 显式刷新重置这一串;在飞的旧重取后到也不覆盖新的。
+    const gate = deferred();
+    await domain.refreshPlaybooks();
+    await flush();
+    reply = () => gate.promise;
+    test.mock.timers.tick(2000); await flush();   // 第一拍重取发出,回包被捏住
+    reply = () => ({ ok: true, playbooks: [desk('available'), plain], capabilitiesPending: false });
+    await domain.refreshPlaybooks();
+    await flush();
+    gate.resolve({ ok: true, playbooks: [desk('unknown')], capabilitiesPending: true });
+    await flush();
+    assert.deepEqual(state.playbooks.map(p => [p.id, p.status]), [['pb-desk', 'available'], ['pb-plain', 'available']], '后到的旧回包不覆盖');
+    const settled = calls();
+    test.mock.timers.tick(120000); await flush();
+    assert.equal(calls(), settled, '旧回包不再续排重取');
+  } finally {
+    test.mock.timers.reset();
+    box.remove();
+    if (shared) document.body.appendChild(shared);
+    state.sessions = [];
+    state.playbooks = [];
+  }
+});
+
 // ── ⑤⑥ 工作流：编辑器与运行监控（agent-workflows 域）────────────────────────────────────────────
 const WF = { id: 'wf_demo', title: '演示', description: '', source: 'personal', nodes: [{ id: 'step_1', task: '读 README', role: 'worker', dependsOn: [], failurePolicy: 'block' }] };
 async function workflowsDomain(extra = {}) {
@@ -874,12 +1076,10 @@ test('运行读取：同会话旧响应和换会话迟到失败都不能污染�
 });
 
 // ── ⑨ 设置 → 工作区：删掉唯一一行 ─────────────────────────────────────────────────────────────
-// 删除按钮的处理器是 renderWorkspacePerms 里的一行内联接线（splice → syncPrimaryInput → 存 workspacePatch()），
-// 工厂不导出它；这里把那两个真函数原样切出来，在同一个上下文里按那一行的顺序跑。
+// 按真实的点击处理器生成候选清单，只有写入成功之后才发布到界面。
 test('⑨ 工作区清单删到空：主工作区框跟着清空，补丁里不再把旧路径塞回去', () => {
   const src = readJs('provider-settings.js');
   const rmLine = sliceBlock(src, "rm.addEventListener('click',", '\n');
-  assert.match(rmLine, /splice\(i, 1\);\s*syncPrimaryInput\(\);[\s\S]*saveWorkspaces\(\)/, '删除 = splice → syncPrimaryInput → saveWorkspaces（存的是 workspacePatch()）');
   const primary = { value: 'D:\\work\\only', tagName: 'INPUT' };
   const ctx = {
     state: { config: { workspaces: [{ path: 'D:\\work\\only', read: true, write: true, execute: true }], allowOutsideWorkspace: false } },
@@ -888,12 +1088,30 @@ test('⑨ 工作区清单删到空：主工作区框跟着清空，补丁里不�
   };
   vm.createContext(ctx);
   vm.runInContext(`${functionBlock(src, 'syncPrimaryInput')}\n${functionBlock(src, 'workspacePatch')}\nthis.syncPrimaryInput = syncPrimaryInput; this.workspacePatch = workspacePatch;`, ctx);
-  ctx.state.config.workspaces.splice(0, 1);
+  ctx.ws = ctx.state.config.workspaces;
+  ctx.i = 0;
+  ctx.rm = { addEventListener: (_, fn) => fn() };
+  ctx.saveWorkspaces = patch => { ctx.patch = patch; };
+  vm.runInContext(rmLine, ctx);
+  const patch = ctx.patch;
+  assert.equal(ctx.state.config.workspaces.length, 1, '等待保存时不发布候选清单');
+  ctx.state.config.workspaces = patch.workspaces;
   ctx.syncPrimaryInput();
-  const patch = ctx.workspacePatch();
   assert.equal(primary.value, '', '主工作区框清空');
   assert.deepEqual(JSON.parse(JSON.stringify(patch.workspaces)), [], '清单真的空了（修前旧路径被当成主工作区塞回来）');
   assert.equal(patch.defaultWorkspace, '');
+});
+
+test('⑨ 同一目录换斜杠或尾分隔符时保留权限与备注', async () => {
+  const { workspaceKey } = await load('util.js');
+  const restricted = { path: 'D:\\work\\only', read: true, write: false, execute: false, note: '只读' };
+  const state = { config: { workspaces: [{ path: 'D:\\other' }, restricted] } };
+  const patch = vm.runInNewContext(`(${functionBlock(readJs('provider-settings.js'), 'workspacePatch')})()`, {
+    state, workspaceKey, $: () => ({ value: 'd:/work/only/' }),
+  });
+  assert.equal(patch.defaultWorkspace, restricted.path);
+  assert.equal(patch.workspaces.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(patch.workspaces[0])), restricted);
 });
 
 // ── ⑫ 读数 ────────────────────────────────────────────────────────────────────────────────────

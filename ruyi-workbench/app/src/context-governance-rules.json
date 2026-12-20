@@ -96,6 +96,10 @@
       "tokens": 10000000
     },
     {
+      "match": "deepseek-flash",
+      "tokens": 1000000
+    },
+    {
       "match": "deepseek",
       "tokens": 131072
     },
@@ -345,7 +349,13 @@
     "max_context_length",
     "context_window",
     "max_model_len",
-    "max_input_tokens"
+    "max_input_tokens",
+    "contextLength",
+    "contextWindow",
+    "maxContextLength",
+    "inputTokenLimit",
+    "input_token_limit",
+    "maxInputTokens"
   ],
   "overflow": {
     "statuses": [
@@ -356,7 +366,7 @@
     "statusOnly": [
       413
     ],
-    "pattern": "context.{0,20}(length|window|limit|token)|(length|window|limit|token).{0,20}context|maximum.{0,20}(token|length)|length.{0,12}exceed|prompt.{0,12}too.{0,4}long|prompt\\s+is\\s+too\\s+long|too_many_tokens|tokens\\s*>|input\\s+(is\\s+)?too\\s+long|input.{0,8}length.{0,30}(should be|range|限制)|上下文.{0,8}(超限|过长|超出)|长度超限|超出.{0,4}长度|(input|prompt).{0,20}exceeds?\\s+the\\s+configured\\s+limit|request\\s+entity\\s+too\\s+large|payload\\s+too\\s+large",
+    "pattern": "context[_ -](exceeded|overflow|too[_ -]long)|context.{0,20}(length|window|limit|token)|(length|window|limit|token).{0,20}context|maximum.{0,20}(token|length)|length.{0,12}exceed|prompt.{0,12}too.{0,4}long|prompt\\s+is\\s+too\\s+long|too_many_tokens|tokens\\s*>|input\\s+(is\\s+)?too\\s+long|input.{0,8}length.{0,30}(should be|range|限制)|上下文.{0,8}(超限|过长|超出|已满|耗尽)|超过.{0,6}上下文|输入.{0,4}(过长|超限)|长度超限|超出.{0,4}长度|(input|prompt).{0,20}exceeds?\\s+the\\s+configured\\s+limit|request\\s+entity\\s+too\\s+large|payload\\s+too\\s+large",
     "flags": "i",
     "legacySubagentPattern": "context|token|length|maximum|too\\s*long|too\\s*large|exceed",
     "legacySubagentLongErrorChars": 400
@@ -405,6 +415,10 @@
         "repair": [
           6144,
           8192
+        ],
+        "aux": [
+          8192,
+          16384
         ]
       },
       "models": [
@@ -426,6 +440,61 @@
             "responses": "max_output_tokens",
             "chat": "max_tokens"
           }
+        },
+        {
+          "match": "claude-opus",
+          "apiStyles": ["anthropic"],
+          "reasoning": {
+            "mode": "effort",
+            "supported": ["low", "medium", "high", "xhigh", "max"],
+            "preferred": "low"
+          },
+          "output": { "anthropic": "max_tokens" },
+          "tiers": [16000, 32000]
+        },
+        {
+          "match": "claude-sonnet",
+          "apiStyles": ["anthropic"],
+          "reasoning": {
+            "mode": "effort",
+            "supported": ["low", "medium", "high", "xhigh", "max"],
+            "preferred": "low"
+          },
+          "output": { "anthropic": "max_tokens" },
+          "tiers": [16000, 32000]
+        },
+        {
+          "match": "claude-fable",
+          "apiStyles": ["anthropic"],
+          "reasoning": {
+            "mode": "effort",
+            "supported": ["low", "medium", "high", "xhigh", "max"],
+            "preferred": "low"
+          },
+          "output": { "anthropic": "max_tokens" },
+          "tiers": [16000, 32000]
+        },
+        {
+          "match": "claude-mythos",
+          "apiStyles": ["anthropic"],
+          "reasoning": {
+            "mode": "effort",
+            "supported": ["low", "medium", "high", "xhigh", "max"],
+            "preferred": "low"
+          },
+          "output": { "anthropic": "max_tokens" },
+          "tiers": [16000, 32000]
+        },
+        {
+          "match": "claude-haiku",
+          "apiStyles": ["anthropic"],
+          "reasoning": {
+            "mode": "effort",
+            "supported": ["low", "medium", "high", "xhigh", "max"],
+            "preferred": "low"
+          },
+          "output": { "anthropic": "max_tokens" },
+          "tiers": [16000, 32000]
         }
       ],
       "promptGuidance": "输出只保留结构化事实与交接所需要点，不展开推理过程；map 每节尽量短，reduce 保留跨段事实及仍有效的用户教学流程，步骤顺序不可概括成“任务已完成”，总体避免无关扩写。"
@@ -518,7 +587,7 @@
     }
   },
   "compactionPlan": {
-    "defaultThreshold": 0.8,
+    "defaultThreshold": 0.85,
     "tailBudgetRatio": 0.5,
     "minimumTailTokens": 1,
     "l1ProtectRatio": 0.25,

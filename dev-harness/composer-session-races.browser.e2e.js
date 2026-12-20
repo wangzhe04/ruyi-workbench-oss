@@ -130,7 +130,11 @@ const { ok } = runner;
     for (const id of lists.splice(0)) await fx.cdp.send('Fetch.continueRequest', { requestId: id });
     if (!await waitSettled('/api/sessions', 'GET', beforeList + releasedLists - 1)) throw new Error('creation list refresh did not settle');
     page = await snapshot();
-    ok(page.sid === ids.B && page.draft === 'B list-wait draft' && streams.length === streamBeforeCreation, 'N4 创建后的列表 await 被取代也不能继续发送');
+    // newSession 已把刷新列表移到后台。创建成功后消息立即投给新线程，晚回的列表不能重发或影响 B。
+    const createdStreams = streams.slice(streamBeforeCreation);
+    ok(page.sid === ids.B && page.draft === 'B list-wait draft' && createdStreams.length === 1 &&
+      createdStreams[0].sessionId === creates[4].session.id && createdStreams[0].message === 'list-wait original',
+      'N4 后台列表延迟期间仅发送给刚创建的线程一次，B 的草稿保持原样');
     holdCreates = false;
 
     await select('A');
@@ -152,7 +156,12 @@ const { ok } = runner;
     page = await snapshot();
     ok(page.draft === 'A new visit' && !page.rows.some(text => text.includes('A previous visit')), 'S3 A→B→A 仍不接纳旧现场的回包');
 
-    request = await sendSteer('A sent original'); await draft('A edited draft');
+    request = await sendSteer('A sent original');
+    const beforeRepeat = steers.length;
+    await fx.evaluate("document.getElementById('sendBtn').click(),true");
+    await sleep(180);
+    ok(steers.length === beforeRepeat, 'Same steer cannot be enqueued twice while the first POST is pending');
+    await draft('A edited draft');
     await reply(request, { ok: true, queued: 1 });
     page = await snapshot();
     ok(page.draft === 'A edited draft' && page.saved === 'A edited draft' && page.rows.some(text => text.includes('A sent original')), 'S4 同会话成功回包保留新草稿、显示发送的原话');

@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "sourceHead": "88669b2313f8d0a7ba6e9d5c357963389c4d5c24",
+  "variant": "full",
+  "input": "Fully extracted release ZIP",
+  "wheelIndexDisabled": true,
+  "proxyLoopbackOnly": true,
+  "logs": {
+    "verified-imports": {
+      "exitCode": 0,
+      "rawSha256": "5ca75b730203cbce78d92155eb8da050a31f6349312bf6ffb53051e280ef1c10"
+    },
+    "first-ensure": {
+      "exitCode": 0,
+      "rawSha256": "673ccc1bb33f89c7cf4075c569fd5c960b13f459dd860b5cc5c293c8420c8106"
+    },
+    "second-ensure": {
+      "exitCode": 0,
+      "rawSha256": "911d2dc03b2d42bd6bbdbd25ae76b1839c55a15f4d827e9e2668b4c1b83fe2d8"
+    },
+    "installed-imports": {
+      "exitCode": 0,
+      "rawSha256": "8b0078c69f46e5c50c34ce1eb60ef203dd8766693888cd6583d4e2699fc21e8d"
+    },
+    "stdio-smoke": {
+      "exitCode": 0,
+      "rawSha256": "5b219dd2c65b6c2d332f42e362bbcc63d5fcb19d7d067ad699aee403915be3e9"
+    }
+  },
+  "installedStdio": {
+    "ai_computer_control.server": {
+      "protocolVersion": "2024-11-05",
+      "tools": 108,
+      "requiredToolsPresent": true
+    },
+    "ai_computer_control": {
+      "protocolVersion": "2024-11-05",
+      "tools": 108,
+      "requiredToolsPresent": true
+    }
+  },
+  "installStateSha256": "5544c1f30b66e901f03a1720640026624565be52ef0f3a45b87303eb16113cf6",
+  "firstEnsureRegisteredIsolatedPython": true,
+  "priorRegistrationPreserved": true,
+  "secondEnsureIdempotent": true,
+  "installedWinSdkOcr": true,
+  "stdioStdinIsolationAndSchemaPassed": true,
+  "pass": true
+}

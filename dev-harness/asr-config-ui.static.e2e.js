@@ -31,9 +31,9 @@ const en = JSON.parse(fs.readFileSync(path.join(APP, 'public', 'locales', 'en-US
 
 // ① 域隔离（取值域不相交 + 互不引用；05 那行隔离注释是 45 号文 §1.2 点名要留的，允许它点名一次）
 // 130（51 号文）：白名单加 asr-stream（流式识别端点，只给麦克风用）；两个取值域仍不相交。
-assert.match(src05, /const PROVIDER_MODEL_CAPS = new Set\(\['asr', 'embedding', 'asr-stream'\]\)/, '05: PROVIDER_MODEL_CAPS 白名单（asr/embedding/asr-stream）');
+assert.match(src05, /const PROVIDER_MODEL_CAPS = new Set\(\['asr', 'embedding', 'asr-stream', 'audio-input', 'video-input', 'no-audio-input', 'no-video-input'\]\)/, '05: PROVIDER_MODEL_CAPS 白名单');
 assert.match(src06, /const PLAYBOOK_REQUIRES = \['network', 'desktopMcp', 'vision'\]/, '06: PLAYBOOK_REQUIRES 取值域原样');
-const capsModelDomain = ['asr', 'embedding', 'asr-stream'], capsRuntimeDomain = ['network', 'desktopMcp', 'vision'];
+const capsModelDomain = ['asr', 'embedding', 'asr-stream', 'audio-input', 'video-input', 'no-audio-input', 'no-video-input'], capsRuntimeDomain = ['network', 'desktopMcp', 'vision'];
 assert.ok(!capsModelDomain.some(v => capsRuntimeDomain.includes(v)), '两个 caps 取值域必须不相交');
 assert.ok(!src06.includes('PROVIDER_MODEL_CAPS'), '06 不得引用模型能力标签域（PROVIDER_MODEL_CAPS）');
 assert.ok(!src06.includes("'asr'") && !src06.includes('"asr"'), "06 不得出现 'asr' 字面量（串域）");
@@ -82,9 +82,8 @@ assert.ok(providersJs.includes("if (saved && state.providersDraftSeeded === true
   const src13 = fs.readFileSync(path.join(APP, 'src', '13-http-router.js'), 'utf8');
   assert.ok(src13.includes('if (Array.isArray(caps) && caps.length) o.caps = caps.slice();') && src13.includes('add(m.id, m.label, m.contextLength, m.caps);'),
     '13: GET /api/models 合并时把配置里那条的 caps 带出去');
-  // 第四条（用户真机的直接原因）：清单上限 100，百炼一刷新就满；追加在末尾的语音模型被「前 100 条」当场截掉。
-  assert.ok(src05.includes('const marked = models.filter(m => m.caps);') && src05.includes('if (models.length > 100) {'),
-    '05: 模型清单超限时先留带能力标记的条目（不是前 100 条）');
+  assert.ok(src05.includes('if (m.caps) keep.add(m);') && src05.includes('new Set(selected ? [selected] : [])'),
+    '05: retain the selected model and explicit capabilities when the catalog overflows');
   assert.ok(providersJs.includes('publishProviderModels(provider, fresh, state.providersDraft || [])'), '前端: 刷新清单折回 state.config 时保留 caps');
   assert.ok(providersJs.includes('p.models = keepModelCaps(models, p.models);'), '前端: 手动模型清单改动时保留 caps');
   // 2026-09-21（用户真机，第五条）：折回的是「名字清单」，手填的语音模型（百炼清单里没有的名字）不在里面 —— 修前 keepModelCaps
@@ -161,7 +160,14 @@ assert.ok(providersJs.includes("if (saved && state.providersDraftSeeded === true
   }
   assert.ok(providersJs.includes("if (adv) adv.open = true;") && providersJs.includes("querySelector('.asr-advanced')"), '前端: 从灰麦克风跳过来先把高级区打开(否则聚焦不到里面的输入框)');
   assert.ok(providersJs.includes("void save({ asrFixMode: modeSel.value });") && providersJs.includes("void save({ asrFixProviderId: provSel.value, asrFixModel: '' });") && providersJs.includes("void save({ asrFixModel: modelSel.value });"), '前端: 三个选择器各自选中即存部分补丁,不碰上面两栏的键');
-  assert.ok(voiceJs.includes("catch { sx = null; try { notify(t('composer.voice.error.streamFallback'), ''); }"), '前端: 流式开不了 → 说一句、回落按停顿切段');
+  const { functionBlock, bracedBlock, sliceBlock } = require('./lib/source-slice.js');
+  const voiceStart = functionBlock(voiceJs, 'start');
+  assert.ok(voiceStart, '前端: 切到真实麦克风启动流程');
+  const streamAttempt = sliceBlock(voiceStart, 'try { await startStreaming(media, session); }', "if (mine !== attempt || phase !== 'starting')");
+  const streamFailure = bracedBlock(streamAttempt, 'catch (error)');
+  const privacyStop = bracedBlock(streamFailure, 'if (privacy)');
+  assert.ok(privacyStop.includes('releaseTracks(media);') && privacyStop.includes('fail(privacy.key);') && privacyStop.includes('return;'), '前端: 隐私拒绝先释放媒体并退出，不回落采集');
+  assert.ok(streamFailure.indexOf(privacyStop) < streamFailure.indexOf("notify(t('composer.voice.error.streamFallback')") && streamFailure.includes("sx = null; try { notify(t('composer.voice.error.streamFallback'), ''); }"), '前端: 非隐私流式失败仍提示并回落按停顿切段');
   for (const [name, dict] of [['zh-CN', zh], ['en-US', en]]) {
     for (const k of ['settings.asrStream.title', 'settings.asrStream.disabled', 'settings.asrStream.hintSet', 'settings.asrStream.hintUnset', 'settings.asrStream.none', 'settings.asr.roleHint', 'composer.voice.hintStream', 'composer.voice.streaming', 'composer.voice.error.streamFallback',
       'settings.asrFix.title', 'settings.asrFix.mode.auto', 'settings.asrFix.mode.audio', 'settings.asrFix.mode.llm', 'settings.asrFix.mode.off', 'settings.asrFix.providerLabel', 'settings.asrFix.followMain', 'settings.asrFix.noMain', 'settings.asrFix.defaultModel',
@@ -278,7 +284,7 @@ assert.ok(voiceJs.includes("if (info && info.code === 'asr.upstream' && (status 
     'isSpeechOnlyProvider: 判据＝模型清单非空且每个模型都带语音识别标记（asr 或 asr-stream；133d 真机：只提供流式的 asr-stream 组件曾被列进对话端点候选；混用的服务商不受影响）');
   assert.ok(wizardJs.includes('asArray(c.providers).filter(p => p && !isSpeechOnlyProvider(p))'), '新手向导:「已有对话引擎」不把只做语音的服务商算进去');
   for (const [file, needle, label] of [
-    ['navigation-controls.js', 'for (const p of chatProviders(state.config)) {', '命令面板的引擎／模型候选'],
+    ['navigation-controls.js', 'of providerModelChoices(chatProviders(state.config))) {', '命令面板的引擎／模型候选'],
     ['navigation-controls.js', 'models: () => chatProviders(state.config).filter', '压缩模型选择器'],
     ['steward-chips.js', 'for (const provider of chatProviders(config())) {', '线程头引擎菜单'],
     ['agent-roles.js', 'const providers = chatProviders(state.config);', '子代理首选端点'],

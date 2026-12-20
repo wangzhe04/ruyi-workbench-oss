@@ -54,7 +54,7 @@ function stream(port, body) { return new Promise((resolve, reject) => { const ra
   ok(native.length === 1 && native[0].nativeClaude && native[0].claudeTools.includes('Read'), 'native .claude/agents role is discovered for display');
   const defs = await buildClaudeAgentDefinitions(PROJECT, cfg);
   ok(defs.definitions.worker && defs.definitions.worker.model === 'sonnet', 'Claude definitions carry its independent role model override');
-  ok(defs.definitions.reviewer && defs.definitions.reviewer.permissionMode === 'plan' && defs.definitions.reviewer.maxTurns, 'Claude definitions carry permissions and iteration budget');
+  ok(defs.definitions.reviewer && defs.definitions.reviewer.permissionMode === 'plan' && defs.definitions.reviewer.maxTurns == null, 'Claude built-in definitions carry permissions and inherit the turn budget');
   const nativeResult = nativeClaudeAgentResultInfo([{ type: 'text', text: '审查完成：没有阻断问题。' }], false);
   ok(nativeResult.result === '审查完成：没有阻断问题。' && nativeResult.resultChars === nativeResult.result.length && nativeResult.failed === false,
     'native Claude Agent result is preserved for the expandable child card, not reduced to a length');

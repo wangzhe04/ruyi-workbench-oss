@@ -111,6 +111,42 @@ const { ok } = t;
       `A3 失焦后剥掉端点后缀(${JSON.stringify(a3.afterBlur)})`);
     ok(a3.afterManual.style === 'chat' && a3.afterManual.apiStyle === '', `A4 手动选过协议后不再被地址改掉(${JSON.stringify(a3.afterManual)})`);
 
+    const visualBudget = await fx.evaluate('(() => {'
+      + 'const card = Array.from(document.querySelectorAll("#providersList .prov-card")).at(-1);'
+      + 'const draft = window.state.providersDraft.at(-1);'
+      + 'const input = card.querySelector("[data-prov-field=visionHistoryBudgetMiB]");'
+      + 'const set = value => { input.value = value; input.dispatchEvent(new Event("input", {bubbles:true}));'
+      + 'input.dispatchEvent(new Event("change", {bubbles:true})); };'
+      + 'const automatic = input.value === "";'
+      + 'set("64"); const saved = draft.visionHistoryBudgetMiB;'
+      + 'set("140"); const clamped = input.value;'
+      + 'set(""); return { automatic, saved, clamped, cleared: !Object.hasOwn(draft, "visionHistoryBudgetMiB") };'
+      + '})()');
+    ok(visualBudget?.automatic && visualBudget.saved === 64 && visualBudget.clamped === '96' && visualBudget.cleared,
+      'Visual history input selects 64 MiB, clamps at 96, and clears to automatic');
+    const inputs = await fx.evaluate(`(() => {
+      const card = Array.from(document.querySelectorAll("#providersList .prov-card")).at(-1);
+      const draft = window.state.providersDraft.at(-1);
+      const original = { model: draft.model, models: draft.models };
+      const list = card.querySelector('textarea');
+      const previous = list.value;
+      const set = (node, value) => { node.value = value; node.dispatchEvent(new Event('input', { bubbles: true }));
+        node.dispatchEvent(new Event('change', { bubbles: true })); };
+      set(list, "first-model\\nsecond-model");
+      const field = id => card.querySelector('[data-prov-field="' + id + '"]');
+      set(field('mediaModel'), 'second-model');
+      set(field('video-input'), 'on'); set(field('audio-input'), 'off');
+      const caps = draft.models.find(m => m.id === 'second-model')?.caps;
+      set(field('mediaModel'), 'first-model');
+      const independent = field('video-input').value === 'auto' && field('audio-input').value === 'auto';
+      set(field('mediaModel'), 'second-model');
+      const restored = field('video-input').value === 'on' && field('audio-input').value === 'off';
+      set(list, previous); Object.assign(draft,original);
+      return { independent, restored, caps };
+    })()`);
+    ok(inputs.independent && inputs.restored && inputs.caps.includes('video-input') && inputs.caps.includes('no-audio-input'),
+      'Audio and video overrides are independent per model');
+
     // ── A5 测试连接(网关没有模型清单) ──
     const a5 = await fx.evaluate(`(async () => {
       const cards = document.querySelectorAll('#providersList .prov-card');

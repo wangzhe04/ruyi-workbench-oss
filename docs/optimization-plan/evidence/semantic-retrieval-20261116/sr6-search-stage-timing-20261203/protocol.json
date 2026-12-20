@@ -1,0 +1,29 @@
+{
+  "declaredUtc": "2026-12-03T11:59:04.910788+00:00",
+  "baselineEvidenceCommit": "0970bcb9bfdcfc9f689151d90286dfe986d65d3c",
+  "testedProductCommit": "f83bccc505a9932e5a5f8aa4fcd828454f4927dc",
+  "slimZipSha256": "cf1aae6b4bf93e20a348c5566bd3935dba847290279ad3685d991583361cf666",
+  "onDiskServerSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+  "expectedModelFingerprint": "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73",
+  "natural": {
+    "independentServiceStarts": 2,
+    "phaseSecondsByLanes": {
+      "1": 60,
+      "2": 240,
+      "4": 120
+    },
+    "nominalSlotsPerStart": 1020,
+    "maximumOfferedPerLanePerSecond": 1,
+    "input": "Same two-message session and synthetic reservation query as the preceding soak. Each service start uses a fresh private data directory. A missed slot is skipped. No retries, added waiting inside search, or changed product deadlines.",
+    "compare": "All measured HTTP requests. Report complete and partial outcomes, number of skipped slots, and nearest-rank HTTP P95 separately per run. For every partial join query hash to the service stage series and the original worker input/reply, use monotonic time, record the actual deadline branch or report unresolved."
+  },
+  "positiveControl": "Use a separately labelled short run with a deliberate post-vector wait and a normal measured comparison. Exercises attribution; excluded from natural counts and latency.",
+  "history": "The prior journals contain no service stage markers. Report retrospective bounds separately. Never assign a historical request a branch based solely on a new run.",
+  "limits": "One shared Windows host, packaged Node entry, one synthetic session. Times include the test probe. No acceptance or release threshold.",
+  "contingency": {
+    "declaredUtc": "2026-12-03T12:00:59.489350+00:00",
+    "trigger": "No natural HTTP timeout/partial with a valid model query reply by client end across both short runs.",
+    "action": "If triggered, perform one independent stage-instrumented repeat of the previous full six-cycle, one-hour protocol, with identical lane rates, idle intervals and no added delays. Report separately.",
+    "stop": "Report observed branches and any unresolved historical attribution at completion."
+  }
+}

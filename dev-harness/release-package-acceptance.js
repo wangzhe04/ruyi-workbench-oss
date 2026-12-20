@@ -2,19 +2,100 @@
 'use strict';
 // Opt-in Windows release acceptance. Uses actual ZIPs, tag-produced data and isolated homes.
 // Does not publish, change the real installation or silently count skipped packaging as success.
+//
+// Usage (Windows, from the repository):
+//   node dev-harness/release-package-acceptance.js --slim <Ruyi-slim.zip> --full <Ruyi-full.zip> --output <new short dir>
+//     [--baseline-tag v3.0.1]          upgrade-drill baseline release tag (default v3.0.1). The tag must exist and its
+//                                      ruyi-workbench/package.json must declare exactly that version (v<version>).
+//     [--baseline-ref <git ref>]       optional; must resolve to the same commit as refs/tags/<baseline-tag>
+//                                      (default: the tag itself; kept for older invocations such as --baseline-ref v3.0.1).
+//     [--baseline-zip <released.zip>]  optional; seed the old data with the actual released ZIP of that tag instead of
+//                                      `git archive` tag source. Its package.json version and app/server.js bytes must
+//                                      match the tag; it runs on its own bundled runtime/node/node.exe when present.
+//                                      Only use trusted releases whose SHA-256 you checked against the publisher's
+//                                      checksum. The tag checks do not authenticate the bundled executable.
+//     [--repo <dir>] [--journey-parallel 1-4] [--journey-barrier <marker.json>]
+// Examples:
+//   ... --baseline-tag v3.0.3                                   (drill from the v3.0.3 tag source)
+//   ... --baseline-tag v3.0.3 --baseline-zip D:\rel\Ruyi-slim-v3.0.3.zip   (drill from the real v3.0.3 download)
+// Unknown or repeated options are refused before any work starts. Requiring this file has no side effects;
+// dev-harness/unit/release-package-acceptance-args.test.js pins the option parsing and tag validation.
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process'), crypto = require('crypto');
-const args = Object.fromEntries(process.argv.slice(2).reduce((out, value, i, all) => {
-  if (i % 2 === 0) { if (!/^--[a-z-]+$/.test(value) || !all[i + 1]) throw new Error('Use --name value pairs'); out.push([value.slice(2), all[i + 1]]); } return out;
-}, []));
-const ROOT = path.resolve(args.repo || path.join(__dirname, '..'));
+const DEFAULT_BASELINE_TAG = 'v3.0.1';
+// Verified source, copied staging and first activation each get two 60-second attempts.
+// Allow additional time for payload hashing, copying and local registration on slower machines.
+const FULL_FIRST_ENSURE_TIMEOUT_MS = 600_000;
+function uniqueArchiveEntries(entries) {
+  const keys = entries.map(name => name.replace(/\\/g, '/').replace(/\/$/, '').toLowerCase());
+  return new Set(keys).size === keys.length;
+}
+const OPTION_NAMES = Object.freeze(['slim', 'full', 'output', 'repo', 'baseline-tag', 'baseline-ref', 'baseline-zip', 'journey-parallel', 'journey-barrier']);
+// v<major>.<minor>.<patch>[-<pre-release>] with dot/dash-separated non-empty identifiers, so a tag can never spell a git
+// range ('..'), a revision suffix ('^{}', '~', ':') or a path; it is only ever passed as one argv element.
+const RELEASE_TAG = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?)$/;
+function parseArgs(argv) {
+  const values = {};
+  for (let i = 0; i < argv.length; i += 2) {
+    const name = argv[i], value = argv[i + 1];
+    if (typeof name !== 'string' || !/^--[a-z-]+$/.test(name) || typeof value !== 'string' || !value || /^--[a-z]/.test(value)) throw new Error('Use --name value pairs');
+    const key = name.slice(2);
+    if (!OPTION_NAMES.includes(key)) throw new Error('Unknown option --' + key + ' (expected one of: ' + OPTION_NAMES.map(n => '--' + n).join(', ') + ')');
+    if (Object.hasOwn(values, key)) throw new Error('Option --' + key + ' was given more than once');
+    values[key] = value;
+  }
+  for (const key of ['slim', 'full', 'output']) if (!values[key]) throw new Error('Missing --' + key);
+  const baselineTag = values['baseline-tag'] || DEFAULT_BASELINE_TAG;
+  if (!RELEASE_TAG.test(baselineTag)) throw new Error('--baseline-tag must be a release tag such as v3.0.1 (got ' + JSON.stringify(baselineTag) + ')');
+  if (values['journey-parallel'] !== undefined && !/^[1-4]$/.test(values['journey-parallel'])) throw new Error('Expected --journey-parallel 1 through 4');
+  return Object.freeze({ ...values, 'baseline-tag': baselineTag, 'baseline-ref': values['baseline-ref'] || 'refs/tags/' + baselineTag });
+}
+// The version a release tag must carry in ruyi-workbench/package.json: 'v3.0.1' -> '3.0.1'.
+function versionOfTag(tag) {
+  const match = RELEASE_TAG.exec(String(tag));
+  if (!match) throw new Error('Not a release tag: ' + JSON.stringify(tag));
+  return match[1];
+}
+// Reads package.json from the tag's own tree (never the working copy) and refuses a tag that names another version.
+function baselineVersionFromTag(root, tag) {
+  const expected = versionOfTag(tag);
+  let text;
+  try {
+    text = cp.execFileSync('git', ['show', 'refs/tags/' + tag + ':ruyi-workbench/package.json'], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch { throw new Error('Baseline tag ' + tag + ' or its ruyi-workbench/package.json is not available in ' + root); }
+  let version;
+  try { version = JSON.parse(text).version; } catch { throw new Error('Baseline tag ' + tag + ' has an unreadable ruyi-workbench/package.json'); }
+  if (version !== expected) throw new Error('Baseline tag ' + tag + ' declares version ' + JSON.stringify(version) + ' in ruyi-workbench/package.json, not ' + expected);
+  return version;
+}
+// File-name-safe label for baseline artifacts; v3.0.1 keeps its historical 'v301'.
+const baselineLabel = tag => 'v' + versionOfTag(tag).replace(/[^0-9A-Za-z]+/g, '');
+// A released ZIP has the package at its root; tolerate one wrapping folder.
+function findBundleRoot(dir) {
+  const isBundle = candidate => fs.existsSync(path.join(candidate, 'package.json')) && fs.existsSync(path.join(candidate, 'app', 'server.js'));
+  if (isBundle(dir)) return dir;
+  const children = fs.readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => path.join(dir, entry.name)).filter(isBundle);
+  return children.length === 1 ? children[0] : null;
+}
+let args = Object.freeze({});
+let ROOT = path.resolve(__dirname, '..');
 const { createRunner } = require('./lib/harness');
 const { killOwnTree } = require('./lib/kill-own-tree');
 const { getFreePort } = require('./free-port');
 const { startFakeProvider, textFrames, toolCallFrames, usageFrame } = require('./lib/fake-openai-provider');
 const { releaseEnvironment: environment } = require('./lib/release-checks');
+const { RELEASE_DOCUMENTS } = require('./lib/release-documents');
 const t = createRunner('RELEASE PACKAGE ACCEPTANCE');
 const check = (condition, label) => { record(label, { passed: Boolean(condition) }); if (!t.ok(condition, label)) throw new Error(label); };
-const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+// Hash the Full archive without keeping the entire ZIP in the Node process.
+const hash = file => {
+  const digest = crypto.createHash('sha256');
+  const buffer = Buffer.allocUnsafe(Math.min(1024 * 1024, Math.max(1, fs.statSync(file).size)));
+  const fd = fs.openSync(file, 'r');
+  try {
+    for (let n; (n = fs.readSync(fd, buffer)) > 0;) digest.update(buffer.subarray(0, n));
+    return digest.digest('hex');
+  } finally { fs.closeSync(fd); }
+};
 function treeHash(root) {
   const files = [];
   function walk(dir) { for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
@@ -43,7 +124,11 @@ async function stop(child) {
 }
 async function run(command, argv, options, label, timeout = 180000) {
   const started = Date.now(), child = spawn(command, argv, options); let output = '';
-  child.stdout.on('data', data => output += data); child.stderr.on('data', data => output += data);
+  child.stdout.on('data', data => {
+    output += data;
+    if (label.endsWith('-core-journeys')) process.stdout.write(data);
+  });
+  child.stderr.on('data', data => output += data);
   let timedOut = false, timer;
   const code = await Promise.race([
     new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); }),
@@ -112,6 +197,38 @@ function config(work) {
     killOnDisconnect: false, permissionMode: 'bypass', defaultWorkspace: work, toolLoadingMode: 'full',
     activeProvider: 'release-fake', providers: [{ id: 'release-fake', label: 'Release fixture', type: 'openai-compat',
       baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model' }] }], legacyReleaseAcceptance: { marker: 'preserve-v301' } };
+}
+// Candidate-only: prove the built Node/EXE owns the first-service default branch
+// before conversation() supplies an explicit activeProvider. The old tag never
+// enters this helper, and the synthetic session stays inside its fresh data root.
+async function candidateFirstProviderDefault(server, work, label) {
+  check(/^(slim|full)-(node|exe)$/.test(label) && path.basename(server.data) === label + '-fresh-data', label + ': first-provider check is limited to a fresh candidate root');
+  const initial = await server.request('/api/status');
+  const before = initial.config;
+  check(before && Array.isArray(before.providers) && before.providers.length === 0 && !before.activeProvider && before.lastUsedEngineRoute == null,
+    label + ': fresh candidate has no provider, selected engine or remembered route');
+  const provider = { ...config(work).providers[0] };
+  const saved = await server.request('/api/config', { providers: [provider], selectFirstChatProvider: true });
+  const selected = value => value && value.activeProvider === provider.id
+    && value.lastUsedEngineRoute?.engine === 'openai'
+    && value.lastUsedEngineRoute.providerId === provider.id && value.lastUsedEngineRoute.model === provider.model;
+  check(saved?.ok === true && selected(saved.config), label + ': actual config response selects and remembers the unique first provider without an explicit route');
+  const status = await server.request('/api/status');
+  check(selected(status.config), label + ': actual runtime status retains the first-provider default');
+  // Never log or copy effective credentials into the report. Only these routing
+  // fields and absence of request-only metadata are inspected in the raw config.
+  const persisted = JSON.parse(fs.readFileSync(path.join(server.data, 'config.json'), 'utf8'));
+  check(selected(persisted) && !Object.hasOwn(persisted, 'selectFirstChatProvider')
+    && !Object.hasOwn(saved.config, 'selectFirstChatProvider') && !Object.hasOwn(status.config, 'selectFirstChatProvider'),
+    label + ': first-provider routing is committed and request-only intent is never persisted or returned');
+  const created = await server.request('/api/sessions', { title: label + ' first-provider default', cwd: work });
+  const route = created?.session?.engineRoute;
+  check(Boolean(created?.session?.id) && route?.engine === 'openai' && route.providerId === provider.id && route.model === provider.model,
+    label + ': actual session creation without engine or engineRoute binds the configured first provider and model');
+  const reread = await server.request('/api/sessions/' + encodeURIComponent(created.session.id));
+  check(reread?.session?.id === created.session.id && reread.session.engineRoute?.engine === 'openai'
+    && reread.session.engineRoute.providerId === provider.id && reread.session.engineRoute.model === provider.model,
+    label + ': package session reader preserves the first-provider binding');
 }
 async function conversation(server, work, label) {
   await server.request('/api/config', config(work));
@@ -322,9 +439,44 @@ function privateProviderResponse(req) {
   check(written?.tool_call_id === scenario.callIds.write && JSON.parse(written.content || '{}').ok === true, 'packaged write returns success for the exact issued tool call before final completion');
   return [...textFrames('PACKAGE_ACCEPTANCE_OK'), usageFrame(8, 4)];
 }
-async function snapshot(server, data, seeded) {
+// Raw parser errors can quote local keys and message text in the report.
+function parseUpgradeJson(bytes) {
+  try { return JSON.parse(bytes); }
+  catch { throw new Error('Invalid upgrade JSON'); }
+}
+// A history:v2 reference can initialize a shared local key during compaction
+// even when provider credential encryption is off. Only accept that key after
+// a new, content-verified tool snapshot for the continued turn (plan 147).
+function defaultOffVaultStamp(data, sessionId, turnSeq, baselineHistory) {
+  const file = path.join(data, 'credential-vault-v1.json');
+  if (!fs.existsSync(file)) return 'absent';
+  const bytes = fs.readFileSync(file);
+  const state = parseUpgradeJson(bytes);
+  if (Object.keys(state).sort().join(',') !== 'instanceId,protectedKey,records,schema' || state.schema !== 1
+      || typeof state.instanceId !== 'string' || !/^[a-f0-9]{32}$/.test(state.instanceId)
+      || typeof state.protectedKey !== 'string' || !state.protectedKey || state.protectedKey.length > 65536
+      || Buffer.from(state.protectedKey, 'base64').toString('base64') !== state.protectedKey
+      || !Array.isArray(state.records) || state.records.length !== 0) throw new Error('Unexpected default-off credential vault');
+  const toolRows = baselineHistory.trim().split(/\r?\n/).map(parseUpgradeJson)
+    .filter(row => row.role === 'tool' && row.tool_call_id && typeof row.content === 'string');
+  const dir = path.join(data, 'checkpoints', sessionId);
+  const matched = fs.existsSync(dir) && fs.readdirSync(dir).some(name => {
+    const match = /^history-(\d+)-([a-f0-9]{16})\.json\.gz$/.exec(name);
+    if (!match || Number(match[1]) !== turnSeq) return false;
+    let content;
+    try { content = require('node:zlib').gunzipSync(fs.readFileSync(path.join(dir, name))); }
+    catch { throw new Error('Unreadable upgrade checkpoint'); }
+    if (crypto.createHash('sha256').update(content).digest('hex').slice(0, 16) !== match[2]) return false;
+    const history = parseUpgradeJson(content);
+    return Array.isArray(history) && history.some(row => row?.role === 'tool'
+      && toolRows.some(old => old.tool_call_id === row.tool_call_id && old.content === row.content));
+  });
+  if (!matched) throw new Error('No matching tool snapshot for the default-off local key');
+  return crypto.createHash('sha256').update(bytes).digest('hex');
+}
+async function snapshot(server, data, seeded, expectEncryption) {
   const session = (await server.request('/api/sessions/' + seeded.id)).session;
-  const disk = JSON.parse(fs.readFileSync(path.join(data, 'config.json'), 'utf8'));
+  const disk = parseUpgradeJson(fs.readFileSync(path.join(data, 'config.json'), 'utf8'));
   const cfg = await effectiveConfig(server);
   const journal = suffix => fs.readFileSync(path.join(data, 'sessions', seeded.id + suffix), 'utf8');
   const readUsage = () => Object.fromEntries((fs.existsSync(path.join(data, 'usage')) ? fs.readdirSync(path.join(data, 'usage')) : []).filter(f => f.endsWith('.jsonl')).sort().map(f => [f, fs.readFileSync(path.join(data, 'usage', f), 'utf8')]));
@@ -338,11 +490,19 @@ async function snapshot(server, data, seeded) {
   }
   check(journal('.provider.ndjson').trim().length > 0 && Object.values(usage).some(body => body.trim()), 'old conversation has persisted provider history and usage evidence');
   check(cfg.legacyReleaseAcceptance?.marker === 'preserve-v301' && cfg.permissionMode === 'bypass' && cfg.providers.some(p => p.id === 'release-fake' && p.apiKey === 'k'), 'synthetic configuration and unknown legacy field are actually present');
-  if (fs.existsSync(path.join(server.bundle, 'app/src/01k-credential-vault.js'))) {
-    if (cfg.credentialEncryptionV1 === true) check(disk.credentialRefsV1?.version === 1 && disk.providers.find(p => p.id === 'release-fake')?.apiKey === '', 'explicitly encrypted upgrade persists references while production reader returns the exact old value');
-    else check(!disk.credentialRefsV1 && disk.providers.find(p => p.id === 'release-fake')?.apiKey === 'k', 'default-off upgrade retains the exact old storage semantics until explicit opt-in');
+  if (expectEncryption !== undefined || fs.existsSync(path.join(server.bundle, 'app/src/01k-credential-vault.js'))) {
+    const stored = disk.providers.find(p => p.id === 'release-fake');
+    if (expectEncryption) check(cfg.credentialEncryptionV1 === true && disk.credentialEncryptionV1 === true
+      && disk.credentialRefsV1?.version === 1 && stored?.apiKey === '', 'explicitly encrypted upgrade persists references while production reader returns the exact old value');
+    else {
+      // Older baselines such as v3.0.3 omit the flag until the first opt-in.
+      const legacyDefault = expectEncryption === undefined && !Object.hasOwn(cfg, 'credentialEncryptionV1');
+      check((legacyDefault || cfg.credentialEncryptionV1 === false)
+        && (!Object.hasOwn(disk, 'credentialEncryptionV1') || disk.credentialEncryptionV1 === false)
+        && !Object.hasOwn(disk, 'credentialRefsV1') && stored?.apiKey === 'k', 'default-off upgrade retains the exact old storage semantics until explicit opt-in');
+    }
   }
-  return { title: session.title, messages: session.messages.map(({ role, content }) => ({ role, content })),
+  return { title: session.title, turnSeq: session.turnSeq, messages: session.messages.map(({ role, content }) => ({ role, content })),
     history: journal('.provider.ndjson'), messagesJournal: journal('.messages.ndjson'), usage, permission: cfg.permissionMode, providerKey: cfg.providers.find(p => p.id === 'release-fake').apiKey,
     legacy: cfg.legacyReleaseAcceptance, memory: fs.readFileSync(path.join(data, 'memory/global/release-upgrade.md'), 'utf8'), artifact: hash(seeded.artifact) };
 }
@@ -350,14 +510,16 @@ async function extract(zip, variant) {
   const dest = path.join(scratch, variant); fs.mkdirSync(dest);
   const entries = cp.execFileSync('tar.exe', ['-tf', zip], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }).split(/\r?\n/).filter(Boolean);
   check(entries.length > 10 && entries.every(name => !/^(?:\/|[a-z]:)|(?:^|\/)\.\.(?:\/|$)/i.test(name.replace(/\\/g, '/'))), variant + ': ZIP entries have safe relative paths');
-  check(new Set(entries.map(name => name.toLowerCase())).size === entries.length, variant + ': ZIP has no case-colliding duplicate entries');
+  check(uniqueArchiveEntries(entries), variant + ': ZIP has no case-colliding duplicate entries');
   if (variant === 'full') {
     const runtimePrefix = 'mcp/ai-computer-control/python_embed/Lib/site-packages/ai_computer_control/';
     check(!entries.some(name => name.replace(/\\/g, '/').startsWith(runtimePrefix) && /(?:\/__pycache__(?:\/|$)|\.pyc$)/i.test(name)), 'Full actual ZIP excludes stale bytecode from the synchronized ACC runtime');
   }
-  await run('tar.exe', ['-xf', zip, '-C', dest], {}, variant + '-extract');
+  await run('tar.exe', ['-xf', zip, '-C', dest], {}, variant + '-extract', 600000);
   const files = ['app/server.js', 'app/src/manifest.json', 'app/public/index.html', 'Ruyi.exe', 'RuyiDesktop.exe', 'WebView2Loader.dll', 'runtime/node/node.exe', 'Start-Workbench.cmd', 'package.json'];
   check(files.every(file => fs.existsSync(path.join(dest, file))), variant + ': actual ZIP contains all launch modes');
+  check(RELEASE_DOCUMENTS.every(file => fs.existsSync(path.join(dest, file)) && hash(path.join(dest, file)) === hash(path.join(ROOT, file))),
+    variant + ': actual ZIP carries ' + RELEASE_DOCUMENTS.join(', ') + ' byte-identical to the candidate repository root');
   check(hash(path.join(dest, 'app/server.js')) === hash(path.join(ROOT, 'ruyi-workbench/app/server.js')), variant + ': generated server matches candidate bytes');
   check(treeHash(path.join(dest, 'app')) === report.sourceAppSha256, variant + ': entire packaged app tree matches candidate bytes');
   const builtExe = path.join(path.resolve(zip).replace(/\.zip$/i, ''), 'Ruyi.exe');
@@ -407,7 +569,9 @@ async function journeys(bundle, variant) {
   const runtimeFiles = ['app/server.js', 'app/src/manifest.json'];
   const before = runtimeFiles.map(file => hash(path.join(bundle, file)));
   await run(path.join(bundle, 'runtime/node/node.exe'), [path.join(bundle, 'app/build.js'), '--check'], { cwd: bundle, env }, variant + '-hard-freshness');
-  const output = await run(path.join(bundle, 'runtime/node/node.exe'), [path.join(harness, 'run-all.js'), ...cases],
+  const parallelism = args['journey-parallel'] || '1';
+  if (!/^[1-4]$/.test(parallelism)) throw new Error('Expected --journey-parallel 1 through 4');
+  const output = await run(path.join(bundle, 'runtime/node/node.exe'), [path.join(harness, 'run-all.js'), ...cases, '--parallel', parallelism],
     { cwd: root, env }, variant + '-core-journeys', 1200000);
   check(output.includes('# 汇总: ' + cases.length + ' pass / 0 fail') && !/\b[1-9]\d* flaky\b/.test(output), variant + ': all ' + cases.length + ' packaged core journeys pass without retry');
   const mixedOutput = path.join(root, 'mixed-input-validation');
@@ -428,7 +592,7 @@ async function fullInstall(bundle) {
   check(fs.existsSync(python), 'Full has embedded CPython');
   const probe = "import runpy; m=runpy.run_path('install.py'); assert m['verify_offline_payload'](); exec(m['IMPORT_PROBE'])";
   await run(python, ['-I', '-B', '-X', 'utf8', '-c', probe], { cwd: acc, env }, 'full-integrity-and-imports');
-  await run(python, ['-I', '-B', '-X', 'utf8', path.join(acc, 'install.py'), '--ensure'], { cwd: acc, env }, 'full-first-ensure', 300000);
+  await run(python, ['-I', '-B', '-X', 'utf8', path.join(acc, 'install.py'), '--ensure'], { cwd: acc, env }, 'full-first-ensure', FULL_FIRST_ENSURE_TIMEOUT_MS);
   const state = path.join(env.ACC_INSTALL_DIR, 'install-state.json'), before = hash(state);
   const installedPython = path.join(env.ACC_INSTALL_DIR, 'runtime/python/python.exe');
   check(fs.existsSync(installedPython), 'Full installs its own isolated Python runtime');
@@ -474,14 +638,38 @@ async function installedMcp(python, module, env) {
     check(!result.isError && info.exists === true && info.size === fs.statSync(file).size, module + ': real installed tool call returns exact file metadata');
   } finally { child.stdin.end(); await stop(child); fs.writeFileSync(path.join(scratch, module + '-stderr.log'), stderr); }
 }
-(async () => {
+// Seeds the upgrade drill from the actual released ZIP of the baseline tag instead of tag source.
+async function extractBaseline(zip, tag, candidateNode) {
+  const dest = path.join(scratch, 'baseline-release'); fs.mkdirSync(dest);
+  const entries = cp.execFileSync('tar.exe', ['-tf', zip], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 }).split(/\r?\n/).filter(Boolean);
+  check(entries.length > 10 && entries.every(name => !/^(?:\/|[a-z]:)|(?:^|\/)\.\.(?:\/|$)/i.test(name.replace(/\\/g, '/'))), 'baseline ' + tag + ' ZIP entries have safe relative paths');
+  check(uniqueArchiveEntries(entries), 'baseline ' + tag + ' ZIP has no case-colliding duplicate entries');
+  await run('tar.exe', ['-xf', zip, '-C', dest], {}, 'baseline-zip-extract', 600000);
+  const bundle = findBundleRoot(dest);
+  check(Boolean(bundle), 'baseline ' + tag + ' ZIP contains one package root with package.json and app/server.js');
+  const tagServer = cp.execFileSync('git', ['show', 'refs/tags/' + tag + ':ruyi-workbench/app/server.js'], { cwd: ROOT, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  check(hash(path.join(bundle, 'app/server.js')) === crypto.createHash('sha256').update(tagServer).digest('hex'), 'baseline ZIP app/server.js matches the ' + tag + ' tag source bytes');
+  const bundledNode = path.join(bundle, 'runtime/node/node.exe');
+  const node = fs.existsSync(bundledNode) ? 'released-zip' : 'candidate-slim';
+  if (node === 'candidate-slim') { fs.mkdirSync(path.dirname(bundledNode), { recursive: true }); fs.copyFileSync(candidateNode, bundledNode); }
+  report.baseline.zip = { path: path.resolve(zip), sha256: hash(zip), bytes: fs.statSync(zip).size, entries: entries.length, node }; save();
+  return bundle;
+}
+async function main() {
   try {
     if (process.platform !== 'win32') throw new Error('Actual Windows packages require Windows');
-    for (const key of ['slim', 'full', 'baseline-ref', 'output']) if (!args[key]) throw new Error('Missing --' + key);
+    args = parseArgs(process.argv.slice(2));
+    ROOT = path.resolve(args.repo || path.join(__dirname, '..'));
+    const baselineTag = args['baseline-tag'], baselineName = baselineLabel(baselineTag);
     const output = path.resolve(args.output); if (fs.existsSync(output)) throw new Error('Output must be a new directory'); fs.mkdirSync(output, { recursive: true }); scratch = output;
-    report.sourceBaseRevision = revision('HEAD'); report.baseline = { ref: args['baseline-ref'], revision: revision(args['baseline-ref']) };
-    report.baseline.tag = 'v3.0.1';
-    check(report.baseline.revision === revision('refs/tags/v3.0.1'), 'upgrade baseline resolves to the actual v3.0.1 release tag');
+    report.sourceBaseRevision = revision('HEAD');
+    report.baseline = { tag: baselineTag, ref: args['baseline-ref'], source: args['baseline-zip'] ? 'released-zip' : 'tag-source' };
+    // Version first: a missing or mislabelled tag fails here with a readable reason instead of a raw rev-parse error.
+    try { report.baseline.version = baselineVersionFromTag(ROOT, baselineTag); } catch (error) { report.baseline.versionError = error.message; }
+    check(report.baseline.version === versionOfTag(baselineTag), baselineTag + ' tag source declares version ' + versionOfTag(baselineTag)
+      + ' in ruyi-workbench/package.json' + (report.baseline.versionError ? ' (' + report.baseline.versionError + ')' : ''));
+    report.baseline.revision = revision(args['baseline-ref']);
+    check(report.baseline.revision === revision('refs/tags/' + baselineTag), 'upgrade baseline resolves to the actual ' + baselineTag + ' release tag');
     const diff = cp.execFileSync('git', ['diff', '--binary', 'HEAD', '--', 'ruyi-workbench', 'dev-harness'], { cwd: ROOT, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
     report.sourceDirty = Boolean(cp.execFileSync('git', ['status', '--porcelain'], { cwd: ROOT, encoding: 'utf8', windowsHide: true }).trim());
     report.sourceDiffSha256 = crypto.createHash('sha256').update(diff).digest('hex');
@@ -489,23 +677,32 @@ async function installedMcp(python, module, env) {
     report.acceptanceHarnessSha256 = hash(__filename);
     report.releaseChecksSha256 = hash(path.join(__dirname, 'lib/release-checks.js'));
     report.applicationVersion = JSON.parse(fs.readFileSync(path.join(ROOT, 'ruyi-workbench/package.json'), 'utf8')).version;
-    report.sourceAppSha256 = treeHash(path.join(ROOT, 'ruyi-workbench/app')); save();
+    const expectedNativeTools = JSON.parse(fs.readFileSync(path.join(ROOT, 'facts.json'), 'utf8')).nativeTools;
+    check(Number.isInteger(expectedNativeTools) && expectedNativeTools > 0, 'candidate tool registry count comes from the generated facts');
+    report.sourceAppSha256 = treeHash(path.join(ROOT, 'ruyi-workbench/app'));
+    report.previewServerHash = hash(path.join(ROOT, 'ruyi-workbench/app/server.js')); save();
     fake = await startFakeProvider({ handler(req) { if (privacyScenario) return privateProviderResponse(req); if (!req.messages.some(m => m.role === 'tool')) return toolCallFrames('file_write', { path: targetFile, content: 'PACKAGE_ACCEPTANCE_OK\n' }, 'qa_write'); return [...textFrames('PACKAGE_ACCEPTANCE_OK'), usageFrame(8, 4)]; } });
     const bundles = {};
     for (const variant of ['slim', 'full']) bundles[variant] = await extract(path.resolve(args[variant]), variant);
     check(!fs.existsSync(path.join(bundles.slim, 'mcp/ai-computer-control/python_embed')), 'Slim does not pretend to include Full ACC');
-    const oldRoot = path.join(scratch, 'baseline-source'); fs.mkdirSync(oldRoot);
-    const archive = path.join(scratch, 'baseline.tar');
-    await run('git', ['archive', '--format=tar', '--output=' + archive, args['baseline-ref'], 'ruyi-workbench'], { cwd: ROOT }, 'baseline-archive');
-    await run('tar.exe', ['-xf', archive, '-C', oldRoot], {}, 'baseline-extract');
-    const oldBundle = path.join(oldRoot, 'ruyi-workbench'); fs.mkdirSync(path.join(oldBundle, 'runtime/node'), { recursive: true });
-    fs.copyFileSync(path.join(bundles.slim, 'runtime/node/node.exe'), path.join(oldBundle, 'runtime/node/node.exe'));
-    check(JSON.parse(fs.readFileSync(path.join(oldBundle, 'package.json'))).version === '3.0.1', 'upgrade data is produced by actual v3.0.1 tag source');
+    let oldBundle;
+    if (args['baseline-zip']) {
+      oldBundle = await extractBaseline(path.resolve(args['baseline-zip']), baselineTag, path.join(bundles.slim, 'runtime/node/node.exe'));
+    } else {
+      const oldRoot = path.join(scratch, 'baseline-source'); fs.mkdirSync(oldRoot);
+      const archive = path.join(scratch, 'baseline.tar');
+      await run('git', ['archive', '--format=tar', '--output=' + archive, args['baseline-ref'], 'ruyi-workbench'], { cwd: ROOT }, 'baseline-archive');
+      await run('tar.exe', ['-xf', archive, '-C', oldRoot], {}, 'baseline-extract');
+      oldBundle = path.join(oldRoot, 'ruyi-workbench'); fs.mkdirSync(path.join(oldBundle, 'runtime/node'), { recursive: true });
+      fs.copyFileSync(path.join(bundles.slim, 'runtime/node/node.exe'), path.join(oldBundle, 'runtime/node/node.exe'));
+    }
+    check(JSON.parse(fs.readFileSync(path.join(oldBundle, 'package.json'))).version === report.baseline.version,
+      'upgrade data is produced by actual ' + baselineTag + (args['baseline-zip'] ? ' released ZIP' : ' tag source'));
     const oldData = path.join(scratch, 'baseline-data'), oldHome = path.join(scratch, 'baseline-home'), work = path.join(scratch, 'work'); fs.mkdirSync(work);
     fs.mkdirSync(path.join(oldData, 'memory/global'), { recursive: true });
     fs.writeFileSync(path.join(oldData, 'memory/global/release-upgrade.md'), '---\nname: Release upgrade reference\ndescription: release-upgrade-memory\ntype: preference\ncreatedAt: 2026-10-01T00:00:00.000Z\n---\nPreserve this synthetic old reference.\n');
     const old = await serve(oldBundle, oldData, oldHome); let seeded, before;
-    try { seeded = await conversation(old, work, 'old-v301'); before = await snapshot(old, oldData, seeded);
+    try { seeded = await conversation(old, work, 'old-' + baselineName); before = await snapshot(old, oldData, seeded);
       const memory = (await old.request('/api/tools/workbench_memory_read', { sessionId: seeded.id, id: 'release-upgrade', scope: 'global' })).result;
       check(memory?.ok === true && memory.memory.body.includes('Preserve this synthetic old reference.'), 'old runtime reads the compatible reference');
     } finally { await stop(old.child); }
@@ -518,43 +715,48 @@ async function installedMcp(python, module, env) {
         const server = await serve(bundle, data, home, executable);
         try { const status = await server.request('/api/status'); check(status.version === report.applicationVersion && path.resolve(status.dataRoot) === data, label + ': actual runtime version/data root correct');
           check(String(await server.request('/')).includes('如意'), label + ': packaged UI is served');
+          await candidateFirstProviderDefault(server, work, label);
           await conversation(server, work, label);
-          const counts = await server.request('/api/tools/workbench_self_status', { section: 'counts' }); check(counts.result?.counts?.nativeTools === 120, label + ': actual runtime has the candidate tool registry');
+          const counts = await server.request('/api/tools/workbench_self_status', { section: 'counts' }); check(counts.result?.counts?.nativeTools === expectedNativeTools, label + ': actual runtime has the candidate tool registry');
           await candidatePrivacy(server, data, work, label);
           await candidateVaultAndRules(server, data, work, label);
         } finally { await stop(server.child); }
       }
       const upgraded = path.join(scratch, variant + '-upgrade-data'); fs.cpSync(backup, upgraded, { recursive: true });
-      let continued;
+      let continued, vaultAfterContinuation;
       for (let restart = 0; restart < 3; restart++) {
         const current = await serve(bundle, upgraded, path.join(scratch, variant + '-upgrade-home'), true);
         try {
-          check(JSON.stringify(await snapshot(current, upgraded, seeded)) === JSON.stringify(continued || before), variant + ': upgrade/restart preserves configuration, conversation, history, usage, memory and artifact');
+          check(JSON.stringify(await snapshot(current, upgraded, seeded, false)) === JSON.stringify(continued || before), variant + ': upgrade/restart preserves configuration, conversation, history, usage, memory and artifact');
+          if (restart < 2) check(!fs.existsSync(path.join(upgraded, 'credential-vault-v1.json')), variant + ': default-off upgrade does not initialize a vault before continuation');
           if (restart === 1) {
             const memory = (await current.request('/api/tools/workbench_memory_read', { sessionId: seeded.id, id: 'release-upgrade', scope: 'global' })).result;
             check(memory?.ok === true && memory.memory.body.includes('Preserve this synthetic old reference.'), variant + ': upgraded runtime reads the old memory');
             targetFile = seeded.artifact;
             const stream = await current.request('/api/chat/stream', { sessionId: seeded.id, cwd: work, message: 'Continue the original conversation and confirm the artifact.' });
             successfulTurn(stream, variant + ': upgraded old conversation can continue');
-            continued = await snapshot(current, upgraded, seeded);
-            check(continued.history !== before.history && JSON.stringify(continued.usage) !== JSON.stringify(before.usage), variant + ': continuation persists history and usage');
+            continued = await snapshot(current, upgraded, seeded, false);
+            check(Number.isSafeInteger(before.turnSeq) && continued.turnSeq === before.turnSeq + 1 && continued.history !== before.history
+              && JSON.stringify(continued.usage) !== JSON.stringify(before.usage), variant + ': continuation persists history and usage');
+            vaultAfterContinuation = defaultOffVaultStamp(upgraded, seeded.id, continued.turnSeq, before.history);
           }
           if (restart === 2) {
-            check(!fs.existsSync(path.join(upgraded, 'credential-vault-v1.json')), variant + ': default-off upgrade and three starts do not initialize encryption');
+            check(defaultOffVaultStamp(upgraded, seeded.id, continued.turnSeq, before.history) === vaultAfterContinuation,
+              variant + ': continuation and restart keep credentials unencrypted and any tool snapshot key unchanged');
             await current.request('/api/privacy/encryption', { enabled: true });
-            check(JSON.stringify(await snapshot(current, upgraded, seeded)) === JSON.stringify(continued), variant + ': explicit encryption migration preserves all old data and the exact effective credential');
+            check(JSON.stringify(await snapshot(current, upgraded, seeded, true)) === JSON.stringify(continued), variant + ': explicit encryption migration preserves all old data and the exact effective credential');
           }
         }
         finally { await stop(current.child); }
       }
       const encryptedRestart = await serve(bundle, upgraded, path.join(scratch, variant + '-upgrade-home'), true);
-      try { check(JSON.stringify(await snapshot(encryptedRestart, upgraded, seeded)) === JSON.stringify(continued), variant + ': post-opt-in restart unlocks encrypted old credentials and preserves continuation'); }
+      try { check(JSON.stringify(await snapshot(encryptedRestart, upgraded, seeded, true)) === JSON.stringify(continued), variant + ': post-opt-in restart unlocks encrypted old credentials and preserves continuation'); }
       finally { await stop(encryptedRestart.child); }
       await journeys(bundle, variant);
     }
-    const restored = path.join(scratch, 'restored-v301-data'); fs.cpSync(backup, restored, { recursive: true });
+    const restored = path.join(scratch, 'restored-' + baselineName + '-data'); fs.cpSync(backup, restored, { recursive: true });
     const rollback = await serve(oldBundle, restored, path.join(scratch, 'rollback-home'));
-    try { check(JSON.stringify(await snapshot(rollback, restored, seeded)) === JSON.stringify(before), 'restore original backup to v3.0.1 preserves all seeded facts'); }
+    try { check(JSON.stringify(await snapshot(rollback, restored, seeded)) === JSON.stringify(before), 'restore original backup to ' + baselineTag + ' preserves all seeded facts'); }
     finally { await stop(rollback.child); }
     await fullInstall(bundles.full);
     check(hash(__filename) === report.acceptanceHarnessSha256 && treeHash(path.join(ROOT, 'ruyi-workbench/app')) === report.sourceAppSha256, 'candidate app and acceptance entry point remain frozen throughout validation');
@@ -565,4 +767,7 @@ async function installedMcp(python, module, env) {
     if (fake) await fake.close(); report.finishedAt = new Date().toISOString(); report.failures = t.failures; save();
     if (scratch) console.log('ARTIFACTS ' + scratch); t.done({ exit: true });
   }
-})();
+}
+module.exports = { parseArgs, versionOfTag, baselineVersionFromTag, baselineLabel, findBundleRoot, DEFAULT_BASELINE_TAG,
+  uniqueArchiveEntries, defaultOffVaultStamp, FULL_FIRST_ENSURE_TIMEOUT_MS };
+if (require.main === module) main();

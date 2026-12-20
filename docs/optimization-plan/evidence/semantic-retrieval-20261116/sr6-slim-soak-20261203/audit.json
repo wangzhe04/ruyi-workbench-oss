@@ -1,0 +1,835 @@
+{
+  "elapsedSeconds": 3602.1691,
+  "observedRequests": {
+    "requests": 4896,
+    "states": {
+      "200/ready/complete": 4887,
+      "200/timeout/partial": 9
+    },
+    "completeWithPhysicalQuery": 4887,
+    "anyStatusWithPhysicalQuery": 4895,
+    "p95Ms": 489.3652999997139
+  },
+  "byConfiguredLanes": {
+    "1": {
+      "requests": 713,
+      "states": {
+        "200/ready/complete": 713
+      },
+      "completeWithPhysicalQuery": 713,
+      "anyStatusWithPhysicalQuery": 713,
+      "p95Ms": 313.4639000000898
+    },
+    "2": {
+      "requests": 1369,
+      "states": {
+        "200/ready/complete": 1361,
+        "200/timeout/partial": 8
+      },
+      "completeWithPhysicalQuery": 1361,
+      "anyStatusWithPhysicalQuery": 1368,
+      "p95Ms": 492.9678000002168
+    },
+    "4": {
+      "requests": 2814,
+      "states": {
+        "200/ready/complete": 2813,
+        "200/timeout/partial": 1
+      },
+      "completeWithPhysicalQuery": 2813,
+      "anyStatusWithPhysicalQuery": 2814,
+      "p95Ms": 506.9020000002347
+    }
+  },
+  "totalUnissuedSlots": 144,
+  "workerInputsWithoutReply": 0,
+  "pairedCounters": 630,
+  "maxGlobalCounterGapSeconds": 13.1929,
+  "globalCounterGapsOver15Seconds": 0,
+  "phasesWithGapOver15Seconds": [],
+  "recoveryInputBatches": {
+    "documentBatches": 0,
+    "queryBatches": 0
+  },
+  "observedPeaksBytes": {
+    "service": {
+      "privateCommitBytes": 255045632,
+      "workingSetBytes": 232861696
+    },
+    "model": {
+      "privateCommitBytes": 319303680,
+      "workingSetBytes": 329265152
+    }
+  },
+  "idleRecoveryTailMediansBytes": [
+    {
+      "phase": "cycle-1-idle-after",
+      "tailSamples": 11,
+      "service": {
+        "privateCommitBytes": 102522880,
+        "workingSetBytes": 96448512
+      },
+      "model": {
+        "privateCommitBytes": 314167296,
+        "workingSetBytes": 328273920
+      }
+    },
+    {
+      "phase": "cycle-2-idle-after",
+      "tailSamples": 10,
+      "service": {
+        "privateCommitBytes": 250462208.0,
+        "workingSetBytes": 214454272.0
+      },
+      "model": {
+        "privateCommitBytes": 314978304.0,
+        "workingSetBytes": 329117696.0
+      }
+    },
+    {
+      "phase": "cycle-3-idle-after",
+      "tailSamples": 11,
+      "service": {
+        "privateCommitBytes": 252293120,
+        "workingSetBytes": 229384192
+      },
+      "model": {
+        "privateCommitBytes": 314941440,
+        "workingSetBytes": 327958528
+      }
+    },
+    {
+      "phase": "cycle-4-idle-after",
+      "tailSamples": 10,
+      "service": {
+        "privateCommitBytes": 252219392.0,
+        "workingSetBytes": 219041792.0
+      },
+      "model": {
+        "privateCommitBytes": 317136896.0,
+        "workingSetBytes": 273338368.0
+      }
+    },
+    {
+      "phase": "cycle-5-idle-after",
+      "tailSamples": 10,
+      "service": {
+        "privateCommitBytes": 253603840.0,
+        "workingSetBytes": 221995008.0
+      },
+      "model": {
+        "privateCommitBytes": 317681664.0,
+        "workingSetBytes": 242724864.0
+      }
+    },
+    {
+      "phase": "cycle-6-idle-after",
+      "tailSamples": 10,
+      "service": {
+        "privateCommitBytes": 252989440.0,
+        "workingSetBytes": 211779584.0
+      },
+      "model": {
+        "privateCommitBytes": 319303680.0,
+        "workingSetBytes": 218157056.0
+      }
+    }
+  ],
+  "cycleSixMinusOneBytes": {
+    "service": {
+      "privateCommitBytes": 150466560.0,
+      "workingSetBytes": 115331072.0
+    },
+    "model": {
+      "privateCommitBytes": 5136384.0,
+      "workingSetBytes": -110116864.0
+    }
+  },
+  "phases": [
+    {
+      "phase": "cycle-1-idle-before",
+      "lanes": 0,
+      "elapsedSeconds": 120.019,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "anyStatusWithPhysicalQuery": 0,
+      "p95Ms": null,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 0,
+      "minSlotStartLagMs": null,
+      "maxSlotStartLagMs": null,
+      "maxLatencyClockDifferenceMs": null,
+      "queryBatches": 0,
+      "documentBatches": 32,
+      "pairedCounters": 21,
+      "firstSampleOffsetSeconds": 0.3211,
+      "lastSampleToEndSeconds": 1.5065,
+      "maxGapSeconds": 12.4585
+    },
+    {
+      "phase": "cycle-1-serial",
+      "lanes": 1,
+      "elapsedSeconds": 120.4583,
+      "requests": 117,
+      "states": {
+        "200/ready/complete": 117
+      },
+      "completeWithPhysicalQuery": 117,
+      "anyStatusWithPhysicalQuery": 117,
+      "p95Ms": 605.0897000000114,
+      "unissuedSlots": 3,
+      "peakConcurrentHTTP": 1,
+      "minSlotStartLagMs": -0.065,
+      "maxSlotStartLagMs": 16.317,
+      "maxLatencyClockDifferenceMs": 0.046,
+      "queryBatches": 117,
+      "documentBatches": 1,
+      "pairedCounters": 22,
+      "firstSampleOffsetSeconds": 0.3363,
+      "lastSampleToEndSeconds": 0.2634,
+      "maxGapSeconds": 6.9409
+    },
+    {
+      "phase": "cycle-1-parallel-two",
+      "lanes": 2,
+      "elapsedSeconds": 120.0018,
+      "requests": 240,
+      "states": {
+        "200/ready/complete": 240
+      },
+      "completeWithPhysicalQuery": 240,
+      "anyStatusWithPhysicalQuery": 240,
+      "p95Ms": 153.22859999997308,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 2,
+      "minSlotStartLagMs": 0.025,
+      "maxSlotStartLagMs": 17.8,
+      "maxLatencyClockDifferenceMs": 0.078,
+      "queryBatches": 240,
+      "documentBatches": 0,
+      "pairedCounters": 22,
+      "firstSampleOffsetSeconds": 0.2896,
+      "lastSampleToEndSeconds": 3.6481,
+      "maxGapSeconds": 5.6215
+    },
+    {
+      "phase": "cycle-1-parallel-four",
+      "lanes": 4,
+      "elapsedSeconds": 120.0047,
+      "requests": 480,
+      "states": {
+        "200/ready/complete": 480
+      },
+      "completeWithPhysicalQuery": 480,
+      "anyStatusWithPhysicalQuery": 480,
+      "p95Ms": 262.81219999998575,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 4,
+      "minSlotStartLagMs": -0.356,
+      "maxSlotStartLagMs": 25.997,
+      "maxLatencyClockDifferenceMs": 0.057,
+      "queryBatches": 480,
+      "documentBatches": 0,
+      "pairedCounters": 22,
+      "firstSampleOffsetSeconds": 0.303,
+      "lastSampleToEndSeconds": 3.3603,
+      "maxGapSeconds": 5.6095
+    },
+    {
+      "phase": "cycle-1-idle-after",
+      "lanes": 0,
+      "elapsedSeconds": 120.0126,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "anyStatusWithPhysicalQuery": 0,
+      "p95Ms": null,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 0,
+      "minSlotStartLagMs": null,
+      "maxSlotStartLagMs": null,
+      "maxLatencyClockDifferenceMs": null,
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "pairedCounters": 22,
+      "firstSampleOffsetSeconds": 0.2985,
+      "lastSampleToEndSeconds": 2.9831,
+      "maxGapSeconds": 5.6474
+    },
+    {
+      "phase": "cycle-2-idle-before",
+      "lanes": 0,
+      "elapsedSeconds": 120.0163,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "anyStatusWithPhysicalQuery": 0,
+      "p95Ms": null,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 0,
+      "minSlotStartLagMs": null,
+      "maxSlotStartLagMs": null,
+      "maxLatencyClockDifferenceMs": null,
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "pairedCounters": 22,
+      "firstSampleOffsetSeconds": 0.2734,
+      "lastSampleToEndSeconds": 3.3068,
+      "maxGapSeconds": 5.5968
+    },
+    {
+      "phase": "cycle-2-serial",
+      "lanes": 1,
+      "elapsedSeconds": 120.0053,
+      "requests": 120,
+      "states": {
+        "200/ready/complete": 120
+      },
+      "completeWithPhysicalQuery": 120,
+      "anyStatusWithPhysicalQuery": 120,
+      "p95Ms": 131.87099999992643,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 1,
+      "minSlotStartLagMs": 0.434,
+      "maxSlotStartLagMs": 29.26,
+      "maxLatencyClockDifferenceMs": 0.054,
+      "queryBatches": 120,
+      "documentBatches": 0,
+      "pairedCounters": 22,
+      "firstSampleOffsetSeconds": 0.459,
+      "lastSampleToEndSeconds": 2.1674,
+      "maxGapSeconds": 5.676
+    },
+    {
+      "phase": "cycle-2-parallel-two",
+      "lanes": 2,
+      "elapsedSeconds": 120.0081,
+      "requests": 240,
+      "states": {
+        "200/ready/complete": 240
+      },
+      "completeWithPhysicalQuery": 240,
+      "anyStatusWithPhysicalQuery": 240,
+      "p95Ms": 164.50879999995232,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 2,
+      "minSlotStartLagMs": -0.656,
+      "maxSlotStartLagMs": 17.031,
+      "maxLatencyClockDifferenceMs": 0.047,
+      "queryBatches": 240,
+      "documentBatches": 0,
+      "pairedCounters": 22,
+      "firstSampleOffsetSeconds": 0.3254,
+      "lastSampleToEndSeconds": 1.8159,
+      "maxGapSeconds": 5.8235
+    },
+    {
+      "phase": "cycle-2-parallel-four",
+      "lanes": 4,
+      "elapsedSeconds": 120.145,
+      "requests": 469,
+      "states": {
+        "200/ready/complete": 469
+      },
+      "completeWithPhysicalQuery": 469,
+      "anyStatusWithPhysicalQuery": 469,
+      "p95Ms": 462.66480000014417,
+      "unissuedSlots": 11,
+      "peakConcurrentHTTP": 4,
+      "minSlotStartLagMs": -0.228,
+      "maxSlotStartLagMs": 18.568,
+      "maxLatencyClockDifferenceMs": 0.034,
+      "queryBatches": 469,
+      "documentBatches": 0,
+      "pairedCounters": 21,
+      "firstSampleOffsetSeconds": 0.3637,
+      "lastSampleToEndSeconds": 0.2976,
+      "maxGapSeconds": 11.3702
+    },
+    {
+      "phase": "cycle-2-idle-after",
+      "lanes": 0,
+      "elapsedSeconds": 120.0234,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "anyStatusWithPhysicalQuery": 0,
+      "p95Ms": null,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 0,
+      "minSlotStartLagMs": null,
+      "maxSlotStartLagMs": null,
+      "maxLatencyClockDifferenceMs": null,
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "pairedCounters": 21,
+      "firstSampleOffsetSeconds": 0.3002,
+      "lastSampleToEndSeconds": 1.792,
+      "maxGapSeconds": 6.4997
+    },
+    {
+      "phase": "cycle-3-idle-before",
+      "lanes": 0,
+      "elapsedSeconds": 120.03,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "anyStatusWithPhysicalQuery": 0,
+      "p95Ms": null,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 0,
+      "minSlotStartLagMs": null,
+      "maxSlotStartLagMs": null,
+      "maxLatencyClockDifferenceMs": null,
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "pairedCounters": 21,
+      "firstSampleOffsetSeconds": 0.5491,
+      "lastSampleToEndSeconds": 1.4629,
+      "maxGapSeconds": 6.1213
+    },
+    {
+      "phase": "cycle-3-serial",
+      "lanes": 1,
+      "elapsedSeconds": 120.5316,
+      "requests": 120,
+      "states": {
+        "200/ready/complete": 120
+      },
+      "completeWithPhysicalQuery": 120,
+      "anyStatusWithPhysicalQuery": 120,
+      "p95Ms": 183.29100000020117,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 1,
+      "minSlotStartLagMs": -0.034,
+      "maxSlotStartLagMs": 16.328,
+      "maxLatencyClockDifferenceMs": 0.09,
+      "queryBatches": 120,
+      "documentBatches": 0,
+      "pairedCounters": 22,
+      "firstSampleOffsetSeconds": 0.4343,
+      "lastSampleToEndSeconds": 0.3482,
+      "maxGapSeconds": 5.977
+    },
+    {
+      "phase": "cycle-3-parallel-two",
+      "lanes": 2,
+      "elapsedSeconds": 120.0012,
+      "requests": 209,
+      "states": {
+        "200/ready/complete": 205,
+        "200/timeout/partial": 4
+      },
+      "completeWithPhysicalQuery": 205,
+      "anyStatusWithPhysicalQuery": 208,
+      "p95Ms": 1500.7967000000644,
+      "unissuedSlots": 31,
+      "peakConcurrentHTTP": 2,
+      "minSlotStartLagMs": -0.193,
+      "maxSlotStartLagMs": 45.358,
+      "maxLatencyClockDifferenceMs": 0.161,
+      "queryBatches": 209,
+      "documentBatches": 0,
+      "pairedCounters": 20,
+      "firstSampleOffsetSeconds": 0.3832,
+      "lastSampleToEndSeconds": 1.1109,
+      "maxGapSeconds": 7.9831
+    },
+    {
+      "phase": "cycle-3-parallel-four",
+      "lanes": 4,
+      "elapsedSeconds": 120.0135,
+      "requests": 480,
+      "states": {
+        "200/ready/complete": 480
+      },
+      "completeWithPhysicalQuery": 480,
+      "anyStatusWithPhysicalQuery": 480,
+      "p95Ms": 429.8035999999847,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 4,
+      "minSlotStartLagMs": 0.418,
+      "maxSlotStartLagMs": 24.657,
+      "maxLatencyClockDifferenceMs": 0.082,
+      "queryBatches": 480,
+      "documentBatches": 0,
+      "pairedCounters": 21,
+      "firstSampleOffsetSeconds": 0.7059,
+      "lastSampleToEndSeconds": 4.1057,
+      "maxGapSeconds": 5.9728
+    },
+    {
+      "phase": "cycle-3-idle-after",
+      "lanes": 0,
+      "elapsedSeconds": 120.0178,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "anyStatusWithPhysicalQuery": 0,
+      "p95Ms": null,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 0,
+      "minSlotStartLagMs": null,
+      "maxSlotStartLagMs": null,
+      "maxLatencyClockDifferenceMs": null,
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "pairedCounters": 22,
+      "firstSampleOffsetSeconds": 0.3511,
+      "lastSampleToEndSeconds": 1.4404,
+      "maxGapSeconds": 5.7248
+    },
+    {
+      "phase": "cycle-4-idle-before",
+      "lanes": 0,
+      "elapsedSeconds": 120.0156,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "anyStatusWithPhysicalQuery": 0,
+      "p95Ms": null,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 0,
+      "minSlotStartLagMs": null,
+      "maxSlotStartLagMs": null,
+      "maxLatencyClockDifferenceMs": null,
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "pairedCounters": 19,
+      "firstSampleOffsetSeconds": 0.3015,
+      "lastSampleToEndSeconds": 3.801,
+      "maxGapSeconds": 13.1929
+    },
+    {
+      "phase": "cycle-4-serial",
+      "lanes": 1,
+      "elapsedSeconds": 120.0044,
+      "requests": 120,
+      "states": {
+        "200/ready/complete": 120
+      },
+      "completeWithPhysicalQuery": 120,
+      "anyStatusWithPhysicalQuery": 120,
+      "p95Ms": 393.5748999998905,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 1,
+      "minSlotStartLagMs": -0.479,
+      "maxSlotStartLagMs": 34.222,
+      "maxLatencyClockDifferenceMs": 0.59,
+      "queryBatches": 120,
+      "documentBatches": 0,
+      "pairedCounters": 20,
+      "firstSampleOffsetSeconds": 0.4306,
+      "lastSampleToEndSeconds": 0.5527,
+      "maxGapSeconds": 11.9159
+    },
+    {
+      "phase": "cycle-4-parallel-two",
+      "lanes": 2,
+      "elapsedSeconds": 120.0029,
+      "requests": 219,
+      "states": {
+        "200/ready/complete": 217,
+        "200/timeout/partial": 2
+      },
+      "completeWithPhysicalQuery": 217,
+      "anyStatusWithPhysicalQuery": 219,
+      "p95Ms": 1468.7073000003584,
+      "unissuedSlots": 21,
+      "peakConcurrentHTTP": 2,
+      "minSlotStartLagMs": 0.391,
+      "maxSlotStartLagMs": 269.465,
+      "maxLatencyClockDifferenceMs": 0.058,
+      "queryBatches": 219,
+      "documentBatches": 0,
+      "pairedCounters": 20,
+      "firstSampleOffsetSeconds": 0.4364,
+      "lastSampleToEndSeconds": 4.4241,
+      "maxGapSeconds": 7.9487
+    },
+    {
+      "phase": "cycle-4-parallel-four",
+      "lanes": 4,
+      "elapsedSeconds": 120.0052,
+      "requests": 425,
+      "states": {
+        "200/ready/complete": 424,
+        "200/timeout/partial": 1
+      },
+      "completeWithPhysicalQuery": 424,
+      "anyStatusWithPhysicalQuery": 425,
+      "p95Ms": 1707.4610999999568,
+      "unissuedSlots": 55,
+      "peakConcurrentHTTP": 4,
+      "minSlotStartLagMs": 0.154,
+      "maxSlotStartLagMs": 29.546,
+      "maxLatencyClockDifferenceMs": 0.963,
+      "queryBatches": 425,
+      "documentBatches": 0,
+      "pairedCounters": 20,
+      "firstSampleOffsetSeconds": 0.4728,
+      "lastSampleToEndSeconds": 4.8281,
+      "maxGapSeconds": 6.8067
+    },
+    {
+      "phase": "cycle-4-idle-after",
+      "lanes": 0,
+      "elapsedSeconds": 120.025,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "anyStatusWithPhysicalQuery": 0,
+      "p95Ms": null,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 0,
+      "minSlotStartLagMs": null,
+      "maxSlotStartLagMs": null,
+      "maxLatencyClockDifferenceMs": null,
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "pairedCounters": 20,
+      "firstSampleOffsetSeconds": 0.3252,
+      "lastSampleToEndSeconds": 1.9146,
+      "maxGapSeconds": 7.483
+    },
+    {
+      "phase": "cycle-5-idle-before",
+      "lanes": 0,
+      "elapsedSeconds": 120.0129,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "anyStatusWithPhysicalQuery": 0,
+      "p95Ms": null,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 0,
+      "minSlotStartLagMs": null,
+      "maxSlotStartLagMs": null,
+      "maxLatencyClockDifferenceMs": null,
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "pairedCounters": 19,
+      "firstSampleOffsetSeconds": 0.3622,
+      "lastSampleToEndSeconds": 3.4539,
+      "maxGapSeconds": 10.7982
+    },
+    {
+      "phase": "cycle-5-serial",
+      "lanes": 1,
+      "elapsedSeconds": 120.0113,
+      "requests": 116,
+      "states": {
+        "200/ready/complete": 116
+      },
+      "completeWithPhysicalQuery": 116,
+      "anyStatusWithPhysicalQuery": 116,
+      "p95Ms": 527.5316000003368,
+      "unissuedSlots": 4,
+      "peakConcurrentHTTP": 1,
+      "minSlotStartLagMs": 0.247,
+      "maxSlotStartLagMs": 19.77,
+      "maxLatencyClockDifferenceMs": 0.143,
+      "queryBatches": 116,
+      "documentBatches": 0,
+      "pairedCounters": 21,
+      "firstSampleOffsetSeconds": 0.4665,
+      "lastSampleToEndSeconds": 2.7708,
+      "maxGapSeconds": 6.3806
+    },
+    {
+      "phase": "cycle-5-parallel-two",
+      "lanes": 2,
+      "elapsedSeconds": 120.0102,
+      "requests": 221,
+      "states": {
+        "200/ready/complete": 219,
+        "200/timeout/partial": 2
+      },
+      "completeWithPhysicalQuery": 219,
+      "anyStatusWithPhysicalQuery": 221,
+      "p95Ms": 984.0746999997646,
+      "unissuedSlots": 19,
+      "peakConcurrentHTTP": 2,
+      "minSlotStartLagMs": -0.045,
+      "maxSlotStartLagMs": 51.897,
+      "maxLatencyClockDifferenceMs": 0.123,
+      "queryBatches": 221,
+      "documentBatches": 0,
+      "pairedCounters": 21,
+      "firstSampleOffsetSeconds": 0.512,
+      "lastSampleToEndSeconds": 1.4049,
+      "maxGapSeconds": 7.0286
+    },
+    {
+      "phase": "cycle-5-parallel-four",
+      "lanes": 4,
+      "elapsedSeconds": 120.0144,
+      "requests": 480,
+      "states": {
+        "200/ready/complete": 480
+      },
+      "completeWithPhysicalQuery": 480,
+      "anyStatusWithPhysicalQuery": 480,
+      "p95Ms": 407.5561999999918,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 4,
+      "minSlotStartLagMs": 0.246,
+      "maxSlotStartLagMs": 20.449,
+      "maxLatencyClockDifferenceMs": 0.263,
+      "queryBatches": 480,
+      "documentBatches": 0,
+      "pairedCounters": 21,
+      "firstSampleOffsetSeconds": 0.3944,
+      "lastSampleToEndSeconds": 5.216,
+      "maxGapSeconds": 5.8157
+    },
+    {
+      "phase": "cycle-5-idle-after",
+      "lanes": 0,
+      "elapsedSeconds": 120.0204,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "anyStatusWithPhysicalQuery": 0,
+      "p95Ms": null,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 0,
+      "minSlotStartLagMs": null,
+      "maxSlotStartLagMs": null,
+      "maxLatencyClockDifferenceMs": null,
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "pairedCounters": 20,
+      "firstSampleOffsetSeconds": 0.3049,
+      "lastSampleToEndSeconds": 4.0916,
+      "maxGapSeconds": 11.5814
+    },
+    {
+      "phase": "cycle-6-idle-before",
+      "lanes": 0,
+      "elapsedSeconds": 120.0246,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "anyStatusWithPhysicalQuery": 0,
+      "p95Ms": null,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 0,
+      "minSlotStartLagMs": null,
+      "maxSlotStartLagMs": null,
+      "maxLatencyClockDifferenceMs": null,
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "pairedCounters": 21,
+      "firstSampleOffsetSeconds": 0.3771,
+      "lastSampleToEndSeconds": 1.7893,
+      "maxGapSeconds": 6.4487
+    },
+    {
+      "phase": "cycle-6-serial",
+      "lanes": 1,
+      "elapsedSeconds": 120.0137,
+      "requests": 120,
+      "states": {
+        "200/ready/complete": 120
+      },
+      "completeWithPhysicalQuery": 120,
+      "anyStatusWithPhysicalQuery": 120,
+      "p95Ms": 156.37689999956638,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 1,
+      "minSlotStartLagMs": -0.432,
+      "maxSlotStartLagMs": 16.425,
+      "maxLatencyClockDifferenceMs": 0.132,
+      "queryBatches": 120,
+      "documentBatches": 0,
+      "pairedCounters": 21,
+      "firstSampleOffsetSeconds": 0.5255,
+      "lastSampleToEndSeconds": 4.2758,
+      "maxGapSeconds": 6.0236
+    },
+    {
+      "phase": "cycle-6-parallel-two",
+      "lanes": 2,
+      "elapsedSeconds": 120.6562,
+      "requests": 240,
+      "states": {
+        "200/ready/complete": 240
+      },
+      "completeWithPhysicalQuery": 240,
+      "anyStatusWithPhysicalQuery": 240,
+      "p95Ms": 241.3102000001818,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 2,
+      "minSlotStartLagMs": 0.305,
+      "maxSlotStartLagMs": 16.704,
+      "maxLatencyClockDifferenceMs": 0.058,
+      "queryBatches": 240,
+      "documentBatches": 0,
+      "pairedCounters": 22,
+      "firstSampleOffsetSeconds": 0.375,
+      "lastSampleToEndSeconds": 0.3403,
+      "maxGapSeconds": 5.9653
+    },
+    {
+      "phase": "cycle-6-parallel-four",
+      "lanes": 4,
+      "elapsedSeconds": 120.0014,
+      "requests": 480,
+      "states": {
+        "200/ready/complete": 480
+      },
+      "completeWithPhysicalQuery": 480,
+      "anyStatusWithPhysicalQuery": 480,
+      "p95Ms": 564.2978000002913,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 4,
+      "minSlotStartLagMs": 0.196,
+      "maxSlotStartLagMs": 20.618,
+      "maxLatencyClockDifferenceMs": 0.154,
+      "queryBatches": 480,
+      "documentBatches": 0,
+      "pairedCounters": 21,
+      "firstSampleOffsetSeconds": 0.3261,
+      "lastSampleToEndSeconds": 2.2088,
+      "maxGapSeconds": 6.1562
+    },
+    {
+      "phase": "cycle-6-idle-after",
+      "lanes": 0,
+      "elapsedSeconds": 120.0337,
+      "requests": 0,
+      "states": {},
+      "completeWithPhysicalQuery": 0,
+      "anyStatusWithPhysicalQuery": 0,
+      "p95Ms": null,
+      "unissuedSlots": 0,
+      "peakConcurrentHTTP": 0,
+      "minSlotStartLagMs": null,
+      "maxSlotStartLagMs": null,
+      "maxLatencyClockDifferenceMs": null,
+      "queryBatches": 0,
+      "documentBatches": 0,
+      "pairedCounters": 21,
+      "firstSampleOffsetSeconds": 0.439,
+      "lastSampleToEndSeconds": 4.4113,
+      "maxGapSeconds": 5.9764
+    }
+  ],
+  "lifetime": {
+    "modelStarts": 1,
+    "modelCloses": 1,
+    "serviceExit": {
+      "code": 0,
+      "signal": null
+    },
+    "workerExit": {
+      "code": 0,
+      "signal": null
+    },
+    "originalProcessesRemaining": 0,
+    "originalModelHomesRemaining": 0,
+    "ownerReceiptsRemaining": 0
+  }
+}

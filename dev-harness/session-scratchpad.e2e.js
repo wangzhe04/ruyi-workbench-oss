@@ -13,7 +13,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   [R] 跨服务重启仍在,下一回合照样注入。
 //   [S] 管家会话:工具表里没有 scratchpad_write、请求里没有草稿本围栏、不落 steward.scratchpad.json。
 //   [D] 删会话 → 草稿本旁车一起删。
-//   [C] 回合中途压缩(小窗口 + 三次大 file_read 触发 L1 蒸发):压缩之前的各发不带本回合刚写的草稿,压缩之后那一发换上新快照。
+//   [C] 回合中途压缩(四次大 file_read 把预算顶过线、触发 L1 蒸发):压缩之前的各发不带本回合刚写的草稿,压缩之后那一发换上新快照。
 //   [P] 进程内:子代理形状的 ctx(带父会话 session、不带主回合标记)/ 管家会话 / 没有会话 一律拒;子代理的工具表里没有它;
 //       /api/status 工具清单(= Claude CLI 的 MCP 面同源)里没有它。
 const { killOwnTree } = require('./lib/kill-own-tree');
@@ -83,14 +83,15 @@ const SCRIPTS = {
     [sw('l5', { key: 'n6', text: 'y'.repeat(2000) })],
   ],
   AFTER: [],
-  // [C] 同 autocompact.e2e 的套路:窗口 56000 × 阈值 0.8 = 预算 44800;每次 limit:50000 的 file_read ≈ 14K 估算 token。
-  // 本件实测估算序列 9.8K(开局)→ 10K(写完)→ 24K → 38K(第 2 次读后,线下 6.6K)→ 52K(第 3 次读后,线上 7.6K)→ L1 把最近
-  // 两条 assistant 之前的工具结果蒸发掉 → 25K。两侧都留了几千 token 的余量(换机器路径长短、提示词小改都吃得下)。
+  // [C] 同 autocompact.e2e 的套路。3.1 起窗口 < 128K 时工具结果预算按窗口同比例缩(10 toolResultBudgetChars),修前的
+  // 「56000 窗口 × 0.8 + 三次 50K 整读」在新口径下一页只剩 ~11K 字符、再也跨不过预算。改用 131072(≥128K:各站点预算与修前
+  // 逐字一致)× 阈值 0.5 = 预算 65536,每次 limit:48000 的 file_read ≈ 13.6K 估算 token、读四次。预算的 90% ≈ 59K 起,只要下一次
+  // 读必然越线,回合边界就提前压缩(10 CompactionPlan.approaching)。实测估算序列 11.0K(开局)→ 11.2K(写完)→ 24.8K → 38.4K →
+  // 52.0K(第 3 次读后,线下 ~7K)→ 65.6K(第 4 次读后,线上 ~6.6K)→ L1 把最近两条 assistant 之前的工具结果蒸发掉 → 27.2K
+  // (L1 够用、不发摘要请求)。两侧都留了几千 token 的余量(换机器路径长短、提示词小改都吃得下)。
   COMPACT: [
     [sw('c1', { key: 'mid', text: 'written mid-turn' })],
-    [{ name: 'file_read', args: { path: 'big.txt', limit: 50000 }, id: 'c2' }],
-    [{ name: 'file_read', args: { path: 'big.txt', limit: 50000 }, id: 'c3' }],
-    [{ name: 'file_read', args: { path: 'big.txt', limit: 50000 }, id: 'c4' }],
+    ...[2, 3, 4, 5].map(n => [{ name: 'file_read', args: { path: 'big.txt', limit: 48000 }, id: 'c' + n }]),
   ],
 };
 const nextBatch = (script, replies) => {
@@ -120,8 +121,10 @@ const writeConfig = patch => fs.writeFileSync(path.join(HOME, 'config.json'), JS
   desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
   stewardEnabledV1: true, stewardPollMs: 120000, stewardWorkspaceRoot: path.join(HOME, 'Ruyi'),
   providers: [
-    { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'F' }] },
-    { id: 'small', label: 'Small', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'F' }], contextWindow: 56000 },
+    // 3.1:假端点在 127.0.0.1 是本机端点 —— 不填窗口的未知模型按 32K 保守兜底,窗口 < 128K 时工具结果预算也同比例缩。
+    // 'fake' 钉的是草稿本语义不是压缩,显式给 1M(修前远端兜底的同一数值),否则 [R] 那一回合会先被自动压缩。
+    { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'F' }], contextWindow: 1000000 },
+    { id: 'small', label: 'Small', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'F' }], contextWindow: 131072 },
   ],
   activeProvider: 'fake',
   ...patch,
@@ -262,8 +265,11 @@ try {
   await stream({ message: 'SCN-AFTER 重启后继续', sessionId: sid });
   const a0 = reqsOf('AFTER')[0];
   const aLast = lastUserText(a0);
-  ok(aLast.trimEnd().endsWith(FENCE_CLOSE) && /- n1: y+…/.test(aLast) && /- facts: A=1/.test(aLast) && count(aLast, '\n- ') === 32, 'R1 重启后下一回合照样注入,32 条的 key 都在');
+  // The playbook index before the scratchpad also contains bullet points.
   const fence = aLast.slice(aLast.indexOf(FENCE_OPEN));
+  ok(fence.startsWith(FENCE_OPEN) && fence.trimEnd().endsWith(FENCE_CLOSE) && /- n1: y+…/.test(fence)
+    && /- facts: A=1/.test(fence) && count(fence, '\n- ') === 32
+    && padL.entries.every(entry => fence.includes('\n- ' + entry.key + ': ')), 'R1 重启后下一回合照样注入,32 条的 key 都在');
   ok(fence.length <= 5000, `R2 注入块有界(got ${fence.length} 字符)`);
 
   // ── [S] 管家会话 ──
@@ -285,16 +291,16 @@ try {
   ok(!fs.existsSync(padFile(sid)) && !fs.existsSync(path.join(HOME, 'sessions', sid + '.json')), 'D2 会话头与草稿本旁车一起删了');
 
   // ── [C] 回合中途压缩后换上新快照 ──
-  writeConfig({ activeProvider: 'small', autoCompactThreshold: 0.8 });
+  writeConfig({ activeProvider: 'small', autoCompactThreshold: 0.5 });
   await sleep(1100);   // readConfig 的读缓存对「刚改过的文件」不入缓存,这里只是让改动稳稳落在下一回合之前
-  const cEvs = await stream({ message: 'SCN-COMPACT 读取文件 big.txt 三次再总结' });
+  const cEvs = await stream({ message: 'SCN-COMPACT 读取文件 big.txt 四次再总结' });
   const cSid = ((cEvs.find(e => e && e.type === 'session') || {}).session || {}).id || '';
   const cReqs = reqsOf('COMPACT');
   const compacted = cEvs.filter(e => e && e.type === 'compact');
   const estimates = cEvs.filter(e => e && e.type === 'context_estimate').map(e => e.contextTokens);
-  ok(compacted.some(e => e.mode === 'evaporate'), `C1 第三次大读之后触发了 L1 压缩(got ${JSON.stringify(compacted.map(e => [e.mode, e.phase, e.beforeTokens, e.afterTokens]))};估算序列 ${estimates.join('→')})`);
-  ok(cReqs.length === 5 && cReqs.slice(0, 4).every(q => !lastUserText(q).includes(FENCE_OPEN)),
-    `C2 压缩之前的 4 发都不带本回合刚写的草稿(回合开头的快照是空的)(got ${cReqs.length} 发)`);
+  ok(compacted.some(e => e.mode === 'evaporate'), `C1 第四次大读之后触发了 L1 压缩(got ${JSON.stringify(compacted.map(e => [e.mode, e.phase, e.beforeTokens, e.afterTokens]))};估算序列 ${estimates.join('→')})`);
+  ok(cReqs.length === 6 && cReqs.slice(0, 5).every(q => !lastUserText(q).includes(FENCE_OPEN)),
+    `C2 压缩之前的 5 发都不带本回合刚写的草稿(回合开头的快照是空的)(got ${cReqs.length} 发)`);
   const cLast = lastUserText(cReqs[cReqs.length - 1]);
   ok(cLast.trimEnd().endsWith(FENCE_CLOSE) && /- mid: written mid-turn/.test(cLast), 'C3 压缩之后那一发换上了新快照(历史刚被改写,缓存本就断了)');
   ok(fs.existsSync(padFile(cSid)), 'C4 这条会话的草稿本旁车在');

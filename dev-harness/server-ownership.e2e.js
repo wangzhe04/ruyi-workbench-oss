@@ -83,6 +83,15 @@ function pending(root) {
     const root = data('active');
     const [portA, portB] = await getFreePorts(2);
     const a = spawn(root, portA); const rtA = await ready(a, root);
+    if (process.platform === 'win32') {
+      ok(/^[1-9]\d{16,18}$/.test(rtA.processStartFileTime), 'serve publishes its Windows process creation identity');
+      const pinnedRoot = data('live-identity');
+      fs.writeFileSync(path.join(pinnedRoot, 'runtime.json'),
+        JSON.stringify({ pid: a.pid, processStartFileTime: rtA.processStartFileTime }));
+      const pinnedAttempt = spawn(pinnedRoot, await getFreePort());
+      ok(await exited(pinnedAttempt) === 1 && a.exitCode === null,
+        'a live PID that matches the recorded Windows creation identity still blocks startup');
+    }
     const pendingFile = pending(root);
     const beforePending = fs.readFileSync(pendingFile, 'utf8');
     const beforeRuntime = fs.readFileSync(path.join(root, 'runtime.json'), 'utf8');
@@ -100,9 +109,19 @@ function pending(root) {
       ok(await exited(casing) === 1, 'Windows case aliases resolve to the same OS gate');
     }
 
-    const mcp = spawn(root, null, 'mcp');
+    // Independent initialization now requires an explicitly issued consumer grant.
+    // Keep this fixture's original product serve/ownership/recovery path intact.
+    const workspace = path.join(ROOT, 'consumer-workspace'); fs.mkdirSync(workspace);
+    const issued = await new Promise((resolve, reject) => {
+      const bytes = Buffer.from(JSON.stringify({ op: 'create', label: 'Ownership fixture', workspace, tools: ['file_read'], resources: ['capabilities'] }));
+      const req = http.request({ host: '127.0.0.1', port: rtA.port, path: '/api/mcp/consumers', method: 'POST', headers: { 'x-wcw-token': rtA.token, 'content-type': 'application/json', 'content-length': bytes.length } }, res => {
+        let text = ''; res.on('data', chunk => { text += chunk; }); res.on('end', () => { try { if (res.statusCode !== 200) throw Error(); resolve(JSON.parse(text)); } catch { reject(Error('Owned consumer setup failed')); } }); res.on('error', reject);
+      }); req.setTimeout(10000, () => req.destroy(Error('Owned setup deadline'))); req.on('error', reject); req.end(bytes);
+    });
+    const entry = Object.values(issued.configuration.mcpServers)[0];
+    const mcp = spawn(root, null, 'mcp', [], entry.env);
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'ownership-test', version: '1' } } }) + '\n');
-    ok(await until(() => mcp.output.split(/\r?\n/).some(line => { try { const r = JSON.parse(line); return r.id === 1 && r.result?.serverInfo; } catch { return false; } })), 'legitimate MCP child can initialize beside the owning serve');
+    ok(await until(() => mcp.output.split(/\r?\n/).some(line => { try { const r = JSON.parse(line); return r.id === 1 && r.result?.serverInfo; } catch { return false; } })), 'authenticated independent MCP child can initialize beside the owning serve');
     await stop(mcp);
     ok(fs.readFileSync(pendingFile, 'utf8') === beforePending, 'MCP initialization does not perform serve recovery');
 
@@ -157,6 +176,29 @@ function pending(root) {
     const legacyAttempt = spawn(legacyRoot, await getFreePort());
     ok(await exited(legacyAttempt) === 1 && innocent.exitCode === null, 'live legacy or reused PID is conservatively refused without killing the unrelated process');
     ok(fs.readFileSync(path.join(legacyRoot, 'runtime.json'), 'utf8') === legacyRecord, 'legacy refusal does not overwrite identity evidence');
+    if (process.platform === 'win32' && rtA.processStartFileTime) {
+      // Model PID reuse using the stopped server's real creation identity and
+      // the live PID of another isolated process. The latter must stay alive.
+      const reusedRoot = data('reused-pid');
+      fs.writeFileSync(path.join(reusedRoot, 'runtime.json'),
+        JSON.stringify({ pid: innocent.pid, processStartFileTime: rtA.processStartFileTime }));
+      const successor = spawn(reusedRoot, await getFreePort());
+      await ready(successor, reusedRoot);
+      ok(innocent.exitCode === null && runtime(reusedRoot).pid === successor.pid,
+        'a reused PID with a different Windows creation identity permits serve without affecting that process');
+      await stop(successor);
+      const oldRoot = data('legacy-started-at'), oldFile = path.join(oldRoot, 'runtime.json');
+      const stale = new Date(Date.now() - 3600000);
+      fs.writeFileSync(oldFile, JSON.stringify({ pid: innocent.pid, version: '3.0.2', startedAt: stale.toISOString() }));
+      const recent = spawn(oldRoot, await getFreePort());
+      ok(await exited(recent) === 1 && innocent.exitCode === null, 'a stale startedAt alone cannot displace a recently written runtime record');
+      fs.utimesSync(oldFile, stale, stale);
+      const next = spawn(oldRoot, await getFreePort());
+      await ready(next, oldRoot);
+      ok(innocent.exitCode === null && runtime(oldRoot).pid === next.pid,
+        'legacy publication and file timestamps both predate the unrelated Windows process');
+      await stop(next);
+    }
     await stop(innocent);
     const recovered = spawn(legacyRoot, await getFreePort()); await ready(recovered, legacyRoot);
     ok(recovered.exitCode === null, 'a confirmed dead legacy PID permits startup');

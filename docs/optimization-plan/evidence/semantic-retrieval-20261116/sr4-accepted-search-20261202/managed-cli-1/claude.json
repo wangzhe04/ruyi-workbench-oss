@@ -1,0 +1,46 @@
+{
+  "scenario": "claude",
+  "client": "fixture Claude stream-json",
+  "transport": "production stdio internal MCP",
+  "offered": true,
+  "query": {
+    "ok": true,
+    "count": 1,
+    "coverage": {
+      "source": "committed-display-messages",
+      "complete": true,
+      "selection": "most-recent",
+      "eligibleMessages": 3,
+      "scannedMessages": 3,
+      "omittedMessages": 0,
+      "retainedMessageFragments": 3,
+      "scannedFragments": 3,
+      "truncated": false
+    },
+    "semantic": {
+      "status": "unavailable",
+      "answerability": "not-assessed"
+    }
+  },
+  "reference": {
+    "family": "message:v2",
+    "sha256": "c0ceeb8a46aaa456754457324d06bf58a27899427c08bb21f437dd0a0c3c1777",
+    "role": "user",
+    "kind": "message",
+    "offset": 0
+  },
+  "page": {
+    "ok": true,
+    "content": "The pale cedar ledger has approved exactly 7318.42 CNY.",
+    "coordinate": "privacy-projected-utf16",
+    "exact": true
+  },
+  "trapAbsent": true,
+  "ok": true,
+  "postTurn": {
+    "sameReferenceSha256": "c0ceeb8a46aaa456754457324d06bf58a27899427c08bb21f437dd0a0c3c1777",
+    "refused": true,
+    "contentAbsent": true,
+    "code": "mcp_consumer.setup_required"
+  }
+}

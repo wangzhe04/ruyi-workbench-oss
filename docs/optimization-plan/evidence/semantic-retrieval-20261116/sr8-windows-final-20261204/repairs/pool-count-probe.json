@@ -1,0 +1,51 @@
+{
+  "source": "2392f25dfa880db15398c612313b14ca99d722b9",
+  "function": "missionPendingCounts",
+  "sourceExtractSha256": "32c1ebb1a19003025a83e2d8606527a765b76c0680097ecb979aac7b8acff1a0",
+  "proposedExtractSha256": "207dff2461d09653b8d094da0387cb3aa25c00e882e2433c9f032df11cd2beeb",
+  "evidenceScope": "Invokes the unmodified extracted frozen counting function and a proposed repair on the same individually supplied run snapshot and journal inputs. It establishes the observable mismatch for that ordering. The first complete matrix run did not capture the response status or numeric count.",
+  "observations": [
+    {
+      "label": "expired journal + previous snapshot",
+      "expected": 0,
+      "current": 1,
+      "updated": 0
+    },
+    {
+      "label": "approved journal + previous snapshot",
+      "expected": 0,
+      "current": 1,
+      "updated": 0
+    },
+    {
+      "label": "rejected journal + previous snapshot",
+      "expected": 0,
+      "current": 1,
+      "updated": 0
+    },
+    {
+      "label": "pending journal and same snapshot",
+      "expected": 1,
+      "current": 1,
+      "updated": 1
+    },
+    {
+      "label": "legacy proposal without journal",
+      "expected": 1,
+      "current": 1,
+      "updated": 1
+    },
+    {
+      "label": "updated final snapshot",
+      "expected": 0,
+      "current": 0,
+      "updated": 0
+    },
+    {
+      "label": "two distinct legacy proposals and an already-expired one",
+      "expected": 2,
+      "current": 3,
+      "updated": 2
+    }
+  ]
+}

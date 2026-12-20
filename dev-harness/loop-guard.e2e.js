@@ -7,7 +7,8 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   ① the 3rd consecutive identical tool_result carries `loopWarning`;
 //   ② tool_use total ≤ 5 (the 5th call is refused-before-execution and the turn aborts, so the fake's
 //      6th sequence entry is never consumed);
-//   ③ the terminal `result` event has errorClass === 'tool_loop';
+//   ③ the terminal `result` event has errorClass === 'tool_loop', incompleteReason === 'tool_loop' and NO effectsApplied
+//      (the target already holds the same content, so every file_write is an idempotent skip: nothing changed);
 //   ④ the final assistant text contains 「已停止本轮」 and does NOT contain 「已达工具调用上限」;
 //   ⑤ a turn_summary is still emitted;
 //   ⑥ a fresh turn afterwards works normally (the loop counter does NOT persist across turns).
@@ -100,6 +101,11 @@ function writeConfig(home, fakePort) {
     // terminal result event -> errorClass === 'tool_loop' (hard abort only after 2 recoveries exhausted).
     const result1 = [...ev1].reverse().find(e => e.type === 'result');
     ok(result1 && result1.errorClass === 'tool_loop', 'turn1: result errorClass === tool_loop (got ' + (result1 && result1.errorClass) + ')');
+    // 定时任务记账(13s schedulerTurnOutcome):护栏停下的回合没有最终答复,带 incompleteReason:'tool_loop'(修前不带,定时任务记 succeeded);
+    // 目标文件预置了同样的内容,每一次 file_write 都是幂等跳过(op:'skip'),什么都没改 → 不带 effectsApplied(02 turnEffectsApplied
+    // 与回合摘要同一口径;定时任务据此照旧记 failed/tool_loop,而不是「可能已经执行」)。真写过文件的那一种见 scheduler.e2e K 组。
+    ok(result1 && result1.incompleteReason === 'tool_loop', 'turn1: result incompleteReason === tool_loop (got ' + (result1 && result1.incompleteReason) + ')');
+    ok(result1 && result1.effectsApplied === undefined, 'turn1: no effectsApplied (every repeated file_write was an idempotent skip; got ' + (result1 && result1.effectsApplied) + ')');
 
     // final assistant text: 2 recovery notes AND the final hard-stop note, NOT the iteration-cap message.
     const text1 = ev1.filter(e => e.type === 'assistant_delta').map(e => e.text || '').join('');

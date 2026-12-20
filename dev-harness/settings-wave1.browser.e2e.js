@@ -100,9 +100,16 @@ const fill = (text, params) => String(text).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, 
     /* ═════════ W1 手动模型清单逐字输入 ═════════ */
     await switchTab('providers');
     // 预设里第一条是本机 Ollama(带地址);要一张「没地址、没模型」的卡,就选「自定义」。
-    const customPreset = await ev(`(() => { const s = document.getElementById('providerPresetSelect'); const o = [...s.options].find(x => /custom|自定义/i.test(x.value + x.textContent)); return o ? o.value : ''; })()`);
+    const customPreset = await fx.waitForEval(`document.querySelector('#providerPresetSelect option[value="openai-compatible"]')?.value`, 200);
     ok(Boolean(customPreset), `W1a 预设里有「自定义」(实测 ${customPreset})`);
-    await ev(`(() => { const s = document.getElementById('providerPresetSelect'); s.value = ${JSON.stringify(customPreset)}; return true; })()`);
+    const refreshPresets = () => ev(`(async () => { await document.getElementById('refreshDoctorBtn').onclick(); return document.getElementById('providerPresetSelect').value; })()`);
+    const fallback = await ev(`(() => { const s = document.getElementById('providerPresetSelect'); const first = s.options[0].value; s.add(new Option('Retired fixture preset', 'retired-fixture')); s.value = 'retired-fixture'; return first; })()`);
+    ok(await refreshPresets() === fallback, 'W1b1 刷新后已移除的预设回落到当前首项');
+    await ev(`(() => { const s = document.getElementById('providerPresetSelect'); s.focus(); s.value = ${JSON.stringify(customPreset)}; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+    const firstPresetRefresh = await refreshPresets();
+    const refreshedAgain = await refreshPresets();
+    ok(firstPresetRefresh === customPreset && refreshedAgain === customPreset, 'W1b2 用户选中的自定义预设在两次状态刷新后均保留');
+    if (!customPreset || refreshedAgain !== customPreset) throw new Error('Custom fixture provider selection lost before add');
     await click('#addProviderBtn');
     const cards = await ev(`document.querySelectorAll('#providersList .prov-card').length`);
     ok(cards === 2, `W1c 现在是两张卡:fake + 自定义(实测 ${cards})`);
@@ -321,6 +328,25 @@ const fill = (text, params) => String(text).replace(/\{\{\s*(\w+)\s*\}\}/g, (_, 
     const extra = path.join(fx.root, 'extra-ws');
     fs.mkdirSync(extra, { recursive: true });
     ok(await setValue('#workspaceAddInput', extra, 'input') && await click('#workspaceAddBtn') && Boolean(await waitConfig(x => (x.workspaces || []).some(w => String(w.path).toLowerCase() === extra.toLowerCase()))), 'W6g 绝对路径照常添加');
+
+    // 权限保存失败，控件和内存都要恢复，下次改别项时不能顺带提交这次勾选。
+    ok(Boolean(await fx.waitForEval(`document.querySelector('#workspacePermList .ws-perm-row:last-child input:not(:disabled)') && !document.getElementById('workspaceAddBtn').disabled`)), 'W6h 工作区权限已可编辑');
+    await ev(`(() => {
+      window.__permBefore = JSON.stringify(window.state.config.workspaces);
+      const original = window.fetch;
+      window.fetch = function (url, init) {
+        if (String(url).includes('/api/config') && init?.method === 'POST' && String(init.body).includes('workspaces')) {
+          window.fetch = original;
+          window.__permFailed = true;
+          return Promise.resolve(new Response(JSON.stringify({ok:false,error:{message:'Save refused'}}), {status:503,headers:{'content-type':'application/json'}}));
+        }
+        return original.apply(this, arguments);
+      };
+      document.querySelector('#workspacePermList .ws-perm-row:last-child input').click();
+      return true;
+    })()`);
+    ok(Boolean(await fx.waitForEval(`window.__permFailed && document.querySelector('#workspacePermList .ws-perm-row:last-child input:enabled')?.checked &&
+      JSON.stringify(window.state.config.workspaces) === window.__permBefore`, 100)), 'W6i 权限写入失败后勾选回退且内存保持原值');
 
     /* ═════════ W15 改月度预算 → 用量面板重拉 ═════════ */
     await ev(`(() => { const b = document.querySelector('.tool-tabs button[data-tab="usage"]'); if (b) b.click(); return true; })()`);

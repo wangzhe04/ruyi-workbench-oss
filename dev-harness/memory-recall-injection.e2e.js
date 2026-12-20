@@ -3,7 +3,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 // E2E:工作台记忆的【注入布局】(走查 记忆 B #6 / #9 / #10)。真工作台 + 脚本化假 provider / 假 Claude CLI,断网可跑。
 //
 //   [P] provider 引擎(默认布局):
-//     P1 核心胶囊在首条 user 里,三回合逐字节相同;
+//     P1 默认尾部布局下，核心胶囊每轮仅在本轮 user 里出现一次，三回合逐字节相同;
 //     P2 第二、第三回合的首条 user 逐字节相同、且不含随消息变化的检索回执/相关索引 —— 修前相关列表一变,首条 user 就变,
 //        provider 的前缀缓存从 messages[1] 起整段作废(实测 matches="1"→"2");
 //     P3 回执 + 相关索引改投末条 user 尾部,系统提示三回合也逐字节相同;
@@ -96,6 +96,10 @@ const userTextOf = m => (typeof m.content === 'string' ? m.content : (Array.isAr
     const Q3 = '今天天气怎么样';
     const e1 = await stream(wbP.port, { message: Q1, cwd: WORK });
     const sid = (e1.find(e => e.type === 'session') || {}).session?.id;
+    // 151 阶段 2B:冷启动的第一回合可能用的是临时能力矩阵,完整矩阵落定后的下一回合边界允许升级一次(主会话拍板)。
+    // P2 量的是稳态(第二、第三回合),所以先等完整能力矩阵落定(GET /api/capabilities 等在飞的探测收尾)再发第二回合。
+    // 「整条会话首条 user 至多变一次、只从临时变完整」由 unit/turn-start-latency.test.js [G4] 确定性地钉住。
+    await request(wbP.port, 'GET', '/api/capabilities', null, wbP.headers).catch(() => null);
     const e2 = await stream(wbP.port, { message: Q2, sessionId: sid, cwd: WORK });
     const e3 = await stream(wbP.port, { message: Q3, sessionId: sid, cwd: WORK });
     ok(!!sid && [e1, e2, e3].every(ev => (ev.find(e => e.type === 'result') || {}).ok), 'P0b 三回合都正常完成');
@@ -108,7 +112,9 @@ const userTextOf = m => (typeof m.content === 'string' ? m.content : (Array.isAr
       const sys = r => userTextOf(r.messages.find(m => m.role === 'system') || {});
       const [u1, u2, u3] = [users(r1), users(r2), users(r3)];
       const coreOf = text => (text.match(/<workbench-memory-core>[\s\S]*?<\/workbench-memory-core>/) || [''])[0];
-      ok(coreOf(u1[0]).includes('[core-zh]') && coreOf(u1[0]) === coreOf(u2[0]) && coreOf(u2[0]) === coreOf(u3[0]), 'P1 核心胶囊在首条 user 里,三回合逐字节相同');
+      ok(coreOf(u1[0]).includes('[core-zh]') && [u1,u2,u3].every(users =>
+        coreOf(users.at(-1)) === coreOf(u1[0]) && users.filter(text => coreOf(text)).length === 1),
+        'P1 默认尾部布局下，核心胶囊只放在本轮 user，三回合逐字节相同');
       ok(u2[0] === u3[0] && u2.length === 2 && u3.length === 3, `P2 第二、第三回合的首条 user 逐字节相同(前缀缓存不再从 messages[1] 断裂)(${u2[0] === u3[0]})`);
       ok(!/<workbench-memory-check mode=/.test(u2[0]) && !/<workbench-memory>/.test(u2[0]) && !u2[0].includes('vite-hmr'), 'P2b 首条 user 里没有检索回执 / 相关索引');
       ok(sys(r1) === sys(r2) && sys(r2) === sys(r3), 'P3 系统提示三回合逐字节相同');

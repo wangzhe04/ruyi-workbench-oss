@@ -61,11 +61,13 @@ ok(/function toolTimeBudgetEnabled\(config\)/.test(src) && /function toolTimeBud
 ok(/toolAbort\.abort\('tool_time_budget'\)/.test(src), 'S 13a-t 硬终态复用 toolAbort 杀树路径(不造第二套控制器)');
 ok(/signal\.reason === 'tool_time_budget'/.test(src) && /budgetKilled: true/.test(src), 'S 13a-t 04 中断原因感知(仅新原因走专用文案,旧原因逐字节不变)');
 ok(/kind: 'tool_byte_budget_shadow'/.test(src), 'S 13a-t 字节轴只计数不改写(20-C1 High 未解除)');
-// 106 #1 G1/G2: 前缀缓存布局修复 —— G1 保持默认关,G2 经真实 DeepSeek A/B 门后默认开。
-ok(/runtimeVolatileTailLayoutV1: false/.test(src) && /runtimeAppendOnlyToolSchemasV1: true/.test(src), 'S #1 G1 默认关闭、G2 真实 provider 门后默认开启');
+// 106 #1 G1/G2: 前缀缓存布局修复 —— 默认尾部布局，工具只追加。
+ok(/runtimeVolatileTailLayoutV1: true/.test(src) && /runtimeAppendOnlyToolSchemasV1: true/.test(src), 'S #1 默认使用尾部布局和追加式工具顺序');
 ok(/function volatileTailLayoutEnabled\(config\)/.test(src) && /function appendOnlyToolSchemasEnabled\(config\)/.test(src), 'S #1 两开关唯一判定点存在');
 ok(/if \(turnVolatile && volatileTail\) appendPromptToLastUserMessage\(msgs, turnVolatile\)/.test(src), 'S G1 尾部布局复用 appendPromptToLastUserMessage(与 recall/notes 同位)');
-ok(/const buildBodyWithLayout = \(withTools, layoutOverride\) =>/.test(src) && /buildBodyWithLayout\(useTools, altLayout\)/.test(src), 'S G1 shadow 双布局构建(candidate 只计量不发送)');
+ok(/const buildBodyWithLayout = async \(withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors\) =>/.test(src)
+  && /const altJson = JSON\.stringify\(await buildBodyWithLayout\(useTools, altLayout, false, '', undefined, turnPromptAnchors\)\)/.test(src),
+  'S G1 shadow 双布局构建只用于计量，默认不带受保护媒体和工作区通知');
 ok(/econLog\('layout_shadow',/.test(src) && /stablePrefixCharsSent/.test(src) && /stablePrefixCharsAlt/.test(src), 'S G1 layout_shadow 事件含双布局 stablePrefixChars(E4 §7.3)');
 ok(/function toolSchemaFreezeFor\(freezeKey\)/.test(src) && /kind: 'tool_schema_freeze'/.test(src), 'S G2 会话级冻结表与冻结事件存在(init/append/cache_break)');
 // 2026-10:调用点多了第 7 个参数 { restoredNames: session.toolSchemaNames }(会话工具表跨重启恢复);判据仍是 freezeKey=session.id。
@@ -136,7 +138,7 @@ const history = [
   { role: 'assistant', content: 'latest' },
 ];
 let meta = null;
-const count = c1.evaporateHistory(history, { config: { runtimeObservationReducerV1: true }, rawRefPrefix: 'history:3:aaaaaaaaaaaaaaaa', onReduced: value => { meta = value; } });
+const count = c1.evaporateHistory(history, { config: { runtimeObservationReducerV1: true }, rawRefPrefix: 'history:3:aaaaaaaaaaaaaaaa', rawRefLookup: {get:()=> 'history:v2:opaque'}, onReduced: value => { meta = value; } });
 ok(count === 1 && meta && history[1].content.includes('_ruyiObservation'), 'C1 reducer runs only on old observations and emits metadata');
 ok(history[0].tool_calls[0].id === history[1].tool_call_id, 'C1 keeps tool-call pairing intact');
 const legacyHistory = JSON.parse(JSON.stringify(history));
@@ -152,6 +154,7 @@ const shadowHistory = [
 const shadowBefore = JSON.stringify(shadowHistory);
 const shadowMetrics = c1.measureObservationReductionShadow(shadowHistory);
 ok(JSON.stringify(shadowHistory) === shadowBefore && shadowMetrics.candidateReducedCount === 1 && shadowMetrics.candidateVisibleChars < shadowMetrics.originalChars, 'C1 shadow measures a copied history without mutating the live prefix');
+ok(!/history:|rawRef|S{40}/.test(JSON.stringify(shadowMetrics)), 'C1 shadow returns no simulated reference or source data');
 
 console.log('\n── [F1] deterministic classification ──');
 ok(t1.classifyRuntimeToolFailure('file_read', { ok: false, error: 'ETIMEDOUT' }, { tier: 'read' }).failureClass === 'transient_read', 'F1 read timeout → transient_read');
@@ -183,21 +186,20 @@ ok(/toolEconomicsShadowV1: true/.test(src), 'E0 economics shadow defaults true (
 ok(/econLog\('model_call_started'/.test(src) && /econLog\('model_call_completed'/.test(src), 'E0 model_call started/completed events wired');
 ok(/econLog\('assistant_tool_batch'/.test(src), 'E0 assistant_tool_batch event wired');
 ok(/econLog\('tool_call_completed'/.test(src) && /econLog\('tool_phase_completed'/.test(src), 'E0 tool_call/tool_phase completed events wired');
-ok(/ECON_EVENT_CAP = 400/.test(src) && /econSampledIter = iter => iter < ECON_SAMPLE_FULL_ITERS/.test(src), 'E0 sampling + per-turn event cap present');
+ok(/ECON_EVENT_CAP = 400/.test(src) && /econSampledIter = iter => econOn && \(iter < ECON_SAMPLE_FULL_ITERS/.test(src), 'E0 sampling + per-turn event cap present');
 ok(/providerResponseId/.test(src), 'E0 provider response id surfaced from stream layer');
 ok(/usageSource: usageCalls > usageSnapshot\.calls \? 'provider' : 'estimated'/.test(src), 'E0 usage source distinguishes provider-reported vs estimated');
 ok(/assistantBatchId: activeProviderBatchId, toolCallId: tc\.id/.test(src), 'E0 tool_call_completed carries the three-layer link');
 ok(!/toolEconomicsShadowV1: false/.test(src), 'E0 economics shadow is not an opt-in-only flag');
 
 console.log('\n── [E2] bounded read scheduler wiring (21) ──');
-ok(/boundedReadSchedulerV1: false/.test(src), 'E2 active scheduler defaults false');
-ok(/boundedReadConcurrencyV1: 4/.test(src), 'E2 default concurrency 4');
+ok(/boundedReadSchedulerV1: true/.test(src), 'E2 active scheduler defaults true');
+ok(/boundedReadConcurrencyV1: 8/.test(src), 'E2 default concurrency 8');
 ok(/config\.boundedReadSchedulerV1 === true/.test(src), 'E2 strict boolean gate in the tool loop');
-// N9:宽度从「整批」改为「只读岛」(整批全是只读时岛 = 整批,公式不变),变量名随之是 islandCalls。
-ok(/Math\.min\(8, Math\.max\(4, (?:localToolCalls|islandCalls)\.length\)\)/.test(src), 'E2 concurrency formula = min(8, max(4, width)) (decision B)');
+ok(src.includes('usePool ? config.boundedReadConcurrencyV1 : 8') && src.includes('parallelWorkers = Math.min(width, limit)'), 'E2 honors configured concurrency for every batch width');
 ok(/strategy: poolStrategy/.test(src) && /'pool_read'/.test(src), 'E2 phase event exposes pool_read strategy');
 ok(/queueWaitMs/.test(src), 'E2 resource-queue wait measured');
-ok(!/boundedReadSchedulerV1: true/.test(src), 'E2 active flag is not defaulted on');
+ok(src.includes('maxConcurrency: parallelWorkers'), 'E2 phase telemetry uses the actual worker count');
 
 console.log('\n── [E5] meta-tool convergence wiring (21) ──');
 ok(/metaToolHintsV1: false/.test(src), 'E5 meta hints default false');
@@ -213,7 +215,7 @@ console.log('\n── [E3] action-argument model view wiring (21) ──');
 ok(/actionArgumentModelViewV1: false/.test(src), 'E3 action model view defaults false');
 ok(/function projectActionModelView/.test(src) && /ACTION_VIEW_TOOLS = new Set\(/.test(src) && /ACTION_VIEW_MIN_CHARS = 512/.test(src), 'E3 projection block present (whitelist + threshold)');
 ok(/const privacyHistory = typeof PrivacyGateway !== 'undefined' \? PrivacyGateway\.projectHostHistory\(session, session\.providerHistory\) : session\.providerHistory;/.test(src)
-  && /const viewHistory = actionAuditMap\.size \? projectActionModelView\(privacyHistory, actionAuditMap\)\.history : privacyHistory;/.test(src), 'E3 buildBody consumes the privacy history projection followed by the action view');
+  && /const viewHistory = actionAuditMap\.size \? projectActionModelView\(referenceHistory, actionAuditMap\)\.history : referenceHistory;/.test(src), 'E3 buildBody consumes the privacy history projection followed by the action view');
 ok(/crypto\.createHash\('sha256'\)\.update\(rawArgs\)\.digest\('hex'\) !== entry\.sha256/.test(src), 'E3 sha256 tamper gate on projection');
 ok(/session\.actionAudit\.length > 200/.test(src), 'E3 audit capped (no unbounded growth)');
 ok(/status: isErr \? 'failed' : 'completed'/.test(src), 'E3 failed actions never projected');
@@ -252,7 +254,7 @@ ok(/function historyReadDedupEnabled\(config\)/.test(src), 'F2 判定函数存�
 ok(/function fileReadDedupKey\(raw\)/.test(src) && /createHash\('sha256'\)\.update\(body\)/.test(src),
   'F2 去重键 = 路径 ＋ 文件正文的哈希（不是「路径＋mtime＋size」那种版本推断 → 零误报）');
 ok(/const READ_DEDUP_PREFIX = /.test(src) && /startsWith\(READ_DEDUP_PREFIX\)/.test(src), 'F2 指针有独立前缀且被跳过(幂等)');
-ok(/rawRef=\$\{rawRefPrefix\}/.test(src), 'F2 指针带 rawRef —— 换掉的是重复不是信息,原件一直回查得到');
+ok(/rawRef=\$\{capability\}/.test(src), 'F2 指针带 rawRef —— 换掉的是重复不是信息,原件一直回查得到');
 {
   // 与 F1 同一把机械锁：`dedupeReads` 也是「已经过开关把门的」布尔，evaporateHistory 自己不读开关。
   const lines = src.split(/\r?\n/).filter(line => /\bdedupeReads\s*:/.test(line));
@@ -355,6 +357,29 @@ ok(/reattachRatio/.test(src) && /reattachMaxTokens/.test(src) && /reattachHeadLi
 }
 ok(/byPath\.delete\(filePath\);/.test(src),
   'F5 同一个文件再读一遍要先 delete 再 set —— 否则「最近优先」是假的(Map.set 不挪已存在的键)');
+
+console.log('\n── [F6] 31 版 · 辅助调用走调用策略的 aux 档、Claude 行 ──');
+{
+  // 先断言运行时的值(server.js 在 F3 已以隔离家目录加载过,这里拿的是同一份模块)。
+  const srv = require('../ruyi-workbench/app/server.js');
+  const aux = srv.resolveSummaryCallPolicy({ id: 'd', baseUrl: 'https://api.deepseek.com', reasoningEffort: 'max' }, 'deepseek-v4-pro', 'responses', 'aux');
+  ok(aux.stage === 'aux' && aux.reasoning.mode === 'effort' && aux.reasoning.value === 'minimal' && aux.output.field === 'max_output_tokens',
+    `F6 aux 档:已知模型取最低推理档,不看 provider.reasoningEffort(实得 ${JSON.stringify({ r: aux.reasoning, f: aux.output.field })})`);
+  const claude = srv.resolveSummaryCallPolicy({ id: 'a', baseUrl: 'https://api.anthropic.com' }, 'claude-sonnet-5-5', 'anthropic', 'reduce');
+  ok(claude.known && claude.reasoning.value === 'low' && claude.output.field === 'max_tokens' && claude.output.tiers[0] >= 16000,
+    'F6 Claude 摘要有自己的行:effort low、输出字段映射到 Anthropic max_tokens、首档 ≥ 16K');
+  const rules = require('../ruyi-workbench/app/src/context-governance-rules.json').summary.callPolicy;
+  ok(Array.isArray(rules.defaultTiers.aux) && ['claude-opus', 'claude-sonnet', 'claude-fable', 'claude-mythos', 'claude-haiku']
+    .every(match => rules.models.some(row => row.match === match && row.output && row.output.anthropic === 'max_tokens' && Array.isArray(row.apiStyles) && row.apiStyles.includes('anthropic'))),
+    'F6 版本化规则里登记了 aux 档位与五个 Claude 家族行(只在 Anthropic Messages 上生效)');
+  // 结构判据:辅助调用唯一的出站口里,沿用 provider.reasoningEffort 的只剩「本机/内网上的未知模型」那一支。
+  const { functionBlock } = require('./lib/source-slice');
+  const raw = functionBlock(src, 'providerRawCompletion');
+  ok(raw.length > 500, `F6 扫得到 providerRawCompletion 的函数体（实得 ${raw.length} 字；扫不到 = 本条静默失效）`);
+  const inherit = raw.split(/\r?\n/).filter(line => /applyProviderReasoningEffort\s*\(/.test(line));
+  ok(inherit.length === 1 && /else applyProviderReasoningEffort\(/.test(inherit[0]) && /if \(policy\) ProviderCallPolicyHooks\.apply\(/.test(raw),
+    `F6 providerRawCompletion 只在没有策略(本机未知模型)时沿用主回合推理档${inherit.length ? '；实得：' + inherit.map(s => s.trim()).join(' ⏐ ') : ''}`);
+}
 
 console.log('');
 if (fail) { console.log(`RUNTIME-OPTIMIZATION E2E: FAIL (${fail})`); process.exit(1); }

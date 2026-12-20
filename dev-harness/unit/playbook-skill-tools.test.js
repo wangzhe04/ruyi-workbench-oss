@@ -204,10 +204,67 @@ test('[S2] skill_list:来源锁不一致不算已启用;有界与 query 过滤;�
   assert.equal(noSession.enabledCount, 0);
 });
 
+test('skill_read pages through a long SKILL.md without splitting surrogate pairs or bypassing source locks', async () => {
+  const id = 'paged-example';
+  const session = { skills: [{ id, source: 'user' }], turnSeq: 1,
+    resourceUsage: { turnSeq: 1, skills: [], requiredSkills: [id] } };
+  const dir = path.join(root, 'skills', id);
+  fs.mkdirSync(dir, { recursive: true });
+  const raw = 'A'.repeat(19999) + '🍎' + 'B'.repeat(23000) + 'FINAL';
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), raw);
+  const tailOnly = await call('skill_read', { id, offset: 40000 }, session);
+  assert.equal(tailOnly.truncated, false);
+  assert.deepEqual(session.resourceUsage.skills, [], 'the last page alone does not fulfill an assignment');
+  let content = '', offset = 0;
+  for (let i = 0; i < 3; i++) {
+    const page = await call('skill_read', { id, offset }, session);
+    assert.equal(page.ok, true);
+    assert.ok(page.content.isWellFormed());
+    content += page.content;
+    assert.equal(page.truncated, i < 2);
+    assert.deepEqual(session.resourceUsage.skills, i < 2 ? [] : [id], 'only continuous reading counts as complete');
+    offset = page.nextOffset;
+  }
+  assert.equal(content, raw);
+  const chinese = '测"试\\行🍎'.repeat(1200);
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), chinese);
+  let joined = '';
+  for (let i = 0; i < 40; i++) {
+    const page = await srv.toolCall('skill_read', { id, offset: joined.length }, { ...ctxFor(session), contextWindow: 8192 });
+    assert.equal(page.ok, true);
+    assert.ok(JSON.stringify(page).length <= 3000, 'small window must page before generic result clipping');
+    joined += page.content;
+    if (!page.truncated) break;
+    assert.equal(page.nextOffset, joined.length);
+  }
+  assert.equal(joined, chinese);
+  for (const bad of [-1, 0.2, raw.length, '20000']) assert.equal((await call('skill_read', { id, offset: bad }, session)).ok, false);
+  assert.equal((await call('skill_read', { id, offset: 20000 }, { skills: [{ id, source: 'builtin' }] })).ok, false);
+});
+
 test('[S3] skill_read 语义不变:没启用的技能读不了(skill_list 只列、不放开)', async () => {
   const r = await call('skill_read', { id: 'api-debugger' }, { skills: [{ id: 'windows-control', source: 'builtin' }] });
   assert.equal(r.ok, false);
   assert.match(r.error, /未启用|不存在/);
   const ok = await call('skill_read', { id: 'windows-control' }, { skills: [{ id: 'windows-control', source: 'builtin' }] });
   assert.equal(ok.ok, true);
+});
+
+test('a selected guide cannot mix pages from different versions or turns', async () => {
+  const id = 'versioned-skill';
+  const dir = path.join(root, 'skills', id);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'SKILL.md');
+  fs.writeFileSync(file, 'A'.repeat(22000));
+  const ctx = { ...ctxFor({ turnSeq: 4, skills: [{ id, source: 'user' }] }), skillPageOwner: {} };
+  const read = (offset, owner = ctx.skillPageOwner) => srv.toolCall('skill_read', { id, offset }, { ...ctx, skillPageOwner: owner });
+  const first = await read(0);
+  assert.equal(first.nextOffset, 20000);
+  assert.equal((await read(first.nextOffset, {})).ok, false);
+  fs.writeFileSync(file, 'B'.repeat(22000));
+  const stale = await read(first.nextOffset);
+  assert.equal(stale.ok, false);
+  assert.equal(stale.restartOffset, 0);
+  const fresh = await read(0);
+  assert.equal((await read(fresh.nextOffset)).truncated, false);
 });

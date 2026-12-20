@@ -1,0 +1,29 @@
+{
+  "modelRuntimeFiles": 605,
+  "modelRuntimeBytes": 237932875,
+  "inventorySha256": "284bac59df7107105e4d46d754e3d550a684da0aebb4fc08538681a88d4afc72",
+  "unchangedFrom": "a8306ff0 Slim development copy",
+  "baseServerBytes": 9701845,
+  "candidateServerBytes": 9707730,
+  "serverSha256": "5dabf11971048da7188eda9fcc0d8c84b45ace259716e8f1496913b309b55889",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "exeSha256": "880e0f7bf1b80389500cc892db4832ee467b45c657f2d43dd6f303acb2f98e1b",
+  "zipBytes": 254715647,
+  "zipSha256": "e16953188cc95e63fe4ef00b6598798d3c5ca9f7b71232392df2b929582d2243",
+  "searchNode": {
+    "passed": 43,
+    "sha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+  },
+  "searchExe": {
+    "passed": 43,
+    "sha256": "5142eeb4207ce524ded2e6b79c7c9169d0233f679ed1915fd44eba9f3dc3f0ec"
+  },
+  "upgrade": {
+    "passed": 25,
+    "sha256": "757db22c6478a644081689495801e65404b7ef742155770bc559ae180f8217a7"
+  },
+  "unit": {
+    "passed": 70,
+    "sha256": "8de84e9bb9b66cfdd702bc5d187343048de99eddd9e2063ab2a5568c38bcafe1"
+  }
+}

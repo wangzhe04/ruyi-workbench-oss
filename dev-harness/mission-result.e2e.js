@@ -15,6 +15,7 @@
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const cp = require('child_process'), http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
 const { getFreePort } = require('./free-port.js');
+const { isDeepStrictEqual } = require('node:util');
 const { readServerSource } = require('./src-reader');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -219,6 +220,12 @@ function spawnWb() {
     token = await waitTokenRotated(tokenBeforeC);
     ok(!!token && token !== tokenBeforeC, '(c) 重启后重读 token 已轮换(新增断言,117q-P1-32)');
     const det2 = await requestJson(WB_PORT, '/api/missions/' + sid, null, token);
+    const reloaded = await requestJson(WB_PORT, '/api/sessions/' + sid, null, token);
+    const persisted = reloaded.json?.session?.messages?.find(message =>
+      message.role === 'assistant' && message.turnSummary?.turnSeq === tsEvt?.turnSeq)?.turnSummary;
+    ok(reloaded.status === 200 && tsIv.length === 1 && persisted?.commands === 1
+      && Array.isArray(persisted.filesChanged) && Array.isArray(persisted.artifacts)
+      && isDeepStrictEqual(persisted.irreversible, tsIv), '(c) 重启后原回合保留命令、文件、产物和与流事件一致的不可逆操作账');
     const iv2 = det2.json && det2.json.snapshot && det2.json.snapshot.irreversible;
     ok(!!iv2 && iv2.legacyCommands === 2, '(c) 旧回合 commands=2 单列 legacyCommands(不混入新账)');
     ok(!!iv2 && iv2.total === 1, '(c) 新账 total 仍为 1(旧计数不污染明细)');
@@ -228,7 +235,6 @@ function spawnWb() {
     console.log('\n── [s] 静态锁 ──');
     ok(/IRREVERSIBLE_NATIVE_KIND = \{/.test(src) && /CLAUDE_IRREVERSIBLE_KIND = \{/.test(src), 's 02 不可逆账分类表(内建+claude)');
     ok(/function irreversibleToolKind\(name\)/.test(src) && /irreversible\.push\(\{ kind, name/.test(src), 's 02 buildTurnSummary 记账');
-    ok(/return \{ turnSeq: Number\(turnSeq\) \|\| 0, filesChanged, commands, artifacts, irreversible \}/.test(src), 's 02 turnSummary 返回 irreversible');
     ok(/function foldTurnSummaries\(session\)/.test(src) && /legacyCommands/.test(src), 's 02 foldTurnSummaries 单一折叠 + legacyCommands');
     ok(/async function buildMissionResult\(session, opts\)/.test(src) && /rollbackAvailable/.test(src), 's 02 buildMissionResult(含真实回滚引用)');
     ok(/async function maybeFinalizeMission\(session, how\)/.test(src), 's 02 maybeFinalizeMission 盖章/清章');

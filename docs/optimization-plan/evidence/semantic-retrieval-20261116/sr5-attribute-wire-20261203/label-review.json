@@ -1,0 +1,83 @@
+{
+  "clearForMeasurement": true,
+  "status": "independent_label_review_passed",
+  "reviewer": "attributesblindcheck",
+  "reviewedAtUtc": "2026-12-03T05:10:04+00:00",
+  "inputsSha256": "2f5284fa53351b8ea792baa80bb364eaf679fb14ee039cb4c37b98df24b7996c",
+  "goldSha256": "61f092e943ea04cad9c8468ae299fb672c97820eabc5ab9681f1440a5277dc01",
+  "manifestSha256": "4a7b189d45bb99741fe0678184bf1195d9386c2148fb7302f0dc40f9ca55673b",
+  "scope": {
+    "materials": [
+      "本轮 blind/inputs.json",
+      "本轮 blind/gold.json",
+      "本轮 blind/manifest.json",
+      "上一轮 SR5 独立出站测试协议正文"
+    ],
+    "questions": 152,
+    "answerable": 80,
+    "near": 48,
+    "offtopic": 24,
+    "conditions": [
+      "36-sparse",
+      "36-dense",
+      "128-sparse",
+      "128-dense"
+    ],
+    "uniqueRecordsRead": 128,
+    "commonCoreRecords": 36,
+    "expansionRecords": 92,
+    "distinctTargetRecords": 24,
+    "visiblePresentation": "按 JavaScript UTF-16 单元截取 name 前 120 单元，折叠 description 空白后截取前 160 单元。",
+    "method": "逐题阅读中文和英文问法、理由与关联条目。阅读全文和实际可见文本，核对所问主体、角色、属性、事件、方向与数值。查阅完整条目并核对小库、扩展库及稀密配对，检查其他记忆能否回答、是否出现第二个成立的答案、题干是否泄漏答案或分类。",
+    "independence": "审查者未接触产品实现、旧题样本、历史分数、当前检索或运行结果。审查只使用所列材料和审查者自己的核验文件。"
+  },
+  "checks": {
+    "byKindAndDirection": {
+      "answerable/en-en": 20,
+      "answerable/en-zh": 20,
+      "answerable/zh-en": 20,
+      "answerable/zh-zh": 20,
+      "near/en-en": 12,
+      "near/en-zh": 12,
+      "near/zh-en": 12,
+      "near/zh-zh": 12,
+      "offtopic/en": 12,
+      "offtopic/zh": 12
+    },
+    "manifestHashesAndSizes": true,
+    "uniqueQuestionAndRecordIds": true,
+    "consistentGoldReferencesInAllLibraries": true,
+    "pairedLibrariesChecked": true,
+    "answerable": "每道题的指定条目在四库均存在，可见文本给出了所问事实；全文与所有其他条目均已查对，未发现遗漏的相关答案。",
+    "near": "每道题都有同主题线索，所问事实在各库仍未知。相近的角色、对象、时间或属性的事实不能推出该题答案。",
+    "offtopic": "两种语言各 12 题均无需库中个人记忆，未发现可回答题意的相关记录。",
+    "leakage": "输入问题仅含不透明 ID 和问句。类别、方向、目标及理由位于独立金标文件。逐题未见显式类别标签、答案暗示或题文内的记录标识符。",
+    "remainingTruncations": "另有 2 条英文描述末尾与题目无关的旁支被截断，全部支撑事实均位于边界前。"
+  },
+  "revisionHistory": {
+    "before": {
+      "inputsSha256": "b54e66c3a49ecdf7b2d59cfe71c073ca5b2bb675e6e597760c732eca5c354a53",
+      "goldSha256": "33f1123dc48a5be52b2df465ff44b6e9f81e3cd268a31746db019dc1f751c847",
+      "manifestSha256": "ff1ccd3f4fedbac7aa75a81a1c057dbeb578b128c7c922d85393cd7927c04236"
+    },
+    "changedCounts": {
+      "distinctRecordDescriptions": 4,
+      "questionTexts": 8,
+      "goldRationales": 2
+    },
+    "resolved": {
+      "R1": "补全被可见边界截断的答案实体，双语题均可由完整条目回答。",
+      "R2": "另三条描述收短，四条修订记忆的情境和答案均完整可见；另已去除题文中未记载的可达性条件。",
+      "R3": "三道题分别厘清了角色、方向和对象状态，双语意图与原记忆吻合。",
+      "R4": "去除未记载的姿态，两道相应题现在都明确限定首次进行该活动。",
+      "R5": "两条金标理由去除无依据的修饰，另一题去除无依据的位置前提。"
+    },
+    "verification": "将最终题本和金标逐条与初稿指纹比对，复读所有受修订记忆影响的问题、所有修改的题干及理由。类别、方向、正确条目与配额均保持一致。",
+    "unresolved": []
+  },
+  "limitations": [
+    "结论适用于上述三个 SHA-256 对应的合成材料与指定可见边界。",
+    "四种库复用同一组题目，同一事实和缺项常用两种语言表述；152 个题号及跨库回合不能按相互独立的事实样本计算。",
+    "判断聚焦可见事实与题目金标。自然语言中的专名、主题词和数字类问法可能形成分布线索。签核没有验证软件出站行为或评估测量结果。"
+  ]
+}

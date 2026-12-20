@@ -1,0 +1,43 @@
+PASS S0 工作台已启动(开关默认开)
+PASS S0b 第二实例已启动(开关显式关)
+PASS S1 取到工作台 token
+PASS A1 无 token -> 403(实得 403)
+PASS A2 查询短于 2 字符 -> 空结果 + 明确原因(不是报错)
+PASS B1 只在正文里出现的词能命中且排第一(实得 ["sess-alpha"])
+PASS B2 结果带正文摘录(命中词落在摘录里)
+PASS B3 ASCII 词命中正文
+PASS B4a 同条消息内的多词证据可召回
+PASS B4 跨消息多词查询在缺少模型时不放行(语义 unavailable/partial)
+PASS B5 拼写漂移(powersell)在缺少模型时不放行(语义 unavailable/partial，实得 [])
+PASS C1 含密钥的会话本身能被搜到
+PASS C2 响应里不含明文密钥(摘录过 redact,与 /api/audit 同一条脱敏路径)
+PASS D1 owned全文索引状态已落盘
+PASS D2 typed manifest format3/schema1 且与会话列表一一对应(索引 5 条 / 列表 5 条)
+PASS D2b 夹具会话全在索引里
+PASS D3 完整全文使用有界256KiB shards和4096 canonical units窗口,没有8K会话采样上限
+PASS D4 只有被改动会话的generation改变(实得 ["sess-beta"])
+PASS D5 新追加的正文立刻可搜到
+PASS D6 派生manifest JSON损坏时自动重建,搜索结果不受影响
+PASS D7 损坏manifest已按完整原源proof发布合法新generation,源字节不变且旧shards已退役
+PASS E1 limit 生效
+PASS E2 结果字段齐全(实得 id,missionId,title,summary,cwd,pinned,createdAt,updatedAt,messageCount,promptPack,kind,permissionMode,brief,briefTitle,briefGist,snippet,reference,score,rankScore,matchMode)
+PASS F1 显式关闭时端点明确回「已关闭」(实得 {"ok":false,"error":{"code":"session_search.disabled","params":{},"message":"session search index is disabled"}})
+PASS F2 关闭时不建索引(零新增持久化面)
+PASS G1 摘要字段遵循当前模式的来源准入(实得 {"briefTitle":"CSV 导出乱码","briefGist":""})
+PASS G1b title 仍是原话(它是权威,也是 hover 全文与回退)
+PASS G2 只出现在摘要里的词也能搜到(摘要进了检索单元,顺带提召回;实得 ["sess-alpha"])
+PASS G3 没有摘要的会话这两个键根本不出现(存量载荷逐字节不变)
+PASS H1 长对话中间问过的事能搜到(["sess-epsilon"])
+PASS H1b 摘录落在命中处
+PASS H2 后台回执 / 系统行不进词法索引(HTTP 200，索引完整 true)
+PASS H2b 无相关来源的查询不应召回(HTTP 200，语义 unavailable/complete，实得 [])
+PASS H3 只沾一个词的会话不进结果([])
+PASS H4 摘录取命中查询词最多的那一段
+PASS I1 真实上传的正文尾部不在持久化预览里
+PASS I2 搜索返回附件完整正文坐标和已验证覆盖率
+PASS I3 附件消失后拒绝旧命中并退役对应分片
+PASS J1 用户的暂停选择经配置入口持久化
+PASS J2 暂停期间已有分片可查，变更后的源明确显示待构建 {"existing":["sess-beta"],"pending":1,"results":[],"status":[200,200]}
+PASS J3 恢复后下一次搜索会从已提交的新源构建分片
+PASS L1 两个owned服务均实际exit+close后结束,有界5s且不将cleanup当成功
+SESSION SEARCH E2E: ALL PASS

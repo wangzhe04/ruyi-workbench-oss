@@ -44,7 +44,63 @@ async function handleMigrationApiRoutes(req, res, pathname) {
 }
 
 // ── MCP 域:/api/mcp/import-folder、/api/mcp/import-config/scan|apply ─────────────────────────
+// Project review is local and never starts an engine. Engine operations still
+// use the authorized tool dispatcher. Session, workspace and registry come
+// from the host rather than request data.
+async function handleHyperLinkProject(req,res,media) {
+  const body=await readJsonBody(req);
+  const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);
+  if (!id) return send(res,apiSessionIdInvalid());
+  const select=!media && body.action==='select';
+  if (!media && !['capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
+      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind'].includes(body.action))
+    return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
+  if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
+  const state=async()=>{
+    const session=await loadSession(id,0,0,SESSION_LOAD_OMIT_PROVIDER);
+    if (!session?.cwd || session.id!==id || !path.isAbsolute(session.cwd)) return null;
+    const config=await readConfig(), ctx={workingDir:session.cwd,session,config};
+    const editAllowed=nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body)==='allow';
+    return {ctx,config,editAllowed,stamp:RuyiHyperLink.scopeStamp(config,ctx),real:await fsp.realpath(session.cwd)};
+  };
+  try {
+    const before=await state();
+    if (!before) return send(res,apiSessionNotFound());
+    const {ctx,config,editAllowed,stamp}=before;
+    if (!stamp) return send(res,apiFailure(config.workDataEncryptionV1?'rlink.protected':'rlink.disabled',{},'Project history unavailable.',403));
+    if (select && !editAllowed) return send(res,apiFailure('rlink.denied',{},'Use the authorized selection tool in this session.',403));
+    ctx.recheckProject=async()=>{
+      const now=await state();
+      return !res.destroyed && now?.stamp===stamp && before.real===now.real && (!select||now.editAllowed);
+    };
+    const result=media==='master'?await RuyiHyperLink.master(body,ctx,config):
+      media==='preview'?await RuyiHyperLink.preview(body,ctx,config):
+      await RuyiHyperLink.inspect(body,ctx,config,select);
+    if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
+    if (media) {
+      if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));
+      const master=media==='master',bytes=master?result.bytes:result;
+      return send(res,{status:200,headers:{'content-type':master?'application/octet-stream':'video/mp4','content-length':bytes.length,
+        ...(master?{'content-disposition':'attachment; filename="'+result.name+'"'}:{}),
+        'cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'},body:bytes});
+    }
+    if (!result.ok) {
+      const {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}=result;
+      const suggest=!select && body.action==='suggest';
+      const params=suggest && Array.isArray(conflicts) ?
+        {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}:
+        suggest && result.code==='rlink.timing' && Number.isInteger(result.beatIndex) ?
+          {beatIndex:result.beatIndex,reason:result.reason}:{};
+      return send(res,apiFailure(result.code||'rlink.unavailable',params,result.error,
+        result.code==='rlink.conflict'?409:400));
+    }
+    return send(res,json({...result,editAllowed},200,{'cache-control':'no-store'}));
+  } catch { return send(res,apiFailure('rlink.unavailable',{},'Project or preview unavailable.',409)); }
+}
 async function handleMcpApiRoutes(req, res, pathname) {
+  if (req.method === 'POST' && pathname === '/api/hyperlink/project') return handleHyperLinkProject(req,res,false);
+  if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return handleHyperLinkProject(req,res,'preview');
+  if (req.method === 'POST' && pathname === '/api/hyperlink/master') return handleHyperLinkProject(req,res,'master');
   if (await handleMigrationApiRoutes(req, res, pathname)) return true;
   // v1.0.2-S5: 从文件夹导入外部 MCP。POST /api/mcp/import-folder {path}(用户经 /api/pick-folder 选好的绝对
   // 路径)。读该文件夹下 ruyi-mcp.json 清单(≤32KB), 经 sanitizeExternalMcpServer 清洗, 尊重 externalMcpServers
@@ -90,7 +146,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     const next = imp.config; const updated = imp.value;
     // hunt2-mcp:同 id 覆盖导入 = 用户修好了这条连接器;旧进程 / 在途启动 / 失败冷却按 id 记账,不作废就还是旧的。
     invalidateMcpRuntime(cleaned.id);
-    await generateMcpConfig(next.mcpCommandMode).catch(() => {}); // 再生成 .mcp.json(缺失时不阻断导入)
+    await generateMcpConfig().catch(() => {}); // 再生成 .mcp.json(缺失时不阻断导入)
     logEvent({ kind: 'mcp_import', id: cleaned.id, updated, source: folder });
     // 响应附清洗后的条目, env 值掩码(参考 apiKey 掩码模式, 防泄漏 token 类环境变量)。
     // 107-S0b:改用与 GET /api/status 同一个 MCP 掩码 —— 修前只遮 env,远程清单的 headers 与 args 里的 `--token xyz` 原样回显。
@@ -142,7 +198,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     if (!imp.ok) return send(res, json({ ok: false, error: '没有可导入的条目', skipped: imp.value.skipped }));
     const next = imp.config; const { added, updated, skipped } = imp.value;
     for (const id of [...added, ...updated]) invalidateMcpRuntime(id);   // 同 import-folder:作废旧运行时状态
-    await generateMcpConfig(next.mcpCommandMode).catch(() => {});
+    await generateMcpConfig().catch(() => {});
     logEvent({ kind: 'mcp_import', ids: [...added, ...updated], added: added.length, updated: updated.length, source: 'import-config' });
     return send(res, json({ ok: true, added, updated, skipped }));
   }
@@ -275,7 +331,15 @@ async function handleCheckpointApiRoutes(req, res, pathname) {
     if ([...activeAgentRuns.values()].some(live => live && live.run && live.run.sessionId === sessionId && !live.closing)) {
       return send(res, json({ ok: false, error: '班组 Run 进行中,请先停止' }, 409));
     }
-    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq);
+    let reviewedCurrent = null;
+    if (Object.hasOwn(body, 'reviewToken') || Object.hasOwn(body, 'confirmReviewedRestore') || Object.hasOwn(body, 'reviewedCurrent')) {
+      if (body.confirmReviewedRestore === true && !Object.hasOwn(body, 'reviewedCurrent') &&
+          Number.isSafeInteger(body.turnSeq) && Number.isSafeInteger(body.entrySeq)) {
+        reviewedCurrent = CheckpointDiffReviews.take(body.reviewToken, sessionId, body.turnSeq, body.entrySeq);
+      }
+      if (!reviewedCurrent) return send(res, apiFailure('checkpoint.review_invalid', {}, 'Reopen the full comparison for this file before restoring', 409));
+    }
+    const rollback = await journalRollback(sessionId, body.turnSeq, body.entrySeq, null, null, reviewedCurrent);
     if (rollback && rollback.ok) {
       await bumpMissionChangeSeq(sessionId, {
         type: 'rewind',
@@ -346,10 +410,14 @@ const STEER_REFUSAL = Object.freeze({
 });
 const steerRefusal = which => ({ kind: 'json', body: { ok: false, error: { ...STEER_REFUSAL[which], params: {} } } });
 // 附件只按上传 id/name 重定位,绝不把请求里的 path 当可读文件。与普通消息使用同一上传目录。
-async function steerAttachments(raw) {
+async function steerAttachments(raw, sessionId, live) {
   if (raw == null) return [];
   if (!Array.isArray(raw) || raw.length > 12) throw new Error('最多递送 12 个上传附件');
   if (!raw.length) return [];
+  const checkSealed = (!live || (live.kind === 'openai' && live.vision === true)) &&
+    typeof MediaImageHooks !== 'undefined' && typeof MediaImageHooks.assertSealedSteerReference === 'function' &&
+    raw.some(item => typeof item?.protectedImage?.reference === 'string');
+  const config = checkSealed ? await readConfig() : null;
   const root = await fsp.realpath(paths.uploads);
   // 81-P0 baseline repair: realpath upload containment stays local, avoiding a new bridge-guard cycle.
   const insideUploads = file => {
@@ -360,12 +428,19 @@ async function steerAttachments(raw) {
   for (const item of raw) {
     const { id, name } = item || {};
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof name !== 'string' || !name || name.length > 200 || sanitizeFsSegmentName(name) !== name || /[. ]$/.test(name)) throw new Error('附件记录无效,请重新上传');
+    const image = /\.(png|jpe?g|gif|webp|bmp)$/i.test(name);
+    if (image && config?.workDataEncryptionV1 === true && config.privacyModeV1 !== 'off') {
+      const file = { id, name, kind: 'image', sealed: true, protectedImage: { reference: item.protectedImage?.reference } };
+      await MediaImageHooks.assertSealedSteerReference(file, sessionId, config);
+      out.push(file);
+      continue;
+    }
     const file = await fsp.realpath(path.join(root, id, name));
     const stat = await fsp.stat(file);
     if (!insideUploads(file) || !stat.isFile()) throw new Error('附件已不可用,请重新上传');
-    const image = /\.(png|jpe?g|gif|webp|bmp)$/i.test(name);
     const sendPath = image ? await fsp.realpath(path.join(root, id, 'send.jpg')).catch(() => '') : '';
     out.push({ id, name, path: file, size: stat.size, ...(image ? { kind: 'image' } : {}),
+      ...(typeof item.protectedImage?.reference === 'string' ? { protectedImage: { reference: item.protectedImage.reference } } : {}),
       ...(sendPath && insideUploads(sendPath) ? { sendPath } : {}),
       ...(typeof item.textPreview === 'string' ? { textPreview: item.textPreview.slice(0, 12000) } : {}),
       ...(typeof item.ocrText === 'string' ? { ocrText: item.ocrText.slice(0, 12000) } : {}),
@@ -378,15 +453,16 @@ async function steerSessionCore(input) {
   const sessionId = safeSessionId(o.sessionId); // F4
   let text = String(o.text || '').trim().slice(0, 2000).replace(/^(\s*\[用户插话\]\s*)+/, '').trim(); // 与 steer_node 上限对齐 + 前缀中和
   if (!sessionId) return { kind: 'failure', code: 'session.id_invalid', detail: {}, message: 'invalid sessionId', status: 400 };
+  const live = activeChildren.get(sessionId);
   let attachments;
-  try { attachments = await steerAttachments(o.attachments); }
+  try { attachments = await steerAttachments(o.attachments, sessionId, live); }
   catch { return { kind: 'failure', code: 'request.invalid', detail: {}, message: '附件无效或已不可用,请重新上传', status: 400 }; }
   if (!text && !attachments.length) return { kind: 'failure', code: 'request.field_required', detail: { field: 'text' }, message: 'text or attachments is required', status: 400 };
-  if (!text) text = ('[附件] ' + attachments.map(a => a.name).join(', ')).slice(0, 2000);
+  if (!text) text = ('[附件] ' + attachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', ')).slice(0, 2000);
   const mode = o.mode == null ? 'queue' : o.mode;
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
-  if (!reg) return steerRefusal('noLiveTurn');
+  if (!reg || (reg !== live && attachments.some(file => file.sealed === true))) return steerRefusal('noLiveTurn');
   if (reg.kind === 'kimi-acp') {
     // Kimi ACP 0.37.x has no native mid-prompt steering method. Keep the ACP process/session alive and
     // enqueue a follow-up session/prompt immediately after the active prompt settles. This preserves native
@@ -800,6 +876,9 @@ async function audioStreamUpstream(s, method, suffix, body, contentType) {
   // Re-read at every outbound chunk: the session may predate enabling protection.
   if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
   const headers = body ? { 'content-type': contentType || 'application/json' } : {};
+  // readConfig's await can resume after a newer policy was committed. DELETE is
+  // cleanup only; preserve it while rejecting original PCM under the current policy.
+  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
   const res = await fetch(s.upstream + '/stream/sessions' + suffix, { method, headers, body, signal: AbortSignal.timeout(AUDIO_STREAM_UPSTREAM_TIMEOUT_MS) });
   const text = await res.text();
   return { status: res.status, body: safeJsonParse(text, null), text };

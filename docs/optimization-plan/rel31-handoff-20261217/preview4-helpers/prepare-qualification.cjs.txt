@@ -1,0 +1,226 @@
+'use strict';
+// Local, review-only conversion for the Windows Preview 4 tag-source upgrade drill.
+// No package execution, ZIP reads, gates, decisions, regression summary or publication.
+// --out names one new child of this script's directory. All inputs are read before mkdir.
+const fs = require('node:fs');
+const path = require('node:path');
+const cp = require('node:child_process');
+const crypto = require('node:crypto');
+const ROOT = path.resolve(__dirname, '../..');
+const PRODUCT = '3.1.0-preview.4';
+const CANDIDATE = '55f53e0140023829bbda3cea895576d8749eadce';
+const BASE = 'a014d30dde6fb140211ebaec9c96d8d23afd3503';
+const BROWSER = 'dev-harness/privacy-31/browser-input-validation.js';
+const NODE = '63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088';
+const MODEL = 'sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73';
+const USAGE = 'node output/rel31-continue/prepare-qualification.cjs --validation C:/qa34/validation.json --full-smoke C:/rp34sm-full/summary.json --slim-smoke C:/rp34sm-slim/summary.json --out qualification-review-1 [--full-sha256 HEX --slim-sha256 HEX]';
+const requireThat = (ok, message) => { if (!ok) throw Error(message); };
+const digest = value => crypto.createHash('sha256').update(value).digest('hex');
+const hashLike = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const integer = n => Number.isSafeInteger(n) && n > 0;
+const empty = xs => Array.isArray(xs) && !xs.length;
+const same = (left, right) => typeof left === 'string' && path.relative(path.resolve(left), path.resolve(right)) === '';
+const inRepo = file => path.join(ROOT, file);
+const revision = ref => cp.execFileSync('git', ['rev-parse', '--verify', ref + '^{commit}'],
+  {cwd:ROOT, windowsHide:true, encoding:'utf8'}).trim();
+function read(file) {
+  const stat = fs.lstatSync(file);
+  requireThat(stat.isFile() && stat.size <= 64 * 1024 * 1024 && !/\.zip$/i.test(file), 'Expected a regular small input file');
+  return fs.readFileSync(file);
+}
+const hashFile = file => digest(read(file));
+function report(file) {
+  const body = read(file);
+  try { return JSON.parse(body); } catch { throw Error('Invalid or incomplete JSON report'); }
+}
+function exact(obj, names, context) {
+  requireThat(obj && typeof obj === 'object' && !Array.isArray(obj)
+    && Object.keys(obj).sort().join(' ') === names.split(' ').sort().join(' '), 'Unexpected fields in ' + context);
+}
+function time(value) {
+  requireThat(typeof value === 'string' && Number.isFinite(Date.parse(value))
+    && new Date(value).toISOString() === value, 'Invalid UTC timestamp');
+  return Date.parse(value);
+}
+// Mirror release-package-acceptance.js treeHash, including locale and ordering.
+function appHash() {
+  const root = inRepo('ruyi-workbench/app'), files = [];
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, {withFileTypes:true}).sort((a,b) => a.name.localeCompare(b.name, 'en'))) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else files.push([path.relative(root, file).replaceAll('\\','/'), hashFile(file)]);
+    }
+  }
+  walk(root);
+  return digest(JSON.stringify(files));
+}
+function verifyChecks(rows, qa) {
+  requireThat(Array.isArray(rows), 'Missing acceptance checks');
+  const executions = new Set(['baseline-archive','baseline-extract','full-integrity-and-imports','full-first-ensure',
+    'full-second-ensure','full-installed-imports','full-real-mcp-stdio']);
+  for (const k of ['slim','full']) for (const suffix of ['extract','hard-freshness','core-journeys','mixed-input-tool-loop'])
+    executions.add(k + '-' + suffix);
+  const wait = 'waiting-for-browser-journey-barrier';
+  const fresh = 'fresh full-suite barrier matches this candidate before browser journeys';
+  const priv = 'packaged privacy request body contains no random synthetic plaintext, including nested JSON escapes';
+  const auth = 'packaged runtime authenticates to the intended fixture endpoint with the actual recovered credential';
+  const count = label => rows.filter(r => r.label === label).length;
+  requireThat(count(wait) === count(fresh) && count(wait) <= 1, 'Incomplete journey barrier');
+  requireThat(count(priv) === count(auth) && count(priv) >= 20 * 4, 'Incomplete paired privacy checks');
+  // The sorted multiset of fixed checks from Preview 2 plus the new tag-version and two
+  // ZIP-document assertions. Exclude only the optional barrier and variable auxiliary
+  // privacy request pairs. Never silently publish unknown labels or a truncated report.
+  const labels = rows.map(r => r.label).filter(s => ![wait, fresh, priv, auth].includes(s)).sort();
+  requireThat(labels.length === 544 && digest(JSON.stringify(labels)) === '230b06476ebeeea395d3af3ff2e205320c9ddf44c92381a724817f27d8fa61eb',
+    'Acceptance check inventory changed. Review the current harness and raw labels.');
+  const artifacts = new Set(['slim-node','slim-exe','full-node','full-exe'].map(k => k + ': encrypted recovery artifact'));
+  for (const row of rows) {
+    if (row.label === wait) {
+      exact(row, 'label marker', 'barrier');
+      delete row.marker; // informational, no synthetic pass
+      continue;
+    }
+    requireThat(row.passed === true, 'An acceptance check did not pass');
+    if (Object.hasOwn(row,'logSha256')) {
+      exact(row, 'label passed exitCode timedOut ms logSha256', 'process check');
+      requireThat(executions.delete(row.label) && row.exitCode === 0 && row.timedOut === false
+        && Number.isSafeInteger(row.ms) && row.ms >= 0 && hashFile(path.join(qa, row.label + '.log')) === row.logSha256,
+        'Invalid process receipt or changed command log');
+    } else if (Object.hasOwn(row,'sha256')) {
+      exact(row,'label passed sha256','recovery receipt');
+      requireThat(artifacts.delete(row.label) && hashLike(row.sha256), 'Invalid recovery artifact');
+    } else exact(row,'label passed','assertion');
+  }
+  requireThat(!executions.size && !artifacts.size, 'Missing command logs or recovery receipts');
+}
+function browser(qa, k, v, scriptHash) {
+  const b = report(path.join(qa, k+'-journeys/mixed-input-validation/browser-input-validation.json'));
+  requireThat(b.complete === true && empty(b.failures) && b.sourceHash === v.previewServerHash && b.scriptHash === scriptHash
+    && time(v.startedAt) <= time(b.startedAt) && time(b.startedAt) <= time(b.finishedAt) && time(b.finishedAt) <= time(v.finishedAt)
+    && b.domSends === 15 && b.groups.length === 9 && integer(b.providerRequests) && integer(b.checkCount)
+    && b.checkCount === b.checks.length && b.checks.every(r => r.passed === true)
+    && b.checks.filter(r => /^wire \d+: /.test(r.label)).length === b.providerRequests,
+    k + ' browser privacy validation incomplete or stale');
+  for (const [name, entities, requests] of [['mixedGroups',47,3],['secondGroups',69,4],['thirdGroups',53,4]]) {
+    requireThat(Array.isArray(b[name]) && b[name].length === 2 && b[name].every(g => g.entities === entities && g.providerRequests === requests),
+      k + ' incomplete mixed-corpus runs');
+  }
+  return {privacyChecks:b.checkCount, privacyDomSends:b.domSends, providerRequests:b.providerRequests};
+}
+function smoke(file, bundle, v, k) {
+  const s = report(file);
+  exact(s, 'serverSha256 nodeSha256 portableLockSha256 workerSha256 distinctModelFingerprints originals workerStarts workerCloses stats serviceExit remainingOriginalIdentities remainingResidentHomes', k+' smoke');
+  const node = path.join(bundle, 'runtime/node/node.exe');
+  requireThat(s.serverSha256 === v.previewServerHash && s.nodeSha256 === NODE
+    && s.portableLockSha256 === hashFile(path.join(bundle,'resources/gemma2/portable-lock.json'))
+    && s.workerSha256 === hashFile(path.join(bundle,'resources/gemma2/embeddinggemma2-live-worker.cjs'))
+    && Array.isArray(s.distinctModelFingerprints) && s.distinctModelFingerprints.length === 1 && s.distinctModelFingerprints[0] === MODEL,
+    k+' smoke runtime or model mismatch');
+  exact(s.serviceExit,'code signal','smoke service exit');
+  requireThat(s.serviceExit.code === 0 && s.serviceExit.signal === null && empty(s.remainingOriginalIdentities)
+    && empty(s.remainingResidentHomes) && s.workerStarts.length === 1 && s.workerCloses.length === 1
+    && s.originals.length === 2 && s.originals.every(r => same(r.image,node)) && s.originals[0].pid === s.originals[1].parent,
+    k+' smoke process identity or teardown mismatch');
+  const start = s.workerStarts[0], end = s.workerCloses[0];
+  exact(start, 'at monoNs event pid home', 'worker launch');
+  exact(end, 'at monoNs event pid code signal', 'worker exit');
+  requireThat(start.event === 'start' && end.event === 'close' && start.pid === end.pid && start.pid === s.originals[1].pid
+    && integer(start.pid) && /^[a-f0-9]{24}$/.test(start.home) && end.code === 0 && end.signal === null
+    && time(start.at) >= time(v.startedAt) && time(end.at) >= time(start.at), k+' invalid or stale worker proof');
+  delete s.originals; // local executable paths
+  const p = s.stats[0];
+  exact(p,'name lanes durationMs begin end beginMonoNs endMonoNs samples service model queryBatches documentBatches requests states completeWithPhysicalQuery latencyP95Ms','smoke phase');
+  exact(p.states, '200/ready/complete', 'smoke states');
+  requireThat(s.stats.length === 1 && p.name === 'serial' && p.lanes === 1 && p.durationMs === 5000 && integer(p.samples)
+    && time(start.at) <= time(p.begin) && time(p.begin) <= time(p.end) && time(p.end) <= time(end.at)
+    && integer(p.requests) && p.states['200/ready/complete'] === p.requests && p.completeWithPhysicalQuery === p.requests
+    && integer(p.queryBatches) && Number.isFinite(p.latencyP95Ms), k+' incomplete model queries');
+  for (const role of [p.service,p.model]) {
+    exact(role,'samples workingSetPeak workingSetFirst workingSetLast privatePeak cpuMs','smoke resource sample');
+    requireThat(role.samples === p.samples && Object.values(role).every(Number.isFinite), k+' incomplete process measurements');
+  }
+  requireThat([start.monoNs,end.monoNs,p.beginMonoNs,p.endMonoNs].every(x => /^\d+$/.test(x))
+    && Number.isSafeInteger(p.documentBatches), k+' malformed process statistics');
+  return s;
+}
+
+function prepare(opts) {
+  const validation = path.resolve(opts.validation), qa = path.dirname(validation);
+  const v = report(validation);
+  exact(v, 'schema startedAt platform node complete packages checks sourceBaseRevision baseline sourceDirty sourceDiffSha256 desktopSourceSha256 acceptanceHarnessSha256 releaseChecksSha256 applicationVersion sourceAppSha256 previewServerHash fullInstall finishedAt failures', 'acceptance report');
+  requireThat(v.schema === 1 && v.platform === 'win32' && /^v\d+\.\d+\.\d+$/.test(v.node)
+    && v.complete === true && v.failures === 0 && v.sourceDirty === false && v.sourceDiffSha256 === digest('')
+    && v.applicationVersion === PRODUCT && v.sourceBaseRevision === CANDIDATE && time(v.startedAt) < time(v.finishedAt),
+    'Incomplete, dirty or wrong Windows candidate');
+  exact(v.baseline,'tag ref revision source version','upgrade baseline');
+  requireThat(v.baseline.tag === 'v3.0.1' && v.baseline.version === '3.0.1' && v.baseline.source === 'tag-source'
+    && ['refs/tags/v3.0.1','v3.0.1'].includes(v.baseline.ref) && v.baseline.revision === BASE
+    && revision('refs/tags/v3.0.1') === BASE, 'Expected the v3.0.1 source-based upgrade drill');
+  exact(v.fullInstall,'installStateSha256 isolated mcpStdioPassed idempotent','Full installation');
+  requireThat(hashLike(v.fullInstall.installStateSha256) && v.fullInstall.isolated === true
+    && v.fullInstall.mcpStdioPassed === true && v.fullInstall.idempotent === true, 'Full installation is not qualified');
+  requireThat(revision('HEAD') === CANDIDATE && report(inRepo('ruyi-workbench/package.json')).version === PRODUCT
+    && v.desktopSourceSha256 === hashFile(inRepo('ruyi-workbench/desktop/RuyiDesktop.cs'))
+    && v.acceptanceHarnessSha256 === hashFile(inRepo('dev-harness/release-package-acceptance.js'))
+    && v.releaseChecksSha256 === hashFile(inRepo('dev-harness/lib/release-checks.js'))
+    && v.previewServerHash === hashFile(inRepo('ruyi-workbench/app/server.js'))
+    && v.sourceAppSha256 === appHash(), 'Working tree or validation harness differs from candidate');
+  verifyChecks(v.checks, qa);
+  exact(v.packages,'full slim','package variants');
+  const files = new Map(), privacyHash = hashFile(inRepo(BROWSER));
+  const summaries = {};
+  for (const k of ['slim','full']) {
+    const p = v.packages[k], bundle = path.join(qa,k);
+    exact(p, 'zipSha256 zipBytes entries version exeSha256 desktopExeSha256 root', k+' package');
+    requireThat(same(p.root,bundle) && p.version === PRODUCT && integer(p.zipBytes) && integer(p.entries) && p.entries > 10
+      && [p.zipSha256,p.exeSha256,p.desktopExeSha256].every(hashLike)
+      && report(path.join(bundle,'package.json')).version === PRODUCT
+      && hashFile(path.join(bundle,'app/server.js')) === v.previewServerHash, k+' package does not match the candidate');
+    if (opts[k+'-sha256']) requireThat(opts[k+'-sha256'].toLowerCase() === p.zipSha256, k+' external ZIP hash mismatch');
+    delete p.root;
+    Object.assign(p,browser(qa,k,v,privacyHash));
+    summaries[k] = smoke(opts[k+'-smoke'],bundle,v,k);
+  }
+  requireThat(v.packages.full.zipSha256 !== v.packages.slim.zipSha256 && v.packages.full.zipBytes > v.packages.slim.zipBytes
+    && summaries.full.workerSha256 === summaries.slim.workerSha256
+    && summaries.full.portableLockSha256 === summaries.slim.portableLockSha256, 'Inconsistent Full and Slim receipts');
+  v.serverSha256 = v.previewServerHash;
+  delete v.previewServerHash;
+  v.privacyBrowserValidation = {path:BROWSER,sha256:privacyHash};
+  for (const [file,value] of [['package-qualification.json',v],['full-smoke.json',summaries.full],['slim-smoke.json',summaries.slim]]) {
+    const body = JSON.stringify(value,null,2)+'\n';
+    requireThat(!/[a-z]:[\\/]|\\\\|"(?:root|marker|originals|commandLine|image|previewServerHash)"\s*:/i.test(body),
+      'Unexpected local details in curated report');
+    files.set(file,body);
+  }
+  return files;
+}
+
+function main(argv) {
+  if (argv.length === 1 && argv[0] === '--help') return console.log(USAGE);
+  const keys = ['validation','full-smoke','slim-smoke','out','full-sha256','slim-sha256'];
+  const opts = Object.create(null);
+  for (let i=0; i<argv.length; i+=2) {
+    const arg = argv[i], value = argv[i+1], key = arg.slice(2);
+    requireThat(arg.startsWith('--') && keys.includes(key) && !opts[key] && value && !value.startsWith('--'), USAGE);
+    opts[key] = value;
+  }
+  requireThat(keys.slice(0,4).every(k => opts[k]) && Boolean(opts['full-sha256']) === Boolean(opts['slim-sha256']), USAGE);
+  requireThat(path.basename(opts.validation) === 'validation.json'
+    && ['slim','full'].every(k => path.basename(opts[k+'-smoke']) === 'summary.json'), USAGE);
+  requireThat(/^[a-z0-9][a-z0-9_-]{0,80}$/i.test(opts.out)
+    && same(fs.realpathSync(__dirname),inRepo('output/rel31-continue')), 'Use a new simple review folder name under output/rel31-continue');
+  const dest = path.join(__dirname,opts.out);
+  requireThat(!fs.existsSync(dest),'Output already exists');
+  const files = prepare(opts);
+  fs.mkdirSync(dest,{recursive:false,mode:0o700});
+  for (const [name,body] of files) fs.writeFileSync(path.join(dest,name),body,{flag:'wx',mode:0o600});
+  console.log('Prepared for review under ' + dest);
+  for (const [name,body] of files) console.log(digest(body)+'  '+name);
+  if (!opts['full-sha256']) console.log('ZIP digests come from the acceptance report. Independently compare both archive hashes before publication.');
+}
+if (require.main === module) {
+  try { main(process.argv.slice(2)); }
+  catch (error) { console.error('Qualification conversion stopped. '+error.message); process.exitCode = 1; }
+}

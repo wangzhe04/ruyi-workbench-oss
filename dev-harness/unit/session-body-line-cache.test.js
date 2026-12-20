@@ -32,6 +32,21 @@ const { createSession, loadSession, saveSession, sessionBodyPaths, sessionMessag
 const OMIT = 'omitProviderHistory';
 const stats = () => ({ ...perfCounters.sessionBody });
 const sessionsDir = path.join(root, 'sessions');
+
+test('only a successful current CLI reply supersedes a stale provider interruption', () => {
+  const reply = { role: 'assistant', engine: 'claude', source: 'claude-cli', turnSeq: 2, exitCode: 0 };
+  for (const tail of [{ role: 'user' }, { role: 'tool' }, { role: 'assistant', tool_calls: [{ id: 'pending' }] }]) {
+    const s = { turnSeq: 2, providerHistory: [tail], messages: [reply, { role: 'system', source: 'stderr' }] };
+    assert.deepEqual(detectDanglingTurn(s), { dangling: false, kind: null, turnSeq: 2, historyLength: 1 });
+    assert.equal(detectDanglingTurn({ ...s, messages: [{ ...reply, source: 'kimi-cli' }] }).dangling, false);
+    for (const change of [{ source: 'aborted' }, { exitCode: 1 }, { exitCode: null }, { engine: 'openai' }, { turnSeq: 1 }]) {
+      assert.equal(detectDanglingTurn({ ...s, messages: [{ ...reply, ...change }] }).dangling, true);
+    }
+    assert.equal(detectDanglingTurn({ ...s, messages: [reply, { role: 'user' }] }).dangling, true);
+    assert.equal(detectDanglingTurn({ ...s, turnSeq: 3 }).dangling, true);
+    assert.equal(detectDanglingTurn({ ...s, stewardLastTurn: { seq: 2, ok: false } }).dangling, true);
+  }
+});
 const headFile = id => path.join(sessionsDir, id + '.json');
 const bodyLines = file => fs.readFileSync(file, 'utf8').split('\n').slice(0, -1);
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
@@ -145,6 +160,54 @@ test('[H3] 行原文超出预算:最旧的退成 hash,仍走快路径、内容�
   const reHuge = await loadSession(huge.id);
   assert.equal(reHuge.messages.length, 35);
   assert.equal(reHuge.messages[34].content, 'tail');
+});
+
+test('repeated tool appends skip serialization of unchanged live rows and preserve nested edits', async () => {
+  const s = await createSession({ title: 'tool-batches', cwd: root });
+  const old = new WeakSet();
+  const short = new WeakSet();
+  for (let n = 0; n < 120; n++) {
+    const message = { role: 'assistant', content: 'x'.repeat(24000), segments: [{ type: 'text', text: String(n) }] };
+    const provider = { role: 'tool', content: 'y'.repeat(24000), tool_call_id: 't' + n };
+    s.messages.push(message);
+    s.providerHistory.push(provider);
+    old.add(message);
+    old.add(provider);
+  }
+  for (let n = 0; n < 5000; n++) {
+    const row = { role: 'tool', content: String(n).padEnd(n % 2 ? 30 : 500, 'x') };
+    s.providerHistory.push(row);
+    short.add(row);
+  }
+  await saveSession(s);
+  await saveSession(s); // allow the first full write to establish the committed comparison
+  const serialize = JSON.stringify;
+  const descriptor = Object.getOwnPropertyDescriptor;
+  let reencoded = 0, shortFieldWalks = 0;
+  Object.getOwnPropertyDescriptor = function (value, key) {
+    if (short.has(value)) shortFieldWalks++;
+    return descriptor(value, key);
+  };
+  JSON.stringify = function (row, ...args) {
+    if (old.has(row)) reencoded++;
+    return serialize.call(this, row, ...args);
+  };
+  try {
+    for (let n = 0; n < 3; n++) {
+      s.providerHistory.push({ role: 'tool', tool_call_id: 'extra' + n, content: 'result' });
+      await saveSession(s);
+    }
+  } finally {
+    JSON.stringify = serialize;
+    Object.getOwnPropertyDescriptor = descriptor;
+  }
+  assert.equal(shortFieldWalks, 0, 'short JSON rows stay on the native serialization path');
+  assert.equal(reencoded, 0);
+  s.messages[3].segments[0].text = 'edited after prior save';
+  await saveSession(s);
+  const loaded = await loadSession(s.id);
+  assert.equal(loaded.messages[3].segments[0].text, 'edited after prior save');
+  assert.deepEqual(loaded.providerHistory, s.providerHistory);
 });
 
 test('[T1] 撕裂尾行 / 未提交尾巴照旧物理截断,之后的存接在好行边界上', async () => {

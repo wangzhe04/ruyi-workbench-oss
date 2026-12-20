@@ -1,0 +1,6 @@
+{
+  "serverSha256": "1c066bb56e26e7a5c784fcaa2e319239638663dd512db1223d5cea162609122b",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "fixtureSha256": "880af1decac61e00326adb8c95d59100d071c03e56e5206b1bfbb41d663c8e20",
+  "semantics": "disabled; observe CLI authorization and exact reread only"
+}

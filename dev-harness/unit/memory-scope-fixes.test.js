@@ -376,3 +376,15 @@ test('[K1] 起草上下文超长时留最新的(修前 slice(0,4000) 留的是�
 });
 
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
+
+test('[G6] a rule for this project only does not pull down the lasting preference beside it', () => {
+  const said = '以后我所有的文档都用‘先结论后细节’的写法，每份文档第一行写‘结论：’开头。另外，仅限这个项目：这里生成的文件名一律加‘20261220_’前缀。先记住这两条，现在不用生成任何文件。';
+  const scope = (text, name, body) => I.normalizeMemoryProposalCandidate({ name, description: name, type: 'preference', scope: 'global', body, reason: 'r' }, [text]).proposal.scope;
+  assert.equal(scope(said, '文档一律先结论后细节', '每份文档第一行以「结论：」开头，先给结论再写细节'), 'global');
+  assert.equal(scope(said, '文件名加前缀 20261220_', '生成的文件名一律加 20261220_ 前缀'), 'project');
+  for (const text of ['以后都用制表符缩进。只在这个项目里。', '以后都用制表符缩进，仅限本项目', '以后都用制表符缩进。这条规则只对这个仓库有效', '这个项目以后都用制表符缩进',
+    '以后都用制表符缩进。只在这个项目里，别的项目我自己会管。', '以后都用制表符缩进。只在这个项目里生效，其他地方不用管它。', '以后都用制表符缩进。仅限这个项目，不要用空格。',
+    '以后都用制表符缩进。仅限这个项目，请务必记住。', '以后都用制表符缩进。另外只在这个项目里都这样。'])
+    assert.equal(scope(text, '用制表符缩进', '缩进一律用制表符'), 'project', text);
+  assert.equal(I.memoryGlobalScopeAllowed('preference', [said]), false, '没给候选时照旧从严');
+});

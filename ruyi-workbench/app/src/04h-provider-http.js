@@ -1,4 +1,5 @@
 // ── 架构还债批 2 · A:OpenAI 兼容服务商 HTTP 路径的原语只有这一个住处 ─────────────────────────────────────
+const ProviderMediaHooks = {};
 // 修前这套东西散在五个模块:端点 URL 归一化住在 CLI 引擎文件(05),请求头(content-type + Bearer + 自定义头)
 // 在 05/06/07/08/09/10 各手写一份,非流式补全的「fetch + 超时 AbortController + 读回体」在 05 与 06 各一份,
 // 子代理的瞬时错误重试(08)与 Claude CLI 子代理的重试(07)各写一个 while/for 循环、各带一份可被中止的退避睡眠。
@@ -60,26 +61,125 @@ function providerSseAsCompletion(raw) {
   }
   return { choices: [{ message: { content } }], usage };
 }
-// 非流式一次性 POST:超时由 AbortController 管(计时覆盖读回体),回体整段读成文本再试 JSON。
-// 不抛:fetch/读体之外的异常以 { threw:true, error } 交回,由调用方按自己的口径出错误文本
-// (05 的改字是 'timeout (20s)',06 的起草是 'draft request timed out (60s)',两者都不许在这里被统一掉)。
-// sseFallback:回体不是 JSON 但像 SSE 时拼成 chat 形回体(只有 05 的改字开这个口,06 修前就不认 SSE)。
-async function providerPostJsonOnce({ url, headers, body, timeoutMs, sseFallback }) {
-  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
+// 单次模型 JSON POST 的最终发送边界。调用方持有头、信号、协议与重试/读体生命周期。
+// 异步保护完成后先编码，再检查当前策略，直接提交 fetch；不得返回正文让调用方 await 后另发。
+async function providerModelPostOnce({ url, headers, body, signal, assertRequest, nativeMedia = false }) {
+  const postPreparedBody = async () => {
+    const policyGuard = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.disclosurePolicyGuard() : null;
+    if (signal?.aborted) throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' });
+    const prepared = typeof PrivacyGateway !== 'undefined' ? await PrivacyGateway.beforeModelRequest(body, { signal }) : body;
+    let media = null;
+    try {
+    if (typeof ProviderMediaHooks.beforeModelPost === 'function')
+      media = await ProviderMediaHooks.beforeModelPost({ body: prepared, url, headers, signal });
+    const encoded = JSON.stringify(media ? media.body : prepared);
+    const dispatch = typeof ModelDispatchContext !== 'undefined' && ModelDispatchContext.current();
+    const dispatchFence = dispatch ? await dispatch.prepare() : null;
+    if (signal?.aborted) throw Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' });
+    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertPolicyAvailable();
+    if (policyGuard) policyGuard();
+    // No await between the final source/policy/processor/artifact check and fetch.
+    // Encoding and the preceding async storage borrow cannot leave stale authority.
+    if (media) media.assert();
+    if (assertRequest) assertRequest();
+    try {
+      if (media?.submit) media.submit();
+      if (dispatch) dispatch.assert(dispatchFence);
+      if (assertRequest) assertRequest();
+      // Media authority is bound to this exact URL. A redirect would submit the
+      // same prepared bytes to a different recipient outside the final fence.
+      const response = await fetch(url, { method: 'POST', headers, body: encoded, signal,
+        ...(nativeMedia || media && media.body !== prepared ? { redirect: 'error' } : {}) });
+      if (media?.complete) media.complete(response?.ok === true);
+      return response;
+    } catch (error) { if (media?.complete) media.complete(false); throw error; }
+    } finally { if (media) media.release(); }
+  };
+  // OFF 也绑定当前策略，拒绝 beforeModelRequest 的 await 期间发生的开启/规则切换。
+  // 已有上下文保持原 scope；独立探测沿用 gateway 的 auxiliary fallback。OFF 不建 scope。
+  return typeof PrivacyGateway !== 'undefined'
+    ? PrivacyGateway.withPolicy(PrivacyGateway.active()?.scopeId || 'auxiliary', postPreparedBody)
+    : postPreparedBody();
+}
+// Hosted video belongs to the exact Responses endpoint that receives its reference.
+// Expiry also bounds retention if the process stops before DELETE or loses the upload receipt.
+async function providerUploadVideo({ chatUrl, headers, signal, assertRequest }, blob, extension) {
+  const { URL: FileUrl } = require('node:url');
+  const url = new FileUrl('files', chatUrl);
+  const fileHeaders = new Headers(headers);
+  fileHeaders.delete('content-type');
+  fileHeaders.delete('content-length');
+  const form = new FormData();
+  form.set('purpose', 'user_data');
+  form.set('expires_after[anchor]', 'created_at');
+  form.set('expires_after[seconds]', '3600');
+  form.set('file', blob, 'video.' + extension);
+  const guard = PrivacyGateway.disclosurePolicyGuard();
+  const dispatch = ModelDispatchContext.current();
+  const fence = dispatch && await dispatch.prepare();
+  guard();
+  PrivacyGateway.assertMediaAllowed();
+  assertRequest?.();
+  signal?.throwIfAborted();
+  dispatch?.assert(fence);
+  const timeout = AbortSignal.timeout(120000);
+  let fileId;
   try {
-    if (typeof PrivacyGateway !== 'undefined') {
-      body = await PrivacyGateway.beforeModelRequest(body);
-      PrivacyGateway.assertPolicyAvailable();
+    const res = await fetch(url, { method: 'POST', redirect: 'error', body: form, headers: fileHeaders,
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    if (!res.ok) { await res.body?.cancel(); return { failure: 'files_http_' + res.status }; }
+    fileId = (await res.json().catch(() => null))?.id;
+    // Responses hosted references allow "file" followed by ASCII ID characters
+    // without a mandatory separator. Keep longer, delimited IDs on compatible
+    // gateways working and never use a provider-supplied path for DELETE.
+    if (typeof fileId !== 'string' || !/^file(?:[a-zA-Z0-9][a-zA-Z0-9_-]{0,59}|[-_][a-zA-Z0-9_-]{1,200})$/.test(fileId)) {
+      return { failure: 'files_invalid_id' };
     }
-    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined });
-    let raw = ''; if (res) { try { raw = await res.text(); } catch { raw = ''; } }
+  } catch {
+    signal?.throwIfAborted();
+    return { failure: timeout.aborted ? 'files_timeout' : 'files_transport_error' };
+  }
+  return { fileId, async release() {
+    const res = await fetch(new FileUrl('files/' + fileId, url), { method: 'DELETE', headers: fileHeaders,
+      redirect: 'error', signal: AbortSignal.timeout(5000) });
+    await res.body?.cancel();
+    if (!res.ok && res.status !== 404) throw Error('Video cleanup failed');
+  } };
+}
+// 非流式一次性 POST:超时由 AbortController 管(计时覆盖读回体),回体整段读成文本再试 JSON。
+// 调用方也可以带 signal(回合/节点的取消):它与内部超时【合流】到同一个控制器,但两类中止分开记账 ——
+// 用户停止 / 节点被停不是「端点慢」,不能报成超时。cancelled / timedOut 原样交回,错误文本仍由调用方自己出
+// (05 的改字是 'timeout (20s)',06 的起草是 'draft request timed out (60s)',两者都不许在这里被统一掉)。
+// 不抛:fetch/读体之外的异常以 { threw:true, error } 交回。
+// sseFallback:回体不是 JSON 但像 SSE 时拼成 chat 形回体(只有 05 的改字开这个口,06 修前就不认 SSE)。
+async function providerPostJsonOnce({ url, headers, body, timeoutMs, sseFallback, signal }) {
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+  const external = signal && typeof signal.addEventListener === 'function' ? signal : null;
+  const abortError = () => Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' });
+  let timedOut = false, cancelled = Boolean(external && external.aborted);
+  const onCallerAbort = () => { cancelled = true; try { if (ctrl) ctrl.abort(); } catch { /* ignore */ } };
+  const timer = ctrl ? setTimeout(() => { timedOut = true; try { ctrl.abort(); } catch { /* ignore */ } }, timeoutMs) : null;
+  if (external && !cancelled) { try { external.addEventListener('abort', onCallerAbort, { once: true }); } catch { /* 非常规宿主:退化成只有内部超时 */ } }
+  try {
+    // 调用前就取消了:一发都不发(否则会白走一遍隐私闸与媒体钩子,还可能留下审计痕迹)。
+    if (cancelled) return { threw: true, cancelled: true, timedOut: false, error: abortError() };
+    const res = await providerModelPostOnce({ url, headers, body, signal: ctrl ? ctrl.signal : (external || undefined) });
+    let raw = '', readFailed = false;
+    if (res) { try { raw = await res.text(); } catch { raw = ''; readFailed = true; } }
+    // 读回体期间才被取消:回体多半是空的,不能落成「服务商给了空补全」。
+    if (cancelled) return { threw: true, cancelled: true, timedOut: false, error: abortError() };
+    // 读回体时才到的超时同理:计时覆盖读回体,读不出来就是超时,不是「空补全」。
+    if (timedOut && (readFailed || !raw)) return { threw: true, cancelled: false, timedOut: true, error: abortError() };
     let parsed = null; try { parsed = JSON.parse(raw); } catch { parsed = null; }
     if (sseFallback && !parsed && /(^|\n)data:/.test(raw)) parsed = providerSseAsCompletion(raw);
     return { res, status: res ? res.status : undefined, ok: Boolean(res && res.ok), raw, parsed };
   } catch (e) {
-    return { threw: true, error: e };
-  } finally { if (timer) clearTimeout(timer); }
+    return { threw: true, error: e, cancelled, timedOut };
+  } finally {
+    if (timer) clearTimeout(timer);
+    // 调用方的 signal 往往活得很久(回合级控制器):不摘监听器就是每发一次漏一个闭包。
+    if (external) { try { external.removeEventListener('abort', onCallerAbort); } catch { /* ignore */ } }
+  }
 }
 
 // ── 瞬时错误重试策略(一份) ─────────────────────────────────────────────────────────────────────────────
@@ -144,6 +244,11 @@ function providerThrownErrorText(e) {
   const causeCode = cause && typeof cause === 'object' && cause.code ? String(cause.code) : '';
   const extra = [causeCode, causeMsg].filter(part => part && !msg.includes(part)).join(' ');
   return extra ? `${msg} (${extra})` : msg;
+}
+function providerConnectionReset(error) {
+  if (error?.name === 'AbortError') return false;
+  return /\b(?:ECONNRESET|UND_ERR_SOCKET|EPIPE|terminated)\b|socket hang up|other side closed/i
+    .test(String(error?.code || '') + ' ' + providerThrownErrorText(error));
 }
 // 服务商地址是不是本机 / 局域网:回环、RFC1918、链路本地、CGNAT、*.local 等内网后缀、单标签主机名(`ollama`、`nas`)。
 // 这类端点能应答只说明「本机/内网通」,证明不了公网可达 —— 联网探测不能拿它当锚点(06 networkAnchors)。解析不了 → false(按公网处理,保持原行为)。

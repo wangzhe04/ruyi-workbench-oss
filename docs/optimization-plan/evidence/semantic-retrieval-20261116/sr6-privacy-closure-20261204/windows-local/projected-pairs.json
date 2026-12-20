@@ -1,0 +1,57 @@
+{
+  "status": "PASS",
+  "realPrivacyGateway": true,
+  "workDataEncryption": false,
+  "cases": [
+    {
+      "kind": "PIN",
+      "fixture": 1,
+      "valueLength": 4,
+      "sealedReference": true,
+      "freshCiphertext": true,
+      "projectedMessageQuery": true,
+      "projectedReadback": true,
+      "projectedSessionSearch": true,
+      "cancelledReadDenied": true,
+      "candidateDigestMatches": 0
+    },
+    {
+      "kind": "PIN",
+      "fixture": 2,
+      "valueLength": 4,
+      "sealedReference": true,
+      "freshCiphertext": true,
+      "projectedMessageQuery": true,
+      "projectedReadback": true,
+      "projectedSessionSearch": true,
+      "cancelledReadDenied": true,
+      "candidateDigestMatches": 0
+    },
+    {
+      "kind": "name",
+      "fixture": 1,
+      "valueLength": 2,
+      "sealedReference": true,
+      "freshCiphertext": true,
+      "projectedMessageQuery": true,
+      "projectedReadback": true,
+      "projectedSessionSearch": true,
+      "cancelledReadDenied": true,
+      "candidateDigestMatches": 0
+    },
+    {
+      "kind": "name",
+      "fixture": 2,
+      "valueLength": 2,
+      "sealedReference": true,
+      "freshCiphertext": true,
+      "projectedMessageQuery": true,
+      "projectedReadback": true,
+      "projectedSessionSearch": true,
+      "cancelledReadDenied": true,
+      "candidateDigestMatches": 0
+    }
+  ],
+  "serverSha256": "b69dcd98bf6dd869709cebcfa08ba58fbe386fd7c70a2b0a372841402e1fbd94",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+}

@@ -1,0 +1,433 @@
+{
+  "schema": 1,
+  "status": "PASS_SCOPED_PACKAGE_QUALIFICATION",
+  "startedAt": "2026-12-04T06:37:49.609Z",
+  "driverNode": "v24.14.0",
+  "stage": "stage/Ruyi-slim",
+  "zip": "artifacts/Ruyi-slim.zip",
+  "expectedServerSha": "336ad69a7667016fd9f91fea070f66fa249d6462e91163cad82e82e39926caa2",
+  "fullMediaRequested": false,
+  "budgetsMs": {
+    "archive": 600000,
+    "startup": 120000,
+    "productionChild": 90000,
+    "request": 90000,
+    "mediaPrepare": 180000,
+    "cleanup": 45000
+  },
+  "checks": [
+    {
+      "type": "real application EXE, Desktop, loader and bundled Node exist; stage server matches the explicit pin",
+      "status": "PASS"
+    },
+    {
+      "type": "every ZIP entry reaches CRC-checked EOF and all stage files match byte-for-byte without unsafe/duplicate paths",
+      "status": "PASS"
+    },
+    {
+      "type": "c2-provider-startup-resolved",
+      "phase": "resolved",
+      "settled": true,
+      "closeRequested": false,
+      "closeStatus": "not-requested",
+      "listenerCloseObserved": false,
+      "rejection": null,
+      "closeError": null,
+      "diagnosticErrors": []
+    },
+    {
+      "type": "plain: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+      "status": "PASS"
+    },
+    {
+      "type": "plain: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+      "status": "PASS"
+    },
+    {
+      "type": "encrypted: genuine EXE owns exact runtime/health/token and serves the actual packaged public JS",
+      "status": "PASS"
+    },
+    {
+      "type": "encrypted: real local model calls file_write once, receives the actual tool result and continues with preserved history",
+      "status": "PASS"
+    },
+    {
+      "type": "encrypted: stage Node production cold reader matches real EXE history; physical session files are bound sealed records without base fallback",
+      "status": "PASS"
+    },
+    {
+      "type": "stage and ZIP remain byte-identical after both normal EXE scenarios",
+      "status": "PASS"
+    },
+    {
+      "type": "c2-provider-close-requested",
+      "phase": "resolved",
+      "settled": true,
+      "closeRequested": true,
+      "closeStatus": "pending",
+      "listenerCloseObserved": false,
+      "rejection": null,
+      "closeError": null,
+      "diagnosticErrors": []
+    },
+    {
+      "type": "c2-provider-startup-retained-pending",
+      "phase": "resolved",
+      "settled": true,
+      "closeRequested": true,
+      "closeStatus": "pending",
+      "listenerCloseObserved": false,
+      "rejection": null,
+      "closeError": null,
+      "diagnosticErrors": []
+    },
+    {
+      "type": "c2-provider-listener-close",
+      "phase": "resolved",
+      "settled": true,
+      "closeRequested": true,
+      "closeStatus": "pending",
+      "listenerCloseObserved": true,
+      "rejection": null,
+      "closeError": null,
+      "diagnosticErrors": []
+    },
+    {
+      "type": "c2-provider-close-observed",
+      "phase": "resolved",
+      "settled": true,
+      "closeRequested": true,
+      "closeStatus": "closed",
+      "listenerCloseObserved": true,
+      "rejection": null,
+      "closeError": null,
+      "diagnosticErrors": []
+    }
+  ],
+  "actors": [
+    {
+      "role": "zip-readback",
+      "pid": 28236,
+      "stdio": [
+        "ignore",
+        "pipe",
+        "pipe"
+      ],
+      "spawn": true,
+      "error": null,
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "close": {
+        "code": 0,
+        "signal": null
+      },
+      "streams": {
+        "stdout": {
+          "availability": "original-pipe",
+          "end": true,
+          "close": true,
+          "error": null
+        },
+        "stderr": {
+          "availability": "original-pipe",
+          "end": true,
+          "close": true,
+          "error": null
+        }
+      },
+      "killReceipt": null,
+      "knownCleanup": true,
+      "logErrors": []
+    },
+    {
+      "role": "bundled-node-version",
+      "pid": 33904,
+      "stdio": [
+        "ignore",
+        "pipe",
+        "pipe"
+      ],
+      "spawn": true,
+      "error": null,
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "close": {
+        "code": 0,
+        "signal": null
+      },
+      "streams": {
+        "stdout": {
+          "availability": "original-pipe",
+          "end": true,
+          "close": true,
+          "error": null
+        },
+        "stderr": {
+          "availability": "original-pipe",
+          "end": true,
+          "close": true,
+          "error": null
+        }
+      },
+      "killReceipt": null,
+      "knownCleanup": true,
+      "logErrors": []
+    },
+    {
+      "role": "plain-exe",
+      "pid": 30580,
+      "stdio": [
+        "ignore",
+        "pipe",
+        "pipe"
+      ],
+      "spawn": true,
+      "error": null,
+      "exit": {
+        "code": 1,
+        "signal": null
+      },
+      "close": {
+        "code": 1,
+        "signal": null
+      },
+      "streams": {
+        "stdout": {
+          "availability": "original-pipe",
+          "end": true,
+          "close": true,
+          "error": null
+        },
+        "stderr": {
+          "availability": "original-pipe",
+          "end": true,
+          "close": true,
+          "error": null
+        }
+      },
+      "killReceipt": {
+        "killed": [
+          30580
+        ]
+      },
+      "knownCleanup": true,
+      "logErrors": []
+    },
+    {
+      "role": "encrypted-seed",
+      "pid": 30124,
+      "stdio": [
+        "ignore",
+        "pipe",
+        "pipe"
+      ],
+      "spawn": true,
+      "error": null,
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "close": {
+        "code": 0,
+        "signal": null
+      },
+      "streams": {
+        "stdout": {
+          "availability": "original-pipe",
+          "end": true,
+          "close": true,
+          "error": null
+        },
+        "stderr": {
+          "availability": "original-pipe",
+          "end": true,
+          "close": true,
+          "error": null
+        }
+      },
+      "killReceipt": null,
+      "knownCleanup": true,
+      "logErrors": []
+    },
+    {
+      "role": "encrypted-exe",
+      "pid": 33520,
+      "stdio": [
+        "ignore",
+        "pipe",
+        "pipe"
+      ],
+      "spawn": true,
+      "error": null,
+      "exit": {
+        "code": 1,
+        "signal": null
+      },
+      "close": {
+        "code": 1,
+        "signal": null
+      },
+      "streams": {
+        "stdout": {
+          "availability": "original-pipe",
+          "end": true,
+          "close": true,
+          "error": null
+        },
+        "stderr": {
+          "availability": "original-pipe",
+          "end": true,
+          "close": true,
+          "error": null
+        }
+      },
+      "killReceipt": {
+        "killed": [
+          33520
+        ]
+      },
+      "knownCleanup": true,
+      "logErrors": []
+    },
+    {
+      "role": "encrypted-inspect",
+      "pid": 32296,
+      "stdio": [
+        "ignore",
+        "pipe",
+        "pipe"
+      ],
+      "spawn": true,
+      "error": null,
+      "exit": {
+        "code": 0,
+        "signal": null
+      },
+      "close": {
+        "code": 0,
+        "signal": null
+      },
+      "streams": {
+        "stdout": {
+          "availability": "original-pipe",
+          "end": true,
+          "close": true,
+          "error": null
+        },
+        "stderr": {
+          "availability": "original-pipe",
+          "end": true,
+          "close": true,
+          "error": null
+        }
+      },
+      "killReceipt": null,
+      "knownCleanup": true,
+      "logErrors": []
+    }
+  ],
+  "scenarios": [
+    {
+      "mode": "plain",
+      "selected": {
+        "mode": "plaintext",
+        "root": "qualification/plain/data"
+      },
+      "embeddedNode": "v24.18.0",
+      "bundledNode": "v24.14.0",
+      "pid": 30580,
+      "port": 53968,
+      "overlayId": "cae01f9e352d",
+      "sessionId": "sess_a426dabc06a423f0",
+      "fileSha256": "ed855ba011514ec49da32460c71d75f785e66c77966d9ed1d113f25b5439b816",
+      "providerPosts": 3,
+      "writeCalls": 1
+    },
+    {
+      "mode": "encrypted",
+      "selected": {
+        "mode": "encrypted",
+        "root": "qualification/encrypted/data/.work-data/generations/1bafa5c2971aa83240d6b73c90223bd37d71950398402d92",
+        "id": "1bafa5c2971aa83240d6b73c90223bd37d71950398402d92",
+        "generation": 1,
+        "manifestSha256": "502ef8cb4167e6ef88584e9024c3e724382377ce0acedc94dfaf0e86023073c9",
+        "dpapi": "Windows CurrentUser; production LocalSecretCrypto",
+        "node": "v24.14.0"
+      },
+      "embeddedNode": "v24.18.0",
+      "bundledNode": "v24.14.0",
+      "pid": 33520,
+      "port": 62000,
+      "overlayId": "d5175e318f86",
+      "sessionId": "sess_5d690b8249106cd8",
+      "fileSha256": "7fa868e775d9190f7c8be0b92c497cb5ef3de10ee6c4efe9e9cc3396f352c231",
+      "providerPosts": 3,
+      "writeCalls": 1,
+      "coldReader": {
+        "status": "PASS",
+        "node": "v24.14.0",
+        "generation": 1,
+        "manifestSha256": "502ef8cb4167e6ef88584e9024c3e724382377ce0acedc94dfaf0e86023073c9",
+        "physicalSessionSha256": {
+          "sess_5d690b8249106cd8.json": "57365c2aedba966239d25605decdd3c33ef411a64c97b1c62a33e4bd69defec0",
+          "sess_5d690b8249106cd8.messages.ndjson": "1122fc82d03879fcb1055f56d58762703112506ff4b6355f0bfc32a4c0ca635d",
+          "sess_5d690b8249106cd8.provider.ndjson": "8f920c0b5ad2eea5682258b0ebd1ab5c6f360b360ff8e2e0a69e0e65a82063f2"
+        },
+        "originalHeadAndBodyBytesUnchanged": true,
+        "historyScope": "id/title/turnSeq and complete messages/providerHistory arrays"
+      }
+    }
+  ],
+  "bounds": [
+    "manual opt-in qualification, not a default test asset requirement",
+    "no GUI/Desktop interaction, installation or upgrade acceptance",
+    "local synthetic provider only; no real account/platform",
+    "stage server pin is checked; embedded-source provenance additionally relies on the official build receipt",
+    "no all-descendant kernel-exit certification"
+  ],
+  "stageCensus": {
+    "files": 985,
+    "directories": 128,
+    "sha256": "fa69d4cece8c3484dadcf5c723d650bca5be99ba0dbd9dfdf868d1ccf5fd023f"
+  },
+  "binarySha256": {
+    "app/server.js": "336ad69a7667016fd9f91fea070f66fa249d6462e91163cad82e82e39926caa2",
+    "app/public/js/steward-decisions.js": "bce7b01096f6398e179ff62bb150c000bcd866fa497d4e339b4f6d9d6a19929a",
+    "Ruyi.exe": "35c91833dc6899d79c84906faed984c526c7b914cabc979313dde3f069572cb0",
+    "RuyiDesktop.exe": "40cafce50811d30ab5f174b57f0df8feab369399bf0368be34f65f99f3cd2192",
+    "WebView2Loader.dll": "462b36fd1be6ca9f7563466a89e57c41ef4a4def3e0a84fa885d203aea4a3aaf",
+    "runtime/node/node.exe": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088"
+  },
+  "zipSha256": "72848fdc32a998d3ca1a8e309d0dbee0c4e814fc1b2a3553826504fb109d3268",
+  "archive": {
+    "files": 985,
+    "entries": 1113,
+    "bytes": 485916066,
+    "python": "3.12.10",
+    "reportSha256": "4dea3e0be012faf48c5eec1386c5ba99b0e5440d175feb5f68b5639af3496822",
+    "hostToolOnly": true,
+    "crcReadToEof": true
+  },
+  "bundledNode": "v24.14.0",
+  "retentionDeadline": 1796366420368,
+  "provider": {
+    "phase": "resolved",
+    "settled": true,
+    "closeRequested": true,
+    "closeStatus": "closed",
+    "listenerCloseObserved": true,
+    "rejection": null,
+    "closeError": null,
+    "diagnosticErrors": []
+  },
+  "cleanup": {
+    "status": "KNOWN_ORIGINAL_ACTORS_CLOSED",
+    "allDescendantKernelExitCertified": false,
+    "errors": []
+  },
+  "finishedAt": "2026-12-04T06:38:50.381Z"
+}

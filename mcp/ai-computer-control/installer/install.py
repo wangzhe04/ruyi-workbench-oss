@@ -53,6 +53,18 @@ REQUIRED_FULL_IMPORTS = (
     "winsdk.windows.globalization",
 )
 IMPORT_PROBE = "; ".join(f"import {name}" for name in REQUIRED_FULL_IMPORTS)
+PYTHON_PROBE_TIMEOUT_SECONDS = 20
+COLD_RUNTIME_PROBE_TIMEOUT_SECONDS = 60
+# A cold probe that times out is retried exactly once: on slow or antivirus-heavy machines the first import
+# pays for scanning every freshly extracted .pyd/.dll, and the second import hits scanned/cached files.
+# Every other failure kind is final on the first attempt.
+COLD_RUNTIME_PROBE_ATTEMPTS = 2
+_COLD_PROBE_NOTICES = {
+    "verified-source": "package runtime",
+    "copied-staging": "copied runtime",
+    "first-activation": "installed runtime",
+}
+_clock = time.monotonic
 ERROR_LOG = os.path.join(
     os.environ.get("LOCALAPPDATA") or os.environ.get("TEMP") or "C:\\Users\\Public",
     "Ruyi", "logs", "acc-install-latest.log",
@@ -77,18 +89,95 @@ def _native_path(path):
     return "\\\\?\\" + full
 
 
-def _python_ok(command, require_acc=False):
+class _RuntimeProbeFailure(RuntimeError):
+    """Fixed metadata only; never echo import stderr, command text or environment."""
+
+    _LABELS = {
+        "verified-source": "verified package runtime failed its ACC/winsdk OCR import check",
+        "copied-staging": "bundled runtime failed its ACC/winsdk OCR import check after copying",
+        "first-activation": "installed runtime failed its ACC/winsdk OCR import check",
+    }
+
+    def __init__(self, phase, outcome, *, attempts=1, elapsed_seconds=0):
+        if phase not in self._LABELS:
+            raise ValueError("invalid cold runtime probe phase")
+        self.phase = phase
+        self.failure_kind = outcome["kind"]
+        if self.failure_kind not in {"timeout", "nonzero", "spawn", "probe_error"}:
+            self.failure_kind = "probe_error"
+        self.timeout_seconds = COLD_RUNTIME_PROBE_TIMEOUT_SECONDS
+        self.attempts = _whole_count(attempts, minimum=1)
+        # Wall-clock seconds across every attempt of this phase (whole seconds; never command text).
+        self.elapsed_seconds = _whole_count(elapsed_seconds, minimum=0)
+        for name in ("returncode", "errno", "winerror"):
+            value = outcome.get(name)
+            setattr(self, name, value if isinstance(value, int) and not isinstance(value, bool) else None)
+        super().__init__(
+            self._LABELS[phase]
+            + f" [phase={phase}; probe={self.failure_kind}; timeout={self.timeout_seconds}s; "
+            + f"attempts={self.attempts}; elapsed={self.elapsed_seconds}s; "
+            + f"returncode={self.returncode}; errno={self.errno}; winerror={self.winerror}]"
+        )
+
+
+def _whole_count(value, *, minimum):
+    # NaN and infinities fail the range test as well.
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not -1e15 < value < 1e15:
+        return minimum
+    return max(minimum, int(round(value)))
+
+
+def _python_probe(command, require_acc=False, *, timeout_seconds=PYTHON_PROBE_TIMEOUT_SECONDS):
     code = IMPORT_PROBE if require_acc else "import sys; assert sys.version_info >= (3, 12)"
     try:
         result = subprocess.run(
             [command, "-I", "-B", "-X", "utf8", "-c", code],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            timeout=20,
+            timeout=timeout_seconds,
         )
-        return result.returncode == 0
+        return {"ok": result.returncode == 0,
+                "kind": "ok" if result.returncode == 0 else "nonzero",
+                "returncode": result.returncode, "errno": None, "winerror": None}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "kind": "timeout", "returncode": None, "errno": None, "winerror": None}
+    except OSError as error:
+        return {"ok": False, "kind": "spawn", "returncode": None,
+                "errno": getattr(error, "errno", None), "winerror": getattr(error, "winerror", None)}
     except Exception:
-        return False
+        return {"ok": False, "kind": "probe_error", "returncode": None, "errno": None, "winerror": None}
+
+
+def _python_ok(command, require_acc=False):
+    # Existing installed and legacy checks retain their boolean contract and 20s budget.
+    return _python_probe(command, require_acc, timeout_seconds=PYTHON_PROBE_TIMEOUT_SECONDS)["ok"]
+
+
+def _require_cold_runtime(command, phase):
+    if phase not in _RuntimeProbeFailure._LABELS:
+        raise ValueError("invalid cold runtime probe phase")
+    # The first import from a freshly extracted Full bundle can be as slow as staging. Say so before
+    # waiting, so a long silent pause on first launch is not mistaken for a hang.
+    print(
+        f"  -> Checking {_COLD_PROBE_NOTICES[phase]} imports; the first check after extraction "
+        "can take a few minutes on slow or antivirus-scanned machines...",
+        flush=True,
+    )
+    started = _clock()
+    attempts = 0
+    while True:
+        attempts += 1
+        outcome = _python_probe(command, require_acc=True, timeout_seconds=COLD_RUNTIME_PROBE_TIMEOUT_SECONDS)
+        if outcome["ok"]:
+            return
+        if outcome["kind"] != "timeout" or attempts >= COLD_RUNTIME_PROBE_ATTEMPTS:
+            break
+        print(
+            f"  -> Import check exceeded {COLD_RUNTIME_PROBE_TIMEOUT_SECONDS}s (usually first-time antivirus "
+            "scanning); retrying once...",
+            flush=True,
+        )
+    raise _RuntimeProbeFailure(phase, outcome, attempts=attempts, elapsed_seconds=_clock() - started)
 
 
 def verify_offline_payload():
@@ -178,9 +267,14 @@ def write_install_state(python_exe):
         json.dump(state, f, ensure_ascii=False, indent=2)
 
 
-def bundled_python():
+def bundled_python(*, verified=False):
     candidate = os.path.join(PYTHON_EMBED_DIR, "python.exe")
-    return candidate if os.path.isfile(candidate) and _python_ok(candidate, require_acc=True) else None
+    if not os.path.isfile(candidate):
+        return None
+    if verified:
+        _require_cold_runtime(candidate, "verified-source")
+        return candidate
+    return candidate if _python_ok(candidate, require_acc=True) else None
 
 
 def install_bundled_runtime(source_python):
@@ -194,9 +288,11 @@ def install_bundled_runtime(source_python):
         shutil.rmtree(staging)
     shutil.copytree(_native_path(PYTHON_EMBED_DIR), _native_path(staging))
     staging_python = os.path.join(staging, "python.exe")
-    if not _python_ok(staging_python, require_acc=True):
+    try:
+        _require_cold_runtime(staging_python, "copied-staging")
+    except _RuntimeProbeFailure:
         shutil.rmtree(staging, ignore_errors=True)
-        raise RuntimeError("bundled runtime failed its ACC/winsdk OCR import check after copying")
+        raise
 
     if os.path.exists(backup):
         shutil.rmtree(backup)
@@ -207,8 +303,7 @@ def install_bundled_runtime(source_python):
             moved_old = True
         os.replace(staging, RUNTIME_DIR)
         final_python = os.path.join(RUNTIME_DIR, "python.exe")
-        if not _python_ok(final_python, require_acc=True):
-            raise RuntimeError("installed runtime failed its ACC/winsdk OCR import check")
+        _require_cold_runtime(final_python, "first-activation")
         if moved_old:
             shutil.rmtree(backup, ignore_errors=True)
         print(f"  -> Runtime installed at {RUNTIME_DIR}")
@@ -360,7 +455,7 @@ def main():
             return
 
     verified_manifest = verify_offline_payload()
-    embedded = bundled_python()
+    embedded = bundled_python(verified=verified_manifest)
     if embedded:
         python_exe = install_bundled_runtime(embedded)
     else:
@@ -406,6 +501,14 @@ if __name__ == "__main__":
             print(
                 "Recovery: fully extract the ZIP to C:\\Ruyi and retry. "
                 "If access is denied, close old Ruyi/ACC processes first.",
+                file=sys.stderr,
+                flush=True,
+            )
+        elif isinstance(exc, _RuntimeProbeFailure) and exc.failure_kind == "timeout":
+            print(
+                "Recovery: the import check ran out of time, usually while antivirus software scans the "
+                "freshly extracted runtime. Run Start-Workbench.cmd (or install.bat) again; later checks "
+                "are much faster.",
                 file=sys.stderr,
                 flush=True,
             )

@@ -1,115 +1,8 @@
-// ── 113b: 会话内容搜索 ────────────────────────────────────────────────────────────────────────
-// 摸底口径:侧栏搜索此前是纯前端子串过滤,只看 title/summary/cwd 三个字段(session-experience.js),
-// 会话正文一个字都不查;`sessions/index.json` 也只是元数据缓存。用户「我上周让它改过那个文件」这类
-// 回忆式查找完全做不到,而这恰恰是本地工作台最该会的事 —— 历史全在本机。
-//
-// 为什么这里要落盘索引,而记忆召回那边不落:记忆的检索单元就是注册表已经读进来的头部字段,重算是
-// 微秒级;会话的检索单元要从可能几 MB 的 NDJSON 正文里抽,不缓存就是每次搜索把整个历史读一遍。
-//
-// 索引单元(v2)= 标题 + 摘要 + 【每一条】用户消息(各取开头一段)+ 助手回复(从新到旧各取开头一段),每会话 ≤ 8K 字符。
-// v1 只收首条 user 与末尾 6 条,长对话中间问过的事永远搜不到(「搜不全」);还把后台任务回执、压缩标记这类
-// 系统行也收了进来(「搜到垃圾」)。失效键 = updatedAt + messageCount(两者都在 listSessions 的元数据里,判断失效零额外 IO)。
-// 正文读取:≤ 2MB 整个读,更大的只读头尾各 1MB —— 一条几十 MB 的会话不会因为被搜索而把内存顶起来。
-// 索引文件名沿用 _search-index-v1.json(换了名旧文件就成了孤儿),版本号升到 2:旧索引读进来就是版本不符 → 全量重建。
-const SESSION_SEARCH_INDEX_FILE = '_search-index-v1.json';
-const SESSION_SEARCH_INDEX_VERSION = 2;
-const SESSION_SEARCH_UNIT_CAP = 8192;      // 每会话进索引的字符上限
-const SESSION_SEARCH_USER_CHARS = 400;     // 每条用户消息取多少
-const SESSION_SEARCH_ASSISTANT_CHARS = 240;// 每条助手回复取多少
-const SESSION_SEARCH_HEAD_BYTES = 1024 * 1024;
-const SESSION_SEARCH_TAIL_BYTES = 1024 * 1024;
-const SESSION_SEARCH_SNIPPET_RADIUS = 60;
-const SESSION_SEARCH_MAX_LIMIT = 50;
+// ── 113b: 会话内容搜索 ──────────────────────────────────────────────────────────────────
+// 3.1 精简:旧的派生索引 _search-index-v1.json(头尾分段读正文、每会话 8K 单元、读写缓存与增量刷新)自全文索引
+// (13ap/13as)接管后零生产调用,整段删除。旧文件名仍由 01x 迁移编解码认得 —— 存量文件在开/关加密的迁移里照常处理;
+// 本版不再写它、也不再读它。这里只留两样仍在用的:查询最短长度,与全文索引共用的「噪声行」判据。
 const SESSION_SEARCH_MIN_QUERY = 2;
-
-function sessionSearchIndexPath() { return path.join(paths.sessions, SESSION_SEARCH_INDEX_FILE); }
-
-// 只读文件的头尾两段,中间跳过;两段都按【整行】交出去:
-//   · 文件 ≤ 头 + 尾:两段本来就盖满全文,整个读(头注「≤ 2MB 整个读」)。修前这种文件也切成两段,头段尾巴的半行 JSON 解析失败、
-//     尾段又无条件丢掉第一行 —— 恰好跨在 1MB 接缝上的那条消息两边都不要,搜它说过的话搜不到(而且与头注说的「整个读」不符);
-//   · 更大:头段停在半行里就继续往后读到行尾,尾段起点落在行中间就往前读到行首 —— 跨边界的那条消息补成完整一行。
-//     补读各有上限(NDJSON_EDGE_EXTEND_MAX):超过上限的单行(几 MB 的工具输出)才放弃,把那半行丢掉,不让它进解析。
-const NDJSON_EDGE_EXTEND_CHUNK = 64 * 1024;
-const NDJSON_EDGE_EXTEND_MAX = 2 * 1024 * 1024;
-async function readNdjsonEdges(file, headBytes, tailBytes) {
-  let fh = null;
-  try {
-    const st = await fsp.stat(file);
-    if (!st.isFile() || st.size === 0) return { head: '', tail: '' };
-    fh = await fsp.open(file, 'r');
-    const size = st.size;
-    const readAt = async (pos, len) => {
-      const buf = Buffer.allocUnsafe(len);
-      const { bytesRead } = await fh.read(buf, 0, len, pos);
-      return bytesRead === len ? buf : buf.subarray(0, bytesRead);
-    };
-    if (size <= headBytes + tailBytes) return { head: (await readAt(0, size)).toString('utf8'), tail: '' };
-    // 头段:读满 headBytes,停在半行里就往后补到行尾。
-    let headBuf = await readAt(0, headBytes);
-    if (headBuf.length && headBuf[headBuf.length - 1] !== 0x0a) {
-      const extra = [];
-      let pos = headBytes, found = false;
-      while (pos < size && pos - headBytes < NDJSON_EDGE_EXTEND_MAX) {
-        const chunk = await readAt(pos, Math.min(NDJSON_EDGE_EXTEND_CHUNK, size - pos));
-        if (!chunk.length) break;
-        const nl = chunk.indexOf(0x0a);
-        if (nl >= 0) { extra.push(chunk.subarray(0, nl + 1)); found = true; break; }
-        extra.push(chunk); pos += chunk.length;
-      }
-      if (found) headBuf = Buffer.concat([headBuf, ...extra]);
-      else { const cut = headBuf.lastIndexOf(0x0a); headBuf = cut >= 0 ? headBuf.subarray(0, cut + 1) : Buffer.alloc(0); }   // 超限的巨型单行:丢掉这半行
-    }
-    // 尾段:起点前一个字节不是换行 = 起点在行中间,往前补到行首。
-    const tailStart = size - tailBytes;
-    let tailBuf = await readAt(tailStart, tailBytes);
-    const before = await readAt(tailStart - 1, 1);
-    if (before.length && before[0] !== 0x0a) {
-      const front = [];
-      let pos = tailStart, found = false;
-      while (pos > 0 && tailStart - pos < NDJSON_EDGE_EXTEND_MAX) {
-        const from = Math.max(0, pos - NDJSON_EDGE_EXTEND_CHUNK);
-        const chunk = await readAt(from, pos - from);
-        const nl = chunk.lastIndexOf(0x0a);
-        if (nl >= 0) { front.unshift(chunk.subarray(nl + 1)); found = true; break; }
-        front.unshift(chunk); pos = from;
-        if (pos === 0) { found = true; break; }   // 一直退到文件开头:第一行本来就从 0 开始
-      }
-      if (found) tailBuf = Buffer.concat([...front, tailBuf]);
-      else { const cut = tailBuf.indexOf(0x0a); tailBuf = cut >= 0 ? tailBuf.subarray(cut + 1) : Buffer.alloc(0); }   // 超限:丢掉起点那半行
-    }
-    return { head: headBuf.toString('utf8'), tail: tailBuf.toString('utf8') };
-  } catch {
-    return { head: '', tail: '' };
-  } finally {
-    if (fh) await fh.close().catch(() => {});
-  }
-}
-
-function parseNdjsonRows(text) {
-  const lines = String(text || '').split('\n');
-  const rows = [];
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    try { rows.push(JSON.parse(trimmed)); } catch { /* 半条/坏行跳过,与会话读取侧同口径 */ }
-  }
-  return rows;
-}
-
-function sessionMessageText(row) {
-  if (!row || typeof row !== 'object') return '';
-  const content = typeof row.content === 'string' ? row.content : '';
-  if (content) return content;
-  // segments 型 assistant 消息:只取文本段与工具名,不展开工具结果(那是噪声,而且可能很大)。
-  const segments = Array.isArray(row.segments) ? row.segments : [];
-  const parts = [];
-  for (const segment of segments) {
-    if (!segment) continue;
-    if (typeof segment.text === 'string' && segment.text) parts.push(segment.text);
-    else if (segment.type === 'tool' && segment.name) parts.push(String(segment.name));
-  }
-  return parts.join(' ');
-}
 
 // 不进索引的行:系统行(压缩标记、修复说明、后台任务回执)、带 backgroundJobId 的回执、以及以「完成通知 /
 // system-reminder」开头的注入文本 —— 它们不是用户说过或看过的话,进了索引只会让搜索命中一堆不相干的会话。
@@ -121,215 +14,12 @@ function sessionSearchRowIsNoise(row) {
   const text = typeof row.content === 'string' ? row.content.trimStart() : '';
   return /^(?:\[(?:代理完成通知|后台任务完成通知|后台任务|工具结果)|<system-reminder>)/.test(text);
 }
-async function buildSessionSearchUnit(meta) {
-  const body = sessionBodyPaths(meta.id);
-  const { head, tail } = await readNdjsonEdges(body.messages, SESSION_SEARCH_HEAD_BYTES, SESSION_SEARCH_TAIL_BYTES);
-  const rows = [...parseNdjsonRows(head), ...parseNdjsonRows(tail)].filter(row => !sessionSearchRowIsNoise(row));   // 两段都是整行(见 readNdjsonEdges)
-  // 116-5b:线程的名字与那句概括也进检索单元。它们是模型对「这条线程到底要干什么」的概括,
-  // 常常用了用户原话里没打出来的词(原话「帮我分析一下AMD」/ 概括「拉 AMD 最新行情与新闻」)——
-  // 顺带提召回,而不只是显示。缺席时这两段是空串,被下面的 filter(Boolean) 丢掉。
-  const briefUnit = sessionBriefOf(meta);
-  const parts = [meta.title || '', (briefUnit && briefUnit.title) || '', (briefUnit && briefUnit.gist) || '', meta.summary || '', meta.cwd || ''];
-  let used = parts.reduce((n, part) => n + String(part).length + 1, 0);
-  const seen = new Set();
-  const push = (value, cap) => {
-    const trimmed = String(value || '').replace(/\s+/g, ' ').trim().slice(0, cap);
-    // 同一句话(重发、重试)只收一次,既不白白抬高 tf,摘录也不会像复制错了。
-    if (!trimmed || seen.has(trimmed) || used >= SESSION_SEARCH_UNIT_CAP) return;
-    seen.add(trimmed);
-    parts.push(trimmed);
-    used += trimmed.length + 1;
-  };
-  // 用户说过的每一句都是最强的「这条会话干过什么」信号,先收;剩下的额度给助手回复,从新到旧。
-  for (const row of rows) if (row.role === 'user') push(sessionMessageText(row), SESSION_SEARCH_USER_CHARS);
-  for (let i = rows.length - 1; i >= 0; i--) if (rows[i].role === 'assistant') push(sessionMessageText(rows[i]), SESSION_SEARCH_ASSISTANT_CHARS);
-  return parts.filter(Boolean).join('\n').replace(/\s+/g, ' ').slice(0, SESSION_SEARCH_UNIT_CAP);
-}
-
-// 进程内缓存:侧栏搜索是边打字边搜(200ms 去抖),修前每敲一个字就把整份索引(会话多时十几 MB)读盘再解析一遍。
-// 按文件的 mtime + size 认新旧;本进程自己写索引时直接更新缓存。
-let sessionSearchIndexCache = null;
-async function readSessionSearchIndex() {
-  try {
-    const file = sessionSearchIndexPath();
-    const st = await fsp.stat(file);
-    const stamp = `${st.mtimeMs}|${st.size}`;
-    if (sessionSearchIndexCache && sessionSearchIndexCache.stamp === stamp) return sessionSearchIndexCache.data;
-    const raw = JSON.parse(await fsp.readFile(file, 'utf8'));
-    if (!raw || raw.version !== SESSION_SEARCH_INDEX_VERSION || !raw.entries || typeof raw.entries !== 'object') return null;
-    sessionSearchIndexCache = { stamp, data: raw };
-    return raw;
-  } catch {
-    return null; // 缺失/损坏 = 全量重建。索引是纯派生物,没有需要抢救的权威数据。
-  }
-}
-
-// 增量刷新:只为「新会话」或「updatedAt/messageCount 变了的会话」重抽单元;删掉的会话顺带清出去。
-// 单飞:侧栏是边打字边搜,冷索引(首次/大批会话变化后)那一遍要把每个会话的正文头尾读一次、再整份写盘。修前每个并发请求
-// 各自读到同一份旧索引、各自把全部单元重抽一遍、各自整份写回(N 个请求 = N 倍读盘 + N 次互相覆盖的写)。
-// 现在按一条链串行(runKeyedChain):后到的请求等前一个建完,再拿它刚写好的索引做增量 —— 条目全都新鲜,不重抽、不重写。
-// 不是「后到的直接共用先到的结果」:各请求带的 metas 可能不同(中途新建的会话),共用会漏掉它们。
-const sessionSearchRefreshChains = new Map();
-function refreshSessionSearchIndex(metas) {
-  return runKeyedChain(sessionSearchRefreshChains, 'index', () => refreshSessionSearchIndexNow(metas));
-}
-async function refreshSessionSearchIndexNow(metas) {
-  const existing = (await readSessionSearchIndex()) || { version: SESSION_SEARCH_INDEX_VERSION, entries: {} };
-  const entries = {};
-  let changed = false;
-  for (const meta of metas) {
-    const prior = existing.entries[meta.id];
-    const stamp = `${meta.updatedAt || ''}|${Number(meta.messageCount) || 0}`;
-    if (prior && prior.stamp === stamp && typeof prior.unit === 'string') { entries[meta.id] = prior; continue; }
-    entries[meta.id] = { stamp, unit: await buildSessionSearchUnit(meta) };
-    changed = true;
-  }
-  if (!changed && Object.keys(existing.entries).length === Object.keys(entries).length) return entries;
-  const payload = { version: SESSION_SEARCH_INDEX_VERSION, builtAt: nowIso(), entries };
-  // 写失败不影响本次搜索结果(内存里的 entries 已经算好了),下次再试。
-  // 性能批 C1:紧凑 JSON(3000 条会话时带缩进写出来有 34 MB,每次会话有变都整份重写一遍)
-  const wrote = await atomicWriteJson(sessionSearchIndexPath(), JSON.stringify(payload)).then(() => true, () => false);
-  if (wrote) {
-    try { const st = await fsp.stat(sessionSearchIndexPath()); sessionSearchIndexCache = { stamp: `${st.mtimeMs}|${st.size}`, data: payload }; } catch { sessionSearchIndexCache = null; }
-  }
-  return entries;
-}
-
-// 摘录:取【命中查询词最多】的那一段(修前取第一个命中处 —— 常常是某个常见字碰巧出现的地方,看不出为什么命中)。
-// 出服务端前过 redact() —— 与 /api/audit 同一条脱敏路径,会话正文里粘过的 key/token 不会因为「搜了一下」就漏到响应里。
-function sessionSearchSnippet(unit, terms) {
-  const source = String(unit || '');
-  const lower = source.toLowerCase();
-  const span = SESSION_SEARCH_SNIPPET_RADIUS * 3;
-  const candidates = [];
-  for (const term of terms) {
-    let from = 0;
-    for (let n = 0; n < 20; n++) {
-      const found = lower.indexOf(term, from);
-      if (found < 0) break;
-      candidates.push(found);
-      from = found + term.length;
-    }
-  }
-  let at = -1, best = -1;
-  for (const pos of candidates) {
-    const start = Math.max(0, pos - SESSION_SEARCH_SNIPPET_RADIUS);
-    const window = lower.slice(start, start + span);
-    const distinct = terms.filter(term => window.includes(term)).length;
-    if (distinct > best || (distinct === best && pos < at)) { best = distinct; at = pos; }
-  }
-  const start = at < 0 ? 0 : Math.max(0, at - SESSION_SEARCH_SNIPPET_RADIUS);
-  const end = Math.min(source.length, start + span);
-  const slice = source.slice(start, end);
-  return redact((start > 0 ? '…' : '') + slice + (end < source.length ? '…' : ''));
-}
-
-// 排序(修前:词法命中与字符 n-gram 向量两路做 RRF 融合,只要沾一个字就进结果 —— 「搜到垃圾」的主因):
-//   ① 词法命中为主。一个会话要算命中,得覆盖至少一半的查询词,或者原样包含整句查询;
-//      分数 = 各词权重之和,命中在标题 / 概括里翻倍,整句原样出现、查询词全中另有加分;
-//   ② 向量(同义、拼写漂移)只补【强】命中:有词法结果时,只收分数不低于最高分六成且 ≥ 0.2 的;
-//      一条词法命中都没有时(打错字)才放宽到最高分一半且 ≥ 0.15(实测打错字的真命中在 0.3–0.5,只沾一个词的在 0.08 上下)。
-// 性能批 C1:会话搜索每敲一个字就查一次。语料(分词、df、向量)与每篇的「小写 + 空白折叠」都按条目缓存 ——
-// 条目在会话没变时是同一个对象(refreshSessionSearchIndex 原样复用),结果与逐次现算逐位相同。
-let sessionSearchCorpusCache = null;
-const sessionSearchHayMemo = new WeakMap();   // 条目对象 -> { unit, hay }
-function sessionSearchHayOf(entry) {
-  const hit = sessionSearchHayMemo.get(entry);
-  if (hit && hit.unit === entry.unit) return hit.hay;
-  // 查询词(retrievalTerms 产出的)不含空白,所以在折叠过空白的文本里 includes 与在原文里结果相同;
-  // 整句 phrase 本来就是在折叠后的文本里比。一份就够两用。
-  const hay = String(entry.unit).toLowerCase().replace(/\s+/g, ' ');
-  sessionSearchHayMemo.set(entry, { unit: entry.unit, hay });
-  return hay;
-}
-function sessionSearchScope(indexEnabled = true) {
-  return { fullText: false, mode: indexEnabled ? 'bounded_index' : 'metadata_only',
-    maxCharsPerSession: SESSION_SEARCH_UNIT_CAP, userCharsPerMessage: SESSION_SEARCH_USER_CHARS,
-    assistantCharsPerMessage: SESSION_SEARCH_ASSISTANT_CHARS, headBytes: SESSION_SEARCH_HEAD_BYTES, tailBytes: SESSION_SEARCH_TAIL_BYTES,
-    note: '只搜索标题、摘要及有限正文索引,长会话可能遗漏;未命中不能证明从未做过。可换关键词或读取选定线程核对。' };
-}
-async function searchSessionsByContent(query, limit) {
-  const q = String(query || '').trim();
-  if (q.length < SESSION_SEARCH_MIN_QUERY) return { ok: true, query: q, results: [], indexed: 0, scope: sessionSearchScope(), reason: 'query_too_short' };
-  const metas = await listSessions();
-  const entries = await refreshSessionSearchIndex(metas);
-  const byId = new Map(metas.map(meta => [meta.id, meta]));
-
-  const documents = metas
-    .filter(meta => entries[meta.id])
-    .map(meta => ({ id: meta.id, text: entries[meta.id].unit }));
-  if (!documents.length) return { ok: true, query: q, results: [], indexed: 0, scope: sessionSearchScope() };
-
-  const terms = [...new Set(retrievalTerms(q).filter(term => !term.startsWith('#')))];
-  const phrase = q.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
-  const needed = Math.max(1, Math.ceil(terms.length / 2));
-  const scores = new Map();
-  // 性能批 C1:首次(或会话大批变化后)要给几千篇现算小写 + 折叠,先分片预热、每 100 篇让一次事件循环
-  for (let i = 0; i < documents.length; i++) {
-    sessionSearchHayOf(entries[documents[i].id]);
-    if (i % 100 === 99) await new Promise(resolve => setImmediate(resolve));
-  }
-  for (const doc of documents) {
-    const hay = sessionSearchHayOf(entries[doc.id]);
-    const meta = byId.get(doc.id) || {};
-    const brief = sessionBriefOf(meta);
-    const titleHay = [meta.title, brief && brief.title, brief && brief.gist].filter(Boolean).join(' ').toLowerCase();
-    let score = 0, matched = 0;
-    for (const term of terms) {
-      if (!hay.includes(term)) continue;
-      matched += 1;
-      const weight = Math.min(12, Math.max(2, term.length));
-      score += titleHay.includes(term) ? weight * 2 : weight;
-    }
-    const exact = phrase.length >= 2 && hay.includes(phrase);
-    if (!exact && matched < needed) continue;
-    if (exact) score += 30;
-    if (terms.length && matched === terms.length) score += 10;
-    scores.set(doc.id, score);
-  }
-  const lexical = [...scores.entries()].map(([id, score]) => ({ id, score }));
-
-  if (!sessionSearchCorpusCache) sessionSearchCorpusCache = createRetrievalCorpusCache();
-  const corpus = await sessionSearchCorpusCache.build(documents);
-  const vector = rankRetrievalCorpus(corpus, q);
-  const top = vector.length ? vector[0].score : 0;
-  const floor = lexical.length ? Math.max(0.2, top * 0.6) : Math.max(0.15, top * 0.5);
-  const extra = vector.filter(row => !scores.has(row.id) && row.score >= floor);
-
-  const updatedOf = id => String((byId.get(id) || {}).updatedAt || '');
-  lexical.sort((a, b) => b.score - a.score || updatedOf(b.id).localeCompare(updatedOf(a.id)) || String(a.id).localeCompare(String(b.id)));
-  const ranked = [
-    ...lexical.map(row => ({ id: row.id, score: row.score / 100, meta: byId.get(row.id) })),
-    ...extra.map(row => ({ id: row.id, score: row.score / 100, meta: byId.get(row.id) })),
-  ].filter(row => row.meta);
-
-  const cap = Math.min(SESSION_SEARCH_MAX_LIMIT, Math.max(1, Number(limit) || 20));
-  return {
-    ok: true,
-    query: q,
-    indexed: documents.length,
-    scope: sessionSearchScope(),
-    results: ranked.slice(0, cap).map(row => ({
-      id: row.id,
-      title: row.meta.title || '',
-      // 116-5b(§11.8.5):线程的名字与一句概括。**缺席时这两个键不出现** —— 存量会话的
-      // /api/sessions/search 载荷逐字节不变。title 仍是原话(它是权威,也是 hover 全文与回退)。
-      // 加在这里而不是让调用方自己去 /api/sessions 里 join:这条响应从此自足,
-      // 只拿到搜索结果的消费者(经典壳搜索、将来的任何面)不必再取一次会话列表。
-      ...(sessionBriefOf(row.meta) ? { briefTitle: sessionBriefOf(row.meta).title, briefGist: sessionBriefOf(row.meta).gist } : {}),
-      cwd: row.meta.cwd || '',
-      updatedAt: row.meta.updatedAt || '',
-      pinned: Boolean(row.meta.pinned),
-      messageCount: Number(row.meta.messageCount) || 0,
-      score: Number(row.score.toFixed(6)),
-      snippet: sessionSearchSnippet(entries[row.id].unit, terms),
-    })),
-  };
-}
+function sessionSearchScope(indexEnabled = true) { return SessionFullTextHooks.scope(indexEnabled); }
+async function searchSessionsByContent(query, limit, options) { return SessionFullTextHooks.search(query, limit, options); }
 
 // GET /api/sessions/:id 条件 GET 的【盘上戳】。不装载会话就能取:头文件整份读出来哈希(头只有几 KB~几十 KB;
 // 不能只信 updatedAt/mtime —— 同一毫秒/同一个文件系统时钟刻度内两次落头会撞)+ 两个正文的 size/mtime/ino(追加改 size,
-// 慢路径整份重写是 rename 换 inode)+ 后台任务账本的 size/mtime/ino(loadSession 会把它合并进 messages)。
+// 慢路径整份重写是 rename 换 inode)+ 后台任务账本的认证内容摘要(loadSession 会把它合并进 messages)。
 // 头是提交点(saveSession 正文先落、头后落,且每次都推 updatedAt),所以「头哈希 + 正文戳」不变 = 盘上没有新提交。
 // 任何一步读不到(legacy 单文件会话没有正文文件、瞬时锁、会话不存在)一律返回 null → 调用方不发 ETag、走原来的无条件全量,
 // 与修前逐字节一致。
@@ -338,29 +28,31 @@ async function sessionEnvelopeStamp(id) {
   try {
     const bp = sessionBodyPaths(id);
     const [head, msg, prov, jobs] = await Promise.all([
-      fsp.readFile(sessionPath(id)),
+      readSessionHeadText(id),   // M3-2c: 解密后的头文本参与信封戳
       fsp.stat(bp.messages),
       fsp.stat(bp.provider),
-      // 路径与 11-native-tools.js 的 backgroundJobFile 同一处约定(sessions/background-jobs/<id>.json)。这里不直接引用它:13d 引 11
-      // 会新增一条循环边(module-dependency-graph 的债务上限锁着);e2e session-get-etag 的 F 段写一份账本、断言标签会变,钉住这份约定不漂移。
-      fsp.stat(path.join(paths.sessions, 'background-jobs', id + '.json')).catch(() => null),
+      // Even an unchanged stat cannot authorize a cached success after key loss or a
+      // same-stat replacement. The late owner hook authenticates current ledger bytes.
+      EventStreamHooks.backgroundJobsStamp ? EventStreamHooks.backgroundJobsStamp(id)
+        : fsp.stat(path.join(paths.sessions, 'background-jobs', id + '.json')).then(st => `${st.size}:${st.mtimeMs}:${st.ino}`, () => '-'),
     ]);
     const fileStamp = st => `${st.size}:${st.mtimeMs}:${st.ino}`;
-    return crypto.createHash('sha1').update(head).digest('hex') + '|' + fileStamp(msg) + '|' + fileStamp(prov) + '|' + (jobs ? fileStamp(jobs) : '-');
-  } catch { return null; }
+    return crypto.createHash('sha1').update(head).digest('hex') + '|' + fileStamp(msg) + '|' + fileStamp(prov) + '|' + jobs;
+  } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return null; }
 }
 // 标签 = 盘上戳 + 装载会改变响应的全部【内存】输入:活态四件(见 sessionEnvelopeLiveParts)、会话级权限档/桌面工具覆盖表
 // (loadSession 会把它们盖到返回的会话对象上)、垂死回合收尾窗口(turnSettlers:窗口内 loadSession 不做残留 pending 叙事段的
 // 惰性清理,出窗后同一份盘面装载出的会话就不同了)、以及 ?since 参数(管家会话的尾巴切片,响应体不同)。
 // deltaKey:增量取的两个查询参数(见路由体 fromIndex/prefixStamp)—— 它们改变响应体(尾巴 vs 全量),所以进标签;
 // 不带这两个参数时哈希输入与修前逐项相同(不追加这一项),无参 GET 的标签逐字节不变。
-function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey) {
+function sessionEnvelopeEtag(id, stamp, liveParts, sinceRaw, deltaKey, transcriptView) {
   const overrides = [
     sessionPermissionModeOverrides.has(id) ? [sessionPermissionModeOverrides.get(id)] : null,
     sessionDesktopToolsOverrides.has(id) ? [sessionDesktopToolsOverrides.get(id)] : null,
   ];
   const parts = [stamp, overrides, turnSettlers.has(id), liveParts, sinceRaw == null ? null : String(sinceRaw)];
   if (deltaKey) parts.push(['delta', deltaKey]);
+  if (transcriptView) parts.push('transcript');
   return pretenderEtag('session', pretenderHash(parts));
 }
 // 会话信封上【只来自内存】的那几样(活回合标志 / liveTail / liveTurn / 递话通道):GET /api/sessions/:id 的 200 体与
@@ -461,7 +153,8 @@ async function importedSessionCwdAllowed(cwd, config) {
 
 async function handleSessionApiRoutes(req, res, pathname) {
   if (req.method === 'GET' && pathname === '/api/sessions') {
-    return send(res, json({ ok: true, sessions: await listSessions() }));
+    // 150 P6:列表与 GET 单会话走同一套 display 还原(各行在自己那条会话的 scope 里还原;无代号的行原样)。
+    return send(res, json({ ok: true, sessions: await PrivacyGateway.displayLabels(await listSessions()) }));
   }
   // 113b: 会话内容搜索。GET /api/sessions/search?q=&limit=
   // 必须排在下面那条 pathname.startsWith('/api/sessions/') 的通配分支【之前】，
@@ -476,7 +169,11 @@ async function handleSessionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('session_search.disabled', {}, 'session search index is disabled', 200));
     }
     const params = new URL(req.url, 'http://x').searchParams;
-    return send(res, json(await searchSessionsByContent(params.get('q') || '', params.get('limit'))));
+    const outcome = await SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withUI(req, res, params.get('project'), work, limits), async () => {
+      const result = await SessionFullTextHooks.withSearchTotals(() => searchSessionsByContent(params.get('q') || '', params.get('limit'), { preview: params.get('preview') === '1' }));
+      return SessionFullTextHooks.emitUI(result, value => send(res, json(value)));
+    }, params.get('q') || '', { filter: params.get('project') });
+    return outcome?.code === 'threads_search.busy' ? send(res, apiFailure('session_search.source_changed', {}, outcome.error, 409)) : outcome;
   }
   if (req.method === 'POST' && pathname === '/api/sessions') {
     const body = await readJsonBody(req);
@@ -488,7 +185,37 @@ async function handleSessionApiRoutes(req, res, pathname) {
     // 显式钉死而不是把 body 整份透传:createSession 现在认 origin 参数,透传等于让任意调用方
     // 把自己的普通会话刷成「管家开的」—— 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事,
     // 只挡 PATCH 不挡建会话是把门修在窗户旁边。管家族那两条路径自己传 'steward'(13k)。
-    return send(res, json({ ok: true, session: await createSession({ ...(body && typeof body === 'object' ? body : {}), origin: 'user' }) }));
+    const session = await createSession({ ...(body && typeof body === 'object' ? body : {}), origin: 'user' });
+    MemorySemanticHooks.opened?.(session);
+    return send(res, json({ ok: true, session }));
+  }
+  if (req.method === 'POST' && pathname === '/api/session/workspace-group') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'Invalid workbench token', 403));
+    const body = await readJsonBody(req);
+    if (!body?.sessionId || safeSessionId(body.sessionId) !== body.sessionId) return send(res, apiSessionIdInvalid());
+    return withSessionMutateLock(body.sessionId, async () => {
+      const head = await readSessionHeadResilient(body.sessionId);
+      if (!head?.cwd || head.id !== body.sessionId || head.kind === 'steward' || head.id === STEWARD_SESSION_ID || sessionSaveIsTombstoned(head)) return send(res, apiSessionNotFound());
+      if (body.operation === 'leave') ThreadWorkspace.leave(head.id);
+      else if (body.operation === 'join') {
+        if (!ThreadWorkspace.join(head, body.group)) return send(res, apiFailure('workspace_group.invalid', {}, 'Use an available workspace and a group name of 1–40 letters, numbers, spaces, dots, dashes or underscores', 400));
+      } else if (body.operation !== 'status') return send(res, apiFailure('workspace_group.invalid', {}, 'Unknown workspace group operation', 400));
+      return send(res, json({ok: true, ...await ThreadWorkspace.status(head)}));
+    });
+  }
+  if (req.method === 'POST' && pathname === '/api/session/thread-batch') {
+    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
+    const body=await readJsonBody(req);
+    if(body?.operation==='pending')return send(res,json({ok:true,plans:ThreadBatchProposals.pending()}));
+    if(body?.operation==='dismiss')return send(res,json(ThreadBatchProposals.dismiss(body.id)));
+    if(body?.operation==='confirm' && body.confirm===true)return send(res,json(await ThreadBatchProposals.confirm(body.id,body.selected)));
+    if(body?.operation==='prepare' && typeof body.sourceId==='string' && safeSessionId(body.sourceId)===body.sourceId){
+      const source=await readSessionHeadResilient(body.sourceId);
+      if(!source?.cwd||source.kind==='steward')return send(res,apiFailure('thread_batch.source_unavailable',{},'Open a workspace thread to prepare a selection',409));
+      const plan=await ThreadBatchProposals.prepare(source.id,body.items,'user',source.cwd);
+      return send(res,json({ok:true,plan}));
+    }
+    return send(res,apiFailure('thread_batch.invalid_request',{},'Select explicit threads and confirm the reviewed proposal',400));
   }
   // Bulk history cleanup is intentionally narrower than the single-session DELETE endpoint: it only
   // clears unpinned sessions and can preserve the currently open session supplied by the UI.
@@ -576,6 +303,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 给出的前缀戳(回合起点那条 session 事件上带着);服务端对【此刻要下发的】前 N 条重算一遍,相等才回尾巴,否则(历史被改写过、
       // N 超长、参数是垃圾)回与不带参数时逐字节相同的全量体。与 since 互斥(since 优先,管家会话的尾巴切片语义不动)。
       const deltaQuery = sinceRaw == null ? new URL(req.url, 'http://x').searchParams : null;
+      const transcriptView = deltaQuery?.get('view') === 'transcript';
       const deltaFromRaw = deltaQuery ? deltaQuery.get('fromIndex') : null;
       const deltaStampRaw = deltaQuery ? deltaQuery.get('prefixStamp') : null;
       const deltaKey = !displayPrivate && (deltaFromRaw != null || deltaStampRaw != null) ? [deltaFromRaw, deltaStampRaw] : null;
@@ -587,6 +315,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         const liveParts = sessionEnvelopeLiveParts(id);
         const head = liveParts.live ? await readSessionHeadResilient(id) : null;
         if (head && typeof head === 'object') {
+          MemorySemanticHooks.opened?.(head);
           const { liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
           const turnSeq = Math.max(0, Number(head.turnSeq) || 0);
           const count = (n, list) => (Number.isInteger(n) ? n : (Array.isArray(list) ? list.length : 0));
@@ -604,23 +333,24 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const preLive = sessionEnvelopeLiveParts(id);
       const envelopeStamp = await sessionEnvelopeStamp(id);
       if (envelopeStamp && !displayPrivate) {
-        const preEtag = sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey);
+        const preEtag = sessionEnvelopeEtag(id, envelopeStamp, preLive, sinceRaw, deltaKey, transcriptView);
         if (pretenderNotModified(req, preEtag)) return send(res, { status: 304, headers: { etag: preEtag, 'cache-control': 'no-store' }, body: '' });
       }
       const notFound = () => send(res, id === STEWARD_SESSION_ID ? json({ ok: true, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id), session: { id: STEWARD_SESSION_ID, messages: [] }, resumable: null, displayTitle: '', created: false }) : apiSessionNotFound()); // 管家会话懒创建:首个管家回合落盘前回空历史(created:false),不再每次加载页面都在控制台留一条 404;别的会话照旧 404
       // perf(增量取):带 fromIndex/prefixStamp 的请求先用「不读 provider 正文」的装载视图(02 SESSION_LOAD_OMIT_PROVIDER:
       // 前提拿不准它自己就是一次完整装载)。前缀戳对不上 = 要回全量,全量体里有 providerHistory,于是换一份完整装载再往下走。
-      let session = await loadSession(id, 0, 0, deltaKey ? SESSION_LOAD_OMIT_PROVIDER : null);
+      let session = await loadSession(id, 0, 0, deltaKey || transcriptView ? SESSION_LOAD_OMIT_PROVIDER : null);
       if (!session) return notFound();
       let delta = null;
       if (deltaKey) {
         const omitted = sessionOmittedProviderHistory(session);
         delta = sessionMessagesDelta(session.messages, deltaFromRaw, deltaStampRaw, omitted ? omitted.body : null);
-        if (!delta && omitted) {
+        if (!delta && omitted && !transcriptView) {
           session = await loadSession(id);
           if (!session) return notFound();
         }
       }
+      MemorySemanticHooks.opened?.(session);
       // v0.8-S0 A6: surface whether the last turn dangles (arrested mid-flight) so the UI can offer resume.
       // 运行中豁免:活回合/活 agent run 在跑时,providerHistory 尾部恰好就是 detectDanglingTurn
       // 判悬挂的形状(user 尾/tool 尾/未答 tool_calls)——切到还在正常跑的会话不能弹「未正常结束」
@@ -629,7 +359,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       const { live, liveTail, liveTurn, relay, execution, executionObservation } = liveParts;
       // 200 体的标签:盘上戳是装载前取的(见上),内存活态是这一刻取的;没有戳(读不到头/正文)就不发 ETag,照旧无条件全量。
       const envelopeHeaders = displayPrivate ? { 'cache-control': 'no-store' }
-        : envelopeStamp ? { etag: sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey), 'cache-control': 'no-store' } : {};
+        : envelopeStamp ? { etag: sessionEnvelopeEtag(id, envelopeStamp, liveParts, sinceRaw, deltaKey, transcriptView), 'cache-control': 'no-store' } : {};
       // 117l-A1-fix2(§11.9;B1 实现抽屉时发现,主会话核对源码):抽屉 steward-drawer.js 的
       // isLive() 第一判据是 `resumable && resumable.live === true`,而这个活回合分支修前没有
       // `live` 键,那条判据从没走通过,一直静默回落到「事项行五态 === 'running'」——挂在
@@ -672,7 +402,14 @@ async function handleSessionApiRoutes(req, res, pathname) {
       // 116-5b(§11.8.5):这条线程该显示什么名字,由 02 的 sessionDisplayTitle 一处判定。
       // 放在【信封】上而不是往 session 里塞:session 就是会话头本身,路由不许改写它的形状
       // (上面 since 分支那条「不改会话对象本身」是同一条纪律);抽屉/「现在这一件」的标题读这个键。
-      return displayReply({ ok: true, execution, executionObservation, session, resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}) }, envelopeHeaders);
+      let displaySession = session;
+      if (transcriptView) {
+        const { providerHistory, ...transcript } = session;
+        displaySession = transcript;
+      }
+      return displayReply({ ok: true, execution, executionObservation, session: displaySession,
+        ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
+        resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {
       const body = await readJsonBody(req);
@@ -708,7 +445,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         return send(res, apiFailure('permission.confirm_required', { desktopTools: true },
           'giving a thread desktop tools requires an explicit confirm:true (it can see your screen and press keys while you are away)', 409));
       }
-      const session = await updateSessionMeta(id, body);
+      const session = await updateSessionMeta(id, body, { external: true });
       if (!session) return send(res, apiSessionNotFound());
       const patchedConfig = await readConfig();
       // 审计:权限档是安全面,每一次改动都要能事后对账(谁、哪条线程、从哪档到哪档、生效档是什么)。
@@ -769,16 +506,23 @@ function missionCardStatus(m) {
 async function missionPendingCounts(sessionId, runs, interventions) {
   const ivs = Array.isArray(interventions) ? interventions : await readInterventions(sessionId).catch(() => []);
   let permissions = 0, questions = 0, plans = 0, pool = 0;
-  const poolPendingIds = new Set();
+  const knownPoolIds = new Set();
   for (const iv of ivs) {
-    if (!iv || iv.status !== 'pending') continue;
+    if (!iv) continue;
+    // Before expiry writes carried the pool type, these two run paths wrote a sparse terminal row.
+    // A matching session, generated pool ID and writer note distinguish it from other interventions.
+    const legacyPoolExpiry = iv.type == null && iv.runId == null && iv.sessionId === sessionId && iv.status === 'expired'
+      && iv.decidedBy === 'auto' && typeof iv.id === 'string' && iv.id.startsWith('pool-')
+      && (iv.note === 'run interrupted at boot' || iv.note === 'run finalized');
+    if (iv.type === 'pool' || legacyPoolExpiry) knownPoolIds.add(String(iv.id));
+    if (iv.status !== 'pending') continue;
     if (iv.type === 'permission') permissions++;
     else if (iv.type === 'question') questions++;
     else if (iv.type === 'plan') plans++;
-    else if (iv.type === 'pool') { pool++; poolPendingIds.add(String(iv.id)); }
+    else if (iv.type === 'pool') pool++;
   }
   for (const r of (runs || [])) for (const item of ((r && r.taskPool) || [])) {
-    if (item && item.status === 'proposed' && !poolPendingIds.has(String(item.id))) { pool++; poolPendingIds.add(String(item.id)); }
+    if (item && item.status === 'proposed' && !knownPoolIds.has(String(item.id))) { pool++; knownPoolIds.add(String(item.id)); }
   }
   return { permissions, questions, plans, pool };
 }
@@ -815,7 +559,7 @@ function missionRunGraph(src, live) {
         roleId: String(node && (node.roleId || node.role) || ''),
         roleLabel: clipMissionRunText(node && node.roleLabel, 80),
         task: clipMissionRunText(node && node.task, 520),
-        dependsOn: Array.isArray(node && node.dependsOn) ? node.dependsOn.map(value => String(value || '')).filter(Boolean).slice(0, 16) : [],
+        dependsOn: Array.isArray(node && node.dependsOn) ? node.dependsOn.map(value => String(value || '')).filter(Boolean).slice(0, AGENT_LIMITS.nodes) : [],
         engine: String(node && node.engine || ''), model: clipMissionRunText(node && node.model, 100),
         progress: clipMissionRunText(progress && progress.text, 220),
         startedAt: String(node && node.startedAt || ''), completedAt: String(node && node.completedAt || ''),
@@ -831,7 +575,7 @@ function missionRunGraph(src, live) {
         id: String(item.id || ''), status: 'proposed', proposedBy: String(item.proposedBy || ''),
         task: clipMissionRunText(item.task, 520), reason: clipMissionRunText(item.reason, 220),
         roleId: String(item.roleId || ''),
-        dependsOn: Array.isArray(item.dependsOn) ? item.dependsOn.map(value => String(value || '')).filter(Boolean).slice(0, 16) : [],
+        dependsOn: Array.isArray(item.dependsOn) ? item.dependsOn.map(value => String(value || '')).filter(Boolean).slice(0, AGENT_LIMITS.nodes) : [],
       })),
   };
 }
@@ -843,7 +587,9 @@ function missionRunDigest(r, includeLive = true, includeGraph = false) {
   const mem = live && live.run ? live.run : null;
   const src = mem || r;
   const digest = {
-    id: src.id, status: src.status, eventSeq: Number(src.eventSeq) || 0,
+    // 3.1 复审:kind 随摘要下发 —— 五态的 lastRunIncomplete 要把接力链的主控记录(thread_relay,住在源线程名下、
+    // 自己不执行)排除在「这条线程自己的活没跑成」之外(06i stewardRunIncomplete / mission-state.js runIncomplete)。
+    id: src.id, kind: String(src.kind || ''), status: src.status, eventSeq: Number(src.eventSeq) || 0,
     createdAt: src.createdAt || '', updatedAt: src.updatedAt || '', completedAt: src.completedAt || '',
     nodeCount: Array.isArray(src.nodes) ? src.nodes.length : 0,
     poolPending: ((src.taskPool) || []).filter(p => p && p.status === 'proposed').length,
@@ -866,6 +612,8 @@ async function buildMissionCard(head, runs, opts = {}) {
   // missionCardStatus(null) 早就返回 'none'（故它仍收 m 而不是 mm，否则 {} 会变成 'idle'）——
   // 本函数其余部分本来就是按「可能没有 mission」写的，只有下面那一段漏了守卫。
   const m = head.mission;
+  // listAgentRuns 是逆序。验收账本只认本线程最新的执行结果，普通聊天保持原有展示顺序。
+  const lastRun = m ? missionLatestRun(runs, true) : runs?.[runs.length - 1];
   const mm = (m && typeof m === 'object') ? m : {};
   const ms = Array.isArray(mm.milestones) ? mm.milestones : [];
   return {
@@ -926,15 +674,14 @@ async function buildMissionCard(head, runs, opts = {}) {
     },
     pending: await missionPendingCounts(head.id, runs, opts.interventions),
     runCount: (runs || []).length,
-    lastRun: runs && runs.length ? missionRunDigest(runs[runs.length - 1], !opts.persistent) : null,
+    lastRun: lastRun ? missionRunDigest(lastRun, !opts.persistent) : null,
     // Latest persisted run plus every live run: a healthy newer run cannot hide an older live fault.
     healthRuns: missionHealthRuns(head.id, runs, !opts.persistent),
   };
 }
 
 function missionHealthRuns(sessionId, runs, includeLive = true) {
-  const latest = (Array.isArray(runs) ? runs : []).filter(run => run && run.id)
-    .slice().sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(b.id).localeCompare(String(a.id)))[0];
+  const latest = missionLatestRun(runs);
   const byId = new Map();
   if (latest) byId.set(latest.id, missionRunDigest(latest, includeLive));
   if (includeLive) for (const runtime of activeAgentRuns.values()) {
@@ -1011,7 +758,7 @@ async function buildMissionAggregateRows(options = {}) {
     return { path: p, name: known.name, ruyiOwned: known.ruyiOwned };
   };
   const overlayAt = nowIso();   // 一次装配只取一次「叠加时刻」:每行各取一次是 2000 次 Date + toISOString,而它们本就是同一个请求
-  const index = await getPretenderProjectionIndex().catch(() => null);
+  const index = await getPretenderProjectionIndex().catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; });
   const slices = new Map(((index && index.sessions) || []).map(row => [row.sessionId, row]));
   const metas = await listSessions().catch(() => []);          // 管家会话已在 listSessions 里滤掉
   const containers = await listMissionContainers().catch(() => []);
@@ -1062,6 +809,7 @@ async function buildMissionAggregateRows(options = {}) {
         pending: await missionPendingCounts(meta.id, [], null).catch(() => null),
         activeTurn: activeChildren.has(meta.id),
         runCount: 0,
+        lastRunIncomplete: await stewardThreadLastRunIncomplete(meta.id, head),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
       });
     } else derived = deriveStewardThreadState({ kind: 'quick_ask', factsUnknown: true });
     // 124 还债①：组级两个事实在这一处累计（前端不再自己推）——
@@ -1075,12 +823,15 @@ async function buildMissionAggregateRows(options = {}) {
       // 116-5b:同 buildMissionCard —— title 仍是原话,显示名另给一个键(steward_missions 的线程清单、
       // 抽屉页签、看板行都读它)。meta 是索引条目形态(brief/titleSource),sessionDisplayTitle 两形态都认。
       displayTitle: stewardSanitizeText(sessionDisplayTitle(meta)),
+      // 1B2 复审：用户自起的标题不受旧数据兜底（legacyLabelGuard）影响；看板不读 threads[]，主列表字节不变。
+      ...(meta.titleSource === 'user' ? { titleSource: 'user' } : {}),
       ...(sessionBriefOf(meta) ? { brief: sessionBriefOf(meta) } : {}),
       kind: meta.kind || 'quick_ask',
       state: derived.state,
-      stateLabel: derived.label,
+      stateLabel: stewardThreadDisplayLabel(derived),
       permissionMode: meta.permissionMode || null,
-      lastAssistantText: stewardSanitizeText(meta.summary || '').slice(0, 120),
+      // 150 号文 §4 P8 + P1/P6:先投影外线程代号(foreign),再按安全前缀截 120 字(不切开敏感值与代号)。
+      lastAssistantText: sessionTextPrefix(stewardSanitizeText(meta.summary || '', true), 120),
       updatedAt: String(meta.updatedAt || ''),
       cwd: String(meta.cwd || ''),   // W7:这条线程开在哪个目录(事项的 workspace 从这里派生)
       workspace: workspaceOf(meta.cwd),
@@ -1237,6 +988,35 @@ function overlayMissionAggregateFields(card, row) {
   });
 }
 
+// 150 号文 U1:GET /api/missions?sessionIds= 点名要、但 13e 切片没有卡片(在 threadVisible 窗口外)的会话,按需现算一张卡。
+// 与 13e buildPretenderSessionSlice 造卡同一条路:唯一解密读口 readSessionHeadText → buildMissionCard(persistent)→
+// overlayMissionCard 叠加 live 层。不写回索引。work_data_* 照常上抛(加密权威读不到不许假装没有这条会话);
+// 普通的读不到(刚删、坏头、头与 id 对不上)返回 null,调用方就不画这一行 —— 宁可少一行也不编一行。
+// 1C 审查：listAgentRuns 会把该会话每个 run 快照整份读盘，续搜时同一组会话被反复点名。现算的卡按
+// (会话, 13e 切片的 sourceStamp, interventionRevision) 进程内缓存 —— sourceStamp 覆盖会话头与 run 来源，任一变了键就变；
+// live 层每次照常叠加。上限 256 条、按插入序淘汰；只缓存成功算出的卡，不缓存「读不到」。
+const missionSearchHitCardCache = new Map();
+const MISSION_SEARCH_HIT_CARD_CACHE_MAX = 256;
+async function missionCardForSearchHit(slice, overlayAt) {
+  const sid = String((slice && slice.sessionId) || '');
+  if (!sid) return null;
+  const cacheKey = slice.sourceStamp ? JSON.stringify([sid, String(slice.sourceStamp), slice.interventionRevision ?? null]) : '';
+  let card = cacheKey ? missionSearchHitCardCache.get(cacheKey) : undefined;
+  if (!card) {
+    let head = null;
+    try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; return null; }
+    // 管家会话不是任务（与 06i threadVisible 同口径，纵深防御：不只认固定 id）。
+    if (!head || String(head.id || '') !== sid || head.kind === 'steward') return null;
+    const runs = await listAgentRuns(sid).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; return []; });
+    card = await buildMissionCard(head, runs, { interventions: slice.interventions, persistent: true });
+    if (cacheKey && card) {
+      missionSearchHitCardCache.set(cacheKey, card);
+      while (missionSearchHitCardCache.size > MISSION_SEARCH_HIT_CARD_CACHE_MAX) missionSearchHitCardCache.delete(missionSearchHitCardCache.keys().next().value);
+    }
+  }
+  return overlayMissionCard({ ...slice, card }, overlayAt);
+}
+
 async function handleMissionsApiRoutes(req, res, pathname) {
   // 75c:列表走可删物化索引。冷读验证/重建权威源，热读只叠加 live overlay；cursor 携带 revision，
   // 跨页期间事实变化返回 409 snapshot_changed，绝不静默漏项/重复。
@@ -1284,12 +1064,36 @@ async function handleMissionsApiRoutes(req, res, pathname) {
     const wanted = String(new URL(req.url, 'http://x').searchParams.get('sessionIds') || '').split(',').map(id => safeSessionId(id.trim())).filter(Boolean).slice(0, 60);
     if (wanted.length) {
       const set = new Set(wanted);
-      return send(res, json({ ok: true, missions: missions.filter(row => set.has(String(row.sessionId || ''))), projectionRevision: index.missionsRevision }));
+      const picked = missions.filter(row => set.has(String(row.sessionId || '')));
+      // 150 号文 U1:上面那份 missions 只收【有卡片】的切片,而 13e 的造卡条件是 threadVisible 窗口(在途 ∪ 今天 ∪
+      // 最近 N 条 ∪ 管家盯着)—— 搜索命中的较早线程恰好都在窗口外(切片 card:null),于是后端搜到 26 条、左栏只画得出 2–3 条。
+      // 这里对【点名要的、切片在索引里但没有卡片】的那几条按需现算一张卡:判据与 13e 造卡同一个 buildMissionCard
+      // (persistent 口径 + overlayMissionCard 叠加 live 层),只出现在这次回包里,不写回索引、不动 revision,
+      // 所以分页、ETag、304 与主列表的行集合逐字节不变。管家自己的会话照旧不进;会话头读不到(刚删、坏头)就不编行。
+      const have = new Set(picked.map(row => String(row.sessionId || '')));
+      const slices = new Map(index.sessions.map(row => [String(row.sessionId || ''), row]));
+      for (const sid of wanted) {
+        const slice = slices.get(sid);
+        if (have.has(sid) || sid === STEWARD_SESSION_ID || !slice || slice.card) continue;
+        have.add(sid);
+        const card = await missionCardForSearchHit(slice, overlayAt);
+        // 聚合行里这条线程走的是「没卡片 → factsUnknown」那一支(buildMissionAggregateRows ③),它的聚合态不是这张现算卡的态。
+        // 只有真有事项容器时才借聚合行(事项标题、验收项是组级事实);未归类的单线程组走无聚合行的退化支,聚合态从这张卡现算。
+        const groupRow = aggregate.rowBySessionId.get(sid);
+        if (card) picked.push(overlayMissionAggregateFields(card, groupRow && !groupRow.derived ? groupRow : undefined));
+      }
+      // 1B2:与主列表同一套显示还原(每行用自己会话的 scope)。
+      return send(res, json({ ok: true, missions: await PrivacyGateway.displayLabels(picked, row => row.sessionId), projectionRevision: index.missionsRevision }));
     }
     const paged = paginatePretenderProjection(req, 'missions', index.missionsRevision, missions);
     if (paged.response) return send(res, paged.response);
+    // 150 P6:左栏行(名字/概括/末句)是显示副本,在各自会话的 scope 里还原。还原结果取决于映射,所以真还原过的
+    // 一页把「映射戳」(内存修订号或映射文件戳 + 策略代数)拼进 ETag 的末段:映射一变标签就变,不变照旧 304;
+    // 普通行(无代号)一个字节不变、标签也不变。
+    const displayed = await PrivacyGateway.displayLabelsStamped(paged.items, row => row.sessionId);
     // 用量修订号挂在【最后】一段:前面三段(修订号 - 在场覆盖 - 行指纹)的段位有测试按位读(steward-thread-order ⑪)。
-    const etag = pretenderEtag('missions', index.missionsRevision + '-' + pretenderLiveOverlayRevision() + '-' + aggregate.stamp + '-' + (index.missionsUsageRevision || ''), paged.page);
+    const etag = pretenderEtag('missions', index.missionsRevision + '-' + pretenderLiveOverlayRevision() + '-' + aggregate.stamp + '-' + (index.missionsUsageRevision || '') + (displayed.stamp ? '-d' + displayed.stamp : ''), paged.page);
+    paged.items = displayed.rows;
     if (pretenderNotModified(req, etag)) return send(res, { status: 304, headers: { etag }, body: '' });
     return send(res, json({
       ok: true,
@@ -1428,7 +1232,7 @@ async function handleMissionsApiRoutes(req, res, pathname) {
     if (etag && pretenderNotModified(req, etag)) return send(res, { status: 304, headers: { etag }, body: '' });
     const session = await loadSession(sessionId);
     if (!session) return send(res, apiSessionNotFound());
-    const runs = await listAgentRuns(sessionId).catch(() => []);
+const runs = await listAgentRuns(sessionId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return []; });
 
     // 验收投影(124-P1):里程碑计数与 items 形状一个字不动,另带「这条是谁判的」四态、机器检查的
     // 实情(没跑过 / 最近一次没通过 —— J08)、事项容器那一套(人工复核)与「有没有账本」。判据单点
@@ -1449,7 +1253,7 @@ async function handleMissionsApiRoutes(req, res, pathname) {
     const filesChangedList = fold.filesChanged, artifactsList = fold.artifacts, commands = fold.commands;
 
     // 检查点引用(真实回滚能力的入口:POST /api/checkpoints/rollback {sessionId, turnSeq, entrySeq?})。
-    const cpEntries = await journalReadIndex(sessionId).catch(() => []);
+    const cpEntries = await journalReadIndex(sessionId).catch(error => { if (sessionHeadIsWorkDataError(error)) throw error; return []; });
     const cpTurnSeqs = [...new Set(cpEntries.map(e => e && e.turnSeq).filter(Number.isFinite))].sort((a, b) => a - b);
     const checkpoints = {
       entries: cpEntries.length,
@@ -1503,9 +1307,7 @@ async function handleMissionsApiRoutes(req, res, pathname) {
     };
     const pendingCounts = await missionPendingCounts(sessionId, runs, indexed && indexed.interventions);
 
-    return send(res, json({
-      ok: true,
-      snapshot: {
+    const snapshot = {
         sessionId, missionId: sessionMissionId(session), kind: sessionKind(session), title: session.title || '', summary: session.summary || '',
         cwd: session.cwd || '', createdAt: session.createdAt || '', updatedAt: session.updatedAt || '',
         status: missionCardStatus(session.mission),
@@ -1535,9 +1337,14 @@ async function handleMissionsApiRoutes(req, res, pathname) {
           liveOverlay: activeChildren.has(sessionId) || runs.some(r => activeAgentRuns.has(r.id)),
           overlayAt: nowIso(),
         },
-      },
+      };
+    // 150 P6:详情的 title/summary 与列表同一套显示还原;真还原过的一份不发 ETag(还原取决于映射,不在上面的标签里)。
+    const shown = await PrivacyGateway.displayLabelsStamped([snapshot], () => sessionId);
+    return send(res, json({
+      ok: true,
+      snapshot: shown.rows[0],
       index: pretenderIndexMeta(index),
-    }, 200, etag ? { etag } : {}));
+    }, 200, shown.stamp ? { 'cache-control': 'no-store' } : (etag ? { etag } : {})));
   }
   return false;
 }
@@ -1559,6 +1366,8 @@ function interventionDecisionFingerprint(missionId, interventionId, payload) {
     .update(JSON.stringify(canonicalDecisionValue({ missionId, interventionId, payload })), 'utf8')
     .digest('hex');
 }
+
+interventionReceiptCodec.fingerprint = interventionDecisionFingerprint;
 
 function interventionCommandFailure(reason, status, params = {}, message = '') {
   return {
@@ -1639,11 +1448,13 @@ function mapInterventionTransitionFailure(result) {
   }, String(result && result.message || 'intervention cannot be delivered'));
 }
 
-async function decideIntervention(command = {}) {
+async function decideIntervention(command = {}, humanWitness) {
+  const human = humanWitness === undefined ? null : consumeInterventionHumanWitness(humanWitness, command);
+  if (humanWitness !== undefined && !human) return interventionCommandFailure('human_witness_invalid', 403);
   const rawMissionId = String(command.missionId || '');
   const missionId = safeSessionId(rawMissionId);
   const interventionId = String(command.interventionId || '');
-  const source = String(command.source || 'contract').slice(0, 64);
+  const source = human ? 'external_human' : String(command.source === 'external_human' ? 'contract' : command.source || 'contract').slice(0, 64);
   const contractRequest = command.contractRequest !== false;
   const payload = command.payload && typeof command.payload === 'object' && !Array.isArray(command.payload)
     ? command.payload
@@ -1679,7 +1490,9 @@ async function decideIntervention(command = {}) {
     }
   }
 
-  const current = (await readInterventions(missionId).catch(() => []))
+  const strict = human ? await readInterventionJournalProof(missionId) : null;
+  if (human && strict.kind !== 'present') return interventionCommandFailure('decision_unknown', 503, { reason: strict.reason });
+  const current = (human ? strict.interventions : await readInterventions(missionId).catch(() => []))
     .find(iv => iv && String(iv.id) === interventionId);
   if (!current || String(current.sessionId || missionId) !== missionId) {
     return interventionCommandFailure('not_found', 404, {}, 'mission or intervention not found');
@@ -1701,6 +1514,8 @@ async function decideIntervention(command = {}) {
   let normalizedAnswer = null;
   if (type === 'permission') {
     if (action !== 'allow' && action !== 'deny') return interventionCommandFailure('action_invalid', 400, { type }, 'permission action must be allow or deny');
+    if (action === 'allow' && current.toolName === 'retry_node' && (source === 'steward' || payload.updatedInput !== undefined || payload.scope !== undefined))
+      return interventionCommandFailure('payload_invalid', 400, { type }, 'A retry requires a one-time user decision for the original node and model.');
     if (action === 'allow' && payload.updatedInput !== undefined && (!payload.updatedInput || typeof payload.updatedInput !== 'object' || Array.isArray(payload.updatedInput))) {
       return interventionCommandFailure('payload_invalid', 400, { field: 'updatedInput' }, 'updatedInput must be an object');
     }
@@ -1744,6 +1559,8 @@ async function decideIntervention(command = {}) {
         ? { action, ...(payload.feedback !== undefined ? { feedback: String(payload.feedback) } : {}) }
         : { action };
   const decisionFingerprint = interventionDecisionFingerprint(missionId, interventionId, decisionPayload);
+  if (human && !human.matches({ missionId, interventionId, type, action, expectedVersion: command.expectedVersion, idempotencyKey, decisionFingerprint })) return interventionCommandFailure('human_witness_invalid', 403);
+  const withEffect = work => human ? human.withEffect(work) : work();
   let runtimeEntry = null;
   let poolContext = null;
   let replanContext = null;
@@ -1753,6 +1570,14 @@ async function decideIntervention(command = {}) {
     if (type === 'permission') {
       runtimeEntry = pendingPermissions.get(interventionId);
       if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'permission consumer is not live' };
+      if (action === 'allow' && typeof runtimeEntry.revalidateAuthority === 'function') {
+        try { await runtimeEntry.revalidateAuthority(); }
+        catch (error) {
+          // Storage/key failures happen before the CAS intent. Revocation is
+          // retired as denied by execute, using the original pending consumer.
+          if (!error || !['SCHEDULER_AUTHORITY_REVOKED', 'STEWARD_TURN_CANCELLED'].includes(error.code)) throw error;
+        }
+      }
       return { ok: true };
     }
     if (type === 'question') {
@@ -1776,7 +1601,8 @@ async function decideIntervention(command = {}) {
         if (live.run.sessionId !== missionId) return { ok: false, reason: 'not_found' };
         runObj = live.run;
       } else {
-        try { runObj = safeJsonParse(await fsp.readFile(agentRunFile(missionId, runId), 'utf8'), null); } catch {}
+        try { runObj = await readAgentRunSnapshot(missionId, runId); }
+        catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; }
         if (!runObj || runObj.sessionId !== missionId) return { ok: false, reason: 'run_not_found', runId, message: 'run is not found' };
       }
       const patch = (Array.isArray(runObj.replanPatches) ? runObj.replanPatches : []).find(p => p && String(p.id) === interventionId);
@@ -1790,7 +1616,8 @@ async function decideIntervention(command = {}) {
     const live = activeAgentRuns.get(runId);
     if (!live || !live.run || live.closing) {
       let persisted = null;
-      try { persisted = safeJsonParse(await fsp.readFile(agentRunFile(missionId, runId), 'utf8'), null); } catch {}
+      try { persisted = await readAgentRunSnapshot(missionId, runId); }
+      catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; }
       const reason = persisted && persisted.status === 'paused' ? 'run_paused' : 'run_not_live';
       return { ok: false, reason, runId, message: reason === 'run_paused' ? 'run is paused; resume it before deciding' : 'run is not live' };
     }
@@ -1801,23 +1628,36 @@ async function decideIntervention(command = {}) {
     const item = (Array.isArray(live.run.taskPool) ? live.run.taskPool : []).find(p => p && String(p.id) === interventionId);
     if (!item || item.status !== 'proposed') return { ok: false, reason: 'pool_item_unavailable', runId, message: 'pool item is no longer proposed' };
     let config = null, cwd = '', roleLibrary = new Map();
+    const roleSources = [], assertConfig = human ? configReadFence() : () => {};
     if (action === 'approve') {
       try {
         config = await readConfig();
         const session = await loadSession(missionId);
         cwd = normalizeCwd(session && session.cwd, config.defaultWorkspace);
-        roleLibrary = new Map((await getAgentRoleLibrary(cwd, config)).map(role => [role.id, role]));
-      } catch { /* preserve the existing empty-role-library fallback */ }
+        roleLibrary = new Map((await getAgentRoleLibrary(cwd, config, human ? { strict: true, sources: roleSources } : undefined)).map(role => [role.id, role]));
+      } catch (error) { if (human) throw error; /* preserve the existing empty-role-library fallback */ }
       const dryRun = { ...live.run, nodes: Array.isArray(live.run.nodes) ? [...live.run.nodes] : [] };
-      const dry = materializePoolItem(dryRun, { ...item }, { roleLibrary, cwd, config, dryRun: true });
+      const proxyModelsCache = config?.agentAutoModelTiering ? await ProxyModelHooks.read() : { models: [] };
+      const dry = materializePoolItem(dryRun, { ...item }, { roleLibrary, cwd, config, proxyModelsCache, dryRun: true });
       if (!dry.ok) return { ok: false, reason: dry.reason || 'pool_materialize_rejected', runId, message: dry.error || 'pool item cannot be materialized' };
     }
-    poolContext = { runId, live, item, config, cwd, roleLibrary };
+    poolContext = { runId, live, item, config, cwd, roleLibrary, roleSources, assertConfig };
     return { ok: true };
   };
 
   const execute = () => {
-    if (type === 'permission') {
+    if (type === 'permission') return withEffect(() => {
+      if (action === 'allow' && typeof runtimeEntry.assertAuthority === 'function') {
+        try { runtimeEntry.assertAuthority(); }
+        catch (error) {
+          if (error && (error.code === 'SCHEDULER_AUTHORITY_REVOKED' || error.code === 'STEWARD_TURN_CANCELLED')) {
+            runtimeEntry.commandApplying = true; clearTimeout(runtimeEntry.timer);
+            runtimeEntry.resolve({ behavior: 'deny', message: 'scheduler authority revoked' }, { skipInterventionSettle: true });
+            return { ok: false, reason: 'authorization_revoked', message: 'scheduler authority revoked', authorizationRevoked: true };
+          }
+          throw error;
+        }
+      }
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
       const decision = action === 'allow'
@@ -1825,14 +1665,14 @@ async function decideIntervention(command = {}) {
         : { behavior: 'deny', message: String(payload.message || 'denied by user') };
       runtimeEntry.resolve(decision, { skipInterventionSettle: true });
       return { ok: true, delivered: true };
-    }
-    if (type === 'question') {
+    });
+    if (type === 'question') return withEffect(() => {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
       const delivered = runtimeEntry.deliver(normalizedAnswer, { skipInterventionSettle: true, preserveRegistry: true });
       return { ok: delivered !== false, delivered: delivered !== false, reason: delivered === false ? 'delivery_failed' : '' };
-    }
-    if (type === 'plan') {
+    });
+    if (type === 'plan') return withEffect(() => {
       runtimeEntry.commandApplying = true;
       clearTimeout(runtimeEntry.timer);
       runtimeEntry.resolve({
@@ -1840,9 +1680,9 @@ async function decideIntervention(command = {}) {
         note: payload.feedback != null ? String(payload.feedback).slice(0, 2000) : '',
       }, { skipInterventionSettle: true });
       return { ok: true, delivered: true };
-    }
+    });
     if (type === 'replan') {
-      return (async () => {
+      return withEffect(async () => {
         const { runObj, patch } = replanContext;
         if (patch.status !== 'pending') return { ok: false, reason: 'run_state_changed' };
         if (action === 'reject') {
@@ -1860,10 +1700,13 @@ async function decideIntervention(command = {}) {
         appendAgentRunEvent(runObj, { type: 'run_replan', data: { action: 'applied', patchId: interventionId, by: String(command.decidedBy || 'user'), applied: ap.applied } });
         await saveAgentRun(runObj);
         return { ok: true, patchId: interventionId, applied: ap.applied };
-      })();
+      });
     }
     return (async () => {
-      const { runId, live, item, config, cwd, roleLibrary } = poolContext;
+      const { runId, live, item, config, cwd, roleLibrary, roleSources, assertConfig } = poolContext;
+      const proxyModelsCache = action === 'approve' && config?.agentAutoModelTiering ? await ProxyModelHooks.read() : { models: [] };
+      return withEffect(async () => {
+      assertConfig(); for (const proof of roleSources) proof.assert();
       if (activeAgentRuns.get(runId) !== live || live.closing || live.stopRequested || (live.ctrl && live.ctrl.signal && live.ctrl.signal.aborted) || item.status !== 'proposed') {
         return { ok: false, reason: 'run_state_changed' };
       }
@@ -1874,9 +1717,10 @@ async function decideIntervention(command = {}) {
         await saveAgentRun(live.run);
         return { ok: true, poolId: interventionId };
       }
-      const mat = materializePoolItem(live.run, item, { roleLibrary, cwd, config });
+      const mat = materializePoolItem(live.run, item, { roleLibrary, cwd, config, proxyModelsCache });
       if (!mat.ok) return { ok: false, reason: mat.reason || 'pool_materialize_failed', message: mat.error || '' };
       item.status = 'materialized'; item.decidedBy = String(command.decidedBy || 'user'); item.decidedAt = nowIso(); item.resultNodeId = mat.node.id;
+      live.wakeScheduler?.();
       bumpRunIntervention(live.run, 'pool_approve');
       appendAgentRunEvent(live.run, { type: 'run_pool', data: { action: 'materialized', poolId: interventionId, by: String(command.decidedBy || 'user'), nodeId: mat.node.id } });
       try { live.poolGraceArmed = true; } catch {}
@@ -1886,6 +1730,7 @@ async function decideIntervention(command = {}) {
       }
       await saveAgentRun(live.run);
       return { ok: true, poolId: interventionId, nodeId: mat.node.id };
+      });
     })();
   };
 
@@ -1898,12 +1743,13 @@ async function decideIntervention(command = {}) {
       toStatus,
       {
         source,
-        decidedBy: String(command.decidedBy || 'user'),
+        ...(human ? { withCommit: human.withCommit, prepareEffect: human.prepareEffect } : {}),
+        decidedBy: human ? 'user' : String(command.decidedBy || 'user'),
         idempotencyKey,
         decisionFingerprint,
         preflight,
         action: execute,
-        resolveStatus: result => result && result.ok === false ? 'indeterminate' : toStatus,
+        resolveStatus: result => result && result.authorizationRevoked === true ? 'denied' : result && result.ok === false ? 'indeterminate' : toStatus,
         extra: result => ({
           action,
           ...(type === 'question' ? { answer: normalizedAnswer } : {}),
@@ -1944,6 +1790,7 @@ async function decideIntervention(command = {}) {
       },
     );
   } catch (error) {
+    if (String(error && error.code || '').startsWith('work_data')) throw error;
     const message = String(error && error.message || error);
     return interventionCommandFailure('execution_failed', 500, {}, message);
   }
@@ -1998,6 +1845,7 @@ function pendingInterventionItem(slice, iv) {
     requestedAt: iv.requestedAt || '', interventionVersion: Math.max(0, Number(iv.interventionVersion) || 0),
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
+    displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -2082,7 +1930,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     // (mission-index-scale 收件箱热 P95 闸 250 ms 红);标题从不进 ETag,挪到分页之后响应不变。
     const pageSids = [...new Set(paged.items.map(p => p.sessionId))];
     const heads = await Promise.all(pageSids.map(sid => readSessionHeadResilient(sid).catch(() => null)));
-    const titleOf = new Map(pageSids.map((sid, i) => [sid, String((heads[i] && heads[i].title) || '').slice(0, 120)]));
+    const titleOf = new Map(pageSids.map((sid, i) => [sid, sessionTextPrefix(String((heads[i] && heads[i].title) || ''), 120)]));   // 150 P1:用户起的标题可到 200 字
     for (const p of paged.items) p.title = titleOf.get(p.sessionId) || '';
     if (stewardView) {
       const ids = [...new Set(paged.items.map(p => p.missionId).filter(id => !pageSids.includes(id)))];
@@ -2098,8 +1946,17 @@ async function handleInterventionApiRoutes(req, res, pathname) {
         const text = typeof detail === 'string' ? detail : detail ? JSON.stringify(detail, null, 2) : '';
         p.detailsText = text.slice(0, 32000);
         p.detailsComplete = !!detail && text.length <= 32000;
+        // 3.1 走查（事项待决）：工作台权限弹窗之外，这里也要说得出「是哪一类高风险」。判据只有 06i 那一份
+        // （与 steward_decide、原生闸门同源），这里只读它的结论：机器键给前端按两份语言包取人话，不在前端另写正则。
+        if (p.type === 'permission') {
+          const target = p.displayTarget || { name: p.toolName, input: p.input };
+          const { hits } = stewardExemptHits(target.name, stewardExemptScanInput(p.tier, target.input));
+          p.exemptCategories = [...new Set(hits.map(hit => hit.category).filter(Boolean))];
+        }
       }
     }
+    // 150 P6:弹窗的「来自哪条线程」与列表同一套显示还原(标题本来就不进 ETag,见上)。
+    paged.items = await PrivacyGateway.displayLabels(paged.items, p => p.sessionId);
     return send(res, json({
       ok: true,
       pending: paged.items,
@@ -2180,148 +2037,16 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     return send(res, json({ ok: true, deadlineAt: extension.deadlineAt, timeoutMs: extension.timeoutMs }));
   }
   if (req.method === 'POST' && pathname === '/api/question/request') {
-    // Called by request_user_input in the per-session Claude MCP child. Hold the tool call until the UI
-    // answers, then return a normal MCP tool result. Provider turns use the same registry in-process.
     const body = await readJsonBody(req);
     if (!tokenMatches(body.token)) return send(res, apiFailure('auth.token_invalid', {}, 'bad token', 403));
-    const sessionId = safeSessionId(body.sessionId);
-    if (!sessionId) return send(res, apiSessionIdInvalid());
-    const reg = activeChildren.get(sessionId);
-    if (!reg || !reg.onEvent) return send(res, apiFailure('question.no_active_turn', {}, 'no active UI stream to prompt', 409));
-    const config = await readConfig();
-    const answer = await requestUserQuestion(sessionId, makeId('question'), body.questions, reg.onEvent, config.questionTimeoutMs, reg.questionContext || '');
-    return send(res, json(answer && answer.ok
-      ? { ok: true, answers: answer.answers, content: answer.content }
-      : { ok: false, error: (answer && (answer.error || answer.content)) || 'question cancelled' }));
+    return send(res, await CliBusinessHooks.question(body, { isClosed: () => res.writableEnded || res.destroyed }));
   }
   if (req.method === 'POST' && pathname === '/api/permission/request') {
-    // Called by the permission-bridge MCP tool (loopback). Holds until the UI decides or times out.
     const body = await readJsonBody(req);
     if (!tokenMatches(body.token)) return send(res, json({ ok: false, error: 'bad token' }, 403));
-    const config = await readConfig();
-    const sessionId = String(body.sessionId || '');
-    const reg = activeChildren.get(sessionId);
-    const requestId = makeId('perm');
-    if (!reg || !reg.onEvent) {
-      // No live UI stream to ask — fail closed.
-      return send(res, json({ behavior: 'deny', message: 'no active UI to prompt', requestId }));
-    }
-    // 审计 A② 后续(CLI 直挂面):toolLoadingMode:'full' 时桥接服务器(ACC 等)直接写进 --mcp-config,由 CLI 自己调,
-    // 不经工作台的三个分发点 —— 唯一还能插手的地方就是这里:CLI 为 mcp__<server>__<tool> 来问权限时,按与分发点
-    // 同一个 bridgedReadPathGate 判读路径,越界 / 内部数据 / 相对路径直接拒(不弹窗、不走授权书、不走 auto 短路)。
-    // 覆盖不到的:CLI 不来问的时候 —— bypass / auto 档(不带 --permission-prompt-tool)与 exec 档 DAG 节点(bypass 起)。
-    // 如意自己的 MCP 工具(mcp__ruyi__*)在它自己的 toolCall 里已有文件闸,这里不重复判。
-    {
-      const cliToolName = String(body.toolName || '');
-      if (cliToolName.startsWith('mcp__') && !cliToolName.startsWith(RUYI_MCP_CLI_TOOL_PREFIX)) {
-        // 2026-10 能力总闸(纵深):CLI 直挂的内置桌面 MCP(mcp__ai-computer-control__<tool>)来问权限时,按与 09/08/12 同一个
-        // toolDisabledByPolicy 判,被 allowCommandTools / allowDesktopTools(+ 这条线程的 desktopTools)关掉的直接拒,不弹窗。
-        // 主防线在源头:01 把同一张表算成 ACC_HIDE_TOOLS 交给 ACC,它根本不注册这些工具;这里兜的是旧版 ACC(不认该变量)。
-        // 同样覆盖不到 CLI 不来问的档(bypass / auto、exec 档 DAG 节点)—— 那几档只靠源头裁剪。
-        const accPrefix = `mcp__${DESKTOP_MCP_SERVER_ID}__`;
-        if (cliToolName.startsWith(accPrefix)) {
-          const policyOff = toolDisabledByPolicy(cliToolName, config, sessionDesktopToolsOf(reg.session),
-            { serverId: DESKTOP_MCP_SERVER_ID, toolName: cliToolName.slice(accPrefix.length) });
-          if (policyOff) {
-            logEvent({ kind: 'permission_bridge_policy_deny', sessionId, tool: cliToolName, reason: policyOff });
-            return send(res, json({ behavior: 'deny', message: toolDisabledResult(cliToolName, policyOff).error, requestId }));
-          }
-        }
-        const input = body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {};
-        const readRefusal = await bridgedReadPathGate(cliToolName, input, { sessionId, session: reg.session, config });
-        if (readRefusal) {
-          logEvent({ kind: 'permission_bridge_path_deny', sessionId, tool: cliToolName, code: readRefusal.code || '' });
-          return send(res, json({ behavior: 'deny', message: readRefusal.error || 'path not allowed', requestId }));
-        }
-      }
-    }
-    // v0.8-S4b: mirror the native path — carry tier + revertible so the popup renders the badge + the
-    // revertibility line for CLI-bridge permission prompts too. The CLI reports its own tool names (Edit/
-    // Write/Bash/…); toolIsRevertible only matches the workbench file_* set, so a native CLI Edit shows
-    // 「无法自动撤销」(correct: CLI-native edits don't pass through toolCall → aren't journaled).
-    // 第27波:CLI 桥授权书消耗点。命中直接 allow —— 连 permission_request 事件都不发(免弹窗静默放行)。工具名按 CLI
-    // 弹窗实际显示的 Claude 名(Bash/Edit/Write)匹配,与签发卡片同名口径。范围外回落到下方正常弹窗。session 仅需 .id。
-    const bridgeTier = Object.prototype.hasOwnProperty.call(CLI_TOOL_TIER, String(body.toolName || '')) ? CLI_TOOL_TIER[String(body.toolName)] : nativeToolTier(String(body.toolName || ''));   // CLI 报的是 Claude 名(Edit/Write/Bash),查 CLI 表;修前查原生表,一律落成 exec
-    // 117m-A3(配 A1 的 D1):高风险判据要吃到工具名与入参,否则 CLI 桥这一侧的 auto 档还是老口径。
-    // 审计 C:按【这一回合】的实效档判,不按全局档。runClaudeTurn 登记活回合时记下了 spawn CLI 用的解析档
-    // (请求级 > 会话级 > 全局,10 runSessionTurn 解析);修前读 config.permissionMode —— 全局 auto 时,一条被
-    // 收紧到 default/plan 的线程(或交办卡/定时任务的请求级收紧)经 CLI 桥发来的 edit/exec 请求被静默放行。
-    // 登记表上没有这个值(Kimi 等其它引擎)就按会话头 + 全局解析,仍比「只看全局」更紧或相等。
-    const bridgeMode = String((reg && reg.permissionMode) || resolvePermissionMode({ session: reg && reg.session, config }) || '');
-    const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {});
-    // auto 档的低风险动作在原生引擎里已经不弹窗了,CLI 桥必须同口径 —— 否则同一个「全自动」在两个引擎
-    // 下行为不一致。只对 auto 档短路(其余档位一行不变:read/bypass 的既有落点仍走下面那条路)。
-    if (bridgeMode === 'auto' && bridgeGate === 'allow') {
-      return send(res, json({ behavior: 'allow', updatedInput: body.input || {} }));
-    }
-    // 对抗轮 P3(天花板对称):与 native 主 gate 对齐 —— 仅当工作台自身权限模式对该档判定为 'ask' 时才允许授权书降级。
-    // 工作台若处于 plan 模式(该档判 'block'),即便 CLI 发来请求也不放行(子集律:授权书永不把 block 提升为 allow),
-    // 回落到下方正常弹窗由人定夺。default→'ask' 授权书生效;bypass→'allow' 本就免弹窗,无需授权书。
-    if (bridgeGate === 'ask') {
-      const grantHit = consumeGrant({ id: sessionId }, String(body.toolName || ''), body.input || {}, 'cli', null);
-      // 第42b波(live 冒烟擒获):CLI ≥2.1 的 zod union 要求 allow 变体【必须】带 updatedInput record,
-      // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
-      if (grantHit) return send(res, json({ behavior: 'allow', updatedInput: body.input || {} }));
-    }
-    reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: toolIsRevertible(body.toolName) });
-    registerIntervention(sessionId, 'permission', requestId, {
-      toolName: String(body.toolName || ''), tier: bridgeTier, revertible: toolIsRevertible(body.toolName),
-      input: body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {},
-    });
-    // 第27f波:CLI 桥超时→存档暂停(与 provider 路径对称)。仅【opt-in + 本会话处于无人值守 driverAuto 回合】才启用;
-    // 否则维持"超时即拒杀"安全默认。两段定时:基础超时→检查点(logEvent+saveSession)+ permission_paused 事件 + 延长到 TTL;
-    // TTL 内无决定则回落 deny(fail-closed)。entry.timer 重赋为 TTL 定时器,/api/permission/decision 与 clearPendingPermissions 照常清对。
-    const cliPause = config.autonomyPauseOnTimeout && driverAutoSessions.has(sessionId);
-    const decision = await new Promise(resolve => {
-      // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
-      const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs };
-      if (cliPause) {
-        entry.timer = setTimeout(() => {
-          if (reg) reg.pausePending = true; // 第27f波:存档暂停期间豁免子进程 idle 看门狗(否则 TTL 内先杀子,窗口被截断)
-          try { logEvent({ kind: 'permission_paused', sessionId, tool: String(body.toolName || ''), tier: bridgeTier, requestId, engine: 'claude' }); } catch { /* ignore */ }
-          loadSession(sessionId).then(s => s && saveSession(s)).catch(() => {}); // 检查点:会话已在磁盘,重写一遍固化
-          try { reg.onEvent({ type: 'permission_paused', requestId, toolName: body.toolName, tier: bridgeTier, ttlMs: config.autonomyPauseTtlMs }); } catch { /* stream gone */ }
-          entry.deadlineAt = Date.now() + Math.max(60000, Number(config.autonomyPauseTtlMs) || 2700000);   // 128f-⑪:存档暂停把窗口延长了
-          entry.timer = setTimeout(() => {
-            const message = '权限已存档暂停但在时限内无人决定,已回落拒绝';
-            runAutomaticInterventionDecision({
-              missionId: sessionId, interventionId: requestId, source: 'timeout_permission', decidedBy: 'timeout',
-              idempotencyKey: `timeout:${requestId}`, payload: { action: 'deny', message },
-            }, () => {
-              if (pendingPermissions.get(requestId) !== entry || entry.commandApplying) return;
-              pendingPermissions.delete(requestId);
-              resolve({ behavior: 'deny', message, pausedTimeout: true });
-              settleIntervention(sessionId, requestId, 'denied', { decidedBy: 'timeout', note: 'paused ttl timeout' });
-            });
-          }, Math.max(60000, Number(config.autonomyPauseTtlMs) || 2700000));
-        }, baseMs);
-      } else {
-        entry.timer = setTimeout(() => {
-          const message = 'permission prompt timed out';
-          runAutomaticInterventionDecision({
-            missionId: sessionId, interventionId: requestId, source: 'timeout_permission', decidedBy: 'timeout',
-            idempotencyKey: `timeout:${requestId}`, payload: { action: 'deny', message },
-          }, () => {
-            if (pendingPermissions.get(requestId) !== entry || entry.commandApplying) return;
-            pendingPermissions.delete(requestId);
-            resolve({ behavior: 'deny', message });
-            settleIntervention(sessionId, requestId, 'denied', { decidedBy: 'timeout', note: message });
-          });
-        }, baseMs);
-      }
-      pendingPermissions.set(requestId, entry);
-    });
-    try { reg.onEvent({ type: 'permission_decision', requestId, behavior: decision && decision.behavior === 'allow' ? 'allow' : 'deny', message: decision && decision.message }); } catch { /* stream gone */ }
-    if (reg) { reg.pausePending = false; reg.lastEventAt = Date.now(); } // 解除暂停豁免 + 重置看门狗时钟(暂停不算子进程空闲)
-    if (res.writableEnded || res.destroyed) return; // request already gone (e.g. child died)
-    // 第42b波(live 冒烟擒获):CLI ≥2.1 的 --permission-prompt-tool 响应是 zod union —— allow 变体必须
-    // 带 updatedInput record;UI 纯「允许」(未改输入)时 decision.updatedInput 为 undefined,JSON 序列化
-    // 掉键后被 CLI 拒(invalid_union: expected record, received undefined)→ 回合必败。回填原始输入。
-    if (decision && decision.behavior === 'allow' && (typeof decision.updatedInput !== 'object' || decision.updatedInput === null || Array.isArray(decision.updatedInput))) {
-      decision.updatedInput = body.input || {};
-    }
-    return send(res, json(decision));
+    const response = await CliBusinessHooks.permission(body, { isClosed: () => res.writableEnded || res.destroyed });
+    if (response) return send(res, response);
+    return;
   }
   if (req.method === 'POST' && pathname === '/api/permission/decision') {
     // 75b compatibility adapter. The entry lookup only recovers the mission partition; execution is core-owned.
@@ -2475,6 +2200,13 @@ async function agentRunActionCommand(input) {
   if (action === 'retry_node') {
     if (live) return { status: 409, body: { ok: false, error: '请先等待或停止当前运行' } };
     const nodeId = String(o.nodeId || '').trim();
+    if (!nodeId) return { status: 400, body: { ok: false, error: 'nodeId required' } };
+    if (o.retry) {
+      if (o.cascade) return { status: 400, body: { ok: false, error: '换模型重试仅恢复受阻的后继节点。' } };
+      const { engine, provider, model, taskAmend, expectedAttempt } = o.retry;
+      const body = await retryFailedAgentNode({ sessionId, runId, nodeId, engine, provider, model, taskAmend, expectedAttempt, signal: o.signal, allowPrompt: o.allowPrompt });
+      return { status: body.ok ? 200 : body.reason === 'permission_denied' ? 403 : 409, body };
+    }
     return { status: 200, body: await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, retryCascade: o.cascade === true, interventionKind: 'retry_node' }) };
   }
   // Directional node steering. Provider nodes consume at their next iteration boundary; Claude nodes consume
@@ -2567,13 +2299,22 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
     // 116c: pause/resume/stop/retry_node/steer_node 五个动作的实现搬到 agentRunActionCommand(同模块,
     // 零行为);本路由只做 HTTP 适配。其余动作(apply_isolation / pool_*)返回 null,继续走下面的原分支。
     {
-      const cmd = await agentRunActionCommand({ sessionId, runId, action, nodeId: body.nodeId, text: body.text, cascade: body.cascade === true });
+      // Route overrides use the same permission inbox as a model retry. The HTTP caller may
+      // wait for the user's decision, but cannot supply that decision or an execution owner.
+      const scoped = action === 'retry_node' && ['engine', 'provider', 'model', 'taskAmend', 'expectedAttempt'].some(field => Object.hasOwn(body, field));
+      const controller = scoped ? new AbortController() : null;
+      if (controller) res.once('close', () => controller.abort());
+      const cmd = await agentRunActionCommand({ sessionId, runId, action, nodeId: body.nodeId, text: body.text, cascade: body.cascade === true,
+        ...(scoped ? { retry: body, signal: controller.signal } : {}) });
       if (cmd) return send(res, json(cmd.body, cmd.status));
     }
     if (action === 'apply_isolation') {
       if (live) return send(res, json({ ok: false, error: '请先等待当前运行结束' }, 409));
       const nodeId = String(body.nodeId || '').trim();
-      const run = safeJsonParse(await fsp.readFile(agentRunFile(sessionId, runId), 'utf8').catch(() => ''), null);
+      const run = await readAgentRunSnapshot(sessionId, runId).catch(error => {
+        if (String(error && error.code || '').startsWith('work_data')) throw error;
+        return null;
+      });
       if (!run || run.sessionId !== sessionId) return send(res, json({ ok: false, error: 'agent run not found' }, 404));
       const applied = await applyAgentWorktree(run, nodeId).catch(e => ({ ok: false, error: String(e && (e.gitStderr || e.message) || e) }));
       return send(res, json(applied, applied.ok ? 200 : 409));
@@ -2615,16 +2356,21 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
     if (activeAgentRuns.has(runId)) return send(res, json({ ok: false, error: '运行中的工作流不能删除' }, 409));
     try {
       const file = agentRunFile(sessionId, runId);
-      const run = safeJsonParse(await fsp.readFile(file, 'utf8'), null);
+      const run = await readAgentRunSnapshot(sessionId, runId, { strict: true });
       for (const node of (run && run.nodes || [])) if (node.isolation) await cleanupAgentWorktree(node.isolation);
-      await fsp.unlink(file);
+      // Relay identities retain their original M3 receipt after history removal.
+      // Removing both ordinary history rows must never make a used ID fresh.
+      if (run?.kind === 'thread_relay' || run?.kind === 'existing_thread_relay') await ThreadRelayHooks.retireHistory(sessionId, runId);
+      else await fsp.unlink(file);
       agentRunDigestWriteSeq += 1;
       agentRunDigestCache.delete(file);   // digest 摘要缓存(08):文件没了条目一并撤
       // 对抗轮修(第25波): 删除快照必须连带删姊妹事件日志 —— 用户删「运行记录」的心智模型是数据消失,
       // 取证 ndjson(含时间线/错误切片)不该在删除后无限期残留。
       await fsp.unlink(agentRunEventsFile(sessionId, runId)).catch(() => {});
       await fsp.unlink(agentRunEventsFile(sessionId, runId) + '.gz').catch(() => {}); // v1.9 数据管家: 归档压缩变体一并删
-    } catch { return send(res, json({ ok: false, error: 'agent run not found' }, 404)); }
+    } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error;
+      if (error.code === 'thread_relay.target_busy') return send(res, json({ ok: false, error: '运行中的工作流不能删除' }, 409));
+      return send(res, json({ ok: false, error: 'agent run not found' }, 404)); }
     await bumpMissionChangeSeq(sessionId, {
       type: 'run_deleted', cursor: { runId }, detail: { runId },
     });
@@ -2645,11 +2391,11 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
       return send(res, json({ ok: true, run: { ...liveOne.run, live: true, paused: !!liveOne.paused } }));
     }
     try {
-      const run = safeJsonParse(await fsp.readFile(agentRunFile(sessionId, runId), 'utf8'), null);
+      const run = await readAgentRunSnapshot(sessionId, runId);
       if (!run) throw new Error('invalid run');
-      if (EventStreamHooks.projectAgentMessageReceipts) EventStreamHooks.projectAgentMessageReceipts(run);
+      if (EventStreamHooks.projectAgentMessageReceipts) await EventStreamHooks.projectAgentMessageReceipts(run);
       return send(res, json({ ok: true, run }));
-    } catch { return send(res, json({ ok: false, error: 'agent run not found' }, 404)); }
+    } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return send(res, json({ ok: false, error: 'agent run not found' }, 404)); }
   }
   return false;
 }
