@@ -25,7 +25,7 @@ async function probe({ source = 'thread_relay', background = false, delegation =
     syncRunEventSeq: async () => {}, sanitizeAgentOutputSchema: () => null, normalizeAgentGate: () => null, normalizeWaitSpec: () => null,
     normalizeWorkflowCondition: () => null, normalizeWorkflowLoop: () => null, purgeNodeEvidence() {}, appendAgentRunEvent() {},
     agentRunEventsJournal: () => ({ preflight: async () => {} }), resolveAgentTeamRoute: async (config, provider) => ({ engine: 'openai', provider, model: 'inert', preferenceUsed: false, fallbackReason: '' }),
-    resolveNodeModel: () => 'inert', orchestrateArgsProblem: () => '', resolveOrchestrateNodes: async () => ({ nodes: [{ id: 'child', task: 'Approved child material', engine: 'openai', resources: [], dependsOn: [] }] }), orchestrateModelNotes: () => [],
+    resolveNodeModel: () => 'inert', orchestrateArgsProblem: () => '', orchestrateTierProblem: () => '', resolveOrchestrateNodes: async () => ({ nodes: [{ id: 'child', task: 'Approved child material', engine: 'openai', resources: [], dependsOn: [] }] }), orchestrateModelNotes: () => [],
     readAgentRunRecord: async () => null, deliverAgentRunEnvelope: async () => { cleanup.resolve(); }, agentRunCapabilities: () => ({}),
     fetch: url => { if (url === 'inert-child-provider') nestedFetches++; else parentFetches++; return { ok: true }; },
   });

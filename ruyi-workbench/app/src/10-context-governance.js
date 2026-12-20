@@ -4847,7 +4847,7 @@ async function runSessionTurn(input) {
   // 后台代理唤醒的连续计数(见 scheduleAgentWake):不是唤醒自己起的回合(用户亲发、管家派、定时任务)都清零 —— 上限防的是
   // 「起后台代理 → 被唤醒 → 再起」这一个闭环,修前只认 'http',纯管家 / 定时驱动的线程唤醒满 6 次后进程内再也不唤醒。
   // 同一个起手点也清「用户叫停过」表:用户重新说话了(或系统起了别的回合),此后后台代理收尾才可以再唤醒这条线程。
-  if (source !== AGENT_WAKE_SOURCE) { agentWakeChain.delete(session.id); agentWakeSuppressed.delete(session.id); }
+  if (source !== AGENT_WAKE_SOURCE) { agentWakeChain.delete(session.id); commandWakeChain.delete(session.id); agentWakeSuppressed.delete(session.id); }
   const attachments = body.attachments || [];
 
   let finished = false;
@@ -5279,6 +5279,8 @@ async function runSessionTurn(input) {
 //   · 进程重启:信封落了账、唤醒还没起成就重启的,启动时补排(scheduleAgentWakesAtBoot);重启打断的后台 run 由 08 补一份
 //     interrupted 信封,但不唤醒(重启不是代理「做完了」,留到用户下一句话时送达);
 //   · 手动压缩进行中不唤醒(摘要要算几秒,期间起回合会让那份摘要作废),压缩结束再排一次;
+//   · 模型在主回合里自己起的后台命令(shell_start 带 command)跑完同样唤醒,连续只由命令引起的最多 COMMAND_WAKE_MAX 次;被停掉的、
+//     随服务退出收掉的不唤醒;
 //   · 管家会话不唤醒(它有自己的运行器);会话已删不唤醒;
 //   · 唤醒回合不是用户的意思表示:source 不是 'http',所以不改「上次用的引擎」、不清 stewardTaint(见 runSessionTurn)。
 const AGENT_WAKE_SOURCE = 'agent_wake';
@@ -5289,6 +5291,10 @@ const AGENT_WAKE_DEBOUNCE_MS = 1500;   // 同一批并行代理前后脚收尾�
 const agentWakeTimers = new Map();     // sessionId -> 防抖定时器
 const agentWakeAttempted = new Map();  // sessionId -> Set(账本 job id):已经为它唤醒过的信封
 const agentWakeChain = new Map();      // sessionId -> 自上一条用户消息以来的连续唤醒次数
+// 后台【命令】的连续唤醒有上限(代理没有):起一条命令太便宜 —— 到时限就被收掉的开发服务器、每次被叫醒都再起一条命令的模型,
+// 会在没人看着时一轮一轮花钱。超过之后输出照旧留在账本里,随用户下一句话送达。
+const COMMAND_WAKE_MAX = 3;
+const commandWakeChain = new Map();    // sessionId -> 自上一条用户消息以来只由后台命令引起的唤醒次数
 const agentWakeSuppressed = new Set(); // sessionId:用户叫停 / 撤回过,在下一个非唤醒回合起手之前不再自动唤醒
 // 被叫停的 run(stopped = 有人按了停止,cancelled 同义)不唤醒:用户刚表示过不要了。
 // 进程重启打断的(interrupted)也不唤醒:不是代理做完了,信封留到用户下一句话时送达。
@@ -5310,10 +5316,16 @@ function scheduleAgentWake(sessionId, reason) {
   return true;
 }
 function agentWakeMessage(jobs) {
-  const lines = jobs.slice(0, 8).map(job => `- 「${String(job.name || job.runId || '').replace(/\s+/g, ' ').slice(0, 80)}」(run ${job.runId},${job.status})`);
+  const command = job => !!job.shellId && job.kind !== 'agent';
+  const lines = jobs.slice(0, 8).map(job => `- 「${String(job.name || job.runId || '').replace(/\s+/g, ' ').slice(0, 80)}」(${command(job) ? `后台命令 ${job.shellId},${job.status},退出码 ${job.exitCode == null ? '未知' : job.exitCode}` : `run ${job.runId},${job.status}`})`);
   if (jobs.length > 8) lines.push(`- 另有 ${jobs.length - 8} 个`);
   // 只有账本行确是模型自己起的(wakeParent)才说「你先前用 orchestrate_agents 启动的」;别的(防御:判据在 pendingAgentWakeJobs 已滤过)不替模型认账。
   const byModel = jobs.every(job => job && job.wakeParent === true);
+  if (jobs.some(command)) return [
+    `[后台任务已完成 · 自动唤醒] 你先前启动的 ${jobs.length} 个后台任务已结束:`,
+    ...lines,
+    '它们的输出随本条送达。你若答应过用户「跑完告诉你」,现在就把结果报给用户;还有后续工作就继续原来的任务,没有就一两句话说完。这是工作台的系统通知,不是用户的新指令。',
+  ].join('\n');
   return [
     byModel
       ? `[后台代理已完成 · 自动唤醒] 你先前用 orchestrate_agents{background:true} 启动的 ${jobs.length} 个后台代理已结束:`
@@ -5342,6 +5354,8 @@ async function runAgentWake(sessionId, reason) {
   const pending = candidates
     .filter(job => !attempted.has(agentWakeJobKey(job)) && !agentWakeSkipsStatus(String(job.status || '')));
   if (!pending.length) return { ok: false, skipped: 'nothing_pending' };
+  const commandsOnly = pending.every(job => job.kind !== 'agent'), commandChain = commandWakeChain.get(sessionId) || 0;
+  if (commandsOnly && commandChain >= COMMAND_WAKE_MAX) { logEvent({ kind: 'agent_wake_skipped', sessionId, reason: 'command_chain' }); return { ok: false, skipped: 'command_chain' }; }
   const chain = agentWakeChain.get(sessionId) || 0;
   // 装载会话期间用户可能刚发了一句 / 按了停止:再判一次。下面到 runSessionTurn 登记 turnSettlers 之间 runSessionTurn 自己还有 await
   // (装载配置与会话),那一段由它的忙判定(409,见 catch)与「系统来源装载不到会话就不新建」兜住。
@@ -5351,7 +5365,8 @@ async function runAgentWake(sessionId, reason) {
   for (const job of pending) attempted.add(agentWakeJobKey(job));
   agentWakeAttempted.set(sessionId, attempted);
   agentWakeChain.set(sessionId, chain + 1);
-  const runIds = pending.map(job => String(job.runId || '')).filter(Boolean);
+  if (commandsOnly) commandWakeChain.set(sessionId, commandChain + 1);
+  const runIds = pending.map(job => String(job.runId || job.shellId || '')).filter(Boolean);
   logEvent({ kind: 'agent_wake', sessionId, reason: String(reason || ''), chain: chain + 1, runIds });
   const turn = runSessionTurn({
     sessionId, message: agentWakeMessage(pending), source: AGENT_WAKE_SOURCE,
@@ -5368,6 +5383,7 @@ async function runAgentWake(sessionId, reason) {
       // 只退回【我们自己】加的那一格:撞上的若是用户回合,它起手时已经把计数清零(agentWakeChain.delete),这里再写回旧值
       // 等于吃掉用户刚做的清零(「连续唤醒上限」在用户说过话之后提前触顶)。计数不再是 chain+1 = 已被别人动过,不碰。
       if (agentWakeChain.get(sessionId) === chain + 1) agentWakeChain.set(sessionId, chain);
+      if (commandsOnly && commandWakeChain.get(sessionId) === commandChain + 1) commandWakeChain.set(sessionId, commandChain);
     }
     logEvent({ kind: 'agent_wake_error', sessionId, code: String((error && error.code) || ''), error: String((error && error.message) || error).slice(0, 400) });
   });

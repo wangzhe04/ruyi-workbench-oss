@@ -1323,8 +1323,11 @@ const MEMORY_GLOBAL_PROGRAMMING_RE = new RegExp([
   '\\bglobal[ -](?:variables?|vars?|state|search|find|replace|namespace|scope|lock|exception|handler|objects?|singleton|constants?|declarations?|statements?|keyword|functions?|references?|styles?)\\b',
   '\\bglobal\\s*(?:语句|声明|关键字|关键词)',
 ].join('|'), 'gi');
+// 「以后都这样」「以后每次……」「我的习惯是」:人说这种话时没想过要分文件夹。只给 type=preference 用,且同一句没把范围限在本项目 / 本文件夹
+// (「以后都用这个接口」多半是项目约定)。「今后三天都下雨」说的是一段时间,不是习惯。
+const MEMORY_LASTING_HABIT_RE = /(?:(?:以后|今后|往后|从今以后)(?![^。！？\n]{0,4}[\d一二两三四五六七八九十几半]\s*个?半?(?:天|日|周|月|年|分钟|小时|钟头|星期|礼拜))[^。！？\n]{0,12}?(?:都|一律|每次|始终|总是)|我的(?:习惯|偏好)|\bfrom now on\b)/i;
 const MEMORY_PERSONAL_PREFERENCE_RE = /(?:我(?:更|比较|一直|总是|还是)?(?:喜欢|偏好|习惯|希望|倾向|想要|爱用|讨厌|不喜欢)|\bI (?:prefer|like|love|hate|dislike|usually|always|want)\b|\bmy (?:preference|habit|style)\b)/i;
-const MEMORY_PROJECT_ONLY_RE = /(?:这个项目|本项目|当前项目|该项目|这个仓库|本仓库|当前仓库|这个工作区|当前工作区|\bthis (?:project|repo|repository|workspace|codebase)\b|\bin the current (?:project|repo)\b)/i;
+const MEMORY_PROJECT_ONLY_RE = /(?:(?:这个|本|当前|该)(?:项目|仓库?|工作区|工程|文件夹|目录)|在这里|这里(?:以后|都)|\bthis (?:project|repo|repository|workspace|codebase|folder|directory)\b|\bin the current (?:project|repo)\b)/i;
 
 // 最近 limit 条(新→旧)非插话、非后台唤醒的用户消息原文。
 function memoryRecentUserTexts(session, limit = 3) {
@@ -1345,7 +1348,7 @@ function memoryGlobalScopeAllowed(type, userTexts) {
   return list.some(text => {
     const t = String(text || '');
     if (MEMORY_GLOBAL_SCOPE_RE.test(t.replace(MEMORY_GLOBAL_PROGRAMMING_RE, ' '))) return true;
-    return type === 'preference' && MEMORY_PERSONAL_PREFERENCE_RE.test(t) && !MEMORY_PROJECT_ONLY_RE.test(t);
+    return type === 'preference' && (MEMORY_PERSONAL_PREFERENCE_RE.test(t) || MEMORY_LASTING_HABIT_RE.test(t)) && !MEMORY_PROJECT_ONLY_RE.test(t);
   });
 }
 // 自动审稿路径(回合结束后同一 provider 起草候选)的作用域闸:与工具路径同一道 memoryGlobalScopeAllowed,另要求本轮有「长期」信号 ——

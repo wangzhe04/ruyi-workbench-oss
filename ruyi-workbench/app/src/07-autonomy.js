@@ -1189,6 +1189,20 @@ function withShadowedBridgeHints(result, catalog) {
 // 61-A4:零命中不再只回一张空表 —— 模型分不清「措辞没对上」和「真没有这类工具」,于是换着说法连搜(真机搜「撤销/回滚」)。
 const TOOL_SEARCH_EMPTY_NOTE = 'No dedicated tool matched. Try other capability words (Chinese or English) or browse with list_tools {pack}; if nothing fits, do it with the general tools you already have (e.g. powershell_run / script_run when available) or tell the user it is not supported.';
 function searchToolCatalog(catalog, args, config, opts) {
+  // 「select:名字,名字」是别处常见的点名写法:这里也按点名办,不拿去模糊匹配(修前会回一串不相干的工具)。
+  const named = /^\s*select:\s*(.+)$/i.exec(String(args && args.query || ''));
+  if (named) {
+    const wanted = named[1].split(/[,\s]+/).filter(Boolean);
+    const picked = wanted.map(name => catalog.find(item => item.name === name)).filter(Boolean);
+    const missing = wanted.filter(name => !picked.some(item => item.name === name));
+    if (picked.length) {
+      const ranked = picked.map(item => rankToolCatalog([item], { query: item.name, limit: 1 }, config, { ...(opts || {}), forceV1: true }));
+      const matches = ranked.flatMap(r => (Array.isArray(r.matches) ? r.matches : []));
+      const result = withToolArgSkeletons({ ...ranked[0], query: args.query, matches, packs: packDescriptionsFor(matches) }, catalog, opts);
+      return missing.length ? { ...result, notFound: missing } : result;
+    }
+    args = { ...args, query: wanted.join(' ') };
+  }
   const q = normalizeToolSearchText(args && args.query || '');
   // New media/background entry points must remain discoverable when legacy retrieval is selected.
   // Ordinary file/tool queries still honor runtimeToolRetrievalV1 (including shadow-only comparisons).

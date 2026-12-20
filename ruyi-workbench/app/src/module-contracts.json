@@ -8691,6 +8691,7 @@
         "MEMORY_GLOBAL_SCOPE_RE",
         "MEMORY_HEAD_CACHE",
         "MEMORY_HEAD_CACHE_MAX",
+        "MEMORY_LASTING_HABIT_RE",
         "MEMORY_METADATA_READ_CAP",
         "MEMORY_PERSONAL_PREFERENCE_RE",
         "MEMORY_PROJECT_ONLY_RE",
@@ -11009,6 +11010,10 @@
         "NODE_WRITE_FAMILY",
         "ORCHESTRATE_TOOL_TIERS",
         "QUALITY_GATE_OUTPUT_SCHEMA",
+        "TASK_FILE",
+        "TASK_NOT_WRITING_RE",
+        "TASK_ONLY_ABOUT_RE",
+        "TASK_WRITES_RE",
         "accumulateRunUsage",
         "agentEnvelopeArtifacts",
         "agentMessageReceipt",
@@ -11085,6 +11090,7 @@
         "normalizeWorkflowLoop",
         "orchestrateArgsProblem",
         "orchestrateModelNotes",
+        "orchestrateTierProblem",
         "ownAgentMessageReceipt",
         "parseEventWindow",
         "parseStructuredAgentOutput",
@@ -11122,6 +11128,7 @@
         "summarizeAgentWorkflowRun",
         "syncRunEventSeq",
         "syncRunEventSeqWithin",
+        "taskWritesFile",
         "updateNodeResourceWait",
         "validateAgentJsonSchema",
         "verdictPasses",
@@ -14248,6 +14255,13 @@
         },
         {
           "provider": "08-agent-runs.js",
+          "symbol": "orchestrateTierProblem",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
           "symbol": "ownAgentMessageReceipt",
           "kinds": [
             "call"
@@ -15090,6 +15104,7 @@
         "AGENT_WAKE_BOOT_WINDOW_MS",
         "AGENT_WAKE_DEBOUNCE_MS",
         "AGENT_WAKE_SOURCE",
+        "COMMAND_WAKE_MAX",
         "COMPACTION_HISTORY_PREFIX",
         "COMPACTION_PATH_ARG_KEYS",
         "COMPACTION_QUOTE_HEADER",
@@ -15203,6 +15218,7 @@
         "checkSummaryEntities",
         "chunkHistoryByBudget",
         "collectToolResultLeaves",
+        "commandWakeChain",
         "compactHistoryFromSession",
         "compactObservationValue",
         "compactTurnSummaryEvidence",
@@ -16453,6 +16469,7 @@
         "RG_REPAIR_MAX_FILES",
         "SEARCH_CJK_RE",
         "SEARCH_DEFAULT_MAX_FILE_BYTES",
+        "SEARCH_DOCUMENT_EXT",
         "SEARCH_JS_DEFAULT_MAX_FILES",
         "SEARCH_MAX_FILE_BYTES_CEILING",
         "SECRET_PLACEHOLDER_RE",
@@ -17275,6 +17292,7 @@
         "CORE_TOOL_HANDLERS",
         "DESKTOP_CONTROL_DETAILS",
         "DESKTOP_TOOL_HANDLERS",
+        "DOCUMENT_HEADING_RE",
         "EXEC_CACHE_ENTRY_MAX_BYTES",
         "EXEC_CACHE_MAX_SESSIONS",
         "EXEC_CACHE_WHITELIST",
@@ -17302,6 +17320,8 @@
         "PRIVACY_LOCAL_TOOL_ADAPTERS",
         "SCRATCHPAD_WRITE_NOTE",
         "SCREENSHOT_EMBED_MAX_BYTES",
+        "SEARCH_DOCUMENTS_MAX",
+        "SEARCH_DOCUMENTS_SECONDS",
         "SHELL_TOOL_HANDLERS",
         "SKILL_IMPORT_RECORD",
         "SKILL_IMPORT_SOURCES",
@@ -17389,6 +17409,7 @@
         "normalizeTextLineEndings",
         "observationRecallError",
         "observationRecallQuotaTake",
+        "officeToolsAvailable",
         "openToolUncDenied",
         "parseFrontmatter",
         "parseSkillRequires",
@@ -17408,6 +17429,7 @@
         "respellWalkPaths",
         "runPythonScript",
         "scratchpadWriteTool",
+        "searchDocuments",
         "sendKeysEscapeLiteral",
         "skillImportRecordStore",
         "skillReadProgress",
@@ -18172,6 +18194,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "isEquivalentDesktopAccServer",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "killChildTree",
           "kinds": [
             "read"
@@ -18208,6 +18237,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "resolveExternalMcpServers",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveExternalMcpServersForTurn",
           "kinds": [
             "call"
           ]
@@ -18718,6 +18754,13 @@
         },
         {
           "provider": "11-native-tools.js",
+          "symbol": "dataProfileRaw",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
           "symbol": "debugHypothesis",
           "kinds": [
             "call"
@@ -18860,6 +18903,13 @@
         },
         {
           "provider": "11-native-tools.js",
+          "symbol": "maybeGroup",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
           "symbol": "NativeSourceHooks",
           "kinds": [
             "read"
@@ -18868,6 +18918,13 @@
         {
           "provider": "11-native-tools.js",
           "symbol": "normalizeGlobPatternForRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "normalizeSearchPattern",
           "kinds": [
             "call"
           ]
@@ -18945,6 +19002,13 @@
         {
           "provider": "11-native-tools.js",
           "symbol": "readIfExists",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "regexScanFilesBounded",
           "kinds": [
             "call"
           ]
@@ -26514,7 +26578,10 @@
         "STEWARD_DECISION_TOOLS",
         "STEWARD_STRING_AS_ARRAY",
         "STEWARD_TAINT_GATED_TOOLS",
+        "THREAD_READS_MAX",
         "handleStewardApiRoutes",
+        "noteChangedThreadReads",
+        "rememberThreadRead",
         "stewardArgTypeProblems",
         "stewardAuthorizeExternalContext",
         "stewardCtxIsSteward",
@@ -26531,7 +26598,8 @@
         "stewardPanelFailure",
         "stewardTaintGateApplies",
         "stewardToolHandler",
-        "stewardWithTurnTrigger"
+        "stewardWithTurnTrigger",
+        "threadSearchByWords"
       ],
       "requires": [
         {
@@ -26704,6 +26772,13 @@
           ]
         },
         {
+          "provider": "13d-core-domain-routes.js",
+          "symbol": "SESSION_SEARCH_MIN_QUERY",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13i-steward-inbox.js",
           "symbol": "startStewardInbox",
           "kinds": [
@@ -26743,7 +26818,28 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "STEWARD_SEARCH_LIMIT_DEFAULT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "STEWARD_SEARCH_LIMIT_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardAppendDecision",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardClampInt",
           "kinds": [
             "call"
           ]
@@ -26800,6 +26896,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardReadMemoryStore",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadSessionHead",
           "kinds": [
             "call"
           ]

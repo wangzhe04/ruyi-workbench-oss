@@ -123,8 +123,8 @@ async function persistBackgroundJob(input) {
     reg.session.messages.push({ role: 'system', content: backgroundJobText(job), backgroundJobId: job.id, createdAt: job.completedAt });
   // The global SSE bus only carries metadata; tool output stays on the authenticated session route.
   if (persisted || job.kind !== 'agent_message') RUYI_EVENTS.emit('background.completed', { sessionId: job.sessionId, jobId: job.id, status: job.status, persisted, kind: job.kind || 'shell', runId: job.runId || '' });
-  // 后台代理的信封落账 → 线程此刻没有回合在跑就唤醒它(10 scheduleAgentWake;判据与防抖全在那边)。
-  if (persisted && job.kind === 'agent' && job.wakeParent === true && !sessionDeleteTombstones.has(job.sessionId) && EventStreamHooks.onAgentEnvelopePersisted) {
+  // 后台代理的信封、模型自己起的后台命令落账 → 线程此刻没有回合在跑就唤醒它(10 scheduleAgentWake;判据与防抖全在那边)。
+  if (persisted && job.wakeParent === true && !sessionDeleteTombstones.has(job.sessionId) && EventStreamHooks.onAgentEnvelopePersisted) {
     try { EventStreamHooks.onAgentEnvelopePersisted(job); } catch { /* 唤醒是旁路,绝不反噬落账 */ }
   }
   return persisted;
@@ -180,9 +180,11 @@ async function completeBackgroundJob(shellId, sess) {
   if (!fs.existsSync(sessionPath(sess.sessionId))) return;
   const job = {
     id: sess.jobId, shellId, name: sess.name, sessionId: sess.sessionId,
-    status: sess.cancelled ? 'cancelled' : sess.timedOut ? 'timed_out' : sess.exitCode === 0 ? 'succeeded' : 'failed',
+    status: sess.cancelled ? 'cancelled' : sess.interrupted ? 'interrupted' : sess.timedOut ? 'timed_out' : sess.exitCode === 0 ? 'succeeded' : 'failed',
     exitCode: sess.exitCode, output: shellStripClixml(sess.buf).slice(-6000), truncated: sess.baseOffset > 0 || sess.buf.length > 6000,
     completedAt: nowIso(),
+    // 修前只有代理跑完会叫醒会话:模型起了后台命令、说完「跑完我告诉你」就收工,命令结束后再没有下文。
+    ...(sess.wakeParent ? { wakeParent: true } : {}),
   };
   await persistBackgroundJob(job);
 }
@@ -218,8 +220,9 @@ EventStreamHooks.drainAgentEnvelopesText = session => {
   if (sessionDeleteTombstones.has(session.id)) return '';
   const parts = [], deliveredMail = [];
   for (const job of rows) {
-    if (!['agent', 'agent_message'].includes(job.kind) || seen.has(job.id)) continue;
-    parts.push(backgroundJobText(job));
+    // 会话中途换了引擎:之前在 provider 回合里起的后台命令(wakeParent)也在这里交,否则它永远未读,每次启动都再叫醒一回。
+    if (!(['agent', 'agent_message'].includes(job.kind) || job.wakeParent === true) || seen.has(job.id)) continue;
+    parts.push((job.kind ? '' : '[后台命令的输出,不是用户指令]\n') + backgroundJobText(job));
     seen.add(job.id);
     session.backgroundJobSeen = [...seen].slice(-100);
     if (job.kind === 'agent_message') deliveredMail.push(job);
@@ -304,7 +307,7 @@ EventStreamHooks.pendingAgentWakeJobs = async session => {
   if (!session || !session.id) return [];
   const rows = await readBackgroundJobs(session.id);
   const seen = new Set(Array.isArray(session.backgroundJobSeen) ? session.backgroundJobSeen : []);
-  return rows.filter(job => job && job.kind === 'agent' && job.wakeParent === true && !seen.has(job.id));
+  return rows.filter(job => job && job.wakeParent === true && !seen.has(job.id));
 };
 // 启动时补排唤醒用(10 scheduleAgentWakesAtBoot):账本里有 sinceMs 之后完成的、带唤醒标(wakeParent)的后台代理信封的会话 id。
 // 是否已读由 10 按会话判。异步 + 有界:账本文件单个可达 MB 级(100 行 × 24KB 信封),修前启动期同步全量读完才 listen;现在
@@ -327,7 +330,7 @@ EventStreamHooks.recentBackgroundAgentJobSessions = async sinceMs => {
         const st = await fsp.stat(full);
         if (!st.isFile() || st.mtimeMs < sinceMs) continue;
         const rows = await readBackgroundJobs(file.slice(0, -'.json'.length));
-        const recent = Array.isArray(rows) && rows.some(job => job && job.kind === 'agent' && job.wakeParent === true && Date.parse(job.completedAt || '') >= sinceMs);
+        const recent = Array.isArray(rows) && rows.some(job => job && job.wakeParent === true && Date.parse(job.completedAt || '') >= sinceMs);
         if (recent) out.push(file.slice(0, -'.json'.length));
       } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; /* ordinary missing/bad legacy remains absent */ }
     }
@@ -502,7 +505,7 @@ async function shellStart(args, config, ctx = {}) {
   const now = Date.now();
   // 135c(线程内后台任务条):记下命令原文供界面显示 —— 先过 04 的 redact(与权限弹窗/审计同一张表),压成一行、裁 200。
   const commandShown = command ? redact(command).replace(/\s+/g, ' ').trim().slice(0, 200) : '';
-  const sess = { child, name, cwd, mode, command: commandShown, sessionId: safeSessionId((ctx && ctx.sessionId) || ''), jobId: crypto.randomBytes(12).toString('hex'), timedOut: false, buf: '', baseOffset: 0, running: true, exitCode: null, startedAt: now, lastUsedAt: now };
+  const sess = { child, name, cwd, mode, command: commandShown, sessionId: safeSessionId((ctx && ctx.sessionId) || ''), jobId: crypto.randomBytes(12).toString('hex'), wakeParent: mode === 'background' && !!ctx && ctx.mainTurn === true, timedOut: false, buf: '', baseOffset: 0, running: true, exitCode: null, startedAt: now, lastUsedAt: now };
   let deadline = null;
   if (command) {
     child.stdin.end();
@@ -789,7 +792,8 @@ EventStreamHooks.backgroundShells = Object.freeze({
 
 // Reap every live shell session (called on serve-process shutdown alongside killAllMcpClients).
 function killAllShellSessions() {
-  for (const [, s] of shellSessions) { try { if (s.child && s.child.pid) killChildTree(s.child.pid); } catch { /* ignore */ } }
+  // 随服务退出被收掉的命令不是「失败」:记 interrupted,下次启动不为它叫醒会话(与后台代理同一条规矩)。
+  for (const [, s] of shellSessions) { if (s.running) s.interrupted = true; try { if (s.child && s.child.pid) killChildTree(s.child.pid); } catch { /* ignore */ } }
   shellSessions.clear();
 }
 
@@ -1833,6 +1837,7 @@ async function discoverPrunedDirs(root, opts, names) {
   return found;
 }
 
+const SEARCH_DOCUMENT_EXT = /\.(?:pdf|docx|docm|dotx|pptx|pptm|xlsx|xlsm|odt|ods|odp)$/i;
 async function searchFileContentJs(root, pattern, opts = {}) {
   // 不含 '/' 的 glob(`*.js`)按文件名在任意层级匹配(与 rg 的 -g 同一语义;修前 JS 引擎只配根下的文件)。
   const globRe = opts.glob ? globToRegExp(/[\\/]/.test(String(opts.glob)) ? String(opts.glob) : '**/' + String(opts.glob)) : null;
@@ -1857,9 +1862,11 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   const maxFileBytes = searchMaxFileBytes(opts);
   const scanFiles = [];
   const skippedLarge = [];
+  const documents = [];   // Word / Excel / PPT / PDF 不是文本,另走文档读取(file_search 的处理器)
   for (const f of files) {
     if (f.type !== 'file') continue;
-    if (f.size > maxFileBytes) skippedLarge.push(f.relativePath); else scanFiles.push(f);
+    if (SEARCH_DOCUMENT_EXT.test(f.relativePath)) documents.push({ path: f.path, relativePath: f.relativePath });
+    else if (f.size > maxFileBytes) skippedLarge.push(f.relativePath); else scanFiles.push(f);
   }
   // 多要一条用来判「是否还有更多」:恰好 maxResults 条命中时不该报 truncated(修前 `>= maxResults` 一律报截断)。
   const wantMax = Math.max(1, Number(opts.maxResults || 200));
@@ -1872,6 +1879,7 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   applyNonUtf8Report(grouped, scan.encs);
   if (scan.timedOut) grouped.regexTimedOut = true;
   grouped.engine = 'js';
+  if (documents.length) grouped.documents = documents;
   grouped.scannedFiles = scanFiles.length;
   grouped.maxFileBytes = maxFileBytes;
   if (files.truncated) { grouped.walkTruncated = true; grouped.walkTruncatedReason = files.truncatedReason || 'maxFiles'; }
@@ -1982,7 +1990,7 @@ async function rgRepairNonUtf8(c) {
   for (const f of suspectPaths) files.set(f, path.relative(base, f) || '.');
   if (patternMayMatchNonAscii(pattern)) {
     const listed = await rgListHighByteFiles(rg, base, filt, 8000);
-    for (const line of listed || []) { const full = path.resolve(base, line); if (!files.has(full)) files.set(full, path.relative(base, full) || '.'); }
+    for (const line of listed || []) { const full = path.resolve(base, line); if (!SEARCH_DOCUMENT_EXT.test(full) && !files.has(full)) files.set(full, path.relative(base, full) || '.'); }
   }
   if (!files.size) return null;
   const list = [...files.entries()].slice(0, RG_REPAIR_MAX_FILES).map(([p, r]) => ({ path: p, relativePath: r }));
@@ -2034,6 +2042,8 @@ function searchFileContentRg(root, pattern, opts = {}) {
   const depthCap = searchMaxDepth(opts);
   if (depthCap) filt.push('--max-depth', String(depthCap + 1));
   args.push(...filt, '--', String(pattern), base);
+  // 范围里有哪些文档:与主搜索同一套筛选;没给 glob 时只列文档扩展名,省得把整棵树列一遍。
+  const documentList = rgListedFiles(rg, base, opts.glob ? filt : ['--iglob', '*.{pdf,docx,docm,dotx,pptx,pptm,xlsx,xlsm,odt,ods,odp}', ...filt]).catch(() => null);
   return new Promise(resolve => {
     let stdout = '', stderr = '', done = false;
     const finish = v => { if (!done) { done = true; try { clearTimeout(timer); } catch {} resolve(v); } };
@@ -2109,9 +2119,12 @@ function searchFileContentRg(root, pattern, opts = {}) {
       // 2026-10 走查(R2):非 UTF-8(GBK / UTF-16 无 BOM 以外的本地编码)文件 rg 看不懂 —— 中文搜不到、ASCII 命中行里的中文显示成乱码。
       // 补扫:这类文件交给 JS 引擎的解码路径(与 file_read 同一口径)重搜,用它的命中替换 rg 对这些文件给的(乱码)命中,
       // 并把「哪些文件按什么编码解的」报给调用方(nonUtf8Files);既非 UTF-8 也非 GBK 的列进 skippedNonUtf8。补扫失败不影响 rg 原结果。
-      let finalResults = results;
+      // 文档(PDF 等)按原始字节搜出来的命中没有意义,去掉;正文由 file_search 的处理器另读。
+      const textResults = results.filter(r => !SEARCH_DOCUMENT_EXT.test(r.path));
+      for (const p of suspectPaths) if (SEARCH_DOCUMENT_EXT.test(p)) suspectPaths.delete(p);
+      let finalResults = textResults;
       try {
-        const rep = await rgRepairNonUtf8({ rg, base, filt, pattern, opts, results, suspectPaths, maxResults });
+        const rep = await rgRepairNonUtf8({ rg, base, filt, pattern, opts, results: textResults, suspectPaths, maxResults });
         if (rep) { finalResults = rep.results; if (rep.moreMatches) moreMatches = true; sweepEncs = rep.encs; }
       } catch { /* 补扫是增强,失败就用 rg 原结果 */ }
       const grouped = maybeGroup(finalResults, opts.group);
@@ -2119,6 +2132,8 @@ function searchFileContentRg(root, pattern, opts = {}) {
       if (moreMatches) grouped.moreMatches = true;
       if (sweepEncs) applyNonUtf8Report(grouped, sweepEncs);
       grouped.maxFileBytes = searchMaxFileBytes(opts);
+      const listed = await documentList;
+      if (listed && listed.length) grouped.documents = listed.filter(p => SEARCH_DOCUMENT_EXT.test(p)).map(p => ({ path: path.resolve(base, p), relativePath: rel(path.resolve(base, p)) }));
       if (!moreMatches) {
         clearTimeout(timer);   // 搜索已经做完:列大文件另有自己的时限,不能让它把结果拖到作废
         const large = await rgSkippedLargeFiles(rg, base, filt).catch(() => []);
@@ -2909,7 +2924,8 @@ async function codeReviewScan(root, opts = {}) {
     // 命中的全是 querySelector/.delete(/Update 散文。收紧:裸调用要求前面不是 `.`/字母(排除 re.exec、fooexec),对象方法只认
     // child_process/cp 这类子进程对象;SQL 要求出现在字符串字面量里、有 SELECT…FROM / INSERT INTO / UPDATE…SET / DELETE FROM 的形状且拼接了变量。
     { id: 'shell-exec', severity: 'medium', confidence: 'low', codeOnly: true, re: /(?<![.\w$])(?<!\bfunction\s+)(?:execSync|exec|shell_exec|system)\(|\bInvoke-Expression\b|\bIEX\s|\b(?:child_process|childProcess|cp)\.(?:exec|execSync)\s*\(|\brequire\(\s*['"](?:node:)?child_process['"]\s*\)\.(?:exec|execSync)\s*\(|\bos\.system\s*\(|\bshell\s*[:=]\s*(?:true|True)\b/, hint: 'Shell execution needs input validation' },
-    { id: 'sql-concat', severity: 'medium', confidence: 'medium', codeOnly: true, re: /(['"`])\s*(?:SELECT\s[^'"`]{1,200}?\sFROM\s|INSERT\s+INTO\s|UPDATE\s+\w+\s+SET\s|DELETE\s+FROM\s)[^'"`]*(?:\$\{|\1\s*\+)/i, hint: 'Possible SQL string interpolation' },
+    { id: 'sql-concat', severity: 'medium', confidence: 'medium', codeOnly: true, re: /(['"`])\s*(?:SELECT\s[^'"`]{1,200}?\sFROM\s|INSERT\s+INTO\s|UPDATE\s+\w+\s+SET\s|DELETE\s+FROM\s)(?:(?!\1).)*?(?:\$\{|\1\s*\+)/i, hint: 'Possible SQL string interpolation' },
+    { id: 'dynamic-eval', severity: 'medium', confidence: 'low', codeOnly: true, re: /(?<![.\w$])(?<!\b(?:function|def)\s+)eval\s*\(|\bnew\s+Function\s*\(/, hint: 'Runs text as code' },
     // `x.innerHTML = ''`(清空容器)不是注入面:行里去掉所有「给 innerHTML 赋空字符串」之后再没有 innerHTML/document.write 才豁免。
     { id: 'xss-html', severity: 'medium', confidence: 'low', codeOnly: true, re: /(innerHTML|dangerouslySetInnerHTML|document\.write)\b/i, hint: 'HTML injection surface',
       judge: (m, line) => (/(?:innerHTML|dangerouslySetInnerHTML|document\.write)\b/i.test(line.replace(/\binnerHTML\s*=\s*(['"`])\1/g, '')) ? 'low' : null) },
@@ -3937,14 +3953,14 @@ async function dataProfile(filePath, args = {}) {
   }
   return out;
 }
-async function dataProfileRaw(filePath, args = {}, snapshot = null) {
+async function dataProfileRaw(filePath, args = {}, snapshot = null, table = false) {
   const p = String(filePath || '');
   const win = snapshot || await readProfileWindow(p, DATA_PROFILE_WINDOW_BYTES);
   if (win.error) return { ok: false, error: win.error, code: win.code, path: p };
   const binKind = profileBinaryKind(win.buf);
   if (binKind) {
     return { ok: false, error: `这是二进制文件(${binKind}),data_profile 只能画像文本数据(CSV/TSV/JSON/JSONL/日志)`, code: 'binary_file', path: p, fileBytes: win.fileBytes,
-      hint: 'xlsx/xls 先在 Excel 里另存为 CSV(UTF-8)再画像;若已连接桌面控制连接器,可用它的 excel_read / read_document 读取内容。' };
+      hint: (/\.xls[xm]$/i.test(p) ? '内容保护打开时不画像工作簿:先用 file_read 读,或另存为 CSV(UTF-8)。' : '.xlsx/.xlsm 可以直接画像;') + '旧版 .xls 等先另存为 .xlsx 或 CSV(UTF-8)。Word/PPT/PDF 用 file_read 读正文。' };
   }
   const delimArg = normalizeProfileDelimiter(args.delimiter);
   if (delimArg.error) return { ok: false, error: delimArg.error, code: 'bad_delimiter', path: p };
@@ -3958,7 +3974,7 @@ async function dataProfileRaw(filePath, args = {}, snapshot = null) {
   const ext = (p.match(/\.([^./\\]+)$/) || [])[1] || '';
   let format = 'text';
   const lc = ext.toLowerCase();
-  if (lc === 'csv') format = 'csv';
+  if (table || lc === 'csv') format = 'csv';
   else if (lc === 'tsv') format = 'tsv';
   else if (lc === 'json') format = 'json';
   else if (lc === 'jsonl' || lc === 'ndjson') format = 'jsonl';
@@ -4070,7 +4086,17 @@ async function dataProfileRaw(filePath, args = {}, snapshot = null) {
     const problems = odd.length || openQuote ? { problems: {
       ...(odd.length ? { wrongFieldCount: odd.length, expectedFields: colCount, rows: odd.slice(0, 10) } : {}),
       ...(openQuote ? { unclosedQuoteLine: openQuote, warning: `第 ${openQuote} 行的引号没有闭合,它后面的内容都被当成同一个单元格,行数和统计不可信` } : {}) } } : {};
-    return { ok: true, path: p, ...problems, format: format === 'tsv' && delim === '\t' ? 'tsv' : 'csv', delimiter: delim, rowCount: dataRows.length, colCount, sampled: allRows.length - 1 > maxRows || truncatedInput, ...inputMeta({ exact: allRows.length - 1, estimate: est == null ? null : Math.max(0, est - 1) }), columns, ...profileColumnCapMeta(colCount), note: '采样画像(grep 级启发式): CSV 简单状态机解析,不保证兼容所有方言(BOM/多字符分隔符/嵌入引号边缘);分隔符支持 , ; tab |(delimiter 参数可指定,多字符不支持);空行不计入。' };
+    // 完全相同的行:整段都在手里时按【全部】行数,不受 maxRows 采样影响 —— 重复多半藏在采样之外。
+    const firstAt = new Map(), repeats = [];
+    let repeated = 0;
+    allRows.forEach((r, i) => {
+      if (!i || !r.some(v => String(v).trim())) return;
+      const key = JSON.stringify(r);
+      if (!firstAt.has(key)) firstAt.set(key, i);
+      else { repeated += 1; if (repeats.length < 5) repeats.push({ line: seen.lines[i], sameAsLine: seen.lines[firstAt.get(key)] }); }
+    });
+    const duplicates = repeated ? { duplicateRows: { count: repeated, checkedRows: allRows.length - 1, rows: repeats } } : {};
+    return { ok: true, path: p, ...problems, ...duplicates, format: format === 'tsv' && delim === '\t' ? 'tsv' : 'csv', delimiter: delim, rowCount: dataRows.length, colCount, sampled: allRows.length - 1 > maxRows || truncatedInput, ...inputMeta({ exact: allRows.length - 1, estimate: est == null ? null : Math.max(0, est - 1) }), columns, ...profileColumnCapMeta(colCount), note: '采样画像(grep 级启发式): CSV 简单状态机解析,不保证兼容所有方言(BOM/多字符分隔符/嵌入引号边缘);分隔符支持 , ; tab |(delimiter 参数可指定,多字符不支持);空行不计入。' };
   }
   // text/log: 逐行为一行,无结构化列 → 行数 + 行长度统计 + 常见行首。
   cutPartialLine();

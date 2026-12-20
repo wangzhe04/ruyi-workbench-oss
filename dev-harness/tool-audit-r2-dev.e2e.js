@@ -61,7 +61,7 @@ try {
   /* ═════════ (P) data_profile ═════════ */
   const xlsx = w('book.xlsx', Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(200, 7)]));
   const p1 = await call('data_profile', { path: xlsx });
-  ok(p1.ok === false && p1.code === 'binary_file' && /CSV/.test(String(p1.hint || '')), `P1 xlsx(PK 魔数)→ binary_file + 导出 CSV 的提示(got ${JSON.stringify(p1).slice(0, 140)})`);
+  ok(p1.ok === false && p1.code === 'document_invalid' && String(p1.hint || '').length > 0, `P1 坏的 xlsx(只有 PK 魔数)→ document_invalid + 提示(got ${JSON.stringify(p1).slice(0, 140)})`);
   const p1b = await call('data_profile', { path: w('blob.dat', Buffer.from([0, 1, 2, 255, 254, 0, 10])) });
   ok(p1b.ok === false && p1b.code === 'binary_file', `P1b 含 NUL 的 .dat → binary_file(got ${p1b.ok} ${p1b.code})`);
 

@@ -423,6 +423,46 @@ function observationRecallError(err) {
 // 与活回合抢写、绕过用户的决定;撤销只能由用户在界面做,模型能做的是告诉用户「第几回合的哪次修改可以撤销」。
 const CHECKPOINT_LIST_LIMIT = Object.freeze({ dflt: 20, max: 50 });
 const CHECKPOINT_LIST_PATHS_MAX = 5;
+function officeToolsAvailable(config) {
+  try { return resolveExternalMcpServersForTurn(config).some(entry => entry.id === 'ai-computer-control' || isEquivalentDesktopAccServer(entry)); }
+  catch { return false; }
+}
+
+// file_search 的文档部分:Word / Excel / PPT / PDF 的正文读出来(读取器与 file_read 同一个)再逐行匹配。
+// 一次最多 60 份、12 秒;没搜到的、读不了的都列出来,不让「没命中」冒充「没有」。
+const SEARCH_DOCUMENTS_MAX = 60, SEARCH_DOCUMENTS_SECONDS = 12;
+// 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
+const DOCUMENT_HEADING_RE = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
+async function searchDocuments(documents, pattern, opts, signal) {
+  const norm = normalizeSearchPattern(pattern);
+  const picked = documents.slice(0, SEARCH_DOCUMENTS_MAX);
+  const helper = path.join(externalRoot(), 'resources', 'native-file-read.py');
+  const texts = await FileVisualIo.documentTexts(picked.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS);
+  const read = [], unread = documents.slice(SEARCH_DOCUMENTS_MAX).map(d => ({ relativePath: d.relativePath, reason: 'too_many_documents' }));
+  for (const d of picked) {
+    const got = texts.get(d.path);
+    if (got && typeof got.text === 'string') {
+      const body = got.text.split(/\r?\n/).map(line => (DOCUMENT_HEADING_RE.test(line) ? '' : line)).join('\n');
+      // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
+      if (!/\S/.test(body)) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) ? 'no_text_only_images' : 'no_text' }); continue; }
+      read.push({ ...d, text: got.text, body });
+      if (got.partial) unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read' });
+    } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
+  }
+  const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || '');
+  const scan = await regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(d.body, 'utf8') })),
+    norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
+  const byPath = new Map(read.map(d => [d.path, d.text.split(/\r?\n/)]));
+  for (const hit of scan.results) {
+    // 行号数的是抽出来的正文;人要的是第几页、哪张表。
+    const lines = byPath.get(hit.path) || [];
+    let at = hit.line - 1;
+    while (at >= 0 && !DOCUMENT_HEADING_RE.test(lines[at] || '')) at -= 1;
+    hit.document = at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : true;
+  }
+  return { results: scan.results, unread, searched: read.length, timedOut: scan.timedOut === true };
+}
+
 async function checkpointListResult(sessionId, args) {
   const rawTurn = args && args.turnSeq;
   const turnFilter = (rawTurn === undefined || rawTurn === null || rawTurn === '') ? null : Number(rawTurn);
@@ -1879,10 +1919,16 @@ const FILE_TOOL_HANDLERS = {
     if (!guard.ok) return { ok: false, code: guard.code, error: guard.error };
     let content = args.content;
     if (content == null) {
-      const source = await toolCall('file_read', { path: p, limit: 50000 }, ctx);
-      if (!source.ok) return source;
-      if (source.truncated || typeof source.content !== 'string') return { ok: false, code: 'source_too_large', error: 'Supply the complete candidate content (maximum 1 MB) for a syntax check.' };
-      content = source.content;
+      // 一页最多 5 万字符,按 nextOffset 接着读完(上限 1 MB)—— 修前第二页起就说「太大」,其实离 1 MB 还远。
+      content = '';
+      for (let offset = 0; ;) {
+        const source = await toolCall('file_read', { path: p, limit: 50000, offset }, ctx);
+        if (!source.ok) return source;
+        if (typeof source.content !== 'string') return { ok: false, code: 'source_too_large', error: 'Supply the complete candidate content (maximum 1 MB) for a syntax check.' };
+        content += source.content;
+        if (!source.truncated || !(source.nextOffset > offset) || content.length > 1048576) break;
+        offset = source.nextOffset;
+      }
     }
     if (Buffer.byteLength(String(content), 'utf8') > 1048576) return { ok: false, code: 'source_too_large', error: 'Syntax check input is limited to 1 MB.' };
     return { path: p, ...await MediaInspection.checkSyntax(p, String(content)) };
@@ -2580,6 +2626,27 @@ const FILE_TOOL_HANDLERS = {
         respellWalkPaths(matches, walkRoot, root);   // 第三波(复核 #6):敏感名单与硬链接判据已按 realpath 判完,回给模型的 path 换回调用方的写法
       }
       const resp = { ok: true, root, matches };
+      if (Array.isArray(meta.documents) && meta.documents.length) {
+        const ids = await sensitiveFileIdentities();
+        const documents = [];
+        for (const d of meta.documents) if (!isSensitiveDataPath(d.path) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) documents.push(d);
+        const room = maxResults - (args.group ? matches.reduce((n, m) => n + m.matches.length, 0) : matches.length);
+        const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
+        let unread = documents.map(d => ({ relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
+        if (!sealed && room > 0 && !meta.moreMatches) {
+          const found = await searchDocuments(documents, String(args.pattern || ''), { ignoreCase: args.ignoreCase, context: args.context, maxResults: room, seconds: matches.length ? 5 : 12 }, ctx && ctx.signal);   // 普通文件里已经有命中,文档就少等一会
+          if (found.results.length > room || found.timedOut) { found.results.length = Math.min(room, found.results.length); resp.truncated = true; }
+          unread = found.unread;
+          respellWalkPaths(found.results, walkRoot, root);
+          matches.push(...maybeGroup(found.results, args.group));
+          resp.documentsSearched = found.searched;
+          if (found.results.length) resp.documentNote = 'Hits marked document are in the text of Word/Excel/PowerPoint/PDF files; line counts lines of that extracted text. file_read shows the text around it.';
+        }
+        if (unread.length) {
+          resp.documentsNotSearched = unread.slice(0, 20); resp.documentsNotSearchedCount = unread.length;
+          resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF). Searching again goes on where the time ran out.';
+        }
+      }
       if (Array.isArray(matches) && !matches.length && /\n|(?:^|[^\\])(?:\\\\)*\\n/.test(String(args.pattern || ''))) resp.patternNote = '逐行匹配:含换行的模式不会命中。先搜其中一行,再用 file_read 看上下文。';
       if (meta.engine) resp.engine = meta.engine;
       // 只有【上限之后确实还有命中】才报截断(修前命中数恰好等于 maxResults 也报 truncated:true,模型白白再搜一轮)。
@@ -2594,6 +2661,7 @@ const FILE_TOOL_HANDLERS = {
       if (meta.skippedLargeFiles) {
         resp.skippedLargeFiles = meta.skippedLargeFiles.slice(0, 20);
         resp.skippedLargeCount = meta.skippedLargeFiles.length;
+        if (!matches.length) resp.hint = (resp.hint ? resp.hint + '. ' : '') + 'Nothing found, but ' + meta.skippedLargeFiles.length + ' larger file(s) were NOT searched (see skippedLargeFiles): raise maxFileBytes and search again.';
         resp.skippedLargeHint = 'files larger than maxFileBytes (' + meta.maxFileBytes + ' bytes) were not searched; raise maxFileBytes (max 200MB) to include them';
       } else if (meta.engine === 'rg') resp.maxFileBytes = meta.maxFileBytes;
       // 2026-10 走查(R2):非 UTF-8 文件如实上报。nonUtf8Files = 已按 GBK / UTF-16 解码后搜过的文件(命中文本是解码后的,
@@ -3035,7 +3103,8 @@ const SHELL_TOOL_HANDLERS = {
         const codeStr = String(args.code || '');
         const officeLib = OFFICE_WRITER_LIB_RE.test(codeStr);   // v1.4.1 (audit #7):与 bridged 软闸共用强化正则
         const officeFile = /\.(xlsx|xlsm|docx|pptx|pdf)\b/i.test(codeStr);
-        if (args.force !== true && officeLib && officeFile) {
+        // 没装桌面组件时那些现成工具并不存在:拦下来只会让模型去叫不存在的工具,脚本就是唯一的路。
+        if (args.force !== true && officeLib && officeFile && officeToolsAvailable((ctx && ctx.config) || await readConfig())) {
           return {
             ok: false,
             error: '检测到脚本在手写 Office 文件。请改用现成工具:Excel = write_excel → excel_beautify →(需图表)excel_chart;PPT = write_pptx;Word = write_document;PDF = write_pdf——统一模板、可一键撤销。若现成工具确实覆盖不了(特殊格式需求),重新调用 script_run 并加参数 force:true,同时向用户说明该产出不可自动撤销。',
@@ -3521,6 +3590,20 @@ const CODE_TOOL_HANDLERS = {
       const p = await resolveFileToolPath(args.path, ctx);
       const g = await guardFileToolPath(p, ctx, { tool: 'data_profile', write: false });
       if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p };
+      const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
+      if (/\.xls[xm]$/i.test(p) && !sealed) {
+        const table = await FileVisualIo.sheetRows(p, args.sheet, 50001, path.join(externalRoot(), 'resources', 'native-file-read.py'), ctx && ctx.signal).catch(e => ({ ok: false, code: e.code === 'ENOENT' ? 'not_found' : 'read_failed', error: e.message }));
+        if (!table.ok) return { ...table, path: p };
+        const cell = v => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"' : v);   // 一行表格一行文字,行号才对得上
+        const buf = Buffer.from(table.rows.map(r => r.map(cell).join(',')).join('\n'), 'utf8');
+        const out = await dataProfileRaw(p, { ...args, delimiter: ',' }, { buf, fileBytes: buf.length }, true);
+        if (!out.ok) return { ...out, sheets: table.sheets, sheet: table.sheet };
+        const { delimiter, fileBytes, ...rest } = out;
+        // 行号换成表格里的行号(空行被跳过,序号会错位)。
+        for (const pair of rest.duplicateRows ? rest.duplicateRows.rows : []) { pair.line = table.numbers[pair.line - 1]; pair.sameAsLine = table.numbers[pair.sameAsLine - 1]; }
+        return { ...rest, ...(table.unsaved ? { unsavedFormulas: table.unsaved, unsavedFormulasNote: 'These formula cells have no saved value in the file and count as empty here. Open and save the workbook in Excel first.' } : {}), format: 'xlsx', sheet: table.sheet, sheets: table.sheets, fileBytes: table.size,
+          ...(table.more ? { sampled: true, rowsNote: 'Only the first 50000 rows were read.' } : {}) };
+      }
       return dataProfile(p, args);
   } },
 };

@@ -365,13 +365,14 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
   // `-File` 下脚本正常走到底就是退出码 0,哪怕最后一条原生命令(node test.js、cmd /c …)失败了 —— 测试没过也报 ok:true。
   // 末尾补一句:最后一条语句本身就是原生命令(不是 if、赋值;后面接 cmdlet 的管道算)且失败,就带着它的退出码退出。
   // 只看 $? 和 $LASTEXITCODE 不够 —— 两个值可能来自不同的语句:前面查过的 findstr 留下 1,后面一条静默的 cmdlet 让 $? 变假。
+  // npm / npx 这类命令其实是 .ps1 脚本(ExternalScript),失败时同样用 exit 报码 —— 一并算,否则测试没过也报成功。
   // robocopy 小于 8 是成功。判断不了(严格模式、语法特殊)就照旧当成功。
   // 前面空一行,免得接到以反引号续行结尾的脚本上;没加前导的脚本(param 块等)结构特殊,一个字不动。
   const NATIVE_EXIT = 'if(-not $?){&{try{$e=$global:LASTEXITCODE;'
     + '$s=[Management.Automation.Language.Parser]::ParseFile($PSCommandPath,[ref]$null,[ref]$null).EndBlock.Statements;'
     + 'if($e){foreach($c in $s[$s.Count-2].PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
     + 'if(-not $n){$n=[string](Get-Variable $c.CommandElements[0].VariablePath.UserPath -ValueOnly)};'
-    + 'if((Get-Command $n -ErrorAction Stop).CommandType -eq "Application" -and -not($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8)){exit $e}}}}catch{}}}';
+    + 'if((Get-Command $n -ErrorAction Stop).CommandType -match "Application|ExternalScript" -and -not($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8)){exit $e}}}}catch{}}}';
   function withNativeExitCode(command) {
     const body = withQuietProgress(command);
     return body === String(command == null ? '' : command) ? body : body + '\n\n' + NATIVE_EXIT;

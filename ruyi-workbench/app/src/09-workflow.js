@@ -1535,8 +1535,9 @@ async function waitForAgentRunResults(sessionId, rawRunIds, timeoutMs, signal, o
   }
   const timedOut = !messageReady && runs.some(run => run.live === true);
   // 到点还有 run 在跑:说清这是【这一次等待窗】到了(不是代理超时、也没中止任何东西),以及怎么办。
-  const timeoutNote = timedOut ? `等待窗(${Math.round(waitMs / 1000)} 秒)已到,仍有代理在后台运行,没有被中止。可以先做别的工作,完成通知会自动送达;或再调 wait_agents(timeoutMs 最大 ${Math.round(waitAgentsMaxMs() / 1000)} 秒)继续等。` : '';
-  return { ok: true, settled, timedOut, waitMs, ...(messageReady ? { messageReady: true, note: '收到代理参考消息，已结束本次等待；运行状态未改变，消息将在下次模型调用前投递。' } : timeoutNote ? { note: timeoutNote } : {}), ...(notFound.length ? { notFound } : {}), runs };
+  const stopped = !!(signal && signal.aborted);   // 用户按了停止:不是等待窗到点(修前 5 秒就被停,却回「300 秒已到」)
+  const timeoutNote = timedOut && stopped ? '用户停止了本回合,等待随之结束;后台代理没有被停,仍在运行。' : timedOut ? `等待窗(${Math.round(waitMs / 1000)} 秒)已到,仍有代理在后台运行,没有被中止。可以先做别的工作,完成通知会自动送达;或再调 wait_agents(timeoutMs 最大 ${Math.round(waitAgentsMaxMs() / 1000)} 秒)继续等。` : '';
+  return { ok: true, settled, timedOut: timedOut && !stopped, ...(stopped ? { stopped: true } : {}), waitMs, ...(messageReady ? { messageReady: true, note: '收到代理参考消息，已结束本次等待；运行状态未改变，消息将在下次模型调用前投递。' } : timeoutNote ? { note: timeoutNote } : {}), ...(notFound.length ? { notFound } : {}), runs };
 }
 // wait_agents 的结算 —— 同一份信封在【两种先后顺序】下都只送达一次(wave137 集成期竞态):
 //  ① wait 先取走(run 在 wait 期间才结束)→ 登记已读,之后的迭代边界 / 回合开头不再注入完成通知;
@@ -3325,6 +3326,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (args.poolPolicy != null && !['off', 'manual'].includes(args.poolPolicy)) return { ok: false, reason: 'pool_policy_invalid', error: 'poolPolicy must be off or manual', startedCount: 0 };
     const problem = orchestrateArgsProblem(args);
     if (problem) return { ok: false, error: problem, startedCount: 0 };
+    const tierProblem = args.followup == null && !args.workflowId ? orchestrateTierProblem(args) : null;
+    if (tierProblem) return { ok: false, reason: 'tool_tier_missing', error: tierProblem, startedCount: 0 };
     const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
     const resolved = args.followup != null ? await resolveOrchestrateFollowup(args, session, cwd) : await resolveOrchestrateNodes(args, cwd);
     if (resolved.error) return { ok: false, error: resolved.error, startedCount: 0 };
@@ -3531,6 +3534,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const envelopeId = EventStreamHooks.agentEnvelopeJobId ? EventStreamHooks.agentEnvelopeJobId('') : 'agent:';
         if ((session.backgroundJobSeen || []).some(id => !seenBefore.has(id) && String(id).startsWith(envelopeId))) agentResultsDelivered = true;
       }
+      if (iter === 0 && typeof StewardHooks.noteChangedThreadReads === 'function') await StewardHooks.noteChangedThreadReads(session);
       await refreshMemoryPromptScope();
       // 已核验的调用不能在压缩后再次变成待执行项。仅当核验结果变化时重建本回合提示。
       if (resourceUsage && refreshResourcePolicy()) renderPromptLayers();
@@ -4578,7 +4582,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         if (wroteProduct) {
           selfCheckDone = true;
           if (!answerIncomplete) finalAnswerGiven = true;
-          const selfCheckPrompt = '【产物自检】请对照原任务的每一项显式要求，逐项核对你已生成的产物：(1) 是否覆盖所有要求项（清单/字段/类别/行）？(2) 数值与格式是否自洽（CSV 列与摘要一致、金额归位正确、大小写不同的文件名未误判重复）？若发现漏项或不一致，用最小步骤补全；若全部满足，简短确认完成即可。不要重复已完成的步骤。';
+          const selfCheckPrompt = '【产物自检】请对照原任务的每一项显式要求，逐项核对你已生成的产物：(1) 是否覆盖所有要求项（清单/字段/类别/行）？(2) 数值与格式是否自洽（CSV 列与摘要一致、金额归位正确、大小写不同的文件名未误判重复）？若发现漏项或不一致，用最小步骤补全，然后只说改了什么；若全部满足，只回复「自检通过。」。用户已经看到了你上面的回答，不要重复其中的结论、表格或步骤。';
           session.providerHistory.push({ role: 'user', content: selfCheckPrompt });
           onEvent({ type: 'self_check', state: 'invoked', turnSeq: session.turnSeq });
           separateNextIterationText();

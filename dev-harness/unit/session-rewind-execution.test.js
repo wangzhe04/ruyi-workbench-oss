@@ -111,7 +111,7 @@ test('the actual turn entry refuses admission while guarded rewind awaits storag
     readConfig: async () => ({}), loadSession: async () => ({ id: 's', todos: [] }),
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(),
     sessionTodosSignature: () => '', resolvePermissionMode: () => 'default', permissionModeFrom: () => '',
-    configForSessionEngineRoute: config => config, agentWakeChain: new Map(), agentWakeSuppressed: new Set(),
+    configForSessionEngineRoute: config => config, agentWakeChain: new Map(), commandWakeChain: new Map(), COMMAND_WAKE_MAX: 3, agentWakeSuppressed: new Set(),
     sessionEngineRouteScopeOverrides: new Map(),
     makeId: () => { registered++; return 'B'; }, bindDriverRun: () => { registered++; },
   });

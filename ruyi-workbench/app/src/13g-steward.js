@@ -456,20 +456,72 @@ async function stewardMemoryPanelClear(confirm) {
 }
 
 
+// 几个词连着搜要求每个词都在,多一个不搭界的词就整个落空。落空时逐词再搜一遍,按命中词数排,并说清哪个词哪里都没有。
+async function threadSearchByWords(args, ctx, search) {
+  const began = Date.now(), whole = await search(args), slow = Date.now() - began > 3000;
+  const words = [...new Set(String(args && args.q || '').trim().split(/[\s,，、]+/).filter(w => w.length >= SESSION_SEARCH_MIN_QUERY))];
+  if (!whole || whole.ok !== true || !Array.isArray(whole.results) || whole.results.length || slow || whole.reason === 'deadline' || words.length < 2 || words.length > 6) return whole;
+  const found = new Map(), missing = [];
+  for (const word of words) {
+    if (ctx && ctx.signal && ctx.signal.aborted || Date.now() - began > 6000) return whole;
+    const part = await search({ ...args, q: word });
+    if (!part || part.ok !== true || !Array.isArray(part.results)) return whole;
+    if (!part.results.length) missing.push(word);
+    for (const row of part.results) {
+      const seen = found.get(row.sessionId);
+      if (seen) seen.matchedWords.push(word); else found.set(row.sessionId, { ...row, matchedWords: [word] });
+    }
+  }
+  if (!found.size) return whole;
+  const results = [...found.values()].sort((a, b) => b.matchedWords.length - a.matchedWords.length || (b.score || 0) - (a.score || 0)).slice(0, stewardClampInt(args.limit, 1, STEWARD_SEARCH_LIMIT_MAX, STEWARD_SEARCH_LIMIT_DEFAULT));
+  return { ...whole, results, someWordsOnly: true, ...(missing.length ? { wordsFoundNowhere: missing } : {}),
+    note: 'No chat holds all the words; these hold some of them (see matchedWords).' };
+}
+
+// 这条对话用 thread_read 读过哪些别的聊天、读到第几回合。对方后来又往下说了,下一回合开头提醒一句 ——
+// 修前 B 照 A 定的规则干活,A 改了规则,B 毫不知情地继续用旧的。只提醒,不替它重读;每次变化只说一次。
+const THREAD_READS_MAX = 12;
+// head 取自【读之前】:读的时候对方又往下走了,要算成读过以后的变化。
+async function rememberThreadRead(session, out, head) {
+  if (!head) return;
+  const rest = (Array.isArray(session.threadReads) ? session.threadReads : []).filter(r => r && r.id !== out.sessionId);
+  session.threadReads = [...rest, { id: out.sessionId, title: String(out.title || '').slice(0, 80), turnSeq: Number(head.turnSeq) || 0, messages: Number(head.messageCount) || 0 }].slice(-THREAD_READS_MAX);
+}
+async function noteChangedThreadReads(session) {
+  const reads = session && session.kind !== 'steward' && Array.isArray(session.threadReads) ? session.threadReads : [];
+  const changed = [];
+  for (const row of reads) {
+    const head = await stewardReadSessionHead(row.id);
+    if (!head) continue;
+    const turnSeq = Number(head.turnSeq) || 0, messages = Number(head.messageCount) || 0;
+    // 回合号不变、条数变了 = 读的时候对方那一回合还没答完。
+    if (turnSeq !== row.turnSeq || messages !== (row.messages ?? messages)) { changed.push(row); Object.assign(row, { turnSeq, messages }); }
+  }
+  if (!changed.length) return;
+  session.providerHistory.push({ role: 'user', content: '[工作台通知；不是用户的话] 你先前读过的聊天在那之后又有新内容:'
+    + changed.map(r => `「${stewardSanitizeText(r.title)}」(${r.id})`).join('、')
+    + '。本回合若要用到从那里得来的规则、数字或决定,先用 thread_read 看最新的再答;用不到就不必管,也不必提。' });
+}
+
 // 延迟绑定(先例 06c AgentLoopHooks):06i 声明空命名空间,本文件在加载时填充实现。
 // 消费者(13-http-router 的路由链、13-http-router 的关服收尾、116c 的管家工具 handler)全程只看
 // StewardHooks.*,从不直接依赖 13g —— 这就是「不新增前向边」的落地方式。
 Object.assign(StewardHooks, {
   relatedThreads: threadRelatedThreads,
   relationsIndex: threadRelationsIndex,
-  threadHistorySearch: (args, ctx) => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(ctx,'threads_search',null,work,limits),
-    () => SessionFullTextHooks.withSearchTotals(async()=>stewardImplThreadsSearch({ includeClosed: true, ...args },ctx,await readConfig())), args?.q, { signal: ctx?.signal, own: ctx?.session?.id }),
+  threadHistorySearch: (args, ctx) => threadSearchByWords(args, ctx, args => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(ctx,'threads_search',null,work,limits),
+    () => SessionFullTextHooks.withSearchTotals(async()=>stewardImplThreadsSearch({ includeClosed: true, ...args },ctx,await readConfig())), args?.q, { signal: ctx?.signal, own: ctx?.session?.id })),
   threadBatchProposal:(args,ctx)=>prepareModelThreadBatch(args,ctx,false),
   stewardThreadBatchProposal: stewardToolHandler('steward_threads_batch_propose', stewardImplThreadBatchProposal),
+  noteChangedThreadReads,
   threadHistoryRead: async (args, ctx) => {
     const session = (ctx && ctx.session) || await loadSession(process.env.WCW_SESSION_ID || '').catch(() => null);
     if (!session) return stewardFail('invalid_request', 'thread_read requires a calling session');
-    return stewardImplThreadRead(args, { ...ctx, session }, await readConfig());
+    const before = ctx && ctx.mainTurn === true ? await stewardReadSessionHead(String(args && args.sessionId || '')) : null;   // 子代理读的不算这条对话读过
+    const out = await stewardImplThreadRead(args, { ...ctx, session }, await readConfig());
+    if (out && out.ok && out.sessionId === session.id) return { ...out, currentThread: true, note: 'This is the conversation you are in, not another chat.' };
+    if (out && out.ok) await rememberThreadRead(session, out, before);
+    return out;
   },
   handleApiRoutes: handleStewardApiRoutes,
   stopInbox: stopStewardInbox,

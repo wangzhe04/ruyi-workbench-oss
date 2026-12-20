@@ -1043,7 +1043,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       const conflict = peerConflict ? '同组代理已更新目标文件' : '要替换的原文与文件当前内容不符';
       const error = errorClass === 'workspace_file_conflict'
         ? `文件修改冲突${file}：${conflict}，请重新读取并合并修改后重试。`
-        : `权限拒绝${file}：子代理无法执行 ${name}，请检查会话权限和工具授权后重试。`;
+        : result.code === 'tool_tier_exceeded' ? `权限拒绝${file}：${result.error}`
+          : `权限拒绝${file}：子代理无法执行 ${name}，请检查会话权限和工具授权后重试。`;
       pendingToolBlocks.set(key, { errorClass, error });
     } else {
       pendingToolBlocks.delete(key);
@@ -1223,7 +1224,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           toolCallCount = savepoint.toolCallCount;
           subHistory.push({
             role: 'user',
-            content: `[自动恢复] 上次因网络中断在 ${savepoint.toolCallCount} 个工具调用后停止。以上已完成的工作无需重复,在此继续即可。`,
+            content: `[自动恢复] 上一次模型请求没有成功(${String(call.httpError || '').replace(/\s+/g, ' ').slice(0, 160)}),已回到 ${savepoint.toolCallCount} 个工具调用之后的状态。以上已完成的工作无需重复,在此继续即可。`,
           });
           onEvent({ type: 'subagent', id: subagentId, state: 'retry', attempt: 1, maxAttempts: 2, reason: 'checkpoint-resume' });
           subOk = true; subErr = '';
@@ -1420,7 +1421,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             const allowedRank = tierRank[tier] != null ? tierRank[tier] : 0;
             if ((tierRank[ntier] != null ? tierRank[ntier] : 2) > allowedRank) {
               if (interactivePermissions) throw new Error(`delegation permission denied: ${tc.name} exceeds ${tier}`);
-              resultObj = { ok: false, error: `子代理工具级别 '${ntier}' 超出授权 '${tier}',已拒绝` };
+              resultObj = { ok: false, code: 'tool_tier_exceeded', error: `${tc.name} 需要 toolTier '${ntier}',本代理启动时只给了 '${tier}',已拒绝。这不是会话权限问题:请在结论里说明,由主线程以更高的 toolTier 重新启动。` };
               recordToolBlock(tc, args, resultObj, true);
               const isErr0 = true;
               onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: isErr0, subagentId });
@@ -1606,6 +1607,10 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // Drain and seal synchronously: no sender can enqueue between the empty check and closure.
       if (iter + 1 < iterations.limit && !(ctrl && ctrl.signal && ctrl.signal.aborted) && (drainInbox() || workspaceFiles?.pending())) {
         resultText = ''; // The next conclusion replaces this provisional answer (including strict JSON).
+        // 请求不能以助手消息收尾(DeepSeek 思考模式回 400,做完的帮手因此被记成失败)。收件箱的来信自己就是一条用户消息;
+        // 只有「同组改了文件」时,通知是临时附在最后一条【用户】消息上的 —— 给它一条新的来附着。
+        if (subHistory[subHistory.length - 1]?.role === 'assistant') subHistory.push({ role: 'user',
+          content: '[工作台通知] 你交出结论之后,同组代理又改动了共享文件(见下)。若影响你的结论,核对后给出新的完整结论;不影响就把刚才的最终结论原样再交一次。' });
         continue;
       }
       if (typeof closeInbox === 'function') closeInbox(iter + 1 >= iterations.limit ? 'iteration_budget' : 'completed');
@@ -2458,6 +2463,38 @@ function orchestrateArgsProblem(args) {
     if (String(a.task || '').trim()) return 'task(单代理简写)与 nodes 互斥,只给其一:单个代理只写 task;多个代理把各自的任务写进 nodes[].task';
   }
   return null;
+}
+// 任务要求写出文件、却没给 toolTier(缺省只读):整批会在写文件那一步才失败,白跑一遍。起跑前就说。
+// 只认动词直接管着文件名的写法(「写入 a.md」「保存为 a.md」「write … to a.md」、一句起头的「修改 a.js」);「最近修改的 a.js」「哪些函数写入 a.json」
+// 这类只是在说它的不算 —— 误拒要白花一轮。有角色(自带档位)或显式写了档位(含 'read')的不管。
+const TASK_FILE = (() => {
+  const ext = '\\.(?:md|txt|csv|tsv|json|jsonl|xlsx|docx|pptx|pdf|html?|css|[cm]?[jt]sx?|py|ps1|ya?ml|xml|svg)(?![\\w])';
+  return '(?:["\'`「『][^"\'`「」『』\\n]{1,80}' + ext + '|[^\\s，。；,;"\'`「」『』]{1,80}' + ext + ')';
+})();
+const TASK_WRITES_RE = new RegExp([
+  '(?:写入|写到|写进|写成|写出|保存[^，。；,;]{0,12}?(?:到|为|成|在|进)|存(?:为|到|成|进)|另存(?:为|到)?|输出(?:到|为|成)|汇总(?:到|成)|追加到)[^，。；,;]{0,20}?' + TASK_FILE,
+  '(?:^|[，。；、,;:：]|请|再|然后|接着|最后|并|把)\\s*(?:创建|新建|生成|更新|修改|改写|编辑|写)(?!记录|历史|日志)(?:一?[个份])?[^，。；,;的\\s]{0,12}\\s*' + TASK_FILE,
+  '(?:^|[,;:.]\\s*|\\b(?:and|then|please)\\s+)(?:write|save|export|append|create|generate)\\b[^;\\n]{0,80}?\\b(?:to|into|as|named|called)\\s+' + TASK_FILE,
+  '(?:^|[,;:.]\\s*|\\b(?:and|then|please)\\s+)(?:create|write|edit|update|modify|fix)\\s+(?:(?!(?:about|of|on|for|from|in|with|to|how|why|what)\\b)[\\w-]+\\s+){0,5}' + TASK_FILE,
+  '(?:^|[,;:.]\\s*|\\b(?:and|then|please)\\s+)(?:edit|update|change|modify|fix)\\s[^;,.\\n]{0,40}?\\bin\\s+' + TASK_FILE,
+].join('|'), 'ig');
+const TASK_NOT_WRITING_RE = /不要|不得|不用|不能|禁止|无需|(?<![分识区特个])别(?:再|去|动|改|写)|勿|哪|谁|是否|怎么|如何|有没有|为什么|什么|\bdo not\b|\bdon't\b|\bnever\b|\bwithout\b|\bwhether\b|\bwhich\b|\bhow\b/i;
+const TASK_ONLY_ABOUT_RE = /^["'`」』]?\s*(?:的(?:逻辑|代码|函数|方法|过程|流程|原因|时机|地方|影响|行为|实现|脚本|步骤)|前后|带来|会|时会)/;
+// 一句里找到写法之后,只看它所在的那个分句有没有「不要 / 哪些 / 是否」:别的分句里有这些字不影响它。
+function taskWritesFile(text) {
+  return String(text || '').slice(0, 20000).split(/[。；;!！?？\n]/).some(raw => {
+    const line = raw.trim();
+    return [...line.matchAll(TASK_WRITES_RE)].some(hit => {
+      const end = hit.index + hit[0].length, from = Math.max(...['，', ',', '、'].map(mark => line.lastIndexOf(mark, hit.index - 1))) + 1;
+      return !TASK_NOT_WRITING_RE.test(line.slice(from, end)) && !TASK_ONLY_ABOUT_RE.test(line.slice(end));
+    });
+  });
+}
+function orchestrateTierProblem(args) {
+  const a = (args && typeof args === 'object') ? args : {};
+  const nodes = Array.isArray(a.nodes) && a.nodes.length ? a.nodes : a.task ? [{ id: 'agent', ...a }] : [];
+  const bad = nodes.filter(n => n && typeof n === 'object' && !n.role && !n.toolTier && !n.wait && !n.gate && taskWritesFile(n.task));
+  return bad.length ? `节点 ${bad.map(n => String(n.id || 'agent')).join(', ')} 的任务看起来要写出文件,但没给 toolTier(不写就是只读,写文件会被拒)。请写明再发:只看不写给 toolTier:'read';要写文件给 'edit';要运行命令给 'exec'。` : null;
 }
 // 节点的 model 不在服务商的模型清单里时给提示(不拒绝:服务商可能认清单外的型号 / 别名),交给调用方放进结果的 notes。
 function orchestrateModelNotes(nodes, provider) {

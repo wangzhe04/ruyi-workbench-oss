@@ -546,7 +546,8 @@ async function main() {
       const unitGlob = (unitDir + '/*.test.js').replace(/\\/g, '/');
       // Honor the explicit local resource budget in both stages. Otherwise node:test uses every
       // CPU for the unit gate even when E2E was limited to four lanes; CI's default is unchanged.
-      const unitArgs = ['--test', ...(parallelIdx >= 0 ? ['--test-concurrency=' + PARALLEL] : []), unitGlob];
+      // A test that waits forever is named after ten minutes instead of holding the whole run.
+      const unitArgs = ['--test', '--test-timeout=600000', ...(parallelIdx >= 0 ? ['--test-concurrency=' + PARALLEL] : []), unitGlob];
       // The default limit of 1 MiB is close to what the whole suite prints; beyond it a passing run would count as failed.
       const u = cp.spawnSync(process.execPath, unitArgs, { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
       fs.writeFileSync(path.join(HARNESS, 'last-unit-run.log'), String(u.stdout || '') + String(u.stderr || ''));
