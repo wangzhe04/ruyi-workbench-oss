@@ -453,6 +453,7 @@ const MemorySemanticRecall = (() => {
             const addable = row => bestByKey.has(row.key) && !listed.has(row.key);
             // Only the single best header may be added, and only if it was admitted and is not in this turn's list.
             // An outdated version gives way to its admitted or listed successor, and is no competition for it.
+            // If its successor is in use but was not admitted, nothing is added.
             const nominate = baseline => {
               const pool = ranked.slice();
               let status = 'none';
@@ -463,6 +464,7 @@ const MemorySemanticRecall = (() => {
                   pool.shift(); continue;
                 }
                 if (!addable(top)) break;
+                if (outdatedBy(top, registry)) { status = 'superseded'; break; }
                 const present = [top.entry, ...baseline.entries];
                 const rival = rest.find(row => top.score - row.score >= ADD_LEAD || !outdatedBy(row, present));
                 return {top, status, clearLead:!rival || top.score - rival.score >= ADD_LEAD};
@@ -489,7 +491,7 @@ const MemorySemanticRecall = (() => {
                 const dropped = new Set(unsupported.filter(entry => fairScore(entry) - reference < KEEP_MARGIN).map(host.key));
                 if (dropped.size) {
                   verifiedBaseline = {...automaticBaseline, entries:automaticBaseline.entries.filter(entry => !dropped.has(host.key(entry)))};
-                  // A dropped match can no longer stand in for the version it supersedes.
+                  // Without the dropped matches another header may be the best one.
                   nominee = nominate(verifiedBaseline); additionStatus = nominee.status;
                 }
                 const {top} = nominee;
@@ -540,7 +542,7 @@ const MemorySemanticRecall = (() => {
               modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,candidateCount:merged.rankingKeys.length,
               ...(context.fullQuery ? {queryExcerpt:true} : {}), ...(merged.budgetLimited ? {budgetLimited:true} : {}),
               // A full list of genuine baseline matches has no room for the addition.
-              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference015-lead003-v6'}} : {}),
+              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference015-lead003-v7'}} : {}),
               coverage:{...coverage,encodedFragments:scored.coverage.cached,
               admissionEvaluated:true,complete:decision.complete&&coverage.headerComplete}} };
           }

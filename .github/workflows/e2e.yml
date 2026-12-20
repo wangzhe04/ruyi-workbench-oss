@@ -131,6 +131,12 @@ jobs:
       - name: Install pkg toolchain (ruyi-workbench)
         working-directory: ${{ github.workspace }}/ruyi-workbench
         run: npm ci --no-audit --no-fund
+      # The offline package carries the EmbeddingGemma model, which is not in the repository. Take it from the
+      # already public Preview 4 package: the script pins size and SHA-256 and checks every file, or fails the job.
+      - name: Fetch the EmbeddingGemma profile from the public Preview 4 package
+        working-directory: ${{ github.workspace }}
+        timeout-minutes: 15
+        run: node ruyi-workbench/tools/fetch-gemma2-profile.cjs "${{ runner.temp }}/gemma2"
       - name: Release dry-run (overlay + manifest + pkg smoke)
         working-directory: ${{ github.workspace }}
-        run: node dev-harness/release-dryrun.js --pkg
+        run: node dev-harness/release-dryrun.js --pkg --gemma2-profile "${{ runner.temp }}/gemma2/profile"
