@@ -14,7 +14,7 @@
     "full": null,
     "slim": null
   },
-  "basis": "On 2026-12-20 the maintainer decided to accept SR2, session search quality, as a known limitation for 3.1 instead of delaying the release. This receipt applies only to the bound build and packages. SR5, automatic memory additions, is listed because the release check accepts only receipts that name both gates; it is not waived for failing: its one-time run on a new frozen question set passed every limit. Historical SR2 and SR5 failures remain recorded.",
+  "basis": "On 2026-12-20 the maintainer decided to accept SR2, session search quality, as a known limitation for 3.1 instead of delaying the release. This receipt applies only to the bound build and packages. SR5, automatic memory additions, is listed because the release check accepts only receipts that name both gates; it is not waived for failing: its one-time run on a new frozen question set passed every limit, on a build made before one later correction described below. Historical SR2 and SR5 failures remain recorded.",
   "knownLimitations": {
     "SR2": {
       "status": "failed",
@@ -62,6 +62,7 @@
         "displacedMemories": "0/320",
         "evidence": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-top1-wire-20261220/summary.json"
       },
+      "changedAfterFormalRun": "An older version of a memory is no longer added when its confirmed newer version is in use but was not admitted. The formal question set has no such relations.",
       "regressionOnFinalBuild": null
     }
   }
