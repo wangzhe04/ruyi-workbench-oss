@@ -6,6 +6,14 @@ Windows 普通启动使用 EmbeddingGemma 2 CPU Q4（`embeddinggemma-2-text-q4`�
 
 用 `tools/package-offline.ps1` 的 `-Gemma2Profile` 参数传入已验证、含 `asset-lock.json` 的构建 profile。旧参数名 `-Gemma2CandidateProfile` 仍可用。打包器核对来源、实现、运行时、许可证和 Node 摘要，写出 `resources/gemma2/portable-lock.json`；解压后的工作台使用实际安装目录重新绑定文件路径。开发运行也可显式指定 `RUYI_SEMANTIC_GEMMA2_ROOT` 和对应的 `RUYI_SEMANTIC_GEMMA2_LOCK_SHA256`。
 
+仓库不含模型。没有本地 profile 时，可从已公开的 Preview 4 精简包生成（下载约 256 MB，核对固定的大小与 SHA-256，再逐文件核对；目标目录必须是新的）。已有该压缩包时加 `--zip <文件>`，不再下载。
+
+```powershell
+node ruyi-workbench/tools/fetch-gemma2-profile.cjs C:/test/gemma2
+```
+
+生成的 `C:/test/gemma2/profile` 就是 `-Gemma2Profile` 的值。打包时 PATH 上的第一个 `node.exe` 必须是固定版本，可用同时取出的 `C:/test/gemma2/package/runtime/node`。CI 的发布干跑用的是同一个脚本。
+
 在仓库目录执行以下命令，使用解压包的 Node 与服务入口验证实际模型和搜索结果。
 
 ```powershell
