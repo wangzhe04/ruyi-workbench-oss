@@ -1,5 +1,7 @@
 # 如意 Ruyi · 本地 AI 工作台
 
+**中文** · [English](README_EN.md)
+
 [Ruyi HyperLink 2.0](docs/architecture/ruyi-hyperlink.md) · [为它开发组件](https://github.com/wangzhe04/ruyi-toolbox)
 
 <img src="docs/branding/ruyi-mark.svg" alt="如意 Ruyi" width="72" align="right" />
@@ -644,8 +646,8 @@ node dev-harness/<改动相关>.e2e.js             # 单件：末行 ... E2E: AL
 | 发布线与路线图 | [优化路线图](docs/OPTIMIZATION-ROADMAP.md) | — |
 | 3.1 补完与隐私路线（预览） | [当前范围与发布门](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) | — |
 | 3.1 发行说明 | [RC12 发行说明](docs/release-notes/v3.1.0-rc.12.md) | [RC12 发行说明（含英文摘要）](docs/release-notes/v3.1.0-rc.12.md) |
-| Ruyi HyperLink | [接入说明](docs/architecture/ruyi-hyperlink.md) · [动作项目面板指南](docs/architecture/ruyi-hyperlink-project.md) | — |
-| 参考视频、配音与音效 | [在如意里用视频做建模和动画参考](docs/media-reference.md) | — |
+| Ruyi HyperLink | [接入说明](docs/architecture/ruyi-hyperlink.md) · [动作项目面板指南](docs/architecture/ruyi-hyperlink-project.md) | [Integration](docs/architecture/ruyi-hyperlink_EN.md) · [Motion project panel](docs/architecture/ruyi-hyperlink-project_EN.md) |
+| 参考视频、配音与音效 | [在如意里用视频做建模和动画参考](docs/media-reference.md) | [Reference media](docs/media-reference_EN.md) |
 
 完整的双语文档索引见 [docs/README.md](docs/README.md)。
 

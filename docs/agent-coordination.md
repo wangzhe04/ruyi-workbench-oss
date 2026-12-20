@@ -1,5 +1,7 @@
 # 多代理协作
 
+**中文** · [English](agent-coordination_EN.md)
+
 ## 并发与预算
 
 | 设置 | 默认值 | 可设范围 | 作用 |
