@@ -192,7 +192,8 @@ async function main() {
       desktopMcp:{enabled:false,autodetect:false},activeProvider:'fake',providers:[{id:'fake',label:'Fixture',
         type:'openai-compat',baseUrl:fake.url,apiKey:'fixture-credential-42637-internal',model:'test-model',models:[{id:'test-model',label:'test-model'}]}]}));
     const pkg = path.resolve(__dirname,'../ruyi-workbench'), port = await getFreePort();
-    const isolatedEnv = {...releaseEnvironment(path.join(dir,'user'),data),WCW_TEST_NO_NET_ANCHORS:'1',WCW_NO_BROWSER:'1'};
+    const isolatedEnv = {...releaseEnvironment(path.join(dir,'user'),data),WCW_TEST_NO_NET_ANCHORS:'1',WCW_NO_BROWSER:'1',
+      RUYI_WORKSPACE_BASELINE_BUDGET_MS:'15000'}; // a hosted machine may need more than the normal 2 seconds for its first git call
     const unscoped = execFileSync(process.execPath,['-e',
       "require(process.argv[1]).toolCall('file_write',{path:'direct.txt',content:'direct'}).then(result=>process.stdout.write(JSON.stringify(result)))",
       path.join(pkg,'app/server.js')],{cwd:pkg,env:isolatedEnv,encoding:'utf8',windowsHide:true,timeout:15000});
