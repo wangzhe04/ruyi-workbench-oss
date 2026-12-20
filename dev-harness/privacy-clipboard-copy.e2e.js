@@ -32,14 +32,23 @@ async function click(selector){const box=await cdp.evaluate(`(()=>{const n=docum
 async function mount(session,options={}){await cdp.evaluate(`window.copyFixture.mount(${JSON.stringify(session.id)},${JSON.stringify(privacy(await app.readConfig()))},${JSON.stringify(options)}).then(()=>true)`);await waitValue(`document.querySelector('#copy-chat .msg-actions > button')?true:null`);if(session.messages[0].role==='assistant'&&session.messages[0].content.includes('```'))await waitValue(`(()=>{const button=document.querySelector('#copy-chat code.language-js')?.parentElement.querySelector('button.copy-code');if(!button)return null;button.id='copy-code-button';return true;})()`);}
 const selectors={message:'#copy-chat .msg-actions > button:first-child',code:'#copy-code-button',input:'#copy-tool-input',result:'#copy-tool-result'};
 async function copyClick(selector,{denied=false,contains=undefined,equals=undefined}={}){
-  const before=await cdp.evaluate('window.copyFixture.writes.length'),old=await clipboardGuard.read();await click(selector);
+  const before=await cdp.evaluate('window.copyFixture.writes.length');let old=await clipboardGuard.read();
+  // A hosted runner can still be settling the previous synthetic write: take the baseline only once two reads agree.
+  for(let attempt=0;attempt<20;attempt++){await sleep(25);const again=await clipboardGuard.read();if(again===old)break;old=again;}
+  await click(selector);
   const entry=await waitValue(`(()=>{const row=window.copyFixture.writes[${before}];return row&&(row.done||row.failed)?row:null;})()`);
   let system=await clipboardGuard.read();const normal=value=>value.replace(/\r\n/g,'\n');
   if(!denied&&entry.done&&normal(system)!==normal(entry.text)){
     console.error('COPY_RECEIVER_DELAY',JSON.stringify({selector,actualLength:system.length,expectedLength:entry.text.length}));
     for(let attempt=0;attempt<20&&normal(system)!==normal(entry.text);attempt++){await sleep(25);system=await clipboardGuard.read();}
   }
-  if(denied)ok(entry.failed&&normal(system)===normal(old),'refused copy leaves the actual OS clipboard unchanged');
+  if(denied){
+    // Give a late, wrongly committed write the chance to show itself before judging; a refused copy must never change the clipboard.
+    await sleep(150);system=await clipboardGuard.read();
+    const same=normal(system)===normal(old);
+    if(!entry.failed||!same)console.error('COPY_DENIED_DIAGNOSTIC',JSON.stringify({selector,failed:!!entry.failed,done:!!entry.done,unchanged:same,oldLength:old.length,systemLength:system.length,entryKeys:Object.keys(entry)}));
+    ok(entry.failed&&same,'refused copy leaves the actual OS clipboard unchanged');
+  }
   else{ok(entry.done&&normal(system)===normal(entry.text),'real click commits only the validated synthetic bytes to the OS clipboard');if(equals!==undefined)ok(normal(system)===normal(equals),'copied bytes preserve the expected complete payload');if(contains!==undefined)ok(system.includes(secret)===contains,'actual clipboard inclusion matches the selected protection mode');}
   return entry;
 }
