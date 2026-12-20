@@ -59,6 +59,6 @@ async function cold(input){
   const second=await execute('export');assert.equal(second.state,'verified');assert.equal(hash(await fsp.readFile(second.backup.path)),second.backup.sha256);assert.equal(fs.existsSync(path.join(base,'.work-data/maintenance-v1.json')),false);runner.ok(true,'second full export and durable result retain all generations without pending intent');passed=true;
  }finally{
   if(api)await api.flushWorkbenchLogs({allowFailure:true});if(owner&&!uncertain())await owner.release();
-  if(passed&&!uncertain()){assert.equal(path.dirname(root),parent);assert.ok(path.basename(root).startsWith('ruyi-cold-operations-native-'));await fsp.rm(root,{recursive:true,force:true});assert.equal(uncertain(),false);}else {const late=passed;passed=false;console.error('Retained owned native operation fixture '+root);if(late)throw Object.assign(Error('cold_operations.owner_uncertain'),{code:'cold_operations.owner_uncertain',helperMayStillRun:true});}
+  if(passed&&!uncertain()){assert.equal(path.dirname(root),parent);assert.ok(path.basename(root).startsWith('ruyi-cold-operations-native-'));await fsp.rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250});assert.equal(uncertain(),false);}else {const late=passed;passed=false;console.error('Retained owned native operation fixture '+root);if(late)throw Object.assign(Error('cold_operations.owner_uncertain'),{code:'cold_operations.owner_uncertain',helperMayStillRun:true});}
  }
 })().catch(error=>runner.fail(error.stack||String(error))).finally(()=>runner.done({exit:true}));
