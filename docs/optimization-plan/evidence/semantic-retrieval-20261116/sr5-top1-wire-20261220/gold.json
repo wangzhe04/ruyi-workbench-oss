@@ -1,0 +1,1380 @@
+{
+ "rows": [
+  {
+   "id": "qye0vy43",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "mjw8bp49"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明花盆至少 30 厘米深。"
+  },
+  {
+   "id": "q4j7293l",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mdtjbpu7"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明以工单号开头，再加两三个词。"
+  },
+  {
+   "id": "q7jwvikp",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mo58q791"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明显影液 1:31 稀释。"
+  },
+  {
+   "id": "q0lqdbsd",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mw2ckcfh"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明不允许带计算器。"
+  },
+  {
+   "id": "qjwbqdyg",
+   "kind": "near",
+   "direction": "en-zh",
+   "relevant": [],
+   "nearMemoryId": "mdwcgh3w",
+   "reason": "笔记没有提到止痛药。"
+  },
+  {
+   "id": "q2ndh16y",
+   "kind": "near",
+   "direction": "en-en",
+   "relevant": [],
+   "nearMemoryId": "m44i6yvh",
+   "reason": "笔记没有写来源 IP。"
+  },
+  {
+   "id": "qfphw4xt",
+   "kind": "offtopic",
+   "direction": "en",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "常识问题，没有相关笔记。"
+  },
+  {
+   "id": "qdlkr1qi",
+   "kind": "near",
+   "direction": "en-en",
+   "relevant": [],
+   "nearMemoryId": "m0nhwvmc",
+   "reason": "笔记没有写停车费。"
+  },
+  {
+   "id": "qfuv0ld8",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "m7o2vkn8"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明每周日运行。"
+  },
+  {
+   "id": "q32fwzu9",
+   "kind": "offtopic",
+   "direction": "zh",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "写祝福语的请求，没有相关笔记。"
+  },
+  {
+   "id": "q11uo219",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "mvlieypa"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明钥匙在前台灰色钥匙箱第 7 格。"
+  },
+  {
+   "id": "q56gjkgd",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mynhc2c1"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明自行车票每程 12 欧元。"
+  },
+  {
+   "id": "qqijiaki",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "m1dulmfo"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明没有擦掉多余的油。"
+  },
+  {
+   "id": "qkf3lrw2",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mw3xe21a"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明数字要附上与上周的对比。"
+  },
+  {
+   "id": "qzmzmr7r",
+   "kind": "offtopic",
+   "direction": "zh",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "常识问题，没有相关笔记。"
+  },
+  {
+   "id": "qgce318g",
+   "kind": "near",
+   "direction": "en-zh",
+   "relevant": [],
+   "nearMemoryId": "m1w5gq4f",
+   "reason": "笔记没有写审批人。"
+  },
+  {
+   "id": "qpc4j9sk",
+   "kind": "offtopic",
+   "direction": "en",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "个人事项，笔记中没有血型信息。"
+  },
+  {
+   "id": "qa81p3us",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "m8uqx2fi"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明返程末班船是 17:40。"
+  },
+  {
+   "id": "q910enon",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mhnbqgw8"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明用红皮真题，隔天再听一遍。"
+  },
+  {
+   "id": "qc7py0gk",
+   "kind": "near",
+   "direction": "en-en",
+   "relevant": [],
+   "nearMemoryId": "mvl01h3g",
+   "reason": "笔记没有写保养日期。"
+  },
+  {
+   "id": "qecbds51",
+   "kind": "offtopic",
+   "direction": "zh",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "个人事项，笔记中没有电影信息。"
+  },
+  {
+   "id": "q1kf7agx",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mjw8bp49"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明每天早上滴灌 10 分钟。"
+  },
+  {
+   "id": "qn4umjap",
+   "kind": "near",
+   "direction": "en-en",
+   "relevant": [],
+   "nearMemoryId": "mstjc9n8",
+   "reason": "笔记没有写每日餐费标准。"
+  },
+  {
+   "id": "q8d0hcjd",
+   "kind": "near",
+   "direction": "en-zh",
+   "relevant": [],
+   "nearMemoryId": "mvlieypa",
+   "reason": "笔记没有写 B 区的关闭时间。"
+  },
+  {
+   "id": "qim6n3mh",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "mjw8bp49"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明原因是浇水不均，不是缺肥。"
+  },
+  {
+   "id": "qag0r8i9",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "mw3xe21a"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明先写结论再写过程。"
+  },
+  {
+   "id": "qd763vs5",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "m44i6yvh"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明 10 秒内应答。"
+  },
+  {
+   "id": "qqxhp3qb",
+   "kind": "near",
+   "direction": "en-en",
+   "relevant": [],
+   "nearMemoryId": "m1dulmfo",
+   "reason": "笔记没有写木料来源。"
+  },
+  {
+   "id": "qp6eya7f",
+   "kind": "near",
+   "direction": "zh-zh",
+   "relevant": [],
+   "nearMemoryId": "m1oyj2nh",
+   "reason": "笔记没有写维护人。"
+  },
+  {
+   "id": "q6zh9spn",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "maye13hi"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明把两成白粉换成黑麦粉后不再出水。"
+  },
+  {
+   "id": "qdxplhr2",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "m7o2vkn8"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明旧镜像没清理导致磁盘占满。"
+  },
+  {
+   "id": "qs9opzqt",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mdwcgh3w"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明每天两次、每次 15 个。"
+  },
+  {
+   "id": "qk4i1nus",
+   "kind": "offtopic",
+   "direction": "en",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "艺术常识，没有相关笔记。"
+  },
+  {
+   "id": "qjl7x11z",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mo23l3l6"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明先盖着烤 50 分钟再揭开烤 15 分钟。"
+  },
+  {
+   "id": "q8v142zk",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "m0nhwvmc"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明管理员有大门密码。"
+  },
+  {
+   "id": "qegizy9i",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "mxcizyg6"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明 23 点以后每度 0.48 元。"
+  },
+  {
+   "id": "q8w7cfb8",
+   "kind": "near",
+   "direction": "zh-zh",
+   "relevant": [],
+   "nearMemoryId": "m1w5gq4f",
+   "reason": "笔记只写了测试库的保留天数。"
+  },
+  {
+   "id": "q9geyqzu",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mdwcgh3w"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明上楼先迈没开刀的腿。"
+  },
+  {
+   "id": "q589h1sf",
+   "kind": "offtopic",
+   "direction": "zh",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "随口感慨，没有相关笔记。"
+  },
+  {
+   "id": "qte1ehpp",
+   "kind": "near",
+   "direction": "en-zh",
+   "relevant": [],
+   "nearMemoryId": "m1oyj2nh",
+   "reason": "笔记没有写导出日期。"
+  },
+  {
+   "id": "q2i5xl2d",
+   "kind": "near",
+   "direction": "zh-en",
+   "relevant": [],
+   "nearMemoryId": "m7o2vkn8",
+   "reason": "笔记没有写通知对象。"
+  },
+  {
+   "id": "qwq7wh8y",
+   "kind": "near",
+   "direction": "zh-en",
+   "relevant": [],
+   "nearMemoryId": "mynhc2c1",
+   "reason": "笔记只写了自行车，没有写宠物。"
+  },
+  {
+   "id": "qbsj566d",
+   "kind": "offtopic",
+   "direction": "zh",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "翻译请求，没有相关笔记。"
+  },
+  {
+   "id": "qcy1fhyp",
+   "kind": "near",
+   "direction": "en-zh",
+   "relevant": [],
+   "nearMemoryId": "mhnbqgw8",
+   "reason": "笔记只写了报名截止日，没有费用。"
+  },
+  {
+   "id": "qdlr0umf",
+   "kind": "near",
+   "direction": "en-zh",
+   "relevant": [],
+   "nearMemoryId": "mjw8bp49",
+   "reason": "笔记没有写播种时间。"
+  },
+  {
+   "id": "qm0bhus0",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mdtjbpu7"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明不得直接推送到发布分支。"
+  },
+  {
+   "id": "qt9p43d5",
+   "kind": "near",
+   "direction": "zh-zh",
+   "relevant": [],
+   "nearMemoryId": "mocgynup",
+   "reason": "笔记没有提到餐饮。"
+  },
+  {
+   "id": "qaouh9yn",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mdtjbpu7"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明合并前要压缩提交。"
+  },
+  {
+   "id": "qv03mak2",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "m1oyj2nh"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明换字体没有用。"
+  },
+  {
+   "id": "qwqim03w",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "m1oyj2nh"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明导出脚本改用 utf-8-sig 编码。"
+  },
+  {
+   "id": "q2v2fypq",
+   "kind": "near",
+   "direction": "zh-en",
+   "relevant": [],
+   "nearMemoryId": "m1dulmfo",
+   "reason": "笔记没有写油的品牌。"
+  },
+  {
+   "id": "q90qzgbs",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mo23l3l6"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明 1.2 公斤肉末。"
+  },
+  {
+   "id": "qlo7jss7",
+   "kind": "near",
+   "direction": "en-en",
+   "relevant": [],
+   "nearMemoryId": "mqaxgraj",
+   "reason": "笔记没有写摊位费。"
+  },
+  {
+   "id": "qgobgtko",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "m1dulmfo"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明每层之间用 400 目打磨。"
+  },
+  {
+   "id": "qgaf014r",
+   "kind": "near",
+   "direction": "zh-en",
+   "relevant": [],
+   "nearMemoryId": "mw2ckcfh",
+   "reason": "笔记没有写成绩公布时间。"
+  },
+  {
+   "id": "q065qudj",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mocgynup"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明最多坐 180 人。"
+  },
+  {
+   "id": "q78cfuda",
+   "kind": "near",
+   "direction": "zh-zh",
+   "relevant": [],
+   "nearMemoryId": "maye13hi",
+   "reason": "笔记只讲冬天的喂法，没有夏天的次数。"
+  },
+  {
+   "id": "q5nago8l",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mqaxgraj"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明车辆 9 点前必须离开。"
+  },
+  {
+   "id": "q4f222bk",
+   "kind": "near",
+   "direction": "zh-en",
+   "relevant": [],
+   "nearMemoryId": "mdtjbpu7",
+   "reason": "笔记只写了分支命名，没有标签编号规则。"
+  },
+  {
+   "id": "qiigtwz1",
+   "kind": "near",
+   "direction": "zh-zh",
+   "relevant": [],
+   "nearMemoryId": "mdwcgh3w",
+   "reason": "笔记没有写主刀医生。"
+  },
+  {
+   "id": "qxbq3n0d",
+   "kind": "offtopic",
+   "direction": "en",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "个人事项，笔记中没有衣服尺码。"
+  },
+  {
+   "id": "qk00v19y",
+   "kind": "offtopic",
+   "direction": "en",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "随口感慨，没有相关笔记。"
+  },
+  {
+   "id": "qygcbeim",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "m8uqx2fi"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明要提前 5 天预订。"
+  },
+  {
+   "id": "qt7lq86p",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "maye13hi"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明低于 18 度时按 1:3:3 喂。"
+  },
+  {
+   "id": "qky7hjkr",
+   "kind": "offtopic",
+   "direction": "zh",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "致谢，不需要任何笔记。"
+  },
+  {
+   "id": "qfuq4wgo",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mo58q791"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明 20 度显影 6 分半。"
+  },
+  {
+   "id": "qfwwvd93",
+   "kind": "offtopic",
+   "direction": "zh",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "天文常识，没有相关笔记。"
+  },
+  {
+   "id": "qmeenabg",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "mhnbqgw8"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明报名 3 月 28 日截止。"
+  },
+  {
+   "id": "q3yvpff1",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mw2ckcfh"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明 5 月 14 日在 D 厅。"
+  },
+  {
+   "id": "q0ob64wn",
+   "kind": "near",
+   "direction": "zh-zh",
+   "relevant": [],
+   "nearMemoryId": "ma7mpvgo",
+   "reason": "笔记没有写学费。"
+  },
+  {
+   "id": "qydk8bpm",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mwwtlzn2"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明 10 个工作日内归还。"
+  },
+  {
+   "id": "qv3x6om5",
+   "kind": "near",
+   "direction": "zh-zh",
+   "relevant": [],
+   "nearMemoryId": "mo58q791",
+   "reason": "笔记只给了 400 度胶卷的时间。"
+  },
+  {
+   "id": "qk26z9pp",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mxcizyg6"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明充电桩在地下二层 C 区。"
+  },
+  {
+   "id": "qkbvg2zh",
+   "kind": "near",
+   "direction": "zh-en",
+   "relevant": [],
+   "nearMemoryId": "mwwtlzn2",
+   "reason": "笔记没有写损坏赔偿。"
+  },
+  {
+   "id": "qu5bt85h",
+   "kind": "near",
+   "direction": "zh-zh",
+   "relevant": [],
+   "nearMemoryId": "mvlieypa",
+   "reason": "笔记只讲 B 区钥匙，没有 A 区的保管人。"
+  },
+  {
+   "id": "qol1aosh",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "m44i6yvh"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明先检查事件编号。"
+  },
+  {
+   "id": "qmmfvu3i",
+   "kind": "near",
+   "direction": "zh-zh",
+   "relevant": [],
+   "nearMemoryId": "mxcizyg6",
+   "reason": "笔记只写了 23 点以后的电价。"
+  },
+  {
+   "id": "q0bsuvvo",
+   "kind": "near",
+   "direction": "zh-zh",
+   "relevant": [],
+   "nearMemoryId": "m8uqx2fi",
+   "reason": "笔记讲了订位和末班船，没有写票价。"
+  },
+  {
+   "id": "qvmpp5ri",
+   "kind": "offtopic",
+   "direction": "zh",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "文学常识，没有相关笔记。"
+  },
+  {
+   "id": "qkqyyni1",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mynhc2c1"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明晚上 9 点前订早餐。"
+  },
+  {
+   "id": "q0i6o0sn",
+   "kind": "offtopic",
+   "direction": "en",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "英语用法问题，没有相关笔记。"
+  },
+  {
+   "id": "q4wanc31",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "ma7mpvgo"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明陈老师代课到三月底。"
+  },
+  {
+   "id": "q61myb9l",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "m0nhwvmc"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明早上 8 点前去东侧观鸟屋。"
+  },
+  {
+   "id": "qbgzdhql",
+   "kind": "offtopic",
+   "direction": "zh",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "闲聊请求，没有相关笔记。"
+  },
+  {
+   "id": "q9j9vfjf",
+   "kind": "near",
+   "direction": "en-zh",
+   "relevant": [],
+   "nearMemoryId": "maye13hi",
+   "reason": "笔记没有提到老面的来源。"
+  },
+  {
+   "id": "q3nf22dr",
+   "kind": "near",
+   "direction": "en-zh",
+   "relevant": [],
+   "nearMemoryId": "ma7mpvgo",
+   "reason": "笔记没有提到考级。"
+  },
+  {
+   "id": "qw214qoy",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "m8uqx2fi"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明全岛只有南湾一个加油站。"
+  },
+  {
+   "id": "qlav19ns",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "m1w5gq4f"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明备份只保留 14 天。"
+  },
+  {
+   "id": "qwqv2rwu",
+   "kind": "near",
+   "direction": "en-en",
+   "relevant": [],
+   "nearMemoryId": "mdouzcsu",
+   "reason": "笔记没有写年龄。"
+  },
+  {
+   "id": "qofnq6ju",
+   "kind": "near",
+   "direction": "en-en",
+   "relevant": [],
+   "nearMemoryId": "mwwtlzn2",
+   "reason": "笔记没有写总数。"
+  },
+  {
+   "id": "qdk8efk9",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "mdwcgh3w"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明 2 月 9 日上午复诊，带旧片子。"
+  },
+  {
+   "id": "q3z588n1",
+   "kind": "near",
+   "direction": "zh-zh",
+   "relevant": [],
+   "nearMemoryId": "mhnbqgw8",
+   "reason": "笔记只写了听力和语法资料，没有单词书。"
+  },
+  {
+   "id": "qc4w9u18",
+   "kind": "offtopic",
+   "direction": "zh",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "起名小请求，没有相关笔记。"
+  },
+  {
+   "id": "qwxr10fh",
+   "kind": "near",
+   "direction": "en-en",
+   "relevant": [],
+   "nearMemoryId": "mo23l3l6",
+   "reason": "笔记只写了时间，没有写温度。"
+  },
+  {
+   "id": "qlwvj7kn",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mdtjbpu7"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明分支名以工单号开头加两三个短横线连接的词。"
+  },
+  {
+   "id": "qyqp8ad1",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mvlieypa"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明密码每月更换，找行政小组要。"
+  },
+  {
+   "id": "qm859wly",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mstjc9n8"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明返回后 30 天内提交。"
+  },
+  {
+   "id": "qsnrenzj",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mo23l3l6"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明只能在烤之前冷冻。"
+  },
+  {
+   "id": "q5h6haxu",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mocgynup"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明 22 点前必须撤场。"
+  },
+  {
+   "id": "qvas6aor",
+   "kind": "near",
+   "direction": "en-zh",
+   "relevant": [],
+   "nearMemoryId": "mxcizyg6",
+   "reason": "笔记没有写运营公司。"
+  },
+  {
+   "id": "qobv34ll",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "m44i6yvh"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明失败后 3 小时内重试 6 次。"
+  },
+  {
+   "id": "qa3p2hys",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "m1dulmfo"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明三薄层，间隔 24 小时。"
+  },
+  {
+   "id": "qpqz8s2j",
+   "kind": "offtopic",
+   "direction": "en",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "计算请求，没有相关笔记。"
+  },
+  {
+   "id": "qx82a4r7",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "m1w5gq4f"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明恢复前先停掉同步任务。"
+  },
+  {
+   "id": "qspoz7qo",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mvl01h3g"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明阀门在水槽下面。"
+  },
+  {
+   "id": "qzf25or4",
+   "kind": "offtopic",
+   "direction": "en",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "写作小请求，没有相关笔记。"
+  },
+  {
+   "id": "q8pe4f9x",
+   "kind": "offtopic",
+   "direction": "en",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "文字小请求，没有相关笔记。"
+  },
+  {
+   "id": "qwom9gw6",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mxcizyg6"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明充满超过 1 小时每小时收 5 元占位费。"
+  },
+  {
+   "id": "qluw6ugg",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "ma7mpvgo"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明在河湾文化馆 302 室。"
+  },
+  {
+   "id": "qyqfzr26",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "maye13hi"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明放进只开灯的烤箱。"
+  },
+  {
+   "id": "q3k4qcm5",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mynhc2c1"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明 41 到 46 号铺离门远、更安静。"
+  },
+  {
+   "id": "qau1e7xl",
+   "kind": "near",
+   "direction": "zh-en",
+   "relevant": [],
+   "nearMemoryId": "mstjc9n8",
+   "reason": "笔记没有写到账时间。"
+  },
+  {
+   "id": "qj6i4t3b",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "mvlieypa"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明周末进库要提前一天登记车牌。"
+  },
+  {
+   "id": "qud2b6tx",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "mw3xe21a"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明周五 16 点前发给组长。"
+  },
+  {
+   "id": "q1aks6io",
+   "kind": "near",
+   "direction": "en-zh",
+   "relevant": [],
+   "nearMemoryId": "mw3xe21a",
+   "reason": "笔记没有写字体和字号。"
+  },
+  {
+   "id": "qljwg0po",
+   "kind": "near",
+   "direction": "zh-en",
+   "relevant": [],
+   "nearMemoryId": "mqaxgraj",
+   "reason": "笔记没有写雨天改期安排。"
+  },
+  {
+   "id": "qy62cive",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mdouzcsu"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明每天两次、每次 45 克。"
+  },
+  {
+   "id": "qig5k6s6",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "m1oyj2nh"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明原因是 CSV 没带 BOM。"
+  },
+  {
+   "id": "q7b66omf",
+   "kind": "offtopic",
+   "direction": "en",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "人体常识，没有相关笔记。"
+  },
+  {
+   "id": "q1kkgyrh",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mdouzcsu"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明不能吃鱼，会发痒。"
+  },
+  {
+   "id": "qz0nxm9y",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "ma7mpvgo"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明每周四 18:20 上课。"
+  },
+  {
+   "id": "qi1phhgg",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mvl01h3g"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明压力应为 1.4 bar。"
+  },
+  {
+   "id": "qcy20eu8",
+   "kind": "near",
+   "direction": "zh-en",
+   "relevant": [],
+   "nearMemoryId": "m44i6yvh",
+   "reason": "笔记没有写手续费。"
+  },
+  {
+   "id": "qnsi0m9s",
+   "kind": "near",
+   "direction": "en-zh",
+   "relevant": [],
+   "nearMemoryId": "m8uqx2fi",
+   "reason": "笔记没有提到住宿。"
+  },
+  {
+   "id": "qb69gh91",
+   "kind": "near",
+   "direction": "en-en",
+   "relevant": [],
+   "nearMemoryId": "m7o2vkn8",
+   "reason": "笔记没有写构建耗时。"
+  },
+  {
+   "id": "q3tyz75d",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mwwtlzn2"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明在 IT 台旁的 3 号柜。"
+  },
+  {
+   "id": "qejg9gmb",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mvl01h3g"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明按住灰色按钮 8 秒，等绿灯亮。"
+  },
+  {
+   "id": "qn08gjw2",
+   "kind": "offtopic",
+   "direction": "en",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "动物常识，没有相关笔记。"
+  },
+  {
+   "id": "q6fvikg6",
+   "kind": "near",
+   "direction": "en-en",
+   "relevant": [],
+   "nearMemoryId": "mw2ckcfh",
+   "reason": "笔记没有写及格线。"
+  },
+  {
+   "id": "qi5wnzw1",
+   "kind": "near",
+   "direction": "zh-zh",
+   "relevant": [],
+   "nearMemoryId": "mjw8bp49",
+   "reason": "笔记没有写品种。"
+  },
+  {
+   "id": "qcvmxlb8",
+   "kind": "offtopic",
+   "direction": "zh",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "个人事项，笔记中没有健身房信息。"
+  },
+  {
+   "id": "q3j3m98g",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mqaxgraj"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明摊位没有电源。"
+  },
+  {
+   "id": "qdqxuyyq",
+   "kind": "near",
+   "direction": "zh-en",
+   "relevant": [],
+   "nearMemoryId": "m0nhwvmc",
+   "reason": "笔记没有写交通方式。"
+  },
+  {
+   "id": "qek3ds45",
+   "kind": "near",
+   "direction": "zh-en",
+   "relevant": [],
+   "nearMemoryId": "mdouzcsu",
+   "reason": "笔记没有写疫苗时间。"
+  },
+  {
+   "id": "qcebw14u",
+   "kind": "offtopic",
+   "direction": "zh",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "地理常识，没有相关笔记。"
+  },
+  {
+   "id": "q2f22zuh",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "mo58q791"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明一瓶最多用 12 卷。"
+  },
+  {
+   "id": "q3dxhkj7",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "m1w5gq4f"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明整库恢复约 40 分钟。"
+  },
+  {
+   "id": "qs42magk",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mstjc9n8"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明打车要写明乘车原因。"
+  },
+  {
+   "id": "qodsqdk3",
+   "kind": "near",
+   "direction": "en-en",
+   "relevant": [],
+   "nearMemoryId": "mynhc2c1",
+   "reason": "笔记没有写到站时间。"
+  },
+  {
+   "id": "q287qvcv",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "m7o2vkn8"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明只保留最新的五个。"
+  },
+  {
+   "id": "q45u8mq8",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "mhnbqgw8"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明在共享盘的 N2 文件夹。"
+  },
+  {
+   "id": "qrrv3597",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mqaxgraj"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明 Nadia 带帐篷。"
+  },
+  {
+   "id": "qvy2q7yg",
+   "kind": "offtopic",
+   "direction": "en",
+   "relevant": [],
+   "nearMemoryId": null,
+   "reason": "身体小状况，没有相关笔记。"
+  },
+  {
+   "id": "qw2jbysv",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mw2ckcfh"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明只考第 5 到 9 章。"
+  },
+  {
+   "id": "qq025ljw",
+   "kind": "answerable",
+   "direction": "en-en",
+   "relevant": [
+    "mdouzcsu"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明把药藏在软奶酪里。"
+  },
+  {
+   "id": "qw1no5ww",
+   "kind": "near",
+   "direction": "en-zh",
+   "relevant": [],
+   "nearMemoryId": "mocgynup",
+   "reason": "笔记只说定金付了三成，没有写总价。"
+  },
+  {
+   "id": "qdhnaobf",
+   "kind": "answerable",
+   "direction": "en-zh",
+   "relevant": [
+    "mw3xe21a"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明篇幅不超过一页。"
+  },
+  {
+   "id": "qfpz5ne9",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mwwtlzn2"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明必须有工单号才能借。"
+  },
+  {
+   "id": "q5rw0whm",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "mstjc9n8"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明超过 75 美元才需要收据。"
+  },
+  {
+   "id": "q3zqh1af",
+   "kind": "near",
+   "direction": "zh-en",
+   "relevant": [],
+   "nearMemoryId": "mvl01h3g",
+   "reason": "笔记没有写保修信息。"
+  },
+  {
+   "id": "q42m91cp",
+   "kind": "answerable",
+   "direction": "zh-zh",
+   "relevant": [
+    "mocgynup"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明没有无线话筒，要另外租。"
+  },
+  {
+   "id": "quk6hvgp",
+   "kind": "answerable",
+   "direction": "zh-en",
+   "relevant": [
+    "m0nhwvmc"
+   ],
+   "nearMemoryId": null,
+   "reason": "笔记写明三月到六月北侧小路关闭。"
+  }
+ ]
+}

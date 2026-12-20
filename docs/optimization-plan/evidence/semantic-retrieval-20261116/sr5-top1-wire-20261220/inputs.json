@@ -1,0 +1,2918 @@
+{
+ "libraries": {
+  "36-sparse": [
+   {
+    "id": "mdouzcsu",
+    "name": "Looking after Biscuit",
+    "description": "Biscuit the cat gets 45 g of dry food twice a day. No fish: it makes her itch. Hide the thyroid pill in soft cheese at 7 pm.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "maye13hi",
+    "name": "酸面团老面冬天怎么养",
+    "description": "室温低于 18 度时按 1:3:3 喂，放进只开灯的烤箱，大约 9 小时发好。把两成白粉换成黑麦粉之后，表面不再出水。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mw2ckcfh",
+    "name": "Statistics resit",
+    "description": "It takes place on 14 May in hall D and covers chapters 5 to 9 only. One handwritten A4 sheet is allowed; calculators are not.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mo68xjo8",
+    "name": "Radiator stays cold at the top",
+    "description": "Air was trapped inside. Bleed the radiator on the lowest floor first and close the screw as soon as water comes out.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mzbh1ztd",
+    "name": "合同导出 PDF 缺字",
+    "description": "合同导出成 PDF 时缺字，是因为服务器上没有安装宋体。装好字体并重启服务以后恢复正常。",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mdtjbpu7",
+    "name": "Branches and merging",
+    "description": "Start a branch name with the ticket number, then two or three words in kebab-case. Squash before merging. Never push straight to a release branch.",
+    "type": "convention",
+    "scope": "project"
+   },
+   {
+    "id": "m1dulmfo",
+    "name": "Oiling the walnut desk",
+    "description": "Three thin coats, 24 hours apart, sanding with 400 grit in between. The first attempt stayed sticky because I did not wipe off the excess oil.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mhnbqgw8",
+    "name": "日语二级备考",
+    "description": "听力用红皮真题，做完一套隔天再听一遍。语法笔记在共享盘的 N2 文件夹。报名 3 月 28 日截止。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mvl01h3g",
+    "name": "Boiler after a power cut",
+    "description": "Hold the grey button for 8 seconds, then wait for the green light. Pressure should read 1.4 bar; if it is lower, open the valve under the sink.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m44i6yvh",
+    "name": "Webhooks from the payment gateway",
+    "description": "A failed webhook is retried 6 times over 3 hours. Duplicates are normal, so check the event id first. Reply within 10 seconds.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mpv0wtzy",
+    "name": "新仓库收货安排",
+    "description": "新仓库每天 8 点到 17 点收货。大件要先约叉车，卸货口在北侧，雨天请走有顶棚的二号口。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mclgpi04",
+    "name": "Portable projector",
+    "description": "Book the portable projector at the front desk. It comes with two cables and a remote; put fresh batteries in before a talk.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m7o2vkn8",
+    "name": "Why the nightly build kept failing",
+    "description": "The disk filled up because old container images were never removed. A cleanup job now runs every Sunday and keeps the newest five.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mu3n4sao",
+    "name": "小满的游泳课",
+    "description": "每周六上午 9 点在体育中心二号池。泳帽和拖鞋自备，家长在看台上等。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mocgynup",
+    "name": "年会场地",
+    "description": "定了云栖厅，最多坐 180 人。有投影，没有无线话筒，要另外租。对方要求 22 点前撤场，定金已付三成。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "ma7mpvgo",
+    "name": "小满的大提琴课",
+    "description": "每周四 18:20 在河湾文化馆 302 室上课。原来的老师休假，陈老师代课到三月底。弓毛半年换一次，上次是十月换的。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mjw8bp49",
+    "name": "阳台番茄去年的教训",
+    "description": "番茄底部发黑是浇水忽多忽少造成的，不是缺肥。改成每天早上滴灌 10 分钟后好转。花盆至少要 30 厘米深。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "m7ivquk5",
+    "name": "Trams in Veldau",
+    "description": "A three-day pass is cheaper than single rides. Stamp it before the first trip; the machines are at the back of the tram.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m1w5gq4f",
+    "name": "测试库的备份与恢复",
+    "description": "测试库每天凌晨 3 点备份，保留 14 天。恢复前先停掉同步任务，否则恢复好的数据会被冲掉。整库恢复约 40 分钟。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m8uqx2fi",
+    "name": "青岚岛自驾",
+    "description": "渡轮车位要提前 5 天在码头小程序预订，返程末班船 17:40。环岛路北段在修，得绕竹坑村走；全岛只有南湾一个加油站。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mxcizyg6",
+    "name": "小区充电桩",
+    "description": "地下二层 C 区有 6 个慢充桩,23 点以后每度 0.48 元。充满后超过 1 小时不挪车，每小时收 5 元占位费。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mfrp5xck",
+    "name": "Browser tests that fail at random",
+    "description": "They clicked before the page had finished loading. Waiting for the button to be enabled, not for a fixed time, cured it.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mwwtlzn2",
+    "name": "Loan laptops",
+    "description": "They are in cabinet 3 next to the IT desk. Bring them back within 10 working days. No ticket number, no laptop.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mo23l3l6",
+    "name": "Lasagne for twelve",
+    "description": "Two deep trays and 1.2 kg of mince. Bake 50 minutes covered, then 15 uncovered. It can be frozen, but only before baking.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m1oyj2nh",
+    "name": "月度销售报表乱码的原因",
+    "description": "旧版表格软件打开报表乱码，是因为导出的 CSV 没带 BOM。导出脚本改用 utf-8-sig 编码就好了，换字体没有用。",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mvlieypa",
+    "name": "旧仓库 B 区怎么进",
+    "description": "B 区卷帘门钥匙在前台灰色钥匙箱第 7 格，箱子密码每月 1 号更换，找行政小组要。周末进库须提前一天登记车牌。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m6dow5cj",
+    "name": "薄荷扦插",
+    "description": "剪带两个节的嫩枝插在清水里，一周左右长根。之前失败是因为泡水的叶子没有摘掉。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "m0nhwvmc",
+    "name": "Bird watching at Marrow Lake",
+    "description": "Go to the east hide before 8 am for the best light. The north path is closed from March to June while the herons nest. The warden has the gate code.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mw3xe21a",
+    "name": "周报的写法",
+    "description": "周报先写结论再写过程，篇幅不超过一页，数字要附上与上周的对比，不用表情符号。周五 16 点前发给组长。",
+    "type": "preference",
+    "scope": "project"
+   },
+   {
+    "id": "mai0t976",
+    "name": "Blotchy pine shelf",
+    "description": "Pine takes stain unevenly. A coat of wood conditioner first gave an even colour; test on the underside of the board.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mqaxgraj",
+    "name": "Street fair stall",
+    "description": "We have number 22, beside the fountain. Setting up starts at 7:15 and all cars must be gone by 9. Nadia brings the tent; there is no power.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mstjc9n8",
+    "name": "Expense claims for business trips",
+    "description": "Submit claims in the portal within 30 days of returning. Anything over 75 dollars needs a receipt. For taxis, also state the reason for the ride.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m5u2m7ll",
+    "name": "青岚岛看日出",
+    "description": "东崖观景台视野最开阔，石阶大约 400 级。风很大，要带外套和头灯。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdwcgh3w",
+    "name": "外婆膝盖术后安排",
+    "description": "直腿抬高每天两次，每次 15 个。2 月 9 日上午复诊，带上旧片子。上楼先迈没开刀的腿，下楼先迈开刀的腿。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mynhc2c1",
+    "name": "Night train to Veldau",
+    "description": "Berths 41 to 46 are far from the door and quieter. Order breakfast before 9 pm. A bike needs its own ticket, 12 euros each way.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mo58q791",
+    "name": "400 度黑白胶卷冲洗参数",
+    "description": "显影液 1:31 稀释,20 度显影 6 分半，每分钟翻转 4 次。一瓶定影液最多用 12 卷，在瓶身上画正字计数。",
+    "type": "reference",
+    "scope": "global"
+   }
+  ],
+  "36-dense": [
+   {
+    "id": "m56lyk5y",
+    "name": "下午的咖啡",
+    "description": "下午三点以后只喝低因咖啡，不加糖。没有低因的时候换成大麦茶。",
+    "type": "preference",
+    "scope": "global"
+   },
+   {
+    "id": "mo58q791",
+    "name": "400 度黑白胶卷冲洗参数",
+    "description": "显影液 1:31 稀释,20 度显影 6 分半，每分钟翻转 4 次。一瓶定影液最多用 12 卷，在瓶身上画正字计数。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mvlieypa",
+    "name": "旧仓库 B 区怎么进",
+    "description": "B 区卷帘门钥匙在前台灰色钥匙箱第 7 格，箱子密码每月 1 号更换，找行政小组要。周末进库须提前一天登记车牌。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "ma7mpvgo",
+    "name": "小满的大提琴课",
+    "description": "每周四 18:20 在河湾文化馆 302 室上课。原来的老师休假，陈老师代课到三月底。弓毛半年换一次，上次是十月换的。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m7o2vkn8",
+    "name": "Why the nightly build kept failing",
+    "description": "The disk filled up because old container images were never removed. A cleanup job now runs every Sunday and keeps the newest five.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "m2mxv191",
+    "name": "解释技术问题的方式",
+    "description": "讲技术问题时先给一个小例子，再讲原理。不要一次抛出太多术语。",
+    "type": "preference",
+    "scope": "global"
+   },
+   {
+    "id": "m1dulmfo",
+    "name": "Oiling the walnut desk",
+    "description": "Three thin coats, 24 hours apart, sanding with 400 grit in between. The first attempt stayed sticky because I did not wipe off the excess oil.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mdwcgh3w",
+    "name": "外婆膝盖术后安排",
+    "description": "直腿抬高每天两次，每次 15 个。2 月 9 日上午复诊，带上旧片子。上楼先迈没开刀的腿，下楼先迈开刀的腿。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mw3xe21a",
+    "name": "周报的写法",
+    "description": "周报先写结论再写过程，篇幅不超过一页，数字要附上与上周的对比，不用表情符号。周五 16 点前发给组长。",
+    "type": "preference",
+    "scope": "project"
+   },
+   {
+    "id": "m3qn51ux",
+    "name": "家务分工",
+    "description": "谁做饭谁就不洗碗。周日上午一起打扫，孩子负责收拾自己的书桌。",
+    "type": "convention",
+    "scope": "global"
+   },
+   {
+    "id": "m1oyj2nh",
+    "name": "月度销售报表乱码的原因",
+    "description": "旧版表格软件打开报表乱码，是因为导出的 CSV 没带 BOM。导出脚本改用 utf-8-sig 编码就好了，换字体没有用。",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mtuvst5u",
+    "name": "Tone of customer mails",
+    "description": "Keep mails to customers short and friendly, without exclamation marks. Sign with the first name only.",
+    "type": "preference",
+    "scope": "project"
+   },
+   {
+    "id": "mic3j9ac",
+    "name": "Folders on the shared drive",
+    "description": "Folder names begin with the year, then the customer. Finished projects move to the archive folder in January.",
+    "type": "convention",
+    "scope": "project"
+   },
+   {
+    "id": "mocgynup",
+    "name": "年会场地",
+    "description": "定了云栖厅，最多坐 180 人。有投影，没有无线话筒，要另外租。对方要求 22 点前撤场，定金已付三成。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mqw2cjo1",
+    "name": "Music while I work",
+    "description": "Only instrumental music during focused work, at low volume. No suggestions with lyrics before lunch.",
+    "type": "preference",
+    "scope": "global"
+   },
+   {
+    "id": "mxcizyg6",
+    "name": "小区充电桩",
+    "description": "地下二层 C 区有 6 个慢充桩,23 点以后每度 0.48 元。充满后超过 1 小时不挪车，每小时收 5 元占位费。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdtjbpu7",
+    "name": "Branches and merging",
+    "description": "Start a branch name with the ticket number, then two or three words in kebab-case. Squash before merging. Never push straight to a release branch.",
+    "type": "convention",
+    "scope": "project"
+   },
+   {
+    "id": "m44i6yvh",
+    "name": "Webhooks from the payment gateway",
+    "description": "A failed webhook is retried 6 times over 3 hours. Duplicates are normal, so check the event id first. Reply within 10 seconds.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mynhc2c1",
+    "name": "Night train to Veldau",
+    "description": "Berths 41 to 46 are far from the door and quieter. Order breakfast before 9 pm. A bike needs its own ticket, 12 euros each way.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mq7kwl54",
+    "name": "会议纪要的写法",
+    "description": "会议纪要按决定、待办、分歧三段写。待办要写明负责人和日期，当天就发给参会的人。",
+    "type": "preference",
+    "scope": "project"
+   },
+   {
+    "id": "m1w5gq4f",
+    "name": "测试库的备份与恢复",
+    "description": "测试库每天凌晨 3 点备份，保留 14 天。恢复前先停掉同步任务，否则恢复好的数据会被冲掉。整库恢复约 40 分钟。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mhnbqgw8",
+    "name": "日语二级备考",
+    "description": "听力用红皮真题，做完一套隔天再听一遍。语法笔记在共享盘的 N2 文件夹。报名 3 月 28 日截止。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m2w0rs5m",
+    "name": "Dates in tables",
+    "description": "Write dates as year, month, day in every table. Times are always given in local time with the zone behind them.",
+    "type": "convention",
+    "scope": "project"
+   },
+   {
+    "id": "mkf4czjw",
+    "name": "Seats on flights",
+    "description": "I like an aisle seat near the front. For trips under four days I take hand luggage only.",
+    "type": "preference",
+    "scope": "global"
+   },
+   {
+    "id": "mjw8bp49",
+    "name": "阳台番茄去年的教训",
+    "description": "番茄底部发黑是浇水忽多忽少造成的，不是缺肥。改成每天早上滴灌 10 分钟后好转。花盆至少要 30 厘米深。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mw2ckcfh",
+    "name": "Statistics resit",
+    "description": "It takes place on 14 May in hall D and covers chapters 5 to 9 only. One handwritten A4 sheet is allowed; calculators are not.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mqaxgraj",
+    "name": "Street fair stall",
+    "description": "We have number 22, beside the fountain. Setting up starts at 7:15 and all cars must be gone by 9. Nadia brings the tent; there is no power.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m8uqx2fi",
+    "name": "青岚岛自驾",
+    "description": "渡轮车位要提前 5 天在码头小程序预订，返程末班船 17:40。环岛路北段在修，得绕竹坑村走；全岛只有南湾一个加油站。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mstjc9n8",
+    "name": "Expense claims for business trips",
+    "description": "Submit claims in the portal within 30 days of returning. Anything over 75 dollars needs a receipt. For taxis, also state the reason for the ride.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m88eikul",
+    "name": "代码注释",
+    "description": "注释用中文写，解释为什么这样做，不复述代码本身。函数超过 60 行就拆开。",
+    "type": "convention",
+    "scope": "project"
+   },
+   {
+    "id": "m0nhwvmc",
+    "name": "Bird watching at Marrow Lake",
+    "description": "Go to the east hide before 8 am for the best light. The north path is closed from March to June while the herons nest. The warden has the gate code.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "maye13hi",
+    "name": "酸面团老面冬天怎么养",
+    "description": "室温低于 18 度时按 1:3:3 喂，放进只开灯的烤箱，大约 9 小时发好。把两成白粉换成黑麦粉之后，表面不再出水。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mvl01h3g",
+    "name": "Boiler after a power cut",
+    "description": "Hold the grey button for 8 seconds, then wait for the green light. Pressure should read 1.4 bar; if it is lower, open the valve under the sink.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdouzcsu",
+    "name": "Looking after Biscuit",
+    "description": "Biscuit the cat gets 45 g of dry food twice a day. No fish: it makes her itch. Hide the thyroid pill in soft cheese at 7 pm.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mwwtlzn2",
+    "name": "Loan laptops",
+    "description": "They are in cabinet 3 next to the IT desk. Bring them back within 10 working days. No ticket number, no laptop.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mo23l3l6",
+    "name": "Lasagne for twelve",
+    "description": "Two deep trays and 1.2 kg of mince. Bake 50 minutes covered, then 15 uncovered. It can be frozen, but only before baking.",
+    "type": "reference",
+    "scope": "global"
+   }
+  ],
+  "128-sparse": [
+   {
+    "id": "mw2ckcfh",
+    "name": "Statistics resit",
+    "description": "It takes place on 14 May in hall D and covers chapters 5 to 9 only. One handwritten A4 sheet is allowed; calculators are not.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mrfvl12i",
+    "name": "泡菜坛子长白膜",
+    "description": "长白膜是因为盐放少了又常开盖。捞掉白膜，加点高度白酒和盐，之后少开盖。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mg25sijw",
+    "name": "Meetings shown an hour late",
+    "description": "The shared calendar was set to another time zone. Fixing the zone in the calendar, not on the phone, was the answer.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mh3a7e4v",
+    "name": "Refunds in the back office",
+    "description": "Open the order and choose refund. Partial refunds need a short note, and the customer gets a mail automatically.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m6bijym0",
+    "name": "Smelly rain barrel",
+    "description": "Leaves had rotted at the bottom. A fine mesh over the inlet and emptying the barrel in autumn keep the water clear.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mxcizyg6",
+    "name": "小区充电桩",
+    "description": "地下二层 C 区有 6 个慢充桩,23 点以后每度 0.48 元。充满后超过 1 小时不挪车，每小时收 5 元占位费。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mi6o9diz",
+    "name": "自行车链条保养",
+    "description": "每骑 300 公里清洗一次链条，擦干后逐节滴油，多余的油要抹掉，否则容易沾灰。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mylu5pfg",
+    "name": "Map import put shops in the sea",
+    "description": "Latitude and longitude were swapped in the file. The import now refuses points outside the country.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "m7qwaafz",
+    "name": "驾照换证",
+    "description": "换证要带身份证、旧驾照和体检证明。在车管所自助机办理最快，当场就能拿到。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mo68xjo8",
+    "name": "Radiator stays cold at the top",
+    "description": "Air was trapped inside. Bleed the radiator on the lowest floor first and close the screw as soon as water comes out.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "m5gkdo4w",
+    "name": "茶叶存放",
+    "description": "绿茶密封后放冰箱冷藏，普洱放在通风的柜子里。不要和香料放在一起，容易串味。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdlrpwfd",
+    "name": "兰花烂根",
+    "description": "兰花烂根是因为套盆底部积水。换成透气的树皮，等盆子变轻了再浇。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mki168xy",
+    "name": "门诊票据整理",
+    "description": "门诊票据按月份贴在纸上，处方单夹在后面。复印一份留底，原件统一交给窗口。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mv2xh2dp",
+    "name": "页面改了却不更新",
+    "description": "用户看到旧页面，是因为静态文件名没有变。文件名加上内容指纹以后问题消失。",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mh0w6xey",
+    "name": "Hostel in Karsholm",
+    "description": "The hostel is ten minutes uphill from the station. Rooms facing the yard are calmer, and towels cost extra.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mvl01h3g",
+    "name": "Boiler after a power cut",
+    "description": "Hold the grey button for 8 seconds, then wait for the green light. Pressure should read 1.4 bar; if it is lower, open the valve under the sink.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m1any9rg",
+    "name": "小区快递柜",
+    "description": "快递柜在南门岗亭旁边，免费存放 24 小时。取件码过期后找保安登记重发。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mstjc9n8",
+    "name": "Expense claims for business trips",
+    "description": "Submit claims in the portal within 30 days of returning. Anything over 75 dollars needs a receipt. For taxis, also state the reason for the ride.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m7jgt8z8",
+    "name": "Winter tyres",
+    "description": "The winter tyres are stored at the garage by the ring road. Book the change in early October; later there is a long queue.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mpqu3b3u",
+    "name": "Allotment tools",
+    "description": "The shed key hangs behind the notice board. Clean the spades before you return them and write down broken handles.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m9pjpgkn",
+    "name": "测试账号续期",
+    "description": "测试环境的登录账号每 90 天过期一次，在自助页面点延期即可，不用找人开通。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "maqvxeu1",
+    "name": "钢琴调音",
+    "description": "钢琴每年春天调一次音。调音师要求当天房间里保持安静，琴盖上的东西提前搬开。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "maicye9l",
+    "name": "市图书馆借书",
+    "description": "一次最多借 10 本，期限 30 天，可以在网上续借一次。新书区的书不能续。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mmsdr6xe",
+    "name": "三楼打印机卡纸",
+    "description": "三楼打印机老卡纸，是纸盒里的纸受潮了。换新纸并拨好挡板以后就没再出现。",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "myfo73ls",
+    "name": "大会议室投屏",
+    "description": "大会议室的屏幕用桌面中间的接线盒。没有画面时先按遥控器上的信号源键。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mq0nb6so",
+    "name": "羽毛球场地",
+    "description": "周三晚上在东区球馆 5 号场打球，费用平摊。球馆不提供拍子，饮水机在入口。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mireltys",
+    "name": "全麦吐司比例",
+    "description": "全麦粉占四成，其余用高筋粉。水分两次加，揉到能拉出粗膜就可以了。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mn0u5hd9",
+    "name": "Smoke alarms at home",
+    "description": "Test them on the first Saturday of the month. The one in the hallway takes a square battery, the others are sealed.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mjw8bp49",
+    "name": "阳台番茄去年的教训",
+    "description": "番茄底部发黑是浇水忽多忽少造成的，不是缺肥。改成每天早上滴灌 10 分钟后好转。花盆至少要 30 厘米深。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "m9r7n2c1",
+    "name": "University library card",
+    "description": "The card also opens the reading room at weekends. Lost cards are replaced at the desk on the ground floor.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mv47xcqc",
+    "name": "Vegetable curry",
+    "description": "Fry the spices in oil before adding onions. Cauliflower goes in ten minutes after the potatoes; lime juice comes last.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "msbf95h3",
+    "name": "Parcels from the office",
+    "description": "Parcels are picked up at 3 pm from the post room. Heavy ones need a yellow sticker, and labels are printed there.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "moaen2l4",
+    "name": "Parental leave form",
+    "description": "Hand in the leave form eight weeks ahead. The personnel office needs a copy of the due date letter.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mclgpi04",
+    "name": "Portable projector",
+    "description": "Book the portable projector at the front desk. It comes with two cables and a remote; put fresh batteries in before a talk.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m1wu94kj",
+    "name": "日语口语角",
+    "description": "口语角每周二晚上在图书馆二楼，不用提前登记。每次一个话题，初学者也可以去。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mp1yn699",
+    "name": "Hamster cage",
+    "description": "Replace a third of the bedding each week, never all of it. The wheel needs a drop of vegetable oil when it squeaks.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m6tt4wla",
+    "name": "围棋定式笔记",
+    "description": "先背星位小飞挂角的几种应对，再看点三三。每次对局后记下第一个后悔的手。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mfi3q2ey",
+    "name": "法语入门课",
+    "description": "法语课用的是橙色封面的教材，每次课前要听写二十个词。老师允许录音。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "maye13hi",
+    "name": "酸面团老面冬天怎么养",
+    "description": "室温低于 18 度时按 1:3:3 喂，放进只开灯的烤箱，大约 9 小时发好。把两成白粉换成黑麦粉之后，表面不再出水。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mjc6l2za",
+    "name": "Cleaning binoculars",
+    "description": "Blow the dust off before wiping. Use a damp lens cloth in small circles, and never use window spray.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m6ose7ai",
+    "name": "Board game night",
+    "description": "We meet on the last Friday of the month at 7. Whoever hosts picks the game; everybody else brings something to nibble.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mhc4rzxy",
+    "name": "Sagging bookshelf",
+    "description": "The shelf bent because the brackets were too far apart. Moving them to every 60 cm stopped the sagging.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mfrp5xck",
+    "name": "Browser tests that fail at random",
+    "description": "They clicked before the page had finished loading. Waiting for the button to be enabled, not for a fixed time, cured it.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "m595j70k",
+    "name": "书房网络总断",
+    "description": "书房断网不是宽带的问题，是路由器放在铁柜里。挪到书架顶上以后信号稳定。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mzbh1ztd",
+    "name": "合同导出 PDF 缺字",
+    "description": "合同导出成 PDF 时缺字，是因为服务器上没有安装宋体。装好字体并重启服务以后恢复正常。",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "m9ai2pjs",
+    "name": "Newsletters that bounced",
+    "description": "Half of them bounced because the sender domain had no valid record. Check the domain settings before each big mailing.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "m1bw1j2g",
+    "name": "Candles with a hole in the middle",
+    "description": "The wick was too thin for the jar. One size thicker, and burning it for two hours the first time, gave a flat surface.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "m0nhwvmc",
+    "name": "Bird watching at Marrow Lake",
+    "description": "Go to the east hide before 8 am for the best light. The north path is closed from March to June while the herons nest. The warden has the gate code.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mjzmxv47",
+    "name": "库存页面打开慢",
+    "description": "库存页面慢是因为每一行都单独查一次供应商。改成一次性批量查询后，两秒内就能打开。",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "me9vyd6f",
+    "name": "季度盘点办法",
+    "description": "从高货架开始盘，两人一组，一人念一人记。有差异当天复核，不要拖到第二天。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m6do19hi",
+    "name": "Walking Rex",
+    "description": "Rex, the neighbour's dog, pulls hard near the school. Taking the river path and stopping at each tug calmed him down.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mkrdxm0y",
+    "name": "Linear algebra homework",
+    "description": "Sheets are handed in as pairs on Wednesday. Show every row operation; a bare result earns half the points.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mipztt92",
+    "name": "Bicycle tyres",
+    "description": "The road bike wants 6 bar at the back and 5.5 in front. The floor pump reads a little high, so add a few strokes.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdwcgh3w",
+    "name": "外婆膝盖术后安排",
+    "description": "直腿抬高每天两次，每次 15 个。2 月 9 日上午复诊，带上旧片子。上楼先迈没开刀的腿，下楼先迈开刀的腿。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mi63xexb",
+    "name": "Evening owl walk",
+    "description": "The walk starts at the old mill at dusk. Wear quiet clothes and bring a torch with a red filter.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mo58q791",
+    "name": "400 度黑白胶卷冲洗参数",
+    "description": "显影液 1:31 稀释,20 度显影 6 分半，每分钟翻转 4 次。一瓶定影液最多用 12 卷，在瓶身上画正字计数。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mw5aeoaa",
+    "name": "Sharpening chisels",
+    "description": "Start on the coarse stone at 25 degrees, finish on the fine one at 30. Flatten the stones after every third session.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m9u4nvod",
+    "name": "Company credit card",
+    "description": "The company card is for software and hotels only. Check the statement by the fifth of the month and flag unknown items.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m7w1f0c1",
+    "name": "Dishwasher shows E4",
+    "description": "E4 meant that water had collected in the base. A worn hose clip was leaking; a new clip and a dry tray solved it.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mhnbqgw8",
+    "name": "日语二级备考",
+    "description": "听力用红皮真题，做完一套隔天再听一遍。语法笔记在共享盘的 N2 文件夹。报名 3 月 28 日截止。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m40mzkza",
+    "name": "Charity run",
+    "description": "The 10 km run starts in waves by expected pace. Bags can be left at the school gym; water is handed out halfway.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "myi7dlhh",
+    "name": "披萨底不脆",
+    "description": "饼底发软是因为烤盘没有提前加热。先把石板烤热再放饼，底部马上就脆了。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "m0e2rhkq",
+    "name": "Church book sale",
+    "description": "Bring donated books to the church hall on Friday. Hardbacks go for 3 euros, paperbacks for 1, and children read free.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mbvni83t",
+    "name": "英语演讲比赛",
+    "description": "初赛要交三分钟的录像，决赛现场抽题。评委看重结构，用词不必太难。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mo23l3l6",
+    "name": "Lasagne for twelve",
+    "description": "Two deep trays and 1.2 kg of mince. Bake 50 minutes covered, then 15 uncovered. It can be frozen, but only before baking.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mu9xu5pn",
+    "name": "Printer on the second floor",
+    "description": "Toner is in the stationery cupboard. Shake the new cartridge gently five times and close the side flap before the front one.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m508314b",
+    "name": "Tough pancakes",
+    "description": "The batter had been beaten for too long. Stir until just mixed, let it rest for 20 minutes, and they stay soft.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mf94vir7",
+    "name": "Thesis layout",
+    "description": "Leave a 3 cm margin on the binding side. Figures are numbered per chapter, and the appendix does not count as pages.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mr9ko4ls",
+    "name": "公众号封面图",
+    "description": "封面图用横版，标题文字留在中间，两边会被裁掉。图片太大时先压缩再上传。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m6ews9bo",
+    "name": "租房合同要点",
+    "description": "合同到明年八月，提前退租要早一个月说。墙上可以打孔，但退房时得补平。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mj2p4biq",
+    "name": "Guitar strings",
+    "description": "I use light bronze strings. Change one string at a time so that the neck keeps its tension, and stretch them by hand.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdtjbpu7",
+    "name": "Branches and merging",
+    "description": "Start a branch name with the ticket number, then two or three words in kebab-case. Squash before merging. Never push straight to a release branch.",
+    "type": "convention",
+    "scope": "project"
+   },
+   {
+    "id": "mbsnqdo7",
+    "name": "VPN on a new phone",
+    "description": "Install the profile from the staff page, then restart the phone. The first sign-in has to be done on the office wifi.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m4o7in93",
+    "name": "陶杯釉面起泡",
+    "description": "釉面起泡是因为升温太快。把素坯多晾两天，再放慢前段的升温速度，成品就平整了。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mopdpj9d",
+    "name": "证件照被退回",
+    "description": "证件照被退回是因为背景有阴影。离墙远一点，并在两侧各放一盏灯重拍后通过。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mocgynup",
+    "name": "年会场地",
+    "description": "定了云栖厅，最多坐 180 人。有投影，没有无线话筒，要另外租。对方要求 22 点前撤场，定金已付三成。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mi44j8to",
+    "name": "Who looks at code reviews",
+    "description": "A review gets its first answer within one working day. If nobody reacts, ask in the team channel instead of by mail.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "ml1dt4m2",
+    "name": "学校家长会",
+    "description": "家长会从南门进，签到后直接去班级教室。操场不能停车，可以停在对面的菜场。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m8uqx2fi",
+    "name": "青岚岛自驾",
+    "description": "渡轮车位要提前 5 天在码头小程序预订，返程末班船 17:40。环岛路北段在修，得绕竹坑村走；全岛只有南湾一个加油站。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdpoaugi",
+    "name": "织围巾的毛线",
+    "description": "灰色围巾用了 4 团中粗毛线，棒针是 5 毫米。边上各留三针平针，不会卷边。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m1oyj2nh",
+    "name": "月度销售报表乱码的原因",
+    "description": "旧版表格软件打开报表乱码，是因为导出的 CSV 没带 BOM。导出脚本改用 utf-8-sig 编码就好了，换字体没有用。",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "midl6503",
+    "name": "Where the web logs go",
+    "description": "Web logs are rotated every night and zipped after a week. Look in the archive folder for anything older.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mynhc2c1",
+    "name": "Night train to Veldau",
+    "description": "Berths 41 to 46 are far from the door and quieter. Order breakfast before 9 pm. A bike needs its own ticket, 12 euros each way.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mwwtlzn2",
+    "name": "Loan laptops",
+    "description": "They are in cabinet 3 next to the IT desk. Bring them back within 10 working days. No ticket number, no laptop.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "ma1t6388",
+    "name": "Flash cards pile up",
+    "description": "I added too many new cards at once. Ten new ones per day keeps the reviews short enough for the bus ride.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mw3xe21a",
+    "name": "周报的写法",
+    "description": "周报先写结论再写过程，篇幅不超过一页，数字要附上与上周的对比，不用表情符号。周五 16 点前发给组长。",
+    "type": "preference",
+    "scope": "project"
+   },
+   {
+    "id": "m44i6yvh",
+    "name": "Webhooks from the payment gateway",
+    "description": "A failed webhook is retried 6 times over 3 hours. Duplicates are normal, so check the event id first. Reply within 10 seconds.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mf6krua8",
+    "name": "配眼镜的度数",
+    "description": "左眼 325 度，右眼 300 度，没有散光。去年的配镜单夹在书桌抽屉的蓝色本子里。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mkbmax6a",
+    "name": "去年团建回顾",
+    "description": "去年秋天去了石门水库，划船和烧烤最受欢迎。大巴要提前两周订，午饭安排得太晚。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m1dulmfo",
+    "name": "Oiling the walnut desk",
+    "description": "Three thin coats, 24 hours apart, sanding with 400 grit in between. The first attempt stayed sticky because I did not wipe off the excess oil.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mn8c5xx9",
+    "name": "Totals that were off by a cent",
+    "description": "Each line was rounded before adding up. Summing in whole cents and rounding once at the end fixed the totals.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mfnxkeae",
+    "name": "Office plants",
+    "description": "Water the big fig on Mondays only. The ferns near the window like a daily spray, and nobody should move the cactus.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "moulojke",
+    "name": "日志库容量告警",
+    "description": "日志库用到八成时会自动告警。先归档最早的分区，再考虑加磁盘。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mdwlsqay",
+    "name": "Old feature flags",
+    "description": "Two flags that nobody remembered changed the checkout page. Every flag now gets an end date when it is created.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mipi531d",
+    "name": "数码照片备份",
+    "description": "照片按年份和地点建文件夹，一份放移动硬盘，一份放家里的存储盒。每季度核对一次。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mhoy4xc3",
+    "name": "对外接口限流",
+    "description": "每个客户每分钟最多调用 600 次，超出会返回 429。需要提额时先提供最近一周的用量。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mpv0wtzy",
+    "name": "新仓库收货安排",
+    "description": "新仓库每天 8 点到 17 点收货。大件要先约叉车，卸货口在北侧，雨天请走有顶棚的二号口。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "ma7mpvgo",
+    "name": "小满的大提琴课",
+    "description": "每周四 18:20 在河湾文化馆 302 室上课。原来的老师休假，陈老师代课到三月底。弓毛半年换一次，上次是十月换的。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mu5qgekp",
+    "name": "Invoice numbers",
+    "description": "Invoice numbers start again at 1 every January, with the year in front. Cancelled invoices keep their number.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m9yxszf1",
+    "name": "读书会书单",
+    "description": "读书会这季读游记，每人轮流带讨论提纲。下一次由小周主持，地点在她家附近的茶馆。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m5nt8s8n",
+    "name": "Indoor pool",
+    "description": "Lanes are free before work on Tuesdays and Thursdays. Lockers take a one-euro coin, which you get back.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mut5kko6",
+    "name": "厨房瓷砖空鼓",
+    "description": "瓷砖空鼓是因为背面的灰没有清干净。重贴前先刷界面剂，贴完三天内不要踩。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mljbfz2n",
+    "name": "白鹭湾露营",
+    "description": "营地分草地区和松林区，松林区蚊子少一些。公共水龙头晚上会关，提前把水桶装满。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m47pjgat",
+    "name": "小培训室",
+    "description": "小培训室可以坐 40 人，桌子能拼成小组。白板笔和翻页器在讲台抽屉里。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mc9vsa6v",
+    "name": "洗衣机有异味",
+    "description": "异味来自门封圈里的积水。每次洗完擦干，并把门开着晾半天，两周后就没味道了。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mvlieypa",
+    "name": "旧仓库 B 区怎么进",
+    "description": "B 区卷帘门钥匙在前台灰色钥匙箱第 7 格，箱子密码每月 1 号更换，找行政小组要。周末进库须提前一天登记车牌。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mt31p8p0",
+    "name": "冰箱除霜步骤",
+    "description": "先断电，把食物放进保温箱，再放一盆热水在冷冻室。不要用刀铲冰，会划破管路。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mjha5hql",
+    "name": "Passport renewal",
+    "description": "Apply in person at the town hall with two photos and the old passport. The express service costs more but takes three days.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mu3n4sao",
+    "name": "小满的游泳课",
+    "description": "每周六上午 9 点在体育中心二号池。泳帽和拖鞋自备，家长在看台上等。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdd7xq55",
+    "name": "净水器滤芯",
+    "description": "前置滤芯半年换一支，反渗透膜两年换一支。换完先放掉五分钟的水再喝。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m7ivquk5",
+    "name": "Trams in Veldau",
+    "description": "A three-day pass is cheaper than single rides. Stamp it before the first trip; the machines are at the back of the tram.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdouzcsu",
+    "name": "Looking after Biscuit",
+    "description": "Biscuit the cat gets 45 g of dry food twice a day. No fish: it makes her itch. Hide the thyroid pill in soft cheese at 7 pm.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m1w5gq4f",
+    "name": "测试库的备份与恢复",
+    "description": "测试库每天凌晨 3 点备份，保留 14 天。恢复前先停掉同步任务，否则恢复好的数据会被冲掉。整库恢复约 40 分钟。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mai0t976",
+    "name": "Blotchy pine shelf",
+    "description": "Pine takes stain unevenly. A coat of wood conditioner first gave an even colour; test on the underside of the board.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mrjiivfn",
+    "name": "Splitting the unit tests",
+    "description": "Running the unit tests on four workers cut them from 14 to 6 minutes. Tests that share a folder must stay together.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mdaz4cv3",
+    "name": "Freezer shelves",
+    "description": "Soups are on the second shelf, bread at the top. Write the content and the date on tape before anything goes in.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mqaxgraj",
+    "name": "Street fair stall",
+    "description": "We have number 22, beside the fountain. Setting up starts at 7:15 and all cars must be gone by 9. Nadia brings the tent; there is no power.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m6dow5cj",
+    "name": "薄荷扦插",
+    "description": "剪带两个节的嫩枝插在清水里，一周左右长根。之前失败是因为泡水的叶子没有摘掉。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mepp5z1m",
+    "name": "Chess club",
+    "description": "The club plays in the library basement on Mondays. Clocks are provided, and beginners get a lesson in the first hour.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m7o2vkn8",
+    "name": "Why the nightly build kept failing",
+    "description": "The disk filled up because old container images were never removed. A cleanup job now runs every Sunday and keeps the newest five.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mh8nf2gv",
+    "name": "小区停车月卡",
+    "description": "地面车位办月卡每月 260 元，带房产证复印件到物业二楼窗口办理。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mp2wngn6",
+    "name": "堆肥桶怎么用",
+    "description": "菜叶和干树叶按一比二放，每周翻一次。不要放熟食和骨头，否则会招虫。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m4sn62r9",
+    "name": "老相机测光偏差",
+    "description": "旧相机的测光表偏高一档，拍出来总是发暗。把感光度拨低一档就能补回来。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "m5u2m7ll",
+    "name": "青岚岛看日出",
+    "description": "东崖观景台视野最开阔，石阶大约 400 级。风很大，要带外套和头灯。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mj0kdoan",
+    "name": "Ferry to Orrin",
+    "description": "Sit on the left side for the view of the lighthouse. The cafe on board takes cash only and shuts before landing.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mivogf5x",
+    "name": "跑步膝盖疼",
+    "description": "膝盖外侧疼是因为一下子加了太多跑量。每周只加一成，并换掉磨平的旧跑鞋后缓解。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "ml3iqrcg",
+    "name": "Sewing machine settings",
+    "description": "For denim use a size 100 needle and a stitch of 3 mm. Lower the top tension if loops show on the underside.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mjljcmni",
+    "name": "爸爸的体检",
+    "description": "爸爸的体检在康宁路门诊部做，前一晚十点后不吃东西。报告一周后在手机上看。",
+    "type": "reference",
+    "scope": "global"
+   }
+  ],
+  "128-dense": [
+   {
+    "id": "mut5kko6",
+    "name": "厨房瓷砖空鼓",
+    "description": "瓷砖空鼓是因为背面的灰没有清干净。重贴前先刷界面剂，贴完三天内不要踩。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "m9u4nvod",
+    "name": "Company credit card",
+    "description": "The company card is for software and hotels only. Check the statement by the fifth of the month and flag unknown items.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mdwlsqay",
+    "name": "Old feature flags",
+    "description": "Two flags that nobody remembered changed the checkout page. Every flag now gets an end date when it is created.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mkf4czjw",
+    "name": "Seats on flights",
+    "description": "I like an aisle seat near the front. For trips under four days I take hand luggage only.",
+    "type": "preference",
+    "scope": "global"
+   },
+   {
+    "id": "mo58q791",
+    "name": "400 度黑白胶卷冲洗参数",
+    "description": "显影液 1:31 稀释,20 度显影 6 分半，每分钟翻转 4 次。一瓶定影液最多用 12 卷，在瓶身上画正字计数。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m9pjpgkn",
+    "name": "测试账号续期",
+    "description": "测试环境的登录账号每 90 天过期一次，在自助页面点延期即可，不用找人开通。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m6do19hi",
+    "name": "Walking Rex",
+    "description": "Rex, the neighbour's dog, pulls hard near the school. Taking the river path and stopping at each tug calmed him down.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mrjiivfn",
+    "name": "Splitting the unit tests",
+    "description": "Running the unit tests on four workers cut them from 14 to 6 minutes. Tests that share a folder must stay together.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "msbf95h3",
+    "name": "Parcels from the office",
+    "description": "Parcels are picked up at 3 pm from the post room. Heavy ones need a yellow sticker, and labels are printed there.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mw5aeoaa",
+    "name": "Sharpening chisels",
+    "description": "Start on the coarse stone at 25 degrees, finish on the fine one at 30. Flatten the stones after every third session.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mhoy4xc3",
+    "name": "对外接口限流",
+    "description": "每个客户每分钟最多调用 600 次，超出会返回 429。需要提额时先提供最近一周的用量。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m6ose7ai",
+    "name": "Board game night",
+    "description": "We meet on the last Friday of the month at 7. Whoever hosts picks the game; everybody else brings something to nibble.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m0nhwvmc",
+    "name": "Bird watching at Marrow Lake",
+    "description": "Go to the east hide before 8 am for the best light. The north path is closed from March to June while the herons nest. The warden has the gate code.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mh3a7e4v",
+    "name": "Refunds in the back office",
+    "description": "Open the order and choose refund. Partial refunds need a short note, and the customer gets a mail automatically.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mi44j8to",
+    "name": "Who looks at code reviews",
+    "description": "A review gets its first answer within one working day. If nobody reacts, ask in the team channel instead of by mail.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m3qn51ux",
+    "name": "家务分工",
+    "description": "谁做饭谁就不洗碗。周日上午一起打扫，孩子负责收拾自己的书桌。",
+    "type": "convention",
+    "scope": "global"
+   },
+   {
+    "id": "m1oyj2nh",
+    "name": "月度销售报表乱码的原因",
+    "description": "旧版表格软件打开报表乱码，是因为导出的 CSV 没带 BOM。导出脚本改用 utf-8-sig 编码就好了，换字体没有用。",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mi6o9diz",
+    "name": "自行车链条保养",
+    "description": "每骑 300 公里清洗一次链条，擦干后逐节滴油，多余的油要抹掉，否则容易沾灰。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m9r7n2c1",
+    "name": "University library card",
+    "description": "The card also opens the reading room at weekends. Lost cards are replaced at the desk on the ground floor.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mqaxgraj",
+    "name": "Street fair stall",
+    "description": "We have number 22, beside the fountain. Setting up starts at 7:15 and all cars must be gone by 9. Nadia brings the tent; there is no power.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "moulojke",
+    "name": "日志库容量告警",
+    "description": "日志库用到八成时会自动告警。先归档最早的分区，再考虑加磁盘。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m2mxv191",
+    "name": "解释技术问题的方式",
+    "description": "讲技术问题时先给一个小例子，再讲原理。不要一次抛出太多术语。",
+    "type": "preference",
+    "scope": "global"
+   },
+   {
+    "id": "mic3j9ac",
+    "name": "Folders on the shared drive",
+    "description": "Folder names begin with the year, then the customer. Finished projects move to the archive folder in January.",
+    "type": "convention",
+    "scope": "project"
+   },
+   {
+    "id": "mocgynup",
+    "name": "年会场地",
+    "description": "定了云栖厅，最多坐 180 人。有投影，没有无线话筒，要另外租。对方要求 22 点前撤场，定金已付三成。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mj0kdoan",
+    "name": "Ferry to Orrin",
+    "description": "Sit on the left side for the view of the lighthouse. The cafe on board takes cash only and shuts before landing.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mbsnqdo7",
+    "name": "VPN on a new phone",
+    "description": "Install the profile from the staff page, then restart the phone. The first sign-in has to be done on the office wifi.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "ma1t6388",
+    "name": "Flash cards pile up",
+    "description": "I added too many new cards at once. Ten new ones per day keeps the reviews short enough for the bus ride.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mmsdr6xe",
+    "name": "三楼打印机卡纸",
+    "description": "三楼打印机老卡纸，是纸盒里的纸受潮了。换新纸并拨好挡板以后就没再出现。",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "m1wu94kj",
+    "name": "日语口语角",
+    "description": "口语角每周二晚上在图书馆二楼，不用提前登记。每次一个话题，初学者也可以去。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mqw2cjo1",
+    "name": "Music while I work",
+    "description": "Only instrumental music during focused work, at low volume. No suggestions with lyrics before lunch.",
+    "type": "preference",
+    "scope": "global"
+   },
+   {
+    "id": "mdwcgh3w",
+    "name": "外婆膝盖术后安排",
+    "description": "直腿抬高每天两次，每次 15 个。2 月 9 日上午复诊，带上旧片子。上楼先迈没开刀的腿，下楼先迈开刀的腿。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mv2xh2dp",
+    "name": "页面改了却不更新",
+    "description": "用户看到旧页面，是因为静态文件名没有变。文件名加上内容指纹以后问题消失。",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mbvni83t",
+    "name": "英语演讲比赛",
+    "description": "初赛要交三分钟的录像，决赛现场抽题。评委看重结构，用词不必太难。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mynhc2c1",
+    "name": "Night train to Veldau",
+    "description": "Berths 41 to 46 are far from the door and quieter. Order breakfast before 9 pm. A bike needs its own ticket, 12 euros each way.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m7jgt8z8",
+    "name": "Winter tyres",
+    "description": "The winter tyres are stored at the garage by the ring road. Book the change in early October; later there is a long queue.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdouzcsu",
+    "name": "Looking after Biscuit",
+    "description": "Biscuit the cat gets 45 g of dry food twice a day. No fish: it makes her itch. Hide the thyroid pill in soft cheese at 7 pm.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mu9xu5pn",
+    "name": "Printer on the second floor",
+    "description": "Toner is in the stationery cupboard. Shake the new cartridge gently five times and close the side flap before the front one.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mjw8bp49",
+    "name": "阳台番茄去年的教训",
+    "description": "番茄底部发黑是浇水忽多忽少造成的，不是缺肥。改成每天早上滴灌 10 分钟后好转。花盆至少要 30 厘米深。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "m88eikul",
+    "name": "代码注释",
+    "description": "注释用中文写，解释为什么这样做，不复述代码本身。函数超过 60 行就拆开。",
+    "type": "convention",
+    "scope": "project"
+   },
+   {
+    "id": "mivogf5x",
+    "name": "跑步膝盖疼",
+    "description": "膝盖外侧疼是因为一下子加了太多跑量。每周只加一成，并换掉磨平的旧跑鞋后缓解。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "me9vyd6f",
+    "name": "季度盘点办法",
+    "description": "从高货架开始盘，两人一组，一人念一人记。有差异当天复核，不要拖到第二天。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mg25sijw",
+    "name": "Meetings shown an hour late",
+    "description": "The shared calendar was set to another time zone. Fixing the zone in the calendar, not on the phone, was the answer.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "m4sn62r9",
+    "name": "老相机测光偏差",
+    "description": "旧相机的测光表偏高一档，拍出来总是发暗。把感光度拨低一档就能补回来。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mvl01h3g",
+    "name": "Boiler after a power cut",
+    "description": "Hold the grey button for 8 seconds, then wait for the green light. Pressure should read 1.4 bar; if it is lower, open the valve under the sink.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mn0u5hd9",
+    "name": "Smoke alarms at home",
+    "description": "Test them on the first Saturday of the month. The one in the hallway takes a square battery, the others are sealed.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mw3xe21a",
+    "name": "周报的写法",
+    "description": "周报先写结论再写过程，篇幅不超过一页，数字要附上与上周的对比，不用表情符号。周五 16 点前发给组长。",
+    "type": "preference",
+    "scope": "project"
+   },
+   {
+    "id": "myi7dlhh",
+    "name": "披萨底不脆",
+    "description": "饼底发软是因为烤盘没有提前加热。先把石板烤热再放饼，底部马上就脆了。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "maqvxeu1",
+    "name": "钢琴调音",
+    "description": "钢琴每年春天调一次音。调音师要求当天房间里保持安静，琴盖上的东西提前搬开。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m47pjgat",
+    "name": "小培训室",
+    "description": "小培训室可以坐 40 人，桌子能拼成小组。白板笔和翻页器在讲台抽屉里。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mw2ckcfh",
+    "name": "Statistics resit",
+    "description": "It takes place on 14 May in hall D and covers chapters 5 to 9 only. One handwritten A4 sheet is allowed; calculators are not.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mljbfz2n",
+    "name": "白鹭湾露营",
+    "description": "营地分草地区和松林区，松林区蚊子少一些。公共水龙头晚上会关，提前把水桶装满。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m56lyk5y",
+    "name": "下午的咖啡",
+    "description": "下午三点以后只喝低因咖啡，不加糖。没有低因的时候换成大麦茶。",
+    "type": "preference",
+    "scope": "global"
+   },
+   {
+    "id": "m6bijym0",
+    "name": "Smelly rain barrel",
+    "description": "Leaves had rotted at the bottom. A fine mesh over the inlet and emptying the barrel in autumn keep the water clear.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "m1dulmfo",
+    "name": "Oiling the walnut desk",
+    "description": "Three thin coats, 24 hours apart, sanding with 400 grit in between. The first attempt stayed sticky because I did not wipe off the excess oil.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mrfvl12i",
+    "name": "泡菜坛子长白膜",
+    "description": "长白膜是因为盐放少了又常开盖。捞掉白膜，加点高度白酒和盐，之后少开盖。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "m44i6yvh",
+    "name": "Webhooks from the payment gateway",
+    "description": "A failed webhook is retried 6 times over 3 hours. Duplicates are normal, so check the event id first. Reply within 10 seconds.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m6tt4wla",
+    "name": "围棋定式笔记",
+    "description": "先背星位小飞挂角的几种应对，再看点三三。每次对局后记下第一个后悔的手。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mylu5pfg",
+    "name": "Map import put shops in the sea",
+    "description": "Latitude and longitude were swapped in the file. The import now refuses points outside the country.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "m40mzkza",
+    "name": "Charity run",
+    "description": "The 10 km run starts in waves by expected pace. Bags can be left at the school gym; water is handed out halfway.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "ml1dt4m2",
+    "name": "学校家长会",
+    "description": "家长会从南门进，签到后直接去班级教室。操场不能停车，可以停在对面的菜场。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mhnbqgw8",
+    "name": "日语二级备考",
+    "description": "听力用红皮真题，做完一套隔天再听一遍。语法笔记在共享盘的 N2 文件夹。报名 3 月 28 日截止。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mq7kwl54",
+    "name": "会议纪要的写法",
+    "description": "会议纪要按决定、待办、分歧三段写。待办要写明负责人和日期，当天就发给参会的人。",
+    "type": "preference",
+    "scope": "project"
+   },
+   {
+    "id": "m6ews9bo",
+    "name": "租房合同要点",
+    "description": "合同到明年八月，提前退租要早一个月说。墙上可以打孔，但退房时得补平。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mxcizyg6",
+    "name": "小区充电桩",
+    "description": "地下二层 C 区有 6 个慢充桩,23 点以后每度 0.48 元。充满后超过 1 小时不挪车，每小时收 5 元占位费。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mopdpj9d",
+    "name": "证件照被退回",
+    "description": "证件照被退回是因为背景有阴影。离墙远一点，并在两侧各放一盏灯重拍后通过。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mdpoaugi",
+    "name": "织围巾的毛线",
+    "description": "灰色围巾用了 4 团中粗毛线，棒针是 5 毫米。边上各留三针平针，不会卷边。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdd7xq55",
+    "name": "净水器滤芯",
+    "description": "前置滤芯半年换一支，反渗透膜两年换一支。换完先放掉五分钟的水再喝。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mf6krua8",
+    "name": "配眼镜的度数",
+    "description": "左眼 325 度，右眼 300 度，没有散光。去年的配镜单夹在书桌抽屉的蓝色本子里。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mq0nb6so",
+    "name": "羽毛球场地",
+    "description": "周三晚上在东区球馆 5 号场打球，费用平摊。球馆不提供拍子，饮水机在入口。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mu5qgekp",
+    "name": "Invoice numbers",
+    "description": "Invoice numbers start again at 1 every January, with the year in front. Cancelled invoices keep their number.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mt31p8p0",
+    "name": "冰箱除霜步骤",
+    "description": "先断电，把食物放进保温箱，再放一盆热水在冷冻室。不要用刀铲冰，会划破管路。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mi63xexb",
+    "name": "Evening owl walk",
+    "description": "The walk starts at the old mill at dusk. Wear quiet clothes and bring a torch with a red filter.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mfnxkeae",
+    "name": "Office plants",
+    "description": "Water the big fig on Mondays only. The ferns near the window like a daily spray, and nobody should move the cactus.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m5nt8s8n",
+    "name": "Indoor pool",
+    "description": "Lanes are free before work on Tuesdays and Thursdays. Lockers take a one-euro coin, which you get back.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdtjbpu7",
+    "name": "Branches and merging",
+    "description": "Start a branch name with the ticket number, then two or three words in kebab-case. Squash before merging. Never push straight to a release branch.",
+    "type": "convention",
+    "scope": "project"
+   },
+   {
+    "id": "mn8c5xx9",
+    "name": "Totals that were off by a cent",
+    "description": "Each line was rounded before adding up. Summing in whole cents and rounding once at the end fixed the totals.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mv47xcqc",
+    "name": "Vegetable curry",
+    "description": "Fry the spices in oil before adding onions. Cauliflower goes in ten minutes after the potatoes; lime juice comes last.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mp1yn699",
+    "name": "Hamster cage",
+    "description": "Replace a third of the bedding each week, never all of it. The wheel needs a drop of vegetable oil when it squeaks.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mh0w6xey",
+    "name": "Hostel in Karsholm",
+    "description": "The hostel is ten minutes uphill from the station. Rooms facing the yard are calmer, and towels cost extra.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m1any9rg",
+    "name": "小区快递柜",
+    "description": "快递柜在南门岗亭旁边，免费存放 24 小时。取件码过期后找保安登记重发。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m595j70k",
+    "name": "书房网络总断",
+    "description": "书房断网不是宽带的问题，是路由器放在铁柜里。挪到书架顶上以后信号稳定。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mj2p4biq",
+    "name": "Guitar strings",
+    "description": "I use light bronze strings. Change one string at a time so that the neck keeps its tension, and stretch them by hand.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mepp5z1m",
+    "name": "Chess club",
+    "description": "The club plays in the library basement on Mondays. Clocks are provided, and beginners get a lesson in the first hour.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mp2wngn6",
+    "name": "堆肥桶怎么用",
+    "description": "菜叶和干树叶按一比二放，每周翻一次。不要放熟食和骨头，否则会招虫。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mkrdxm0y",
+    "name": "Linear algebra homework",
+    "description": "Sheets are handed in as pairs on Wednesday. Show every row operation; a bare result earns half the points.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mjzmxv47",
+    "name": "库存页面打开慢",
+    "description": "库存页面慢是因为每一行都单独查一次供应商。改成一次性批量查询后，两秒内就能打开。",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mr9ko4ls",
+    "name": "公众号封面图",
+    "description": "封面图用横版，标题文字留在中间，两边会被裁掉。图片太大时先压缩再上传。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mc9vsa6v",
+    "name": "洗衣机有异味",
+    "description": "异味来自门封圈里的积水。每次洗完擦干，并把门开着晾半天，两周后就没味道了。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mvlieypa",
+    "name": "旧仓库 B 区怎么进",
+    "description": "B 区卷帘门钥匙在前台灰色钥匙箱第 7 格，箱子密码每月 1 号更换，找行政小组要。周末进库须提前一天登记车牌。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m2w0rs5m",
+    "name": "Dates in tables",
+    "description": "Write dates as year, month, day in every table. Times are always given in local time with the zone behind them.",
+    "type": "convention",
+    "scope": "project"
+   },
+   {
+    "id": "ma7mpvgo",
+    "name": "小满的大提琴课",
+    "description": "每周四 18:20 在河湾文化馆 302 室上课。原来的老师休假，陈老师代课到三月底。弓毛半年换一次，上次是十月换的。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m1w5gq4f",
+    "name": "测试库的备份与恢复",
+    "description": "测试库每天凌晨 3 点备份，保留 14 天。恢复前先停掉同步任务，否则恢复好的数据会被冲掉。整库恢复约 40 分钟。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "maye13hi",
+    "name": "酸面团老面冬天怎么养",
+    "description": "室温低于 18 度时按 1:3:3 喂，放进只开灯的烤箱，大约 9 小时发好。把两成白粉换成黑麦粉之后，表面不再出水。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "moaen2l4",
+    "name": "Parental leave form",
+    "description": "Hand in the leave form eight weeks ahead. The personnel office needs a copy of the due date letter.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mjha5hql",
+    "name": "Passport renewal",
+    "description": "Apply in person at the town hall with two photos and the old passport. The express service costs more but takes three days.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m9yxszf1",
+    "name": "读书会书单",
+    "description": "读书会这季读游记，每人轮流带讨论提纲。下一次由小周主持，地点在她家附近的茶馆。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mjljcmni",
+    "name": "爸爸的体检",
+    "description": "爸爸的体检在康宁路门诊部做，前一晚十点后不吃东西。报告一周后在手机上看。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m508314b",
+    "name": "Tough pancakes",
+    "description": "The batter had been beaten for too long. Stir until just mixed, let it rest for 20 minutes, and they stay soft.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "m8uqx2fi",
+    "name": "青岚岛自驾",
+    "description": "渡轮车位要提前 5 天在码头小程序预订，返程末班船 17:40。环岛路北段在修，得绕竹坑村走；全岛只有南湾一个加油站。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mhc4rzxy",
+    "name": "Sagging bookshelf",
+    "description": "The shelf bent because the brackets were too far apart. Moving them to every 60 cm stopped the sagging.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mpqu3b3u",
+    "name": "Allotment tools",
+    "description": "The shed key hangs behind the notice board. Clean the spades before you return them and write down broken handles.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m4o7in93",
+    "name": "陶杯釉面起泡",
+    "description": "釉面起泡是因为升温太快。把素坯多晾两天，再放慢前段的升温速度，成品就平整了。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mh8nf2gv",
+    "name": "小区停车月卡",
+    "description": "地面车位办月卡每月 260 元，带房产证复印件到物业二楼窗口办理。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m7o2vkn8",
+    "name": "Why the nightly build kept failing",
+    "description": "The disk filled up because old container images were never removed. A cleanup job now runs every Sunday and keeps the newest five.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "mstjc9n8",
+    "name": "Expense claims for business trips",
+    "description": "Submit claims in the portal within 30 days of returning. Anything over 75 dollars needs a receipt. For taxis, also state the reason for the ride.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m0e2rhkq",
+    "name": "Church book sale",
+    "description": "Bring donated books to the church hall on Friday. Hardbacks go for 3 euros, paperbacks for 1, and children read free.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "maicye9l",
+    "name": "市图书馆借书",
+    "description": "一次最多借 10 本，期限 30 天，可以在网上续借一次。新书区的书不能续。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mf94vir7",
+    "name": "Thesis layout",
+    "description": "Leave a 3 cm margin on the binding side. Figures are numbered per chapter, and the appendix does not count as pages.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdaz4cv3",
+    "name": "Freezer shelves",
+    "description": "Soups are on the second shelf, bread at the top. Write the content and the date on tape before anything goes in.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "ml3iqrcg",
+    "name": "Sewing machine settings",
+    "description": "For denim use a size 100 needle and a stitch of 3 mm. Lower the top tension if loops show on the underside.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m7qwaafz",
+    "name": "驾照换证",
+    "description": "换证要带身份证、旧驾照和体检证明。在车管所自助机办理最快，当场就能拿到。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m1bw1j2g",
+    "name": "Candles with a hole in the middle",
+    "description": "The wick was too thin for the jar. One size thicker, and burning it for two hours the first time, gave a flat surface.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mo23l3l6",
+    "name": "Lasagne for twelve",
+    "description": "Two deep trays and 1.2 kg of mince. Bake 50 minutes covered, then 15 uncovered. It can be frozen, but only before baking.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mdlrpwfd",
+    "name": "兰花烂根",
+    "description": "兰花烂根是因为套盆底部积水。换成透气的树皮，等盆子变轻了再浇。",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mipztt92",
+    "name": "Bicycle tyres",
+    "description": "The road bike wants 6 bar at the back and 5.5 in front. The floor pump reads a little high, so add a few strokes.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mkbmax6a",
+    "name": "去年团建回顾",
+    "description": "去年秋天去了石门水库，划船和烧烤最受欢迎。大巴要提前两周订，午饭安排得太晚。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "m5gkdo4w",
+    "name": "茶叶存放",
+    "description": "绿茶密封后放冰箱冷藏，普洱放在通风的柜子里。不要和香料放在一起，容易串味。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mjc6l2za",
+    "name": "Cleaning binoculars",
+    "description": "Blow the dust off before wiping. Use a damp lens cloth in small circles, and never use window spray.",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m7w1f0c1",
+    "name": "Dishwasher shows E4",
+    "description": "E4 meant that water had collected in the base. A worn hose clip was leaking; a new clip and a dry tray solved it.",
+    "type": "lesson",
+    "scope": "global"
+   },
+   {
+    "id": "mki168xy",
+    "name": "门诊票据整理",
+    "description": "门诊票据按月份贴在纸上，处方单夹在后面。复印一份留底，原件统一交给窗口。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mireltys",
+    "name": "全麦吐司比例",
+    "description": "全麦粉占四成，其余用高筋粉。水分两次加，揉到能拉出粗膜就可以了。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "m9ai2pjs",
+    "name": "Newsletters that bounced",
+    "description": "Half of them bounced because the sender domain had no valid record. Check the domain settings before each big mailing.",
+    "type": "lesson",
+    "scope": "project"
+   },
+   {
+    "id": "midl6503",
+    "name": "Where the web logs go",
+    "description": "Web logs are rotated every night and zipped after a week. Look in the archive folder for anything older.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mwwtlzn2",
+    "name": "Loan laptops",
+    "description": "They are in cabinet 3 next to the IT desk. Bring them back within 10 working days. No ticket number, no laptop.",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mfi3q2ey",
+    "name": "法语入门课",
+    "description": "法语课用的是橙色封面的教材，每次课前要听写二十个词。老师允许录音。",
+    "type": "reference",
+    "scope": "global"
+   },
+   {
+    "id": "mtuvst5u",
+    "name": "Tone of customer mails",
+    "description": "Keep mails to customers short and friendly, without exclamation marks. Sign with the first name only.",
+    "type": "preference",
+    "scope": "project"
+   },
+   {
+    "id": "myfo73ls",
+    "name": "大会议室投屏",
+    "description": "大会议室的屏幕用桌面中间的接线盒。没有画面时先按遥控器上的信号源键。",
+    "type": "reference",
+    "scope": "project"
+   },
+   {
+    "id": "mipi531d",
+    "name": "数码照片备份",
+    "description": "照片按年份和地点建文件夹，一份放移动硬盘，一份放家里的存储盒。每季度核对一次。",
+    "type": "reference",
+    "scope": "global"
+   }
+  ]
+ },
+ "questions": [
+  {
+   "id": "qye0vy43",
+   "text": "想在阳台再添两棵番茄，买多深的盆才够用？"
+  },
+  {
+   "id": "q4j7293l",
+   "text": "在我们的代码仓库里新建分支，名字有什么规矩？"
+  },
+  {
+   "id": "q7jwvikp",
+   "text": "How strongly do I dilute the developer for my 400-speed black-and-white film?"
+  },
+  {
+   "id": "q0lqdbsd",
+   "text": "统计学补考能带计算器不？"
+  },
+  {
+   "id": "qjwbqdyg",
+   "text": "Which painkiller was Grandma given after her knee operation?"
+  },
+  {
+   "id": "q2ndh16y",
+   "text": "Which IP addresses do the webhooks from the payment gateway come from?"
+  },
+  {
+   "id": "qfphw4xt",
+   "text": "Why do we have leap years?"
+  },
+  {
+   "id": "qdlkr1qi",
+   "text": "Do you have to pay for parking at Marrow Lake?"
+  },
+  {
+   "id": "qfuv0ld8",
+   "text": "夜间构建机上清理旧镜像的任务是星期几跑的？"
+  },
+  {
+   "id": "q32fwzu9",
+   "text": "朋友这周搬新家，帮我写一句祝贺的话，别太肉麻。"
+  },
+  {
+   "id": "q11uo219",
+   "text": "明早我得去旧仓库 B 区搬点东西，开门的钥匙在哪儿拿？"
+  },
+  {
+   "id": "q56gjkgd",
+   "text": "If I take my bicycle to Veldau on the sleeper and bring it back the same way, what does that add to the price?"
+  },
+  {
+   "id": "qqijiaki",
+   "text": "My first go at oiling the walnut desk ended up tacky. What had I done wrong?"
+  },
+  {
+   "id": "qkf3lrw2",
+   "text": "For the weekly report, is it enough to list this week's figures by themselves?"
+  },
+  {
+   "id": "qzmzmr7r",
+   "text": "飞机飞过去，天上为什么会留下一条白线？"
+  },
+  {
+   "id": "qgce318g",
+   "text": "Whose approval do I need to restore the test database?"
+  },
+  {
+   "id": "qpc4j9sk",
+   "text": "What's my blood type? I think I mentioned it once."
+  },
+  {
+   "id": "qa81p3us",
+   "text": "在青岚岛玩一天当天回来的话，最晚几点必须赶到船上？"
+  },
+  {
+   "id": "q910enon",
+   "text": "What was my plan for practising the listening part of the Japanese N2 exam?"
+  },
+  {
+   "id": "qc7py0gk",
+   "text": "When did someone last service our boiler?"
+  },
+  {
+   "id": "qecbds51",
+   "text": "我上个月跟你提过一部电影，讲养蜂人的，叫什么来着？"
+  },
+  {
+   "id": "q1kf7agx",
+   "text": "How many minutes a day should the drip line run for the tomatoes on the balcony?"
+  },
+  {
+   "id": "qn4umjap",
+   "text": "How much may I spend on food per day when I travel for work?"
+  },
+  {
+   "id": "q8d0hcjd",
+   "text": "Until what time in the evening can staff stay in section B of the old warehouse?"
+  },
+  {
+   "id": "qim6n3mh",
+   "text": "阳台上的番茄果子底下又黑了一块，是不是该追肥了？"
+  },
+  {
+   "id": "qag0r8i9",
+   "text": "帮我把这周做的事整理成周报，开头应该先放什么？"
+  },
+  {
+   "id": "qd763vs5",
+   "text": "收到支付网关的 webhook 以后，我们必须在几秒内应答？"
+  },
+  {
+   "id": "qqxhp3qb",
+   "text": "Where did I get the wood for the walnut desk?"
+  },
+  {
+   "id": "qp6eya7f",
+   "text": "月度销售报表的导出脚本现在是谁在维护？"
+  },
+  {
+   "id": "q6zh9spn",
+   "text": "My sourdough starter has that layer of liquid on top again. What did I change last time that got rid of it?"
+  },
+  {
+   "id": "qdxplhr2",
+   "text": "What was behind all those broken nightly builds we used to have?"
+  },
+  {
+   "id": "qs9opzqt",
+   "text": "How many leg raises is Grandma meant to do each day after the knee surgery?"
+  },
+  {
+   "id": "qk4i1nus",
+   "text": "Who painted Girl with a Pearl Earring?"
+  },
+  {
+   "id": "qjl7x11z",
+   "text": "做十二个人吃的千层面，在烤箱里前后一共要烤多久？"
+  },
+  {
+   "id": "q8v142zk",
+   "text": "Marrow Lake 观鸟区大门的密码该问谁？"
+  },
+  {
+   "id": "qegizy9i",
+   "text": "我们小区给电动车充电，半夜充的话一度电多少钱？"
+  },
+  {
+   "id": "q8w7cfb8",
+   "text": "我们生产库的备份能保留多少天？"
+  },
+  {
+   "id": "q9geyqzu",
+   "text": "Grandma is nervous about going upstairs since her knee operation. Which leg should she move first?"
+  },
+  {
+   "id": "q589h1sf",
+   "text": "今天好累，什么都不想干。"
+  },
+  {
+   "id": "qte1ehpp",
+   "text": "On what day of the month is the monthly sales report exported?"
+  },
+  {
+   "id": "q2i5xl2d",
+   "text": "夜间构建失败以后，系统会通知谁？"
+  },
+  {
+   "id": "qwq7wh8y",
+   "text": "去 Veldau 的夜车让不让带狗？"
+  },
+  {
+   "id": "qbsj566d",
+   "text": "「明天见」用西班牙语怎么说？"
+  },
+  {
+   "id": "qcy1fhyp",
+   "text": "How much does it cost to register for the Japanese N2 exam?"
+  },
+  {
+   "id": "qdlr0umf",
+   "text": "In which month did I sow the balcony tomatoes last year?"
+  },
+  {
+   "id": "qm0bhus0",
+   "text": "It's only a one-line hotfix. Can I push it directly to the release branch?"
+  },
+  {
+   "id": "qt9p43d5",
+   "text": "年会的晚餐由哪家餐饮公司负责？"
+  },
+  {
+   "id": "qaouh9yn",
+   "text": "我这个分支上有十几个零碎提交，合并之前需要处理一下吗？"
+  },
+  {
+   "id": "qv03mak2",
+   "text": "A colleague says picking another font will cure the gibberish in the exported monthly sales report. Is that right?"
+  },
+  {
+   "id": "qwqim03w",
+   "text": "What has to change in the export script so the monthly sales report shows Chinese characters properly in the old spreadsheet program?"
+  },
+  {
+   "id": "q2v2fypq",
+   "text": "上次给胡桃木书桌上油，用的是什么牌子的油？"
+  },
+  {
+   "id": "q90qzgbs",
+   "text": "How much meat do I have to buy for the lasagne when twelve people come?"
+  },
+  {
+   "id": "qlo7jss7",
+   "text": "What did the organisers charge us for the stall at the street fair?"
+  },
+  {
+   "id": "qgobgtko",
+   "text": "Which sandpaper do I need between the layers of oil on the walnut desk?"
+  },
+  {
+   "id": "qgaf014r",
+   "text": "统计学补考的成绩什么时候出来？"
+  },
+  {
+   "id": "q065qudj",
+   "text": "About 200 people may sign up for the annual party. Will they all get a seat in the hall we chose?"
+  },
+  {
+   "id": "q78cfuda",
+   "text": "夏天三十多度的时候，酸面团老面一天要喂几次？"
+  },
+  {
+   "id": "q5nago8l",
+   "text": "街市摆摊那天，卸完货以后车最晚几点要开走？"
+  },
+  {
+   "id": "q4f222bk",
+   "text": "我们代码仓库发版打的标签是怎么编号的？"
+  },
+  {
+   "id": "qiigtwz1",
+   "text": "外婆的膝盖手术是哪位医生做的？"
+  },
+  {
+   "id": "qxbq3n0d",
+   "text": "Did I ever tell you what shirt size my brother wears?"
+  },
+  {
+   "id": "qk00v19y",
+   "text": "Finally finished that jigsaw with the two thousand pieces. What a relief!"
+  },
+  {
+   "id": "qygcbeim",
+   "text": "下个月打算把车开上青岚岛，船上的车位要提早多久定？"
+  },
+  {
+   "id": "qt7lq86p",
+   "text": "天冷了，厨房只有十五六度，酸面团的老面该按什么比例喂？"
+  },
+  {
+   "id": "qky7hjkr",
+   "text": "谢谢，刚才那段讲得很清楚。"
+  },
+  {
+   "id": "qfuq4wgo",
+   "text": "I'm developing a roll of ISO 400 black-and-white film tonight. How long does it stay in the developer?"
+  },
+  {
+   "id": "qfwwvd93",
+   "text": "一光年大概是多少公里"
+  },
+  {
+   "id": "qmeenabg",
+   "text": "日语二级考试我还没报名，最晚能拖到哪天？"
+  },
+  {
+   "id": "q3yvpff1",
+   "text": "统计学补考是哪天，在哪个考场？"
+  },
+  {
+   "id": "q0ob64wn",
+   "text": "小满学大提琴一学期的学费是多少？"
+  },
+  {
+   "id": "qydk8bpm",
+   "text": "临时借用的公司笔记本电脑，最长可以用多久？"
+  },
+  {
+   "id": "qv3x6om5",
+   "text": "换成 100 度的黑白胶卷，显影要多长时间？"
+  },
+  {
+   "id": "qk26z9pp",
+   "text": "Friends are visiting with an electric car. Where exactly in our compound can they plug it in?"
+  },
+  {
+   "id": "qkbvg2zh",
+   "text": "借来的公司笔记本摔坏了，要自己赔多少钱？"
+  },
+  {
+   "id": "qu5bt85h",
+   "text": "旧仓库 A 区的钥匙现在归谁保管？"
+  },
+  {
+   "id": "qol1aosh",
+   "text": "支付网关有时会把同一条回调通知送两遍，我们代码里该怎么防重复处理？"
+  },
+  {
+   "id": "qmmfvu3i",
+   "text": "有时候只能中午充电。小区充电桩白天高峰时段一度电收多少？"
+  },
+  {
+   "id": "q0bsuvvo",
+   "text": "一辆小轿车坐渡轮去青岚岛，单程船票要多少钱？"
+  },
+  {
+   "id": "qvmpp5ri",
+   "text": "《红楼梦》是谁写的？"
+  },
+  {
+   "id": "qkqyyni1",
+   "text": "坐夜车去 Veldau，想在车上吃早饭，最晚几点要点好？"
+  },
+  {
+   "id": "q0i6o0sn",
+   "text": "When do I use 'affect' and when 'effect'?"
+  },
+  {
+   "id": "q4wanc31",
+   "text": "Who is standing in for Xiaoman's usual cello teacher, and for how long?"
+  },
+  {
+   "id": "q61myb9l",
+   "text": "I want to take pictures of birds at Marrow Lake this weekend. Where should I sit, and when?"
+  },
+  {
+   "id": "qbgzdhql",
+   "text": "讲个冷笑话听听"
+  },
+  {
+   "id": "q9j9vfjf",
+   "text": "Who gave me my sourdough starter in the first place?"
+  },
+  {
+   "id": "q3nf22dr",
+   "text": "Which cello grade exam is Xiaoman signed up for this year?"
+  },
+  {
+   "id": "qw214qoy",
+   "text": "I'm on Qinglan Island and the fuel light just came on. Where can I fill up?"
+  },
+  {
+   "id": "qlav19ns",
+   "text": "我想把测试库退回到三个星期前的状态，那时候的备份还在吗？"
+  },
+  {
+   "id": "qwqv2rwu",
+   "text": "How old is our cat Biscuit now?"
+  },
+  {
+   "id": "qofnq6ju",
+   "text": "Planning for the summer interns: how many loan laptops do we own in total?"
+  },
+  {
+   "id": "qdk8efk9",
+   "text": "外婆做完膝盖手术，下次去医院检查是哪天，要带什么？"
+  },
+  {
+   "id": "q3z588n1",
+   "text": "准备日语二级，我背单词用的是哪本书？"
+  },
+  {
+   "id": "qc4w9u18",
+   "text": "帮我给一只橘色的毛绒恐龙想三个名字。"
+  },
+  {
+   "id": "qwxr10fh",
+   "text": "At what oven temperature do I bake the lasagne for twelve?"
+  },
+  {
+   "id": "qlwvj7kn",
+   "text": "I'm about to start on ticket 318, the login timeout. What should I call the branch?"
+  },
+  {
+   "id": "qyqp8ad1",
+   "text": "The key box code for section B of the old warehouse has stopped working. Who can give me the current one?"
+  },
+  {
+   "id": "qm859wly",
+   "text": "I got back from a business trip six weeks ago and forgot about my costs. Am I too late to claim them?"
+  },
+  {
+   "id": "qsnrenzj",
+   "text": "I want to make the big lasagne a week early. Can I bake it now and put it in the freezer?"
+  },
+  {
+   "id": "q5h6haxu",
+   "text": "How late can we stay in the hall on the night of the annual company party?"
+  },
+  {
+   "id": "qvas6aor",
+   "text": "Which company runs the car chargers in our residential compound?"
+  },
+  {
+   "id": "qobv34ll",
+   "text": "Our server was down for twenty minutes. Will the payment gateway send the webhooks we missed again?"
+  },
+  {
+   "id": "qa3p2hys",
+   "text": "胡桃木书桌上油，一共刷几遍，两遍之间隔多久？"
+  },
+  {
+   "id": "qpqz8s2j",
+   "text": "what's 17% of 460"
+  },
+  {
+   "id": "qx82a4r7",
+   "text": "Is there anything I must switch off before I restore the test database?"
+  },
+  {
+   "id": "qspoz7qo",
+   "text": "锅炉压力太低了，加压的阀门在哪儿？"
+  },
+  {
+   "id": "qzf25or4",
+   "text": "Write me a limerick about a lazy octopus."
+  },
+  {
+   "id": "q8pe4f9x",
+   "text": "Give me a few words that nearly rhyme with 'silver'."
+  },
+  {
+   "id": "qwom9gw6",
+   "text": "If my car sits at the charger in our residential compound all night after the battery is full, do I pay extra?"
+  },
+  {
+   "id": "qluw6ugg",
+   "text": "今天换我送小满去学大提琴，我没去过，该到哪栋楼哪个房间？"
+  },
+  {
+   "id": "qyqfzr26",
+   "text": "Where do I put the sourdough starter in winter so that it stays warm enough to rise?"
+  },
+  {
+   "id": "q3k4qcm5",
+   "text": "I'm a light sleeper. Which beds should I pick on the overnight train to Veldau?"
+  },
+  {
+   "id": "qau1e7xl",
+   "text": "差旅报销交上去以后，一般多久能到账？"
+  },
+  {
+   "id": "qj6i4t3b",
+   "text": "周六想开车去旧仓库 B 区取展架，事先要办什么手续吗？"
+  },
+  {
+   "id": "qud2b6tx",
+   "text": "这周的周报我最迟什么时候交，交给谁？"
+  },
+  {
+   "id": "q1aks6io",
+   "text": "Which font and size should the weekly report use?"
+  },
+  {
+   "id": "qljwg0po",
+   "text": "街市那天要是下大雨，会改到哪一天？"
+  },
+  {
+   "id": "qy62cive",
+   "text": "How many grams of kibble does our cat Biscuit eat over a whole day?"
+  },
+  {
+   "id": "qig5k6s6",
+   "text": "客户用老版本的表格软件打开我们的月度销售报表，全是怪字，问题出在哪儿？"
+  },
+  {
+   "id": "q7b66omf",
+   "text": "How many bones are there in an adult human body?"
+  },
+  {
+   "id": "q1kkgyrh",
+   "text": "超市的金枪鱼罐头在打折，能买给我家猫 Biscuit 吃吗？"
+  },
+  {
+   "id": "qz0nxm9y",
+   "text": "小满的大提琴课是周几几点来着"
+  },
+  {
+   "id": "qi1phhgg",
+   "text": "家里锅炉的压力表现在是 0.9，正常应该是多少？"
+  },
+  {
+   "id": "qcy20eu8",
+   "text": "老板问起成本，支付网关每笔交易抽我们多少手续费？"
+  },
+  {
+   "id": "qnsi0m9s",
+   "text": "What was the name of the guesthouse we liked on Qinglan Island?"
+  },
+  {
+   "id": "qb69gh91",
+   "text": "How long does the nightly build take from start to finish?"
+  },
+  {
+   "id": "q3tyz75d",
+   "text": "We have a visitor starting on Monday who has no computer. Where are the laptops we lend out?"
+  },
+  {
+   "id": "qejg9gmb",
+   "text": "The electricity was off this morning and now the boiler won't come back on. What do I do?"
+  },
+  {
+   "id": "qn08gjw2",
+   "text": "Is it true that goldfish forget everything after three seconds?"
+  },
+  {
+   "id": "q6fvikg6",
+   "text": "What score do I need to pass the statistics resit?"
+  },
+  {
+   "id": "qi5wnzw1",
+   "text": "去年阳台上种的番茄是什么品种？"
+  },
+  {
+   "id": "qcvmxlb8",
+   "text": "我的健身房会员卡还有多久到期？"
+  },
+  {
+   "id": "q3j3m98g",
+   "text": "Can we plug in a kettle at our street fair stall?"
+  },
+  {
+   "id": "qdqxuyyq",
+   "text": "从市区去 Marrow Lake 看鸟，坐哪路公交车？"
+  },
+  {
+   "id": "qek3ds45",
+   "text": "我家猫 Biscuit 上次打疫苗是什么时候？"
+  },
+  {
+   "id": "qcebw14u",
+   "text": "澳大利亚的首都到底是悉尼还是堪培拉？"
+  },
+  {
+   "id": "q2f22zuh",
+   "text": "在家冲黑白胶卷，一瓶定影液用过几卷就得换新的？"
+  },
+  {
+   "id": "q3dxhkj7",
+   "text": "下午要把测试环境的数据库整个恢复一遍，得跟大家说停用多久？"
+  },
+  {
+   "id": "qs42magk",
+   "text": "差旅报销里有几笔打车费，除了金额还要填什么？"
+  },
+  {
+   "id": "qodsqdk3",
+   "text": "what time do we arrive in Veldau if we take the night train"
+  },
+  {
+   "id": "q287qvcv",
+   "text": "The nightly build machine throws away old container images by itself. How many does it hold on to?"
+  },
+  {
+   "id": "q45u8mq8",
+   "text": "之前整理的日语 N2 语法要点放到哪里去了？"
+  },
+  {
+   "id": "qrrv3597",
+   "text": "Who is in charge of the tent for our stall at the street fair?"
+  },
+  {
+   "id": "qvy2q7yg",
+   "text": "My left eyelid has been twitching all day. Is that normal?"
+  },
+  {
+   "id": "qw2jbysv",
+   "text": "Do I have to go over chapter 3 again for the statistics resit?"
+  },
+  {
+   "id": "qq025ljw",
+   "text": "My sister is minding Biscuit this weekend. What's the trick for getting the cat to swallow her tablet?"
+  },
+  {
+   "id": "qw1no5ww",
+   "text": "What is the full rent for the hall we booked for the annual party?"
+  },
+  {
+   "id": "qdhnaobf",
+   "text": "My weekly report has grown to three pages. Is that acceptable?"
+  },
+  {
+   "id": "qfpz5ne9",
+   "text": "我想去 IT 那边借一台备用笔记本，要先准备好什么？"
+  },
+  {
+   "id": "q5rw0whm",
+   "text": "出差时吃了一顿 60 美元的晚饭，小票丢了，还能报销吗？"
+  },
+  {
+   "id": "q3zqh1af",
+   "text": "家里的锅炉还在保修期内吗？"
+  },
+  {
+   "id": "q42m91cp",
+   "text": "年会主持人要拿着话筒满场走，场地那边有现成的吗，还是得我们自己想办法？"
+  },
+  {
+   "id": "quk6hvgp",
+   "text": "五月份去 Marrow Lake 看鸟，北边那条小路能走吗？"
+  }
+ ]
+}

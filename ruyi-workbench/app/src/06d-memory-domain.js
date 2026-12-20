@@ -3453,6 +3453,19 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
             // A superseded match may be demoted behind rule fills. In that case
             // guard the full list. The relation snapshot is revalidated below.
             ruleFillsStayLast: keys => !!snapshotSupersededBy && !keys.some(key => snapshotSupersededBy.has(key)),
+            // Is this memory an older version of one of `others` or of a core memory, over any number of confirmed
+            // supersessions? Two memories that supersede each other are not ordered.
+            outdatedBy: (entry, others) => {
+              if (!snapshotSupersededBy?.get(memoryRetrievalKey(entry))?.size) return false;
+              const newerThan = id => {
+                const ids = new Set([id]);
+                for (const at of ids) for (const by of snapshotSupersededBy.get(entry.scope + ':' + at) || []) ids.add(by);
+                ids.delete(id);
+                return ids;
+              };
+              const newer = newerThan(entry.id);
+              return [...coreEntries, ...others].some(other => other.scope === entry.scope && newer.has(other.id) && !newerThan(other.id).has(entry.id));
+            },
             additionRelationStatus: (baseline, selection, addition) => {
               if (!snapshotSupersededBy?.size) return null;
               const after = new Set(memoryApplySupersessions(selection.baselineEntries, coreEntries, snapshotSupersededBy).map(memoryRetrievalKey));

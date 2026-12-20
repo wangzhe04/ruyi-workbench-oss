@@ -58,6 +58,20 @@
       "evidence": "sr2-ten-field-20261202/quality-once.json",
       "operator": "local candidate implementer",
       "reuse": "development only"
+    },
+    {
+      "date": "2026-12-20",
+      "fixture": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-top1-wire-20261220/inputs.json",
+      "fixtureSha256": "4aea4d0b19dafc6c0eb6850635da0016bd662ffe25c5a34fec9bfb2a9e7e6fb3",
+      "kind": "FROZEN_HOLDOUT_CONSUMED",
+      "gate": "SR5",
+      "queryCount": 152,
+      "author": "independent agent without access to the product, its documents or earlier sets",
+      "reviewer": "second independent agent, labels judged blind before the gold file was opened",
+      "bodyDisplayedToImplementer": false,
+      "evidence": "sr5-top1-wire-20261220/summary.json",
+      "registeredBeforeRun": true,
+      "reuse": "diagnosis and regression only"
     }
   ],
   "prevention": "dev-harness/semantic/.rgignore excludes acceptance sources/directories from default rg searches. Inclusive command-line -g globs override ignore files, so every broad semantic search using -g must append explicit negative acceptance*.cjs and acceptance-*/** globs. Do not archive or inspect still-blind fixture bodies during progress work.",

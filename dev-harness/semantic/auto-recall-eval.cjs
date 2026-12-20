@@ -1,6 +1,7 @@
 'use strict';
 // 152 文末「自动发送时的纯语义记忆召回」开发评测量具（2026-12-01）。
-// 用法：node auto-recall-eval.cjs <app/server.js> <新报告.json> <库大小>
+// 用法：node auto-recall-eval.cjs <app/server.js> <新报告.json> <库大小> [--arm-set product] [--corpus <module>]
+// 当前构建用 --arm-set product；round2 与 margins 两组按更早的构建打补丁，对现在的产物会在第一个锚点报错。
 // 需要 RUYI_SEMANTIC_GEMMA2_ROOT 与 RUYI_SEMANTIC_GEMMA2_LOCK_SHA256 指向已校验的 profile；不调用任何 provider。
 //
 // 只在内存里编译的副本上打补丁，磁盘上的产物不变：
@@ -13,7 +14,9 @@ require('../lib/self-isolate-home');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const crypto = require('node:crypto'), Module = require('node:module'), assert = require('node:assert/strict');
 const { performance } = require('node:perf_hooks');
-const corpusFile = process.argv.includes('--unseen') ? '../bench/bilingual/preview2-unseen.cjs'
+// --corpus <module>：用指定的开发语料模块（例如 dev-harness/bench/bilingual/consumed-corpora.cjs）。
+const corpusAt = process.argv.indexOf('--corpus');
+const corpusFile = corpusAt > 0 ? path.resolve(process.argv[corpusAt + 1]) : process.argv.includes('--unseen') ? '../bench/bilingual/preview2-unseen.cjs'
   : process.argv.includes('--preview2') ? '../bench/bilingual/preview2-pairs.cjs'
   : process.argv.includes('--bilingual') ? '../bench/bilingual/bilingual-check.cjs' : './auto-recall-dev-corpus.cjs';
 const corpus = require(corpusFile);
@@ -56,8 +59,8 @@ function patch(source, armSet) {
 async function main() {
   // --arm-set margins：第三轮（2026-12-01）只比较整批回验下的参照差值档位；不带此参数时与第二轮的 11 个臂完全相同。
   const armSet = process.argv.includes('--arm-set') ? process.argv[process.argv.indexOf('--arm-set') + 1] : 'round2';
-  const [serverArg, output, sizeArg] = process.argv.slice(2).filter((x, i, all) => x !== '--arm-set' && all[i - 1] !== '--arm-set');
-  assert.ok(serverArg && output && sizeArg && ['round2', 'margins', 'product'].includes(armSet), 'usage: auto-recall-eval.cjs <server.js> <report.json> <size> [--arm-set margins|product]');
+  const [serverArg, output, sizeArg] = process.argv.slice(2).filter((x, i, all) => !['--arm-set', '--corpus'].includes(x) && !['--arm-set', '--corpus'].includes(all[i - 1]));
+  assert.ok(serverArg && output && sizeArg && ['round2', 'margins', 'product'].includes(armSet), 'usage: auto-recall-eval.cjs <server.js> <report.json> <size> [--arm-set margins|product] [--corpus <module>]');
   assert.ok(!fs.existsSync(output), 'report path must be new');
   const size = Number(sizeArg), server = path.resolve(serverArg), source = fs.readFileSync(server, 'utf8');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-recall-eval-'));
@@ -77,6 +80,7 @@ async function main() {
   try {
     const cwd = path.join(home, 'project'); fs.mkdirSync(cwd);
     const library = corpus.library(size);
+    assert.ok(library.length <= 128, 'automatic recall reads at most 128 headers; choose one question set');
     const dirs = { project: api.memoryProjectDir(cwd), global: api.memoryGlobalDir() };
     for (const dir of Object.values(dirs)) fs.mkdirSync(dir, { recursive: true });
     library.forEach((m, i) => {
@@ -222,9 +226,9 @@ async function main() {
       rows.push(row);
     }
     const report = {
-      kind: '152-auto-semantic-recall-dev', createdAt: new Date().toISOString(), size,
+      kind: '152-auto-semantic-recall-dev', createdAt: new Date().toISOString(), size: library.length,
       ...(corpus.split ? {split:corpus.split} : {}),
-      serverSha256: sha(source), corpusSha256: sha(fs.readFileSync(require.resolve(corpusFile))),
+      serverSha256: sha(source), corpusSha256: corpusAt > 0 ? sha(JSON.stringify([library, corpus.queries])) : sha(fs.readFileSync(require.resolve(corpusFile))),
       harnessSha256: sha(fs.readFileSync(__filename)), model: runtime.descriptor().modelFingerprint,
       node: process.version, availableParallelism: os.availableParallelism(),
       armSet, parameters: { floor: FLOOR, referenceMargin: REFERENCE_MARGIN, nominations: NOMINATIONS, sourceRule: 'relation-local', limit: 8 },

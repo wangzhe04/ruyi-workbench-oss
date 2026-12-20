@@ -14,14 +14,17 @@ const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const fixtureHash = '63a03095d788dbf4cb0275037145cb6584cb971501f42ccd9999456d55e89dc3';
 const topics = ['delivery schedule','garden watering','inventory records','camera lenses','building insulation','railway routes','book lending','weather station','office supplies','bicycle repair'];
 async function main() {
-  assert.ok(['smoke','performance','sustained','hot','quality','quality-warm','quality-full','freeze','bilingual'].includes(mode));
+  assert.ok(['smoke','performance','sustained','hot','quality','quality-warm','quality-full','freeze','bilingual','develop'].includes(mode));
   const fullQuality = mode === 'quality-full';
   const contrast = auditFile === '--dev-source-contrast';
   if (contrast) assert.equal(mode, 'quality-warm', 'source contrast only supports the consumed development corpus');
-  const longWarm=mode==='sustained'||mode==='hot'||fullQuality;
+  // Development corpora pack forty messages per session like the full formal corpus.
+  const develop = mode === 'develop', packed = fullQuality || develop;
+  const longWarm=mode==='sustained'||mode==='hot'||packed;
   const server = path.resolve(packageRoot,'app/server.js');
   const bytes = fs.readFileSync(server);
-  assert.equal(sha(bytes),sha(fs.readFileSync(path.resolve(__dirname,'../../ruyi-workbench/app/server.js'))));
+  // Development runs may compare an older build; the report names the server it measured.
+  if (!develop) assert.equal(sha(bytes),sha(fs.readFileSync(path.resolve(__dirname,'../../ruyi-workbench/app/server.js'))));
   const handle = fs.openSync(output,'wx');
   const report = {mode,serverSha256:sha(bytes),samples:[],encryptedSource:true,privacy:'enhanced',model:null};
   const save = () => fs.writeFileSync(output, JSON.stringify(report,null,2)+'\n');
@@ -92,6 +95,10 @@ async function main() {
     if (fullQuality) {
       report.fixtureSha256 = full.corpusHash;
       corpus = full.prepare(full.readFrozen(holdout, full.corpusHash), full.readFrozen(auditFile, full.auditHash));
+    } else if (develop) {
+      corpus = require(path.resolve(holdout));
+      report.split = corpus.split;
+      report.fixtureSha256 = sha(JSON.stringify([corpus.documents, corpus.queries]));
     } else if (mode === 'bilingual') {
       const file = process.argv.includes('--unseen') ? '../bench/bilingual/preview2-unseen.cjs'
         : process.argv.includes('--preview2') ? '../bench/bilingual/preview2-pairs.cjs' : '../bench/bilingual/bilingual-check.cjs';
@@ -105,7 +112,7 @@ async function main() {
       assert.equal(corpus.documents.length,96); assert.equal(corpus.queries.length,268);
     }
     const map=new Map();
-    if (fullQuality) {
+    if (packed) {
       for (const {sid, messages, ids} of full.sessions(corpus.documents)) {
         map.set(sid, ids);
         await f.put(sid, messages, {head:{title:'',summary:'',cwd:''}});
@@ -135,7 +142,7 @@ async function main() {
           .map(hit => map.get(hit.reference?.sessionId ?? hit.id));
       }
       const resultDigest=sha(JSON.stringify(r.results.map(v=>[v.id,v.reference?.messageId,v.snippet,v.matchMode])));
-      return {ms,resultDigest,sourceContrast,encodeMs:timings.slice(),status:r.semantic?.status,coverage:r.semantic?.coverage,fragments:r.semantic?.candidateFragments,cached:r.semantic?.cachedFragments,policy:r.semantic?.admission?.policyId,top:r.results.map(v=>fullQuality?full.resolveHit(map,v):map.get(v.reference?.sessionId??v.id))};
+      return {ms,resultDigest,sourceContrast,encodeMs:timings.slice(),status:r.semantic?.status,coverage:r.semantic?.coverage,fragments:r.semantic?.candidateFragments,cached:r.semantic?.cachedFragments,policy:r.semantic?.admission?.policyId,top:r.results.map(v=>packed?full.resolveHit(map,v):map.get(v.reference?.sessionId??v.id))};
     }
     const warmQuery = 'inspection notes for maintenance';
     const {sessionSearch, CONTRACT} = ports.SemanticWindowPolicy;
@@ -161,7 +168,7 @@ async function main() {
         assert.equal(r.policy,warmPolicyId);
       }
       if(r.coverage==='complete'||((mode==='quality-warm'||mode==='hot') && r.cached===r.fragments && r.cached>0))break;
-    } while(performance.now()-warm<((mode==='hot'||fullQuality)?600000:mode==='sustained'?300000:mode==='quality-warm'?180000:30000));
+    } while(performance.now()-warm<((mode==='hot'||packed)?600000:mode==='sustained'?300000:mode==='quality-warm'?180000:30000));
     if(mode==='hot')assert.equal(report.prewarm.at(-1)?.cached,1000,'complete the document cache before timing fresh queries');
     report.prewarmMs=performance.now()-warm;
     const queries=corpus?corpus.queries:Array.from({length:mode==='smoke'?2:20},(_,i)=>({text:'Which '+topics[i%10]+' tasks need '+(i<10?'inspection':'additional review')+'?',group:'performance'}));
@@ -176,7 +183,7 @@ async function main() {
       if (sourceContrast) {
         metrics.sourceContrast = {hits:sourceContrast.length,rank:sourceContrast.findIndex(id=>q.relevant?.includes(id))+1};
       }
-      if (mode === 'bilingual') Object.assign(label, {id:q.id,dir:q.dir,top});
+      if (mode === 'bilingual' || develop) Object.assign(label, {id:q.id,dir:q.dir,top});
       report.samples.push({...label,...metrics,group:q.group,kind:q.kind,hits:top.length,rank});
       save();
     }

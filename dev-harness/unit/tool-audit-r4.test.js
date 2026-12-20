@@ -40,6 +40,9 @@ test('a program that Select-Object -First stopped early is told as that, and one
   assert.equal(cut.ok, false); assert.match(cut.error, /提前停掉/); assert.match(cut.hint, /Select-Object -First N/); assert.match(cut.stdout, /line 1/);
   const fails = await f.call('powershell_run', { command: 'node fail.js | Select-Object -First 2' });
   assert.equal(fails.code, 3); assert.doesNotMatch(String(fails.error || ''), /提前停掉/);
+  // -f 在花括号里是格式运算符,不是 -First。
+  const other = await f.call('powershell_run', { command: '"a" | Select-Object @{n="s";e={"{0:N1}" -f 2}}; exit -1' });
+  assert.equal(other.ok, false); assert.doesNotMatch(String(other.error || ''), /提前停掉/);
 });
 
 test('a workbook is read by sheet name, with dates as dates and unsaved formula values said', { skip: !python && '没有 Python' }, async () => {
