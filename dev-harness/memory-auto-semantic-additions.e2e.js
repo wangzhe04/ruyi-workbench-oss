@@ -355,13 +355,13 @@ async function main() {
   const replaced = await send('crimson', onConfig);
   ok(has(replaced, 'semantic') && !has(replaced, 'rule'), `[A13] an outdated rule fill does not block its successor (${ids(replaced.entries)})`);
   await undoEdges(); fs.rmSync(files.rule);
-  // [A13] 取代者是始终发送的核心记忆：旧版本不再作为相关记忆补入。
+  // [A13] 取代者是始终发送的核心记忆（中间隔着一次更新）：旧版本不再作为相关记忆补入。
   writeMemory('core', 'pine cabinet');
   fs.writeFileSync(files.core, fs.readFileSync(files.core, 'utf8').replace('type: reference', 'type: reference\ncore: true')); await sleep(2700);
-  undoEdges = await confirmEdges([['core', 'semantic']]);
+  undoEdges = await confirmEdges([['core', 'other'], ['other', 'semantic']]);
   const coreNewer = await send('crimson', onConfig);
   ok(ids(coreNewer.coreEntries) === 'core' && !has(coreNewer, 'semantic') && coreNewer.status.semantic?.semanticAddition?.status === 'superseded',
-    `[A13] a version outdated by a core memory is not added (core=${ids(coreNewer.coreEntries)}, ${ids(coreNewer.entries)}, ${JSON.stringify(coreNewer.status.semantic?.semanticAddition)})`);
+    `[A13] a version outdated by a core memory is not added, also with an update in between (core=${ids(coreNewer.coreEntries)}, ${ids(coreNewer.entries)}, ${JSON.stringify(coreNewer.status.semantic?.semanticAddition)})`);
   await undoEdges(); fs.rmSync(files.core);
   // [A13] 旧版本低于准入线 0.70 时也不算竞争者。
   fs.rmSync(files.semantic); writeMemory('late', 'violet late'); writeMemory('early', 'violet early'); await sleep(2700);
