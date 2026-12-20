@@ -300,7 +300,8 @@ test('a busy resident worker and slow source scan can finish the first authorize
   await f.put('Match',[{id:'m',role:'user',content:'accepted unrelated wording'}]);
   const runtime=f.context.SemanticRuntimeHooks,encode=runtime.encode,source=f.api.source;
   let scanPending=false,retries=0,slowReads=0;
-  f.context.setTimeout=(callback,ms)=>{advance(ms);return setImmediate(callback);};
+  // Only the pauses between encoder retries move the fixture clock. Polling timers fire more often on a slow machine.
+  f.context.setTimeout=(callback,ms)=>{if(ms!==25&&ms!==100)return setTimeout(callback,ms);advance(ms);return setImmediate(callback);};
   runtime.encode=async(texts,options)=>{
     if(options.role==='query')scanPending=true;
     if(options.role==='document'&&retries++<10)return {ok:false,reason:'overloaded'};
