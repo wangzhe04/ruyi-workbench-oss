@@ -1285,7 +1285,7 @@ async function proposeWorkbenchMemory(args, ctx) {
   if (committed.error) return { ok: false, error: committed.error };
   if (committed.alreadyPending) return memoryProposeAlreadyPendingResult({ id: committed.proposalId, proposal: committed.proposal, source: committed.source });
   const scopeAdjustedItems = committed.proposal.items.flatMap((item, index) => item.requestedScope === 'global' && item.scope === 'project' ? [index] : []);
-  return { ok: true, proposalId: committed.proposalId, pendingUserConfirmation: true, batch: true, count: committed.proposal.items.length, proposal: committed.proposal,
+  return { ok: true, proposalId: committed.proposalId, pendingUserConfirmation: true, batch: true, count: committed.proposal.items.length, proposal: committed.proposal, ...memoryCardMergedNote(committed),
     ...(rejected.length ? { rejected } : {}), ...(scopeAdjustedItems.length ? { scopeAdjustedItems } : {}),
     note: `${items.length} 条候选已合成一张卡提交；用户在回合后的卡片上逐条确认，确认的才写入工作台记忆，其余丢弃。`
       + (rejected.length ? `另有 ${rejected.length} 条没有提交(见 rejected 的 index 与原因)。` : '')
@@ -1342,20 +1342,34 @@ function memoryRecentUserTexts(session, limit = 3) {
   }
   return out;
 }
-// userTexts:字符串或字符串数组。任何一条命中即放行。
-function memoryGlobalScopeAllowed(type, userTexts) {
+// 一条消息里既有「以后我所有的文档都……」又有「仅限这个项目：文件名加前缀」:两条规则各管各的,后一句不该把前一句也降成项目。
+// 误给全局比误给项目更糟,所以要求后一句用「另外 / 还有」起头、自己说了一条「一律 / 都 / 必须」的规则,而且候选更像前一句。
+// 「以后都用制表符。只在这个项目里,别的项目我自己管」仍管着整条消息。
+function memoryHabitStandsApart(text, candidate) {
+  if (!candidate) return false;
+  const parts = text.split(/[。！？!?；;\n]+|[，,](?=\s*(?:另外|还有|但|不过|而|同时))/).map(x => x.trim()).filter(Boolean);
+  const isHabit = x => MEMORY_PERSONAL_PREFERENCE_RE.test(x) || MEMORY_LASTING_HABIT_RE.test(x);
+  const bounds = parts.filter(x => MEMORY_PROJECT_ONLY_RE.test(x)), habits = parts.filter(x => !MEMORY_PROJECT_ONLY_RE.test(x) && isHabit(x));
+  if (!bounds.length || !habits.length) return false;
+  if (bounds.some(x => !/^(?:另外|此外|还有|再有|同时|第[二三四]|[2-9][.、)）])/.test(x) || !/一律|都|统一|必须|每次|总是|固定/.test(x) || x.replace(MEMORY_PROJECT_ONLY_RE, '').replace(/另外|还有|同时|不过|这条|这个|规则|仅限|只限|适用|有效|生效|使用|这样|只对|only|just|for|[但而仅只限在对里内中就用都的是有,，:：、\s]/gi, '').length < 6)) return false;
+  const near = list => Math.max(...list.map(x => memoryProposalSimilarity(x, candidate)));
+  return near(habits) > near(bounds);
+}
+// userTexts:字符串或字符串数组。任何一条命中即放行。candidate:候选的名字与正文,给了才逐句看范围。
+function memoryGlobalScopeAllowed(type, userTexts, candidate) {
   const list = Array.isArray(userTexts) ? userTexts : [String(userTexts == null ? '' : userTexts)];
   return list.some(text => {
     const t = String(text || '');
     if (MEMORY_GLOBAL_SCOPE_RE.test(t.replace(MEMORY_GLOBAL_PROGRAMMING_RE, ' '))) return true;
-    return type === 'preference' && (MEMORY_PERSONAL_PREFERENCE_RE.test(t) || MEMORY_LASTING_HABIT_RE.test(t)) && !MEMORY_PROJECT_ONLY_RE.test(t);
+    return type === 'preference' && (MEMORY_PERSONAL_PREFERENCE_RE.test(t) || MEMORY_LASTING_HABIT_RE.test(t)) 
+      && (!MEMORY_PROJECT_ONLY_RE.test(t) || memoryHabitStandsApart(t, candidate));
   });
 }
 // 自动审稿路径(回合结束后同一 provider 起草候选)的作用域闸:与工具路径同一道 memoryGlobalScopeAllowed,另要求本轮有「长期」信号 ——
 // durablePreference(以后 / 默认 / 一律 / prefer…)或 explicit(「记住」「remember this」:用户明说要记,本身就是长期信号)。
 // 修前只认 durablePreference,用户说「记住:所有项目的提交信息都用中文」(工具路径放行 global)自动路径却降成 project。
-function memoryAutoGlobalAllowed(gate, type, userTexts) {
-  return Boolean(gate && (gate.durablePreference || gate.explicit)) && memoryGlobalScopeAllowed(type, userTexts);
+function memoryAutoGlobalAllowed(gate, type, userTexts, candidate) {
+  return Boolean(gate && (gate.durablePreference || gate.explicit)) && memoryGlobalScopeAllowed(type, userTexts, candidate);
 }
 
 // 单条候选的校验与归一(单条形式与批量的每一条同一套判据,措辞与修前逐字一致)。userText:字符串或最近几条用户消息数组。
@@ -1366,7 +1380,7 @@ function normalizeMemoryProposalCandidate(raw, userText) {
   const requestedScope = raw && raw.scope === 'global' ? 'global' : 'project';
   const proposal = { ...parsed, scope: requestedScope, requestedScope, scopeAdjusted: false, reason: fmVal(raw && raw.reason).slice(0, 240) };
   let scopeAdjusted = false;
-  if (requestedScope === 'global' && !memoryGlobalScopeAllowed(proposal.type, userText)) { proposal.scope = 'project'; proposal.scopeAdjusted = true; scopeAdjusted = true; }
+  if (requestedScope === 'global' && !memoryGlobalScopeAllowed(proposal.type, userText, [proposal.name, proposal.description, proposal.body].join(' '))) { proposal.scope = 'project'; proposal.scopeAdjusted = true; scopeAdjusted = true; }
   if (memoryProposalLooksSensitive(proposal)) return { ok: false, error: 'candidate looks sensitive and was not proposed' };
   return { ok: true, proposal, scopeAdjusted };
 }
@@ -1412,6 +1426,10 @@ function memoryProposalBatchInput(args) {
   return { list: items };
 }
 
+// 同一回合提两次:并进同一张卡、换新编号。不说的话模型会以为留下了两张重复的卡。
+function memoryCardMergedNote(committed) {
+  return committed.replaces ? { replacesProposalId: committed.replaces, mergedNote: `已并入本回合同一张卡:卡上现在共 ${committed.proposal.items.length} 条,原编号 ${committed.replaces} 已作废,没有第二张卡。` } : {};
+}
 // 单条候选写槽并回执(单条形式,或批量里只剩一条)。rejected 非空时一并回给模型。
 async function commitSingleMemoryProposal(sid, turnSeq, cwd, one, rejected) {
   const proposal = one.proposal;
@@ -1419,7 +1437,7 @@ async function commitSingleMemoryProposal(sid, turnSeq, cwd, one, rejected) {
   if (committed.error) return { ok: false, error: committed.error };
   if (committed.alreadyPending) return memoryProposeAlreadyPendingResult({ id: committed.proposalId, proposal: committed.proposal, source: committed.source });
   const extra = rejected && rejected.length ? { rejected } : {};
-  if (committed.proposal.kind === 'memory_batch') Object.assign(extra, { batch: true, count: committed.proposal.items.length });
+  if (committed.proposal.kind === 'memory_batch') Object.assign(extra, { batch: true, count: committed.proposal.items.length }, memoryCardMergedNote(committed));
   return { ok: true, proposalId: committed.proposalId, pendingUserConfirmation: true, proposal: committed.proposal, ...extra, note: '候选已提交；只有用户在回合后的记忆卡片中确认后才会写入工作台记忆。'
     + (one.scopeAdjusted ? '（scope 已从 global 改成 project：用户最近几条消息里没有说要跨项目/全局生效；卡片上会标出「AI 建议全局」，用户可一键改回。）' : '')
     + (extra.rejected ? `items 里另有 ${extra.rejected.length} 条没有提交(见 rejected 的 index 与原因)。` : ''), ...(one.scopeAdjusted ? { scopeAdjusted: 'global->project' } : {}) };
@@ -1470,7 +1488,7 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
   const state = await readMemoryProposalState(sid);
   if (state.current?.status === 'pending' && state.current.confirming) return { error: 'The current card is already being applied' };
   // Give each expanded card a new ID so an earlier preview cannot approve later additions.
-  const append = toolMemoryProposalAlreadyPending(state, turnSeq);
+  const append = toolMemoryProposalAlreadyPending(state, turnSeq), replaces = append ? state.current.id : '';
   if (append) {
     const previous = state.current.proposal;
     if (!await memoryProposalTargetsAllowed(previous, sid, cwd)) return { error: 'The pending card contains a memory no longer selected by this thread' };
@@ -1507,7 +1525,7 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
   if (Buffer.byteLength(JSON.stringify({ ...state, history: [] }, null, 2)) > MEMORY_PROPOSAL_STATE_MAX_BYTES - 4096)
     return { error: 'This review would exceed the memory card byte limit. Submit fewer changes.' };
   await writeMemoryProposalState(sid, state);
-  return { proposalId: id, proposal: safeProposal, alreadyPending: false };
+  return { proposalId: id, proposal: safeProposal, alreadyPending: false, ...(replaces ? { replaces } : {}) };
 }
 
 // workbench_memory_relation_propose：主回合模型提议一条记忆关系边(supports/contradicts/supersedes/derived_from)。
@@ -2058,7 +2076,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
   // 被改的记进 proposal,卡片上和模型工具那条路一样标出「AI 建议全局」。
   proposal.requestedScope = proposal.scope;
   proposal.scopeAdjusted = false;
-  const globalAllowed = memoryAutoGlobalAllowed(gate, proposal.type, [gate.userText, ...memoryRecentUserTexts(session, 3)]);
+  const globalAllowed = memoryAutoGlobalAllowed(gate, proposal.type, [gate.userText, ...memoryRecentUserTexts(session, 3)], [proposal.name, proposal.description, proposal.body].join(' '));
   if (proposal.scope === 'global' && !globalAllowed) { proposal.scope = 'project'; proposal.scopeAdjusted = true; }
   const id = makeId('proposal'); // 117q-B2(P2-15):统一走 makeId
   const safeProposal = { ...proposal, sourceSessionId: session.id, sourceTurnSeq: gate.turnSeq };

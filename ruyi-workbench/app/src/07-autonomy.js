@@ -927,6 +927,10 @@ function classifyToolPacks(message, attachments, config) {
   if (Array.isArray(attachments) && attachments.length) add('files_read');
   if (/(图片|图像|照片|扫描件|看图|文档|image|photo|scan\b)/i.test(s)) add('files_read');
   if (/(文件|目录|路径|源码|代码|项目|repo|repository|file|folder|directory|source|workspace|read|读取|查看|搜索|查找|分析|审查)/i.test(s)) add('files_read');
+  // 点名一个文件(计划.md、费用.csv)就是要读写它,不必另外说出「文件」二字。Node.js 这类产品名不算。
+  if (/(?<!\b(?:node|vue|next|nuxt|react|three|express|angular|nest|chart|d3|p5|backbone|ember|alpine|moment|jquery|lodash|tailwind|socket|discord))\.(?:md|txt|csv|tsv|json|jsonl|ya?ml|toml|ini|xml|html?|css|scss|m?js|cjs|jsx|tsx?|py|ps1|bat|cmd|sh|sql|log|srt|vtt)(?!\w|[./]\w)/i.test(s.replace(/\bhttps?:\/\/\S+/g, ' '))) add('files_read', 'files_write');
+  // 「把 X 改成 Y / 存成文件」也要能写:给不出编辑工具,模型就用命令行改,那些改动撤不回来。
+  if (/(把.{1,30}(?:改成|换成|替换成|改为)|(?:保存|存)(?:成|为|到|进)|另存|重命名|新建.{0,8}(?:文件|文档|目录|文件夹))/i.test(s)) add('files_read', 'files_write');
   // 2026-10:泛化的动词(修改/编辑/更新/写入/创建/删除…)只带文件读写,不再顺带 code 包。code 包(git/依赖/审查/符号检索等
   // 12 个工具、约 2.3K token)本机 4 天 0 次使用,却被「file_edit」里的 edit、「更新」这类词带进来;而会话工具表只增不减,
   // 带进来就跟着整个会话。只有明确的代码意图(实现/修复/重构,或下一条的代码词)才装 code。

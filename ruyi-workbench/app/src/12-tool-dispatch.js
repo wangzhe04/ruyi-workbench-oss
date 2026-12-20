@@ -1391,6 +1391,14 @@ const FILE_EDIT_ENCODING_HINT_UNDECODABLE = '先确认文件编码:file_read 的
   + '要改内容就用 file_write 带同一 encoding 整体写回,或征得用户同意后整体转存为 UTF-8(file_write 传 encoding:"utf8")。' + FILE_EDIT_PS_ENCODING_TIP;
 const FILE_EDIT_ENCODING_HINT_NOT_ROUNDTRIP = '这类文件按文本替换无法保证其余字节不变。先用 file_read(自动识别编码)看内容;'
   + '要改就征得用户同意后整体转存为 UTF-8(file_write 传 encoding:"utf8")。必须保留原编码的,' + FILE_EDIT_PS_ENCODING_TIP;
+// 改动起始行(1 起,三种换行都认;oldText 开头的空行不算)。全部替换时另列前 20 处的行号。
+function editedLines(raw, matchText, all) {
+  const skip = matchText.length - matchText.replace(/^[\r\n]+/, '').length, starts = [];
+  for (let at = raw.indexOf(matchText); at >= 0 && starts.length < (all ? 20 : 1); at = raw.indexOf(matchText, at + matchText.length)) starts.push(at + (skip < matchText.length ? skip : 0));
+  let line = 1, from = 0;
+  const lines = starts.map(at => { line += (raw.slice(from, at).match(/\r\n|\r|\n/g) || []).length; from = at; return line; });
+  return { line: lines[0], ...(lines.length > 1 ? { lines } : {}) };
+}
 function fileToolUnencodable(e, p, encoding, what) {
   const hint = `${what}含有 ${encoding} 无法表示的字符 ${JSON.stringify(e.char)};文件未被改动。如确需写入该字符,请显式传 encoding:"utf8" 把文件转存为 UTF-8(先征得用户同意),或换用 ${encoding} 能表示的字符`;
   return { ok: false, code: 'unencodable', error: e.message, path: p, encoding, hint };
@@ -2371,6 +2379,7 @@ const FILE_TOOL_HANDLERS = {
         }
         const afterWarning = await confirmFileCheckpoints([jr]);
         const ret = { ok: true, path: p, op: 'modify', replacements: args.replaceAll ? count : 1,
+          ...editedLines(raw, matchText, args.replaceAll), bytes: payload.length, // 改在哪一行:连改多处时每次的回执不同,模型也能对上位置
           sourceLineEnding, writtenLineEnding: detectTextLineEnding(updated), normalizedOldText, ...(fileEnc !== 'utf8' ? { encoding: fileEnc } : {}), ...unchecked };
         const warn = journalCheckpointWarn(jr) || afterWarning;
         if (warn) ret.checkpointWarn = warn;

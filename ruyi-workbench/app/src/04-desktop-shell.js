@@ -373,6 +373,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     + 'if($e){foreach($c in $s[$s.Count-2].PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
     + 'if(-not $n){$n=[string](Get-Variable $c.CommandElements[0].VariablePath.UserPath -ValueOnly)};'
     + 'if((Get-Command $n -ErrorAction Stop).CommandType -match "Application|ExternalScript" -and -not($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8)){exit $e}}}}catch{}}}';
+  const stopsEarly = command => /\|\s*select(?:-object)?\b[^|;\r\n]*\s-(?:f|fi|fir|firs|first|index)\b/i.test(String(command || ''));
   function withNativeExitCode(command) {
     const body = withQuietProgress(command);
     return body === String(command == null ? '' : command) ? body : body + '\n\n' + NATIVE_EXIT;
@@ -384,9 +385,15 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     // UTF-8 BOM + 命令 → PS -File 权威按 UTF-8 读;只写一次 BOM —— 用户脚本自带的 BOM 若留在前导之后,会被 PS 当成首个命令名的一部分(`\uFEFFWrite-Output` 无法识别)。
     await fsp.writeFile(tmpFile, '\uFEFF' + withNativeExitCode(command).replace(/^\uFEFF/, ''), 'utf8');
     try {
-      return await runProcess('powershell.exe', [
+      const result = await runProcess('powershell.exe', [
         '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpFile,
       ], { cwd: cwd || os.homedir(), timeoutMs, signal, shape: !!(opts && opts.shape), ...(opts && typeof opts.budget === 'function' ? { budget: opts.budget } : {}) });
+      // 「程序 | Select-Object -First N」:拿够 N 行后 PowerShell 会停掉前面的程序,退出码成了 4294967295。光报这个数字,模型只当脚本坏了。
+      if (opts && opts.shape && result.code === 4294967295 && !result.timedOut && !result.interrupted && stopsEarly(command)) {
+        result.error = '前面的程序被 Select-Object -First 提前停掉了(拿够行数就停),不是它自己报错;但它可能没有跑完';
+        result.hint = '要让它跑完并拿到真实退出码:先 $out = 程序 …,再 $out | Select-Object -First N';
+      }
+      return result;
     } finally {
       fsp.unlink(tmpFile).catch(() => {});
     }

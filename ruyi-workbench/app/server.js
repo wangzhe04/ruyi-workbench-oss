@@ -33388,6 +33388,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     + 'if($e){foreach($c in $s[$s.Count-2].PipelineElements){if($c -isnot [Management.Automation.Language.CommandAst]){continue};$n=[string]$c.GetCommandName();'
     + 'if(-not $n){$n=[string](Get-Variable $c.CommandElements[0].VariablePath.UserPath -ValueOnly)};'
     + 'if((Get-Command $n -ErrorAction Stop).CommandType -match "Application|ExternalScript" -and -not($n -match "robocopy(\\.exe)?$" -and $e -gt 0 -and $e -lt 8)){exit $e}}}}catch{}}}';
+  const stopsEarly = command => /\|\s*select(?:-object)?\b[^|;\r\n]*\s-(?:f|fi|fir|firs|first|index)\b/i.test(String(command || ''));
   function withNativeExitCode(command) {
     const body = withQuietProgress(command);
     return body === String(command == null ? '' : command) ? body : body + '\n\n' + NATIVE_EXIT;
@@ -33399,9 +33400,15 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     // UTF-8 BOM + 命令 → PS -File 权威按 UTF-8 读;只写一次 BOM —— 用户脚本自带的 BOM 若留在前导之后,会被 PS 当成首个命令名的一部分(`\uFEFFWrite-Output` 无法识别)。
     await fsp.writeFile(tmpFile, '\uFEFF' + withNativeExitCode(command).replace(/^\uFEFF/, ''), 'utf8');
     try {
-      return await runProcess('powershell.exe', [
+      const result = await runProcess('powershell.exe', [
         '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', tmpFile,
       ], { cwd: cwd || os.homedir(), timeoutMs, signal, shape: !!(opts && opts.shape), ...(opts && typeof opts.budget === 'function' ? { budget: opts.budget } : {}) });
+      // 「程序 | Select-Object -First N」:拿够 N 行后 PowerShell 会停掉前面的程序,退出码成了 4294967295。光报这个数字,模型只当脚本坏了。
+      if (opts && opts.shape && result.code === 4294967295 && !result.timedOut && !result.interrupted && stopsEarly(command)) {
+        result.error = '前面的程序被 Select-Object -First 提前停掉了(拿够行数就停),不是它自己报错;但它可能没有跑完';
+        result.hint = '要让它跑完并拿到真实退出码:先 $out = 程序 …,再 $out | Select-Object -First N';
+      }
+      return result;
     } finally {
       fsp.unlink(tmpFile).catch(() => {});
     }
@@ -52856,7 +52863,8 @@ function resultFingerprint(resultObj, toolName) {
   // A write receipt can carry no content. Include the entire destination even when
   // distinct files share a long path prefix or the same success message.
   if (resultObj.path && /^(?:file_write|file_edit|file_patch|apply_patch)$/.test(toolName)) {
-    return [toolName, resultObj.op, resultObj.path, resultObj.bytes].join('|');
+    // 逐段修改同一文件是进展,来回改同一处(A→B→A)不是:file_edit 认行号、不认大小,否则 A/B 两个大小轮流出现,永远不算重复。
+    return [toolName, resultObj.op, resultObj.path, resultObj.line ? 'L' + resultObj.line : resultObj.bytes].join('|');
   }
   let text = '';
   if (typeof resultObj.content === 'string') text = resultObj.content;
@@ -60939,7 +60947,7 @@ async function proposeWorkbenchMemory(args, ctx) {
   if (committed.error) return { ok: false, error: committed.error };
   if (committed.alreadyPending) return memoryProposeAlreadyPendingResult({ id: committed.proposalId, proposal: committed.proposal, source: committed.source });
   const scopeAdjustedItems = committed.proposal.items.flatMap((item, index) => item.requestedScope === 'global' && item.scope === 'project' ? [index] : []);
-  return { ok: true, proposalId: committed.proposalId, pendingUserConfirmation: true, batch: true, count: committed.proposal.items.length, proposal: committed.proposal,
+  return { ok: true, proposalId: committed.proposalId, pendingUserConfirmation: true, batch: true, count: committed.proposal.items.length, proposal: committed.proposal, ...memoryCardMergedNote(committed),
     ...(rejected.length ? { rejected } : {}), ...(scopeAdjustedItems.length ? { scopeAdjustedItems } : {}),
     note: `${items.length} 条候选已合成一张卡提交；用户在回合后的卡片上逐条确认，确认的才写入工作台记忆，其余丢弃。`
       + (rejected.length ? `另有 ${rejected.length} 条没有提交(见 rejected 的 index 与原因)。` : '')
@@ -60996,20 +61004,34 @@ function memoryRecentUserTexts(session, limit = 3) {
   }
   return out;
 }
-// userTexts:字符串或字符串数组。任何一条命中即放行。
-function memoryGlobalScopeAllowed(type, userTexts) {
+// 一条消息里既有「以后我所有的文档都……」又有「仅限这个项目：文件名加前缀」:两条规则各管各的,后一句不该把前一句也降成项目。
+// 误给全局比误给项目更糟,所以要求后一句用「另外 / 还有」起头、自己说了一条「一律 / 都 / 必须」的规则,而且候选更像前一句。
+// 「以后都用制表符。只在这个项目里,别的项目我自己管」仍管着整条消息。
+function memoryHabitStandsApart(text, candidate) {
+  if (!candidate) return false;
+  const parts = text.split(/[。！？!?；;\n]+|[，,](?=\s*(?:另外|还有|但|不过|而|同时))/).map(x => x.trim()).filter(Boolean);
+  const isHabit = x => MEMORY_PERSONAL_PREFERENCE_RE.test(x) || MEMORY_LASTING_HABIT_RE.test(x);
+  const bounds = parts.filter(x => MEMORY_PROJECT_ONLY_RE.test(x)), habits = parts.filter(x => !MEMORY_PROJECT_ONLY_RE.test(x) && isHabit(x));
+  if (!bounds.length || !habits.length) return false;
+  if (bounds.some(x => !/^(?:另外|此外|还有|再有|同时|第[二三四]|[2-9][.、)）])/.test(x) || !/一律|都|统一|必须|每次|总是|固定/.test(x) || x.replace(MEMORY_PROJECT_ONLY_RE, '').replace(/另外|还有|同时|不过|这条|这个|规则|仅限|只限|适用|有效|生效|使用|这样|只对|only|just|for|[但而仅只限在对里内中就用都的是有,，:：、\s]/gi, '').length < 6)) return false;
+  const near = list => Math.max(...list.map(x => memoryProposalSimilarity(x, candidate)));
+  return near(habits) > near(bounds);
+}
+// userTexts:字符串或字符串数组。任何一条命中即放行。candidate:候选的名字与正文,给了才逐句看范围。
+function memoryGlobalScopeAllowed(type, userTexts, candidate) {
   const list = Array.isArray(userTexts) ? userTexts : [String(userTexts == null ? '' : userTexts)];
   return list.some(text => {
     const t = String(text || '');
     if (MEMORY_GLOBAL_SCOPE_RE.test(t.replace(MEMORY_GLOBAL_PROGRAMMING_RE, ' '))) return true;
-    return type === 'preference' && (MEMORY_PERSONAL_PREFERENCE_RE.test(t) || MEMORY_LASTING_HABIT_RE.test(t)) && !MEMORY_PROJECT_ONLY_RE.test(t);
+    return type === 'preference' && (MEMORY_PERSONAL_PREFERENCE_RE.test(t) || MEMORY_LASTING_HABIT_RE.test(t)) 
+      && (!MEMORY_PROJECT_ONLY_RE.test(t) || memoryHabitStandsApart(t, candidate));
   });
 }
 // 自动审稿路径(回合结束后同一 provider 起草候选)的作用域闸:与工具路径同一道 memoryGlobalScopeAllowed,另要求本轮有「长期」信号 ——
 // durablePreference(以后 / 默认 / 一律 / prefer…)或 explicit(「记住」「remember this」:用户明说要记,本身就是长期信号)。
 // 修前只认 durablePreference,用户说「记住:所有项目的提交信息都用中文」(工具路径放行 global)自动路径却降成 project。
-function memoryAutoGlobalAllowed(gate, type, userTexts) {
-  return Boolean(gate && (gate.durablePreference || gate.explicit)) && memoryGlobalScopeAllowed(type, userTexts);
+function memoryAutoGlobalAllowed(gate, type, userTexts, candidate) {
+  return Boolean(gate && (gate.durablePreference || gate.explicit)) && memoryGlobalScopeAllowed(type, userTexts, candidate);
 }
 
 // 单条候选的校验与归一(单条形式与批量的每一条同一套判据,措辞与修前逐字一致)。userText:字符串或最近几条用户消息数组。
@@ -61020,7 +61042,7 @@ function normalizeMemoryProposalCandidate(raw, userText) {
   const requestedScope = raw && raw.scope === 'global' ? 'global' : 'project';
   const proposal = { ...parsed, scope: requestedScope, requestedScope, scopeAdjusted: false, reason: fmVal(raw && raw.reason).slice(0, 240) };
   let scopeAdjusted = false;
-  if (requestedScope === 'global' && !memoryGlobalScopeAllowed(proposal.type, userText)) { proposal.scope = 'project'; proposal.scopeAdjusted = true; scopeAdjusted = true; }
+  if (requestedScope === 'global' && !memoryGlobalScopeAllowed(proposal.type, userText, [proposal.name, proposal.description, proposal.body].join(' '))) { proposal.scope = 'project'; proposal.scopeAdjusted = true; scopeAdjusted = true; }
   if (memoryProposalLooksSensitive(proposal)) return { ok: false, error: 'candidate looks sensitive and was not proposed' };
   return { ok: true, proposal, scopeAdjusted };
 }
@@ -61066,6 +61088,10 @@ function memoryProposalBatchInput(args) {
   return { list: items };
 }
 
+// 同一回合提两次:并进同一张卡、换新编号。不说的话模型会以为留下了两张重复的卡。
+function memoryCardMergedNote(committed) {
+  return committed.replaces ? { replacesProposalId: committed.replaces, mergedNote: `已并入本回合同一张卡:卡上现在共 ${committed.proposal.items.length} 条,原编号 ${committed.replaces} 已作废,没有第二张卡。` } : {};
+}
 // 单条候选写槽并回执(单条形式,或批量里只剩一条)。rejected 非空时一并回给模型。
 async function commitSingleMemoryProposal(sid, turnSeq, cwd, one, rejected) {
   const proposal = one.proposal;
@@ -61073,7 +61099,7 @@ async function commitSingleMemoryProposal(sid, turnSeq, cwd, one, rejected) {
   if (committed.error) return { ok: false, error: committed.error };
   if (committed.alreadyPending) return memoryProposeAlreadyPendingResult({ id: committed.proposalId, proposal: committed.proposal, source: committed.source });
   const extra = rejected && rejected.length ? { rejected } : {};
-  if (committed.proposal.kind === 'memory_batch') Object.assign(extra, { batch: true, count: committed.proposal.items.length });
+  if (committed.proposal.kind === 'memory_batch') Object.assign(extra, { batch: true, count: committed.proposal.items.length }, memoryCardMergedNote(committed));
   return { ok: true, proposalId: committed.proposalId, pendingUserConfirmation: true, proposal: committed.proposal, ...extra, note: '候选已提交；只有用户在回合后的记忆卡片中确认后才会写入工作台记忆。'
     + (one.scopeAdjusted ? '（scope 已从 global 改成 project：用户最近几条消息里没有说要跨项目/全局生效；卡片上会标出「AI 建议全局」，用户可一键改回。）' : '')
     + (extra.rejected ? `items 里另有 ${extra.rejected.length} 条没有提交(见 rejected 的 index 与原因)。` : ''), ...(one.scopeAdjusted ? { scopeAdjusted: 'global->project' } : {}) };
@@ -61124,7 +61150,7 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
   const state = await readMemoryProposalState(sid);
   if (state.current?.status === 'pending' && state.current.confirming) return { error: 'The current card is already being applied' };
   // Give each expanded card a new ID so an earlier preview cannot approve later additions.
-  const append = toolMemoryProposalAlreadyPending(state, turnSeq);
+  const append = toolMemoryProposalAlreadyPending(state, turnSeq), replaces = append ? state.current.id : '';
   if (append) {
     const previous = state.current.proposal;
     if (!await memoryProposalTargetsAllowed(previous, sid, cwd)) return { error: 'The pending card contains a memory no longer selected by this thread' };
@@ -61161,7 +61187,7 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
   if (Buffer.byteLength(JSON.stringify({ ...state, history: [] }, null, 2)) > MEMORY_PROPOSAL_STATE_MAX_BYTES - 4096)
     return { error: 'This review would exceed the memory card byte limit. Submit fewer changes.' };
   await writeMemoryProposalState(sid, state);
-  return { proposalId: id, proposal: safeProposal, alreadyPending: false };
+  return { proposalId: id, proposal: safeProposal, alreadyPending: false, ...(replaces ? { replaces } : {}) };
 }
 
 // workbench_memory_relation_propose：主回合模型提议一条记忆关系边(supports/contradicts/supersedes/derived_from)。
@@ -61712,7 +61738,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
   // 被改的记进 proposal,卡片上和模型工具那条路一样标出「AI 建议全局」。
   proposal.requestedScope = proposal.scope;
   proposal.scopeAdjusted = false;
-  const globalAllowed = memoryAutoGlobalAllowed(gate, proposal.type, [gate.userText, ...memoryRecentUserTexts(session, 3)]);
+  const globalAllowed = memoryAutoGlobalAllowed(gate, proposal.type, [gate.userText, ...memoryRecentUserTexts(session, 3)], [proposal.name, proposal.description, proposal.body].join(' '));
   if (proposal.scope === 'global' && !globalAllowed) { proposal.scope = 'project'; proposal.scopeAdjusted = true; }
   const id = makeId('proposal'); // 117q-B2(P2-15):统一走 makeId
   const safeProposal = { ...proposal, sourceSessionId: session.id, sourceTurnSeq: gate.turnSeq };
@@ -66906,6 +66932,10 @@ function classifyToolPacks(message, attachments, config) {
   if (Array.isArray(attachments) && attachments.length) add('files_read');
   if (/(图片|图像|照片|扫描件|看图|文档|image|photo|scan\b)/i.test(s)) add('files_read');
   if (/(文件|目录|路径|源码|代码|项目|repo|repository|file|folder|directory|source|workspace|read|读取|查看|搜索|查找|分析|审查)/i.test(s)) add('files_read');
+  // 点名一个文件(计划.md、费用.csv)就是要读写它,不必另外说出「文件」二字。Node.js 这类产品名不算。
+  if (/(?<!\b(?:node|vue|next|nuxt|react|three|express|angular|nest|chart|d3|p5|backbone|ember|alpine|moment|jquery|lodash|tailwind|socket|discord))\.(?:md|txt|csv|tsv|json|jsonl|ya?ml|toml|ini|xml|html?|css|scss|m?js|cjs|jsx|tsx?|py|ps1|bat|cmd|sh|sql|log|srt|vtt)(?!\w|[./]\w)/i.test(s.replace(/\bhttps?:\/\/\S+/g, ' '))) add('files_read', 'files_write');
+  // 「把 X 改成 Y / 存成文件」也要能写:给不出编辑工具,模型就用命令行改,那些改动撤不回来。
+  if (/(把.{1,30}(?:改成|换成|替换成|改为)|(?:保存|存)(?:成|为|到|进)|另存|重命名|新建.{0,8}(?:文件|文档|目录|文件夹))/i.test(s)) add('files_read', 'files_write');
   // 2026-10:泛化的动词(修改/编辑/更新/写入/创建/删除…)只带文件读写,不再顺带 code 包。code 包(git/依赖/审查/符号检索等
   // 12 个工具、约 2.3K token)本机 4 天 0 次使用,却被「file_edit」里的 edit、「更新」这类词带进来;而会话工具表只增不减,
   // 带进来就跟着整个会话。只有明确的代码意图(实现/修复/重构,或下一条的代码词)才装 code。
@@ -83730,7 +83760,7 @@ const agentWakeAttempted = new Map();  // sessionId -> Set(账本 job id):已经
 const agentWakeChain = new Map();      // sessionId -> 自上一条用户消息以来的连续唤醒次数
 // 后台【命令】的连续唤醒有上限(代理没有):起一条命令太便宜 —— 到时限就被收掉的开发服务器、每次被叫醒都再起一条命令的模型,
 // 会在没人看着时一轮一轮花钱。超过之后输出照旧留在账本里,随用户下一句话送达。
-const COMMAND_WAKE_MAX = 3;
+const COMMAND_WAKE_MAX = 5;
 const commandWakeChain = new Map();    // sessionId -> 自上一条用户消息以来只由后台命令引起的唤醒次数
 const agentWakeSuppressed = new Set(); // sessionId:用户叫停 / 撤回过,在下一个非唤醒回合起手之前不再自动唤醒
 // 被叫停的 run(stopped = 有人按了停止,cancelled 同义)不唤醒:用户刚表示过不要了。
@@ -83752,7 +83782,7 @@ function scheduleAgentWake(sessionId, reason) {
   agentWakeTimers.set(sid, timer);
   return true;
 }
-function agentWakeMessage(jobs) {
+function agentWakeMessage(jobs, last) {
   const command = job => !!job.shellId && job.kind !== 'agent';
   const lines = jobs.slice(0, 8).map(job => `- 「${String(job.name || job.runId || '').replace(/\s+/g, ' ').slice(0, 80)}」(${command(job) ? `后台命令 ${job.shellId},${job.status},退出码 ${job.exitCode == null ? '未知' : job.exitCode}` : `run ${job.runId},${job.status}`})`);
   if (jobs.length > 8) lines.push(`- 另有 ${jobs.length - 8} 个`);
@@ -83762,6 +83792,8 @@ function agentWakeMessage(jobs) {
     `[后台任务已完成 · 自动唤醒] 你先前启动的 ${jobs.length} 个后台任务已结束:`,
     ...lines,
     '它们的输出随本条送达。你若答应过用户「跑完告诉你」,现在就把结果报给用户;还有后续工作就继续原来的任务,没有就一两句话说完。这是工作台的系统通知,不是用户的新指令。',
+    // 到上限的那一次当面说清:修前下一条命令跑完无人被叫醒,模型还在回答里说「等唤醒」,用户也不知道要开口。
+    ...(last ? [`这已是连续第 ${COMMAND_WAKE_MAX} 次由后台命令叫醒你,也是用户下次说话之前的最后一次:再起的后台命令跑完不会叫醒你。剩下的工作请在本回合内做完(短命令直接前台跑,长命令用 shell_poll 等);做不完就告诉用户已到自动继续的上限,回一句「继续」就接着做。`] : []),
   ].join('\n');
   return [
     byModel
@@ -83806,7 +83838,7 @@ async function runAgentWake(sessionId, reason) {
   const runIds = pending.map(job => String(job.runId || job.shellId || '')).filter(Boolean);
   logEvent({ kind: 'agent_wake', sessionId, reason: String(reason || ''), chain: chain + 1, runIds });
   const turn = runSessionTurn({
-    sessionId, message: agentWakeMessage(pending), source: AGENT_WAKE_SOURCE,
+    sessionId, message: agentWakeMessage(pending, commandsOnly && commandChain + 1 >= COMMAND_WAKE_MAX), source: AGENT_WAKE_SOURCE,
     messageMeta: { origin: AGENT_WAKE_SOURCE, runIds },
     requestMeta: { tool: AGENT_WAKE_SOURCE, runIds },
     onEvent: () => {},
@@ -93634,6 +93666,14 @@ const FILE_EDIT_ENCODING_HINT_UNDECODABLE = '先确认文件编码:file_read 的
   + '要改内容就用 file_write 带同一 encoding 整体写回,或征得用户同意后整体转存为 UTF-8(file_write 传 encoding:"utf8")。' + FILE_EDIT_PS_ENCODING_TIP;
 const FILE_EDIT_ENCODING_HINT_NOT_ROUNDTRIP = '这类文件按文本替换无法保证其余字节不变。先用 file_read(自动识别编码)看内容;'
   + '要改就征得用户同意后整体转存为 UTF-8(file_write 传 encoding:"utf8")。必须保留原编码的,' + FILE_EDIT_PS_ENCODING_TIP;
+// 改动起始行(1 起,三种换行都认;oldText 开头的空行不算)。全部替换时另列前 20 处的行号。
+function editedLines(raw, matchText, all) {
+  const skip = matchText.length - matchText.replace(/^[\r\n]+/, '').length, starts = [];
+  for (let at = raw.indexOf(matchText); at >= 0 && starts.length < (all ? 20 : 1); at = raw.indexOf(matchText, at + matchText.length)) starts.push(at + (skip < matchText.length ? skip : 0));
+  let line = 1, from = 0;
+  const lines = starts.map(at => { line += (raw.slice(from, at).match(/\r\n|\r|\n/g) || []).length; from = at; return line; });
+  return { line: lines[0], ...(lines.length > 1 ? { lines } : {}) };
+}
 function fileToolUnencodable(e, p, encoding, what) {
   const hint = `${what}含有 ${encoding} 无法表示的字符 ${JSON.stringify(e.char)};文件未被改动。如确需写入该字符,请显式传 encoding:"utf8" 把文件转存为 UTF-8(先征得用户同意),或换用 ${encoding} 能表示的字符`;
   return { ok: false, code: 'unencodable', error: e.message, path: p, encoding, hint };
@@ -94614,6 +94654,7 @@ const FILE_TOOL_HANDLERS = {
         }
         const afterWarning = await confirmFileCheckpoints([jr]);
         const ret = { ok: true, path: p, op: 'modify', replacements: args.replaceAll ? count : 1,
+          ...editedLines(raw, matchText, args.replaceAll), bytes: payload.length, // 改在哪一行:连改多处时每次的回执不同,模型也能对上位置
           sourceLineEnding, writtenLineEnding: detectTextLineEnding(updated), normalizedOldText, ...(fileEnc !== 'utf8' ? { encoding: fileEnc } : {}), ...unchecked };
         const warn = journalCheckpointWarn(jr) || afterWarning;
         if (warn) ret.checkpointWarn = warn;

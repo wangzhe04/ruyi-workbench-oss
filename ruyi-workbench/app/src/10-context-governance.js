@@ -5293,7 +5293,7 @@ const agentWakeAttempted = new Map();  // sessionId -> Set(账本 job id):已经
 const agentWakeChain = new Map();      // sessionId -> 自上一条用户消息以来的连续唤醒次数
 // 后台【命令】的连续唤醒有上限(代理没有):起一条命令太便宜 —— 到时限就被收掉的开发服务器、每次被叫醒都再起一条命令的模型,
 // 会在没人看着时一轮一轮花钱。超过之后输出照旧留在账本里,随用户下一句话送达。
-const COMMAND_WAKE_MAX = 3;
+const COMMAND_WAKE_MAX = 5;
 const commandWakeChain = new Map();    // sessionId -> 自上一条用户消息以来只由后台命令引起的唤醒次数
 const agentWakeSuppressed = new Set(); // sessionId:用户叫停 / 撤回过,在下一个非唤醒回合起手之前不再自动唤醒
 // 被叫停的 run(stopped = 有人按了停止,cancelled 同义)不唤醒:用户刚表示过不要了。
@@ -5315,7 +5315,7 @@ function scheduleAgentWake(sessionId, reason) {
   agentWakeTimers.set(sid, timer);
   return true;
 }
-function agentWakeMessage(jobs) {
+function agentWakeMessage(jobs, last) {
   const command = job => !!job.shellId && job.kind !== 'agent';
   const lines = jobs.slice(0, 8).map(job => `- 「${String(job.name || job.runId || '').replace(/\s+/g, ' ').slice(0, 80)}」(${command(job) ? `后台命令 ${job.shellId},${job.status},退出码 ${job.exitCode == null ? '未知' : job.exitCode}` : `run ${job.runId},${job.status}`})`);
   if (jobs.length > 8) lines.push(`- 另有 ${jobs.length - 8} 个`);
@@ -5325,6 +5325,8 @@ function agentWakeMessage(jobs) {
     `[后台任务已完成 · 自动唤醒] 你先前启动的 ${jobs.length} 个后台任务已结束:`,
     ...lines,
     '它们的输出随本条送达。你若答应过用户「跑完告诉你」,现在就把结果报给用户;还有后续工作就继续原来的任务,没有就一两句话说完。这是工作台的系统通知,不是用户的新指令。',
+    // 到上限的那一次当面说清:修前下一条命令跑完无人被叫醒,模型还在回答里说「等唤醒」,用户也不知道要开口。
+    ...(last ? [`这已是连续第 ${COMMAND_WAKE_MAX} 次由后台命令叫醒你,也是用户下次说话之前的最后一次:再起的后台命令跑完不会叫醒你。剩下的工作请在本回合内做完(短命令直接前台跑,长命令用 shell_poll 等);做不完就告诉用户已到自动继续的上限,回一句「继续」就接着做。`] : []),
   ].join('\n');
   return [
     byModel
@@ -5369,7 +5371,7 @@ async function runAgentWake(sessionId, reason) {
   const runIds = pending.map(job => String(job.runId || job.shellId || '')).filter(Boolean);
   logEvent({ kind: 'agent_wake', sessionId, reason: String(reason || ''), chain: chain + 1, runIds });
   const turn = runSessionTurn({
-    sessionId, message: agentWakeMessage(pending), source: AGENT_WAKE_SOURCE,
+    sessionId, message: agentWakeMessage(pending, commandsOnly && commandChain + 1 >= COMMAND_WAKE_MAX), source: AGENT_WAKE_SOURCE,
     messageMeta: { origin: AGENT_WAKE_SOURCE, runIds },
     requestMeta: { tool: AGENT_WAKE_SOURCE, runIds },
     onEvent: () => {},

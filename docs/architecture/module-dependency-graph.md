@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 167 | 5120 | 4878 | 1077 | 74 | 0 | 1 |
+| 167 | 5123 | 4878 | 1077 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -103,7 +103,7 @@
 | 85 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 86 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 87 | `06i-steward-core.js` | engine | 237 | 1 | 1 |
-| 88 | `06d-memory-domain.js` | engine | 223 | 53 | 13 |
+| 88 | `06d-memory-domain.js` | engine | 225 | 53 | 13 |
 | 89 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 7 |
 | 90 | `06e-mission-domain.js` | engine | 3 | 14 | 5 |
 | 91 | `06f-autonomy-grants.js` | engine | 25 | 12 | 5 |
@@ -123,7 +123,7 @@
 | 105 | `11d-media-inspection.js` | tools | 1 | 4 | 3 |
 | 106 | `11e-media-generation.js` | tools | 1 | 4 | 3 |
 | 107 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
-| 108 | `12-tool-dispatch.js` | tools | 169 | 249 | 30 |
+| 108 | `12-tool-dispatch.js` | tools | 170 | 249 | 30 |
 | 109 | `13f-native-tool-schemas.js` | transport | 4 | 1 | 1 |
 | 110 | `13-http-router.js` | transport | 76 | 283 | 38 |
 | 111 | `13b-api-domain-routes.js` | transport | 42 | 75 | 12 |

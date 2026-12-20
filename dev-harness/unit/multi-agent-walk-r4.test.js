@@ -35,20 +35,21 @@ test('a background command the model started wakes its conversation; a helper\'s
   assert.equal((await I.loadSession(quiet.id)).messages.some(m => m.role !== 'system'), false);
 });
 
-test('commands wake at most three times in a row, and closing the app wakes nobody', { skip: process.platform !== 'win32' && '只在 Windows' }, async () => {
-  let turns = 0;
-  const config = await provider(() => { turns += 1; return textFrames('好。'); });
+test('commands wake at most five times in a row, the last time is announced, and closing the app wakes nobody', { skip: process.platform !== 'win32' && '只在 Windows' }, async () => {
+  let turns = 0, told = 0;
+  const config = await provider(req => { turns += 1; if (JSON.stringify(req.body.messages).includes('用户下次说话之前的最后一次')) told += 1; return textFrames('好。'); });
   const session = await I.createSession({ cwd: home, title: 'chain' }), jobs = [];
-  for (let i = 1; i <= 5; i++) {
+  for (let i = 1; i <= 7; i++) {
     jobs.push({ id: 'job' + i, shellId: 'sh' + i, name: 'n', sessionId: session.id, status: 'timed_out', exitCode: null, output: 'x', completedAt: new Date().toISOString(), wakeParent: true });
     await I.withBackgroundJobOperation(session.id, operation => operation.write(jobs));
     const out = await I.runAgentWake(session.id, 'test');
     if (out.turn) await out.turn; else assert.equal(out.skipped, 'command_chain');
   }
-  assert.equal(turns, 3);
+  assert.equal(turns, 5);
+  assert.equal(told, 1);
   // 用户说了一句话,计数清零,攒着的输出随这一回合送到。
   await I.runSessionTurn({ sessionId: session.id, message: '怎么样了', source: 'http', onEvent() {} });
-  assert.ok((await I.loadSession(session.id)).backgroundJobSeen.includes('job5'));
+  assert.ok((await I.loadSession(session.id)).backgroundJobSeen.includes('job7'));
   // 服务退出把还在跑的命令收掉:不是失败,不叫醒。
   const dev = await I.createSession({ cwd: home, title: 'dev' });
   assert.equal((await I.shellStart({ command: 'Start-Sleep 60', cwd: home, name: 'dev' }, config, { sessionId: dev.id, mainTurn: true })).ok, true);

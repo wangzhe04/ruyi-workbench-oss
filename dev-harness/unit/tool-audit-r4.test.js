@@ -34,6 +34,14 @@ const ORDERS = `<row>${cell('A1', '<v>0</v>', ' t="s"')}${cell('B1', '<v>1</v>',
   + `<row>${cell('A3', '<v>8</v>')}${cell('B3', '<v>45000.5</v>', ' s="2"')}${cell('D3', '<f>A2+A3</f>')}</row>`
   + `<row>${cell('A4', '<v>7</v>')}${cell('B4', '<v>45000</v>', ' s="1"')}${cell('D4', '<v>1.5</v>', ' s="3"')}</row>`;
 
+test('a program that Select-Object -First stopped early is told as that, and one that fails by itself is not', { skip: process.platform !== 'win32' }, async () => {
+  const f = folder({ 'long.js': 'let i=0;const t=setInterval(()=>{console.log("line "+i++);if(i>400)clearInterval(t)},5)', 'fail.js': 'process.exit(3)' });
+  const cut = await f.call('powershell_run', { command: 'node long.js | Select-Object -First 2' });
+  assert.equal(cut.ok, false); assert.match(cut.error, /提前停掉/); assert.match(cut.hint, /Select-Object -First N/); assert.match(cut.stdout, /line 1/);
+  const fails = await f.call('powershell_run', { command: 'node fail.js | Select-Object -First 2' });
+  assert.equal(fails.code, 3); assert.doesNotMatch(String(fails.error || ''), /提前停掉/);
+});
+
 test('a workbook is read by sheet name, with dates as dates and unsaved formula values said', { skip: !python && '没有 Python' }, async () => {
   const f = folder({ 'a.xlsx': xlsx(ORDERS) });
   const r = await f.call('file_read', { path: path.join(f.ws, 'a.xlsx') });
@@ -121,4 +129,42 @@ test('the review scan sees SQL with the other quote inside, and eval', async () 
 test('tool_search takes select:name,name as names', async () => {
   const r = await folder().call('tool_search', { query: 'select:file_read,data_profile,no_such_tool' });
   assert.deepEqual([r.matches.map(m => m.name), r.notFound], [['file_read', 'data_profile'], ['no_such_tool']], JSON.stringify(r).slice(0, 400));
+});
+
+test('editing one file passage by passage counts as progress, the same passage again and again does not', async () => {
+  const { functionBlock } = require('../lib/source-slice.js');
+  const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/06-provider-engine.js'), 'utf8');
+  const fingerprint = new Function(functionBlock(source, 'resultFingerprint') + '\nreturn resultFingerprint;')();
+  const f = folder({ 'plan.md': Array.from({ length: 8 }, (_, i) => `第${i}段 30 人`).join('\n') }), file = path.join(f.ws, 'plan.md');
+  const marks = [];
+  for (let i = 0; i < 8; i++) {
+    const r = await f.call('file_edit', { path: file, oldText: `第${i}段 30 人`, newText: `第${i}段 45 人` });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.line, i + 1);
+    assert.equal(r.bytes, fs.statSync(file).size);
+    marks.push(fingerprint(r, 'file_edit'));
+  }
+  assert.equal(new Set(marks).size, 8);
+  const again = [];
+  for (const [a, b] of [['45', '30'], ['30', '4500'], ['4500', '30']]) again.push(fingerprint(await f.call('file_edit', { path: file, oldText: `第0段 ${a} 人`, newText: `第0段 ${b} 人` }), 'file_edit'));
+  assert.equal(new Set(again).size, 1);
+  for (const [name, text, oldText, want] of [['mac.txt', 'a\rb\rc', 'c', 3], ['win.txt', 'a\r\nb\r\nc', '\nc', 3], ['lf.txt', 'a\nb\nc', 'a', 1]]) {
+    const p = path.join(f.ws, name); fs.writeFileSync(p, text);
+    assert.equal((await f.call('file_edit', { path: p, oldText, newText: oldText + 'x' })).line, want, name);
+  }
+  const many = path.join(f.ws, 'many.txt'); fs.writeFileSync(many, 'q\nz\nq\n\nq');
+  assert.deepEqual((await f.call('file_edit', { path: many, oldText: 'q', newText: 'w', replaceAll: true })).lines, [1, 3, 5]);
+});
+
+test('naming a file brings the file tools without the word file', () => {
+  const packs = s => srv.classifyToolPacks(s);
+  for (const s of ['办一场读书会,给我写一份 计划.md:时间安排和分工', '把 费用.csv 按月汇总', 'what is in notes.txt?', 'README.md 第三段太长', 'what is in notes.txt.', '看看 report.csv。']) {
+    assert.ok(packs(s).includes('files_write'), s);
+    assert.ok(packs(s).includes('files_read'), s);
+  }
+  for (const s of ['Node.js 和 Deno 哪个好', '讲讲 vue.js', 'example.com 怎么样', '版本 3.1.2 什么时候出', '今天天气如何', 'https://get.sh/install 安全吗', 'see https://nic.md/ about it', 'Alpine.js 和 Tailwind.css', '怎么保存食物', '改为明天开会吧', '我想新建一个话题聊聊']) assert.ok(!packs(s).includes('files_write'), s);
+});
+
+test('asking to change or save brings the edit tools, so that the turn can be taken back', () => {
+  for (const s of ['把版本一都改成版本二', '写一份离职交接清单,存成文件', '新建一个文件夹放照片', '给这几个重命名']) assert.ok(srv.classifyToolPacks(s).includes('files_write'), s);
 });
