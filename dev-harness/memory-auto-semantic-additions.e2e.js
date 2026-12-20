@@ -57,9 +57,15 @@ const anchorSet = new Set(a.anchors);
 function cosineFor(text) {
   if (anchorSet.has(text)) return anchorCosine;
   if (/amber archive/i.test(text)) return keywordCosine;
-  if (/violet ledger/i.test(text)) return 0.85;
-  if (/violet ink/i.test(text)) return 0.84;
-  if (/violet rule/i.test(text)) return 0.86;
+  if (/violet chart|紫色图表/i.test(text)) return 0.835;
+  if (/violet ledger from the shop/i.test(text)) return 0.92;
+  if (/violet ledger/i.test(text)) return 0.89;
+  if (/violet twin/i.test(text)) return 0.88;
+  if (/violet triple/i.test(text)) return 0.87;
+  if (/violet late/i.test(text)) return 0.71;
+  if (/violet early/i.test(text)) return 0.69;
+  if (/violet ink/i.test(text)) return 0.855;
+  if (/violet rule/i.test(text)) return 0.93;
   return 0.10;
 }
 
@@ -152,8 +158,8 @@ async function main() {
     '[A2] the same question sends the header once the cover thickness is visible in English');
   fs.unlinkSync(legacy);
 
-  // [A3] 参照差值不够（0.85 − 0.78 = 0.07 < 0.11）：不补。
-  anchorCosine = 0.78; await primeAll();
+  // [A3] 参照差值不够（0.89 − 0.76 = 0.13 < 0.15）：不补。
+  anchorCosine = 0.76; await primeAll();
   const queriesBefore = queryEncodes;
   const below = await send('crimson', onConfig);
   ok(below.status.semantic?.semanticAddition?.status === 'below-reference-margin' && !has(below, 'semantic'), '[A3] a candidate below the reference margin is not added');
@@ -165,11 +171,18 @@ async function main() {
   const two = await send('crimson', onConfig);
   ok(two.status.semantic?.semanticOnlyMatches === 1 && has(two, 'semantic') && !has(two, 'semantic2'), `[A4] at most one memory is added per send (${ids(two.entries)})`);
 
-  // [A5] 已在本轮名单里的规则补位（零命中的 convention）不再被提名，名额给下一条候选。
+  // [A4] 第一名与第二名几乎同分（0.89 对 0.88）：分不清哪条才是答案，一条也不补。
+  writeMemory('twin', 'violet twin'); await sleep(2700); await primeAll();
+  const twins = await send('crimson', onConfig);
+  ok(twins.status.semantic?.semanticAddition?.status === 'no-clear-lead' && twins.status.semantic.semanticOnlyMatches === 0,
+    `[A4] two headers with almost the same score are ambiguous: nothing is added (${ids(twins.entries)}, ${JSON.stringify(twins.status.semantic?.semanticAddition)})`);
+  fs.rmSync(files.twin);
+
+  // [A5] 本轮名单里的规则补位（零命中的 convention）已经是全库最相关的一条：它本来就会发出，不再另补第二名。
   writeMemory('rule', 'violet rule', 'convention'); await sleep(2700); await primeAll();
   const fills = await send('crimson', onConfig);
-  ok(has(fills, 'rule') && has(fills, 'semantic') && fills.status.semantic?.semanticOnlyMatches === 1,
-    `[A5] a listed rule fill is not nominated; the best unlisted candidate is added instead (${ids(fills.entries)})`);
+  ok(has(fills, 'rule') && !has(fills, 'semantic') && fills.status.semantic?.semanticAddition?.status === 'none',
+    `[A5] when a listed rule is already the best match, the second best is not added next to it (${ids(fills.entries)})`);
   for (const id of ['semantic2', 'rule']) fs.rmSync(files[id]);
   await sleep(2700); await primeAll();
 
@@ -193,10 +206,10 @@ async function main() {
   const swap = await send('amber crimson', one);
   ok(swap.status.semantic?.semanticAddition?.status === 'cut-by-limit' && ids(swap.entries) === 'keyword' && swap.status.semantic.semanticOnlyMatches === 0,
     `[A7] with one slot a higher-scoring addition also preserves the baseline hit (${ids(swap.entries)}, ${JSON.stringify(swap.status.semantic?.semanticAddition)})`);
-  keywordCosine = 0.87; await primeAll(); // 仍在「最高分减 0.035」窗口内，补入项是候选但排在命中之后
+  keywordCosine = 0.92; await primeAll(); // 关键词命中本身就是全库第一名：没有候选可补
   const cut = await send('amber crimson', one);
-  ok(cut.status.semantic?.semanticAddition?.status === 'cut-by-limit' && ids(cut.entries) === 'keyword' && cut.status.semantic.semanticOnlyMatches === 0,
-    `[A7] an addition ranked below a full list is cut and reported as cut-by-limit, not added (${ids(cut.entries)}, ${JSON.stringify(cut.status.semantic?.semanticAddition)})`);
+  ok(cut.status.semantic?.semanticAddition?.status === 'none' && ids(cut.entries) === 'keyword' && cut.status.semantic.semanticOnlyMatches === 0,
+    `[A7] nothing is nominated when the keyword match is already the best header (${ids(cut.entries)}, ${JSON.stringify(cut.status.semantic?.semanticAddition)})`);
   keywordCosine = 0.10;
 
   // An addition must survive confirmed supersession without removing a surviving baseline match.
@@ -218,7 +231,7 @@ async function main() {
       writeMemory('semantic2', 'violet ink'); await primeAll();
       const next = await send('amber crimson', onConfig);
       ok(ids(next.entries) === 'keyword,semantic2' && next.status.semantic?.semanticAddition?.status === 'added'
-        && next.status.semantic.semanticOnlyMatches === 1, '[A10] a suppressed candidate leaves room for the next eligible header');
+        && next.status.semantic.semanticOnlyMatches === 1, '[A10] a superseded header leaves room for the next eligible header');
       fs.rmSync(files.semantic2);
     }
     await a.deleteMemoryRelation(proposal.relation.id, project);
@@ -265,6 +278,118 @@ async function main() {
   await a.deleteMemoryRelation(relation.relation.id, project);
   for (const id of fillers) fs.rmSync(files[id]);
   useConfig(onConfig); await primeAll();
+
+  // [A11] 短问句里没写出所问内容的关键词命中：离参照不足 0.08 才去掉；够近就留；量不到参照时什么都不动。
+  const amberPrice = 'How much does the amber item cost?';
+  keywordCosine = 0.74; await primeAll();
+  const dropped = await send(amberPrice, onConfig);
+  ok(dropped.status.semantic?.status === 'reranked' && !has(dropped, 'keyword') && !has(dropped, 'semantic'),
+    `[A11] a keyword match without the requested price and close to the reference is dropped (${ids(dropped.entries)})`);
+  await primeHeaders();
+  const unmeasured = await send(amberPrice, onConfig);
+  ok(unmeasured.status.semantic?.semanticAddition?.status === 'reference-unavailable' && ids(unmeasured.entries) === 'keyword',
+    `[A11] without a reference the same keyword match stays (${ids(unmeasured.entries)}, ${JSON.stringify(unmeasured.status.semantic?.semanticAddition)})`);
+  if (!await waitPrewarm()) throw Error('prewarm did not settle');
+  keywordCosine = 0.79; await primeAll();
+  const keptMatch = await send(amberPrice, onConfig);
+  ok(ids(keptMatch.entries) === 'keyword', `[A11] a keyword match 0.09 above the reference stays (${ids(keptMatch.entries)})`);
+  keywordCosine = 0.10;
+
+  // [A12] 语言补偿：同样 0.835 分，与问句同语种的不够 0.15，另一种语言的加 0.02 后够。
+  fs.rmSync(files.semantic);
+  writeMemory('chart', 'violet chart'); await sleep(2700); await primeAll();
+  const sameLanguage = await send('crimson', onConfig);
+  fs.rmSync(files.chart);
+  writeMemory('chart', '紫色图表'); await sleep(2700); await primeAll();
+  const otherLanguage = await send('crimson', onConfig);
+  ok(sameLanguage.status.semantic?.semanticAddition?.status === 'below-reference-margin' && !has(sameLanguage, 'chart')
+    && otherLanguage.status.semantic?.semanticAddition?.status === 'added' && has(otherLanguage, 'chart'),
+  `[A12] a header in the other language gets the language correction (${JSON.stringify(sameLanguage.status.semantic?.semanticAddition)} → ${JSON.stringify(otherLanguage.status.semantic?.semanticAddition)})`);
+  fs.rmSync(files.chart);
+  writeMemory('semantic', 'violet ledger'); await sleep(2700); await primeAll();
+
+  // [A13] 新旧两个版本的记忆头几乎同分、都不在名单里：无论谁排第一，都只发新版本，旧版本不算竞争者。
+  keywordCosine = 0.10;
+  for (const [newer, older] of [['semantic', 'twin'], ['twin', 'semantic']]) {
+    writeMemory('twin', 'violet twin'); await sleep(2700);
+    const edge = await a.proposeMemoryRelation({ type: 'supersedes', scope: 'project', from: newer, to: older }, project);
+    if (!edge.ok || !(await a.confirmMemoryRelation(edge.relation.id, project)).ok) throw Error('could not confirm the version pair');
+    await primeAll();
+    const versions = await send('crimson', onConfig);
+    ok(versions.status.semantic?.semanticAddition?.status === 'added' && has(versions, newer) && !has(versions, older),
+      `[A13] ${newer} supersedes ${older}: only the newer version is added (${ids(versions.entries)}, ${JSON.stringify(versions.status.semantic?.semanticAddition)})`);
+    await a.deleteMemoryRelation(edge.relation.id, project);
+    fs.rmSync(files.twin);
+  }
+  // [A13] 多次更新（A 取代 B、B 取代 C）：只发最新版本；经由已在名单里的关键词命中也一样。
+  const confirmEdges = async pairs => {
+    const made = [];
+    for (const [from, to] of pairs) {
+      const edge = await a.proposeMemoryRelation({ type: 'supersedes', scope: 'project', from, to }, project);
+      if (!edge.ok || !(await a.confirmMemoryRelation(edge.relation.id, project)).ok) throw Error('could not confirm ' + from + ' over ' + to);
+      made.push(edge.relation.id);
+    }
+    await primeAll();
+    return async () => { for (const id of made) await a.deleteMemoryRelation(id, project); };
+  };
+  writeMemory('twin', 'violet twin'); writeMemory('triple', 'violet triple'); await sleep(2700);
+  for (const chain of [['twin', 'semantic', 'triple'], ['twin', 'triple', 'semantic'], ['semantic', 'twin', 'triple']]) {
+    const undo = await confirmEdges([[chain[0], chain[1]], [chain[1], chain[2]]]);
+    const latest = await send('crimson', onConfig);
+    ok(latest.status.semantic?.semanticAddition?.status === 'added' && has(latest, chain[0]) && !has(latest, chain[1]) && !has(latest, chain[2]),
+      `[A13] ${chain.join(' > ')}: only the newest version is added (${ids(latest.entries)}, ${JSON.stringify(latest.status.semantic?.semanticAddition)})`);
+    await undo();
+  }
+  let undoEdges = await confirmEdges([['keyword', 'triple'], ['triple', 'semantic'], ['triple', 'twin']]);
+  const listedNewest = await send('amber crimson', onConfig);
+  ok(ids(listedNewest.entries) === 'keyword', `[A13] older versions of a listed match are not added, however many updates lie between (${ids(listedNewest.entries)})`);
+  await undoEdges();
+  undoEdges = await confirmEdges([['semantic', 'twin'], ['twin', 'semantic'], ['semantic', 'triple']]);
+  const cycle = await send('crimson', onConfig);
+  ok(cycle.status.semantic?.semanticAddition?.status === 'no-clear-lead', `[A13] two memories that supersede each other are not ordered (${JSON.stringify(cycle.status.semantic?.semanticAddition)})`);
+  await undoEdges();
+  for (const id of ['twin', 'triple']) fs.rmSync(files[id]);
+  // [A13] 名单里零命中的旧规则被新记忆取代：发新的，不让旧规则挡住它。
+  writeMemory('rule', 'violet rule', 'convention'); await sleep(2700);
+  undoEdges = await confirmEdges([['semantic', 'rule']]);
+  const replaced = await send('crimson', onConfig);
+  ok(has(replaced, 'semantic') && !has(replaced, 'rule'), `[A13] an outdated rule fill does not block its successor (${ids(replaced.entries)})`);
+  await undoEdges(); fs.rmSync(files.rule);
+  // [A13] 取代者是始终发送的核心记忆：旧版本不再作为相关记忆补入。
+  writeMemory('core', 'pine cabinet');
+  fs.writeFileSync(files.core, fs.readFileSync(files.core, 'utf8').replace('type: reference', 'type: reference\ncore: true')); await sleep(2700);
+  undoEdges = await confirmEdges([['core', 'semantic']]);
+  const coreNewer = await send('crimson', onConfig);
+  ok(ids(coreNewer.coreEntries) === 'core' && !has(coreNewer, 'semantic') && coreNewer.status.semantic?.semanticAddition?.status === 'superseded',
+    `[A13] a version outdated by a core memory is not added (core=${ids(coreNewer.coreEntries)}, ${ids(coreNewer.entries)}, ${JSON.stringify(coreNewer.status.semantic?.semanticAddition)})`);
+  await undoEdges(); fs.rmSync(files.core);
+  // [A13] 旧版本低于准入线 0.70 时也不算竞争者。
+  fs.rmSync(files.semantic); writeMemory('late', 'violet late'); writeMemory('early', 'violet early'); await sleep(2700);
+  anchorCosine = 0.50; undoEdges = await confirmEdges([['late', 'early']]);
+  const belowFloor = await send('crimson', onConfig);
+  ok(ids(belowFloor.entries) === 'late', `[A13] an outdated version below the admission floor is no competition (${ids(belowFloor.entries)}, ${JSON.stringify(belowFloor.status.semantic?.semanticAddition)})`);
+  await undoEdges(); anchorCosine = 0.70;
+  for (const id of ['late', 'early']) fs.rmSync(files[id]);
+  // [A13] 取代者是一条关键词命中，但它因没写出所问内容而被去掉：旧版本不再被它挡住。
+  fs.writeFileSync(files.semantic, '---\nname: violet ledger\ndescription: Paid $80.\ntype: reference\n---\nPaid $80.');
+  await sleep(2700);
+  const weakEdge = await a.proposeMemoryRelation({ type: 'supersedes', scope: 'project', from: 'keyword', to: 'semantic' }, project);
+  if (!weakEdge.ok || !(await a.confirmMemoryRelation(weakEdge.relation.id, project)).ok) throw Error('could not confirm the keyword supersession');
+  keywordCosine = 0.74; await primeAll();
+  const unblocked = await send(amberPrice, onConfig);
+  ok(ids(unblocked.entries) === 'semantic' && unblocked.status.semantic?.semanticAddition?.status === 'added',
+    `[A13] a dropped keyword match no longer blocks the header it supersedes (${ids(unblocked.entries)}, ${JSON.stringify(unblocked.status.semantic?.semanticAddition)})`);
+  await a.deleteMemoryRelation(weakEdge.relation.id, project);
+
+  // [A14] 去留判断也用语言补偿：同样高出参照 0.065，另一种语言的关键词命中保留。
+  keywordCosine = 0.765;
+  fs.writeFileSync(files.keyword, '---\nname: 琥珀清单 amber archive\ndescription: 琥珀清单 amber archive\ntype: reference\n---\namber'); await sleep(2700); await primeAll();
+  const otherKept = await send(amberPrice, onConfig);
+  writeMemory('keyword', 'amber archive'); await sleep(2700); await primeAll();
+  const sameDropped = await send(amberPrice, onConfig);
+  ok(has(otherKept, 'keyword') && !has(sameDropped, 'keyword'), `[A14] the keep margin uses the language correction (${ids(otherKept.entries)} / ${ids(sameDropped.entries)})`);
+  keywordCosine = 0.10;
+  writeMemory('semantic', 'violet ledger'); await sleep(2700); await primeAll();
 
   // [A8] 参照这一步开始时预算已用完：如实报 reference-timeout、不补，并照样踢预编码（参照向量随后被编好，下一句补入）。
   await primeHeaders(); prepareCalls = 0; slowSecondPrepareMs = 2100; // 第二次 prepare 即参照打分那一次；夹具预算 2000 ms

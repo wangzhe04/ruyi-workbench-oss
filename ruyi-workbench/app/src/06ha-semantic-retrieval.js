@@ -543,18 +543,6 @@ const automaticMemoryEvidence = (() => {
     /父亲|爸爸|我爸|\b(?:fathers?|dad)\b/iu, /母亲|妈妈|我妈|\b(?:mothers?|mom|mum)\b/iu,
     /伯父|叔叔|舅舅|姑父|姨父|\buncles?\b/iu, /姑姑|阿姨|姨妈|伯母|婶婶|舅妈|\baunts?\b/iu,
   ];
-  // Use only explicit topics for a second look at borderline memory scores.
-  // Qualifiers like "first", a colour or a weekday aren't a subject.
-  const subjects = [
-    ...kinship,
-    /周报|\bweekly reports?\b/iu, /月报|\bmonthly reports?\b/iu,
-    /包裹|快件|\b(?:parcel|package)s?\b/iu, /杂志|期刊|\b(?:magazines?|journals?)\b/iu,
-    /简报|通讯刊|\b(?:newsletters?|digests?)\b/iu,
-    /住宿|酒店|\b(?:accommodation|lodging|hotels?)\b/iu, /餐饮|餐费|伙食|\b(?:food|meals?|dining)\b/iu,
-    /发票|\binvoices?\b/iu, /押金|保证金|\bdeposits?\b/iu,
-    /航班|机票|\bflights?\b/iu, /火车|列车|\btrains?\b/iu, /公交|巴士|\bbus(?:es)?\b/iu,
-    /数据库|\b(?:databases?|db)\b/iu, /服务器|\bservers?\b/iu, /备份|\bbackups?\b/iu,
-  ];
   const contrasts = [
     kinship,
     [/早餐|早饭|\bbreakfast\b/iu, /午餐|午饭|\blunch\b/iu, /晚餐|晚饭|\bdinner\b/iu],
@@ -713,10 +701,8 @@ const automaticMemoryEvidence = (() => {
     const direct = asksQuestion && question.length <= 256 && asks.test(question);
     const qualifiers = direct ? qualifierChecks(question) : [];
     const relatives = direct ? kinship.filter(pattern => pattern.test(question)) : [];
-    const topics = direct ? subjects.filter(pattern => pattern.test(question)) : [];
-    if (!checks.length && !identifiers.length && !direct) return (_entry, corroborate = false) => !corroborate;
-    return (entry, corroborate = false) => {
-      if (corroborate && (!topics.length || checks.length !== 1)) return false;
+    if (!checks.length && !identifiers.length && !direct) return () => true;
+    return entry => {
       const name = entry.name && entry.name !== entry.id ? entry.name : '';
       const description = String(entry.description || '').replace(/\s+/g, ' ').trim();
       const fields = [visibleField(name, 120, true), visibleField(description, 160, false)];
@@ -727,8 +713,6 @@ const automaticMemoryEvidence = (() => {
         .map(part => part.trim()).filter(part => part && !/[?？]$/u.test(part) && !missing.test(part));
       if (!qualifiers.every(test => test(fields[0]) && test(fields[1]))) return false;
       const body = clauses(fields[1]).filter(part => qualifiers.every(test => test(part)));
-      if (corroborate) return body.some(part => topics.every(test => test.test(part))
-        && checks[0].some(test => test.test(part, '')));
       if (direct && !checks.length) return fields[1] ? body.length > 0 : clauses(fields[0]).length > 0;
       const answers = [...clauses(fields[0]), ...body];
       return checks.every(tests => answers.some(clause => tests.some(test => test.test(clause, fields[0]))));

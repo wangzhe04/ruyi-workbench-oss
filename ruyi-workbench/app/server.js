@@ -55568,18 +55568,6 @@ const automaticMemoryEvidence = (() => {
     /父亲|爸爸|我爸|\b(?:fathers?|dad)\b/iu, /母亲|妈妈|我妈|\b(?:mothers?|mom|mum)\b/iu,
     /伯父|叔叔|舅舅|姑父|姨父|\buncles?\b/iu, /姑姑|阿姨|姨妈|伯母|婶婶|舅妈|\baunts?\b/iu,
   ];
-  // Use only explicit topics for a second look at borderline memory scores.
-  // Qualifiers like "first", a colour or a weekday aren't a subject.
-  const subjects = [
-    ...kinship,
-    /周报|\bweekly reports?\b/iu, /月报|\bmonthly reports?\b/iu,
-    /包裹|快件|\b(?:parcel|package)s?\b/iu, /杂志|期刊|\b(?:magazines?|journals?)\b/iu,
-    /简报|通讯刊|\b(?:newsletters?|digests?)\b/iu,
-    /住宿|酒店|\b(?:accommodation|lodging|hotels?)\b/iu, /餐饮|餐费|伙食|\b(?:food|meals?|dining)\b/iu,
-    /发票|\binvoices?\b/iu, /押金|保证金|\bdeposits?\b/iu,
-    /航班|机票|\bflights?\b/iu, /火车|列车|\btrains?\b/iu, /公交|巴士|\bbus(?:es)?\b/iu,
-    /数据库|\b(?:databases?|db)\b/iu, /服务器|\bservers?\b/iu, /备份|\bbackups?\b/iu,
-  ];
   const contrasts = [
     kinship,
     [/早餐|早饭|\bbreakfast\b/iu, /午餐|午饭|\blunch\b/iu, /晚餐|晚饭|\bdinner\b/iu],
@@ -55738,10 +55726,8 @@ const automaticMemoryEvidence = (() => {
     const direct = asksQuestion && question.length <= 256 && asks.test(question);
     const qualifiers = direct ? qualifierChecks(question) : [];
     const relatives = direct ? kinship.filter(pattern => pattern.test(question)) : [];
-    const topics = direct ? subjects.filter(pattern => pattern.test(question)) : [];
-    if (!checks.length && !identifiers.length && !direct) return (_entry, corroborate = false) => !corroborate;
-    return (entry, corroborate = false) => {
-      if (corroborate && (!topics.length || checks.length !== 1)) return false;
+    if (!checks.length && !identifiers.length && !direct) return () => true;
+    return entry => {
       const name = entry.name && entry.name !== entry.id ? entry.name : '';
       const description = String(entry.description || '').replace(/\s+/g, ' ').trim();
       const fields = [visibleField(name, 120, true), visibleField(description, 160, false)];
@@ -55752,8 +55738,6 @@ const automaticMemoryEvidence = (() => {
         .map(part => part.trim()).filter(part => part && !/[?？]$/u.test(part) && !missing.test(part));
       if (!qualifiers.every(test => test(fields[0]) && test(fields[1]))) return false;
       const body = clauses(fields[1]).filter(part => qualifiers.every(test => test(part)));
-      if (corroborate) return body.some(part => topics.every(test => test.test(part))
-        && checks[0].some(test => test.test(part, '')));
       if (direct && !checks.length) return fields[1] ? body.length > 0 : clauses(fields[0]).length > 0;
       const answers = [...clauses(fields[0]), ...body];
       return checks.every(tests => answers.some(clause => tests.some(test => test.test(clause, fields[0]))));
@@ -62957,6 +62941,19 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
             // A superseded match may be demoted behind rule fills. In that case
             // guard the full list. The relation snapshot is revalidated below.
             ruleFillsStayLast: keys => !!snapshotSupersededBy && !keys.some(key => snapshotSupersededBy.has(key)),
+            // Is this memory an older version of one of `others` or of a core memory, over any number of confirmed
+            // supersessions? Two memories that supersede each other are not ordered.
+            outdatedBy: (entry, others) => {
+              if (!snapshotSupersededBy?.get(memoryRetrievalKey(entry))?.size) return false;
+              const newerThan = id => {
+                const ids = new Set([id]);
+                for (const at of ids) for (const by of snapshotSupersededBy.get(entry.scope + ':' + at) || []) ids.add(by);
+                ids.delete(id);
+                return ids;
+              };
+              const newer = newerThan(entry.id);
+              return [...coreEntries, ...others].some(other => other.scope === entry.scope && newer.has(other.id) && !newerThan(other.id).has(entry.id));
+            },
             additionRelationStatus: (baseline, selection, addition) => {
               if (!snapshotSupersededBy?.size) return null;
               const after = new Set(memoryApplySupersessions(selection.baselineEntries, coreEntries, snapshotSupersededBy).map(memoryRetrievalKey));
@@ -63025,7 +63022,7 @@ async function resolveMemoryPreflight(session, cwd, query, onSourceMismatch, con
 
 // Both automatic and explicit recall use authenticated memory headers for Gemma admission.
 // 152 Q1 的 32 条中性参照（与 dev-harness/semantic/admission-dev-corpus.cjs 的 anchors 逐字相同，独立准入协议登记过其摘要）。
-// 自动纯语义补入用「查询对它们的平均余弦」作基准，补入项的余弦须高出这个基准 0.11 以上。
+// 自动纯语义补入用「查询对它们的平均余弦」作基准，补入项须明显高出这个基准（阈值见下面的 ADD_MARGIN）。
 const MEMORY_SEMANTIC_REFERENCE_ANCHORS = Object.freeze(["A bookmark rests between two pages.","Clouds move slowly above the fields.","A small stone lies beside the path.","The wall clock faces the hallway.","Several chairs stand by the window.","The napkin is folded into a square.","A pencil leaves a mark on paper.","The curtains move in the breeze.","A spoon rests beside a bowl.","An envelope arrived this morning.","The floor tiles form a pattern.","The road crosses a narrow stream.","The shelf has three compartments.","The lake reflects the afternoon light.","A light coat hangs on the hook.","The handle is made of wood.","墙上的挂历翻到了新的一页。","桌上的玻璃瓶是透明的。","傍晚的天空渐渐变暗。","地上铺着一层落叶。","屋角摆着一盏台灯。","纸盒用棉线扎紧。","墙边有一把旧雨伞。","蓝色方块旁边有一个圆圈。","窗外能看到几棵树。","钟声响了两次。","水面倒映着白云。","小路通往远处的山坡。","柜门上有一只黄铜把手。","一排白色盘子整齐摆放。","瓷杯的边缘很光滑。","一块布盖在木箱上。"]);
 const MemorySemanticRecall = (() => {
   function deferredRecall(status, method) {
@@ -63049,13 +63046,18 @@ const MemorySemanticRecall = (() => {
   const sendBudgetMs = () => typeof MEMORY_SEND_SEMANTIC_BUDGET_MS === 'number' ? MEMORY_SEND_SEMANTIC_BUDGET_MS : 400;
   const HEADER_SCOPE = 'memory-headers';
   // 152 文末（2026-12-01）：无人值守发送时的纯语义补入。开关 memoryAutoSemanticAdditionsV1，2026-12-01 维护者拍板默认开、显式 false 关闭；
-  // 记忆形态的独立验收集仍待冻结与一次性验收。规则与开发集评估的 D-batch-ref0.11 臂相同：
-  //   候选 = 已准入（≥0.70、k3 不同字段、与最高分差 ≤0.035）且不在本轮名单里（命中与规则补位都算）的记忆；
-  //   核验 = 余弦减去「查询对 32 条中性参照的平均余弦」≥ 0.11；每轮至多补一条（分数最高者）。
+  // 规则（153 号文）：本轮候选池（最多 128 条记忆头）里分数最高的一条才是候选；它要已准入（≥0.70）、不在本轮名单里（命中与规则补位都算）、
+  //   高出「查询对 32 条中性参照的平均余弦」ADD_MARGIN、领先第二名 ADD_LEAD，并在可见文字里写有所问的那类内容。每轮至多补一条。
   // 参照向量与记忆头一样只在后台预编码；发送时只用缓存，缺了就不补（照旧只重排）并踢一次预编码。
   // 判据只住 01c；单文件 vm 夹具里没有 01c 时按关处理（与修前行为相同）。
   const automaticAdditions = config => typeof memoryAutoSemanticAdditionsEnabled === 'function' && memoryAutoSemanticAdditionsEnabled(config);
-  const REFERENCE_SCOPE = 'memory-reference-anchors', REFERENCE_MARGIN = 0.11;
+  const REFERENCE_SCOPE = 'memory-reference-anchors';
+  // Send-time thresholds, chosen on freshly written development questions (docs/optimization-plan/153).
+  // OTHER_LANGUAGE: the model scores an unrelated header about 0.03 higher when it is in the question's own language.
+  // ADD_MARGIN: lead over the neutral reference. ADD_LEAD: lead over the next best header. KEEP_MARGIN: a keyword match
+  // this far above the reference stays even when the text check finds no literal support.
+  const OTHER_LANGUAGE = 0.02, ADD_MARGIN = 0.15, ADD_LEAD = 0.03, KEEP_MARGIN = 0.08;
+  const hasHan = text => /\p{Script=Han}/u.test(text);
   const REFERENCE_IDENTITIES = MEMORY_SEMANTIC_REFERENCE_ANCHORS.map((_, index) => ['memory-reference-anchor-v1', index]);
   // 152 文末(2026-12-01 维护者拍板「长消息按长度另给预算」):发送预算 = 查询编码估计 + 其余步骤的固定开销,
   // 下限是上面的短消息预算(短消息行为不变),上限 MEMORY_SEND_SEMANTIC_BUDGET_MAX_MS。估计拿不到时按短消息预算。
@@ -63315,13 +63317,6 @@ const MemorySemanticRecall = (() => {
           beforeEncode: () => options.check?.(sources) });
       } finally { request.dispose(); }
     }
-    // 无人值守发送可补入的候选（尚未做参照核验）：已准入、与最高准入分相差不超过 0.035、不在本轮名单里（命中或规则补位）。
-    function additionCandidates(baseline, admitted) {
-      const listed = new Set(baseline.entries.map(host.key));
-      return Array.from(admitted.values())
-        .filter(row => !listed.has(host.key(row.entry)))
-        .sort((a, b) => b.semanticScore - a.semanticScore || host.key(a.entry).localeCompare(host.key(b.entry)));
-    }
     // 查询对 32 条中性参照的平均余弦。参照向量只取缓存（maxEncodeDocuments:0），查询向量本轮刚编过、按 scopeId 命中缓存。
     // 返回 {reference} 或 {status}：partial = 参照向量不在缓存（调用方踢预编码）；timeout/loading/unavailable 等照实上报，不补。
     // 回验类失败照常上抛。
@@ -63461,50 +63456,75 @@ const MemorySemanticRecall = (() => {
               const field=request.fieldAt(n), score=scored.scores[n];
               if (Number.isFinite(score)) scores.set(field,Math.max(scores.get(field) ?? -Infinity,score));
             }
-            // 纯语义补入（开关打开时）：先挑候选，有候选才去量参照分数，量不到就不补。
+            // 纯语义补入（开关打开时）：只考虑整个候选池里的第一名，量到参照分数后再决定补不补。
             let addition = null, additionStatus = additionsOn ? 'none' : undefined;
             const scoreOf = entry=>scores.get(fields.get(host.key(entry))) ?? -2;
             let merged;
             const supports = additionsOn && SemanticRetrieval.windowPolicy.automaticMemoryEvidence(query);
-            const evidenceFor = (entry, corroborate = false) => {
+            const evidenceFor = entry => {
               const description = host.searchText?.(entry, 'description');
-              return typeof description === 'string' ? supports({id:entry.id, name:entry.name, description}, corroborate) : null;
+              return typeof description === 'string' ? supports({id:entry.id, name:entry.name, description}) : null;
             };
-            // On complete, opt-in header searches also verify incidental
-            // keyword matches for short questions. Keep rules, exact IDs,
-            // unscored entries and all degraded paths on the original policy.
+            const queryHan = hasHan(query);
+            const fairScore = entry => scoreOf(entry)
+              + (hasHan(host.searchText ? host.searchText(entry) : host.text(entry)) === queryHan ? 0 : OTHER_LANGUAGE);
+            const ranked = additionsOn ? selected.map(entry => ({entry, key:host.key(entry), score:fairScore(entry)}))
+              .sort((a,b) => b.score - a.score || a.key.localeCompare(b.key)) : [];
+            const listed = new Set(automaticBaseline.entries.map(host.key));
+            const outdatedBy = (row, others) => context.outdatedBy?.(row.entry, others) === true;
+            const addable = row => bestByKey.has(row.key) && !listed.has(row.key);
+            // Only the single best header may be added, and only if it was admitted and is not in this turn's list.
+            // An outdated version gives way to its admitted or listed successor, and is no competition for it.
+            const nominate = baseline => {
+              const pool = ranked.slice();
+              let status = 'none';
+              while (pool.length) {
+                const [top, ...rest] = pool;
+                if (outdatedBy(top, [...baseline.entries, ...rest.filter(addable).map(row => row.entry)])) {
+                  if (addable(top)) status = 'superseded';
+                  pool.shift(); continue;
+                }
+                if (!addable(top)) break;
+                const present = [top.entry, ...baseline.entries];
+                const rival = rest.find(row => top.score - row.score >= ADD_LEAD || !outdatedBy(row, present));
+                return {top, status, clearLead:!rival || top.score - rival.score >= ADD_LEAD};
+              }
+              return {top:null, status};
+            };
+            let nominee = nominate(automaticBaseline);
+            additionStatus = additionsOn ? nominee.status : undefined;
+            // Short questions also re-check incidental keyword matches. Rules, exact IDs and
+            // unscored entries keep the original policy.
+            const unsupported = additionsOn && query.length <= 256 && /[?？]\s*$/.test(query)
+              ? automaticBaseline.entries.filter(entry => ['reference','lesson'].includes(entry.type) && scoreOf(entry) !== -2 && !query.includes(entry.id)
+                && (d.weakAccepted.get(fields.get(host.key(entry))) === false || evidenceFor(entry) === false)) : [];
             let verifiedBaseline = automaticBaseline;
-            if (additionsOn && query.length <= 256 && /[?？]\s*$/.test(query)) {
-              const entries = automaticBaseline.entries.filter(entry => {
-                if (!['reference','lesson'].includes(entry.type) || scoreOf(entry) === -2 || query.includes(entry.id)) return true;
-                if (d.weakAccepted.get(fields.get(host.key(entry))) === false) return false;
-                return evidenceFor(entry) !== false;
-              });
-              verifiedBaseline = {...automaticBaseline, entries};
-            }
-            const candidates = additionsOn ? additionCandidates(verifiedBaseline, bestByKey) : [];
-            if (candidates.length) {
+            if (nominee.top || unsupported.length) {
               const { reference, status: referenceStatus } = await referenceScore(query, scopeId, deadline, context);
               if (!Number.isFinite(reference)) {
                 // partial = 参照向量不在缓存。超时与加载中时 06ha 在看缓存之前就返回了，分不清缓存在不在，也踢一次：
                 // 否则运行中途才打开开关、而每次发送都在参照这一步用完预算时，参照向量会一直编不上。已缓存时预编码不做任何编码。
-                additionStatus = referenceStatus === 'partial' ? 'reference-unavailable' : 'reference-' + referenceStatus;
+                // 量不到参照就什么都不动：不补，也不去掉关键词命中。
+                if (nominee.top) additionStatus = referenceStatus === 'partial' ? 'reference-unavailable' : 'reference-' + referenceStatus;
                 if (['partial', 'timeout', 'loading'].includes(referenceStatus)) kickPrewarm(context, selected);
               } else {
-                // The top three already passed the original-window cosine floor.
-                // Keep the normal lead and reference margins unless the visible
-                // description states both the topic and the answer in one sentence.
-                const best = Math.max(...Array.from(bestByKey.values(), row => row.semanticScore));
-                const aboveMargin = candidates.filter(row =>
-                  (row.semanticScore >= best - .035 && row.semanticScore - reference >= REFERENCE_MARGIN)
-                  || (row.semanticScore - reference >= .08 && evidenceFor(row.entry, true)));
-                additionStatus = aboveMargin.length ? 'missing-fact-evidence' : 'below-reference-margin';
-                for (const row of aboveMargin) {
-                  if (!evidenceFor(row.entry)) continue;
-                  const proposed = mergeAutomatic(verifiedBaseline, row.entry, scoreOf, limit);
-                  const relation = proposed.semanticOnlyMatches && context.additionRelationStatus?.(verifiedBaseline, proposed, row.entry);
-                  if (relation) { additionStatus = relation; continue; }
-                  addition = row.entry; additionStatus = 'added'; merged = proposed; break;
+                const dropped = new Set(unsupported.filter(entry => fairScore(entry) - reference < KEEP_MARGIN).map(host.key));
+                if (dropped.size) {
+                  verifiedBaseline = {...automaticBaseline, entries:automaticBaseline.entries.filter(entry => !dropped.has(host.key(entry)))};
+                  // A dropped match can no longer stand in for the version it supersedes.
+                  nominee = nominate(verifiedBaseline); additionStatus = nominee.status;
+                }
+                const {top} = nominee;
+                if (top) {
+                  if (top.score - reference < ADD_MARGIN) additionStatus = 'below-reference-margin';
+                  else if (!nominee.clearLead) additionStatus = 'no-clear-lead';
+                  else if (!evidenceFor(top.entry)) additionStatus = 'missing-fact-evidence';
+                  else {
+                    const proposed = mergeAutomatic(verifiedBaseline, top.entry, scoreOf, limit);
+                    const relation = proposed.semanticOnlyMatches && context.additionRelationStatus?.(verifiedBaseline, proposed, top.entry);
+                    if (relation) additionStatus = relation;
+                    else { addition = top.entry; additionStatus = 'added'; merged = proposed; }
+                  }
                 }
               }
             }
@@ -63542,7 +63562,7 @@ const MemorySemanticRecall = (() => {
               modelFingerprint:scored.modelFingerprint,admissionPolicy:decision.policyId,candidateCount:merged.rankingKeys.length,
               ...(context.fullQuery ? {queryExcerpt:true} : {}), ...(merged.budgetLimited ? {budgetLimited:true} : {}),
               // A full list of genuine baseline matches has no room for the addition.
-              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference011-corroborated008-v5'}} : {}),
+              semanticOnlyMatches:merged.semanticOnlyMatches,...(additionsOn ? {semanticAddition:{status:additionStatus === 'added' && !merged.semanticOnlyMatches ? 'cut-by-limit' : additionStatus,policy:'memory-auto-top1-reference015-lead003-v6'}} : {}),
               coverage:{...coverage,encodedFragments:scored.coverage.cached,
               admissionEvaluated:true,complete:decision.complete&&coverage.headerComplete}} };
           }
