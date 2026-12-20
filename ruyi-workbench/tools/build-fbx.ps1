@@ -2,7 +2,8 @@ param([string]$Destination = (Join-Path $PSScriptRoot '..\resources\native-fbx')
 
 $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot 'native-fbx'
-$compiler = Get-Command gcc.exe -CommandType Application -ErrorAction SilentlyContinue
+# Several compilers may be on PATH (hosted runners have two); take the first one, as the shell would.
+$compiler = Get-Command gcc.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if (!$compiler) { throw 'Building the FBX reader requires a Windows x64 MinGW-w64 gcc.exe on PATH.' }
 if ((& $compiler.Source -dumpmachine) -notmatch '^x86_64-.*mingw') { throw 'The FBX reader requires an x64 Windows compiler.' }
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
