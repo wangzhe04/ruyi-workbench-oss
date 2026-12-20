@@ -652,13 +652,13 @@ const TOOL_PACK_DESCRIPTIONS = Object.freeze({
   shell: 'PowerShell, scripts and persistent shell sessions',
   web: 'web search, fetch, HTTP requests and downloads',
   desktop: 'screenshots, UI inspection and desktop control',
-  office: 'Excel, Word, PowerPoint and PDF document operations',
+  office: 'Excel, Word, PowerPoint and PDF document operations (creating and editing needs the desktop component; office_open is always here)',
   archive: 'zip and unzip archives',
   agents: 'sub-agents and workflow orchestration',
   skills: 'list installed skills and Playbooks, read enabled skill instructions and Playbook steps',
   integrations: 'inspect and configure MCP connectors and browser targets',
   hyperlink: 'Ruyi HyperLink receipts, media timelines and project track selection',
-  memory:'Workbench Memory maintenance: propose relations between memories, revise a confirmed memory, revoke a relation (plus external memory_save/read/list/delete)',
+  memory:'Workbench Memory maintenance: propose relations between memories, revise a confirmed memory, revoke a relation (save and look up: workbench_memory_propose, workbench_memory_list, workbench_memory_read)',
   thinking: 'step-by-step reasoning chains and sequential thinking',
   // 116c: 管家专属包。只对 kind==='steward' 的会话 offer(四个 offer 面各自门控),普通会话永不进入。
   steward: 'workbench steward: observe threads, delegate work, decide pending items and keep steward memory',
@@ -783,7 +783,7 @@ const TOOL_RETRIEVAL_HINTS = Object.freeze({
   keyboard_send_keys: { capabilities: ['desktop.keyboard.send'], aliases: ['键盘输入', '发送按键', '按快捷键', 'send keystrokes'] },
   browser_open: { capabilities: ['browser.url.open'], aliases: ['打开网页', '浏览器打开', '打开网址', 'open url in browser'] },
   office_open: { capabilities: ['office.document.open'], aliases: ['打开办公文档', '打开 excel word ppt pdf', 'open office document'] },
-  orchestrate_agents: { capabilities: ['agent.workflow.orchestrate'], aliases: ['编排多个代理', '多代理工作流', 'orchestrate agents'] },
+  orchestrate_agents: { capabilities: ['agent.workflow.orchestrate'], aliases: ['编排多个代理', '多代理工作流', '子智能体', '子代理', '派子智能体', '分发任务', '并行任务', 'orchestrate agents', 'subagent', 'spawn agent', 'run tasks in parallel'] },
   wait_agents: { capabilities: ['agent.workflow.wait'], aliases: ['等待代理完成', '收代理结果', 'wait for agents'] },
   agent_result: { capabilities: ['agent.workflow.result'], aliases: ['读取代理产出全文', '代理结果', 'read agent result'] },
   skill_read: { capabilities: ['skill.instructions.read'], aliases: ['读取技能说明', '加载技能', 'read skill instructions'] },
@@ -1037,7 +1037,8 @@ function buildCallHint(item, loadedNames, config, blockedReason) {
 //   brief:目录卡用 —— 全部必填(至多 6 个)+ 至多 2 个可选,总长 ≤140 字符,超出的记成 …(+N);
 //   full :代叫参数错时随错误递回(12 withToolArgsGuide)—— 至多 16 个,每个带 ≤60 字的用途说明。
 // 认 pydantic 的可空写法(anyOf [T, null])、类型数组、$ref → $defs(FastMCP 的 Enum / 模型参数就是这么出的)、allOf 单包装、
-// const;对象 / 数组只标 object / array<T>,不往里展开(展开就是把说明书搬回来了)。
+// const;对象 / 数组只标 object / array<T>,不往里展开(展开就是把说明书搬回来了)。例外:对象数组列出最多 5 个键名 ——
+// 走查里 array<object> 让人猜 items 里该写 from/to 还是 source/dest。
 // 返回值:'none' = 明确没有参数(properties 是空对象,也没有 $ref / allOf / 额外键这些说不清的形状);
 //         ''     = 这份 schema 压不成骨架(根上是 $ref / allOf / 自由对象 / 没给)—— 调用方不加 args / argsGuide,不拿「无参」误导模型。
 const TOOL_ARGS_BRIEF_CHARS = 140;
@@ -1078,6 +1079,9 @@ function toolArgTypeText(p0, root, depth = 0) {
   let t = p.type;
   if (Array.isArray(t)) { t = t.filter(x => x !== 'null'); t = t.length === 1 ? t[0] : t.join('/'); }
   if (t === 'array') {
+    const row = toolArgsResolveRef(p.items, root, depth), keys = row && row.properties ? Object.keys(row.properties) : [];
+    const must = Array.isArray(row && row.required) ? row.required : [];
+    if (keys.length && keys.length <= 5) return `array<{${keys.map(k => k + (must.includes(k) ? '*' : '')).join(',')}}>`;
     const it = (p.items && typeof p.items === 'object' && !Array.isArray(p.items)) ? toolArgTypeText(p.items, root, depth + 1) : 'any';
     return it !== 'any' ? `array<${it}>` : 'array';
   }
@@ -1619,7 +1623,9 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     const hints = [];
     if (unknown.length) hints.push('这些 pack/工具名不存在;用 list_tools 看可用的 pack,或 tool_search 按用途找工具名');
     if (hasBridgedLeft) hints.push('桥接(桌面/MCP)工具不随包装载:要用时 tool_load {tools:[精确名]},或直接 tool_invoke_<tier> {name, arguments} 代叫');
+    const alone = after.some(n => !before.has(n)) && asList(args && args.tools).some(n => activeNames.has(n) && !activePacks.has(catalog.find(x => x.name === n)?.pack));
     return { ok: true, loaded: after.filter(n => !before.has(n)), activePacks: [...activePacks], toolCount: after.length,
+      ...(alone && reason !== 'proxy_promote' ? { note: 'loaded 里的工具现在可以直接调用;activePacks 只列整包装载的' } : {}),
       ...(unknown.length ? { unknown } : {}), ...(hasBridgedLeft ? { bridgedNotLoaded: bridgedLeft } : {}),
       ...(hints.length ? { hint: hints.join(';') } : {}) };
   };

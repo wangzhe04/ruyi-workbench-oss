@@ -2129,7 +2129,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       revertNoticeSeqs = pendingReverts.map(r => r.seq);
     }
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; revertNotice = ''; revertNoticeSeqs = []; }
-  const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (revertNotice ? '\n' + revertNotice : '');
+  const others = session.kind === 'steward' ? 0 : otherTurnsInFolder(session.id, workingDir, executionOwner);
+  const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
   if (visionOn && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })) {
     const parts = await VisualPipeline.buildUserContentParts(historyPrompt, attachments);
     const imageBatchStart = session.providerHistory.length;

@@ -450,6 +450,7 @@ async function stewardImplThreadsSearch(args, ctx, config) {
   const knownForNames = stewardKnownWorkspaces(config);   // W7:结果行带工作区名字,整次调用只算一次清单
   for (const row of ranked) {
     if (results.length >= limit) break;
+    if (row.id === ctx?.session?.id) continue;   // 找的是「其它聊天」:发起搜索的这条自己不算命中
     const head = await stewardReadSessionHead(row.id);
     const rawKind = stewardRawKind(head);
     if (rawKind === 'steward') continue;                       // §11.3:管家自己的会话永不出现在结果里
@@ -1487,7 +1488,8 @@ async function prepareModelThreadBatch(args, ctx, steward) {
       return { ok: false, error: 'thread_batch.invalid_items' };
     for (const item of items) {
       if (typeof item?.sessionId !== 'string' || item.sessionId !== safeSessionId(item.sessionId) ||
-          !await SessionFullTextHooks.publicMetadata(item.sessionId)) return { ok: false, error: 'thread_batch.target_unavailable' };
+          !await SessionFullTextHooks.publicMetadata(item.sessionId).catch(error => { if (/source_denied$/.test(String(error?.code))) return null; throw error; }))
+        return { ok: false, error: 'thread_batch.target_unavailable', sessionId: String(item?.sessionId).slice(0, 80), hint: '这个聊天不存在或不能改;用 threads_search 查到的 sessionId 再提。' };
     }
     let workspace = ctx.session.cwd;
     let mayConfirm = null;

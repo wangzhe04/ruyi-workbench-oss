@@ -14,7 +14,7 @@ async function fixture(options={}){
  const f=await baseFixture(options),gatewayHelper=privacyFixture(),cryptoFixture=gatewayHelper.fixture(),privacyRoot=p.join(f.directory,'privacy');await io.mkdir(privacyRoot);
  const actualPrivacy=gatewayHelper.gateway(privacyRoot,cryptoFixture),privacy=options.observeProjectSource?{...actualPrivacy,projectSource:async(...args)=>{await options.observeProjectSource(...args);return actualPrivacy.projectSource(...args);}}:actualPrivacy,config={privacyModeV1:options.privacy||'off',privacyRulesV1:[],providers:[],stewardEnabledV1:true,sessionSearchIndexV1:true,workDataEncryptionV1:options.enabled===true,permissionMode:'default'};
  privacy.configure(config);const context=f.hookContext;
- Object.assign(context,{structuredClone,URL,crypto:c,path:p,PrivacyGateway:privacy,readConfig:async()=>({...config}),configReadGeneration:0,RUNTIME:{host:'127.0.0.1',port:8765,token:'fixture-owned-token'},turnSettlers:new Map(),activeChildren:new Map(),sessionMetaDeferChains:new Map(),PROMPT_PACK_VERSION:'fixture',sessionPermissionModeOverrides:new Map(),
+ Object.assign(context,{structuredClone,URL,crypto:c,path:p,PrivacyGateway:privacy,readConfig:async()=>({...config}),configReadGeneration:0,RUNTIME:{host:'127.0.0.1',port:8765,token:'fixture-owned-token'},turnSettlers:new Map(),sessionWriteChains:new Map(),sessionFullTextHeadWrites:new Map(),logEvent(){},activeChildren:new Map(),sessionMetaDeferChains:new Map(),PROMPT_PACK_VERSION:'fixture',sessionPermissionModeOverrides:new Map(),
   InternalMcpHooks:{isContext:()=>false},ExternalBotHooks:{validateActor:async()=>{throw Error('fixture has no external actor');},actorSignal:()=>null},applySessionTitleOverride(){throw Error('committed metadata must not read active title override');}});
  const session=draft('02-session-store.js'),overrides=actual('02d-session-overrides.js'),permission=actual('01e-permission-modes.js'),autonomy=actual('07-autonomy.js'),cfg=actual('01-config.js'),memory=actual('06d-memory-domain.js'),redactor=actual('04-permission-runtime.js');
  const slices=[constBlock(permission,'PERMISSION_MODES'),functionBlock(permission,'permissionModeFrom'),functionBlock(permission,'resolvePermissionMode'),...['normalizeSessionPermissionMode','sessionPermissionModeOf','normalizeSessionDesktopTools','sessionDesktopToolsOf'].map(name=>functionBlock(overrides,name)),constBlock(session,'SESSION_RECENT_REQUEST_CHARS'),functionBlock(session,'sessionTextPrefix'),...['sessionKind','sessionMissionId','sessionRecentUserRequest','sessionBriefOf','sessionMeta'].map(name=>functionBlock(session,name)),
@@ -34,7 +34,9 @@ async function fixture(options={}){
   if(code.some(value=>!value))throw Error('entry source missing');vm.runInContext(code.join('\n'),context);
   const entry=sliceBlock(g,'  threadHistorySearch:',/\r?\n  [A-Za-z_$][\w$]*\s*:/);
   if(!entry)throw Error('threadHistorySearch entry missing');
-  const api=vm.runInContext('({'+entry+'handleSessionApiRoutes,stewardImplThreadsSearch})',context);return api;
+  // 这些件看的是【一次】搜索给不给出旧内容;拒绝之后重来的那一层由 busy-retries.test.js 单独看。
+  const settled=context.SessionFullTextHooks.settled;context.SessionFullTextHooks.settled=(open,work)=>open(null,work);
+  const api=vm.runInContext('({'+entry+'handleSessionApiRoutes,stewardImplThreadsSearch})',context);return{...api,withRestarts(){context.SessionFullTextHooks.settled=settled;context.setTimeout=setTimeout;}};
  }
  function request(){const req=new EventEmitter(),res=new EventEmitter();Object.assign(req,{headers:{host:'localhost:8765','x-wcw-token':context.RUNTIME.token},socket:{destroyed:false},aborted:false});Object.assign(res,{destroyed:false,writableEnded:false});return{req,res};}
  const controller=new AbortController(),ctx={session:{id:'Destination',kind:'mission',cwd:f.directory,turnSeq:1},sessionId:'Destination',turnSeq:1,signal:controller.signal};context.turnSettlers.set(ctx.session.id,{kind:'fixture-host-execution-owner'});

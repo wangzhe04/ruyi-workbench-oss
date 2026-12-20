@@ -330,7 +330,7 @@ function stewardToolHandler(toolName, impl) {
       if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask')) {
         return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
       }
-      return toolName==='steward_threads_search' ? await SessionFullTextHooks.withModel(turnCtx,toolName,null,()=>impl(clean,turnCtx,config)) : await impl(clean, turnCtx, config);
+      return toolName==='steward_threads_search' ? await SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(turnCtx,toolName,null,work,limits), () => SessionFullTextHooks.withSearchTotals(() => impl(clean,turnCtx,config)), clean.q, { signal: turnCtx?.signal, own: turnCtx?.session?.id }) : await impl(clean, turnCtx, config);
     } catch (error) {
       if (String(error && error.code || '').startsWith('work_data')) return stewardFail(error.code, error.code);
       if (error && error.code === 'external_channel.control_revoked') return stewardFail(error.code, 'external owner authorization was revoked');
@@ -462,7 +462,8 @@ async function stewardMemoryPanelClear(confirm) {
 Object.assign(StewardHooks, {
   relatedThreads: threadRelatedThreads,
   relationsIndex: threadRelationsIndex,
-  threadHistorySearch: async (args, ctx) => SessionFullTextHooks.withModel(ctx,'threads_search',null,async()=>stewardImplThreadsSearch({ includeClosed: true, ...args },ctx,await readConfig())),
+  threadHistorySearch: (args, ctx) => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(ctx,'threads_search',null,work,limits),
+    () => SessionFullTextHooks.withSearchTotals(async()=>stewardImplThreadsSearch({ includeClosed: true, ...args },ctx,await readConfig())), args?.q, { signal: ctx?.signal, own: ctx?.session?.id }),
   threadBatchProposal:(args,ctx)=>prepareModelThreadBatch(args,ctx,false),
   stewardThreadBatchProposal: stewardToolHandler('steward_threads_batch_propose', stewardImplThreadBatchProposal),
   threadHistoryRead: async (args, ctx) => {

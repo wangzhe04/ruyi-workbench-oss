@@ -1067,7 +1067,7 @@ async function readWorkbenchMemory(args, ctx) {
   const libraryVersion = memoryToolLibraryVersion(all, edges);
   const candidates = eligible.filter(e => e.id === id && (!['global', 'project'].includes(args?.scope) || e.scope === args.scope));
   if (candidates.length > 1) return { ok: false, error: 'memory id exists in both scopes; specify scope' };
-  if (!candidates.length || !context.valid()) return { ok: false, error: 'memory not available in this session' };
+  if (!candidates.length || !context.valid()) return { ok: false, code: 'memory_not_found', error: 'no confirmed memory with this id is available to this thread', hint: 'workbench_memory_list shows the ids' };
   const selected = candidates[0], item = await readMemoryItem(id, selected.scope, cwd);
   const superseded = memoryValidSupersededBy(edges, new Map(all.map(e => [memoryRetrievalKey(e), e])));
   if (!await context.current() || !await memoryToolLibraryCurrentFast(cwd, libraryVersion, librarySnapshot, [selected]) || !context.valid()
@@ -1439,6 +1439,17 @@ function memoryProposalHistoryRows(current, status, decidedAt) {
 // applyMemoryRelationProposal 落盘。模型只 propose,最终批准始终由用户决定。
 
 // 同回合已有 pending 候选时返回 true(先到者胜)。
+// 一个回合只有一张记忆卡片。装不进去的这一次什么都没写,要照实说 —— 修前回 ok:true 加那张无关的旧候选,像是已经记下了。
+function memoryCardOccupied(proposalId) {
+  return { ok: false, code: 'memory_card_pending', alreadyPending: true, submitted: false, proposalId,
+    error: '本回合已有一张等用户确认的记忆卡片,这一次的提议没有记录。请不要在本回合重试;等用户处理完那张卡片,下一回合再提。' };
+}
+// 同一条提议重复提交:它就在那张卡片上,照旧回「已在等确认」。
+function memoryCardSame(current, kind, wanted) {
+  const proposal = current.proposal;
+  return proposal.kind === kind && Object.entries(wanted).every(([name, value]) => String(proposal[name] || '') === String(value || '').trim())
+    ? { ok: true, proposalId: current.id, proposal, pendingUserConfirmation: true, alreadyPending: true, source: 'tool', note: '这条提议已经在等用户确认,不用重复提交。' } : null;
+}
 function toolMemoryProposalAlreadyPending(state, turnSeq) {
   return !!(state && state.current && state.current.status === 'pending'
     && Number(state.current.proposal && state.current.proposal.sourceTurnSeq) === turnSeq);
@@ -1506,7 +1517,7 @@ async function proposeMemoryRelationTool(args, ctx) {
   const state = await readMemoryProposalState(sid);
   if (toolMemoryProposalAlreadyPending(state, turnSeq)) {
     if (!await memoryProposalTargetsAllowed(state.current.proposal, sid, cwd)) return { ok: false, error: 'The pending card contains a memory no longer selected by this thread' };
-    return { ok: true, proposalId: state.current.id, proposal: state.current.proposal, pendingUserConfirmation: true, alreadyPending: true, source: 'tool', note: '本回合已有记忆维护候选；保持先到候选，不重复生成或覆盖。' };
+    return memoryCardSame(state.current, 'relation_propose', { relationType: args?.type, from: args?.from, to: args?.to, ...(args?.scope ? { scope: args.scope } : {}) }) || memoryCardOccupied(state.current.id);
   }
   const type = String(args && args.type || '');
   const from = String(args && args.from || '').trim();
@@ -1533,7 +1544,7 @@ async function proposeMemoryRelationTool(args, ctx) {
   const committed = await commitToolMemoryProposal(sid, turnSeq, cwd, proposal, 'rel:' + type + ':' + from + ':' + to, '关系提议 ' + type + ' ' + from + '→' + to);
   if (committed.error) return { ok: false, error: committed.error };
   if (committed.alreadyPending) {
-    return { ok: true, proposalId: committed.proposalId, proposal: committed.proposal, pendingUserConfirmation: true, alreadyPending: true, source: 'tool', note: '本回合已有记忆维护候选；保持先到候选，不重复生成或覆盖。' };
+    return memoryCardOccupied(committed.proposalId);
   }
   return { ok: true, proposalId: committed.proposalId, pendingUserConfirmation: true, proposal: committed.proposal, note: '关系候选已提交；只有用户在回合后的卡片中确认后才会写入关系边。' };
 }
@@ -1552,8 +1563,9 @@ async function proposeMemoryRevision(args, ctx) {
   const proposal = prepared.proposal;
   const committed = await commitToolMemoryProposal(sid, turnSeq, cwd, proposal, memoryBatchItemKey(proposal), proposal.name, context.current);
   if (committed.error) return { ok: false, error: committed.error };
+  if (committed.alreadyPending) return memoryCardOccupied(committed.proposalId);
   return { ok: true, proposalId: committed.proposalId, proposal: committed.proposal,
-    pendingUserConfirmation: true, alreadyPending: committed.alreadyPending, note: '用户确认卡片后应用所选修改。' };
+    pendingUserConfirmation: true, alreadyPending: false, note: '用户确认卡片后应用所选修改。' };
 }
 
 async function prepareMemoryMaintenanceItem(args, cwd, session, config, registry) {
@@ -1630,7 +1642,7 @@ async function proposeMemoryRelationRevoke(args, ctx) {
   const state = await readMemoryProposalState(sid);
   if (toolMemoryProposalAlreadyPending(state, turnSeq)) {
     if (!await memoryProposalTargetsAllowed(state.current.proposal, sid, cwd)) return { ok: false, error: 'The pending card contains a memory no longer selected by this thread' };
-    return { ok: true, proposalId: state.current.id, proposal: state.current.proposal, pendingUserConfirmation: true, alreadyPending: true, source: 'tool', note: '本回合已有记忆维护候选；保持先到候选，不重复生成或覆盖。' };
+    return memoryCardSame(state.current, 'relation_revoke', { relationId: args?.relationId }) || memoryCardOccupied(state.current.id);
   }
   const relationId = String(args && args.relationId || '').trim();
   if (!SKILL_ID_RE.test(relationId)) return { ok: false, error: 'invalid relation id' };
@@ -1641,7 +1653,7 @@ async function proposeMemoryRelationRevoke(args, ctx) {
     const idx = all.findIndex(x => x.id === relationId);
     if (idx >= 0) { found = all[idx]; foundScope = scope; break; }
   }
-  if (!found) return { ok: false, error: '关系不存在' };
+  if (!found) return { ok: false, error: '关系不存在(没有这个 id);已确认的关系在记忆面板里查看和撤销' };
   const note = fmVal(String((args && args.note) || '')).slice(0, 200);
   const reason = fmVal(String((args && args.reason) || '')).slice(0, 240) || note;
   if (memoryProposalLooksSensitive({ name: note, description: reason, body: '' })) return { ok: false, error: '候选看起来敏感，未提交' };
@@ -1649,7 +1661,7 @@ async function proposeMemoryRelationRevoke(args, ctx) {
   const committed = await commitToolMemoryProposal(sid, turnSeq, cwd, proposal, 'revoke:' + relationId, '撤销关系 ' + relationId);
   if (committed.error) return { ok: false, error: committed.error };
   if (committed.alreadyPending) {
-    return { ok: true, proposalId: committed.proposalId, proposal: committed.proposal, pendingUserConfirmation: true, alreadyPending: true, source: 'tool', note: '本回合已有记忆维护候选；保持先到候选，不重复生成或覆盖。' };
+    return memoryCardOccupied(committed.proposalId);
   }
   return { ok: true, proposalId: committed.proposalId, pendingUserConfirmation: true, proposal: committed.proposal, note: '撤销建议已提交；用户确认后才会删除该关系边。' };
 }

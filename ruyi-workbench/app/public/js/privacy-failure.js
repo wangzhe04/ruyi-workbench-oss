@@ -50,6 +50,7 @@ const FAILURES = Object.freeze({
   'privacy.mcp_resource_invalid': ['mcpInvalid'],
   'privacy.mcp_resource_limit': ['mcpLimit'],
   'privacy.mcp_resource_unavailable': ['mcpUnavailable'],
+  'privacy.mcp_resource_unknown': ['mcpUnavailable'],
   'privacy.mcp_resource_unsupported': ['mcpUnsupported'],
   'privacy.mcp_result_unavailable': ['withheld'],
   'privacy.mcp_turn_changed': ['mcpChanged'],

@@ -244,7 +244,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'powershell_run',
-    description: 'Run a one-shot PowerShell command on Windows (stdin closed, prompts fail fast; timeoutMs default 60000, 1000..1800000). Result {ok, code, timedOut, error?, hint?, stderr, stdout}; long output keeps head+tail (stdoutOmitted). Long jobs: shell_start({command}).',
+    description: 'Run a one-shot PowerShell command (stdin closed; timeoutMs default 60000, 1000..1800000). Result {ok, code, timedOut, error?, hint?, stderr, stdout}; long output keeps head+tail. PS 5.1 reads files as ANSI: use file_read or -Encoding UTF8. Long jobs: shell_start({command}).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -281,6 +281,7 @@ const MCP_TOOLS = [
       properties: {
         shellId: { type: 'string', description: 'id from shell_start' },
         input: { type: 'string', description: 'one input line' },
+        raw: { type: 'boolean', description: 'input is for a program running in it (non-ASCII)' },
         timeoutMs: { type: 'number', description: 'max settle wait, default 10000' },
         maxChars: { type: 'number', description: 'default 16000, 500..30000' },
       },
@@ -382,7 +383,7 @@ const MCP_TOOLS = [
         path: { type: 'string', description: 'absolute or workspace-relative' },
         content: { type: 'string', description: 'full new content' },
         createDirs: { type: 'boolean', description: 'default true' },
-        validateSyntax: { type: 'boolean', description: 'Parse JS/Python/JSON before writing; invalid or unsupported input leaves the file unchanged' },
+        validateSyntax: { type: 'boolean', description: 'Parse JS/Python/JSON first; an error writes nothing, other types unchecked' },
         encoding: { type: 'string', description: 'utf8|utf-16le|utf-16be|gbk; default: keep existing' },
         lineEnding: { type: 'string', enum: ['lf', 'crlf', 'preserve'], description: 'default: keep file style; preserve = as given' },
       },
@@ -412,7 +413,7 @@ const MCP_TOOLS = [
         oldText: { type: 'string', minLength: 1, description: 'exact text (multi-line ok)' },
         newText: { type: 'string', description: 'replacement ("" deletes oldText)' },
         replaceAll: { type: 'boolean', description: 'replace every occurrence' },
-        validateSyntax: { type: 'boolean', description: 'Parse complete JS/Python/JSON candidate before writing; no code execution' },
+        validateSyntax: { type: 'boolean', description: 'Parse JS/Python/JSON first; an error writes nothing, other types unchecked' },
       },
       required: ['path', 'oldText', 'newText'],
     },
@@ -738,7 +739,7 @@ const MCP_TOOLS = [
       properties: {
         root: { type: 'string', description: 'default: workspace' },
         query: { type: 'string', description: 'regex or plain text' },
-        maxResults: { type: 'number', description: 'max matches' },
+        maxResults: { type: 'number', description: 'default 50' },
         maxFiles: { type: 'number', description: 'max files' },
         maxDepth: { type: 'number', description: 'max depth' },
         maxFileBytes: { type: 'number', description: 'default 20MB' },
@@ -803,7 +804,7 @@ const MCP_TOOLS = [
     description: 'HTTP request to a local/intranet endpoint for API debugging. Object body is sent as JSON; timeoutMs is a hard total deadline; 4xx/5xx return ok:false with statusCode/body. Redirects are not followed (3xx returns `location`); binary responses return binary:true, no body (use http_download). Honors HTTPS_PROXY/NO_PROXY (loopback/private bypass the proxy).',
     inputSchema: {
       type: 'object',
-      properties: { url: { type: 'string', description: 'http(s) URL' }, method: { type: 'string', description: 'default GET' }, headers: { type: 'object', description: 'header name/value map' }, body: { description: 'string as-is; object as JSON' }, timeoutMs: { type: 'number', description: 'ms, hard deadline' }, maxBodyChars: { type: 'number', description: 'response cap' } },
+      properties: { url: { type: 'string', description: 'http(s) URL' }, method: { type: 'string', description: 'default GET' }, headers: { type: 'object', description: 'name/value map' }, body: { description: 'string as-is; object as JSON' }, timeoutMs: { type: 'number', description: 'hard deadline' }, maxBodyChars: { type: 'number', description: 'default 40000' } },
       required: ['url'],
     },
   },

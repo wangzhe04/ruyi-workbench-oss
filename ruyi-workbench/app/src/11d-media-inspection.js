@@ -471,18 +471,29 @@ const MediaInspection = (() => {
     return { ok: true, dependencies: result, capabilities, installsPerformed: false };
   }
 
+  // 检查器看的是临时副本:报错换回用户自己的文件名,去掉 Node / Python 自己的栈,另给行号。
+  function syntaxProblem(raw, candidate, file) {
+    let text = String(raw || '').replace(/\r\n/g, '\n');
+    if (candidate) for (const name of [require('node:url').pathToFileURL(candidate).href, candidate]) text = text.split(name).join(file);
+    let lines = text.split('\n').filter(line => !/^\s+at .*(?::\d+|<anonymous>)\)?$|^Node\.js v\d/.test(line));
+    const first = lines.findIndex(line => line.startsWith(file + ':') || line.includes('File "' + file + '", line '));
+    if (first > 0) lines = lines.slice(first);
+    text = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    const at = first < 0 ? null : /^(?::|", line )(\d+)/.exec(text.slice(text.indexOf(file) + file.length));
+    return { error: text.slice(0, 6000), ...(at ? { line: Number(at[1]) } : {}) };
+  }
+
   async function checkSyntax(file, content) {
+    const extension = nodePath.extname(file).toLowerCase(), kind = extension === '.py' ? 'python' : /\.(?:js|mjs|cjs)$/.test(extension) ? 'node' : '';
+    if (!kind && extension !== '.json') return { ok: false, code: 'unsupported_syntax', error: 'Parse-only checks support .py, .js, .mjs, .cjs and .json.', executed: false };
     if (Buffer.byteLength(content, "utf8") > 1024 * 1024) return { ok: false, code: "source_too_large", error: "Syntax checks accept at most 1MB of source.", executed: false };
-    const extension = nodePath.extname(file).toLowerCase();
     if (extension === '.json') {
       try { JSON.parse(content.replace(/^\uFEFF/, '')); return { ok: true, valid: true, language: 'json', executed: false }; }
       catch (error) { return { ok: false, valid: false, code: 'syntax_error', language: 'json', error: error.message, executed: false }; }
     }
-    const kind = extension === '.py' ? 'python' : /\.(?:js|mjs|cjs)$/.test(extension) ? 'node' : '';
-    if (!kind) return { ok: false, code: 'unsupported_syntax', error: 'Parse-only checks support .py, .js, .mjs, .cjs and .json.', executed: false };
     const executable = await locate(kind);
     if (!executable.available) return { ok: false, code: 'dependency_missing', dependency: kind, hint: executable.hint, executed: false };
-    let result;
+    let result, candidate = '';
     if (kind === 'python') result = await run(executable.path, ['-I', '-c', 'import ast,sys; ast.parse(sys.stdin.buffer.read().decode("utf-8-sig"), filename=sys.argv[1])', file], { input: content, timeoutMs: 10000 });
     else {
       const directory = await io.mkdtemp(nodePath.join(nodeOs.tmpdir(), 'ruyi-syntax-'));
@@ -508,13 +519,13 @@ const MediaInspection = (() => {
             current = parent;
           }
         }
-        const candidate = nodePath.join(directory, 'candidate' + candidateExtension);
+        candidate = nodePath.join(directory, 'candidate' + candidateExtension);
         await io.writeFile(candidate, content, 'utf8');
         result = await run(executable.path, ['--check', candidate], { timeoutMs: 10000 });
       } finally { await io.rm(directory, { recursive: true, force: true }); }
     }
     return { ok: result.ok, valid: result.ok, language: kind === 'node' ? 'javascript' : 'python', executed: false,
-      ...(result.ok ? {} : { code: result.timedOut ? 'syntax_check_timeout' : 'syntax_error', error: (result.stderr || result.error || result.stdout).slice(-6000) }) };
+      ...(result.ok ? {} : { code: result.timedOut ? 'syntax_check_timeout' : 'syntax_error', ...syntaxProblem(result.stderr || result.error || result.stdout, candidate, file) }) };
   }
 
   function audioCollector(start, interval, limit) {

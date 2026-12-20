@@ -1509,7 +1509,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                     resultObj = client.toolboxKimodo ? await RuyiHyperLink.call(client, bridge, args, {
                       session: parentSession, config, workingDir, signal: ctrl?.signal, recheck: recheckDelegationPermission,
                       canPoll: (cfg = config) => !rlinkMotionDenied && TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier('kimodo_status', cfg, {})]
-                    }) : await client.callTool(bridge.toolName, args);
+                    }) : await client.callTool(bridge.toolName, args, undefined, { signal: ctrl?.signal });
                     recordThreadResource(parentSession, 'mcpServers', bridge.serverId, resultObj);
                     await checkpoint?.complete(resultObj);
                   } catch (e) { resultObj = toolFailureResult(e); }

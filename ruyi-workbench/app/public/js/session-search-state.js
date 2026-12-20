@@ -101,6 +101,7 @@ export function nextSessionSearchState(previous, response, query) {
     coverage: response && response.coverage, semantic: response && response.semantic,
     lexicalPreview: Boolean(response && response.lexicalPreview === true),
     timedOut, timeouts,
+    ...(response && response.skippedActive > 0 ? { skippedActive: response.skippedActive } : {}),   // 正在运行、这次没有搜的对话
   };
   if ((timedOut || sessionSearchSuperseded(response)) && !results.length && prior && Array.isArray(prior.results) && prior.results.length) {
     return { ...fresh, results: prior.results, coverage: prior.coverage || fresh.coverage,
@@ -192,6 +193,7 @@ export function sessionSearchNotices(state) {
   if (coverage && coverage.phase === 'paused') return [counts ? { key: 'session.searchIndexPaused', params: counts } : { key: 'session.searchPaused' }];
   const skipped = coverage && coverage.background && coverage.background.skippedSessions > 0 ? coverage.background.skippedSessions : 0;
   if (skipped && counts && coverage.complete === false) return [{ key: 'session.searchSkippedSessions', params: { ...counts, count: skipped } }];
+  if (s.skippedActive > 0 && counts) return [{ key: 'session.searchActiveSkipped', params: { ...counts, count: s.skippedActive } }];
   if (s.canResume && counts && coverage.complete === false) return [{ key: 'session.searchPartialResumable', params: counts }];
   if (semantic && !['disabled', 'deferred'].includes(semantic.status)) {
     if (semantic.status === 'loading') return [{ key: 'session.semanticLoading' }];

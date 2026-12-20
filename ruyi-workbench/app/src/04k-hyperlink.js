@@ -546,16 +546,26 @@ Object.assign(RuyiHyperLink, (() => {
     const base = id => ({ schema, identity, profile: 'motion', run: runFor(id), jobId: id });
     // The configuration may change during a long model operation. Recheck
     // both the tool grant and the identity at every result boundary.
+    let replaced = false;
     const authorize = async polling => {
       let denied;
+      replaced = false;
       try { if (ctx.recheck) await ctx.recheck(); } catch (error) { denied = { error }; }
       const current = await readConfig();
       // Before any receipt of a refusal, too.
       if (current.workDataEncryptionV1) dir = null;
       if (denied) throw denied.error;
-      return active(current) && (!managed || dir && ctx.canPoll(current)) && (!polling || ctx.canPoll(current));
+      if (active(current) && (!managed || dir && ctx.canPoll(current)) && (!polling || ctx.canPoll(current))) return true;
+      const now = entryFor(current, ctx);
+      replaced = enabled(current) && !!now && motionIdentity(now) === identity && mcpToolAllowed(now, 'kimodo_status') &&
+        !!ctx.canPoll?.(current) && (client.dead || mcpClients.get(server) !== client);
+      return false;
     };
-    const revoked = () => problem('changed', 'Permission or connection changed. The operation may have run. Do not retry blindly.');
+    // The engine may have been restarted while several sessions waited. The job is their own and can go on, so name it.
+    // Not when access was taken away: then the caller may not ask for it either.
+    const revoked = () => replaced && typeof anticipated === 'string' && idPattern.test(anticipated)
+      ? problem('changed', 'The engine connection was replaced while waiting. The job may still run. Check job ' + anticipated + ' with kimodo_status before repeating anything.', { id: anticipated })
+      : problem('changed', 'Permission or connection changed. The operation may have run. Do not retry blindly.');
     // Reconcile at most one older submission from this exact session, project
     // and connection. Never probe for voice, restricted callers or another
     // session; never expose the old result or submit on a revoked grant.
