@@ -16,7 +16,7 @@
 
 **如意（Ruyi）** 是一个 clean-room 实现的 Windows 本地 AI 工作台。给它一个能用的模型：Anthropic Messages 或 OpenAI 兼容端点（云端 API、内网 vLLM、本机 Ollama / LM Studio 都行），或者本机装好的 Claude Code / Kimi Code 命令行。它就能在你的电脑上**真正动手**：读写文件、跑脚本、操作 Office 和桌面、派一队子代理去调研；还有一位「管家」替你盯着所有在办的事。
 
-> **如意 Ruyi 3.1 Preview 4 · Windows x64**　[下载预览版](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-preview.4) · [升级说明与已知限制](docs/release-notes/v3.1.0-preview.4.md) · [下载稳定版](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [变更记录](CHANGELOG.md)
+> **如意 Ruyi 3.1 RC12 · Windows x64**　[下载候选版](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.12) · [升级说明与已知限制](docs/release-notes/v3.1.0-rc.12.md) · [下载稳定版](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [变更记录](CHANGELOG.md)
 
 > **工程实测：如意 + DeepSeek V4.1 Flash，在 SWE-bench Pro V2 HARD-51（51 题困难子集）通过 44/51（86.27%），整套模型 API 费用估算 ¥42.15。** 与官方 Astra + Codex 的 90.20% 相差 3.93 个百分点，与 Sonnet 5 + Claude Code 的 88.20% 相差 1.93 个百分点。[查看对比、协议与 51 题数据](docs/benchmarks/hard51-2026-10-15/README.md)。这是如意 3.0.0 运行构建的本地单次结果，3.0.1 随附发布。
 

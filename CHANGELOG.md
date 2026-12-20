@@ -1,5 +1,13 @@
 # 发行说明 · Changelog
 
+## [3.1.0-rc.12](docs/release-notes/v3.1.0-rc.12.md) · Windows x64 · 2026-12-20
+
+- 后台命令跑完会自动接着做。没有写权限的子智能体在派出去之前就会说明原因，线程读过的内容有变化时会提示。
+- 自动记忆每次最多带入一条明显最相关的，不再带入已被取代的旧版本。没确认的记忆建议会保留下来。
+- 文件搜索可查 Word、Excel、PowerPoint 和 PDF 正文。PowerShell 如实报告程序的退出码。
+- HyperLink 可在生成之前检查动作计划，支持连续动作、卡点和 Godot、Unreal 的导入回读。
+- Background commands wake the conversation, at most one clearly relevant memory is added, file search reads Office and PDF text, and HyperLink checks motion plans before generation. See the notes for known limitations.
+
 ## [3.1.0-preview.4](docs/release-notes/v3.1.0-preview.4.md) · Windows x64 · 2026-12-17
 
 - 增加 Ruyi HyperLink、Tower 媒体生成和动作工具。请使用新 ZIP，勿套用内部 Preview 3 的旧叠加包。
