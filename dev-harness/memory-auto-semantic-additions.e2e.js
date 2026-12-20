@@ -63,6 +63,7 @@ function cosineFor(text) {
   if (/violet twin/i.test(text)) return 0.88;
   if (/violet triple/i.test(text)) return 0.87;
   if (/violet late/i.test(text)) return 0.71;
+  if (/violet slow/i.test(text)) return 0.65;
   if (/violet early/i.test(text)) return 0.69;
   if (/violet ink/i.test(text)) return 0.855;
   if (/violet rule/i.test(text)) return 0.93;
@@ -370,15 +371,44 @@ async function main() {
   ok(ids(belowFloor.entries) === 'late', `[A13] an outdated version below the admission floor is no competition (${ids(belowFloor.entries)}, ${JSON.stringify(belowFloor.status.semantic?.semanticAddition)})`);
   await undoEdges(); anchorCosine = 0.70;
   for (const id of ['late', 'early']) fs.rmSync(files[id]);
-  // [A13] 取代者是一条关键词命中，但它因没写出所问内容而被去掉：旧版本不再被它挡住。
+  // [A13] 新版本还在、但没过准入（这里 0.65 < 0.70）：不拿已知过时的旧版本顶替，也不改补后面那一条；新版本删掉后旧版本恢复有效。
+  writeMemory('late', 'violet slow'); writeMemory('early', 'violet twin'); await sleep(2700);
+  anchorCosine = 0.50;
+  const addsNothing = async label => {
+    const result = await send('crimson', onConfig);
+    ok(ids(result.entries) === '' && result.status.semantic?.semanticAddition?.status === 'superseded',
+      `[A13] an outdated version is not added when its successor is not admitted, ${label} (${ids(result.entries)}, ${JSON.stringify(result.status.semantic?.semanticAddition)})`);
+  };
+  undoEdges = await confirmEdges([['late', 'early']]); await addsNothing('one update');
+  // 新版本排在 128 条记忆头之外、这一轮根本没打分：同样算数。
+  const crowd = Array.from({ length: 128 }, (_, n) => 'crowd' + n);
+  for (const id of crowd) writeMemory(id, 'slate ' + id);
+  // 只有旧版本带创建时间，所以排在最前；其余按名称排，新版本排在 crowd 之后。
+  fs.writeFileSync(files.early, fs.readFileSync(files.early, 'utf8').replace('type: reference', 'type: reference\ncreatedAt: 2026-01-01')); pinMtime(files.early);
+  await sleep(2700); await primeAll();
+  const order = (await a.loadMemoryRegistry(project)).map(entry => entry.id);
+  if (order.indexOf('early') !== 0 || order.indexOf('late') < 128) throw Error('fixture: wrong header order');
+  await addsNothing('successor beyond the first 128 headers');
+  for (const id of crowd) fs.rmSync(files[id]);
+  await undoEdges();
+  // 隔着一次更新；中间那个版本在本会话里被排除时也一样。
+  writeMemory('middle', 'violet triple'); await sleep(2700);
+  undoEdges = await confirmEdges([['late', 'middle'], ['middle', 'early']]); await addsNothing('two updates');
+  session.memoryExclusions = [{ scope: 'project', id: 'middle' }]; await addsNothing('two updates, the middle one excluded in this session');
+  session.memoryExclusions = []; await undoEdges();
+  fs.rmSync(files.middle); undoEdges = await confirmEdges([['late', 'early']]); fs.rmSync(files.late); await sleep(2700); await primeAll();
+  const restored = await send('crimson', onConfig);
+  ok(ids(restored.entries) === 'early', `[A13] the old version counts again once its successor is deleted (${ids(restored.entries)}, ${JSON.stringify(restored.status.semantic?.semanticAddition)})`);
+  await undoEdges(); anchorCosine = 0.70; fs.rmSync(files.early);
+  // [A13] 取代者是一条关键词命中，它因没写出所问内容而被去掉：它仍是有效的新版本，所以也不补旧版本。
   fs.writeFileSync(files.semantic, '---\nname: violet ledger\ndescription: Paid $80.\ntype: reference\n---\nPaid $80.');
   await sleep(2700);
   const weakEdge = await a.proposeMemoryRelation({ type: 'supersedes', scope: 'project', from: 'keyword', to: 'semantic' }, project);
   if (!weakEdge.ok || !(await a.confirmMemoryRelation(weakEdge.relation.id, project)).ok) throw Error('could not confirm the keyword supersession');
   keywordCosine = 0.74; await primeAll();
-  const unblocked = await send(amberPrice, onConfig);
-  ok(ids(unblocked.entries) === 'semantic' && unblocked.status.semantic?.semanticAddition?.status === 'added',
-    `[A13] a dropped keyword match no longer blocks the header it supersedes (${ids(unblocked.entries)}, ${JSON.stringify(unblocked.status.semantic?.semanticAddition)})`);
+  const droppedNewer = await send(amberPrice, onConfig);
+  ok(ids(droppedNewer.entries) === '' && droppedNewer.status.semantic?.semanticAddition?.status === 'superseded',
+    `[A13] a dropped keyword match is still the newer version, so the older one is not added (${ids(droppedNewer.entries)}, ${JSON.stringify(droppedNewer.status.semantic?.semanticAddition)})`);
   await a.deleteMemoryRelation(weakEdge.relation.id, project);
 
   // [A14] 去留判断也用语言补偿：同样高出参照 0.065，另一种语言的关键词命中保留。
