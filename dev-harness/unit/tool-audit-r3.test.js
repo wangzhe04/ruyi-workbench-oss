@@ -152,7 +152,8 @@ test('data_profile names broken rows instead of counting on in silence', async (
   const r = await f.call('data_profile', { path: 'a.csv' });
   assert.deepEqual(r.problems.rows, [{ line: 4, fields: 3 }, { line: 5, fields: 1 }], JSON.stringify(r.problems));
   assert.deepEqual([r.problems.wrongFieldCount, r.problems.unclosedQuoteLine], [2, 6]);
-  assert.equal((await f.call('data_profile', { path: 'ok.csv' })).problems, undefined);
+  const fine = await f.call('data_profile', { path: 'ok.csv' }); assert.equal(fine.problems, undefined);
+  assert.match(JSON.stringify(fine), /"max":2,"sum":3,"mean":1\.5/);
 });
 
 test('a one-shot command that ends with a failing program is not reported as fine', { skip: process.platform !== 'win32' }, async () => {
@@ -170,6 +171,23 @@ test('a one-shot command that ends with a failing program is not reported as fin
   const strict = await f.call('powershell_run', { command: 'Set-StrictMode -Version Latest; $ErrorActionPreference="Stop"; "done"; Remove-Item nope -ErrorAction SilentlyContinue' });
   assert.deepEqual([strict.ok, strict.code, strict.stderr || ''], [true, 0, '']);
   const s = await f.call('script_run', { code: 'node fail.js' }); assert.deepEqual([s.ok, s.code], [false, 3]);
+  const asked = await f.call('powershell_run', { command: '$n = Read-Host "name"; "hello $n"' });
+  assert.match(asked.warning || '', /Read-Host/, JSON.stringify(asked)); assert.match(asked.hint, /shell_send/);
+  assert.match((await f.call('script_run', { code: '$n = Read-Host "name"; "hello $n"' })).warning || '', /Read-Host/);
+  assert.equal((await f.call('powershell_run', { command: '[Console]::Error.WriteLine("run it with -NonInteractive"); "x"' })).warning, undefined);
+});
+
+test('a background command can be waited for to its end, and its output holds no serialized progress', { skip: process.platform !== 'win32' }, async () => {
+  const f = folder();
+  const s = await f.call('shell_start', { command: '"one"; Start-Sleep -Milliseconds 700; Write-Progress "busy"; "two"' }); assert.equal(s.ok, true, JSON.stringify(s));
+  const r = await f.call('shell_poll', { shellId: s.shellId, waitFor: 'exit' });
+  assert.deepEqual([r.running, r.exitCode], [false, 0]); assert.match(r.output, /one\r?\ntwo/); assert.doesNotMatch(r.output, /CLIXML|<Objs/);
+});
+
+test('a short limit of file_read is explained as characters', async () => {
+  const f = folder({ 'a.txt': 'line of text\n'.repeat(200) });
+  assert.match((await f.call('file_read', { path: 'a.txt', limit: 40 })).hint, /字符数.*lineLimit/);
+  assert.doesNotMatch((await f.call('file_read', { path: 'a.txt', limit: 900 })).hint, /字符数/);
 });
 
 test('an answer in Chinese reaches the program that asks for it, and a command in Chinese still runs', { skip: process.platform !== 'win32' }, async () => {

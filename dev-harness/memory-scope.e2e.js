@@ -399,9 +399,9 @@ try {
     const keepAuto = await autoTurn('以后所有项目的回答语言都用简洁中文 [AUTO-KEEP]');
     ok(/"type":"result","ok":true/.test(keepAuto.out) && keepAuto.body.proposal && keepAuto.body.proposal.scope === 'global' && keepAuto.body.proposal.requestedScope === 'global' && keepAuto.body.proposal.scopeAdjusted === false,
       `H14 自动审稿:用户说了「所有项目」→ 保持 global、没被降级(got ${JSON.stringify(keepAuto.body).slice(0, 220)})`);
-    const downAuto = await autoTurn('以后回答语言都用简洁中文 [AUTO-DOWN]');
+    const downAuto = await autoTurn('这个项目以后回答语言都用简洁中文 [AUTO-DOWN]');
     ok(downAuto.body.proposal && downAuto.body.proposal.scope === 'project' && downAuto.body.proposal.requestedScope === 'global' && downAuto.body.proposal.scopeAdjusted === true,
-      `H14b 自动审稿:只说「以后…」→ 降成 project,但 proposal 记 requestedScope=global / scopeAdjusted=true(got ${JSON.stringify(downAuto.body).slice(0, 220)})`);
+      `H14b 自动审稿:只说「这个项目以后…」→ 降成 project,但 proposal 记 requestedScope=global / scopeAdjusted=true(got ${JSON.stringify(downAuto.body).slice(0, 220)})`);
     const downReplay = (await requestJson('POST', '/api/memory/proposal', { sessionId: downAuto.sid, replay: true })).body || {};
     ok(downReplay.proposalId === downAuto.body.proposalId && downReplay.proposal && downReplay.proposal.scopeAdjusted === true, 'H14c 自动候选同样能经 replay:true 回放(卡上带 AI 建议的作用域)');
 

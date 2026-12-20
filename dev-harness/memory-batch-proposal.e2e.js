@@ -11,7 +11,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //       A4 单条旧形式不变:同一份参数照旧成功、回执形状一致(没有 kind/batch/items);items 只有一条 = 单条形式;
 //       A5 同回合互斥不变:批量先到 → relation_propose 回 alreadyPending;relation_propose 先到 → 批量回 alreadyPending
 //          且 submitted:false、不覆盖;
-//       A6 跨回合新提案顶掉旧的批量 pending:旧卡每条各记一行 superseded,之后再提其中一条被认出是评审过的;
+//       A6 跨回合新提案:没确认的条目带到新卡上,同名的由新的取代并记一行 superseded,回执点名;不能同卡的才丢并点名;
 //       A7 批量里不合格的点名退回(rejected:缺字段 / 敏感 / 与已有记忆重复 / 同一次调用里两条重复),其余照样成卡;
 //          只剩一条退回单条形式;一条都不剩整体失败、不占槽;items 与单条字段同时给 → 拒绝;
 //       A8 容量边界:3 条 × 4000 字中文正文 + 32 行满历史,状态文件 > 64KB(修前读侧会把它判空)仍读得回来;
@@ -224,10 +224,19 @@ try {
   const next6 = await srv.proposeWorkbenchMemory(item(18), ctx(S6, 2));
   const st6 = stateOf(HOME_A, S6);
   ok(b6.ok && next6.ok && !next6.alreadyPending && st6.current.id === next6.proposalId
-    && st6.history.filter(h => h.status === 'superseded').length === 2 && st6.history.every(h => h.turnSeq === 1),
-  'A6 跨回合新提案顶掉旧的批量 pending:旧卡两条各记一行 superseded');
-  const repeat6 = await srv.proposeWorkbenchMemory(item(16), ctx(S6, 3));
-  ok(!repeat6.ok && repeat6.duplicate === true && /already reviewed/.test(repeat6.error || ''), 'A6b 之后再提被顶掉的其中一条 → 认出是本会话评审过的');
+    && st6.current.proposal.items.map(x => x.name).join() === [16, 17, 18].map(n => item(n).name).join() && !st6.history.length
+    && next6.earlierCard.carried.length === 2 && next6.mergedNote.includes(item(16).name),
+  'A6 跨回合新提案:上一张没确认的两条带到新卡上,回执点名,不进历史');
+  const fixed6 = await srv.proposeWorkbenchMemory({ ...item(17), body: 'CORRECTED_17 ' + item(17).body }, ctx(S6, 3));
+  const st6b = stateOf(HOME_A, S6);
+  ok(fixed6.ok && st6b.current.proposal.items.length === 3 && st6b.current.proposal.items.filter(x => x.name === item(17).name).length === 1
+    && st6b.current.proposal.items.some(x => x.body.includes('CORRECTED_17')) && fixed6.earlierCard.replaced.join() === item(17).name
+    && st6b.history.length === 1 && st6b.history[0].status === 'superseded', 'A6b 更正其中一条:只取代同名的那条,另外两条还在卡上');
+  const S6c = newSid();
+  const first6 = await srv.proposeWorkbenchMemory({ items: Array.from({ length: 12 }, (_, i) => item(100 + i)) }, ctx(S6c, 1));
+  const full6 = await srv.proposeWorkbenchMemory(item(120), ctx(S6c, 2));
+  ok(first6.ok && full6.ok && full6.earlierCard.carried.length === 11 && full6.earlierCard.dropped.join() === item(111).name && full6.mergedNote.includes('没有记住'),
+    'A6c 新卡装不下的那条点名说没有记住');
 
   // A7
   const S7 = newSid();

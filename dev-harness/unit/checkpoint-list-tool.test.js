@@ -171,3 +171,9 @@ test('[C6] 告知行文案', () => {
     '[The user undid file changes in the UI. turn 3: edits to a.txt, b.txt undone, these files are restored to the state before the edit; c.txt created in that turn was deleted]');
   assert.match(en({ turns: [{ turnSeq: 1, modified: { paths: ['1', '2', '3', '4', '5'], total: 9 }, created: null }] }), /1, 2, 3, 4 and 5 more \(9 files in all\)/);
 });
+
+test('放后台、跑起来的说法带上 shell 包(后台命令要 shell_start,不是 Start-Process)', () => {
+  for (const msg of ['把这个放后台，我先干别的', '帮我跑起来，跑完了你告诉我', '跑一下 a.ps1', 'run it in the background'])
+    assert.ok(srv.classifyToolPacks(msg).includes('shell'), msg);
+  assert.ok(!srv.classifyToolPacks('我今天去跑步了').includes('shell'));
+});

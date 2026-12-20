@@ -1698,7 +1698,7 @@ async function handleApi(req, res, pathname) {
     // 未知工具名是 404,不是服务端故障(修前 toolCall 抛「Unknown tool」→ 500 + http_unhandled;
     // 原型链上的名字如 constructor 更会在 entry.handler 上抛 TypeError)。
     if (!Object.prototype.hasOwnProperty.call(TOOL_HANDLERS, name)) {
-      return send(res, apiFailure('tool.unknown', { name }, `Unknown tool: ${name}`, 404));
+      return send(res, apiFailure('tool.unknown', { name, ...(({ didYouMean, hint }) => ({ didYouMean, hint }))(unknownToolError(name).toolFailure) }, `Unknown tool: ${name}`, 404));
     }
     let result;
     try { result = await toolCall(name, body, ctx); }

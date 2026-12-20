@@ -454,13 +454,13 @@ const FileTextIo = (() => {
       case 'EISDIR': return { ...base, code: 'is_directory', error: '这是一个目录,不是文件', hint: '要看目录内容用 file_list 或 glob;要读/写文件请给出具体文件路径' };
       case 'EBUSY': case 'EPERM': case 'EACCES':
         return { ...base, code: c === 'EACCES' || c === 'EPERM' ? 'permission_or_locked' : 'locked',
-          error: '文件被占用或没有写权限', hint: '文件可能被其他程序(编辑器/杀毒/索引服务)占用,或是只读文件;稍后重试,或让用户关闭占用它的程序 / 取消只读属性' };
+          error: '文件被占用或没有写权限', hint: '文件可能被其他程序(编辑器/杀毒/索引服务)占用,或是只读文件;稍后重试,或让用户关闭占用它的程序。只读可能是有意设的:先问用户,不要自己去掉只读属性' };
       case 'ENOSPC': return { ...base, code: 'disk_full', error: '磁盘空间不足', hint: '目标磁盘已满;释放空间后重试(原文件未被改动)' };
       case 'ENAMETOOLONG': return { ...base, code: 'path_too_long', error: '路径过长', hint: 'Windows 默认路径上限约 260 字符;换一个更短的目录或文件名' };
       case 'EMFILE': case 'ENFILE': return { ...base, code: 'too_many_open_files', error: '打开的文件过多', hint: '稍后重试' };
       case 'ENOTDIR': return { ...base, code: 'not_a_directory', error: '路径中有一段不是目录', hint: '检查路径里的父级是否其实是一个文件' };
       case 'EROFS': return { ...base, code: 'read_only_fs', error: '目标位置是只读的', hint: '换一个可写位置' };
-      case 'ENOENT': return { ...base, code: 'not_found', error: '文件或目录不存在', hint: '先用 glob 或 file_list 确认路径' };
+      case 'ENOENT': return { ...base, code: 'not_found', error: '文件或目录不存在', hint: '先用 glob 或 file_list 确认路径。用户点名的文件在工作区里找一次没有,就直接问用户,不要去翻别的文件夹或整个磁盘' };
       // 2026-10 走查(R2):父级是文件(file_write 到 a.txt/x.txt)、zip 条目 f 与 f/g.txt 互相冲突等 —— 修前是裸 EEXIST 异常。
       case 'EEXIST': return { ...base, code: 'already_exists', error: '路径上已存在同名的文件或目录,与要创建的类型冲突', hint: '检查路径里的某一段是不是已经存在、且是文件而不是目录(或反过来);换一个路径,或先移走/删除冲突项' };
       case 'ENOTEMPTY': return { ...base, code: 'not_empty', error: '目录非空', hint: '目标是一个非空目录;换一个路径' };

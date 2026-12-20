@@ -480,7 +480,8 @@ async function shellStart(args, config, ctx = {}) {
     // rather than an interactive prompt that stays alive forever after its command completed.
     // 第一行前面接 UTF-8 输出编码前导(00-boot PS_UTF8_OUTPUT_PREAMBLE):同一行、不加换行,用户命令的行号不漂。
     // 不需要像 04 withQuietProgress 那样豁免 param()/using —— 用户命令在 `& { }` 里,不是脚本的第一条语句。
-    const script = PS_UTF8_OUTPUT_PREAMBLE + "$ErrorActionPreference = 'Stop'\n$global:LASTEXITCODE = 0\ntry {\n& {\n" + command
+    // 进度静音:-EncodedCommand 会把进度对象写成 CLIXML(`#< CLIXML <Objs …`)混进 shell_poll 的输出。
+    const script = PS_UTF8_OUTPUT_PREAMBLE + "$ProgressPreference='SilentlyContinue';$ErrorActionPreference = 'Stop'\n$global:LASTEXITCODE = 0\ntry {\n& {\n" + command
       + "\n}\nif (-not $?) { exit 1 }\nexit $LASTEXITCODE\n} catch { [Console]::Error.WriteLine($_.ToString()); exit 1 }";
     const encoded = Buffer.from(script, 'utf16le').toString('base64');
     if (encoded.length > SHELL_ENCODED_COMMAND_MAX) {
@@ -689,11 +690,12 @@ async function shellPoll(args, ctx) {
   sess.lastUsedAt = Date.now();
   const cursorNum = args.cursor === undefined || args.cursor === null ? 0 : Number(args.cursor);
   const paging = Number.isFinite(cursorNum) && cursorNum > 0;
-  const waitMs = Math.min(SHELL_POLL_WAIT_MAX_MS, Math.max(0, Number(args.waitMs) || 0));
+  const toEnd = args.waitFor === 'exit' && sess.mode !== 'interactive';   // 交互式 shell 不会自己结束,照常等输出
+  const waitMs = Math.min(SHELL_POLL_WAIT_MAX_MS, Math.max(0, Number(args.waitMs) || (toEnd ? SHELL_POLL_WAIT_MAX_MS : 0)));
   if (waitMs > 0) {
     const until = Date.now() + waitMs;
     const signal = ctx && ctx.signal;
-    while (sess.running && shellEndOffset(sess) <= Math.max(paging ? cursorNum : 0, 0) && Date.now() < until) {
+    while (sess.running && (toEnd || shellEndOffset(sess) <= Math.max(paging ? cursorNum : 0, 0)) && Date.now() < until) {
       if (signal && signal.aborted) break;
       await new Promise(r => setTimeout(r, 50));
       sess.lastUsedAt = Date.now();
@@ -3681,7 +3683,7 @@ function numericStats(values) {
   const nums = values.filter(v => v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v))).map(Number).sort((a, b) => a - b);
   if (!nums.length) return null;
   const min = nums[0], max = nums[nums.length - 1];
-  const mean = nums.reduce((a, b) => a + b, 0) / nums.length;
+  const sum = nums.reduce((a, b) => a + b, 0), mean = sum / nums.length;
   const mid = Math.floor(nums.length / 2);
   const median = nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
   const variance = nums.length > 1 ? nums.reduce((a, b) => a + (b - mean) ** 2, 0) / (nums.length - 1) : 0;
@@ -3694,7 +3696,7 @@ function numericStats(values) {
   // 对抗验证(LOW): 极值列(如 [1e308, -1e308])可使 mean/std 变 Infinity —— JSON 序列化时 Infinity -> null,
   // 显式置 null 避免失真(JSON.stringify(Infinity) 返回 null 会静默丢失语义)。
   const fin = x => Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null;
-  return { min, max, mean: fin(mean), median: fin(median), std: fin(std), outlierCount };
+  return { min, max, sum: fin(sum), mean: fin(mean), median: fin(median), std: fin(std), outlierCount };
 }
 // 单元格 → 展示/去重用的文本。缺失(undefined/null)不是字符串 "undefined"/"null";JSON 里的对象/数组用 JSON.stringify
 // (截断),不再是 "[object Object]"。返回 null 表示缺失,空串仍是空串(调用方一并当缺失统计)。
@@ -5043,7 +5045,7 @@ async function webFetch(args = {}, opts = {}) {
 // v1.1-W1a (T1): failClass → 中文人话 message + a targeted next-step hint. The message is ACCURATE about the
 // real failure (反爬/证书/解析/超时…) instead of the old blanket "离线". The hint is refined afterward by a live
 // probe in webFetch (online 反爬 → 建议改用 web_search;确证离线 → 原缓存提示).
-const localTargetHint = check => (/内网|回环/.test(check.reason || '') ? { hint: '这个工具只访问公网;本机或内网的服务请用 http_request' } : {});
+const localTargetHint = (check, save) => (/内网|回环/.test(check.reason || '') ? { hint: '这个工具只访问公网;本机或内网的' + (save ? '文件请用 powershell_run 的 Invoke-WebRequest -OutFile 保存' : '服务请用 http_request') } : {});
 function webFetchFailMessage(got) {
   const fc = (got && got.failClass) || 'other';
   const code = got && got.statusCode;
@@ -5522,10 +5524,12 @@ async function httpRequest(args = {}, opts = {}) {
       if (st >= 300 && st < 400 && res.headers.location) {
         // 本工具不跟随重定向(留给调用方看清每一跳,内网 API 常靠它);把目标地址直接给出来,免得去翻 headers。
         try { out.location = new URL(res.headers.location, u).toString(); } catch { out.location = String(res.headers.location); }
+        out.note = '没有跟随这次重定向;要目标内容请再请求 location';
       }
       if (isBinary) {
         Object.assign(out, { binary: true, body: '', bytes: bodyBuf.length, truncated: truncated || false,
-          note: `响应是二进制内容(${kind.type || '未声明类型'}),没有按文本返回;要保存请用 http_download` });
+          note: `响应是二进制内容(${kind.type || '未声明类型'}),没有按文本返回;要保存请用 http_download,本机或内网的地址用 powershell_run 的 Invoke-WebRequest -OutFile`
+          + (out.location ? ';没有跟随这次重定向' : '') });
       } else {
         // 按响应声明的字符集解码(Content-Type charset → BOM → <meta> → 严格 UTF-8 → GB18030),与 web_fetch 同一个解码器:
         // 修前一律 utf8,GBK 的接口 / 老站点返回 U+FFFD 乱码。

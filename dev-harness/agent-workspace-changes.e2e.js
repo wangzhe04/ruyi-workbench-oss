@@ -96,7 +96,7 @@ async function main() {
       } else await until('other ordinary session wrote its file', () => otherCommitted);
       return textFrames('done');
     }
-    const node = ['LEFT-NODE','RIGHT-NODE','PATCH-LEFT','PATCH-RIGHT','OVERLAP-LEFT','OVERLAP-RIGHT','SEPARATE-RUN','PRIVATE-WRITER','PRIVATE-READER','DELETE-WRITER','DELETE-READER','DENIED-LEFT','DENIED-RIGHT'].find(n => task.includes(n));
+    const node = ['TIER-DONE','TIER-NOTHING','LEFT-NODE','RIGHT-NODE','PATCH-LEFT','PATCH-RIGHT','OVERLAP-LEFT','OVERLAP-RIGHT','SEPARATE-RUN','PRIVATE-WRITER','PRIVATE-READER','DELETE-WRITER','DELETE-READER','DENIED-LEFT','DENIED-RIGHT'].find(n => task.includes(n));
     if (!node) return textFrames('ok');
     const replies = r.messages.filter(m => m.role === 'tool');
     const notice = '同组节点的文件变更';
@@ -109,6 +109,12 @@ async function main() {
     received.set(node, [...(received.get(node) || []), ...notices]);
     if (node === 'SEPARATE-RUN' || node === 'PRIVATE-READER') return textFrames('done');
     const call = (tool, args) => toolCallFrames(tool,args,node + '-' + replies.length);
+    if (node.startsWith('TIER-')) {
+      if (!replies.length) return call('powershell_run', { command: 'Get-Date' });
+      if (replies.length === 1) reports.push({ node, result: JSON.parse(replies[0].content) });
+      if (replies.length === 1 && node === 'TIER-DONE') return call('file_write', { path: 'tier-done.txt', content: 'delivered' });
+      return textFrames('Done. The shell was refused.');
+    }
     if (node.startsWith('DENIED-')) {
       const file = node.toLowerCase() + '.txt';
       const args = { path: file, content: 'should not be written' };
@@ -285,6 +291,11 @@ async function main() {
     const recovered = await retryConflict('succeeded', staleRetry.attempts);
     assert.equal(recovered.errorClass, undefined);
     assert.equal(fs.readFileSync(path.join(project,'overlap.txt'),'utf8'), 'value = ' + conflicted.id.split('-').at(-1) + '\n');
+    const tier = await run([{id:'tier-done',task:'TIER-DONE',toolTier:'edit'},{id:'tier-nothing',task:'TIER-NOTHING',toolTier:'edit'}], 'partial');
+    assert.deepEqual(tier.nodes.map(n => [n.id, n.status]), [['tier-done', 'succeeded'], ['tier-nothing', 'failed']]);
+    assert.match(tier.nodes[0].result, /powershell_run 超出本代理的 toolTier/);
+    t.ok(reports.filter(r => r.node.startsWith('TIER-') && r.result.code === 'tool_tier_exceeded').length === 2 && fs.readFileSync(path.join(project, 'tier-done.txt'), 'utf8') === 'delivered',
+      'a helper that was refused a shell but delivered its file succeeds; one that delivered nothing fails');
     await setPermissionMode('default');
     const denied = await run([{id:'denied-left',task:'DENIED-LEFT',toolTier:'edit'},
       {id:'denied-right',task:'DENIED-RIGHT',toolTier:'edit'}], 'failed');

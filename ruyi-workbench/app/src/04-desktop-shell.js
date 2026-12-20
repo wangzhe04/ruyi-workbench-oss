@@ -378,6 +378,15 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     const body = withQuietProgress(command);
     return body === String(command == null ? '' : command) ? body : body + '\n\n' + NATIVE_EXIT;
   }
+  // 提示类命令在非交互模式里只是一条普通错误,后面的语句照跑、退出码照样是 0:不点破,模型会当成已经问到了。
+  // 只认 PowerShell 自己的错误编号 / 整句,命令打印出「NonInteractive」几个字不算。powershell_run 与 script_run 共用。
+  function noteUnanswered(result) {
+    if (result.ok && /FullyQualifiedErrorId\s*:\s*InvalidOperation,Microsoft\.PowerShell\.Commands\.ReadHostCommand|PowerShell (?:is in NonInteractive mode|处于非交互模式)/i.test((result.stderr || '').replace(/\r?\n\s*/g, ''))) {
+      result.warning = '有命令在等人输入(如 Read-Host),这里没有人能回答,它没有拿到值';
+      result.hint = '把值直接写进命令;真要一问一答,用 shell_start 运行程序,再用 shell_send 输入';
+    }
+    return result;
+  }
   // opts.shape:powershell_run 用 —— 结果按 runProcess 的整形模式(头+尾、键序、error/hint)返回;桌面截图等内部调用方要完整 stdout,不传。
   // NE-3:-NonInteractive —— Read-Host / pause / -Confirm 这类提示立刻抛错(模型能读到),不再挂到超时。
   async function runPowerShell(command, cwd, timeoutMs, signal, opts = {}) {
@@ -393,7 +402,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
         result.error = '前面的程序多半是被 Select-Object -First 提前停掉的(拿够行数就停),不是它自己报错;它可能没有跑完';
         result.hint = [result.hint, '要让它跑完并拿到真实退出码:先 $out = 程序 …,再 $out | Select-Object -First N'].filter(Boolean).join('；');
       }
-      return result;
+      return opts && opts.shape ? noteUnanswered(result) : result;
     } finally {
       fsp.unlink(tmpFile).catch(() => {});
     }
@@ -642,5 +651,5 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     if (m && m[1].trim()) return { ok: true, path: path.resolve(m[1].trim()) };
     return { ok: true, cancelled: true };
   }
-  return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, withNativeExitCode, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
+  return Object.freeze({ decodeBestEffort, runProcess, runPowerShell, noteUnanswered, withNativeExitCode, revealInExplorer, pickFolder, pickFile, folderPickerEnv, FOLDER_PICKER_PS_SCRIPT });
 })(fs, fsp, path, os, cp, killChildTree, batchSafeSpawn, spawnDetachedChecked, decodeConsoleText);

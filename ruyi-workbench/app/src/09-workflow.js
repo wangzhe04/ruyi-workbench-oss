@@ -2750,6 +2750,16 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 本回合【最后一个有文字】的迭代的正文:session.summary 取它(answerShape 要求最终答复首段就是结论)。修前取整段正文的前 160 字,
   // 多迭代回合拿到的是第一轮的开场白(「我先看一下文件」),不是结论。
   let lastIterationText = '';
+  // 产物自检那一轮(此前已经给过完整回答):只回「自检通过。」时,这句话是说给程序听的,不给用户看;这一轮的话也不当摘要。
+  let selfCheckRound = false, selfCheckHeld = null;
+  const selfCheckEvents = () => {
+    const held = selfCheckHeld = { text: '', open: false, release() { if (held.open) return; held.open = true; if (held.text) { separateNextIterationText(); onEvent({ type: 'assistant_delta', text: held.text }); } } };
+    return evt => {
+      if (held.open || evt?.type !== 'assistant_delta') return onEvent(evt);
+      held.text += evt.text;
+      if (!'自检通过。'.startsWith(held.text.trim())) held.release();
+    };
+  };
   // 各迭代的文字之间补一个空行再拼:修前直接首尾相接,「我先看一下文件。」+「结论:…」粘成一句。前后任一侧为空不补;
   // 两侧已有的换行算数(别在 '\n\n[…提示]' 之后再多补)。
   const iterationTextGap = (prev, next) => {
@@ -3445,7 +3455,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const body = await buildRequestBody([ThreadWorkspace.notice(changes), notice].filter(Boolean).join('\n'), assertRequest ? undefined : cand.chatUrl);
         const guard = changes || updates ? () => { changes?.assert(); updates?.assert?.(); assertRequest?.(); } : assertRequest;
         requestProvider = cand.provider;
-        return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent, markUsage, rawSeqRef, touch,
+        return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent: selfCheckRound ? selfCheckEvents() : onEvent, markUsage, rawSeqRef, touch,
           recordings: preparedToolMedia.recordings,
           protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard });
       },
@@ -3527,7 +3537,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // v0.8-S7: drain any steering (§4 A3) queued since the last boundary BEFORE this API call, so the
       // request we are about to build carries the user's mid-turn instruction. Pairing-safe here: the
       // previous iteration's tool batch (if any) pushed all its role:'tool' replies before `continue`.
-      if (await drainSteerQueue(reg, session, onEvent)) await preparedToolMedia.clear();
+      if (await drainSteerQueue(reg, session, onEvent)) { selfCheckRound = false; await preparedToolMedia.clear(); }
       if (EventStreamHooks.drainBackgroundJobs) {
         const seenBefore = new Set(session.backgroundJobSeen || []);
         await EventStreamHooks.drainBackgroundJobs(session);
@@ -3800,9 +3810,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         pendingOvershootLearn = null;
       }
       if (call.reasoning) thinkingText += call.reasoning;
-      if (call.text) {
+      const selfCheckPassed = selfCheckRound && selfCheckHeld && !selfCheckHeld.open && /^自检通过。?$/.test(String(call.text || '').trim());
+      if (selfCheckRound && selfCheckHeld && !selfCheckPassed) selfCheckHeld.release();
+      if (call.text && !selfCheckPassed) {
         assistantText += iterationTextGap(assistantText, call.text) + call.text;
-        if (call.text.trim()) lastIterationText = call.text;
+        if (call.text.trim() && !selfCheckRound) lastIterationText = call.text;
         reg.questionContext = assistantText;
       }
       claimUniqueToolCallIds(call.toolCalls, iter);   // 先于计划相位 / 本地批 / 历史写入:后面所有读 tc.id 的地方看到的都是唯一 id
@@ -4585,7 +4597,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const selfCheckPrompt = '【产物自检】请对照原任务的每一项显式要求，逐项核对你已生成的产物：(1) 是否覆盖所有要求项（清单/字段/类别/行）？(2) 数值与格式是否自洽（CSV 列与摘要一致、金额归位正确、大小写不同的文件名未误判重复）？若发现漏项或不一致，用最小步骤补全，然后只说改了什么；若全部满足，只回复「自检通过。」。用户已经看到了你上面的回答，不要重复其中的结论、表格或步骤。';
           session.providerHistory.push({ role: 'user', content: selfCheckPrompt });
           onEvent({ type: 'self_check', state: 'invoked', turnSeq: session.turnSeq });
-          separateNextIterationText();
+          selfCheckRound = !answerIncomplete;
+          if (!selfCheckRound) separateNextIterationText();
           continue;
         }
       }
@@ -4594,6 +4607,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 历史此刻是完整的(最终回答已入历史,没有未配对的工具调用),在边界注入是配对安全的。
       if (reg.state === 'running' && Array.isArray(reg.steerQueue) && reg.steerQueue.length) {
         if (!answerIncomplete) finalAnswerGiven = true;
+        selfCheckRound = false;
         separateNextIterationText(); continue;
       }
       // 空回复(正常结束、没有文字也没有工具调用):修前回合就这么静悄悄地结束,界面上只剩一个空气泡,用户分不清是

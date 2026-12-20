@@ -2117,7 +2117,10 @@ const FILE_TOOL_HANDLERS = {
         truncated: w.truncated, ...(w.truncated ? { nextOffset: w.nextOffset } : {}),
         ...(!w.content && w.totalChars > 0 && limit > 0 ? { hint: `offset 超出文件末尾;这个文件共 ${w.totalChars} 字符` } : {}),
         ...(w.truncated && w.totalChars != null ? { remainingChars: w.totalChars - w.nextOffset } : {}),
-        ...(w.truncated ? { hint: `还有更多内容;继续读请用 offset=${w.nextOffset}(或用 lineOffset/lineLimit 行模式按行读)` } : {}),
+        // limit:40 多半是想读 40 行。
+        ...(w.truncated ? { hint: args.limit != null && limitNum <= 500
+          ? `limit 是字符数,这次只给了 ${w.content.length} 个字符。要按行读请改用 lineOffset/lineLimit;接着读用 offset=${w.nextOffset}`
+          : `还有更多内容;继续读请用 offset=${w.nextOffset}(或用 lineOffset/lineLimit 行模式按行读)` } : {}),
         ...(limitClamped ? { limitClamped: true, limitMax: pageMax } : {}),
         ...encFields, sourceLineEnding: w.eol, contentLineEnding: detectTextLineEnding(w.content), ...(na && na.total ? { non_ascii: na } : {}) };
       privacySourceMark(result, ['/content'], privacySourceViews.get(w));
@@ -3175,13 +3178,13 @@ const SHELL_TOOL_HANDLERS = {
       // NE-3:-NonInteractive(提示立刻报错而不是挂到超时);stdin 由 runProcess 关掉;NE-15:脚本头静音进度条。
       // language 缺省是 powershell:非 Windows 上没有 powershell.exe,回 windows_only 并指路 python / node(而不是裸 ENOENT)。
       try {
-        return powershellMissingOr(await DesktopShell.runProcess('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', p], {
+        return powershellMissingOr(DesktopShell.noteUnanswered(await DesktopShell.runProcess('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', p], {
           cwd: g.cwd,
           timeoutMs: args.timeoutMs || 60000,
           signal: ctx && ctx.signal,
           shape: true,
           budget: toolBudgetFor(ctx),
-        }), '本机没有 PowerShell;script_run 的 language 缺省就是 powershell,请显式传 language:"python" 或 language:"node"');
+        })), '本机没有 PowerShell;script_run 的 language 缺省就是 powershell,请显式传 language:"python" 或 language:"node"');
       } finally { await dropScript(p); }
   } },
   shell_start: { paths: null, guardNote: "持久 shell 会话状态面,exec tier 门+MCP 子进程拒;不直接触文件路径", handler: async (args, ctx) => {
@@ -3401,7 +3404,7 @@ const NETWORK_TOOL_HANDLERS = {
       });
       // ① SSRF 前置拒绝（与 webFetch 同：内网/回环/非 http(s) 一律不发包）。
       const pre = ssrfCheck(url);
-      if (!pre.allowed) return { ok: false, error: pre.reason, blocked: pre.host };
+      if (!pre.allowed) return { ok: false, error: pre.reason, blocked: pre.host, ...localTargetHint(pre, true) };
       // ② 落盘目标护栏（工作区内）。
       const rawDest = String(args.dest);
       const guard = await guardDownloadDest(rawDest, ctx);
@@ -3420,7 +3423,7 @@ const NETWORK_TOOL_HANDLERS = {
       const idleMs = Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 30000;
       const totalMs = Number(args.timeoutMs) > 0 ? Number(args.timeoutMs) : 30 * 60 * 1000;
       const got = await httpGetGuarded(url, { maxBytes, timeoutMs: idleMs, totalTimeoutMs: totalMs, rejectOverMaxBytes: true, signal: (ctx && ctx.signal) || null });
-      if (got.blocked) return { ok: false, error: got.error, blocked: got.blocked, ...(got.hint ? { hint: got.hint } : {}) };
+      if (got.blocked) return { ok: false, error: got.error, blocked: got.blocked, ...(got.hint ? { hint: got.hint } : {}), ...localTargetHint({ reason: got.error }, true) };
       if (got.failClass === 'too-big') return { ok: false, ...tooBig(), contentLength: got.contentLength };
       if (!got.ok || !got.body) {
         const mapped = webFetchFailMessage(got);

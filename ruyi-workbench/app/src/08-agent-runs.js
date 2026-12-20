@@ -1024,10 +1024,13 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   let subOk = true, subErr = '';
   // Keep tool-confirmed blockers until the same operation succeeds. The model may recover before it finishes.
   const pendingToolBlocks = new Map();
+  let delivered = false; // this helper has written a file
   function recordToolBlock(call, args, result, denied) {
     const peerConflict = result.workspaceConflict || result.code === 'workspace_file_changed';
     const errorClass = denied || result.code === 'tool-disabled' ? 'permission_denied' :
       (peerConflict || result.originalTextMismatch ? 'workspace_file_conflict' : '');
+    const direct = call.name.startsWith('tool_invoke_') ? normalizeToolInvokeArgs(args)?.name : call.name;
+    if (!errorClass && result.ok === true && ['file_write', 'file_edit'].includes(direct)) delivered = true;
     if (!errorClass && (result.ok !== true || !pendingToolBlocks.size)) return;
     const invocation = call.name.startsWith('tool_invoke_') ? normalizeToolInvokeArgs(args) : null;
     const name = invocation?.name || call.name;
@@ -1045,7 +1048,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         ? `文件修改冲突${file}：${conflict}，请重新读取并合并修改后重试。`
         : result.code === 'tool_tier_exceeded' ? `权限拒绝${file}：${result.error}`
           : `权限拒绝${file}：子代理无法执行 ${name}，请检查会话权限和工具授权后重试。`;
-      pendingToolBlocks.set(key, { errorClass, error });
+      pendingToolBlocks.set(key, { errorClass, error, tier: result.code === 'tool_tier_exceeded', tool: name });
     } else {
       pendingToolBlocks.delete(key);
       // The stale-overwrite receipt also offers a local patch as a recovery path.
@@ -1055,6 +1058,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       }
     }
   }
+  // A refused tool above the helper's tier does not undo a file it delivered: the conclusion says what was left out.
+  const openToolBlock = () => [...pendingToolBlocks.values()].find(block => !(block.tier && delivered));
   let subOverWindow = false;
   let overWindowRetried = false; // 45c:over-window 强压重试,每子回合仅一次 // v0.9 F6: set when the sub-turn's 400 looks like a context-window overflow
   // 与主回合同一套压缩簿记(10 runAutoCompaction / runForcedOverflowCompaction):滞回水位、强压重试成功才落窗口学习(45f P1-1)、
@@ -1421,7 +1426,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             const allowedRank = tierRank[tier] != null ? tierRank[tier] : 0;
             if ((tierRank[ntier] != null ? tierRank[ntier] : 2) > allowedRank) {
               if (interactivePermissions) throw new Error(`delegation permission denied: ${tc.name} exceeds ${tier}`);
-              resultObj = { ok: false, code: 'tool_tier_exceeded', error: `${tc.name} 需要 toolTier '${ntier}',本代理启动时只给了 '${tier}',已拒绝。这不是会话权限问题:请在结论里说明,由主线程以更高的 toolTier 重新启动。` };
+              resultObj = { ok: false, code: 'tool_tier_exceeded', error: `${tc.name} 需要 toolTier '${ntier}',本代理启动时只给了 '${tier}',已拒绝。这不是会话权限问题:换别的办法能做完就照常做完;在最后的结论里说一句(不要写进交付的文件),需要它时由主线程以更高的 toolTier 重新启动。` };
               recordToolBlock(tc, args, resultObj, true);
               const isErr0 = true;
               onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: isErr0, subagentId });
@@ -1637,10 +1642,10 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       if (subOk) { subOk = false; subErr = error.message; }
       try { logEvent({ kind: 'media_cleanup_failed', sessionId: parentSession.id, subagentId, code: error.code }); } catch { /* preserve node outcome */ }
     });
-    if (typeof closeInbox === 'function') closeInbox(ctrl && ctrl.signal && ctrl.signal.aborted ? 'aborted' : subOk && !pendingToolBlocks.size ? 'completed' : 'provider_error');
+    if (typeof closeInbox === 'function') closeInbox(ctrl && ctrl.signal && ctrl.signal.aborted ? 'aborted' : subOk && !openToolBlock() ? 'completed' : 'provider_error');
   }
   const finalText = resultText.trim();
-  const blocker = ctrl?.signal.aborted ? undefined : pendingToolBlocks.values().next().value;
+  const blocker = ctrl?.signal.aborted ? undefined : openToolBlock();
   const ok = subOk && !!finalText && !blocker;
   // v1.4-OSS 用量看板(补): ONE ledger row for this sub-turn (both the success and !ok returns below flow through
   // here; a caught exception also lands here via the catch above). Cost from the provider's optional pricing.
@@ -1674,7 +1679,10 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     if (subOverWindow && !blocker) { fail.errorClass = 'context_overflow'; fail.hint = '请缩小子任务范围或减少读取'; }
     return fail;
   }
-  return { ok: true, result: finalText, iters, toolCalls: toolCallCount };
+  // 越档被拒但东西已经交付:算成功,同时由程序说明哪个工具没执行过(模型自己可能忘了说)。要求 JSON 的回答不动。
+  const refused = [...new Set([...pendingToolBlocks.values()].map(block => block.tool))].join('、');
+  const note = refused && !/^\s*(?:[[{]|```)/.test(finalText) ? `\n\n（工作台附注:${refused} 超出本代理的 toolTier,被拒绝,没有执行过。）` : '';
+  return { ok: true, result: finalText + note, iters, toolCalls: toolCallCount };
 }
 
 async function runSubAgent(opts) {

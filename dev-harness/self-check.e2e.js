@@ -8,14 +8,14 @@ const cp = require('child_process'), http = require('http'), path = require('pat
 const WB = path.resolve(__dirname, '..', 'ruyi-workbench');
 const { getFreePort } = require('./free-port.js');
 
-const FAKE_PORT = await getFreePort(), WB_PORT = await getFreePort();
+const SPOKEN_PORT = await getFreePort(), FAKE_PORT = await getFreePort(), WB_PORT = await getFreePort();
 const HOME = path.join(os.tmpdir(), 'wcw-selfcheck-e2e');
 const REPORT = path.join(HOME, 'report.txt');
 fs.rmSync(HOME, { recursive: true, force: true });
 fs.mkdirSync(HOME, { recursive: true });
 fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
   configSchema: 4, version: '1.0.0', permissionMode: 'bypass', defaultWorkspace: HOME,
-  providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
+  providers: [{ id: 'spoken', label: 'Spoken', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + SPOKEN_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }, { id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
   activeProvider: 'fake',
 }, null, 2));
 
@@ -39,6 +39,15 @@ const children = [];
 // sequence: 第 1 轮 emit file_write; 之后 fall through 到 echo(回 file_write 结果, finish stop = 声明完成)
 const seq = [{ name: 'file_write', args: { path: REPORT, content: 'ANALYSIS_DONE' } }];
 const fake = cp.spawn(process.execPath, [path.join(__dirname, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(FAKE_PORT), FAKE_TOOL_SEQUENCE: JSON.stringify(seq) }, windowsHide: true });
+// 第二个假模型:自检轮分两帧回「自检通过。」或说改了什么 —— 前者不给用户看,两者都不当摘要。
+const { startFakeProvider, textFrames, toolCallFrames } = require('./lib/fake-openai-provider');
+const spoken = await startFakeProvider({ port: SPOKEN_PORT, handler(r) {
+  const last = r.messages.at(-1), all = JSON.stringify(r.messages);
+  if (!r.tools.length) return textFrames('ok');
+  if (String(last.content).includes('【产物自检】')) return all.includes('改一处') ? textFrames(['自检', '未通过:补了一行。']) : textFrames(['自检', '通过。']);
+  if (last.role === 'tool') return textFrames('结论:报告写好了。');
+  return toolCallFrames('file_write', { path: path.join(HOME, 'spoken.txt'), content: 'x' + r.index }, 'call_' + r.index);
+} });
 const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
 children.push(fake, wb);
 try {
@@ -56,8 +65,20 @@ try {
   // 自检应只触发一次(selfCheckDone 防无限循环): 整个回合 self_check 事件计数 == 1
   const selfCheckCount = events.filter(e => e.type === 'self_check' && e.state === 'invoked').length;
   ok(selfCheckCount === 1, 'O3: self_check fires exactly once (no infinite loop, selfCheckDone guards)');
+  const said = list => list.filter(e => e.type === 'assistant_delta').map(e => e.text).join('');
+  const token = JSON.parse(fs.readFileSync(path.join(HOME, 'runtime.json'), 'utf8')).token;
+  const switched = await fetch('http://127.0.0.1:' + WB_PORT + '/api/config', { method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': token }, body: JSON.stringify({ activeProvider: 'spoken' }) });
+  ok(switched.ok, 'second fake model selected');
+  const quiet = await postStream(WB_PORT, { message: '请创建一份报告文件并写入分析结果' });
+  const loud = await postStream(WB_PORT, { message: '改一处:请创建一份报告文件并写入分析结果' });
+  ok(quiet.some(e => e.type === 'self_check') && said(quiet).trim() === '结论:报告写好了。', '「自检通过。」不给用户看:' + JSON.stringify(said(quiet)));
+  ok(said(loud).trim() === '结论:报告写好了。\n\n自检未通过:补了一行。', '自检改了东西时照常说,前面隔一空行:' + JSON.stringify(said(loud)));
+  const sessionsDir = path.join(HOME, 'sessions');
+  const summaries = fs.readdirSync(sessionsDir).filter(f => f.endsWith('.json')).map(f => fs.readFileSync(path.join(sessionsDir, f), 'utf8')).filter(x => x.includes('报告写好了'));
+  ok(summaries.length >= 2 && summaries.every(x => !/"summary":\s*"自检/.test(x)), '摘要取真正的回答,不取自检那句');
 } catch (e) { console.log('ERROR ' + (e && e.stack || e)); fail++; }
 finally {
+  await spoken.close();
   for (const c of children) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore */ } } }
   await sleep(300);
   fs.rmSync(HOME, { recursive: true, force: true });

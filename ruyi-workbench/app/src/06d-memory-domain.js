@@ -1428,7 +1428,15 @@ function memoryProposalBatchInput(args) {
 
 // 同一回合提两次:并进同一张卡、换新编号。不说的话模型会以为留下了两张重复的卡。
 function memoryCardMergedNote(committed) {
-  return committed.replaces ? { replacesProposalId: committed.replaces, mergedNote: `已并入本回合同一张卡:卡上现在共 ${committed.proposal.items.length} 条,原编号 ${committed.replaces} 已作废,没有第二张卡。` } : {};
+  const out = committed.replaces ? { replacesProposalId: committed.replaces, mergedNote: `已并入本回合同一张卡:卡上现在共 ${committed.proposal.items.length} 条,原编号 ${committed.replaces} 已作废,没有第二张卡。` } : {};
+  const prior = committed.prior;
+  if (!prior) return out;
+  const names = rows => rows.map(name => `「${name}」`).join('、');
+  const said = [prior.carried.length ? `之前那张没确认的卡里的 ${names(prior.carried)} 已带到这张新卡上,等用户一起确认` : '',
+    prior.replaced.length ? `${names(prior.replaced)} 已由这一次的内容取代` : '',
+    prior.dropped.length ? `${names(prior.dropped)} 没有确认、也不在新卡上,没有记住:要留就重新提` : ''].filter(Boolean);
+  if (!said.length) return out;
+  return { ...out, earlierCard: prior, mergedNote: (out.mergedNote || '') + said.join(';') + '。' };
 }
 // 单条候选写槽并回执(单条形式,或批量里只剩一条)。rejected 非空时一并回给模型。
 async function commitSingleMemoryProposal(sid, turnSeq, cwd, one, rejected) {
@@ -1437,7 +1445,8 @@ async function commitSingleMemoryProposal(sid, turnSeq, cwd, one, rejected) {
   if (committed.error) return { ok: false, error: committed.error };
   if (committed.alreadyPending) return memoryProposeAlreadyPendingResult({ id: committed.proposalId, proposal: committed.proposal, source: committed.source });
   const extra = rejected && rejected.length ? { rejected } : {};
-  if (committed.proposal.kind === 'memory_batch') Object.assign(extra, { batch: true, count: committed.proposal.items.length }, memoryCardMergedNote(committed));
+  if (committed.proposal.kind === 'memory_batch') Object.assign(extra, { batch: true, count: committed.proposal.items.length });
+  Object.assign(extra, memoryCardMergedNote(committed));
   return { ok: true, proposalId: committed.proposalId, pendingUserConfirmation: true, proposal: committed.proposal, ...extra, note: '候选已提交；只有用户在回合后的记忆卡片中确认后才会写入工作台记忆。'
     + (one.scopeAdjusted ? '（scope 已从 global 改成 project：用户最近几条消息里没有说要跨项目/全局生效；卡片上会标出「AI 建议全局」，用户可一键改回。）' : '')
     + (extra.rejected ? `items 里另有 ${extra.rejected.length} 条没有提交(见 rejected 的 index 与原因)。` : ''), ...(one.scopeAdjusted ? { scopeAdjusted: 'global->project' } : {}) };
@@ -1489,14 +1498,15 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
   if (state.current?.status === 'pending' && state.current.confirming) return { error: 'The current card is already being applied' };
   // Give each expanded card a new ID so an earlier preview cannot approve later additions.
   const append = toolMemoryProposalAlreadyPending(state, turnSeq), replaces = append ? state.current.id : '';
+  const mergeable = item => !item.kind || ['memory', 'memory_batch', 'memory_revise', 'memory_delete'].includes(item.kind);
+  const unpack = item => item.kind === 'memory_batch' ? item.items : [item];
+  const bytes = next => Buffer.byteLength(JSON.stringify({ ...next, history: [] }, null, 2));
   if (append) {
     const previous = state.current.proposal;
     if (!await memoryProposalTargetsAllowed(previous, sid, cwd)) return { error: 'The pending card contains a memory no longer selected by this thread' };
-    const mergeable = item => !item.kind || ['memory', 'memory_batch', 'memory_revise', 'memory_delete'].includes(item.kind);
     const unchanged = { proposalId: state.current.id, proposal: previous, source: state.current.source, alreadyPending: true };
     if (state.current.source !== 'tool' || !mergeable(previous) || !mergeable(proposal)) return unchanged;
     if (state.current.projectKey !== projectKeyForCwd(cwd)) return { error: 'Pending card belongs to another project' };
-    const unpack = item => item.kind === 'memory_batch' ? item.items : [item];
     const current = unpack(previous).map(item => ({ status: 'pending', ...item }));
     if (current.some(item => item.status !== 'pending')) return { error: 'The current card is already being applied' };
     const keys = new Set(current.map(memoryBatchItemKey));
@@ -1512,20 +1522,40 @@ async function commitToolMemoryProposalUnlocked(sid, turnSeq, cwd, proposal, sem
     summary = proposal.items.map(item => item.name).join(' / ');
   }
   const id = makeId('proposal'); // 117q-B2(P2-15):统一走 makeId
-  const safeProposal = { ...proposal, sourceSessionId: sid, sourceTurnSeq: turnSeq };
-  if (!append && state.current && state.current.status === 'pending') {
-    // 跨回合新提案顶掉旧 pending;旧的是批量卡就按条各记一行 superseded(之后再提同一条照样认得出)。
-    state.current.status = 'superseded';
-    state.history.push(...memoryProposalHistoryRows(state.current, 'superseded', nowIso()));
+  // 上一回合的卡还没确认:没决定的条目带到新卡上(修前整张顶掉,回执一句不提,用户说了两次「记住」只剩最后一次)。同名或同一目标的
+  // 由新的取代;装不下、换了项目或种类不能同卡的才丢,并按名字写进回执。
+  let prior = null;
+  if (!append && state.current?.status === 'pending') {
+    const old = state.current, open = unpack(old.proposal).filter(item => !item.status || item.status === 'pending');
+    const fresh = unpack(proposal), named = item => String(item.name || '').trim().toLowerCase();
+    const same = (a, b) => memoryBatchItemKey(a) === memoryBatchItemKey(b) || (!a.targetId && !b.targetId && named(a) && named(a) === named(b));
+    const replaced = open.filter(item => fresh.some(row => same(item, row)));
+    let carried = old.source === 'tool' && mergeable(old.proposal) && mergeable(proposal) && old.projectKey === projectKeyForCwd(cwd)
+      && await memoryProposalTargetsAllowed(old.proposal, sid, cwd) ? open.filter(item => !replaced.includes(item)) : [];
+    carried = carried.slice(0, Math.max(0, MEMORY_PROPOSAL_BATCH_MAX - fresh.length));
+    const batch = rows => ({ kind: 'memory_batch', items: rows.map(({ sourceSessionId: _s, sourceTurnSeq: _t, ...item }) => ({ ...item, status: 'pending' })) });
+    while (carried.length && bytes({ ...state, current: { summary, proposal: batch([...carried, ...fresh]) } }) > MEMORY_PROPOSAL_STATE_MAX_BYTES - 8192) carried = carried.slice(0, -1);
+    if (carried.length) {
+      proposal = batch([...carried, ...fresh]);
+      semanticKey = 'batch:' + proposal.items.map(memoryBatchItemKey).join(',');
+      summary = proposal.items.map(item => item.name).join(' / ');
+    }
+    const label = item => item.name || (item.kind === 'relation_propose' ? '关系 ' + item.from + '→' + item.to : item.kind === 'relation_revoke' ? '撤销关系 ' + item.relationId : item.targetId) || '';
+    prior = { carried: carried.map(label), replaced: replaced.map(label), // 自动候选不是用户要求记的:被顶掉就算了,不叫模型再提。
+      dropped: old.source === 'tool' ? open.filter(item => !carried.includes(item) && !replaced.includes(item)).map(label) : [] };
+    // 不在新卡上的按条各记一行(之后再提同一条照样认得出);带过去的还没决定,不进历史。
+    const gone = old.proposal.kind === 'memory_batch' ? { ...old, proposal: { ...old.proposal, items: old.proposal.items.filter(item => !carried.includes(item)) } } : old;
+    if (!(carried.length && old.proposal.kind !== 'memory_batch')) state.history.push(...memoryProposalHistoryRows(gone, 'superseded', nowIso()));
   }
+  const safeProposal = { ...proposal, sourceSessionId: sid, sourceTurnSeq: turnSeq };
   state.lastEvaluatedTurn = turnSeq;
   state.lastShownTurn = turnSeq;
   state.current = { id, status: 'pending', source: 'tool', semanticKey, summary, proposal: safeProposal, createdAt: nowIso(), projectKey: projectKeyForCwd(cwd) };
   state.history = state.history.slice(-MEMORY_PROPOSAL_HISTORY_MAX);
-  if (Buffer.byteLength(JSON.stringify({ ...state, history: [] }, null, 2)) > MEMORY_PROPOSAL_STATE_MAX_BYTES - 4096)
+  if (bytes(state) > MEMORY_PROPOSAL_STATE_MAX_BYTES - 4096)
     return { error: 'This review would exceed the memory card byte limit. Submit fewer changes.' };
   await writeMemoryProposalState(sid, state);
-  return { proposalId: id, proposal: safeProposal, alreadyPending: false, ...(replaces ? { replaces } : {}) };
+  return { proposalId: id, proposal: safeProposal, alreadyPending: false, ...(replaces ? { replaces } : {}), ...(prior ? { prior } : {}) };
 }
 
 // workbench_memory_relation_propose：主回合模型提议一条记忆关系边(supports/contradicts/supersedes/derived_from)。
@@ -1586,7 +1616,7 @@ async function proposeMemoryRevision(args, ctx) {
   if (committed.error) return { ok: false, error: committed.error };
   if (committed.alreadyPending) return memoryCardOccupied(committed.proposalId);
   return { ok: true, proposalId: committed.proposalId, proposal: committed.proposal,
-    pendingUserConfirmation: true, alreadyPending: false, note: '用户确认卡片后应用所选修改。' };
+    pendingUserConfirmation: true, alreadyPending: false, ...memoryCardMergedNote(committed), note: '用户确认卡片后应用所选修改。' };
 }
 
 async function prepareMemoryMaintenanceItem(args, cwd, session, config, registry) {
@@ -2014,6 +2044,9 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
   }
   const gate = memoryProposalPrefilter(session);
   if (!gate.eligible) return { ok: true, proposal: null, reason: gate.reason };
+  // 用户说过「记住」、还没确认的卡不给自动候选让位(修前下一回合的冷却就把它清空了)。放了 10 回合没人理才让。
+  if (state.current?.status === 'pending' && state.current.source === 'tool'
+    && gate.turnSeq - Number(state.current.proposal?.sourceTurnSeq || 0) < 10) return { ok: true, proposal: null, reason: 'tool_proposal_waiting' };
   if (state.lastEvaluatedTurn === gate.turnSeq) {
     if (state.current?.status === 'pending' && !await memoryProposalTargetsAllowed(state.current.proposal, session.id, session.cwd)) return unavailableMemoryReview(state.current.id);
     return { ok: true, proposal: state.current && state.current.status === 'pending' ? state.current.proposal : null, proposalId: state.current && state.current.status === 'pending' ? state.current.id : undefined, replayed: true, reason: 'already_evaluated' };

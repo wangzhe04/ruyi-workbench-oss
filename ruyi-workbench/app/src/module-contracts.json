@@ -18906,6 +18906,13 @@
         },
         {
           "provider": "11-native-tools.js",
+          "symbol": "localTargetHint",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
           "symbol": "maybeGroup",
           "kinds": [
             "call"
@@ -21167,6 +21174,13 @@
         {
           "provider": "12-tool-dispatch.js",
           "symbol": "toolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "12-tool-dispatch.js",
+          "symbol": "unknownToolError",
           "kinds": [
             "call"
           ]
