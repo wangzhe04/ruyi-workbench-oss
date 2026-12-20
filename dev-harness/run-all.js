@@ -501,7 +501,11 @@ async function main() {
         + `留下 ${stats.keptFresh} 个新的与 ${stats.keptExcluded} 个非夹具,删不掉 ${stats.failed} 个`);
     }
   }
-  const argv = process.argv.slice(2);
+  let argv = process.argv.slice(2);
+  // --shard 3/8: only that part of the list, without the unit gate (CI runs the unit tests in a job of their own).
+  const shardIdx = argv.indexOf('--shard');
+  const SHARD = shardIdx >= 0 ? String(argv[shardIdx + 1] || '') : '';
+  if (shardIdx >= 0) argv = argv.filter((_, i) => i !== shardIdx && i !== shardIdx + 1);
   // --parallel N: 并行路数(默认1=串行)
   const parallelIdx = argv.indexOf('--parallel');
   const PARALLEL = parallelIdx >= 0 ? Math.max(1, parseInt(argv[parallelIdx + 1], 10) || 4) : 1;
@@ -520,7 +524,9 @@ async function main() {
     files = [...files.filter(isFast), ...files.filter(f => !isFast(f))];
   }
 
-  console.log(`# Ruyi e2e runner`);
+  if (shardIdx >= 0) files = require('./lib/shard.js').shardFiles(files, SHARD);
+
+  console.log(`# Ruyi e2e runner${SHARD ? ` (part ${SHARD})` : ''}`);
   console.log(`# 件数: ${files.length} ran / ${SKIP.size} skipped(live)`);
   console.log(`# 超时: ${TIMEOUT_MS / 1000}s/件,${PARALLEL > 1 ? `并行(${PARALLEL}路)` : '串行(killOwnTree 收整树)'}`);
   console.log(`# Node ${process.version}, platform ${process.platform}`);
@@ -539,7 +545,7 @@ async function main() {
   console.log(`# 端口审计: ${audit.count} 个带内端口,跨文件零撞车\n`);
   // 第46波46a: unit/ 不再是孤儿 —— 快通道最前跑 node --test(秒级),挂即拒跑。
   // 单测测的是 runner/安全关键逻辑(端口审计/注释剥离/XSS 规则),先挂先知道,别等 25 分钟全量。
-  {
+  if (shardIdx < 0) {
     const unitDir = path.join(HARNESS, 'unit');
     if (fs.existsSync(unitDir) && fs.readdirSync(unitDir).some(f => f.endsWith('.test.js'))) {
       // 注意:传目录会被 Node 当作入口模块(MODULE_NOT_FOUND),--test 要吃 glob 串(正斜杠)。

@@ -191,7 +191,7 @@ test('④d CI runs only the unit glob and run-all, never the research directory 
   const unitRuns = runs.filter(line => /node\s+--test\b/.test(line));
   assert.ok(unitRuns.length >= 2, 'the workflow still has unit steps');
   for (const line of unitRuns) assert.equal(line, 'node --test "dev-harness/unit/*.test.js"');
-  assert.ok(runs.includes('node dev-harness/run-all.js'));
+  assert.deepEqual(runs.filter(line => line.includes('run-all')), ['node dev-harness/run-all.js --shard ${{ matrix.part }}/8']);
   assert.doesNotMatch(workflow, /dev-harness[\\/]+(?:semantic|archive)\b|research-archive/);
 });
 

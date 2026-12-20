@@ -154,3 +154,19 @@ describe('engine brief permanent entry shutdown', () => {
     for(const directory of [root,home]){assert.ok(path.resolve(directory).startsWith(path.resolve(os.tmpdir())+path.sep));assert.equal(fs.lstatSync(directory).isSymbolicLink(),false);fs.rmSync(directory,{recursive:true,force:false});}
   });
 });
+
+it('CI parts: together they are the whole list once, and the required job needs all of them', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const { shardFiles } = require('../lib/shard.js');
+  const files = fs.readdirSync(path.join(__dirname, '..')).filter(f => f.endsWith('.e2e.js'));
+  const workflow = fs.readFileSync(path.join(__dirname, '../../.github/workflows/e2e.yml'), 'utf8');
+  const parts = JSON.parse(/^ +part: (\[[\d, ]+\])\r?$/m.exec(workflow)[1]);
+  const total = +/--shard \$\{\{ matrix\.part \}\}\/(\d+)/.exec(workflow)[1];
+  assert.deepEqual(parts, Array.from({ length: total }, (_, i) => i + 1));
+  assert.deepEqual(parts.flatMap(p => shardFiles(files, p + '/' + total)).sort(), [...files].sort());
+  const job = workflow.slice(workflow.search(/\n  e2e:\r?\n/)).split(/\r?\n  (?=[a-z][\w-]*:\r?\n)/)[1];
+  assert.match(job, /needs: \[windows-unit, e2e-part\]/);
+  assert.match(job, /if: always\(\)/);
+  assert.match(job, /test "\$UNIT" = success && test "\$PARTS" = success/);
+  for (const bad of ['', '0/8', '9/8', '3', '3/0', 'a/8', undefined]) assert.throws(() => shardFiles(files, bad), /--shard needs/);
+});
