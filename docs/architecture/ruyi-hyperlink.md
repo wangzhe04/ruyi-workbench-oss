@@ -1,5 +1,7 @@
 # Ruyi HyperLink 2.0 工作台接入
 
+**中文** · [English](ruyi-hyperlink_EN.md)
+
 本模块把已获授权的长任务、素材来源、可检验的结果和项目选择关联起来。产品版本 2.0 沿用 `ruyi.hyperlink.v1`。组件侧的回执和 JSON Schema 由 Toolbox 仓库维护，原版协议见[历史说明](https://github.com/wangzhe04/ruyi-toolbox/blob/hyperlink-v1.0.0/docs/10-ruyi-hyperlink.md)。2.0 候选包内的 `Offline/docs` 收录同版本说明。打开[动作项目面板指南](ruyi-hyperlink-project.md)可按步骤审片、对齐和保存计划。
 
 ## 2.0 的行为边界

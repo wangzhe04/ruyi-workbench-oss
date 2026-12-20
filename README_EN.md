@@ -1,8 +1,10 @@
 # Ruyi (如意) · A Local AI Workbench
 
+[中文](README.md) · **English**
+
 <img src="docs/branding/ruyi-mark.svg" alt="Ruyi" width="72" align="right" />
 
-[简体中文](README.md) · **English**
+[简体中文](README_EN.md) · **English**
 
 > **Turn "chatting with a model" into "having the model get the job done" — on your own Windows PC, with offline use through a local or intranet model.**
 
@@ -14,7 +16,7 @@
 
 **Ruyi** is a clean-room, local AI workbench for Windows. Give it a model it can reach — an Anthropic Messages or OpenAI-compatible endpoint (a cloud API, an on-prem vLLM, a local Ollama or LM Studio) or a locally installed Claude Code / Kimi Code CLI — and it **actually does the work on your machine**: reads and writes files, runs scripts, drives Office and the desktop, and dispatches teams of sub-agents. A **steward** keeps watch over everything in flight.
 
-> **Ruyi 3.1 RC12 · Windows x64** · [Download release candidate](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.12) · [Upgrade notes and known limitations](docs/release-notes/v3.1.0-rc.12.md) · [Latest stable](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [Changelog](CHANGELOG.md)
+> **Ruyi 3.1 RC12 · Windows x64** · [Download release candidate](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.12) · [Upgrade notes and known limitations](docs/release-notes/v3.1.0-rc.12_EN.md) · [Latest stable](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [Changelog](CHANGELOG.md)
 
 > **Engineering result: Ruyi + DeepSeek V4.1 Flash resolves 44/51 SWE-bench Pro V2 HARD-51 tasks (86.27%) for an estimated CNY 42.15 in model API charges.** That is 3.93 percentage points behind the official Astra + Codex result and 1.93 behind Sonnet 5 + Claude Code. [Comparison, protocol and all 51 task summaries](docs/benchmarks/hard51-2026-10-15/README_EN.md). This local single run used a Ruyi 3.0.0 runtime build; the results ship with 3.0.1.
 
@@ -214,7 +216,7 @@ All tools are implemented with Node built-ins (zero dependencies), with separate
 | Archives | `archive_zip` · `archive_unzip` (Zip-Slip safe) |
 | Terminal and scripts | `powershell_run` · `script_run` (temporary PowerShell / Python / Node scripts) · persistent terminals `shell_start` / `shell_send` / `shell_poll` / `shell_kill` / `shell_list`. Each thread defaults to six terminals, configurable from 1–24, with a workbench limit of 32. |
 | Desktop and Office hand-off | `desktop_screenshot` · `keyboard_send_keys` · `office_open` |
-| [Reference media](docs/media-reference.md) | `media_generate` creates videos, voiceovers and sound effects. Preview locally and attach a pose or a timed contact sheet for modeling or keyframing. |
+| [Reference media](docs/media-reference_EN.md) | `media_generate` creates videos, voiceovers and sound effects. Preview locally and attach a pose or a timed contact sheet for modeling or keyframing. |
 | HyperLink | `hyperlink` · `hyperlink_select` (loaded on demand, see [§14](#14-extensions-mcp-connectors-and-ruyi-toolbox)) |
 | Web | `web_search` · `web_fetch` · `http_request` · `http_download` · `browser_open` |
 | Code and projects | `git_status` / `git_diff` / `git_log` / `git_commit` · `dependency_inventory` · `code_review_scan` · `frontend_audit` · `claude_md_audit` · `docs_search` · `codebase_symbol_search` · `debug_hypothesis` · `data_profile` |
@@ -393,7 +395,7 @@ New configurations place changing instructions at the end of the latest message.
 
 - **Drop-in connectors**: put any stdio MCP server in a folder under the package's `mcp/` or the data directory's `mcp/`, add a `ruyi-mcp.json` (`{id, command, args…}`), and restart — it registers itself; delete the folder to uninstall. Its tools are bridged to both engines through the same tiered approvals (`bridgedToolTiers` sets tiers for bridged tools). See [mcp/README_EN.md](mcp/README_EN.md).
 - **ruyi-toolbox**: the [optional component repository](https://github.com/wangzhe04/ruyi-toolbox) for things that need heavy installs and that not everyone needs (such as local speech recognition). Installed components register in `~/.ruyi-toolbox/components/`; at start-up Ruyi scans it, starts services and wires them in as endpoints, and adds MCP servers to the connector list. The first hook-up is announced. **Settings → Tools & integrations → Add-on components** lets you disable individual components or turn discovery off; MCP connectors remain under **Integrations and MCP**. Commands come only from the registration files on disk, never through a shell; every launch is audited, and Ruyi reaps the processes it started when it exits.
-- **Ruyi HyperLink**: links long tasks, source material and checkable results. With the optional local motion component and local speech component installed and authorized, a motion project can be checked before it is generated: steps, route, locked footfalls, reachable range, collisions and budget are verified before the graphics card is used. It supports multi-clip motion, dialogue and music beats, a motion library with categories and version history, and read-back into Godot and Unreal. Threads that need the same motion component take turns, and a motion audition no longer locks the whole workspace. Without the components, registering and checking material still works. See the [HyperLink integration guide](docs/architecture/ruyi-hyperlink.md) and the [motion project panel guide](docs/architecture/ruyi-hyperlink-project.md) (both in Chinese).
+- **Ruyi HyperLink**: links long tasks, source material and checkable results. With the optional local motion component and local speech component installed and authorized, a motion project can be checked before it is generated: steps, route, locked footfalls, reachable range, collisions and budget are verified before the graphics card is used. It supports multi-clip motion, dialogue and music beats, a motion library with categories and version history, and read-back into Godot and Unreal. Threads that need the same motion component take turns, and a motion audition no longer locks the whole workspace. Without the components, registering and checking material still works. See the [HyperLink integration guide](docs/architecture/ruyi-hyperlink_EN.md) and the [motion project panel guide](docs/architecture/ruyi-hyperlink-project_EN.md) (both in Chinese).
 
 ---
 
@@ -504,7 +506,7 @@ Set `RUYI_HOME` to the original data root and close its old instance before runn
 - **Major versions**: download the new full package, **extract it to a new folder**, close the old version and start from the new folder. The data directory lives outside the install folder and migrates automatically on first launch. Back it up before upgrading and keep the old installation; restore both the old installation and the pre-upgrade data backup if you need to roll back. The migration center can also detect the old install and repoint your configurations to the new one.
 - **Incremental overlay packages**: patch the same version only; the pre-check refuses packages for a different version. See [`ruyi-workbench/tools/APPLY-OVERLAY.md`](ruyi-workbench/tools/APPLY-OVERLAY.md).
 - **Upgrading to 3.1**: exit the old version, back up the data directory (by default `%USERPROFILE%\.ruyi-workbench`), check the ZIP against the attached SHA256SUMS, extract to a new short path such as `C:\Ruyi31` and double-click `Start-Workbench.cmd`. To roll back, exit the new version, save the upgraded data separately and restore a copy of the pre-upgrade backup for the old version. Do not let the old version open the upgraded data directly.
-- **Known limitations of the 3.1 candidate**: session search can miss the right passage; automatic memory is more careful and adds nothing more often across languages; encrypting all work data is still experimental and hidden by default; HyperLink motion generation and speech recognition depend on components that are installed and authorized separately, and third-party media services may charge. See the [release notes](docs/release-notes/v3.1.0-rc.12.md).
+- **Known limitations of the 3.1 candidate**: session search can miss the right passage; automatic memory is more careful and adds nothing more often across languages; encrypting all work data is still experimental and hidden by default; HyperLink motion generation and speech recognition depend on components that are installed and authorized separately, and third-party media services may charge. See the [release notes](docs/release-notes/v3.1.0-rc.12_EN.md).
 
 ### Data directory and configuration
 
@@ -626,22 +628,22 @@ Architecture and engineering: [Architecture](ruyi-workbench/docs/ARCHITECTURE_EN
 
 | Topic | English | 中文 |
 |---|---|---|
-| Everyday use | [User Guide](ruyi-workbench/docs/manuals/USER-GUIDE_EN.md) | [用户手册](ruyi-workbench/docs/manuals/USER-GUIDE_CN.md) |
-| Deployment, engines, security and regression | [Administrator Guide](ruyi-workbench/docs/manuals/ADMIN-GUIDE_EN.md) | [管理员手册](ruyi-workbench/docs/manuals/ADMIN-GUIDE_CN.md) |
-| Offline package | [Offline Deployment](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md) | [离线部署说明](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_CN.md) |
-| Runtime architecture | [Architecture](ruyi-workbench/docs/ARCHITECTURE_EN.md) | [架构说明](ruyi-workbench/docs/ARCHITECTURE_CN.md) |
+| Everyday use | [User Guide](ruyi-workbench/docs/manuals/USER-GUIDE_EN.md) | [用户手册](ruyi-workbench/docs/manuals/USER-GUIDE_EN.md) |
+| Deployment, engines, security and regression | [Administrator Guide](ruyi-workbench/docs/manuals/ADMIN-GUIDE_EN.md) | [管理员手册](ruyi-workbench/docs/manuals/ADMIN-GUIDE_EN.md) |
+| Offline package | [Offline Deployment](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md) | [离线部署说明](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md) |
+| Runtime architecture | [Architecture](ruyi-workbench/docs/ARCHITECTURE_EN.md) | [架构说明](ruyi-workbench/docs/ARCHITECTURE_EN.md) |
 | Tool loading design | — | [按需装载与 A/B](ruyi-workbench/docs/TOOL-LOADING_CN.md) |
 | Built-in skills and quick tasks | — | [技能与一键任务目录](ruyi-workbench/docs/SKILLS-CATALOG_CN.md) |
-| MCP connectors | [MCP Connectors](mcp/README_EN.md) | [MCP 连接器](mcp/README.md) |
-| Clean-room rationale | [Source Review](docs/archive/SOURCE_REVIEW_EN.md) | [源码审阅结论](docs/archive/SOURCE_REVIEW_CN.md) |
-| UI localization contract | [Localization Guide](docs/i18n/README_EN.md) | [多语言兼容方案](docs/i18n/README.md) |
+| MCP connectors | [MCP Connectors](mcp/README_EN.md) | [MCP 连接器](mcp/README_EN.md) |
+| Clean-room rationale | [Source Review](docs/archive/SOURCE_REVIEW_EN.md) | [源码审阅结论](docs/archive/SOURCE_REVIEW_EN.md) |
+| UI localization contract | [Localization Guide](docs/i18n/README_EN.md) | [多语言兼容方案](docs/i18n/README_EN.md) |
 | Release lines and roadmap | [Optimization roadmap](docs/OPTIMIZATION-ROADMAP.md) | [优化路线图](docs/OPTIMIZATION-ROADMAP.md) |
 | 3.1 completion and privacy roadmap (preview) | [Current scope and release gates (Chinese)](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) | [当前范围与发布门](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) |
-| 3.1 release notes | [RC12 release notes (Chinese, with an English summary)](docs/release-notes/v3.1.0-rc.12.md) | [RC12 发行说明](docs/release-notes/v3.1.0-rc.12.md) |
-| Ruyi HyperLink | — | [接入说明](docs/architecture/ruyi-hyperlink.md) · [动作项目面板指南](docs/architecture/ruyi-hyperlink-project.md) |
-| Reference video, voiceover and sound effects | — | [在如意里用视频做建模和动画参考](docs/media-reference.md) |
+| 3.1 release notes | [RC12 release notes](docs/release-notes/v3.1.0-rc.12_EN.md) | [RC12 发行说明](docs/release-notes/v3.1.0-rc.12_EN.md) |
+| Ruyi HyperLink | [Integration](docs/architecture/ruyi-hyperlink_EN.md) · [Motion project panel](docs/architecture/ruyi-hyperlink-project_EN.md) · [Motion workflow](docs/architecture/ruyi-hyperlink-motion-workflow_EN.md) · [Video input](docs/architecture/ruyi-hyperlink-video_EN.md) | [接入说明](docs/architecture/ruyi-hyperlink_EN.md) · [动作项目面板指南](docs/architecture/ruyi-hyperlink-project_EN.md) |
+| Reference video, voiceover and sound effects | [Reference media for modeling and animation](docs/media-reference_EN.md) | [在如意里用视频做建模和动画参考](docs/media-reference_EN.md) |
 
-The complete bilingual documentation index is [docs/README.md](docs/README.md).
+The documentation index is [docs/README_EN.md](docs/README_EN.md) ([中文](docs/README_EN.md)).
 
 ---
 

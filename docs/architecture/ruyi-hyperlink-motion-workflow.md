@@ -1,5 +1,7 @@
 # 如意动作制作手册
 
+**中文** · [English](ruyi-hyperlink-motion-workflow_EN.md)
+
 适用于 HyperLink 2.0.0 与 Motion Engine 2.0.0。先在固定的项目目录中打开工作台，启用 Toolbox，允许当前会话使用 `toolbox-kimodo`。在会话的 HyperLink 项目面板中打开动作库。从已有动作带入预检，或直接描述任务。用量方案可以选“只试库存”“最多新生成一条”，也可以自定。
 
 ## 给如意 Agent 的一段话

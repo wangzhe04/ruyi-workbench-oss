@@ -1,8 +1,8 @@
 # 如意文档导航
 
-现行已发布基线为 3.0.1。PR #58 已合入；3.1 暂不发布，先完成 [86 号补完与隐私路线](optimization-plan/86-3.1-completion-and-privacy-roadmap.md) 纳入的原未完成范围。阅读顺序按使用目的划分；历史审计、旧方案和测试读数均保留其原始日期，不能作为当前版本已通过的证明。
+**中文** · [English](README_EN.md)
 
-Ruyi ships Chinese and English user and deployment guides. Historical design and audit records remain in their original language. 3.1 remains unreleased while the completion and privacy roadmap is implemented; 4.0 is not scheduled.
+当前稳定版为 3.0.3，候选版为 [3.1.0-rc.12](release-notes/v3.1.0-rc.12.md)（2026-12-20）。3.1 的范围见 [86 号补完与隐私路线](optimization-plan/86-3.1-completion-and-privacy-roadmap.md)。阅读顺序按使用目的划分；历史审计、旧方案和测试读数均保留其原始日期，不能作为当前版本已通过的证明。
 
 ## 使用与部署
 
@@ -35,6 +35,7 @@ Ruyi ships Chinese and English user and deployment guides. Historical design and
 | [3.x 管家分轮设计](optimization-plan/62-steward-3x-iterations.md) | 既有旅程与采用门来源；旧版本归属和候选排期由 86 更新 |
 | [优化方案目录](optimization-plan/README.md) | 当前方案、候选研究、历史设计分别列出 |
 | [CHANGELOG](../CHANGELOG.md) | 面向用户的发布与未发布变化 |
+| [3.1 RC12 发布说明](release-notes/v3.1.0-rc.12.md) | 2026-12-20 候选版；[English](release-notes/v3.1.0-rc.12_EN.md) |
 | [3.0.1 发布说明](release-notes/v3.0.1.md) | 2026-10-16 发布基线；[HARD-51 实测与逐题数据](benchmarks/hard51-2026-10-15/README.md) · [English report](benchmarks/hard51-2026-10-15/README_EN.md) |
 | [3.0 正式版](release-notes/v3.0.0.md) | 2026-10-08 发布范围；[预览一](release-notes/v3.0.0-preview.1.md)、[预览二](release-notes/v3.0.0-preview.2.md)、[预览三](release-notes/v3.0.0-preview.3.md)保留原发布口径 |
 | [Traveler 概念](archive/TRAVELER-CONCEPT.md) | 历史探索，4.0 暂缓定案；不属于当前承诺 |
@@ -48,7 +49,9 @@ Ruyi ships Chinese and English user and deployment guides. Historical design and
 | 应用目录与运行 | [工作台本体](../ruyi-workbench/README.md) |
 | 任务与干预数据契约 | [Mission Schema](MISSION-SCHEMA.md)，保留版本及后续兼容约定 |
 | 工作流模型规范 | [中文](../ruyi-workbench/docs/MODEL-WORKFLOW-SPEC_CN.md) · [English](../ruyi-workbench/docs/MODEL-WORKFLOW-SPEC_EN.md) |
-| 子代理协作与媒体工具 | [协作协议](agent-coordination.md) · [媒体任务验收](media-harness.md) |
+| HyperLink 与动作项目 | [接入说明](architecture/ruyi-hyperlink.md)（[English](architecture/ruyi-hyperlink_EN.md)） · [动作项目面板](architecture/ruyi-hyperlink-project.md)（[English](architecture/ruyi-hyperlink-project_EN.md)） · [动作制作流程](architecture/ruyi-hyperlink-motion-workflow.md)（[English](architecture/ruyi-hyperlink-motion-workflow_EN.md)） · [视频输入](architecture/ruyi-hyperlink-video.md)（[English](architecture/ruyi-hyperlink-video_EN.md)） |
+| 参考视频、配音与音效 | [中文](media-reference.md) · [English](media-reference_EN.md) |
+| 子代理协作与媒体工具 | [协作协议](agent-coordination.md)（[English](agent-coordination_EN.md)） · [媒体任务验收](media-harness.md) |
 | MCP 扩展 | [中文](../mcp/README.md) · [English](../mcp/README_EN.md) · [桌面控制 ACC](../mcp/ai-computer-control/README.md) |
 | 技能与一键任务 | [技能目录](../ruyi-workbench/docs/SKILLS-CATALOG_CN.md)；随包技能正文属于运行时资源，按功能变更维护 |
 | 测试 | [离线 harness](../dev-harness/README.md) · [提示词评测](../dev-harness/prompt-benchmark/README.md) · [语音评测](../dev-harness/bench-voice/README.md) |
