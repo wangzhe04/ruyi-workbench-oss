@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 167 | 5123 | 4881 | 1077 | 74 | 0 | 1 |
+| 167 | 5122 | 4879 | 1077 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -114,7 +114,7 @@
 | 96 | `08-agent-runs.js` | orchestration | 153 | 158 | 28 |
 | 97 | `09b-replan-ledger.js` | orchestration | 9 | 4 | 1 |
 | 98 | `09d-token-estimation.js` | orchestration | 27 | 2 | 2 |
-| 99 | `09-workflow.js` | orchestration | 43 | 336 | 30 |
+| 99 | `09-workflow.js` | orchestration | 42 | 334 | 30 |
 | 100 | `09c-thread-relay.js` | orchestration | 1 | 49 | 13 |
 | 101 | `10-context-governance.js` | orchestration | 274 | 147 | 25 |
 | 102 | `11-native-tools.js` | tools | 318 | 62 | 12 |
@@ -544,7 +544,7 @@
 | `08-agent-runs.js` | `12-tool-dispatch.js` | forward | `resolveEnabledSkillEntries`, `toolCall`, `toolFailureResult` |
 | `08-agent-runs.js` | `13-http-router.js` | forward | `resolveNodeModel` |
 | `08-agent-runs.js` | `13e-pretender-index.js` | forward | `markPretenderIndexDirty` |
-| `09-workflow.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `DeliveryHooks`, `EventStreamHooks`, `MemoryCliHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SKILL_ID_RE`, `SubAgentMemoryHooks`, `TOOL_TIER_RANK`, `ThreadRelayHooks`, `ThreadWorkspace`, `WorkDataMaintenanceHooks`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost`, `crypto`, `fsp`, `localTurnTimeParts`, `makeId`, `neutralizeFenceTag`, `nowIso`, `path` |
+| `09-workflow.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `DeliveryHooks`, `EventStreamHooks`, `MemoryCliHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SubAgentMemoryHooks`, `TOOL_TIER_RANK`, `ThreadRelayHooks`, `ThreadWorkspace`, `WorkDataMaintenanceHooks`, `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost`, `crypto`, `fsp`, `localTurnTimeParts`, `makeId`, `neutralizeFenceTag`, `nowIso` |
 | `09-workflow.js` | `01-config.js` | backward | `buildClaudeCliEnv`, `endProvisionalCliPaths`, `providerVisionHistoryBudgetBytes`, `readConfig`, `safeSessionId` |
 | `09-workflow.js` | `01c-runtime-flags.js` | backward | `budgetGuardDecision`, `budgetGuardEnabled`, `budgetGuardTurnTokens`, `budgetGuardWarnRatio`, `estimateBucketsEnabled`, `sessionNotesInjectEnabled`, `toolByteBudgetShadowBytes`, `toolTimeBudgetEnabled`, `toolTimeBudgetHardMs`, `toolTimeBudgetShadowEnabled`, `toolTimeBudgetWarnMs`, `volatileTailLayoutEnabled` |
 | `09-workflow.js` | `01e-permission-modes.js` | backward | `AGENT_ROLE_MODE_RANK`, `agentRoleIsUntrusted`, `agentRoleParentMode`, `clampAgentRoleToParent`, `resolvePermissionMode` |

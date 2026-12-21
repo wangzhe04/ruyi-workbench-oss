@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 167,
-    "providedSymbols": 5123,
-    "requiredSymbols": 4881,
+    "providedSymbols": 5122,
+    "requiredSymbols": 4879,
     "edges": 1077,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -12570,7 +12570,6 @@
         "appendDisplayMessagesToProviderHistory",
         "blockedRetryBranch",
         "canonicalToolInvokeCall",
-        "createSkillSequence",
         "deliverAgentRunEnvelope",
         "deriveRunTitleFromText",
         "emptyReplyNotice",
@@ -12695,13 +12694,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "path",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "RUYI_EVENTS",
           "kinds": [
             "read"
@@ -12710,13 +12702,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "SKILL_ID_RE",
           "kinds": [
             "read"
           ]
@@ -44721,7 +44706,6 @@
         "MemoryCliHooks",
         "RUYI_EVENTS",
         "RuyiHyperLink",
-        "SKILL_ID_RE",
         "SubAgentMemoryHooks",
         "TOOL_TIER_RANK",
         "ThreadRelayHooks",
@@ -44735,8 +44719,7 @@
         "localTurnTimeParts",
         "makeId",
         "neutralizeFenceTag",
-        "nowIso",
-        "path"
+        "nowIso"
       ],
       "direction": "backward"
     },

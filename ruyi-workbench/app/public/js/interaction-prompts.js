@@ -384,7 +384,7 @@ const TOOL_VERB_MAP = {
   glob: 'tools.verb.glob', list_tools: 'tools.verb.list_tools', mcp_configure: 'tools.verb.mcp_configure', mcp_list: 'tools.verb.mcp_list', mcp_resource: 'tools.verb.mcp_resource',
   mission_update: 'tools.verb.mission_update', observation_recall: 'tools.verb.observation_recall', office_open: 'tools.verb.office_open',
   orchestrate_agents: 'tools.verb.orchestrate_agents', permission_prompt: 'tools.verb.permission_prompt', project_snapshot: 'tools.verb.project_snapshot',
-  request_user_input: 'tools.verb.request_user_input', skill_read: 'tools.verb.skill_read', skill_step: 'tools.verb.skill_step', spawn_agent: 'tools.verb.spawn_agent',
+  request_user_input: 'tools.verb.request_user_input', skill_read: 'tools.verb.skill_read', spawn_agent: 'tools.verb.spawn_agent',
   playbook_list: 'tools.verb.playbook_list', playbook_read: 'tools.verb.playbook_read', skill_list: 'tools.verb.skill_list', // 61 号文 C1
   scratchpad_write: 'tools.verb.scratchpad_write', // 61 号文 C2:会话草稿本(只在模型服务商会话出现)
   todo_write: 'tools.verb.todo_write', tool_invoke_read: 'tools.verb.tool_invoke', tool_invoke_edit: 'tools.verb.tool_invoke', tool_invoke_exec: 'tools.verb.tool_invoke',

@@ -5,41 +5,54 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createRunner } = require('./lib/harness');
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
-const t = createRunner('ORDERED SKILLS BROWSER');
+const t = createRunner('ON-DEMAND SKILLS BROWSER');
 const { ok } = t;
 
 (async () => {
-  let fx, count = 0, release;
+  let fx, count = 0, release, received = false;
   const hold = new Promise(resolve => { release = resolve; });
   const ids = ['ordered-a', 'ordered-b'];
   try {
     fx = await startBrowserFixture({
-      ok, prefix: 'ruyi-skill-order-', config: { uiMode: 'pro' },
+      ok, prefix: 'ruyi-skill-read-', workbenchRoot: process.env.RUYI_SKILL_TEST_ROOT,
+      config: { uiMode: 'pro', permissionMode: 'acceptEdits', toolLoadingMode: 'full', stewardEnabledV1: false },
       prepare: async f => {
         for (const id of ids) {
           const dir = path.join(f.home, 'skills', id);
           fs.mkdirSync(dir, { recursive: true });
-          fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: ' + id + '\ndescription: demo\n---\n\nApply this guide.');
+          const guide = id === ids[0] ? 'Long guide. '.repeat(2500) : 'Use helper.md when needed.';
+          fs.writeFileSync(path.join(dir, 'helper.md'), 'HELPER_' + id);
+          fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: ' + id + '\ndescription: demo\n---\n\n' + guide);
         }
-        const r = await f.request('POST', '/api/sessions', { title: 'Ordered', cwd: f.work });
+        const r = await f.request('POST', '/api/sessions', { title: 'Skills', cwd: f.work });
         f.sid = r.json.session.id;
         const saved = await f.request('POST', '/api/session/skills', { sessionId: f.sid, skills: ids });
         ok(saved.json.skills.length === 2, 'two selected skills saved');
       },
       provider: async ctx => {
-        if (!ctx.body.tools?.some(item => item.function.name === 'skill_step')) { ctx.text('idle'); ctx.stop(); return; }
-        const index = count++;
-        if (index === 0) return ctx.toolCall('skill_read', { id: ids[1] }, 'bad_order');
-        if (index === 1) {
-          ok(ctx.messages.some(m => m.role === 'tool' && m.content.includes('Only read the current')), 'out-of-order read rejected');
-          return ctx.toolCall('skill_read', { id: ids[0] }, 'read_first');
+        if (!ctx.body.tools?.some(item => item.function.name === 'skill_read')) { ctx.text('idle'); ctx.stop(); return; }
+        if (count++ === 0) {
+          const prompt = JSON.stringify(ctx.messages);
+          ok(prompt.includes('[ordered-a] PARTIAL') && prompt.includes('Use helper.md'), 'long excerpt and short guide both injected');
+          ok(!ctx.body.tools.some(t => t.function.name === 'skill_step') && !prompt.includes('ONE AT A TIME'), 'no step protocol');
+          const calls = [
+            ['skill_read', { id: ids[1], file: 'helper.md' }],
+            ['skill_read', { id: ids[0], filesOnly: true }],
+            ['file_write', { path: path.join(fx.work, 'result.txt'), content: 'WORK_DONE' }],
+          ];
+          const tool_calls = calls.map(([name, args], index) => ({
+            index, id: 'call_' + index, type: 'function', function: { name, arguments: JSON.stringify(args) },
+          }));
+          ctx.sse({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls }, finish_reason: null }] });
+          ctx.sse({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] });
+          return;
         }
-        if (index === 2) return ctx.toolCall('skill_step', { id: ids[0], status: 'completed' }, 'done_first');
-        if (index === 3) {
-          await Promise.race([hold, sleep(12000)]);
-          return ctx.toolCall('skill_step', { id: ids[1], status: 'skipped' }, 'skip_second');
-        }
-        ctx.text('ORDER_DONE'); ctx.stop();
+        const results = ctx.messages.filter(m => m.role === 'tool').map(m => m.content);
+        ok(results.length === 3 && results[0].includes('HELPER_ordered-b') && results[1].includes('helper.md')
+          && !results[1].includes('Long guide.'), 'one batch reads the second resource first and only lists the first directory');
+        received = true;
+        await Promise.race([hold, sleep(12000)]);
+        ctx.text('SKILLS_DONE'); ctx.stop();
       },
     });
     const reload = async () => {
@@ -49,14 +62,15 @@ const { ok } = t;
     };
     ok(await reload(), 'selected session opened');
     await fx.evaluate("(() => { const input = document.querySelector('#promptInput'); input.value = 'Apply selected skills'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#sendBtn').click(); return true; })()");
-    const states = "[...document.querySelectorAll('.skill-progress li')].map(n=>n.dataset.state).join(',')";
-    ok(await fx.waitForEval(states + " === 'completed,pending'", 200), 'live status before next skill');
+    for (let i = 0; !received && i < 200; i++) await sleep(50);
+    ok(received && await fx.evaluate("!document.querySelector('.skill-progress')"), 'no live checklist');
     release();
-    ok(await fx.waitForEval(states + " === 'completed,skipped' && document.body.textContent.includes('ORDER_DONE')", 200), 'live status after last receipt');
-    ok(await fx.waitForEval("window.state.currentSession?.messages?.at(-1)?.skillProgress?.length === 2", 150), 'assistant snapshot received');
+    ok(await fx.waitForEval("document.body.textContent.includes('SKILLS_DONE') && window.state.currentSession?.messages?.at(-1)?.role === 'assistant'", 200), 'assistant reply received');
+    ok(await fx.evaluate("!window.state.currentSession.messages.at(-1).skillProgress"), 'no progress persisted');
     await reload();
-    ok(await fx.waitForEval(states + " === 'completed,skipped'", 150), 'history retains status after reload');
-    ok(count === 5, 'exactly four tool rounds and one answer');
+    ok(await fx.waitForEval("document.body.textContent.includes('SKILLS_DONE') && !document.querySelector('.skill-progress')", 150), 'clean history after reload');
+    ok(count === 2, 'one tool batch and one answer');
+    ok(fs.readFileSync(path.join(fx.work, 'result.txt'), 'utf8') === 'WORK_DONE', 'write succeeds without reading the long guide');
     ok(!fx.exceptions.length && !fx.consoleErrors.length, 'clean browser ' + fx.exceptions.slice(0, 2).join(' '));
   } catch (error) { t.fail(error.stack || String(error)); }
   finally { release(); if (fx) await fx.close(); }

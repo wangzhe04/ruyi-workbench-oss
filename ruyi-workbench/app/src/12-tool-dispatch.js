@@ -4507,6 +4507,7 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   const dirReal = await realpathForContainment(dir);
   // P3-1: 传了 file(相对路径)→ 返回该文件内容(截 20000)而非清单;复用同款目录内守卫(path.relative 不得越界)。
   const fileArg = String(args.file || '').trim();
+  if (args.filesOnly === true && (fileArg || args.offset != null)) return { ok: false, id, error: '只列目录时不能指定 file 或 offset' };
   const manifestArg = fileArg && path.relative(path.join(dir, 'SKILL.md'), path.resolve(dir, fileArg)) === '';
   if (fileArg && !manifestArg) {
     if (args.offset != null) return { ok: false, id, error: 'offset 只用于续读 SKILL.md，不能与 file 合用' };
@@ -4523,17 +4524,6 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
     if (fileTruncated) fileContent = fileContent.slice(0, 20000);
     return { ok: true, id, name: entry.name, dir, file: frel.split(path.sep).join('/'), content: fileContent, truncated: fileTruncated };
   }
-  let raw;
-  try {
-    const real = await fsp.realpath(path.join(dir, 'SKILL.md'));
-    const rel = path.relative(dirReal, real);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) return { ok: false, id, error: 'SKILL.md 路径越界' };
-    raw = await fsp.readFile(real, 'utf8');
-  } catch { return { ok: false, id, error: '无法读取 SKILL.md' }; }
-  const offset = args.offset ?? 0;
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset >= raw.length || !raw.trim()) {
-    return { ok: false, id, error: 'SKILL.md 为空或 offset 越界' };
-  }
   const files = [];
   const walk = async (d, depth) => {
     if (depth > 2 || files.length >= 50) return;
@@ -4548,7 +4538,21 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
       else if (ent.isFile()) files.push(rel.split(path.sep).join('/'));
     }
   };
-  try { await walk(dir, 1); } catch { /* 清单尽力而为 */ }
+  if (!args.offset) {
+    try { await walk(dir, 1); } catch { /* 清单尽力而为 */ }
+  }
+  if (args.filesOnly === true) return { ok: true, id, name: entry.name, dir, files };
+  let raw;
+  try {
+    const real = await fsp.realpath(path.join(dir, 'SKILL.md'));
+    const rel = path.relative(dirReal, real);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) return { ok: false, id, error: 'SKILL.md 路径越界' };
+    raw = await fsp.readFile(real, 'utf8');
+  } catch { return { ok: false, id, error: '无法读取 SKILL.md' }; }
+  const offset = args.offset ?? 0;
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset >= raw.length || !raw.trim()) {
+    return { ok: false, id, error: 'SKILL.md 为空或 offset 越界' };
+  }
   // 必须在确定 nextOffset 前适配序列化预算，否则通用工具收缩会从一页中间挖掉文字。
   const flat = ctx?.contextWindow > 0 ? toolBudgetFor(ctx)() : 0;
   let length = Math.min(20000, raw.length - offset);
@@ -4558,14 +4562,14 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
     const end = offset + length;
     const truncated = end < raw.length;
     const page = {
-      ok: true, id, name: entry.name, dir, content: raw.slice(offset, end), truncated, files, offset,
+      ok: true, id, name: entry.name, dir, content: raw.slice(offset, end), truncated, ...(!offset ? { files } : {}), offset,
       ...(truncated ? { nextOffset: end } : {}),
-      note: truncated ? '说明尚未读完。用同一 id 和 offset=nextOffset 继续读取，直到 truncated=false。' : '可用 skill_read 的 file 参数读取清单中的相对路径。',
+      ...(truncated ? { note: '如需后文，用同一 id 和 offset=nextOffset 续读。' } : {}),
     };
     const encoded = JSON.stringify(page);
     if (!flat || encoded.length <= toolResultCharCap(encoded, flat)) {
       const usage = session?.resourceUsage && session.turnSeq === session.resourceUsage.turnSeq ? session.resourceUsage : null;
-      // 独立队列不能借用另一回合/子代理的分页证据。摘要指纹只在内存保留。
+      // 不同回合或子代理不能混用分页。摘要指纹只在内存保留。
       const owner = ctx?.skillPageOwner || usage;
       if (owner) {
         let progress = skillReadProgress.get(owner);

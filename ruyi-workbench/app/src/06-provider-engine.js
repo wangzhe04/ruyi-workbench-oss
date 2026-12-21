@@ -2526,7 +2526,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   }
   // [技能层]
   if (Array.isArray(skillEntries) && skillEntries.length) {
-    const skillSec = buildSkillsPromptSection(skillEntries, 'openai', config, options?.skillChars, options?.partialSkills);
+    const skillSec = buildSkillsPromptSection(skillEntries, 'openai', config, options?.skillChars);
     if (skillSec) add('references', skillSec);
   }
   // [Playbook 索引层] - 108b · 紧跟技能层之后、记忆层之前
@@ -2582,7 +2582,7 @@ function buildProviderSystemPrompt(provider, model, cwd, tools, caps, config, pr
 // 说明用 Read 工具读取路径下的 SKILL.md 及其目录内脚本/资源；否则(provider) → 每行附 [id]，说明用 skill_read
 // 工具按需读取全文。每技能一行「- <name>：<description ≤160字>」。索引上限 3000 字符，会话手选正文另计预算。
 // 只认 kind==='skill' 且带 dir 的条目;其余(command/playbook)不进系统提示。
-function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24000, partialSkills) {
+function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24000) {
   const skills = (Array.isArray(enabledSkills) ? enabledSkills : []).filter(s => s && s.kind === 'skill' && s.dir);
   if (!skills.length) return '';
   const isClaude = engine === 'claude';
@@ -2622,7 +2622,6 @@ function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24
   }
   const pack = getPromptPack(config?.locale).skillsHeader;
   const sections = selected.map(item => {
-    if (item.clipped && partialSkills) partialSkills.push(item.id);
     const ref = isClaude ? ' ' + fence(path.join(item.dir, 'SKILL.md')) : '';
     return '[' + item.id + ']' + ref + (item.clipped ? ' PARTIAL' : '') + '\n' + item.body;
   });

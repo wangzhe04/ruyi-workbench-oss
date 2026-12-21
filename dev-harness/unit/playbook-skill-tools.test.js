@@ -212,6 +212,12 @@ test('skill_read pages through a long SKILL.md without splitting surrogate pairs
   fs.mkdirSync(dir, { recursive: true });
   const raw = 'A'.repeat(19999) + '🍎' + 'B'.repeat(23000) + 'FINAL';
   fs.writeFileSync(path.join(dir, 'SKILL.md'), raw);
+  const listing = await call('skill_read', { id, filesOnly: true }, session);
+  assert.ok(listing.ok && listing.files.includes('SKILL.md') && !('content' in listing));
+  assert.deepEqual(session.resourceUsage.skills, [], 'directory listing does not fulfill a required read');
+  for (const extra of [{ offset: 0 }, { file: 'SKILL.md' }]) {
+    assert.equal((await call('skill_read', { id, filesOnly: true, ...extra }, session)).ok, false);
+  }
   const tailOnly = await call('skill_read', { id, offset: 40000 }, session);
   assert.equal(tailOnly.truncated, false);
   assert.deepEqual(session.resourceUsage.skills, [], 'the last page alone does not fulfill an assignment');
@@ -219,6 +225,7 @@ test('skill_read pages through a long SKILL.md without splitting surrogate pairs
   for (let i = 0; i < 3; i++) {
     const page = await call('skill_read', { id, offset }, session);
     assert.equal(page.ok, true);
+    assert.equal(Array.isArray(page.files), offset === 0);
     assert.ok(page.content.isWellFormed());
     content += page.content;
     assert.equal(page.truncated, i < 2);

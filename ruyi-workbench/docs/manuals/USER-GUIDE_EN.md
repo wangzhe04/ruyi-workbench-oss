@@ -354,11 +354,9 @@ evidence pop-over), and the thread drawer on the right only once they are all cl
 
 ## 6. Skills, memories, usage, and workflows
 
-**Enable for chat** includes each selected skill’s instructions as reference material for the current model. Sending waits for pending selections to save. Short guides fit first and longer guides share the remaining space. A `PARTIAL` label tells the model to read the rest. Scripts and supporting files are loaded on demand. Check custom skills for private material before sharing them with a provider.
+**Enable for chat** sends the selected guides to the current model as reference material. The model can combine relevant guidance across skills. If your task requires a particular order, say so in the message.
 
-**Execution order** follows the order you selected skills for the chat. Use ↑ and ↓ on the skill cards to reorder them before sending. The main provider chat processes the selection in sequence. Resident skills stay outside the queue. Native CLIs handle their own scheduling.
-
-**Skills progress** shows how the guide was delivered, whether paged reading finished, resource reads, successful tool calls, and the model’s completion report. Unrelated steps can be skipped and obstacles reported as blocked. Missing reports stay unconfirmed. Check the actual output when correctness matters. Missing reports alone never cause automatic re-execution.
+Short guides fit first. Longer guides may appear as excerpts (`PARTIAL`). The model can read missing details, scripts and supporting files as needed. File writes still follow the usual permissions and can proceed without reading every guide. Check custom skills for private material before sharing them with a provider.
 
 **Keep resident** makes a skill available across chats through a short index. The model can open the guide when relevant. If both switches are on, **Enable for chat** takes precedence.
 
