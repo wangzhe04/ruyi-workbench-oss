@@ -85,7 +85,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将这两层替回 05dfffd16 复现前值 4d632c23…。单独改变 .steward-receipt 的间距，D51 和 F3 均拒绝。
 // 新用户走查界面修复：css/layout.css（≤980 图标栏：线程标题钮改为只读屏收起而非 display:none、折叠分组的色点照常列出、读数提示收成一颗点）
 // 与 css/views/chat-shell.css（任务条停更态、带按钮的提示条）。将这两层替回 HEAD 复现前值 eb27bf72…（算法自证已做）。D51 和 F3 均已按新值重钉。
-const LEGACY_STYLES_SHA256 = 'ff89dec011e5b48a0be54faedc67e05bac854e734a61e6c83e37ea53fb0f9aed';
+// 右栏抽屉档（≤1180）：css/layout.css 加一条 `.app-shell .tool-pane { bottom: var(--side-clear, 0px) }`，抽屉只盖到输入区上沿。
+// 前值 ff89dec0…（算法自证未单独做：只加了这一条规则，其余各层未动）。
+const LEGACY_STYLES_SHA256 = '746c61ed3c0409e55ffa8f3a3ce02e282236758d73cbc7eec7e90713927b2bf6';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

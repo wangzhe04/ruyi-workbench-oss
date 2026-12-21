@@ -11,7 +11,7 @@ function fixture(extra={}){
  const children=new Map(),settlers=new Map(),runs=new Map(),owner={cancelRequested:false};settlers.set('sid',owner);
  const context={InternalMcpHooks:{},CliBusinessHooks:{},MAX_BODY_BYTES:128*1024*1024,require,Buffer,TextDecoder,AbortController,console,crypto,path,process:{execPath:process.execPath,env:{}},activeChildren:children,turnSettlers:settlers,activeAgentRuns:runs,AGENT_RUN_TERMINAL:new Set(['succeeded','failed','cancelled']),
   safeSessionId:value=>/^[A-Za-z0-9_-]{1,64}$/.test(String(value))?String(value):'',commandForSelfMcp:()=>({command:process.execPath,args:['server.js','mcp']}),dataRoot:()=> 'C:/base',paths:{data:'C:/base',config:'C:/base/config.json'},RUNTIME:{port:45678},RUYI_MCP_SERVER_ID:'ruyi',VERSION:'unit',RUYI_MCP_CLI_TOOL_PREFIX:'mcp__ruyi__',DESKTOP_MCP_SERVER_ID:'desktop',TOOL_PACK_DESCRIPTIONS:{core:'core',files:'files'},
-  MCP_TOOLS:['file_read','todo_write','mission_update','request_user_input','permission_prompt','orchestrate_agents','wait_agents','agent_result','workbench_memory_read','mcp_resource','steward_status'].map(name=>({name})),
+  TURN_FILE_COMMAND_TOOLS:new Set(),MCP_TOOLS:['file_read','todo_write','mission_update','request_user_input','permission_prompt','orchestrate_agents','wait_agents','agent_result','workbench_memory_read','mcp_resource','steward_status'].map(name=>({name})),
   ThreadWorkspace:{
     membership(session,cwd) { state.workspaceLookup = {session,cwd}; return state.workspaceMember || null; },
     fileReceipts(member) { return member?.files || null; },

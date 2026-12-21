@@ -1949,14 +1949,21 @@
         "ARTIFACT_BRIDGED_WRITE_NAMES",
         "ARTIFACT_BRIDGED_WRITE_PREFIXES",
         "ARTIFACT_OUTPUT_PATH_KEYS",
+        "CHANGE_TOOL_NAME_ZH",
+        "CHANGE_TOOL_WORDS",
         "CLAUDE_IRREVERSIBLE_KIND",
+        "FOLDER_TOOL_WORDS",
         "IRREVERSIBLE_BRIDGED_KIND",
         "IRREVERSIBLE_LEDGER_MAX",
         "IRREVERSIBLE_NATIVE_KIND",
+        "LOOKUP_TOOL_NAME_ZH",
+        "LOOKUP_TOOL_WORDS",
         "TOOL_INVOKE_TARGET_NAME",
         "TURN_SUMMARY_COMMAND_TOOLS",
         "TURN_SUMMARY_FILE_TOOLS",
         "TURN_SUMMARY_KNOWN_TOOLS",
+        "bridgedCallOutsideFolder",
+        "bridgedToolMayLeaveFiles",
         "irreversibleDetail",
         "irreversibleToolKind",
         "isBridgedWriteTool",
@@ -2028,6 +2035,20 @@
         "STEWARD_WATCH_NOTE_MAX",
         "TODO_MAX_ITEMS",
         "TODO_MAX_TEXT",
+        "TURN_FILE_AFTER_BUDGET_MS",
+        "TURN_FILE_BACKGROUND_TOOLS",
+        "TURN_FILE_BUDGET_MS",
+        "TURN_FILE_BUILD_DIRS",
+        "TURN_FILE_COMMAND_TOOLS",
+        "TURN_FILE_DOCUMENT_EXTS",
+        "TURN_FILE_MAX_CHANGES",
+        "TURN_FILE_MAX_DEPTH",
+        "TURN_FILE_MAX_ENTRIES",
+        "TURN_FILE_MAX_FILES",
+        "TURN_FILE_MAX_FOLDERS",
+        "TURN_FILE_OTHER_EXTS",
+        "TURN_FILE_PAUSE_MS",
+        "TURN_FILE_SKIP_DIRS",
         "ThreadBatchProposals",
         "WORKSPACE_BASELINE_DEFAULT_BUDGET_MS",
         "WORKSPACE_BASELINE_EXTS",
@@ -2061,6 +2082,7 @@
         "claimRewindGeneration",
         "collectBridgedWriteTarget",
         "collectBridgedWriteTargets",
+        "collectTurnFiles",
         "compactInterventionJournal",
         "compactMemoryCheckForMessage",
         "createMissionContainer",
@@ -2100,6 +2122,7 @@
         "invalidateSessionIndexNow",
         "isProviderToolArgsObject",
         "isStrictSessionBodyPrefix",
+        "isTemporaryWorkFile",
         "isUntitledSessionTitle",
         "ivCacheKey",
         "journalArtifactFailure",
@@ -2183,6 +2206,7 @@
         "listMissionContainerIds",
         "listMissionContainers",
         "listSessions",
+        "listTurnFiles",
         "loadSession",
         "loadSessionV1Backup",
         "markInterruptedInterventions",
@@ -2237,6 +2261,7 @@
         "noteMissionMembership",
         "noteSessionIndexBadHead",
         "noteSessionJournalAppend",
+        "otherWorkInFolder",
         "overlayUnflushedSessionIndex",
         "parseSessionHeadForIndex",
         "patchMissionContainer",
@@ -2262,10 +2287,12 @@
         "readSessionV1BackupRecord",
         "rebaseStaleSessionBody",
         "reconcileMissionThreads",
+        "reconcileWorkspaceBaseline",
         "reconcileWorkspaceTurnBaseline",
         "recordMissionBudgetTrippedChange",
         "recordMissionCheckResult",
         "recordMissionStalledChange",
+        "recordTurnFiles",
         "recoverSessionBodyState",
         "registerIntervention",
         "registerWorkspaceAttribution",
@@ -2394,11 +2421,16 @@
         "transitionInterventionState",
         "truncateSessionBody",
         "turnEffectsApplied",
+        "turnFileLedger",
+        "turnFileLedgers",
+        "turnFilePauses",
+        "turnJournalEntries",
         "updateSessionMeta",
         "updateSessionMetaAttempt",
         "updateSessionScratchpad",
         "validateInterventionReceiptTerminal",
         "waitMissionTurnSettled",
+        "watchTurnFiles",
         "withJournalArtifactOperation",
         "withJournalWriteLock",
         "withMissionContainerLock",
@@ -2926,6 +2958,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "isWorkbenchOwnFile",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
           "kinds": [
             "call"
@@ -3167,7 +3206,9 @@
         "isSensitiveDataPath",
         "isSensitiveHardlinkAlias",
         "isSensitiveHardlinkStat",
+        "isWorkbenchOwnFile",
         "isWriteProtectedDataPath",
+        "journalBridgedTargets",
         "journalBridgedWrite",
         "launchCodeEditor",
         "listChildDirs",
@@ -3290,6 +3331,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
           "kinds": [
             "read"
           ]
@@ -3430,6 +3478,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionHeadIsWorkDataError",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "watchTurnFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "bridgedToolMayLeaveFiles",
           "kinds": [
             "call"
           ]
@@ -5948,13 +6010,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "journalReadIndex",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "loadSession",
           "kinds": [
             "call"
@@ -5998,6 +6053,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionAutoTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnJournalEntries",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "watchTurnFiles",
           "kinds": [
             "call"
           ]
@@ -7068,13 +7137,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "journalReadIndex",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "loadSession",
           "kinds": [
             "call"
@@ -7132,6 +7194,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionAutoTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnJournalEntries",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "watchTurnFiles",
           "kinds": [
             "call"
           ]
@@ -9716,6 +9792,7 @@
         "ACC_NON_DESKTOP_TOOLS",
         "ACC_SERVICE_ONLY_TOOLS",
         "BRIEF_LEASE_POLL_MS",
+        "BRIEF_LEASE_QUIET_MS",
         "BRIEF_LEASE_WAIT_MS",
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
         "RESOURCE_LEASE_TIMEOUT_MS",
@@ -9727,7 +9804,9 @@
         "agentResourcesConflict",
         "behind",
         "bridgedDesktopLeaseMode",
+        "busyReason",
         "canonicalResourcePath",
+        "commandHoldsFolder",
         "conflictsWithLifetimeLease",
         "createAgentWorkspaceChanges",
         "createWorkflowResourcePool",
@@ -9737,12 +9816,15 @@
         "joinAgentWorkspace",
         "joinSharedWorkspaceWrites",
         "liveAgentWorkspaces",
+        "markReadsPastCommand",
         "nodeScriptReadFiles",
         "normalizeAgentResource",
         "normalizeAgentResources",
+        "noteReadPastCommand",
         "parentWorkspaceReceipts",
         "preferWorkflowResource",
         "queuedClash",
+        "readStamp",
         "releaseResourceLease",
         "remapAgentResources",
         "resourceBlockers",
@@ -9762,6 +9844,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
           "kinds": [
             "read"
           ]
@@ -9797,6 +9886,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "collectBridgedWriteTargets",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "bridgedCallOutsideFolder",
           "kinds": [
             "call"
           ]
@@ -10135,13 +10231,16 @@
       "layer": "engine",
       "provides": [
         "TURN_NOTE_KEEP_CHARS",
+        "TURN_NOTE_REPLACES",
         "TURN_NOTE_SESSIONS",
+        "TURN_NOTE_SUBJECTS",
         "dropStaleTurnNotes",
         "keptTurnNotesText",
         "placeTurnNotes",
         "turnNote",
         "turnNoteId",
         "turnNoteIds",
+        "turnNoteSubject",
         "turnNoteTexts"
       ],
       "requires": []
@@ -12953,13 +13052,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "journalReadIndex",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "journalRevertNoticesAck",
           "kinds": [
             "call"
@@ -13122,6 +13214,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "turnEffectsApplied",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnJournalEntries",
           "kinds": [
             "call"
           ]
@@ -13970,6 +14069,13 @@
         {
           "provider": "06z-turn-notes.js",
           "symbol": "turnNote",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "turnNoteSubject",
           "kinds": [
             "call"
           ]
@@ -18260,7 +18366,28 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "TURN_FILE_BACKGROUND_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "TURN_FILE_COMMAND_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "updateSessionScratchpad",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "watchTurnFiles",
           "kinds": [
             "call"
           ]
@@ -18774,7 +18901,21 @@
         },
         {
           "provider": "06g-resource-leases.js",
+          "symbol": "commandHoldsFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
           "symbol": "nodeScriptReadFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "noteReadPastCommand",
           "kinds": [
             "call"
           ]
@@ -19983,6 +20124,13 @@
           "symbol": "runKeyedChain",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -24309,7 +24457,8 @@
         "stewardTurnQuotaRefund",
         "stewardTurnQuotaTake",
         "stewardTurnTaintedBy",
-        "stewardUserAskedWatch"
+        "stewardUserAskedWatch",
+        "stewardUserNamed"
       ],
       "requires": [
         {
@@ -25866,6 +26015,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardCurrentUserMessage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardDisplayKind",
           "kinds": [
             "call"
@@ -26021,6 +26177,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardUserAskedWatch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardUserNamed",
           "kinds": [
             "call"
           ]
@@ -28168,6 +28331,7 @@
       "layer": "transport",
       "provides": [
         "STEWARD_ACT_CONFIRM_MASK",
+        "STEWARD_SWITCH_NAMES",
         "_stewardDigestHeadCache",
         "buildStewardSystemPrompt",
         "stewardActConfirmLines",
@@ -28183,6 +28347,7 @@
         "stewardOverviewBlock",
         "stewardParseReply",
         "stewardPersonaBlock",
+        "stewardSwitchText",
         "stewardThreadDigestRows",
         "stewardVisitNotesPrompt",
         "stewardWorkspaceTableBlock"
@@ -39678,6 +39843,13 @@
         {
           "provider": "06z-turn-notes.js",
           "symbol": "turnNote",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "turnNoteSubject",
           "kinds": [
             "read"
           ]

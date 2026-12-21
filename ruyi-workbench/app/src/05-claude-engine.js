@@ -380,6 +380,7 @@ async function runClaudeTurn({
   if (!workspaceTurnBaseline && softwareEngineeringTaskProfile(promptTaskContext).relevant) {
     workspaceTurnBaseline = await captureWorkspaceTurnBaseline(workingDir).catch(() => null);
   }
+  await watchTurnFiles(session.id, session.turnSeq, workingDir, { background: true });   // the CLI writes files on its own
 
   // Serialize per session: if a turn for this session is already live, kill it first so we never
   // orphan a child (unkillable pid) or last-write-wins clobber the session file with a concurrent turn.
@@ -1178,7 +1179,7 @@ async function runClaudeTurn({
   // reach toolCall (no journal entry) → they stay revertible:false and count as commands. todo_write in the
   // child looped back to /api/todo, which already persisted session.todos + emitted the `todo` event.
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = (await journalReadIndex(session.id)).filter(e => e && Number(e.turnSeq) === Number(session.turnSeq));
+  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
   const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'claude', turnJournal, workingDir);
   if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   if (agentRecoverySummary && exit.code === 0 && !wasStopped) {

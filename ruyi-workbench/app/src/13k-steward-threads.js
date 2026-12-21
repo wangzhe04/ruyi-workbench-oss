@@ -416,8 +416,7 @@ async function stewardImplThreadsSearch(args, ctx, config) {
     const found = await searchSessionsByContent(q, Math.min(STEWARD_SEARCH_LIMIT_MAX, limit + 10),{previewIfLarge:true});
     if (found && Array.isArray(found.results)) {
       pendingSessions = sessionSearchIndexEnabled(config) ? Number(found.coverage?.pendingSessions) || 0 : 0;
-      // 正在写的那一两条总是没进索引,不算没搜完。
-      if (found.reason === 'deadline' || !found.results.length && (found.lexicalPreview === true && !found.coverage?.complete || pendingSessions > 2)) return SessionFullTextHooks.finish(stewardForeignProjection(stewardSearchTimedOut(q, found)));
+      if (found.reason === 'deadline' || !found.results.length && (found.lexicalPreview === true && !found.coverage?.complete || pendingSessions > 2)) return /* 正在写的那一两条总是没进索引 */ SessionFullTextHooks.finish(stewardForeignProjection(stewardSearchTimedOut(q, found)));
       indexed = Number(found.indexed) || 0;coverage=found.coverage;scope=found.scope;lexicalPreview=found.lexicalPreview===true;for(const match of found.results)matches.set(match.id,match);
       ranked = found.results.map(row => ({ id: row.id, score: Number(row.score) || 0 }));
     } else throw Object.assign(Error('session_search.result_invalid'),{code:'session_search.result_invalid'});
@@ -1091,7 +1090,8 @@ async function stewardImplThreadNew(args, ctx, config) {
   session.createdBy = 'steward';
   // 117s-A D2(§11.13 ⑤a):管家给的 title【不是】人起的名字(模型只是把用户那句话抄了一遍),
   // 覆写掉 createSession 刚写下的 'user',否则 116-5 的自动摘要永远跳过 —— 白名单与理由见 02:1066。
-  if (args.title) session.titleSource = 'steward';
+  // 用户自己说了「名字叫 X」的,就是人起的名字:照用,不再被自动概括的名字盖掉。
+  if (args.title) session.titleSource = stewardUserNamed((await stewardCurrentUserMessage(ctx))?.content, args.title) ? 'user' : 'steward';
   if (requestedMissionId) session.missionId = requestedMissionId; // 归入既有事项;否则 createSession 已置 missionId = 自身 id
   // 委托书落盘:原话与管家补充【分开存】,供 117 显示与用户「改一下」;不把拼好的整段存成一坨。
   session.brief = {

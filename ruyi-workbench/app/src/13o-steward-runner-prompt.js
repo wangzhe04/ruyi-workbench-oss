@@ -496,7 +496,16 @@ function stewardActConfirmLines(spec) {
   }
   // 编号在 13q 换成任务标题(要读会话头),这里只管说法。
   if (spec?.watch) return items.map(item => item.key === 'sessionId' ? `任务 ${stewardSanitizeText(item.value)}` : item.value ? '交给管家看管' : '停止看管，任务本身不受影响');
-  return items.map(item => `${stewardSanitizeText(item && item.key)} = ${stewardActConfirmValueText(item)}`);
+  return items.map(item => {
+    const line = `${stewardSanitizeText(item && item.key)} = ${stewardActConfirmValueText(item)}`, plain = stewardSwitchText(item);
+    return plain ? `${plain}（${line}）` : line;
+  });
+}
+// 开关类设置说人话:「打开定时任务」。模型写的字一个都不用。
+const STEWARD_SWITCH_NAMES = Object.freeze({ schedulerEnabledV1: '定时任务', stewardEnabledV1: '管家', semanticRetrievalV1: '本地语义检索', bridgeExternalToolsToProvider: 'MCP 连接器' });
+function stewardSwitchText(item) {
+  const name = item && typeof item.value === 'boolean' ? STEWARD_SWITCH_NAMES[item.key] : '';
+  return name ? (item.value ? '打开' : '关闭') + name : '';
 }
 function stewardActLabel(tool, args) {
   const a = (args && typeof args === 'object') ? args : {};
@@ -529,6 +538,8 @@ function stewardActLabel(tool, args) {
       const first = confirmSpec.items.find(item => item.key === confirmSpec.keys[0]) || confirmSpec.items[0] || null;
       const more = confirmSpec.items.length > 1 ? ` 等 ${confirmSpec.items.length} 项` : '';
       if (first && confirmSpec.threadResources) return `${base} · ${stewardActConfirmValueText(first)}${more}`.slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX);
+      const plain = first && tool === 'steward_config_set' ? stewardSwitchText(first) : '';
+      if (plain) return (plain + more).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX);
       if (first) return `${base}:${stewardSanitizeText(first.key)}=${stewardActConfirmValueText(first)}${more}`.slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX);
     }
   }

@@ -116,11 +116,14 @@ export const STEWARD_DRAWER_MORE_BLOCK_IDS = Object.freeze([
   'stewardDrawerScene',
 ]);
 
+// 文件名、网址和小数里的点不是句号:点后面紧跟着字就不断句。
+const splitSentences = text => text.match(/(?:[^。！？.!?]|\.(?=[\p{L}\p{N}_]))+[。！？.!?]*/gu);
+
 // 「它刚说」= 最后一条助手消息的【原话】前 ≤3 句（§8.13：不是模型另写的摘要）。中英句末标点同表。
 export function lastSaySentences(text, max = STEWARD_LAST_SAY_SENTENCES) {
   const clean = String(text == null ? '' : text).replace(/\r\n/g, '\n').trim();
   if (!clean) return '';
-  const parts = clean.match(/[^。！？.!?]+[。！？.!?]*/g) || [clean];
+  const parts = splitSentences(clean) || [clean];
   return parts.slice(0, Math.max(1, max)).join('').trim();
 }
 
@@ -130,7 +133,7 @@ export function lastSaySentences(text, max = STEWARD_LAST_SAY_SENTENCES) {
 export function liveTailSentences(text, max = STEWARD_LAST_SAY_SENTENCES) {
   const clean = String(text == null ? '' : text).replace(/\r\n/g, '\n').trim();
   if (!clean) return '';
-  const parts = clean.match(/[^。！？.!?]+[。！？.!?]*/g) || [clean];
+  const parts = splitSentences(clean) || [clean];
   return parts.slice(-Math.max(1, max)).join('').trim();
 }
 

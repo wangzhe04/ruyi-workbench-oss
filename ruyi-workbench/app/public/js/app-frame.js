@@ -127,6 +127,7 @@ export function createAppFrame({
     const host = frame();
     if (!host) return false;
     host.classList.toggle('side-open', open);
+    syncSideClearance();
     const button = byId('appSideToggleBtn');
     if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
     // 第三波 H4：关着的抽屉是 visibility:hidden（出 Tab 序）。焦点还留在抽屉里时，收起后浏览器会把它丢回 body；
@@ -136,6 +137,37 @@ export function createAppFrame({
       if (active && active.closest && active.closest('.steward-side, .tool-pane')) button.focus();
     }
     return open;
+  }
+  // 抽屉档(≤1180)右栏是盖在对话上的滑出层:不让它盖住输入框(右半被盖就没有「发送／停止」了)。
+  // 量「输入区上沿 → 外壳底边」写成 --side-clear,layout.css 把抽屉的 bottom 设成它。
+  function syncSideClearance() {
+    const host = frame();
+    const document_ = doc();
+    if (!host || !document_) return '';
+    let clear = '';
+    try {
+      const shell = document_.querySelector('.app-shell');
+      const composer = shell && shell.querySelector('.chat-pane .composer');
+      const s = shell && shell.getBoundingClientRect();
+      const c = composer && composer.getBoundingClientRect();
+      if (s && c && s.height > 0 && c.height > 0) clear = `${Math.max(0, Math.round(s.bottom - c.top))}px`;
+    } catch { clear = ''; }
+    if (clear) host.style.setProperty('--side-clear', clear);
+    else host.style.removeProperty('--side-clear');
+    return clear;
+  }
+  function bindSideClearance() {
+    const document_ = doc();
+    const view = document_ && document_.defaultView;
+    if (!view) return;
+    view.addEventListener('resize', syncSideClearance);
+    if (typeof view.ResizeObserver === 'function') {
+      const observer = new view.ResizeObserver(() => syncSideClearance());
+      for (const node of [document_.querySelector('.app-shell'), document_.querySelector('.app-shell .chat-pane .composer')]) {
+        if (node) observer.observe(node);
+      }
+    }
+    syncSideClearance();
   }
   function isSideOpen() {
     const host = frame();
@@ -214,6 +246,7 @@ export function createAppFrame({
         if (item && !item.hasAttribute('aria-haspopup')) setGearOpen(false);
       });
     }
+    bindSideClearance();
     const side = byId('appSideToggleBtn');
     if (side) side.onclick = () => setSideOpen(!isSideOpen());
     const board = byId('railBoardBtn');

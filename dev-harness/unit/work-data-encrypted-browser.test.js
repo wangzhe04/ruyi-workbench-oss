@@ -143,7 +143,7 @@ test('original lens intent and row/openSession adoption compose with the origina
    isStewardMode:()=>mode==='steward',openThread(){drawer++;return id;},railFilter:()=>null,renderRail(){},$(id){return null;},localStorage:{setItem(){}},latestUsage(){},
    async api(url){if(url==='/api/sessions/'+id+'?view=transcript'){apiReads++;if(fault==='stale')context.sessionOpenSeq++;return{session:fault==='wrong-id'?{...head,id:'wrong'}:fault==='wrong-body'?{...head,messages:[{role:'user',content:'different'}]}:head};}if(url.startsWith('/api/status?'))return{};throw Error('unexpected original request');},
    renderSessions(){},renderCurrentSession(){const m=context.state.currentSession.messages[0];text=render(m,'key','sig',{readonly:true}).textContent;}};
-  for(const name of ['rememberMessagesStamp','invalidateImageOperations','captureLiveTurn','resetStickyScroll','updateEngineDependentUI','scrollMessagesToBottom','renderResumeBanner','syncStreamingUi','mountActiveTurn','syncOwnTurnLiveIndicator','syncLivePolling','syncEventStreamPresence','renderContextMeter','refreshLiveTurn'])context[name]=()=>{};
+  for(const name of ['rememberMessagesStamp','invalidateImageOperations','captureLiveTurn','resetStickyScroll','updateEngineDependentUI','scrollMessagesToBottom','renderResumeBanner','syncStreamingUi','mountActiveTurn','syncOwnTurnLiveIndicator','syncLivePolling','syncEventStreamPresence','renderContextMeter','refreshLiveTurn','rememberDisplayTitle'])context[name]=()=>{};
   vm.createContext(context);
   for(const [s,name]of [[sources.shell,'applyShellMode'],[sources.frame,'setLens'],[sources.session,'openSession'],[sources.board,'openRow']])vm.runInContext(functionBlock(s,name),context);
   if(fault!=='steward')context.setLens('classic');

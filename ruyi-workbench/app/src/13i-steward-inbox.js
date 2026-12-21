@@ -1117,7 +1117,7 @@ function stewardThreadBackgroundBusy(sid) {
   }
   return false;
 }
-// 本轮因「后台活儿没完」按住回合报告的【被看管】线程。它们的班组 done 由那条迟到的回合报告一并交代,
+// 本轮回合还在跑的线程,和因「后台活儿没完」按住回合报告的【被看管】线程。它们的班组 done 由那条迟到的回合报告一并交代,
 // 不再单独叫醒管家(failed / 预算触顶照报 —— 那是「有事要你知道」)。每轮 stewardCollectEvents 开头清空。
 const stewardHeldTurnSessions = new Set();
 
@@ -1150,6 +1150,8 @@ async function stewardCollectSessionTurn(sid, missionId, row, now) {
     // sess_e97b29759a586485 头上 turnSeq:1 + stewardLastTurn{seq:1,ok:true},游标记着 {turnSeq:1},
     // inbox 里这条会话零行 —— 管家开的线程第一回合几乎必然命中(轮询 15 秒,那条线程跑了 11 分钟)。
     stewardRuntime.cursor.sessionTurns[sid] = { turnSeq: known ? known.turnSeq : Math.max(0, turnSeq - 1), stamp: '' };
+    // 子代理先收工、主回合还在汇总:这时单独报一条「收工」会让管家以为整件事完了。等回合自己的报告。
+    stewardHeldTurnSessions.add(sid);
     return null;
   }
   const watched = stewardWatchedThread(head, sid, missionId);

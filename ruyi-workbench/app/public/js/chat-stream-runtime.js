@@ -80,6 +80,9 @@ export function createChatStreamRuntime(deps = {}) {
     iconTextBtn,
     isProviderMode,
     isUntitledTitle,
+    // 线程头的展示名（session-experience.js 注入）：信封里的 displayTitle 记进表、线程头按表重画。缺省空实现。
+    noteDisplayTitle = () => false,
+    paintSessionTitle = () => {},
     latestUsage,
     loadAutonomyGrants,
     maybeScrollToBottom,
@@ -685,7 +688,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (state.currentSession?.id === sid) {
         const s = await api(`/api/sessions/${sid}`);
         // await 期间可能已切走:再判一次,别用被压缩那条覆盖当前打开的会话。
-        if (state.currentSession?.id === sid) { state.currentSession = s.session; renderCurrentSession(); }
+        if (state.currentSession?.id === sid) { state.currentSession = s.session; noteDisplayTitle(sid, s.displayTitle); renderCurrentSession(); }
       }
       await refreshSessions();
       toast(r.level === 0 ? t("toast.compactNothingSince", { p1: fmtTokens(r.freshTokens || 0), p2: fmtTokens(r.beforeTokens || 0) }) : t(r.level === 1 ? "toast.compactL1Done" : "toast.compactDone", { p1: fmtTokens(r.beforeTokens || 0), p2: fmtTokens(r.afterTokens || 0) }), r.level === 0 ? '' : 'ok'); // level 1 = 只做了免费的 L1(没调摘要);level 0 = 已摘要过、之后新增太少,没压也没调模型
@@ -869,10 +872,11 @@ export function createChatStreamRuntime(deps = {}) {
         // await 期间用户可能已切到别的会话:再判一次,别拿本回合会话覆盖掉刚打开的那条。
         if (state.currentSession?.id === turnSessionId) {
           state.currentSession = r.session; state.resumable = r.resumable || null;
+          noteDisplayTitle(turnSessionId, r.displayTitle);
           rebindOptimisticUserRow(r.session); // 第69波:乐观行的「回溯到此处」重绑到持久化真身
           // The live DOM already contains this complete turn. Rebuilding it here parses/highlights the same long
           // answer a second time and causes the characteristic end-of-stream stall.
-          $('sessionTitle').textContent = isUntitledTitle(r.session?.title) ? t('session.untitled') : r.session.title.trim();
+          paintSessionTitle(r.session);   // 线程头与左栏／抽屉同一个名字（session-experience.js paintSessionTitle → thread-facts.js）
           paintSessionMeta($('sessionMeta'), r.session);
           renderStepBar(r.session && r.session.todos);
           renderMissionBar(r.session && r.session.mission);
@@ -903,6 +907,7 @@ export function createChatStreamRuntime(deps = {}) {
         .then(s => {
           if (s && s.session && state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) {
             state.currentSession = s.session; state.resumable = s.resumable || null;
+            noteDisplayTitle(turnSessionId, s.displayTitle);
           }
           rebindOptimisticUserRow(s && s.session);
         }).catch(() => {});

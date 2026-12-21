@@ -90,7 +90,7 @@ function postStream(port, payload) {
     else {
       const events = await postStream(WB_PORT, { message: '请调用诊断工具' });
       const meta = events.find(e => e.type === 'meta');
-      const toolUse = events.find(e => e.type === 'tool_use' && e.name === 'diagnostics');
+      const toolUse = events.find(e => e.type === 'tool_use' && /^(?:acc__)?diagnostics$/.test(e.name));   // shown under the tool that runs
       const toolResult = events.find(e => e.type === 'tool_result');
       const resStr = toolResult ? JSON.stringify(toolResult.content) : '';
       const bridged = meta && meta.bridgedTools;

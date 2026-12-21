@@ -2396,7 +2396,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // Only applies to work on code. It stays where it was sent.
     const passing = text => text.startsWith('<software-engineering-policy>') && {};
     stateNotes = keepsNotes && parts ? [getPromptPack(config && config.locale).toolProtocol.turnFolder + workingDir, ...parts.notes,
-      ...String(useCachePromptLayers ? turnPolicyExtras : volatileExtras).split(/\n{2,}/)].map(text => turnNote(text, passing(text))) : [];
+      ...String(useCachePromptLayers ? turnPolicyExtras : volatileExtras).split(/\n{2,}/)].map(text => turnNote(text, passing(text), turnNoteSubject(text))) : [];
     budgetPrompt = [sys, cachePrompt && cachePrompt.rules, cachePrompt && cachePrompt.references, turnVolatile].filter(Boolean).join('\n\n');
     budgetPromptFull = memoryTurnTail ? budgetPrompt + '\n\n' + memoryTurnTail : budgetPrompt;
     if (keepsNotes) countKeptNotes();
@@ -3951,7 +3951,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
                   res = await awaitProviderTool(
                     tc, lease,
-                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
+                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ resourceLease: lease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
                     INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
                   );
                 } catch (e) { res = toolFailureResult(e); }
@@ -4347,7 +4347,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     tc, toolLease,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
+                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || target.bridge?.serverId === 'toolbox-kimodo',
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
@@ -4733,7 +4733,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // the assistant message so a reload can re-render the card. Journal entries are read from the on-disk
   // index filtered by turnSeq (the same journal the tool loop wrote; no in-memory duplication needed).
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = (await journalReadIndex(session.id)).filter(e => e && Number(e.turnSeq) === Number(session.turnSeq));
+  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
   const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'openai', turnJournal, workingDir);
   if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   // 47b/86: 回合收尾前把仍在 'running' 的 tool/subagent/workflow 段标终态,防「卡在运行中」落盘。

@@ -232,6 +232,7 @@ export function stewardTriggerInfo(stamp) {
 //     一条都找不到时调用方画那句「这一次没取到原文」＋「到 2.0 视窗看全文」。这一档【不】回落到
 //     content：回落等于把用户刚说「不要有」的那几句过程叙述原样端回去。
 // 纯函数、零 DOM、零请求。
+const STEWARD_ANSWER_MIN_CHARS = 120;
 export function stewardDeliverableText(message) {
   const content = String((message && message.content) == null ? '' : message.content);
   const segments = (message && Array.isArray(message.segments)) ? message.segments : null;
@@ -253,7 +254,11 @@ export function stewardDeliverableText(message) {
     const segment = segments[i];
     if (segment && segment.type === 'text') text += String(segment.text == null ? '' : segment.text);
   }
-  return text;
+  if (text.trim()) return text;
+  // 写完答案又跑了一次检查才收尾的回合:最后那段正文够长,就是答案本身,不是「我去查一下」这类过程叙述。
+  // 修前整条被跳过,侧栏退回上一回合的话,把旧答案当成最新的。
+  const said = segments.filter(segment => segment && segment.type === 'text' && String(segment.text || '').trim()).at(-1);
+  return said && [...String(said.text).trim()].length >= STEWARD_ANSWER_MIN_CHARS ? String(said.text) : text;
 }
 
 // 117s-H2：从 `GET /api/sessions/<id>` 的信封里挑出「这一回合交付的原文」。

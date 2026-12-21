@@ -41,7 +41,7 @@ Old sessions that already contain calls such as `tool_search` and `tool_load` co
 Most providers cache the start of a request. The part of the next request that starts the same costs about a tenth. From the first difference on, everything is charged in full. Ruyi therefore keeps three rules:
 
 - **A new session reuses the start of the last one**. The system instructions and the basic tools are the same in every session. What belongs to one session only, such as the working folder, comes after your first message.
-- **What was sent does not change**. Notes on permissions, language or available skills stay with the message they were first sent with. Later messages only add what is new or different. A skill you turn off and a memory you disable or delete are also taken out next to the old messages and are not sent any more.
+- **What was sent does not change**. Notes on permissions, language or available skills stay with the message they were first sent with. Later messages only add what is new or different. When a setting such as the language or the permission mode changes, the old note stays where it is and the new one follows, marked as its replacement. A skill you turn off and a memory you disable or delete are also taken out next to the old messages and are not sent any more.
 - **The tool list does not follow the messages**, see above.
 
 The texts of these notes are not written to the session file. It only holds their numbers.

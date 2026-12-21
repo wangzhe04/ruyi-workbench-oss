@@ -4096,14 +4096,27 @@ async function toolCall(name, args = {}, ctx = null) {
   const invalid = validateNativeToolArgs(name, args);
   if (invalid) return invalid;
   const invoke = async checked => {
+    if (TURN_FILE_COMMAND_TOOLS.has(name) && ctx?.sessionId && !Array.isArray(checked?.readFiles)) {
+      // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work.
+      const folder = ctx.workingDir || ctx.session?.cwd;
+      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name) });
+      try { return await entry.handler(checked, ctx); }
+      finally {
+        const files = await changed?.() || [];
+        if (files.length) ctx.workspaceFiles?.commandChanged?.(await Promise.all(files.map(file => realpathForContainment(file.path))));
+      }
+    }
     const tracker = name === 'file_read' && ctx?.workspaceFiles;
     if (!tracker?.readFile) return entry.handler(checked, ctx);
     // Snapshot before I/O. A sibling write during this read requires another read.
+    const asked = await resolveFileToolPath(checked.path, ctx).then(realpathForContainment).catch(() => '');
+    const pastCommand = asked && await noteReadPastCommand(asked, tracker, ctx.resourceLease);
     const version = tracker.version(), result = await entry.handler(checked, ctx);
     if (result?.path && (result.ok || result.code === 'not_found')) {
       const fromStart = result.mode === 'lines' ? result.lineOffset === 1 : result.offset === 0;
       const complete = fromStart && result.truncated === false && !result.lineTruncated;
       tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
+      if (pastCommand) pastCommand(complete || result.code === 'not_found');
     }
     return result;
   };

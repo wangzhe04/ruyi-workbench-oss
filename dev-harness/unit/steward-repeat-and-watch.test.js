@@ -21,7 +21,8 @@ before(async () => {
     return { frames: textFrames(['机动还剩 490 元。']), delayMs: last.includes('SLOW') ? 1500 : 1 };
   } });
   s = loadServerInternals(['readConfig', 'writeConfig', 'createSession', 'updateSessionMeta', 'loadSession', 'StewardHooks', 'stewardLaunchingTurns', 'stewardRelayChannelFor',
-    'stewardUserAskedWatch', 'stewardFittingTools', 'stewardSearchTimedOut', 'stewardSearchRowForModel', 'stewardNormalizeAct', 'buildStewardDigestLine']);
+    'stewardUserAskedWatch', 'stewardFittingTools', 'stewardSearchTimedOut', 'stewardSearchRowForModel', 'stewardNormalizeAct', 'buildStewardDigestLine',
+    'stewardUserNamed', 'stewardCollectSessionTurn', 'stewardHeldTurnSessions', 'activeChildren', 'sessionDisplayTitle']);
   cfg = { ...(await s.readConfig()), activeProvider: 'fake', engineMode: 'interactive', permissionMode: 'auto', defaultWorkspace: root,
     workspaces: [{ path: root, name: '隔离工作区' }], autoImportClaudeCodeMcp: false, includeWorkbenchMcp: false, desktopMcp: { enabled: false, autodetect: false },
     stewardEnabledV1: true, stewardThreadBriefV1: false, stewardAutoActions: { relay: true },
@@ -144,4 +145,32 @@ test('搜索:到时间了不是「没找到」;一行结果不重复自己', () 
     reference: { sessionId: 'a', turnSeq: 3, messageId: 'm', source: 'content', coordinate: 'utf16', matchStart: 1, matchEnd: 2, session: { title: 'T' } } });
   assert.deepEqual(row, { sessionId: 'a', title: 'T', state: 'done', relatedThreads: [{ sessionId: 'c', reasons: ['same_mission', 'same_workspace'] }],
     reference: { sessionId: 'a', turnSeq: 3, messageId: 'm', source: 'content', coordinate: 'utf16', matchStart: 1, matchEnd: 2 } });
+});
+
+test('用户起的任务名照用,不被自动概括的名字盖掉', async () => {
+  const named = (said, title) => s.stewardUserNamed(said, title);
+  for (const said of ['名字就叫「竞品调研」', '再开一个任务叫「竞品调研」：把每个文件写一篇', '建个线程，标题写竞品调研', 'call it 竞品调研']) assert.equal(named(said, '竞品调研'), true, said);
+  assert.equal(named('open a task named "Price page"', 'price page'), true);
+  for (const said of ['帮我做竞品调研', '竞品调研那个先停掉', '名字叫竞品']) assert.equal(named(said, '竞品调研'), false, said);
+  const made = await s.StewardHooks.threadNew({ title: '竞品调研', brief: { userText: '写一篇讲解' } }, turn('开一个任务叫「竞品调研」，写一篇讲解'));
+  assert.equal(made.ok, true, JSON.stringify(made)); await idle(made.sessionId);
+  const head = await s.loadSession(made.sessionId); assert.equal(head.titleSource, 'user');
+  assert.equal(s.sessionDisplayTitle({ ...head, threadBrief: { title: '逐行讲解文档' } }), '竞品调研');
+  const free = await s.StewardHooks.threadNew({ title: '写讲解', brief: { userText: '写一篇讲解' } }, turn('写一篇讲解')); await idle(free.sessionId);
+  assert.equal((await s.loadSession(free.sessionId)).titleSource, 'steward');
+});
+
+test('开关类设置的按钮说人话,确认清单仍写明键和值', () => {
+  const act = s.stewardNormalizeAct({ kind: 'tool', tool: 'steward_config_set', label: '随便写的', args: { patch: { schedulerEnabledV1: true } } });
+  assert.equal(act.label, '打开定时任务'); assert.deepEqual(act.confirmItems, ['打开定时任务（schedulerEnabledV1 = true）']);
+});
+
+test('主回合还在汇总时,子代理先收工不单独叫醒管家', async () => {
+  const { id } = await s.createSession({ title: '春节礼盒', cwd: root });
+  const session = await s.loadSession(id); session.turnSeq = 1; await s.StewardHooks.threadStatus({ sessionId: id }, turn('看看'));
+  s.stewardHeldTurnSessions.clear(); s.activeChildren.set(id, { sessionId: id });
+  try { assert.equal(await s.stewardCollectSessionTurn(id, id, { sourceStamp: 'x' }, Date.now()), null); assert.equal(s.stewardHeldTurnSessions.has(id), true); }
+  finally { s.activeChildren.delete(id); }
+  s.stewardHeldTurnSessions.clear(); await s.stewardCollectSessionTurn(id, id, { sourceStamp: 'y' }, Date.now());
+  assert.equal(s.stewardHeldTurnSessions.has(id), false);
 });

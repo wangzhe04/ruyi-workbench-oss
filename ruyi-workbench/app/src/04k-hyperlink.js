@@ -2122,11 +2122,23 @@ Object.assign(RuyiHyperLink, (() => {
       return master?{bytes,name:'Ruyi-'+row.jobId.slice(0,8)+'-'+(bounded(a.candidate,8)&&a.candidate||'clip')+'.npz'}:bytes;
     } finally { await handle.close(); }
   }
+  // Pictures and films of the enabled motion engine, for the ordinary file preview (chat, Artifacts tab). The engine
+  // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
+  async function studioMedia(real, config, session) {
+    const entry = entryFor(config, {session});
+    if (!entry?.cwd || !path.isAbsolute(entry.cwd) || config.workDataEncryptionV1 || !/\.(?:png|jpe?g|webp|gif|mp4|webm)$/i.test(real)) return false;
+    try {
+      const parts = path.relative(await fsp.realpath(path.join(entry.cwd,'studio')), real).split(path.sep);
+      if (parts.length < 3 || parts.length > 4 || !/^(?:jobs|motions)$/.test(parts[0]) || !idPattern.test(parts[1])) return false;
+      const st = await fsp.lstat(real);
+      return st.isFile() && st.nlink === 1;
+    } catch { return false; }
+  }
   const preview=(args,ctx,config)=>artifactBytes(args,ctx,config,false);
   const master=(args,ctx,config)=>artifactBytes(args,ctx,config,true);
   function scopeStamp(config,ctx) {
     return enabled(config) && !config.workDataEncryptionV1 ? sha(JSON.stringify([ctx.session.cwd,
       ...['asset','motion','asr','reference'].map(p=>scopeFor(p,config,ctx))])) : '';
   }
-  return { call, inspect, capture, reference, asset, admit, computeSnapshot, preview, master, scopeStamp };
+  return { call, inspect, capture, reference, asset, admit, computeSnapshot, preview, master, studioMedia, scopeStamp };
 })());

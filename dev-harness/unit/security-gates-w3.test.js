@@ -376,3 +376,16 @@ describe('#10 · 硬链接别名比对覆盖 config.json 的备份族', () => {
     assert.equal(g.ok, false, dump(g));
   });
 });
+
+describe('智能自动档:嵌套深的结构化参数', () => {
+  const pose = { frame: 0, name: '站直，看着箱子', leftHand: { fingers: 'relaxed', palm: 'inward', position: [0.22, 0.9, 0.02] }, head: { lookAt: [0, 0.1, 0.4] } };
+  it('动作关键姿态查得全,不必每次都问', () => {
+    const input = { frames: 90, poses: Array.from({ length: 9 }, () => pose), contacts: [{ joint: 'left-hand', object: 'box' }] };
+    assert.equal(I.nativeToolGate('auto', 'exec', 'toolbox_kimodo__motion_keyframe', input), 'allow');
+  });
+  it('藏在深处的危险命令仍然要问,深到查不全的也问', () => {
+    const nest = (value, levels) => { let out = value; for (let i = 0; i < levels; i++) out = { a: [out] }; return out; };
+    assert.equal(I.nativeToolGate('auto', 'exec', 'some_tool', nest({ command: 'Remove-Item -Recurse -Force C:\\data' }, 3)), 'ask');
+    assert.equal(I.nativeToolGate('auto', 'exec', 'some_tool', nest({ command: 'dir' }, 6)), 'ask');
+  });
+});

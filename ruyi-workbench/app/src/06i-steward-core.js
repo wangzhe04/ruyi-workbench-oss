@@ -675,7 +675,7 @@ function stewardExemptAbsoluteDeleteTarget(leafCalls) {
   return absolute || !located;
 }
 const STEWARD_EXEMPT_INPUT_CHARS = 4000;   // 命令文本扫描的硬顶(超长 input 不该让判据变慢)
-const STEWARD_EXEMPT_INPUT_DEPTH = 4;
+const STEWARD_EXEMPT_INPUT_DEPTH = 8;
 // 把待决 input 里的【全部字符串值】摊平成一段文本。不按键名白名单取:命令可能藏在 command/script/args/
 // argv/input 任何一个键下(不同 MCP 服务器命名不一),漏一个键就是漏一整类绕过。
 // 127 波 2-quater B1 ②:第三个参数 scanNote 是可选的「截断回执」—— 传一个对象进来,凡是触发过字数 break

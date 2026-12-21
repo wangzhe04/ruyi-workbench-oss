@@ -2520,6 +2520,7 @@ async function runKimiAcpTurnPrepared(context) {
     if (!workspaceTurnBaseline && softwareEngineeringTaskProfile(promptTaskContext).relevant) {
       workspaceTurnBaseline = await captureWorkspaceTurnBaseline(workingDir).catch(() => null);
     }
+    await watchTurnFiles(session.id, session.turnSeq, workingDir, { background: true });   // the CLI writes files on its own
     if (spawn.kimiAcpCompatDiagnostic && spawn.kimiAcpCompatStatus !== 'loader-attached') {
       onEvent({ type: 'stderr', text: `[Kimi ACP 兼容层] ${spawn.kimiAcpCompatDiagnostic}` });
     }
@@ -2936,7 +2937,7 @@ async function runKimiAcpTurnPrepared(context) {
   const errorText = state.error && !wasStopped ? friendlyKimiAcpError(state.error) : '';
   const finalText = state.assistantText.trim() || (errorText ? `${agentCliLabel} ACP 调用失败：\n${errorText}` : '');
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = (await journalReadIndex(session.id)).filter(entry => entry && Number(entry.turnSeq) === Number(session.turnSeq));
+  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
   const cleanToolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
   const turnSummary = buildTurnSummary(session.turnSeq, cleanToolCalls, 'claude', turnJournal, workingDir);
   const turnOk = !state.error && !wasStopped;

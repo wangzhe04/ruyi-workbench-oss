@@ -16887,7 +16887,7 @@ function toolInvokeEnvelopeRepair(args) {
   let out = args;
   let repair = null;
   // 最多剥两层(真机只见过一层)。上限不能再放:Claude CLI 路径上权限桥看到的是【还原前】的原始入参,06i 高风险扫描只摊平
-  // 4 层(STEWARD_EXEMPT_INPUT_DEPTH);剥两层时能被执行的形状里,命令串最深在第 4 层,全在扫描范围内。剥不开的照旧被拒。
+  // 8 层(STEWARD_EXEMPT_INPUT_DEPTH);剥两层时能被执行的形状里,命令串最深在第 4 层,全在扫描范围内。剥不开的照旧被拒。
   for (let depth = 0; depth < 2; depth += 1) {
     if (!out || typeof out !== 'object' || Array.isArray(out)) break;
     const inner = toolInvokeInnerEnvelope(out.arguments);
@@ -16933,6 +16933,36 @@ function irreversibleDetail(input) {
   }
   return '';
 }
+// A tool of a connector says nothing about what it touches, so it reserves the folder. Only a call that is clearly a
+// lookup, by its verb and without any argument that could be a path, does not: finding a customer must not wait for a test run.
+const FOLDER_TOOL_WORDS = new Set(('run exec execute shell bash cmd command commands script terminal process file files dir directory folder path workspace project '
+  + 'repo repository git commit branch checkout build test tests lint format compile install deploy code write save export import upload download generate render convert '
+  + 'archive zip unzip patch apply edit document documents doc docx word excel sheet workbook xls xlsx csv ppt pptx pdf image picture photo video audio media screenshot').split(' '));
+const LOOKUP_TOOL_WORDS = new Set('search find get list lookup query read describe status'.split(' '));
+const CHANGE_TOOL_WORDS = new Set(('add append approve assign cancel change clear close copy create delete disable drop duplicate enable fix insert mark merge move new open post publish push put '
+  + 'refresh remove rename replace reset restore send set start stop submit sync toggle update upsert').split(' '));
+// Names in Chinese have no word breaks.
+const LOOKUP_TOOL_NAME_ZH = /^(?:查询|查找|查看|搜索|检索|获取|读取|列出|描述)|(?:查询|查找|搜索|检索)$/;
+const CHANGE_TOOL_NAME_ZH = /[删改写]|新增|增加|添加|[新创]建|保存|移动|[上下][传载]|发[送布]|更新|编辑|替换|设置|生成|导[入出]|执行|运行|提交|复制|文[件档]|目录|表格|幻灯片|图片|代码|项目/;
+function bridgedCallOutsideFolder(toolName, input) {
+  const words = String(toolName || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const zh = String(toolName || '').replace(/[^\p{Script=Han}]+/gu, '');
+  if (words.some(word => FOLDER_TOOL_WORDS.has(word) || CHANGE_TOOL_WORDS.has(word)) || CHANGE_TOOL_NAME_ZH.test(zh)) return false;
+  // customer_search is a lookup as well; set_status or mark_read are not.
+  if (!LOOKUP_TOOL_WORDS.has(words[0]) && !['search', 'lookup', 'query'].includes(words.at(-1)) && !LOOKUP_TOOL_NAME_ZH.test(zh)) return false;
+  let left = 200;
+  const mentionsFile = (value, key, depth) => {
+    if (--left < 0 || depth > 4) return true;
+    if (value && typeof value === 'object') return Object.entries(value).some(([name, row]) => mentionsFile(row, Array.isArray(value) ? key : name, depth + 1));
+    if (typeof value !== 'string' || !value.trim()) return false;
+    if (/path|file|dir|folder|cwd|root|workspace|output|dest|target|command|script|^code$/i.test(key)) return true;
+    return !/^https?:/i.test(value) && (/\\|(?:^|\s)(?:~|\.{0,2}\/)|\w\/\w*[a-z_]\w*/i.test(value) || /\.[a-z][a-z0-9]{0,4}(?:$|[\s"'),;])/i.test(value));
+  };
+  return !mentionsFile(input, '', 0);
+}
+// Worth a look at the folder afterwards (02 watchTurnFiles): not a lookup, nothing that only drives the desktop.
+const bridgedToolMayLeaveFiles = (toolName, args) => !/click|mouse|scroll|hotkey|press_key|type_text|key_(?:down|up)|window|clipboard|monitor|observe|ocr|memory|beep|notif|wait|browser|get_/i.test(String(toolName || ''))
+  && !LOOKUP_TOOL_WORDS.has(String(toolName || '').toLowerCase().split(/[^a-z0-9]+/)[0]) && !bridgedCallOutsideFolder(toolName, args && typeof args === 'object' ? args : {});
 
 // ===== v1.9 会话存储 v2(head JSON + append-only NDJSON 正文)=====================================
 // 背景:旧格式把整个 messages+providerHistory 塞进单个 <id>.json,saveSession 每轮全量序列化+原子重写
@@ -20783,10 +20813,20 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   // (POST /api/checkpoints/rollback {turnSeq, entrySeq}). When a path was written more than once in the
   // turn the last journal entry wins here — its entrySeq is the newest `before`, i.e. rolling back that
   // one entry restores the state just prior to the last write (single-file undo semantics).
+  // op says what the turn did to the file as a whole: new and then edited is new, new and then removed is nothing.
+  // lastOp is the step that this one entry would take back, when it is another one.
+  const madeHere = new Set(), removed = new Set(), missing = file => !!workingDir && path.isAbsolute(file) && !fs.existsSync(file);
   for (const je of (Array.isArray(journalEntries) ? journalEntries : [])) {
     if (!je || !je.path) continue;
-    byPath.set(path.resolve(String(je.path)), { path: String(je.path), op: je.op || 'unknown', revertible: !je.skipped, entrySeq: Number(je.entrySeq) });
+    const key = path.resolve(String(je.path)), last = je.op || 'unknown';
+    if (last === 'create' && !removed.has(key) || je.newInTurn) madeHere.add(key);
+    if (last === 'delete') { if (madeHere.delete(key)) { byPath.delete(key); continue; } removed.add(key); }
+    const op = madeHere.has(key) ? 'create' : last === 'create' ? 'modify' : last;   // removed and made again: changed
+    byPath.set(key, { path: String(je.path), op, revertible: !je.skipped, entrySeq: Number(je.entrySeq), ...(op !== last ? { lastOp: last } : {}) });
   }
+  // Not a result: the app's own data, helper scripts, and what is gone again (a command may have removed it).
+  const shown = file => !isWorkbenchOwnFile(path.resolve(workingDir || '', file), workingDir) && !isTemporaryWorkFile(file, workingDir);
+  for (const [key, row] of byPath) if (!shown(row.path) || row.op === 'create' && Number.isFinite(row.entrySeq) && missing(row.path)) byPath.delete(key);
   const filesChanged = [...byPath.values()];
   // v0.9-S4 (C4): artifacts — files this turn PRODUCED, for the右栏「产物」gallery. Two sources, merged
   // by resolved path (last write wins, so kind stays consistent):
@@ -20806,8 +20846,8 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   // 本当产物, 与用户「右侧产物页签」的心智一致)。
   const ARTIFACT_MODIFY_KINDS = new Set(['img', 'md', 'csv', 'html', 'xlsx', 'docx', 'pdf']);
   for (const je of (Array.isArray(journalEntries) ? journalEntries : [])) {
-    if (!je || !je.path) continue;
-    if (je.op === 'create') addArtifact(je.path);
+    if (!je || !je.path || !byPath.has(path.resolve(String(je.path)))) continue;
+    if (je.op === 'create' || je.newInTurn) addArtifact(je.path);
     else if (je.op === 'modify' && ARTIFACT_MODIFY_KINDS.has(kindForPath(je.path))) addArtifact(je.path);
   }
   for (const tc0 of (Array.isArray(toolCalls) ? toolCalls : [])) {
@@ -22510,7 +22550,8 @@ async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
     for (const { tool, filePath, op, beforeContent, afterImage, confirmed } of list) {
       const entrySeq = nextSeq++;
       let bytes = 0, skipped = false;
-      if (op !== 'create' && beforeContent != null) {
+      // A new file has no former content. A marker says that even its present version could not be fixed (oversized): not revertible.
+      if (beforeContent != null && (op !== 'create' || (typeof beforeContent === 'object' && !Buffer.isBuffer(beforeContent)))) {
         // Workspace turn baselines may discover a pre-change file whose bytes they could not (oversized) or
         // must not (git read failed) load. Such a caller passes a non-Buffer `{ skippedBytes }` marker: always
         // recorded as the honest non-revertible entry, never as a fabricated snapshot (hunt2 #4: 修前只认
@@ -22743,7 +22784,7 @@ function workspaceBaselineNulPaths(raw) {
 
 function workspaceBaselineGitAbs(repoRoot, relativePath, scopeRoot) {
   const abs = path.resolve(repoRoot, String(relativePath || '').replace(/\//g, path.sep));
-  return pathWithinRoot(abs, scopeRoot) && workspaceBaselineIsCodePath(abs) ? abs : '';
+  return pathWithinRoot(abs, scopeRoot) && workspaceBaselineIsCodePath(abs) && !isWorkbenchOwnFile(abs, scopeRoot) ? abs : '';
 }
 
 async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() + 20000) {
@@ -22812,10 +22853,12 @@ async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIV
       const filePath = path.join(dir, row.name);
       if (row.isSymbolicLink()) continue;
       if (row.isDirectory()) {
-        if (!WORKSPACE_BASELINE_SKIP_DIRS.has(row.name.toLowerCase())) queue.push(filePath);
+        // The app's own data can lie inside the folder (the steward works next to it). It is nobody's work result, and an
+        // undo would write old session files over other conversations.
+        if (!WORKSPACE_BASELINE_SKIP_DIRS.has(row.name.toLowerCase()) && !isWorkbenchOwnFile(filePath, scopeRoot)) queue.push(filePath);
         continue;
       }
-      if (!row.isFile() || !workspaceBaselineIsCodePath(filePath)) continue;
+      if (!row.isFile() || !workspaceBaselineIsCodePath(filePath) || isWorkbenchOwnFile(filePath, scopeRoot)) continue;
       visited += 1;
       files.set(workspaceBaselinePathKey(filePath), { path: filePath, snapshot: await workspaceBaselineFileSnapshot(filePath, memoryState) });
     }
@@ -22933,6 +22976,10 @@ function workspaceBaselineSnapshotsEqual(before, after) {
 }
 
 async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq) {
+  try { return await reconcileWorkspaceBaseline(baseline, sessionId, turnSeq); }
+  finally { await recordTurnFiles(sessionId, turnSeq).catch(() => {}); }
+}
+async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
   if (!baseline || !sessionId || !Number.isFinite(Number(turnSeq))) return { recorded: 0, skipped: true };
   const shared = () => [...workspaceAttributionOwners].some(owner => owner.sessionId === sessionId && owner.shared);
   if (shared()) return { recorded: 0, skipped: true, reason: 'concurrent_workspace' };
@@ -23009,6 +23056,144 @@ async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq) {
     }
     return { recorded, skipped: false, truncated: reconcileTruncated, truncatedReason };
   } catch { return { recorded: 0, skipped: true }; }
+}
+
+// ── Files that commands and connector tools leave behind ─────────────────────────────────────────────
+// powershell_run, script_run, a shell session or an MCP tool can write a document without any of our file tools: the
+// turn's change list then showed only the helper script. A bounded listing (names, sizes, times; no contents) of the
+// conversation's folder before and after such a call tells what is new and what changed. A command holds the folder's
+// lease meanwhile, so no other tool of the app writes there; without that hold the result counts only when no other
+// conversation works in the folder. Large folders are skipped without a word. What the baseline above or a file tool
+// recorded with its former content is never replaced by this.
+const TURN_FILE_COMMAND_TOOLS = new Set(['powershell_run', 'script_run', 'shell_start', 'shell_send']);
+const TURN_FILE_BACKGROUND_TOOLS = new Set(['shell_start', 'shell_send']);
+const TURN_FILE_DOCUMENT_EXTS = new Set(('doc docx docm rtf odt xls xlsx xlsm xlsb ods ppt pptx pptm odp pdf epub vsdx csv tsv zip 7z rar tar gz '
+  + 'mp4 mov webm mkv avi mp3 wav m4a flac ogg').split(' '));
+const TURN_FILE_OTHER_EXTS = new Set('png jpg jpeg gif bmp webp svg ico tif tiff psd srt vtt fbx glb gltf blend bvh usd obj stl ipynb drawio eml ics sqlite db parquet'.split(' '));
+const TURN_FILE_SKIP_DIRS = new Set(['.git', '.hg', '.svn', 'node_modules', '.venv', 'venv', 'env', 'site-packages', '__pycache__', '.cache', '.turbo', '.next', '.nuxt',
+  '.idea', '.vs', '.gradle', '.tox', '.mypy_cache', '.pytest_cache', '.ruff_cache']);
+const TURN_FILE_BUILD_DIRS = new Set(['dist', 'build', 'out', 'target', 'vendor', 'coverage']);   // documents only, no build output
+const TURN_FILE_MAX_FOLDERS = 800, TURN_FILE_MAX_FILES = 4000, TURN_FILE_MAX_ENTRIES = 20000, TURN_FILE_MAX_DEPTH = 10;
+const TURN_FILE_BUDGET_MS = 250;            // before the call: nobody should notice it
+const TURN_FILE_AFTER_BUDGET_MS = 1500;
+const TURN_FILE_PAUSE_MS = 10 * 60 * 1000;  // a folder that was too large is not tried again for a while
+const TURN_FILE_MAX_CHANGES = 200;
+const turnFilePauses = new Map();           // folder key -> time
+const turnFileLedgers = new Map();          // session and turn -> { sessionId, turnSeq, changes: Map(key -> { path, op, size }), open }
+
+// Left over by the work itself: a helper script the model wrote for one step, an Office lock file. Never a result.
+function isTemporaryWorkFile(file, workingDir) {
+  const base = path.win32.basename(String(file || ''));
+  if (/^(?:\.tmp|_tmp|~\$|\.~lock\.)/i.test(base) || /\.(?:tmp|temp|part|crdownload)$/i.test(base)) return true;
+  if (!workingDir || !/\.(?:py|ps1|psm1|js|mjs|cjs|ts|sh|bat|cmd|vbs|txt|json|sql)$/i.test(base)) return false;
+  const temp = os.tmpdir();
+  return pathWithinRoot(path.resolve(workingDir, String(file)), temp) && !pathWithinRoot(path.resolve(workingDir), temp);
+}
+// null: too large, too slow or not readable. Then nothing is claimed about this folder.
+async function listTurnFiles(root, budgetMs) {
+  const files = new Map(), queue = [{ dir: root, depth: 0, documentsOnly: false }], deadline = Date.now() + budgetMs;
+  let folders = 0, entries = 0, listed = 0;
+  while (queue.length) {
+    const batch = queue.splice(0, 16);
+    folders += batch.length;
+    if (folders > TURN_FILE_MAX_FOLDERS || Date.now() >= deadline) return null;
+    let failed = false;
+    await Promise.all(batch.map(async ({ dir, depth, documentsOnly }) => {
+      const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') failed = failed || dir === root || error.code; return []; });
+      entries += rows.length;
+      if (entries > TURN_FILE_MAX_ENTRIES) return;
+      const wanted = [];
+      for (const row of rows) {
+        const file = path.join(dir, row.name), name = row.name.toLowerCase();
+        if (row.isSymbolicLink()) continue;
+        if (row.isDirectory()) {
+          if (depth < TURN_FILE_MAX_DEPTH && !TURN_FILE_SKIP_DIRS.has(name) && !isWorkbenchOwnFile(file, root)) queue.push({ dir: file, depth: depth + 1, documentsOnly: documentsOnly || TURN_FILE_BUILD_DIRS.has(name) });
+          continue;
+        }
+        const ext = path.extname(name).slice(1);
+        if (!row.isFile() || ext === 'log' || !(TURN_FILE_DOCUMENT_EXTS.has(ext) || !documentsOnly && (TURN_FILE_OTHER_EXTS.has(ext) || workspaceBaselineIsCodePath(name)))) continue;
+        if (!isTemporaryWorkFile(file)) wanted.push(file);
+      }
+      listed += wanted.length;
+      if (listed > TURN_FILE_MAX_FILES) return;
+      await Promise.all(wanted.map(async file => {
+        const stat = await fsp.lstat(file).catch(() => null);
+        if (stat?.isFile()) files.set(workspaceBaselinePathKey(file), { path: file, size: stat.size, mtimeMs: stat.mtimeMs });
+      }));
+    }));
+    if (failed || entries > TURN_FILE_MAX_ENTRIES || listed > TURN_FILE_MAX_FILES) return null;
+  }
+  return files;
+}
+function turnFileLedger(sessionId, turnSeq) {
+  // A helper of an earlier turn may still run: each turn has its own.
+  const key = sessionId + '\n' + Number(turnSeq);
+  if (!turnFileLedgers.has(key)) turnFileLedgers.set(key, { sessionId, turnSeq: Number(turnSeq), changes: new Map(), open: null });
+  return turnFileLedgers.get(key);
+}
+// Another live conversation works in this folder. unseen: it runs something that we cannot tell apart (a CLI agent, a background shell).
+function otherWorkInFolder(sessionId, root, unseen) {
+  const own = workspaceBaselinePathKey(root);
+  return [...workspaceAttributionOwners].some(other => other.sessionId !== sessionId
+    && (pathWithinRoot(own, other.root) || pathWithinRoot(other.root, own)) && (!unseen || [...turnFileLedgers.values()].some(ledger => ledger.sessionId === other.sessionId && ledger.open)));
+}
+async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder) {
+  if (otherWorkInFolder(sessionId, root, holdsFolder)) return [];
+  const after = await listTurnFiles(root, TURN_FILE_AFTER_BUDGET_MS);
+  if (!after || otherWorkInFolder(sessionId, root, holdsFolder)) return [];
+  const found = [];
+  for (const [key, file] of after) {
+    const old = before.get(key);
+    if (old && old.size === file.size && old.mtimeMs === file.mtimeMs) continue;
+    const known = ledger.changes.get(key);
+    if (!known && ledger.changes.size >= TURN_FILE_MAX_CHANGES) continue;
+    const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0 };   // created and then changed is still new
+    ledger.changes.set(key, change);
+    found.push({ path: file.path, op: old ? 'modify' : 'create' });
+  }
+  return found;
+}
+// Lists the folder now. Returns a function that lists it again and says what changed, or null.
+// background: what was started may still write after the call; the end of the turn looks once more.
+async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, background = false } = {}) {
+  if (!sessionId || !Number.isFinite(Number(turnSeq)) || turnSeq === null || !cwd) return null;
+  try {
+    const root = path.resolve(String(cwd)), key = workspaceBaselinePathKey(root);
+    if (root === path.parse(root).root || root.startsWith('\\\\') || key === workspaceBaselinePathKey(os.homedir()) || isWorkbenchOwnFile(root, root)) return null;
+    if (Date.now() < (turnFilePauses.get(key) || 0)) return null;
+    const before = await listTurnFiles(root, TURN_FILE_BUDGET_MS);
+    if (!before) {
+      if (turnFilePauses.size > 200) turnFilePauses.clear();
+      turnFilePauses.set(key, Date.now() + TURN_FILE_PAUSE_MS);
+      return null;
+    }
+    const ledger = turnFileLedger(sessionId, turnSeq);
+    if (background && !ledger.open) ledger.open = { root, before };
+    return () => collectTurnFiles(ledger, sessionId, root, before, holdsFolder).catch(() => []);
+  } catch { return null; }
+}
+// At the end of a turn: what nothing else recorded goes into the journal, never with anything to restore. A name that is
+// new in the folder can be a file that was moved here, or one that the user or another conversation wrote.
+async function recordTurnFiles(sessionId, turnSeq) {
+  const ledger = turnFileLedgers.get(sessionId + '\n' + Number(turnSeq));
+  if (!ledger) return;
+  if (ledger.open) { await collectTurnFiles(ledger, sessionId, ledger.open.root, ledger.open.before, false).catch(() => {}); ledger.open = null; }
+  if (!ledger.changes.size) return;
+  const known = new Set((await journalReadIndex(sessionId)).filter(row => row && Number(row.turnSeq) === ledger.turnSeq && row.path).map(row => workspaceBaselinePathKey(row.path)));
+  const rows = [];
+  for (const [key, change] of ledger.changes) {
+    const stat = known.has(key) ? null : await fsp.lstat(change.path).catch(() => null);
+    if (!stat?.isFile()) continue;   // recorded with its former content already, or removed again
+    rows.push({ tool: 'turn_files', filePath: change.path, op: change.op, beforeContent: { skippedBytes: change.size } });
+  }
+  if (rows.length) await journalRecordMany(sessionId, ledger.turnSeq, rows);
+}
+// The journal rows of a turn for its summary. A file that a command made and a file tool then edited is a new one.
+async function turnJournalEntries(sessionId, turnSeq) {
+  const mine = turnFileLedgers.get(sessionId + '\n' + Number(turnSeq));
+  for (const [key, ledger] of turnFileLedgers) if (ledger.sessionId === sessionId && ledger.turnSeq <= Number(turnSeq)) turnFileLedgers.delete(key);
+  return (await journalReadIndex(sessionId)).filter(row => row && Number(row.turnSeq) === Number(turnSeq))
+    .map(row => row.path && mine?.changes.get(workspaceBaselinePathKey(row.path))?.op === 'create' ? { ...row, newInTurn: true } : row);
 }
 
 // b3-P2: Drop the journal entries recorded for (turnSeq, tool, path∈paths) — used to roll back
@@ -23501,6 +23686,9 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
     effectivePermissionMode: resolvePermissionMode({ session: guardSession, config: guardConfig }),
   };
   const reverted = [], failed = [], revertedKeys = new Set();
+  // A network name can point at a local folder, past every check by path. Only a conversation that works on a share has such files.
+  const isShare = p => /^[\\/]{2}/.test(String(p || ''));
+  const ownCwd = guardSession?.cwd, worksOnShare = isShare(ownCwd) || !!ownCwd && isShare(await realpathForContainment(ownCwd));
   for (const e of targets) {
     const key = `${e.turnSeq}-${e.entrySeq}`;
     let releaseMutation, pathKey;
@@ -23513,6 +23701,15 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         failed.push({ path: typeof e.path === 'string' ? e.path : '', reason: 'path-denied: checkpoint path is not absolute' });
         continue;
       }
+      // Records from before 3.1.0-rc.14 can name the app's own data (see captureTreeWorkspaceBaseline).
+      if (isWorkbenchOwnFile(e.path, guardSession?.cwd) || isWorkbenchOwnFile(await realpathForContainment(e.path), guardSession?.cwd)) {
+        failed.push({ path: e.path, reason: 'path-denied: this file belongs to Ruyi itself, not to the work of this turn' });
+        continue;
+      }
+      if (!worksOnShare && (isShare(e.path) || isShare(await realpathForContainment(e.path)))) {
+        failed.push({ path: e.path, reason: 'path-denied: network path outside the folder of this conversation' });
+        continue;
+      }
       const g = await guardFileToolPath(e.path, guardCtx, { tool: 'checkpoint_rollback', write: true, rootSet: 'read' });
       if (!g || !g.ok) {
         logEvent({ kind: 'checkpoint_rollback_denied', sessionId: String(sessionId || ''), turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), code: (g && g.code) || '' });
@@ -23521,7 +23718,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       }
       const physical = await realpathForContainment(e.path);
       pathKey = workspaceBaselinePathKey(physical);
-      if (e.skipped) { blockedPaths.add(pathKey); failed.push({ path: e.path, reason: 'before content was not stored (too large)' }); continue; }
+      if (e.skipped || e.tool === 'turn_files') { blockedPaths.add(pathKey); failed.push({ path: e.path, reason: 'before content was not stored (too large, or changed by a command)' }); continue; }
       releaseMutation = reserveWorkspaceJournalFiles([physical]);
       const snapshot = reviewedCurrent?.checkpoint;
       const reviewed = targets.length === 1 && entrySeq != null && snapshot &&
@@ -24667,6 +24864,14 @@ function auditBridgedWriteCoverage(toolNames) {
 //   安全:用与文件工具同一路径护栏(guardWorkspacePath)判定;越界 → 不快照(工具照常执行,ACC 有自己
 //   的 protected_path 护栏兜底)。
 async function journalBridgedWrite(bridgedName, args, session, config, ctx) {
+  const checkpoint = await journalBridgedTargets(bridgedName, args, session, config, ctx);
+  // What else it leaves in the folder (02 watchTurnFiles): connectors do not say which files they write.
+  const changed = bridgedToolMayLeaveFiles(unprefixedBridgedName(bridgedName), args)
+    ? await watchTurnFiles(ctx?.sessionId, ctx?.turnSeq, session?.cwd) : null;
+  if (!changed) return checkpoint;
+  return { complete: async result => { await checkpoint?.complete(result); await changed(); }, release: () => checkpoint?.release() };
+}
+async function journalBridgedTargets(bridgedName, args, session, config, ctx) {
   let release;
   try {
     const targets = collectBridgedWriteTargets(bridgedName, args);
@@ -25253,6 +25458,20 @@ function isWriteProtectedDataPath(p) {
     for (const n of WRITE_PROTECTED_DATA_FILES) if (pathWithinRoot(p, path.join(b, n))) return true;
   }
   return false;
+}
+// The app's own data. It never counts as the work of a turn, and an undo never writes there: old session or index files
+// would destroy what other conversations did meanwhile. Not meant: worktrees of helpers (copies of a project). For a
+// conversation that itself works in or below the data folder, only what the app keeps there counts.
+function isWorkbenchOwnFile(p, workingDir) {
+  if (!p) return false;
+  const file = path.resolve(String(p));
+  const root = [dataRoot(), _dataRootReal, ...dataRootAliases()].find(base => base && pathWithinRoot(file, base));
+  if (!root || pathWithinRoot(file, path.join(root, 'agent-worktrees'))) return false;
+  if (isWriteProtectedDataPath(file)) return true;
+  const own = workingDir ? path.resolve(String(workingDir)) : '';
+  if (!own || !pathWithinRoot(own, root)) return true;
+  const top = path.relative(root, file).split(path.sep);
+  return top.length === 1 && /^\.|\.json(?:\.|$)/i.test(top[0]) || Object.values(paths).some(kept => kept !== paths.data && path.dirname(kept) === paths.data && path.basename(kept).toLowerCase() === top[0].toLowerCase());
 }
 // 安全审计 #1:数据根之外、同样会被【不经审批自动加载成可执行启动配置】的位置,按真实路径比(env 可改的那几处
 // 不能靠文件名正则):ruyi-toolbox 组件登记目录(04 scanToolboxComponents 按登记文件起服务进程,RUYI_TOOLBOX_HOME
@@ -44744,13 +44963,25 @@ Object.assign(RuyiHyperLink, (() => {
       return master?{bytes,name:'Ruyi-'+row.jobId.slice(0,8)+'-'+(bounded(a.candidate,8)&&a.candidate||'clip')+'.npz'}:bytes;
     } finally { await handle.close(); }
   }
+  // Pictures and films of the enabled motion engine, for the ordinary file preview (chat, Artifacts tab). The engine
+  // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
+  async function studioMedia(real, config, session) {
+    const entry = entryFor(config, {session});
+    if (!entry?.cwd || !path.isAbsolute(entry.cwd) || config.workDataEncryptionV1 || !/\.(?:png|jpe?g|webp|gif|mp4|webm)$/i.test(real)) return false;
+    try {
+      const parts = path.relative(await fsp.realpath(path.join(entry.cwd,'studio')), real).split(path.sep);
+      if (parts.length < 3 || parts.length > 4 || !/^(?:jobs|motions)$/.test(parts[0]) || !idPattern.test(parts[1])) return false;
+      const st = await fsp.lstat(real);
+      return st.isFile() && st.nlink === 1;
+    } catch { return false; }
+  }
   const preview=(args,ctx,config)=>artifactBytes(args,ctx,config,false);
   const master=(args,ctx,config)=>artifactBytes(args,ctx,config,true);
   function scopeStamp(config,ctx) {
     return enabled(config) && !config.workDataEncryptionV1 ? sha(JSON.stringify([ctx.session.cwd,
       ...['asset','motion','asr','reference'].map(p=>scopeFor(p,config,ctx))])) : '';
   }
-  return { call, inspect, capture, reference, asset, admit, computeSnapshot, preview, master, scopeStamp };
+  return { call, inspect, capture, reference, asset, admit, computeSnapshot, preview, master, studioMedia, scopeStamp };
 })());
 
 // ============================================================================
@@ -45135,6 +45366,7 @@ async function runClaudeTurn({
   if (!workspaceTurnBaseline && softwareEngineeringTaskProfile(promptTaskContext).relevant) {
     workspaceTurnBaseline = await captureWorkspaceTurnBaseline(workingDir).catch(() => null);
   }
+  await watchTurnFiles(session.id, session.turnSeq, workingDir, { background: true });   // the CLI writes files on its own
 
   // Serialize per session: if a turn for this session is already live, kill it first so we never
   // orphan a child (unkillable pid) or last-write-wins clobber the session file with a concurrent turn.
@@ -45933,7 +46165,7 @@ async function runClaudeTurn({
   // reach toolCall (no journal entry) → they stay revertible:false and count as commands. todo_write in the
   // child looped back to /api/todo, which already persisted session.todos + emitted the `todo` event.
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = (await journalReadIndex(session.id)).filter(e => e && Number(e.turnSeq) === Number(session.turnSeq));
+  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
   const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'claude', turnJournal, workingDir);
   if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   if (agentRecoverySummary && exit.code === 0 && !wasStopped) {
@@ -49873,6 +50105,7 @@ async function runKimiAcpTurnPrepared(context) {
     if (!workspaceTurnBaseline && softwareEngineeringTaskProfile(promptTaskContext).relevant) {
       workspaceTurnBaseline = await captureWorkspaceTurnBaseline(workingDir).catch(() => null);
     }
+    await watchTurnFiles(session.id, session.turnSeq, workingDir, { background: true });   // the CLI writes files on its own
     if (spawn.kimiAcpCompatDiagnostic && spawn.kimiAcpCompatStatus !== 'loader-attached') {
       onEvent({ type: 'stderr', text: `[Kimi ACP 兼容层] ${spawn.kimiAcpCompatDiagnostic}` });
     }
@@ -50289,7 +50522,7 @@ async function runKimiAcpTurnPrepared(context) {
   const errorText = state.error && !wasStopped ? friendlyKimiAcpError(state.error) : '';
   const finalText = state.assistantText.trim() || (errorText ? `${agentCliLabel} ACP 调用失败：\n${errorText}` : '');
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = (await journalReadIndex(session.id)).filter(entry => entry && Number(entry.turnSeq) === Number(session.turnSeq));
+  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
   const cleanToolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
   const turnSummary = buildTurnSummary(session.turnSeq, cleanToolCalls, 'claude', turnJournal, workingDir);
   const turnOk = !state.error && !wasStopped;
@@ -57376,7 +57609,7 @@ function stewardExemptAbsoluteDeleteTarget(leafCalls) {
   return absolute || !located;
 }
 const STEWARD_EXEMPT_INPUT_CHARS = 4000;   // 命令文本扫描的硬顶(超长 input 不该让判据变慢)
-const STEWARD_EXEMPT_INPUT_DEPTH = 4;
+const STEWARD_EXEMPT_INPUT_DEPTH = 8;
 // 把待决 input 里的【全部字符串值】摊平成一段文本。不按键名白名单取:命令可能藏在 command/script/args/
 // argv/input 任何一个键下(不同 MCP 服务器命名不一),漏一个键就是漏一整类绕过。
 // 127 波 2-quater B1 ②:第三个参数 scanNote 是可选的「截断回执」—— 传一个对象进来,凡是触发过字数 break
@@ -64633,8 +64866,12 @@ function agentResourcesConflict(a, b) {
 }
 // An agent may reserve one document for its whole task. Looking into the folder around it (list, search) needs no such
 // promise: every write takes a brief lease of its own as well, and that one the look still respects.
+// A command reserves the whole folder only because nobody can tell what it will touch (guess). That keeps writers and
+// other commands apart. A read does not mind: it costs nothing to look, and what the command changed is reported to
+// everybody who read the file before (12 toolCall, noteReadPastCommand), so a whole-file write from an old read is still refused.
 function resourcesClash(request, held, heldForLife) {
-  return agentResourcesConflict(request, held) && !(heldForLife && request.glance && held.type !== 'workspace');
+  return agentResourcesConflict(request, held) && !(heldForLife && request.glance && held.type !== 'workspace')
+    && !(held.guess && !heldForLife && request.mode === 'read');
 }
 // In the queue a look gives way only to a task that another task keeps waiting. One that waits for brief calls alone goes
 // first: a stream of overlapping looks could otherwise hold it off for good.
@@ -64824,11 +65061,11 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
     const groupLabel = value => String(value || '').replace(/[^a-zA-Z0-9_:-]/g,'').slice(0,160);
     const busy = {
       ok:false, code:'resource_busy', executed:false, retryable:true,
-      error:'Resource busy. This tool did not run.',
+      error:busyReason(conflict, holder),
       resourceTypes:[...new Set(conflict.map(r=>r.type))],
       holder:holder ? { group:groupLabel(holder.group), heldMs:Math.max(0, Date.now()-Date.parse(holder.acquiredAt)) } : null,
       queueAhead:queuedAhead.length, queuedBy:ahead ? groupLabel(ahead.group) : null, retryAfterMs:1500,
-      hint:'Work on an independent task first. Recheck the target before retrying. Do not repeatedly poll.',
+      hint:'Continue with a part of the task that does not need it. Reading files in the folder is still possible while a command runs. Then call this tool again with the same arguments; read the target again first if you are going to change it. If it is still busy after three tries, tell the user what is in the way. Do not end processes and do not work around it.',
     };
     throw Object.assign(new Error(busy.error), { code:busy.code, resourceBusy:busy, brief:holder ? !holder.lifetime : !!ahead && !waitsForTask(ahead) });
   }
@@ -64882,15 +65119,35 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
     else if (slot || lifetime) drainResourceWaiters();
   });
 }
-// Most calls hold a file for milliseconds. Asking again for a moment costs less than handing the refusal to the model,
-// which answers it with a whole round of its own. Nothing is parked or queued meanwhile, so nobody waits behind this.
-const BRIEF_LEASE_WAIT_MS = 1200;
+// What the model is told: no paths, titles or commands of the other conversation.
+function busyReason(conflict, holder) {
+  const type = conflict[0]?.type, held = holder && holder.resources.find(b => conflict.some(a => agentResourcesConflict(a, b)));
+  const what = type === 'desktop' ? 'is using the desktop' : type === 'browser' ? 'is using this browser profile'
+    : holder?.lifetime ? 'has reserved this file or folder for its whole task'
+    : held?.guess ? 'is running a command in this folder' : held?.mode === 'read' ? 'is reading this file or folder' : 'is working on this file or folder';
+  return `Resource busy: another conversation or agent ${what}. This tool did not run and nothing was changed.`;
+}
+// Most calls hold a file for milliseconds, a command for seconds. Asking again costs less than handing the refusal to the
+// model, which answers it with a whole round of its own. Nothing is parked or queued meanwhile, so nobody waits behind
+// this, and two calls that want what the other one holds both get their answer when the time is up. A stop ends the wait
+// at the next look. A holder that keeps the resource for its whole task is reported at once.
+const BRIEF_LEASE_WAIT_MS = Number(process.env.WCW_BRIEF_LEASE_WAIT_MS) || 15000;
 const BRIEF_LEASE_POLL_MS = 40;
+const BRIEF_LEASE_QUIET_MS = 1200;   // a shorter wait is not worth a line on the screen
 async function acquireBriefLease(group, resources, signal, onWait, slot, yieldOnBusy) {
-  for (const until = Date.now() + BRIEF_LEASE_WAIT_MS;;) {
+  const started = Date.now();
+  for (let shown = false;;) {
     try { return await acquireResourceLease(group, resources, signal, onWait, undefined, slot, { yieldOnBusy }); }
-    catch (error) { if (error?.code !== 'resource_busy' || !error.brief || Date.now() >= until) throw error; }
-    await new Promise(resolve => setTimeout(resolve, BRIEF_LEASE_POLL_MS));
+    catch (error) {
+      if (error?.code !== 'resource_busy' || !error.brief) throw error;
+      const waited = Date.now() - started;
+      if (waited >= BRIEF_LEASE_WAIT_MS) {
+        if (error.resourceBusy) Object.assign(error.resourceBusy, { waitedMs: waited, error: error.resourceBusy.error + ` Ruyi waited ${Math.round(waited / 1000)} s for it.` });
+        throw error;
+      }
+      if (!shown && waited >= BRIEF_LEASE_QUIET_MS) { shown = true; onWait?.(resourceBlockers(group, resources)); }
+    }
+    await new Promise(resolve => setTimeout(resolve, shown ? BRIEF_LEASE_POLL_MS * 3 : BRIEF_LEASE_POLL_MS));
   }
 }
 // A turn can have several parallel tool waits. Pair each wait with exactly one settlement.
@@ -64947,7 +65204,44 @@ function preferWorkflowResource(runId, cwd) {
     return sameQueue ? 'already-waiting' : !busy;
   };
 }
-function releaseResourceLease(token) { if (token && resourceLeases.delete(token)) drainResourceWaiters(); }
+function releaseResourceLease(token) {
+  const lease = resourceLeases.get(token);
+  if (!lease || lease.closing) return;
+  const end = () => { if (resourceLeases.delete(token)) drainResourceWaiters(); };
+  if (!lease.reads) return end();
+  lease.closing = true;   // whoever waits for the folder starts after the check
+  void markReadsPastCommand(lease.reads).then(end, end);
+}
+// A read goes past a command (resourcesClash), and nobody can tell which files a command or a connector changes. So the
+// lease keeps what was read meanwhile. When it ends exactly those files are compared, and a reader whose file is another
+// one now must read it again before replacing it.
+async function readStamp(file) {
+  let timer;
+  const stat = fsp.stat(file, { bigint: true }).then(s => [s.size, s.mtimeNs, s.ino].join(':'), error => error.code || 'unreadable');
+  const late = new Promise(resolve => { timer = setTimeout(resolve, 2000, ''); });   // a share that does not answer: unknown
+  try { return await Promise.race([stat, late]); } finally { clearTimeout(timer); }
+}
+async function noteReadPastCommand(file, files, token) {
+  const own = resourceLeases.get(token)?.group;
+  const commands = () => [...resourceLeases.values()].filter(lease => lease.group !== own && !lease.lifetime
+    && lease.resources.some(spec => spec.guess && resourcePathContains(spec.target, file)));
+  if (!files.changedUnderRead || !commands().length) return null;
+  const stamp = await readStamp(file);
+  // An incomplete read does not renew what an earlier complete one saw.
+  const note = complete => { for (const lease of commands()) {
+    lease.reads ||= new Map();
+    if (!lease.reads.has(files)) lease.reads.set(files, new Map());
+    const seen = lease.reads.get(files);
+    if (complete || !seen.has(file)) seen.set(file, stamp);
+  } };
+  note(false);
+  return note;
+}
+async function markReadsPastCommand(reads) {
+  await Promise.all([...reads].flatMap(([files, seen]) => [...seen].map(async ([file, stamp]) => {
+    if (!stamp || await readStamp(file) !== stamp) files.changedUnderRead(file);
+  })));
+}
 
 // Share native receipts while the parent turn or any of its workflows is alive.
 // Node ids are only unique within one run. Separate sessions in the same directory
@@ -65009,6 +65303,7 @@ function withSharedWorkspaceWrites(local, shared) {
   return {
     before: (tool, paths) => local.before(tool, paths) || shared.before(tool, paths),
     changedSinceRead: file => local.changedSinceRead(file) || shared.changedSinceRead(file),
+    changedUnderRead: file => shared.changedUnderRead(file),
     version: () => [local.version(), shared.version()],
     readFile(file, [version, sharedVersion], missing, complete) {
       local.readFile(file, version, missing, complete);
@@ -65018,6 +65313,8 @@ function withSharedWorkspaceWrites(local, shared) {
       local.observe(result, paths, scope);
       shared.observe(result, paths, scope);
     },
+    // Files that a command of this participant changed. Whoever read them before must read them again before replacing them.
+    commandChanged(paths) { for (const file of paths) shared.observe({ ok: true, op: 'modify' }, [file]); },
     revoke() { local.revoke(); shared.revoke(); },
     pending: () => local.pending(),
     read: recipient => local.read(recipient),
@@ -65039,6 +65336,8 @@ function parentWorkspaceReceipts(local, threads, scope) {
       threads?.observe(result, paths);
     },
     changedSinceRead: file => local.changedSinceRead(file),
+    changedUnderRead: file => local.changedUnderRead?.(file),
+    commandChanged: paths => local.commandChanged?.(paths),
   };
 }
 
@@ -65064,6 +65363,7 @@ function createAgentWorkspaceChanges(cwd) {
     const node = runId ? runId + ':' + name : name;
     const joinedAt = fromNow ? sequence : Math.max(0, Math.min(sequence, Number(since) || 0));
     let cursor = joinedAt, revoked = false;
+    const stale = new Map();   // file -> { seq, partly }: changed by a command after this node read it (noteReadPastCommand)
     function changed(file, op, scope) {
       const name = relative(file);
       if (!name) return;
@@ -65105,10 +65405,9 @@ function createAgentWorkspaceChanges(cwd) {
       before(tool, targets) {
         if (revoked || !['file_write', 'file_delete', 'file_move', 'file_copy'].includes(tool)) return null;
         for (const target of targets) {
-          const entry = peerChange(target);
-          if (!entry) continue;
-          const read = readOf(entry);
-          if (read === undefined || (tool === 'file_write' && !read)) {
+          const entry = peerChange(target), late = stale.get(key(relative(target)));
+          const read = entry && readOf(entry);
+          if (entry && (read === undefined || (tool === 'file_write' && !read)) || late && (tool === 'file_write' || !late.partly)) {
             const error = tool === 'file_write'
               ? '目标文件已变更；请用 file_read 完整读取当前文件再覆盖，或用 file_edit 提交局部修改。'
               : '目标文件已变更；请用 file_read 重新读取，再基于当前版本修改。';
@@ -65118,12 +65417,14 @@ function createAgentWorkspaceChanges(cwd) {
         return null;
       },
       changedSinceRead(file) {
-        const entry = peerChange(file);
-        return !!entry && readOf(entry) === undefined;
+        const entry = peerChange(file), late = stale.get(key(relative(file)));
+        return !!entry && readOf(entry) === undefined || !!late && !late.partly;
       },
+      changedUnderRead(file) { stale.set(key(relative(file)), { seq: ++sequence, partly: false }); },
       version() { return sequence; },
       readFile(file, startedAtVersion, missing, complete) {
-        const entry = latest.get(key(relative(file)));
+        const name = key(relative(file)), entry = latest.get(name), late = stale.get(name);
+        if (late && late.seq <= startedAtVersion) { if (missing || complete) stale.delete(name); else late.partly = true; }
         if (!revoked && entry && entry.seq > joinedAt && entry.seq <= startedAtVersion && (entry.op === 'delete') === missing) {
           entry.readers.set(node, missing || complete || entry.readers.get(node) === true);
         }
@@ -65246,6 +65547,10 @@ function nodeScriptReadFiles(input, cwd) {
   }
   return files;
 }
+// The caller's own lease reserves the folder. Calls of CLI agents and of the HTTP interface take none and hold nothing.
+function commandHoldsFolder(root, token) {
+  return !!resourceLeases.get(token)?.resources.some(spec => spec.guess && spec.type === 'workspace' && resourcePathContains(spec.target, root));
+}
 function inferToolResources(name, args, bridge, cwd, tier, config) {
   const bare = String(bridge ? bridge.toolName : name || '').toLowerCase();
   const input = args && typeof args === 'object' ? args : {};
@@ -65263,7 +65568,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
     if (target.name !== name && !target.name.includes('__')) return inferToolResources(target.name, target.input, null, cwd, tier, config);
   }
   const specs = [];
-  const add = (raw, mode) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(s); };
+  const add = (raw, mode, guess) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(guess ? { ...s, guess } : s); };
   const exactReadNames = new Set(['file_read', 'docs_search']);
   const treeReadNames = new Set(['file_list', 'file_search', 'glob', 'project_snapshot', 'git_status', 'git_diff', 'git_log', 'dependency_inventory', 'code_review_scan', 'frontend_audit', 'claude_md_audit', 'codebase_symbol_search']);
   const glanceNames = new Set(['file_list', 'file_search', 'glob', 'project_snapshot', 'codebase_symbol_search']);
@@ -65305,8 +65610,8 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   // Shell and script contents cannot be classified reliably. Reserve both roots
   // for the invocation, not for all the model streaming and thinking around it.
   if (['shell_start','shell_send','powershell_run','script_run','git_commit'].includes(name) || bridge && bare === 'run_command') {
-    add('workspace:' + cwd, 'write');
-    if (input.cwd) add('workspace:' + input.cwd, 'write');
+    add('workspace:' + cwd, 'write', true);
+    if (input.cwd) add('workspace:' + input.cwd, 'write', true);
   }
   if (name === 'browser_open' || /browser|chrom(e|ium)|playwright/.test(bare)) add(`browser:${input.profile || input.profileName || 'default'}`, 'write');
   if (name === 'office_open' || /excel|word|powerpoint|office|docx|xlsx|pptx|pdf/.test(bare)) {
@@ -65330,8 +65635,9 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   // These built-in ACC actions only affect the ACC service or the network. A third party
   // reusing a bare tool name must still take the unknown-writer fallback.
   const serviceOnly = bridge?.serverId === 'ai-computer-control' && ACC_SERVICE_ONLY_TOOLS.has(bare);
-  if (!specs.length && !serviceOnly && (tier === 'edit' || tier === 'exec') && (bridge || !WORKSPACE_FREE_NATIVE_TOOLS.has(name))) {
-    add('workspace:' + cwd, 'write');
+  const elsewhere = bridge && bridge.serverId !== 'ai-computer-control' && bridgedCallOutsideFolder(bridge.toolName, input);
+  if (!specs.length && !serviceOnly && !elsewhere && (tier === 'edit' || tier === 'exec') && (bridge || !WORKSPACE_FREE_NATIVE_TOOLS.has(name))) {
+    add('workspace:' + cwd, 'write', true);
   }
   const seen = new Set(); return specs.filter(s => !seen.has(`${s.mode}:${s.key}`) && seen.add(`${s.mode}:${s.key}`));
 }
@@ -66552,6 +66858,10 @@ function refusedServersText(refused, bridgedRoute, locale) {
 // whole last turn again at full price. Now a note stays with the message it was first sent with, and a later turn
 // only adds what is new.
 //   state   valid while the current turn still has it. If it is gone or changed, the old text is taken out for good.
+//           A state with a subject (language, permission, capabilities, folder) may stay where it was sent when it
+//           changes: the new text follows further down and says that it replaces the old one. Taking the old one out
+//           would make the provider read everything behind it again at full price. Texts that must not be sent any
+//           more (skills that were switched off, a mode that ended) have no subject.
 //   event   belongs to its message, like the result of a memory check. Later ones add to it. It leaves when its scope
 //           (the selection it was made for) is another one, when its sources changed, or after its turn if once is set.
 // The history row keeps ids only. Texts of notes stay in memory, never in the session file. After a restart
@@ -66560,11 +66870,15 @@ const TURN_NOTE_SESSIONS = 100;
 const TURN_NOTE_KEEP_CHARS = 2000;   // a longer one costs more in every later request than it saves
 const turnNoteTexts = new Map();
 function turnNoteId(text) { return require('node:crypto').createHash('sha256').update(text).digest('hex').slice(0, 16); }
-// event: false, or { scope, once, sources }.
-function turnNote(text, event) {
+// event: false, or { scope, once, sources }. subject: see turnNoteSubject, or nothing.
+function turnNote(text, event, subject) {
   const value = String(text || '').trim();
-  return value ? { id: turnNoteId(value), text: value, event: !!event, ...(event || {}) } : null;
+  return value ? { id: turnNoteId(value), text: value, event: !!event, ...(event || {}), ...(subject ? { subject } : {}) } : null;
 }
+const TURN_NOTE_SUBJECTS = [['language', /^<response-language-policy>/], ['permission', /^(?:权限：|Permission: )/],
+  ['capabilities', /^(?:当前能力：|Current capabilities: )/], ['folder', /^(?:工作目录：|Current working directory: )/]];
+const turnNoteSubject = text => TURN_NOTE_SUBJECTS.find(([, start]) => start.test(String(text || '').trim()))?.[0] || '';
+const TURN_NOTE_REPLACES = '[Updated. This replaces the earlier note on the same subject. Follow only this one.]';
 const turnNoteIds = row => row && row.role === 'user' && Array.isArray(row.meta && row.meta.turnNotes) ? row.meta.turnNotes : [];
 
 // Takes out event notes whose sources (memory files, relations) are no longer what was quoted.
@@ -66590,16 +66904,23 @@ function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, vali
   if (!texts) texts = new Map();
   turnNoteTexts.delete(sessionId); turnNoteTexts.set(sessionId, texts);
   while (turnNoteTexts.size > TURN_NOTE_SESSIONS) turnNoteTexts.delete(turnNoteTexts.keys().next().value);
-  for (const [id, n] of texts) if (n.scope && n.scope !== scope || n.once && n.once !== turn || valid && !valid(n)) texts.delete(id);
-  for (const n of now.values()) if (n.event) texts.set(n.id, n);
+  const subjects = new Set([...now.values()].map(n => n.subject));
+  for (const [id, n] of texts) if (n.scope && n.scope !== scope || n.once && n.once !== turn || n.subject && !subjects.has(n.subject) || valid && !valid(n)) texts.delete(id);
+  for (const n of now.values()) if (n.event || n.subject && n.text.length <= TURN_NOTE_KEEP_CHARS) texts.set(n.id, n);
   const paired = history.length === view.length;
   const seen = new Set();
   const out = view.slice();
   const known = id => now.get(id) || texts.get(id);
+  const latest = new Map();   // subject -> id of the newest note about it so far
+  const render = id => {
+    const note = known(id), replaces = note.subject && latest.has(note.subject);
+    if (note.subject) latest.set(note.subject, id);
+    return replaces ? TURN_NOTE_REPLACES + '\n' + note.text : note.text;
+  };
   const attach = (i, ids) => {
     if (!ids.length) return;
     const box = [out[i]];
-    append(box, ids.map(id => known(id).text).join('\n'));
+    append(box, ids.map(render).join('\n'));
     out[i] = box[0];
   };
   const store = (i, ids) => {
@@ -66615,7 +66936,9 @@ function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, vali
   }
   if (at >= 0) {
     // The result of a check is repeated when another one came in between.
-    const fresh = [...now.keys()].filter(id => !seen.has(id) || now.get(id).scope && id !== lastScoped);
+    // So is a state that is switched back: the newest note on a subject is the one in force.
+    const fresh = [...now.keys()].filter(id => !seen.has(id) || now.get(id).scope && id !== lastScoped
+      || now.get(id).subject && id !== latest.get(now.get(id).subject));
     attach(at, fresh); store(at, fresh);
   }
   return out;
@@ -71409,7 +71732,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                 toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ rlinkMotionDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
+                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkMotionDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
               }
               catch (e) { resultObj = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
               finally { stopToolBeat(); releaseResourceLease(toolLease); }
@@ -76265,7 +76588,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // Only applies to work on code. It stays where it was sent.
     const passing = text => text.startsWith('<software-engineering-policy>') && {};
     stateNotes = keepsNotes && parts ? [getPromptPack(config && config.locale).toolProtocol.turnFolder + workingDir, ...parts.notes,
-      ...String(useCachePromptLayers ? turnPolicyExtras : volatileExtras).split(/\n{2,}/)].map(text => turnNote(text, passing(text))) : [];
+      ...String(useCachePromptLayers ? turnPolicyExtras : volatileExtras).split(/\n{2,}/)].map(text => turnNote(text, passing(text), turnNoteSubject(text))) : [];
     budgetPrompt = [sys, cachePrompt && cachePrompt.rules, cachePrompt && cachePrompt.references, turnVolatile].filter(Boolean).join('\n\n');
     budgetPromptFull = memoryTurnTail ? budgetPrompt + '\n\n' + memoryTurnTail : budgetPrompt;
     if (keepsNotes) countKeptNotes();
@@ -77820,7 +78143,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
                   res = await awaitProviderTool(
                     tc, lease,
-                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
+                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ resourceLease: lease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
                     INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
                   );
                 } catch (e) { res = toolFailureResult(e); }
@@ -78216,7 +78539,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     tc, toolLease,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
+                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || target.bridge?.serverId === 'toolbox-kimodo',
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
@@ -78602,7 +78925,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // the assistant message so a reload can re-render the card. Journal entries are read from the on-disk
   // index filtered by turnSeq (the same journal the tool loop wrote; no in-memory duplication needed).
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = (await journalReadIndex(session.id)).filter(e => e && Number(e.turnSeq) === Number(session.turnSeq));
+  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
   const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'openai', turnJournal, workingDir);
   if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   // 47b/86: 回合收尾前把仍在 'running' 的 tool/subagent/workflow 段标终态,防「卡在运行中」落盘。
@@ -97176,14 +97499,27 @@ async function toolCall(name, args = {}, ctx = null) {
   const invalid = validateNativeToolArgs(name, args);
   if (invalid) return invalid;
   const invoke = async checked => {
+    if (TURN_FILE_COMMAND_TOOLS.has(name) && ctx?.sessionId && !Array.isArray(checked?.readFiles)) {
+      // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work.
+      const folder = ctx.workingDir || ctx.session?.cwd;
+      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name) });
+      try { return await entry.handler(checked, ctx); }
+      finally {
+        const files = await changed?.() || [];
+        if (files.length) ctx.workspaceFiles?.commandChanged?.(await Promise.all(files.map(file => realpathForContainment(file.path))));
+      }
+    }
     const tracker = name === 'file_read' && ctx?.workspaceFiles;
     if (!tracker?.readFile) return entry.handler(checked, ctx);
     // Snapshot before I/O. A sibling write during this read requires another read.
+    const asked = await resolveFileToolPath(checked.path, ctx).then(realpathForContainment).catch(() => '');
+    const pastCommand = asked && await noteReadPastCommand(asked, tracker, ctx.resourceLease);
     const version = tracker.version(), result = await entry.handler(checked, ctx);
     if (result?.path && (result.ok || result.code === 'not_found')) {
       const fromStart = result.mode === 'lines' ? result.lineOffset === 1 : result.offset === 0;
       const complete = fromStart && result.truncated === false && !result.lineTruncated;
       tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
+      if (pastCommand) pastCommand(complete || result.code === 'not_found');
     }
     return result;
   };
@@ -100991,7 +101327,7 @@ async function handleApi(req, res, pathname) {
       return send(res, apiFailure('file.internal_data', {}, '该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 403));
     }
     const realRoots = await Promise.all(roots.map(r => fsp.realpath(r).catch(() => r)));
-    if (!pathWithinAnyRoot(real, realRoots)) {
+    if (!pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config, session)) {
       // 防任意文件读取:第二道闸(GET-token 之外)。不在任何允许根下 → 403。
       return send(res, json({ ok: false, error: 'path not in an allowed workspace' }, 403));
     }
@@ -108046,7 +108382,7 @@ function stewardThreadBackgroundBusy(sid) {
   }
   return false;
 }
-// 本轮因「后台活儿没完」按住回合报告的【被看管】线程。它们的班组 done 由那条迟到的回合报告一并交代,
+// 本轮回合还在跑的线程,和因「后台活儿没完」按住回合报告的【被看管】线程。它们的班组 done 由那条迟到的回合报告一并交代,
 // 不再单独叫醒管家(failed / 预算触顶照报 —— 那是「有事要你知道」)。每轮 stewardCollectEvents 开头清空。
 const stewardHeldTurnSessions = new Set();
 
@@ -108079,6 +108415,8 @@ async function stewardCollectSessionTurn(sid, missionId, row, now) {
     // sess_e97b29759a586485 头上 turnSeq:1 + stewardLastTurn{seq:1,ok:true},游标记着 {turnSeq:1},
     // inbox 里这条会话零行 —— 管家开的线程第一回合几乎必然命中(轮询 15 秒,那条线程跑了 11 分钟)。
     stewardRuntime.cursor.sessionTurns[sid] = { turnSeq: known ? known.turnSeq : Math.max(0, turnSeq - 1), stamp: '' };
+    // 子代理先收工、主回合还在汇总:这时单独报一条「收工」会让管家以为整件事完了。等回合自己的报告。
+    stewardHeldTurnSessions.add(sid);
     return null;
   }
   const watched = stewardWatchedThread(head, sid, missionId);
@@ -109261,6 +109599,12 @@ async function stewardCurrentUserMessage(ctx) {
   const row = find(ctx.session) || find(await loadSession(ctx.session.id, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null));
   return row && !row.meta?.origin ? row : null;
 }
+// 「名字叫 X」「叫做「X」」「call it X」:任务名是用户起的。只是从原话里摘出来的一段不算。
+function stewardUserNamed(said, title) {
+  const name = String(title || '').trim();
+  return name.length > 1 && new RegExp('(?:叫(?:做|作)?|名(?:字|称)?\\s*(?:就|是|为|用|:|：)|命名为|取名|标题\\s*(?:就|是|为|用|写|:|：)|\\b(?:named?|call(?:ed)?|titled?)(?:\\s+(?:it|as))?)\\s*[「『“"\'《]?\\s*'
+    + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])', 'i').test(String(said || ''));
+}
 // 「盯着它 / 别盯了」是不是用户自己说的,而且说的就是这一条。判错会让管家去看管(并代答)另一条任务,所以只认一小句里
 // 同时说出任务名和动作的写法;问句、两可的、同样说得通别的任务的,一律返回 false,走按钮。
 const STEWARD_WATCH_RE = /盯|看管|照看|留意|监工|监督|\b(?:watch|monitor|supervis)\w*|\bkeep(?:ing)? an eye/i;
@@ -109938,8 +110282,7 @@ async function stewardImplThreadsSearch(args, ctx, config) {
     const found = await searchSessionsByContent(q, Math.min(STEWARD_SEARCH_LIMIT_MAX, limit + 10),{previewIfLarge:true});
     if (found && Array.isArray(found.results)) {
       pendingSessions = sessionSearchIndexEnabled(config) ? Number(found.coverage?.pendingSessions) || 0 : 0;
-      // 正在写的那一两条总是没进索引,不算没搜完。
-      if (found.reason === 'deadline' || !found.results.length && (found.lexicalPreview === true && !found.coverage?.complete || pendingSessions > 2)) return SessionFullTextHooks.finish(stewardForeignProjection(stewardSearchTimedOut(q, found)));
+      if (found.reason === 'deadline' || !found.results.length && (found.lexicalPreview === true && !found.coverage?.complete || pendingSessions > 2)) return /* 正在写的那一两条总是没进索引 */ SessionFullTextHooks.finish(stewardForeignProjection(stewardSearchTimedOut(q, found)));
       indexed = Number(found.indexed) || 0;coverage=found.coverage;scope=found.scope;lexicalPreview=found.lexicalPreview===true;for(const match of found.results)matches.set(match.id,match);
       ranked = found.results.map(row => ({ id: row.id, score: Number(row.score) || 0 }));
     } else throw Object.assign(Error('session_search.result_invalid'),{code:'session_search.result_invalid'});
@@ -110613,7 +110956,8 @@ async function stewardImplThreadNew(args, ctx, config) {
   session.createdBy = 'steward';
   // 117s-A D2(§11.13 ⑤a):管家给的 title【不是】人起的名字(模型只是把用户那句话抄了一遍),
   // 覆写掉 createSession 刚写下的 'user',否则 116-5 的自动摘要永远跳过 —— 白名单与理由见 02:1066。
-  if (args.title) session.titleSource = 'steward';
+  // 用户自己说了「名字叫 X」的,就是人起的名字:照用,不再被自动概括的名字盖掉。
+  if (args.title) session.titleSource = stewardUserNamed((await stewardCurrentUserMessage(ctx))?.content, args.title) ? 'user' : 'steward';
   if (requestedMissionId) session.missionId = requestedMissionId; // 归入既有事项;否则 createSession 已置 missionId = 自身 id
   // 委托书落盘:原话与管家补充【分开存】,供 117 显示与用户「改一下」;不把拼好的整段存成一坨。
   session.brief = {
@@ -115333,7 +115677,16 @@ function stewardActConfirmLines(spec) {
   }
   // 编号在 13q 换成任务标题(要读会话头),这里只管说法。
   if (spec?.watch) return items.map(item => item.key === 'sessionId' ? `任务 ${stewardSanitizeText(item.value)}` : item.value ? '交给管家看管' : '停止看管，任务本身不受影响');
-  return items.map(item => `${stewardSanitizeText(item && item.key)} = ${stewardActConfirmValueText(item)}`);
+  return items.map(item => {
+    const line = `${stewardSanitizeText(item && item.key)} = ${stewardActConfirmValueText(item)}`, plain = stewardSwitchText(item);
+    return plain ? `${plain}（${line}）` : line;
+  });
+}
+// 开关类设置说人话:「打开定时任务」。模型写的字一个都不用。
+const STEWARD_SWITCH_NAMES = Object.freeze({ schedulerEnabledV1: '定时任务', stewardEnabledV1: '管家', semanticRetrievalV1: '本地语义检索', bridgeExternalToolsToProvider: 'MCP 连接器' });
+function stewardSwitchText(item) {
+  const name = item && typeof item.value === 'boolean' ? STEWARD_SWITCH_NAMES[item.key] : '';
+  return name ? (item.value ? '打开' : '关闭') + name : '';
 }
 function stewardActLabel(tool, args) {
   const a = (args && typeof args === 'object') ? args : {};
@@ -115366,6 +115719,8 @@ function stewardActLabel(tool, args) {
       const first = confirmSpec.items.find(item => item.key === confirmSpec.keys[0]) || confirmSpec.items[0] || null;
       const more = confirmSpec.items.length > 1 ? ` 等 ${confirmSpec.items.length} 项` : '';
       if (first && confirmSpec.threadResources) return `${base} · ${stewardActConfirmValueText(first)}${more}`.slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX);
+      const plain = first && tool === 'steward_config_set' ? stewardSwitchText(first) : '';
+      if (plain) return (plain + more).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX);
       if (first) return `${base}:${stewardSanitizeText(first.key)}=${stewardActConfirmValueText(first)}${more}`.slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX);
     }
   }
@@ -144720,7 +145075,7 @@ if (require.main === module) {
 module.exports = {
   // 工具分发批(审计 N1/N4/N5/N6/N7/A2/A14/F3/NE-12;走查 W1·F10 的 sweepStaleScriptFiles)的纯函数与钩子,一个键收口 —— unit/tool-dispatch-hardening.test.js 直调(sweepStaleScriptFiles:unit/script-run-cleanup.test.js)。
   // 2026-10 能力总闸补桥接面:toolDisabledByPolicy / accPolicyHiddenToolNames / dropPolicyDisabledBridgedTools / ACC_POLICY_TOOL_FAMILIES 同住这个键(unit/acc-capability-gates.test.js 直调)。
-  dispatchTestHooks: { placeTurnNotes, turnNote, dropStaleTurnNotes, keptTurnNotesText, routeToolCall, helperToolLoading, unresolvedToolCall, MediaInspection, sweepStaleScriptFiles, validateNativeToolArgs, suggestToolNames, toolFailureResult, nativeToolDisabledByPolicy, toolDisabledByPolicy, accPolicyHiddenToolNames, dropPolicyDisabledBridgedTools, ACC_POLICY_TOOL_FAMILIES, unwrapToolInvokeCall, toolInvokeEnvelopeRepair, toolArgsSkeleton, withToolArgsGuide, toolArgsMissingRequired, normalizeMcpToolResult, VisualPipeline, attachScreenshotImage, desktopAuditEntriesFromResult, bridgedDesktopLeaseMode, mcpChildExitResult, bridgedServerUnavailableMessage },
+  dispatchTestHooks: { placeTurnNotes, turnNote, turnNoteSubject, dropStaleTurnNotes, keptTurnNotesText, routeToolCall, helperToolLoading, unresolvedToolCall, MediaInspection, sweepStaleScriptFiles, validateNativeToolArgs, suggestToolNames, toolFailureResult, nativeToolDisabledByPolicy, toolDisabledByPolicy, accPolicyHiddenToolNames, dropPolicyDisabledBridgedTools, ACC_POLICY_TOOL_FAMILIES, unwrapToolInvokeCall, toolInvokeEnvelopeRepair, toolArgsSkeleton, withToolArgsGuide, toolArgsMissingRequired, normalizeMcpToolResult, VisualPipeline, attachScreenshotImage, desktopAuditEntriesFromResult, bridgedDesktopLeaseMode, mcpChildExitResult, bridgedServerUnavailableMessage },
   apiSessionIdInvalid, apiSessionNotFound, // 架构还债批 1 #7:两句最常见的会话路由失败(unit/api-error-helpers.test.js)
   IRREVERSIBLE_NATIVE_KIND, TURN_SUMMARY_FILE_TOOLS, TURN_SUMMARY_COMMAND_TOOLS, // 架构还债批 1 #9:与工具注册表对账(unit/tool-metadata-consistency.test.js)
   runKeyedChain, // 架构还债批 1 #3:按 key 串行写链的唯一实现(unit/keyed-chain.test.js)

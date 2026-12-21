@@ -91,8 +91,12 @@ function agentResourcesConflict(a, b) {
 }
 // An agent may reserve one document for its whole task. Looking into the folder around it (list, search) needs no such
 // promise: every write takes a brief lease of its own as well, and that one the look still respects.
+// A command reserves the whole folder only because nobody can tell what it will touch (guess). That keeps writers and
+// other commands apart. A read does not mind: it costs nothing to look, and what the command changed is reported to
+// everybody who read the file before (12 toolCall, noteReadPastCommand), so a whole-file write from an old read is still refused.
 function resourcesClash(request, held, heldForLife) {
-  return agentResourcesConflict(request, held) && !(heldForLife && request.glance && held.type !== 'workspace');
+  return agentResourcesConflict(request, held) && !(heldForLife && request.glance && held.type !== 'workspace')
+    && !(held.guess && !heldForLife && request.mode === 'read');
 }
 // In the queue a look gives way only to a task that another task keeps waiting. One that waits for brief calls alone goes
 // first: a stream of overlapping looks could otherwise hold it off for good.
@@ -282,11 +286,11 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
     const groupLabel = value => String(value || '').replace(/[^a-zA-Z0-9_:-]/g,'').slice(0,160);
     const busy = {
       ok:false, code:'resource_busy', executed:false, retryable:true,
-      error:'Resource busy. This tool did not run.',
+      error:busyReason(conflict, holder),
       resourceTypes:[...new Set(conflict.map(r=>r.type))],
       holder:holder ? { group:groupLabel(holder.group), heldMs:Math.max(0, Date.now()-Date.parse(holder.acquiredAt)) } : null,
       queueAhead:queuedAhead.length, queuedBy:ahead ? groupLabel(ahead.group) : null, retryAfterMs:1500,
-      hint:'Work on an independent task first. Recheck the target before retrying. Do not repeatedly poll.',
+      hint:'Continue with a part of the task that does not need it. Reading files in the folder is still possible while a command runs. Then call this tool again with the same arguments; read the target again first if you are going to change it. If it is still busy after three tries, tell the user what is in the way. Do not end processes and do not work around it.',
     };
     throw Object.assign(new Error(busy.error), { code:busy.code, resourceBusy:busy, brief:holder ? !holder.lifetime : !!ahead && !waitsForTask(ahead) });
   }
@@ -340,15 +344,35 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
     else if (slot || lifetime) drainResourceWaiters();
   });
 }
-// Most calls hold a file for milliseconds. Asking again for a moment costs less than handing the refusal to the model,
-// which answers it with a whole round of its own. Nothing is parked or queued meanwhile, so nobody waits behind this.
-const BRIEF_LEASE_WAIT_MS = 1200;
+// What the model is told: no paths, titles or commands of the other conversation.
+function busyReason(conflict, holder) {
+  const type = conflict[0]?.type, held = holder && holder.resources.find(b => conflict.some(a => agentResourcesConflict(a, b)));
+  const what = type === 'desktop' ? 'is using the desktop' : type === 'browser' ? 'is using this browser profile'
+    : holder?.lifetime ? 'has reserved this file or folder for its whole task'
+    : held?.guess ? 'is running a command in this folder' : held?.mode === 'read' ? 'is reading this file or folder' : 'is working on this file or folder';
+  return `Resource busy: another conversation or agent ${what}. This tool did not run and nothing was changed.`;
+}
+// Most calls hold a file for milliseconds, a command for seconds. Asking again costs less than handing the refusal to the
+// model, which answers it with a whole round of its own. Nothing is parked or queued meanwhile, so nobody waits behind
+// this, and two calls that want what the other one holds both get their answer when the time is up. A stop ends the wait
+// at the next look. A holder that keeps the resource for its whole task is reported at once.
+const BRIEF_LEASE_WAIT_MS = Number(process.env.WCW_BRIEF_LEASE_WAIT_MS) || 15000;
 const BRIEF_LEASE_POLL_MS = 40;
+const BRIEF_LEASE_QUIET_MS = 1200;   // a shorter wait is not worth a line on the screen
 async function acquireBriefLease(group, resources, signal, onWait, slot, yieldOnBusy) {
-  for (const until = Date.now() + BRIEF_LEASE_WAIT_MS;;) {
+  const started = Date.now();
+  for (let shown = false;;) {
     try { return await acquireResourceLease(group, resources, signal, onWait, undefined, slot, { yieldOnBusy }); }
-    catch (error) { if (error?.code !== 'resource_busy' || !error.brief || Date.now() >= until) throw error; }
-    await new Promise(resolve => setTimeout(resolve, BRIEF_LEASE_POLL_MS));
+    catch (error) {
+      if (error?.code !== 'resource_busy' || !error.brief) throw error;
+      const waited = Date.now() - started;
+      if (waited >= BRIEF_LEASE_WAIT_MS) {
+        if (error.resourceBusy) Object.assign(error.resourceBusy, { waitedMs: waited, error: error.resourceBusy.error + ` Ruyi waited ${Math.round(waited / 1000)} s for it.` });
+        throw error;
+      }
+      if (!shown && waited >= BRIEF_LEASE_QUIET_MS) { shown = true; onWait?.(resourceBlockers(group, resources)); }
+    }
+    await new Promise(resolve => setTimeout(resolve, shown ? BRIEF_LEASE_POLL_MS * 3 : BRIEF_LEASE_POLL_MS));
   }
 }
 // A turn can have several parallel tool waits. Pair each wait with exactly one settlement.
@@ -405,7 +429,44 @@ function preferWorkflowResource(runId, cwd) {
     return sameQueue ? 'already-waiting' : !busy;
   };
 }
-function releaseResourceLease(token) { if (token && resourceLeases.delete(token)) drainResourceWaiters(); }
+function releaseResourceLease(token) {
+  const lease = resourceLeases.get(token);
+  if (!lease || lease.closing) return;
+  const end = () => { if (resourceLeases.delete(token)) drainResourceWaiters(); };
+  if (!lease.reads) return end();
+  lease.closing = true;   // whoever waits for the folder starts after the check
+  void markReadsPastCommand(lease.reads).then(end, end);
+}
+// A read goes past a command (resourcesClash), and nobody can tell which files a command or a connector changes. So the
+// lease keeps what was read meanwhile. When it ends exactly those files are compared, and a reader whose file is another
+// one now must read it again before replacing it.
+async function readStamp(file) {
+  let timer;
+  const stat = fsp.stat(file, { bigint: true }).then(s => [s.size, s.mtimeNs, s.ino].join(':'), error => error.code || 'unreadable');
+  const late = new Promise(resolve => { timer = setTimeout(resolve, 2000, ''); });   // a share that does not answer: unknown
+  try { return await Promise.race([stat, late]); } finally { clearTimeout(timer); }
+}
+async function noteReadPastCommand(file, files, token) {
+  const own = resourceLeases.get(token)?.group;
+  const commands = () => [...resourceLeases.values()].filter(lease => lease.group !== own && !lease.lifetime
+    && lease.resources.some(spec => spec.guess && resourcePathContains(spec.target, file)));
+  if (!files.changedUnderRead || !commands().length) return null;
+  const stamp = await readStamp(file);
+  // An incomplete read does not renew what an earlier complete one saw.
+  const note = complete => { for (const lease of commands()) {
+    lease.reads ||= new Map();
+    if (!lease.reads.has(files)) lease.reads.set(files, new Map());
+    const seen = lease.reads.get(files);
+    if (complete || !seen.has(file)) seen.set(file, stamp);
+  } };
+  note(false);
+  return note;
+}
+async function markReadsPastCommand(reads) {
+  await Promise.all([...reads].flatMap(([files, seen]) => [...seen].map(async ([file, stamp]) => {
+    if (!stamp || await readStamp(file) !== stamp) files.changedUnderRead(file);
+  })));
+}
 
 // Share native receipts while the parent turn or any of its workflows is alive.
 // Node ids are only unique within one run. Separate sessions in the same directory
@@ -467,6 +528,7 @@ function withSharedWorkspaceWrites(local, shared) {
   return {
     before: (tool, paths) => local.before(tool, paths) || shared.before(tool, paths),
     changedSinceRead: file => local.changedSinceRead(file) || shared.changedSinceRead(file),
+    changedUnderRead: file => shared.changedUnderRead(file),
     version: () => [local.version(), shared.version()],
     readFile(file, [version, sharedVersion], missing, complete) {
       local.readFile(file, version, missing, complete);
@@ -476,6 +538,8 @@ function withSharedWorkspaceWrites(local, shared) {
       local.observe(result, paths, scope);
       shared.observe(result, paths, scope);
     },
+    // Files that a command of this participant changed. Whoever read them before must read them again before replacing them.
+    commandChanged(paths) { for (const file of paths) shared.observe({ ok: true, op: 'modify' }, [file]); },
     revoke() { local.revoke(); shared.revoke(); },
     pending: () => local.pending(),
     read: recipient => local.read(recipient),
@@ -497,6 +561,8 @@ function parentWorkspaceReceipts(local, threads, scope) {
       threads?.observe(result, paths);
     },
     changedSinceRead: file => local.changedSinceRead(file),
+    changedUnderRead: file => local.changedUnderRead?.(file),
+    commandChanged: paths => local.commandChanged?.(paths),
   };
 }
 
@@ -522,6 +588,7 @@ function createAgentWorkspaceChanges(cwd) {
     const node = runId ? runId + ':' + name : name;
     const joinedAt = fromNow ? sequence : Math.max(0, Math.min(sequence, Number(since) || 0));
     let cursor = joinedAt, revoked = false;
+    const stale = new Map();   // file -> { seq, partly }: changed by a command after this node read it (noteReadPastCommand)
     function changed(file, op, scope) {
       const name = relative(file);
       if (!name) return;
@@ -563,10 +630,9 @@ function createAgentWorkspaceChanges(cwd) {
       before(tool, targets) {
         if (revoked || !['file_write', 'file_delete', 'file_move', 'file_copy'].includes(tool)) return null;
         for (const target of targets) {
-          const entry = peerChange(target);
-          if (!entry) continue;
-          const read = readOf(entry);
-          if (read === undefined || (tool === 'file_write' && !read)) {
+          const entry = peerChange(target), late = stale.get(key(relative(target)));
+          const read = entry && readOf(entry);
+          if (entry && (read === undefined || (tool === 'file_write' && !read)) || late && (tool === 'file_write' || !late.partly)) {
             const error = tool === 'file_write'
               ? '目标文件已变更；请用 file_read 完整读取当前文件再覆盖，或用 file_edit 提交局部修改。'
               : '目标文件已变更；请用 file_read 重新读取，再基于当前版本修改。';
@@ -576,12 +642,14 @@ function createAgentWorkspaceChanges(cwd) {
         return null;
       },
       changedSinceRead(file) {
-        const entry = peerChange(file);
-        return !!entry && readOf(entry) === undefined;
+        const entry = peerChange(file), late = stale.get(key(relative(file)));
+        return !!entry && readOf(entry) === undefined || !!late && !late.partly;
       },
+      changedUnderRead(file) { stale.set(key(relative(file)), { seq: ++sequence, partly: false }); },
       version() { return sequence; },
       readFile(file, startedAtVersion, missing, complete) {
-        const entry = latest.get(key(relative(file)));
+        const name = key(relative(file)), entry = latest.get(name), late = stale.get(name);
+        if (late && late.seq <= startedAtVersion) { if (missing || complete) stale.delete(name); else late.partly = true; }
         if (!revoked && entry && entry.seq > joinedAt && entry.seq <= startedAtVersion && (entry.op === 'delete') === missing) {
           entry.readers.set(node, missing || complete || entry.readers.get(node) === true);
         }
@@ -704,6 +772,10 @@ function nodeScriptReadFiles(input, cwd) {
   }
   return files;
 }
+// The caller's own lease reserves the folder. Calls of CLI agents and of the HTTP interface take none and hold nothing.
+function commandHoldsFolder(root, token) {
+  return !!resourceLeases.get(token)?.resources.some(spec => spec.guess && spec.type === 'workspace' && resourcePathContains(spec.target, root));
+}
 function inferToolResources(name, args, bridge, cwd, tier, config) {
   const bare = String(bridge ? bridge.toolName : name || '').toLowerCase();
   const input = args && typeof args === 'object' ? args : {};
@@ -721,7 +793,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
     if (target.name !== name && !target.name.includes('__')) return inferToolResources(target.name, target.input, null, cwd, tier, config);
   }
   const specs = [];
-  const add = (raw, mode) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(s); };
+  const add = (raw, mode, guess) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(guess ? { ...s, guess } : s); };
   const exactReadNames = new Set(['file_read', 'docs_search']);
   const treeReadNames = new Set(['file_list', 'file_search', 'glob', 'project_snapshot', 'git_status', 'git_diff', 'git_log', 'dependency_inventory', 'code_review_scan', 'frontend_audit', 'claude_md_audit', 'codebase_symbol_search']);
   const glanceNames = new Set(['file_list', 'file_search', 'glob', 'project_snapshot', 'codebase_symbol_search']);
@@ -763,8 +835,8 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   // Shell and script contents cannot be classified reliably. Reserve both roots
   // for the invocation, not for all the model streaming and thinking around it.
   if (['shell_start','shell_send','powershell_run','script_run','git_commit'].includes(name) || bridge && bare === 'run_command') {
-    add('workspace:' + cwd, 'write');
-    if (input.cwd) add('workspace:' + input.cwd, 'write');
+    add('workspace:' + cwd, 'write', true);
+    if (input.cwd) add('workspace:' + input.cwd, 'write', true);
   }
   if (name === 'browser_open' || /browser|chrom(e|ium)|playwright/.test(bare)) add(`browser:${input.profile || input.profileName || 'default'}`, 'write');
   if (name === 'office_open' || /excel|word|powerpoint|office|docx|xlsx|pptx|pdf/.test(bare)) {
@@ -788,8 +860,9 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   // These built-in ACC actions only affect the ACC service or the network. A third party
   // reusing a bare tool name must still take the unknown-writer fallback.
   const serviceOnly = bridge?.serverId === 'ai-computer-control' && ACC_SERVICE_ONLY_TOOLS.has(bare);
-  if (!specs.length && !serviceOnly && (tier === 'edit' || tier === 'exec') && (bridge || !WORKSPACE_FREE_NATIVE_TOOLS.has(name))) {
-    add('workspace:' + cwd, 'write');
+  const elsewhere = bridge && bridge.serverId !== 'ai-computer-control' && bridgedCallOutsideFolder(bridge.toolName, input);
+  if (!specs.length && !serviceOnly && !elsewhere && (tier === 'edit' || tier === 'exec') && (bridge || !WORKSPACE_FREE_NATIVE_TOOLS.has(name))) {
+    add('workspace:' + cwd, 'write', true);
   }
   const seen = new Set(); return specs.filter(s => !seen.has(`${s.mode}:${s.key}`) && seen.add(`${s.mode}:${s.key}`));
 }

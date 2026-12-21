@@ -63,6 +63,18 @@ export function collectSessionArtifacts(session) {
 const DELIVERED_EXT = /\.(mp4|mov|webm|png|jpe?g|gif|webp|svg|md|csv|xlsx|docx|pptx|pdf|html|wav|mp3)$/i;
 const MENTION_ABS = /[A-Za-z]:[\\/][^\s"'`<>|*?()\[\]，。；、]+?\.(?:mp4|mov|webm|png|jpe?g|gif|webp|svg|md|csv|xlsx|docx|pptx|pdf|html|wav|mp3)(?![A-Za-z0-9])/gi;
 const MENTION_NAME = /(?<![\w\\/:.-])[\w.\-\u4e00-\u9fff]{1,120}\.(?:mp4|mov|webm|png|jpe?g|gif|webp|svg|md|csv|xlsx|docx|pptx|pdf|html|wav|mp3)(?![A-Za-z0-9])/gi;
+// `资料/门店业绩分析.xlsx`、reports\q3.pdf:相对工作目录、带文件夹的写法。反引号里的整段按原样取(文件名可以有空格)。
+const MENTION_REL = /(?<![\w\\/:.\-\u4e00-\u9fff])(?:\.[\\/])?(?:[\w.\-\u4e00-\u9fff]{1,80}[\\/]){1,8}[\w.\-\u4e00-\u9fff]{1,120}\.(?:mp4|mov|webm|png|jpe?g|gif|webp|svg|md|csv|xlsx|docx|pptx|pdf|html|wav|mp3)(?![A-Za-z0-9])/gi;
+const MENTION_QUOTED = /`([^`\r\n]{1,300})`/g;
+const isAbsoluteRef = value => /^[A-Za-z]:[\\/]/.test(value);
+// 相对写法接到工作目录上;带 .. 的、像网址的不认。绝对路径原样返回。
+function resolveMention(ref, cwd) {
+  const value = String(ref || '').trim();
+  if (isAbsoluteRef(value)) return value;
+  const clean = value.replace(/^\.[\\/]/, '').replace(/\//g, '\\');
+  if (!cwd || !clean || /^\\|:|(?:^|\\)\.\.(?:\\|$)/.test(clean)) return '';
+  return String(cwd).replace(/[\\/]+$/, '') + '\\' + clean;
+}
 export const pathKey = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 const dirOf = value => String(value || '').replace(/[\\/][^\\/]*$/, '');
 export function artifactKindOf(pathValue) {
@@ -77,7 +89,7 @@ export function artifactKindOf(pathValue) {
   if (ext === 'txt' || ext === 'log' || ext === 'json') return 'txt';
   return 'other';
 }
-// 每轮助手回复里点名的、可能是交付物的文件:[{ turnSeq, ref }],ref 是绝对路径或裸文件名。
+// 每轮助手回复里点名的、可能是交付物的文件:[{ turnSeq, ref }],ref 是绝对路径、相对工作目录的路径或裸文件名。
 export function mentionedDeliverables(session) {
   const seen = new Set();
   const out = [];
@@ -86,8 +98,9 @@ export function mentionedDeliverables(session) {
     const turnSeq = Number(message.turnSummary && message.turnSummary.turnSeq != null ? message.turnSummary.turnSeq : message.turnSeq) || 0;
     const text = message.content.slice(0, 60000);
     const abs = text.match(MENTION_ABS) || [];
-    const bare = (text.replace(MENTION_ABS, ' ').match(MENTION_NAME) || []);
-    for (const ref of [...abs, ...bare]) {
+    const rest = text.replace(MENTION_ABS, ' ');
+    const quoted = [...text.matchAll(MENTION_QUOTED)].map(match => match[1].trim());
+    for (const ref of [...abs, ...quoted, ...(rest.match(MENTION_REL) || []), ...(rest.match(MENTION_NAME) || [])]) {
       if (!DELIVERED_EXT.test(ref)) continue;
       const key = turnSeq + '|' + pathKey(ref);
       if (seen.has(key)) continue;
@@ -108,17 +121,9 @@ export function resolveArtifactGroups(groups, mentions, listings, cwd) {
       byPath.set(pathKey(item.path), { ...item, turnSeq: group.turnSeq });
     }
   }
-  const cwdListing = listings.get(pathKey(cwd));
   for (const { turnSeq, ref } of mentions) {
-    let full = '';
-    if (/^[A-Za-z]:[\\/]/.test(ref)) {
-      const listing = listings.get(pathKey(dirOf(ref)));
-      if (listing && listing.has(pathKey(ref))) full = ref;
-    } else if (cwdListing) {
-      const want = pathKey(ref);
-      for (const known of cwdListing) if (known === pathKey(cwd) + '/' + want) { full = String(cwd).replace(/[\\/]+$/, '') + '\\' + ref; break; }
-    }
-    if (!full) continue;
+    const full = resolveMention(ref, cwd);
+    if (!full || !listings.get(pathKey(dirOf(full)))?.has(pathKey(full))) continue;
     const key = pathKey(full);
     const prior = byPath.get(key);
     if (prior && prior.turnSeq >= turnSeq) continue;
@@ -177,10 +182,10 @@ export function createArtifactChangesDomain({
     await renderArtifactsFromState();
   }
 
-  // 目录实况:一层 file_list,每个目录一发(最多 6 个),读不出来记 null。
+  // 目录实况:一层 file_list,每个目录一发(最多 10 个),读不出来记 null。
   async function readDirListings(dirs) {
     const listings = new Map();
-    await Promise.all([...new Set(dirs.filter(Boolean))].slice(0, 6).map(async dir => {
+    await Promise.all([...new Map(dirs.filter(Boolean).map(dir => [pathKey(dir), dir])).values()].slice(0, 10).map(async dir => {
       try {
         const response = await api('/api/tools/file_list', {
           method: 'POST',
@@ -205,7 +210,7 @@ export function createArtifactChangesDomain({
     if (groups.length || mentions.length) {
       try {
         const dirs = [session && session.cwd, ...groups.flatMap(group => group.items.map(item => dirOf(item.path))),
-          ...mentions.filter(m => /^[A-Za-z]:[\\/]/.test(m.ref)).map(m => dirOf(m.ref))];
+          ...mentions.slice().reverse().map(m => dirOf(resolveMention(m.ref, session && session.cwd)))];
         groups = resolveArtifactGroups(groups, mentions, await readDirListings(dirs), session && session.cwd);
       } catch { /* 读不出目录就按会话记录原样显示 */ }
       if (seq !== artifactRenderSeq || state.currentSession !== session) return;

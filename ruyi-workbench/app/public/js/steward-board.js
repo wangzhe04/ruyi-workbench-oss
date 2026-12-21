@@ -689,6 +689,12 @@ export function createStewardBoard({
     return '';
   }
 
+  // 一行右侧那句「多久以前」。在跑的线程不印：updatedAt 是会话头上一次落盘的时刻，回合跑起来之后它不再动，
+  // 于是一条正在干活的线程会写着「1 分钟前」（走查）；它的「最近动静」由第二行（railRunningLine：读文件 · 刚刚有输出）说，
+  // 状态由药丸说。判据只认 threadStateOf 的结果，不新造「在不在跑」。
+  function railRowAgo(row) {
+    return threadStateOf(row) === 'running' ? '' : railAgoLabel(row.updatedAt);
+  }
   // W4b：左栏行右侧那句时间。60 秒以内说「刚刚」（修前是「0s 前有动静」），其余走全仓唯一那份
   // 「多久以前」实现（stewardAgoLabel，与焦点卡元信息一行、对话流卡头同一句人话）；算不出来就不印。
   // 「刚刚」这一档的判据只有这 60 秒一条，与 stewardAgoParts 的秒档同一条界线。
@@ -1108,7 +1114,7 @@ export function createStewardBoard({
     }
     // B4：标题右侧只留「最后动静」—— 钱与验收线搬去了卡尾，不再与线程名争重心。
     // W4b：只印相对时间本身（「刚刚」「3 分钟前」，与焦点卡同一句），整话「最后动静：…」退到悬停。
-    const ago = railAgoLabel(row.updatedAt);
+    const ago = railRowAgo(row);
     if (ago) {
       const meta = el('span', 'steward-board-meta', ago);
       meta.title = t('stewardShell.board.updated', { elapsed: ago });
@@ -1336,7 +1342,7 @@ export function createStewardBoard({
     // 但它们【有没有】是结构，进签名 —— 有无变了就得重建，不能只改字。
     return [railRowJson(row), selected && String(selected) === sessionId ? 1 : 0,
       removal && removal.pending.has(sessionId) ? 1 : 0, threadHueOf(sessionId), stateLabel(threadState),
-      railAgoLabel(row.updatedAt) ? 1 : 0, railSubLine(row, threadState) ? 1 : 0, meta && meta.pinned ? 1 : 0].join('\u0001');
+      railRowAgo(row) ? 1 : 0, railSubLine(row, threadState) ? 1 : 0, meta && meta.pinned ? 1 : 0].join('\u0001');
   }
   // 任务行那一段排在前面：与构建顺序一致（任务行先问色号，再轮到它的线程行）。
   function railUnitSig(group, selected, snippet) {
@@ -1356,7 +1362,7 @@ export function createStewardBoard({
   function railUnitTimeSig(group) {
     const parts = [];
     if (group.rows.length > 1) parts.push(railSubLine(group.rows[0] || {}, String(group.aggregateState || '')));
-    for (const row of group.rows) parts.push(railAgoLabel(row.updatedAt), railSubLine(row, threadStateOf(row)));
+    for (const row of group.rows) parts.push(railRowAgo(row), railSubLine(row, threadStateOf(row)));
     return parts.join('\u0001');
   }
   // 就地改字：只动 .steward-board-meta（文字与 title）和第二行 <p> 的文本，节点身份、焦点、悬停、行内别人挂的东西都不动。
@@ -1379,7 +1385,7 @@ export function createStewardBoard({
     for (const row of group.rows) {
       const li = byId.get(String(row.sessionId || ''));
       if (!li) continue;
-      const ago = railAgoLabel(row.updatedAt);
+      const ago = railRowAgo(row);
       const meta = li.querySelector('.steward-board-thread-head > .steward-board-meta');
       if (meta && ago && meta.textContent !== ago) {
         meta.textContent = ago;

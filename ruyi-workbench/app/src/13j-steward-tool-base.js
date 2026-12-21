@@ -749,6 +749,12 @@ async function stewardCurrentUserMessage(ctx) {
   const row = find(ctx.session) || find(await loadSession(ctx.session.id, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null));
   return row && !row.meta?.origin ? row : null;
 }
+// 「名字叫 X」「叫做「X」」「call it X」:任务名是用户起的。只是从原话里摘出来的一段不算。
+function stewardUserNamed(said, title) {
+  const name = String(title || '').trim();
+  return name.length > 1 && new RegExp('(?:叫(?:做|作)?|名(?:字|称)?\\s*(?:就|是|为|用|:|：)|命名为|取名|标题\\s*(?:就|是|为|用|写|:|：)|\\b(?:named?|call(?:ed)?|titled?)(?:\\s+(?:it|as))?)\\s*[「『“"\'《]?\\s*'
+    + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])', 'i').test(String(said || ''));
+}
 // 「盯着它 / 别盯了」是不是用户自己说的,而且说的就是这一条。判错会让管家去看管(并代答)另一条任务,所以只认一小句里
 // 同时说出任务名和动作的写法;问句、两可的、同样说得通别的任务的,一律返回 false,走按钮。
 const STEWARD_WATCH_RE = /盯|看管|照看|留意|监工|监督|\b(?:watch|monitor|supervis)\w*|\bkeep(?:ing)? an eye/i;

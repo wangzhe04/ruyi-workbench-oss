@@ -186,6 +186,33 @@ test('turn notes stay with their message, repeat nothing and leave when they no 
   assert.deepEqual(send([]), ['a', 'b', 'c'], 'an expired one too');
 });
 
+test('a changed state note stays where it was sent and the new one follows, so the cached history is not paid again', () => {
+  const { placeTurnNotes, turnNote, turnNoteSubject } = srv.dispatchTestHooks;
+  const policy = language => srv.appendTurnPolicies('', { locale: language }, false).trim();
+  const unknown = policy('auto'), chinese = policy('zh-CN'), skills = '<skill-index>\n- a\n</skill-index>', mode = name => `权限：当前是「${name}」模式。`;
+  assert.notEqual(unknown, chinese);
+  assert.deepEqual([unknown, mode('a'), 'Current capabilities: x', '工作目录：D:/a', skills, 'rules'].map(turnNoteSubject), ['language', 'permission', 'capabilities', 'folder', '', '']);
+  const user = content => ({ role: 'user', content }), history = [user('one'), { role: 'assistant', content: 'ok' }];
+  const send = (...notes) => placeTurnNotes({ sessionId: 'state', history, view: history, at: history.findLastIndex(m => m.role === 'user'), scope: 's', turn: history.length,
+    append: (rows, text) => { rows[0] = { ...rows[0], content: rows[0].content + '\n\n' + text }; }, notes: notes.map(text => turnNote(text, false, turnNoteSubject(text))) }).map(m => m.content);
+  const next = text => history.push(user(text), { role: 'assistant', content: 'ok' });
+  const first = send('rules', mode('a'), unknown); next('two');
+  const changed = send('rules', mode('a'), chinese);
+  assert.deepEqual(changed.slice(0, 2), first, 'what was sent does not change');
+  assert.match(changed[2], /^two\n\n\[Updated\. This replaces the earlier note[^\]]*\]\n<response-language-policy>[^]*use Chinese as the fallback/);
+  assert.doesNotMatch(changed[2], /rules|权限/, 'only what changed');
+  next('three');
+  assert.deepEqual(send('rules', mode('a'), chinese), [...changed, 'three', 'ok'], 'the same bytes later on, and nothing is repeated');
+  next('four');
+  const back = send('rules', mode('b'), unknown);
+  assert.deepEqual(back.slice(0, 6), [...changed, 'three', 'ok']);
+  assert.equal(back[6].split('[Updated.').length, 3); assert.ok(back[6].endsWith(unknown) && back[6].includes(mode('b')), 'the newest note is the one in force, also when it is switched back');
+  next('five');
+  assert.ok(!send('rules', mode('b')).join().includes('response-language-policy'), 'a state that ended is taken out');
+  next('six'); send('rules', mode('b'), skills); next('seven');
+  assert.ok(!send('rules', mode('b')).join().includes('skill-index'), 'what must not be sent any more leaves the old messages');
+});
+
 const historyCalls = req => req.messages.flatMap(m => m.tool_calls || []).map(c => c.function);
 async function turn(script, options = {}) {
   const fake = await startFakeProvider({ rawToolCalls: true, handler(req) {
@@ -230,6 +257,24 @@ test('tool_call runs the real tool, shows its name and keeps the call of the mod
   assert.equal(replies[2].closest[0].name, 'file_copy');
   assert.equal(replies[3].ok, false);
   assert.match(replies[3].argsGuide, /\*:/);
+});
+
+test('storing the interface language between two messages leaves everything that was sent as it was', async () => {
+  const fake = await startFakeProvider({ handler: () => textFrames('done') });
+  const provider = { id: 'fake', baseUrl: fake.url, model: 'fake-model', contextWindow: 1000000 };
+  const store = locale => { fs.mkdirSync(process.env.RUYI_HOME, { recursive: true }); fs.writeFileSync(path.join(process.env.RUYI_HOME, 'config.json'), JSON.stringify({ defaultWorkspace: ws,
+    workspaces: [{ path: ws, read: true, write: true, execute: true }], permissionMode: 'bypass', includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, enableMcpDropIn: false,
+    desktopMcp: { enabled: false, autodetect: false }, toolbox: { autoDiscover: false }, providers: [provider], activeProvider: 'fake', locale })); };
+  try {
+    store('auto');
+    const session = await srv.createSession({ title: 't', cwd: ws });
+    const say = message => srv.runSessionTurn({ sessionId: session.id, message, cwd: ws, source: 'http', onEvent() {} });
+    await say('hello'); store('zh-CN'); await say('again');
+    const [first, second] = fake.requests.filter(r => r.stream).map(r => r.messages);
+    assert.match(first[1].content, /the interface language when it is known/);
+    assert.deepEqual(second.slice(0, first.length), first);
+    assert.match(second.at(-1).content, /replaces the earlier note[^]*use Chinese as the fallback/);
+  } finally { await fake.close(); }
 });
 
 test('plan mode blocks tool_call by the tier of its target', async () => {
