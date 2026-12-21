@@ -4510,7 +4510,7 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   if (args.filesOnly === true && (fileArg || args.offset != null)) return { ok: false, id, error: '只列目录时不能指定 file 或 offset' };
   const manifestArg = fileArg && path.relative(path.join(dir, 'SKILL.md'), path.resolve(dir, fileArg)) === '';
   if (fileArg && !manifestArg) {
-    if (args.offset != null) return { ok: false, id, error: 'offset 只用于续读 SKILL.md，不能与 file 合用' };
+    if (args.offset != null && args.offset !== 0) return { ok: false, id, error: 'offset 只用于续读 SKILL.md，读取附件时请省略 offset。' };
     const fabs = path.resolve(dir, fileArg);
     const frel = path.relative(dir, fabs);
     if (frel.startsWith('..') || path.isAbsolute(frel)) return { ok: false, id, file: fileArg, error: '文件路径越界(只能读取该技能目录内的文件)' };

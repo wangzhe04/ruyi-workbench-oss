@@ -3239,17 +3239,28 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       // _toolbox 只由登记发现写入,显式配置的条目带不进来。权限分档按它认组件,不按工具名。
       route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}) };
       const tracked = entry._toolbox === 'kimodo' && process.env.RUYI_HYPERLINK !== '0' &&
-        ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop','motion_keyframe','kimodo_status'].includes(t.name);
-      const parameters = (t.inputSchema && typeof t.inputSchema === 'object') ? t.inputSchema : { type: 'object', properties: {} };
+        ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop','motion_keyframe','motion_follow','kimodo_status'].includes(t.name);
+      let parameters = (t.inputSchema && typeof t.inputSchema === 'object') ? t.inputSchema : { type: 'object', properties: {} };
+      // Keep JSON Schema constraints. The engine's full prose is available on demand.
+      const compactMotion=tracked && ['motion_keyframe','motion_follow'].includes(t.name);
+      if (compactMotion) {
+        parameters=JSON.parse(JSON.stringify(parameters,(k,v)=>
+          k==='description' && typeof v==='string' && v.length>150 ? v.slice(0,147)+'…' : v));
+      }
+      const info=entry._toolbox==='kimodo' && t.name==='kimodo_info';
       const guided=tracked && ['kimodo_generate','motion_audition','motion_compose','kimodo_review','kimodo_status'].includes(t.name);
       tools.push({
         type: 'function',
         function: {
           name: bridgedName,
-          description: (t.description || t.name) + (tracked ? ' HyperLink waits on submit. Resume pending IDs via kimodo_status with rlinkWait. Never resubmit.' : '') +
+          description: (info ? 'Motion summary and active reference worker. Request sections for details, all for full output. schemaTool returns one enabled tool schema.' : t.description || t.name) + (compactMotion?' Full schema via kimodo_info schemaTool.':'') + (tracked ? ' HyperLink waits on submit. Resume pending IDs via kimodo_status with rlinkWait. Never resubmit.' : '') +
             (t.name==='kimodo_generate' && guided?' First use hyperlink action=brief. Check constraints, reuse and budget. Call only its next step.'+
               (list.some(x=>x?.name==='motion_keyframe')?' Only pins returned by motion_keyframe go here directly.':''):''),
-          parameters: tracked ? { ...parameters, properties: { ...parameters.properties,
+          parameters: info ? { ...parameters, properties: { ...parameters.properties,
+            schemaTool:{type:'string',description:'Original Motion tool name, e.g. motion_keyframe.'},
+            sections:{type:'array',items:{type:'string',enum:['identity','compute','models','inbox','recent','workflow','capabilities','all']}},
+            offset:{type:'integer',minimum:0,description:'Start of the next 10 inbox or recent items.'}
+          } } : tracked ? { ...parameters, properties: { ...parameters.properties,
             ...(guided?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged.'}}:{}),
             rlinkWait: { type:'integer', minimum:0, maximum:300, description:'Host wait seconds, 0 returns immediately. Defaults to 120 for submit, 0 for status.' } } } : parameters,
         },

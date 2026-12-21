@@ -249,6 +249,8 @@ const PAYLOAD_FILES = [
   'RuyiDesktop.exe',
   'RuyiTower.exe',
   'RuyiTower-Private.cmd',
+  'Motion-Studio.cmd',
+  'tools/motion-studio.js',
   'WebView2Loader.dll',
   'resources/scripts/install-workbench.ps1',
   'resources/kimi-acp-compat-register.mjs',

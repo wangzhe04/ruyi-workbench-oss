@@ -36,7 +36,8 @@ const { ok } = t;
           ok(prompt.includes('[ordered-a] PARTIAL') && prompt.includes('Use helper.md'), 'long excerpt and short guide both injected');
           ok(!ctx.body.tools.some(t => t.function.name === 'skill_step') && !prompt.includes('ONE AT A TIME'), 'no step protocol');
           const calls = [
-            ['skill_read', { id: ids[1], file: 'helper.md' }],
+            ['skill_read', { id: ids[1], file: 'helper.md', offset: 2 }],
+            ['skill_read', { id: ids[1], file: 'helper.md', offset: 0 }],
             ['skill_read', { id: ids[0], filesOnly: true }],
             ['file_write', { path: path.join(fx.work, 'result.txt'), content: 'WORK_DONE' }],
           ];
@@ -48,8 +49,8 @@ const { ok } = t;
           return;
         }
         const results = ctx.messages.filter(m => m.role === 'tool').map(m => m.content);
-        ok(results.length === 3 && results[0].includes('HELPER_ordered-b') && results[1].includes('helper.md')
-          && !results[1].includes('Long guide.'), 'one batch reads the second resource first and only lists the first directory');
+        ok(results.length === 4 && results[0].includes('offset') && results[1].includes('HELPER_ordered-b') && results[2].includes('helper.md')
+          && !results[2].includes('Long guide.'), 'one batch reads the second resource first and only lists the first directory');
         received = true;
         await Promise.race([hold, sleep(12000)]);
         ctx.text('SKILLS_DONE'); ctx.stop();

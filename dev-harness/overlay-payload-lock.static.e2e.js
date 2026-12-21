@@ -42,7 +42,8 @@ ok(/if \(!fs\.existsSync\(src\)\) \{[^\n]*continue; \}/.test(optionalLoop) && !/
 
 // ② 桌面构建负责生成两个程序并复制 WebView2。私密启动脚本必须在源码树中实际存在。
 const DESKTOP_BUILD_OUTPUTS = ['RuyiDesktop.exe', 'RuyiTower.exe', 'WebView2Loader.dll'];
-const expectedRoot = [...DESKTOP_BUILD_OUTPUTS, 'RuyiTower-Private.cmd'];
+ok(payload.has('tools/motion-studio.js'),'Motion Studio launcher has its local helper');
+const expectedRoot = [...DESKTOP_BUILD_OUTPUTS, 'RuyiTower-Private.cmd','Motion-Studio.cmd'];
 const rootLevel = [...payload].filter(f => !/^(app|resources|tools)\//.test(f));
 ok(rootLevel.length === expectedRoot.length && expectedRoot.every(f => payload.has(f)),
   '② 根目录载荷与桌面程序、运行库及启动脚本一致 (实得 ' + rootLevel.join(', ') + ')');

@@ -31,7 +31,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'hyperlink',
-    description: 'Start motion with brief {activity,seconds}. Recheck via kimodo_status.',
+    description: 'Start motion with brief {activity,seconds}. capabilities query=summary for a short profile. Inspect by run or ref. Recheck via kimodo_status.',
     inputSchema: { type: 'object', additionalProperties: false, required: ['action'], properties: {
       action: { type: 'string', enum: ['capabilities','list','library','tracks','inspect','selected','compare','observe','compose','timeline','graph','impact','patch','rebuild','plans','plan','media','align','suggest','brief'] },
       brief:{type:'object'},

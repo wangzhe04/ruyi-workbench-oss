@@ -450,6 +450,9 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
             budget:{limits,used},estimate:{frames,candidates,steps,frameSteps,unit:'frame_steps',previewCap:limits.reviews,providerTokens:null},
             next:{tool:hlTest.allowReview?'motion_audition':'kimodo_generate',arguments:{sensitive:'INJECT_ME'}}});
         }
+        if (data.action==='studio') return json({studio:'TEST_STUDIO',referenceWorker:{engine:'2.0.0',registered:'0.1.0'},
+          grants:[{engine:'ue',alias:'test_project',writable:false}],
+          items:data.scan?[{id:'a'.repeat(32),path:'jobs/fixture/motion.npz',sha256:'b'.repeat(64),quality_gate:'fail'}]:[]});
         if (data.action==='library') {
           if (hlTest.blank) return json({items:[],total:0,editAllowed:true});
           if (hlTest.download==='hold') items[0].sha256='${lateHash}';
@@ -803,6 +806,10 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
       'plan detail can return to the full list');
     await click('[data-group=plans] summary');
     ok(await wait("!!document.querySelector('.hl-jobs li')"),'a listed plan can be manually expanded');
+    await click('[data-section=studio]');
+    ok(await wait("document.querySelector('.hl-content')?.textContent.includes('test_project') && document.querySelector('.hl-content')?.textContent.includes('0.1.0')"),'studio shows engine mapping and granted alias');
+    await evaluate("Array.from(document.querySelectorAll('.hl-content button')).find(b=>b.textContent.includes('扫描'))?.click()");
+    ok(await wait("document.querySelector('.hl-content')?.textContent.includes('质量未通过') && document.querySelector('.hl-content input')?.checked===false"),'a failed master is marked and never checked automatically');
     await click('[data-section=library]');
     if (!await wait("document.querySelectorAll('.hl-entry').length===3")) throw Error('missing candidates');
     await click('.hl-entry:nth-child(3)');

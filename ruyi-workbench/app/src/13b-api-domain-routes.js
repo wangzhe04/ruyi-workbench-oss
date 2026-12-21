@@ -52,7 +52,7 @@ async function handleHyperLinkProject(req,res,media) {
   const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);
   if (!id) return send(res,apiSessionIdInvalid());
   const select=!media && body.action==='select';
-  if (!media && !['capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
+  if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
       'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind'].includes(body.action))
     return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
   if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
