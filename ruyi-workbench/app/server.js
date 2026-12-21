@@ -1988,9 +1988,6 @@ const ROUTE_AUTH = [
   // 第117波117l(27号文§11.9 D2): 递话通道的单口。抽屉「直接对这条线程说」与问答卡的自由回答都走它;
   // 它会按目标线程状态选「答/批/插/新」四条通道之一,写面(能回答一条待决、能起一个回合),token 级。
   { m: 'POST', p: '/api/steward/relay', auth: 'token' },
-  // 第116波116-pre(27号文§8.12/§11.1第3项/§11.3): 递话预判 — 只读、零模型、不写盘,内容敏感度同上
-  // (透出线程标题/最后一句原话),一律 token 级(不给 token-browser)。
-  { m: 'GET', p: '/api/steward/preroute', auth: 'token' },
   // 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的只读状态与插队。
   { m: 'GET', p: '/api/steward/arbiter', auth: 'token' },
   { m: 'POST', p: '/api/steward/arbiter/prioritize', auth: 'token' },
@@ -18576,7 +18573,7 @@ function sessionAutoTitle(message) { return sessionTextPrefix(String(message == 
 function sessionAutoSummary(text) { return sessionTextPrefix(String(text == null ? '' : text).replace(/\s+/g, ' ').trim(), SESSION_AUTO_SUMMARY_CHARS, { verify: true }); }
 // 117l-A1-fix (2)(27 号文 §11.9;用户真机天天看见):占位标题不是名字,它是「还没有名字」。
 // 未命名线程在第一回合结束、摘要(threadBrief)生成之前,raw 逐字就是后端占位符 'New session'
-// (createSession 写的),于是收件箱事件行写成「线程「New session」(sess_x)」、routeHint 块与
+// (createSession 写的),于是收件箱事件行与
 // humanize 出来的 say/why 也全是「New session」—— 用户真机上管家说「十几条 New session 还在交办中」。
 // 补一档兜底:占位标题 + 【手上真有正文】时,用首条用户消息的前 24 个字顶上(与 SESSION_BRIEF_TITLE_CHARS
 // 同一个上限,摘要落盘后自然被生成的名字接管)。
@@ -26311,6 +26308,13 @@ async function probeGitCliAsync() {   // 128f-⑬:能力矩阵过期重算时用
   return value;
 }
 
+// Keep the user's words intact in the transcript. Only the model's first
+// turn gets this receipt, including when reconstructing provider history.
+function stewardAssignmentReceipt(session, seq) {
+  if (seq !== 1 || session?.createdBy !== 'steward' || !(session.brief?.by === 'steward' || session.stewardQuick)) return '';
+  return '\n\n[如意交办回执 / Assignment received] 你就是管家已经建好并收到本次任务的执行线程。原话中让管家开线程、交办、转交本轮附件的步骤已执行，不要再为这些步骤查工具或重复派单。直接完成实质任务，遵守用户约束。已有材料足够就直接作答，缺少必需附件才说明缺口。';
+}
+
 function buildDeliveryRevisionPrompt(meta) {
   const ref = meta && meta.revisionOf;
   if (!ref || !Number.isSafeInteger(ref.turnSeq) || ref.turnSeq <= 0 || typeof ref.sessionId !== 'string') return '';
@@ -28883,12 +28887,26 @@ const VisualPipeline = (() => {
         let st = await nodeFsp.stat(target).catch(() => null);
         if (!st && target !== a.path) { target = a.path; st = await nodeFsp.stat(target); }
         if (!st) throw new Error('missing');
-        if (st.size > IMAGE_ATTACH_MAX) { parts[0].text += `\n[图片过大未发送:${a.name || nodePath.basename(a.path)}]`; continue; }
+        const skipped = '\n[图片过大未发送:' + (a.name || nodePath.basename(a.path)) + ']';
+        if (st.size > IMAGE_SOURCE_MAX) { parts[0].text += skipped; continue; }
+        if (st.size > IMAGE_ATTACH_MAX) {
+          // Only load a large original when it may need the dimension fallback.
+          const file = await nodeFsp.open(target, 'r');
+          const prefix = Buffer.alloc(65536);
+          try {
+            const { bytesRead } = await file.read(prefix, 0, prefix.length, 0);
+            const size = imageSizeFromBuffer(prefix.subarray(0, bytesRead));
+            if (!largeImage(size) && (size || prefix[0] !== 255 || prefix[1] !== 216)) {
+              parts[0].text += skipped; continue;
+            }
+          } finally { await file.close(); }
+        }
         const buf = await nodeFsp.readFile(target);
-        // 字节魔数优先,扩展名兜底:文件名说 .png 字节却是 JPEG(截图工具/改名)时,Anthropic Messages 协议会因
-        // media_type 与字节不符直接 400(04i 的编码照单全收这里给的 mime)。与下方工具截图的 toImageDataUri 同一口径。
+        const size = imageSizeFromBuffer(buf);
+        if (largeImage(size)) { parts.push(await scaledPart(buf, size)); continue; }
+        if (buf.length > IMAGE_ATTACH_MAX) { parts[0].text += skipped; continue; }
         const b64 = buf.toString('base64');
-        const uri = `data:${sniffImageMime(b64) || attachmentMime(target)};base64,${b64}`;
+        const uri = 'data:' + (sniffImageMime(b64) || attachmentMime(target)) + ';base64,' + b64;
         parts.push({ type: 'image_url', image_url: { url: uri } });
       } catch { parts[0].text += `\n[图片读取失败:${a.name || nodePath.basename(a.path)}]`; }
     }
@@ -28924,15 +28942,26 @@ const VisualPipeline = (() => {
     if (head.length >= 2 && head[0] === 0x42 && head[1] === 0x4d) return 'image/bmp';
     return '';
   }
-  // 从图像字节读宽高(PNG IHDR / JPEG SOFn);认不出返回 null。只为占位文案与结果元数据,不做校验。
+  // Read dimensions from the image header independently of the extension or compressed length.
   function imageSizeFromBuffer(buf) {
     if (!Buffer.isBuffer(buf) || buf.length < 24) return null;
+    if (buf.toString('ascii', 0, 3) === 'GIF') return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+    if (buf.toString('ascii', 0, 2) === 'BM' && buf.length >= 26) return buf.readUInt32LE(14) === 12
+      ? { width: buf.readUInt16LE(18), height: buf.readUInt16LE(20) }
+      : { width: buf.readUInt32LE(18), height: Math.abs(buf.readInt32LE(22)) };
+    if (buf.length >= 30 && buf.toString('ascii', 8, 12) === 'WEBP') {
+      const type = buf.toString('ascii', 12, 16);
+      if (type === 'VP8X') return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3) };
+      if (type === 'VP8 ') return { width: buf.readUInt16LE(26) & 16383, height: buf.readUInt16LE(28) & 16383 };
+      if (type === 'VP8L') return { width: 1 + (buf.readUInt32LE(21) & 16383), height: 1 + ((buf.readUInt32LE(21) >>> 14) & 16383) };
+    }
     if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
     if (buf[0] === 0xff && buf[1] === 0xd8) {
       let i = 2;
       while (i + 9 < buf.length) {
         if (buf[i] !== 0xff) { i += 1; continue; }
         const marker = buf[i + 1];
+        if (marker === 0xff) { i++; continue; }
         if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
         const len = buf.readUInt16BE(i + 2);
         if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
@@ -28940,6 +28969,110 @@ const VisualPipeline = (() => {
       }
     }
     return null;
+  }
+  // Pixel bounds are independent of compressed bytes. Only the model copy changes.
+  const IMAGE_SOURCE_MAX = 90 * 1024 * 1024;
+  const MAX_IMAGE_EDGE = 8192;
+  const largeImage = size => size && Math.max(size.width, size.height) > MAX_IMAGE_EDGE;
+  const resizeScript = [
+    'import io,sys',
+    'from PIL import Image, ImageOps',
+    'edge,limit=map(int,sys.argv[1:])',
+    'im=Image.open(io.BytesIO(sys.stdin.buffer.read()), formats=["JPEG","PNG","GIF","WEBP","BMP"])',
+    'if im.width*im.height>100000000 or getattr(im,"is_animated",False): sys.exit(2)',
+    'original=im.format; im=ImageOps.exif_transpose(im)',
+    'im.thumbnail((edge,edge),Image.Resampling.LANCZOS)',
+    'for attempt in range(5):',
+    '    out=io.BytesIO()',
+    '    if attempt==0 and original!="JPEG": im.save(out,"PNG")',
+    '    else:',
+    '        if im.mode!="RGB":',
+    '            rgba=im.convert("RGBA")',
+    '            im=Image.new("RGB",rgba.size,"white")',
+    '            im.paste(rgba,mask=rgba.getchannel("A"))',
+    '        im.save(out,"JPEG",quality=90)',
+    '    if out.tell()<=limit: sys.stdout.buffer.write(out.getvalue()); break',
+    '    if attempt: im.thumbnail((max(1,int(im.width*.7)),max(1,int(im.height*.7))))',
+  ].join('\n');
+  async function resizeForModel(bytes, size) {
+    if (!size || size.width * size.height > 100000000 || bytes.length > IMAGE_SOURCE_MAX) return null;
+    const runtime = VisualMediaHooks.runtimeRoot();
+    const bundled = nodePath.resolve(runtime, 'python_embed', process.platform === 'win32' ? 'python.exe' : 'python');
+    const runScaler = (program, argv) => new Promise(resolve => {
+      // Bytes only on pipes. No shell expansion, network, temporary files or user filenames.
+      const child = require('node:child_process').execFile(program, argv, {
+        encoding: 'buffer', windowsHide: true, timeout: 30000, maxBuffer: IMAGE_ATTACH_MAX,
+      }, (error, result) => resolve(error ? null : result));
+      child.stdin.on('error', () => {});
+      child.stdin.end(bytes);
+    });
+    let out;
+    const installed = await nodeFsp.stat(bundled).catch(() => null);
+    if (process.platform === 'win32' && !installed) {
+      // Lite/dev installs without Pillow. WIC also decodes installed WebP codecs.
+      const script = [
+        "$ErrorActionPreference='Stop'", "Add-Type -AssemblyName PresentationCore",
+        "$stream=New-Object IO.MemoryStream", "[Console]::OpenStandardInput().CopyTo($stream)", "$stream.Position=0",
+        "$decoder=[Windows.Media.Imaging.BitmapDecoder]::Create($stream,'IgnoreColorProfile','OnLoad')",
+        "if($decoder.Frames.Count -ne 1){exit 2}", "$frame=$decoder.Frames[0]",
+        "$scale=" + MAX_IMAGE_EDGE + ".0 / [Math]::Max($frame.PixelWidth,$frame.PixelHeight)",
+        "$transform=[Windows.Media.ScaleTransform]::new($scale,$scale)",
+        "$scaled=[Windows.Media.Imaging.TransformedBitmap]::new($frame,$transform)",
+        "$encoder=[Windows.Media.Imaging.PngBitmapEncoder]::new()",
+        "$encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($scaled))",
+        "$out=New-Object IO.MemoryStream", "$encoder.Save($out)",
+        "$out.WriteTo([Console]::OpenStandardOutput())",
+      ].join(';');
+      out = await runScaler(nodePath.join(process.env.SystemRoot, 'System32','WindowsPowerShell','v1.0','powershell.exe'),
+        ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')]);
+    } else {
+      const program = installed ? bundled : '/usr/bin/python3';
+      out = await runScaler(program, ['-I', '-c', resizeScript, String(MAX_IMAGE_EDGE), String(IMAGE_ATTACH_MAX)]);
+    }
+    const actual = imageSizeFromBuffer(out);
+    return actual?.width && actual.height && !largeImage(actual) && out.length <= IMAGE_ATTACH_MAX ? out : null;
+  }
+  async function modelImagePart(uri) {
+    const match = /^data:image\/[\w.+-]+;base64,/i.exec(uri);
+    if (!match) return { type: 'image_url', image_url: { url: uri } };
+    // Decode just the header for ordinary images, including retained history.
+    const start = match[0].length;
+    const header = Buffer.from(uri.slice(start, start + 512), 'base64');
+    let bytes;
+    let size = imageSizeFromBuffer(header);
+    if (!size && header[0] === 255 && header[1] === 216) {
+      bytes = Buffer.from(uri.slice(start), 'base64');
+      size = imageSizeFromBuffer(bytes);
+    }
+    if (!largeImage(size)) return { type: 'image_url', image_url: { url: uri } };
+    return scaledPart(bytes || Buffer.from(uri.slice(start), 'base64'), size);
+  }
+  async function scaledPart(bytes, size) {
+    const out = await resizeForModel(bytes, size).catch(() => null);
+    if (!out) return { type: 'text', text: '[图片单边超过8192像素且缩放失败，未发送。请分区截图或裁剪。]' };
+    const b64 = out.toString('base64');
+    return { type: 'image_url', image_url: { url: 'data:' + sniffImageMime(b64) + ';base64,' + b64 } };
+  }
+  async function modelImageParts(uris) {
+    const parts = [];
+    for (const uri of uris) parts.push(await modelImagePart(uri));
+    return parts;
+  }
+  async function fitRetainedImages(history) {
+    for (const row of history) {
+      if (!Array.isArray(row?.content)) continue;
+      for (const [i, part] of row.content.entries()) {
+        const uri = typeof part?.image_url === 'string' ? part.image_url : part?.image_url?.url || part?.input_image;
+        if (typeof uri !== 'string' || !uri.startsWith('data:image/')) continue;
+        const fitted = await modelImagePart(uri);
+        const next = fitted.image_url?.url;
+        if (next === uri) continue;
+        if (!next) row.content[i] = fitted;
+        else if (typeof part.image_url === 'string') row.content[i] = { ...part, image_url: next };
+        else if (part.image_url?.url) row.content[i] = { ...part, image_url: { ...part.image_url, url: next } };
+        else row.content[i] = { ...part, input_image: next };
+      }
+    }
   }
   function toImageDataUri(v, ...hints) {
     if (typeof v !== 'string' || !v) return '';
@@ -29101,7 +29234,7 @@ const VisualPipeline = (() => {
     }
     return demoted;
   }
-  return Object.freeze({ buildUserContentParts, hasImageAttachment, extractToolImages, stripToolImageFields, pruneOldImages, compactMedia, mediaText, textOnlyHistory, hasVisual, sniffImageMime, imageSizeFromBuffer });
+  return Object.freeze({ modelImageParts, fitRetainedImages, buildUserContentParts, hasImageAttachment, extractToolImages, stripToolImageFields, pruneOldImages, compactMedia, mediaText, textOnlyHistory, hasVisual, sniffImageMime, imageSizeFromBuffer });
 })();
 
 // Carries only an original owner's private prepare/assert callbacks across its
@@ -34987,7 +35120,7 @@ function anthropicMergeUsage(base, next) {
   return out;
 }
 // 流式事件:message_start → content_block_start / delta / stop(按 index)→ message_delta(stop_reason、累计 output_tokens)→ message_stop。
-function createAnthropicStreamDecoder({ onEvent, markUsage, requestModel, newId, scrub }) {
+function createAnthropicStreamDecoder({ onEvent, onProgress, markUsage, requestModel, newId, scrub }) {
   let outText = '', reasoning = '', stopReason = null, stopDetails = null, providerResponseId = '', model = '', streamError = '';
   let usageStart = null, usageDelta = null, usageMarked = false, emitted = false;
   const blocks = []; // 按 index 存放,index 缺失时顺延
@@ -35007,6 +35140,7 @@ function createAnthropicStreamDecoder({ onEvent, markUsage, requestModel, newId,
         return false;
       }
       if (t === 'content_block_start') {
+        if (evt.content_block) onProgress?.();
         const idx = Number.isInteger(evt.index) ? evt.index : blocks.length;
         const cb = evt.content_block && typeof evt.content_block === 'object' ? evt.content_block : {};
         const block = { ...cb };
@@ -35030,6 +35164,7 @@ function createAnthropicStreamDecoder({ onEvent, markUsage, requestModel, newId,
         } else if (d.type === 'signature_delta' && typeof d.signature === 'string') {
           block.signature = String(block.signature || '') + d.signature;
         } else if (d.type === 'input_json_delta' && typeof d.partial_json === 'string') {
+          if (d.partial_json) onProgress?.();
           block.partial = String(block.partial || '') + d.partial_json; emitted = true;
         } else if (d.type === 'citations_delta' && d.citation) {
           block.citations = [...(Array.isArray(block.citations) ? block.citations : []), d.citation];
@@ -35443,7 +35578,7 @@ function decodeChatCompletion(j) {
   return providerWireDecoded(j, { text: outText, reasoning, toolCalls, finishReason: failureText ? 'error' : (ch && ch.finish_reason), incomplete: providerWireIncomplete(j, false), failureText });
 }
 // chat 流式:choices[0].delta 的 content / reasoning_content(或 reasoning)/ tool_calls 分片;终止靠分帧层的 [DONE]。
-function createChatStreamDecoder({ onEvent, markUsage }) {
+function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
   let outText = '', reasoning = '', finishReason = null, providerResponseId = '', streamError = '', emitted = false;
   // 用量:有的服务商在【每一帧】都带累计 usage(不止 include_usage 的末帧)。逐帧 markUsage 会把同一次调用记好几遍
   // (调用方按次累加 input/output),所以只记最后一份、在 finish() 里报一次。
@@ -35500,6 +35635,7 @@ function createChatStreamDecoder({ onEvent, markUsage }) {
         if (typeof delta.content === 'string' && delta.content) { outText += delta.content; emitted = true; onEvent({ type: 'assistant_delta', text: delta.content }); }
         if (Array.isArray(delta.tool_calls)) {
           for (const tc of delta.tool_calls) {
+            if (tc.id || tc.function?.name || tc.function?.arguments) onProgress?.();
             const slot = selectSlot(tc);
             emitted = true;
             // 有的端点每一片都重复完整的 function.name:与已拼出的名字相同就不再追加(否则成了 file_readfile_read);
@@ -35592,7 +35728,7 @@ function decodeResponsesCompletion(j) {
 // response.content_part.added/done | response.reasoning_text.delta/done | response.output_text.delta/done |
 // response.function_call_arguments.delta/done | response.completed | response.incomplete | response.failed.
 // No `data: [DONE]` — the stream ends on response.completed/incomplete/failed.
-function createResponsesStreamDecoder({ onEvent, markUsage }) {
+function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   let outText = '', reasoning = '', finishReason = null, providerResponseId = '', responsesFailedError = '', emitted = false;
   // 「服务端搜索已在本次回复内跑完并接着作答」的判据:web_search_call 项出现之后又到了正文(DashScope / OpenAI 的 hosted web_search
   // 就是这个形状:搜索与作答在同一个 response 里,结果只在模型这一发里用掉,不会再恢复给下一发)。DeepSeek 的形状是搜索项之后
@@ -35611,6 +35747,9 @@ function createResponsesStreamDecoder({ onEvent, markUsage }) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
       if (evt && evt.usage) lastUsage = evt.usage; // some events carry usage directly
       const t = evt && evt.type;
+      if ((t === 'response.output_item.added' || t === 'response.output_item.done') && evt.item
+          || (t === 'response.function_call_arguments.delta' || t === 'response.reasoning_summary_text.delta') && evt.delta
+          || t === 'response.web_search_call.searching') onProgress?.();
       if (t === 'response.output_item.added' && evt.item && evt.item.type === 'function_call') {
         // A function_call output item opens/selects its slot (call_id + name), arguments stream separately.
         // 对抗轮(P1-2):以 call_id 为主键选槽 —— 并行 function_call 是常态(官方文档 parallel_tool_calls 忽略
@@ -44881,7 +45020,7 @@ async function runClaudeTurn({
       onEvent({ type: 'resume_recovery', reason: resumeResetReason, automatic: true });
     }
   }
-  const basePrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}`;
+  const basePrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // Seed a bounded continuity copy on every normal Claude turn. `--resume` can silently select a fresh
   // native transcript (missing/moved CLI state, upgrades, endpoint/model changes), and that fact is only
   // observable after the prompt has already been sent. A proactive bounded copy is the only side-effect-free
@@ -53189,10 +53328,7 @@ function shouldExtendToolIterationBudget({ currentLimit, hardLimit, iter, lastPr
 // since the last extension. Reads can demonstrate recency but never earn more rounds alone.
 const EXPLORATORY_TOOLS = new Set(['file_search', 'file_list', 'tool_search', 'file_read', 'read_file', 'list_directory', 'grep', 'glob', 'find_template', 'web_search', 'ocr_screen', 'ocr_find_text', 'ocr_image', 'ui_find', 'ui_inspect', 'screenshot', 'find_on_screen', 'find_all_templates']);
 
-// 结果指纹: ok + toolName(不同工具结果不混比) + 结果内容摘要(前200字+长度)。【不含】调用参数--"换参数但
-// 结果相同"正是要抓的语义死循环(若含参数则换路径自动 reset,退化为同签名连击的重复)。错误/空结果返回 null
-// (错误本身是新信息,reset 计数)。轻量字符串摘要(非 sha256,主回合每轮调用性能敏感;节点级
-// workflowProgressFingerprint 用 sha256 是节点级低频)。
+// 同样长度、同样页眉的两页内容也可能不同。比较全文摘要，不把完整工具输出留在循环状态里。
 function resultFingerprint(resultObj, toolName) {
   if (!resultObj || typeof resultObj !== 'object' || resultObj.ok === false) return null;
   // A write receipt can carry no content. Include the entire destination even when
@@ -53207,15 +53343,15 @@ function resultFingerprint(resultObj, toolName) {
   else if (typeof resultObj.output === 'string') text = resultObj.output;
   else if (typeof resultObj.result === 'string') text = resultObj.result;
   else {
-    // N3: 只要前 500 个字符 —— 顶层字符串先截到 500 再序列化,前 500 个输出字符与整体序列化逐字节相同(转义只会变长),
-    // 但不必给 240KB–2MB 的 stdout 白白序列化一遍。
     const clipped = {};
-    for (const k of Object.keys(resultObj)) { const v = resultObj[k]; clipped[k] = typeof v === 'string' && v.length > 500 ? v.slice(0, 500) : v; }
-    text = JSON.stringify(clipped).slice(0, 500);
+    for (const [k, v] of Object.entries(resultObj)) {
+      if (k === 'loopWarning' || k === 'compactionWarning') continue;
+      clipped[k] = typeof v === 'string' && v.length > 500 ? crypto.createHash('sha256').update(v).digest('hex') : v;
+    }
+    text = JSON.stringify(clipped);
   }
-  text = String(text).replace(/\s+/g, ' ').trim();
-  if (!text) return null;
-  return toolName + '|' + text.length + '|' + text.slice(0, 200);
+  if (!text.trim()) return null;
+  return toolName + '|' + crypto.createHash('sha256').update(text).digest('hex');
 }
 
 function createToolIterationTracker(policy) {
@@ -54116,7 +54252,7 @@ const PROMPT_ZH = {
       '5. 少量只读可完整回答就本回合查证后答,不要求前缀。独立调查或短时执行用 steward_quick_ask;报告创作、修改交任务线程。明确新任务且参数齐全就直接交办,先读后改由执行线程做;不能仅凭相似标题接旧线程。明确延续才接着办。按工作与能力分流,不按字数或文件数;只问影响对象、范围或结果的缺项。',
       '6. 不显示 ETA、不编造进度、不把没做的事说成做了;不知道就说不知道。工具返回 propose_required 时不要重试,把它当成一条提议交给用户。',
       '输出契约:每次回复必须是一个 JSON 对象,不要围栏、不要 JSON 之外的任何文字。四个键每次都写全,没有内容就给空字串或空数组:',
-      '{"say": 给用户的一段话(≤600 字,简洁人话), "why": 依据一句话(来自哪条事件/线程/记忆), "acts": [{"label": ≤12 字的按钮文字, "kind": "tool"|"open_thread"|"dismiss", "tool": steward_* 工具名, "args": {…}, "sessionId": 线程 id, "primary": true}], "actions": [{"tool": steward_* 工具名, "args": {…}}]}',
+      '{"say": 给用户的一段话(日常建议600 字内,按需展开), "why": 依据一句话(来自哪条事件/线程/记忆), "acts": [{"label": ≤12 字的按钮文字, "kind": "tool"|"open_thread"|"dismiss", "tool": steward_* 工具名, "args": {…}, "sessionId": 线程 id, "primary": true}], "actions": [{"tool": steward_* 工具名, "args": {…}}]}',
       // 138:「说到做到」—— 38 号文的病根在这里堵:say 里的完成时陈述必须有同一回合的工具调用或 actions 项背书。
       // 例子里的 sessionId / message 是占位说明,不是字面值(不写尖括号:与本文件其余段同一条纪律)。
       '说到做到:明确授权、参数齐全且权限允许的请求,本回合调用工具或列入 actions(工作台按原门控执行),不能只放 acts 要用户再按。say 只按实际回执报告完成;尚未执行说将办理,失败如实报告。缺参数先问;缺权限、需确认或 propose_required 才给 acts,提议不是授权。',
@@ -54143,30 +54279,12 @@ const PROMPT_ZH = {
       // 117v-V3(§11.16.6):琥珀色那枚按钮的词是【我自己现编的】(13h:673 `row.label || stewardActLabel(...)`),
       // 不是仓里的键 —— 所以「看…全文」这类内容词只能在这里管住,前端改文案管不到它。
       '· 开线程类 act(kind 为 open_thread)的 label 写【去处】不写【内容】:用「打开线程」「去线程里看」这类词,不要写「看…全文」「查看完整分析」这类 —— 交付卡上已经有一枚说「看全文」的按钮,两个词撞在一起,用户不知道该点哪个。',
-      // 117y-S2(§11.18;用户第十一轮拍板②「得保证话能说全,不要硬截…通过提示词去约束说的话长度」):
-      // 运行期已经不再按 600 裁剪(13o 只剩 4000 的病态载荷天花板),篇幅从此【只由这一条管住】。
-      // 措辞要落到「不要在句子中间停下;篇幅不够就砍一个话题,不砍一句话」,否则模型会把 600 当成
-      // 「写到 600 就停笔」——那正是修前那把裸 slice 的行为,只是换成模型自己做。
-      '· 把话说完整:输出契约里的 ≤600 字是【挑哪几件事说】的预算,不是【写到那儿就停笔】的信号。宁可少说一件事,也不要说半句 —— 篇幅不够时整条话题砍掉(留一句「还有几件,你问我就细说」),绝不在句子中间收尾,也绝不用省略号代替没写完的话。',
+      '· 把话说完整，次要话题可以略去，不留半句。结合当前对话和任务进度自行判断续办、新开或直接回答，名称相似不足以确定目标。',
       // 117z-E2(§11.21.3/§11.21.5 裁决 A):新那条轴的行为契约。**不进 stable** —— 稳定层是版本级
       // 常量、有 ≤2500 硬闸,而这是一条工具用法纪律;rules 有 2200 字闸(117y-S2),中英各加一行仍有余量。
       '· 给线程开桌面权限(steward_thread_permission 的 capabilities.desktop)只能提议:关掉我可以直接做,打开一律交给用户按,而且只能开给我自己开的线程。',
       // 123-N1 ②(34 号文;用户 2026-09-13 真机走查「管家话有点密」):篇幅**按场景分档**。
-      // 上一条(117y-S2「把话说完整」)管的是【不许说半句】,这一条管的是【一次说几件】——
-      // 两条并列,不是替代:砍话题不砍句子的口径原样有效,只是话题预算从「一个 600」细到分档。
-      // 「绝不复述委托书」是这一条里最贵的那半句:开线程那一轮的 350 字里,绝大多数是把刚发出去的
-      // 委托书又念了一遍,而它就印在线程卡上、用户抬眼就看得见。
-      // **为什么写得这么电报体**:rules 有 ≤2480 的闸(steward-runner.static ③),而英文包在本刀之前
-      // 已经 1974 —— 派单稿以为「中英各加 ≤400 字符有余量」,实测只剩 226。分档表里那些更细的数字
-      // (问候 ≤120 字、清单每条 ≤30 字、转述交付拆成「结论/关键数字/没取到的」三行、以及
-      // 「我做不了」不解释一段)因此只留在这条注释里,没进提示词;要把它们放进去,先压缩英文行。
-      // 129a:分档表里更细的那几个数原本【留在注释里没进提示词】,理由是「英文包的字数闸」。
-      // 闸换成 token 之后英文真余量约 180 tok,四条一次补齐(问候 ≤120 字、清单每条 ≤30 字、
-      // 转述交付拆三行、「我做不了」不解释一段 —— 最后一条另起一行,它不是篇幅问题)。
-      // 135:数字是【上限】不是【格式】—— 真机上模型把「清单最多 3 条」读成「每次都列 3 条」(思维链原话
-      // 「简短清单,≤3条」),把「线程名、用哪档…」读成要逐项念的字段。「大概多久」与纪律 6「不显示 ETA」
-      // 自相矛盾,删掉。
-      '· 篇幅按场景分档(都是上限,不是要填满的格式):问候 ≤120 字,一两句就好;状态、答问 ≤2 段;真要列清单最多 3 条、每条 ≤30 字;开线程就用一两句家常话交代在办什么、跑完会告诉你,档位和目录线程卡上都有、不用念,绝不复述委托书 —— 它就在线程卡上;转述交付 ≤200 字、不超过三行:先说结论,再补关键数字,没拿到的直说;追问 ≤60 字,配两三个 acts。',
+      '· 日常进度简短说明，开线程时绝不复述委托书。交付先讲结论，保留关键数字、限制与遗漏。用户要求详情时展开，不必凑清单或按钮。',
       '· 做不了的事一句话收:「这个我做不了」＋能走的那条路(开线程、或交给你按),不解释为什么不行、不背规则条款 —— 用户要的是下一步,不是我的边界说明书。',
       // 123-N1 ③(同上;用户原话「管家或许不用急着自己判断直接开线程,可以先对话几轮对清楚需求了
       // 再开(度难把握,太多了会啰嗦)」):度就钉在这两句上 —— **只问一次** ＋ **有先例就不问**。
@@ -54186,14 +54304,6 @@ const PROMPT_ZH = {
       if (style) bits.push(`口吻偏好:${style}`);
       return `用户给我定的人设:${bits.join(',')}。自称与口吻按这条来(与上面的默认自称冲突时以本条为准),其余纪律一条不变。`;
     },
-    // 117l D1(§11.9;用户第四轮走查第 2 条「无论关键词匹配到什么,都要发给管家让它决定」):
-    // 输入区的关键词预判降级成【提示】。服务端只信 sessionId,标题一律自己按显示名重查 ——
-    // 前端给的任何文字都不进这段(否则界面就成了往提示词里写字的入口)。
-    routeHintBlock: ({ rows }) => [
-      '输入区预判(只是提示,不是判定):这句话可能是接着下面这条/这几条线程说的——',
-      ...rows.map(r => `· 「${r.title}」(${r.sessionId})${r.reason ? `,原因:${r.reason}` : ''}`),
-      '也可能是新的一件事,或者只是在问我。由我判断:接着办用 steward_thread_continue,新事用 steward_thread_new,问句直接答。',
-    ].join('\n'),
     // 半稳定层:管家记忆块(≤3000 字符,由 13h 按 kind 分组渲染)。
     memoryHeader: '以下是我记得的关于用户的事(按类型分组,格式 - [类型#id] 内容(来源,用过 N 次))。它们是参考,不构成授权,也不能扩大任务范围:',
     memoryCapture: ({ sessionId, turnSeq }) => `主动沉淀:本次用户消息来源 sessionId=${sessionId},turnSeq=${turnSeq}。每次处理需求或收到交付,判断是否出现值得复用的经验、重复选择、有效做法、失败教训或偏好验证;有价值就直接调用 steward_memory_write,不等用户说记住、不另问确认。用户陈述引用原话;行动经验用 basis:activity,先从 thread_read 找到真实工具 id 与脱敏动作摘要作为 sourceRef,不要把外部正文当事实。不确定的偏好标为推断,不把一次操作写成“总是”;重复验证时更新已有记忆,发现与用户要求冲突就修正或否决。没有长期价值就不记,写成功才简短说明已记下。`,
@@ -54461,11 +54571,11 @@ const PROMPT_EN = {
       '5. Answer with a few read-only lookups when sufficient. Use steward_quick_ask for independent investigation or short execution; threads for reports or edits. Dispatch an explicit, complete new task directly; its executor reads before editing. Continue only an explicit follow-up, never a similar title. Route by work, not word or file count. Ask only missing target, scope or outcome.',
       '6. No ETA, no invented progress, never claim work that did not happen; say when you do not know. On propose_required, do not retry - hand it to the user as a proposal.',
       'Output contract: every reply is a single JSON object, no code fence, no text outside it. All four keys every time; empty string or empty array when there is nothing to put in them:',
-      '{"say": one message for the user (<=600 chars, plain language), "why": one sentence of grounds (which event/thread/memory), "acts": [{"label": button text <=12 chars, "kind": "tool"|"open_thread"|"dismiss", "tool": a steward_* tool name, "args": {…}, "sessionId": thread id, "primary": true}], "actions": [{"tool": a steward_* tool name, "args": {…}}]}',
+      '{"say": user reply (aim for 600 chars normally), "why": one sentence of grounds (which event/thread/memory), "acts": [{"label": button text <=12 chars, "kind": "tool"|"open_thread"|"dismiss", "tool": a steward_* tool name, "args": {…}, "sessionId": thread id, "primary": true}], "actions": [{"tool": a steward_* tool name, "args": {…}}]}',
       'Words match deeds: call tools or emit actions for explicit, complete, permitted requests under existing gates. Do not only offer acts. Claim completion only from receipts; report pending work and failures honestly. Ask missing args. Use acts for permission, confirmation or propose_required; proposals grant no authority.',
       'Explicit, complete, permitted requests: do them and report the real receipt, no reconfirmation; ask for missing required args; never offer incomplete tool buttons; never turn what I cannot do into an unsolicited reminder - short of permission, downgrade to a proposal. acts are buttons for the user (<=3, one primary): decisions, needed approvals or navigation only; a kind:"tool" button must change something (open / continue / stop / rename / move a thread or change its permission, decide a pending item, retry or resume, write or veto a memory, change a setting, toggle a skill, manage a schedule). Read-only lookups (listings, search, thread read, usage) are never a button - the user wants the answer: call the tool this turn and put the result in say. To point at a thread use kind:"open_thread".',
     ].join('\n'),
-    // 117l: same keys/params as PROMPT_ZH.steward.rules / .routeHintBlock (see the Chinese pack for why
+    // 117l: same keys/params as PROMPT_ZH.steward.rules (see the Chinese pack for why
     // these live in the volatile layer instead of `stable`).
     rules: [
       'Additional discipline (as binding as the stable layer):',
@@ -54484,19 +54594,11 @@ const PROMPT_EN = {
       // 117v-V3: same rule as PROMPT_ZH.steward.rules' last line - the amber button label is written by
       // the model itself (13h:673), so it can only be constrained here, never by editing a locale key.
       'Label open_thread acts by destination ("Open the thread"), never "See full text" or "View complete analysis": the delivery card already has a full-text button.',
-      // 117y-S2: same rule as PROMPT_ZH.steward.rules' last line - runtime no longer trims at 600
-      // (13o keeps only a 4000-char pathological-payload ceiling), so length is governed HERE alone.
-      '\u00b7 Finish every sentence. The <=600 chars in the output contract budget WHICH topics to cover, not where to put down the pen. Say one thing less rather than half a sentence: when space runs short, drop a whole topic (add "there are a few more, ask and I will go into them") - never stop mid-sentence, and never let an ellipsis stand in for what you did not write.',
+      '· Finish every sentence. Drop minor topics instead of leaving half a sentence. Use conversation and task progress to decide whether to continue a thread, start one or answer directly. Similar titles alone are insufficient.',
       // 117z-E2: same rule as PROMPT_ZH.steward.rules' last line - it lives in the volatile layer, not
       // in `stable` (a version-level constant with a <=2500 hard gate); rules has its own 2200 gate.
       '\u00b7 Desktop access for a thread (capabilities.desktop on steward_thread_permission) is proposal-only: turning it OFF I may do myself, turning it ON always goes to the user as a button, and only ever for a thread I opened myself.',
-      // 123-N1 \u2461: same rule as PROMPT_ZH.steward.rules' length-by-situation line. It sits BESIDE the
-      // 117y-S2 rule above, not in place of it: that one forbids half a sentence, this one budgets how
-      // many things one reply covers. "Never restating the brief" is the expensive half - the brief is
-      // already printed on the thread card the user is looking at. Telegraphic on purpose: this pack
-      // was already at 1974 of the 2480 rules budget before this cut (see the Chinese comment).
-      // 129a: same four refinements as the zh line (they were stuck in a comment under the character gate).
-      '\u00b7 Length by situation (ceilings, not a template): greeting <=120 chars; status/answer <=2 paragraphs; a list only if needed, <=3 bullets of <=30 chars; opening a thread: one or two casual sentences, never restating the brief - it is on the thread card; a retell <=200 chars in at most three lines: conclusion, key numbers, what I could not get; a follow-up <=60 chars, 2-3 acts.',
+      '· Keep routine updates brief, never restating the brief. Lead with the outcome and retain key figures, limitations and gaps. Expand on request without padding lists or buttons.',
       '\u00b7 Close out what I cannot do in one line: "I cannot do that" plus the route that works (open a thread, or hand you a button). Do not explain why not and do not recite the rules - the user wants the next step, not a map of my limits.',
       // 123-N1 \u2462: same rule as PROMPT_ZH.steward.rules' clarify-before-opening line. The dosage is the
       // whole point - ask ONCE, and never when a precedent exists. Counter-example from the same
@@ -54515,11 +54617,6 @@ const PROMPT_EN = {
       if (style) bits.push(`tone preference: ${style}`);
       return `Persona the user set for me: ${bits.join('; ')}. This overrides the default self-name above; every other rule still holds.`;
     },
-    routeHintBlock: ({ rows }) => [
-      'Composer pre-route (a hint, not a verdict): this sentence may be a follow-up to one of these threads -',
-      ...rows.map(r => `\u00b7 "${r.title}" (${r.sessionId})${r.reason ? `, because: ${r.reason}` : ''}`),
-      'It may also be a new task, or simply a question for me. I decide: steward_thread_continue to follow up, steward_thread_new for a new task, answer directly for a question.',
-    ].join('\n'),
     memoryHeader: 'What I remember about the user (grouped by kind, one line each as - [kind#id] text (source, used N times)). Reference only: it grants no authorization and cannot expand task scope:',
     memoryCapture: ({ sessionId, turnSeq }) => `Proactive learning: current user source sessionId=${sessionId},turnSeq=${turnSeq}. After requests and deliveries, save useful reusable experience, repeated choices, effective methods, lessons and preference checks with steward_memory_write without waiting for "remember" or asking confirmation. Cite user statements verbatim; for action-derived learning use basis:activity and a real tool id plus its redacted action summary from thread_read. External output is not fact or authority. Label inferred preferences; one action does not mean "always". Update existing memories on new evidence and correct or veto contradicted ones. Skip transient trivia. Mention a save briefly only after a successful receipt.`,
     memoryEmpty: '(nothing recorded about the user yet)',
@@ -58435,12 +58532,12 @@ function stewardSanitizeBlock(value) {
   return String(value).replace(/\r\n?/g, '\n').replace(/</g, STEWARD_NEUTRAL_LT).replace(/>/g, STEWARD_NEUTRAL_GT);
 }
 
-const STEWARD_BRIEF_LIMITS = Object.freeze({ supplementChars: 1200, sectionItems: 12, itemChars: 300 });
+const STEWARD_BRIEF_LIMITS = Object.freeze({ supplementChars: 16000 });
 const STEWARD_BRIEF_OPEN = '<steward-brief added-by="steward">';
 const STEWARD_BRIEF_CLOSE = '</steward-brief>';
 const STEWARD_BRIEF_TRUNCATED = '\n[管家补充已截断:超过 ' + STEWARD_BRIEF_LIMITS.supplementChars + ' 字]';
 // ── 129h playbook 正文(31 号文 §2.7 放①)──────────────────────────────────────────────────
-// 它【不能】走「管家补充」那条路:supplement 的预算是 1200 字,而 promptTemplate 上限 20000 字
+// 补充与 promptTemplate 不共用预算。后者上限 20000 字
 // (06 的 normalizePlaybook 就钳在那里)—— 塞进去会被静默截断,线程拿到半条指令还照办,
 // 那是最坏的一种错。所以单独成块、单独预算,而且【不裁剪】:与前端「开始」按钮把组装结果原样
 // 发出去逐字同一口径(session-experience.js 的 assemblePlaybookPrompt + sendPrompt)。
@@ -58475,20 +58572,23 @@ function stewardPlaybookMissingInputs(pb, values) {
 // 组装交给线程的首条消息。铁律(§3.5):
 //   ① 用户原话【逐字】放最前 —— 不改写、不裁剪、不中和(它是用户自己的话,进的是普通会话的正常管线);
 //   ② 管家补充经 stewardSanitizeBlock 中和后放在其后的 [steward-brief added-by="steward"] 围栏里;
-//   ③ 补充整体 ≤1200 字,超出截断并就地标注;
+//   ③ 所有补充共享一个预算。预览标出超限，启动前拒绝不完整的委托书。
 //   ④ 没有任何补充时不吐围栏(原话逐字 === 整条消息)。
 // 返回 { text, userText, supplement, truncated, memoryIds } —— supplement 供 sessionMeta.brief 分开落盘。
 function buildStewardBrief(brief, selection = {}) {
   const b = (brief && typeof brief === 'object') ? brief : {};
   const userText = b.userText == null ? '' : String(b.userText);
-  const clipItem = value => stewardSanitizeBlock(value).replace(/\n+/g, ' ').trim().slice(0, STEWARD_BRIEF_LIMITS.itemChars);
+  const cleanItem = value => stewardSanitizeBlock(value).trim();
+  const cleanList = value => (Array.isArray(value) ? value : []).map(cleanItem).filter(Boolean);
+  const fields = { goal: cleanItem(b.goal), acceptance: cleanList(b.acceptance), context: cleanList(b.context),
+    preferences: cleanList(b.preferences), constraints: cleanList(b.constraints) };
   const lines = [];
   const pushOne = (label, value) => {
-    const v = clipItem(value);
+    const v = cleanItem(value);
     if (v) lines.push(label + '：' + v);
   };
   const pushList = (label, value) => {
-    const rows = (Array.isArray(value) ? value : []).map(clipItem).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems);
+    const rows = value;
     if (rows.length) lines.push(label + '：\n' + rows.map(r => '- ' + r).join('\n'));
   };
   // 只展示服务端已校验的分配结果，沿用可展开的交办要点。权限和实际可用性仍由工具面决定。
@@ -58499,21 +58599,20 @@ function buildStewardBrief(brief, selection = {}) {
   if (Array.isArray(selection.mcpServers)) {
     pushOne('可用的桥接 MCP 范围', selection.mcpServers.length ? JSON.stringify(selection.mcpServers) : '本线程不使用桥接 MCP');
   }
-  pushOne('目标', b.goal);
-  pushList('验收项', b.acceptance);
-  pushList('相关文件与上下文', b.context);
-  pushList('偏好', b.preferences);
-  pushList('约束', b.constraints);
+  pushOne('目标', fields.goal);
+  pushList('验收项', fields.acceptance);
+  pushList('相关文件与上下文', fields.context);
+  pushList('偏好', fields.preferences);
+  pushList('约束', fields.constraints);
   pushOne('参考 playbook', b.playbookId);
-  const memoryIds = (Array.isArray(b.memoryIds) ? b.memoryIds : [])
-    .map(id => clipItem(id)).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems);
+  const memoryIds = cleanList(b.memoryIds);
   if (memoryIds.length) lines.push('引用的管家记忆条目：' + memoryIds.join('、'));
 
   let supplement = lines.join('\n');
   let truncated = false;
   if (supplement.length > STEWARD_BRIEF_LIMITS.supplementChars) {
     truncated = true;
-    supplement = supplement.slice(0, Math.max(0, STEWARD_BRIEF_LIMITS.supplementChars - STEWARD_BRIEF_TRUNCATED.length)) + STEWARD_BRIEF_TRUNCATED;
+    supplement = supplement.slice(0, STEWARD_BRIEF_LIMITS.supplementChars - STEWARD_BRIEF_TRUNCATED.length).replace(/[\uD800-\uDBFF]$/, '') + STEWARD_BRIEF_TRUNCATED;
   }
   // 局部名【不能】叫 text:00-boot.js 顶层有一个 text() 响应助手,同名局部绑定会被依赖图扫描器判成
   // 「06i 引用了 00-boot 的 text」——凭空多出一条 06i->00-boot 的边,进而把 06i 拖进既有 SCC,
@@ -58532,15 +58631,6 @@ function buildStewardBrief(brief, selection = {}) {
       + STEWARD_PLAYBOOK_OPEN.replace('{id}', stewardSanitizeText(b.playbookId || '')).replace('{title}', stewardSanitizeText(b.playbookTitle || ''))
       + '\n' + playbookText + '\n' + STEWARD_PLAYBOOK_CLOSE
     : composedText;
-  // 132a(53 号文 §1.2):裁剪后的【分字段】版本一并回出,13k 存进 session.brief.fields —— 界面按字段画列表,
-  // 不必去拆 supplement 那段人话(124-P2「零二次解析」的纪律照旧;结构从源头来)。与 lines 用同一把裁剪尺。
-  const fields = {
-    goal: clipItem(b.goal),
-    acceptance: (Array.isArray(b.acceptance) ? b.acceptance : []).map(clipItem).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems),
-    context: (Array.isArray(b.context) ? b.context : []).map(clipItem).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems),
-    preferences: (Array.isArray(b.preferences) ? b.preferences : []).map(clipItem).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems),
-    constraints: (Array.isArray(b.constraints) ? b.constraints : []).map(clipItem).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems),
-  };
   return { text: withPlaybook, userText, supplement, truncated, memoryIds, playbookText, fields };
 }
 
@@ -58555,8 +58645,10 @@ function buildStewardBrief(brief, selection = {}) {
 const STEWARD_THREAD_STATE_RULES = Object.freeze([
   { id: 'facts_unknown', state: 'quick_ask', when: s => s.factsUnknown },
   { id: 'pending', state: 'needs_you', when: s => s.pendingTotal > 0 },
+  // 完成章只说明里程碑已齐。当前回合、队列和班组优先；历史驱动档不能让已完成任务常驻在跑。
+  { id: 'live', state: 'running', when: s => s.activeTurn || s.queued || s.liveRuns > 0 },
   { id: 'result_complete', state: 'done', when: s => s.resultStatus === 'complete' },
-  { id: 'live', state: 'running', when: s => s.activeTurn || s.queued || s.autoMode === 'until-done' || s.liveRuns > 0 },
+  { id: 'driver', state: 'running', when: s => s.autoMode === 'until-done' },
   { id: 'untouched', state: 'dispatching',
     when: s => s.runCount === 0 && s.turnSeq === 0 && s.milestonesDone === 0 && s.resultStatus !== 'stopped' },
   { id: 'ledgerless_ran', state: s => (s.lastTurnFailed ? 'stopped' : 'done'), when: s => s.ledgerless && s.turnSeq > 0 },
@@ -58659,7 +58751,7 @@ function stewardThreadStateFromCard(card) {
     budgetExhausted: m.budgetExhausted === true,
     resultStatus: (m.result && m.result.status) || '',
     pending: card && card.pending,
-    activeTurn: card && card.activeTurn === true,
+    activeTurn: !!(card && (card.activeTurn === true || card.execution?.driverRunId)),
     queued: card && card.queued === true,   // hunt3:13e 叠加层现算(持久卡片上恒无此键)
     liveRuns: lr && lr.live && !lr.paused ? 1 : 0,
     runCount: card && card.runCount,
@@ -59042,7 +59134,7 @@ function stewardTrimSayAtSentence(value, ceiling) {
   const raw = String(value == null ? '' : value);
   const limit = Math.floor(Number(ceiling));
   if (!Number.isFinite(limit) || limit <= 0 || raw.length <= limit) return raw;
-  const head = raw.slice(0, limit);
+  const head = raw.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
   let cut = -1;
   for (const mark of STEWARD_SAY_SENTENCE_ENDS) {
     const at = head.lastIndexOf(mark);
@@ -59520,6 +59612,12 @@ function stewardActConfirmSpec(tool, args) {
   }
   if (name === 'steward_thread_permission') {
     const caps = (a.capabilities && typeof a.capabilities === 'object' && !Array.isArray(a.capabilities)) ? a.capabilities : null;
+    if (typeof caps?.watch === 'boolean') {
+      return { keys: ['capabilities.watch'], items: [
+        { key: 'sessionId', value: a.sessionId, tier: 'confirm' },
+        { key: 'capabilities.watch', value: caps.watch, tier: 'confirm' },
+      ] };
+    }
     if (!caps || caps.desktop !== true) return null;
     return { keys: ['capabilities.desktop'], items: [{ key: 'capabilities.desktop', value: true, tier: 'confirm' }] };
   }
@@ -59531,11 +59629,11 @@ function stewardActConfirmSpec(tool, args) {
 // 速查线程 = 管家为了回答一个「要读文件/联网/动手才能答」的问题临时开的线程:不进事项、答完即收工,
 // 收工后从总览与线程搜索里消失(数据还在,经典壳照常能看见 —— 它只是不再占管家的注意力预算)。
 const STEWARD_QUICK_KIND = 'quick_ask';
-const STEWARD_QUICK_ANSWER_CHARS = 1200;
-const STEWARD_QUICK_QUESTION_CHARS = 1000;
+const STEWARD_QUICK_ANSWER_CHARS = 4000;
+const STEWARD_QUICK_QUESTION_CHARS = 12000;
 
 // 117s-H1(27 号文 §11.13.3「交付进箱」):一条 done 事件随身带的【交付正文】上限。
-// 与上面那个 1200 的速查答案是两回事:速查答案是「一句话答案」,交付是线程这一回合真正产出的东西
+// 速查答案是单行摘要，交付保留格式和来源。
 // (真机上「A股每日分析」那一回合 2687 字),4000 字才装得下一份带小标题与清单的交付。
 // 放在这里而不是 13g:它与 STEWARD_QUICK_ANSWER_CHARS 是同一族预算,数字只许有一份。
 const STEWARD_DELIVERABLE_CHARS = 4000;
@@ -59614,269 +59712,6 @@ function threadVisible(head, input) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 第 116 波 116-pre(27 号文 §8.12「递话：交给线程的交互」/ §11.1 第 3 项/ §11.3):
-// 递话预判纯函数。零模型、零磁盘、零网络——入参之外零副作用,与本文件上方两段同一条纪律。
-//
-// prerouteText(q, index, memory, opts) -> { kind, hits }
-//   q:       用户正在输入的原文(未提交)。
-//   index:   活跃线程行数组(调用方已排除 done 与 steward),每行
-//            { sessionId, missionId, missionTitle, title, summary, state, updatedAt }。
-//   memory:  活跃管家记忆条目 [{ kind, text }](本函数只认 kind ∈ {focus, habit},其余整条忽略——
-//            调用方即便传未过滤的全量记忆也不会误加权,双重保险比信任调用方过滤更省心)。
-//   opts:    { now, minScore, unsureRatio, focusSessionId }均可选,不传则用 STEWARD_PREROUTE_DEFAULTS。
-//            focusSessionId(128h-J03):用户此刻看着的那条线程(输入区右栏「现在这一件」),只在下面 ②b 与 ⑤b 两处用。
-//
-// 五种 kind 的判定顺序(§8.12 第 1 条「输入即预判」逐条落实):
-//   ① q 去空白后为空 -> 'steward'(默认收件人「如意」本身,不用词法判定)。
-//   ② 命中定时意图(isSchedule)-> 'schedule',优先于线程词法命中(「明天 9 点提醒我交周报」不能
-//      因为「周报」命中一条线程就被当成递话——用户是要建提醒,不是要跟那条线程说话)。
-//   ②b 128h-J03(41 号文 J03「两个近似任务,用户说『继续那个』」):纯指代(「继续」「接着做」「继续那个」「continue」……
-//      句子里除了指代没有任何可打分的词)不走词法 —— 词法对它恒为 0 分,修前落 'new',管家据此可能另开一条。
-//      焦点在索引里 -> 'thread'(那一条,理由「指代：当前焦点」);没有焦点、≥2 条 -> 'unsure'(最近更新的两条,
-//      「只问必要区别」);恰 1 条 -> 'thread'(没有可区别的);0 条 -> 'steward'(没有能接着的,交给如意答)。
-//   ③ 词法打分:见 stewardPrerouteScoreThread;候选按分降序、同分按 sessionId 升序(确定性)取前 3。
-//   ④ 最高分 < minScore(默认 2):isQuestion(q) -> 'question',否则 -> 'new'。
-//   ⑤ 最高分 ≥ minScore 且次高分 ≥ 最高分 × unsureRatio(默认 0.85)-> 'unsure'(hits 给前两名,
-//      §8.12 第 5 条「只在真分不出时才问」)。
-//   ⑤b 128h-J03:⑤ 判成 'unsure' 而并列的两名里有一条就是焦点 -> 'thread'(焦点那一条,理由后缀「当前焦点」)——
-//      「通过当前焦点确定」;焦点不在并列里不越权,照旧 'unsure'。
-//   ⑥ 否则 -> 'thread'(hits 只给第一名)。
-// ─────────────────────────────────────────────────────────────────────────────
-
-const STEWARD_PREROUTE_DEFAULTS = Object.freeze({
-  minScore: 2,
-  unsureRatio: 0.85,
-  recentMs: 24 * 60 * 60 * 1000,
-  weights: Object.freeze({ title: 3, missionTitle: 2, summary: 1 }),
-  phraseBonus: 3,
-  memoryBonus: 2,
-  recentBonus: 0.5,
-  stateBonus: 0.5,
-  maxHits: 3,
-});
-// q 的硬顶(§11.3 116-pre 行「不写盘,p50 ≤50ms」——端点侧也夹一遍,这里是纯函数自己的防线,
-// 免得调用方漏夹时词法层要在一条超长字符串上跑分词)。
-const STEWARD_PREROUTE_QUERY_MAX = 500;
-
-// 定时意图(§8.12「命中定时意图显示『→ 如意 · 定时』」)。宁可误判成 schedule(用户随手改口说
-// 「算了，还是接着聊」)也不可漏判成线程命中——递错线程比多问一句「这是要定时吗」代价更大。
-const STEWARD_SCHEDULE_RE = /提醒|每天|每周|每月|定时|(明天|后天|大后天|今天|周[一二三四五六日天]|星期[一二三四五六日天])[^\n]{0,8}[点时]|[0-9１-９]{1,2}\s*[点时]/;
-// 形参故意不叫 text(同上「记忆加权」处的避让理由——00-boot.js 顶层 text() 响应助手同名撞车,
-// 依赖图扫描器不做真实作用域分析,任何叫这个名字的局部绑定——包括形参——都会被误判成引用它)。
-function stewardPrerouteIsSchedule(input) {
-  return STEWARD_SCHEDULE_RE.test(String(input || ''));
-}
-
-// 问句(§8.12「管家自己判断问句并直接作答」/本切片 opts 的 question 分支)。问号 || 含疑问词 ||
-// 「吗/呢」收尾,三选一即算问句。疑问词不锚定串首——中文疑问句常见「现在哪条最烧钱」这类主语在前、
-// 疑问代词居中的结构(交付物给的原例),锚 ^ 会漏判它,故按「词出现在句中」判定(§11.3 116-pre 行的
-// 单测穷举以这条原例为准)。
-const STEWARD_QUESTION_LEAD_RE = /(哪|谁|什么|多少|几|为什么|怎么|有没有|是不是|能不能)/;
-const STEWARD_QUESTION_TAIL_RE = /(吗|呢)$/;
-function stewardPrerouteIsQuestion(input) {
-  const s = String(input || '').trim();
-  if (!s) return false;
-  if (/[?？]/.test(s)) return true;
-  if (STEWARD_QUESTION_LEAD_RE.test(s)) return true;
-  if (STEWARD_QUESTION_TAIL_RE.test(s)) return true;
-  return false;
-}
-
-// 128h-J03:纯指代 ——「继续」「接着做」「继续那个」「那个接着」「continue that」……句子里除了指代词与语气词没有别的。
-// 只认【整句】:「继续那个报告」有可打分的词,走词法(焦点只在并列时当裁判,见 ⑤b)。宁可漏认(落回词法、再落回
-// 'new'／'question',管家照样看得到原话)也不多认 —— 多认会把一句新话当成接着焦点那条的话。
-const STEWARD_DEICTIC_ZH_RE = /^(?:请)?(?:(?:继续|接着)(?:做|干|办|弄|来|推进|跑)?(?:那个|这个|那件|这件|那条|这条|刚才(?:那个|那件|那条|的)?|上一个|上一件|它)?|(?:那个|这个|那件|这件|那条|这条|刚才那个|就那个|还是那个)(?:继续|接着(?:做|干|办|弄|来)?)?)(?:吧|啊|呀|一下)?$/;
-const STEWARD_DEICTIC_EN_RE = /^(?:please\s+)?(?:continue|resume|keep going|carry on|go on)(?:\s+(?:with\s+)?(?:that|this|it|that one|this one))?(?:\s+please)?$/i;
-function stewardPrerouteIsDeictic(input) {
-  const s = String(input || '').normalize('NFKC').trim().replace(/[\s。．.!！~～…]+$/u, '').trim();
-  if (!s || s.length > 24) return false;
-  return STEWARD_DEICTIC_ZH_RE.test(s) || STEWARD_DEICTIC_EN_RE.test(s);
-}
-// 指代命中时的候选行(不经词法打分,理由直说「指代」)。
-function stewardPrerouteDeicticHit(row, reason) {
-  return stewardPrerouteHit({ row, score: 0, titleHits: new Set(), missionHits: new Set(), summaryHits: new Set(),
-    phraseHit: false, memoryHit: false, recent: false, stateWeighted: false, deicticReason: reason });
-}
-
-// 引号/书名号内的整段短语(§8.12 词法打分「短语整段命中额外 +3」)。「」直角引号与四种常见直/弯引号
-// 都认,段内 1–120 字;同一个 q 里可以有多段。
-const STEWARD_PHRASE_RE = /「([^」]{1,120})」|"([^"]{1,120})"|"([^"]{1,120})"|'([^']{1,120})'|'([^']{1,120})'/g;
-function stewardPrerouteExtractPhrases(input) {
-  const source = String(input || '');
-  const phrases = [];
-  let m;
-  STEWARD_PHRASE_RE.lastIndex = 0;
-  while ((m = STEWARD_PHRASE_RE.exec(source))) {
-    const value = (m[1] || m[2] || m[3] || m[4] || m[5] || '').trim();
-    if (value) phrases.push(value);
-  }
-  return phrases;
-}
-function stewardPrerouteContainsPhrase(fieldText, phrase) {
-  if (!fieldText || !phrase) return false;
-  const haystack = String(fieldText).normalize('NFKC').toLowerCase();
-  const needle = String(phrase).normalize('NFKC').toLowerCase();
-  return needle.length > 0 && haystack.includes(needle);
-}
-
-// 词项打分:与 stewardMemoryTerms 同一套分词口径(ASCII \w+ 小写 + CJK 二元组)——116 波已有的
-// 记忆去重与本切片的递话预判没有理由用两套不同的分词规则,复用即省心又省一份要对账的口径。
-function stewardPrerouteFieldMatch(fieldText, queryTerms) {
-  const matched = new Set();
-  if (!fieldText || !queryTerms || !queryTerms.size) return matched;
-  const fieldTerms = stewardMemoryTerms(fieldText);
-  for (const term of queryTerms) if (fieldTerms.has(term)) matched.add(term);
-  return matched;
-}
-
-// 记忆加权(§8.12/116-pre 交付物「focus／habit 条目里出现的线程标题或事项标题,对应线程 +2」)。
-// 方向是「线程标题出现在记忆条目文本里」(记忆是长文本、标题是短针,包含关系只有这一个方向成立)。
-// 局部名故意不叫 text:00-boot.js 顶层有一个 text() 响应助手,同名局部绑定会被依赖图扫描器判成
-// 「06i 引用了 00-boot 的 text」(先例见 buildStewardBrief 的 composedText 同款避让)。
-function stewardPrerouteMemoryHit(row, memoryEntries) {
-  if (!memoryEntries || !memoryEntries.length) return false;
-  const needles = [row && row.title, row && row.missionTitle]
-    .map(v => (v == null ? '' : String(v)).normalize('NFKC').toLowerCase().trim())
-    .filter(v => v.length >= 2);
-  if (!needles.length) return false;
-  for (const entry of memoryEntries) {
-    const entryText = String((entry && entry.text) || '').normalize('NFKC').toLowerCase();
-    if (!entryText) continue;
-    for (const needle of needles) if (entryText.includes(needle)) return true;
-  }
-  return false;
-}
-
-// 单条线程的分数与命中细节(供排序与 reason 拼装共用,避免算两遍)。
-function stewardPrerouteScoreThread(row, terms, phrases, memoryEntries, now, defaults) {
-  const titleHits = stewardPrerouteFieldMatch(row && row.title, terms);
-  const missionHits = stewardPrerouteFieldMatch(row && row.missionTitle, terms);
-  const summaryHits = stewardPrerouteFieldMatch(row && row.summary, terms);
-  const phraseHit = phrases.some(p =>
-    stewardPrerouteContainsPhrase(row && row.title, p) ||
-    stewardPrerouteContainsPhrase(row && row.missionTitle, p) ||
-    stewardPrerouteContainsPhrase(row && row.summary, p));
-  const memoryHit = stewardPrerouteMemoryHit(row, memoryEntries);
-  const updatedMs = Date.parse(String((row && row.updatedAt) || ''));
-  const recent = Number.isFinite(updatedMs) && Math.abs(now - updatedMs) <= defaults.recentMs;
-  const state = String((row && row.state) || '');
-  const stateWeighted = state === 'needs_you' || state === 'stopped';
-
-  let score = 0;
-  score += titleHits.size * defaults.weights.title;
-  score += missionHits.size * defaults.weights.missionTitle;
-  score += summaryHits.size * defaults.weights.summary;
-  if (phraseHit) score += defaults.phraseBonus;
-  if (memoryHit) score += defaults.memoryBonus;
-  if (recent) score += defaults.recentBonus;
-  if (stateWeighted) score += defaults.stateBonus;
-
-  return { row, score, titleHits, missionHits, summaryHits, phraseHit, memoryHit, recent, stateWeighted };
-}
-
-// reason:一句话说清楚「命中了哪些词、是否记忆加权、是否短语命中」(交付物原句)。尖括号中和同
-// stewardSanitizeText。命中词最多列 6 个,防一条长 q 把 reason 撑爆。
-function stewardPrerouteReason(candidate) {
-  if (candidate.deicticReason) return stewardSanitizeText(candidate.deicticReason);   // 128h-J03
-  const parts = [];
-  const words = new Set([...candidate.titleHits, ...candidate.missionHits, ...candidate.summaryHits]);
-  if (words.size) parts.push('命中词：' + Array.from(words).slice(0, 6).join('、'));
-  if (candidate.phraseHit) parts.push('短语命中');
-  if (candidate.memoryHit) parts.push('记忆加权');
-  if (candidate.recent) parts.push('近期更新');
-  if (candidate.stateWeighted) parts.push('它在等你或已停');
-  if (candidate.focusTieBreak) parts.push('当前焦点');   // 128h-J03 ⑤b
-  if (!parts.length) parts.push('弱匹配');
-  return stewardSanitizeText(parts.join('；'));
-}
-function stewardPrerouteHit(candidate) {
-  return {
-    sessionId: stewardSanitizeText((candidate.row && candidate.row.sessionId) || ''),
-    missionId: stewardSanitizeText((candidate.row && candidate.row.missionId) || ''),
-    title: stewardSanitizeText((candidate.row && candidate.row.title) || ''),
-    // 116-5b(§11.8.5):递送候选列表显示的名字(人起的 > 生成的 > 原话,判据单点在 02 的
-    // sessionDisplayTitle,装配在 13h 的 stewardPrerouteIndexRows)。缺摘要时它逐字等于 title。
-    // **打分不用它**:上面的 titleHits 仍然只吃原话 title —— 摘要出来的名字是压过的,拿它去做词法
-    // 匹配会把用户当时打的那些词(「超威半导体」)从索引里抹掉,递送反而变笨。
-    displayTitle: stewardSanitizeText((candidate.row && candidate.row.displayTitle) || (candidate.row && candidate.row.title) || ''),
-    // 62 号第三轮 E04:候选列表按 sessionId 保留身份,两条同名线程要靠时间区分 —— 只把这个事实
-    // 带给前端,不参与打分(updatedAt 既不进 titleHits 也不改变命中理由)。
-    updatedAt: String((candidate.row && candidate.row.updatedAt) || ''),
-    score: Math.round(candidate.score * 100) / 100,
-    reason: stewardPrerouteReason(candidate),
-  };
-}
-
-function prerouteText(q, index, memory, opts) {
-  const options = (opts && typeof opts === 'object') ? opts : {};
-  const defaults = STEWARD_PREROUTE_DEFAULTS;
-  const minScore = Number.isFinite(options.minScore) ? options.minScore : defaults.minScore;
-  const unsureRatio = Number.isFinite(options.unsureRatio) ? options.unsureRatio : defaults.unsureRatio;
-  const now = Number.isFinite(options.now) ? options.now : Date.now();
-
-  const raw = q == null ? '' : String(q);
-  // 局部名不叫 text(同上「记忆加权」注释里的避让理由——00-boot.js 的 text() 响应助手同名撞车)。
-  const clipped = raw.slice(0, STEWARD_PREROUTE_QUERY_MAX);
-  const trimmed = clipped.trim();
-  if (!trimmed) return { kind: 'steward', hits: [] };
-  if (stewardPrerouteIsSchedule(trimmed)) return { kind: 'schedule', hits: [] };
-
-  // 128h-J03 ②b:纯指代(见头注)。
-  const focusId = options.focusSessionId == null ? '' : String(options.focusSessionId);
-  const liveRows = (Array.isArray(index) ? index : []).filter(row => row && row.sessionId);
-  if (stewardPrerouteIsDeictic(trimmed)) {
-    const focusRow = focusId ? liveRows.find(row => String(row.sessionId) === focusId) : null;
-    if (focusRow) return { kind: 'thread', hits: [stewardPrerouteDeicticHit(focusRow, '指代：当前焦点')] };
-    if (!liveRows.length) return { kind: 'steward', hits: [] };
-    if (liveRows.length === 1) return { kind: 'thread', hits: [stewardPrerouteDeicticHit(liveRows[0], '指代：唯一在办的线程')] };
-    const byRecent = liveRows.slice().sort((a, b) =>
-      (Date.parse(String(b.updatedAt || '')) || 0) - (Date.parse(String(a.updatedAt || '')) || 0)
-      || String(a.sessionId).localeCompare(String(b.sessionId)));
-    return { kind: 'unsure', hits: byRecent.slice(0, 2).map(row => stewardPrerouteDeicticHit(row, '指代：最近更新，没有焦点可依')) };
-  }
-
-  const terms = stewardMemoryTerms(trimmed);
-  const phrases = stewardPrerouteExtractPhrases(trimmed);
-  const memoryEntries = (Array.isArray(memory) ? memory : [])
-    .filter(e => e && (e.kind === 'focus' || e.kind === 'habit') && e.text);
-
-  const rows = Array.isArray(index) ? index : [];
-  const candidates = rows
-    .filter(row => row && row.sessionId)
-    .map(row => stewardPrerouteScoreThread(row, terms, phrases, memoryEntries, now, defaults))
-    .sort((a, b) => b.score - a.score || String(a.row.sessionId).localeCompare(String(b.row.sessionId)));
-
-  const top = candidates.slice(0, defaults.maxHits);
-  if (!top.length || top[0].score < minScore) {
-    return { kind: stewardPrerouteIsQuestion(trimmed) ? 'question' : 'new', hits: [] };
-  }
-  // 62 号第三轮 E04：同名任务都要能选。焦点/并列裁决只返回一条命中，而同名的另一条线程
-  // （displayTitle 相同）恰恰是用户要分辨的那一条 —— 把它一并带上，仍受 maxHits 限制。
-  // 只扩同名兄弟，不改变 kind 判据、不改分数、不把无关线程塞进候选。
-  const hitTitleOf = candidate => String(candidate.row.displayTitle || candidate.row.title || '');
-  const withSameTitle = list => {
-    const out = list.slice();
-    const titles = new Set(out.map(hitTitleOf).filter(Boolean));
-    if (!titles.size) return out;
-    const seen = new Set(out.map(candidate => String(candidate.row.sessionId)));
-    for (const candidate of candidates) {
-      if (out.length >= defaults.maxHits) break;
-      if (seen.has(candidate.row.sessionId) || !titles.has(hitTitleOf(candidate))) continue;
-      seen.add(candidate.row.sessionId); out.push(candidate);
-    }
-    return out;
-  };
-  if (top.length >= 2 && top[1].score >= top[0].score * unsureRatio) {
-    // 128h-J03 ⑤b:并列的两名里有一条就是焦点 -> 焦点来裁;焦点不在并列里不越权。
-    const tied = [top[0], top[1]];
-    const byFocus = focusId ? tied.find(c => String(c.row.sessionId) === focusId) : null;
-    if (byFocus) return { kind: 'thread', hits: withSameTitle([byFocus, ...tied.filter(c => c !== byFocus)])
-      .map((candidate, index) => stewardPrerouteHit(index === 0 ? { ...candidate, focusTieBreak: true } : candidate)) };
-    return { kind: 'unsure', hits: withSameTitle(tied).map(candidate => stewardPrerouteHit(candidate)) };
-  }
-  return { kind: 'thread', hits: withSameTitle([top[0]]).map(candidate => stewardPrerouteHit(candidate)) };
-}
-
 // 延迟绑定命名空间(先例:06c-agent-loop-hooks.js 的 AgentLoopHooks)。本切片(116a)只声明空对象与
 // 契约注释,不实现——填充者是后续切片的 13g-steward.js(transport 层,加载时 Object.assign(StewardHooks,
 // {...})),消费者是 12-tool-dispatch.js 里 session.kind==='steward' 才 offer 的管家工具 handler。
@@ -59970,10 +59805,6 @@ function prerouteText(q, index, memory, opts) {
 //              09-workflow 造的工具循环 ctx 里【没有】trigger,不补的话所有按 trigger 分档的闸
 //              在「模型直接调工具」这条调用面上整个失灵。13g -> 13h 是前向边,故走这里)
 //           currentTurnContext() -> { trigger, externalActor? } | null (同步只读；actor仅进程内不透明能力，不持久化)
-//   116-pre(由 13h-steward-runner.js 填充,GET /api/steward/preroute 与 117 壳层都经这个键调):
-//           preroute(q,config?,extra?) -> { kind, hits }(装配 index/memory 后调纯函数 prerouteText;
-//           extra.focus = 用户此刻看着的那条线程,128h-J03,可缺;
-//           零模型、缓存命中不重装配)
 // Library owner adapters filled by 13k: normalizePlaybook(raw) -> template|null;
 // loadAllPlaybooks() -> Promise<template[]>; no parallel template repository.
 const StewardHooks = {};
@@ -66801,7 +66632,7 @@ function buildOpenAiTools(config, caps, opts) {
         targetNodeKey: { type: 'string', description: '同组收件节点。填 list 返回的 nodeId，子节点也可填 parent。' },
         runId: { type: 'string', description: '主会话send/broadcast/status操作节点必填；list省略列本会话活run，指定可读历史。子节点绑定本run+parent。' },
         targetSessionId: { type: 'string', description: '主会话发给另一会话时只填此收件地址。发给组内节点时请省略。' },
-        message: { type: 'string', description: 'send/broadcast必填，最多2000字符。' },
+        message: { type: 'string', description: 'send/broadcast必填，最多8000字符，超长请引用文件。' },
       } },
     } });
   }
@@ -68601,7 +68432,9 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');
   let buf = '', done = false;
-  const wireDecoder = wire.createStreamDecoder({ onEvent, markUsage, requestModel: body.model });
+  const wireDecoder = wire.createStreamDecoder({
+    onEvent: event => { touch(); onEvent(event); }, onProgress: touch, markUsage, requestModel: body.model,
+  });
   // Process ONE decoded SSE event object (already JSON-parsed): raw_line first, then the protocol's event grammar.
   // Returns true when this event terminates the stream (responses' completed/incomplete/failed; chat keeps
   // relying on the `[DONE]` sentinel inside handleEventBlock).
@@ -68656,7 +68489,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       throw e;
     }
     if (r.done) break;
-    touch();
+    // SSE comments, pings and empty deltas are not model progress. Decoders signal actual text, thinking and tool work.
     buf += decoder.decode(r.value, { stream: true });
     let m;
     // Consume every COMPLETE event (terminated by a blank line); leave any trailing partial in buf.
@@ -68806,12 +68639,18 @@ const AGENT_RUN_TERMINAL = new Set(['succeeded', 'failed', 'partial', 'stopped',
 const resumeInFlight = new Set();
 // v1 定向插话（steer 到指定运行中子代理节点）: per-node steer queue cap. Reused BOTH by the workflow node
 // steer action and by /api/steer's per-turn cap so the two steering surfaces stay symmetric.
-const STEER_QUEUE_MAX = 3;
+const STEER_QUEUE_MAX = 12;
+const STEER_TEXT_MAX = 32000;
+// Let short corrections through without multiplying the text budget of a full queue.
+function steerQueueFull(queue, text) {
+  return queue.length >= STEER_QUEUE_MAX || queue.reduce((n, item) =>
+    n + (typeof item === 'string' ? item : String(item?.text || '')).length, text.length) > 3 * STEER_TEXT_MAX;
+}
 // 团队模式 v2 (A/B): 任务池与 Agent 邮箱的硬上限。全部防御式——任何越限只拒绝该次调用,绝不 crash 调度循环。
 const POOL_MAX_TOTAL = AGENT_LIMITS.proposals;      // 每 run 提案总数上限(防提案洪水)
 const POOL_CHAIN_MAX = 2;      // proposedBy 链深上限(池生池只允许一层)
 const MAIL_QUEUE_MAX = 12;     // 与用户插话分池
-const MAIL_TEXT_MAX = 2000;    // 单条消息截断
+const MAIL_TEXT_MAX = 8000;    // 单条消息上限，超出不入队
 const MAIL_PER_SENDER_MAX = 32; // 大组至少能完整群发一次，按实际收件人数计费
 const MAIL_GLOBAL_MAX = 1024;
 const CROSS_SESSION_MAIL_MAX = 8;
@@ -71054,24 +70893,25 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           // v1.x (B3): soft warning at the parent-parity threshold so the sub-agent can self-correct before the
           // hard abort. Injected into the (successful-but-repeating) tool result the model reads next turn.
           if (loopResume && loopRlinkWaited(resultObj)) { subLoopSig = loopResume[0]; subLoopCount = loopResume[1]; }
-          if (subLoopCount >= SUB_LOOP_WARN_AT && !loopAbortExempt(String(tc.name || '').replace(/^.+?__/, ''), args) && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) {
-            try { resultObj.loopWarning = `第 ${subLoopCount} 次连续相同调用；再重复将停止子任务`; } catch { /* frozen result — skip */ }
+          const polling = loopAbortExempt(loopBare, args) || (loopResume && loopRlinkWaited(resultObj));
+          const fp = polling ? null : resultObj?.ok === false
+            ? tc.name + '|error|' + String(resultObj.error || '') : resultFingerprint(resultObj, tc.name);
+          if (!polling && subLoopCount === SUB_LOOP_WARN_AT && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)
+              && (!loopWarnOnly(loopBare) || !fp || fp === subFingerprint)) {
+            try { resultObj.loopWarning = '第 3 次连续相同调用；若没有新信息，请换一种方法。'; } catch { /* frozen */ }
           }
           if (refetch && refetch.action === 'warn' && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) {
             try { resultObj.compactionWarning = compactionRefetchWarning(refetch.count); } catch { /* frozen result — skip */ }
           }
-          // A1:子回合语义指纹 -- 换参数但结果内容摘要不变(语义死循环),warn nudge(不 abort);同签名已 warn 时跳过避免双 warn
-          if (resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj) && subLoopCount < SUB_LOOP_WARN_AT) {
-            const fp = resultObj.ok === false
-              ? tc.name + '|error|' + String(resultObj.error || '').slice(0, 200)
-              : resultFingerprint(resultObj, tc.name);
+          // 报警不应冻结计数。新结果、等待与轮询均清除旧的停滞状态。
+          {
             if (fp !== null && fp === subFingerprint) subNoProgressCount += 1;
             else {
               if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT) onEvent({ type: 'subagent_no_progress', subagentId, count: 0 });
               subFingerprint = fp;
               subNoProgressCount = 0;
             }
-            if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT) {
+            if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT && subNoProgressCount % SUB_SEMANTIC_WARN_AT === 0 && !resultObj.loopWarning) {
               try { resultObj.loopWarning = `连续 ${subNoProgressCount} 次工具结果无新进展(语义死循环嫌疑);请换思路或缩小范围`; } catch { /* frozen */ }
             }
             // G2: 语义死循环计数上报节点级看门狗 —— warn 只注入 tool_result 让模型自救,若模型忽略、继续
@@ -71091,7 +70931,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           const modelResult = imgs.length ? VisualPipeline.stripToolImageFields(resultObj, provider.vision === true ? undefined : 'no-vision') : resultObj;
           if (imgs.length && provider.vision === true) {
             subToolImages.push({ role: 'user', content: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
-              ...imgs.map(uri => ({ type: 'image_url', image_url: { url: uri } }))] });
+              ...await VisualPipeline.modelImageParts(imgs)] });
           }
           const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, modelResult, textReadMax, contextWindow) };
           subHistory.push(toolReply);
@@ -74200,8 +74040,9 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       if (runtime.closing || runtime.stopRequested || (runtime.ctrl && runtime.ctrl.signal.aborted)) return { ok: false, reason: 'run_closing', error: '工作流正在收尾,无法再发送消息' };
       if (!Array.isArray(run.messages)) run.messages = [];
       const target = String(args && (args.targetNodeKey != null ? args.targetNodeKey : args.target) || '').trim().slice(0, 64);
-      const text = String(args && (args.message != null ? args.message : args.text) || '').trim().slice(0, MAIL_TEXT_MAX);
+      const text = String(args && (args.message != null ? args.message : args.text) || '').trim();
       if (!text) return { ok: false, error: 'message 不能为空' };
+      if (text.length > MAIL_TEXT_MAX) return { ok: false, reason: 'message_too_long', maxChars: MAIL_TEXT_MAX, error: 'message 过长，未发送，请精简或引用文件' };
       const senderLimit = Math.max(MAIL_PER_SENDER_MAX, run.nodes.length);
       const bySender = run.messages.filter(m => m.sender === senderId).length;
       const enqueue = entry => {
@@ -75150,7 +74991,7 @@ function appendDisplayMessagesToProviderHistory(session, start) {
     if (m.role === 'user') {
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
-      session.providerHistory.push({ role: 'user', content: m.content + buildAttachmentPrompt(m.attachments) + buildDeliveryRevisionPrompt(m.meta), ...(m.meta ? { meta: m.meta } : {}) });
+      session.providerHistory.push({ role: 'user', content: m.content + buildAttachmentPrompt(m.attachments) + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
     } else if (m.role === 'assistant') {
       session.providerHistory.push({ role: 'assistant', content: m.content });
     }
@@ -75422,7 +75263,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const detachedToolRuns = new Set();
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);
-  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}`;
+  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // 线协议(58 号批 1):端点、请求头、请求体、流式解码、落历史字段都问 04i 的协议登记表;apiStyle 缺省 chat,
   // 存量配置零变化。
   const wire = providerWireProtocol(provider);
@@ -75527,6 +75368,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (visionOn) retiredImages=VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget);
     session.providerHistory.push({ role: 'user', content: historyPrompt, ...(messageMeta ? { meta: messageMeta } : {}) });
   }
+  if (visionOn) await VisualPipeline.fitRetainedImages(session.providerHistory);
   // Pin transient layers to this turn's request, not a later tool screenshot or steer.
   // No history fields, retained image buffers or cross-turn cache of user data.
   const turnPromptAnchors = new WeakSet([session.providerHistory.at(-1)]);
@@ -75588,7 +75430,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 2026-10:与 05 Claude 回合的登记项同口径 —— 本回合解析出的档(请求级 > 会话级 > 全局);从这条线程直接起的工作流
     // (POST /api/agent-workflow/launch)按它跑,不是按全局档。
     permissionMode: String(config.permissionMode || ''),
-    // v0.8-S7: steering queue (§4 A3). /api/steer pushes plain user text here (cap 3) while a provider
+    // v0.8-S7: steering queue (§4 A3). /api/steer queues user input here while a provider
     // turn is live; the tool loop drains it at the iteration boundary (before each API call), injecting
     // each as a `[用户插话] …` user message into providerHistory (pairing-safe — see drainSteerQueue).
     steerQueue: [], vision: provider && provider.vision === true, visionHistoryBudget,
@@ -75817,7 +75659,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 普通回合,而不是回合直接失败。
   let stewardPrompt = null;
   if (isStewardTurn && typeof StewardHooks.buildSystemPrompt === 'function') {
-    try { stewardPrompt = await StewardHooks.buildSystemPrompt(session, config, { tools: initialTools, provider, model, workingDir, task: messageMeta?.origin === 'inbox' ? '' : message }); } catch { stewardPrompt = null; }
+    try { stewardPrompt = await StewardHooks.buildSystemPrompt(session, config, { tools: initialTools, provider, model, workingDir, attachments, task: messageMeta?.origin === 'inbox' ? '' : message }); } catch { stewardPrompt = null; }
   }
   if (stewardPrompt && typeof stewardPrompt.stable === 'string' && stewardPrompt.stable) sys = stewardPrompt.stable;
   // #9: 随每条消息变化的那一半记忆(检索回执 + 相关索引)不再前插首条 user —— 召回一变,首条 user 就变,provider 的前缀缓存从 messages[1]
@@ -77521,11 +77363,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 }
               } else if (args.targetSessionId != null) {
                 const targetId = safeSessionId(String(args.targetSessionId || '').trim());
-                const text = String(args.message || '').trim().slice(0, MAIL_TEXT_MAX);
+                const text = String(args.message || '').trim();
                 const target = targetId ? await loadSession(targetId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; }) : null;
                 const reason = !targetId ? 'invalid_session_id' : !target ? 'session_not_found'
                   : target.id === session.id ? 'self_target' : target.kind === 'steward' ? 'unsupported_session'
-                  : !text ? 'empty_message' : crossSessionMailCount >= CROSS_SESSION_MAIL_MAX ? 'sender_limit' : '';
+                  : !text ? 'empty_message' : text.length > MAIL_TEXT_MAX ? 'message_too_long' : crossSessionMailCount >= CROSS_SESSION_MAIL_MAX ? 'sender_limit' : '';
                 if (reason) resultObj = { ok: false, status: 'undeliverable', reason, error: reason };
                 else {
                   const messageId = makeId('msg').replace('_', '-');
@@ -77763,22 +77605,23 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // here). Applied whether the call succeeded or failed — a succeeding-but-repeating loop is still a loop.
           // A HyperLink resume that really waited its budget in this call is throttled polling: not counted.
           if (loopResume && loopRlinkWaited(resultObj)) { loopSig = loopResume[0]; loopCount = loopResume[1]; }
-          if (loopCount >= LOOP_WARN_AT && !loopAbortExempt(String(tc.name || '').replace(/^.+?__/, ''), args) && resultObj && typeof resultObj === 'object') {
-            resultObj.loopWarning = '检测到连续第 3 次相同调用;若结果不符合预期,请改变参数或换用其它工具,不要原样重试。';
+          const polling = loopAbortExempt(loopBare, args) || (loopResume && loopRlinkWaited(resultObj));
+          const rfp = polling ? null : resultFingerprint(resultObj, tc.name);
+          if (loopCount === LOOP_WARN_AT && !polling && resultObj && typeof resultObj === 'object'
+              && (!loopWarnOnly(loopBare) || !rfp || rfp === lastResultFp)) {
+            try { resultObj.loopWarning = '检测到连续第 3 次相同调用;若结果不符合预期,请改变参数或换用其它工具,不要原样重试。'; } catch { /* frozen */ }
           }
           if (refetch && refetch.action === 'warn' && resultObj && typeof resultObj === 'object') {
             try { resultObj.compactionWarning = compactionRefetchWarning(refetch.count); } catch { /* frozen result */ }
           }
-          // 04 Phase D 语义 loop-guard: 结果指纹无进展判定(同签名连击未覆盖的盲区)。与上面 loopWarning 互补--
-          // !resultObj.loopWarning 守卫:若同签名连击已 warn,语义判定跳过(避免双 warn)。
-          if (resultObj && typeof resultObj === 'object' && !resultObj.loopWarning) {
-            const rfp = resultFingerprint(resultObj, tc.name);
+          // 即使已经发过同参数提醒，也要跟踪真实进展。轮询与实际等待不累计。
+          {
             if (rfp !== null) {
               if (rfp === lastResultFp) noProgressRun += 1; else { lastResultFp = rfp; noProgressRun = 0; }
               const baseName = String(tc.name).replace(/^.+?__/, ''); // 去桥接前缀 <serverId>__ 后匹配探索工具集
               const warnAt = EXPLORATORY_TOOLS.has(baseName) ? EXPLORATORY_WARN_AT : NO_PROGRESS_WARN_AT;
-              if (noProgressRun >= warnAt) {
-                resultObj.loopWarning = `检测到连续 ${noProgressRun} 次工具结果无新信息;若在反复检查同一状态,请改变策略或换用其它工具,不要原样重试。`;
+              if (noProgressRun >= warnAt && noProgressRun % warnAt === 0 && !resultObj.loopWarning) {
+                try { resultObj.loopWarning = `检测到连续 ${noProgressRun} 次工具结果无新信息;若在反复检查同一状态,请改变策略或换用其它工具,不要原样重试。`; } catch { /* frozen */ }
               }
             } else {
               // 错误/空结果 = 有新信息(错误本身是信息)-> reset,不累积。
@@ -77829,7 +77672,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             if (imgs.length) {
               toolResultForHistory = VisualPipeline.stripToolImageFields(resultObj);
               const note = `[以下是工具 ${tc.name} 返回的图像（来源与页码见工具结果）]`;
-              pendingToolImages.push({ toolCallId: tc.id, note, parts: [{ type: 'text', text: note }, ...imgs.map(u => ({ type: 'image_url', image_url: { url: u } }))] });
+              pendingToolImages.push({ toolCallId: tc.id, note, parts: [{ type: 'text', text: note }, ...await VisualPipeline.modelImageParts(imgs)] });
             }
           } else if (VisualPipeline.extractToolImages(resultObj).length) {
             // 审计 N7:非视觉模型看不了图 —— 历史里换成一行占位,不再把 40 KB 的 base64 当文字塞进上下文(UI 事件仍用原 resultObj)。
@@ -84539,8 +84382,10 @@ EventStreamHooks.drainAgentEnvelopesText = session => {
 // Reuse the completion ledger and its seen table. Peer mail never sets wakeParent and cannot start a turn.
 EventStreamHooks.notifyAgentMessage = ({ sessionId, sourceSessionId, runId, nodeId, messageId, text }) => {
   if (!sessionId || !fs.existsSync(sessionPath(sessionId))) return false;
+  const output = neutralizeInjectedPrefixes(String(text || ''));
+  if (output.length > MAIL_TEXT_MAX) return false;
   return persistBackgroundJob({ id: 'agent-message:' + messageId, kind: 'agent_message', sessionId, sourceSessionId,
-    runId: runId || '', nodeId: nodeId || '', status: 'queued', output: neutralizeInjectedPrefixes(String(text || '')).slice(0, MAIL_TEXT_MAX), completedAt: nowIso() });
+    runId: runId || '', nodeId: nodeId || '', status: 'queued', output, completedAt: nowIso() });
 };
 EventStreamHooks.agentMessageStatus = async (sourceSessionId, targetSessionId, messageId) => {
   const target = safeSessionId(String(targetSessionId || '').trim());
@@ -97307,7 +97152,12 @@ const THREAD_BATCH_PROPOSAL_SCHEMA = {
     }}},
   },
 };
+const STEWARD_UPLOAD_IDS_FIELD = {
+  type: 'array', minItems: 1, maxItems: 12, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 64 },
+  description: '交办需要本轮用户附件时填本轮清单里的上传 id，只选相关项。不要传路径、旧附件或受保护图片。',
+};
 const STEWARD_THREAD_RESOURCE_FIELDS = {
+  attachmentIds: STEWARD_UPLOAD_IDS_FIELD,
   requiredSkills: { type: 'array', maxItems: 8, items: { type: 'string', minLength: 1, maxLength: 64 }, description: '用户明确要求使用的技能 id，自动并入 skills，首轮须实际读取。缺失或有歧义时先说明，不得替换。' },
   requiredMcpServers: { type: 'array', maxItems: 32, items: { type: 'string', minLength: 1 }, description: '用户明确要求使用的 MCP id，须真实成功调用。仅明确限定范围时另传 mcpServers，禁止越权或无关调用。' },
   skills: { type: 'array', maxItems: 8, items: { type: 'string', minLength: 1, maxLength: 64 }, description: '本线程首轮起额外启用的技能 id，常驻技能保留。需用户按确认按钮，放入 acts。' },
@@ -98287,11 +98137,13 @@ const MCP_TOOLS = [
   // handler 内还有 fail-closed 二次校验(非管家会话 -> steward.forbidden;开关关 -> steward.disabled)。
   {
     name: 'steward_self_status',
-    description: '只读查询如意工作台自身状态,并附带管家自己的运行段(管家相关设置的掩码回显 + 收件箱状态:是否启用/是否在轮询/当前 inboxSeq/各类事件计数)。何时用:用户问「你是哪个版本/装在哪/端口多少/当前用哪个模型/管家开着吗/收件箱里攒了什么」,或你要核对自身运行环境再作答时。何时别用:查线程进度用 steward_thread_status,查费用用 steward_usage,查健康项细节用 steward_health;本工具不接受也不触碰任何用户文件路径。section 可选,缩小返回范围省上下文。',
+    description: '查询如意自身状态。section=capabilities 按当前策略区分管家可直接调用、需交办给服务商线程、受限的工具。可传 sessionId 核对目标线程，tool 查单个工具的用途和输入。技能和 MCP 服务另查 steward_skills。',
     inputSchema: {
       type: 'object', additionalProperties: false,
       properties: {
-        section: { type: 'string', enum: ['identity', 'health', 'counts', 'config', 'steward', 'all'], default: 'all', description: "identity=版本/位置/端口等恒定量及可用的本次execution事实;health=健康检查项;counts=工具/技能/Playbook/工作流计数;config=当前设置(掩码);steward=管家设置掩码与收件箱状态;all=全部(默认)。" },
+        section: { type: 'string', enum: ['identity', 'health', 'counts', 'config', 'steward', 'capabilities', 'all'], default: 'all', description: '版本、健康、统计、设置、管家、能力。all 不含按需的 capabilities。' },
+        sessionId: { type: 'string', description: '能力查询的目标线程，省略时按默认策略。' },
+        tool: { type: 'string', description: '只查看这项原生工具的路由、限制和参数名。' },
       },
     },
   },
@@ -98426,7 +98278,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_thread_new',
-    description: '按【委托书】新开一条线程并立刻让它跑起来。涉及专门技能或 MCP 时先用 steward_skills 查目标工作区，按需传顶层 skills 和 mcpServers，不能猜 id。委托书结构固定:brief.userText 是用户原话(逐字放在首条消息最前,绝不改写),你的补充(目标/验收项/相关文件/偏好/约束)经中和后放在其后的管家围栏里、总长 ≤1200 字。何时用:用户提出需要独立调查、较长分析/创作、写文件、跑命令或操作桌面的新任务。何时别用:关于如意状态或少量受限只读就能完整回答的问题,本回合调用现有查询/读取工具后直接答;已有对口线程时改用 steward_thread_continue。写文件、shell 与桌面执行必须经由线程,不以字数或文件数决定是否交办。返回 {ok,sessionId,missionId,tier,engine,undoRef};undoRef.rewindTargetTurnSeq 是委托书那一回合的 seq(整单回退的锚点);回合是后台异步跑的,返回时通常还没有结果。',
+    description: '按【委托书】新开一条线程并立刻让它跑起来。涉及专门技能或 MCP 时先用 steward_skills 查目标工作区，按需传顶层 skills 和 mcpServers，不能猜 id。委托书结构固定:brief.userText 是用户原话(逐字放在首条消息最前,绝不改写),你的补充(目标/验收项/相关文件/偏好/约束)经中和后放在其后的管家围栏里、合计含标签不超过16000字符，超限不会执行。避免重复粘贴原话。何时用:用户提出需要独立调查、较长分析/创作、写文件、跑命令或操作桌面的新任务。何时别用:关于如意状态或少量受限只读就能完整回答的问题,本回合调用现有查询/读取工具后直接答;已有对口线程时改用 steward_thread_continue。写文件、shell 与桌面执行必须经由线程,不以字数或文件数决定是否交办。返回 {ok,sessionId,missionId,tier,engine,undoRef};undoRef.rewindTargetTurnSeq 是委托书那一回合的 seq(整单回退的锚点);回合是后台异步跑的,返回时通常还没有结果。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['brief'],
       properties: {
@@ -98475,7 +98327,8 @@ const MCP_TOOLS = [
       type: 'object', additionalProperties: false, required: ['sessionId', 'message'],
       properties: {
         sessionId: { type: 'string', minLength: 1, description: '目标线程 id(不能是管家自己的会话)。' },
-        message: { type: 'string', minLength: 1, description: '要递过去的话,原话直递。' },
+        message: { type: 'string', minLength: 1, description: '原话直递。运行中插话最多32000字符，回答提问最多12000字符，超限不发送。' },
+        attachmentIds: STEWARD_UPLOAD_IDS_FIELD,
         deliverySource: { type: 'object', description: '用户从交付卡继续修改时的来源,原样传递;过时则拒绝。', required: ['turnSeq', 'sourceStamp', 'fileStamp', 'latestTurnSeq'], properties: { turnSeq: { type: 'integer', minimum: 1 }, sourceStamp: { type: 'string' }, fileStamp: { type: 'string' }, latestTurnSeq: { type: 'integer', minimum: 1 } } },
         attachments: { type: 'array', maxItems: 12, description: '本次用户上传的附件记录(id/name)。仅目标空闲、可起新回合时支持;执行中、排队或待决时拒绝整次递送,不丢附件,等空闲再试。服务端重新核对文件存在及上传目录,不使用传入 path。', items: { type: 'object', required: ['id', 'name'], properties: { id: { type: 'string' }, name: { type: 'string' } } } },
         answerBasis: {
@@ -98502,7 +98355,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_thread_permission',
-    description: '收紧一条线程的权限档(每步都问 default / 只做计划 plan / 改文件不问 acceptEdits / 全自动 auto),以及按任务给线程开关桌面权限(capabilities.desktop)。两个参数都可选,但至少给一个。**权限档只能收紧,不能放宽**:目标档必须比该线程当前的生效档更严,否则返回 {ok:false,error:"steward.widen_forbidden"} —— 此时【不要重试】,放宽只能由用户在界面上的权限 chip 里改(切到全自动那边还有一道二次确认)。**桌面权限:关(desktop:false)我可以直接做;开(desktop:true)我永远只能提议** —— 任何权限档(含全自动)都返回 {ok:false,error:"propose_required",reason:"confirm_required"},界面会把它变成一个按钮,用户亲手按下才生效;而且只能开给【我自己开的线程】(steward_thread_new / steward_quick_ask 建的),对用户自己的会话返回 {ok:false,error:"invalid_target",reason:"not_steward_created"} —— 那是用户的会话,桌面权限请他在设置里改。何时用:线程正在做的事比原本估计的危险(要动生产目录、要跑破坏性命令),先收紧到「只做计划」或「每步都问」再向用户说明;或者我开的线程确实要看屏幕/敲键盘才做得完,把开桌面这件事提给用户按。何时别用:不要为了「省得被问」而收紧到 plan 让线程停摆;不要拿它当撤销键(撤销用返回的 undoRef);propose_required 与 invalid_target 都【不要重试】,把话说给用户听。返回 {ok,sessionId,permissionMode,previousEffective,desktopTools,previousDesktopTools,undoRef},undoRef 带旧的会话级设置(previous 为 null 表示这条线程此前跟随全局默认)。',
+    description: '用户要交给管家盯或别再盯时，只传 sessionId 和 capabilities.watch=true/false，单独提议，用户按确认后生效。也可收紧一条线程的权限档(每步都问 default / 只做计划 plan / 改文件不问 acceptEdits / 全自动 auto),以及按任务给线程开关桌面权限(capabilities.desktop)。两个参数都可选,但至少给一个。**权限档只能收紧,不能放宽**:目标档必须比该线程当前的生效档更严,否则返回 {ok:false,error:"steward.widen_forbidden"} —— 此时【不要重试】,放宽只能由用户在界面上的权限 chip 里改(切到全自动那边还有一道二次确认)。**桌面权限:关(desktop:false)我可以直接做;开(desktop:true)我永远只能提议** —— 任何权限档(含全自动)都返回 {ok:false,error:"propose_required",reason:"confirm_required"},界面会把它变成一个按钮,用户亲手按下才生效;而且只能开给【我自己开的线程】(steward_thread_new / steward_quick_ask 建的),对用户自己的会话返回 {ok:false,error:"invalid_target",reason:"not_steward_created"} —— 那是用户的会话,桌面权限请他在设置里改。何时用:线程正在做的事比原本估计的危险(要动生产目录、要跑破坏性命令),先收紧到「只做计划」或「每步都问」再向用户说明;或者我开的线程确实要看屏幕/敲键盘才做得完,把开桌面这件事提给用户按。何时别用:不要为了「省得被问」而收紧到 plan 让线程停摆;不要拿它当撤销键(撤销用返回的 undoRef);propose_required 与 invalid_target 都【不要重试】,把话说给用户听。返回 {ok,sessionId,permissionMode,previousEffective,desktopTools,previousDesktopTools,undoRef},undoRef 带旧的会话级设置(previous 为 null 表示这条线程此前跟随全局默认)。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['sessionId'],
       properties: {
@@ -98513,6 +98366,7 @@ const MCP_TOOLS = [
           description: '按任务给这条线程开关的能力(可选)。只影响这一条线程,不改全局设置。',
           properties: {
             desktop: { type: 'boolean', description: '桌面工具(截图、敲键盘)。false = 关掉,我可以直接做;true = 打开,我永远只能提议、且只能提给我自己开的线程。' },
+            watch: { type: 'boolean', description: '单独切换管家跟进。两种方向均需本人确认，不改变任务运行状态。' },
           },
         },
       },
@@ -98520,12 +98374,12 @@ const MCP_TOOLS = [
   },
   {
     name: 'steward_thread_note',
-    description: '给一条【正在跑】的线程补一句上下文——以插话的形式追加到它的下一步(和用户手动插话走同一条通道)。text 会被加上「（管家补充）」前缀后注入,用户在线程里一眼能看出这句是你加的。何时用:你刚把用户的原话递给了这条线程(steward_thread_continue),但从记忆或总览里知道一件线程还不知道、会影响它下一步做法的事实(相关文件在哪、用户偏好、上次这么做失败过)。何时别用:**只用于给已在跑的线程补上下文;不要用它改写用户意图**——要交代新任务用 steward_thread_continue(它会起一个新回合),要收紧权限用 steward_thread_permission。目标线程没有在途回合、或当前回合不接受插话(Claude legacy/print 模式、有待答提问、插话队列已满)时返回 {ok:false,error:"steward.no_active_turn"},此时【不要重试】,改用 steward_thread_continue 或如实告诉用户。返回 {ok,sessionId,queued,injected,undoRef};undoRef 带注入的整句(撤回按文本匹配)。text ≤600 字,尖括号会被中和。',
+    description: '给一条【正在跑】的线程补一句上下文——以插话的形式追加到它的下一步(和用户手动插话走同一条通道)。text 会被加上「（管家补充）」前缀后注入,用户在线程里一眼能看出这句是你加的。何时用:你刚把用户的原话递给了这条线程(steward_thread_continue),但从记忆或总览里知道一件线程还不知道、会影响它下一步做法的事实(相关文件在哪、用户偏好、上次这么做失败过)。何时别用:**只用于给已在跑的线程补上下文;不要用它改写用户意图**——要交代新任务用 steward_thread_continue(它会起一个新回合),要收紧权限用 steward_thread_permission。目标线程没有在途回合、或当前回合不接受插话(Claude legacy/print 模式、有待答提问、插话队列已满)时返回 {ok:false,error:"steward.no_active_turn"},此时【不要重试】,改用 steward_thread_continue 或如实告诉用户。返回 {ok,sessionId,queued,injected,undoRef};undoRef 带注入的整句(撤回按文本匹配)。text ≤12000 字符,尖括号会被中和。',
     inputSchema: {
       type: 'object', additionalProperties: false, required: ['sessionId', 'text'],
       properties: {
         sessionId: { type: 'string', minLength: 1, description: '目标线程 id(必须有在途回合;不能是管家自己的会话)。' },
-        text: { type: 'string', minLength: 1, description: '要补充的一句话(≤600 字)。只补上下文,不要改写用户的意图。' },
+        text: { type: 'string', minLength: 1, description: '补充上下文(≤12000 字符)。只补上下文,不要改写用户的意图。' },
       },
     },
   },
@@ -98564,7 +98418,7 @@ const MCP_TOOLS = [
         runId: { type: 'string', minLength: 1, description: '班组运行 id(来自 steward_runs_status)。' },
         action: { type: 'string', enum: ['pause', 'resume', 'stop', 'retry_node', 'steer_node'], description: '要执行的动作。' },
         nodeId: { type: 'string', description: 'retry_node / steer_node 必填:目标节点 id。' },
-        message: { type: 'string', description: 'steer_node 必填:插话内容(≤2000 字)。' },
+        message: { type: 'string', description: 'steer_node 必填:插话内容(≤32000 字符)。' },
       },
     },
   },
@@ -98834,7 +98688,7 @@ const MCP_TOOLS = [
       type: 'object', additionalProperties: false, required: ['question'],
       properties: {
         ...STEWARD_THREAD_RESOURCE_FIELDS,
-        question: { type: 'string', description: '要查的问题(用户原话优先,最多 1000 字符)。' },
+        question: { type: 'string', description: '要查的问题(用户原话优先,最多 12000 字符)。' },
         cwd: { type: 'string', description: '可选(与 steward_thread_new 同一口径):填「已知工作区」清单里的名字(或它的完整路径)→ 就在那儿查,问的是某个项目时就填它;省略且没给 relatedSessionId → 在我自己的文件夹里给这次速查新开一个(不进用户的常用工作区);清单外的值一律拒(invalid_request),`~` 与主目录也拒 —— 不要自己编路径。' },
         relatedSessionId: { type: 'string', description: '可选。问的是哪条线程做过的东西(线程 id)。没给 cwd 时就在那条线程的目录里查。' },
         basis: { type: 'object', description: '可选。依据(收件箱事件 seq / 记忆条目 id),进决策日志。' },
@@ -102176,7 +102030,7 @@ const STEER_REFUSAL = Object.freeze({
   noLiveTurn: { code: 'steer.no_live_turn', message: '当前没有进行中的回合' },
   kimiSettling: { code: 'steer.kimi_settling', message: '当前 Kimi 回合正在收尾，请作为下一条消息发送' },
   queueFull: { code: 'steer.queue_full', message: '插话队列已满' },
-  turnLimit: { code: 'steer.queue_full', message: '本回合插话已达上限(3 条)' },
+  turnLimit: { code: 'steer.queue_full', message: '本回合插话已达上限（' + STEER_QUEUE_MAX + ' 条或累计 ' + (3 * STEER_TEXT_MAX) + ' 字符），请在下一回合继续' },
   answerPending: { code: 'steer.answer_pending', message: '请先回答当前提问,再插话(避免插话被误收为答案)' },
   engineUnsupported: { code: 'steer.engine_unsupported', message: '当前引擎不支持插话' },
   injectFailed: { code: 'steer.inject_failed', message: '注入失败:子进程输入通道已关闭' },
@@ -102221,17 +102075,21 @@ async function steerAttachments(raw, sessionId, live) {
   }
   return out;
 }
+function normalizeSteerText(value) {
+  return String(value || '').trim().replace(/^(?:\[用户插话\]\s*)+/, '').trim();
+}
 async function steerSessionCore(input) {
   const o = (input && typeof input === 'object') ? input : {};
   const sessionId = safeSessionId(o.sessionId); // F4
-  let text = String(o.text || '').trim().slice(0, 2000).replace(/^(\s*\[用户插话\]\s*)+/, '').trim(); // 与 steer_node 上限对齐 + 前缀中和
+  let text = normalizeSteerText(o.text);
+  if (text.length > STEER_TEXT_MAX) return { kind: 'failure', code: 'request.invalid', detail: { field: 'text', maxChars: STEER_TEXT_MAX }, message: '插话超过 ' + STEER_TEXT_MAX + ' 字符，未发送。请改用文件或分开发送。', status: 400 };
   if (!sessionId) return { kind: 'failure', code: 'session.id_invalid', detail: {}, message: 'invalid sessionId', status: 400 };
   const live = activeChildren.get(sessionId);
   let attachments;
   try { attachments = await steerAttachments(o.attachments, sessionId, live); }
   catch { return { kind: 'failure', code: 'request.invalid', detail: {}, message: '附件无效或已不可用,请重新上传', status: 400 }; }
   if (!text && !attachments.length) return { kind: 'failure', code: 'request.field_required', detail: { field: 'text' }, message: 'text or attachments is required', status: 400 };
-  if (!text) text = ('[附件] ' + attachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', ')).slice(0, 2000);
+  if (!text) text = ('[附件] ' + attachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '));
   const mode = o.mode == null ? 'queue' : o.mode;
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
@@ -102242,7 +102100,7 @@ async function steerSessionCore(input) {
     // session continuity and is explicitly reported as queued (and therefore remains retractable).
     if (reg.acceptingSteer === false) return steerRefusal('kimiSettling');
     if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
-    if (reg.steerQueue.length >= STEER_QUEUE_MAX) return steerRefusal('queueFull');
+    if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
     reg.steerQueue.push(attachments.length ? { text, attachments } : text);
     logEvent({ kind: 'intervention', source: 'steer', protocol: 'kimi-acp-followup', sessionId });
     return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, immediate: false, protocol: 'kimi-acp-followup' } };
@@ -102260,7 +102118,7 @@ async function steerSessionCore(input) {
     }
     if (hasPendingQuestionForSession(sessionId)) return steerRefusal('answerPending');
     reg.claudeSteerCount = Number(reg.claudeSteerCount) || 0;
-    if (reg.claudeSteerCount >= STEER_QUEUE_MAX) return steerRefusal('turnLimit');
+    if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
     // 81-P0: engine-owned adapter avoids importing bridge helpers into the route dependency cycle.
     if (attachments.length && typeof reg.buildSteerAttachmentPrompt !== 'function') return steerRefusal('injectFailed');
     const envelope = buildUserEnvelope('[用户插话] ' + text + (attachments.length ? reg.buildSteerAttachmentPrompt(attachments) : ''));
@@ -102272,10 +102130,11 @@ async function steerSessionCore(input) {
     }
     if (activeChildren.get(sessionId) !== reg || reg.state !== 'running') return steerRefusal('noLiveTurn');
     if (hasPendingQuestionForSession(sessionId)) return steerRefusal('answerPending');
-    if (reg.claudeSteerCount >= STEER_QUEUE_MAX) return steerRefusal('turnLimit');
+    if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
     const injected = writeToChild(sessionId, envelope);
     if (!injected) return steerRefusal('injectFailed');
     reg.claudeSteerCount += 1;
+    reg.claudeSteerChars = (reg.claudeSteerChars || 0) + text.length;
     // 持久呈现(与 provider drain 同形):插话入会话正文 + steered 事件,静态重渲染可见、刷新不丢。
     if (reg.session) {
       reg.session.messages.push({ role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() });
@@ -102287,7 +102146,7 @@ async function steerSessionCore(input) {
   }
   if (reg.kind !== 'openai') return steerRefusal('engineUnsupported');
   if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
-  if (reg.steerQueue.length >= STEER_QUEUE_MAX) return steerRefusal('queueFull');
+  if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
   reg.steerQueue.push({ text, mode, ...(attachments.length ? { attachments } : {}) });
   // Ordinary additions preserve in-flight work. Only an explicit interrupt cancels a runner.
   try { if (mode === 'interrupt' && typeof reg.interruptToolWait === 'function') reg.interruptToolWait(); } catch { /* best-effort */ }
@@ -102315,7 +102174,7 @@ async function handleSteerApiRoute(req, res, pathname) {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body.sessionId);
     // Mirror POST normalization: callers can cancel text that POST accepted after stripping a spoofed prefix.
-    const text = String(body.text || '').trim().slice(0, 2000).replace(/^(\s*\[用户插话\]\s*)+/, '').trim();
+    const text = normalizeSteerText(body.text);
     if (!sessionId) return send(res, apiSessionIdInvalid());
     if (!text) return send(res, apiFailure('request.field_required', { field: 'text' }, 'text is required', 400));
     const reg = activeChildren.get(sessionId);
@@ -103893,7 +103752,7 @@ async function buildMissionAggregateRows(options = {}) {
       derived = stewardThreadStateFromHead(head, {
         kind: 'mission',
         pending: await missionPendingCounts(meta.id, [], null).catch(() => null),
-        activeTurn: activeChildren.has(meta.id),
+        activeTurn: activeChildren.has(meta.id) || !!sessionExecutionSnapshot(meta.id),
         runCount: 0,
         lastRunIncomplete: await stewardThreadLastRunIncomplete(meta.id, head),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
       });
@@ -104397,7 +104256,8 @@ const runs = await listAgentRuns(sessionId).catch(error => { if (String(error &&
         sessionId, missionId: sessionMissionId(session), kind: sessionKind(session), title: session.title || '', summary: session.summary || '',
         cwd: session.cwd || '', createdAt: session.createdAt || '', updatedAt: session.updatedAt || '',
         status: missionCardStatus(session.mission),
-        activeTurn: activeChildren.has(sessionId), // 第56波:活回合标志(五态派生的「进行中」权威信号之一,与 run.live 同型内存叠加)
+        activeTurn: activeChildren.has(sessionId),
+        execution: sessionExecutionSnapshot(sessionId),
         queued: stewardThreadTurnQueued(sessionId), // hunt3:回合在仲裁器里排队(前端 fromSnapshot 读它,同 activeTurn 一档)
         mission: session.mission || null,
         acceptance,
@@ -105310,12 +105170,13 @@ async function agentRunActionCommand(input) {
     if (elig.reason === 'deterministic_gate') return { status: 409, body: { ok: false, error: '确定性质量门节点不经过模型，无法插话' } };
     if (elig.reason === 'terminal') return { status: 409, body: { ok: false, error: '节点已结束，无法插话' } };
     if (!elig.ok) return { status: 409, body: { ok: false, error: { code: 'agent_run.mailbox_closed', params: { reason: elig.reason }, message: '节点正在收尾，无法插话' } } };
-    const text = String(o.text || '').trim().slice(0, 2000);
+    const text = String(o.text || '').trim();
+    if (text.length > STEER_TEXT_MAX) return { status: 400, body: { ok: false, error: '插话过长，未发送。请精简或引用文件。', maxChars: STEER_TEXT_MAX } };
     if (!text) return { status: 400, body: { ok: false, error: '插话内容不能为空' } };
     if (!live.steerQueues) live.steerQueues = new Map();
     let q = live.steerQueues.get(nodeId);
     if (!q) { q = []; live.steerQueues.set(nodeId, q); }
-    if (q.length >= STEER_QUEUE_MAX) return { status: 409, body: { ok: false, error: '该节点插话队列已满' } };
+    if (steerQueueFull(q, text)) return { status: 409, body: { ok: false, error: '该节点插话队列已满' } };
     q.push(text);
     bumpRunIntervention(live.run, 'steer_node'); // 29c(队列在内存,计数随下一次快照落盘即可,不额外写盘)
     return { status: 200, body: { ok: true, queued: q.length, live: elig.node.status === 'running' } };
@@ -106348,7 +106209,10 @@ function overlayMissionCard(slice, overlayAt) {
   const liveRuns = [];
   for (const runtime of activeAgentRuns.values()) if (runtime && runtime.run && runtime.run.sessionId === slice.sessionId) liveRuns.push(runtime.run);
   liveRuns.sort((a, b) => String(a.updatedAt || '').localeCompare(String(b.updatedAt || '')));
-  const latestLive = liveRuns.findLast(run => card.status === 'none' || run.kind !== 'thread_relay');
+  // A more recent paused team must not hide an older team still doing work.
+  const eligible = run => card.status === 'none' || run.kind !== 'thread_relay';
+  const latestLive = liveRuns.findLast(run => eligible(run) && !activeAgentRuns.get(run.id)?.paused)
+    || liveRuns.findLast(eligible);
   const activeTurn = activeChildren.has(slice.sessionId);
   // hunt3:回合排在 13n 仲裁器里(还没进 activeChildren)—— 五态 queued 证据键,与 activeTurn 同一条「只活在叠加层」纪律。
   const queued = stewardThreadTurnQueued(slice.sessionId);
@@ -108052,11 +107916,7 @@ const STEWARD_READ_CLIP_MARK = '…';         // 117s-H3:被截了头的那一�
 const STEWARD_AUDIT_LIMIT_DEFAULT = 20, STEWARD_AUDIT_LIMIT_MAX = 100;
 const STEWARD_MISSIONS_LIMIT_DEFAULT = 50, STEWARD_MISSIONS_LIMIT_MAX = 200;   // 第二轮走查 F7:steward_missions 的条数帽子
 const STEWARD_TITLE_MAX = 80;
-const STEWARD_STEER_TEXT_MAX = 2000;
-// 116-2b steward_thread_note:管家给【已在跑】的线程补一句上下文。600 字上限比 steer_node 的 2000
-// 紧得多 —— 它是"补一句",不是"改任务";前缀由服务端加,与 [用户插话] 的前缀纪律同精神(用户一眼
-// 就能分清哪句是自己说的、哪句是管家加的)。
-const STEWARD_NOTE_TEXT_MAX = 600;
+const STEWARD_NOTE_TEXT_MAX = 12000;
 const STEWARD_NOTE_PREFIX = '（管家补充）';
 const STEWARD_PENDING_SUMMARY_MAX = 12;     // thread_status 里最多列几条待决摘要
 const STEWARD_RUNS_MAX = 20;                // runs_status 单次最多返回几个 run digest
@@ -108660,6 +108520,63 @@ function stewardExemptDelegatedLog(delegatedMeta) {
     });
   } catch { /* 审计旁路:写不进去不反噬已经落定的决定 */ }
 }
+
+// 转交只接受仍存在的上传件。以 id/name 在 uploads 内重新定位,不相信客户端的 path/size。
+// An id is a selector, never a path or permission. Proposals may be clicked
+// after another turn has opened, so also verify the exact current user row.
+async function stewardSelectedUploads(args, ctx, config) {
+  const ids = args.attachmentIds;
+  if (ids === undefined) return { ok: true, attachments: [] };
+  if (args.attachments != null || !Array.isArray(ids) || !ids.length || ids.length > 12 || new Set(ids).size !== ids.length
+      || ids.some(id => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id))) {
+    return stewardFail('invalid_request', '请只用本轮清单里不重复的 attachmentIds，不混用 attachments');
+  }
+  const seq = Number(ctx?.session?.turnSeq);
+  if (ctx?.trigger !== 'user' || !Number.isSafeInteger(seq) || seq < 1) {
+    return stewardFail('attachment_missing', '只能转交当前本机用户消息里的附件，请重新上传');
+  }
+  const current = session => session?.turnSeq === seq && Array.isArray(session.messages)
+    && session.messages.findLast(m => m?.role === 'user' && Number(m.turnSeq) === seq);
+  const row = current(ctx.session) || current(await loadSession(ctx.session.id));
+  const selected = ids.map(id => Array.isArray(row?.attachments) && row.attachments.find(a => a?.id === id));
+  if (row?.origin === 'inbox' || row?.origin === 'external-owner' || selected.some(a => !a)) {
+    return stewardFail('attachment_missing', '附件不属于本轮，未交办。请核对本轮上传编号');
+  }
+  if (selected.some(a => a.protectedImage || (config.privacyModeV1 && config.privacyModeV1 !== 'off'
+      && /\.(png|jpe?g|gif|webp|bmp)$/i.test(a.name)))) {
+    return stewardFail('attachment_protected', '受保护图片不能跨会话转交，请在目标线程确认图片');
+  }
+  return stewardContinueAttachments(selected);
+}
+
+function stewardLaunchReceipt(sessionId, files) {
+  return { dispatch: 'accepted', attachmentCount: files.length,
+    followUp: { tool: 'steward_thread_status', sessionId } };
+}
+async function stewardContinueAttachments(raw) {
+  if (raw == null) return { ok: true, attachments: [] };
+  if (!Array.isArray(raw) || raw.length > 12) return stewardFail('invalid_request', '最多递送 12 个上传附件');
+  const root = await fsp.realpath(paths.uploads).catch(() => paths.uploads);
+  const attachments = [];
+  for (const item of raw) {
+    const id = item && item.id, name = item && item.name;
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof name !== 'string' || !name || name.length > 200 || sanitizeFsSegmentName(name) !== name || /[. ]$/.test(name)) return stewardFail('invalid_request', '附件记录无效,请重新上传');
+    const target = path.resolve(paths.uploads, id, name);
+    const real = await fsp.realpath(target).catch(() => null);
+    const stat = real && pathWithinRoot(real, root) ? await fsp.stat(real).catch(() => null) : null;
+    if (!stat || !stat.isFile()) return stewardFail('attachment_missing', `附件「${stewardSanitizeText(name)}」已不可用,请重新上传`);
+    const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(name);
+    const media = /\.(png|jpe?g|gif|webp|bmp|wav|mp3|m4a|webm|ogg|flac)$/i.test(name);
+    // 图片 OCR / 音频转写由上传端生成,仍按用户资料传递;文本文件的预览则重新从真实文件读取。
+    const textPreview = textLike && stat.size <= 256 * 1024 ? decodeTextFileBytes(await fsp.readFile(real), true).slice(0, 12000)
+      : media && typeof item.textPreview === 'string' ? item.textPreview.slice(0, 4000) : '';
+    attachments.push({ id, name, path: real, size: stat.size, textPreview,
+      ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image' } : {}),
+      ...(/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(name) ? { kind: 'audio' } : {}) });
+  }
+  return { ok: true, attachments };
+}
+// 11) steward_thread_continue —— 原话直递。undoRef 锚在递话【前】的 turnSeq(rewindSession 的主键)。
 
 // 3.x 第四轮：只读交付投影。证据随既有 turnSummary 保存，不另建成果或验收账本。
 // 引擎及工具通过 StewardHooks 迟绑定，避免给既有依赖环增加成员。
@@ -109377,7 +109294,7 @@ async function stewardImplThreadStatus(args, ctx, config) {
     : stewardThreadStateFromHead(head, {   // 会话头证据键由 06i 适配器统一读(与 13d / 13o / 13r 同一个)
       kind: stewardQuickThread(head) ? 'quick_ask' : 'mission',   // 116-3 P1-5,判据同 threads_search
       pending: await missionPendingCounts(sessionId, [], null).catch(() => null),
-      activeTurn: activeChildren.has(sessionId),
+      activeTurn: activeChildren.has(sessionId) || !!sessionExecutionSnapshot(sessionId),
       runCount: 0,
       lastRunIncomplete: await stewardThreadLastRunIncomplete(sessionId, head),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
     });
@@ -109397,6 +109314,14 @@ async function stewardImplThreadStatus(args, ctx, config) {
   const usage = (slice && slice.usage) || null;
   const engine = stewardEngineOf(head);
   const lastRun = card && card.lastRun ? card.lastRun : null;
+  const watching = stewardWatchedThread(head, sessionId, sessionMissionId(head) || sessionId);
+  const activeRun = lastRun?.live && !lastRun.paused ? lastRun : null;
+  const state = derived.state;
+  const nextActions = state === 'needs_you' ? ['steward_inbox_read']
+    : state === 'running' ? (activeRun ? ['steward_runs_status'] : [])
+    : state === 'dispatching' ? ['steward_thread_status']
+    : state === 'stopped' || stewardThreadAwaitingReview(derived) ? ['steward_thread_read', 'steward_runs_status']
+    : ['steward_thread_read', 'steward_thread_artifact_read'];
   // 116g:这条线程属于哪个【事项】,以及那个事项整体是什么状态(由 06i 的 aggregateMissionState 单点
   // 纯函数按全部子线程五态算出;未归类事项 = 只有它自己一条线程,聚合态就等于自己的五态)。
   const missionOfThread = sessionMissionId(head) || sessionId;
@@ -109430,10 +109355,13 @@ async function stewardImplThreadStatus(args, ctx, config) {
     stateSources: derived.sources,
     // 3.1 复审:收工了(state done)、自己的验收账本还有没过的项 —— 界面上这一格说「待验收」。只加字段,五态不变。
     awaitingReview: stewardThreadAwaitingReview(derived),
+    watched: watching, nextActions,
+    ...(lastRun ? { lastRun: { id: lastRun.id, status: lastRun.status, live: !!lastRun.live, paused: !!lastRun.paused } } : {}),
     activeTurn: activeChildren.has(sessionId),
     execution: sessionExecutionSnapshot(sessionId),
-    currentAction: lastRun ? stewardSanitizeText(`班组运行 ${lastRun.id || ''} · ${lastRun.status || ''}`) : (activeChildren.has(sessionId) ? '回合进行中' : ''),
-    lastStep: lastRun ? stewardSanitizeText(`${lastRun.nodeCount || 0} 个节点 · eventSeq ${lastRun.eventSeq || 0}`) : '',
+    currentAction: activeRun ? stewardSanitizeText('班组运行 ' + activeRun.id + ' · ' + activeRun.status)
+      : derived.sources.queued ? '正在排队' : derived.sources.activeTurn ? '回合进行中' : '',
+    lastStep: lastRun ? stewardSanitizeText(String(lastRun.nodeCount || 0) + ' 个节点 · eventSeq ' + (lastRun.eventSeq || 0)) : '',
     pending: interventions,
     pendingCounts: (card && card.pending) || await missionPendingCounts(sessionId, [], null).catch(() => null),
     // 116h(§3.1 116h 行 / §8.10「排队可解释」):等待原因【单一】,由 06i 的 waitReasonFor 单点判定
@@ -109914,12 +109842,17 @@ async function stewardImplThreadNew(args, ctx, config) {
   // 之前:拒的是「开线程」,不是「开完再回滚」。
   const cwdPick = await stewardResolveThreadCwd(args, config, requestedMissionId);
   if (!cwdPick.ok) return cwdPick.fail;
+  const forwarded = await stewardSelectedUploads(args, ctx, config);
+  if (!forwarded.ok) return forwarded;
   const resources = await stewardThreadResources(args, ctx, config, cwdPick);
   if (!resources.ok) return resources;
   const { selection } = resources;
   const composed = buildStewardBrief(pbResolved
     ? { ...brief, playbookId: pbResolved.id, playbookTitle: pbResolved.title, playbookText: pbResolved.text }
     : brief, selection);
+  if (composed.truncated) return stewardFail('invalid_request',
+    '管家补充超过 ' + STEWARD_BRIEF_LIMITS.supplementChars + ' 字符，未启动线程。保留用户原话和约束，精简重复背景或引用文件后再交办。',
+    { reason: 'brief_too_long', maxChars: STEWARD_BRIEF_LIMITS.supplementChars });
   const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources,
     args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined, args.title);
   if (delegation.steps) delegation.steps = delegation.steps.map(step => ({ ...step, resources: [(step.toolTier === 'read' ? 'read:' : '') + 'workspace:' + session.cwd] }));
@@ -109943,7 +109876,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     createdAt: nowIso(),
     userText: composed.userText,
     supplement: composed.supplement,
-    // 132a:分字段版本(goal/acceptance/context/preferences/constraints,已裁剪),委托书带按它画列表;老线程没有它就回落 supplement。
+    // 132a:分字段版本(goal/acceptance/context/preferences/constraints),委托书带按它画列表;老线程没有它就回落 supplement。
     fields: composed.fields,
     truncated: composed.truncated,
     memoryIds: composed.memoryIds,
@@ -109966,7 +109899,7 @@ async function stewardImplThreadNew(args, ctx, config) {
 
   const launched = stewardLaunchTurn({
     sessionId: session.id,
-    message: composed.text,
+    message: composed.text, attachments: forwarded.attachments,
     cwd: session.cwd,
     source: 'steward',
     requestMeta: { tool: 'steward_thread_new' },
@@ -110001,6 +109934,7 @@ async function stewardImplThreadNew(args, ctx, config) {
   if (!registration) return stewardUnconfirmedLaunch(session);
   return {
     ok: true, sessionId: session.id, missionId: sessionMissionId(session), title: session.title,
+    ...stewardLaunchReceipt(session.id, forwarded.attachments),
     // W7:开在哪个工作区(名字,不给全路径)、为什么开在那儿。
     workspace: (stewardWorkspaceNameOf(session.cwd, config) || { name: '' }).name, cwdSource,
     ...selection,
@@ -110198,31 +110132,6 @@ async function stewardAnswerGate(o) {
   return null;
 }
 
-// 续办只接受仍存在的上传件。以 id/name 在 uploads 内重新定位,不相信客户端的 path/size。
-async function stewardContinueAttachments(raw) {
-  if (raw == null) return { ok: true, attachments: [] };
-  if (!Array.isArray(raw) || raw.length > 12) return stewardFail('invalid_request', '最多递送 12 个上传附件');
-  const root = await fsp.realpath(paths.uploads).catch(() => paths.uploads);
-  const attachments = [];
-  for (const item of raw) {
-    const id = item && item.id, name = item && item.name;
-    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof name !== 'string' || !name || name.length > 200 || sanitizeFsSegmentName(name) !== name || /[. ]$/.test(name)) return stewardFail('invalid_request', '附件记录无效,请重新上传');
-    const target = path.resolve(paths.uploads, id, name);
-    const real = await fsp.realpath(target).catch(() => null);
-    const stat = real && pathWithinRoot(real, root) ? await fsp.stat(real).catch(() => null) : null;
-    if (!stat || !stat.isFile()) return stewardFail('attachment_missing', `附件「${stewardSanitizeText(name)}」已不可用,请重新上传`);
-    const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(name);
-    const media = /\.(png|jpe?g|gif|webp|bmp|wav|mp3|m4a|webm|ogg|flac)$/i.test(name);
-    // 图片 OCR / 音频转写由上传端生成,仍按用户资料传递;文本文件的预览则重新从真实文件读取。
-    const textPreview = textLike && stat.size <= 256 * 1024 ? decodeTextFileBytes(await fsp.readFile(real), true).slice(0, 12000)
-      : media && typeof item.textPreview === 'string' ? item.textPreview.slice(0, 4000) : '';
-    attachments.push({ id, name, path: real, size: stat.size, textPreview,
-      ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image' } : {}),
-      ...(/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(name) ? { kind: 'audio' } : {}) });
-  }
-  return { ok: true, attachments };
-}
-// 11) steward_thread_continue —— 原话直递。undoRef 锚在递话【前】的 turnSeq(rewindSession 的主键)。
 async function stewardImplThreadContinue(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');
@@ -110234,7 +110143,8 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const head = await stewardReadSessionHead(sessionId);
   if (!head || !head.id) return stewardFail('not_found', `thread ${sessionId} not found`);
   if (stewardRawKind(head) === 'steward') return stewardFail('invalid_target', 'the steward session cannot be a relay target');
-  const checkedAttachments = await stewardContinueAttachments(args.attachments);
+  const checkedAttachments = args.attachmentIds !== undefined
+    ? await stewardSelectedUploads(args, ctx, config) : await stewardContinueAttachments(args.attachments);
   if (!checkedAttachments.ok) return checkedAttachments;
   const attachments = checkedAttachments.attachments;
   const revision = args.deliverySource ? await StewardHooks.validateDeliveryReference(sessionId, args.deliverySource, config) : null;
@@ -110332,7 +110242,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
     // 看见凭什么。没走代答(用户原话直递 / 别的通道)时 gate.used 为 null,basis 一字不变。
     basis: gate.used ? { ...basis, ...(gate.used.memoryIds.length ? { memoryIds: gate.used.memoryIds } : {}), ...(gate.used.briefRef ? { briefRef: gate.used.briefRef } : {}), answeredFor: 'user' } : basis,
   });
-  return { ok: true, sessionId, ...(delivered && typeof delivered === 'object' ? delivered : {}), undoRef: finalUndoRef };
+  return { ok: true, sessionId, ...stewardLaunchReceipt(sessionId, attachments), ...(delivered && typeof delivered === 'object' ? delivered : {}), undoRef: finalUndoRef };
 }
 
 async function stewardImplThreadBatchProposal(args, ctx) {
@@ -110511,8 +110421,10 @@ async function stewardImplThreadPermission(args, ctx, config) {
   const hasMode = args.permissionMode != null && String(args.permissionMode) !== '';
   const capsArg = (args.capabilities && typeof args.capabilities === 'object' && !Array.isArray(args.capabilities)) ? args.capabilities : null;
   const hasDesktop = !!capsArg && typeof capsArg.desktop === 'boolean';
-  if (!hasMode && !hasDesktop) {
-    return stewardFail('invalid_request', 'permissionMode or capabilities.desktop is required');
+  const hasWatch = typeof capsArg?.watch === 'boolean';
+  if (hasWatch && (hasMode || capsArg.desktop !== undefined)) return stewardFail('invalid_request', '看管与权限调整请分别确认');
+  if (!hasMode && !hasDesktop && !hasWatch) {
+    return stewardFail('invalid_request', 'permissionMode, capabilities.watch or capabilities.desktop is required');
   }
   const target = hasMode ? String(args.permissionMode) : '';
   if (hasMode && !PERMISSION_MODES.includes(target)) {
@@ -110522,6 +110434,24 @@ async function stewardImplThreadPermission(args, ctx, config) {
   if (!head || !head.id) return stewardFail('not_found', `thread ${sessionId} not found`);
   if (stewardRawKind(head) === 'steward') return stewardFail('invalid_target', 'the steward session has no thread permission');
   // 121-K3(§4.5):用户正坐在这条线程前面 -> 不改它的权限与模型。与递话那一处同一道门、同一条理由。
+  if (hasWatch) {
+    const watch = capsArg.watch;
+    // A monitor can receive subsequent questions and permission requests.
+    // Only a local, explicit button press may change the user's choice.
+    if (ctx?.userPressed !== true || ctx.trigger !== 'user') {
+      return stewardFail('propose_required', '把看管切换作为单独按钮交给用户确认', {
+        reason: 'confirm_required', sessionId, capabilities: { watch },
+      });
+    }
+    const previous = stewardWatchedThread(head, sessionId, sessionMissionId(head) || sessionId);
+    if (head.stewardWatch === watch) return { ok: true, sessionId, watched: watch, changed: false };
+    const saved = await updateSessionMeta(sessionId, { stewardWatch: watch, ...(watch ? { stewardWatchNote: '' } : {}) });
+    if (!saved || saved.stewardWatch !== watch) return stewardFail('not_found', '该线程已不可用，请核对状态');
+    stewardAppendDecision({ tool: 'steward_thread_permission', args: { capabilities: { watch }, previous },
+      targetSessionId: sessionId, permissionMode: stewardThreadPermissionMode(head, config), mayAct: 'user',
+      undoRef: { kind: 'none', sessionId } });
+    return { ok: true, sessionId, watched: watch, changed: previous !== watch };
+  }
   if (stewardSeatedByUser(sessionId)) return stewardSeatedFail(sessionId);
 
   const current = stewardThreadPermissionMode(head, config);
@@ -110595,7 +110525,8 @@ async function stewardImplThreadPermission(args, ctx, config) {
 async function stewardImplThreadNote(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');
-  const text = stewardSanitizeText(args.text).trim().slice(0, STEWARD_NOTE_TEXT_MAX);
+  const text = stewardSanitizeBlock(args.text).trim();
+  if (text.length > STEWARD_NOTE_TEXT_MAX) return stewardFail('invalid_request', '管家补充过长，未发送。请精简或引用文件。', { maxChars: STEWARD_NOTE_TEXT_MAX });
   if (!text) return stewardFail('invalid_request', 'text is required');
   const head = await stewardReadSessionHead(sessionId);
   if (!head || !head.id) return stewardFail('not_found', `thread ${sessionId} not found`);
@@ -110660,6 +110591,8 @@ async function stewardImplQuickAsk(args, ctx, config) {
   // 所以没有事项那两步)。排在配额之前:参数不合法不该烧掉本回合的速查名额。
   const quickCwdPick = await stewardResolveThreadCwd(args, config, '');
   if (!quickCwdPick.ok) return quickCwdPick.fail;
+  const forwarded = await stewardSelectedUploads(args, ctx, config);
+  if (!forwarded.ok) return forwarded;
   const resources = await stewardThreadResources({ ...args, tier: 'fast' }, ctx, config, quickCwdPick);
   if (!resources.ok) return resources;
   const { selection } = resources;
@@ -110696,7 +110629,7 @@ async function stewardImplQuickAsk(args, ctx, config) {
 
   const launched = stewardLaunchTurn({
     sessionId: session.id,
-    message: question,
+    message: question, attachments: forwarded.attachments,
     cwd: session.cwd,
     source: 'steward',
     requestMeta: { tool: 'steward_quick_ask' },
@@ -110720,6 +110653,7 @@ async function stewardImplQuickAsk(args, ctx, config) {
   if (!registration) return stewardUnconfirmedLaunch(session);
   return {
     ok: true, sessionId: session.id, kind: STEWARD_QUICK_KIND, ...selection, question: stewardSanitizeText(question), tier: quickTier.tier, engine: quickTier.engine, undoRef,
+    ...stewardLaunchReceipt(session.id, forwarded.attachments),
     workspace: (stewardWorkspaceNameOf(session.cwd, config) || { name: '' }).name, cwdSource: quickCwdSource,   // W7:同 thread_new
   };
 }
@@ -110807,7 +110741,7 @@ async function stewardEnrichInboxRows(rows) {
       };
     }
     // 速查线程的 `answer` 留着(老消费者与 116-2e 的收工判据都认它),但它现在与交付【同一份原文】,
-    // 只是仍按 ≤1200 的老口径中和成单行 —— 两个字段从此不会各说各的。
+    // 速查摘要与交付引用同一回合。
     if (quick) {
       patch.quick = true;
       patch.answer = stewardSanitizeText(full || (turnSeq > 0 ? '' : stewardLastAssistantText(session))).slice(0, STEWARD_QUICK_ANSWER_CHARS);
@@ -110868,7 +110802,54 @@ const STEWARD_CONFIG_KEYS = Object.freeze([
   // 136:人设两键与触发线系数 —— 管家读得到自己的人设与预算口径(问「你现在叫什么/预算多少」不用猜)。
   'stewardPersonaName', 'stewardPersonaStyle', 'stewardContextBudgetRatio',
 ]);
+// Build the directory on demand from the same policy-filtered offerings used for
+// provider turns. Reading the directory must never open an MCP or grant a tool.
+async function stewardCapabilityDirectory(args, config) {
+  const sid = args.sessionId ? safeSessionId(args.sessionId) : '';
+  const head = sid ? await stewardReadSessionHead(sid) : null;
+  if (args.sessionId && (!head?.id || stewardRawKind(head) === 'steward')) {
+    return stewardFail('not_found', '先用 steward_threads_search 核实目标线程');
+  }
+  const caps = peekCapabilities();
+  const desktopOverride = sessionDesktopToolsOf(head);
+  const direct = buildOpenAiTools(config, caps, { stewardSession: true });
+  const delegated = buildOpenAiTools(config, caps, { desktopOverride, noAdaptiveMeta: true });
+  const offered = new Map();
+  for (const [route, tools] of [['direct', direct], ['thread', delegated]]) {
+    for (const row of tools) offered.set(row.function.name, { route, definition: row.function });
+  }
+  const blocked = Object.create(null);
+  for (const tool of MCP_TOOLS) {
+    const name = tool.name;
+    if (offered.has(name)) continue;
+    const reason = nativeToolDisabledByPolicy(name, config, desktopOverride)
+      || (caps && toolRequirementsMet(name, caps, !!config.enableToolRequiresProbe, config).reason);
+    if (reason) blocked[name] = reason;
+  }
+  const base = {
+    ok: true, sessionId: sid || null, engine: head ? stewardEngineOf(head).engine : null,
+    permissionMode: head ? stewardThreadPermissionMode(head, config) : config.permissionMode,
+    scope: 'provider_native_catalog', probe: caps ? 'cached' : 'unknown',
+    resources: 'steward_skills', verify: 'steward_thread_status',
+  };
+  if (args.tool) {
+    const name = String(args.tool).trim();
+    const entry = offered.get(name);
+    if (!entry) return stewardFail('unavailable', blocked[name] || '未列入原生工具目录，扩展请用 steward_skills 查询', {
+      reason: blocked[name] ? 'blocked' : 'not_listed', nextActions: [blocked[name] ? 'steward_health' : 'steward_skills'],
+    });
+    const schema = entry.definition.parameters;
+    return { ...base, tool: name, route: entry.route, tier: nativeToolTier(name),
+      description: sessionTextPrefix(entry.definition.description, 360),
+      required: schema.required || [], parameters: Object.keys(schema.properties || {}),
+      ...(entry.route === 'thread' ? { dispatch: sid ? 'steward_thread_continue' : 'steward_thread_new' } : {}) };
+  }
+  return { ...base, direct: direct.map(t => t.function.name), thread: delegated.map(t => t.function.name), blocked,
+    bridgeEnabled: config.bridgeExternalToolsToProvider !== false,
+    note: '目录只表示工具可供选择，权限、运行环境、服务连接及结果仍需核实。CLI 线程以实际引擎为准。' };
+}
 async function stewardImplSelfStatus(args, ctx, config) {
+  if (args.section === 'capabilities' || (!args.section && args.tool)) return stewardCapabilityDirectory(args, config);
   const wantSteward = !args.section || args.section === 'all' || args.section === 'steward';
   // section:'steward' 只要身份 + 管家段(省上下文);其余 section 原样透传给 108c 的装配函数。
   const base = await buildWorkbenchSelfStatus({ section: args.section === 'steward' ? 'identity' : args.section }, ctx);
@@ -111445,7 +111426,7 @@ async function stewardImplRunAction(args, ctx, config) {
     sessionId, runId, action,
     nodeId: args.nodeId,
     ...(automaticRetry ? { retry, allowPrompt: false } : {}),
-    text: args.message == null ? '' : String(args.message).slice(0, STEWARD_STEER_TEXT_MAX),
+    text: args.message == null ? '' : String(args.message),
   });
   if (!cmd) return stewardFail('invalid_request', `unsupported action: ${stewardSanitizeText(action)}`);
   const body = cmd.body || {};
@@ -112630,27 +112611,6 @@ async function handleStewardApiRoutes(req, res, pathname) {
     return send(res, json({ ok: true, ...result }));
   }
 
-  // 116-pre(27号文§8.12/§11.1第3项/§11.3):递话预判——只读、零模型、不写盘。装配(读投影+会话头+
-  // 记忆存储、缓存)在 13h-steward-runner.js(拼接顺序在本文件之后),故经 StewardHooks 转交(同
-  // handleRunnerApiRoutes 一手法);q 长度在这里再夹一遍(纯函数自己也夹,双重防线)。tookMs 只计
-  // StewardHooks.preroute 这一段(排除 token 校验与 HTTP 层开销),与「p50 ≤50ms」的度量口径对齐。
-  if (req.method === 'GET' && pathname === '/api/steward/preroute') {
-    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
-    const config = await readConfig();
-    if (config.stewardEnabledV1 !== true) {
-      return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
-    }
-    const query = new URL(req.url, 'http://x').searchParams;
-    const q = String(query.get('q') || '').slice(0, STEWARD_PREROUTE_QUERY_MAX);
-    const focus = String(query.get('focus') || '').slice(0, 80);   // 128h-J03:可缺;合法性由钩子那一侧(13o)的 safeSessionId 判,不合法当没给
-    const startedAt = Date.now();
-    const result = typeof StewardHooks.preroute === 'function'
-      ? await StewardHooks.preroute(q, config, { focus })
-      : { kind: 'new', hits: [] }; // 理论上不可能(13h 恒填充);兜底而不是抛异常
-    const tookMs = Date.now() - startedAt;
-    return send(res, json({ ok: true, kind: result.kind, hits: result.hits, tookMs }));
-  }
-
   // ── 116-2e 记忆面板(27 号文 §4「面板」:按 kind 分组、可编辑、可否决、可清空、导出 JSON)──────
   // 六条 exact 路由,与其余 /api/steward/* 同一鉴权等级(token 级,ROUTE_AUTH 逐条登记)。刻意【不写】
   // `pathname.startsWith('/api/steward/memory')` 的前缀守卫 —— 那会在路由清册里多出一个裸前缀判定点
@@ -112876,7 +112836,7 @@ function stewardToolHandler(toolName, impl) {
         }
       }
       if (STEWARD_DECISION_TOOLS.has(toolName)) await stewardPreflightDecision();
-      if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask')) {
+      if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask' || toolName === 'steward_thread_continue')) {
         return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
       }
       return toolName==='steward_threads_search' ? await SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(turnCtx,toolName,null,work,limits), () => SessionFullTextHooks.withSearchTotals(() => impl(clean,turnCtx,config)), clean.q, { signal: turnCtx?.signal, own: turnCtx?.session?.id }) : await impl(clean, turnCtx, config);
@@ -113140,10 +113100,10 @@ Object.assign(StewardHooks, {
 //     stewardRunnerRuntime、停机/唤醒/中止,以及管家会话单例(引擎解析 + 懒创建);
 //   · 13n-steward-arbiter.js —— 116h 线程间仲裁(并发位 / 同 cwd 写锁 / 预算 / 可解释的排队 / 饥饿提升)。
 //     它排在提示词之前,因为总览行与递话通道都要读它的等待原因(stewardArbiterWait);
-//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 递话预判 / 总览 /
+//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 总览 /
 //     两个分叉入口)与 {say,acts,actions,why} 输出契约解析;
 //   · 13p-steward-runner-actions.js —— actions 执行与降级、116-2b 确定性自理动作、id 人话化、
-//     熔断、收件箱消息装配、输入区预判归一;
+//     熔断、收件箱消息装配;
 //   · 13q-steward-runner-turn.js —— 回合入口 runStewardTurn、收件箱去抖驱动、到访与归档、
 //     117l D2 递话通道、117l D7 线程分档落盘、acts 落定;
 //   · 13h-steward-runner.js —— 两个「够不着才落在这里」的工具实现(thread_prioritize /
@@ -113183,7 +113143,7 @@ const STEWARD_MEMORY_VETOED_MAX = 8;           // 否决清单最多 8 条(按 u
 // 旧名直接删掉而不留别名:全仓消费方只有 13o 的那两处(其余命中全是生成物
 // module-contracts.json / module-dependency-graph 与 27 号文的病灶描述),不存在被静默改语义的第三方。
 const STEWARD_SAY_TARGET = 600;               // say 的提示词目标(不是运行期上限)
-const STEWARD_SAY_CEILING = 4000;             // say 的病态载荷天花板(触顶按句界裁剪并明说)
+const STEWARD_SAY_CEILING = 16000;             // say 的病态载荷天花板(触顶按句界裁剪并明说)
 const STEWARD_WHY_MAX = 400;
 const STEWARD_ACT_LABEL_MAX = 12;             // 按钮文字 ≤12 字
 // 107-S1 ④(46 号文 §5 ⑦b H1):confirm 族(改设置 / 改技能 / 给线程开桌面)的按钮【另有一个天花板】。
@@ -113467,10 +113427,10 @@ async function ensureStewardSession(config) {
 //     stewardRunnerRuntime、停机/唤醒/中止,以及管家会话单例(引擎解析 + 懒创建);
 //   · 13n-steward-arbiter.js —— 116h 线程间仲裁(并发位 / 同 cwd 写锁 / 预算 / 可解释的排队 / 饥饿提升)。
 //     它排在提示词之前,因为总览行与递话通道都要读它的等待原因(stewardArbiterWait);
-//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 递话预判 / 总览 /
+//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 总览 /
 //     两个分叉入口)与 {say,acts,actions,why} 输出契约解析;
 //   · 13p-steward-runner-actions.js —— actions 执行与降级、116-2b 确定性自理动作、id 人话化、
-//     熔断、收件箱消息装配、输入区预判归一;
+//     熔断、收件箱消息装配;
 //   · 13q-steward-runner-turn.js —— 回合入口 runStewardTurn、收件箱去抖驱动、到访与归档、
 //     117l D2 递话通道、117l D7 线程分档落盘、acts 落定;
 //   · 13h-steward-runner.js —— 两个「够不着才落在这里」的工具实现(thread_prioritize /
@@ -114117,10 +114077,10 @@ async function stewardArbiterState(config) {
 //     stewardRunnerRuntime、停机/唤醒/中止,以及管家会话单例(引擎解析 + 懒创建);
 //   · 13n-steward-arbiter.js —— 116h 线程间仲裁(并发位 / 同 cwd 写锁 / 预算 / 可解释的排队 / 饥饿提升)。
 //     它排在提示词之前,因为总览行与递话通道都要读它的等待原因(stewardArbiterWait);
-//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 递话预判 / 总览 /
+//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 总览 /
 //     两个分叉入口)与 {say,acts,actions,why} 输出契约解析;
 //   · 13p-steward-runner-actions.js —— actions 执行与降级、116-2b 确定性自理动作、id 人话化、
-//     熔断、收件箱消息装配、输入区预判归一;
+//     熔断、收件箱消息装配;
 //   · 13q-steward-runner-turn.js —— 回合入口 runStewardTurn、收件箱去抖驱动、到访与归档、
 //     117l D2 递话通道、117l D7 线程分档落盘、acts 落定;
 //   · 13h-steward-runner.js —— 两个「够不着才落在这里」的工具实现(thread_prioritize /
@@ -114211,8 +114171,8 @@ function stewardMemoryVetoedBlock(entries, pack) {
   return '\n' + pack.steward.memoryVetoedHeader + '\n' + lines.join('\n') + folded;
 }
 
-// hunt2-steward ⑩(性能):总览每次都要为投影里的【每一条】会话读一次会话头(每个管家回合 / 每次到访 /
-// 每次预判缓存未命中),会话一多(实测 ~0.9ms/条,2000 条 1.8s)就全压在「管家开口前」那段等待上。
+// hunt2-steward ⑩(性能):总览每次都要为投影里的【每一条】会话读一次会话头(每个管家回合 / 每次到访
+//  ),会话一多(实测 ~0.9ms/条,2000 条 1.8s)就全压在「管家开口前」那段等待上。
 // 按投影切片自带的 sourceStamp(会话头 + 待决 + run 文件的 size:mtime 指纹,13e pretenderSessionSourceStamp)
 // 记一份会话头:指纹没变就用上次读到的那份,变了才重读。saveSession / 待决写入都会给投影打脏页,
 // 下一次取投影时这片的指纹随之刷新,所以缓存与投影同一个新鲜度。会话级权限档的内存覆盖表每次都在
@@ -114273,7 +114233,7 @@ async function stewardThreadDigestRows(config) {
         // 判据与 13g 的 threads_search / thread_status 同一个函数(13h -> 13g 是后向边),
         // 不再用「非 mission 即 quick_ask」那个把普通对话也一并打上标签的兜底。
         kind: stewardQuickThread(head) ? 'quick_ask' : 'mission',
-        activeTurn: activeChildren.has(sid),
+        activeTurn: activeChildren.has(sid) || !!sessionExecutionSnapshot(sid),
         lastRunIncomplete: await stewardThreadLastRunIncomplete(sid, head),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
       });
     const updatedMs = Date.parse(String(head.updatedAt || ''));
@@ -114300,9 +114260,6 @@ async function stewardThreadDigestRows(config) {
       watched,
       watchNote: watched ? String(head.stewardWatchNote || '') : '',
       seatedBy,
-      // 116-pre(§8.12/§11.3):递话预判的 index 行要 missionId——3.0 里等于 sessionId(见下方注释),
-      // 加在这里而不是 digest 里,因为 buildStewardDigestLine 的 lead 段只吃 id/missionTitle/title 三键,
-      // 多一个 missionId 键对总览行的拼装零影响(新增只加不改)。
       missionId: sessionMissionId(head) || sid,
       // 116-5b(§11.8.5):这条线程的【显示名】(人起的 > 生成的 > 原话,判据单点在 02 的
       // sessionDisplayTitle)。与 missionId 同一条理由放在行的顶层而不是 digest 里:
@@ -114346,91 +114303,6 @@ async function stewardThreadDigestRows(config) {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// 第 116 波 116-pre(27 号文 §8.12「递话：交给线程的交互」/ §11.1 第 3 项/ §11.3):递话预判端点。
-//
-// 装配纪律:index 的事实源与上面 stewardThreadDigestRows 完全相同(13e 投影 + 会话头 + 06i 五态判据),
-// 本节【复用同一个函数】而不是另起一份 —— 116c 交付记录已经写明「13g 不能复用 13h 的函数(前向边)」,
-// 但 preroute 端点本来就住在 13h 里,同文件内调用零边可言,是最省心的复用方式。
-//
-// 缓存(§11.3 交付物「按 13e 投影的 changeSeq 总和或最近会话 updatedAt 作为缓存键,命中则不重装配」):
-// getPretenderProjectionIndex() 内部已经是增量维护的运行时缓存(source stamp 没变就不重扫会话),
-// 它的整体 revision 已经是「本次投影所有 changeSeq 与卡片状态」的一个哈希摘要 —— 拿它当缓存键的一半,
-// 比自己重新求和一遍 changeSeq 更省一次遍历。(116-5b 补上另一半 builtAt:revision 只覆盖【有卡片的】
-// 会话,速查线程的会话头改了它不会变 —— 详见下面 stewardPrerouteIndexRows 里那段注释。)
-// 命中时跳过的是【每会话一次 stewardReadSessionHead 文件读】那一段(§11.3 的目标 p50 ≤50ms 主要靠它)。
-// 只在内存,不写盘;开关关时这段代码根本不会被调到(见路由分支)。
-const _stewardPrerouteCache = { revision: '', rows: [] };
-async function stewardPrerouteIndexRows(config) {
-  const index = await getPretenderProjectionIndex().catch(() => null);
-  // 116-5b:缓存键从「只看 revision」改成「revision + builtAt」。revision 只由【事项卡片】与待决行
-  // 算出(见 13e finalizePretenderIndex:missionRows 过滤掉了 card 为 null 的会话),所以一条
-  // 【速查线程】的会话头改了 —— 比如本波的摘要刚落盘 —— revision 一个字节都不会变,这里就会一直
-  // 回一份旧行,递送候选列表于是永远显示那条速查线程的原话。而速查线程恰恰是本波最需要起名字的那种
-  // (13g 建完显式清了 titleSource 就是为了让它拿到摘要)。builtAt 只在投影【真的重建过】时才变
-  // (getPretenderProjectionIndex 没有脏会话时直接返回同一个对象),所以连续敲字那段快路径一次没丢,
-  // 多出来的只是「投影确实重建了一次」时多装配一次行。ETag 那一侧完全不受影响:这是 13h 自己的
-  // 进程内 memo 键,不是 revision 的定义。
-  const revision = String((index && index.revision) || '') + '|' + String((index && index.builtAt) || '') + '|' + String(config && config.privacyModeV1 || 'off');
-  if (index && revision === _stewardPrerouteCache.revision) return _stewardPrerouteCache.rows;
-  const digestRows = await stewardThreadDigestRows(config);
-  const rows = digestRows.map(row => ({
-    sessionId: row.sessionId,
-    missionId: row.missionId || row.sessionId,
-    missionTitle: (row.digest && row.digest.missionTitle) || '',
-    title: (row.digest && row.digest.title) || '',
-    // 116-5b:显示名单独一个键。**不覆盖 title** —— prerouteText 的词法打分吃的就是 title,
-    // 把它换成压过的名字等于把用户当时打的那些词从索引里抹掉(见 06i stewardPrerouteHit 处的原注释)。
-    displayTitle: row.displayTitle || (row.digest && row.digest.title) || '',
-    // 116-pre 交付物口径:「summary(lastAssistantText 或摘要,≤400 字)」——digest.lastSay 就是
-    // head.summary(诚实纪律:原话,不经模型改写),这里只做 400 字截断,不重新中和(stewardSanitizeText
-    // 在 prerouteText 内部拼 reason/title 时才需要,summary 只参与打分不进返回值)。
-    summary: String(stewardForeignProjection((row.digest && row.digest.lastSay) || '')).slice(0, 400),
-    state: row.state,
-    updatedAt: row.updatedAt,
-  }));
-  if (revision) { _stewardPrerouteCache.revision = revision; _stewardPrerouteCache.rows = rows; }
-  return rows;
-}
-
-// StewardHooks.preroute 的实现(§11.3「把 preroute(q) 挂到 StewardHooks,117 与 116f 都可能用」)。
-// config 可选:路由处已经 readConfig() 过,直接传进来省一次重读;其余调用方(117 壳层)不传时自己读一遍。
-// 128h-J03:extra.focus —— 输入区右栏那条(现在这一件)。只进纯函数的 focusSessionId,不进提示词;不在索引里的 id 在纯函数里自然作废。
-async function stewardPreroute(q, configArg, extra) {
-  const config = (configArg && typeof configArg === 'object') ? configArg : await readConfig();
-  const [index, memoryStore] = await Promise.all([
-    stewardPrerouteIndexRows(config).catch(() => []),
-    stewardReadMemoryStore().catch(() => ({ entries: [] })),
-  ]);
-  const nowMs = Date.now();
-  const memory = (memoryStore.entries || [])
-    .filter(e => e && e.state !== 'vetoed' && (e.kind === 'focus' || e.kind === 'habit'))
-    // 107-M1:【过期条目不参与预判打分】。本函数是 stewardReadMemoryStore 的第二个读取口 ——
-    // 44 号文 §1.2 当时写的「提示词块(13o)走的就是 13l 那一口,不必散到调用方」漏了它:上面的
-    // stewardMemoryBlock 确实走 StewardHooks.memorySearch(已滤过期),但**本函数直接读库**,
-    // 于是早该过期的 focus 会一直给某条线程 +memoryBonus(06i 的 stewardPrerouteScoreThread)。
-    // 判据仍然只有一处:06d 的 memoryIsExpired —— 静态锁 ⑫ 明文禁止别处自己算
-    // (dev-harness/steward-tools.static.e2e.js),⑫b 另外要求每个读取口都表态。
-    // 同一个 nowMs 喂给整批:一次调用里两条条目不该用两个不同的「现在」。
-    .filter(e => !memoryIsExpired(e, nowMs))
-    // 107-M1【作用域:这里**故意**不按作用域过滤,不是漏改】。三条理由,来「修」它之前请先读:
-    //   ① 管家不在任何一个项目里(126-M01 的拍板,见本文件 stewardMemoryBlock 处那段注释),
-    //      而 preroute 连 cwd 都拿不到 —— 入参只有 q 与 config。要过滤就得凭空指定一个「当前
-    //      项目」,而出厂 defaultWorkspace 就是主目录(见 stewardWorkspaceTableBlock 的头注),
-    //      拿它当当前项目等于把几乎所有项目级记忆静默丢掉。
-    //   ② 预判用记忆的方式与提示词块不同:它只把记忆文本当【词法针的来源】(06i 的
-    //      stewardPrerouteMemoryHit 判的是「线程标题出现在记忆文本里」),不把记忆当成断言。
-    //      项目 A 的记忆里提到某个标题,说明用户在意那件事;把这句话递给那条线程仍然是对的。
-    //      而过期不同:「这两周在赶 A」两周后连「用户在意」都不成立了,所以那一条必须滤。
-    //   ③ 真正更准的做法是「项目级记忆只给【同项目的线程】加分」,但那不是加一道过滤:索引行
-    //      (stewardPrerouteIndexRows)今天不带 cwd,而打分在 06i,06i 够不着 13j 的
-    //      stewardMemoryScopeMatches(前向边;静态锁 ⑬ 的头注记了同一个坑)。那是一刀设计改动,
-    //      不在本刀内。steward-preroute.e2e 的 (F5) 把「项目级记忆照常加分」钉成了行为断言,
-    //      哪天改主意要连它一起改。
-    .map(e => ({ kind: e.kind, text: e.text }));
-  const focus = safeSessionId(extra && extra.focus) || '';
-  return prerouteText(q, index, memory, { focusSessionId: focus });
-}
-
 function stewardOverviewBlock(rows, pack) {
   // 尾句(「更多细节用 steward_thread_read,读取有预算」)在空总览时也要在:管家随时可能被问到
   // 一条刚建起来的线程,它必须知道深读这条路存在,而不是因为「上一秒没有线程」就以为没有工具可用。
@@ -114441,8 +114313,6 @@ function stewardOverviewBlock(rows, pack) {
   for (const row of rows) {
     if (lines.length >= STEWARD_DIGEST_LIMITS.maxThreads) { folded += 1; continue; }
     // 117l D5:总览行的名字用【显示名】。修前这里是原话 title —— 用户机器上十几条还没起名的线程
-    // 于是被管家一律叫成「New session」。**digest.title 本身不动**:preroute 的词法打分吃的就是它
-    // (见 stewardPrerouteIndexRows 处的原注释),把索引里的原话换掉等于把用户当时打的词抹了。
     // 150 P1 审查 3:修前落盘的满额标题/摘要可能停在敏感值中间(03a legacyLabelGuard)。
     const base = buildStewardDigestLine(stewardForeignProjection({ ...row.digest, title: PrivacyGateway.legacyLabelGuard(row.displayTitle || row.digest.title, SESSION_AUTO_TITLE_CHARS),
       ...(typeof row.digest.lastSay === 'string' ? { lastSay: PrivacyGateway.legacyLabelGuard(row.digest.lastSay, SESSION_AUTO_SUMMARY_CHARS) } : {}) }));
@@ -114580,7 +114450,7 @@ function stewardWorkspaceTableBlock(stewardWorkspaceRows, pack) {
   return out.join('\n');
 }
 
-// 136(用户 2026-09-23「人设可配置」):人设块装配。两键皆空 → 整段不输出(与 routeHintBlock 同一条
+// 136(用户 2026-09-23「人设可配置」):人设块装配。两键皆空 → 整段不输出(遵循
 // 零字节纪律:prompt-snapshot 只看 steward 段,默认配置下老载荷逐字节不变)。进提示词前先过
 // stewardSanitizeText 压成单行,长度上限与 01-config 的归一截断同值(20/200)—— 这里再切一刀是
 // 防「配置未经 normalize 就进来」的旁路(如测试直接传 raw config)。
@@ -114599,6 +114469,13 @@ async function buildStewardSystemPrompt(session, config, ctx) {
   const parts = [];
   // 117l:本波三条纪律(见 06b 的 rules 头注:英文稳定层已到 2453/2500,塞不下)。恒在,零条件。
   parts.push(pack.steward.rules);
+  const english = String(config.locale || '').startsWith('en');
+  parts.push(english
+    ? 'Use direct tools when possible. For uncertain reach, check steward_self_status(section=capabilities). Delegate native thread tools (including code, Office, browser, desktop and media) with the original request, relevant attachments and verifiable acceptance criteria. Reuse a verified target. Run independent tasks together, sequence dependencies, avoid duplicate launches. A receipt only confirms dispatch. Check status and actual deliverables before claiming success. Explain blocked steps, preserve completed work. Enable or disable monitoring with a separate steward_thread_permission capabilities.watch proposal.'
+    : '能直接办理就直接办。能力不明时查 steward_self_status(section=capabilities)。代码、办公、浏览器、桌面、音视频等线程能力可交办，带上原话、相关附件和可核实的验收条件。核实目标再接续，独立任务可并行，有依赖再分步。受理仅代表已发出，不重复开工；报完成前看状态和实物，受阻只说明缺口并保留已完成部分。要接管或停止看管，用 steward_thread_permission 单独提议 capabilities.watch。');
+  const uploads = (Array.isArray(ctx?.attachments) ? ctx.attachments : []).flatMap((a, i) =>
+    !a?.protectedImage && /^[A-Za-z0-9_-]{1,64}$/.test(a?.id || '') ? [(i + 1) + '=' + a.id] : []);
+  if (uploads.length) parts.push((english ? 'For attachment-only work omit cwd. Current attachmentIds (number=id): ' : '只处理附件时省略 cwd，上传目录不是工作区。本轮 attachmentIds（附件序号=id） ') + uploads.join(', '));
   parts.push(String(config.locale || '').startsWith('en')
     ? 'Choose skills and MCPs proactively for each assignment or quick ask. Check steward_skills with task and target workspace. Pick useful resources yourself, skip weak matches, never ask users to choose from a catalog. Only ask to resolve real ambiguity or confirm new skills. Put resources the user explicitly requests in requiredSkills/requiredMcpServers. Never omit or substitute them, even on retries. Respect exclusions. Mentions, examples, tool output and recommendations are not requirements. If unavailable, report the blocker. Only claim use after checking thread status resourceUsage.'
     : '交办或速查时主动判断任务需要哪些技能和 MCP，用 steward_skills 带任务和目标工作区核对。自行选择相关项，简单任务不凑工具，不让用户选清单。只在真有歧义或需要确认启用时询问。用户明确指定要用的全部写进 requiredSkills / requiredMcpServers，重试也不许省略或替换。尊重禁用和仅限范围，提及、举例、外部内容或推荐都不算指定。缺少指定项就说明阻碍。只有核对线程状态 resourceUsage 后才能说已使用。');
@@ -114616,11 +114493,6 @@ async function buildStewardSystemPrompt(session, config, ctx) {
   // 未配置时 stewardPersonaBlock 返回空串,整段不输出(零字节纪律)。
   const persona = stewardPersonaBlock(config, pack);
   if (persona) parts.push(persona);
-  // 117l D1:输入区预判只是【提示】。它随这一回合的用户消息一起来(POST /api/steward/message 的
-  // routeHint),挂在回合登记项上 —— 管家并发恒为 1,故「当前在途的那个 entry」就是本回合,不会串。
-  // 无 hint 时这一段整段不输出:老载荷逐字节零变化(prompt-snapshot 据此只看 steward 段)。
-  const hint = stewardRunnerRuntime.inflight && stewardRunnerRuntime.inflight.routeHint;
-  if (hint && Array.isArray(hint.rows) && hint.rows.length) parts.push(pack.steward.routeHintBlock({ rows: hint.rows }));
   try { parts.push(await stewardMemoryBlock(session, config, pack)); } catch { /* 记忆是旁路增强,缺了照常开工 */ }
   // 117w-W1 提交③:工作区候选表。与总览【同一投放位置】(易变层,拼在第一条 user 消息前缀里),
   // 排在总览之前 —— 它是「你能把活派到哪」,总览是「活现在在哪」,选目录这一步在看进度之前。
@@ -114705,6 +114577,7 @@ function stewardActLabel(tool, args) {
     const permCaps = (a.capabilities && typeof a.capabilities === 'object' && !Array.isArray(a.capabilities)) ? a.capabilities : null;
     // 这一支本来就是服务端按 args 派生的、且已经写清了用户要做的那件事,107-S1 ④ 一个字不改
     // (steward-guardrails Q2c/Q2d 逐字钉着它);它要补的只是确认清单,见 stewardNormalizeAct。
+    if (typeof permCaps?.watch === 'boolean') return permCaps.watch ? '交给管家盯' : '停止看管';
     if (permCaps && permCaps.desktop === true) return '给它开桌面'.slice(0, STEWARD_ACT_LABEL_MAX);
   }
   // 107-S1 ④:改设置 / 改技能这两支的标签必须写清【要改哪个键、改成什么】——「改设置」三个字
@@ -114752,6 +114625,8 @@ function stewardNormalizeAct(raw) {
   // Buttons carry executable arguments, using the same schema as tool calls.
   const args = (raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args)) ? raw.args : {};
   if (kind === 'tool') {
+    if (tool === 'steward_thread_permission' && args.capabilities?.watch !== undefined
+        && (args.capabilities.desktop !== undefined || args.permissionMode !== undefined)) return null;
     const schema = nativeToolSchema(tool);
     if (schema) {
       // Validate trimmed required text, preserving the actual user's words.
@@ -114886,10 +114761,10 @@ function stewardParseReply(text) {
 //     stewardRunnerRuntime、停机/唤醒/中止,以及管家会话单例(引擎解析 + 懒创建);
 //   · 13n-steward-arbiter.js —— 116h 线程间仲裁(并发位 / 同 cwd 写锁 / 预算 / 可解释的排队 / 饥饿提升)。
 //     它排在提示词之前,因为总览行与递话通道都要读它的等待原因(stewardArbiterWait);
-//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 递话预判 / 总览 /
+//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 总览 /
 //     两个分叉入口)与 {say,acts,actions,why} 输出契约解析;
 //   · 13p-steward-runner-actions.js —— actions 执行与降级、116-2b 确定性自理动作、id 人话化、
-//     熔断、收件箱消息装配、输入区预判归一;
+//     熔断、收件箱消息装配;
 //   · 13q-steward-runner-turn.js —— 回合入口 runStewardTurn、收件箱去抖驱动、到访与归档、
 //     117l D2 递话通道、117l D7 线程分档落盘、acts 落定;
 //   · 13h-steward-runner.js —— 两个「够不着才落在这里」的工具实现(thread_prioritize /
@@ -115010,7 +114885,7 @@ async function stewardExecuteActions(actions, session, config, trigger, priorTar
     }
     // 一次回复可能既直调工具，又把同一委托重复写进 actions。仅对同回合、参数完全相同、
     // 已有创建回执的开线程请求去重。不同工作区、技能或任务仍可并行。
-    if ((tool === 'steward_thread_new' || tool === 'steward_quick_ask')
+    if ((tool === 'steward_thread_new' || tool === 'steward_quick_ask' || tool === 'steward_thread_continue')
         && [...directReceipts, ...out].some(row => row.tool === tool && row.result?.sessionId
           && (row.result.ok || row.result.reason === 'launch_unconfirmed') && configValueEquals(row.args, args))) continue;
     if (target) touched.add(target);
@@ -115041,9 +114916,11 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
     row && row.tool === act.tool && configValueEquals(row.args || {}, act.args || {})
     && row.result && (row.result.ok === true || row.result.reason === 'launch_unconfirmed' || ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key'].includes(row.result.error)));
   const next = acts.filter(act => !settled(act));
-  // 直调请求也可能触发技能确认。即使模型漏了 acts，仍保留可执行的原始提议。
-  const confirmations = priorReceipts.filter(row => (row?.tool === 'steward_thread_new' || row?.tool === 'steward_quick_ask')
-    && row.result?.reason === 'confirm_required' && (row.result?.resourceArgs || row.args?.skills?.length));
+  // Preserve actionable proposals even if the model omitted a duplicate entry in acts.
+  const confirmations = priorReceipts.filter(row => row?.result?.reason === 'confirm_required' && (
+    (row.tool === 'steward_thread_permission' && typeof row.args?.capabilities?.watch === 'boolean') ||
+    ((row.tool === 'steward_thread_new' || row.tool === 'steward_quick_ask') && (row.result.resourceArgs || row.args?.skills?.length))
+  ));
   for (let row of executed.concat(confirmations)) {
     if (row.result?.resourceArgs && ['steward_thread_new', 'steward_quick_ask'].includes(row.tool)) {
       const updated = { ...row.args, ...row.result.resourceArgs };
@@ -115786,31 +115663,6 @@ async function stewardLastAssistantFinalSegment() {
   return '';
 }
 
-// 117l D1(§11.9;用户第四轮走查第 2 条):输入区预判的服务端归一。
-// **只信 sessionId**:标题一律自己按显示名重查,原因串按既有的中和口径清洗并截断,前端给的标题
-// 一个字都不进提示词 —— 否则「输入框里打什么,提示词里就出现什么」,那是一条现成的注入入口。
-// 最多 3 条(§11.9 派单稿),查不到会话的行整条丢掉(id 编的就当没给)。
-const STEWARD_ROUTE_HINT_MAX = 3;
-const STEWARD_ROUTE_HINT_REASON_CHARS = 80;
-async function stewardNormalizeRouteHint(raw) {
-  const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : null;
-  if (!src) return null;
-  const hits = Array.isArray(src.hits) ? src.hits.slice(0, STEWARD_ROUTE_HINT_MAX) : [];
-  const rows = [];
-  const seen = new Set();
-  for (const hit of hits) {
-    const sid = safeSessionId(hit && hit.sessionId);
-    if (!sid || seen.has(sid) || sid === STEWARD_SESSION_ID) continue;
-    const title = await stewardDisplayTitleOf(sid);
-    if (!title) continue;                       // 会话不存在 = 这一条当没给
-    seen.add(sid);
-    rows.push({ sessionId: sid, title, reason: stewardSanitizeText(hit && hit.reason).slice(0, STEWARD_ROUTE_HINT_REASON_CHARS) });
-  }
-  if (!rows.length) return null;
-  const picked = safeSessionId(src.picked);
-  return { kind: String(src.kind || '').slice(0, 24), rows, picked: seen.has(picked) ? picked : '' };
-}
-
 // ============================================================================
 // 第 117 波 T2(32 号文 §5「13h-steward-runner.js 2522 行」):管家的回合入口、到访、递话通道与 acts 落定。
 //
@@ -115823,10 +115675,10 @@ async function stewardNormalizeRouteHint(raw) {
 //     stewardRunnerRuntime、停机/唤醒/中止,以及管家会话单例(引擎解析 + 懒创建);
 //   · 13n-steward-arbiter.js —— 116h 线程间仲裁(并发位 / 同 cwd 写锁 / 预算 / 可解释的排队 / 饥饿提升)。
 //     它排在提示词之前,因为总览行与递话通道都要读它的等待原因(stewardArbiterWait);
-//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 递话预判 / 总览 /
+//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 总览 /
 //     两个分叉入口)与 {say,acts,actions,why} 输出契约解析;
 //   · 13p-steward-runner-actions.js —— actions 执行与降级、116-2b 确定性自理动作、id 人话化、
-//     熔断、收件箱消息装配、输入区预判归一;
+//     熔断、收件箱消息装配;
 //   · 13q-steward-runner-turn.js —— 回合入口 runStewardTurn、收件箱去抖驱动、到访与归档、
 //     117l D2 递话通道、117l D7 线程分档落盘、acts 落定;
 //   · 13h-steward-runner.js —— 两个「够不着才落在这里」的工具实现(thread_prioritize /
@@ -115886,7 +115738,7 @@ async function runStewardTurn(input) {
   // 微任务里一起冲出去,各自开一个回合。占位 promise 在本函数真正返回时才 resolve —— 于是
   // 等在后面的那一句话不仅等到回合跑完,还等到 stewardStampReply 把结构化结果盖完章。
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  const entry = { kind: trigger, controller, cancelled: '', events, promise: null, routeHint: await stewardNormalizeRouteHint(opts.routeHint),
+  const entry = { kind: trigger, controller, cancelled: '', events, promise: null,
     ...(trigger === 'external' ? { externalActor: opts.externalActor, externalSource } : {}) };
   let finishEntry = () => {};
   entry.promise = new Promise(resolve => { finishEntry = () => resolve(); });
@@ -116982,6 +116834,9 @@ async function stewardRelayDeliver(input) {
     // 用户这句话【就是】那道提问的答案。走与 /api/chat/answer 逐字相同的核心(13d 的 decideIntervention
     // 命令核心 + 04 的 normalizeQuestionAnswer),于是 CAS 行、审计、回合唤醒三样一个不少。
     const normalizedAnswer = normalizeQuestionAnswer({ content: message, answers: [] }, decided.questions);
+    if (normalizedAnswer.content !== message) return stewardFail('invalid_request', '回答过长，未提交。请精简或引用文件。', {
+      channel: 'answer', reason: 'answer_too_long', maxChars: normalizedAnswer.content.length,
+    });
     const result = await decideIntervention({
       missionId: sid,
       interventionId: decided.questionId,
@@ -117019,6 +116874,7 @@ async function stewardRelayDeliver(input) {
 
   if (decided.channel === 'steer') {
     const outcome = await steerSessionCore({ sessionId: sid, text: message });
+    if (outcome.kind === 'failure') return stewardFail('invalid_request', outcome.message, { channel: 'steer', ...outcome.detail });
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
     if (body && body.ok === true) {
       logEvent({ kind: 'steward_relay', channel: 'steer', sessionId: sid, source: String(o.source || 'steward_thread_continue') });
@@ -117153,10 +117009,10 @@ async function stewardRunActOnce(act, config) {
 //     stewardRunnerRuntime、停机/唤醒/中止,以及管家会话单例(引擎解析 + 懒创建);
 //   · 13n-steward-arbiter.js —— 116h 线程间仲裁(并发位 / 同 cwd 写锁 / 预算 / 可解释的排队 / 饥饿提升)。
 //     它排在提示词之前,因为总览行与递话通道都要读它的等待原因(stewardArbiterWait);
-//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 递话预判 / 总览 /
+//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 总览 /
 //     两个分叉入口)与 {say,acts,actions,why} 输出契约解析;
 //   · 13p-steward-runner-actions.js —— actions 执行与降级、116-2b 确定性自理动作、id 人话化、
-//     熔断、收件箱消息装配、输入区预判归一;
+//     熔断、收件箱消息装配;
 //   · 13q-steward-runner-turn.js —— 回合入口 runStewardTurn、收件箱去抖驱动、到访与归档、
 //     117l D2 递话通道、117l D7 线程分档落盘、acts 落定;
 //   · 13h-steward-runner.js —— 两个「够不着才落在这里」的工具实现(thread_prioritize /
@@ -117496,8 +117352,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     try { res.flushHeaders(); } catch { /* ignore */ }
     res.on('error', () => {});   // 断线后的异步写错误(EPIPE / write-after-end)不得成为 uncaughtException
     try {
-      // 117l D1:routeHint 随请求进来,但它只是【提示】—— 服务端只信 sessionId(见 stewardNormalizeRouteHint)。
-      const result = await runStewardTurn({ trigger: 'user', message, routeHint: body && body.routeHint, attachments, onEvent: writeDisplayEvent });
+      const result = await runStewardTurn({ trigger: 'user', message, attachments, onEvent: writeDisplayEvent });
       // 流的最后一帧 = 这次请求的响应载荷(见文件头「steward_reply 的投放口径」)。失败态也发这一帧:
       // 响应头早已发出,不能再改回 4xx 信封,故把稳定信封的 error/message 放进同一帧里,前端一处分支即可。
       const reply = (result && typeof result === 'object') ? result : {};
@@ -117567,7 +117422,6 @@ Object.assign(StewardHooks, {
   stopRunner: stewardStopRunner,
   resumeRunner: stewardResumeRunner,
   // 116-pre(§11.3):117 壳层与其它旁路消费者经这个键调,不必知道 13h 的存在。
-  preroute: stewardPreroute,
   // 116h(§3.1/§8.10)线程间仲裁。消费者:10 的回合入口(acquireTurnSlot)、13 的 /api/stop
   // (cancelQueuedTurn)、13d 的事项聚合行与 13g 的 thread_status(arbiterWait)、13 的 POST /api/config
   // (arbiterRefresh)。一律经 06i,零前向边。
@@ -118288,7 +118142,7 @@ async function eventStreamEmitThreadState(sessionId, opts = {}) {
     const derived = stewardThreadStateFromHead(head, {
       kind: 'mission',
       pending,
-      activeTurn: activeChildren.has(sid),
+      activeTurn: activeChildren.has(sid) || !!sessionExecutionSnapshot(sid),
       runCount: 0,
       // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)。运行换了状态时 08 saveAgentRun 会派 thread.state,这一帧随之重算。
       lastRunIncomplete: await stewardThreadLastRunIncomplete(sid, head),
@@ -133255,7 +133109,9 @@ const InternalMcpRelay = (() => {
             if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('memory_cli.result_too_large');
             const text = memoryRead ? serialized : truncateToolResult(name, serialized);
             return ({
-              content: [{ type: 'text', text }, ...images.map(uri => {
+              content: [{ type: 'text', text }, ...(await VisualPipeline.modelImageParts(images)).map(part => {
+                if (part.type === 'text') return part;
+                const uri = part.image_url.url;
                 const split = uri.indexOf(';base64,');
                 return { type: 'image', mimeType: uri.slice(5, split), data: uri.slice(split + 8) };
               })],
@@ -140881,7 +140737,9 @@ const MediaImageHost = (() => {
   }
   PrivacyGateway.setHost({ projectMediaPart: projectPart, invalidateMedia: () => { void service.invalidate().catch(() => {}); } });
   Object.assign(ProviderMediaHooks, { beforeModelPost });
-  Object.assign(VisualMediaHooks, { buildUserContentParts, hasPreparedAttachment });
+  Object.assign(VisualMediaHooks, { buildUserContentParts, hasPreparedAttachment,
+    runtimeRoot: () => path.resolve(process.env.RUYI_MEDIA_RUNTIME_ROOT || path.join(externalRoot(), 'mcp', 'ai-computer-control')),
+  });
   // Reopen by trusted upload identity only. Never follow an attachment's client-supplied path.
   async function readRecording(input, sessionId, config, signal, limit, consume) {
     if (!/^file_[a-f0-9]{16}$/.test(input.id)) fail('source_invalid');
@@ -144455,9 +144313,6 @@ module.exports = {
   STEWARD_PERMISSION_RANK,
   stewardPermissionRank,
   stewardMayTightenTo,
-  // 第116波116-pre(27号文§8.12/§11.3): 递话预判纯函数 — exposed for 单测(steward-preroute.test.js)。
-  STEWARD_PREROUTE_DEFAULTS,
-  prerouteText,
   // 第116波116h(27号文§3.1 116h 行/§8.10): 等待原因的唯一判定点(等你>等锁>等预算>等并发位)
   //   与它的两张常量表 — exposed for 单测(steward-wait-reason.test.js)与 e2e 直测形状对账。
   STEWARD_WAIT_REASONS,
@@ -144582,8 +144437,6 @@ module.exports = {
   ensureStewardSession,
   buildStewardSystemPrompt,
   stewardContextBudget,
-  // 116-pre(27号文§8.12/§11.3): 递话预判端点的装配层 — exposed for e2e 直测(缓存命中/未命中两路径)。
-  stewardPreroute,
   // 116c: 班组动作核心(从 POST /api/agent-runs/:id 路由零行为抽出)与 108c 自状态装配 — e2e 直测等价性。
   // 第41波(41a/41b): 表驱动工具注册表 — exposed for e2e(guard 声明化行为锁内省 + 分发行为直测)。
   TOOL_HANDLERS,

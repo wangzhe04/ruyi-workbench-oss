@@ -36,7 +36,7 @@ let fx;
     })()`);
     const select = async () => {
       await fx.evaluate("(() => { const input = document.getElementById('stewardComposerInput'); input.value = '附件续办验收 请更新'; input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()");
-      if (!await fx.waitForEval("document.querySelector('#stewardTarget .steward-target-label').textContent.includes('附件续办验收')", 200)) throw new Error('preroute did not find target');
+      ok(await fx.evaluate("!document.getElementById('stewardTarget').classList.contains('is-thread')"), '打字不预选目标');
       await fx.evaluate("document.getElementById('stewardTarget').click(); true");
       ok(await fx.waitForEval(`(() => {
         const option = [...document.querySelectorAll('#stewardTargetPicker .steward-target-option')].find(node => node.textContent.includes('附件续办验收'));
@@ -101,7 +101,7 @@ let fx;
       return count === 2 && !tray.childElementCount && !window.state.attachments.length && !window.state.uploading;
     })()`), '管家附件没有串入工作台托盘');
     await select();
-    ok(await fx.evaluate("document.getElementById('stewardTargetPicker').textContent.includes('有限正文索引')"), '候选面板说明搜索范围和未命中的边界');
+    ok(await fx.evaluate("document.getElementById('stewardTargetPicker').textContent.includes('最近的任务')"), '手选面板说明列出最近任务');
     const first = await upload('新表.csv');
     ok(first && first.id, '真实附件控件完成上传');
     await fx.evaluate('window.__dropAttachmentReply = true; true');

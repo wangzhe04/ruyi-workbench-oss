@@ -10,10 +10,10 @@
 //     stewardRunnerRuntime、停机/唤醒/中止,以及管家会话单例(引擎解析 + 懒创建);
 //   · 13n-steward-arbiter.js —— 116h 线程间仲裁(并发位 / 同 cwd 写锁 / 预算 / 可解释的排队 / 饥饿提升)。
 //     它排在提示词之前,因为总览行与递话通道都要读它的等待原因(stewardArbiterWait);
-//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 递话预判 / 总览 /
+//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 总览 /
 //     两个分叉入口)与 {say,acts,actions,why} 输出契约解析;
 //   · 13p-steward-runner-actions.js —— actions 执行与降级、116-2b 确定性自理动作、id 人话化、
-//     熔断、收件箱消息装配、输入区预判归一;
+//     熔断、收件箱消息装配;
 //   · 13q-steward-runner-turn.js —— 回合入口 runStewardTurn、收件箱去抖驱动、到访与归档、
 //     117l D2 递话通道、117l D7 线程分档落盘、acts 落定;
 //   · 13h-steward-runner.js —— 两个「够不着才落在这里」的工具实现(thread_prioritize /
@@ -353,8 +353,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     try { res.flushHeaders(); } catch { /* ignore */ }
     res.on('error', () => {});   // 断线后的异步写错误(EPIPE / write-after-end)不得成为 uncaughtException
     try {
-      // 117l D1:routeHint 随请求进来,但它只是【提示】—— 服务端只信 sessionId(见 stewardNormalizeRouteHint)。
-      const result = await runStewardTurn({ trigger: 'user', message, routeHint: body && body.routeHint, attachments, onEvent: writeDisplayEvent });
+      const result = await runStewardTurn({ trigger: 'user', message, attachments, onEvent: writeDisplayEvent });
       // 流的最后一帧 = 这次请求的响应载荷(见文件头「steward_reply 的投放口径」)。失败态也发这一帧:
       // 响应头早已发出,不能再改回 4xx 信封,故把稳定信封的 error/message 放进同一帧里,前端一处分支即可。
       const reply = (result && typeof result === 'object') ? result : {};
@@ -424,7 +423,6 @@ Object.assign(StewardHooks, {
   stopRunner: stewardStopRunner,
   resumeRunner: stewardResumeRunner,
   // 116-pre(§11.3):117 壳层与其它旁路消费者经这个键调,不必知道 13h 的存在。
-  preroute: stewardPreroute,
   // 116h(§3.1/§8.10)线程间仲裁。消费者:10 的回合入口(acquireTurnSlot)、13 的 /api/stop
   // (cancelQueuedTurn)、13d 的事项聚合行与 13g 的 thread_status(arbiterWait)、13 的 POST /api/config
   // (arbiterRefresh)。一律经 06i,零前向边。

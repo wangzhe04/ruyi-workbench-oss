@@ -727,8 +727,9 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       if (runtime.closing || runtime.stopRequested || (runtime.ctrl && runtime.ctrl.signal.aborted)) return { ok: false, reason: 'run_closing', error: '工作流正在收尾,无法再发送消息' };
       if (!Array.isArray(run.messages)) run.messages = [];
       const target = String(args && (args.targetNodeKey != null ? args.targetNodeKey : args.target) || '').trim().slice(0, 64);
-      const text = String(args && (args.message != null ? args.message : args.text) || '').trim().slice(0, MAIL_TEXT_MAX);
+      const text = String(args && (args.message != null ? args.message : args.text) || '').trim();
       if (!text) return { ok: false, error: 'message 不能为空' };
+      if (text.length > MAIL_TEXT_MAX) return { ok: false, reason: 'message_too_long', maxChars: MAIL_TEXT_MAX, error: 'message 过长，未发送，请精简或引用文件' };
       const senderLimit = Math.max(MAIL_PER_SENDER_MAX, run.nodes.length);
       const bySender = run.messages.filter(m => m.sender === senderId).length;
       const enqueue = entry => {
@@ -1677,7 +1678,7 @@ function appendDisplayMessagesToProviderHistory(session, start) {
     if (m.role === 'user') {
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
-      session.providerHistory.push({ role: 'user', content: m.content + buildAttachmentPrompt(m.attachments) + buildDeliveryRevisionPrompt(m.meta), ...(m.meta ? { meta: m.meta } : {}) });
+      session.providerHistory.push({ role: 'user', content: m.content + buildAttachmentPrompt(m.attachments) + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
     } else if (m.role === 'assistant') {
       session.providerHistory.push({ role: 'assistant', content: m.content });
     }
@@ -1949,7 +1950,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const detachedToolRuns = new Set();
   let workspaceTurnBaseline = null;
   const promptTaskContext = buildPromptTaskContext(message, session);
-  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}`;
+  const fullPrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // 线协议(58 号批 1):端点、请求头、请求体、流式解码、落历史字段都问 04i 的协议登记表;apiStyle 缺省 chat,
   // 存量配置零变化。
   const wire = providerWireProtocol(provider);
@@ -2054,6 +2055,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (visionOn) retiredImages=VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget);
     session.providerHistory.push({ role: 'user', content: historyPrompt, ...(messageMeta ? { meta: messageMeta } : {}) });
   }
+  if (visionOn) await VisualPipeline.fitRetainedImages(session.providerHistory);
   // Pin transient layers to this turn's request, not a later tool screenshot or steer.
   // No history fields, retained image buffers or cross-turn cache of user data.
   const turnPromptAnchors = new WeakSet([session.providerHistory.at(-1)]);
@@ -2115,7 +2117,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 2026-10:与 05 Claude 回合的登记项同口径 —— 本回合解析出的档(请求级 > 会话级 > 全局);从这条线程直接起的工作流
     // (POST /api/agent-workflow/launch)按它跑,不是按全局档。
     permissionMode: String(config.permissionMode || ''),
-    // v0.8-S7: steering queue (§4 A3). /api/steer pushes plain user text here (cap 3) while a provider
+    // v0.8-S7: steering queue (§4 A3). /api/steer queues user input here while a provider
     // turn is live; the tool loop drains it at the iteration boundary (before each API call), injecting
     // each as a `[用户插话] …` user message into providerHistory (pairing-safe — see drainSteerQueue).
     steerQueue: [], vision: provider && provider.vision === true, visionHistoryBudget,
@@ -2344,7 +2346,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 普通回合,而不是回合直接失败。
   let stewardPrompt = null;
   if (isStewardTurn && typeof StewardHooks.buildSystemPrompt === 'function') {
-    try { stewardPrompt = await StewardHooks.buildSystemPrompt(session, config, { tools: initialTools, provider, model, workingDir, task: messageMeta?.origin === 'inbox' ? '' : message }); } catch { stewardPrompt = null; }
+    try { stewardPrompt = await StewardHooks.buildSystemPrompt(session, config, { tools: initialTools, provider, model, workingDir, attachments, task: messageMeta?.origin === 'inbox' ? '' : message }); } catch { stewardPrompt = null; }
   }
   if (stewardPrompt && typeof stewardPrompt.stable === 'string' && stewardPrompt.stable) sys = stewardPrompt.stable;
   // #9: 随每条消息变化的那一半记忆(检索回执 + 相关索引)不再前插首条 user —— 召回一变,首条 user 就变,provider 的前缀缓存从 messages[1]
@@ -4048,11 +4050,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 }
               } else if (args.targetSessionId != null) {
                 const targetId = safeSessionId(String(args.targetSessionId || '').trim());
-                const text = String(args.message || '').trim().slice(0, MAIL_TEXT_MAX);
+                const text = String(args.message || '').trim();
                 const target = targetId ? await loadSession(targetId).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return null; }) : null;
                 const reason = !targetId ? 'invalid_session_id' : !target ? 'session_not_found'
                   : target.id === session.id ? 'self_target' : target.kind === 'steward' ? 'unsupported_session'
-                  : !text ? 'empty_message' : crossSessionMailCount >= CROSS_SESSION_MAIL_MAX ? 'sender_limit' : '';
+                  : !text ? 'empty_message' : text.length > MAIL_TEXT_MAX ? 'message_too_long' : crossSessionMailCount >= CROSS_SESSION_MAIL_MAX ? 'sender_limit' : '';
                 if (reason) resultObj = { ok: false, status: 'undeliverable', reason, error: reason };
                 else {
                   const messageId = makeId('msg').replace('_', '-');
@@ -4290,22 +4292,23 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // here). Applied whether the call succeeded or failed — a succeeding-but-repeating loop is still a loop.
           // A HyperLink resume that really waited its budget in this call is throttled polling: not counted.
           if (loopResume && loopRlinkWaited(resultObj)) { loopSig = loopResume[0]; loopCount = loopResume[1]; }
-          if (loopCount >= LOOP_WARN_AT && !loopAbortExempt(String(tc.name || '').replace(/^.+?__/, ''), args) && resultObj && typeof resultObj === 'object') {
-            resultObj.loopWarning = '检测到连续第 3 次相同调用;若结果不符合预期,请改变参数或换用其它工具,不要原样重试。';
+          const polling = loopAbortExempt(loopBare, args) || (loopResume && loopRlinkWaited(resultObj));
+          const rfp = polling ? null : resultFingerprint(resultObj, tc.name);
+          if (loopCount === LOOP_WARN_AT && !polling && resultObj && typeof resultObj === 'object'
+              && (!loopWarnOnly(loopBare) || !rfp || rfp === lastResultFp)) {
+            try { resultObj.loopWarning = '检测到连续第 3 次相同调用;若结果不符合预期,请改变参数或换用其它工具,不要原样重试。'; } catch { /* frozen */ }
           }
           if (refetch && refetch.action === 'warn' && resultObj && typeof resultObj === 'object') {
             try { resultObj.compactionWarning = compactionRefetchWarning(refetch.count); } catch { /* frozen result */ }
           }
-          // 04 Phase D 语义 loop-guard: 结果指纹无进展判定(同签名连击未覆盖的盲区)。与上面 loopWarning 互补--
-          // !resultObj.loopWarning 守卫:若同签名连击已 warn,语义判定跳过(避免双 warn)。
-          if (resultObj && typeof resultObj === 'object' && !resultObj.loopWarning) {
-            const rfp = resultFingerprint(resultObj, tc.name);
+          // 即使已经发过同参数提醒，也要跟踪真实进展。轮询与实际等待不累计。
+          {
             if (rfp !== null) {
               if (rfp === lastResultFp) noProgressRun += 1; else { lastResultFp = rfp; noProgressRun = 0; }
               const baseName = String(tc.name).replace(/^.+?__/, ''); // 去桥接前缀 <serverId>__ 后匹配探索工具集
               const warnAt = EXPLORATORY_TOOLS.has(baseName) ? EXPLORATORY_WARN_AT : NO_PROGRESS_WARN_AT;
-              if (noProgressRun >= warnAt) {
-                resultObj.loopWarning = `检测到连续 ${noProgressRun} 次工具结果无新信息;若在反复检查同一状态,请改变策略或换用其它工具,不要原样重试。`;
+              if (noProgressRun >= warnAt && noProgressRun % warnAt === 0 && !resultObj.loopWarning) {
+                try { resultObj.loopWarning = `检测到连续 ${noProgressRun} 次工具结果无新信息;若在反复检查同一状态,请改变策略或换用其它工具,不要原样重试。`; } catch { /* frozen */ }
               }
             } else {
               // 错误/空结果 = 有新信息(错误本身是信息)-> reset,不累积。
@@ -4356,7 +4359,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             if (imgs.length) {
               toolResultForHistory = VisualPipeline.stripToolImageFields(resultObj);
               const note = `[以下是工具 ${tc.name} 返回的图像（来源与页码见工具结果）]`;
-              pendingToolImages.push({ toolCallId: tc.id, note, parts: [{ type: 'text', text: note }, ...imgs.map(u => ({ type: 'image_url', image_url: { url: u } }))] });
+              pendingToolImages.push({ toolCallId: tc.id, note, parts: [{ type: 'text', text: note }, ...await VisualPipeline.modelImageParts(imgs)] });
             }
           } else if (VisualPipeline.extractToolImages(resultObj).length) {
             // 审计 N7:非视觉模型看不了图 —— 历史里换成一行占位,不再把 40 KB 的 base64 当文字塞进上下文(UI 事件仍用原 resultObj)。

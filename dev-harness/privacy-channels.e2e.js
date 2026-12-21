@@ -9,7 +9,7 @@ const { startFakeProvider, textFrames, toolCallFrames } = require('./lib/fake-op
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-privacy-channels-')), data = path.join(root, 'data'), work = path.join(root, 'work');
 fs.mkdirSync(data); fs.mkdirSync(work);
 process.env.RUYI_HOME = data; process.env.WIN_CLAUDE_WORKBENCH_HOME = data;
-const app = loadServerInternals(['readConfig', 'mutateConfig', 'McpStdioClient', 'handleApi', 'RUNTIME', 'recordSessionExecutionOwner', 'registerSessionExecutionChild', 'activeChildren', 'turnSettlers', 'InternalMcpRelay', 'audioStreamUpstream', 'handleAudioStreamOpen', 'handleAudioStreamSession', 'maybeOcrImageAttachment', 'maybeCompressImageAttachment', 'runSessionTurn', 'runStewardTurn', 'createSession', 'saveSession', 'loadSession', 'stewardImplThreadRead', 'stewardPrerouteIndexRows', 'runAgentExternalCompact', 'compactHistoryFromSession', 'AgentLoopHooks', 'PrivacyGateway', 'createKimiAcpRpc', 'writeToChild'], { withEval: true });
+const app = loadServerInternals(['readConfig', 'mutateConfig', 'McpStdioClient', 'handleApi', 'RUNTIME', 'recordSessionExecutionOwner', 'registerSessionExecutionChild', 'activeChildren', 'turnSettlers', 'InternalMcpRelay', 'audioStreamUpstream', 'handleAudioStreamOpen', 'handleAudioStreamSession', 'maybeOcrImageAttachment', 'maybeCompressImageAttachment', 'runSessionTurn', 'runStewardTurn', 'createSession', 'saveSession', 'loadSession', 'stewardImplThreadRead', 'StewardHooks', 'runAgentExternalCompact', 'compactHistoryFromSession', 'AgentLoopHooks', 'PrivacyGateway', 'createKimiAcpRpc', 'writeToChild'], { withEval: true });
 const t = createRunner('PRIVACY CHANNELS');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(check) { for (let i = 0; i < 200; i++) { if (check()) return true; await sleep(50); } return false; }
@@ -266,22 +266,7 @@ async function main() {
     await policy('off');
     const offRead = await app.stewardImplThreadRead({ sessionId: sourceThreads[0].id, tail: 1, maxChars: 4000 }, { session: { id: 'steward', turnSeq: 9 * 1000 } }, await app.readConfig());
     t.ok(offRead.ok === true && JSON.stringify(offRead).includes(sourceAliases[0]), 'F8 disabling privacy preserves the original deep-read projection and source alias spelling');
-    const offHead = await app.loadSession(sourceThreads[0].id), offSummary = 'Public <tag>\nsecond line ' + sourceAliases[0];
-    offHead.summary = offSummary; await app.saveSession(offHead);
-    const offIndex = await app.stewardPrerouteIndexRows(await app.readConfig());
-    t.ok(offIndex.find(row => row.sessionId === offHead.id)?.summary === offSummary, 'F9 disabled privacy preserves exact newlines, angle brackets and alias spelling in the actual preroute index');
-    // Hold the real projection snapshot stable: unrelated index rebuilds must not
-    // accidentally hide a missing privacy component in the preroute cache key.
-    const restoreIndex = await app.__eval('(async () => { const original = getPretenderProjectionIndex, snapshot = await original(); getPretenderProjectionIndex = async () => snapshot; return () => { getPretenderProjectionIndex = original; }; })()');
-    try {
-      const cachedOff = await app.stewardPrerouteIndexRows(await app.readConfig());
-      await policy('enhanced');
-      const onIndex = await app.stewardPrerouteIndexRows(await app.readConfig());
-      await policy('off');
-      const offAgain = await app.stewardPrerouteIndexRows(await app.readConfig());
-      t.ok(cachedOff.find(row => row.sessionId === offHead.id)?.summary === offSummary && !onIndex.find(row => row.sessionId === offHead.id)?.summary.includes('[[RUYI_PVT:')
-        && offAgain.find(row => row.sessionId === offHead.id)?.summary === offSummary, 'F10 cached preroute rows follow both privacy transitions with a stable real index and unchanged source head');
-    } finally { restoreIndex(); }
+    t.ok(!('preroute' in app.StewardHooks), 'F9 no draft-based cross-thread index exposed to the composer');
   } catch (error) { t.fail('fixture failure: ' + String(error.stack || error.code || error.message).slice(0, 600)); }
   finally {
     await closeMcp();

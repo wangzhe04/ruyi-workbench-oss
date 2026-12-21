@@ -388,12 +388,8 @@
 .steward-target.is-thread { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 .steward-target.is-picked { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 .steward-target:focus-visible { outline: none; box-shadow: var(--ring); }
-/* 117r-D3 ②：chip 里真正会变长的是这段文字——命中一条长标题线程时「像是接着『X』」可以是
-   一整句话（①已经用 stewardShortTitle 截到 24 字，这里是第二道防线）。min-width:0 让它在
-   inline-flex 里能被压缩到比内容还窄，压缩之后交给 ellipsis 收尾，不许再把 chip 撑宽。 */
+/* 手选线程标题可以缩短，取消按钮保持可见。 */
 .steward-target-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 117r-D3 ③：× 是撤销这次预判的唯一出口，不能被上面那条 label 的收缩算法一起挤没——固定
-   flex-basis，永远按自身内容大小显示、永远点得到。 */
 .steward-target-clear { flex: 0 0 auto; opacity: 0.6; }
 
 .steward-target-picker {

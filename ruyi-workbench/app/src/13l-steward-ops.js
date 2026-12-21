@@ -27,7 +27,54 @@ const STEWARD_CONFIG_KEYS = Object.freeze([
   // 136:人设两键与触发线系数 —— 管家读得到自己的人设与预算口径(问「你现在叫什么/预算多少」不用猜)。
   'stewardPersonaName', 'stewardPersonaStyle', 'stewardContextBudgetRatio',
 ]);
+// Build the directory on demand from the same policy-filtered offerings used for
+// provider turns. Reading the directory must never open an MCP or grant a tool.
+async function stewardCapabilityDirectory(args, config) {
+  const sid = args.sessionId ? safeSessionId(args.sessionId) : '';
+  const head = sid ? await stewardReadSessionHead(sid) : null;
+  if (args.sessionId && (!head?.id || stewardRawKind(head) === 'steward')) {
+    return stewardFail('not_found', '先用 steward_threads_search 核实目标线程');
+  }
+  const caps = peekCapabilities();
+  const desktopOverride = sessionDesktopToolsOf(head);
+  const direct = buildOpenAiTools(config, caps, { stewardSession: true });
+  const delegated = buildOpenAiTools(config, caps, { desktopOverride, noAdaptiveMeta: true });
+  const offered = new Map();
+  for (const [route, tools] of [['direct', direct], ['thread', delegated]]) {
+    for (const row of tools) offered.set(row.function.name, { route, definition: row.function });
+  }
+  const blocked = Object.create(null);
+  for (const tool of MCP_TOOLS) {
+    const name = tool.name;
+    if (offered.has(name)) continue;
+    const reason = nativeToolDisabledByPolicy(name, config, desktopOverride)
+      || (caps && toolRequirementsMet(name, caps, !!config.enableToolRequiresProbe, config).reason);
+    if (reason) blocked[name] = reason;
+  }
+  const base = {
+    ok: true, sessionId: sid || null, engine: head ? stewardEngineOf(head).engine : null,
+    permissionMode: head ? stewardThreadPermissionMode(head, config) : config.permissionMode,
+    scope: 'provider_native_catalog', probe: caps ? 'cached' : 'unknown',
+    resources: 'steward_skills', verify: 'steward_thread_status',
+  };
+  if (args.tool) {
+    const name = String(args.tool).trim();
+    const entry = offered.get(name);
+    if (!entry) return stewardFail('unavailable', blocked[name] || '未列入原生工具目录，扩展请用 steward_skills 查询', {
+      reason: blocked[name] ? 'blocked' : 'not_listed', nextActions: [blocked[name] ? 'steward_health' : 'steward_skills'],
+    });
+    const schema = entry.definition.parameters;
+    return { ...base, tool: name, route: entry.route, tier: nativeToolTier(name),
+      description: sessionTextPrefix(entry.definition.description, 360),
+      required: schema.required || [], parameters: Object.keys(schema.properties || {}),
+      ...(entry.route === 'thread' ? { dispatch: sid ? 'steward_thread_continue' : 'steward_thread_new' } : {}) };
+  }
+  return { ...base, direct: direct.map(t => t.function.name), thread: delegated.map(t => t.function.name), blocked,
+    bridgeEnabled: config.bridgeExternalToolsToProvider !== false,
+    note: '目录只表示工具可供选择，权限、运行环境、服务连接及结果仍需核实。CLI 线程以实际引擎为准。' };
+}
 async function stewardImplSelfStatus(args, ctx, config) {
+  if (args.section === 'capabilities' || (!args.section && args.tool)) return stewardCapabilityDirectory(args, config);
   const wantSteward = !args.section || args.section === 'all' || args.section === 'steward';
   // section:'steward' 只要身份 + 管家段(省上下文);其余 section 原样透传给 108c 的装配函数。
   const base = await buildWorkbenchSelfStatus({ section: args.section === 'steward' ? 'identity' : args.section }, ctx);
@@ -604,7 +651,7 @@ async function stewardImplRunAction(args, ctx, config) {
     sessionId, runId, action,
     nodeId: args.nodeId,
     ...(automaticRetry ? { retry, allowPrompt: false } : {}),
-    text: args.message == null ? '' : String(args.message).slice(0, STEWARD_STEER_TEXT_MAX),
+    text: args.message == null ? '' : String(args.message),
   });
   if (!cmd) return stewardFail('invalid_request', `unsupported action: ${stewardSanitizeText(action)}`);
   const body = cmd.body || {};

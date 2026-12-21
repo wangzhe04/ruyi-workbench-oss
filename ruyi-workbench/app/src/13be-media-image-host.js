@@ -558,7 +558,9 @@ const MediaImageHost = (() => {
   }
   PrivacyGateway.setHost({ projectMediaPart: projectPart, invalidateMedia: () => { void service.invalidate().catch(() => {}); } });
   Object.assign(ProviderMediaHooks, { beforeModelPost });
-  Object.assign(VisualMediaHooks, { buildUserContentParts, hasPreparedAttachment });
+  Object.assign(VisualMediaHooks, { buildUserContentParts, hasPreparedAttachment,
+    runtimeRoot: () => path.resolve(process.env.RUYI_MEDIA_RUNTIME_ROOT || path.join(externalRoot(), 'mcp', 'ai-computer-control')),
+  });
   // Reopen by trusted upload identity only. Never follow an attachment's client-supplied path.
   async function readRecording(input, sessionId, config, signal, limit, consume) {
     if (!/^file_[a-f0-9]{16}$/.test(input.id)) fail('source_invalid');

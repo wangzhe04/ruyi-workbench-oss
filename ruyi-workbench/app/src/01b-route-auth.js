@@ -232,9 +232,6 @@ const ROUTE_AUTH = [
   // 第117波117l(27号文§11.9 D2): 递话通道的单口。抽屉「直接对这条线程说」与问答卡的自由回答都走它;
   // 它会按目标线程状态选「答/批/插/新」四条通道之一,写面(能回答一条待决、能起一个回合),token 级。
   { m: 'POST', p: '/api/steward/relay', auth: 'token' },
-  // 第116波116-pre(27号文§8.12/§11.1第3项/§11.3): 递话预判 — 只读、零模型、不写盘,内容敏感度同上
-  // (透出线程标题/最后一句原话),一律 token 级(不给 token-browser)。
-  { m: 'GET', p: '/api/steward/preroute', auth: 'token' },
   // 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的只读状态与插队。
   { m: 'GET', p: '/api/steward/arbiter', auth: 'token' },
   { m: 'POST', p: '/api/steward/arbiter/prioritize', auth: 'token' },

@@ -11,7 +11,7 @@
 //      直接从前端源码里把那个函数取出来求值，与服务端的逐例对照。钉的是真家伙，不是副本。
 //   ② **没给值的参数要点出来**，而且比前端严：弹窗前面坐着用户，他把某格留空是他的选择；
 //      管家填空是猜。猜出来的空串会让模板在错的地方动手。
-//   ③ **playbook 正文不走「管家补充」那条路**。supplement 预算 1200 字，promptTemplate 上限
+//   ③ **playbook 正文不走「管家补充」那条路**。supplement 预算 16000 字，promptTemplate 上限
 //      20000 字 —— 塞进去会被静默截断，线程拿到半条指令还照办，那是最坏的一种错。
 //      所以它自成一块、不裁剪，且排在最后（顺序即优先级：用户原话永远在最前）。
 'use strict';
@@ -77,7 +77,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
 
 /* ③ playbook 正文自成一块、不裁剪、排在最后 */
 {
-  const LONG = 'P'.repeat(6000);   // 远超 supplement 的 1200 字预算
+  const LONG = 'P'.repeat(6000);   // 超过旧版单项预算
   const out = srv.buildStewardBrief({
     userText: '像上次那样再来一遍',
     goal: '出一份周报',
@@ -91,13 +91,8 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
     '③4 围栏另起一对，带 id 与标题 —— 不拿 added-by="steward" 那个壳去套用户自己写的模板');
   ok(out.playbookText === LONG, '③5 返回值里也带着正文（落盘与事后对账要用）');
 
-  // 对照组：【管家补充】那条路仍然会被截断 —— 证明 ③2 不是因为「预算本来就够大」。
-  // 注意不能拿 goal 去撑：单项先过 itemChars(300) 的钳制，6000 字进去只剩 300，压根碰不到
-  // supplementChars 那道线（本件第一版正是这么写的，对照组等于没摆 —— 与 ③2 同一个错法）。
-  // 用 12 条各 300 字的 context 才真的把 supplement 顶过 1200。
-  const supp = srv.buildStewardBrief({ userText: 'u', context: Array.from({ length: 12 }, () => 'x'.repeat(300)) });
-  ok(supp.truncated === true && supp.supplement.length <= srv.STEWARD_BRIEF_LIMITS.supplementChars + 40,
-    `③6 对照：同样长的管家补充照旧被截断（${supp.supplement.length} 字 / 预算 ${srv.STEWARD_BRIEF_LIMITS.supplementChars}）`);
+  const supp = srv.buildStewardBrief({ userText: 'u', goal: LONG, constraints: ['最后一条'] });
+  ok(!supp.truncated && supp.supplement.includes(LONG) && supp.supplement.endsWith('最后一条'), '③6 长目标和末尾约束完整传递');
 
   // 不给 playbook 时整段一个字节都不变。
   const bare = srv.buildStewardBrief({ userText: '只有原话' });

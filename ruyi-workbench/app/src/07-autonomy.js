@@ -403,7 +403,7 @@ function buildOpenAiTools(config, caps, opts) {
         targetNodeKey: { type: 'string', description: '同组收件节点。填 list 返回的 nodeId，子节点也可填 parent。' },
         runId: { type: 'string', description: '主会话send/broadcast/status操作节点必填；list省略列本会话活run，指定可读历史。子节点绑定本run+parent。' },
         targetSessionId: { type: 'string', description: '主会话发给另一会话时只填此收件地址。发给组内节点时请省略。' },
-        message: { type: 'string', description: 'send/broadcast必填，最多2000字符。' },
+        message: { type: 'string', description: 'send/broadcast必填，最多8000字符，超长请引用文件。' },
       } },
     } });
   }
@@ -2203,7 +2203,9 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');
   let buf = '', done = false;
-  const wireDecoder = wire.createStreamDecoder({ onEvent, markUsage, requestModel: body.model });
+  const wireDecoder = wire.createStreamDecoder({
+    onEvent: event => { touch(); onEvent(event); }, onProgress: touch, markUsage, requestModel: body.model,
+  });
   // Process ONE decoded SSE event object (already JSON-parsed): raw_line first, then the protocol's event grammar.
   // Returns true when this event terminates the stream (responses' completed/incomplete/failed; chat keeps
   // relying on the `[DONE]` sentinel inside handleEventBlock).
@@ -2258,7 +2260,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       throw e;
     }
     if (r.done) break;
-    touch();
+    // SSE comments, pings and empty deltas are not model progress. Decoders signal actual text, thinking and tool work.
     buf += decoder.decode(r.value, { stream: true });
     let m;
     // Consume every COMPLETE event (terminated by a blank line); leave any trailing partial in buf.
@@ -2408,12 +2410,18 @@ const AGENT_RUN_TERMINAL = new Set(['succeeded', 'failed', 'partial', 'stopped',
 const resumeInFlight = new Set();
 // v1 定向插话（steer 到指定运行中子代理节点）: per-node steer queue cap. Reused BOTH by the workflow node
 // steer action and by /api/steer's per-turn cap so the two steering surfaces stay symmetric.
-const STEER_QUEUE_MAX = 3;
+const STEER_QUEUE_MAX = 12;
+const STEER_TEXT_MAX = 32000;
+// Let short corrections through without multiplying the text budget of a full queue.
+function steerQueueFull(queue, text) {
+  return queue.length >= STEER_QUEUE_MAX || queue.reduce((n, item) =>
+    n + (typeof item === 'string' ? item : String(item?.text || '')).length, text.length) > 3 * STEER_TEXT_MAX;
+}
 // 团队模式 v2 (A/B): 任务池与 Agent 邮箱的硬上限。全部防御式——任何越限只拒绝该次调用,绝不 crash 调度循环。
 const POOL_MAX_TOTAL = AGENT_LIMITS.proposals;      // 每 run 提案总数上限(防提案洪水)
 const POOL_CHAIN_MAX = 2;      // proposedBy 链深上限(池生池只允许一层)
 const MAIL_QUEUE_MAX = 12;     // 与用户插话分池
-const MAIL_TEXT_MAX = 2000;    // 单条消息截断
+const MAIL_TEXT_MAX = 8000;    // 单条消息上限，超出不入队
 const MAIL_PER_SENDER_MAX = 32; // 大组至少能完整群发一次，按实际收件人数计费
 const MAIL_GLOBAL_MAX = 1024;
 const CROSS_SESSION_MAIL_MAX = 8;

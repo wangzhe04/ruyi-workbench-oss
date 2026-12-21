@@ -547,7 +547,7 @@ function anthropicMergeUsage(base, next) {
   return out;
 }
 // 流式事件:message_start → content_block_start / delta / stop(按 index)→ message_delta(stop_reason、累计 output_tokens)→ message_stop。
-function createAnthropicStreamDecoder({ onEvent, markUsage, requestModel, newId, scrub }) {
+function createAnthropicStreamDecoder({ onEvent, onProgress, markUsage, requestModel, newId, scrub }) {
   let outText = '', reasoning = '', stopReason = null, stopDetails = null, providerResponseId = '', model = '', streamError = '';
   let usageStart = null, usageDelta = null, usageMarked = false, emitted = false;
   const blocks = []; // 按 index 存放,index 缺失时顺延
@@ -567,6 +567,7 @@ function createAnthropicStreamDecoder({ onEvent, markUsage, requestModel, newId,
         return false;
       }
       if (t === 'content_block_start') {
+        if (evt.content_block) onProgress?.();
         const idx = Number.isInteger(evt.index) ? evt.index : blocks.length;
         const cb = evt.content_block && typeof evt.content_block === 'object' ? evt.content_block : {};
         const block = { ...cb };
@@ -590,6 +591,7 @@ function createAnthropicStreamDecoder({ onEvent, markUsage, requestModel, newId,
         } else if (d.type === 'signature_delta' && typeof d.signature === 'string') {
           block.signature = String(block.signature || '') + d.signature;
         } else if (d.type === 'input_json_delta' && typeof d.partial_json === 'string') {
+          if (d.partial_json) onProgress?.();
           block.partial = String(block.partial || '') + d.partial_json; emitted = true;
         } else if (d.type === 'citations_delta' && d.citation) {
           block.citations = [...(Array.isArray(block.citations) ? block.citations : []), d.citation];

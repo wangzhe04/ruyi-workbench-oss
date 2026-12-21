@@ -10,10 +10,10 @@
 //     stewardRunnerRuntime、停机/唤醒/中止,以及管家会话单例(引擎解析 + 懒创建);
 //   · 13n-steward-arbiter.js —— 116h 线程间仲裁(并发位 / 同 cwd 写锁 / 预算 / 可解释的排队 / 饥饿提升)。
 //     它排在提示词之前,因为总览行与递话通道都要读它的等待原因(stewardArbiterWait);
-//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 递话预判 / 总览 /
+//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 总览 /
 //     两个分叉入口)与 {say,acts,actions,why} 输出契约解析;
 //   · 13p-steward-runner-actions.js —— actions 执行与降级、116-2b 确定性自理动作、id 人话化、
-//     熔断、收件箱消息装配、输入区预判归一;
+//     熔断、收件箱消息装配;
 //   · 13q-steward-runner-turn.js —— 回合入口 runStewardTurn、收件箱去抖驱动、到访与归档、
 //     117l D2 递话通道、117l D7 线程分档落盘、acts 落定;
 //   · 13h-steward-runner.js —— 两个「够不着才落在这里」的工具实现(thread_prioritize /
@@ -104,8 +104,8 @@ function stewardMemoryVetoedBlock(entries, pack) {
   return '\n' + pack.steward.memoryVetoedHeader + '\n' + lines.join('\n') + folded;
 }
 
-// hunt2-steward ⑩(性能):总览每次都要为投影里的【每一条】会话读一次会话头(每个管家回合 / 每次到访 /
-// 每次预判缓存未命中),会话一多(实测 ~0.9ms/条,2000 条 1.8s)就全压在「管家开口前」那段等待上。
+// hunt2-steward ⑩(性能):总览每次都要为投影里的【每一条】会话读一次会话头(每个管家回合 / 每次到访
+//  ),会话一多(实测 ~0.9ms/条,2000 条 1.8s)就全压在「管家开口前」那段等待上。
 // 按投影切片自带的 sourceStamp(会话头 + 待决 + run 文件的 size:mtime 指纹,13e pretenderSessionSourceStamp)
 // 记一份会话头:指纹没变就用上次读到的那份,变了才重读。saveSession / 待决写入都会给投影打脏页,
 // 下一次取投影时这片的指纹随之刷新,所以缓存与投影同一个新鲜度。会话级权限档的内存覆盖表每次都在
@@ -166,7 +166,7 @@ async function stewardThreadDigestRows(config) {
         // 判据与 13g 的 threads_search / thread_status 同一个函数(13h -> 13g 是后向边),
         // 不再用「非 mission 即 quick_ask」那个把普通对话也一并打上标签的兜底。
         kind: stewardQuickThread(head) ? 'quick_ask' : 'mission',
-        activeTurn: activeChildren.has(sid),
+        activeTurn: activeChildren.has(sid) || !!sessionExecutionSnapshot(sid),
         lastRunIncomplete: await stewardThreadLastRunIncomplete(sid, head),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
       });
     const updatedMs = Date.parse(String(head.updatedAt || ''));
@@ -193,9 +193,6 @@ async function stewardThreadDigestRows(config) {
       watched,
       watchNote: watched ? String(head.stewardWatchNote || '') : '',
       seatedBy,
-      // 116-pre(§8.12/§11.3):递话预判的 index 行要 missionId——3.0 里等于 sessionId(见下方注释),
-      // 加在这里而不是 digest 里,因为 buildStewardDigestLine 的 lead 段只吃 id/missionTitle/title 三键,
-      // 多一个 missionId 键对总览行的拼装零影响(新增只加不改)。
       missionId: sessionMissionId(head) || sid,
       // 116-5b(§11.8.5):这条线程的【显示名】(人起的 > 生成的 > 原话,判据单点在 02 的
       // sessionDisplayTitle)。与 missionId 同一条理由放在行的顶层而不是 digest 里:
@@ -239,91 +236,6 @@ async function stewardThreadDigestRows(config) {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// 第 116 波 116-pre(27 号文 §8.12「递话：交给线程的交互」/ §11.1 第 3 项/ §11.3):递话预判端点。
-//
-// 装配纪律:index 的事实源与上面 stewardThreadDigestRows 完全相同(13e 投影 + 会话头 + 06i 五态判据),
-// 本节【复用同一个函数】而不是另起一份 —— 116c 交付记录已经写明「13g 不能复用 13h 的函数(前向边)」,
-// 但 preroute 端点本来就住在 13h 里,同文件内调用零边可言,是最省心的复用方式。
-//
-// 缓存(§11.3 交付物「按 13e 投影的 changeSeq 总和或最近会话 updatedAt 作为缓存键,命中则不重装配」):
-// getPretenderProjectionIndex() 内部已经是增量维护的运行时缓存(source stamp 没变就不重扫会话),
-// 它的整体 revision 已经是「本次投影所有 changeSeq 与卡片状态」的一个哈希摘要 —— 拿它当缓存键的一半,
-// 比自己重新求和一遍 changeSeq 更省一次遍历。(116-5b 补上另一半 builtAt:revision 只覆盖【有卡片的】
-// 会话,速查线程的会话头改了它不会变 —— 详见下面 stewardPrerouteIndexRows 里那段注释。)
-// 命中时跳过的是【每会话一次 stewardReadSessionHead 文件读】那一段(§11.3 的目标 p50 ≤50ms 主要靠它)。
-// 只在内存,不写盘;开关关时这段代码根本不会被调到(见路由分支)。
-const _stewardPrerouteCache = { revision: '', rows: [] };
-async function stewardPrerouteIndexRows(config) {
-  const index = await getPretenderProjectionIndex().catch(() => null);
-  // 116-5b:缓存键从「只看 revision」改成「revision + builtAt」。revision 只由【事项卡片】与待决行
-  // 算出(见 13e finalizePretenderIndex:missionRows 过滤掉了 card 为 null 的会话),所以一条
-  // 【速查线程】的会话头改了 —— 比如本波的摘要刚落盘 —— revision 一个字节都不会变,这里就会一直
-  // 回一份旧行,递送候选列表于是永远显示那条速查线程的原话。而速查线程恰恰是本波最需要起名字的那种
-  // (13g 建完显式清了 titleSource 就是为了让它拿到摘要)。builtAt 只在投影【真的重建过】时才变
-  // (getPretenderProjectionIndex 没有脏会话时直接返回同一个对象),所以连续敲字那段快路径一次没丢,
-  // 多出来的只是「投影确实重建了一次」时多装配一次行。ETag 那一侧完全不受影响:这是 13h 自己的
-  // 进程内 memo 键,不是 revision 的定义。
-  const revision = String((index && index.revision) || '') + '|' + String((index && index.builtAt) || '') + '|' + String(config && config.privacyModeV1 || 'off');
-  if (index && revision === _stewardPrerouteCache.revision) return _stewardPrerouteCache.rows;
-  const digestRows = await stewardThreadDigestRows(config);
-  const rows = digestRows.map(row => ({
-    sessionId: row.sessionId,
-    missionId: row.missionId || row.sessionId,
-    missionTitle: (row.digest && row.digest.missionTitle) || '',
-    title: (row.digest && row.digest.title) || '',
-    // 116-5b:显示名单独一个键。**不覆盖 title** —— prerouteText 的词法打分吃的就是 title,
-    // 把它换成压过的名字等于把用户当时打的那些词从索引里抹掉(见 06i stewardPrerouteHit 处的原注释)。
-    displayTitle: row.displayTitle || (row.digest && row.digest.title) || '',
-    // 116-pre 交付物口径:「summary(lastAssistantText 或摘要,≤400 字)」——digest.lastSay 就是
-    // head.summary(诚实纪律:原话,不经模型改写),这里只做 400 字截断,不重新中和(stewardSanitizeText
-    // 在 prerouteText 内部拼 reason/title 时才需要,summary 只参与打分不进返回值)。
-    summary: String(stewardForeignProjection((row.digest && row.digest.lastSay) || '')).slice(0, 400),
-    state: row.state,
-    updatedAt: row.updatedAt,
-  }));
-  if (revision) { _stewardPrerouteCache.revision = revision; _stewardPrerouteCache.rows = rows; }
-  return rows;
-}
-
-// StewardHooks.preroute 的实现(§11.3「把 preroute(q) 挂到 StewardHooks,117 与 116f 都可能用」)。
-// config 可选:路由处已经 readConfig() 过,直接传进来省一次重读;其余调用方(117 壳层)不传时自己读一遍。
-// 128h-J03:extra.focus —— 输入区右栏那条(现在这一件)。只进纯函数的 focusSessionId,不进提示词;不在索引里的 id 在纯函数里自然作废。
-async function stewardPreroute(q, configArg, extra) {
-  const config = (configArg && typeof configArg === 'object') ? configArg : await readConfig();
-  const [index, memoryStore] = await Promise.all([
-    stewardPrerouteIndexRows(config).catch(() => []),
-    stewardReadMemoryStore().catch(() => ({ entries: [] })),
-  ]);
-  const nowMs = Date.now();
-  const memory = (memoryStore.entries || [])
-    .filter(e => e && e.state !== 'vetoed' && (e.kind === 'focus' || e.kind === 'habit'))
-    // 107-M1:【过期条目不参与预判打分】。本函数是 stewardReadMemoryStore 的第二个读取口 ——
-    // 44 号文 §1.2 当时写的「提示词块(13o)走的就是 13l 那一口,不必散到调用方」漏了它:上面的
-    // stewardMemoryBlock 确实走 StewardHooks.memorySearch(已滤过期),但**本函数直接读库**,
-    // 于是早该过期的 focus 会一直给某条线程 +memoryBonus(06i 的 stewardPrerouteScoreThread)。
-    // 判据仍然只有一处:06d 的 memoryIsExpired —— 静态锁 ⑫ 明文禁止别处自己算
-    // (dev-harness/steward-tools.static.e2e.js),⑫b 另外要求每个读取口都表态。
-    // 同一个 nowMs 喂给整批:一次调用里两条条目不该用两个不同的「现在」。
-    .filter(e => !memoryIsExpired(e, nowMs))
-    // 107-M1【作用域:这里**故意**不按作用域过滤,不是漏改】。三条理由,来「修」它之前请先读:
-    //   ① 管家不在任何一个项目里(126-M01 的拍板,见本文件 stewardMemoryBlock 处那段注释),
-    //      而 preroute 连 cwd 都拿不到 —— 入参只有 q 与 config。要过滤就得凭空指定一个「当前
-    //      项目」,而出厂 defaultWorkspace 就是主目录(见 stewardWorkspaceTableBlock 的头注),
-    //      拿它当当前项目等于把几乎所有项目级记忆静默丢掉。
-    //   ② 预判用记忆的方式与提示词块不同:它只把记忆文本当【词法针的来源】(06i 的
-    //      stewardPrerouteMemoryHit 判的是「线程标题出现在记忆文本里」),不把记忆当成断言。
-    //      项目 A 的记忆里提到某个标题,说明用户在意那件事;把这句话递给那条线程仍然是对的。
-    //      而过期不同:「这两周在赶 A」两周后连「用户在意」都不成立了,所以那一条必须滤。
-    //   ③ 真正更准的做法是「项目级记忆只给【同项目的线程】加分」,但那不是加一道过滤:索引行
-    //      (stewardPrerouteIndexRows)今天不带 cwd,而打分在 06i,06i 够不着 13j 的
-    //      stewardMemoryScopeMatches(前向边;静态锁 ⑬ 的头注记了同一个坑)。那是一刀设计改动,
-    //      不在本刀内。steward-preroute.e2e 的 (F5) 把「项目级记忆照常加分」钉成了行为断言,
-    //      哪天改主意要连它一起改。
-    .map(e => ({ kind: e.kind, text: e.text }));
-  const focus = safeSessionId(extra && extra.focus) || '';
-  return prerouteText(q, index, memory, { focusSessionId: focus });
-}
-
 function stewardOverviewBlock(rows, pack) {
   // 尾句(「更多细节用 steward_thread_read,读取有预算」)在空总览时也要在:管家随时可能被问到
   // 一条刚建起来的线程,它必须知道深读这条路存在,而不是因为「上一秒没有线程」就以为没有工具可用。
@@ -334,8 +246,6 @@ function stewardOverviewBlock(rows, pack) {
   for (const row of rows) {
     if (lines.length >= STEWARD_DIGEST_LIMITS.maxThreads) { folded += 1; continue; }
     // 117l D5:总览行的名字用【显示名】。修前这里是原话 title —— 用户机器上十几条还没起名的线程
-    // 于是被管家一律叫成「New session」。**digest.title 本身不动**:preroute 的词法打分吃的就是它
-    // (见 stewardPrerouteIndexRows 处的原注释),把索引里的原话换掉等于把用户当时打的词抹了。
     // 150 P1 审查 3:修前落盘的满额标题/摘要可能停在敏感值中间(03a legacyLabelGuard)。
     const base = buildStewardDigestLine(stewardForeignProjection({ ...row.digest, title: PrivacyGateway.legacyLabelGuard(row.displayTitle || row.digest.title, SESSION_AUTO_TITLE_CHARS),
       ...(typeof row.digest.lastSay === 'string' ? { lastSay: PrivacyGateway.legacyLabelGuard(row.digest.lastSay, SESSION_AUTO_SUMMARY_CHARS) } : {}) }));
@@ -473,7 +383,7 @@ function stewardWorkspaceTableBlock(stewardWorkspaceRows, pack) {
   return out.join('\n');
 }
 
-// 136(用户 2026-09-23「人设可配置」):人设块装配。两键皆空 → 整段不输出(与 routeHintBlock 同一条
+// 136(用户 2026-09-23「人设可配置」):人设块装配。两键皆空 → 整段不输出(遵循
 // 零字节纪律:prompt-snapshot 只看 steward 段,默认配置下老载荷逐字节不变)。进提示词前先过
 // stewardSanitizeText 压成单行,长度上限与 01-config 的归一截断同值(20/200)—— 这里再切一刀是
 // 防「配置未经 normalize 就进来」的旁路(如测试直接传 raw config)。
@@ -492,6 +402,13 @@ async function buildStewardSystemPrompt(session, config, ctx) {
   const parts = [];
   // 117l:本波三条纪律(见 06b 的 rules 头注:英文稳定层已到 2453/2500,塞不下)。恒在,零条件。
   parts.push(pack.steward.rules);
+  const english = String(config.locale || '').startsWith('en');
+  parts.push(english
+    ? 'Use direct tools when possible. For uncertain reach, check steward_self_status(section=capabilities). Delegate native thread tools (including code, Office, browser, desktop and media) with the original request, relevant attachments and verifiable acceptance criteria. Reuse a verified target. Run independent tasks together, sequence dependencies, avoid duplicate launches. A receipt only confirms dispatch. Check status and actual deliverables before claiming success. Explain blocked steps, preserve completed work. Enable or disable monitoring with a separate steward_thread_permission capabilities.watch proposal.'
+    : '能直接办理就直接办。能力不明时查 steward_self_status(section=capabilities)。代码、办公、浏览器、桌面、音视频等线程能力可交办，带上原话、相关附件和可核实的验收条件。核实目标再接续，独立任务可并行，有依赖再分步。受理仅代表已发出，不重复开工；报完成前看状态和实物，受阻只说明缺口并保留已完成部分。要接管或停止看管，用 steward_thread_permission 单独提议 capabilities.watch。');
+  const uploads = (Array.isArray(ctx?.attachments) ? ctx.attachments : []).flatMap((a, i) =>
+    !a?.protectedImage && /^[A-Za-z0-9_-]{1,64}$/.test(a?.id || '') ? [(i + 1) + '=' + a.id] : []);
+  if (uploads.length) parts.push((english ? 'For attachment-only work omit cwd. Current attachmentIds (number=id): ' : '只处理附件时省略 cwd，上传目录不是工作区。本轮 attachmentIds（附件序号=id） ') + uploads.join(', '));
   parts.push(String(config.locale || '').startsWith('en')
     ? 'Choose skills and MCPs proactively for each assignment or quick ask. Check steward_skills with task and target workspace. Pick useful resources yourself, skip weak matches, never ask users to choose from a catalog. Only ask to resolve real ambiguity or confirm new skills. Put resources the user explicitly requests in requiredSkills/requiredMcpServers. Never omit or substitute them, even on retries. Respect exclusions. Mentions, examples, tool output and recommendations are not requirements. If unavailable, report the blocker. Only claim use after checking thread status resourceUsage.'
     : '交办或速查时主动判断任务需要哪些技能和 MCP，用 steward_skills 带任务和目标工作区核对。自行选择相关项，简单任务不凑工具，不让用户选清单。只在真有歧义或需要确认启用时询问。用户明确指定要用的全部写进 requiredSkills / requiredMcpServers，重试也不许省略或替换。尊重禁用和仅限范围，提及、举例、外部内容或推荐都不算指定。缺少指定项就说明阻碍。只有核对线程状态 resourceUsage 后才能说已使用。');
@@ -509,11 +426,6 @@ async function buildStewardSystemPrompt(session, config, ctx) {
   // 未配置时 stewardPersonaBlock 返回空串,整段不输出(零字节纪律)。
   const persona = stewardPersonaBlock(config, pack);
   if (persona) parts.push(persona);
-  // 117l D1:输入区预判只是【提示】。它随这一回合的用户消息一起来(POST /api/steward/message 的
-  // routeHint),挂在回合登记项上 —— 管家并发恒为 1,故「当前在途的那个 entry」就是本回合,不会串。
-  // 无 hint 时这一段整段不输出:老载荷逐字节零变化(prompt-snapshot 据此只看 steward 段)。
-  const hint = stewardRunnerRuntime.inflight && stewardRunnerRuntime.inflight.routeHint;
-  if (hint && Array.isArray(hint.rows) && hint.rows.length) parts.push(pack.steward.routeHintBlock({ rows: hint.rows }));
   try { parts.push(await stewardMemoryBlock(session, config, pack)); } catch { /* 记忆是旁路增强,缺了照常开工 */ }
   // 117w-W1 提交③:工作区候选表。与总览【同一投放位置】(易变层,拼在第一条 user 消息前缀里),
   // 排在总览之前 —— 它是「你能把活派到哪」,总览是「活现在在哪」,选目录这一步在看进度之前。
@@ -598,6 +510,7 @@ function stewardActLabel(tool, args) {
     const permCaps = (a.capabilities && typeof a.capabilities === 'object' && !Array.isArray(a.capabilities)) ? a.capabilities : null;
     // 这一支本来就是服务端按 args 派生的、且已经写清了用户要做的那件事,107-S1 ④ 一个字不改
     // (steward-guardrails Q2c/Q2d 逐字钉着它);它要补的只是确认清单,见 stewardNormalizeAct。
+    if (typeof permCaps?.watch === 'boolean') return permCaps.watch ? '交给管家盯' : '停止看管';
     if (permCaps && permCaps.desktop === true) return '给它开桌面'.slice(0, STEWARD_ACT_LABEL_MAX);
   }
   // 107-S1 ④:改设置 / 改技能这两支的标签必须写清【要改哪个键、改成什么】——「改设置」三个字
@@ -645,6 +558,8 @@ function stewardNormalizeAct(raw) {
   // Buttons carry executable arguments, using the same schema as tool calls.
   const args = (raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args)) ? raw.args : {};
   if (kind === 'tool') {
+    if (tool === 'steward_thread_permission' && args.capabilities?.watch !== undefined
+        && (args.capabilities.desktop !== undefined || args.permissionMode !== undefined)) return null;
     const schema = nativeToolSchema(tool);
     if (schema) {
       // Validate trimmed required text, preserving the actual user's words.

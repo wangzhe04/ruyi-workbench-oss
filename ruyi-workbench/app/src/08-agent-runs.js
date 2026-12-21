@@ -1543,24 +1543,25 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           // v1.x (B3): soft warning at the parent-parity threshold so the sub-agent can self-correct before the
           // hard abort. Injected into the (successful-but-repeating) tool result the model reads next turn.
           if (loopResume && loopRlinkWaited(resultObj)) { subLoopSig = loopResume[0]; subLoopCount = loopResume[1]; }
-          if (subLoopCount >= SUB_LOOP_WARN_AT && !loopAbortExempt(String(tc.name || '').replace(/^.+?__/, ''), args) && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) {
-            try { resultObj.loopWarning = `第 ${subLoopCount} 次连续相同调用；再重复将停止子任务`; } catch { /* frozen result — skip */ }
+          const polling = loopAbortExempt(loopBare, args) || (loopResume && loopRlinkWaited(resultObj));
+          const fp = polling ? null : resultObj?.ok === false
+            ? tc.name + '|error|' + String(resultObj.error || '') : resultFingerprint(resultObj, tc.name);
+          if (!polling && subLoopCount === SUB_LOOP_WARN_AT && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)
+              && (!loopWarnOnly(loopBare) || !fp || fp === subFingerprint)) {
+            try { resultObj.loopWarning = '第 3 次连续相同调用；若没有新信息，请换一种方法。'; } catch { /* frozen */ }
           }
           if (refetch && refetch.action === 'warn' && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) {
             try { resultObj.compactionWarning = compactionRefetchWarning(refetch.count); } catch { /* frozen result — skip */ }
           }
-          // A1:子回合语义指纹 -- 换参数但结果内容摘要不变(语义死循环),warn nudge(不 abort);同签名已 warn 时跳过避免双 warn
-          if (resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj) && subLoopCount < SUB_LOOP_WARN_AT) {
-            const fp = resultObj.ok === false
-              ? tc.name + '|error|' + String(resultObj.error || '').slice(0, 200)
-              : resultFingerprint(resultObj, tc.name);
+          // 报警不应冻结计数。新结果、等待与轮询均清除旧的停滞状态。
+          {
             if (fp !== null && fp === subFingerprint) subNoProgressCount += 1;
             else {
               if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT) onEvent({ type: 'subagent_no_progress', subagentId, count: 0 });
               subFingerprint = fp;
               subNoProgressCount = 0;
             }
-            if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT) {
+            if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT && subNoProgressCount % SUB_SEMANTIC_WARN_AT === 0 && !resultObj.loopWarning) {
               try { resultObj.loopWarning = `连续 ${subNoProgressCount} 次工具结果无新进展(语义死循环嫌疑);请换思路或缩小范围`; } catch { /* frozen */ }
             }
             // G2: 语义死循环计数上报节点级看门狗 —— warn 只注入 tool_result 让模型自救,若模型忽略、继续
@@ -1580,7 +1581,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           const modelResult = imgs.length ? VisualPipeline.stripToolImageFields(resultObj, provider.vision === true ? undefined : 'no-vision') : resultObj;
           if (imgs.length && provider.vision === true) {
             subToolImages.push({ role: 'user', content: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
-              ...imgs.map(uri => ({ type: 'image_url', image_url: { url: uri } }))] });
+              ...await VisualPipeline.modelImageParts(imgs)] });
           }
           const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, modelResult, textReadMax, contextWindow) };
           subHistory.push(toolReply);

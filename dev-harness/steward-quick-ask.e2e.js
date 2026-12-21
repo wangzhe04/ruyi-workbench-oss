@@ -15,7 +15,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //  (A) 建:kind === 'quick_ask'、stewardQuick 四个字段齐、closedAt 为 null、不写任何事项容器文件;
 //      回合真的跑起来了(fake-openai 收到请求、会话里有助手回复)。
 //  (B) 配额:每个管家回合最多 2 条,第三条 quota_exceeded;下一回合重置。
-//  (C) 收件箱增强:速查会话的 done 行带 quick:true 与 answer(最后一句助手原话,≤1200);
+//  (C) 收件箱增强:速查会话的 done 行带 quick:true 与 answer(最后一句助手原话,≤4000);
 //      普通线程的 done 行【不】带这两个字段。
 //  (D) 收工:quickClose 写 closedAt(幂等);顺序纪律 —— 13h 在事件送进回合【之后】才收工。
 //  (E) 排除:收工后 steward_threads_search 默认搜不到,includeClosed:true 能搜到;
@@ -159,7 +159,7 @@ try {
   {
     const empty = await call('steward_quick_ask', { question: '   ' }, stewardCtx(9));
     ok(empty && empty.error === 'invalid_request', 'F1 空问题 -> invalid_request');
-    const huge = await call('steward_quick_ask', { question: 'x'.repeat(2000) }, stewardCtx(9));
+    const huge = await call('steward_quick_ask', { question: 'x'.repeat(12001) }, stewardCtx(9));
     ok(huge && huge.error === 'invalid_request', 'F2 超长问题 -> invalid_request');
   }
 

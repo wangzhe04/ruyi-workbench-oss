@@ -129,28 +129,18 @@ let fx, sid, fileA, fileB, filePdf;
     const cancelledRevision = await fx.evaluate("(() => {const i=document.getElementById('stewardComposerInput');return {cancelled:document.getElementById('stewardComposerCancelTarget').hidden,text:i.value,placeholder:i.placeholder,attachments:document.querySelectorAll('#stewardAttachTray .attachment-pill').length,note:document.getElementById('stewardComposerNote').textContent,focus:document.activeElement.id};})()");
     ok(cancelledRevision.cancelled&&cancelledRevision.text==='保留这份修订草稿'&&cancelledRevision.placeholder==='跟如意说点什么'&&cancelledRevision.attachments===1&&!cancelledRevision.note.includes('已选好原任务'), '键盘取消修订仅移除目标,文字附件保留,提示和占位文案复位 '+JSON.stringify(cancelledRevision));
     await fx.evaluate("document.querySelector('#stewardAttachTray .attach-x').click();document.getElementById('stewardComposerInput').value='';true");
-    // 自动 new 只是预测，后续输入必须还能重新预测；不能与用户明选 new 混用。
-    await fx.evaluate("(() => {const i=document.getElementById('stewardComposerInput');i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()");
-    await sleep(200); // 空输入的 150ms 去抖复位，无网络请求可轮询。
-    await fx.evaluate(`(() => {const original=window.fetch;window.autoRouteFetch=original;window.autoRouteQueries=[];window.fetch=async function(url,...args){if(String(url).startsWith('/api/steward/preroute?')){const q=new URL(String(url),location.href).searchParams.get('q');window.autoRouteQueries.push(q);return new Response(JSON.stringify({ok:true,kind:q==='新的请求'?'new':'thread',hits:q==='新的请求'?[]:[{sessionId:${JSON.stringify(sid)},title:'季度交付报告'}]}),{status:200,headers:{'content-type':'application/json'}});}return original.call(this,url,...args);};const i=document.getElementById('stewardComposerInput');i.value='新的请求';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
-    ok(await fx.waitForEval("document.querySelector('#stewardTarget .steward-target-label').textContent.includes('另起一件')&&!document.getElementById('stewardComposerCancelTarget').checkVisibility() ? 1 : null"), '自动 new 不冒充显式新建模式');
     await fx.evaluate("(() => {const i=document.getElementById('stewardComposerInput');i.value='季度交付报告';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()");
-    ok(await fx.waitForEval("document.getElementById('stewardTarget').classList.contains('is-thread')&&window.autoRouteQueries.length===2 ? 1 : null"), '自动 new 后改写文字仍能预判接续任务');
-    await fx.evaluate("window.fetch=window.autoRouteFetch;true");
-    // 真输入触发预判后，挂住响应；点击另起一件必须令在途响应作废。
-    await fx.evaluate(`(() => {const original=window.fetch;window.composerFetch=original;window.prerouteHeld=false;window.fetch=async function(url,...args){if(String(url).startsWith('/api/steward/preroute?')){window.prerouteHeld=true;await new Promise(r=>window.releasePreroute=r);return new Response(JSON.stringify({ok:true,kind:'thread',hits:[{sessionId:${JSON.stringify(sid)},title:'季度交付报告'}],reason:'late'}),{status:200,headers:{'content-type':'application/json'}});}return original.call(this,url,...args);};const i=document.getElementById('stewardComposerInput');i.value='季度交付报告';i.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`);
-    ok(await fx.waitForEval('window.prerouteHeld ? 1 : null'), '确定预判响应尚在途中');
+    ok(await fx.evaluate("!document.getElementById('stewardTarget').classList.contains('is-thread')"), '输入不匹配话题');
     await newTask();
-    await fx.evaluate("(async () => {window.releasePreroute();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return true;})()");
-    ok(await fx.waitForEval("document.querySelector('#stewardTarget .steward-target-label').textContent.includes('另起一件') ? 1 : null"), '迟到预判不覆盖另起一件');
-    await fx.evaluate("(() => {const i=document.getElementById('stewardComposerInput');for(const value of ['', '另做新的汇总']){i.value=value;i.dispatchEvent(new Event('input',{bubbles:true}));}window.fetch=window.composerFetch;return true;})()");
+    ok(await fx.waitForEval("document.querySelector('#stewardTarget .steward-target-label').textContent.includes('另起一件') ? 1 : null"), '手选另起一件生效');
+    await fx.evaluate("(() => {const i=document.getElementById('stewardComposerInput');for(const value of ['', '另做新的汇总']){i.value=value;i.dispatchEvent(new Event('input',{bubbles:true}));}return true;})()");
     ok(await fx.evaluate("document.getElementById('stewardComposerCancelTarget').textContent==='取消另起'&&document.querySelector('#stewardTarget .steward-target-label').textContent.includes('另起一件')"), '清空再输入仍保留显式另起选择');
     ok(await fx.evaluate("(() => {const e=new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true});document.getElementById('stewardComposerInput').dispatchEvent(e);return !e.defaultPrevented&&document.getElementById('stewardComposerCancelTarget').textContent==='取消另起';})()"), '明选另起期间 Tab 只移动焦点,不循环成旧任务');
     await fx.evaluate("document.getElementById('stewardComposerInput').value='';true");
     await click('继续修改');
     ok(await fx.waitForEval(`(() => {const n=document.querySelector(${JSON.stringify(panel)}).closest('.steward-deliverable').querySelector('.steward-delivery-revision-feedback');return n?.checkVisibility()&&n.textContent.includes('输入区已有草稿') ? 1 : null;})()`), '空草稿也不能让继续修改覆盖已选的另起一件,受阻原因可见');
     await fx.evaluate("(() => {const original=window.fetch;window.composerFetch=original;window.sentNew=null;window.fetch=async function(url,options){const response=await original.apply(this,arguments);if(String(url)==='/api/steward/message'){window.sentNew=JSON.parse(options.body);await new Promise(r=>window.releaseNew=r);}return response;};const i=document.getElementById('stewardComposerInput');i.value='另做新的汇总';i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));return true;})()");
-    ok(await fx.waitForEval("window.sentNew?.routeHint?.kind==='new' ? 1 : null"), '真实发送保留另起路由提示');
+    ok(await fx.waitForEval("window.sentNew && !('routeHint' in window.sentNew) ? 1 : null"), '新任务也不含预判内容');
     await newTask();
     await fx.evaluate("window.releaseNew();true");
     ok(await fx.waitForEval("document.querySelector('#stewardFeed .steward-typing') ? null : 1"), '上一句迟到回执已完成');

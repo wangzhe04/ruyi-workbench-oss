@@ -152,13 +152,7 @@ const runner = ['13m-steward-runner-base.js', '13n-steward-arbiter.js', '13o-ste
   ok(/displayTitle: stewardThreadDisplayTitle\(head, config\),/.test(runner)
     && /let title = sessionDisplayTitle\(head\);/.test(functionBlock(steward, 'stewardThreadDisplayTitle')),
     '② 管家总览行带 displayTitle(preroute 与「现在这一件」的 focus 都读它)');
-  ok(/displayTitle: stewardSanitizeText\(\(candidate\.row && candidate\.row\.displayTitle\)/.test(core),
-    '② 递送预判 hit 带 displayTitle');
-  // 打分那一侧仍吃原话:把 title 换成压过的名字,会让用户当时打的词从索引里消失。
-  ok(/title: stewardSanitizeText\(\(candidate\.row && candidate\.row\.title\) \|\| ''\),/.test(core),
-    '② hit.title 仍是原话(打分吃它;显示名是【多】给的一个键,不是替换)');
-  ok(/title: \(row\.digest && row\.digest\.title\) \|\| '',/.test(runner),
-    '② preroute 索引行的 title 仍是原话(同上)');
+  ok(!runner.includes('stewardPrerouteIndexRows'), '总览无需生成输入匹配索引');
 }
 
 /* ── ③ public/ 下只有一处算这条判据 ────────────────────────────────────────── */
@@ -183,8 +177,6 @@ const runner = ['13m-steward-runner-base.js', '13n-steward-arbiter.js', '13o-ste
   for (const [rel, needle] of [
     ['js/steward-board.js', 'row.displayTitle || row.title || sessionId'],
     ['js/steward-drawer.js', 'row.displayTitle || row.title || row.sessionId'],
-    ['js/steward-composer.js', 'hit.displayTitle || hit.title || hit.sessionId'],
-    ['js/steward-conversation.js', 'hit.displayTitle || hit.title || hit.sessionId'],
   ]) ok(readPub(rel).includes(needle), `③ ${rel} 只读服务端算好的 displayTitle`);
   ok(readPub('js/steward-drawer.js').includes('displayTitle = String(sessionRes.displayTitle'),
     '③ 抽屉标题读 GET /api/sessions/:id 信封里的 displayTitle,不自己拼');

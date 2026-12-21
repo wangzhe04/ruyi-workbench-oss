@@ -2150,10 +2150,7 @@ function shouldExtendToolIterationBudget({ currentLimit, hardLimit, iter, lastPr
 // since the last extension. Reads can demonstrate recency but never earn more rounds alone.
 const EXPLORATORY_TOOLS = new Set(['file_search', 'file_list', 'tool_search', 'file_read', 'read_file', 'list_directory', 'grep', 'glob', 'find_template', 'web_search', 'ocr_screen', 'ocr_find_text', 'ocr_image', 'ui_find', 'ui_inspect', 'screenshot', 'find_on_screen', 'find_all_templates']);
 
-// 结果指纹: ok + toolName(不同工具结果不混比) + 结果内容摘要(前200字+长度)。【不含】调用参数--"换参数但
-// 结果相同"正是要抓的语义死循环(若含参数则换路径自动 reset,退化为同签名连击的重复)。错误/空结果返回 null
-// (错误本身是新信息,reset 计数)。轻量字符串摘要(非 sha256,主回合每轮调用性能敏感;节点级
-// workflowProgressFingerprint 用 sha256 是节点级低频)。
+// 同样长度、同样页眉的两页内容也可能不同。比较全文摘要，不把完整工具输出留在循环状态里。
 function resultFingerprint(resultObj, toolName) {
   if (!resultObj || typeof resultObj !== 'object' || resultObj.ok === false) return null;
   // A write receipt can carry no content. Include the entire destination even when
@@ -2168,15 +2165,15 @@ function resultFingerprint(resultObj, toolName) {
   else if (typeof resultObj.output === 'string') text = resultObj.output;
   else if (typeof resultObj.result === 'string') text = resultObj.result;
   else {
-    // N3: 只要前 500 个字符 —— 顶层字符串先截到 500 再序列化,前 500 个输出字符与整体序列化逐字节相同(转义只会变长),
-    // 但不必给 240KB–2MB 的 stdout 白白序列化一遍。
     const clipped = {};
-    for (const k of Object.keys(resultObj)) { const v = resultObj[k]; clipped[k] = typeof v === 'string' && v.length > 500 ? v.slice(0, 500) : v; }
-    text = JSON.stringify(clipped).slice(0, 500);
+    for (const [k, v] of Object.entries(resultObj)) {
+      if (k === 'loopWarning' || k === 'compactionWarning') continue;
+      clipped[k] = typeof v === 'string' && v.length > 500 ? crypto.createHash('sha256').update(v).digest('hex') : v;
+    }
+    text = JSON.stringify(clipped);
   }
-  text = String(text).replace(/\s+/g, ' ').trim();
-  if (!text) return null;
-  return toolName + '|' + text.length + '|' + text.slice(0, 200);
+  if (!text.trim()) return null;
+  return toolName + '|' + crypto.createHash('sha256').update(text).digest('hex');
 }
 
 function createToolIterationTracker(policy) {

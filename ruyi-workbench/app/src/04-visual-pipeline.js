@@ -39,12 +39,26 @@ const VisualPipeline = (() => {
         let st = await nodeFsp.stat(target).catch(() => null);
         if (!st && target !== a.path) { target = a.path; st = await nodeFsp.stat(target); }
         if (!st) throw new Error('missing');
-        if (st.size > IMAGE_ATTACH_MAX) { parts[0].text += `\n[图片过大未发送:${a.name || nodePath.basename(a.path)}]`; continue; }
+        const skipped = '\n[图片过大未发送:' + (a.name || nodePath.basename(a.path)) + ']';
+        if (st.size > IMAGE_SOURCE_MAX) { parts[0].text += skipped; continue; }
+        if (st.size > IMAGE_ATTACH_MAX) {
+          // Only load a large original when it may need the dimension fallback.
+          const file = await nodeFsp.open(target, 'r');
+          const prefix = Buffer.alloc(65536);
+          try {
+            const { bytesRead } = await file.read(prefix, 0, prefix.length, 0);
+            const size = imageSizeFromBuffer(prefix.subarray(0, bytesRead));
+            if (!largeImage(size) && (size || prefix[0] !== 255 || prefix[1] !== 216)) {
+              parts[0].text += skipped; continue;
+            }
+          } finally { await file.close(); }
+        }
         const buf = await nodeFsp.readFile(target);
-        // 字节魔数优先,扩展名兜底:文件名说 .png 字节却是 JPEG(截图工具/改名)时,Anthropic Messages 协议会因
-        // media_type 与字节不符直接 400(04i 的编码照单全收这里给的 mime)。与下方工具截图的 toImageDataUri 同一口径。
+        const size = imageSizeFromBuffer(buf);
+        if (largeImage(size)) { parts.push(await scaledPart(buf, size)); continue; }
+        if (buf.length > IMAGE_ATTACH_MAX) { parts[0].text += skipped; continue; }
         const b64 = buf.toString('base64');
-        const uri = `data:${sniffImageMime(b64) || attachmentMime(target)};base64,${b64}`;
+        const uri = 'data:' + (sniffImageMime(b64) || attachmentMime(target)) + ';base64,' + b64;
         parts.push({ type: 'image_url', image_url: { url: uri } });
       } catch { parts[0].text += `\n[图片读取失败:${a.name || nodePath.basename(a.path)}]`; }
     }
@@ -80,15 +94,26 @@ const VisualPipeline = (() => {
     if (head.length >= 2 && head[0] === 0x42 && head[1] === 0x4d) return 'image/bmp';
     return '';
   }
-  // 从图像字节读宽高(PNG IHDR / JPEG SOFn);认不出返回 null。只为占位文案与结果元数据,不做校验。
+  // Read dimensions from the image header independently of the extension or compressed length.
   function imageSizeFromBuffer(buf) {
     if (!Buffer.isBuffer(buf) || buf.length < 24) return null;
+    if (buf.toString('ascii', 0, 3) === 'GIF') return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+    if (buf.toString('ascii', 0, 2) === 'BM' && buf.length >= 26) return buf.readUInt32LE(14) === 12
+      ? { width: buf.readUInt16LE(18), height: buf.readUInt16LE(20) }
+      : { width: buf.readUInt32LE(18), height: Math.abs(buf.readInt32LE(22)) };
+    if (buf.length >= 30 && buf.toString('ascii', 8, 12) === 'WEBP') {
+      const type = buf.toString('ascii', 12, 16);
+      if (type === 'VP8X') return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3) };
+      if (type === 'VP8 ') return { width: buf.readUInt16LE(26) & 16383, height: buf.readUInt16LE(28) & 16383 };
+      if (type === 'VP8L') return { width: 1 + (buf.readUInt32LE(21) & 16383), height: 1 + ((buf.readUInt32LE(21) >>> 14) & 16383) };
+    }
     if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
     if (buf[0] === 0xff && buf[1] === 0xd8) {
       let i = 2;
       while (i + 9 < buf.length) {
         if (buf[i] !== 0xff) { i += 1; continue; }
         const marker = buf[i + 1];
+        if (marker === 0xff) { i++; continue; }
         if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
         const len = buf.readUInt16BE(i + 2);
         if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
@@ -96,6 +121,110 @@ const VisualPipeline = (() => {
       }
     }
     return null;
+  }
+  // Pixel bounds are independent of compressed bytes. Only the model copy changes.
+  const IMAGE_SOURCE_MAX = 90 * 1024 * 1024;
+  const MAX_IMAGE_EDGE = 8192;
+  const largeImage = size => size && Math.max(size.width, size.height) > MAX_IMAGE_EDGE;
+  const resizeScript = [
+    'import io,sys',
+    'from PIL import Image, ImageOps',
+    'edge,limit=map(int,sys.argv[1:])',
+    'im=Image.open(io.BytesIO(sys.stdin.buffer.read()), formats=["JPEG","PNG","GIF","WEBP","BMP"])',
+    'if im.width*im.height>100000000 or getattr(im,"is_animated",False): sys.exit(2)',
+    'original=im.format; im=ImageOps.exif_transpose(im)',
+    'im.thumbnail((edge,edge),Image.Resampling.LANCZOS)',
+    'for attempt in range(5):',
+    '    out=io.BytesIO()',
+    '    if attempt==0 and original!="JPEG": im.save(out,"PNG")',
+    '    else:',
+    '        if im.mode!="RGB":',
+    '            rgba=im.convert("RGBA")',
+    '            im=Image.new("RGB",rgba.size,"white")',
+    '            im.paste(rgba,mask=rgba.getchannel("A"))',
+    '        im.save(out,"JPEG",quality=90)',
+    '    if out.tell()<=limit: sys.stdout.buffer.write(out.getvalue()); break',
+    '    if attempt: im.thumbnail((max(1,int(im.width*.7)),max(1,int(im.height*.7))))',
+  ].join('\n');
+  async function resizeForModel(bytes, size) {
+    if (!size || size.width * size.height > 100000000 || bytes.length > IMAGE_SOURCE_MAX) return null;
+    const runtime = VisualMediaHooks.runtimeRoot();
+    const bundled = nodePath.resolve(runtime, 'python_embed', process.platform === 'win32' ? 'python.exe' : 'python');
+    const runScaler = (program, argv) => new Promise(resolve => {
+      // Bytes only on pipes. No shell expansion, network, temporary files or user filenames.
+      const child = require('node:child_process').execFile(program, argv, {
+        encoding: 'buffer', windowsHide: true, timeout: 30000, maxBuffer: IMAGE_ATTACH_MAX,
+      }, (error, result) => resolve(error ? null : result));
+      child.stdin.on('error', () => {});
+      child.stdin.end(bytes);
+    });
+    let out;
+    const installed = await nodeFsp.stat(bundled).catch(() => null);
+    if (process.platform === 'win32' && !installed) {
+      // Lite/dev installs without Pillow. WIC also decodes installed WebP codecs.
+      const script = [
+        "$ErrorActionPreference='Stop'", "Add-Type -AssemblyName PresentationCore",
+        "$stream=New-Object IO.MemoryStream", "[Console]::OpenStandardInput().CopyTo($stream)", "$stream.Position=0",
+        "$decoder=[Windows.Media.Imaging.BitmapDecoder]::Create($stream,'IgnoreColorProfile','OnLoad')",
+        "if($decoder.Frames.Count -ne 1){exit 2}", "$frame=$decoder.Frames[0]",
+        "$scale=" + MAX_IMAGE_EDGE + ".0 / [Math]::Max($frame.PixelWidth,$frame.PixelHeight)",
+        "$transform=[Windows.Media.ScaleTransform]::new($scale,$scale)",
+        "$scaled=[Windows.Media.Imaging.TransformedBitmap]::new($frame,$transform)",
+        "$encoder=[Windows.Media.Imaging.PngBitmapEncoder]::new()",
+        "$encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($scaled))",
+        "$out=New-Object IO.MemoryStream", "$encoder.Save($out)",
+        "$out.WriteTo([Console]::OpenStandardOutput())",
+      ].join(';');
+      out = await runScaler(nodePath.join(process.env.SystemRoot, 'System32','WindowsPowerShell','v1.0','powershell.exe'),
+        ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')]);
+    } else {
+      const program = installed ? bundled : '/usr/bin/python3';
+      out = await runScaler(program, ['-I', '-c', resizeScript, String(MAX_IMAGE_EDGE), String(IMAGE_ATTACH_MAX)]);
+    }
+    const actual = imageSizeFromBuffer(out);
+    return actual?.width && actual.height && !largeImage(actual) && out.length <= IMAGE_ATTACH_MAX ? out : null;
+  }
+  async function modelImagePart(uri) {
+    const match = /^data:image\/[\w.+-]+;base64,/i.exec(uri);
+    if (!match) return { type: 'image_url', image_url: { url: uri } };
+    // Decode just the header for ordinary images, including retained history.
+    const start = match[0].length;
+    const header = Buffer.from(uri.slice(start, start + 512), 'base64');
+    let bytes;
+    let size = imageSizeFromBuffer(header);
+    if (!size && header[0] === 255 && header[1] === 216) {
+      bytes = Buffer.from(uri.slice(start), 'base64');
+      size = imageSizeFromBuffer(bytes);
+    }
+    if (!largeImage(size)) return { type: 'image_url', image_url: { url: uri } };
+    return scaledPart(bytes || Buffer.from(uri.slice(start), 'base64'), size);
+  }
+  async function scaledPart(bytes, size) {
+    const out = await resizeForModel(bytes, size).catch(() => null);
+    if (!out) return { type: 'text', text: '[图片单边超过8192像素且缩放失败，未发送。请分区截图或裁剪。]' };
+    const b64 = out.toString('base64');
+    return { type: 'image_url', image_url: { url: 'data:' + sniffImageMime(b64) + ';base64,' + b64 } };
+  }
+  async function modelImageParts(uris) {
+    const parts = [];
+    for (const uri of uris) parts.push(await modelImagePart(uri));
+    return parts;
+  }
+  async function fitRetainedImages(history) {
+    for (const row of history) {
+      if (!Array.isArray(row?.content)) continue;
+      for (const [i, part] of row.content.entries()) {
+        const uri = typeof part?.image_url === 'string' ? part.image_url : part?.image_url?.url || part?.input_image;
+        if (typeof uri !== 'string' || !uri.startsWith('data:image/')) continue;
+        const fitted = await modelImagePart(uri);
+        const next = fitted.image_url?.url;
+        if (next === uri) continue;
+        if (!next) row.content[i] = fitted;
+        else if (typeof part.image_url === 'string') row.content[i] = { ...part, image_url: next };
+        else if (part.image_url?.url) row.content[i] = { ...part, image_url: { ...part.image_url, url: next } };
+        else row.content[i] = { ...part, input_image: next };
+      }
+    }
   }
   function toImageDataUri(v, ...hints) {
     if (typeof v !== 'string' || !v) return '';
@@ -257,5 +386,5 @@ const VisualPipeline = (() => {
     }
     return demoted;
   }
-  return Object.freeze({ buildUserContentParts, hasImageAttachment, extractToolImages, stripToolImageFields, pruneOldImages, compactMedia, mediaText, textOnlyHistory, hasVisual, sniffImageMime, imageSizeFromBuffer });
+  return Object.freeze({ modelImageParts, fitRetainedImages, buildUserContentParts, hasImageAttachment, extractToolImages, stripToolImageFields, pruneOldImages, compactMedia, mediaText, textOnlyHistory, hasVisual, sniffImageMime, imageSizeFromBuffer });
 })();

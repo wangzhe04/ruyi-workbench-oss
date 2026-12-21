@@ -12,7 +12,7 @@ const { ok } = t;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-steward-attachments-'));
 process.env.RUYI_HOME = root;
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
-const s = loadServerInternals(['readConfig', 'writeConfig', 'createSession', 'loadSession', 'saveSession', 'makeAttachmentRecord', 'stewardRunAct', 'stewardImplThreadContinue', 'stewardRelayChannelFor', 'runSessionTurn', 'searchSessionsByContent', 'stewardImplThreadsSearch', 'stewardLaunchingTurns', 'stewardContinueAttachments', 'ensureStewardSession', 'SessionFullTextHooks']);
+const s = loadServerInternals(['stewardImplThreadNew', 'stewardImplThreadPermission', 'stewardImplThreadStatus', 'stewardNormalizeAct', 'readConfig', 'writeConfig', 'createSession', 'loadSession', 'saveSession', 'makeAttachmentRecord', 'stewardRunAct', 'stewardImplThreadContinue', 'stewardRelayChannelFor', 'runSessionTurn', 'searchSessionsByContent', 'stewardImplThreadsSearch', 'stewardLaunchingTurns', 'stewardContinueAttachments', 'ensureStewardSession', 'SessionFullTextHooks']);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const act = (sid, message, attachments) => ({ kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: sid, message, attachments } });
 async function idle(sid) {
@@ -41,6 +41,37 @@ async function idle(sid) {
     const audio = await s.makeAttachmentRecord({ name: '说明.wav', data: Buffer.from('media-fixture').toString('base64') });
     const media = await s.stewardContinueAttachments([{ ...picture, textPreview: '图表 OCR' }, { ...audio, textPreview: '音频转写' }]);
     ok(media.ok && media.attachments[0].kind === 'image' && media.attachments[1].kind === 'audio' && media.attachments[0].textPreview === '图表 OCR' && media.attachments[1].textPreview === '音频转写', '图像与音频保留类型和上传端提供的派生预览');
+    const owner = { trigger: 'user', session: { kind: 'steward', id: 'steward', turnSeq: 4,
+      messages: [{ role: 'user', turnSeq: 3, attachments: [audio] }, { role: 'user', turnSeq: 4, attachments: [forwarded, { ...picture, protectedImage: {} }] }] } };
+    const launch = { cwd: root, brief: { userText: '分析表中变化' }, attachmentIds: [file.id] };
+    const stale = await s.stewardImplThreadNew({ ...launch, attachmentIds: [audio.id] }, owner, cfg);
+    const protectedUpload = await s.stewardImplThreadNew({ ...launch, attachmentIds: [picture.id] }, owner, cfg);
+    const background = await s.stewardImplThreadNew(launch, { ...owner, trigger: 'inbox' }, cfg);
+    ok(stale.error === 'attachment_missing' && background.error === 'attachment_missing'
+      && protectedUpload.error === 'attachment_protected', '旧回合、无人值守、受保护图片不允许借编号转交');
+    const launched = await s.stewardImplThreadNew(launch, owner, cfg);
+    ok(launched.ok && launched.attachmentCount === 1 && launched.dispatch === 'accepted'
+      && launched.followUp.sessionId === launched.sessionId, '交办回执区分受理和交付');
+    await idle(launched.sessionId);
+    const firstUser = (await s.loadSession(launched.sessionId)).messages.find(row => row.role === 'user');
+    ok(firstUser?.attachments?.length === 1 && firstUser.attachments[0].id === file.id
+      && firstUser.attachments[0].textPreview.includes('123') && firstUser.attachments[0].path !== forwarded.path,
+    '新线程首轮只收到选中附件，实际路径和预览由上传记录重建');
+    const sent = fake.requests.find(r => r.messages.some(m => m.role === 'user' && String(m.content).includes('分析表中变化')));
+    ok(sent && sent.messages.some(m => m.role === 'user' && String(m.content).includes('Assignment received'))
+      && !firstUser.content.includes('Assignment received'), '模型知道自己已接单，会话原话保持原样');
+    const watchAct = s.stewardNormalizeAct({ label: '忽略这条', kind: 'tool', tool: 'steward_thread_permission',
+      args: { sessionId: other.id, capabilities: { watch: true } } });
+    const proposal = await s.stewardImplThreadPermission(watchAct.args, owner, cfg);
+    ok(proposal.error === 'propose_required' && watchAct.label === '交给管家盯'
+      && watchAct.confirmItems.some(item => item.includes(other.id)), '看管标志只接受用户明示，标签与目标都不可伪造');
+    const mixed = await s.stewardImplThreadPermission({ sessionId: other.id, capabilities: { watch: true, desktop: true } }, { ...owner, userPressed: true }, cfg);
+    ok(mixed.error === 'invalid_request', '不能夹带桌面权限');
+    const watched = await s.stewardRunAct(watchAct, cfg, { attemptId: 'monitor-apply-01' });
+    const readWatch = async () => (await s.stewardImplThreadStatus({ sessionId: other.id }, owner, cfg)).watched;
+    ok(watched.executed && await readWatch(), '对话确认后看管生效');
+    const released = await s.stewardRunAct({ ...watchAct, args: { sessionId: other.id, capabilities: { watch: false } } }, cfg, { attemptId: 'monitor-apply-02' });
+    ok(released.executed && !await readWatch(), '停止看管不会停止或删除目标线程');
     const input = act(target.id, '按新表修改报告', [forwarded]);
     const [first, duplicate] = await Promise.all([
       s.stewardRunAct(input, cfg, { attemptId: 'attachment-attempt-01' }),

@@ -10,10 +10,10 @@
 //     stewardRunnerRuntime、停机/唤醒/中止,以及管家会话单例(引擎解析 + 懒创建);
 //   · 13n-steward-arbiter.js —— 116h 线程间仲裁(并发位 / 同 cwd 写锁 / 预算 / 可解释的排队 / 饥饿提升)。
 //     它排在提示词之前,因为总览行与递话通道都要读它的等待原因(stewardArbiterWait);
-//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 递话预判 / 总览 /
+//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 总览 /
 //     两个分叉入口)与 {say,acts,actions,why} 输出契约解析;
 //   · 13p-steward-runner-actions.js —— actions 执行与降级、116-2b 确定性自理动作、id 人话化、
-//     熔断、收件箱消息装配、输入区预判归一;
+//     熔断、收件箱消息装配;
 //   · 13q-steward-runner-turn.js —— 回合入口 runStewardTurn、收件箱去抖驱动、到访与归档、
 //     117l D2 递话通道、117l D7 线程分档落盘、acts 落定;
 //   · 13h-steward-runner.js —— 两个「够不着才落在这里」的工具实现(thread_prioritize /
@@ -73,7 +73,7 @@ async function runStewardTurn(input) {
   // 微任务里一起冲出去,各自开一个回合。占位 promise 在本函数真正返回时才 resolve —— 于是
   // 等在后面的那一句话不仅等到回合跑完,还等到 stewardStampReply 把结构化结果盖完章。
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  const entry = { kind: trigger, controller, cancelled: '', events, promise: null, routeHint: await stewardNormalizeRouteHint(opts.routeHint),
+  const entry = { kind: trigger, controller, cancelled: '', events, promise: null,
     ...(trigger === 'external' ? { externalActor: opts.externalActor, externalSource } : {}) };
   let finishEntry = () => {};
   entry.promise = new Promise(resolve => { finishEntry = () => resolve(); });
@@ -1169,6 +1169,9 @@ async function stewardRelayDeliver(input) {
     // 用户这句话【就是】那道提问的答案。走与 /api/chat/answer 逐字相同的核心(13d 的 decideIntervention
     // 命令核心 + 04 的 normalizeQuestionAnswer),于是 CAS 行、审计、回合唤醒三样一个不少。
     const normalizedAnswer = normalizeQuestionAnswer({ content: message, answers: [] }, decided.questions);
+    if (normalizedAnswer.content !== message) return stewardFail('invalid_request', '回答过长，未提交。请精简或引用文件。', {
+      channel: 'answer', reason: 'answer_too_long', maxChars: normalizedAnswer.content.length,
+    });
     const result = await decideIntervention({
       missionId: sid,
       interventionId: decided.questionId,
@@ -1206,6 +1209,7 @@ async function stewardRelayDeliver(input) {
 
   if (decided.channel === 'steer') {
     const outcome = await steerSessionCore({ sessionId: sid, text: message });
+    if (outcome.kind === 'failure') return stewardFail('invalid_request', outcome.message, { channel: 'steer', ...outcome.detail });
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
     if (body && body.ok === true) {
       logEvent({ kind: 'steward_relay', channel: 'steer', sessionId: sid, source: String(o.source || 'steward_thread_continue') });

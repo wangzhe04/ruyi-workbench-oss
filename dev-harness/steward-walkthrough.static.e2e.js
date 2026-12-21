@@ -117,7 +117,7 @@ const ok = (condition, label) => {
       'B3 候选按 sessionId 保留身份（62 号 E04：同名不再折叠，重名行带可分辨后缀）');
     ok(/if \(event\.key === 'Escape'\) \{ closePicker\(\); return; \}/.test(composer),
       'B4 Esc 收起');
-    ok(/cancelPreroute\(\);\s*closePicker\(\);/.test(composer), 'B5 发送前先收起');
+    ok(composer.includes('closePicker();\n    try {'), 'B5 发送前先收起');
   }
 
   /* ── C：W2-3 头像跟着话走 ───────────────────────────────────────────────────── */
@@ -458,8 +458,7 @@ const ok = (condition, label) => {
       'G6 copy-P2-3：presence 文案先比再写（它也在 aria-live 区，赋同样的值也会被念一遍）');
 
     // copy-P3-1 / P3-4。
-    ok(/others\.join\(t\('stewardShell\.chat\.listSeparator'\)\)/.test(conversation),
-      'G7 copy-P3-1：列表分隔符走 i18n（中文「、」/ 英文「, 」）');
+    ok(conversation.includes("names.join(t('stewardShell.chat.listSeparator'))"), 'G7 附件列表分隔符走 i18n');
     for (const loc of ['zh-CN', 'en-US']) {
       const cat = JSON.parse(read('locales/' + loc + '.json'));
       ok(typeof cat['stewardShell.chat.listSeparator'] === 'string', `G7b ${loc} 有 listSeparator`);
@@ -504,19 +503,8 @@ const ok = (condition, label) => {
       && /if \(canEnterSteward\(\)\) \{\s*\n\s*clearStatusText\(\);/.test(shell),
       'H2 准入通过就擦掉「管家还没打开，已回到经典布局」（它是 role=status aria-live，留着就是一句会被念出来的假话）');
 
-    // H3 **117l 重钉**（用户第四轮走查②，语义收紧不是放宽）。
-    // 旧断言钉的是「currentTarget() 自动选中 routeHits[0] 时也用 displayTitle」—— 那是 117k 的世界，
-    // 前提是「预判命中就是递送目标」。117l D1 推翻了这个前提：预判只进 routeHint，由管家决定接着办／
-    // 新开／直接答（用户原话：「无论关键词匹配到什么，都要发给管家让它决定是哪个线程」）。
-    // 所以本条改钉「预判只进 hint、不进目标」，显示名那一条纪律跟着搬进 hintedThread（见 H3c）。
-    ok(/function currentTarget\(\) \{\s*return picked;/.test(composer)
-      && !/routeHits\[0\]/.test(composer.slice(composer.indexOf('function currentTarget'), composer.indexOf('function hintedThread'))),
-      'H3 预判只进 hint、不进目标：currentTarget() 只回 picked');
-    ok(/if \(target\) await conversation\.handOff\(/.test(composer)
-      && /else await conversation\.sendToSteward\(text, \{ routeHint: routeHintPayload\(\), \.\.\.\(files\.length \? \{ attachments: files \} : \{\}\) \}\);/.test(composer),
-      'H3b companion：**picked 仍直递**（手选是用户明示，§8.12 第 4 条没有被 D1 推翻；133e 附件是独立键）');
-    ok(/function hintedThread\(\) \{[\s\S]{0,400}return \{ sessionId: String\(routeHits\[0\]\.sessionId\), title: String\(routeHits\[0\]\.displayTitle \|\| routeHits\[0\]\.title/.test(composer),
-      'H3c 117k 那条纪律原样保留：chip 上的提示也用生成名，不用整句原话');
+    ok(composer.includes('return picked;') && composer.includes('if (target) await conversation.handOff('), 'H3 手选直递');
+    ok(composer.includes('stewardShortTitle(target.title)'), '手选使用显示短名');
 
     // H4 抽屉的任务名：读行里的 missionTitle（116-5b 已经加了）。
     // 121-K6b：那句回落搬进 missionName()，落点从「① 事项行」换成【卡头的面包屑】（§2.6，只在
@@ -568,11 +556,8 @@ const ok = (condition, label) => {
   /* ── I：117l（用户第四轮走查 · 2026-09-07 下午，三张截图）───────────────────── */
   // I1 ② 每句话都到管家；I2 ⑥ 连发不再被吞；I3 ① 线程的提问要有问答框；I4 ①⑥ 递话单口不再猜通道。
   {
-    ok(/function currentTarget\(\) \{\s*return picked;/.test(composer)
-      && /else await conversation\.sendToSteward\(text, \{ routeHint: routeHintPayload\(\), \.\.\.\(files\.length \? \{ attachments: files \} : \{\}\) \}\);/.test(composer),
-      'I1 ② 预判只当提示：没手选就发给管家并带 routeHint（修前 routeHits[0] 直接被当成目标直递）');
-    ok(/body: JSON\.stringify\(\{ message, \.\.\.\(hint \? \{ routeHint: hint \} : \{\}\), \.\.\.\(atts \? \{ attachments: atts \} : \{\}\) \}\)/.test(conversation),
-      'I1b routeHint 与附件都与用户那句话分开走（用户消息逐字不动的纪律）');
+    ok(!composer.includes('preroute') && !conversation.includes('routeHint'), '普通消息没有话题预判');
+    ok(conversation.includes('JSON.stringify({ message, ...(atts ? { attachments: atts } : {}) })'), '消息与附件独立');
 
     ok(convMod.STEWARD_SEND_QUEUE_MAX === 5
       && /if \(sendQueue\.length >= STEWARD_SEND_QUEUE_MAX\)/.test(conversation)

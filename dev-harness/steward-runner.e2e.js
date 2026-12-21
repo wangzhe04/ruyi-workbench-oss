@@ -67,7 +67,7 @@ const CONTRACT_A = JSON.stringify({
 const PLAIN_TEXT = '这不是 JSON,只是一段大白话。';
 // 117y-S1(27 号文 §11.18.5 第 1、2 条):say 的长度不再由运行期裁。两条剧本 ——
 //   · SAY_700  : 700 字。修前那把 `.slice(0, 600)` 会在第 600 字处无声断掉,这条【必红】;
-//   · SAY_5000 : 5000 字,触到 4000 的病态载荷天花板 —— 断言它切在句末标点上、末尾有明说。
+//   · SAY_5000 : 5000 字,超过旧的 4000 字上限，完整显示。
 // 两段都由整句拼成(结尾是全角句号 U+3002),故「切在句号上」是可判定的,不是碰运气。
 const SAY_700_SENTENCE = '这是管家要说完的第七件事。';                       // 13 字
 const SAY_700 = SAY_700_SENTENCE.repeat(54).slice(0, 700);
@@ -108,7 +108,7 @@ const REPLY_SEQUENCE = [
   // 所有本该拿 CONTRACT_MIN 的回合一并换成长文。插在 [3]/[4] 并把对应的两个回合紧跟在 (C-2)
   // 之后跑,序号才仍然可判定 —— 下面 [5..11] 就是修前的 [3..9],一条剧本都没换。
   CONTRACT_SAY_700,                                    // [3] 进程内:700 字的 say(修前必红)
-  CONTRACT_SAY_5000,                                   // [4] 进程内:5000 字的 say(触 4000 天花板)
+  CONTRACT_SAY_5000,                                   // [4] 进程内:5000 字的 say(超过旧上限)
   contractDecide(FIXED_THREAD, 'perm_default'),        // [5] 进程内:default 权限 -> 降级
   contractDecide(FIXED_THREAD, 'perm_auto', [{ tool: 'steward_thread_rename', args: { sessionId: FIXED_THREAD, title: '周报-W36 · 收尾' } }]),
                                                        // [6] 进程内:auto 权限 -> 过档位门 + 一条真落账的写动作
@@ -378,7 +378,7 @@ try {
     ok(r && r.acts.length === 0 && r.actions.length === 0, 'C8 非 JSON 时不臆造按钮与动作');
   }
 
-  /* ═════════ (C-3) 117y-S1:说得完 —— 700 字不裁,5000 字触顶也不裸切 ═════════ */
+  /* ═════════ (C-3) 117y-S1:说得完 —— 700 字不裁,5000 字也不裁 ═════════ */
   // 用户第十一轮拍板②:「得保证话能说全,不要硬截,用户体验不好」。这一段是 §11.18.5 第 1、2 条,
   // 走的是【真夹具驱动的真回合】(fake-openai 子进程回放剧本 → runStewardTurn → 落盘),
   // 不是对纯函数的第二次单测(纯函数面在 unit/steward-core.test.js ④/⑤ 段)。
@@ -400,13 +400,7 @@ try {
     const r = await srv.runStewardTurn({ trigger: 'user', message: '这次你尽量长地说' });
     ok(r && r.ok === true && r.parsed === true, `C10 5000 字回合正常收尾(got ok=${r && r.ok})`);
     const say = (r && r.say) || '';
-    const body = say.split('\n')[0];
-    ok(say.length < SAY_5000.length, `C10b 5000 字触到天花板,确实被裁了(got ${say.length})`);
-    ok(body.length <= 4000 && body.length > 3900, `C10c 正文落在 4000 天花板之内且贴着它(got ${body.length})`);
-    ok(SAY_5000.startsWith(body), 'C10d 正文是原文前缀 —— 只截不改写');
-    ok(/[。！？.!?]$/.test(body), `C10e 切在句末标点上,不是半句话(结尾 ${JSON.stringify(body.slice(-3))})`);
-    ok(say.length > body.length && /截断|没说完|后面还有/.test(say.slice(body.length)),
-      `C10f 末尾有诚实的明说,不假装这就是它说完了(标记 ${JSON.stringify(say.slice(body.length))})`);
+    ok(say === SAY_5000, 'C10b 5000 字回答逐字保留');
   }
 
   /* ═════════ (D-2) actions:降级 / 执行 / 自理清单 ═════════ */

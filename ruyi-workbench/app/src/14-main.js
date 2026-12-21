@@ -1018,9 +1018,6 @@ module.exports = {
   STEWARD_PERMISSION_RANK,
   stewardPermissionRank,
   stewardMayTightenTo,
-  // 第116波116-pre(27号文§8.12/§11.3): 递话预判纯函数 — exposed for 单测(steward-preroute.test.js)。
-  STEWARD_PREROUTE_DEFAULTS,
-  prerouteText,
   // 第116波116h(27号文§3.1 116h 行/§8.10): 等待原因的唯一判定点(等你>等锁>等预算>等并发位)
   //   与它的两张常量表 — exposed for 单测(steward-wait-reason.test.js)与 e2e 直测形状对账。
   STEWARD_WAIT_REASONS,
@@ -1145,8 +1142,6 @@ module.exports = {
   ensureStewardSession,
   buildStewardSystemPrompt,
   stewardContextBudget,
-  // 116-pre(27号文§8.12/§11.3): 递话预判端点的装配层 — exposed for e2e 直测(缓存命中/未命中两路径)。
-  stewardPreroute,
   // 116c: 班组动作核心(从 POST /api/agent-runs/:id 路由零行为抽出)与 108c 自状态装配 — e2e 直测等价性。
   // 第41波(41a/41b): 表驱动工具注册表 — exposed for e2e(guard 声明化行为锁内省 + 分发行为直测)。
   TOOL_HANDLERS,

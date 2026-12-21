@@ -54,11 +54,7 @@ const STEWARD_READ_CLIP_MARK = '…';         // 117s-H3:被截了头的那一�
 const STEWARD_AUDIT_LIMIT_DEFAULT = 20, STEWARD_AUDIT_LIMIT_MAX = 100;
 const STEWARD_MISSIONS_LIMIT_DEFAULT = 50, STEWARD_MISSIONS_LIMIT_MAX = 200;   // 第二轮走查 F7:steward_missions 的条数帽子
 const STEWARD_TITLE_MAX = 80;
-const STEWARD_STEER_TEXT_MAX = 2000;
-// 116-2b steward_thread_note:管家给【已在跑】的线程补一句上下文。600 字上限比 steer_node 的 2000
-// 紧得多 —— 它是"补一句",不是"改任务";前缀由服务端加,与 [用户插话] 的前缀纪律同精神(用户一眼
-// 就能分清哪句是自己说的、哪句是管家加的)。
-const STEWARD_NOTE_TEXT_MAX = 600;
+const STEWARD_NOTE_TEXT_MAX = 12000;
 const STEWARD_NOTE_PREFIX = '（管家补充）';
 const STEWARD_PENDING_SUMMARY_MAX = 12;     // thread_status 里最多列几条待决摘要
 const STEWARD_RUNS_MAX = 20;                // runs_status 单次最多返回几个 run digest
@@ -662,3 +658,60 @@ function stewardExemptDelegatedLog(delegatedMeta) {
     });
   } catch { /* 审计旁路:写不进去不反噬已经落定的决定 */ }
 }
+
+// 转交只接受仍存在的上传件。以 id/name 在 uploads 内重新定位,不相信客户端的 path/size。
+// An id is a selector, never a path or permission. Proposals may be clicked
+// after another turn has opened, so also verify the exact current user row.
+async function stewardSelectedUploads(args, ctx, config) {
+  const ids = args.attachmentIds;
+  if (ids === undefined) return { ok: true, attachments: [] };
+  if (args.attachments != null || !Array.isArray(ids) || !ids.length || ids.length > 12 || new Set(ids).size !== ids.length
+      || ids.some(id => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id))) {
+    return stewardFail('invalid_request', '请只用本轮清单里不重复的 attachmentIds，不混用 attachments');
+  }
+  const seq = Number(ctx?.session?.turnSeq);
+  if (ctx?.trigger !== 'user' || !Number.isSafeInteger(seq) || seq < 1) {
+    return stewardFail('attachment_missing', '只能转交当前本机用户消息里的附件，请重新上传');
+  }
+  const current = session => session?.turnSeq === seq && Array.isArray(session.messages)
+    && session.messages.findLast(m => m?.role === 'user' && Number(m.turnSeq) === seq);
+  const row = current(ctx.session) || current(await loadSession(ctx.session.id));
+  const selected = ids.map(id => Array.isArray(row?.attachments) && row.attachments.find(a => a?.id === id));
+  if (row?.origin === 'inbox' || row?.origin === 'external-owner' || selected.some(a => !a)) {
+    return stewardFail('attachment_missing', '附件不属于本轮，未交办。请核对本轮上传编号');
+  }
+  if (selected.some(a => a.protectedImage || (config.privacyModeV1 && config.privacyModeV1 !== 'off'
+      && /\.(png|jpe?g|gif|webp|bmp)$/i.test(a.name)))) {
+    return stewardFail('attachment_protected', '受保护图片不能跨会话转交，请在目标线程确认图片');
+  }
+  return stewardContinueAttachments(selected);
+}
+
+function stewardLaunchReceipt(sessionId, files) {
+  return { dispatch: 'accepted', attachmentCount: files.length,
+    followUp: { tool: 'steward_thread_status', sessionId } };
+}
+async function stewardContinueAttachments(raw) {
+  if (raw == null) return { ok: true, attachments: [] };
+  if (!Array.isArray(raw) || raw.length > 12) return stewardFail('invalid_request', '最多递送 12 个上传附件');
+  const root = await fsp.realpath(paths.uploads).catch(() => paths.uploads);
+  const attachments = [];
+  for (const item of raw) {
+    const id = item && item.id, name = item && item.name;
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof name !== 'string' || !name || name.length > 200 || sanitizeFsSegmentName(name) !== name || /[. ]$/.test(name)) return stewardFail('invalid_request', '附件记录无效,请重新上传');
+    const target = path.resolve(paths.uploads, id, name);
+    const real = await fsp.realpath(target).catch(() => null);
+    const stat = real && pathWithinRoot(real, root) ? await fsp.stat(real).catch(() => null) : null;
+    if (!stat || !stat.isFile()) return stewardFail('attachment_missing', `附件「${stewardSanitizeText(name)}」已不可用,请重新上传`);
+    const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(name);
+    const media = /\.(png|jpe?g|gif|webp|bmp|wav|mp3|m4a|webm|ogg|flac)$/i.test(name);
+    // 图片 OCR / 音频转写由上传端生成,仍按用户资料传递;文本文件的预览则重新从真实文件读取。
+    const textPreview = textLike && stat.size <= 256 * 1024 ? decodeTextFileBytes(await fsp.readFile(real), true).slice(0, 12000)
+      : media && typeof item.textPreview === 'string' ? item.textPreview.slice(0, 4000) : '';
+    attachments.push({ id, name, path: real, size: stat.size, textPreview,
+      ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image' } : {}),
+      ...(/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(name) ? { kind: 'audio' } : {}) });
+  }
+  return { ok: true, attachments };
+}
+// 11) steward_thread_continue —— 原话直递。undoRef 锚在递话【前】的 turnSeq(rewindSession 的主键)。

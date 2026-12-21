@@ -165,7 +165,7 @@ const src01b = read('01b-route-auth.js');
   // 现在多了一个 13h 外的消费者:13g 的 stewardToolHandler 要按它给工具循环的 ctx 补上 trigger。
   // 不补的话 09-workflow 造的 ctx 里没有这个字段,所有按 trigger 分档的闸在【模型直接调工具】
   // 这条面上整个失灵(129g 的头注记了全程)。13g -> 13h 是前向边,只能经 06i 迟绑定取。
-  ok(hookKeys.length === 22, `② 13h 填充 22 个实现键(含启动监工恢复;got ${hookKeys.length}: ${hookKeys.join(',')})`);
+  ok(hookKeys.length === 21, `② 13h 填充 21 个实现键(含启动监工恢复;got ${hookKeys.length}: ${hookKeys.join(',')})`);
   ok(hookKeys.includes('threadStop') && /async function stewardImplThreadStop/.test(src13h) && !/async function stewardImplThreadStop/.test(src13g),
     '② 117m-A4 companion:新增的键是 threadStop,且它的实现真的在 13h、不在 13g(13g 的 2000 行闸就是这么守住的)');
   ok(hookKeys.includes('relayDeliver') && hookKeys.includes('applyThreadTier'),
@@ -308,14 +308,12 @@ const srv = require(path.join(APP, 'server.js'));
     '③ 136 13o 装配人设块:两键皆空时整段不输出(零字节纪律,与 routeHintBlock 同)');
   ok(/stewardContextBudgetRatio/.test(src13o) && /Math\.min\(0\.95, Math\.max\(0\.3, ratioRaw\)\)/.test(src13o),
     '③ 136 13o 预算系数从 stewardContextBudgetRatio 读,缺省回 0.6 并按 [0.3,0.95] 再夹一道');
-  ok(/const STEWARD_SAY_TARGET = 600;/.test(src13m) && /const STEWARD_SAY_CEILING = 4000;/.test(src13m),
-    '③ 117y-S1 两个常量拆开定在 13m(TARGET 600 只是提示词目标 / CEILING 4000 只防病态载荷)');
+  ok(/const STEWARD_SAY_TARGET = 600;/.test(src13m) && /const STEWARD_SAY_CEILING = 16000;/.test(src13m),
+    '③ 117y-S1 两个常量拆开定在 13m(TARGET 600 只是提示词目标 / CEILING 16000 只防病态载荷)');
   ok(/function stewardTrimSayAtSentence\(/.test(src06i) && !/function stewardTrimSayAtSentence\(/.test(srcRunnerFamily),
     '③ 117y-S1(c) 句界裁剪的纯函数只在 06i 定义一份,运行器族不另抄');
-  // (d) 契约里那句 ≤600 与常量同源:中英两包都写着 600,且 13m 的 TARGET 也是 600。
-  ok(new RegExp('<=' + srv.STEWARD_SAY_TARGET + ' chars').test(en.stable)
-    && new RegExp('≤' + srv.STEWARD_SAY_TARGET + ' 字').test(zh.stable),
-    `③ 117y-S1(d) 06b 输出契约里的字数与 STEWARD_SAY_TARGET 同源(${srv.STEWARD_SAY_TARGET})`);
+  ok(en.stable.includes('aim for ' + srv.STEWARD_SAY_TARGET + ' chars') && zh.stable.includes('建议' + srv.STEWARD_SAY_TARGET + ' 字内'),
+    '日常字数是建议，详细回答按需展开');
   // 反向保护(§11.18.5 第 4 条)的源码面:总览行那把 200 字 + 省略号的刀没被这一刀误伤。
   // 行为面在 unit/steward-core.test.js ⑤ 段;这里钉的是「它没有被改写成走天花板那条路」。
   ok(/STEWARD_LAST_SAY_CHARS = STEWARD_DIGEST_LIMITS\.lastSayChars/.test(src06i)
@@ -371,24 +369,8 @@ const srv = require(path.join(APP, 'server.js'));
 
   // ── 123-N1 ②③(34 号文;用户 2026-09-13 真机走查「管家话有点密」「不用急着自己判断直接开线程」)──
   // 两条新规则各钉一条,钉的是【语义要素】不是字面量(容许润色):
-  //   ② 分档那条最贵的半句是「不复述委托书」—— 开线程那一轮 350 字里绝大多数是把刚发出去的
-  //      委托书又念一遍,而它就印在线程卡上。中英各用自己的关键词定位。
-  //   ③ 澄清那条的【度】只有两个要素:歧义有先例就不问、要问也只问一次。少任何一个都会退化成
-  //      「每次都问」(啰嗦)或「从不问」(修前那样)。
-  const tierRuleZh = zh.rules.split('\n').find(l => /篇幅按场景分档/.test(l)) || '';
-  const tierRuleEn = en.rules.split('\n').find(l => /length by situation/i.test(l)) || '';
-  ok(/不复述委托书/.test(tierRuleZh) && /线程卡/.test(tierRuleZh) && /追问/.test(tierRuleZh),
-    '③ 123-N1 ② 中文 rules 有「篇幅按场景分档」这一条,且写明【不复述委托书】(它在线程卡上)');
-  ok(/never restating the brief/i.test(tierRuleEn) && /thread card/i.test(tierRuleEn) && /follow-up/i.test(tierRuleEn),
-    '③ 123-N1 ② 英文包同步一条同义规则(never restating the brief + it is on the thread card)');
-  // ── 129a:字符闸换成 token 闸之后补进来的那四条(修前因为「英文包的字数闸」留在注释里)──────
-  // 前三条是分档表里更细的数,挂在上面那条 tierRule 上;第四条另起一行(它不是篇幅问题,是
-  // 「做不了的时候别背规则条款」)。钉语义要素不钉字面量,中英各一条。
-  // 没有这两条断言的话,把四条规则原样删回注释里不会有任何人红 —— 129a 就白做了。
-  ok(/120/.test(tierRuleZh) && /30/.test(tierRuleZh) && /三行/.test(tierRuleZh),
-    '③ 129a 中文分档那条含更细的三个数(问候 120 / 清单每条 30 / 转述交付分三行)');
-  ok(/120/.test(tierRuleEn) && /30/.test(tierRuleEn) && /three lines/i.test(tierRuleEn),
-    '③ 129a 英文分档那条同步三个数(120 / 30 / three lines)');
+  ok(/不复述委托书/.test(zh.rules) && /never restating the brief/i.test(en.rules), '交办回执不复述委托书');
+  ok(!/≤200 字|≤30 字/.test(zh.rules) && !/<=200 chars|<=30 chars/.test(en.rules), '不按旧分档裁剪清单和结论');
   const cantRuleZh = zh.rules.split('\n').find(l => /做不了/.test(l)) || '';
   const cantRuleEn = en.rules.split('\n').find(l => /cannot do/i.test(l)) || '';
   ok(/一句话收|一句话/.test(cantRuleZh) && /不解释/.test(cantRuleZh) && /下一步/.test(cantRuleZh),

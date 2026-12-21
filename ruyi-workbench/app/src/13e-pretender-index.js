@@ -860,7 +860,10 @@ function overlayMissionCard(slice, overlayAt) {
   const liveRuns = [];
   for (const runtime of activeAgentRuns.values()) if (runtime && runtime.run && runtime.run.sessionId === slice.sessionId) liveRuns.push(runtime.run);
   liveRuns.sort((a, b) => String(a.updatedAt || '').localeCompare(String(b.updatedAt || '')));
-  const latestLive = liveRuns.findLast(run => card.status === 'none' || run.kind !== 'thread_relay');
+  // A more recent paused team must not hide an older team still doing work.
+  const eligible = run => card.status === 'none' || run.kind !== 'thread_relay';
+  const latestLive = liveRuns.findLast(run => eligible(run) && !activeAgentRuns.get(run.id)?.paused)
+    || liveRuns.findLast(eligible);
   const activeTurn = activeChildren.has(slice.sessionId);
   // hunt3:回合排在 13n 仲裁器里(还没进 activeChildren)—— 五态 queued 证据键,与 activeTurn 同一条「只活在叠加层」纪律。
   const queued = stewardThreadTurnQueued(slice.sessionId);

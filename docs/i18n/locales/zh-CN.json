@@ -1600,7 +1600,7 @@
   "settings.search.bocha": "博查 Bocha（中文搜索 API）",
   "settings.search.deepseek": "DeepSeek（搜索与网页抓取 API）",
   "stewardShell.chat.handOffRejected": "还没递给「{{title}}」。原话和附件已保留，可处理后重发这一次。",
-  "stewardShell.compose.searchScope": "候选来自标题、摘要和有限正文索引；未找到不代表从未做过。长线程可能有遗漏，可换关键词或打开任务核对。",
+  "stewardShell.compose.searchScope": "这里列出最近的任务。更多任务可在看板查找。",
   "settings.search.brave": "Brave 搜索 API",
   "settings.search.builtin": "内置免费搜索（开箱即用）",
   "settings.search.custom": "自定义（兼容 SearXNG JSON）",
@@ -4627,7 +4627,6 @@
   ,"stewardShell.chat.queued": "排队中"
   ,"stewardShell.chat.queueFull": "先等一等，前面还有几句没发出去。"
   ,"stewardShell.chat.pendingWhy": "这条线程在等你拿主意（{{type}}）。"
-  ,"stewardShell.chat.otherCandidates": "同任务的其它线程：{{list}}"
   ,"stewardShell.chat.actionLine": "已办：{{tool}} —— {{state}}"
   ,"stewardShell.chat.actionNoReceipt": "我发起了，但没拿到回执"
   ,"stewardShell.chat.actionDone": "做成了"
@@ -4675,10 +4674,7 @@
   ,"stewardShell.compose.placeholderChange": "告诉我怎么改"
   ,"stewardShell.compose.targetLabel": "递给谁"
   ,"stewardShell.compose.targetSteward": "→ 如意"
-  ,"stewardShell.compose.targetSteward.hint": "→ 如意 · 像是接着「{{title}}」"
   ,"stewardShell.compose.targetThread": "→ {{title}}"
-  ,"stewardShell.compose.targetSchedule": "→ 如意 · 定时"
-  ,"stewardShell.compose.targetUnsure": "→ 如意 · 会问你"
   ,"stewardShell.compose.targetNew": "→ 如意 · 另起一件"
   ,"stewardShell.compose.pick": "挑一条线程"
   ,"stewardShell.compose.send": "发送"

@@ -236,8 +236,10 @@ EventStreamHooks.drainAgentEnvelopesText = session => {
 // Reuse the completion ledger and its seen table. Peer mail never sets wakeParent and cannot start a turn.
 EventStreamHooks.notifyAgentMessage = ({ sessionId, sourceSessionId, runId, nodeId, messageId, text }) => {
   if (!sessionId || !fs.existsSync(sessionPath(sessionId))) return false;
+  const output = neutralizeInjectedPrefixes(String(text || ''));
+  if (output.length > MAIL_TEXT_MAX) return false;
   return persistBackgroundJob({ id: 'agent-message:' + messageId, kind: 'agent_message', sessionId, sourceSessionId,
-    runId: runId || '', nodeId: nodeId || '', status: 'queued', output: neutralizeInjectedPrefixes(String(text || '')).slice(0, MAIL_TEXT_MAX), completedAt: nowIso() });
+    runId: runId || '', nodeId: nodeId || '', status: 'queued', output, completedAt: nowIso() });
 };
 EventStreamHooks.agentMessageStatus = async (sourceSessionId, targetSessionId, messageId) => {
   const target = safeSessionId(String(targetSessionId || '').trim());

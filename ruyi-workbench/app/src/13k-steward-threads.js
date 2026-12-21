@@ -516,7 +516,7 @@ async function stewardImplThreadStatus(args, ctx, config) {
     : stewardThreadStateFromHead(head, {   // 会话头证据键由 06i 适配器统一读(与 13d / 13o / 13r 同一个)
       kind: stewardQuickThread(head) ? 'quick_ask' : 'mission',   // 116-3 P1-5,判据同 threads_search
       pending: await missionPendingCounts(sessionId, [], null).catch(() => null),
-      activeTurn: activeChildren.has(sessionId),
+      activeTurn: activeChildren.has(sessionId) || !!sessionExecutionSnapshot(sessionId),
       runCount: 0,
       lastRunIncomplete: await stewardThreadLastRunIncomplete(sessionId, head),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
     });
@@ -536,6 +536,14 @@ async function stewardImplThreadStatus(args, ctx, config) {
   const usage = (slice && slice.usage) || null;
   const engine = stewardEngineOf(head);
   const lastRun = card && card.lastRun ? card.lastRun : null;
+  const watching = stewardWatchedThread(head, sessionId, sessionMissionId(head) || sessionId);
+  const activeRun = lastRun?.live && !lastRun.paused ? lastRun : null;
+  const state = derived.state;
+  const nextActions = state === 'needs_you' ? ['steward_inbox_read']
+    : state === 'running' ? (activeRun ? ['steward_runs_status'] : [])
+    : state === 'dispatching' ? ['steward_thread_status']
+    : state === 'stopped' || stewardThreadAwaitingReview(derived) ? ['steward_thread_read', 'steward_runs_status']
+    : ['steward_thread_read', 'steward_thread_artifact_read'];
   // 116g:这条线程属于哪个【事项】,以及那个事项整体是什么状态(由 06i 的 aggregateMissionState 单点
   // 纯函数按全部子线程五态算出;未归类事项 = 只有它自己一条线程,聚合态就等于自己的五态)。
   const missionOfThread = sessionMissionId(head) || sessionId;
@@ -569,10 +577,13 @@ async function stewardImplThreadStatus(args, ctx, config) {
     stateSources: derived.sources,
     // 3.1 复审:收工了(state done)、自己的验收账本还有没过的项 —— 界面上这一格说「待验收」。只加字段,五态不变。
     awaitingReview: stewardThreadAwaitingReview(derived),
+    watched: watching, nextActions,
+    ...(lastRun ? { lastRun: { id: lastRun.id, status: lastRun.status, live: !!lastRun.live, paused: !!lastRun.paused } } : {}),
     activeTurn: activeChildren.has(sessionId),
     execution: sessionExecutionSnapshot(sessionId),
-    currentAction: lastRun ? stewardSanitizeText(`班组运行 ${lastRun.id || ''} · ${lastRun.status || ''}`) : (activeChildren.has(sessionId) ? '回合进行中' : ''),
-    lastStep: lastRun ? stewardSanitizeText(`${lastRun.nodeCount || 0} 个节点 · eventSeq ${lastRun.eventSeq || 0}`) : '',
+    currentAction: activeRun ? stewardSanitizeText('班组运行 ' + activeRun.id + ' · ' + activeRun.status)
+      : derived.sources.queued ? '正在排队' : derived.sources.activeTurn ? '回合进行中' : '',
+    lastStep: lastRun ? stewardSanitizeText(String(lastRun.nodeCount || 0) + ' 个节点 · eventSeq ' + (lastRun.eventSeq || 0)) : '',
     pending: interventions,
     pendingCounts: (card && card.pending) || await missionPendingCounts(sessionId, [], null).catch(() => null),
     // 116h(§3.1 116h 行 / §8.10「排队可解释」):等待原因【单一】,由 06i 的 waitReasonFor 单点判定
@@ -1053,12 +1064,17 @@ async function stewardImplThreadNew(args, ctx, config) {
   // 之前:拒的是「开线程」,不是「开完再回滚」。
   const cwdPick = await stewardResolveThreadCwd(args, config, requestedMissionId);
   if (!cwdPick.ok) return cwdPick.fail;
+  const forwarded = await stewardSelectedUploads(args, ctx, config);
+  if (!forwarded.ok) return forwarded;
   const resources = await stewardThreadResources(args, ctx, config, cwdPick);
   if (!resources.ok) return resources;
   const { selection } = resources;
   const composed = buildStewardBrief(pbResolved
     ? { ...brief, playbookId: pbResolved.id, playbookTitle: pbResolved.title, playbookText: pbResolved.text }
     : brief, selection);
+  if (composed.truncated) return stewardFail('invalid_request',
+    '管家补充超过 ' + STEWARD_BRIEF_LIMITS.supplementChars + ' 字符，未启动线程。保留用户原话和约束，精简重复背景或引用文件后再交办。',
+    { reason: 'brief_too_long', maxChars: STEWARD_BRIEF_LIMITS.supplementChars });
   const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources,
     args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined, args.title);
   if (delegation.steps) delegation.steps = delegation.steps.map(step => ({ ...step, resources: [(step.toolTier === 'read' ? 'read:' : '') + 'workspace:' + session.cwd] }));
@@ -1082,7 +1098,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     createdAt: nowIso(),
     userText: composed.userText,
     supplement: composed.supplement,
-    // 132a:分字段版本(goal/acceptance/context/preferences/constraints,已裁剪),委托书带按它画列表;老线程没有它就回落 supplement。
+    // 132a:分字段版本(goal/acceptance/context/preferences/constraints),委托书带按它画列表;老线程没有它就回落 supplement。
     fields: composed.fields,
     truncated: composed.truncated,
     memoryIds: composed.memoryIds,
@@ -1105,7 +1121,7 @@ async function stewardImplThreadNew(args, ctx, config) {
 
   const launched = stewardLaunchTurn({
     sessionId: session.id,
-    message: composed.text,
+    message: composed.text, attachments: forwarded.attachments,
     cwd: session.cwd,
     source: 'steward',
     requestMeta: { tool: 'steward_thread_new' },
@@ -1140,6 +1156,7 @@ async function stewardImplThreadNew(args, ctx, config) {
   if (!registration) return stewardUnconfirmedLaunch(session);
   return {
     ok: true, sessionId: session.id, missionId: sessionMissionId(session), title: session.title,
+    ...stewardLaunchReceipt(session.id, forwarded.attachments),
     // W7:开在哪个工作区(名字,不给全路径)、为什么开在那儿。
     workspace: (stewardWorkspaceNameOf(session.cwd, config) || { name: '' }).name, cwdSource,
     ...selection,
@@ -1337,31 +1354,6 @@ async function stewardAnswerGate(o) {
   return null;
 }
 
-// 续办只接受仍存在的上传件。以 id/name 在 uploads 内重新定位,不相信客户端的 path/size。
-async function stewardContinueAttachments(raw) {
-  if (raw == null) return { ok: true, attachments: [] };
-  if (!Array.isArray(raw) || raw.length > 12) return stewardFail('invalid_request', '最多递送 12 个上传附件');
-  const root = await fsp.realpath(paths.uploads).catch(() => paths.uploads);
-  const attachments = [];
-  for (const item of raw) {
-    const id = item && item.id, name = item && item.name;
-    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof name !== 'string' || !name || name.length > 200 || sanitizeFsSegmentName(name) !== name || /[. ]$/.test(name)) return stewardFail('invalid_request', '附件记录无效,请重新上传');
-    const target = path.resolve(paths.uploads, id, name);
-    const real = await fsp.realpath(target).catch(() => null);
-    const stat = real && pathWithinRoot(real, root) ? await fsp.stat(real).catch(() => null) : null;
-    if (!stat || !stat.isFile()) return stewardFail('attachment_missing', `附件「${stewardSanitizeText(name)}」已不可用,请重新上传`);
-    const textLike = /\.(txt|md|json|js|ts|tsx|jsx|py|ps1|bat|cmd|csv|xml|svg|html|css|yaml|yml|ini|log)$/i.test(name);
-    const media = /\.(png|jpe?g|gif|webp|bmp|wav|mp3|m4a|webm|ogg|flac)$/i.test(name);
-    // 图片 OCR / 音频转写由上传端生成,仍按用户资料传递;文本文件的预览则重新从真实文件读取。
-    const textPreview = textLike && stat.size <= 256 * 1024 ? decodeTextFileBytes(await fsp.readFile(real), true).slice(0, 12000)
-      : media && typeof item.textPreview === 'string' ? item.textPreview.slice(0, 4000) : '';
-    attachments.push({ id, name, path: real, size: stat.size, textPreview,
-      ...(/\.(png|jpe?g|gif|webp|bmp)$/i.test(name) ? { kind: 'image' } : {}),
-      ...(/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(name) ? { kind: 'audio' } : {}) });
-  }
-  return { ok: true, attachments };
-}
-// 11) steward_thread_continue —— 原话直递。undoRef 锚在递话【前】的 turnSeq(rewindSession 的主键)。
 async function stewardImplThreadContinue(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');
@@ -1373,7 +1365,8 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const head = await stewardReadSessionHead(sessionId);
   if (!head || !head.id) return stewardFail('not_found', `thread ${sessionId} not found`);
   if (stewardRawKind(head) === 'steward') return stewardFail('invalid_target', 'the steward session cannot be a relay target');
-  const checkedAttachments = await stewardContinueAttachments(args.attachments);
+  const checkedAttachments = args.attachmentIds !== undefined
+    ? await stewardSelectedUploads(args, ctx, config) : await stewardContinueAttachments(args.attachments);
   if (!checkedAttachments.ok) return checkedAttachments;
   const attachments = checkedAttachments.attachments;
   const revision = args.deliverySource ? await StewardHooks.validateDeliveryReference(sessionId, args.deliverySource, config) : null;
@@ -1471,7 +1464,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
     // 看见凭什么。没走代答(用户原话直递 / 别的通道)时 gate.used 为 null,basis 一字不变。
     basis: gate.used ? { ...basis, ...(gate.used.memoryIds.length ? { memoryIds: gate.used.memoryIds } : {}), ...(gate.used.briefRef ? { briefRef: gate.used.briefRef } : {}), answeredFor: 'user' } : basis,
   });
-  return { ok: true, sessionId, ...(delivered && typeof delivered === 'object' ? delivered : {}), undoRef: finalUndoRef };
+  return { ok: true, sessionId, ...stewardLaunchReceipt(sessionId, attachments), ...(delivered && typeof delivered === 'object' ? delivered : {}), undoRef: finalUndoRef };
 }
 
 async function stewardImplThreadBatchProposal(args, ctx) {
@@ -1650,8 +1643,10 @@ async function stewardImplThreadPermission(args, ctx, config) {
   const hasMode = args.permissionMode != null && String(args.permissionMode) !== '';
   const capsArg = (args.capabilities && typeof args.capabilities === 'object' && !Array.isArray(args.capabilities)) ? args.capabilities : null;
   const hasDesktop = !!capsArg && typeof capsArg.desktop === 'boolean';
-  if (!hasMode && !hasDesktop) {
-    return stewardFail('invalid_request', 'permissionMode or capabilities.desktop is required');
+  const hasWatch = typeof capsArg?.watch === 'boolean';
+  if (hasWatch && (hasMode || capsArg.desktop !== undefined)) return stewardFail('invalid_request', '看管与权限调整请分别确认');
+  if (!hasMode && !hasDesktop && !hasWatch) {
+    return stewardFail('invalid_request', 'permissionMode, capabilities.watch or capabilities.desktop is required');
   }
   const target = hasMode ? String(args.permissionMode) : '';
   if (hasMode && !PERMISSION_MODES.includes(target)) {
@@ -1661,6 +1656,24 @@ async function stewardImplThreadPermission(args, ctx, config) {
   if (!head || !head.id) return stewardFail('not_found', `thread ${sessionId} not found`);
   if (stewardRawKind(head) === 'steward') return stewardFail('invalid_target', 'the steward session has no thread permission');
   // 121-K3(§4.5):用户正坐在这条线程前面 -> 不改它的权限与模型。与递话那一处同一道门、同一条理由。
+  if (hasWatch) {
+    const watch = capsArg.watch;
+    // A monitor can receive subsequent questions and permission requests.
+    // Only a local, explicit button press may change the user's choice.
+    if (ctx?.userPressed !== true || ctx.trigger !== 'user') {
+      return stewardFail('propose_required', '把看管切换作为单独按钮交给用户确认', {
+        reason: 'confirm_required', sessionId, capabilities: { watch },
+      });
+    }
+    const previous = stewardWatchedThread(head, sessionId, sessionMissionId(head) || sessionId);
+    if (head.stewardWatch === watch) return { ok: true, sessionId, watched: watch, changed: false };
+    const saved = await updateSessionMeta(sessionId, { stewardWatch: watch, ...(watch ? { stewardWatchNote: '' } : {}) });
+    if (!saved || saved.stewardWatch !== watch) return stewardFail('not_found', '该线程已不可用，请核对状态');
+    stewardAppendDecision({ tool: 'steward_thread_permission', args: { capabilities: { watch }, previous },
+      targetSessionId: sessionId, permissionMode: stewardThreadPermissionMode(head, config), mayAct: 'user',
+      undoRef: { kind: 'none', sessionId } });
+    return { ok: true, sessionId, watched: watch, changed: previous !== watch };
+  }
   if (stewardSeatedByUser(sessionId)) return stewardSeatedFail(sessionId);
 
   const current = stewardThreadPermissionMode(head, config);
@@ -1734,7 +1747,8 @@ async function stewardImplThreadPermission(args, ctx, config) {
 async function stewardImplThreadNote(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');
-  const text = stewardSanitizeText(args.text).trim().slice(0, STEWARD_NOTE_TEXT_MAX);
+  const text = stewardSanitizeBlock(args.text).trim();
+  if (text.length > STEWARD_NOTE_TEXT_MAX) return stewardFail('invalid_request', '管家补充过长，未发送。请精简或引用文件。', { maxChars: STEWARD_NOTE_TEXT_MAX });
   if (!text) return stewardFail('invalid_request', 'text is required');
   const head = await stewardReadSessionHead(sessionId);
   if (!head || !head.id) return stewardFail('not_found', `thread ${sessionId} not found`);
@@ -1799,6 +1813,8 @@ async function stewardImplQuickAsk(args, ctx, config) {
   // 所以没有事项那两步)。排在配额之前:参数不合法不该烧掉本回合的速查名额。
   const quickCwdPick = await stewardResolveThreadCwd(args, config, '');
   if (!quickCwdPick.ok) return quickCwdPick.fail;
+  const forwarded = await stewardSelectedUploads(args, ctx, config);
+  if (!forwarded.ok) return forwarded;
   const resources = await stewardThreadResources({ ...args, tier: 'fast' }, ctx, config, quickCwdPick);
   if (!resources.ok) return resources;
   const { selection } = resources;
@@ -1835,7 +1851,7 @@ async function stewardImplQuickAsk(args, ctx, config) {
 
   const launched = stewardLaunchTurn({
     sessionId: session.id,
-    message: question,
+    message: question, attachments: forwarded.attachments,
     cwd: session.cwd,
     source: 'steward',
     requestMeta: { tool: 'steward_quick_ask' },
@@ -1859,6 +1875,7 @@ async function stewardImplQuickAsk(args, ctx, config) {
   if (!registration) return stewardUnconfirmedLaunch(session);
   return {
     ok: true, sessionId: session.id, kind: STEWARD_QUICK_KIND, ...selection, question: stewardSanitizeText(question), tier: quickTier.tier, engine: quickTier.engine, undoRef,
+    ...stewardLaunchReceipt(session.id, forwarded.attachments),
     workspace: (stewardWorkspaceNameOf(session.cwd, config) || { name: '' }).name, cwdSource: quickCwdSource,   // W7:同 thread_new
   };
 }
@@ -1946,7 +1963,7 @@ async function stewardEnrichInboxRows(rows) {
       };
     }
     // 速查线程的 `answer` 留着(老消费者与 116-2e 的收工判据都认它),但它现在与交付【同一份原文】,
-    // 只是仍按 ≤1200 的老口径中和成单行 —— 两个字段从此不会各说各的。
+    // 速查摘要与交付引用同一回合。
     if (quick) {
       patch.quick = true;
       patch.answer = stewardSanitizeText(full || (turnSeq > 0 ? '' : stewardLastAssistantText(session))).slice(0, STEWARD_QUICK_ANSWER_CHARS);

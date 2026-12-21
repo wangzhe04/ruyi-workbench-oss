@@ -12,7 +12,8 @@ const constants=['READ_DEDUP_PREFIX','COMPACTION_TOOL_INDEX_HEADER'].map(name=>r
 const closures=['appendRecallPrompt','prepareSessionNotesPrompt','buildBodyWithLayout'].map(name=>{const code=required(bracedBlock(workflow,'const '+name+' ='),name);if(code.length<200||!code.includes('=> {'))throw Error('C2 incomplete actual closure: '+name);return code+';';});
 const layouts=['useCachePromptLayers','useVolatileTail'].map(name=>required(constBlock(workflow,name),name));
 async function bodyFor(expected,tail=false){
- const context={config:tail?{runtimeVolatileTailLayoutV1:true}:{},stewardVolatile:true,
+ const VisualPipeline=vm.runInNewContext(source('04-visual-pipeline.js')+'\nVisualPipeline',{require,Buffer});
+ const context={visionOn:false,VisualPipeline,config:tail?{runtimeVolatileTailLayoutV1:true}:{},stewardVolatile:true,
   session:{id:expected.sessionId,providerHistory:[{role:'user',content:expected.message+'\n\n[Message sent 2026-11-01 12:00:00 Sun (local time, +08:00)]'}]},
   sys:'synthetic system',turnVolatile:'Current capabilities: synthetic; 0 desktop-control tools; synthetic git; synthetic rg.\nFor every new message, start with <workbench-memory-core>, <workbench-memory-check> and the related index.',
   cachePrompt:null,memoryTurnTail:'<workbench-memory-check mode="disabled">synthetic memory check</workbench-memory-check>',

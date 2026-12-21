@@ -19,6 +19,7 @@ const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'
 const { VisualPipeline } = srv.dispatchTestHooks;
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
+PNG.writeUInt32BE(1, 16); PNG.writeUInt32BE(1, 20);
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from('JFIF'), Buffer.alloc(40, 2)]);
 const GIF = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(40, 3)]);
 const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x20, 0, 0, 0]), Buffer.from('WEBP'), Buffer.alloc(40, 4)]);
@@ -182,4 +183,45 @@ test('text-only replay omits media without changing saved messages or tool pairs
   assert.ok(!JSON.stringify(view).includes('base64'));
   assert.equal(view[1],original[1]);
   assert.equal(original[0].content.length,3);
+});
+
+test('8192 pixel bound uses actual bytes, preserves original and reuses model copies', async t => {
+  const { deflateSync, crc32 } = require('node:zlib');
+  const word = n => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+  const chunk = (kind,data) => {
+    const body = Buffer.concat([Buffer.from(kind),data]);
+    return Buffer.concat([word(data.length),body,word(crc32(body))]);
+  };
+  const png = (w,h) => Buffer.concat([PNG.subarray(0,8),
+    chunk('IHDR', Buffer.concat([word(w),word(h),Buffer.from([8,2,0,0,0])])), chunk('IDAT',deflateSync(Buffer.alloc((3*w+1)*h))), chunk('IEND',Buffer.alloc(0))]);
+  const uri = b => 'data:image/png;base64,' + b.toString('base64');
+  const dimensions = p => VisualPipeline.imageSizeFromBuffer(Buffer.from(p.image_url.url.split(',')[1], 'base64'));
+  const same = uri(png(8192, 8));
+  assert.equal((await VisualPipeline.modelImageParts([same]))[0].image_url.url, same);
+  const src = png(16,16384);
+  const name = path.join(root,'long.png');
+  fs.writeFileSync(name,src);
+  t.after(() => fs.unlinkSync(name));
+  const parts = await VisualPipeline.buildUserContentParts('inspect', [{ path: name, name: 'long.png' }]);
+  assert.deepEqual(fs.readFileSync(name),src);
+  const history = [{role:'user',content:[{type:'image_url',image_url:{url:uri(png(16384,16))}}]}];
+  await VisualPipeline.fitRetainedImages(history);
+  if (process.platform === 'win32' || parts[1].type === 'image_url') {
+    assert.deepEqual(dimensions(parts[1]),{ width:8,height:8192 });
+    assert.deepEqual(dimensions(history[0].content[0]),{ width:8192,height:8 });
+  } else {
+    assert.match(parts[1].text, /未发送/);
+    assert.match(history[0].content[0].text, /未发送/);
+  }
+  const responses = [{ role: 'user', content: [{ type: 'input_image', image_url: uri(src), detail: 'low' }] }];
+  await VisualPipeline.fitRetainedImages(responses);
+  const img = responses[0].content[0];
+  if (parts[1].type === 'image_url') {
+    assert.equal(img.type, 'input_image');
+    assert.equal(img.detail, 'low');
+    assert.deepEqual(dimensions({ image_url: { url: img.image_url } }), { width: 8, height: 8192 });
+  } else assert.match(img.text, /未发送/);
+  const prior = history[0].content[0];
+  await VisualPipeline.fitRetainedImages(history);
+  assert.equal(history[0].content[0],prior);
 });

@@ -368,8 +368,8 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   ok(composed.text.includes('<steward-brief added-by="steward">') && composed.text.includes('</steward-brief>'), '附 委托书:补充放在管家围栏内并标注 added-by');
   const bare = srv.buildStewardBrief({ userText: '只有原话' });
   ok(bare.text === '只有原话', '附 委托书:无补充时不吐围栏(原话 === 整条消息)');
-  const long = srv.buildStewardBrief({ userText: 'u', context: Array.from({ length: 12 }, () => 'x'.repeat(300)) });
-  ok(long.truncated === true && long.supplement.length <= srv.STEWARD_BRIEF_LIMITS.supplementChars, '附 委托书:补充超 1200 字截断并标注 truncated');
+  const long = srv.buildStewardBrief({ userText: 'u', context: ['x'.repeat(srv.STEWARD_BRIEF_LIMITS.supplementChars)] });
+  ok(long.truncated === true && long.supplement.length <= srv.STEWARD_BRIEF_LIMITS.supplementChars, '附 委托书:补充超预算预览截断并标注 truncated');
 }
 {
   ok(srv.stewardTermJaccard('用户偏好中文输出', '用户偏好中文输出') === 1, '附 记忆去重:同句 Jaccard === 1');
@@ -677,11 +677,11 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
     }
   }
   // 3.1 精简:13g 的 stewardMemoryPanelExport 零调用点(导出路由早已改走 13ab 的 memorySource)已删,读取口 7 → 6。
-  ok(occurrences === 7, `⑫b stewardReadMemoryStore 在 src/ 出现 7 次 = 定义 1 + 调用点 6(实得 ${occurrences};扫不到 = 本条静默失效)`);
+  ok(occurrences === 6, `⑫b stewardReadMemoryStore 在 src/ 出现 6 次 = 定义 1 + 调用点 5(实得 ${occurrences};扫不到 = 本条静默失效)`);
   ok(storeDefs === 1, `⑫b 库读取只有一处实现(实得 ${storeDefs} 处定义)`);
   // 129g 把第 6 个读取口加在 13k 的 stewardResolveAnswerBasis(代答的依据核实:给的记忆 id 必须
   // 真在库里、仍 active、且没过期)。它【自己滤】,所以不进白名单。
-  ok(sites.length === 6, `⑫b 调用点 6 个(实得 ${sites.length} 个:${sites.map(s => s.at).join('、')})`);
+  ok(sites.length === 5, `⑫b 调用点 5 个(实得 ${sites.length} 个:${sites.map(s => s.at).join('、')})`);
   ok(brokenRuler.length === 0, `⑫b 取函数体的尺子本身有效 —— 每个调用点都落在自己那个顶层函数体内${brokenRuler.length ? '；取不到的:' + brokenRuler.join('、') : ''}`);
   const unfiltered = sites.filter(s => !s.filters && !Object.prototype.hasOwnProperty.call(EXPIRY_FILTER_EXEMPT, s.key));
   ok(unfiltered.length === 0,
@@ -692,7 +692,7 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   const thinReasons = Object.entries(EXPIRY_FILTER_EXEMPT).filter(([, why]) => String(why || '').trim().length < 20);
   ok(thinReasons.length === 0, `⑫b 白名单逐条带理由,不是一张光秃秃的名单${thinReasons.length ? '；理由过短的:' + thinReasons.map(([k]) => k).join('、') : ''}`);
   // 这两口必须【自己滤】,不许改成往白名单里一塞就放行 —— 107-M1 修的就是第二个。
-  for (const key of ['13l-steward-ops.js:stewardImplMemorySearch', '13o-steward-runner-prompt.js:stewardPreroute']) {
+  for (const key of ['13l-steward-ops.js:stewardImplMemorySearch']) {
     const site = sites.find(s => s.key === key);
     ok(!!(site && site.filters), `⑫b ${key} 自己滤过期(不许用白名单绕过)${site ? '' : '；连这个调用点都没扫到'}`);
   }

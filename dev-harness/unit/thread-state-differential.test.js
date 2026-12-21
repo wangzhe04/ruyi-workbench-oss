@@ -4,7 +4,7 @@
 // 由本件在整张证据网格上逐格比对,替掉 steward-tools.static.e2e.js ⑥ 那把按源码字面量对账的锁。
 //   [D1] 两边规则 id 与顺序相同(前端运行时导出 RULE_IDS;服务端表未导出,结构性读 06i 源码的表)。
 //   [D2] 证据网格(每个判据键取遍它在判定里能区分的边界值,笛卡尔积)上两边 state/sources/label 逐格相同。
-//   [D3] 同一网格上,判定表与改表前那串 if/else(下面 legacyDecide 原样抄存)逐格同态 —— 本刀零语义变化。
+//   [D3] 用独立分支链检查优先级，完成章不能遮挡真实回合、排队与未暂停班组。
 //   [D4] 卡片适配器:由网格派生的卡片形状上 fromCard 两边逐格相同。
 //   [D5] hunt2-steward ④:末回合成败账只在盖得住当前回合(lastTurn.seq >= turnSeq)时才算数,两边同判。
 //   [D6] hunt3:queued(回合排在管家仲裁器里,还没进 activeChildren)与 activeTurn 同进 live 规则 —— 网格多一根轴,
@@ -26,15 +26,14 @@ const APP = path.resolve(__dirname, '../../ruyi-workbench/app');
 const srv = require(path.join(APP, 'server.js'));
 const MissionState = require(path.join(APP, 'public', 'js', 'mission-state.js'));
 
-// 改表前(批 3 及以前)两份抄写件里逐字相同的那串分支,原样留作判定表的对照神谕。
-// hunt3 唯一的改动:running 那一支补上 queued(与判定表 live 规则同刀),其余逐字未动。
-// 3.1 走查:兜底之前补上 ledger_delivered 那一支(与判定表同刀),其余仍逐字未动。
-function legacyDecide(src) {
+// 独立写出优先级，防止前后端两张表一起改错。
+function expectedState(src) {
   let state;
   if (src.factsUnknown) state = 'quick_ask';
   else if (src.pendingTotal > 0) state = 'needs_you';
+  else if (src.activeTurn || src.queued || src.liveRuns > 0) state = 'running';
   else if (src.resultStatus === 'complete') state = 'done';
-  else if (src.activeTurn || src.queued || src.autoMode === 'until-done' || src.liveRuns > 0) state = 'running';
+  else if (src.autoMode === 'until-done') state = 'running';
   else if (src.runCount === 0 && src.turnSeq === 0 && src.milestonesDone === 0 && src.resultStatus !== 'stopped') state = 'dispatching';
   else if (src.ledgerless && src.turnSeq > 0) state = src.lastTurnFailed ? 'stopped' : 'done';
   // 3.1 走查(ledger_delivered):与判定表同刀补上的这一格。
@@ -86,7 +85,7 @@ test('[D1] 两边判定表的规则 id 与顺序相同', () => {
   assert.equal(front[front.length - 1], 'fallback', '兜底规则排在最后');
 });
 
-test('[D2][D3] 证据网格上两份抄写件逐格相同,且与改表前的分支链同态', () => {
+test('[D2][D3] 证据网格上两份抄写件逐格相同,且与独立分支链同态', () => {
   let cells = 0;
   const seen = new Set();
   for (const input of grid()) {
@@ -99,7 +98,7 @@ test('[D2][D3] 证据网格上两份抄写件逐格相同,且与改表前的分�
     assert.deepEqual(a.sources, b.sources, `sources 不同 @ ${where}`);
     // 人话两边只在 quick_ask 上有意不同(服务端「速查中」/ 前端「速问」,见 thread-state-quick-kind.test.js)。
     if (a.state !== 'quick_ask') assert.equal(a.label, b.label, `label 不同 @ ${where}`);
-    assert.equal(a.state, legacyDecide(a.sources), `判定表与改表前的分支链不同态 @ ${where}`);
+    assert.equal(a.state, expectedState(a.sources), `判定表与独立分支链不同态 @ ${where}`);
   }
   assert.ok(cells > 10000, `网格够大(${cells} 格)`);
   assert.deepEqual([...seen].sort(), [...MissionState.STATES].sort(), '网格覆盖到了每一个状态');
@@ -147,7 +146,7 @@ test('[D4] 卡片适配器两边逐格相同', () => {
   assert.equal(srv.stewardThreadStateFromCard(null).state, MissionState.fromCard(null).state, 'null 卡片两边同态');
 });
 
-test('[D6] 排队中的回合算进行中(两边同判,且不压过待决与结果章)', () => {
+test('[D6] 排队中的回合算进行中(两边同判,优先于结果章，低于待决)', () => {
   const idle = { status: 'none', turnSeq: 2, runCount: 0, lastTurn: null, mission: {} };
   assert.equal(srv.stewardThreadStateFromCard(idle).state, 'done', '前提:空闲的无账本线程 -> done');
   assert.equal(MissionState.fromCard(idle).state, 'done');
@@ -158,7 +157,7 @@ test('[D6] 排队中的回合算进行中(两边同判,且不压过待决与结�
   assert.equal(srv.stewardThreadStateFromHead({ id: 'sess_bbbbbbbbbbbbbbbb', turnSeq: 2 }, { kind: 'mission', queued: true }).state, 'running', '会话头适配器同判');
   for (const input of [{ queued: true, pending: { questions: 1 } }, { queued: true, resultStatus: 'complete' }]) {
     assert.equal(srv.deriveStewardThreadState(input).state, MissionState.deriveMissionState(input).state);
-    assert.notEqual(srv.deriveStewardThreadState(input).state, 'running', `优先级不变 @ ${JSON.stringify(input)}`);
+    assert.equal(srv.deriveStewardThreadState(input).state, input.pending ? 'needs_you' : 'running');
   }
 });
 
@@ -244,4 +243,22 @@ test('[D9] 交付与验收分开，卡片、会话头、管家人话与多线程
   assert.equal(missionDisplayState('done', ['review', 'review']), 'review');
   assert.equal(missionDisplayState('done', ['done', 'done']), 'done');
   for (const state of ['running', 'needs_you', 'stopped', 'dispatching']) assert.equal(missionDisplayState(state, ['review', state]), state);
+});
+
+test('完成章不能盖过正在跟进的回合；只有看管标志和旧驱动档时正常收工', () => {
+  const finished = { status: 'complete', watched: true, turnSeq: 3,
+    mission: { result: { status: 'complete' }, autoMode: 'until-done', done: 2, milestonesTotal: 2 } };
+  for (const fromCard of [srv.stewardThreadStateFromCard, MissionState.fromCard]) {
+    for (const extra of [{ activeTurn: true }, { queued: true }, { lastRun: { live: true } },
+      { execution: { driverRunId: 'new', phase: 'starting' } }]) {
+      const row = { ...finished, ...extra };
+      assert.equal(fromCard(row).state, 'running');
+      assert.equal(fromCard({ ...row, pending: { questions: 1 } }).state, 'needs_you');
+      assert.equal(srv.aggregateMissionState(['done', fromCard(row).state]), 'running');
+    }
+    assert.equal(fromCard(finished).state, 'done');
+    assert.equal(fromCard({ ...finished, lastRun: { live: true, paused: true } }).state, 'done');
+  }
+  assert.equal(MissionState.fromSnapshot({ ...finished, runs: [{ live: true }] }).state, 'running');
+  assert.equal(MissionState.fromSnapshot(finished).state, 'done');
 });

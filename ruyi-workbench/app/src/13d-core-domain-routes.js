@@ -807,7 +807,7 @@ async function buildMissionAggregateRows(options = {}) {
       derived = stewardThreadStateFromHead(head, {
         kind: 'mission',
         pending: await missionPendingCounts(meta.id, [], null).catch(() => null),
-        activeTurn: activeChildren.has(meta.id),
+        activeTurn: activeChildren.has(meta.id) || !!sessionExecutionSnapshot(meta.id),
         runCount: 0,
         lastRunIncomplete: await stewardThreadLastRunIncomplete(meta.id, head),   // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)
       });
@@ -1311,7 +1311,8 @@ const runs = await listAgentRuns(sessionId).catch(error => { if (String(error &&
         sessionId, missionId: sessionMissionId(session), kind: sessionKind(session), title: session.title || '', summary: session.summary || '',
         cwd: session.cwd || '', createdAt: session.createdAt || '', updatedAt: session.updatedAt || '',
         status: missionCardStatus(session.mission),
-        activeTurn: activeChildren.has(sessionId), // 第56波:活回合标志(五态派生的「进行中」权威信号之一,与 run.live 同型内存叠加)
+        activeTurn: activeChildren.has(sessionId),
+        execution: sessionExecutionSnapshot(sessionId),
         queued: stewardThreadTurnQueued(sessionId), // hunt3:回合在仲裁器里排队(前端 fromSnapshot 读它,同 activeTurn 一档)
         mission: session.mission || null,
         acceptance,
@@ -2224,12 +2225,13 @@ async function agentRunActionCommand(input) {
     if (elig.reason === 'deterministic_gate') return { status: 409, body: { ok: false, error: '确定性质量门节点不经过模型，无法插话' } };
     if (elig.reason === 'terminal') return { status: 409, body: { ok: false, error: '节点已结束，无法插话' } };
     if (!elig.ok) return { status: 409, body: { ok: false, error: { code: 'agent_run.mailbox_closed', params: { reason: elig.reason }, message: '节点正在收尾，无法插话' } } };
-    const text = String(o.text || '').trim().slice(0, 2000);
+    const text = String(o.text || '').trim();
+    if (text.length > STEER_TEXT_MAX) return { status: 400, body: { ok: false, error: '插话过长，未发送。请精简或引用文件。', maxChars: STEER_TEXT_MAX } };
     if (!text) return { status: 400, body: { ok: false, error: '插话内容不能为空' } };
     if (!live.steerQueues) live.steerQueues = new Map();
     let q = live.steerQueues.get(nodeId);
     if (!q) { q = []; live.steerQueues.set(nodeId, q); }
-    if (q.length >= STEER_QUEUE_MAX) return { status: 409, body: { ok: false, error: '该节点插话队列已满' } };
+    if (steerQueueFull(q, text)) return { status: 409, body: { ok: false, error: '该节点插话队列已满' } };
     q.push(text);
     bumpRunIntervention(live.run, 'steer_node'); // 29c(队列在内存,计数随下一次快照落盘即可,不额外写盘)
     return { status: 200, body: { ok: true, queued: q.length, live: elig.node.status === 'running' } };

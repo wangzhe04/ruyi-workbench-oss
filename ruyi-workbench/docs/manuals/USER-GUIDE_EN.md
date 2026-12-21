@@ -180,6 +180,12 @@ top bar and the left rail are shared by both views, while the middle and the rig
 
 ### The steward view
 
+Describe the result, inputs and acceptance criteria in one message. The steward uses conversation context to decide whether to start a task or continue one. Typing no longer triggers keyword-based target suggestions. Pick a thread manually for direct delivery, or mention its name and workspace to distinguish tasks with similar titles.
+
+- Ask what this installation can do. The steward can check its own tools and those offered to provider threads. Execution still depends on permissions, connectivity and the target engine.
+- The steward can pass selected uploads from this turn to a new thread, a quick check or a follow-up. Confirm protected images in the destination thread. Ordinary images exceeding 8,192 pixels on either side are scaled locally with their aspect ratio preserved. Originals remain unchanged. Unsupported or excessively large images produce a text notice if conversion fails.
+- Ask the steward to monitor a task or stop monitoring it, then confirm the target. Stopping monitoring leaves the task intact. A checked-off task stays active while a turn, queue entry or team is live. Pending decisions take priority. A dispatch receipt confirms acceptance. Ask for results and verification separately.
+
 If a direct delivery loses its response or the page reloads while sending, this tab recovers the text, attachments, target and receipt check. Check whether it arrived first; recovered records never resend automatically. A missing receipt, service restart or expired window does not prove non-execution. Restore the draft and inspect the target task before deciding to send separately; a newer draft is kept. If recovery storage is unavailable or full, sending stops before clearing the draft. Remove a recovery record only when you no longer need it.
 
 After accepting a task result, click **Save as playbook** below that answer in the Workbench. Select the result, key corrections (including later feedback), inputs for next time and acceptance criteria, then draft. Review and edit before saving; **Restore opening values** or Cancel discards unsaved edits. From the Skill Library, **Copy and edit rules** preserves the original. Fill in new materials and output paths, choose **Verify on new materials**, and check the actual artifacts against the listed criteria. Saving or a model claiming completion does not imply machine verification. Drafting requires a configured model provider; CLI engines do not yet offer equivalent drafting.

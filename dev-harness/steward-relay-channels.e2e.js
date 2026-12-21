@@ -328,7 +328,10 @@ try {
       await sleep(60);
     }
     ok(live, 'C0 线程已经开跑');
-    const relayed = await relayViaTool(sid, '顺便也看看华南');
+    const long = '原话'.repeat(5000) + '\n最后一条🧭';
+    const tooLong = await relayViaTool(sid, '字'.repeat(32001));
+    ok(tooLong.json?.result?.ok === false && tooLong.json.result.error === 'invalid_request', '超限不误报忙碌或已发送');
+    const relayed = await relayViaTool(sid, long);
     const result = relayed.json && relayed.json.result;
     ok(!!(result && result.ok === true && result.channel === 'steer'),
       `C1 在跑的线程 → steer 通道(got channel=${result && result.channel} err=${result && result.error})`);
@@ -336,6 +339,8 @@ try {
     const kills = auditRows().filter(r => r && r.kind === 'turn_kill' && r.sessionId === sid).length;
     ok(kills === 0, `C3 没有 supersede 掉在跑的回合(turn_kill=${kills})`);
     await sleep(3000);
+    const saved = await request('GET', '/api/sessions/' + sid, undefined, hdr);
+    ok(saved.json?.session?.messages.some(m => m.steered && m.content === long), '万字插话末尾和换行均保留');
   }
 
   /* ═════════ (D) turn 通道:空闲线程 ═════════ */

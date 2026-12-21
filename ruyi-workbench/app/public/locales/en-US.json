@@ -1600,7 +1600,7 @@
   "settings.search.bocha": "Bocha (Chinese Search API)",
   "settings.search.deepseek": "DeepSeek (Search & Fetch API)",
   "stewardShell.chat.handOffRejected": "Not delivered to “{{title}}”. Your words and attachments are kept here; resolve the issue and retry this delivery.",
-  "stewardShell.compose.searchScope": "Candidates use titles, summaries and a limited body index. No match does not mean it never happened. Long threads may be missed; try other keywords or open the task to check.",
+  "stewardShell.compose.searchScope": "Recent tasks. Find more on the board.",
   "settings.search.brave": "Brave Search API",
   "settings.search.builtin": "Built-in free search (ready to use)",
   "settings.search.custom": "Custom (SearXNG JSON compatible)",
@@ -4627,7 +4627,6 @@
   ,"stewardShell.chat.queued": "Queued"
   ,"stewardShell.chat.queueFull": "Hold on a moment — a few lines are still waiting to go out."
   ,"stewardShell.chat.pendingWhy": "This thread is waiting on your call ({{type}})."
-  ,"stewardShell.chat.otherCandidates": "Other threads under the same task: {{list}}"
   ,"stewardShell.chat.actionLine": "Done: {{tool}} — {{state}}"
   ,"stewardShell.chat.actionNoReceipt": "I started it, but got no receipt"
   ,"stewardShell.chat.actionDone": "succeeded"
@@ -4675,10 +4674,7 @@
   ,"stewardShell.compose.placeholderChange": "Tell me what to change"
   ,"stewardShell.compose.targetLabel": "Hand to"
   ,"stewardShell.compose.targetSteward": "→ Ruyi"
-  ,"stewardShell.compose.targetSteward.hint": "→ Ruyi · looks like a follow-up to “{{title}}”"
   ,"stewardShell.compose.targetThread": "→ {{title}}"
-  ,"stewardShell.compose.targetSchedule": "→ Ruyi · scheduled"
-  ,"stewardShell.compose.targetUnsure": "→ Ruyi · will ask you"
   ,"stewardShell.compose.targetNew": "→ Ruyi · new thread"
   ,"stewardShell.compose.pick": "Pick a thread"
   ,"stewardShell.compose.send": "Send"

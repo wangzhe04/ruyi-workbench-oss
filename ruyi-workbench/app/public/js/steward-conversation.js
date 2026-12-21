@@ -1660,13 +1660,10 @@ export function createStewardConversation({
       if (feed) feed.scrollTop = feed.scrollHeight;
     };
     try {
-      // 117l D1：routeHint 是【提示】，与用户那句话分开走（用户消息逐字不动的纪律，见 §11.9 D1
-      // 与 06b 的 routeHintBlock —— 服务端只信 sessionId，标题它自己重查）。没有 hint 时不带这个键。
-      const hint = (opts && opts.routeHint && typeof opts.routeHint === 'object') ? opts.routeHint : null;
       // 133e：附件（/api/upload 的记录）随这句话一起走，服务端交给管家回合（与工作台 /api/chat/stream 的 attachments 同一条管线）。
       const atts = (opts && Array.isArray(opts.attachments) && opts.attachments.length) ? opts.attachments : null;
       const res = await fetch('/api/steward/message', {
-        signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(hint ? { routeHint: hint } : {}), ...(atts ? { attachments: atts } : {}) }),
+        signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(atts ? { attachments: atts } : {}) }),
       });
       if (!res.ok || !res.body) throw new Error(await res.text());
       const takeLine = line => {
@@ -1936,8 +1933,8 @@ export function createStewardConversation({
   let restoreHandoffDraft = () => ({ ok: false });
   function setHandOffDraftHandler(handler) { if (typeof handler === 'function') restoreHandoffDraft = handler; }
   function forgetHandOff(attempt) { try { handoffRecovery.remove(attempt.attemptId); } catch { /* A retained row can still be checked, never automatically replayed. */ } }
-  function prepareHandOff({ sessionId, title, message, reason, hits, attachments, deliverySource }) {
-    const attempt = { attemptId: handOffAttemptId(), sessionId: String(sessionId || ''), title, text: String(message || '').trim(), reason, hits, attachments: (attachments || []).map(file => ({ ...file })), deliverySource, createdAt: Date.now() };
+  function prepareHandOff({ sessionId, title, message, attachments, deliverySource }) {
+    const attempt = { attemptId: handOffAttemptId(), sessionId: String(sessionId || ''), title, text: String(message || '').trim(), attachments: (attachments || []).map(file => ({ ...file })), deliverySource, createdAt: Date.now() };
     try { handoffRecovery.put(attempt); return attempt; }
     catch { return { error: t('stewardShell.chat.handOffCacheFailed') }; }
   }
@@ -1991,13 +1988,13 @@ export function createStewardConversation({
     return String(Date.now()) + Math.random().toString(36).slice(2, 10);
   }
 
-  async function handOff({ sessionId, title, message, reason, hits, attachments, deliverySource, prepared }) {
+  async function handOff({ sessionId, title, message, attachments, deliverySource, prepared }) {
     const sid = String(sessionId || '');
     const text = String(message || '').trim();
     if (!sid || !text) return null;
     const files = Array.isArray(attachments) ? attachments.map(file => ({ ...file })) : [];
     appendAttachLine(appendUser(text), files);
-    const attempt = prepared || prepareHandOff({ sessionId: sid, title, message: text, reason, hits, attachments: files, deliverySource });
+    const attempt = prepared || prepareHandOff({ sessionId: sid, title, message: text, attachments: files, deliverySource });
     if (attempt.error) { appendSteward(attempt.error, ''); return null; }
     return deliverHandOff(attempt);
   }
@@ -2054,17 +2051,8 @@ export function createStewardConversation({
     if (result && result.ok === true) invalidateStewardDeliveryPanels(feedEl(), sid, t);
     if (response.replayed === true || result.replayed === true) return { sessionId: sid, replayed: true, row: null, actsRow: null };
     const title = attempt.title;
-    const hits = attempt.hits;
-    const reason = attempt.reason;
     const label = stewardShortTitle(title || sid);
-    const others = (Array.isArray(hits) ? hits : []).filter(hit => hit && hit.sessionId !== sid)
-      // 116-5b:与输入区候选列表同一份数据、同一个显示名(hit.displayTitle,服务端算好)。
-      .map(hit => stewardShortTitle(hit.displayTitle || hit.title || hit.sessionId));
-    // 117j copy-P3-1：列表分隔符走 i18n —— 中文用「、」，英文得用「, 」，写死一个必然在另一种语言下别扭。
-    // 「其它候选」是【依据】而不是【已办】：它说明「为什么递给了这一条」，所以走第 4 个参数
-    // （117l D5 把 ※ 分成「依据／已办」两段之后，这一行如果留在第 3 个参数上会被扣上「已办」的帽子）。
-    const row = appendSteward(t('stewardShell.chat.handedOff', { title: label }), String(reason || ''), [],
-      others.length ? [t('stewardShell.chat.otherCandidates', { list: others.join(t('stewardShell.chat.listSeparator')) })] : []);
+    const row = appendSteward(t('stewardShell.chat.handedOff', { title: label }), '', [], []);
     focusThread(sid);
     const undoRef = (result && result.undoRef) || null;
     // 只有带着显式回退锚点(新开的那一回合)的递话才给「撤回」:答提问 / 插话落在已有回合里,回退会删错东西。
@@ -2080,7 +2068,7 @@ export function createStewardConversation({
     if (row) row.appendChild(actsRow);
     // 10 秒到点：同一个按钮改称「换一条」。行为仍是「先回退再递」——点它 = 撤回 + 追问
     // 「那递给谁？」+ 就地打开候选列表（§8.12 第 3 条）。候选列表就是输入区 chip 的那一份
-    // （预判 hits ＋ 本次见过的线程 ＋「→ 如意」），「在事项下新开／另起一件」两项随 117d 的
+    // 手选列表沿用到访时已有的线程，输入内容不参与排序。
     // 事项视图一起到位。
     startUndoCountdown(undoBtn, () => {
       // 窄窗到点：整枚按钮换成「换一条」——文字与 aria-label 一起换（倒计时那个 span 随之被丢掉）。
@@ -2208,7 +2196,7 @@ export function createStewardConversation({
 
   // ── §8.9 每次打开只汇报本次 ─────────────────────────────────────────────────
   let visitBusy = false;
-  let visitStartedAt = '';
+  let visitStartedAt = '', pickerThreads = [];
   // 117j W2-4：对话流已经画到哪一条（createdAt 水位）。进壳渲染历史时一路推高，收件箱增量以它为界。
   let lastRenderedAt = '';
 
@@ -2517,6 +2505,7 @@ export function createStewardConversation({
       // A late arrival must not detach user rows or replies added while it was loading.
       // New replies and in-place hand-off settlements also count as conversation activity.
       if (preserveFeed()) { restoreHandOffs(); return visit; }
+      pickerThreads = Array.isArray(visit.threads) ? visit.threads : [];
       visitStartedAt = String((visit.visit && visit.visit.startedAt) || '');
       const pending = Array.isArray(visit.pending) ? visit.pending : [];
       setPresence({ pendingCount: pending.length });
@@ -2804,5 +2793,6 @@ export function createStewardConversation({
     resetInProgress: () => resetBusy,
     detailsEnabled: () => detailsOn,
     visitStartedAt: () => visitStartedAt,
+    pickerThreads: () => pickerThreads,
   });
 }

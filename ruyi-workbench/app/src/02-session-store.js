@@ -1637,7 +1637,7 @@ function sessionAutoTitle(message) { return sessionTextPrefix(String(message == 
 function sessionAutoSummary(text) { return sessionTextPrefix(String(text == null ? '' : text).replace(/\s+/g, ' ').trim(), SESSION_AUTO_SUMMARY_CHARS, { verify: true }); }
 // 117l-A1-fix (2)(27 号文 §11.9;用户真机天天看见):占位标题不是名字,它是「还没有名字」。
 // 未命名线程在第一回合结束、摘要(threadBrief)生成之前,raw 逐字就是后端占位符 'New session'
-// (createSession 写的),于是收件箱事件行写成「线程「New session」(sess_x)」、routeHint 块与
+// (createSession 写的),于是收件箱事件行与
 // humanize 出来的 say/why 也全是「New session」—— 用户真机上管家说「十几条 New session 还在交办中」。
 // 补一档兜底:占位标题 + 【手上真有正文】时,用首条用户消息的前 24 个字顶上(与 SESSION_BRIEF_TITLE_CHARS
 // 同一个上限,摘要落盘后自然被生成的名字接管)。
