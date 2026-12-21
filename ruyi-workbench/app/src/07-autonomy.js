@@ -1712,6 +1712,8 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
       const rows = catalog.filter(x => x.bridged && id(resolveBridge(bridgedRoute || {}, x.name)?.serverId) === id(server));
       const tools = rows.slice(0, 150).map(x => ({ ...toolOpenEntry(x, bridgedRoute, 'line'), name: toolShortName(x, bridgedRoute) }));
       if (rows.length) return { ok: true, server, tools, ...(rows.length > 150 ? { more: rows.length - 150 } : {}), next: usage };
+      const held = refused.find(x => x.bridged && id(resolveBridge(bridgedRoute || {}, x.name)?.serverId) === id(server));
+      if (held) return { ok: false, code: 'tool_not_given', error: held.reason };
       return { ok: false, error: 'No enabled MCP server with this id.', servers: [...new Set(Object.values(bridgedRoute || {}).map(r => r && r.serverId).filter(Boolean))] };
     }
     if (need) {

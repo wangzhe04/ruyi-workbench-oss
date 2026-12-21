@@ -3621,6 +3621,7 @@
         "buildMcpConnectorInventory",
         "cachedBridgedCatalog",
         "cachedMcpToolNames",
+        "cachedMcpTools",
         "captureInterventionConsumer",
         "classifyMcpError",
         "claudeProviderTailSince",
@@ -11164,6 +11165,7 @@
         "TASK_FILE",
         "TASK_NOT_WRITING_RE",
         "TASK_ONLY_ABOUT_RE",
+        "TASK_RUNS_RE",
         "TASK_WRITES_RE",
         "accumulateRunUsage",
         "agentEnvelopeArtifacts",
@@ -11210,6 +11212,7 @@
         "classifyRunResumeTier",
         "computeSchedulerStep",
         "computeWaveSeq",
+        "connectorsBeyondRead",
         "cutAtSentence",
         "dedupeAgentFindings",
         "deleteAgentWorkflow",
@@ -11279,6 +11282,8 @@
         "summarizeAgentWorkflowRun",
         "syncRunEventSeq",
         "syncRunEventSeqWithin",
+        "taskAsksFor",
+        "taskUsesConnector",
         "taskWritesFile",
         "updateNodeResourceWait",
         "validateAgentJsonSchema",
@@ -12016,6 +12021,13 @@
           "symbol": "toolCallEnvelope",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "ToolDirectoryHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -14413,6 +14425,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "computeSchedulerStep",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "connectorsBeyondRead",
           "kinds": [
             "call"
           ]
@@ -24185,8 +24204,10 @@
       "file": "13j-steward-tool-base.js",
       "layer": "transport",
       "provides": [
+        "STEWARD_ASKING_RE",
         "STEWARD_AUDIT_LIMIT_DEFAULT",
         "STEWARD_AUDIT_LIMIT_MAX",
+        "STEWARD_COMMON_TERMS",
         "STEWARD_DECISIONS_FILE",
         "STEWARD_DECISIONS_FULL_READ_BYTES",
         "STEWARD_DECISIONS_LIMIT_DEFAULT",
@@ -24194,12 +24215,15 @@
         "STEWARD_DECISIONS_MASK",
         "STEWARD_DECISIONS_TAIL_BYTES",
         "STEWARD_DELIVERABLE_FILES_MAX",
+        "STEWARD_GO_ON_RE",
+        "STEWARD_KEEP_WATCH_RE",
         "STEWARD_MEMORY_FILE",
         "STEWARD_MEMORY_MERGED_FROM_MAX",
         "STEWARD_MEMORY_NEW_WINDOW_MS",
         "STEWARD_MEMORY_SCHEMA",
         "STEWARD_MISSIONS_LIMIT_DEFAULT",
         "STEWARD_MISSIONS_LIMIT_MAX",
+        "STEWARD_NEGATED_RE",
         "STEWARD_NOTE_PREFIX",
         "STEWARD_NOTE_TEXT_MAX",
         "STEWARD_PENDING_SUMMARY_MAX",
@@ -24217,6 +24241,8 @@
         "STEWARD_SEARCH_LIMIT_DEFAULT",
         "STEWARD_SEARCH_LIMIT_MAX",
         "STEWARD_TITLE_MAX",
+        "STEWARD_UNWATCH_RE",
+        "STEWARD_WATCH_RE",
         "_stewardReadBudget",
         "_stewardTurnQuota",
         "_stewardTurnTaint",
@@ -24224,6 +24250,7 @@
         "stewardBasisOf",
         "stewardClampInt",
         "stewardContinueAttachments",
+        "stewardCurrentUserMessage",
         "stewardDecisionChain",
         "stewardDecisionJournal",
         "stewardDecisionSeq",
@@ -24238,6 +24265,7 @@
         "stewardExemptDelegationsInWindow",
         "stewardExemptLiveTurn",
         "stewardFail",
+        "stewardFoldMessage",
         "stewardLastAssistantText",
         "stewardLaunchReceipt",
         "stewardLiveTurnPermissionMode",
@@ -24251,11 +24279,13 @@
         "stewardMemoryStore",
         "stewardMemoryWriteEpoch",
         "stewardMutateMemory",
+        "stewardNamedTerms",
         "stewardNormalizeMemoryEntry",
         "stewardNormalizeMemoryScope",
         "stewardNotifiesInWindow",
         "stewardNotifyRecord",
         "stewardNotifyTimes",
+        "stewardOtherThreadTitles",
         "stewardPanelGate",
         "stewardPreflightDecision",
         "stewardProposalTurn",
@@ -24267,6 +24297,9 @@
         "stewardReadDecisionsText",
         "stewardReadMemoryStore",
         "stewardReadSessionHead",
+        "stewardRepeatedMessage",
+        "stewardSearchRowForModel",
+        "stewardSearchTimedOut",
         "stewardSelectedUploads",
         "stewardTaintKeyOf",
         "stewardThreadPermissionMode",
@@ -24275,7 +24308,8 @@
         "stewardTurnKeyOf",
         "stewardTurnQuotaRefund",
         "stewardTurnQuotaTake",
-        "stewardTurnTaintedBy"
+        "stewardTurnTaintedBy",
+        "stewardUserAskedWatch"
       ],
       "requires": [
         {
@@ -24399,7 +24433,21 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "detectDanglingTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "foldTurnSummaries",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "listSessions",
           "kinds": [
             "call"
           ]
@@ -24421,6 +24469,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "repairMissionChangeTornTail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionDisplayTitle",
           "kinds": [
             "call"
           ]
@@ -24449,6 +24511,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "redact",
           "kinds": [
             "call"
           ]
@@ -24511,9 +24580,23 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardClipSay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "StewardHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardMemoryTerms",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -25818,6 +25901,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardOtherThreadTitles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardQuickClosed",
           "kinds": [
             "call"
@@ -25854,6 +25944,27 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardRepeatedMessage",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardSearchRowForModel",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardSearchTimedOut",
           "kinds": [
             "call"
           ]
@@ -25906,6 +26017,13 @@
           "kinds": [
             "call"
           ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardUserAskedWatch",
+          "kinds": [
+            "call"
+          ]
         }
       ]
     },
@@ -25921,6 +26039,7 @@
         "STEWARD_RUN_ADVANCING",
         "STEWARD_RUN_TIGHTENING",
         "STEWARD_SECRET_FILE_RE",
+        "STEWARD_SERVER_TOOLS_SHOWN",
         "requireSkillConfirmation",
         "resourceHints",
         "stewardAddUsageRow",
@@ -25935,6 +26054,7 @@
         "stewardFileReadArgs",
         "stewardFileReadPageCtx",
         "stewardFileVisualResult",
+        "stewardFittingTools",
         "stewardFoldWs",
         "stewardImplAuditTail",
         "stewardImplConfigGet",
@@ -26130,7 +26250,7 @@
         },
         {
           "provider": "04-permission-runtime.js",
-          "symbol": "cachedMcpToolNames",
+          "symbol": "cachedMcpTools",
           "kinds": [
             "call"
           ]
@@ -26543,6 +26663,13 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "buildToolCatalog",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "httpRequestInternalTargetReason",
           "kinds": [
             "call"
@@ -26565,6 +26692,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "readAgentRunSnapshot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "searchToolCatalog",
           "kinds": [
             "call"
           ]

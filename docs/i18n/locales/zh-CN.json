@@ -1849,6 +1849,7 @@
   "status.currentProvider": "当前 Provider",
   "status.processState": "{{engine}} 进程状态：{{state}}",
   "stepBar.progress": "已完成 {{done}}/{{total}}",
+  "stepBar.stale": "未全部完成 {{done}}/{{total}} · 回合已结束,清单没有更新",
   "storage.cleanDone.one": "清理完成: 释放 {{bytes}}({{count}} 项)",
   "storage.cleanDone.other": "清理完成: 释放 {{bytes}}({{count}} 项)",
   "storage.cleanNothing": "没有需要清理的内容",
@@ -4865,6 +4866,8 @@
   ,"settings.steward.wake": "唤醒管家"
   ,"settings.steward.stopHint": "停机只停管家自己的轮询与在途回合；已经在跑的线程照旧，由它们自己的权限管。"
   ,"settings.steward.stateOff": "管家没打开。"
+  ,"settings.steward.offNotice": "管家还没打开,所以进不了管家视角。到设置里打开「管家总开关」。"
+  ,"settings.steward.offNoticeGo": "去设置"
   ,"settings.steward.stateRunning": "管家在盯着。"
   ,"settings.steward.stateStopped": "管家已停机。"
   ,"settings.steward.saved": "已保存。"

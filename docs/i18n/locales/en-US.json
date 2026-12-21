@@ -1849,6 +1849,7 @@
   "status.currentProvider": "Current provider",
   "status.processState": "{{engine}} process state: {{state}}",
   "stepBar.progress": "Completed {{done}}/{{total}}",
+  "stepBar.stale": "Not all done {{done}}/{{total}} · turn ended, list not updated",
   "storage.cleanDone.one": "Cleanup done: freed {{bytes}} ({{count}} item)",
   "storage.cleanDone.other": "Cleanup done: freed {{bytes}} ({{count}} items)",
   "storage.cleanNothing": "Nothing to clean",
@@ -4865,6 +4866,8 @@
   ,"settings.steward.wake": "Wake the steward"
   ,"settings.steward.stopHint": "Stopping only halts the steward's own polling and in-flight turns. Threads already running carry on under their own permission."
   ,"settings.steward.stateOff": "The steward is off."
+  ,"settings.steward.offNotice": "The steward is off, so the Steward view is not available. Turn it on in Settings."
+  ,"settings.steward.offNoticeGo": "Open settings"
   ,"settings.steward.stateRunning": "The steward is watching."
   ,"settings.steward.stateStopped": "The steward is stopped."
   ,"settings.steward.saved": "Saved."

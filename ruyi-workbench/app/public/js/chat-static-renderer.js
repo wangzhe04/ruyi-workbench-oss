@@ -6,6 +6,8 @@
 import { stewardShortTitle } from './util.js';
 // 151 阶段 1E：历史消息的记忆尾标与实时回合同一个纯模块（同一样式、同一份文案），同样不经组合根注入。
 import { appendStaticMemoryBadge } from './memory-check-badge.js';
+// A failed tool_call card names the tool that was meant (pure leaf function, no deps).
+import { toolCardName } from './chat-render-primitives.js';
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -459,7 +461,7 @@ export function createChatStaticRenderer(deps = {}) {
     const body = el('div', 'turn-record-body');
     for (const item of items) {
       const row = el('div', 'turn-record-tool');
-      const name = String(item.tc && item.tc.name || 'tool');
+      const name = String(item.tc && toolCardName(item.tc.name, item.tc.input) || 'tool');
       const status = item.status === 'error' ? t('status.error') : (item.status === 'running' ? t('status.running') : t('status.done'));
       row.append(el('span', 'turn-record-tool-name', name), el('span', `turn-record-tool-status ${item.status === 'error' ? 'err' : 'ok'}`, status));
       if (item.anchorId && item.anchorId !== 'turn-tool-') {

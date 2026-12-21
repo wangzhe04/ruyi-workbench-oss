@@ -2222,6 +2222,7 @@ export function createStewardConversation({
     // 两句各自一段：中英的句间分隔规矩不同（中文句号后不空格、英文要空一格），拼字符串必然在
     // 某一种语言下出错，交给排版而不是交给 i18n 值里的空白。
     const row = appendSteward(t('stewardShell.chat.greeting'), '');
+    if (row) { digestRow = row; digestVisit = visit; }
     if (row) {
       row.appendChild(el('p', 'steward-say', items.length
         ? t('stewardShell.chat.digest', { count: items.length })
@@ -2286,15 +2287,28 @@ export function createStewardConversation({
   // 走查 U14：到访可能早于 setLocale(config.locale) 落定（Windows 上实测），这一段就停在默认语言。
   // 它还是对话里最后一行时，语言一变就原样重画一遍；对话已经往下走了就不动（不改历史）。
   let firstRunRow = null;
+  // 到访问候(「Welcome back.」＋摘要)同理:它还是最后一行时,语言一变就用同一份到访数据原样重画。
+  let digestRow = null;
+  let digestVisit = null;
   try {
     globalThis.addEventListener('i18n:change', () => {
-      if (!firstRunRow || !firstRunRow.isConnected || firstRunRow.parentNode.lastElementChild !== firstRunRow) return;
-      parkAvatar();   // W2-3 陷阱：头像此刻就住在这一行里，不先送回头部会跟着被删(第四个销毁点)
-      firstRunRow.remove();
-      firstRunRow = null;
-      // Translating the same welcome row is not new conversation activity.
-      const before = feedRowRevision;
-      try { renderFirstRun(); } finally { feedRowRevision = before; }
+      const lastRow = row => row && row.isConnected && row.parentNode.lastElementChild === row;
+      const redraw = (row, draw) => {
+        parkAvatar();   // W2-3 陷阱：头像此刻就住在这一行里，不先送回头部会跟着被删(第四个销毁点)
+        row.remove();
+        // Translating the same welcome row is not new conversation activity.
+        const before = feedRowRevision;
+        try { draw(); } finally { feedRowRevision = before; }
+      };
+      if (lastRow(firstRunRow)) {
+        const row = firstRunRow;
+        firstRunRow = null;
+        redraw(row, () => renderFirstRun());
+      } else if (lastRow(digestRow) && digestVisit) {
+        const row = digestRow;
+        digestRow = null;
+        redraw(row, () => renderDigest(digestVisit));
+      }
     });
   } catch { /* 无 window（单测）时不挂 */ }
   function renderFirstRun() {

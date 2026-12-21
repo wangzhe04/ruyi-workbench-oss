@@ -57,6 +57,81 @@ export function collectSessionArtifacts(session) {
     .map(([turnSeq, items]) => ({ turnSeq, items }));
 }
 
+// 交付物:模型常用 PowerShell/脚本生成视频、接触表、报告,这些不经 file_write,turnSummary.artifacts 里没有。
+// 页面手上有的数据是每轮助手回复正文(content)与会话工作目录;正文里点名的文件(绝对路径或文件名)
+// 只在工作目录/所在目录的实际列表里确有其物时才算产物 —— 模型说「已导出」不等于文件在。
+const DELIVERED_EXT = /\.(mp4|mov|webm|png|jpe?g|gif|webp|svg|md|csv|xlsx|docx|pptx|pdf|html|wav|mp3)$/i;
+const MENTION_ABS = /[A-Za-z]:[\\/][^\s"'`<>|*?()\[\]，。；、]+?\.(?:mp4|mov|webm|png|jpe?g|gif|webp|svg|md|csv|xlsx|docx|pptx|pdf|html|wav|mp3)(?![A-Za-z0-9])/gi;
+const MENTION_NAME = /(?<![\w\\/:.-])[\w.\-\u4e00-\u9fff]{1,120}\.(?:mp4|mov|webm|png|jpe?g|gif|webp|svg|md|csv|xlsx|docx|pptx|pdf|html|wav|mp3)(?![A-Za-z0-9])/gi;
+export const pathKey = value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const dirOf = value => String(value || '').replace(/[\\/][^\\/]*$/, '');
+export function artifactKindOf(pathValue) {
+  const ext = (String(pathValue || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || '';
+  if (/^(png|jpe?g|gif|bmp|webp|svg|ico|tiff?)$/.test(ext)) return 'img';
+  if (ext === 'md' || ext === 'markdown') return 'md';
+  if (ext === 'csv' || ext === 'tsv') return 'csv';
+  if (ext === 'xlsx' || ext === 'xls') return 'xlsx';
+  if (ext === 'docx' || ext === 'doc') return 'docx';
+  if (ext === 'pdf') return 'pdf';
+  if (ext === 'html' || ext === 'htm') return 'html';
+  if (ext === 'txt' || ext === 'log' || ext === 'json') return 'txt';
+  return 'other';
+}
+// 每轮助手回复里点名的、可能是交付物的文件:[{ turnSeq, ref }],ref 是绝对路径或裸文件名。
+export function mentionedDeliverables(session) {
+  const seen = new Set();
+  const out = [];
+  for (const message of ((session && session.messages) || [])) {
+    if (!message || message.role !== 'assistant' || typeof message.content !== 'string') continue;
+    const turnSeq = Number(message.turnSummary && message.turnSummary.turnSeq != null ? message.turnSummary.turnSeq : message.turnSeq) || 0;
+    const text = message.content.slice(0, 60000);
+    const abs = text.match(MENTION_ABS) || [];
+    const bare = (text.replace(MENTION_ABS, ' ').match(MENTION_NAME) || []);
+    for (const ref of [...abs, ...bare]) {
+      if (!DELIVERED_EXT.test(ref)) continue;
+      const key = turnSeq + '|' + pathKey(ref);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ turnSeq, ref });
+    }
+  }
+  return out;
+}
+// listings: Map(目录键 -> Set(完整路径键) | null);null = 读不出来,不拿它下结论。
+// 纯函数:去掉已不存在的产物、并入点名且确有其物的交付物(同一路径保留最新一轮)。
+export function resolveArtifactGroups(groups, mentions, listings, cwd) {
+  const byPath = new Map();
+  for (const group of groups) {
+    for (const item of group.items) {
+      const listing = listings.get(pathKey(dirOf(item.path)));
+      if (listing && !listing.has(pathKey(item.path))) continue;
+      byPath.set(pathKey(item.path), { ...item, turnSeq: group.turnSeq });
+    }
+  }
+  const cwdListing = listings.get(pathKey(cwd));
+  for (const { turnSeq, ref } of mentions) {
+    let full = '';
+    if (/^[A-Za-z]:[\\/]/.test(ref)) {
+      const listing = listings.get(pathKey(dirOf(ref)));
+      if (listing && listing.has(pathKey(ref))) full = ref;
+    } else if (cwdListing) {
+      const want = pathKey(ref);
+      for (const known of cwdListing) if (known === pathKey(cwd) + '/' + want) { full = String(cwd).replace(/[\\/]+$/, '') + '\\' + ref; break; }
+    }
+    if (!full) continue;
+    const key = pathKey(full);
+    const prior = byPath.get(key);
+    if (prior && prior.turnSeq >= turnSeq) continue;
+    byPath.set(key, { path: full, kind: artifactKindOf(full), turnSeq });
+  }
+  const byTurn = new Map();
+  for (const item of byPath.values()) {
+    if (!byTurn.has(item.turnSeq)) byTurn.set(item.turnSeq, []);
+    byTurn.get(item.turnSeq).push(item);
+  }
+  return [...byTurn.entries()].sort((left, right) => right[0] - left[0]).map(([turnSeq, items]) => ({ turnSeq, items }));
+}
+
 export function crudeLineDiff(before, after) {
   const left = String(before).split('\n');
   const right = String(after).split('\n');
@@ -99,15 +174,44 @@ export function createArtifactChangesDomain({
         // 拉取失败静默沿用旧数据，不清空已有产物。
       }
     }
-    renderArtifactsFromState();
+    await renderArtifactsFromState();
   }
 
-  function renderArtifactsFromState() {
+  // 目录实况:一层 file_list,每个目录一发(最多 6 个),读不出来记 null。
+  async function readDirListings(dirs) {
+    const listings = new Map();
+    await Promise.all([...new Set(dirs.filter(Boolean))].slice(0, 6).map(async dir => {
+      try {
+        const response = await api('/api/tools/file_list', {
+          method: 'POST',
+          body: JSON.stringify({ root: dir, recursive: false, absolute: true, maxFiles: 2000 }),
+        });
+        const result = response && response.result;
+        listings.set(pathKey(dir), result && result.ok && Array.isArray(result.files) && result.truncated !== true
+          ? new Set(result.files.map(file => pathKey(file.path))) : null);
+      } catch { listings.set(pathKey(dir), null); }
+    }));
+    return listings;
+  }
+
+  let artifactRenderSeq = 0;
+  async function renderArtifactsFromState() {
     const list = $('artifactsList');
     if (!list) return;
+    const seq = ++artifactRenderSeq;
+    const session = state.currentSession;
+    let groups = collectSessionArtifacts(session);
+    const mentions = mentionedDeliverables(session);
+    if (groups.length || mentions.length) {
+      try {
+        const dirs = [session && session.cwd, ...groups.flatMap(group => group.items.map(item => dirOf(item.path))),
+          ...mentions.filter(m => /^[A-Za-z]:[\\/]/.test(m.ref)).map(m => dirOf(m.ref))];
+        groups = resolveArtifactGroups(groups, mentions, await readDirListings(dirs), session && session.cwd);
+      } catch { /* 读不出目录就按会话记录原样显示 */ }
+      if (seq !== artifactRenderSeq || state.currentSession !== session) return;
+    }
     list.textContent = '';
     $('artifactPreview')?.classList.add('hidden');
-    const groups = collectSessionArtifacts(state.currentSession);
     const total = groups.reduce((count, group) => count + group.items.length, 0);
     if (!total) {
       list.appendChild(el('div', 'artifacts-empty', t('tool.artifacts.empty')));

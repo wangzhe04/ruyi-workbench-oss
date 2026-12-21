@@ -276,7 +276,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     if (!ensured.ok) return send(res, apiFailure(ensured.error, {}, ensured.message || 'steward engine is unsupported', 409));
     const result = await StewardHooks.threadContinue(
       { sessionId: body.sessionId, message: body.message },
-      { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user' },
+      { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', verbatim: true },
     );
     // 116g 硬教训(同 /api/steward/arbiter/prioritize):域层的 {ok:false,error} 直接送进 json() 会被
     // normalizeApiErrorPayload 归一成 api.request_failed,稳定信封必须在【路由层】转成 apiFailure。

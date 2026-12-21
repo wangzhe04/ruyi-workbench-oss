@@ -81,6 +81,10 @@ export function createAppFrame({
     // 全量逮到）。
     const mode = applyShellMode(next);
     syncLensSeg();
+    // 管家没打开时 applyShellMode 回落工作台。点「管家」却什么都没发生等于坏了:广播一声,由管家设置那边说明原因并给入口。
+    if (next === 'steward' && mode !== 'steward') {
+      try { doc().dispatchEvent(new CustomEvent('steward:unavailable')); } catch { /* 提示是旁路 */ }
+    }
     return mode;
   }
 

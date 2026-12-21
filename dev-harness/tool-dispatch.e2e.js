@@ -62,7 +62,8 @@ ok(l3Bad.length === 0, 'L3 paths 非 null 条目 handler 内全部含 guard 调�
 // ── L4/L5: 表间一致性 ──
 const packNames = Object.keys(PACKS);
 const onlyReg = names.filter(n => !packNames.includes(n));
-const closurePacks = new Set(['send_to_agent']);
+// tool_open / tool_call are turned into the target call before dispatch (06y resolveDirectoryCall, tool loading state in 07).
+const closurePacks = new Set(['send_to_agent', 'tool_open', 'tool_call']);
 const onlyPack = packNames.filter(n => !names.includes(n) && !closurePacks.has(n)); // provider/node closure dispatch, not a global handler
 ok(onlyReg.length === 0 && onlyPack.length === 0, 'L4 注册表键集 === NATIVE_TOOL_PACKS 键集(send_to_agent 在回合闭包分发)' + ((onlyReg.length || onlyPack.length) ? ` → reg-only:${onlyReg} pack-only:${onlyPack}` : ''));
 ok(PACKS.send_to_agent === 'agents', 'L4b 定向协作消息归agents包');

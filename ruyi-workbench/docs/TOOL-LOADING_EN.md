@@ -52,17 +52,17 @@ On 2026-12-21, DeepSeek Flash ran the same tasks in two separate Ruyi instances.
 
 | | Old | New | Change |
 |---|---:|---:|---:|
-| **13 everyday tasks**, correct | 13 | 13 | |
-| Model requests | 132 | 96 | −27% |
-| Uncached input tokens | 451,143 | 159,010 | −65% |
-| Cost index | 937,845 | 488,184 | −48% |
+| **13 everyday tasks**, mean of three rounds, correct | 13 | 13 | |
+| Model requests | 131 | 100 | −24% |
+| Uncached input tokens | 477,473 | 169,125 | −65% |
+| Cost index | 951,052 | 508,999 | −46% |
 | **Ten turns on a small project**, correct | yes | yes | |
-| Uncached input tokens | 81,941 | 24,734 | −70% |
-| Cost index | 200,478 | 105,959 | −47% |
+| Uncached input tokens | 81,941 | 14,467 | −82% |
+| Cost index | 200,478 | 103,973 | −48% |
 | **Reading 24 files, then eight turns**, correct | yes | yes | |
-| Uncached input tokens | 490,445 | 156,210 | −68% |
-| Cost index | 944,854 | 658,855 | −30% |
+| Uncached input tokens | 490,445 | 122,340 | −75% |
+| Cost index | 944,854 | 659,540 | −30% |
 
-The everyday tasks are chat, sorting files, renaming, packing, reading commits, checking stock, finding unpaid invoices and drafting a reminder, finding an old chat, checking a table, sending out sub-agents, asking the motion engine, planning a motion and checking a finished clip. Each was run one to four times, and single results vary with how the model works. What you save depends on whether your provider caches and how it charges.
+The everyday tasks are chat, sorting files, renaming, packing, reading commits, checking stock, finding unpaid invoices and drafting a reminder, finding an old chat, checking a table, sending out sub-agents, asking the motion engine, planning a motion and checking a finished clip. They ran three times on each side. The cost index of a single round was between 743,000 and 1,172,000 for the old version and between 426,000 and 612,000 for the new one. The two long sessions ran once on each side. What you save depends on whether your provider caches and how it charges.
 
 Offline tests: `dev-harness/unit/tool-directory.test.js`, `dev-harness/unit/tool-schema-budget.test.js`, `dev-harness/prefix-layout.e2e.js` and `dev-harness/tool-loading.e2e.js`.

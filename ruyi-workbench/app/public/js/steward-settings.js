@@ -209,6 +209,8 @@ export function createStewardSettingsDomain({
       stopped = true;
     }
     fillStewardSettings();
+    // 开关变了:口袋(定时任务数、记忆角标)按新状态重读一次,关着的不再被问。
+    try { if (settingsEventStream && typeof settingsEventStream.publishLocal === 'function') settingsEventStream.publishLocal('steward.memory.changed', {}); } catch { /* 旁路 */ }
     // UX-F1：配置已落盘（saveConfigPartial 顺手把 state.config 换成了服务端回的那一份），此刻再跑
     // 一次准入判定 —— 开关关着且人在管家壳里，它会 recoverStewardShell() 把壳与本机偏好一起改回经典。
     try { syncShellAvailability(); } catch (error) { console.warn('[steward] syncShellAvailability failed', error); }
@@ -259,6 +261,9 @@ export function createStewardSettingsDomain({
     }
     const shellBtn = byId('cfgStewardShellBtn');
     if (shellBtn) shellBtn.disabled = !enabled;
+    // 管家关着时没有可停的东西:「一键停机」不提供(状态行已写「管家已关闭」)。
+    const cfgStop = byId('cfgStewardStopBtn');
+    if (cfgStop) cfgStop.hidden = !enabled;
     const stateText = byId('cfgStewardRunState');
     if (stateText) {
       stateText.textContent = !enabled
@@ -1362,9 +1367,16 @@ export function createStewardSettingsDomain({
     });
   }
 
+  // 点「管家」视角而管家总开关关着:说清原因,并给一个直达设置的按钮(不是静默不动)。
+  function showStewardOffNotice() {
+    try { toast(t('settings.steward.offNotice'), 'warn', { label: t('settings.steward.offNoticeGo'), onClick: () => { openSettingsTab(STEWARD_SETTINGS_TAB); fillStewardSettings(); } }); }
+    catch { /* 提示是旁路 */ }
+  }
+
   function bindStewardSettings() {
     if (bound || !doc()) return false;
     bound = true;
+    try { doc().addEventListener('steward:unavailable', showStewardOffNotice); } catch { /* 无 document 时没有视角钮 */ }
     externalBots.bind();
 
     onChange('cfgStewardEnabled', event => toggleEnabled(event.target.checked === true));

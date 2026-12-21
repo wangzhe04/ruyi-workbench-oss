@@ -3199,11 +3199,15 @@ function sessionBridgedCatalog(bridged, session) {
   return { route, tools: bridged.tools.filter(t => Object.hasOwn(route, t.function.name)) };
 }
 
-// 只读同一配置下已连接的工具名，不为盘点发 tools/list 或返回外部描述、参数、连接细节。
-function cachedMcpToolNames(entry) {
+// 只读同一配置下已连接的工具，不为盘点发 tools/list。外部描述只许拿来排序，不进给模型的结果。
+function cachedMcpTools(entry) {
   const client = mcpClients.get(entry.id);
   if (!client || client.dead || client._toolsStale || mcpClientFingerprints.get(entry.id) !== mcpEntryFingerprint(entry)) return null;
-  return client.tools.map(t => t?.name).filter(name => typeof name === 'string' && mcpToolAllowed(entry, name));
+  return client.tools.filter(t => typeof t?.name === 'string' && mcpToolAllowed(entry, t.name));
+}
+function cachedMcpToolNames(entry) {
+  const known = cachedMcpTools(entry);
+  return known && known.map(t => t.name);
 }
 
 // 把各条目收集到的工具清单按条目顺序拼成 { tools, route }。完整扫描与回合入口的「已起来的部分」用同一个拼法。

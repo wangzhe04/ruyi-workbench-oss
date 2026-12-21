@@ -717,4 +717,95 @@ async function stewardContinueAttachments(raw) {
   }
   return { ok: true, attachments };
 }
+// ── 线程搜索给模型的一行 ──
+// 每条命中都原样进模型的上下文(七条曾经 14k 字符)。同一个文件夹的聊天不逐条列(行里有 workspace),出处只留能再找到那句话
+// 的字段(整份会话头已经在这一行里),空的和与别的字段说同一件事的去掉。
+function stewardSearchRowForModel(row) {
+  const out = { ...row };
+  out.relatedThreads = (row.relatedThreads || []).filter(one => one.reasons.some(reason => reason !== 'same_workspace'));
+  if (!out.relatedThreads.length) delete out.relatedThreads;
+  if (row.reference) {
+    const { sessionId, turnSeq, messageId, source, coordinate, matchStart, matchEnd } = row.reference;
+    out.reference = { sessionId, turnSeq, messageId, source, coordinate, matchStart, matchEnd };
+  }
+  if (row.missionId === row.sessionId) delete out.missionId;
+  if (!row.missionTitle) delete out.missionTitle;
+  if (row.brief && !row.brief.gist && row.brief.title === row.displayTitle) delete out.brief;
+  if (row.displayTitle === row.title) delete out.displayTitle;
+  return out;
+}
+// 到时间没搜完、索引没备好只比了标题,都不是「没有结果」。修前是 ok:true 配空列表,模型就对用户说「没找到」。
+function stewardSearchTimedOut(q, found) {
+  return { ok: false, code: 'threads_search.timeout', retryable: true,
+    error: '正文没有搜完，不能据此说没有结果。索引还在后台准备，过几秒用同样的关键词再搜一次。还是这样就告诉用户这次没搜完，不要说没找到。',
+    query: q, results: [], indexed: found.indexed, scope: found.scope, coverage: found.coverage, partial: true, reason: found.reason || 'index_preparing' };
+}
+
+// ── 用户这一回合亲口说的那条消息(管家会话里)。收件箱、外部机器人、管家转述的都不算;读不到是 null。──
+async function stewardCurrentUserMessage(ctx) {
+  if (ctx?.trigger !== 'user' || !ctx.session) return null;
+  const seq = Number(ctx.turnSeq ?? ctx.session.turnSeq);
+  const find = session => (session?.messages || []).findLast(m => m?.role === 'user' && Number(m.turnSeq) === seq);
+  const row = find(ctx.session) || find(await loadSession(ctx.session.id, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null));
+  return row && !row.meta?.origin ? row : null;
+}
+// 「盯着它 / 别盯了」是不是用户自己说的,而且说的就是这一条。判错会让管家去看管(并代答)另一条任务,所以只认一小句里
+// 同时说出任务名和动作的写法;问句、两可的、同样说得通别的任务的,一律返回 false,走按钮。
+const STEWARD_WATCH_RE = /盯|看管|照看|留意|监工|监督|\b(?:watch|monitor|supervis)\w*|\bkeep(?:ing)? an eye/i;
+const STEWARD_KEEP_WATCH_RE = /(?:别|不要|不能|不许|不可以)(?:忘|停|断|漏)|\b(?:don.?t|do not|never) (?:forget|stop)/i;
+const STEWARD_UNWATCH_RE = /(?:别|不用|不要|不必|无需|停止|停下|取消|不再)[^，,]{0,8}(?:盯|看管|照看|留意|监工|监督)|(?:盯|看管)[^，,]{0,4}(?:到此为止|取消|停)|\b(?:stop|don.?t|do not|no need to|no longer)\b[^，,]{0,16}\b(?:watch|monitor|supervis|keep(?:ing)? an eye)/i;
+const STEWARD_NEGATED_RE = /[不别没无勿停]|取消|\b(?:not?|stop|never|without|instead)\b|n.t\b/i;
+const STEWARD_ASKING_RE = /[?？]|吗|么|呢|为什么|是不是|有没有|^\s*(?:how|why|what|when|who|is|are|was|were|does|did)\b/i;
+const STEWARD_COMMON_TERMS = new Set(('the and for job task tasks thread chat that this one please with from into its about untitled unnamed new '
+  + '任务 线程 聊天 对话 会话 未命 命名 名线 名任 那个 这个 那条 这条 那件 这件 件事 个任 条线 条任 条聊 今天 明天 昨天 现在 一下 帮我 我的 你的 处理 工作 事情').split(' '));
+const stewardNamedTerms = value => [...stewardMemoryTerms(value)].filter(term => term.length > (/[a-z]/.test(term) ? 2 : 1) && !STEWARD_COMMON_TERMS.has(term));
+async function stewardUserAskedWatch(ctx, watch, title, otherTitles = []) {
+  const terms = stewardNamedTerms(title), said = String((await stewardCurrentUserMessage(ctx))?.content || '');
+  return said.split(/(?<=[。；;!！?？\n])/).some(sentence => !STEWARD_ASKING_RE.test(sentence) && sentence.split(/[，,、]|\b(?:but|and|then)\b/i).some(clause => {
+    const has = new Set(stewardNamedTerms(clause)), hits = list => list.filter(term => has.has(term)).length, own = hits(terms);
+    if (!own || otherTitles.some(other => hits(stewardNamedTerms(other)) >= own)) return false;
+    // 任务名里的字不算动作(「盯盘助手」「monitor dashboard」)。
+    const rest = terms.filter(term => has.has(term)).reduce((text, term) => text.split(term).join(' '), clause.normalize('NFKC').toLowerCase());
+    if (!STEWARD_WATCH_RE.test(rest)) return false;
+    if (STEWARD_KEEP_WATCH_RE.test(rest)) return watch;
+    return watch ? !STEWARD_NEGATED_RE.test(rest) : STEWARD_UNWATCH_RE.test(rest);
+  }));
+}
+
+// 其它任务的名字:用户那句话同样说得通另一条时,看管就不直接切。读不到清单按「说不准」办。
+async function stewardOtherThreadTitles(sessionId) {
+  return (await listSessions()).filter(meta => meta.id !== sessionId && meta.kind !== 'steward').map(meta => String(meta.title || ''));
+}
+
+// ── 同一句话不递第二遍 ──
+// 收件箱一来「做完了」,模型常把原来那句再递一次,线程就把同一题白答一遍。只比线程里最后一条用户消息(用户说的、管家递的都算),
+// 忽略空白、句读和大小写(数字里的符号算数:15 与 1.5 不是一句)。用户开口的回合里照递,要不要再做一遍听用户的;
+// 只拦模型在同一回合里递第二次。照递的还有:「继续」这类催办、上一回合没做完或失败、抽屉里原样转发的话(ctx.verbatim)。
+const STEWARD_GO_ON_RE = /^(?:请|好的?|那|就|你)*(?:继续|接着|往下)|^(?:please)?(?:continue|goon|proceed|resume)/;
+function stewardFoldMessage(value) {
+  return String(value || '').split('<steward-brief')[0].normalize('NFKC').toLowerCase()
+    .replace(/["'“”‘’「」『』()。!?;…、]+/g, '').replace(/[,.:](?![\p{L}\p{N}])|(?<!\d)[,:]/gu, '').replace(/\s+(?!\d)|(?<!\d)\s+/g, '');
+}
+async function stewardRepeatedMessage(sessionId, message, channel, ctx) {
+  const text = stewardFoldMessage(message);
+  if (ctx?.verbatim === true || ctx?.userPressed === true || ctx?.selfServe === true || !['turn', 'steer', 'queued'].includes(channel)
+      || !text || text.length <= 24 && STEWARD_GO_ON_RE.test(text)) return null;
+  const session = await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
+  const messages = session?.messages || [];
+  const at = messages.findLastIndex(m => m?.role === 'user');
+  if (at < 0 || stewardFoldMessage(messages[at].content) !== text) return null;
+  if (ctx?.trigger !== 'inbox') {
+    const said = await stewardCurrentUserMessage(ctx);
+    if (!said?.createdAt || String(messages[at].createdAt || '') < String(said.createdAt)) return null;
+  }
+  const title = stewardSanitizeText(sessionDisplayTitle(session), true);
+  if (channel !== 'turn') return stewardFail('already_sent', `「${title}」正在处理这句话，没有再发一遍。告诉用户它还在做，不要重发`, { sessionId, state: 'running' });
+  const last = session.stewardLastTurn;
+  if (detectDanglingTurn(session).dangling || last && Number(last.seq) >= Number(session.turnSeq) && last.ok === false) return null;
+  const answer = messages.slice(at + 1).findLast(m => m?.role === 'assistant' && String(m.content || '').trim() && !m.exitCode);
+  if (!answer) return null;
+  return stewardFail('already_sent', `「${title}」已经收到并答完这句话，没有再发一遍。把它的回答告诉用户；要它做别的就把新的要求写清楚`,
+    { sessionId, state: 'answered', lastAssistantText: stewardClipSay(redact(String(answer.content))) });
+}
+
 // 11) steward_thread_continue —— 原话直递。undoRef 锚在递话【前】的 turnSeq(rewindSession 的主键)。

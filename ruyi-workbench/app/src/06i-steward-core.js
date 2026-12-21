@@ -240,6 +240,7 @@ function buildStewardDigestLine(thread) {
   // seated_by_user)是硬拦,这一句是软告知:光有硬拦,模型会反复去试然后反复被拒。
   if (String(t.seatedBy || '') === 'user') segments.push('你正坐在这条线程里');
   if (stewardHasText(t.action)) segments.push(stewardSanitizeText(t.action));
+  if (t.watched === true) segments.push('看管中');
   if (stewardHasText(t.waitReason)) segments.push(stewardSanitizeText(t.waitReason));
   if (stewardHasText(t.permissionMode)) segments.push(stewardPermissionLabel(t.permissionMode));
   {
@@ -2957,7 +2958,7 @@ function stewardActConfirmSpec(tool, args) {
   if (name === 'steward_thread_permission') {
     const caps = (a.capabilities && typeof a.capabilities === 'object' && !Array.isArray(a.capabilities)) ? a.capabilities : null;
     if (typeof caps?.watch === 'boolean') {
-      return { keys: ['capabilities.watch'], items: [
+      return { keys: ['capabilities.watch'], watch: true, items: [
         { key: 'sessionId', value: a.sessionId, tier: 'confirm' },
         { key: 'capabilities.watch', value: caps.watch, tier: 'confirm' },
       ] };

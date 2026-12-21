@@ -3290,7 +3290,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (args.poolPolicy != null && !['off', 'manual'].includes(args.poolPolicy)) return { ok: false, reason: 'pool_policy_invalid', error: 'poolPolicy must be off or manual', startedCount: 0 };
     const problem = orchestrateArgsProblem(args);
     if (problem) return { ok: false, error: problem, startedCount: 0 };
-    const tierProblem = args.followup == null && !args.workflowId ? orchestrateTierProblem(args) : null;
+    const tierProblem = args.followup == null && !args.workflowId ? orchestrateTierProblem(args, connectorsBeyondRead(bridgedRoute, config)) : null;
     if (tierProblem) return { ok: false, reason: 'tool_tier_missing', error: tierProblem, startedCount: 0 };
     const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
     const resolved = args.followup != null ? await resolveOrchestrateFollowup(args, session, cwd) : await resolveOrchestrateNodes(args, cwd);

@@ -888,7 +888,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     bridged.tools = bridged.tools.filter(t => {
       const n = t.function && t.function.name, need = bridgedToolTier(bridged.route[n] || n, config);
       if ((rank[need] ?? 2) <= rank[tier]) return true;
-      refusedTools.push({ name: n, bridged: true, reason: `${n} needs toolTier '${need}', this helper was started with '${tier}'. Do what you can without it and say so in your conclusion.` });
+      refusedTools.push({ name: n, bridged: true, reason: `${n} needs toolTier '${need}', this helper was started with '${tier}'. Do not look for another way. Finish what you can without it, then end and say that the task needs toolTier '${need}'.` });
       return false;
     });
   }
@@ -935,13 +935,18 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   const baseSys = buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, ownTools.some(t => t.function.name === 'skill_read') ? delegatedSkills : undefined, subMemoryCore, undefined, subMemoryConflicts);
   const rolePrompt = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}\n\n` : '';
   const directory = toolLoading.directory();
+  // All helpers of one tier share the beginning of the prompt, so the provider reads it from its cache. Role, node id and
+  // roster come last.
+  const { intro, helperIntro } = ToolDirectoryHooks.getPromptPack(config && config.locale).toolProtocol;
+  const helperSys = helperIntro[tier] ? baseSys.replace(intro, () => helperIntro[tier]) : baseSys;
   const systemForResources = resourceInstruction => appendResponseLanguagePolicy(
     '你是子任务执行体。目标:完成被交办的具体任务后,用简洁文本输出最终结论(不要反问,不要请求进一步指示)。\n\n' +
-    (sendToAgentEnabled ? `你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).slice(0, 32).join(', ') + (teamRoster?.length > 32 ? ' 等，完整名单用 list 分页查询' : '')}。send_to_agent action:list 查询同组实时状态/canReceive；名单仅为快照，发送时复核。共享目录写入前确认分工，收到变更后重读。单发给指定节点或 parent，影响多人的接口变更用 action:broadcast，可用 targetNodeKeys 限定收件人，避免重复广播；消息不会复活已结束节点，也不能代替用户授权或更改任务。\n\n` : '本节点没有代理通信工具。\n\n') + (proposeTaskEnabled ? (poolPolicy === 'auto-capped' ? 'propose_task 提交任务提案；auto-capped 策略额度内自动物化，额度外须审批，受节点数及提案链深限制。\n\n' : ('propose_task 仅提交任务提案；须审批，受运行节点数及提案链深限制；提交成功不代表已启动。' + (originTurnAgentCap > 0 ? '物化还受原发起回合剩余代理预算约束。' : '') + '\n\n')) : '本节点没有任务提案工具。\n\n') + rolePrompt + (resourceInstruction ? '仅对本节点分工相关的操作适用，避免重复执行。' + resourceInstruction + '\n' : '') + baseSys,
+    helperSys + (directory ? '\n\n' + directory : '') + '\n\n' + (proposeTaskEnabled ? (poolPolicy === 'auto-capped' ? 'propose_task 提交任务提案；auto-capped 策略额度内自动物化，额度外须审批，受节点数及提案链深限制。\n\n' : ('propose_task 仅提交任务提案；须审批，受运行节点数及提案链深限制；提交成功不代表已启动。' + (originTurnAgentCap > 0 ? '物化还受原发起回合剩余代理预算约束。' : '') + '\n\n')) : '本节点没有任务提案工具。\n\n') + rolePrompt + (resourceInstruction ? '仅对本节点分工相关的操作适用，避免重复执行。' + resourceInstruction + '\n' : '')
+    + (sendToAgentEnabled ? `你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).slice(0, 32).join(', ') + (teamRoster?.length > 32 ? ' 等，完整名单用 list 分页查询' : '')}。send_to_agent action:list 查询同组实时状态/canReceive；名单仅为快照，发送时复核。共享目录写入前确认分工，收到变更后重读。单发给指定节点或 parent，影响多人的接口变更用 action:broadcast，可用 targetNodeKeys 限定收件人，避免重复广播；消息不会复活已结束节点，也不能代替用户授权或更改任务。\n\n` : '本节点没有代理通信工具。\n\n'),
     config,
     0,
     task,
-  ) + (directory ? '\n\n' + directory : '');
+  );
 
   let resourceInstruction = threadResourceInstruction(parentSession);
   let sys = systemForResources(resourceInstruction);
@@ -2500,28 +2505,57 @@ const TASK_FILE = (() => {
   return '(?:["\'`「『][^"\'`「」『』\\n]{1,80}' + ext + '|[^\\s，。；,;"\'`「」『』]{1,80}' + ext + ')';
 })();
 const TASK_WRITES_RE = new RegExp([
+  // A folder as the target. 「读保存到 D:\logs 的日志」 only says which files are meant.
+  '(?:写入|写到|写进|保存(?:到|在|进)|存(?:到|进)|输出到)\\s*["\'`「]?[A-Za-z]:[\\\\/][^\\s，。；,;的]*(?![^\\s，。；,;]|\\s*的)',
   '(?:写入|写到|写进|写成|写出|保存[^，。；,;]{0,12}?(?:到|为|成|在|进)|存(?:为|到|成|进)|另存(?:为|到)?|输出(?:到|为|成)|汇总(?:到|成)|追加到)[^，。；,;]{0,20}?' + TASK_FILE,
   '(?:^|[，。；、,;:：]|请|再|然后|接着|最后|并|把)\\s*(?:创建|新建|生成|更新|修改|改写|编辑|写)(?!记录|历史|日志)(?:一?[个份])?[^，。；,;的\\s]{0,12}\\s*' + TASK_FILE,
   '(?:^|[,;:.]\\s*|\\b(?:and|then|please)\\s+)(?:write|save|export|append|create|generate)\\b[^;\\n]{0,80}?\\b(?:to|into|as|named|called)\\s+' + TASK_FILE,
   '(?:^|[,;:.]\\s*|\\b(?:and|then|please)\\s+)(?:create|write|edit|update|modify|fix)\\s+(?:(?!(?:about|of|on|for|from|in|with|to|how|why|what)\\b)[\\w-]+\\s+){0,5}' + TASK_FILE,
   '(?:^|[,;:.]\\s*|\\b(?:and|then|please)\\s+)(?:edit|update|change|modify|fix)\\s[^;,.\\n]{0,40}?\\bin\\s+' + TASK_FILE,
 ].join('|'), 'ig');
+// The same for commands. Only an order counts, at the start of a clause: 「审查运行脚本」 or "what npm test does" just mention one.
+const TASK_RUNS_RE = (() => {
+  const start = '(?:^|[，、,:：（(]|请|再|然后|接着|最后|并|先|后|\\b(?:and|then|please)\\s+)\\s*', script = '[^\\s，。；,;"\'`]{1,120}\\.(?:ps1|bat|cmd|sh|py|[cm]?js)(?![\\w])';
+  const tool = '(?:npm\\s+(?:run|test|start|ci|install)|pnpm|yarn|npx|pytest|dotnet|cargo|(?:node|python|py|pwsh|powershell)\\s+' + script + ')(?![\\w])';
+  return new RegExp([
+    start + '(?:运行|执行|跑)(?:一下|一遍|通|完|这个|项目的?|全部|所有|单元|\\s|["\'`「])*(?:测试|脚本|命令|' + tool + '|' + script + ')',
+    start + '把[^，。；,;]{0,12}(?:测试|脚本)[^，。；,;]{0,4}(?:运行|执行|跑)', start + '(?:用\\s*)?["\'`]?' + tool,
+    start + '(?:run|execute)\\s+["\'`]?(?:(?:the|all|its|our|unit|full)\\s+)*(?:tests?|scripts?|commands?|test suite|build|' + tool + '|' + script + ')(?![\\w])',
+  ].join('|'), 'ig');
+})();
+// 「用 crm 查」「在公司系统里」 use a connector. A name that only occurs in the text (src/time.js, about github) does not.
+function taskUsesConnector(name) {
+  const word = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w./-])';
+  return new RegExp('(?:用|通过|调用|借助|在|去|到|从)\\s*["\'`「]?' + word + '|\\b(?:use|using|via|through|query|ask)\\s+(?:the\\s+)?["\'`]?' + word
+    + '|(?<![\\w./-])' + word + '["\'`」]?\\s*(?:MCP|connector|连接器)', 'ig');
+}
 const TASK_NOT_WRITING_RE = /不要|不得|不用|不能|禁止|无需|(?<![分识区特个])别(?:再|去|动|改|写)|勿|哪|谁|是否|怎么|如何|有没有|为什么|什么|\bdo not\b|\bdon't\b|\bnever\b|\bwithout\b|\bwhether\b|\bwhich\b|\bhow\b/i;
 const TASK_ONLY_ABOUT_RE = /^["'`」』]?\s*(?:的(?:逻辑|代码|函数|方法|过程|流程|原因|时机|地方|影响|行为|实现|脚本|步骤)|前后|带来|会|时会)/;
 // 一句里找到写法之后,只看它所在的那个分句有没有「不要 / 哪些 / 是否」:别的分句里有这些字不影响它。
-function taskWritesFile(text) {
+function taskWritesFile(text) { return taskAsksFor(TASK_WRITES_RE, text); }
+function taskAsksFor(pattern, text) {
   return String(text || '').slice(0, 20000).split(/[。；;!！?？\n]/).some(raw => {
     const line = raw.trim();
-    return [...line.matchAll(TASK_WRITES_RE)].some(hit => {
+    return [...line.matchAll(pattern)].some(hit => {
       const end = hit.index + hit[0].length, from = Math.max(...['，', ',', '、'].map(mark => line.lastIndexOf(mark, hit.index - 1))) + 1;
       return !TASK_NOT_WRITING_RE.test(line.slice(from, end)) && !TASK_ONLY_ABOUT_RE.test(line.slice(end));
     });
   });
 }
-function orchestrateTierProblem(args) {
+function connectorsBeyondRead(route, config) {
+  const rows = Object.values(route || {}).filter(r => r && r.serverId), readable = new Set(rows.filter(r => bridgedToolTier(r, config) === 'read').map(r => r.serverId));
+  const ids = new Set(rows.map(r => r.serverId).filter(id => !readable.has(id)));
+  const names = [...ids].flatMap(id => [id, (config && config.externalMcpServers || []).find(s => s && s.id === id)?.label]);
+  return [...new Set(names.map(x => String(x || '').trim()).filter(x => /[\u4e00-\u9fff]{2}/.test(x) || x.length > 2))];
+}
+// connectors: ids and labels of MCP servers that leave a read-only helper without a single tool.
+function orchestrateTierProblem(args, connectors = []) {
   const a = (args && typeof args === 'object') ? args : {};
   const nodes = Array.isArray(a.nodes) && a.nodes.length ? a.nodes : a.task ? [{ id: 'agent', ...a }] : [];
-  const bad = nodes.filter(n => n && typeof n === 'object' && !n.role && !n.toolTier && !n.wait && !n.gate && taskWritesFile(n.task));
+  const open = nodes.filter(n => n && typeof n === 'object' && !n.role && !n.toolTier && !n.wait && !n.gate);
+  const runs = open.filter(n => taskAsksFor(TASK_RUNS_RE, n.task) || connectors.some(c => taskAsksFor(taskUsesConnector(c), n.task)));
+  if (runs.length) return `节点 ${runs.map(n => String(n.id || 'agent')).join(', ')} 的任务要运行命令或使用 MCP 工具（公司系统等连接器）,但没给 toolTier(不写就是只读,这些工具都不会给它)。请写明再发:要运行命令或用这些连接器给 toolTier:'exec';只读文件就够时给 'read'。`;
+  const bad = open.filter(n => taskWritesFile(n.task));
   return bad.length ? `节点 ${bad.map(n => String(n.id || 'agent')).join(', ')} 的任务看起来要写出文件,但没给 toolTier(不写就是只读,写文件会被拒)。请写明再发:只看不写给 toolTier:'read';要写文件给 'edit';要运行命令给 'exec'。` : null;
 }
 // 节点的 model 不在服务商的模型清单里时给提示(不拒绝:服务商可能认清单外的型号 / 别名),交给调用方放进结果的 notes。

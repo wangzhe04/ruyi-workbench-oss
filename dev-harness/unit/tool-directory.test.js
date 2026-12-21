@@ -253,6 +253,11 @@ test('a helper has the directory of its own tier and cannot reach beyond it', as
   assert.equal(read.result.ok, false, 'a helper that was refused does not report success');
   assert.equal(read.result.errorClass, 'permission_denied');
   assert.doesNotMatch(read.asked[0].messages[0].content, /file_copy/);
+  const { intro, helperIntro } = srv.getPromptPack('zh-CN').toolProtocol;
+  const system = r => r.asked[0].messages[0].content;
+  assert.ok(system(read).includes(helperIntro.read) && !system(read).includes(intro), 'a read-only helper is not told that it can write');
+  assert.ok(system(exec).includes(intro));
+  assert.ok(system(exec).indexOf('本节点') > system(exec).indexOf('file_copy'), 'what differs between helpers comes after what they share');
 });
 
 test('a helper learns which tools it was not given', () => {
@@ -262,4 +267,5 @@ test('a helper learns which tools it was not given', () => {
   assert.match(s.directory(), /not given: crm /);
   assert.equal(unresolvedToolCall({ name: 'find_customer' }, s, route).error, 'needs exec');
   assert.equal(s.open({ names: ['crm__find_customer'] }).unknown[0].refused, 'needs exec');
+  assert.equal(s.open({ server: 'crm' }).error, 'needs exec', 'not: no such server');
 });

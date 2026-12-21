@@ -960,6 +960,15 @@ function buildSettingsJumpList(panelId) {
   }
   panel.insertBefore(nav, panel.firstChild);
 }
+// 锚点条的文字是建条时从各段标题抄下来的;切语言后标题已换,已经建过的条要跟着重抄,否则停在旧语言里。
+try {
+  globalThis.addEventListener('i18n:change', () => {
+    for (const id of Object.keys(SETTINGS_JUMP_PANELS)) {
+      const panel = document.getElementById(id);
+      if (panel && panel.querySelector('.settings-jumplist')) buildSettingsJumpList(id);
+    }
+  });
+} catch { /* 无 window(单测)时不挂 */ }
 // Settings tab switcher (§4.5): toggles the tab-bar button + the matching .settings-tab panel.
 // v1.5 (§1.2): 简易模式下,非白名单页签一律落回「基础」;force=true 供明确的开发者入口(如引导页
 // 「配置 Claude CLI」逃生门)绕过收敛,直达目标页签。

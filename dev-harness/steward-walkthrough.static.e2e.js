@@ -133,7 +133,9 @@ const ok = (condition, label) => {
     const parkSites = (conversation.match(/parkAvatar\(\);/g) || []).length;
     ok(parkSites === 5, `C3 五个销毁点各 park 一次（实测 ${parkSites}）—— 漏一个头像就跟着那一行没了，之后 presence 再也画不出来`);
     ok(/parkAvatar\(\);\s*activeStreamRow\.parentNode\.removeChild\(activeStreamRow\)/.test(conversation), 'C3c 新对话移除在途回复之前先 park');
-    ok(/parkAvatar\(\);[^\n]*\n\s*firstRunRow\.remove\(\);/.test(conversation), 'C3 首跑那一行随语言重画之前先 park');
+    ok(/const redraw = \(row, draw\) => \{\s*parkAvatar\(\);[^\n]*\n\s*row\.remove\(\);/.test(conversation)
+      && /firstRunRow = null;\s*redraw\(row, \(\) => renderFirstRun\(\)\)/.test(conversation),
+      'C3 首跑那一行随语言重画之前先 park（同一个 redraw 先 park 再摘行；首跑与到访问候两条路都走它）');
     ok(/parkAvatar\(\);[^\n]*\n\s*while \(feed\.firstChild\) feed\.removeChild\(feed\.firstChild\);/.test(conversation),
       'C3b clearFeed 里 park 排在清空之前');
     ok(/if \(kind === 'ruyi'\) row\.appendChild\(el\('span', 'steward-avslot'\)\);/.test(conversation),

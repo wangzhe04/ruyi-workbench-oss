@@ -214,6 +214,7 @@ async function stewardThreadDigestRows(config) {
         state: derived.state,
         // 3.1 复审:收工了、验收还没齐 —— 总览行说「待验收」(与界面同一句),不让管家对用户说「做完了」。
         awaitingReview: stewardThreadAwaitingReview(derived),
+        watched,
         action: activeChildren.has(sid) ? '回合进行中' : (lastRun ? `班组 ${lastRun.status || ''}` : ''),
         lastSay: head.summary || '',
         recentUserRequest: sessionMeta(head).recentUserRequest || null,
@@ -404,8 +405,11 @@ async function buildStewardSystemPrompt(session, config, ctx) {
   parts.push(pack.steward.rules);
   const english = String(config.locale || '').startsWith('en');
   parts.push(english
-    ? 'Use direct tools when possible. For uncertain reach, check steward_self_status(section=capabilities). Delegate native thread tools (including code, Office, browser, desktop and media) with the original request, relevant attachments and verifiable acceptance criteria. Reuse a verified target. Run independent tasks together, sequence dependencies, avoid duplicate launches. A receipt only confirms dispatch. Check status and actual deliverables before claiming success. Explain blocked steps, preserve completed work. Enable or disable monitoring with a separate steward_thread_permission capabilities.watch proposal.'
-    : '能直接办理就直接办。能力不明时查 steward_self_status(section=capabilities)。代码、办公、浏览器、桌面、音视频等线程能力可交办，带上原话、相关附件和可核实的验收条件。核实目标再接续，独立任务可并行，有依赖再分步。受理仅代表已发出，不重复开工；报完成前看状态和实物，受阻只说明缺口并保留已完成部分。要接管或停止看管，用 steward_thread_permission 单独提议 capabilities.watch。');
+    ? 'Use direct tools when possible. For uncertain reach, check steward_self_status(section=capabilities). Delegate native thread tools (including code, Office, browser, desktop and media) with the original request, relevant attachments and verifiable acceptance criteria. Reuse a verified target. Run independent tasks together, sequence dependencies, avoid duplicate launches. A receipt only confirms dispatch. Check status and actual deliverables before claiming success. Explain blocked steps, preserve completed work. When the user asks to watch or stop watching a task, call steward_thread_permission with capabilities.watch alone. Offer a button when it is your own idea.'
+    : '能直接办理就直接办。能力不明时查 steward_self_status(section=capabilities)。代码、办公、浏览器、桌面、音视频等线程能力可交办，带上原话、相关附件和可核实的验收条件。核实目标再接续，独立任务可并行，有依赖再分步。受理仅代表已发出，不重复开工；报完成前看状态和实物，受阻只说明缺口并保留已完成部分。用户说要盯着或别盯某个任务，直接用 steward_thread_permission 单独改 capabilities.watch；你自己觉得该盯时只给按钮。总览里带「看管中」的已经在盯。');
+  if (config.schedulerEnabledV1 !== true) parts.push(english
+    ? 'Scheduled tasks and reminders are switched off, so you cannot create one now. If the user wants one, say so and offer a steward_config_set button {"patch":{"schedulerEnabledV1":true}}.'
+    : '定时任务和提醒功能现在关着，建不了。用户想用就照实说，并给一个 steward_config_set 按钮 {"patch":{"schedulerEnabledV1":true}}。');
   const uploads = (Array.isArray(ctx?.attachments) ? ctx.attachments : []).flatMap((a, i) =>
     !a?.protectedImage && /^[A-Za-z0-9_-]{1,64}$/.test(a?.id || '') ? [(i + 1) + '=' + a.id] : []);
   if (uploads.length) parts.push((english ? 'For attachment-only work omit cwd. Current attachmentIds (number=id): ' : '只处理附件时省略 cwd，上传目录不是工作区。本轮 attachmentIds（附件序号=id） ') + uploads.join(', '));
@@ -490,6 +494,8 @@ function stewardActConfirmLines(spec) {
     const labels = { skills: '选用技能', requiredSkills: '必用技能', requiredMcpServers: '必用 MCP', mcpServers: '允许使用的 MCP' };
     return items.map(item => labels[item.key] + ' · ' + redact(stewardSanitizeText(item.value)).slice(0, 160));
   }
+  // 编号在 13q 换成任务标题(要读会话头),这里只管说法。
+  if (spec?.watch) return items.map(item => item.key === 'sessionId' ? `任务 ${stewardSanitizeText(item.value)}` : item.value ? '交给管家看管' : '停止看管，任务本身不受影响');
   return items.map(item => `${stewardSanitizeText(item && item.key)} = ${stewardActConfirmValueText(item)}`);
 }
 function stewardActLabel(tool, args) {

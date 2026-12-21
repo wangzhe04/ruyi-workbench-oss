@@ -518,6 +518,8 @@ export function createChatStreamRuntime(deps = {}) {
     if (!on) { const h = $('composerHint'); if (h) { h.innerHTML = ''; h.style.display = 'none'; } steerPendingList.length = 0; steeredSeen.length = 0; }
     // v1.0.2 (F3): Claude 模式的 /compact 是流式回合 —— 回合结束(setStreaming(false))即压缩完成,收指示条。
     if (!on && compactState.active) endCompactIndicator();
+    // 回合结束:任务条按「没有回合在跑」重画(清单没写完的显示为停更,而不是还在做)。
+    if (!on) { try { renderStepBar(state.currentSession && state.currentSession.todos); } catch { /* ignore */ } }
     updateSendBtn(); // 50-fix:发送/插话/停止 三态(原:流式恒停止)
     updateAgentTeamButton();
     updateJumpLatest();

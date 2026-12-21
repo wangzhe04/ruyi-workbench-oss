@@ -182,7 +182,7 @@ test('[F5] real entry: root junction swap, body rename-replace and head rewrite 
   const { fixture: consumerFixture } = require('../lib/fulltext-consumer-fixture.js');
   for (const mode of ['none', 'junction', 'body-replace', 'head-rewrite']) {
     const f = await consumerFixture(); t.after(() => f.close());
-    const head = title => ({ title, cwd: f.directory, kind: 'mission', updatedAt: '2026-10-24T08:00:00.000Z' });
+    const head = title => ({ title, cwd: f.directory, kind: 'mission', missionId: 'SharedMission', updatedAt: '2026-10-24T08:00:00.000Z' });
     await f.put('Alpha', [{ role: 'user', id: 'm1', turnSeq: 1, content: 'zebra quokka needle text' }], { head: head('Alpha thread') });
     await f.put('Beta', [{ role: 'user', id: 'm2', turnSeq: 1, content: 'unrelated body' }], { head: head('BetaOldTitle') });
     const entry = f.installEntrypoints(), original = f.context.SessionFullTextHooks.metadata;

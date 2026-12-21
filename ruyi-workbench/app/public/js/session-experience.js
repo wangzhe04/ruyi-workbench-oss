@@ -425,11 +425,17 @@ function renderStepBar(todos) {
   bar.classList.remove('hidden');
   const done = items.filter(t => t && t.status === 'done').length;
   const current = items.find(t => t && t.status === 'in_progress') || items.find(t => t && t.status !== 'done') || items[items.length - 1];
+  // No turn runs and the list is not all done: the model stopped updating it. Say so instead of showing
+  // "已完成 0/4" with a "current" step as if work went on.
+  const id = state.currentSession && state.currentSession.id;
+  const idle = !state.streaming && !(id && activeTurns.has(id)) && !liveTurnVisible();
+  const stale = idle && done < items.length;
+  bar.classList.toggle('stale', stale);
   const sum = $('stepBarSummary');
   if (sum) {
     sum.innerHTML = '';
-    sum.append(el('span', 'sb-count', t('stepBar.progress', { done, total: items.length })));
-    if (current && current.text) { sum.append(document.createTextNode(' · ')); sum.append(el('span', 'sb-cur', current.text)); }
+    sum.append(el('span', 'sb-count', t(stale ? 'stepBar.stale' : 'stepBar.progress', { done, total: items.length })));
+    if (!stale && current && current.text) { sum.append(document.createTextNode(' · ')); sum.append(el('span', 'sb-cur', current.text)); }
   }
   const list = $('stepBarList');
   if (list) {
@@ -437,8 +443,8 @@ function renderStepBar(todos) {
     for (const t of items) {
       if (!t) continue;
       const status = (t.status === 'done' || t.status === 'in_progress') ? t.status : 'pending';
-      const li = el('li', status);
-      li.append(el('span', 'sb-mark', STEP_MARK[status] || '○'), el('span', 'sb-text', t.text || ''));
+      const li = el('li', stale && status === 'in_progress' ? 'pending' : status);
+      li.append(el('span', 'sb-mark', STEP_MARK[stale && status === 'in_progress' ? 'pending' : status] || '○'), el('span', 'sb-text', t.text || ''));
       list.appendChild(li);
     }
   }

@@ -237,10 +237,18 @@ export function toastDurationMs(msg, kind = '') {
   return Math.min(15000, Math.max(6000, 3200 + length * 80));
 }
 // toast 通知(依赖同文件 el/$;宿主 #toastTray 在 index.html)。kind 只认 ok / err / warn(见 tool-pane.css 的 .toast.*)。
-export function toast(msg, kind = '') {
-  const t = el('div', `toast ${kind}`, msg);
+// action: { label, onClick } puts one button behind the text.
+export function toast(msg, kind = '', action = null) {
+  const t = el('div', `toast ${kind}`, action ? '' : msg);
+  if (action) {
+    const go = el('button', 'btn btn-sm', action.label);
+    go.type = 'button';
+    go.onclick = () => { t.remove(); action.onClick(); };
+    t.classList.add('has-action');
+    t.append(el('span', '', msg), go);
+  }
   $('toastTray').appendChild(t);
-  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 250); }, toastDurationMs(msg, kind));
+  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 250); }, action ? 9000 : toastDurationMs(msg, kind));
 }
 // 键盘等价(a11y):role="button" 的 div/span 没有原生按钮的 Enter/空格 → click,这里补上。
 // 只认事件目标就是本节点(行内嵌的真按钮、输入框冒泡上来的按键不算),空格 preventDefault 防页面跟着滚。

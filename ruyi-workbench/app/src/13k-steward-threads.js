@@ -410,13 +410,14 @@ async function stewardImplThreadsSearch(args, ctx, config) {
   if (q.length < SESSION_SEARCH_MIN_QUERY) return { ok: true, query: q, results: [], indexed: 0, scope, reason: 'query_too_short' };
   let ranked = [];        // [{ id, score }]
   let indexed = 0;
-  let degraded = '';let coverage=null,lexicalPreview=false;const matches=new Map(),sourceBoundMethod=typeof SessionFullTextHooks.usesSourceBoundMethod==='function'&&SessionFullTextHooks.usesSourceBoundMethod();
+  let degraded = '';let coverage=null,lexicalPreview=false,pendingSessions=0;const matches=new Map(),sourceBoundMethod=typeof SessionFullTextHooks.usesSourceBoundMethod==='function'&&SessionFullTextHooks.usesSourceBoundMethod();
   if (sessionSearchIndexEnabled(config)||sourceBoundMethod) {
     // 内容索引在:直接用 113b 的核心函数(GET /api/sessions/search 背后那一个)。
     const found = await searchSessionsByContent(q, Math.min(STEWARD_SEARCH_LIMIT_MAX, limit + 10),{previewIfLarge:true});
     if (found && Array.isArray(found.results)) {
-      if (found.reason === 'deadline' && found.indexed === null)
-        return SessionFullTextHooks.finish(stewardForeignProjection({ok:true,query:q,results:[],indexed:null,scope:found.scope,coverage:found.coverage,partial:true,reason:'deadline'}));
+      pendingSessions = sessionSearchIndexEnabled(config) ? Number(found.coverage?.pendingSessions) || 0 : 0;
+      // 正在写的那一两条总是没进索引,不算没搜完。
+      if (found.reason === 'deadline' || !found.results.length && (found.lexicalPreview === true && !found.coverage?.complete || pendingSessions > 2)) return SessionFullTextHooks.finish(stewardForeignProjection(stewardSearchTimedOut(q, found)));
       indexed = Number(found.indexed) || 0;coverage=found.coverage;scope=found.scope;lexicalPreview=found.lexicalPreview===true;for(const match of found.results)matches.set(match.id,match);
       ranked = found.results.map(row => ({ id: row.id, score: Number(row.score) || 0 }));
     } else throw Object.assign(Error('session_search.result_invalid'),{code:'session_search.result_invalid'});
@@ -475,7 +476,7 @@ async function stewardImplThreadsSearch(args, ctx, config) {
     const missionId = (slice && slice.missionId) || (head && sessionMissionId(head)) || row.id;
     const wsName = stewardWorkspaceNameOf(sourceBoundMethod?publicMeta.cwd:meta.cwd || (head && head.cwd), config, knownForNames);
     const recentUserRequest = stewardRecentUserRequest(publicHead);
-    results.push({
+    results.push(stewardSearchRowForModel({
       sessionId: row.id,
       relatedThreads: threadRelatedThreads(head || meta, relations),
       missionId,
@@ -494,9 +495,9 @@ async function stewardImplThreadsSearch(args, ctx, config) {
       score: Number(row.score) || 0,...(matches.get(row.id)?.reference?{reference:matches.get(row.id).reference,snippet:matches.get(row.id).snippet}:{}),
       // W7:它在哪个工作区里(已知工作区的名字;不在任何一个里给末段名)。只加字段,缺 cwd 时不出现。
       ...(wsName ? { workspace: wsName.name } : {}),
-    });
+    }));
   }
-  return SessionFullTextHooks.finish(stewardForeignProjection({ok:true,query:q,results,indexed,scope,...(coverage?{coverage}:{}),...(lexicalPreview?{lexicalPreview:true,partial:true,reason:'index_preparing'}:{}),...(degraded?{degraded}:{})}));
+  return SessionFullTextHooks.finish(stewardForeignProjection({ok:true,query:q,results,indexed,scope,...(coverage?{coverage}:{}),...(lexicalPreview||pendingSessions>2?{...(lexicalPreview?{lexicalPreview:true}:{}),partial:true,reason:'index_preparing',note:lexicalPreview?'索引还在后台准备，这次只比了标题和摘要。没有要找的就过几秒用同样的关键词再搜一次。':'索引还在后台准备，还有 '+pendingSessions+' 条聊天没搜到。没有要找的就过几秒用同样的关键词再搜一次。'}:{}),...(degraded?{degraded}:{})}));
 }
 
 // 3) steward_thread_status —— 五态优先取投影 card,没有则按 mission-state.js 同一判据在服务端派生。
@@ -965,7 +966,8 @@ async function stewardThreadResources(args, ctx, config, cwdPick) {
     const missing = selection.skills.filter(id => !records.some(e => e.id === id));
     if (missing.length) return stewardFail('invalid_request', '目标工作区没有这些可用技能，请用 steward_skills 核对', { reason: 'skill_unavailable', missing });
     const resident = effectiveSkillSelection(null, config);
-    const extra = records.filter(e => !resident.some(s => typeof s === 'string' ? s === e.id : s.id === e.id && (!s.source || s.source === e.source)));
+    // 如意自带的技能随应用发布,管家自己挑来用不必再问。项目、用户与插件目录里的说明是别人写的文字,会进线程的指令,仍要用户点头。
+    const extra = records.filter(e => e.source !== 'builtin' && !resident.some(s => typeof s === 'string' ? s === e.id : s.id === e.id && (!s.source || s.source === e.source)));
     const shown = [...(args.skills || []), ...(args.requiredSkills || [])];
     const confirmedCtx = extra.every(e => shown.includes(e.id)) ? ctx : {};
     const confirmation = extra.length && StewardHooks.requireSkillConfirmation(confirmedCtx, selection.skills);
@@ -1402,6 +1404,8 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // 这里探错了顶多是多问一格开关,盖不住的那一半由那道门兜住。
   const answerProbe = typeof StewardHooks.relayChannel === 'function' ? StewardHooks.relayChannel(sessionId) : null;
   const probablyAnswer = Boolean(answerProbe && answerProbe.channel === 'answer');
+  const repeated = answerProbe && !attachments.length && !revision ? await stewardRepeatedMessage(sessionId, message, answerProbe.channel, ctx) : null;
+  if (repeated) return repeated;
   if (!probablyAnswer && stewardUnattendedByModel(ctx)) {
     if (!stewardRelayAutoAllowed(config)) {
       return stewardFail('propose_required', '「任务内自动交接」没有勾选,无人值守时的递话只能作为提议交给用户,不要重试', {
@@ -1658,21 +1662,19 @@ async function stewardImplThreadPermission(args, ctx, config) {
   // 121-K3(§4.5):用户正坐在这条线程前面 -> 不改它的权限与模型。与递话那一处同一道门、同一条理由。
   if (hasWatch) {
     const watch = capsArg.watch;
-    // A monitor can receive subsequent questions and permission requests.
-    // Only a local, explicit button press may change the user's choice.
-    if (ctx?.userPressed !== true || ctx.trigger !== 'user') {
-      return stewardFail('propose_required', '把看管切换作为单独按钮交给用户确认', {
-        reason: 'confirm_required', sessionId, capabilities: { watch },
-      });
-    }
+    // A monitor can receive subsequent questions and permission requests. Only the local user may change the choice:
+    // by the button, or by asking for it in so many words in this very message.
     const previous = stewardWatchedThread(head, sessionId, sessionMissionId(head) || sessionId);
-    if (head.stewardWatch === watch) return { ok: true, sessionId, watched: watch, changed: false };
+    const title = stewardThreadDisplayTitle(head, config), done = { ok: true, sessionId, title, watched: watch };
+    const asked = ctx?.trigger === 'user' && (ctx?.userPressed === true || await stewardUserAskedWatch(ctx, watch, title + ' ' + sessionMeta(head).title, await stewardOtherThreadTitles(sessionId)));
+    if (head.stewardWatch === watch || previous === watch && (watch || !asked)) return { ...done, changed: false };
+    if (!asked) return stewardFail('propose_required', '把看管切换作为单独按钮交给用户确认', { reason: 'confirm_required', sessionId, capabilities: { watch } });
     const saved = await updateSessionMeta(sessionId, { stewardWatch: watch, ...(watch ? { stewardWatchNote: '' } : {}) });
     if (!saved || saved.stewardWatch !== watch) return stewardFail('not_found', '该线程已不可用，请核对状态');
     stewardAppendDecision({ tool: 'steward_thread_permission', args: { capabilities: { watch }, previous },
       targetSessionId: sessionId, permissionMode: stewardThreadPermissionMode(head, config), mayAct: 'user',
       undoRef: { kind: 'none', sessionId } });
-    return { ok: true, sessionId, watched: watch, changed: previous !== watch };
+    return { ...done, changed: previous !== watch };
   }
   if (stewardSeatedByUser(sessionId)) return stewardSeatedFail(sessionId);
 

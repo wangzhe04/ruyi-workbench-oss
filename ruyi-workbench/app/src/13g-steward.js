@@ -279,6 +279,11 @@ async function stewardDirectLaunch(tool, args, ctx, execute) {
 
 function stewardToolHandler(toolName, impl) {
   return async (args, ctx) => {
+    const result = await run(args, ctx);
+    // 被拒成提议的调用,模型常原样再试一次才肯做成按钮。把下一步说死。
+    return result?.reason === 'confirm_required' ? { ...result, next: '不要再调用一次。把同样的 tool 和 args 放进这次回复的 acts，由用户按' } : result;
+  };
+  async function run(args, ctx) {
     let config = null;
     try { config = await readConfig(); } catch { config = null; }
     if (!config || config.stewardEnabledV1 !== true) {
@@ -317,7 +322,7 @@ function stewardToolHandler(toolName, impl) {
       logEvent({ kind: 'steward_tool_error', tool: toolName, message: message.slice(0, 400) });
       return stewardFail('steward.failed', `${toolName} failed: ${message}`);
     }
-  };
+  }
 }
 
 // ════════════════════════════════════════════════════════════════════════════

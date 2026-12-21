@@ -2081,6 +2081,9 @@ export function createStewardDrawer({
     if (chipsHost) chips.mount(chipsHost);
     gradeFootActions();
 
+    // 切语言:抽屉里的状态句、快捷回复、验收行都是画出来的文字,开着时按手上的数据原样重画(不重新取数)。
+    try { globalThis.addEventListener('i18n:change', () => { if (sessionId && isOpen()) renderAll(); }); } catch { /* 无 window(单测) */ }
+
     const on = (id, handler) => { const node = byId(id); if (node) node.onclick = handler; };
     on('stewardDrawerCloseBtn', () => closeDrawer());
     on('stewardDrawerHandBackBtn', () => closeDrawer({ focusComposer: true }));
@@ -2167,7 +2170,7 @@ export function createStewardDrawer({
   let upNextInflight = null;
   function refreshUpNext() {
     if (upNextInflight) return upNextInflight;
-    upNextInflight = readScheduleTasks(api)
+    upNextInflight = readScheduleTasks(api, state && state.config)
       .then(tasks => renderUpNext(tasks))
       .finally(() => { upNextInflight = null; });
     return upNextInflight;

@@ -388,6 +388,8 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // Direct tool calls happen before the final JSON reply too. Their receipts
   // must invalidate duplicate buttons just like the structured actions do.
   const acts = stewardDowngradeActions(executed, parsedReply.acts, directReceipts);
+  // 确认面板是给人看的:会话编号换成任务标题(按钮执行的 args 不动)。
+  for (const act of acts) if (act.confirmItems) act.confirmItems = await Promise.all(act.confirmItems.map(line => stewardHumanizeSay(line)));
   if (trigger === 'user') {
     const prepared = turnToolCalls.find(call => call.name === 'steward_bot_setup' && call.input?.op === 'prepare'
       && call.result?.ok === true && call.result.prepared === true && /^[a-z][a-z0-9_-]{0,63}$/.test(call.result.connectionId));

@@ -79,6 +79,13 @@ export function hyperlinkToolName(name, input) {
   const target = args && typeof args.name === 'string' ? args.name.trim() : '';
   return target.startsWith('tool_invoke_') ? '' : target;
 }
+// A call that stayed `tool_call` (the server resolves the others to the tool they run) failed on its target or
+// its arguments. The card then names the tool that was meant (input.name), so the red card says which one failed.
+export function toolCardName(name, input) {
+  if (name !== 'tool_call') return name;
+  const meant = invokeObject(input)?.name;
+  return typeof meant === 'string' && meant.trim() && meant.length <= 120 ? meant.trim() : name;
+}
 // Where an imported clip expects its actor, and how large that character is. `say` adds the hl. prefix.
 export function actorLabels(editor, say) {
   const spot=editor?.placement, size=editor?.characterScale, short=v=>Number(v.toFixed(3)), out=[];
@@ -766,8 +773,10 @@ export function createChatRenderPrimitives(deps = {}) {
     // v0.9-S1 (C1): both a raw name (pro) and a plain-language verb (simple) ship; CSS shows one per uiMode
     // via [data-ui-mode]. The verb reuses humanizeToolName (the shared 人话 map, also used by permission popups).
     const tcIconEl = el('span', 'tc-icon'); tcIconEl.appendChild(icon(isDesktopTool ? 'monitor' : 'wrench', 13));
-    const nameEl = el('span', 'tc-name', tc.name || 'tool');
-    const verbEl = el('span', 'tc-verb', humanizeToolName(tc.name));
+    const shownName = toolCardName(tc.name, tc.input);
+    const nameEl = el('span', 'tc-name', shownName || 'tool');
+    if (shownName !== tc.name) nameEl.title = tc.name;
+    const verbEl = el('span', 'tc-verb', humanizeToolName(shownName));
     sum.append(
       tcIconEl,
       nameEl,

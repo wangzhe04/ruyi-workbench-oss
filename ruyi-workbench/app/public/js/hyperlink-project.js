@@ -4,7 +4,7 @@ import { t } from './i18n.js';
 import { state } from './state.js';
 import { buildModal } from './modal.js';
 import { icon } from './icons.js';
-import { count, positive, runId, refRun, rows, matchingPreviews, coverage, editorVerified, aligned, semanticScore, validClip, promptBatch } from './hyperlink-model.js';
+import { count, positive, runId, refRun, rows, matchingPreviews, coverage, editorVerified, aligned, semanticScore, validClip, preferredClip, promptBatch } from './hyperlink-model.js';
 import { mountPlayback } from './hyperlink-playback.js';
 import { mountDelivery } from './hyperlink-transfer.js';
 import { mountCatalog, catalogLine } from './hyperlink-catalog.js';
@@ -368,7 +368,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
         const scoped=row.scope==='masters';
         line.append(caption,clip ? el('span','hl-id',row.run.slice(0,6)) :
           badge(scoped && row.state==='done' ? text('masterReceipt') : statusText(row.state),scoped || row.state==='invalid' ? 'warn' : ''));
-        entry.append(line, el('span','hl-sub',clip ? clipKind(row) : [date(row.updated),row.run.slice(0,8)].filter(Boolean).join(' · ')));
+        entry.append(line, el('span','hl-sub',clip ? [clipKind(row),date(row.updated)].filter(Boolean).join(' · ') : [date(row.updated),row.run.slice(0,8)].filter(Boolean).join(' · ')));
         if (clip && row.state === 'partial') entry.append(badge(partialStatus(row),'warn'));
         if (clip && scoped) entry.append(badge(text('masterReceipt'),'warn'));
         if (row.quality_gate==='fail') entry.append(badge(text('qualityFail'),'warn'));
@@ -388,7 +388,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
       }
       const initial = view === 'library' ? activeRef : focusRun;
       if (view === 'history' && initial && !controls.has(initial)) selectItem(null,initial);
-      else (controls.get(initial) || controls.values().next().value)?.click();
+      else (controls.get(initial) || (view === 'library' && controls.get(preferredClip(list)?.ref)) || controls.values().next().value)?.click();
     } catch (e) {
       if (signal.aborted || !current()) return;
       message.textContent = '';
