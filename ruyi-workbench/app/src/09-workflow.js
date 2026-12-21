@@ -1721,7 +1721,7 @@ function syncProviderHistoryFromDisplay(session) {
 // C2 scratchpad_write 同列:它不在 MCP_TOOLS 里,12 的代理目录找不到它(只会回 unknown-tool),解开成直调才走主回合那条路。
 const PROXY_UNWRAP_TARGETS = new Set([
   'skill_read',
-  'todo_write', 'mission_update', 'request_user_input', 'list_tools', 'tool_search', 'tool_load',
+  'todo_write', 'mission_update', 'request_user_input', 'list_tools', 'tool_search', 'tool_load', 'tool_open',
   'orchestrate_agents', 'spawn_agent', 'wait_agents', 'agent_result', 'scratchpad_write',
 ]);
 const PROXY_UNWRAP_AGENT_TARGETS = new Set(['orchestrate_agents', 'spawn_agent', 'wait_agents', 'agent_result']);
@@ -1761,7 +1761,7 @@ function canonicalToolInvokeCall(tc) {
 // 12 invokeAdaptiveMcpTool 的 tier-mismatch 检查留作纵深防御。只在模型服务商回合做:MCP / CLI 路径里审批已在 CLI 侧按
 // 低档代理名发生,子进程里升档就是提权,那边只回错误与正确代理名。桥接目标按【本次入参】定档(与 12 的重校同口径)。
 // 历史里记的是改写后的调用(与壳还原同一条「历史即实际执行」的不变量),模型照着抄就不再选错。
-const RETIER_SKIP_TARGETS = new Set(['list_tools', 'tool_search', 'tool_load', 'permission_prompt']);
+const RETIER_SKIP_TARGETS = new Set(['list_tools', 'tool_search', 'tool_load', 'tool_open', 'tool_call', 'permission_prompt']);
 function retierToolInvokeCall(tc, catalog, bridgedRoute, config) {
   if (!tc || typeof tc.name !== 'string' || !tc.name.startsWith('tool_invoke_')) return tc;
   const proxyTier = tc.name.slice('tool_invoke_'.length);
@@ -1821,7 +1821,7 @@ function providerTurnIncompleteReason({ finishReason = '', text = '', loopAborte
 
 // Only native reads can run in this pool. A proxy to a bridge must also take the serial path for
 // desktop/browser leases and interruptible HyperLink waits. The caller filters invalid arguments.
-const PARALLEL_UNSAFE = new Set(['list_tools', 'tool_search', 'tool_load', 'send_to_agent', 'propose_task', 'spawn_agent', 'orchestrate_agents', 'wait_agents', 'agent_result', 'request_user_input', 'todo_write', 'mission_update', 'permission_prompt', 'scratchpad_write']);
+const PARALLEL_UNSAFE = new Set(['list_tools', 'tool_search', 'tool_load', 'tool_open', 'tool_call', 'send_to_agent', 'propose_task', 'spawn_agent', 'orchestrate_agents', 'wait_agents', 'agent_result', 'request_user_input', 'todo_write', 'mission_update', 'permission_prompt', 'scratchpad_write']);
 function isParallelNativeRead(tc, bridgedRoute) {
   if (!tc?.name || PARALLEL_UNSAFE.has(tc.name) || unwrapProxiedControlCall(tc) !== tc
       || resolveBridge(bridgedRoute, tc.name) || nativeToolTier(tc.name) !== 'read') return false;
@@ -1842,7 +1842,7 @@ function isParallelNativeRead(tc, bridgedRoute) {
 // 的调用)不关门。岛不足 2 个时返回 []:单个只读没有并发收益,保持原串行路径(hook/事件时序逐字节不变)。
 // isSafeRead(tc):原生、read 档、非控制面/非桥接、参数有效;isRefused(tc):串行路径会按参数错误直接拒绝它。
 // C2 scratchpad_write 也是中性的(只动会话草稿,与文件读互不影响);它本身不预执行(PARALLEL_UNSAFE),同批多次写按原顺序串行。
-const PARALLEL_READ_NEUTRAL = new Set(['todo_write', 'tool_search', 'list_tools', 'tool_load', 'scratchpad_write']);
+const PARALLEL_READ_NEUTRAL = new Set(['todo_write', 'tool_search', 'list_tools', 'tool_load', 'tool_open', 'scratchpad_write']);
 function planParallelReadIsland(calls, isSafeRead, isRefused) {
   const island = [];
   for (const tc of (Array.isArray(calls) ? calls : [])) {
@@ -1864,6 +1864,7 @@ const layoutShadowPrevBySessionMap = new Map();
 // 结束后落一条 tool_schema_changed(不抽样),带上那一发的输入 / 命中缓存 token,配合冻结表追加日志的 addedBy 就能按原因
 // 算出每次变化的代价。进程内、上限 200 会话;重启后第一发不记(没有可比的上一发)。
 const toolSchemaNamesSentBySession = new Map();
+ToolDirectoryHooks.getPromptPack = getPromptPack;
 function sampleLayoutPrefix(previous, layout, json) {
   const hashes = [], prior = previous[layout] || [];
   let matched = 0;
@@ -2241,6 +2242,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   }
   const restoredNames = routes.length ? routes.find(row => row?.key === freezeRoute)?.names : session.toolSchemaNames;
   const toolLoading = createToolLoadingState(config, fullPrompt, attachments, allTools, bridgedRoute, session.id, {
+    wide: providerConversationContextWindow(config, provider, model) >= 48000,
+    historyTokens: estimateHistoryTokens(session.providerHistory.slice(0, -1), ''),
     freezeRoute, restoredNames, desktopOverride: sessionDesktopOverride,
     priorityMcp: resourcePlan?.requiredMcpServers?.length ? resourcePlan.requiredMcpServers : resourcePlan?.preferredMcpServers,
     selectedMcp: Array.isArray(session.mcpServers), selectedSkills: enabledSkillEntries.some(entry => entry.sessionSelected),
@@ -2254,7 +2257,17 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       .slice(0, 7).map(row => ({ key: row.key, names: sanitizeToolSchemaNames(row.names) }))];
   };
   const initialTools = toolLoading.current();
+  // Once per answer: the plan check and the dispatch below must see the same real tools.
+  const routed = new WeakSet();
+  const routeCalls = call => {
+    if (!Array.isArray(call.toolCalls) || routed.has(call)) return;
+    routed.add(call);
+    call.toolCalls = call.toolCalls.map(tc => !tc || tc.serverSide ? tc   // 写歪的代理壳先还原;61-B2:代理档低报只升不降地改道
+      : routeToolCall(retierToolInvokeCall(canonicalToolInvokeCall(tc), toolLoading.catalog, bridgedRoute, config), toolLoading));
+  };
+  const cheapToLoad = () => estimateHistoryTokens(session.providerHistory, '') < TOOL_LOAD_CHEAP_TOKENS;
   syncSessionToolSchemaNames();
+  const settleTools = () => { if (toolLoading.settle().length) syncSessionToolSchemaNames(); };
   const agentRoleMap = new Map(agentRoles.map(role => [role.id, role]));
   // v0.8-S6 layered system prompt (§7.6, PROVIDER-ONLY). Identity is pinned to provider.label + model (the
   // product name never enters the prompt). The project-memory layer reads cwd's CLAUDE.md/AGENTS.md (≤16KB,
@@ -2281,7 +2294,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const enabledMemoryEntries = [...(memoryPreflight.coreEntries || []), ...(memoryPreflight.entries || [])];
   // R4-S1:主 Provider 回合把 confirmed contradicts 传进真实 volatile prompt；此前只在单测直调时生效。
   const enabledMemoryConflicts = enabledMemoryEntries.length ? await buildMemoryConflictMap(workingDir).catch(() => new Map()) : null;
-  let sys = buildStableSystemPrompt(provider, model, workingDir, initialTools, false, config); // 51d C1b: 只稳定层(prefix-cache 友好),易变层走 turnVolatile
+  // The folder differs per session. In front, it would keep new sessions from reusing the cached prompt and tools.
+  const keepsNotes = !isStewardTurn && (volatileTailLayoutEnabled(config) || wire.preferVolatileTail(model));
+  let sys = buildStableSystemPrompt(provider, model, keepsNotes ? '' : workingDir, initialTools, false, config); // 51d C1b: 只稳定层(prefix-cache 友好),易变层走 turnVolatile
   let catalogReferences = '', parallelRules = '';
   let volatileExtras = ''; // 52c(51d C2): 920-945 附加提示移 user 侧(与 turnVolatile 合并),sys 纯稳定(prefix-cache 完整命中)
   if (agentRoleMap.size && initialTools.some(t => t.function && t.function.name === 'orchestrate_agents')) {
@@ -2349,6 +2364,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     try { stewardPrompt = await StewardHooks.buildSystemPrompt(session, config, { tools: initialTools, provider, model, workingDir, attachments, task: messageMeta?.origin === 'inbox' ? '' : message }); } catch { stewardPrompt = null; }
   }
   if (stewardPrompt && typeof stewardPrompt.stable === 'string' && stewardPrompt.stable) sys = stewardPrompt.stable;
+  else { const directory = toolLoading.directory(); if (directory) sys += '\n' + directory; }
   // #9: 随每条消息变化的那一半记忆(检索回执 + 相关索引)不再前插首条 user —— 召回一变,首条 user 就变,provider 的前缀缓存从 messages[1]
   // 起整段作废(实测两回合 matches="1"→"2"、related 列表一变,其后全部历史按未缓存计)。它改投末条 user 尾部(buildBody 里,与 recall/notes 同位);
   // 前插的这一层只留跨回合稳定的核心胶囊 + 指南。管家回合整段换了提示词(不用工作台记忆),不拆。
@@ -2360,21 +2376,30 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let currentProjectMemory = projectMemory, currentSkillEntries = enabledSkillEntries, currentPlaybookEntries = playbookEntries;
   let promptMemoryEntries = enabledMemoryEntries, promptMemoryConflicts = enabledMemoryConflicts, promptMemoryStatus = memoryPreflight.status;
   let memoryTurnTail = stewardVolatile ? '' : buildMemoryTurnSection(enabledMemoryEntries, 'openai', config, enabledMemoryConflicts, memoryPreflight.status);
-  let turnVolatile, budgetPrompt, budgetPromptFull;
+  let turnVolatile, budgetPrompt, budgetPromptFull, stateNotes = [];
+  const countKeptNotes = () => {
+    const own = memoryTurnTail ? budgetPrompt + '\n\n' + memoryTurnTail : budgetPrompt;
+    budgetPromptFull = [own, keptTurnNotesText(session.id, session.providerHistory, own)].filter(Boolean).join('\n\n');
+  };
   const renderPromptLayers = () => {
     const parts = stewardVolatile ? null : buildVolatileParts(provider, initialTools, caps, config, currentProjectMemory,
       currentSkillEntries, promptMemoryEntries, session.mission, promptMemoryConflicts, promptMemoryStatus,
-      currentPlaybookEntries, { session }, { memoryTurnTail: true, cacheLayers: useCachePromptLayers, skillChars });
+      currentPlaybookEntries, { session }, { memoryTurnTail: true, cacheLayers: useCachePromptLayers, skillChars, notes: true });
     if (useCachePromptLayers) {
       const references = [parts.references, catalogReferences].filter(Boolean).join('\n\n');
       const rules = [parts.rules, parallelRules].filter(Boolean).join('\n\n');
       const unchanged = !cachePrompt || cachePrompt.references === references && cachePrompt.rules === rules;
       cachePrompt = { rules, references, replayThinking: unchanged && (!cachePrompt || cachePrompt.replayThinking) };
     }
-    turnVolatile = (stewardVolatile ? stewardPrompt.volatile : useCachePromptLayers ? parts.turn : parts)
+    turnVolatile = (stewardVolatile ? stewardPrompt.volatile : useCachePromptLayers ? parts.turn : parts.full)
       + ((useCachePromptLayers ? turnPolicyExtras : volatileExtras) ? '\n\n' + (useCachePromptLayers ? turnPolicyExtras : volatileExtras) : '');
+    // Only applies to work on code. It stays where it was sent.
+    const passing = text => text.startsWith('<software-engineering-policy>') && {};
+    stateNotes = keepsNotes && parts ? [getPromptPack(config && config.locale).toolProtocol.turnFolder + workingDir, ...parts.notes,
+      ...String(useCachePromptLayers ? turnPolicyExtras : volatileExtras).split(/\n{2,}/)].map(text => turnNote(text, passing(text))) : [];
     budgetPrompt = [sys, cachePrompt && cachePrompt.rules, cachePrompt && cachePrompt.references, turnVolatile].filter(Boolean).join('\n\n');
     budgetPromptFull = memoryTurnTail ? budgetPrompt + '\n\n' + memoryTurnTail : budgetPrompt;
+    if (keepsNotes) countKeptNotes();
   };
   renderPromptLayers();
   // Capture one current reference generation per iteration, before compaction and budget gates.
@@ -2411,16 +2436,23 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const memorySnapshotSelection = memorySelectionSignature(session, workingDir);
   const memorySnapshotRelations = enabledMemoryEntries.length ? JSON.stringify(await readConfirmedSupersedeEdges(workingDir).catch(() => [])) : '';
   let memorySnapshotInvalid = false;
+  // Selection of memories a note was made for. Without the turn number, unlike memorySelectionSignature.
+  const memoryNoteScope = () => 'memory:' + JSON.stringify([normalizeCwd(session.cwd || workingDir), session.memoriesExplicit === true, session.memories || [], session.memoryExclusions || []]);
+  const memorySourcesCurrent = async ({ entries, relations }) => {
+    const current = await Promise.all(entries.map(async entry => {
+      try { const stat = await fsp.stat(entry.file); return stat.isFile() && `${stat.size}:${stat.mtimeMs}` === entry.memoryVersion && !memoryIsExpired(entry); }
+      catch { return false; }
+    }));
+    if (!current.every(Boolean)) return false;
+    const edges = await readConfirmedSupersedeEdges(workingDir).catch(() => null);
+    return !!edges && JSON.stringify(edges) === relations;
+  };
   const refreshMemoryPromptScope = async () => {
     if (stewardVolatile) return;
+    if (keepsNotes) { await dropStaleTurnNotes(session.id, memorySourcesCurrent); countKeptNotes(); }
     let changed = memorySelectionSignature(session, workingDir) !== memorySnapshotSelection;
     if (!changed && !memorySnapshotInvalid && enabledMemoryEntries.length) {
-      const current = await Promise.all(enabledMemoryEntries.map(async entry => {
-        try { const stat = await fsp.stat(entry.file); return stat.isFile() && `${stat.size}:${stat.mtimeMs}` === entry.memoryVersion && !memoryIsExpired(entry); }
-        catch { return false; }
-      }));
-      const edges = await readConfirmedSupersedeEdges(workingDir).catch(() => null);
-      changed = !current.every(Boolean) || !edges || JSON.stringify(edges) !== memorySnapshotRelations;
+      changed = !await memorySourcesCurrent({ entries: enabledMemoryEntries, relations: memorySnapshotRelations });
     }
     changed = changed || memorySelectionSignature(session, workingDir) !== memorySnapshotSelection;
     if (!changed && !memorySnapshotInvalid) return;
@@ -2554,7 +2586,18 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // messages[1] or parts[0] is text: compacted/imported histories and multimodal providers may use
     // another shape. 106 #1 G1(开关开): 追加在本轮起始 user 末尾 —— 跨回合不重写既有消息,前缀缓存不再从
     // messages[1] 断裂;同一回合内两种布局都稳定(volatile 每回合只构建一次)。
-    if (turnVolatile && volatileTail) appendPromptToLastUserMessage(msgs, turnVolatile);
+    const placed = volatileTail && stateNotes.length > 0;
+    if (placed) {
+      const at = anchorIndex < 0 ? viewHistory.findLastIndex(m => m?.role === 'user') : anchorIndex;
+      const scope = memoryNoteScope(), turn = `${session.turnSeq}:${Number(session.rewindGen) || 0}`;
+      const memoryNote = turnNote(memoryTurnTail, { scope,
+        once: memoryTurnTail.length > TURN_NOTE_KEEP_CHARS || providerConversationContextWindow(config, provider, model) < 48000 ? turn : '',
+        sources: enabledMemoryEntries.length && !memorySnapshotInvalid ? { entries: enabledMemoryEntries, relations: memorySnapshotRelations } : null });
+      const rows = placeTurnNotes({ sessionId: session.id, history: layoutOverride ? session.providerHistory.map(m => ({ ...m })) : session.providerHistory,
+        view: viewHistory, at, notes: [...stateNotes, memoryNote], scope, turn,
+        valid: n => !n.sources?.entries.some(e => memoryIsExpired(e)), append: appendPromptToLastUserMessage });
+      msgs.splice(1, limit, ...rows.slice(0, limit));
+    } else if (turnVolatile && volatileTail) appendPromptToLastUserMessage(msgs, turnVolatile);
     else if (turnVolatile && !volatileTail) {
       const firstUserIndex = msgs.findIndex((entry, index) => index > 0 && entry && entry.role === 'user');
       if (firstUserIndex > 0) {
@@ -2571,7 +2614,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         }
       }
     }
-    if (memoryTurnTail) appendPromptToLastUserMessage(msgs, memoryTurnTail); // #9: 每回合变化的记忆回执 + 相关索引,贴末条 user,非持久
+    const keptUserPrefix = placed ? msgs.findLast(m => m?.role === 'user')?.content : undefined;
+    if (memoryTurnTail && !placed) appendPromptToLastUserMessage(msgs, memoryTurnTail); // #9: 每回合变化的记忆回执 + 相关索引,贴末条 user,非持久
     appendRecallPrompt(msgs, viewHistory);
     if (notesView) appendPromptToLastUserMessage(msgs, notesView); // 105d-A: 贴最后一条 user,非持久
     if (scratchpadView) appendPromptToLastUserMessage(msgs, scratchpadView); // C2: 会话草稿本快照,贴在最末(缓存账见 refreshScratchpadPrompt 头注)
@@ -2604,14 +2648,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       ]));
       if (cachePromptPrefix && msgs.length < cachePromptPrefix.messageCount) cachePrompt.replayThinking = false;
       for (let i = 0; i < msgs.length; i++) {
-        hash.update('\n').update(JSON.stringify(msgs[i]) ?? 'null');
+        // meta is not sent. The ids of turn notes appear there after the first request.
+        hash.update('\n').update(JSON.stringify(msgs[i] && { ...msgs[i], meta: undefined }) ?? 'null');
         if (i + 1 === cachePromptPrefix?.messageCount && hash.copy().digest('hex') !== cachePromptPrefix.fingerprint) {
           cachePrompt.replayThinking = false;
         }
       }
       cachePromptPrefix = { messageCount: msgs.length, fingerprint: hash.digest('hex') };
     }
-    const cacheUserPrefix = (anchorIndex < 0 ? viewHistory.findLast(m => m?.role === 'user') : viewHistory[anchorIndex])?.content;
+    const cacheUserPrefix = keptUserPrefix !== undefined ? keptUserPrefix : (anchorIndex < 0 ? viewHistory.findLast(m => m?.role === 'user') : viewHistory[anchorIndex])?.content;
     const b = wire.encodeMessages({ model, messages: msgs, stream: true, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cacheUserOffset, cachePrompt: cachePrompt && { ...cachePrompt, userIndex: anchorIndex }, cacheEndpoint, cacheScope: cacheEndpoint && routeScope });
     // url:这一发实际的端点 —— 推理模型拒收采样参数是按「端点 + 模型」记住的(04i)。failover 候选会传进来;媒体路径为了不带缓存提示
     // 不传,它钉的是上一次成功的端点(preparedToolMedia 的 endpoint 同一个 lastModelEndpoint),而且不做兼容重打 —— 学到的拒收必须在这里就生效。
@@ -2773,6 +2818,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     try { logEvent({ kind: 'tool_proxy_promoted', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, tool: target, pack: item.pack || '', loaded: loaded.loaded.length }); } catch { /* telemetry must never break a turn */ }
     const siblings = loaded.loaded.filter(n => n !== target);
     return { ...result, proxyNote: `${target} 已装载为直接工具${siblings.length ? `(同包的 ${siblings.slice(0, 6).join('、')}${siblings.length > 6 ? ' 等' : ''} 也已装载)` : ''}:下次直接调用 ${target}(参数就是这次 arguments 里那份),不必再经 tool_invoke_*` };
+  };
+  const afterToolCall = (name, result) => {
+    const done = finishToolCall(name, result, toolLoading, cheapToLoad());
+    if (done.loaded.length) {
+      syncSessionToolSchemaNames();
+      onEvent({ type: 'tool_catalog', state: 'loaded', source: TOOL_CALL_NAME, loaded: done.loaded, toolSchemaTokens: estimateToolSchemaTokens(toolLoading.current()) });
+    }
+    return done.result;
   };
   // tool_call_completed 的代理字段:真正被调的目标、它的档、壳有没有被还原。目标名形状不对(乱写的长串)只记 'invalid'。
   const econProxyFields = tc => {
@@ -3468,6 +3521,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
       else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts,canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
         observedTokens = 0;
+        settleTools();
         touch();
         await refreshScratchpadPrompt('compaction'); // C2:历史刚被改写、缓存本就断了 —— 顺手换上本回合写入后的草稿本
       }
@@ -3663,7 +3717,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           });
           // 摘要是被停止取消的:回合已停,不重试、不报「压缩无果」,直接按停止收尾(L1 的原地蒸发配对完好)。
           if (forced.aborted || reg.state !== 'running') { aborted = true; ok = false; break; }
-          if (forced.level>0) preparedToolMedia.recordings?.compact();
+          if (forced.level>0) { preparedToolMedia.recordings?.compact(); settleTools(); }
           if (forced.level === 2) {
             session.providerHistory = forced.reseeded;
             session.autoCompactWatermark = 0;
@@ -3671,6 +3725,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             recordCompactUsage(session, forced.summaryProvider, forced.sc);
             await maybeWriteSessionNotes(session, forced.sc.summary, config);
             // 与 estBeforeCall 同一口径(含系统提示与工具定义),否则「压前→压后」把工具 schema 那一截也算成了省下来的
+            if (keepsNotes) countKeptNotes();
             const afterForced = estimateHistoryTokens([{ role: 'system', content: String(budgetPromptFull || '') }, ...session.providerHistory], '', toolLoading.current());
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', beforeTokens: estBeforeCall, afterTokens: afterForced });
             upsertCompactMarker(session, {
@@ -3687,6 +3742,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             iter--; continue; // 重试同一个 API 调用(仅此一次,contextRetried 守门)
           }
           if (forced.level === 1) {
+            if (keepsNotes) countKeptNotes();
             const afterForced = estimateHistoryTokens([{ role: 'system', content: String(budgetPromptFull || '') }, ...session.providerHistory], '', toolLoading.current());
             onEvent({ type: 'compact', mode: 'forced_400', phase: 'completed', beforeTokens: estBeforeCall, afterTokens: afterForced });
             upsertCompactMarker(session, {
@@ -3763,6 +3819,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             break; // reject → fall out to turn finish (assistant note + plan_rejected below)
           }
         }
+        routeCalls(call);
         const discoveryBatch = planDiscoveryToolBatchAllowed(call.toolCalls, bridgedRoute, config);
         if (call.toolCalls && call.toolCalls.length && discoveryBatch) {
           // Let the ordinary dispatch path execute the reads, then require a final PLAN: on the next model step.
@@ -3771,7 +3828,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         } else if (call.toolCalls && call.toolCalls.length) {
           // A mixed batch is refused as a unit: executing its reads could leak partial evidence into a request
           // whose modifying half was never authorized, and one paired result per call keeps history valid.
-          session.providerHistory.push({ role: 'assistant', content: call.text || '', ...replayFields(call), tool_calls: providerHistoryToolCalls(call.toolCalls, { sessionId: session.id }) });
+          session.providerHistory.push({ role: 'assistant', content: call.text || '', ...replayFields(call), tool_calls: providerHistoryToolCalls(call.toolCalls.map(wireToolCall), { sessionId: session.id }) });
           for (const tc of call.toolCalls) {
             let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
             const refuse = { ok: false, error: '计划模式:请先提交 PLAN: 开头的计划' };
@@ -3818,8 +3875,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // and must not be paired as function_call_output); their raw item is echoed back into the next
         // request's `input` via serverToolItems (buildBody appends them), and the server restores the results.
         const serverToolCalls = call.toolCalls.filter(tc => tc && tc.serverSide);
-        let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide).map(canonicalToolInvokeCall)   // 写歪的代理壳先还原(见该函数头注)
-          .map(tc => retierToolInvokeCall(tc, toolLoading.catalog, bridgedRoute, config));                      // 61-B2:代理档低报只升不降地改道
+        routeCalls(call);
+        let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide);
         const outputLimited = providerWireOutputLimited(call.finishReason);
         const textReadMax = modelTextReadMax(config, requestProvider, model, localToolCalls.length);
         // 本批工具结果的预算口径 = 这次请求实际生效的窗口(本机小窗口模型 < 128K 时各站点同比例缩,见 10 toolResultBudgetChars)。
@@ -3844,7 +3901,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         }
         for (const stc of serverToolCalls) await surfaceServerSearchCall(stc, call.serverSearchInline !== true);
         // Push the assistant turn (with its LOCAL tool_calls), then run each tool and push its result.
-        if (localToolCalls.length) session.providerHistory.push({ role: 'assistant', content: call.text || '', ...replayFields(call), tool_calls: providerHistoryToolCalls(localToolCalls, { sessionId: session.id }) });
+        if (localToolCalls.length) session.providerHistory.push({ role: 'assistant', content: call.text || '', ...replayFields(call), tool_calls: providerHistoryToolCalls(localToolCalls.map(wireToolCall), { sessionId: session.id }) });
         // v0.9-S7 视觉回路: a tool screenshot (bridged desktop tool returning image/…) is turned into a user
         // image message — but that message may ONLY be appended AFTER the whole tool batch closes (连续性铁律:
         // no user message wedged between an assistant.tool_calls and its role:'tool' replies). So we collect the
@@ -3984,7 +4041,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           }
           // 同一调用本回合被压缩省略后又重取:第 2 次在结果上附提醒(见下方 compactionWarning),第 3 次起不执行。
           // 轮询原语(loopAbortExempt)本来就是反复调、结果被压掉也无妨,不计。
-          const refetch = loopAbortExempt(loopBare, args) || loopResume ? null : compactionRefetch(session.providerHistory, tc.name, tc.rawArgs);
+          const refetch = loopAbortExempt(loopBare, args) || loopResume ? null : compactionRefetch(session.providerHistory, tc.name, tc.rawArgs, tc.wire);
           if (refetch && refetch.action) logEvent({ kind: 'compaction_refetch', action: refetch.action, sessionId: session.id, turnSeq: session.turnSeq, tool: loopBare, count: refetch.count });
           if (refetch && refetch.action === 'refuse') {
             const refused = compactionRefetchRefusal(refetch.count);
@@ -3998,6 +4055,20 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           }
           // Adaptive discovery tools are turn-local control-plane operations. They never cross the
           // filesystem/permission dispatcher; tool_load only changes the schemas attached to NEXT call.
+          if (tc.problem || tc.name === TOOL_OPEN_NAME || tc.name === TOOL_CALL_NAME) {
+            // tool_call only arrives here when its target or its arguments could not be read (06y routeToolCall).
+            const cheap = cheapToLoad();
+            const resultObj = tc.problem ? afterToolCall(tc.name, tc.problem) : tc.name === TOOL_OPEN_NAME ? toolLoading.open(args, { cheap }) : unresolvedToolCall(args, toolLoading, bridgedRoute);
+            onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: resultObj.ok === false });
+            syncSessionToolSchemaNames();
+            onEvent({ type: 'tool_catalog', state: 'loaded', source: tc.name, loaded: resultObj.direct || [], toolSchemaTokens: estimateToolSchemaTokens(toolLoading.current()) });
+            toolCalls.push({ id: tc.id, name: tc.name, input: args, result: resultObj });
+            session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
+            markToolProgress(tc, resultObj, iter);
+            await notifyToolHookEnd(tc, resultObj, iter, 'control_plane');
+            touch();
+            continue;
+          }
           if (tc.name === 'list_tools' || tc.name === 'tool_search' || tc.name === 'tool_load') {
             if (tc.name === 'tool_search') { discoveryState.seq += 1; discoveryState.openedAt = Date.now(); discoveryState.awaitingOutcome = true; } // 21-E5: 每次 search 开一条新发现链,期待后续 load/invoke/直调为链终点
             const resultObj = tc.name === 'list_tools'
@@ -4315,6 +4386,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
               noProgressRun = 0; lastResultFp = null;
             }
           }
+          if (tc.wire) resultObj = preparedToolMedia.transfer(resultObj, afterToolCall(tc.name, resultObj));
           const isErr = !!(resultObj && resultObj.ok === false);
           // N3: 只有 providerHistory 那份是有界的;SSE 事件与落盘的 toolCalls[].result 原先是完整的 240KB–2MB
           // (含 image_base64 截图)。这里算一份【展示副本】(结构感知收缩 + 大图落附件),事件与落盘共用同一个对象。
@@ -4326,7 +4398,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // 21-E3 (actionArgumentModelViewV1): 大参数写动作执行后落 audit —— 执行与审计视图。
           // 原始 arguments 保留在 providerHistory 原消息(可还原),audit 只存元数据 + 校验哈希;失败/中断
           // 记 status=failed,投影时跳过(不瘦身)。仅开关开时写入,防无界(上限 200 条)。
-          if (config.actionArgumentModelViewV1 === true && tc && tc.id && ACTION_VIEW_TOOLS.has(tc.name)) {
+          if (config.actionArgumentModelViewV1 === true && tc && tc.id && !tc.wire && ACTION_VIEW_TOOLS.has(tc.name)) {
             try {
               const e3Raw = String(tc.rawArgs || '');
               if (Buffer.byteLength(e3Raw, 'utf8') >= ACTION_VIEW_MIN_CHARS) {

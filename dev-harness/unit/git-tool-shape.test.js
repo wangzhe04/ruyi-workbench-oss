@@ -79,6 +79,22 @@ test('[G3] git_diff 只有未跟踪文件:列出 untracked,不是「没有改动
   assert.equal(clean.untracked, undefined);
 });
 
+test('[G3b] commit: one commit against its parent, also the first commit', opts, async () => {
+  const repo = mkRepo('one-commit');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n');
+  git(repo, 'add', '.'); git(repo, 'commit', '-q', '-m', 'init');
+  fs.writeFileSync(path.join(repo, 'b.txt'), 'two\n');
+  git(repo, 'add', '.'); git(repo, 'commit', '-q', '-m', 'second');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'dirty\n');
+  const last = await srv.toolCall('git_diff', { commit: 'HEAD' }, ctxFor(repo));
+  assert.match(last.diff, /\+two/); assert.doesNotMatch(last.diff, /dirty|a\.txt/);
+  const first = await srv.toolCall('git_diff', { commit: 'HEAD~1' }, ctxFor(repo));
+  assert.match(first.diff, /\+one/); assert.doesNotMatch(first.diff, /dirty|b\.txt/);
+  assert.equal((await srv.toolCall('git_diff', { commit: 'nope' }, ctxFor(repo))).ok, false);
+  for (const bad of [{ commit: '--output=x' }, { commit: 'HEAD', ref: 'HEAD~1' }, { commit: 'HEAD~1..HEAD' }, { commit: 'HEAD', staged: true }])
+    assert.equal((await srv.toolCall('git_diff', bad, ctxFor(repo))).code, 'invalid_ref', JSON.stringify(bad));
+});
+
 test('[G4] 中文路径在 status / diff 里原样显示', opts, async () => {
   const repo = mkRepo('g4');
   fs.writeFileSync(path.join(repo, '中文.txt'), 'one\n');

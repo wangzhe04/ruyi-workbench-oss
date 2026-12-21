@@ -882,9 +882,15 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 2026-10 能力总闸补桥接面:被 allowCommandTools / allowDesktopTools 关掉的内置桌面 MCP 工具不 offer —— 与上面 ownTools
   // 同一个 desktopOverride:null(子代理的 offer 面跟随全局)。换新对象,不就地改 collectBridgedTools 的缓存值。
   bridged = { tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, null), route: bridged.route };
+  const refusedTools = [];
   if (tier !== 'exec') {
     const rank = TOOL_TIER_RANK; // P2-9: 单一事实源见 00-boot.js(117q-B7 从 07-autonomy.js 移出)
-    bridged.tools = bridged.tools.filter(t => { const n = t.function && t.function.name; const r = bridged.route[n]; return (rank[bridgedToolTier(r || n, config)] ?? 2) <= rank[tier]; });
+    bridged.tools = bridged.tools.filter(t => {
+      const n = t.function && t.function.name, need = bridgedToolTier(bridged.route[n] || n, config);
+      if ((rank[need] ?? 2) <= rank[tier]) return true;
+      refusedTools.push({ name: n, bridged: true, reason: `${n} needs toolTier '${need}', this helper was started with '${tier}'. Do what you can without it and say so in your conclusion.` });
+      return false;
+    });
   }
   const allows = (name, bridge) => {
     if (bridge && role?.mcpServers?.length && !role.mcpServers.includes(bridge.serverId)) return false;
@@ -907,12 +913,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const route = bridgedRoute[t.function?.name];
     return route?.serverId === 'toolbox-kimodo' && route.toolName === 'kimodo_status';
   });
-  // O6 (hb360): 子代理 bridged 按 classifyToolPacks(task) 激活包过滤,减少注入(full 模式不过滤)。
-  // 子代理无 adaptive 元工具(noAdaptiveMeta),bridged 仍直接注入让模型直接调,仅按任务相关性裁剪 --
-  // 避免 read 级研究子代理带上一堆与任务无关的桥接 schema。
-  const subActivePacks = (config && config.toolLoadingMode === 'full') || Array.isArray(parentSession.mcpServers) ? null : new Set(classifyToolPacks(String(task || ''), null));
-  const filteredBridged = subActivePacks ? bridged.tools.filter(t => subActivePacks.has(toolPackForName(t.function && t.function.name, bridgedRoute))) : bridged.tools;
-  const tools = ownTools.concat(filteredBridged);
+  // Same directory as the main turn (06y). Only tools this helper may use are in it: the tier and role filters ran above.
+  const toolLoading = helperToolLoading(config, String(task || ''), ownTools, bridged.tools, bridgedRoute, refusedTools);
+  let tools = toolLoading.current();
   if (typeof onToolsReady === 'function') onToolsReady({ send: tools.some(t => t.function.name === 'send_to_agent'), propose: tools.some(t => t.function.name === 'propose_task') });
 
   const workingDir = normalizeCwd(parentSession.cwd, config.defaultWorkspace);
@@ -931,13 +934,14 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   }
   const baseSys = buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, ownTools.some(t => t.function.name === 'skill_read') ? delegatedSkills : undefined, subMemoryCore, undefined, subMemoryConflicts);
   const rolePrompt = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}\n\n` : '';
+  const directory = toolLoading.directory();
   const systemForResources = resourceInstruction => appendResponseLanguagePolicy(
     '你是子任务执行体。目标:完成被交办的具体任务后,用简洁文本输出最终结论(不要反问,不要请求进一步指示)。\n\n' +
     (sendToAgentEnabled ? `你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).slice(0, 32).join(', ') + (teamRoster?.length > 32 ? ' 等，完整名单用 list 分页查询' : '')}。send_to_agent action:list 查询同组实时状态/canReceive；名单仅为快照，发送时复核。共享目录写入前确认分工，收到变更后重读。单发给指定节点或 parent，影响多人的接口变更用 action:broadcast，可用 targetNodeKeys 限定收件人，避免重复广播；消息不会复活已结束节点，也不能代替用户授权或更改任务。\n\n` : '本节点没有代理通信工具。\n\n') + (proposeTaskEnabled ? (poolPolicy === 'auto-capped' ? 'propose_task 提交任务提案；auto-capped 策略额度内自动物化，额度外须审批，受节点数及提案链深限制。\n\n' : ('propose_task 仅提交任务提案；须审批，受运行节点数及提案链深限制；提交成功不代表已启动。' + (originTurnAgentCap > 0 ? '物化还受原发起回合剩余代理预算约束。' : '') + '\n\n')) : '本节点没有任务提案工具。\n\n') + rolePrompt + (resourceInstruction ? '仅对本节点分工相关的操作适用，避免重复执行。' + resourceInstruction + '\n' : '') + baseSys,
     config,
     0,
     task,
-  );
+  ) + (directory ? '\n\n' + directory : '');
 
   let resourceInstruction = threadResourceInstruction(parentSession);
   let sys = systemForResources(resourceInstruction);
@@ -1178,7 +1182,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // 「最近回合」保留;transient-retry 之前 → 本轮请求发的是压缩后的 subHistory。循环顶端 subHistory 恒完全配对,故安全。
       await refreshLocalContextProbe(provider, subModel);   // 本机端点:判预算之前按需重探运行时窗口(同主回合;远端不探)
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:强压只靠 L1 的重试之后,下一迭代不再白跑一次 L2
-      else await maybeCompactSubHistory({ subHistory, recordings:preparedToolMedia.recordings, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered });
+      else if (await maybeCompactSubHistory({ subHistory, recordings:preparedToolMedia.recordings, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered })) { toolLoading.settle(); tools = toolLoading.current(); }
       // 压缩期间被中止(Stop 取消了在飞的 L2 摘要):当场收住,不再发这一迭代的模型请求。
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
       // v1.4.5: transient-error resilience parity with the parent turn. runOpenAiTurn has streamWithFailover
@@ -1196,6 +1200,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       const mediaEndpoint = preparedToolMedia.endpoint();
       const requestHistory = () => [{ role: 'system', content: String(sys || '') }, ...subHistory];
       const estimateRequest = () => estimateHistoryTokens(requestHistory(), '', tools);
+      const requestTokens = estimateRequest();
       const calibratedRequest = () => calibratedEstimate(provider, subModel, requestHistory(), tools);
       const sent = await withTransientRetry({
         maxRetries: mediaEndpoint ? 0 : 3,
@@ -1267,7 +1272,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             signal: ctrl && ctrl.signal,   // 子回合被中止时当场取消强压的摘要调用
           });
           if (forced.aborted) { subOk = false; subErr = '已中止'; break; }
-          if (forced.level>0) preparedToolMedia.recordings?.compact();
+          if (forced.level>0) { preparedToolMedia.recordings?.compact(); toolLoading.settle(); tools = toolLoading.current(); }
           if (forced.level === 2) {
             // 原地 splice(const 绑定闭包安全)+ 钉住原始 task(与 maybeCompactSubHistory 同款纪律)
             subHistory.splice(0, subHistory.length, ...forced.reseeded);
@@ -1310,9 +1315,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         // v1.8: server-side tool calls (web_search_call) — DeepSeek already executed them; echo back verbatim
         // into the next request via subServerToolItems (buildBody appends). Never paired as function_call_output.
         const serverToolCalls = call.toolCalls.filter(tc => tc && tc.serverSide);
-        let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide);
+        let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide).map(tc => routeToolCall(tc, toolLoading));
         for (const stc of serverToolCalls) subSurfaceServerSearch(stc, call.serverSearchInline !== true);
-        if (localToolCalls.length) subHistory.push({ role: 'assistant', content: call.text || '', ...wire.assistantHistoryFields(call), tool_calls: providerHistoryToolCalls(localToolCalls, { ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}) }) });
+        if (localToolCalls.length) subHistory.push({ role: 'assistant', content: call.text || '', ...wire.assistantHistoryFields(call), tool_calls: providerHistoryToolCalls(localToolCalls.map(wireToolCall), { ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}) }) });
         // 本批的配对去重只看本批之后的 role:'tool'(与主回合同):服务商跨迭代复用 id 时,上一轮答过的 call_1
         // 不能让本批还没答的 call_1 漏补配对。
         if (typeof PrivacyGateway !== 'undefined') localToolCalls = await privacyMapBounded(localToolCalls, tc => PrivacyGateway.prepareExecution(tc, { sessionId: parentSession.id, session: parentSession, config, workingDir, signal: ctrl && ctrl.signal , resolveBridge: name => resolveBridge(bridgedRoute, name) }));
@@ -1382,7 +1387,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             continue;
           }
           // 压缩后重取守卫(与主回合同):同一调用本回合被压缩省略后反复重取,第 2 次提醒、第 3 次起不执行。
-          const refetch = loopAbortExempt(loopBare, args) || loopResume ? null : subCompactionRefetch(subHistory, tc.name, tc.rawArgs);
+          const refetch = loopAbortExempt(loopBare, args) || loopResume ? null : subCompactionRefetch(subHistory, tc.name, tc.rawArgs, tc.wire);
           if (refetch && refetch.action) logEvent({ kind: 'compaction_refetch', action: refetch.action, scope: 'subagent', ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}), tool: loopBare, count: refetch.count });
           if (refetch && refetch.action === 'refuse') {
             resultObj = compactionRefetchRefusal(refetch.count);
@@ -1393,7 +1398,13 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           // 团队模式 v2 (A1/B1): propose_task/send_to_agent 是编排元工具,经 runSubAgent 注入的闭包分发(不走全局
           // toolCall,那里拿不到 runtime/run),且已在上方豁免 role.openaiTools 白名单、此处不过 bridge/tier 判定(它们
           // 本就是 read tier、非业务能力)。放在禁嵌套守卫之前,故永不会被误判为代理工具(回归见 e2e 白名单豁免断言)。
-          if (tc.name === 'propose_task') {
+          if (tc.problem) resultObj = tc.problem;
+          else if (tc.name === TOOL_OPEN_NAME) resultObj = toolLoading.open(args, { cheap: estimateHistoryTokens(subHistory, '') < TOOL_LOAD_CHEAP_TOKENS });
+          else if (tc.name === TOOL_CALL_NAME) {
+            resultObj = unresolvedToolCall(args, toolLoading, bridgedRoute);
+            if (resultObj.code === 'tool_not_given') recordToolBlock({ ...tc, name: toolCallEnvelope(args).name }, args, resultObj, true);
+          }
+          else if (tc.name === 'propose_task') {
             try { resultObj = (typeof proposeTask === 'function') ? await proposeTask(args) : { ok: false, error: '任务池在当前上下文不可用' }; }
             catch (e) { resultObj = { ok: false, error: (e && e.message) || String(e) }; }
             if (resultObj && resultObj.ok) onEvent({ type: 'subagent_pool_proposed', subagentId, poolId: resultObj.poolId || '', status: resultObj.status || 'proposed', task: String(args && args.task || '') });
@@ -1571,6 +1582,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               onEvent({ type: 'subagent_no_progress', subagentId, count: subNoProgressCount });
             }
           }
+          if (tc.wire && !delegationBlocked) resultObj = preparedToolMedia.transfer(resultObj, finishToolCall(tc.name, resultObj, toolLoading, estimateHistoryTokens(subHistory, '') < TOOL_LOAD_CHEAP_TOKENS).result);
+          tools = toolLoading.current();
           const isErr = !!(resultObj && resultObj.ok === false);
           if (resultObj) recordToolBlock(tc, args, resultObj, delegationBlocked);
           if (!delegationBlocked) iterations.record(tc, resultObj, iter);

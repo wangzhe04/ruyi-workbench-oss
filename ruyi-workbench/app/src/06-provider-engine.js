@@ -2148,7 +2148,7 @@ function shouldExtendToolIterationBudget({ currentLimit, hardLimit, iter, lastPr
 
 // Every provider loop owns one tracker. A checkpoint counts successful, distinct actions
 // since the last extension. Reads can demonstrate recency but never earn more rounds alone.
-const EXPLORATORY_TOOLS = new Set(['file_search', 'file_list', 'tool_search', 'file_read', 'read_file', 'list_directory', 'grep', 'glob', 'find_template', 'web_search', 'ocr_screen', 'ocr_find_text', 'ocr_image', 'ui_find', 'ui_inspect', 'screenshot', 'find_on_screen', 'find_all_templates']);
+const EXPLORATORY_TOOLS = new Set(['file_search', 'file_list', 'tool_search', 'tool_open', 'file_read', 'read_file', 'list_directory', 'grep', 'glob', 'find_template', 'web_search', 'ocr_screen', 'ocr_find_text', 'ocr_image', 'ui_find', 'ui_inspect', 'screenshot', 'find_on_screen', 'find_all_templates']);
 
 // 同样长度、同样页眉的两页内容也可能不同。比较全文摘要，不把完整工具输出留在循环状态里。
 function resultFingerprint(resultObj, toolName) {
@@ -2397,9 +2397,6 @@ function buildStableSystemPrompt(provider, model, cwd, tools, identityOnly, conf
     lines.push(getPromptPack(config && config.locale).toolProtocol.batching);
     lines.push(getPromptPack(config && config.locale).toolProtocol.authorization);
     lines.push(getPromptPack(config && config.locale).toolProtocol.questioning);
-    if ((tools || []).some(t => t && t.function && t.function.name === 'tool_search')) {
-      lines.push(getPromptPack(config && config.locale).toolProtocol.onDemand);
-    }
     lines.push(getPromptPack(config && config.locale).toolProtocol.priority);
     lines.push(getPromptPack(config && config.locale).toolProtocol.contextBudget);
     // C2(61 号文):会话草稿本何时用。工具表里有 scratchpad_write 才说(只有模型服务商普通会话主回合有;它常驻 core,
@@ -2454,6 +2451,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
     add('rules',getPromptPack(config && config.locale).capability.motionBrief);
     // An older engine has no planner, and its turns stay as they were.
     if (offeredNames.has('toolbox_kimodo__motion_plan')) add('rules',getPromptPack(config && config.locale).capability.motionPlan);
+    if (offeredNames.has('toolbox_kimodo__motion_asset_inspect')) add('rules',getPromptPack(config && config.locale).capability.motionAssets);
   }
   if (offeredNames.has('orchestrate_agents') || offeredNames.has('shell_start')) {
     add('rules', getPromptPack(config && config.locale).toolProtocol.asyncWork);
@@ -2563,6 +2561,8 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
     if (misSec) add('turn', misSec);
   }
   const full = lines.join('\n');
+  if (options && options.notes === true) return { notes: options.cacheLayers === true ? cacheLayers.turn : lines, mission: mission ? buildMissionPromptSection(mission, 'openai', config) : '',
+    full, rules: cacheLayers.rules.join('\n'), references: cacheLayers.references.join('\n'), turn: cacheLayers.turn.join('\n') };
   return options && options.cacheLayers === true
     ? { full, rules: cacheLayers.rules.join('\n'), references: cacheLayers.references.join('\n'), turn: cacheLayers.turn.join('\n') }
     : full;

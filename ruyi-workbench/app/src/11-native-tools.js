@@ -2460,15 +2460,21 @@ async function gitDiff(args = {}, opts = {}) {
   const diffMaxChars = budget(GIT_DIFF_MAX_CHARS), statMaxChars = budget(GIT_DIFF_STAT_MAX_CHARS);
   const cwd = resolveGitCwd(args.cwd);
   if (!cwd) return gitCwdMissingError(args.cwd);
-  const refV = validateGitRef(args.ref);
-  if (refV.error) return { ok: false, error: refV.error, code: 'invalid_ref', cwd };
-  const ref = refV.ref;
+  const refV = validateGitRef(args.ref), commitV = validateGitRef(args.commit);
+  if (refV.error || commitV.error) return { ok: false, error: refV.error || commitV.error, code: 'invalid_ref', cwd };
+  if (commitV.ref && (refV.ref || args.staged === true || commitV.ref.includes('..'))) return { ok: false, error: 'commit takes one revision, without ref or staged.', code: 'invalid_ref', cwd };
+  let ref = refV.ref;
   // 安全加固(对抗复核 CRITICAL 的 diff 面):--no-ext-diff 忽略仓库配置的 diff.external 外部差异器,
   // --no-textconv 关掉 gitattributes 指定的 textconv 过滤器 —— 两者都会执行仓库自带的外部程序,是 read 档
   // git_diff 下的代码执行面。用 diff 子命令专用选项关闭(不能用 `-c diff.external=` 空值,那会让 git 尝试
   // spawn 空命令而报错)。正常 diff 输出不受影响(已实弹验证:+/- 行照常产出、恶意 diff.external 不触发)。
   const guard = await gitReadOnlyGuard(cwd, args.timeoutMs || 15000);   // 审计 B:clean/smudge/process 过滤器与子模块递归
   if (!guard.ok) return gitReadOnlyGuardError(guard, cwd);
+  if (commitV.ref) {
+    // The changes a commit made itself: against its first parent, and against the empty tree for the first commit.
+    const parent = await runGit([...guard.flags, '-C', cwd, 'rev-parse', '--verify', '--quiet', commitV.ref + '~1'], cwd, args.timeoutMs || 15000);
+    ref = (parent.ok || parent.error?.code !== 1 ? commitV.ref + '~1' : '4b825dc642cb6eb9a060e54bf8d69288fbee4904') + '..' + commitV.ref;
+  }
   const baseArgs = [...guard.flags, '-C', cwd, 'diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', ...(privacySourceActive() ? ['--full-index'] : [])];
   const gitArgs = [...baseArgs];
   const staged = args.staged === true;
@@ -3702,10 +3708,17 @@ function numericStats(values) {
   const q1 = q(0.25), q3 = q(0.75), iqr = q3 - q1;
   const lo = q1 - 1.5 * iqr, hi = q3 + 1.5 * iqr;
   const outlierCount = nums.filter(v => v < lo || v > hi).length;
+  const outlierRows = outlierCount ? profileRows(values, v => v !== '' && v !== null && v !== undefined && (Number(v) < lo || Number(v) > hi)) : null;
   // 对抗验证(LOW): 极值列(如 [1e308, -1e308])可使 mean/std 变 Infinity —— JSON 序列化时 Infinity -> null,
   // 显式置 null 避免失真(JSON.stringify(Infinity) 返回 null 会静默丢失语义)。
   const fin = x => Number.isFinite(x) ? Math.round(x * 1000) / 1000 : null;
-  return { min, max, sum: fin(sum), mean: fin(mean), median: fin(median), std: fin(std), outlierCount };
+  return { min, max, sum: fin(sum), mean: fin(mean), median: fin(median), std: fin(std), outlierCount, ...(outlierRows ? { outlierRows } : {}) };
+}
+// The first rows a count is about: 1 = the first data row, without the header.
+function profileRows(values, test) {
+  const rows = [];
+  for (let i = 0; i < values.length && rows.length < 5; i++) if (test(values[i])) rows.push(i + 1);
+  return rows;
 }
 // 单元格 → 展示/去重用的文本。缺失(undefined/null)不是字符串 "undefined"/"null";JSON 里的对象/数组用 JSON.stringify
 // (截断),不再是 "[object Object]"。返回 null 表示缺失,空串仍是空串(调用方一并当缺失统计)。
@@ -3734,6 +3747,7 @@ function columnProfile(name, rawValues, maxSampleValues) {
   }
   const prof = {
     name, type, nonNullCount: nonNull.length, nullCount: values.length - nonNull.length,
+    ...(nonNull.length < values.length ? { nullRows: profileRows(values, v => v === '' || v === null) } : {}),
     uniqueCount: uniq.size, sampleValues: seen,
   };
   if (privacySourceActive()) privacyProfileSamples.set(prof, seen.map(value => {

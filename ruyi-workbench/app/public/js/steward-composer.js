@@ -242,10 +242,11 @@ export function createStewardComposer({
     });
   }
 
-  // Tab 在「如意 → 各候选线程」间循环（§8.8）。没有候选时不劫持 Tab，Shift+Tab 永远是正常的
+  // Tab 在「如意 → 各候选线程」间循环（§8.8）。只在已经手选目标或列表开着时才接管，Shift+Tab 永远是正常的
   // 反向焦点移动 —— 键盘用户必须能离开输入框。
   function cycleTarget() {
     if ((picked && picked.deliverySource) || creatingNew()) return false;
+    if (!picked && popoverAnchor() !== byId('stewardTarget')) return false;
     const rows = candidates();
     if (!rows.length) return false;
     const ring = [null, ...rows];

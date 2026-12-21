@@ -16,7 +16,7 @@
 
 **Ruyi** is a clean-room, local AI workbench for Windows. Give it a model it can reach — an Anthropic Messages or OpenAI-compatible endpoint (a cloud API, an on-prem vLLM, a local Ollama or LM Studio) or a locally installed Claude Code / Kimi Code CLI — and it **actually does the work on your machine**: reads and writes files, runs scripts, drives Office and the desktop, and dispatches teams of sub-agents. A **steward** keeps watch over everything in flight.
 
-> **Ruyi 3.1 RC12 · Windows x64** · [Download release candidate](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.12) · [Upgrade notes and known limitations](docs/release-notes/v3.1.0-rc.12_EN.md) · [Latest stable](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [Changelog](CHANGELOG.md)
+> **Ruyi 3.1 RC13 · Windows x64** · [Download release candidate](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.13) · [Upgrade notes and known limitations](docs/release-notes/v3.1.0-rc.13_EN.md) · [Latest stable](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [Changelog](CHANGELOG.md)
 
 > **Engineering result: Ruyi + DeepSeek V4.1 Flash resolves 44/51 SWE-bench Pro V2 HARD-51 tasks (86.27%) for an estimated CNY 42.15 in model API charges.** That is 3.93 percentage points behind the official Astra + Codex result and 1.93 behind Sonnet 5 + Claude Code. [Comparison, protocol and all 51 task summaries](docs/benchmarks/hard51-2026-10-15/README_EN.md). This local single run used a Ruyi 3.0.0 runtime build; the results ship with 3.0.1.
 
@@ -89,7 +89,7 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 |---|---|
 | **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from 150 ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
 | **128 native tools · 108 ACC tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional ACC desktop-control component adds 108 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **692 e2e cases** (685 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 613 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **692 e2e cases** (685 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 615 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 
@@ -223,7 +223,7 @@ All tools are implemented with Node built-ins (zero dependencies), with separate
 | Sub-agents | `orchestrate_agents` (a single agent goes through it too) · `wait_agents` · `agent_result` (fetch a sub-agent's full output on demand) · `spawn_agent` (kept for older sessions) |
 | Planning and interaction | `request_user_input` · `todo_write` (drives the UI step list) · `mission_update` (the task ledger) · `permission_prompt` · `workbench_self_status` |
 | Memory | `workbench_memory_list` / `_read` / `_propose` / `_revise` plus relation proposals and revocation · `observation_recall` (recall the original of a shrunk tool result) |
-| Tool catalog | `list_tools` · `tool_search` · `tool_load` · `tool_invoke_read` / `_edit` / `_exec` (tiered proxy calls to hidden tools) |
+| Tool directory | `tool_open` (show how to use a tool) · `tool_call` (call it by name); Claude Code and Kimi Code use `tool_search` · `tool_invoke_read` / `_edit` / `_exec` |
 | Skills and integrations | `skill_read` · `mcp_list` · `mcp_configure` (changes MCP configuration behind an exec-tier confirmation) |
 
 `file_search` reads the text of Word, Excel, PowerPoint and PDF files. Spreadsheets are read by sheet name and Excel row number, and duplicate rows and formulas without a saved result are pointed out. `powershell_run` and `script_run` report the exit code of the program they ran, and Chinese output stays intact. When a file is read-only or missing, the model explains and asks you first. It does not change attributes or create another file on its own.
@@ -465,7 +465,7 @@ On the upstream O×P×S score Hermes leads with 79.6 and Ruyi follows with 75.7;
 
 ## Deployment: offline packages, intranets and running from source
 
-**Offline packages (recommended)**: get Full or Slim from the [stable release page](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest), extract completely to a short path such as `C:\Ruyi`, then run `Start-Workbench.cmd` or `RuyiDesktop.exe`. Choose Full for desktop control and OCR, or Slim for a smaller download covering chat, files and scripts. Configure a model separately. The 3.1 release candidate is on the [RC12 release page](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.12). Both packages include Node and the local semantic model; local search needs the [Microsoft Visual C++ v14 x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe).
+**Offline packages (recommended)**: get Full or Slim from the [stable release page](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest), extract completely to a short path such as `C:\Ruyi`, then run `Start-Workbench.cmd` or `RuyiDesktop.exe`. Choose Full for desktop control and OCR, or Slim for a smaller download covering chat, files and scripts. Configure a model separately. The 3.1 release candidate is on the [RC13 release page](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.13). Both packages include Node and the local semantic model; local search needs the [Microsoft Visual C++ v14 x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe).
 
 To build your own package:
 
@@ -506,7 +506,7 @@ Set `RUYI_HOME` to the original data root and close its old instance before runn
 - **Major versions**: download the new full package, **extract it to a new folder**, close the old version and start from the new folder. The data directory lives outside the install folder and migrates automatically on first launch. Back it up before upgrading and keep the old installation; restore both the old installation and the pre-upgrade data backup if you need to roll back. The migration center can also detect the old install and repoint your configurations to the new one.
 - **Incremental overlay packages**: patch the same version only; the pre-check refuses packages for a different version. See [`ruyi-workbench/tools/APPLY-OVERLAY.md`](ruyi-workbench/tools/APPLY-OVERLAY.md).
 - **Upgrading to 3.1**: exit the old version, back up the data directory (by default `%USERPROFILE%\.ruyi-workbench`), check the ZIP against the attached SHA256SUMS, extract to a new short path such as `C:\Ruyi31` and double-click `Start-Workbench.cmd`. To roll back, exit the new version, save the upgraded data separately and restore a copy of the pre-upgrade backup for the old version. Do not let the old version open the upgraded data directly.
-- **Known limitations of the 3.1 candidate**: session search can miss the right passage; automatic memory is more careful and adds nothing more often across languages; encrypting all work data is still experimental and hidden by default; HyperLink motion generation and speech recognition depend on components that are installed and authorized separately, and third-party media services may charge. See the [release notes](docs/release-notes/v3.1.0-rc.12_EN.md).
+- **Known limitations of the 3.1 candidate**: session search can miss the right passage; automatic memory is more careful and adds nothing more often across languages; encrypting all work data is still experimental and hidden by default; HyperLink motion generation and speech recognition depend on components that are installed and authorized separately, and third-party media services may charge. See the [release notes](docs/release-notes/v3.1.0-rc.13_EN.md).
 
 ### Data directory and configuration
 
@@ -632,14 +632,14 @@ Architecture and engineering: [Architecture](ruyi-workbench/docs/ARCHITECTURE_EN
 | Deployment, engines, security and regression | [Administrator Guide](ruyi-workbench/docs/manuals/ADMIN-GUIDE_EN.md) | [管理员手册](ruyi-workbench/docs/manuals/ADMIN-GUIDE_EN.md) |
 | Offline package | [Offline Deployment](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md) | [离线部署说明](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md) |
 | Runtime architecture | [Architecture](ruyi-workbench/docs/ARCHITECTURE_EN.md) | [架构说明](ruyi-workbench/docs/ARCHITECTURE_EN.md) |
-| Tool loading design | — | [按需装载与 A/B](ruyi-workbench/docs/TOOL-LOADING_CN.md) |
+| Tool loading design | [Loading tools on demand](ruyi-workbench/docs/TOOL-LOADING_EN.md) | [工具按需装载](ruyi-workbench/docs/TOOL-LOADING_CN.md) |
 | Built-in skills and quick tasks | — | [技能与一键任务目录](ruyi-workbench/docs/SKILLS-CATALOG_CN.md) |
 | MCP connectors | [MCP Connectors](mcp/README_EN.md) | [MCP 连接器](mcp/README_EN.md) |
 | Clean-room rationale | [Source Review](docs/archive/SOURCE_REVIEW_EN.md) | [源码审阅结论](docs/archive/SOURCE_REVIEW_EN.md) |
 | UI localization contract | [Localization Guide](docs/i18n/README_EN.md) | [多语言兼容方案](docs/i18n/README_EN.md) |
 | Release lines and roadmap | [Optimization roadmap](docs/OPTIMIZATION-ROADMAP.md) | [优化路线图](docs/OPTIMIZATION-ROADMAP.md) |
 | 3.1 completion and privacy roadmap (preview) | [Current scope and release gates (Chinese)](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) | [当前范围与发布门](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) |
-| 3.1 release notes | [RC12 release notes](docs/release-notes/v3.1.0-rc.12_EN.md) | [RC12 发行说明](docs/release-notes/v3.1.0-rc.12_EN.md) |
+| 3.1 release notes | [RC13 release notes](docs/release-notes/v3.1.0-rc.13_EN.md) | [RC13 发行说明](docs/release-notes/v3.1.0-rc.13_EN.md) |
 | Ruyi HyperLink | [Integration](docs/architecture/ruyi-hyperlink_EN.md) · [Motion project panel](docs/architecture/ruyi-hyperlink-project_EN.md) · [Motion workflow](docs/architecture/ruyi-hyperlink-motion-workflow_EN.md) · [Video input](docs/architecture/ruyi-hyperlink-video_EN.md) | [接入说明](docs/architecture/ruyi-hyperlink_EN.md) · [动作项目面板指南](docs/architecture/ruyi-hyperlink-project_EN.md) |
 | Reference video, voiceover and sound effects | [Reference media for modeling and animation](docs/media-reference_EN.md) | [在如意里用视频做建模和动画参考](docs/media-reference_EN.md) |
 

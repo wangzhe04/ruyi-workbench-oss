@@ -49,6 +49,9 @@ test('summary uses localized labels, preserves uncertainty and does not render a
       checks:[{name:'body_clearance',status:'failed'},{name:'limb_reach',status:'failed'}]}},t);
     for (const key of ['hl.clearanceUnmet','hl.reachUnmet']) assert(labels[key] && far.includes(labels[key]));
     assert.equal(labels['hl.motion_keyframe'],locale==='zh-CN'?'关键姿态':'Key poses');
+    const file=hyperlinkSummary('toolbox_kimodo__motion_asset_import',{ok:true,rlink:{...rlink,operation:'motion_asset_import'}},t);
+    assert(file.some(l=>l.includes('108')));
+    for (const name of ['inspect','import','ue']) assert(labels['hl.motion_asset_'+name],name);
     assert.equal(hyperlinkSummary('audio_transcribe',{ok:true,rlink:{schema,profile:'asr',timeline:{precision:'unavailable'}}},t)[0],labels['hyperlink.noTiming']);
   }
 });
@@ -68,7 +71,7 @@ test('every motion job that the workbench waits for leaves the workspace free',(
   const {buildBridgedCatalog,inferToolResources}=loadServerInternals(['buildBridgedCatalog','inferToolResources']);
   const entry={id:'toolbox-kimodo',_toolbox:'kimodo'};
   const jobs=['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_analyze','motion_audition',
-    'motion_loop','motion_keyframe','motion_editor_import','motion_editor_playback'];
+    'motion_loop','motion_keyframe','motion_follow','motion_asset_inspect','motion_asset_import','motion_asset_ue','motion_editor_import','motion_editor_playback'];
   const {tools,route}=buildBridgedCatalog([entry],[{entry,list:[...jobs,'kimodo_status','motion_new_tool'].map(name=>({name}))}]);
   // A tool with rlinkWait is one that a caller may hold open for minutes.
   const waited=tools.filter(t=>t.function.parameters.properties.rlinkWait).map(t=>route[t.function.name].toolName);
@@ -90,7 +93,8 @@ test('local compute admission never adds a file, workspace or lifetime lease', (
   for (const toolName of ['kimodo_status','kimodo_cancel','kimodo_info','motion_plan','motion_guide']) assert.deepEqual(specs(toolName,{id,rlinkWait:120}),[],toolName);
   // The same name on another server is not the engine's planner.
   assert.notDeepEqual(specs('motion_plan',{},'robot'),[]);
-  for (const toolName of ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_loop','motion_keyframe'])
+  for (const toolName of ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_loop','motion_keyframe','motion_follow',
+    'motion_asset_inspect','motion_asset_import','motion_asset_ue'])
     assert.deepEqual(specs(toolName,{rlinkWait:120}),[],toolName);
   const editor=specs('motion_editor_import',{project:'game_a',source:'jobs/'+id+'/motion.npz'});
   // The component orders imports into one project. Two sessions may wait for it at once.

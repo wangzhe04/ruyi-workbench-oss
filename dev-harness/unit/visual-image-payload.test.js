@@ -185,7 +185,7 @@ test('text-only replay omits media without changing saved messages or tool pairs
   assert.equal(original[0].content.length,3);
 });
 
-test('8192 pixel bound uses actual bytes, preserves original and reuses model copies', async t => {
+test('8000 pixel bound uses actual bytes, preserves original and reuses model copies', async t => {
   const { deflateSync, crc32 } = require('node:zlib');
   const word = n => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
   const chunk = (kind,data) => {
@@ -196,19 +196,19 @@ test('8192 pixel bound uses actual bytes, preserves original and reuses model co
     chunk('IHDR', Buffer.concat([word(w),word(h),Buffer.from([8,2,0,0,0])])), chunk('IDAT',deflateSync(Buffer.alloc((3*w+1)*h))), chunk('IEND',Buffer.alloc(0))]);
   const uri = b => 'data:image/png;base64,' + b.toString('base64');
   const dimensions = p => VisualPipeline.imageSizeFromBuffer(Buffer.from(p.image_url.url.split(',')[1], 'base64'));
-  const same = uri(png(8192, 8));
+  const same = uri(png(8000, 8));
   assert.equal((await VisualPipeline.modelImageParts([same]))[0].image_url.url, same);
-  const src = png(16,16384);
+  const src = png(16,16000);
   const name = path.join(root,'long.png');
   fs.writeFileSync(name,src);
   t.after(() => fs.unlinkSync(name));
   const parts = await VisualPipeline.buildUserContentParts('inspect', [{ path: name, name: 'long.png' }]);
   assert.deepEqual(fs.readFileSync(name),src);
-  const history = [{role:'user',content:[{type:'image_url',image_url:{url:uri(png(16384,16))}}]}];
+  const history = [{role:'user',content:[{type:'image_url',image_url:{url:uri(png(16000,16))}}]}];
   await VisualPipeline.fitRetainedImages(history);
   if (process.platform === 'win32' || parts[1].type === 'image_url') {
-    assert.deepEqual(dimensions(parts[1]),{ width:8,height:8192 });
-    assert.deepEqual(dimensions(history[0].content[0]),{ width:8192,height:8 });
+    assert.deepEqual(dimensions(parts[1]),{ width:8,height:8000 });
+    assert.deepEqual(dimensions(history[0].content[0]),{ width:8000,height:8 });
   } else {
     assert.match(parts[1].text, /未发送/);
     assert.match(history[0].content[0].text, /未发送/);
@@ -219,9 +219,47 @@ test('8192 pixel bound uses actual bytes, preserves original and reuses model co
   if (parts[1].type === 'image_url') {
     assert.equal(img.type, 'input_image');
     assert.equal(img.detail, 'low');
-    assert.deepEqual(dimensions({ image_url: { url: img.image_url } }), { width: 8, height: 8192 });
+    assert.deepEqual(dimensions({ image_url: { url: img.image_url } }), { width: 8, height: 8000 });
   } else assert.match(img.text, /未发送/);
   const prior = history[0].content[0];
   await VisualPipeline.fitRetainedImages(history);
   assert.equal(history[0].content[0],prior);
 });
+// The rows as 09 / 08 / 07 write them: the turn prompt carries the send-time line.
+const shot = (text, n = 1) => ({ role: 'user', content: [{ type: 'text', text },
+  ...Array.from({ length: n }, () => ({ type: 'image_url', image_url: { url: 'data:image/png;base64,' + 'A'.repeat(64) } }))] });
+const opening = (text, n, locale) => shot(text + '\n\n' + getPromptPack(locale).turnTime(localTurnTimeParts(Date.now())), n);
+const images = history => history.map(row => Array.isArray(row.content) ? row.content.filter(p => p.type === 'image_url').length : 0);
+const { getPromptPack, localTurnTimeParts, evaporateHistory } = require('../lib/server-internals').loadServerInternals(
+  ['getPromptPack', 'localTurnTimeParts', 'evaporateHistory']);
+for (const locale of ['zh-CN', 'en-US']) {
+  test('image count pressure retires tool screenshots and keeps the uploads of the current turn ' + locale, () => {
+    const history = [shot('[以下是工具 screenshot 返回的图像（来源与页码见工具结果）]', 3), opening('older', 2, locale), { role: 'assistant', content: 'ok' },
+      opening('compare these', 14, locale)];
+    assert.equal(VisualPipeline.pruneOldImages(history, null), 0);
+    history.push({ role: 'assistant', content: 'done' }, opening('and in plain words?', 0, locale));
+    assert.equal(VisualPipeline.pruneOldImages(history, null), 0, 'a text follow-up keeps the uploads');
+    history.push(shot('[用户插话] this one too'));
+    let retired = 0;
+    for (let i = 0; i < 9; i++) {
+      history.push(shot(i % 2 ? '[工具 file_read 返回的图像，来源与页码见工具结果]' : '[以下是工具 screenshot 返回的图像（来源与页码见工具结果）]'));
+      retired += VisualPipeline.pruneOldImages(history, history.length - 1);
+    }
+    assert.ok(retired > 0);
+    const left = images(history);
+    assert.deepEqual([left[0], left[3], left[6], left.at(-1)], [0, 14, 1, 1]);
+  });
+  test('automatic compaction leaves the images of the current turn and the protected tail ' + locale, () => {
+    const call = id => ({ role: 'assistant', content: '', tool_calls: [{ id }] });
+    const rows = () => [opening('old', 1, locale), { role: 'assistant', content: 'seen' }, opening('older still', 0, locale), { role: 'assistant', content: 'yes' },
+      opening('look', 2, locale), call('a'), { role: 'tool', tool_call_id: 'a', content: 'a' }, shot('[以下是工具 a 返回的图像（来源与页码见工具结果）]'),
+      call('b'), { role: 'tool', tool_call_id: 'b', content: 'b' }, shot('[以下是工具 b 返回的图像（来源与页码见工具结果）]'), call('c'), { role: 'tool', tool_call_id: 'c', content: 'c' }];
+    const auto = rows(), overflow = rows(), tail = rows().slice(0, 3);
+    evaporateHistory(auto, { media: 'auto' });
+    assert.deepEqual(images(auto).filter(Boolean), [2, 1, 1]);
+    evaporateHistory(overflow, { media: 'overflow' });
+    assert.deepEqual(images(overflow).filter(Boolean), []);
+    evaporateHistory(tail, { media: 'auto' });
+    assert.equal(images(tail)[0], 1, 'the last exchange is protected');
+  });
+}

@@ -158,8 +158,9 @@ const toolNames = body => (((body && body.tools) || []).map(t => t && t.function
       ok(!!(ev2.find(e => e.type === 'result') || {}).ok, 'E1b 开关开:两回合均正常完成');
       const req2 = B.readCap(2);
       const users = userMsgs(req2);
-      ok(users.length === 2 && users[0] === M1, 'E2b 开关开:历史首条 user 逐字节不动(跨回合前缀不再从 messages[1] 断裂)');
-      ok(users[1] && users[1].startsWith(M2) && users[1].length > M2.length + 50, 'E3b 开关开:volatile 追加当前最新 user 尾部(与 recall/notes 同位)');
+      const sent = userMsgs(B.readCap(1));
+      ok(users.length === 2 && users[0].startsWith(M1) && users[0] === sent[0], 'E2b 开关开:历史首条 user 与上一回合实际发出的逐字节相同(前缀缓存不断)');
+      ok(users[1] && users[1].startsWith(M2) && users[1].length < users[0].length / 2, 'E3b 开关开:当前 user 只带前面没有发过的说明,长度 ' + (users[1] || '').length + ' / ' + users[0].length);
       const shadow = await B.waitLog(x => x.kind === 'layout_shadow', 4000);
       ok(shadow.length >= 1 && shadow.every(x => x.sentLayout === 'tail' && Number.isFinite(x.stablePrefixCharsSent) && Number.isFinite(x.stablePrefixCharsAlt) && x.totalCharsAlt > 0), 'E4b layout_shadow 采样事件齐全(sentLayout=tail + 双布局 stablePrefixChars,E4 §7.3)');
     } finally { await B.cleanup(); }

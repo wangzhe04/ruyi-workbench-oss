@@ -153,7 +153,7 @@ test('[cache layers] async capture revalidates skill revocation, current provide
   let project = 'SMALL', revoke = false;
   const context = { session: { skills: ['chosen'] }, config: {}, provider, currentProjectMemory: null, currentSkillEntries: [], currentPlaybookEntries: [],
     promptMemoryEntries: [], promptMemoryConflicts: null, promptMemoryStatus: {}, initialTools: [{ function: { name: 'orchestrate_agents' } }],
-    caps: {}, workingDir: root, useCachePromptLayers: true, stewardVolatile: false, stewardPrompt: null,
+    caps: {}, workingDir: root, useCachePromptLayers: true, stewardVolatile: false, keepsNotes: false, stateNotes: [], stewardPrompt: null,
     sys: 'BASE', cachePrompt: null, catalogReferences: '', parallelRules: 'HOST', volatileExtras: '', turnPolicyExtras: 'TURN POLICY',
     memoryTurnTail: 'MEMORY TAIL', cacheSkillConfig: {}, cacheSkillSelection: '',
     skillChars: 24000,
@@ -819,7 +819,7 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
       currentProjectMemory: null, currentSkillEntries: [], currentPlaybookEntries: [], promptMemoryEntries: [],
       skillChars: 24000,
       promptMemoryConflicts: null, promptMemoryStatus: null, initialTools: tools, caps: {}, workingDir: root,
-      useCachePromptLayers: true, stewardVolatile: false, useVolatileTail: true, sys: 'BASE',
+      useCachePromptLayers: true, stewardVolatile: false, keepsNotes: false, stateNotes: [], useVolatileTail: true, sys: 'BASE',
       cachePrompt: null, cachePromptPrefix: null, cacheSkillConfig: {}, cacheSkillSelection: '[]',
       catalogReferences: '', parallelRules: '', volatileExtras: '', turnPolicyExtras: '', memoryTurnTail: 'MEMORY',
       buildVolatileParts: srv.buildVolatileParts, effectiveSkillSelection: srv.effectiveSkillSelection,
@@ -848,6 +848,10 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
   assert.ok(signature(await stable.context.build(true)), 'an alternate shadow layout cannot poison the actual prefix baseline');
   stable.context.render();
   assert.ok(signature(await stable.context.build(true)), 'repeated captures with identical rendered state retain signatures');
+  // The ids of turn notes are stored with the user row after the first request. They are not sent.
+  const kept = await fixture(); await kept.context.build(true);
+  kept.context.session.providerHistory[0].meta = { turnNotes: ['0123456789abcdef'] };
+  assert.ok(signature(await kept.context.build(true)), 'metadata that is not sent does not count as a changed prefix');
   const mission = await fixture();
   mission.context.session.mission = srv.applyMissionUpdate(mission.context.session.mission,
     { milestones: [{ id: 'one', desc: 'Do work', status: 'done' }] }, false);

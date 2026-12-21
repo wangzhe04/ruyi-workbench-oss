@@ -75,7 +75,9 @@ test('one thread switches chat → responses → anthropic → chat and restores
     }
     assert.equal(requests.length, 9);
     const schema = i => JSON.stringify(requests[i][1].tools.map(t => t.function?.name || t.name));
-    assert.notEqual(schema(0), schema(1));
+    // Every route starts with the same base tools, so a new session or route reuses the cached start.
+    const names = i => JSON.parse(schema(i));
+    assert.deepEqual(names(1).slice(0, 12), names(0).slice(0, 12));
     for (let i = 0; i < 3; i++) assert.equal(schema(i), schema(i + 3), 'restored tool order for ' + providers[i].apiStyle);
     for (const [i, j] of [[1, 6], [0, 7], [2, 8]]) assert.equal(schema(i), schema(j), 'reverse switch');
     const saved = await srv.loadSession(session.id);
@@ -85,9 +87,11 @@ test('one thread switches chat → responses → anthropic → chat and restores
     }
     const original = saved.providerHistory.find(m => m.role === 'user').content;
     assert.ok(original.startsWith(first)); // includes the immutable local send time
-    assert.equal(requests[3][1].messages.find(m => m.role === 'user').content, original);
-    assert.equal(requests[4][1].input.find(m => m.role === 'user').content[0].text, original);
-    assert.ok(requests[5][1].messages[0].content.some(b => b.text === original));
+    assert.ok(requests[3][1].messages.find(m => m.role === 'user').content.startsWith(original));
+    assert.ok(requests[4][1].input.find(m => m.role === 'user').content[0].text.startsWith(original));
+    assert.ok(requests[5][1].messages[0].content.some(b => String(b.text).startsWith(original)));
+    // Back on the first route: the messages it has seen are byte for byte the ones it was sent.
+    assert.deepEqual(requests[7][1].messages.slice(0, requests[3][1].messages.length - 1).map(m => m.content).slice(1, 2), requests[3][1].messages.slice(1, 2).map(m => m.content));
     for (const [api, body] of requests) {
       const raw = JSON.stringify(body);
       assert.ok(!/prompt_cache_key|prompt_cache_breakpoint/.test(raw), 'no OpenAI-only fields on local gateways');
@@ -200,4 +204,20 @@ test('[C5] 动作生成工具一可见,只读的关键姿态规划与知识就�
   const before = start('你好', old, freshKey());
   before.load({ tools: ['toolbox_kimodo__kimodo_generate'] });
   assert.deepEqual(seen(before), ['kimodo_generate']);
+});
+
+test('[C6] 提到现成动画文件时先给读取工具;引擎没有导入工具时与从前一样', () => {
+  const engine = names => names.map(n => ({ type: 'function', function: { name: 'toolbox_kimodo__' + n, description: n, parameters: {} } }));
+  const route = names => Object.fromEntries(names.map(n => ['toolbox_kimodo__' + n, { serverId: 'toolbox-kimodo', toolName: n, toolbox: 'kimodo' }]));
+  const old = ['kimodo_generate', 'kimodo_info', 'kimodo_status', 'motion_compose', 'motion_plan', 'motion_guide', 'motion_keyframe'];
+  const now = [...old, 'motion_asset_inspect', 'motion_asset_import', 'motion_asset_ue'];
+  const seen = (message, list) => names(srv.createToolLoadingState(cfg, message, null, [...offered, ...engine(list)], route(list), null))
+    .filter(n => n.startsWith('toolbox_kimodo__')).map(n => n.slice(16)).sort();
+  const READ = ['kimodo_info', 'kimodo_status', 'motion_asset_inspect', 'motion_guide'];
+  for (const message of ['把 knight.fbx 里的 Walk 导进来', '检查 inbox 里的 BVH', '这段动捕放慢一半', 'read the UE animation sequence', 'open rehearsal.blend and list its takes'])
+    assert.deepEqual(seen(message, now), READ, message);
+  const USUAL = ['kimodo_info', 'motion_compose', 'motion_guide', 'motion_plan'];
+  assert.deepEqual(seen('把 knight.fbx 里的 Walk 导进来', old), USUAL);
+  assert.deepEqual(seen('做一个上车坐下的动画', now), USUAL);
+  assert.deepEqual(seen('blend the two summaries into one', now), []);
 });

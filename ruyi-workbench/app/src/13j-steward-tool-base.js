@@ -660,8 +660,10 @@ function stewardExemptDelegatedLog(delegatedMeta) {
 }
 
 // 转交只接受仍存在的上传件。以 id/name 在 uploads 内重新定位,不相信客户端的 path/size。
-// An id is a selector, never a path or permission. Proposals may be clicked
-// after another turn has opened, so also verify the exact current user row.
+// An id is a selector, never a path or permission. A pressed proposal belongs to the
+// turn that made it: the stored reply supplies that turn, never the client.
+const stewardProposalTurn = (session, ids) => session?.messages?.findLast(m => m?.role === 'assistant'
+  && m.steward?.acts?.some(act => JSON.stringify(act?.args?.attachmentIds) === JSON.stringify(ids)))?.turnSeq;
 async function stewardSelectedUploads(args, ctx, config) {
   const ids = args.attachmentIds;
   if (ids === undefined) return { ok: true, attachments: [] };
@@ -669,15 +671,16 @@ async function stewardSelectedUploads(args, ctx, config) {
       || ids.some(id => typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id))) {
     return stewardFail('invalid_request', '请只用本轮清单里不重复的 attachmentIds，不混用 attachments');
   }
-  const seq = Number(ctx?.session?.turnSeq);
+  const pressed = ctx?.userPressed === true ? await loadSession(ctx.session.id) : null;
+  const seq = Number(pressed ? stewardProposalTurn(pressed, ids) : ctx?.session?.turnSeq);
   if (ctx?.trigger !== 'user' || !Number.isSafeInteger(seq) || seq < 1) {
     return stewardFail('attachment_missing', '只能转交当前本机用户消息里的附件，请重新上传');
   }
-  const current = session => session?.turnSeq === seq && Array.isArray(session.messages)
+  const current = session => (pressed || session?.turnSeq === seq) && Array.isArray(session.messages)
     && session.messages.findLast(m => m?.role === 'user' && Number(m.turnSeq) === seq);
-  const row = current(ctx.session) || current(await loadSession(ctx.session.id));
+  const row = current(pressed || ctx.session) || current(await loadSession(ctx.session.id));
   const selected = ids.map(id => Array.isArray(row?.attachments) && row.attachments.find(a => a?.id === id));
-  if (row?.origin === 'inbox' || row?.origin === 'external-owner' || selected.some(a => !a)) {
+  if (['inbox', 'external-owner'].includes(row?.meta?.origin) || selected.some(a => !a)) {
     return stewardFail('attachment_missing', '附件不属于本轮，未交办。请核对本轮上传编号');
   }
   if (selected.some(a => a.protectedImage || (config.privacyModeV1 && config.privacyModeV1 !== 'off'

@@ -2,7 +2,7 @@
 
 **中文** · [English](README_EN.md)
 
-当前稳定版为 3.0.3，候选版为 [3.1.0-rc.12](release-notes/v3.1.0-rc.12.md)（2026-12-20）。3.1 的范围见 [86 号补完与隐私路线](optimization-plan/86-3.1-completion-and-privacy-roadmap.md)。阅读顺序按使用目的划分；历史审计、旧方案和测试读数均保留其原始日期，不能作为当前版本已通过的证明。
+当前稳定版为 3.0.3，候选版为 [3.1.0-rc.13](release-notes/v3.1.0-rc.13.md)（2026-12-21）。3.1 的范围见 [86 号补完与隐私路线](optimization-plan/86-3.1-completion-and-privacy-roadmap.md)。阅读顺序按使用目的划分；历史审计、旧方案和测试读数均保留其原始日期，不能作为当前版本已通过的证明。
 
 ## 使用与部署
 
@@ -35,6 +35,7 @@
 | [3.x 管家分轮设计](optimization-plan/62-steward-3x-iterations.md) | 既有旅程与采用门来源；旧版本归属和候选排期由 86 更新 |
 | [优化方案目录](optimization-plan/README.md) | 当前方案、候选研究、历史设计分别列出 |
 | [CHANGELOG](../CHANGELOG.md) | 面向用户的发布与未发布变化 |
+| [3.1 RC13 发布说明](release-notes/v3.1.0-rc.13.md) | 2026-12-21 候选版；[English](release-notes/v3.1.0-rc.13_EN.md) |
 | [3.1 RC12 发布说明](release-notes/v3.1.0-rc.12.md) | 2026-12-20 候选版；[English](release-notes/v3.1.0-rc.12_EN.md) |
 | [3.0.1 发布说明](release-notes/v3.0.1.md) | 2026-10-16 发布基线；[HARD-51 实测与逐题数据](benchmarks/hard51-2026-10-15/README.md) · [English report](benchmarks/hard51-2026-10-15/README_EN.md) |
 | [3.0 正式版](release-notes/v3.0.0.md) | 2026-10-08 发布范围；[预览一](release-notes/v3.0.0-preview.1.md)、[预览二](release-notes/v3.0.0-preview.2.md)、[预览三](release-notes/v3.0.0-preview.3.md)保留原发布口径 |

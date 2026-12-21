@@ -80,12 +80,12 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// HyperLink 2.0 按片段规划连续镜头，views/hyperlink.css 在窄屏分行显示片段边界、动作和偏移。
-// 将该层替回 37bc83338 复现前值 4b02de82…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
 // HyperLink 2.0 局部时间调整，views/hyperlink.css 保留原帧、输出帧与删除按钮的窄屏对齐。
 // 将该层替回 cb03e3718 复现前值 5c4a3f58…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
 // 移除 views/chat-narrative.css 的技能进度和排序控件样式。还原 RC12 该文件可复现 7a21765a…。
-const LEGACY_STYLES_SHA256 = '4d632c23d853a3e01d06fd664e0ae5a624b6adfb748c55b5ba2096b4dfbb48d9';
+// 移除对话流预判目标之后更新 views/steward-conversation.css 与 views/steward-shell.css 的注释，规则没有改变。
+// 将这两层替回 05dfffd16 复现前值 4d632c23…。单独改变 .steward-receipt 的间距，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = 'eb27bf7258d4fab28f42ce5a45f05582926313a10cec43775e38b2ec7f107195';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

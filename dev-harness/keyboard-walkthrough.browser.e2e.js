@@ -323,9 +323,16 @@ async function walk(fx, label) {
     const chip0 = await label();
     ok(!chip0.includes('键盘走查甲'), '输入标题不影响递送目标');
     await fx.tab();
+    const away = await active();
+    ok(away !== 'stewardComposerInput' && await label() === chip0, `K8a 没选目标时 Tab 离开输入框、目标不变(焦点 ${away},chip「${await label()}」)`);
+    // 输入 @ 打开列表之后 Tab 才换目标;已经手选时继续换。
+    await ev(`(() => { document.getElementById('stewardComposerInput').focus(); return true; })()`);
+    await fx.cdp.send('Input.insertText', { text: '@' });
+    ok(Boolean(await fx.waitForEval(`document.getElementById('stewardTarget').getAttribute('aria-expanded') === 'true' ? 1 : null`, 50)), 'K8 输入 @ 打开候选列表');
+    await fx.tab();
     const chip1 = await label();
     const stay = await active();
-    ok(stay === 'stewardComposerInput' && chip1 !== chip0, `K8b 有候选时 Tab 换目标、焦点不走(「${chip0}」→「${chip1}」,焦点 ${stay})`);
+    ok(stay === 'stewardComposerInput' && chip1 !== chip0, `K8b 列表开着时 Tab 换目标、焦点不走(「${chip0}」→「${chip1}」,焦点 ${stay})`);
     await fx.tab(true);
     const left = await active();
     ok(left !== 'stewardComposerInput', `K8 Shift+Tab 一定离开输入框(实 ${left})—— 键盘用户永远出得去`);

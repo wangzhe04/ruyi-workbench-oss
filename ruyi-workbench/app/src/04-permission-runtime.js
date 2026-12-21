@@ -3186,7 +3186,7 @@ function threadResourceInstruction(session) {
   const plan = session.stewardQuick || session.brief;
   const missing = pendingThreadResources(session.resourceUsage);
   const preferred = plan?.preferredMcpServers;
-  return [missing && '用户指定必用：' + missing + '。先用 skill_read 读取并遵循指定技能，通过指定 MCP 的相关工具完成任务。可用 tool_search 查找。仅展示目录不算使用。不得为凑数调用、绕过权限或改用其他工具冒充完成。受阻时说明原因。',
+  return [missing && '用户指定必用：' + missing + '。先用 skill_read 读取并遵循指定技能，通过指定 MCP 的相关工具完成任务。名字见工具名录，或用 tool_search 查找。仅展示目录不算使用。不得为凑数调用、绕过权限或改用其他工具冒充完成。受阻时说明原因。',
     preferred?.length && '按任务匹配的 MCP 候选：' + JSON.stringify(preferred) + '，仅在相关时选用。'].filter(Boolean).join('\n');
 }
 
@@ -3239,10 +3239,11 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       // _toolbox 只由登记发现写入,显式配置的条目带不进来。权限分档按它认组件,不按工具名。
       route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}) };
       const tracked = entry._toolbox === 'kimodo' && process.env.RUYI_HYPERLINK !== '0' &&
-        ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop','motion_keyframe','motion_follow','kimodo_status'].includes(t.name);
+        ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop','motion_keyframe','motion_follow',
+          'motion_asset_inspect','motion_asset_import','motion_asset_ue','kimodo_status'].includes(t.name);
       let parameters = (t.inputSchema && typeof t.inputSchema === 'object') ? t.inputSchema : { type: 'object', properties: {} };
       // Keep JSON Schema constraints. The engine's full prose is available on demand.
-      const compactMotion=tracked && ['motion_keyframe','motion_follow'].includes(t.name);
+      const compactMotion=tracked && ['motion_keyframe','motion_follow','motion_asset_import'].includes(t.name);
       if (compactMotion) {
         parameters=JSON.parse(JSON.stringify(parameters,(k,v)=>
           k==='description' && typeof v==='string' && v.length>150 ? v.slice(0,147)+'…' : v));

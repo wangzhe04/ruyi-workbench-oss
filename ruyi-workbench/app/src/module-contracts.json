@@ -10078,6 +10078,74 @@
       ]
     },
     {
+      "file": "06y-tool-directory.js",
+      "layer": "engine",
+      "provides": [
+        "HELPER_ALL_TOOLS",
+        "HELPER_PACKS",
+        "TOOL_CALL_NAME",
+        "TOOL_CALL_SETTLE_USES",
+        "TOOL_DIRECTORY_CHARS",
+        "TOOL_DIRECTORY_SERVER_NAMES",
+        "TOOL_LOAD_CHEAP_TOKENS",
+        "TOOL_OPEN_MAX",
+        "TOOL_OPEN_NAME",
+        "TOOL_OPEN_SCHEMA_CHARS",
+        "TOOL_PACK_FRONT",
+        "TOOL_WORDS",
+        "ToolDirectoryHooks",
+        "finishToolCall",
+        "guessedArgsProblem",
+        "helperToolLoading",
+        "historyToolCall",
+        "historyToolName",
+        "refusedServersText",
+        "resolveToolName",
+        "routeToolCall",
+        "toolCallEnvelope",
+        "toolDirectoryMetaSchemas",
+        "toolDirectoryText",
+        "toolNameFamilies",
+        "toolOpenEntry",
+        "toolShortName",
+        "toolsNamedByWords",
+        "unresolvedToolCall",
+        "wireToolCall"
+      ],
+      "requires": [
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "toolInvokeInnerEnvelope",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "06z-turn-notes.js",
+      "layer": "engine",
+      "provides": [
+        "TURN_NOTE_KEEP_CHARS",
+        "TURN_NOTE_SESSIONS",
+        "dropStaleTurnNotes",
+        "keptTurnNotesText",
+        "placeTurnNotes",
+        "turnNote",
+        "turnNoteId",
+        "turnNoteIds",
+        "turnNoteTexts"
+      ],
+      "requires": []
+    },
+    {
       "file": "07-autonomy.js",
       "layer": "orchestration",
       "provides": [
@@ -10902,6 +10970,97 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardToolPermanentlyExempt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "refusedServersText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "resolveToolName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_CALL_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_CALL_SETTLE_USES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_LOAD_CHEAP_TOKENS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_OPEN_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_OPEN_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_PACK_FRONT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "toolDirectoryMetaSchemas",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "toolDirectoryText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "toolOpenEntry",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "toolShortName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "toolsNamedByWords",
           "kinds": [
             "call"
           ]
@@ -11811,6 +11970,69 @@
           ]
         },
         {
+          "provider": "06y-tool-directory.js",
+          "symbol": "finishToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "helperToolLoading",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "routeToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_CALL_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_LOAD_CHEAP_TOKENS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_OPEN_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "toolCallEnvelope",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "unresolvedToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "wireToolCall",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
@@ -11869,13 +12091,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "buildOpenAiTools",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "classifyToolPacks",
           "kinds": [
             "call"
           ]
@@ -12002,13 +12217,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "toolDisabledResult",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "toolPackForName",
           "kinds": [
             "call"
           ]
@@ -13463,7 +13671,8 @@
           "provider": "06b-prompt-registry.js",
           "symbol": "getPromptPack",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -13660,6 +13869,97 @@
           "symbol": "StewardHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "finishToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "routeToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_CALL_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_LOAD_CHEAP_TOKENS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_OPEN_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "ToolDirectoryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "unresolvedToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "wireToolCall",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "dropStaleTurnNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "keptTurnNotesText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "placeTurnNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "TURN_NOTE_KEEP_CHARS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "turnNote",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -14486,7 +14786,8 @@
           "provider": "10-context-governance.js",
           "symbol": "appendPromptToLastUserMessage",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -15469,6 +15770,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "SemanticFailurePolicy",
           "kinds": [
             "read"
@@ -16290,6 +16598,20 @@
           ]
         },
         {
+          "provider": "06y-tool-directory.js",
+          "symbol": "historyToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "historyToolName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "buildOpenAiTools",
           "kinds": [
@@ -16629,6 +16951,7 @@
         "profileGb18030Decoder",
         "profileJsonArrayHead",
         "profileJsonColumns",
+        "profileRows",
         "proxyConnectTunnel",
         "proxyForUrl",
         "proxyIpv4ToInt",
@@ -18193,6 +18516,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "isNativeToolName",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "killChildTree",
           "kinds": [
             "read"
@@ -18223,7 +18553,8 @@
           "provider": "04-permission-runtime.js",
           "symbol": "resolveBridge",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -18465,6 +18796,13 @@
           ]
         },
         {
+          "provider": "06y-tool-directory.js",
+          "symbol": "ToolDirectoryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "bridgedToolTier",
           "kinds": [
@@ -18476,6 +18814,13 @@
           "symbol": "compareToolRetrievalShadow",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "createToolLoadingState",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -18545,7 +18890,8 @@
           "provider": "07-autonomy.js",
           "symbol": "toolArgsSkeleton",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -23912,6 +24258,7 @@
         "stewardNotifyTimes",
         "stewardPanelGate",
         "stewardPreflightDecision",
+        "stewardProposalTurn",
         "stewardQuickClosed",
         "stewardQuickThread",
         "stewardRawKind",
@@ -39148,6 +39495,55 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "SCHEDULER_THREAD_TIERS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "helperToolLoading",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "routeToolCall",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "unresolvedToolCall",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "dropStaleTurnNotes",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "keptTurnNotesText",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "placeTurnNotes",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "turnNote",
           "kinds": [
             "read"
           ]

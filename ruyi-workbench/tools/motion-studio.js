@@ -6,7 +6,17 @@ const { randomUUID, createHash } = require('node:crypto');
 const { join, resolve } = path;
 const toolbox = process.env.RUYI_TOOLBOX_HOME || join(os.homedir(), '.ruyi-toolbox');
 const registry = join(toolbox,'components');
-const data = process.env.RUYI_HOME || process.env.WIN_CLAUDE_WORKBENCH_HOME || join(os.homedir(),'.ruyi-workbench');
+// Ruyi may run from any of these: environment, restored root (00-boot), default, legacy.
+function roots() {
+  const home=os.homedir(), restored=join(home,'.ruyi','boot-root-v1.json');
+  const list=[process.env.RUYI_HOME,process.env.WIN_CLAUDE_WORKBENCH_HOME,join(home,'.ruyi-workbench'),join(home,'.win-claude-workbench')];
+  if (exists(restored)) {
+    let base; try { base=read(restored).base; } catch {}
+    check(typeof base==='string'&&path.isAbsolute(base),'无法确认如意的数据目录，请检查 '+restored);
+    list.push(base);
+  }
+  return [...new Set(list.filter(Boolean).map(dir=>resolve(dir)))];
+}
 const record = id => join(registry,id+'.json');
 const read = file => JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
 const json = value => JSON.stringify(value,null,2)+'\n';
@@ -31,13 +41,23 @@ function python(root,args,input,interactive=false) {
   check(result.status===0,result.error?.message||'引擎检查或执行失败');
   return result.stdout?.trim();
 }
+// runtime.json stays after exit, so Windows may have given its pid to a later process.
+function reused(row) {
+  if (process.platform!=='win32'||!/^\d{15,20}$/.test(row.processStartFileTime)) return false;
+  const exe=join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+  const out=spawnSync(exe,['-NoProfile','-NonInteractive','-Command',`(Get-Process -Id ${row.pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`],
+    {encoding:'utf8',timeout:15000,windowsHide:true}).stdout?.trim();
+  return /^\d{15,20}$/.test(out)&&BigInt(out)>BigInt(row.processStartFileTime);
+}
 function idle() {
-  const file=join(data,'runtime.json');
-  if (!exists(file)) return;
-  const pid=read(file).pid;
-  if (!Number.isSafeInteger(pid)||pid<=0) return;
-  try { process.kill(pid,0); } catch (e) { if (e.code==='ESRCH') return; throw e; }
-  throw Error('请先完全退出如意，再进行切换。');
+  for (const dir of roots()) {
+    const file=join(dir,'runtime.json');
+    let row;
+    try { row=read(file); } catch (e) { if (e.code==='ENOENT') continue; }
+    check(Number.isSafeInteger(row?.pid)&&row.pid>0,'无法确认如意是否已退出，请检查 '+file);
+    try { process.kill(row.pid,0); } catch (e) { if (e.code==='ESRCH') continue; } // EPERM is a live process
+    check(reused(row),'请先完全退出如意，再进行切换。数据目录 '+dir);
+  }
 }
 function plan(source,target) {
   const old=plain(join(source,'studio'),true),dest=plain(join(target,'studio'),true);
@@ -111,7 +131,7 @@ function audit(root) {
       if (body.includes(root.replaceAll('\\','/').toLowerCase())) {console.log(file); hits++;}
     }
   }
-  for (const d of [registry,...['skills','memory','scripts'].map(n=>join(data,n))]) visit(d,0);
+  for (const d of [registry,...roots().flatMap(dir=>['skills','memory','scripts'].map(n=>join(dir,n)))]) visit(d,0);
   console.log('引用当前引擎路径的文件',hits,remaining<0?'已到扫描上限':'');
 }
 async function main(ask) {
@@ -185,7 +205,7 @@ if (require.main===module) {
   const rl=require('node:readline/promises').createInterface({input:process.stdin,output:process.stdout});
   main(async q=>(await rl.question(q)).trim().replace(/^"(.*)"$/,'$1')).catch(e=>{console.error(e.message);process.exitCode=1;}).finally(()=>rl.close());
 }
-module.exports={main,plan,switchComponents,adapt};
+module.exports={idle,main,plan,switchComponents,adapt};
 function adapt(request,profile) {
   const factor={m:1,cm:.01,mm:.001}[profile.unit];
   check(typeof factor==='number' && profile.axes==='motion-y-up' && profile.skeleton &&

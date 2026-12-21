@@ -49,7 +49,7 @@ test('local terminal hints only apply to the matching in-flight job', async t=>{
 test('offline switch restores previous registration and leaves same-name conflicts alone',t=>{
   const dir=scratch(t),reg=path.join(dir,'components'),a=path.join(dir,'a'),b=path.join(dir,'b');
   for (const d of [reg,path.join(a,'studio'),path.join(b,'studio')]) fs.mkdirSync(d,{recursive:true});
-  const env={...process.env,RUYI_HOME:dir,RUYI_TOOLBOX_HOME:dir};
+  const env={...process.env,RUYI_HOME:dir,USERPROFILE:dir,HOME:dir,RUYI_TOOLBOX_HOME:dir};
   const file=path.join(reg,'kimodo.json'),dest=path.join(b,'studio/take');
   fs.writeFileSync(file,'{"version":"old"}');
   fs.writeFileSync(path.join(a,'studio/take'),'source');
@@ -63,6 +63,31 @@ test('offline switch restores previous registration and leaves same-name conflic
   fs.writeFileSync(dest,'different');
   assert.throws(()=>require(tool).plan(a,b),/同名/);
   assert.equal(fs.readFileSync(dest,'utf8'),'different');
+});
+test('a running instance is found in every possible data root',t=>{
+  const dir=scratch(t),env={...process.env,USERPROFILE:dir,HOME:dir,RUYI_TOOLBOX_HOME:dir};
+  delete env.RUYI_HOME; delete env.WIN_CLAUDE_WORKBENCH_HOME;
+  const tool=require.resolve('../../ruyi-workbench/tools/motion-studio');
+  const idle=()=>require('node:child_process').spawnSync(process.execPath,['-e','require(process.argv[1]).idle()',tool],{env,encoding:'utf8'});
+  const restored=path.join(dir,'moved'),pref=path.join(dir,'.ruyi/boot-root-v1.json');
+  fs.mkdirSync(path.dirname(pref));
+  fs.writeFileSync(pref,JSON.stringify({base:restored}));
+  assert.equal(idle().status,0);
+  for (const root of [restored,path.join(dir,'.ruyi-workbench'),path.join(dir,'.win-claude-workbench')]) {
+    fs.mkdirSync(root);
+    const file=path.join(root,'runtime.json');
+    fs.writeFileSync(file,JSON.stringify({pid:process.pid}));
+    assert.match(idle().stderr,/请先完全退出如意/,root);
+    fs.writeFileSync(file,'{');
+    assert.match(idle().stderr,/无法确认如意是否已退出/);
+    if (process.platform==='win32') {
+      fs.writeFileSync(file,JSON.stringify({pid:process.pid,processStartFileTime:'116444736000000000'}));
+      assert.equal(idle().status,0,'the recorded process has ended and its pid was reused');
+    }
+    fs.unlinkSync(file);
+  }
+  fs.writeFileSync(pref,'{');
+  assert.match(idle().stderr,/无法确认如意的数据目录/);
 });
 test('measured project geometry is converted from centimetres, missing measurements fail closed',()=>{
   const {adapt}=require('../../ruyi-workbench/tools/motion-studio');

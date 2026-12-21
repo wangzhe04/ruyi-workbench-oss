@@ -109,7 +109,12 @@ const MediaImageHost = (() => {
       const current = fs.lstatSync(file, { bigint: true });
       if (!current.isFile() || current.isSymbolicLink() || !same(original, current)) fail('source_changed');
     };
-    if (localSourceReads >= 2) fail('worker_busy');
+    // Two whole files in memory at most. A third reader waits for its turn.
+    for (const until = Date.now() + 15000; localSourceReads >= 2;) {
+      if (Date.now() > until) fail('worker_busy');
+      await new Promise(done => setTimeout(done, 25));
+      assertSignal();
+    }
     localSourceReads++;
     let bytes;
     try {

@@ -19,7 +19,7 @@ async function combined() {
   const writeRun = box.saveAgentRun;
   box.saveAgentRun = async run => { if (run.threadRelayExecution?.receipt?.status === 'running') order.push('relay-registered'); return writeRun(run); };
   Object.assign(box, { require, AbortController, turnOutcomePending: new Map(), sessionLastExecutions: new Map(), sessionExecutionEvictionGeneration: 0, OVERLAY_ID: 'combined-vm',
-    SessionExecutionHooks: {}, ThreadRelayHooks: { captureTurn: async args => { order.push('capture:' + args.owner.source); return f.relay.captureTurn(args); } },
+    RUYI_EVENTS: { emit() {} }, SessionExecutionHooks: {}, ThreadRelayHooks: { captureTurn: async args => { order.push('capture:' + args.owner.source); return f.relay.captureTurn(args); } },
     SchedulerHooks: { sessionTurnAdmission: async head => { order.push('schedule-admission:' + box.turnSettlers.get(head.id)?.source); return admission(head); } },
     sessionEngineRouteScopeOverrides: new Map(), agentWakeChain: new Map(), commandWakeChain: new Map(), agentWakeSuppressed: new Set(), activeDriverRuns: new Map(), driverAutoSessions: new Set(),
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(['scheduler', 'agent_wake', 'thread_relay']), STEWARD_SESSION_ID: 'steward',

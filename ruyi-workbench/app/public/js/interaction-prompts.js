@@ -388,7 +388,7 @@ const TOOL_VERB_MAP = {
   playbook_list: 'tools.verb.playbook_list', playbook_read: 'tools.verb.playbook_read', skill_list: 'tools.verb.skill_list', // 61 号文 C1
   scratchpad_write: 'tools.verb.scratchpad_write', // 61 号文 C2:会话草稿本(只在模型服务商会话出现)
   todo_write: 'tools.verb.todo_write', tool_invoke_read: 'tools.verb.tool_invoke', tool_invoke_edit: 'tools.verb.tool_invoke', tool_invoke_exec: 'tools.verb.tool_invoke',
-  tool_load: 'tools.verb.tool_load', tool_search: 'tools.verb.tool_search', wait_agents: 'tools.verb.wait_agents', web_fetch: 'tools.verb.web_fetch',
+  tool_load: 'tools.verb.tool_load', tool_open: 'tools.verb.tool_open', tool_call: 'tools.verb.tool_invoke', tool_search: 'tools.verb.tool_search', wait_agents: 'tools.verb.wait_agents', web_fetch: 'tools.verb.web_fetch',
   web_search: 'tools.verb.web_search', workbench_self_status: 'tools.verb.workbench_self_status',
 };
 function humanizeToolName(name) {

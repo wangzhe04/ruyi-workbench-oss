@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 167,
-    "providedSymbols": 5103,
-    "requiredSymbols": 4891,
-    "edges": 1080,
+    "modules": 169,
+    "providedSymbols": 5144,
+    "requiredSymbols": 4939,
+    "edges": 1090,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -10278,8 +10278,80 @@
       ]
     },
     {
-      "file": "07-autonomy.js",
+      "file": "06y-tool-directory.js",
       "order": 95,
+      "layer": "engine",
+      "note": "Tool directory of a provider turn: names in the stable prompt, tool_open for usage, tool_call to run (pure functions)",
+      "provides": [
+        "HELPER_ALL_TOOLS",
+        "HELPER_PACKS",
+        "TOOL_CALL_NAME",
+        "TOOL_CALL_SETTLE_USES",
+        "TOOL_DIRECTORY_CHARS",
+        "TOOL_DIRECTORY_SERVER_NAMES",
+        "TOOL_LOAD_CHEAP_TOKENS",
+        "TOOL_OPEN_MAX",
+        "TOOL_OPEN_NAME",
+        "TOOL_OPEN_SCHEMA_CHARS",
+        "TOOL_PACK_FRONT",
+        "TOOL_WORDS",
+        "ToolDirectoryHooks",
+        "finishToolCall",
+        "guessedArgsProblem",
+        "helperToolLoading",
+        "historyToolCall",
+        "historyToolName",
+        "refusedServersText",
+        "resolveToolName",
+        "routeToolCall",
+        "toolCallEnvelope",
+        "toolDirectoryMetaSchemas",
+        "toolDirectoryText",
+        "toolNameFamilies",
+        "toolOpenEntry",
+        "toolShortName",
+        "toolsNamedByWords",
+        "unresolvedToolCall",
+        "wireToolCall"
+      ],
+      "requires": [
+        {
+          "provider": "02f-turn-effect-kinds.js",
+          "symbol": "toolInvokeInnerEnvelope",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "06z-turn-notes.js",
+      "order": 96,
+      "layer": "engine",
+      "note": "Tool directory of a provider turn: names in the stable prompt, tool_open for usage, tool_call to run (pure functions)",
+      "provides": [
+        "TURN_NOTE_KEEP_CHARS",
+        "TURN_NOTE_SESSIONS",
+        "dropStaleTurnNotes",
+        "keptTurnNotesText",
+        "placeTurnNotes",
+        "turnNote",
+        "turnNoteId",
+        "turnNoteIds",
+        "turnNoteTexts"
+      ],
+      "requires": []
+    },
+    {
+      "file": "07-autonomy.js",
+      "order": 97,
       "layer": "orchestration",
       "note": "Provider 工具目录、权限 gate、failover 与 Agent 角色支撑",
       "provides": [
@@ -11109,6 +11181,97 @@
           ]
         },
         {
+          "provider": "06y-tool-directory.js",
+          "symbol": "refusedServersText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "resolveToolName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_CALL_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_CALL_SETTLE_USES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_LOAD_CHEAP_TOKENS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_OPEN_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_OPEN_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_PACK_FRONT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "toolDirectoryMetaSchemas",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "toolDirectoryText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "toolOpenEntry",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "toolShortName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "toolsNamedByWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "08-agent-runs.js",
           "symbol": "saveAgentRun",
           "kinds": [
@@ -11175,7 +11338,7 @@
     },
     {
       "file": "08-agent-runs.js",
-      "order": 96,
+      "order": 98,
       "layer": "orchestration",
       "note": "run 事件日志/恢复分级/runSubAgentCore",
       "provides": [
@@ -12015,6 +12178,69 @@
           ]
         },
         {
+          "provider": "06y-tool-directory.js",
+          "symbol": "finishToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "helperToolLoading",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "routeToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_CALL_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_LOAD_CHEAP_TOKENS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_OPEN_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "toolCallEnvelope",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "unresolvedToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "wireToolCall",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
@@ -12073,13 +12299,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "buildOpenAiTools",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "classifyToolPacks",
           "kinds": [
             "call"
           ]
@@ -12206,13 +12425,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "toolDisabledResult",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "toolPackForName",
           "kinds": [
             "call"
           ]
@@ -12445,7 +12657,7 @@
     },
     {
       "file": "09b-replan-ledger.js",
-      "order": 97,
+      "order": 99,
       "layer": "orchestration",
       "note": "110-4a: 节点续点与重规划补丁账本(自 09-workflow.js 纯搬家)",
       "provides": [
@@ -12492,7 +12704,7 @@
     },
     {
       "file": "09d-token-estimation.js",
-      "order": 98,
+      "order": 100,
       "layer": "orchestration",
       "note": "110-4b: token 估算与分桶簇(自 09-workflow.js 纯搬家)",
       "provides": [
@@ -12543,7 +12755,7 @@
     },
     {
       "file": "09-workflow.js",
-      "order": 99,
+      "order": 101,
       "layer": "orchestration",
       "note": "调度器/launchPersistedAgentRun/runOpenAiTurn",
       "provides": [
@@ -13673,7 +13885,8 @@
           "provider": "06b-prompt-registry.js",
           "symbol": "getPromptPack",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -13870,6 +14083,97 @@
           "symbol": "StewardHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "finishToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "routeToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_CALL_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_LOAD_CHEAP_TOKENS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "TOOL_OPEN_NAME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "ToolDirectoryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "unresolvedToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "wireToolCall",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "dropStaleTurnNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "keptTurnNotesText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "placeTurnNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "TURN_NOTE_KEEP_CHARS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "turnNote",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -14696,7 +15000,8 @@
           "provider": "10-context-governance.js",
           "symbol": "appendPromptToLastUserMessage",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -14941,7 +15246,7 @@
     },
     {
       "file": "09c-thread-relay.js",
-      "order": 100,
+      "order": 102,
       "layer": "orchestration",
       "note": "M5-W bounded existing-thread relay contract, M3 agent-run snapshots, stable admission and execution receipts; late-bound execution/HTTP hooks",
       "provides": [
@@ -15295,7 +15600,7 @@
     },
     {
       "file": "10-context-governance.js",
-      "order": 101,
+      "order": 103,
       "layer": "orchestration",
       "note": "上下文窗口三级/摘要内核/L1 蒸发/L2 重播种",
       "provides": [
@@ -15677,6 +15982,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
           "kinds": [
             "read"
           ]
@@ -16504,6 +16816,20 @@
           ]
         },
         {
+          "provider": "06y-tool-directory.js",
+          "symbol": "historyToolCall",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "historyToolName",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "buildOpenAiTools",
           "kinds": [
@@ -16619,7 +16945,7 @@
     },
     {
       "file": "11-native-tools.js",
-      "order": 102,
+      "order": 104,
       "layer": "tools",
       "note": "shell 会话/git 族/web_search/归档族/桌面桥",
       "provides": [
@@ -16845,6 +17171,7 @@
         "profileGb18030Decoder",
         "profileJsonArrayHead",
         "profileJsonColumns",
+        "profileRows",
         "proxyConnectTunnel",
         "proxyForUrl",
         "proxyIpv4ToInt",
@@ -17382,7 +17709,7 @@
     },
     {
       "file": "11b-file-text-io.js",
-      "order": 103,
+      "order": 105,
       "layer": "tools",
       "note": "单文件工具的文本 I/O 内核:编码嗅探/GB18030 编码、有界流式读、原子写、file_edit 未命中诊断;零出边(冻结对象 FileTextIo),不进依赖环",
       "provides": [
@@ -17392,7 +17719,7 @@
     },
     {
       "file": "11c-file-visual-io.js",
-      "order": 104,
+      "order": 106,
       "layer": "tools",
       "note": "",
       "provides": [
@@ -17410,7 +17737,7 @@
     },
     {
       "file": "11d-media-inspection.js",
-      "order": 105,
+      "order": 107,
       "layer": "tools",
       "note": "Local dependency discovery, bounded audio measurement and parse-only syntax validation; built-ins only",
       "provides": [
@@ -17449,7 +17776,7 @@
     },
     {
       "file": "11e-media-generation.js",
-      "order": 106,
+      "order": 108,
       "layer": "tools",
       "note": "Bounded Wan video, speech and sound generation with resumable video polling",
       "provides": [
@@ -17488,7 +17815,7 @@
     },
     {
       "file": "11f-motion-reference.js",
-      "order": 107,
+      "order": 109,
       "layer": "tools",
       "note": "Optional offline motion worker and local motion library search",
       "provides": [
@@ -17498,7 +17825,7 @@
     },
     {
       "file": "12-tool-dispatch.js",
-      "order": 108,
+      "order": 110,
       "layer": "tools",
       "note": "invokeAdaptiveMcpTool/TOOL_DISPATCH 注册表/toolCall",
       "provides": [
@@ -18421,6 +18748,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "isNativeToolName",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "killChildTree",
           "kinds": [
             "read"
@@ -18451,7 +18785,8 @@
           "provider": "04-permission-runtime.js",
           "symbol": "resolveBridge",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -18693,6 +19028,13 @@
           ]
         },
         {
+          "provider": "06y-tool-directory.js",
+          "symbol": "ToolDirectoryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "bridgedToolTier",
           "kinds": [
@@ -18704,6 +19046,13 @@
           "symbol": "compareToolRetrievalShadow",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "createToolLoadingState",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -18773,7 +19122,8 @@
           "provider": "07-autonomy.js",
           "symbol": "toolArgsSkeleton",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {
@@ -19433,7 +19783,7 @@
     },
     {
       "file": "13f-native-tool-schemas.js",
-      "order": 109,
+      "order": 111,
       "layer": "transport",
       "note": "110-1: 从 13-http-router.js 搬出 MCP_TOOLS 原生工具 schema 数组(纯搬家,零行为变更)",
       "provides": [
@@ -19455,7 +19805,7 @@
     },
     {
       "file": "13-http-router.js",
-      "order": 110,
+      "order": 112,
       "layer": "transport",
       "note": "handleApi 全路由(49f 起 MCP/checkpoint/steer 三组域路由抽出至 13b)",
       "provides": [
@@ -21530,7 +21880,7 @@
     },
     {
       "file": "13b-api-domain-routes.js",
-      "order": 111,
+      "order": 113,
       "layer": "transport",
       "note": "第49波49f(A1): handleApi 域分组拆分第一批 — MCP/checkpoint·storage/steer 三组域路由",
       "provides": [
@@ -22122,7 +22472,7 @@
     },
     {
       "file": "13c-overlay-routes.js",
-      "order": 112,
+      "order": 114,
       "layer": "transport",
       "note": "第53波 EC-B(53b):overlay 离线更新 API 编排层(precheck/apply/rollback/status,编排 Manage-Overlay.ps1 受测核心)",
       "provides": [
@@ -22234,7 +22584,7 @@
     },
     {
       "file": "13d-core-domain-routes.js",
-      "order": 113,
+      "order": 115,
       "layer": "transport",
       "note": "第65波 EC-D 收口:session CRUD、question/permission/plan 干预、Agent Run 查询/事件/控制三组后端域路由",
       "provides": [
@@ -23351,7 +23701,7 @@
     },
     {
       "file": "13e-pretender-index.js",
-      "order": 114,
+      "order": 116,
       "layer": "transport",
       "note": "第75c波 Pretender Mission/Intervention 可重建物化索引、revision cursor、ETag 与规模门",
       "provides": [
@@ -23730,7 +24080,7 @@
     },
     {
       "file": "13i-steward-inbox.js",
-      "order": 115,
+      "order": 117,
       "layer": "transport",
       "note": "第116波116b(116-2e 拆分):管家收件箱轮询器/三源增量归一化/游标(零行为搬家自 13g 前半)",
       "provides": [
@@ -24079,7 +24429,7 @@
     },
     {
       "file": "13j-steward-tool-base.js",
-      "order": 116,
+      "order": 118,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家工具面共享底座 —— 共享常量/稳定信封/会话头读取/决策日志/记忆存储/读预算/派活原语(零行为搬家自 13g)",
       "provides": [
@@ -24156,6 +24506,7 @@
         "stewardNotifyTimes",
         "stewardPanelGate",
         "stewardPreflightDecision",
+        "stewardProposalTurn",
         "stewardQuickClosed",
         "stewardQuickThread",
         "stewardRawKind",
@@ -24445,7 +24796,7 @@
     },
     {
       "file": "13aa-steward-delivery.js",
-      "order": 117,
+      "order": 119,
       "layer": "unclassified",
       "note": "Bounded per-turn delivery evidence, file freshness and revision source projection via StewardHooks",
       "provides": [
@@ -24711,7 +25062,7 @@
     },
     {
       "file": "13k-steward-threads.js",
-      "order": 118,
+      "order": 120,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家线程族工具 thread_*/quick_ask/threads_search 与收件箱行增强(零行为搬家自 13g)",
       "provides": [
@@ -25812,7 +26163,7 @@
     },
     {
       "file": "13l-steward-ops.js",
-      "order": 119,
+      "order": 121,
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家观察/决策/记忆/设置/内容管理族工具(零行为搬家自 13g)",
       "provides": [
@@ -26952,7 +27303,7 @@
     },
     {
       "file": "13g-steward.js",
-      "order": 120,
+      "order": 122,
       "layer": "transport",
       "note": "第116波116c(117波 T1 拆分):/api/steward/* 域路由、记忆面板、工具门控壳与 StewardHooks 注册表(工具实现已前移至 13j/13k/13l)",
       "provides": [
@@ -27575,7 +27926,7 @@
     },
     {
       "file": "13m-steward-runner-base.js",
-      "order": 121,
+      "order": 123,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):管家回合运行器共享底座 —— 落盘面与回合层常量/写工具白名单/运行时内存态/停机唤醒/管家会话单例(零行为搬家自 13h)",
       "provides": [
@@ -27741,7 +28092,7 @@
     },
     {
       "file": "13n-steward-arbiter.js",
-      "order": 122,
+      "order": 124,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):116h 线程间仲裁 —— 并发位/同 cwd 写锁/预算/可解释排队/饥饿提升(零行为搬家自 13h)",
       "provides": [
@@ -27940,7 +28291,7 @@
     },
     {
       "file": "13o-steward-runner-prompt.js",
-      "order": 123,
+      "order": 125,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):管家提示词装配(记忆块/线程摘要/总览/两个分叉入口)与输出契约解析(零行为搬家自 13h)",
       "provides": [
@@ -28459,7 +28810,7 @@
     },
     {
       "file": "13p-steward-runner-actions.js",
-      "order": 124,
+      "order": 126,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):actions 执行与降级/116-2b 自理动作/id 人话化/熔断/收件箱消息装配(零行为搬家自 13h)",
       "provides": [
@@ -28986,7 +29337,7 @@
     },
     {
       "file": "13q-steward-runner-turn.js",
-      "order": 125,
+      "order": 127,
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):回合入口 runStewardTurn/收件箱去抖驱动/到访与归档/117l D2 递话通道/acts 落定(零行为搬家自 13h)",
       "provides": [
@@ -29674,7 +30025,7 @@
     },
     {
       "file": "13h-steward-runner.js",
-      "order": 126,
+      "order": 128,
       "layer": "transport",
       "note": "第116波116f(117波 T2 拆分):管家回合运行器族的 StewardHooks 注册表、/api/steward/{visit,message,act,arbiter} 路由、运行器状态与 thread_prioritize/thread_stop 两个工具实现(其余实现已前移至 13m/13n/13o/13p/13q)",
       "provides": [
@@ -30043,7 +30394,7 @@
     },
     {
       "file": "13l1-steward-resource-scope.js",
-      "order": 127,
+      "order": 129,
       "layer": "unclassified",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用",
       "provides": [
@@ -30173,7 +30524,7 @@
     },
     {
       "file": "13r-event-stream.js",
-      "order": 128,
+      "order": 130,
       "layer": "transport",
       "note": "第121波 K2a(34 号文 §6.1):GET /api/events/stream 事件流 —— 进程内总线订阅、SSE 扇出、内存环断线补发、在场快照(零落盘;经 00-boot 的 EventStreamHooks 延迟绑定挂路由)",
       "provides": [
@@ -30369,7 +30720,7 @@
     },
     {
       "file": "13s-scheduler.js",
-      "order": 129,
+      "order": 131,
       "layer": "transport",
       "note": "第123波 M1(37 号文 §3.2/§3.3/§3.4;设计权威 29 号文 §4):定时任务调度器 —— tick 与四段触发、启动恢复(错过补一次/崩溃记 unknown)、上限与熔断、六条 /api/scheduler/tasks 路由、假时钟与崩溃钩子四个测试旗",
       "provides": [
@@ -30771,7 +31122,7 @@
     },
     {
       "file": "13t-steward-schedule.js",
-      "order": 130,
+      "order": 132,
       "layer": "transport",
       "note": "第123波 M2(37 号文 §3.5;设计权威 29 号文 §5/§8/§10):定时任务的管家面 —— 六个 steward_schedule_* 工具(沿 13g 门控壳)、reminder 出箱的 SchedulerHooks 两个回调、回来摘要的承诺三项读口。零入边(消费者只看 StewardHooks/SchedulerHooks),故不进任何环",
       "provides": [
@@ -31113,7 +31464,7 @@
     },
     {
       "file": "13u-migration-center.js",
-      "order": 131,
+      "order": 133,
       "layer": "transport",
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环",
       "provides": [
@@ -31594,7 +31945,7 @@
     },
     {
       "file": "13v-external-channel-protocols.js",
-      "order": 132,
+      "order": 134,
       "layer": "transport",
       "note": "External QQ/Feishu signed protocol normalization; pure built-in crypto helpers",
       "provides": [
@@ -31612,7 +31963,7 @@
     },
     {
       "file": "13x-external-channel-delivery.js",
-      "order": 133,
+      "order": 135,
       "layer": "transport",
       "note": "Single bounded official QQ/Feishu reply delivery, explicit sent/failed/unknown outcomes",
       "provides": [
@@ -31622,7 +31973,7 @@
     },
     {
       "file": "13y-external-bot-credentials.js",
-      "order": 134,
+      "order": 136,
       "layer": "transport",
       "note": "Bounded Windows DPAPI bot credential vault with explicit env precedence and credential revision CAS",
       "provides": [
@@ -31689,7 +32040,7 @@
     },
     {
       "file": "13z-external-bot-discovery.js",
-      "order": 135,
+      "order": 137,
       "layer": "transport",
       "note": "Owner-initiated fixed official-host Feishu identity probe, bounded and never persisted",
       "provides": [
@@ -31699,7 +32050,7 @@
     },
     {
       "file": "13ab-privacy-api.js",
-      "order": 136,
+      "order": 138,
       "layer": "unclassified",
       "note": "81-P2: token-authenticated security settings and recovery API",
       "provides": [
@@ -31979,7 +32330,7 @@
     },
     {
       "file": "13w-external-bots.js",
-      "order": 137,
+      "order": 139,
       "layer": "transport",
       "note": "Opt-in owner remote control with durable inbox, execution and reply delivery worker",
       "provides": [
@@ -32301,7 +32652,7 @@
     },
     {
       "file": "13w1-external-remote-views.js",
-      "order": 138,
+      "order": 140,
       "layer": "unclassified",
       "note": "C1 private typed source/protected view and volatile offer preparation; no public ingress or decision authority",
       "provides": [
@@ -32711,7 +33062,7 @@
     },
     {
       "file": "13ac-mcp-consumer.js",
-      "order": 139,
+      "order": 141,
       "layer": "unclassified",
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants",
       "provides": [
@@ -33010,7 +33361,7 @@
     },
     {
       "file": "13ad-memory-cli-relay.js",
-      "order": 140,
+      "order": 142,
       "layer": "unclassified",
       "note": "Per-execution read-only memory relay for native CLI consumers",
       "provides": [
@@ -33189,7 +33540,7 @@
     },
     {
       "file": "13ae-cli-business-services.js",
-      "order": 141,
+      "order": 143,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -33639,7 +33990,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 142,
+      "order": 144,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -33916,7 +34267,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 143,
+      "order": 145,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -34589,7 +34940,7 @@
     },
     {
       "file": "13at-work-data-restore-uploads.js",
-      "order": 144,
+      "order": 146,
       "layer": "unclassified",
       "note": "K3 production restore-upload custody: host-owned sealed upload store with exclusive ownership re-checks and one job-bound private job/nonce handoff consumed by the cold restore worker; HTTP upload custody and the warm runtime keeper are wired, and a restore recovers into an independent fresh target whose private successor is started on that target root under the TEMP activation receipt (B2). The receipt remains a single-handoff TEMP record — never a migration, ownership or long-lived serving-root authority; the persistent boot-root preference is a separate record (B3).",
       "provides": [
@@ -34607,7 +34958,7 @@
     },
     {
       "file": "13av-work-data-handoff-claim.js",
-      "order": 145,
+      "order": 147,
       "layer": "unclassified",
       "note": "M3-3: durable warm/cold handoff claim with exact identity CAS and fail-closed cleanup, plus the separate activation-v1 TEMP namespace that binds one committed restore to its canonical fresh target, target identity/authority, successor nonce, cold parent and source result proof with create-only writes and sha/dev/ino CAS removal; never a migration or ownership authority",
       "provides": [
@@ -34617,7 +34968,7 @@
     },
     {
       "file": "13ah-work-data-setup.js",
-      "order": 146,
+      "order": 148,
       "layer": "unclassified",
       "note": "K3 authenticated setup jobs plus HTTP maintenance admission for enable, export, disable, restore, status, jobs and upload; restore admission requires the real worker and upload broker, resolves exactly one job-bound grant after directory and authority checks, and recovers into a separate fresh target whose private successor is then started on that target root under the TEMP activation receipt; the persistent source result still expresses no serving-root preference (restored target metadata only, no restartRoot or activation preference)",
       "provides": [
@@ -34858,7 +35209,7 @@
     },
     {
       "file": "13ai-work-data-worker.js",
-      "order": 147,
+      "order": 149,
       "layer": "unclassified",
       "note": "K3 cold maintenance worker: authenticated private IPC plus proof of parent death before it touches the base, restore-upload handoff validation and execute()-only mutation; the parent reads no config or store, releases no ownership and switches no warm root",
       "provides": [
@@ -34890,7 +35241,7 @@
     },
     {
       "file": "13aj-work-data-control.js",
-      "order": 148,
+      "order": 150,
       "layer": "unclassified",
       "note": "K3 durable single pending maintenance intent with its per-write receipts: a private issued receipt gates every update/removal, an interrupted write never authorizes the next mutation, and boot refuses unfinished intent/result state before normal recovery",
       "provides": [
@@ -34908,7 +35259,7 @@
     },
     {
       "file": "13al-work-data-maintenance-http.js",
-      "order": 149,
+      "order": 151,
       "layer": "unclassified",
       "note": "K3 bounded cold-worker progress HTTP: loopback-only status transport whose caller has already proved parent death and current exclusive OS ownership; it opens no data root and starts no maintenance",
       "provides": [
@@ -34940,7 +35291,7 @@
     },
     {
       "file": "13an-work-data-disposable-tree.js",
-      "order": 150,
+      "order": 152,
       "layer": "unclassified",
       "note": "K3 disposal of the owned disposable native rehearsal tree: requires the real native namespace census plus WorkDataTree's private identity proof and refuses any capture above the existing 96 MB bound instead of omitting tail, stream or unknown objects",
       "provides": [
@@ -34950,7 +35301,7 @@
     },
     {
       "file": "13ak-work-data-cold-operations.js",
-      "order": 151,
+      "order": 153,
       "layer": "unclassified",
       "note": "K3 cold operation bodies for the fresh maintenance worker: backup, restore and rehearsal run on host-supplied real owner lifetimes and the reviewed snapshot/codec/native owners; never starts a normal server or changes process-global paths",
       "provides": [
@@ -35031,7 +35382,7 @@
     },
     {
       "file": "13am-work-data-maintenance-runtime.js",
-      "order": 152,
+      "order": 154,
       "layer": "unclassified",
       "note": "K3 warm/cold process composition: warm capture/activation, cold runCold and successor maintenance; in production the successor is WorkDataRuntimeHost startSuccessorMaintenance driving the prepare/complete two-phase handoff into a fresh serve that must re-prove the same listener and authority, while runSuccessor remains only the legacy harness path; only a reviewed production host may configure it",
       "provides": [
@@ -35119,7 +35470,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 153,
+      "order": 155,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -35351,7 +35702,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 154,
+      "order": 156,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -35609,7 +35960,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 155,
+      "order": 157,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -35627,7 +35978,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 156,
+      "order": 158,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -35652,7 +36003,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 157,
+      "order": 159,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -35662,7 +36013,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 158,
+      "order": 160,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -35680,7 +36031,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 159,
+      "order": 161,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -35915,7 +36266,7 @@
     },
     {
       "file": "13aq-work-data-native-adapters.js",
-      "order": 160,
+      "order": 162,
       "layer": "unclassified",
       "note": "K1 reviewed production native/fullSnapshot adapter building blocks; operation caps false",
       "provides": [
@@ -36066,7 +36417,7 @@
     },
     {
       "file": "13ar-work-data-verifier-entry.js",
-      "order": 161,
+      "order": 163,
       "layer": "unclassified",
       "note": "K2 private IPC verifier entry; no runtime configure or public worker capability",
       "provides": [
@@ -36098,7 +36449,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 162,
+      "order": 164,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -36116,7 +36467,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 163,
+      "order": 165,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -36250,7 +36601,7 @@
     },
     {
       "file": "13ax-work-data-attachment-upload.js",
-      "order": 164,
+      "order": 166,
       "layer": "unclassified",
       "note": "M3 attachments: registers the sealed-upload hook through WorkDataAttachmentUploadHooks so 13-http-router keeps no static edge to the attachment runtime; derived media work is not wired",
       "provides": [
@@ -36326,7 +36677,7 @@
     },
     {
       "file": "13au-work-data-runtime-host.js",
-      "order": 165,
+      "order": 167,
       "layer": "unclassified",
       "note": "K3 checked SourceKeeper production host: loading the module only installs the maintenance-runtime hooks and performs no acquisition, configure, IO, ready probe or process startup; startServer calls acquireServe/configureServe explicitly. installWarm installs the snapshot descriptor as upload-only (worker:false) and sets no worker capability; once activated, the warm runtime exposes the cold worker according to live readiness. One fresh-root activation owner is installed on those hooks from the claim owner's activation-v1 TEMP namespace (same TEMP root and native flush, never a parallel instance) and is role-scoped: the cold worker writes and inspects the receipt, the successor/warm inspects and removes it by CAS, so a private successor can serve the committed target root. download and crashClaim remain unavailable, and restore is not completed in this process. It also installs one idempotent boot-root preference owner from the already-loaded 13aw (created with the user home and the same native flush, never replaced; a missing module only turns the post-ready preference write into diagnosis).",
       "provides": [
@@ -36464,7 +36815,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 166,
+      "order": 168,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -39492,6 +39843,55 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "SCHEDULER_THREAD_TIERS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "helperToolLoading",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "routeToolCall",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06y-tool-directory.js",
+          "symbol": "unresolvedToolCall",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "dropStaleTurnNotes",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "keptTurnNotesText",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "placeTurnNotes",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06z-turn-notes.js",
+          "symbol": "turnNote",
           "kinds": [
             "read"
           ]
@@ -44160,6 +44560,22 @@
       "direction": "backward"
     },
     {
+      "from": "06y-tool-directory.js",
+      "to": "02f-turn-effect-kinds.js",
+      "symbols": [
+        "toolInvokeInnerEnvelope"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "06y-tool-directory.js",
+      "to": "03a-privacy-gateway.js",
+      "symbols": [
+        "PrivacyGateway"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "07-autonomy.js",
       "to": "00-boot.js",
       "symbols": [
@@ -44368,6 +44784,26 @@
         "stewardAutoAskSensitiveKind",
         "stewardPaidSubmissionReason",
         "stewardToolPermanentlyExempt"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "07-autonomy.js",
+      "to": "06y-tool-directory.js",
+      "symbols": [
+        "TOOL_CALL_NAME",
+        "TOOL_CALL_SETTLE_USES",
+        "TOOL_LOAD_CHEAP_TOKENS",
+        "TOOL_OPEN_MAX",
+        "TOOL_OPEN_NAME",
+        "TOOL_PACK_FRONT",
+        "refusedServersText",
+        "resolveToolName",
+        "toolDirectoryMetaSchemas",
+        "toolDirectoryText",
+        "toolOpenEntry",
+        "toolShortName",
+        "toolsNamedByWords"
       ],
       "direction": "backward"
     },
@@ -44647,6 +45083,22 @@
     },
     {
       "from": "08-agent-runs.js",
+      "to": "06y-tool-directory.js",
+      "symbols": [
+        "TOOL_CALL_NAME",
+        "TOOL_LOAD_CHEAP_TOKENS",
+        "TOOL_OPEN_NAME",
+        "finishToolCall",
+        "helperToolLoading",
+        "routeToolCall",
+        "toolCallEnvelope",
+        "unresolvedToolCall",
+        "wireToolCall"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "08-agent-runs.js",
       "to": "07-autonomy.js",
       "symbols": [
         "AGENT_RUN_TERMINAL",
@@ -44661,7 +45113,6 @@
         "agentRunWriteChains",
         "bridgedToolTier",
         "buildOpenAiTools",
-        "classifyToolPacks",
         "dropPolicyDisabledBridgedTools",
         "fetchOpenAiModels",
         "loopAbortExempt",
@@ -44677,7 +45128,6 @@
         "runClaudeSubAgentOnce",
         "toolDisabledByPolicy",
         "toolDisabledResult",
-        "toolPackForName",
         "webPayloadReason"
       ],
       "direction": "backward"
@@ -45108,6 +45558,33 @@
     },
     {
       "from": "09-workflow.js",
+      "to": "06y-tool-directory.js",
+      "symbols": [
+        "TOOL_CALL_NAME",
+        "TOOL_LOAD_CHEAP_TOKENS",
+        "TOOL_OPEN_NAME",
+        "ToolDirectoryHooks",
+        "finishToolCall",
+        "routeToolCall",
+        "unresolvedToolCall",
+        "wireToolCall"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "09-workflow.js",
+      "to": "06z-turn-notes.js",
+      "symbols": [
+        "TURN_NOTE_KEEP_CHARS",
+        "dropStaleTurnNotes",
+        "keptTurnNotesText",
+        "placeTurnNotes",
+        "turnNote"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "09-workflow.js",
       "to": "07-autonomy.js",
       "symbols": [
         "ACTION_VIEW_MIN_CHARS",
@@ -45482,6 +45959,7 @@
         "InternalMcpHooks",
         "MediaImageHooks",
         "ObservationRecoveryHooks",
+        "RUYI_EVENTS",
         "SemanticFailurePolicy",
         "SemanticRuntimeHooks",
         "SessionExecutionHooks",
@@ -45764,6 +46242,15 @@
       "to": "06j-scheduler-core.js",
       "symbols": [
         "SchedulerHooks"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10-context-governance.js",
+      "to": "06y-tool-directory.js",
+      "symbols": [
+        "historyToolCall",
+        "historyToolName"
       ],
       "direction": "backward"
     },
@@ -46196,6 +46683,7 @@
         "enabledToolboxComponents",
         "getBridgedClient",
         "isEquivalentDesktopAccServer",
+        "isNativeToolName",
         "killChildTree",
         "logEvent",
         "recordThreadResource",
@@ -46302,12 +46790,21 @@
     },
     {
       "from": "12-tool-dispatch.js",
+      "to": "06y-tool-directory.js",
+      "symbols": [
+        "ToolDirectoryHooks"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "12-tool-dispatch.js",
       "to": "07-autonomy.js",
       "symbols": [
         "NATIVE_COMMAND_TOOL_NAMES",
         "NATIVE_DESKTOP_TOOL_NAMES",
         "bridgedToolTier",
         "compareToolRetrievalShadow",
+        "createToolLoadingState",
         "listCompactTools",
         "nativeToolAvailableInContext",
         "nativeToolDisabledByPolicy",
@@ -53116,6 +53613,27 @@
         "normalizeSchedulerTask",
         "occurrenceKey",
         "parseCronExpr"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "14-main.js",
+      "to": "06y-tool-directory.js",
+      "symbols": [
+        "helperToolLoading",
+        "routeToolCall",
+        "unresolvedToolCall"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "14-main.js",
+      "to": "06z-turn-notes.js",
+      "symbols": [
+        "dropStaleTurnNotes",
+        "keptTurnNotesText",
+        "placeTurnNotes",
+        "turnNote"
       ],
       "direction": "backward"
     },

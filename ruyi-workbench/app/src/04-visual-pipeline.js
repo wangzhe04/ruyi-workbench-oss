@@ -124,7 +124,7 @@ const VisualPipeline = (() => {
   }
   // Pixel bounds are independent of compressed bytes. Only the model copy changes.
   const IMAGE_SOURCE_MAX = 90 * 1024 * 1024;
-  const MAX_IMAGE_EDGE = 8192;
+  const MAX_IMAGE_EDGE = 8000;   // Anthropic rejects a longer side
   const largeImage = size => size && Math.max(size.width, size.height) > MAX_IMAGE_EDGE;
   const resizeScript = [
     'import io,sys',
@@ -201,7 +201,7 @@ const VisualPipeline = (() => {
   }
   async function scaledPart(bytes, size) {
     const out = await resizeForModel(bytes, size).catch(() => null);
-    if (!out) return { type: 'text', text: '[图片单边超过8192像素且缩放失败，未发送。请分区截图或裁剪。]' };
+    if (!out) return { type: 'text', text: `[图片单边超过${MAX_IMAGE_EDGE}像素且缩放失败，未发送。请分区截图或裁剪。]` };
     const b64 = out.toString('base64');
     return { type: 'image_url', image_url: { url: 'data:' + sniffImageMime(b64) + ';base64,' + b64 } };
   }
@@ -345,6 +345,13 @@ const VisualPipeline = (() => {
   function hasVisual(row) {
     return Array.isArray(row?.content) && row.content.some(mediaPart);
   }
+  const rowText = row => typeof row?.content === 'string' ? row.content
+    : Array.isArray(row?.content) ? row.content.find(p => typeof p?.text === 'string')?.text || '' : '';
+  // The send-time line (06b turnTime) marks the message that opened a turn. Steers,
+  // tool images and other added user rows have none.
+  const opensTurn = row => row?.role === 'user' && /\n\n\[(?:本条消息发送于|Message sent) \d{4}-\d\d-\d\d /.test(rowText(row));
+  const turnStart = history => Math.max(0, history.findLastIndex(opensTurn));
+  const toolImage = row => /^\[(?:以下是)?工具 .* 返回的图像/.test(rowText(row));
   // Enforce the retained payload budget when new images arrive. Preserve pixel
   // parts until space is needed so retries and later text requests reuse the
   // same prompt prefix. Never split assistant/tool pairs or omit an unsent batch.
@@ -353,6 +360,8 @@ const VisualPipeline = (() => {
     const reconcile = batchStart === null;
     if (reconcile) batchStart = history.length;
     const older = [];
+    // The newest uploads do not count as pressure and go last if bytes run out.
+    const upload = history.findLastIndex(row => opensTurn(row) && hasVisual(row));
     let used = 0, incoming = 0, incomingCount = 0;
     for (let index = 0; index < history.length; index++) {
       const message = history[index];
@@ -366,17 +375,19 @@ const VisualPipeline = (() => {
         const bytes = data.length;
         used += bytes;
         if (index >= batchStart) { incoming += bytes; incomingCount++; }
-        else older.push({ message, partIndex, bytes });
+        else older.push({ message, partIndex, bytes, keep: toolImage(message) ? 0 : upload >= 0 && index >= upload ? 2 : 1 });
       }
     }
     // An unbounded run of small screenshots is cheap in bytes but costly in
     // model tokens. Batch evictions so ordinary follow-ups stay append-only.
-    const countPressure=older.length+incomingCount>12;
+    older.sort((a,b)=>a.keep-b.keep);
+    const retirable=older.filter(row=>row.keep<2).length;
+    const countPressure=retirable+incomingCount>12;
     if ((!incoming && !reconcile) || used <= budget && !countPressure) return 0;
     // Leave room for subsequent visual batches when space is exhausted.
     // Small appends can then reuse the same prefix across several requests.
     const target = used<=budget ? budget : Math.max(incoming, budget - Math.min(budget / 8, 8 * 1024 * 1024));
-    const retire=countPressure?Math.max(0,older.length-Math.max(0,4-incomingCount)):0;
+    const retire=countPressure?Math.max(0,retirable-Math.max(0,4-incomingCount)):0;
     let demoted = 0;
     for (const { message, partIndex, bytes } of older) {
       if (used <= target && demoted>=retire) break;
@@ -386,5 +397,5 @@ const VisualPipeline = (() => {
     }
     return demoted;
   }
-  return Object.freeze({ modelImageParts, fitRetainedImages, buildUserContentParts, hasImageAttachment, extractToolImages, stripToolImageFields, pruneOldImages, compactMedia, mediaText, textOnlyHistory, hasVisual, sniffImageMime, imageSizeFromBuffer });
+  return Object.freeze({ modelImageParts, fitRetainedImages, buildUserContentParts, hasImageAttachment, extractToolImages, stripToolImageFields, pruneOldImages, turnStart, compactMedia, mediaText, textOnlyHistory, hasVisual, sniffImageMime, imageSizeFromBuffer });
 })();

@@ -3001,6 +3001,15 @@ test('key pose guidance follows the connected engine and leaves an older one unc
       assert.match(plan,/Cannot see the preview\? Read result\.keys\.body line by line.*obstacles/);
       assert.match(plan,/in between.*motion_plan.*motion_guide.*table.*method\.use.*motion_keyframe.*result\.keys\.pins/s);
     }
+    // Reading existing animation is documented only while the engine offers the import.
+    const about=async query=>link.inspect({action:'capabilities',...(query?{query}:{})},ctx,config);
+    for (const query of [undefined,'motion']) assert.equal((await about(query)).motionGuide,undefined);
+    assert.deepEqual([(await about('assets')).available,(await about('assets')).motionGuide,(await about('summary')).queries.includes('assets')],[false,undefined,false]);
+    client.tools.push({name:'motion_asset_import'});
+    for (const query of [undefined,'motion','assets']) assert.match((await about(query)).motionGuide,/motion_asset_ue.*motion_asset_inspect.*expectedSources.*tool_open.*exportReadback.*separate authorization/);
+    assert.deepEqual([(await about('assets')).brief,(await about('summary')).queries.includes('assets')],[undefined,true]);
+    assert.equal((await link.inspect({action:'capabilities',query:'assets'},denied,config)).motionGuide,undefined);
+    client.tools.pop();
     // Planning never appears for a session that cannot use the engine.
     assert.equal((await link.inspect({action:'capabilities'},denied,config)).brief.plan,undefined);
     assert.doesNotMatch(suffix(['kimodo_generate']).description,/motion_keyframe/);
@@ -3013,6 +3022,8 @@ test('key pose guidance follows the connected engine and leaves an older one unc
       assert.match(planned,/motion_plan.*motion_guide.*motion_keyframe.*kimodo_generate/s);
       for (const text of ['motion_guide {"example":','walks sideways','rhythm may be too even','result.keys.rhythm']) assert(planned.includes(text),text);
       assert.match(planned,/characterScale.*motion_editor_inspect.*motion_keyframe/s);
+      assert.doesNotMatch(planned,/motion_asset/);
+      assert.match(prompt(locale,'toolbox_kimodo__motion_asset_inspect'),/query=assets.*motion_asset_inspect.*motion_asset_import.*motion_asset_ue/s);
       for (const text of [old,planned]) assert.match(text,locale==='zh-CN'?/数值通过不等于认可.*不因出了新版就替换/s:
         /Passing numbers are not approval.*do not replace an approved version/s);
     }
@@ -4004,7 +4015,8 @@ test('a technically valid run cannot impersonate a stop even when the style scor
   const p=await getBrief(base,c);
   assert.equal(p.stage,'audition');
   const r=await runner(p,c);
-  assert.equal(r.eligibility.eligible,1);
+  // The numbers passed. A take that is not a stop is still no usable one.
+  assert.deepEqual([r.quality_gate,r.eligibility.numericalStatus,r.eligibility.status,r.eligibility.eligible],['fail','passed','failed',0]);
   assert.equal(r.eligibility.recommendedIndex,null);
   assert.equal(r.eligibility.intentStatus,'conflict');
   const final=await getBrief({id:p.briefId},c);

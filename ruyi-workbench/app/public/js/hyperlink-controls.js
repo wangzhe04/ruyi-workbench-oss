@@ -9,7 +9,7 @@ import { count, positive, candidateMetrics, skeletonName, reviewFailure, matchin
 export const text = (key, values) => t('hl.' + key, values);
 export const note = caption => el('p','hl-sub',caption);
 export const heading = caption => el('h4','hl-heading',caption);
-const operationNames = new Set(['kimodo_generate','kimodo_review','kimodo_score','kimodo_convert','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop','motion_keyframe','motion_follow']);
+const operationNames = new Set(['kimodo_generate','kimodo_review','kimodo_score','kimodo_convert','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop','motion_keyframe','motion_follow','motion_asset_inspect','motion_asset_import','motion_asset_ue']);
 const states = new Set(['done','partial','running','queued','failed','invalid','cancelled','unknown','pending','not_submitted','ready','waiting','review','reuse','stale']);
 export const opName = row => text(row.operation==='motion_editor_import' && row.editor?.verifyOnlyId ? 'motion_editor_verify' :
   operationNames.has(row.operation) ? row.operation : ['asr','reference','asset'].includes(row.profile) ? row.profile : 'task');

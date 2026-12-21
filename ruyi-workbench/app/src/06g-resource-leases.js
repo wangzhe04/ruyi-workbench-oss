@@ -686,7 +686,7 @@ function toolboxKimodoResources(bare, input) {
   const project = typeof input.project === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(input.project) ? input.project : '';
   if (bare === 'motion_editor_inspect') return [];
   if (bare === 'motion_editor_import' || bare === 'motion_editor_playback') return project ? [] : null;
-  if (/^(kimodo_(generate|review|convert|score)|motion_(compose|analyze|audition|loop|keyframe))$/.test(bare)) return [];
+  if (/^(kimodo_(generate|review|convert|score)|motion_(compose|analyze|audition|loop|keyframe|follow|asset_(inspect|import|ue)))$/.test(bare)) return [];
   return null;
 }
 // Opt-in Node analysis only. An explicit list is also enforced by the child process.

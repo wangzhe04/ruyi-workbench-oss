@@ -384,6 +384,7 @@ function toolArgPropertyLenient(p) {
   const alts = Array.isArray(p.anyOf) ? p.anyOf : (Array.isArray(p.oneOf) ? p.oneOf : []);
   return alts.some(a => a && typeof a === 'object' && a.type === 'null');
 }
+Object.assign(ToolDirectoryHooks, { isNativeToolName, resolveBridge, createToolLoadingState, toolArgsSkeleton, suggestToolNames, toolArgsMissingRequired, withToolArgsGuide });
 function toolArgsMissingRequired(schema, args) {
   const props = (schema && schema.properties && typeof schema.properties === 'object') ? schema.properties : {};
   const required = Array.isArray(schema && schema.required) ? schema.required : [];
@@ -2810,7 +2811,7 @@ const ARCHIVE_TOOL_HANDLERS = {
       }
       const fileCount = entries.filter(e => !e.isDir).length;
       const checkpointWarn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]); // hunt2 #17
-      return { ok: true, dest, op: destExists ? 'modify' : 'create', entries: entries.length, files: fileCount, bytes: zipBuf.length,
+      return { ok: true, dest, op: destExists ? 'modify' : 'create', entries: entries.length, files: fileCount, names: entries.filter(e => !e.isDir).slice(0, 20).map(e => e.name), bytes: zipBuf.length,
         // 被悄悄丢掉的东西如实报:符号链接(不入包,免得打进包外内容)、dest 自己、重复的输入、因同名而改了包内名字的输入。
         ...(entries.skippedLinks ? { skippedLinks: entries.skippedLinks, linksHint: 'symbolic links are never packed (they could point outside the packed folder)' } : {}),
         ...(entries.skippedDest ? { skippedDest: true, destHint: 'dest lies inside a packed folder; the output file itself was left out of the archive' } : {}),

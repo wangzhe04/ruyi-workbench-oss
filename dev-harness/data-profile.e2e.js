@@ -48,6 +48,7 @@ try {
     ok(amountCol && amountCol.type === 'numeric', '(a) amount 列为 numeric');
     ok(amountCol && amountCol.nullCount === 1, '(a) amount 缺失 1 个');
     ok(amountCol && amountCol.outlierCount === 1, '(a) amount 离群点 1 个(1000)');
+    ok(JSON.stringify([amountCol.nullRows, amountCol.outlierRows]) === '[[3],[5]]', '(a) 缺失与离群给出数据行号,got ' + JSON.stringify([amountCol.nullRows, amountCol.outlierRows]));
     ok(amountCol && amountCol.max === 1000 && amountCol.min === 10, '(a) amount min=10 max=1000');
     const flagCol = a && a.columns && a.columns.find(c => c.name === 'flag');
     ok(flagCol && flagCol.type === 'boolean', '(a) flag 列为 boolean');

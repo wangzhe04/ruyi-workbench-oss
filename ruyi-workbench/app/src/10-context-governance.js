@@ -1496,7 +1496,7 @@ function observationToolNames(history) {
     batch.clear();
     if (message?.role !== 'assistant' || !Array.isArray(message.tool_calls)) continue;
     for (const call of message.tool_calls) {
-      if (call?.id && call.function?.name) batch.set(String(call.id), String(call.function.name));
+      if (call?.id && call.function?.name) batch.set(String(call.id), historyToolName(call.function));
     }
   }
   return out;
@@ -1926,8 +1926,10 @@ function evaporateHistory(history, opts) {
   if (dedupeReads) count += dedupeRepeatedReads(history, boundary, toolNames, opts && opts.rawRefPrefix, opts && opts.rawRefLookup);
   // An overflow retry must not copy the rejected images back out of the
   // retained tail. Trailing user/tool screenshots have no answer yet.
+  // Automatic compaction keeps the current turn and the protected tail.
   if (opts?.media==='manual' || opts?.media==='overflow' || opts?.media==='auto') {
-    const end=opts.media==='manual'?history.length:history.findLastIndex(row=>row?.role==='assistant')+1;
+    const end=opts.media==='manual'?history.length:opts.media==='auto'?Math.min(boundary,VisualPipeline.turnStart(history))
+      :history.findLastIndex(row=>row?.role==='assistant')+1;
     count+=VisualPipeline.compactMedia(history,end);
   }
   return count;
@@ -1988,13 +1990,13 @@ function historyHasFullToolResult(history, name, rawArgs) {
 function createCompactionRefetchGuard() {
   const seen = new Set();
   const counts = new Map();
-  return function check(history, name, rawArgs) {
+  return function check(history, name, rawArgs, wire) {
     const bare = String(name || '');
     if (nativeToolTier(bare) !== 'read') { seen.clear(); counts.clear(); return { count: 0, action: '' }; } // 桥接工具不在表里 → exec → 清零
     if (!COMPACTION_REFETCH_TOOLS.has(bare)) return { count: 0, action: '' };
     const sig = bare + ' ' + String(rawArgs == null ? '' : rawArgs);
     if (!seen.has(sig)) { seen.add(sig); return { count: 0, action: '' }; }
-    if (historyHasFullToolResult(history, name, rawArgs)) return { count: counts.get(sig) || 0, action: '' };
+    if (historyHasFullToolResult(history, wire ? TOOL_CALL_NAME : name, wire || rawArgs)) return { count: counts.get(sig) || 0, action: '' };
     const count = (counts.get(sig) || 0) + 1;
     counts.set(sig, count);
     const action = count >= COMPACTION_REFETCH_LIMITS.REFUSE_AT ? 'refuse' : (count >= COMPACTION_REFETCH_LIMITS.WARN_AT ? 'warn' : '');
@@ -3792,7 +3794,7 @@ const COMPACTION_QUOTE_HEADER = '\n\n【近期用户输入摘录，按时间先�
 const COMPACTION_TOOL_INDEX_HEADER = '【已执行的工具调用(机器生成的索引,结论以上文摘要为准)】';
 const COMPACTION_TOOL_INDEX_MAX_ENTRIES = 30;
 const COMPACTION_TOOL_INDEX_MAX_CHARS = 4000;
-const COMPACTION_TOOL_INDEX_SKIP = new Set(['todo_write', 'scratchpad_write', 'tool_search', 'tool_load', 'list_tools', 'observation_recall', 'checkpoint_list']);
+const COMPACTION_TOOL_INDEX_SKIP = new Set(['todo_write', 'scratchpad_write', 'tool_search', 'tool_load', 'tool_open', 'list_tools', 'observation_recall', 'checkpoint_list']);
 // 事后重跑复现不了的那一类:联网、命令/脚本、子代理、桌面/浏览器操作;桥接的外部 MCP 工具(名字带 __)一律算。
 const COMPACTION_TOOL_INDEX_ONESHOT = /__|^(web_fetch|web_search|http_request|http_download|powershell_run|script_run|shell_start|shell_poll|shell_send|orchestrate_agents|agent_result|wait_agents)$|^(desktop|browser)_/;
 const COMPACTION_RAWREF_PATTERN = /history:v2:[a-f0-9]{32}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|history:\d+:[a-f0-9]{16}:\d+:[a-f0-9]{16}/;
@@ -3866,7 +3868,7 @@ function buildCompactionToolIndex(history, opts = {}) {
     const m = list[i];
     if (!m || m.role !== 'assistant' || !Array.isArray(m.tool_calls)) continue;
     for (const call of m.tool_calls) {
-      const name = String((call && call.function && call.function.name) || '');
+      const name = historyToolName(call && call.function);
       if (!name || COMPACTION_TOOL_INDEX_SKIP.has(name)) continue;
       const callId = String((call && call.id) || '');
       const at = callId ? resultIndexFor(i, callId) : null;
@@ -3883,7 +3885,7 @@ function buildCompactionToolIndex(history, opts = {}) {
       }
       if (ref && seenRefs.has(ref)) continue;
       if (ref) seenRefs.add(ref);
-      const digest = compactionToolArgsDigest(call && call.function && call.function.arguments);
+      const digest = compactionToolArgsDigest(historyToolCall(call.function).arguments);
       const outcome = result == null ? '无结果' : (failed ? '失败' : `${size} 字`);
       const line = `- ${compactionIndexText(name, 60)}${digest ? ' ' + digest : ''} → ${outcome}${ref ? ' · rawRef=' + ref : ''}`;
       entries.push({ line, oneShot: COMPACTION_TOOL_INDEX_ONESHOT.test(name), ref });
@@ -5213,7 +5215,11 @@ async function runSessionTurn(input) {
       settleEntry.outcomeSeq = Number(outcomePatch?.seq ?? session.turnSeq) || 0;
       turnOutcomePending.set(outcomeId, settleEntry);
     }
-    if (turnStillOwned) turnSettlers.delete(session.id); // 只删自己的条目;supersede 的新回合条目不动
+    if (turnStillOwned) {
+      turnSettlers.delete(session.id); // 只删自己的条目;supersede 的新回合条目不动
+      // thread.done 比这里早,那时算出的状态还是「在跑」。登记摘掉之后再推一次。
+      RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
+    }
     if (session.kind === 'steward' && typeof PrivacyCore.configHooks.settleStewardPrivacy === 'function') {
       privacySettingsResult = await PrivacyCore.configHooks.settleStewardPrivacy(session.id, Number(session.turnSeq),
         turnStillOwned && !turnError && !turnStopped && !settleEntry.cancelRequested && lastResult?.ok === true && !lastResult.aborted && !lastResult.superseded);

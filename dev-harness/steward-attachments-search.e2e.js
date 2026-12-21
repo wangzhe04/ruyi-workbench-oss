@@ -12,7 +12,7 @@ const { ok } = t;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-steward-attachments-'));
 process.env.RUYI_HOME = root;
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
-const s = loadServerInternals(['stewardImplThreadNew', 'stewardImplThreadPermission', 'stewardImplThreadStatus', 'stewardNormalizeAct', 'readConfig', 'writeConfig', 'createSession', 'loadSession', 'saveSession', 'makeAttachmentRecord', 'stewardRunAct', 'stewardImplThreadContinue', 'stewardRelayChannelFor', 'runSessionTurn', 'searchSessionsByContent', 'stewardImplThreadsSearch', 'stewardLaunchingTurns', 'stewardContinueAttachments', 'ensureStewardSession', 'SessionFullTextHooks']);
+const s = loadServerInternals(['runStewardTurn', 'stewardImplThreadNew', 'stewardImplThreadPermission', 'stewardImplThreadStatus', 'stewardNormalizeAct', 'readConfig', 'writeConfig', 'createSession', 'loadSession', 'saveSession', 'makeAttachmentRecord', 'stewardRunAct', 'stewardImplThreadContinue', 'stewardRelayChannelFor', 'runSessionTurn', 'searchSessionsByContent', 'stewardImplThreadsSearch', 'stewardLaunchingTurns', 'stewardContinueAttachments', 'ensureStewardSession', 'SessionFullTextHooks']);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const act = (sid, message, attachments) => ({ kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: sid, message, attachments } });
 async function idle(sid) {
@@ -23,10 +23,11 @@ async function idle(sid) {
   throw new Error('turn did not settle: ' + sid);
 }
 (async () => {
-  let fake;
+  let fake, button;
   try {
     fake = await startFakeProvider({ handler: req => {
       const last = req.messages.filter(m => m.role === 'user').at(-1);
+      if (button && String(last && last.content).includes('PROPOSE_REPORT')) return textFrames(JSON.stringify({ say: '要我开一条线程吗?', why: '附件', acts: [button], actions: [] }));
       return { frames: textFrames(['附件已读取。', '处理完成。']), delayMs: String(last && last.content).includes('SLOW_KEEP') ? 200 : 1 };
     } });
     const cfg = { ...(await s.readConfig()), activeProvider: 'fake', engineMode: 'interactive', permissionMode: 'default',
@@ -151,6 +152,27 @@ async function idle(sid) {
       && metadata.scope.mode === 'metadata_only' && metadata.scope.messageText === false && metadata.scope.fullText === false
       && metadata.scope.note === '正文搜索已关闭，仅搜索会话元数据。',
     '关闭正文搜索后正文独有词不命中并明确仅检索元数据');
+    // 按钮在它那一轮之后才按:附件归属按服务端存的提议那一轮核对,不看管家会话走到了第几轮。
+    const report = await s.makeAttachmentRecord({ name: '季度.csv', data: Buffer.from('季度,金额\n四季度,456').toString('base64') });
+    button = { label: '新开线程', kind: 'tool', tool: 'steward_thread_new', args: { brief: { userText: '按季度表写报告' }, attachmentIds: [report.id] } };
+    const asked = await s.runStewardTurn({ trigger: 'user', message: 'PROPOSE_REPORT', attachments: [report] });
+    ok(asked.acts?.length === 1, '管家提出带附件的按钮');
+    await s.runStewardTurn({ trigger: 'user', message: '先等等' });
+    const forged = await s.stewardRunAct({ ...button, args: { ...button.args, attachmentIds: [file.id] } }, cfg, { attemptId: 'press-attempt-01' });
+    ok(!forged.executed && forged.result.error === 'attachment_missing', '管家没有提过的附件编号按不动');
+    const pressed = await s.stewardRunAct(asked.acts[0], cfg, { attemptId: 'press-attempt-02' });
+    ok(pressed.executed && pressed.result.attachmentCount === 1, `隔了一轮再按仍带上原附件(${JSON.stringify(pressed.result).slice(0, 200)})`);
+    await idle(pressed.result.sessionId);
+    const setOrigin = async origin => {
+      const steward = await s.loadSession('steward');
+      steward.messages.find(m => m.attachments?.some(a => a.id === report.id)).meta = { origin };
+      await s.saveSession(steward);
+    };
+    for (const origin of ['external-owner', 'inbox']) {
+      await setOrigin(origin);
+      const outside = await s.stewardRunAct(asked.acts[0], cfg, { attemptId: 'press-attempt-' + origin });
+      ok(!outside.executed && outside.result.error === 'attachment_missing', '不是本机用户发的那一轮不能转交附件: ' + origin);
+    }
   } catch (error) { t.fail(error.stack); }
   finally { if (fake) await fake.close(); }
   t.done({ exit: true });

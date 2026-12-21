@@ -4,7 +4,13 @@
 Object.assign(RuyiHyperLink, (() => {
   const schema = 'ruyi.hyperlink.v1';
   const server = 'toolbox-kimodo';
-  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import', 'motion_editor_playback', 'motion_analyze', 'motion_audition', 'motion_loop', 'motion_keyframe', 'motion_follow']);
+  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import', 'motion_editor_playback', 'motion_analyze', 'motion_audition', 'motion_loop', 'motion_keyframe', 'motion_follow',
+    'motion_asset_inspect', 'motion_asset_import', 'motion_asset_ue']);
+  // Existing animation: shown only while the connected engine offers the import.
+  const assetGuide = "Check kimodo_info for inbox, paths and actual tools. Read motion_guide topics=['engine'] to choose a workflow and topics=['assets'] for animation files. "
+    + 'Sample a granted UE sequence with motion_asset_ue. Read any other file with motion_asset_inspect. Then motion_asset_import with its next.arguments, or next.common plus your action and mapping, including expectedSources. '
+    + 'Open a missing tool by name first (tool_open, or tool_search in a CLI engine). Edit and export the returned master motion.npz with motion_compose. Check it with motion_analyze and kimodo_review, and read exportReadback. '
+    + "Read topics=['delivery'] before writing to a project, which needs separate authorization.";
   // CPU editors that deliver one finished master with their settings.
   const editing = new Set(['motion_compose', 'motion_loop', 'motion_keyframe']);
   const idPattern = /^[a-f0-9]{32}$/;
@@ -1635,17 +1641,23 @@ Object.assign(RuyiHyperLink, (() => {
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
     // Documented only while the connected engine offers the tools.
-    const planning=()=>{
+    const offered=()=>{
       const entry=identities.get('motion') && entryFor(config,ctx);
-      const tools=entry?(mcpClients.get(server)?.tools||[]).map(t=>t.name).filter(name=>mcpToolAllowed(entry,name)):[];
-      return RuyiMotionBrief.planning(tools);
+      return entry?(mcpClients.get(server)?.tools||[]).map(t=>t.name).filter(name=>mcpToolAllowed(entry,name)):[];
     };
+    const planning=()=>RuyiMotionBrief.planning(offered());
+    const imports=()=>offered().includes('motion_asset_import')?{motionGuide:assetGuide}:{};
+    // Files that already hold animation need neither the generation brief nor its pose rules.
+    if (!select && args.action==='capabilities' && args.query==='assets') {
+      const guide=imports();
+      return {ok:true,schema,version:'2.0.0',available:!!guide.motionGuide,...guide};
+    }
     if (!select && args.action==='capabilities' && args.query==='summary') {
       const profiles=[...identities].filter(([,value])=>value).map(([name])=>name);
       const tools=identities.get('motion')?(mcpClients.get(server)?.tools||[]).map(t=>t.name)
         .filter(name=>mcpToolAllowed(entryFor(config,ctx),name)).sort():[];
       return {ok:true,schema,version:'2.0.0',profiles,persistence:!config.workDataEncryptionV1,
-        etag:short(JSON.stringify([profiles,tools,!!config.workDataEncryptionV1])),queries:['motion','actions','edits','sequence'],
+        etag:short(JSON.stringify([profiles,tools,!!config.workDataEncryptionV1])),queries:['motion','actions','edits','sequence',...(tools.includes('motion_asset_import')?['assets']:[])],
         tools,guide:'Omit query for the full guide. Use kimodo_info sections to expand engine details.'};
     }
     if (!select && args.action==='capabilities' && args.query==='edits')
@@ -1659,10 +1671,10 @@ Object.assign(RuyiHyperLink, (() => {
         brief:RuyiMotionSet.capabilities};
     if (!select && args.action==='capabilities' && args.query==='motion')
       return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
-        brief:{...RuyiMotionBrief.capabilities,...planning()},measurements:RuyiMotionCoach.guide};
+        brief:{...RuyiMotionBrief.capabilities,...planning()},...imports(),measurements:RuyiMotionCoach.guide};
     if (!select && args.action === 'capabilities') return { ok: true, schema, version:'2.0.0', persistence: !config.workDataEncryptionV1,
       projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
-      brief:{...RuyiMotionBrief.capabilities,...planning()},
+      brief:{...RuyiMotionBrief.capabilities,...planning()},...imports(),
       suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
       sync:'For 2–24 explicit points use suggest with suggestion {mode:anchors,cueLayer,anchors:[{motionIndex,sourceFrame,cueIndex,edge:start|end,offsetMs?}],toleranceMs?}. Preview one time shift per clip and the worst residual. Save only by proposalId on that revision. For 16-bit PCM WAV up to 120s, file_read hyperlinkAsset can estimate sound activity (energy). Neither activity nor decoder chunks identify words or speakers.',
       selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
@@ -1783,7 +1795,6 @@ Object.assign(RuyiHyperLink, (() => {
         return counted({ ok: true, schema, total:latest.length, items: latest.slice(offset,offset+20) });
       }
       const missing = () => problem('not_found', 'No visible receipt in this project.', {
-        run:parseRef(args.ref)?.[1] || (idPattern.test(args.run)?args.run:undefined), expiry:'unknown',
         nextActions:['Check the current workspace and enabled studio. Use hyperlink action=list or kimodo_status with the engine job ID.']
       });
       if (!select && args.action === 'compose') {
@@ -2070,7 +2081,7 @@ Object.assign(RuyiHyperLink, (() => {
         a.path.split('/')[1]!==row.jobId || !row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed')) return null;
     let parent=row;
     if (master) {
-      if (!['kimodo_generate','kimodo_convert','motion_follow',...editing].includes(row.operation) ||
+      if (!['kimodo_generate','kimodo_convert','motion_follow','motion_asset_import',...editing].includes(row.operation) ||
           a.role!=='master' || a.type!=='motion.clip' || !/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(a.path)) return null;
     } else {
       if (row.operation==='kimodo_review' && row.sources?.length===1 && safePath(row.sources[0]) &&

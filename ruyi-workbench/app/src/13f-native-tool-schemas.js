@@ -446,7 +446,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'file_move',
-    description: 'Move/rename from to to, or batch items. Directories require recursive:true (1000-entry limit, no symlinks). No overwrite by default. File contents use checkpoints; directory metadata does not. Failure reports partial progress.',
+    description: 'Move/rename from to to, or batch items. Creates missing target folders. Directories require recursive:true (1000-entry limit, no symlinks). No overwrite by default. File contents use checkpoints; directory metadata does not. Failure reports partial progress.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -461,7 +461,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'file_copy',
-    description: 'Copy from to to, or batch items. Directories require recursive:true (1000-entry limit, no symlinks). No overwrite by default. Target files use checkpoints; directory metadata does not. Failure reports partial progress.',
+    description: 'Copy from to to, or batch items. Creates missing target folders. Directories require recursive:true (1000-entry limit, no symlinks). No overwrite by default. Target files use checkpoints; directory metadata does not. Failure reports partial progress.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -663,13 +663,14 @@ const MCP_TOOLS = [
   },
   {
     name: 'git_diff',
-    description: 'Unified diff (read-only): working tree vs index; staged:true = index vs HEAD; ref = revision/range (HEAD~1, A..B). Untracked files go in `untracked`. Big diffs: truncated:true + `stat`; use path.',
+    description: 'Unified diff (read-only): working tree vs index; staged:true = index vs HEAD; commit = what one commit changed; ref = range A..B, or a revision against the working tree. Untracked files go in `untracked`. Big diffs: truncated:true + `stat`; use path.',
     inputSchema: {
       type: 'object',
       properties: {
         cwd: { type: 'string', description: 'repo folder (default: conversation working folder; must exist)' },
         path: { type: 'string', description: 'file/pathspec' },
         staged: { type: 'boolean', description: 'diff the index' },
+        commit: { type: 'string', description: 'hash or HEAD' },
         ref: { type: 'string', description: 'e.g. HEAD~1, main..feature (no leading -)' },
         contextLines: { type: 'number', description: '0..50, default 3' },
       },
@@ -793,7 +794,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'data_profile',
-    description: 'Profile CSV/TSV/XLSX/JSON/JSONL/log (auto GBK/UTF-16). Rows, duplicate rows, ≤200 columns, types, null/unique counts, stats, IQR outliers, samples. truncatedInput means prefix counts (8MB, JSON arrays 16MB). sampled means a row subset.',
+    description: 'Profile CSV/TSV/XLSX/JSON/JSONL/log (auto GBK/UTF-16). Rows, duplicate rows, ≤200 columns, types, null/unique counts, stats, IQR outliers, first rows of both (1 = first data row, blank lines not counted), samples. truncatedInput means prefix counts (8MB, JSON arrays 16MB). sampled means a row subset.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1652,7 +1653,7 @@ const MCP_TOOLS = [
               role: { type: 'string', description: 'Role defaults: model, tools, MCP, permissions, iterations.' },
               engine: { type: 'string', enum: ['openai', 'claude'], description: "HTTP provider (openai) or Claude CLI. Omit for auto." },
               dependsOn: { type: 'array', items: { type: 'string' }, description: 'node ids that must finish before this node starts' },
-              toolTier: { type: 'string', enum: ['read', 'edit', 'exec'], description: 'Default read; edit writes files; exec runs commands.' },
+              toolTier: { type: 'string', enum: ['read', 'edit', 'exec'], description: 'Default read; edit writes files; exec runs commands and is needed for most MCP tools.' },
               maxIters: { type: 'number', description: 'Fixed user limit. Omit for adaptive provider iterations.' },
               model: { type: 'string', description: 'Engine-compatible override. Default: validated sub-agent preference, then current route.' },
               resources: { type: 'array', items: { type: 'string' }, description: 'Usually omit: tools lock by themselves. Nodes naming the same one run in turn. file:<path>, read: to share.' },

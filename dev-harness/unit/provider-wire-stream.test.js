@@ -533,14 +533,20 @@ test('Anthropic cache field errors with tool_result paths preserve tools, stay b
 
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
 
-test('idle progress ignores SSE keepalive, ping and empty deltas but includes tool arguments', async () => {
+test('idle progress ignores SSE keepalive, ping and empty deltas after the first output but includes tool arguments', async () => {
   const realFetch = global.fetch;
   try {
     const count = (body, payload) => runCase({ body, countTouches: true, steps: [{ chunk: 3, sse: payload }] });
     const idle = ': ping\n\n' + sse({ type: 'ping' }, { choices: [{ delta: { content: '' } }] });
-    assert.equal(await count(CHAT_BODY, idle), 1);
-    assert.equal(await count(RESP_BODY, idle), 1);
-    assert.equal(await count(CHAT_BODY, sse({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'x' } }] } }] })), 2);
-    assert.equal(await count(RESP_BODY, sse({ type: 'response.function_call_arguments.delta', delta: 'x' })), 2);
+    const cases = [
+      [CHAT_BODY, { choices: [{ delta: { content: 'x' } }] }, { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'x' } }] } }] }],
+      [RESP_BODY, { type: 'response.output_text.delta', delta: 'x' }, { type: 'response.function_call_arguments.delta', delta: 'x' }],
+    ];
+    for (const [body, text, tool] of cases) {
+      assert.ok(await count(body, idle) > 1, 'heartbeats count while the request is queued');
+      const base = await count(body, sse(text));
+      assert.equal(await count(body, sse(text) + idle), base);
+      assert.equal(await count(body, sse(text, tool)), base + 1);
+    }
   } finally { global.fetch = realFetch; }
 });
