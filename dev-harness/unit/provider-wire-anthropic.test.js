@@ -20,7 +20,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-wire-anthropic-'));
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 process.env.RUYI_HOME = root;
 after(() => fs.rmSync(root, { recursive: true, force: true }));
-const srv = require('../lib/server-internals').loadServerInternals(['PROVIDER_WIRE_PROTOCOLS', 'providerCallIsTransient', 'normalizeConfig', 'extractContextLength', 'buildVolatileParts', 'effectiveSkillSelection', 'applyMissionUpdate']);
+const srv = require('../lib/server-internals').loadServerInternals(['VisualPipeline', 'PROVIDER_WIRE_PROTOCOLS', 'providerCallIsTransient', 'normalizeConfig', 'extractContextLength', 'buildVolatileParts', 'effectiveSkillSelection', 'applyMissionUpdate']);
 const wire = srv.PROVIDER_WIRE_PROTOCOLS.anthropic;
 
 const OFFICIAL = { id: 'a', apiKey: ' sk-ant-test ', baseUrl: 'https://api.anthropic.com', apiStyle: 'anthropic' };
@@ -813,7 +813,7 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
   const tool = { id: 'call_mission', type: 'function', function: { name: 'mission_update', arguments: '{}' } };
   const fixture = async () => {
     const tools = [{ type: 'function', function: { name: 'mission_update', parameters: { type: 'object', properties: {} } } }];
-    const context = { crypto, Map, model, provider: GATEWAY, wire, config: { locale: 'en-US' },
+    const context = { crypto, Map, model, provider: GATEWAY, visionOn:true, VisualPipeline:srv.VisualPipeline, wire, config: { locale: 'en-US' },
       session: { id: 'cache-layer-fixture', skills: [], providerHistory: [{ role: 'user', content: 'Complete the milestone' }],
         mission: { goal: 'Deliver', milestones: [{ id: 'one', desc: 'Do work', status: 'pending' }] } },
       currentProjectMemory: null, currentSkillEntries: [], currentPlaybookEntries: [], promptMemoryEntries: [],

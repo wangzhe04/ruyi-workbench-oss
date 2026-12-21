@@ -245,6 +245,11 @@ async function turn(provider, attachments) {
       const second = await project();
       ok(!part(second, 'input_video_reference') && part(second, 'input_image') && files.length === previousCount + 2,
         'retry carries overview stills without another upload');
+      rejectMedia.recordings.compact();
+      ok(part(await project(),'input_image'),'unanswered video frames survive a compaction retry');
+      await rejectMedia.finishBatch(true);
+      rejectMedia.recordings.compact();
+      ok(!part(await project(),'input_image'),'an answered recording no longer replays sampled frames after compaction');
     } finally { await rejectMedia.close(); }
     mode = 'tool';
     const media = create(), before = files.length;
@@ -274,6 +279,13 @@ async function turn(provider, attachments) {
             ok(!part(body, 'input_video_reference') && !JSON.stringify(body).includes('private') &&
               JSON.stringify(body).includes(testMode !== 'unreadable' ? 'files_invalid_id' : 'attachment_read_failed_or_over_limit'),
               'safe local reason without file reference: ' + testMode);
+          }
+          if (testMode==='compact') {
+            await testMedia.finishBatch(true);
+            testMedia.recordings.compact();
+            const next=await testMedia.recordings.prepare({input:[]},{chatUrl,headers});
+            ok(!part(next,'input_video_reference') && files.length===start+1,
+              'compaction retires a consumed video reference without reupload');
           }
         } finally { await testMedia.close(); }
         ok(validId ? deletes.length === cleaned + 1 && deletes.at(-1) === '/v1/files/' + validId : deletes.length === cleaned,

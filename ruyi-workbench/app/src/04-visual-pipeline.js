@@ -171,6 +171,51 @@ const VisualPipeline = (() => {
     }
     return clone;
   }
+  // Long data URIs inside pasted text or stringified tool JSON are not
+  // visual inputs. Keep adjacent instructions and file names in summaries.
+  function mediaText(text) {
+    if (typeof text!=='string' || !/data:(?:image|video|audio)\//i.test(text)) return text;
+    return text.replace(/data:(image|video|audio)\/[\w.+-]{1,80};base64,[A-Za-z0-9+/_=-]{64,}/gi,
+      (_,kind)=>'['+kind.toLowerCase()+' data omitted]');
+  }
+  function mediaPart(part) {
+    return !!part && (part.image_url || ['image','input_image','video','video_url','input_video',
+      'input_video_reference','audio','input_audio','audio_url'].includes(part.type));
+  }
+  // Only operate on provider rows, never display messages or original files.
+  // Preserve the identity of untouched rows (including tool results).
+  function compactMedia(history,end) {
+    let changed=0;
+    for (let i=0;i<end;i++) {
+      const row=history[i];
+      if (row?.role!=='user') continue;
+      if (typeof row.content==='string') {
+        const next=mediaText(row.content);
+        if (next!==row.content) { row.content=next; changed++; }
+        continue;
+      }
+      if (!Array.isArray(row.content) || !row.content.some(mediaPart)) continue;
+      const text=row.content.map(part=>typeof part==='string'?part:part?.text).filter(Boolean).map(mediaText);
+      row.content=[...text,'[历史媒体已省略，必要时按原来源重新读取。]'].join('\n');
+      changed++;
+    }
+    return changed;
+  }
+  function textOnlyHistory(history) {
+    return history.map(row=>{
+      if (row?.role!=='user' || !Array.isArray(row.content)) return row;
+      const copy={...row};
+      if (compactMedia([copy],1)) return copy;
+      if (row.content.every(p=>typeof p==='string' || typeof p?.text==='string')) {
+        copy.content=row.content.map(p=>typeof p==='string'?p:p.text).join('\n');
+        return copy;
+      }
+      return row;
+    });
+  }
+  function hasVisual(row) {
+    return Array.isArray(row?.content) && row.content.some(mediaPart);
+  }
   // Enforce the retained payload budget when new images arrive. Preserve pixel
   // parts until space is needed so retries and later text requests reuse the
   // same prompt prefix. Never split assistant/tool pairs or omit an unsent batch.
@@ -179,7 +224,7 @@ const VisualPipeline = (() => {
     const reconcile = batchStart === null;
     if (reconcile) batchStart = history.length;
     const older = [];
-    let used = 0, incoming = 0;
+    let used = 0, incoming = 0, incomingCount = 0;
     for (let index = 0; index < history.length; index++) {
       const message = history[index];
       if (!Array.isArray(message?.content)) continue;
@@ -191,22 +236,26 @@ const VisualPipeline = (() => {
         // Base64 and the URI header are ASCII. No decode or payload copy needed.
         const bytes = data.length;
         used += bytes;
-        if (index >= batchStart) incoming += bytes;
+        if (index >= batchStart) { incoming += bytes; incomingCount++; }
         else older.push({ message, partIndex, bytes });
       }
     }
-    if ((!incoming && !reconcile) || used <= budget) return 0;
+    // An unbounded run of small screenshots is cheap in bytes but costly in
+    // model tokens. Batch evictions so ordinary follow-ups stay append-only.
+    const countPressure=older.length+incomingCount>12;
+    if ((!incoming && !reconcile) || used <= budget && !countPressure) return 0;
     // Leave room for subsequent visual batches when space is exhausted.
     // Small appends can then reuse the same prefix across several requests.
-    const target = Math.max(incoming, budget - Math.min(budget / 8, 8 * 1024 * 1024));
+    const target = used<=budget ? budget : Math.max(incoming, budget - Math.min(budget / 8, 8 * 1024 * 1024));
+    const retire=countPressure?Math.max(0,older.length-Math.max(0,4-incomingCount)):0;
     let demoted = 0;
     for (const { message, partIndex, bytes } of older) {
-      if (used <= target) break;
+      if (used <= target && demoted>=retire) break;
       message.content[partIndex] = { type: 'text', text: '[早期图片因历史载荷达到预算而省略，可按原来源重新读取。]' };
       used -= bytes;
       demoted++;
     }
     return demoted;
   }
-  return Object.freeze({ buildUserContentParts, hasImageAttachment, extractToolImages, stripToolImageFields, pruneOldImages, sniffImageMime, imageSizeFromBuffer });
+  return Object.freeze({ buildUserContentParts, hasImageAttachment, extractToolImages, stripToolImageFields, pruneOldImages, compactMedia, mediaText, textOnlyHistory, hasVisual, sniffImageMime, imageSizeFromBuffer });
 })();

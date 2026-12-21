@@ -143,3 +143,43 @@ test('visual history provider budgets expand direct routes and honor overrides a
 });
 
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
+
+test('cache: repeated screenshot batches retire in groups and preserve every fresh image',()=>{
+  for (const apiStyle of ['chat','responses']) {
+    const wire=srv.providerWireProtocol({apiStyle}), history=[];
+    let previous=[],stable=0,images=0;
+    for (let i=0;i<36;i++) {
+      const url='data:image/png;base64,iVBOR'+String(i);
+      history.push({role:'user',content:[{type:'text',text:'frame '+i},{type:'image_url',image_url:{url}}]});
+      VisualPipeline.pruneOldImages(history,history.length-1);
+      const body=wire.encodeMessages({model:'fixture',messages:history,stream:true});
+      const rows=(body.messages||body.input).map(m=>JSON.stringify(m));
+      if (i && previous.every((m,index)=>rows[index]===m)) stable++;
+      images+=rows.filter(m=>m.includes('data:image/')).length;
+      assert.ok(rows.at(-1).includes(url));
+      previous=rows;
+      history.push({role:'assistant',content:'ok'});
+    }
+    assert.equal(stable,32);
+    assert.equal(images,261);
+  }
+});
+test('a large unconsumed image batch is never replaced by a text-only summary',()=>{
+  const history=[{role:'user',content:'prior'},{role:'assistant',content:'done'}];
+  const pictures=Array.from({length:18},(_,i)=>({role:'user',content:[{type:'text',text:'frame '+i},{type:'image_url',image_url:{url:'data:image/png;base64,live'}}]}));
+  history.push(...pictures);
+  for (const trigger of ['auto','forced_400']) {
+    const plan=srv.CompactionPlan.create({trigger,pendingInput:true,history,budgetOverride:9000,config:srv.defaultConfig()});
+    assert.deepEqual(plan.kept,pictures);
+    assert.equal(srv.CompactionPlan.reseed(plan,'summary').at(-1),pictures.at(-1));
+  }
+});
+test('text-only replay omits media without changing saved messages or tool pairs',()=>{
+  const original=[{role:'user',content:[{type:'text',text:'task'},{type:'input_image',image_url:'data:image/png;base64,raw'},
+    {type:'video_url',video_url:{url:'data:video/mp4;base64,raw'}}]},{role:'assistant',content:'answer'}];
+  const view=VisualPipeline.textOnlyHistory(original);
+  assert.ok(view[0].content.includes('task'));
+  assert.ok(!JSON.stringify(view).includes('base64'));
+  assert.equal(view[1],original[1]);
+  assert.equal(original[0].content.length,3);
+});

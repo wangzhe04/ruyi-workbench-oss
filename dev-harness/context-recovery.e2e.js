@@ -32,6 +32,7 @@ function handleChat(req) {
   }
   hits++;
   if (scenario === 'always') return chatError;
+  if (scenario==='frames-chat' && req.raw.includes('data:image/')) return {status:413};
   if (hits === 1) {
     if (scenario === 'sub413') return { status: 413 };
     if (scenario === 'sub422') return { status: 422, json: { error: 'prompt is too long including tool definitions' } };
@@ -63,13 +64,18 @@ async function handleResponses(req, res) {
   const body = JSON.parse(raw);
   responses.push({ body, raw });
   if (body.stream) {
+    if (scenario==='frames-responses') {
+      hits++;
+      if (raw.includes('data:image/')) {res.writeHead(413);res.end();return;}
+    }
     res.writeHead(200, { 'content-type': 'text/event-stream' });
-    const events = ++hits === 1
+    const events = scenario!=='frames-responses' && ++hits === 1
       ? [{ type: 'response.failed', response: { error: { code: 'context_length_exceeded', message: 'shorten your request' } } }]
       : [{ type: 'response.output_text.delta', delta: 'RECOVERED' }, { type: 'response.completed', response: { status: 'completed' } }];
     res.end(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''));
   } else {
     res.writeHead(200, { 'content-type': 'application/json' });
+    if (body.model.endsWith('-flat')) {res.end(JSON.stringify({status:'completed',output_text:summary}));return;}
     res.end(JSON.stringify({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: summary }] }] }));
   }
 }
@@ -120,7 +126,7 @@ async function main() {
   }
   async function run(tag, from, to, extra = {}, seed) {
     // 让每个剧本的窗口学习和估算校准相互独立。
-    const routes = providers.map(p => ({ ...p, model: p.model + '-' + tag }));
+    const routes = providers.map(p => ({ ...p, vision:tag.startsWith('frames-'), model: p.model + '-' + tag }));
     const next = { ...config, providers: routes, activeProvider: providers[from].id, compactProviderId: providers[to].id, ...extra };
     await srv.mutateConfig(() => ({ next }));
     scenario = tag;
@@ -142,6 +148,27 @@ async function main() {
     ok(history.some(m => m.role === 'user' && String(m.content).includes('CURRENT_REQUEST')), tag + ' keeps current input');
     ok(result?.ok && hits === 2 && compact.map(e => e.phase).join() === 'started,completed'
       && history.some(m => String(m.content).includes('RECOVERED')), tag + ' overflow → selected compactor → exactly one retry');
+  }
+  const image='data:image/jpeg;base64,'+'a'.repeat(48000);
+  const frames=Array.from({length:20},()=>[
+    {role:'user',content:[{type:'text',text:'older screenshot'},{type:'image_url',image_url:{url:image}}]},
+    {role:'assistant',content:'done'},
+  ]).flat();
+  for (const [from,to] of [[0,1],[1,0]]) {
+    const label=providers[from].apiStyle, requests=from?responses:chat.requests;
+    const start=requests.length;
+    const retried=await run('frames-'+label,from,to,{},frames);
+    const sends=requests.slice(start).filter(r=>r.body.stream);
+    ok(retried.result?.ok && hits===2 && sends.length===2 && sends[0].raw.includes('data:image/')
+      && !sends[1].raw.includes('data:image/') && sends[1].raw.includes('CURRENT_REQUEST'),
+      label+' 413 retry drops old frames and keeps the new request');
+    const summaryStart=requests.length;
+    const flat=await srv.providerSummaryCall({...providers[from],model:providers[from].model+'-flat'},[
+      {role:'user',content:'keep this '+image+' end'},
+      {role:'assistant',content:'read data:video/mp4;base64,'+'b'.repeat(8000)}],{config});
+    const sent=requests.slice(summaryStart).find(r=>!r.body.stream);
+    ok(flat.ok && sent?.raw.includes('keep this') && sent.raw.includes(' end') && !sent.raw.includes('base64,'),
+      label+' summary strips inline media and accepts complete non-streamed text');
   }
   const fresh = await run('anthropic-fresh', 2, 0);
   ok(fresh.result?.ok && hits === 2 && fresh.history.at(-1)?.content === 'RECOVERED',

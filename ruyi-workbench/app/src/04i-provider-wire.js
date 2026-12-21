@@ -394,6 +394,10 @@ function responsesInstructions(messages, foldSystem) {
   return [lead, ...extras].join('\n\n');
 }
 function responsesOutputText(payload) {
+  // Some compatible gateways flatten non-streamed output. Do not combine
+  // this mirror with typed output or override a failure/incomplete status.
+  if (payload?.status==='completed' && !payload.error && !payload.output?.length && typeof payload.output_text==='string')
+    return payload.output_text;
   let out = '';
   for (const item of (Array.isArray(payload && payload.output) ? payload.output : [])) {
     if (!item || item.type !== 'message' || !Array.isArray(item.content)) continue;

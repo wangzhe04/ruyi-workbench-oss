@@ -5,8 +5,8 @@
   "summary": {
     "modules": 167,
     "providedSymbols": 5122,
-    "requiredSymbols": 4879,
-    "edges": 1077,
+    "requiredSymbols": 4880,
+    "edges": 1078,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -16284,6 +16284,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-visual-pipeline.js",
+          "symbol": "VisualPipeline",
           "kinds": [
             "read"
           ]
@@ -45575,6 +45582,14 @@
         "stopSession",
         "turnOutcomePending",
         "turnSettlers"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10-context-governance.js",
+      "to": "04-visual-pipeline.js",
+      "symbols": [
+        "VisualPipeline"
       ],
       "direction": "backward"
     },

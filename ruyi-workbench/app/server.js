@@ -29015,6 +29015,51 @@ const VisualPipeline = (() => {
     }
     return clone;
   }
+  // Long data URIs inside pasted text or stringified tool JSON are not
+  // visual inputs. Keep adjacent instructions and file names in summaries.
+  function mediaText(text) {
+    if (typeof text!=='string' || !/data:(?:image|video|audio)\//i.test(text)) return text;
+    return text.replace(/data:(image|video|audio)\/[\w.+-]{1,80};base64,[A-Za-z0-9+/_=-]{64,}/gi,
+      (_,kind)=>'['+kind.toLowerCase()+' data omitted]');
+  }
+  function mediaPart(part) {
+    return !!part && (part.image_url || ['image','input_image','video','video_url','input_video',
+      'input_video_reference','audio','input_audio','audio_url'].includes(part.type));
+  }
+  // Only operate on provider rows, never display messages or original files.
+  // Preserve the identity of untouched rows (including tool results).
+  function compactMedia(history,end) {
+    let changed=0;
+    for (let i=0;i<end;i++) {
+      const row=history[i];
+      if (row?.role!=='user') continue;
+      if (typeof row.content==='string') {
+        const next=mediaText(row.content);
+        if (next!==row.content) { row.content=next; changed++; }
+        continue;
+      }
+      if (!Array.isArray(row.content) || !row.content.some(mediaPart)) continue;
+      const text=row.content.map(part=>typeof part==='string'?part:part?.text).filter(Boolean).map(mediaText);
+      row.content=[...text,'[历史媒体已省略，必要时按原来源重新读取。]'].join('\n');
+      changed++;
+    }
+    return changed;
+  }
+  function textOnlyHistory(history) {
+    return history.map(row=>{
+      if (row?.role!=='user' || !Array.isArray(row.content)) return row;
+      const copy={...row};
+      if (compactMedia([copy],1)) return copy;
+      if (row.content.every(p=>typeof p==='string' || typeof p?.text==='string')) {
+        copy.content=row.content.map(p=>typeof p==='string'?p:p.text).join('\n');
+        return copy;
+      }
+      return row;
+    });
+  }
+  function hasVisual(row) {
+    return Array.isArray(row?.content) && row.content.some(mediaPart);
+  }
   // Enforce the retained payload budget when new images arrive. Preserve pixel
   // parts until space is needed so retries and later text requests reuse the
   // same prompt prefix. Never split assistant/tool pairs or omit an unsent batch.
@@ -29023,7 +29068,7 @@ const VisualPipeline = (() => {
     const reconcile = batchStart === null;
     if (reconcile) batchStart = history.length;
     const older = [];
-    let used = 0, incoming = 0;
+    let used = 0, incoming = 0, incomingCount = 0;
     for (let index = 0; index < history.length; index++) {
       const message = history[index];
       if (!Array.isArray(message?.content)) continue;
@@ -29035,24 +29080,28 @@ const VisualPipeline = (() => {
         // Base64 and the URI header are ASCII. No decode or payload copy needed.
         const bytes = data.length;
         used += bytes;
-        if (index >= batchStart) incoming += bytes;
+        if (index >= batchStart) { incoming += bytes; incomingCount++; }
         else older.push({ message, partIndex, bytes });
       }
     }
-    if ((!incoming && !reconcile) || used <= budget) return 0;
+    // An unbounded run of small screenshots is cheap in bytes but costly in
+    // model tokens. Batch evictions so ordinary follow-ups stay append-only.
+    const countPressure=older.length+incomingCount>12;
+    if ((!incoming && !reconcile) || used <= budget && !countPressure) return 0;
     // Leave room for subsequent visual batches when space is exhausted.
     // Small appends can then reuse the same prefix across several requests.
-    const target = Math.max(incoming, budget - Math.min(budget / 8, 8 * 1024 * 1024));
+    const target = used<=budget ? budget : Math.max(incoming, budget - Math.min(budget / 8, 8 * 1024 * 1024));
+    const retire=countPressure?Math.max(0,older.length-Math.max(0,4-incomingCount)):0;
     let demoted = 0;
     for (const { message, partIndex, bytes } of older) {
-      if (used <= target) break;
+      if (used <= target && demoted>=retire) break;
       message.content[partIndex] = { type: 'text', text: '[早期图片因历史载荷达到预算而省略，可按原来源重新读取。]' };
       used -= bytes;
       demoted++;
     }
     return demoted;
   }
-  return Object.freeze({ buildUserContentParts, hasImageAttachment, extractToolImages, stripToolImageFields, pruneOldImages, sniffImageMime, imageSizeFromBuffer });
+  return Object.freeze({ buildUserContentParts, hasImageAttachment, extractToolImages, stripToolImageFields, pruneOldImages, compactMedia, mediaText, textOnlyHistory, hasVisual, sniffImageMime, imageSizeFromBuffer });
 })();
 
 // Carries only an original owner's private prepare/assert callbacks across its
@@ -35489,6 +35538,10 @@ function responsesInstructions(messages, foldSystem) {
   return [lead, ...extras].join('\n\n');
 }
 function responsesOutputText(payload) {
+  // Some compatible gateways flatten non-streamed output. Do not combine
+  // this mirror with typed output or override a failure/incomplete status.
+  if (payload?.status==='completed' && !payload.error && !payload.output?.length && typeof payload.output_text==='string')
+    return payload.output_text;
   let out = '';
   for (const item of (Array.isArray(payload && payload.output) ? payload.output : [])) {
     if (!item || item.type !== 'message' || !Array.isArray(item.content)) continue;
@@ -70636,7 +70689,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // 「最近回合」保留;transient-retry 之前 → 本轮请求发的是压缩后的 subHistory。循环顶端 subHistory 恒完全配对,故安全。
       await refreshLocalContextProbe(provider, subModel);   // 本机端点:判预算之前按需重探运行时窗口(同主回合;远端不探)
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:强压只靠 L1 的重试之后,下一迭代不再白跑一次 L2
-      else await maybeCompactSubHistory({ subHistory, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered });
+      else await maybeCompactSubHistory({ subHistory, recordings:preparedToolMedia.recordings, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered });
       // 压缩期间被中止(Stop 取消了在飞的 L2 摘要):当场收住,不再发这一迭代的模型请求。
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
       // v1.4.5: transient-error resilience parity with the parent turn. runOpenAiTurn has streamWithFailover
@@ -70725,6 +70778,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             signal: ctrl && ctrl.signal,   // 子回合被中止时当场取消强压的摘要调用
           });
           if (forced.aborted) { subOk = false; subErr = '已中止'; break; }
+          if (forced.level>0) preparedToolMedia.recordings?.compact();
           if (forced.level === 2) {
             // 原地 splice(const 绑定闭包安全)+ 钉住原始 task(与 maybeCompactSubHistory 同款纪律)
             subHistory.splice(0, subHistory.length, ...forced.reseeded);
@@ -75461,15 +75515,16 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; revertNotice = ''; revertNoticeSeqs = []; }
   const others = session.kind === 'steward' ? 0 : otherTurnsInFolder(session.id, workingDir, executionOwner);
   const historyPrompt = fullPrompt + '\n\n' + packForTurn.turnTime(localTurnTimeParts(Date.now())) + (others ? '\n' + packForTurn.sharedFolder({ others }) : '') + (revertNotice ? '\n' + revertNotice : '');
+  let retiredImages=0;
   if (visionOn && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })) {
     const parts = await VisualPipeline.buildUserContentParts(historyPrompt, attachments);
     const imageBatchStart = session.providerHistory.length;
     session.providerHistory.push({ role: 'user', content: parts, ...(messageMeta ? { meta: messageMeta } : {}) });
-    VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
+    retiredImages=VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
   } else {
     // A lower budget selected in Settings can recover a rejected session even
     // when the next user message is text. In-budget history remains untouched.
-    if (visionOn) VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget);
+    if (visionOn) retiredImages=VisualPipeline.pruneOldImages(session.providerHistory, null, visionHistoryBudget);
     session.providerHistory.push({ role: 'user', content: historyPrompt, ...(messageMeta ? { meta: messageMeta } : {}) });
   }
   // Pin transient layers to this turn's request, not a later tool screenshot or steer.
@@ -75938,7 +75993,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // Historical reducer/index markers may predate opaque references. Convert
     // only the outbound copy, after privacy projection and before protocol encoding.
     const referenceHistory = await sealObservationHistoryReferences(session.id, privacyHistory, observationReferenceCache);
-    const viewHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
+    const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;
+    const viewHistory = visionOn ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);
     const notesView = await prepareSessionNotesPrompt(viewHistory);
     const scratchpadView = scratchpadPrompt ? await sealObservationRuntimeText(session.id, scratchpadPrompt, observationReferenceCache) : '';
     // Complete reference crypto before the final synchronous selection guards.
@@ -76877,10 +76933,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       // 修前主回合从不探测,10 分钟 TTL 一过就悄悄退回 1M 猜测值,而本机服务端超窗是静默截断、学不到。
       await refreshLocalContextProbe(requestProvider, model);
       let observedTokens = !previousUsage?.estimated && previousUsage?.contextRoute === contextObservationKey(requestProvider, model)
-        ? Number(previousUsage.contextTokens) || 0 : 0;
+        ? Math.max(0,(Number(previousUsage.contextTokens)||0)-retiredImages*1100) : 0;
       previousUsage = null;
+      retiredImages=0;
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
-      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts,canRecall:useTools && recallOffered,observedTokens})) {
+      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts,canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
         observedTokens = 0;
         touch();
         await refreshScratchpadPrompt('compaction'); // C2:历史刚被改写、缓存本就断了 —— 顺手换上本回合写入后的草稿本
@@ -77077,6 +77134,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           });
           // 摘要是被停止取消的:回合已停,不重试、不报「压缩无果」,直接按停止收尾(L1 的原地蒸发配对完好)。
           if (forced.aborted || reg.state !== 'running') { aborted = true; ok = false; break; }
+          if (forced.level>0) preparedToolMedia.recordings?.compact();
           if (forced.level === 2) {
             session.providerHistory = forced.reseeded;
             session.autoCompactWatermark = 0;
@@ -77818,7 +77876,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             session.providerHistory.push({ role: 'user', content: pim.parts });
             onEvent({ type: 'tool_image', toolCallId: pim.toolCallId, note: pim.note });
           }
-          VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
+          retiredImages=VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, visionHistoryBudget);
         }
         await preparedToolMedia.finishBatch(!aborted && !loopAborted && !steerAborted);
         if (aborted) break;
@@ -78787,7 +78845,7 @@ const CONTEXT_GOVERNANCE_RULES = (() => {
     overflow: {
       statuses: [400, 413, 422],
       statusOnly: [413],
-      pattern: 'context[_ -](exceeded|overflow|too[_ -]long)|context.{0,20}(length|window|limit|token)|(length|window|limit|token).{0,20}context|maximum.{0,20}(token|length)|length.{0,12}exceed|prompt.{0,12}too.{0,4}long|prompt\\s+is\\s+too\\s+long|too_many_tokens|tokens\\s*>|input\\s+(is\\s+)?too\\s+long|input.{0,8}length.{0,30}(should be|range|限制)|上下文.{0,8}(超限|过长|超出|已满|耗尽)|超过.{0,6}上下文|输入.{0,4}(过长|超限)|长度超限|超出.{0,4}长度|(input|prompt).{0,20}exceeds?\\s+the\\s+configured\\s+limit|request\\s+entity\\s+too\\s+large|payload\\s+too\\s+large',
+      pattern: 'context[_ -](exceeded|overflow|too[_ -]long)|context.{0,20}(length|window|limit|token)|(length|window|limit|token).{0,20}context|maximum.{0,20}(token|length)|length.{0,12}exceed|prompt.{0,12}too.{0,4}long|prompt\\s+is\\s+too\\s+long|too_many_tokens|tokens\\s*>|input\\s+(is\\s+)?too\\s+long|input.{0,8}length.{0,30}(should be|range|限制)|上下文.{0,8}(超限|过长|超出|已满|耗尽)|超过.{0,6}上下文|输入.{0,4}(过长|超限)|长度超限|超出.{0,4}长度|(input|prompt).{0,20}exceeds?\\s+the\\s+configured\\s+limit|request\\s+(?:entity|body)\\s+too\\s+large|payload\\s+too\\s+large',
       flags: 'i',
       legacySubagentPattern: 'context|token|length|maximum|too\\s*long|too\\s*large|exceed',
       legacySubagentLongErrorChars: 400,
@@ -79564,7 +79622,19 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
     item.label += ' (' + reply.tool_call_id + ')';
     item.queued = true;
   }
+  // A following batch of local tools means the previous model call
+  // succeeded. Its recordings are now eligible for retirement on a rebuild.
+  // Never retire pending media or a recording on a validation retry.
+  let delivered=0;
+  function compact() {
+    if (!delivered) return;
+    records.splice(0,delivered);
+    placements.length=0;
+    delivered=0;
+    // Retain upload receipts until close(), endpoint pin and turn limits.
+  }
   function finishBatch(sendable) {
+    if (sendable) delivered=records.length;
     for (const item of pending.values()) {
       if (item.queued && sendable) records.push(item);
       else {
@@ -79675,7 +79745,7 @@ function createRecordingTurn({ adapter, provider, model, sessionId, config, sign
     const results = await Promise.allSettled(uploads.map(receipt => receipt.release()));
     if (results.some(result => result.status === 'rejected')) warn?.('未能确认服务商已删除临时视频，上传时已请求一小时后过期。');
   }
-  return { attachments, read, transfer, queue, finishBatch, prepare, reject, assertAllowed, endpoint: () => destination, close };
+  return { attachments, read, transfer, queue, finishBatch, prepare, reject, compact, assertAllowed, endpoint: () => destination, close };
 }
 
 // A native loop grants this capability on the actual tool context object. It
@@ -80594,6 +80664,12 @@ function evaporateHistory(history, opts) {
   // 【受保护的尾部】—— 从 boundary 起再扫一遍。返回值把两者加在一起:它的语义是「L1 这一趟
   // 一共缩了几条观测」,调用方拿它判「L1 做没做事」,两种缩法都算数。
   if (dedupeReads) count += dedupeRepeatedReads(history, boundary, toolNames, opts && opts.rawRefPrefix, opts && opts.rawRefLookup);
+  // An overflow retry must not copy the rejected images back out of the
+  // retained tail. Trailing user/tool screenshots have no answer yet.
+  if (opts?.media==='manual' || opts?.media==='overflow' || opts?.media==='auto') {
+    const end=opts.media==='manual'?history.length:history.findLastIndex(row=>row?.role==='assistant')+1;
+    count+=VisualPipeline.compactMedia(history,end);
+  }
   return count;
 }
 
@@ -81568,7 +81644,7 @@ function summaryTranscript(history) {
     }
     if (role === 'tool') body = '[工具结果 ' + (tool_call_id || '') + ']\n' + body;
     if (role === 'system' || role === 'developer') body = '[历史系统消息]\n' + body;
-    return { role, content: body || '[空消息]', ...(meta ? { meta } : {}) };
+    return { role, content: VisualPipeline.mediaText(body) || '[空消息]', ...(meta ? { meta } : {}) };
   });
 }
 
@@ -82677,7 +82753,7 @@ const CompactionPlan = (() => {
     for (const [i, row] of safe.entries()) {
       if (typeof row.content !== 'string' || row.content === '[RUYI_LOCAL_DATA_WITHHELD]') continue;
       // 引用只用于提示历史要求，截取前移除凭据与可恢复的隐私标记，避免切断标记使整条摘要不可用。
-      const clean = redact(row.content.replace(/\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g, '«redacted»')
+      const clean = redact(VisualPipeline.mediaText(row.content).replace(/\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g, '«redacted»')
         .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1'));
       let quote = JSON.stringify(clean);
       if (quote.length > cap) {
@@ -82737,6 +82813,14 @@ const CompactionPlan = (() => {
     if (boundary > 0 && boundary < history.length && estimateHistoryTokens(history.slice(boundary)) > budget) boundary = history.length;
     // 整段历史装得下尾预算时 boundary=0 原来会抹掉当前追问，尤其是窗口估大后走强压的情况。
     if (!boundary && options.pendingInput && history.length > 1 && history.at(-1)?.role === 'user') boundary = history.length - 1;
+    // Never treat just-arrived images as already summarised. The transcript
+    // intentionally contains placeholders only. Keep the complete fresh batch.
+    let pendingVisual=false;
+    if (options.pendingInput && history.at(-1)?.role==='user') {
+      const start=history.findLastIndex(row=>row?.role!=='user')+1;
+      pendingVisual=history.slice(start).some(VisualPipeline.hasVisual);
+      if (pendingVisual && (!boundary || boundary>start)) boundary=start;
+    }
     const task = history.find(message => message && message.role === 'user') || history[0] || null;
     return Object.freeze({
       schema: 1,
@@ -82748,7 +82832,7 @@ const CompactionPlan = (() => {
       tailBudget,
       boundary,
       task,
-      kept: boundary <= 0 ? [] : history.slice(boundary),
+      kept: boundary>0 || pendingVisual ? history.slice(boundary) : [],
       // 126-111c:开关在这儿把门(与 111a/111b 同一个模具)。关时恒为空数组 -> reseed 零注入。
       recentFiles: reseedReattachFilesEnabled(options.config) ? recentFileReads(history, budget) : [],
     });
@@ -82763,7 +82847,7 @@ const CompactionPlan = (() => {
       : (forced ? '收到,已基于摘要继续。' : '收到，已基于摘要继续。');
     const kept = (plan && plan.kept) || [];
     // 超长首问已完整参与分段摘要。不要把整篇粘贴材料再次塞回刚腾出的窗口。
-    let taskText = compactionTaskText(plan && plan.task);
+    let taskText = VisualPipeline.mediaText(compactionTaskText(plan && plan.task));
     if (!subagent && plan?.tailBudget && estimateTextTokens(taskText) > plan.tailBudget) {
       taskText = '[首条输入过长，任务和约束见下方摘要]';
     }
@@ -82883,7 +82967,7 @@ async function runAutoCompaction(ctx) {
   let lowWaterEscalation = false, sufficient = 0;
   // ── Level 1: evaporate ──────────────────────────────────────────────────────────────────────────
   const evaporated = evaporateHistory(history, {
-    config, rawRefPrefix, rawRefLookup,
+    config, rawRefPrefix, rawRefLookup, media:early?undefined:'auto',
     boundaryBudget: evaporateBudgetBoundaryEnabled(config) ? budget : 0, // 126-111a:开关是在这儿把的门
     dedupeReads: historyReadDedupEnabled(config), // 126-111e:同上,开关在调用点把门
     onReduced: meta => {
@@ -83032,7 +83116,7 @@ async function runForcedOverflowCompaction(ctx) {
   if(ctx.precompactGuard?.())await ctx.precompactGuard()();
   if(signal?.aborted||ctx.privacyHistoryOwner&&sessionObjectIsStale(ctx.privacyHistoryOwner))throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
   const evaporated = evaporateHistory(history, {
-    config, rawRefPrefix, rawRefLookup,
+    config, rawRefPrefix, rawRefLookup, media:'overflow',
     onReduced: meta => {
       onEvent({ type: 'observation_reduced', source: 'runtime-v1', ...eventFields, ...meta });
       logEvent({ kind: 'observation_reduced', ...logFields, ...meta });
@@ -83090,6 +83174,7 @@ async function maybeCompactSubHistory(opts) {
       ...(signal ? { signal } : {}),
     });
     if (r.level === 2) {
+      opts.recordings?.compact();
       subHistory.splice(0, subHistory.length, ...r.reseeded);           // 原地 splice(const 绑定,闭包安全)——绝不重新赋值
     }
     if (r.sc?.ok && parentSession) {
@@ -83174,7 +83259,7 @@ async function runProviderCompact(sessionId, opts = {}) {
   const budgetPlan = CompactionPlan.create({ scope: 'main', trigger: 'manual', history: work, provider, model, config, conversationWindow: true });
   const beforeTokens = estimateHistoryTokens(work);
   const evaporated = evaporateHistory(work, {
-    config, rawRefPrefix, rawRefLookup,
+    config, rawRefPrefix, rawRefLookup, media:'manual',
     boundaryBudget: evaporateBudgetBoundaryEnabled(config) ? budgetPlan.budget : 0,
     dedupeReads: historyReadDedupEnabled(config),
   });
@@ -83323,6 +83408,7 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
     if (r.sc?.ok) recordCompactUsage(session, r.summaryProvider, r.sc);
     if (r.level === 2) { // v1.4-OSS 用量看板(补): 自动压缩(L2 摘要)调用入 aux 台账
       await maybeWriteSessionNotes(session, r.sc.summary, config);
+      ownerOptions?.recordings?.compact();
       session.providerHistory = r.reseeded;
       upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', reseeded: true, beforeTokens: r.before2, afterTokens: r.after2, retention: r.retention });
     }

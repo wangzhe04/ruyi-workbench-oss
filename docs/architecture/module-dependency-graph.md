@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 167 | 5122 | 4879 | 1077 | 74 | 0 | 1 |
+| 167 | 5122 | 4880 | 1078 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -116,7 +116,7 @@
 | 98 | `09d-token-estimation.js` | orchestration | 27 | 2 | 2 |
 | 99 | `09-workflow.js` | orchestration | 42 | 334 | 30 |
 | 100 | `09c-thread-relay.js` | orchestration | 1 | 49 | 13 |
-| 101 | `10-context-governance.js` | orchestration | 274 | 147 | 25 |
+| 101 | `10-context-governance.js` | orchestration | 274 | 148 | 26 |
 | 102 | `11-native-tools.js` | tools | 318 | 62 | 12 |
 | 103 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 104 | `11c-file-visual-io.js` | tools | 1 | 1 | 1 |
@@ -600,6 +600,7 @@
 | `10-context-governance.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute`, `normalizeSessionEngineRoute`, `sessionEngineRouteFromConfig` |
 | `10-context-governance.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `10-context-governance.js` | `04-permission-runtime.js` | backward | `ManagedMcp`, `activeChildren`, `assertSessionExecutionOwner`, `driverAutoSessions`, `logEvent`, `recordSessionExecutionOwner`, `redact`, `requestSessionExecutionStop`, `revalidateSessionExecutionPermission`, `sessionExecutionSnapshot`, `stopSession`, `turnOutcomePending`, `turnSettlers` |
+| `10-context-governance.js` | `04-visual-pipeline.js` | backward | `VisualPipeline` |
 | `10-context-governance.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerBaseWithV1`, `providerConnectionReset`, `providerModelPostOnce` |
 | `10-context-governance.js` | `04i-provider-wire.js` | backward | `normalizeProviderApiStyle`, `providerReasoningEffort`, `providerWireContextExceeded`, `providerWireProtocol` |
 | `10-context-governance.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `agentCliAdapter`, `runClaudeTurn` |

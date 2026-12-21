@@ -16075,6 +16075,13 @@
           ]
         },
         {
+          "provider": "04-visual-pipeline.js",
+          "symbol": "VisualPipeline",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04h-provider-http.js",
           "symbol": "providerBaseIsLocalOrLan",
           "kinds": [
