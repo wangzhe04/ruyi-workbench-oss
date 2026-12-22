@@ -36,11 +36,15 @@ const providerScript = async ctx => {
     const text = typeof (lastUser && lastUser.content) === 'string' ? lastUser.content : JSON.stringify(lastUser && lastUser.content);
     const tag = (/\[(DOWN|BATCH|REVG|REVUP|REVSTALE)\]/.exec(text) || [])[1] || '';
     const offered = name => (ctx.body.tools || []).some(x => x && x.function && x.function.name === name);
+    // 3.1-rc.13 起记忆维护工具(revise 等)只在工具名录里、不带 schema:模型照提示词里的名字经 tool_call 调用。
+    // 工具表里有(full 装载模式)就直调,默认配置下走 tool_call;不论哪条路，都得画出同一张修订卡。
+    const reach = name => offered(name) || offered('tool_call');
+    const callTool = (name, args, id) => (offered(name) ? ctx.toolCall(name, args, id) : ctx.toolCall('tool_call', { name, arguments: args }, id));
     if (!ctx.answered && tag === 'DOWN' && offered('workbench_memory_propose')) ctx.toolCall('workbench_memory_propose', { name: '提交信息用中文 kqbdown', description: '写提交信息时适用 kqbdown', type: 'convention', scope: 'global', body: '提交信息一律用中文写。', reason: '用户要求' }, 'call_down');
     else if (!ctx.answered && tag === 'BATCH' && offered('workbench_memory_propose')) ctx.toolCall('workbench_memory_propose', { items: BATCH }, 'call_batch');
-    else if (!ctx.answered && tag === 'REVG' && offered('workbench_memory_revise')) ctx.toolCall('workbench_memory_revise', { id: SEED.global, scope: 'global', description: 'REVG-NEW 新的说明', reason: '更准确' }, 'call_revg');
-    else if (!ctx.answered && tag === 'REVUP' && offered('workbench_memory_revise')) ctx.toolCall('workbench_memory_revise', { id: SEED.up, scope: 'project', newScope: 'global', reason: '用户说所有项目都适用' }, 'call_revup');
-    else if (!ctx.answered && tag === 'REVSTALE' && offered('workbench_memory_revise')) ctx.toolCall('workbench_memory_revise', { id: SEED.stale, scope: 'project', description: 'AI suggested new description', reason: 'outdated' }, 'call_revstale');
+    else if (!ctx.answered && tag === 'REVG' && reach('workbench_memory_revise')) callTool('workbench_memory_revise', { id: SEED.global, scope: 'global', description: 'REVG-NEW 新的说明', reason: '更准确' }, 'call_revg');
+    else if (!ctx.answered && tag === 'REVUP' && reach('workbench_memory_revise')) callTool('workbench_memory_revise', { id: SEED.up, scope: 'project', newScope: 'global', reason: '用户说所有项目都适用' }, 'call_revup');
+    else if (!ctx.answered && tag === 'REVSTALE' && reach('workbench_memory_revise')) callTool('workbench_memory_revise', { id: SEED.stale, scope: 'project', description: 'AI suggested new description', reason: 'outdated' }, 'call_revstale');
     else ctx.text('好的。');
     ctx.stop();
   };

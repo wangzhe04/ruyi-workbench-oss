@@ -3,10 +3,12 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 // E2E:工作台记忆的【注入布局】(走查 记忆 B #6 / #9 / #10)。真工作台 + 脚本化假 provider / 假 Claude CLI,断网可跑。
 //
 //   [P] provider 引擎(默认布局):
-//     P1 默认尾部布局下，核心胶囊每轮仅在本轮 user 里出现一次，三回合逐字节相同;
+//     P1 核心胶囊每发只出现一次:留在首次发出它的那条 user(首条)里，三回合逐字节相同，后续回合的末条 user 不再重复
+//        (3.1-rc.13 起说明留在首次发出的消息里，变了才在新消息里补一条替换说明 —— 06z placeTurnNotes);
 //     P2 第二、第三回合的首条 user 逐字节相同、且不含随消息变化的检索回执/相关索引 —— 修前相关列表一变,首条 user 就变,
 //        provider 的前缀缓存从 messages[1] 起整段作废(实测 matches="1"→"2");
-//     P3 回执 + 相关索引改投末条 user 尾部,系统提示三回合也逐字节相同;
+//     P3 回执 + 相关索引改投末条 user 尾部,系统提示三回合也逐字节相同、不含回执与索引
+//        (系统提示里有工具名录:本件关掉内置桌面 MCP,免得它在第一回合之后才连上、名录多出一段);
 //     P4 #6 索引行不带记忆文件路径,是 [id](scope),指示用 workbench_memory_read(provider 的 file_read 封了记忆目录);
 //     P5 check 行如实:零命中只有默认规则补位时 matches="0" rule-fill="1"(修前报「额外匹配 1 条」)。
 //   [C] Claude 引擎(WCW_FAKE_CLAUDE,resume 开):
@@ -87,6 +89,7 @@ const userTextOf = m => (typeof m.content === 'string' ? m.content : (Array.isAr
     const homeP = path.join(ROOT, 'home-p'); fs.mkdirSync(homeP, { recursive: true });
     fs.writeFileSync(path.join(homeP, 'config.json'), JSON.stringify({
       configSchema: 12, permissionMode: 'bypass', defaultWorkspace: WORK, stewardThreadBriefV1: false, autoImportClaudeCodeMcp: false,
+      desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
       providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model' }], activeProvider: 'fake',
     }));
     wbP = await startWorkbench(homeP);
@@ -112,12 +115,12 @@ const userTextOf = m => (typeof m.content === 'string' ? m.content : (Array.isAr
       const sys = r => userTextOf(r.messages.find(m => m.role === 'system') || {});
       const [u1, u2, u3] = [users(r1), users(r2), users(r3)];
       const coreOf = text => (text.match(/<workbench-memory-core>[\s\S]*?<\/workbench-memory-core>/) || [''])[0];
-      ok(coreOf(u1[0]).includes('[core-zh]') && [u1,u2,u3].every(users =>
-        coreOf(users.at(-1)) === coreOf(u1[0]) && users.filter(text => coreOf(text)).length === 1),
-        'P1 默认尾部布局下，核心胶囊只放在本轮 user，三回合逐字节相同');
+      ok(coreOf(u1[0]).includes('[core-zh]') && [u1, u2, u3].every(users =>
+        coreOf(users[0]) === coreOf(u1[0]) && users.filter(text => coreOf(text)).length === 1),
+        'P1 核心胶囊每发只出现一次、留在首次发出它的首条 user 里，三回合逐字节相同');
       ok(u2[0] === u3[0] && u2.length === 2 && u3.length === 3, `P2 第二、第三回合的首条 user 逐字节相同(前缀缓存不再从 messages[1] 断裂)(${u2[0] === u3[0]})`);
       ok(!/<workbench-memory-check mode=/.test(u2[0]) && !/<workbench-memory>/.test(u2[0]) && !u2[0].includes('vite-hmr'), 'P2b 首条 user 里没有检索回执 / 相关索引');
-      ok(sys(r1) === sys(r2) && sys(r2) === sys(r3), 'P3 系统提示三回合逐字节相同');
+      ok(sys(r1) === sys(r2) && sys(r2) === sys(r3) && !/<workbench-memory(?:-check)?[ >]/.test(sys(r1)) && !sys(r1).includes('vite-hmr'), 'P3 系统提示三回合逐字节相同、不含回执与相关索引');
       const tail2 = u2[u2.length - 1];
       ok(tail2.startsWith(Q2) && /<workbench-memory-check mode="default"[^>]*matches="1"/.test(tail2) && /<workbench-memory>[\s\S]*vite-hmr/.test(tail2), 'P3b 第二回合的回执(matches=1)与相关索引在末条 user 尾部');
       ok(tail2.includes('- vite 热更新失效 [vite-hmr](project):') && !tail2.includes(WORK) && !/memory[\\/]project[\\/][0-9a-f]{16}/.test(tail2), 'P4 索引行是 [id](scope),不带记忆文件路径');
