@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 'use strict';
-// Independent real retry journeys. The original external-bots.browser.e2e.js is unchanged.
+// Independent real retry journeys. external-bots.browser.e2e.js is pinned below, not imported.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),http=require('node:http'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 const PINS=Object.freeze({
- 'dev-harness/external-bots.browser.e2e.js':'f493381bf29f9580f5f57cb357d53c576823eea749bb78ac7bf2ccfa1e3df171',
+ 'dev-harness/external-bots.browser.e2e.js':'b0b129a8abab899461e2d85bf382d4fbdb9371f9bfadf85fb05822fc992a0a72',
  'ruyi-workbench/app/src/13w-external-bots.js':'39efa03789859b0846102c129ea21ecf473b844bb9d4898add605d430e59bf57',
- 'ruyi-workbench/app/src/01b-route-auth.js':'17d6124deabf2c3529dca81f0a56eaff2dcc7041864aaa2313f92d28355235e1',
+ 'ruyi-workbench/app/src/01b-route-auth.js':'3eb52560e73c6547a02e805a3eeee621ea050bf8173720cbdebb6dcf2cb5a238',
  'ruyi-workbench/app/src/13x-external-channel-delivery.js':'fc8be61895159daa8b5ec219078b1c944f11fe3f3593c44a51473737348606d3',
  'ruyi-workbench/app/public/js/external-bots.js':'ae6ed77e9027153ba1f90975681d42ca8c29f50d829e356b621d2905cb384095',
  'ruyi-workbench/app/public/js/external-bot-retry-state.js':'5d265f023ceafe4fc12e769d782cd06d255995562e32cbe685d537706ad4e56a',
