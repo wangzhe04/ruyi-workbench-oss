@@ -70,7 +70,7 @@ ok(/isWaitNode: n => !!\(n && n\.wait\)/.test(src), 'S reducer 调用点传 isWa
 ok(/for \(const id of \(step\.toArm \|\| \[\]\)\)/.test(src) && /node\.status = 'waiting'; node\.waitStartedAt = nowIso\(\)/.test(src), 'S 外壳 arm:queued→waiting + waitStartedAt');
 ok(/await evalWaitCondition\(node, \{ session: parentSession, config, cwd: waitCwd \}\)/.test(src), 'S 外壳 poll 块调 evalWaitCondition');
 ok(/else if \(anyWaiting\) await abortableSleep\(waitPollMs\(\)\)/.test(src), 'S 外壳 tick:仅 waiting 时可中断 sleep(防 busy-spin)');
-ok(/isolationMode: \(!wait &&/.test(src) && /\(item\.isolation === 'worktree' && !wait\)/.test(src), 'S wait × worktree 互斥(两归一器均降级 none,无不可启动模板)');
+ok(/isolationMode: wait \|\| raw\.isolation === 'none' \? 'none'/.test(src) && /isolation: wait \|\| item\.isolation === 'none' \? 'none'/.test(src), 'S wait × worktree 互斥(两归一器均降级 none,无不可启动模板)');
 ok(/spec\.timeoutMs = Math\.max\(spec\.timeoutMs, spec\.durationMs \+ spec\.pollMs\)/.test(src), 'S 对抗轮 P2:timer 的 timeoutMs 抬到 ≥ durationMs+pollMs(超时不抢先)');
 ok(/if \(Date\.now\(\) - \(Number\(node\.lastWaitPollAt\) \|\| 0\) < \(Number\(w\.pollMs\)/.test(src), 'S 对抗轮 P3:per-node pollMs 节流');
 ok(/for \(const n of nodes\) if \(n\.status === 'waiting' && n\.waitStartedAt\) \{ const t = Date\.parse/.test(src), 'S 对抗轮 P2:暂停补偿 waitStartedAt');

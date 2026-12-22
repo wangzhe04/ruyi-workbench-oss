@@ -38,14 +38,16 @@ function handleChat(req) {
   capturedBodies.push(text);
   req.open();
   if (!isSubRequest(messages)) return textFrames('parent', FRAME_ID);
-  if (text.includes('WRAP_IGNORE')) {
+  // A node is also told what its siblings work on, so only the start of its own task says who is asking.
+  const task = String((messages.find(m => m.role === 'user') || {}).content || '');
+  if (task.startsWith('WRAP_IGNORE')) {
     const timer = setInterval(() => {
       req.sse({ id: 'wrapup', choices: [{ index: 0, delta: { content: '.' }, finish_reason: null }] });
     }, 100);
     req.res.on('close', () => clearInterval(timer));
     return undefined; // 自己接管:永远不收尾,等工作台的收尾宽限期把它掐掉
   }
-  if (text.includes('WRAP_COOPERATE')) {
+  if (task.startsWith('WRAP_COOPERATE')) {
     if (text.includes('[编排者插话]') && text.includes('停止扩展范围')) return textFrames('cooperative wrap-up complete', FRAME_ID);
     return sleep(700).then(() => toolCallFrames('file_read', { path: path.join(HOME, 'probe.txt') }, 'call_probe', FRAME_ID));
   }

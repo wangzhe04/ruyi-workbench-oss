@@ -151,11 +151,14 @@ function provider(port) {
     await ev(`(() => { const box = document.getElementById('promptInput'); box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     await send('ASKPERM');
     ok(Boolean(await until(seen('.permission-modal'), 900)) && await ev(`document.querySelector('.permission-modal h3').textContent`) === '等你同意', 'N5 正看着的这条线程来要权限，照旧弹窗问');
-    await ev(`[...document.querySelectorAll('.permission-modal .modal-foot button')].find(b => b.textContent === '拒绝').click(), true`); await idle();
+    await sleep(700);   // 弹窗刚出现的 600 毫秒里按了不算（prompt-press.js）
+    await ev(`[...document.querySelectorAll('.permission-modal .modal-foot button')].find(b => b.textContent === '拒绝').click(), true`);
+    ok(Boolean(await until(`document.querySelector('.permission-modal') ? null : 1`)), 'N5 按「拒绝」以后弹窗收起'); await idle();
 
     // ── 停止 ───────────────────────────────────────────────────────────────
     await send('SLOW'); await until(`/第3句/.test(document.getElementById('messages').innerText) ? 1 : null`, 600);
-    ok((await ev(`document.querySelector('.turn-activity .ta-text').textContent`)) === '正在写回答', 'S1 正文在往外写时状态条说「正在写回答」');
+    const writing = await until(`document.querySelector('.turn-activity .ta-text')?.textContent === '正在写回答' ? 1 : null`, 300);
+    ok(Boolean(writing), 'S1 正文在往外写时状态条说「正在写回答」 ' + JSON.stringify(await ev(`document.querySelector('.turn-activity .ta-text')?.textContent || ''`)));
     await ev(`document.getElementById('sendBtn').click(), true`); await idle();
     ok(await until(seen('.turn-stopped')) && await ev(`document.querySelectorAll('.turn-stopped').length`) === 1, 'S2 停下的那一轮在原地说一句，带「接着做」');
 

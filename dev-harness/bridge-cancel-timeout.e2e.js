@@ -85,7 +85,7 @@ function pidAlive(pid) {
   // 之后超时那一支经 retire(e) 收尾:没有别的会话在等就立即杀进程树(retire 内的 this.kill()),别的调用还在等时才推迟到它们答复之后。
   // 真进程上的行为(旧进程被杀、新进程重连)由下面 A-D 段验证。
   ok(/catch \(e\) \{[\s\S]{0,1200}e\.mcpTimeout[\s\S]{0,600}this\.retire\(e\)/.test(src)
-    && /retire\(error\) \{\s*if \(this\._calls <= 1 && !this\._pending\.size\) \{ this\.kill\(\); return true; \}/.test(src),
+    && /retire\(error\) \{\s*const working = this\._hasWork\(\);\s*if \(this\._calls <= 1 && !this\._pending\.size && !working\) \{ this\.kill\(\); return true; \}/.test(src),
     'E3 callTool catch 内超时即收尾客户端进程树(单独占用时立即 kill,共用时等其余调用)');
   ok(src.includes('WCW_BRIDGED_TIMEOUT_OVERRIDE'), 'E4 env 测试缝在(e2e 打秒级超时)');
   ok(src.includes('bridgedToolTimeoutMs(name)'), 'E5 callTool 缺省超时走声明式表(调用点免费获得)');

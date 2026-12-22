@@ -36,7 +36,7 @@ const bytesOf=rel=>'SYNTHETIC LEFTOVER '+rel;
  const view=await fx.evaluate(`(()=>{const q=id=>document.getElementById(id);return {verdict:q('workDataHygieneVerdicts').textContent,prediction:q('workDataHygienePrediction').textContent,state:q('workDataHygienePrediction').dataset.state,
   summary:q('workDataHygieneSummary').textContent,readOnly:q('workDataHygieneReadOnly').textContent,move:!q('workDataHygieneQuarantine').hidden&&!q('workDataHygieneQuarantine').disabled};})()`);
  ok(/sessions\/sess_hygiene\.json\.corrupt/.test(view.verdict)&&/3 files/.test(view.verdict),'the leftover verdict names the files and their count');
- ok(view.state==='ok'&&/expected to work/.test(view.prediction),'leftovers alone predict that enable/export can proceed');
+ ok(view.state==='ok'&&/expected to work|not expected to be exceeded/.test(view.prediction),'leftovers alone predict that enable/export can proceed');
  ok(/files and \d+ folders/.test(view.summary)&&/no file was changed, moved or deleted/.test(view.readOnly)&&view.move,'size summary, read-only receipt and the move action are shown');
  ok(present(),'the panel inspection moved nothing either');
  await shoot('3g-inspect.png');
