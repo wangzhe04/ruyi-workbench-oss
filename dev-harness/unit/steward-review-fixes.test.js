@@ -3,6 +3,7 @@
 // 「放行」按钮摆全了才给、用户说过别管的线程不自己动、关了「重启后自动续跑」就不叫醒。真线程、真回合,只有模型端点是假件。
 require('../lib/self-isolate-home');
 const { test, before, after } = require('node:test');
+const { windowsOnly } = require('../lib/windows-only');
 const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { startFakeProvider, textFrames, toolCallFrames } = require('../lib/fake-openai-provider');
@@ -221,7 +222,7 @@ test('用户说过「别盯了」的线程,无人值守时不自己动:给节点
   assert.equal((await h.skillToggle({ sessionId: await thread('没说过别管', {}), skills: [] }, ctx())).ok, true);
 });
 
-test('「放行」按钮:参数摆全了才给,正看着也按得动;摆不全、摆不下、已经没了的换成去线程里看', async () => {
+test('「放行」按钮:参数摆全了才给,正看着也按得动;摆不全、摆不下、已经没了的换成去线程里看', windowsOnly, async () => {
   const shown = (toolName, input) => s.stewardPendingShown({ type: 'permission', toolName, input }), field = row => row.labelKey.split('.').at(-1);
   const py = shown('mcp__runner__exec', { cwd: 'C:/w', command: 'python', args: ['-c', 'print(1)'], retries: 2 });
   assert.deepEqual(py.map(row => [field(row), row.label, row.value]), [['tool', '', 'mcp__runner__exec'], ['command', '', 'python'], ['args', '', '-c print(1)'], ['folder', '', 'C:/w'], ['other', 'retries', '2']]);

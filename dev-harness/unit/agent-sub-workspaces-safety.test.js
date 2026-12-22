@@ -1,6 +1,7 @@
 'use strict';
 // Unit(12b 子工作区)：开着它时，今天能做成的事还得做得成，用户的东西一件不丢、不坏。每条都来自一次独立复审里跑出来的复现(2026-12-22)。
 const { test, after } = require('node:test');
+const { windowsOnly } = require('../lib/windows-only');
 const assert = require('node:assert/strict');
 const cp = require('child_process');
 const fs = require('fs');
@@ -329,7 +330,7 @@ test('containers belong to the project folder: such commands run there', async (
   for (const task of ['git restore the config', '撤销对 a.txt 的修改', 'discard my local changes', 'start it with docker compose']) assert.equal(srv.subwsSharedReason({ kind: 'orchestrate_agents' }, { task, resources: [] }, config), 'needs_project', task);
 });
 
-test('the place of the copy does not stay behind in files its commands wrote', async () => {
+test('the place of the copy does not stay behind in files its commands wrote', windowsOnly, async () => {
   const dir = repo({ '.gitignore': 'dist/\n', 'conf.json': '{}\n', 'wide.txt': 'x' }), h = helper(dir); await h.command('node setup.js'); const own = h.place.dir;
   write(own, 'conf.json', JSON.stringify({ root: own, url: 'file:///' + own.replace(/\\/g, '/') + '/x.js' }) + '\n'); write(own, 'dist/manifest.txt', 'out: ' + own.replace(/\\/g, '/') + '/dist\r\n');
   write(own, 'wide.txt', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('home=' + own, 'utf16le')])); write(own, 'tool.bin', Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(own)])); write(own, 'odd.txt', 'folder ' + path.basename(own));

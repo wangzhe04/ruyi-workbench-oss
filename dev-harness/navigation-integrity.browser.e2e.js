@@ -127,7 +127,8 @@ async function exerciseDoctor() {
     assert.deepEqual(result.failure, { sameSession:true, draft:['original','original'], names:['attached.txt'], uploading:1 });
     assert.deepEqual(result.selected, { draft:['continue typing','continue typing'], names:[], uploading:1 });
     assert.deepEqual(result.selectedNames, ['new-upload.txt']);
-    assert.deepEqual(result.superseded, { sameSession:true, draft:['continue typing','continue typing'], names:['new-upload.txt'] });
+    // Attachments stay with their own thread: back in the first one, its own two files are there and the other one's is not.
+    assert.deepEqual(result.superseded, { sameSession:true, draft:['continue typing','continue typing'], names:['attached.txt','already-uploading.txt'] });
     assert.equal(result.switchReads.length, 1);
     const lite = await fx.request('GET', result.switchReads[0]);
     assert.deepEqual(Object.keys(lite.json).sort(), ['contextWindowResolved','models','ok']);

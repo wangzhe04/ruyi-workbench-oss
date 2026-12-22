@@ -84,13 +84,15 @@ const fake = http.createServer((req, res) => {
       return res.end(JSON.stringify({ object: 'list', data: [{ id: 'fake-model', object: 'model' }] }));
     }
     if (req.method === 'POST' && (req.url || '').includes('/chat/completions')) {
-      const delay = body.includes('SLOWMARK') ? 4000 : 250;
+      // A node is also told what its siblings work on, so only its own task (the first user message) counts.
+      const slow = String((JSON.parse(body).messages.find(m => m.role === 'user') || {}).content || '').split('\n')[0].includes('SLOWMARK');
+      const delay = slow ? 4000 : 250;
       await sleep(delay);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const id = 'chatcmpl-rq';
       const sse = o => res.write('data: ' + JSON.stringify(o) + '\n\n');
       sse({ id, choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] });
-      sse({ id, choices: [{ index: 0, delta: { content: '节点完成:' + (body.includes('SLOWMARK') ? '慢任务' : '快任务') }, finish_reason: null }] });
+      sse({ id, choices: [{ index: 0, delta: { content: '节点完成:' + (slow ? '慢任务' : '快任务') }, finish_reason: null }] });
       sse({ id, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
       sse({ id, choices: [], usage: { prompt_tokens: 40, completion_tokens: 12, total_tokens: 52 } });
       res.write('data: [DONE]\n\n'); res.end();

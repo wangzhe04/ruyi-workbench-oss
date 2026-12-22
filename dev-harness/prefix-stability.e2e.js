@@ -111,6 +111,7 @@ function broken(prev, next) {
     ok(r.last.includes('demo-skill') && JSON.stringify(r.sent.at(-1).body.messages.at(-1)).includes('SKILL-BODY-77'), 'S4 模型看得到它,也读得到正文');
     await killOwnTree(wb); await sleep(300);
     wb = await start();
+    await request('GET', '/api/capabilities');   // 联网探测有了结论再发:它没结论时第一条不带联网工具,是另一回事(06 capabilitiesForTurn),慢机器上会混进来
     r = await turn('在吗');
     ok(r.ok && !r.where, 'S5 重启后的第一条消息' + (r.where && ' :: ' + r.where));
   } finally {

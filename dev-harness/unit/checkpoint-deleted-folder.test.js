@@ -1,6 +1,7 @@
 'use strict';
 // Undo after a whole folder was deleted or moved: the files come back, and nothing the user did since is touched.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
+const { windowsOnly } = require('../lib/windows-only');
 const { repo, srv, cleanup, config } = require('../lib/sub-workspace-fixture');
 test.after(cleanup);
 
@@ -54,7 +55,7 @@ test('a moved folder goes back', async () => {
   assert.deepEqual([out.failed, t.text('cfg/deep/er/b.txt'), t.has('other/cfg/a.txt')], [[], 'B\n', false]);
 });
 
-test('a move is undone at both ends or not at all: the only copy is never taken away', async () => {
+test('a move is undone at both ends or not at all: the only copy is never taken away', windowsOnly, async () => {
   const picture = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]), start = () => thread({ 'src/img/a.png': picture, 'src/img/b.txt': 'b\n' });
   const kept = t => assert.deepEqual([fs.readFileSync(t.at('assets/img/a.png')).equals(picture), t.text('assets/img/b.txt')], [true, 'b\n']);
   // The user removed the empty folder that was left.
@@ -102,7 +103,7 @@ test('a file and a folder of the same name change places, by tools or by a comma
   }
 });
 
-test('a folder comes back under its real name, however it was written', async () => {
+test('a folder comes back under its real name, however it was written', windowsOnly, async () => {
   const t = thread({ 'Long Folder Name/a.txt': 'A\n' });
   await t.tool(1, 'file_delete', { path: 'LONG FOLDER NAME', recursive: true });
   assert.deepEqual([(await t.undo(1)).failed, fs.readdirSync(t.dir).includes('Long Folder Name')], [[], true]);

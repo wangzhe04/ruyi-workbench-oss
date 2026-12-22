@@ -32,12 +32,12 @@ else if(m.id!==undefined)send({id:m.id,result:{}});}});`;
 
 (async () => {
   let work = '', managed = '';
-  const names = { abs: 'abs.png', slash: 'slash.png', url: 'url.png', rel: 'out/rel.png', cn: '截图 一.png' };
+  const names = { abs: 'abs.png', slash: 'slash.png', url: 'url.png', rel: 'out/rel.png', cn: '_素材/.草稿/截图 一.png' };   // `\_` and `\.` are escapes in Markdown; a path must survive them
   const fx = await startBrowserFixture({
     prefix: 'ruyi-chatimg-', ok, config: { permissionMode: 'auto', toolLoadingMode: 'full', stewardEnabledV1: true, stewardPollMs: 120000, stewardThreadBriefV1: false, uiMode: 'pro',
       externalMcpServers: [{ id: 'shots', type: 'stdio', command: process.execPath, args: ['@MCP@'], enabled: true }] },
     beforeServe(f) {
-      work = f.work; fs.mkdirSync(path.join(work, 'out'), { recursive: true });
+      work = f.work; fs.mkdirSync(path.join(work, 'out'), { recursive: true }); fs.mkdirSync(path.dirname(path.join(work, names.cn)), { recursive: true });
       for (const name of Object.values(names)) fs.writeFileSync(path.join(work, name), png(120, 80));
       fs.writeFileSync(path.join(f.root, 'outside.png'), png(20, 20)); fs.writeFileSync(path.join(work, 'chart.png'), png(120, 80)); fs.writeFileSync(path.join(work, 'big.png'), png(1500, 1300, true));
       managed = path.join(f.root, 'Ruyi', '画图'); fs.mkdirSync(managed, { recursive: true }); fs.writeFileSync(path.join(managed, 'made.png'), png(140, 80));

@@ -32186,8 +32186,11 @@ function enabledToolboxComponents(config) {
 }
 // 不再提供的组件(停用、关掉自动发现、加密或隐私保护打开)连进程一起收:工具从清单里消失不等于程序结束了。
 function dropStrayToolboxClients(config) {
-  const keep = new Set(resolveExternalMcpServers(config).map(e => e.id));   // 用户自己配的同名连接器也在里面,不动它
-  for (const id of new Set([...mcpClients.keys(), ...mcpStartingClients.keys()])) if (id.startsWith('toolbox-') && !keep.has(id)) invalidateMcpRuntime(id);
+  const running = [...new Set([...mcpClients.keys(), ...mcpStartingClients.keys()])].filter(id => id.startsWith('toolbox-'));
+  if (!running.length) return;
+  // 桌面组件与这里无关,不带它:启动对账时它的探测还没跑过,一问就同步起 Python,整个服务停 3–5 秒(desktop-probe-follow.browser)。
+  const keep = new Set(resolveExternalMcpServers({ ...config, desktopMcp: null }).map(e => e.id));   // 用户自己配的同名连接器也在里面,不动它
+  for (const id of running) if (!keep.has(id)) invalidateMcpRuntime(id);
 }
 
 // Merge the desktop MCP (detected/explicit) + user externalMcpServers (enabled) into one list of

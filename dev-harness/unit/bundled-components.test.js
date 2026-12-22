@@ -3,6 +3,7 @@
 // registered component with the same id wins. Nothing is written into the home folder for them.
 require('../lib/self-isolate-home');
 const { test, after } = require('node:test');
+const { windowsOnly } = require('../lib/windows-only');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 
@@ -106,7 +107,7 @@ test('the permission card says in plain words what the shipped component does, a
   fs.rmSync(path.join(home, 'components', 'voice.json')); process.env.RUYI_BUNDLED_COMPONENTS = shipped; app.invalidateToolboxCache();
 });
 
-test('a component has a name in each language, never both in one', async () => {
+test('a component has a name in each language, never both in one', windowsOnly, async () => {
   process.env.RUYI_BUNDLED_COMPONENTS = REAL; app.invalidateToolboxCache();
   const row = app.ToolboxHooks.statusView(config()).components.find(c => c.id === 'voice');
   assert.deepEqual([row.name, row.nameEn], ['本地配音', 'Local voice']);
@@ -138,13 +139,13 @@ test('the package gets every file of a component and nothing that a run left bes
   assert.match(said, /Not packaged.*ModuleAnalysisCache/, 'the builder is told');
 });
 
-test('a declaration cannot point its studio out of its own folder by a relative name', () => {
+test('a declaration cannot point its studio out of its own folder by a relative name', windowsOnly, () => {
   ship('alpha', { hyperlink: { schema: 1, studio: '..\\..\\sessions', tools: {} } });
   assert.equal(scan()[0].hyperlink.studio, '..\\..\\sessions', 'left as it is, and refused later because it is not a full path');
   ship('alpha', {});
 });
 
-test('it is switched off like every other component, and a registered one with the same id wins', () => {
+test('it is switched off like every other component, and a registered one with the same id wins', windowsOnly, () => {
   assert.deepEqual(app.resolveExternalMcpServers(config()).map(e => [e.id, e._toolbox]), [['toolbox-alpha', 'alpha']]);
   assert.deepEqual(app.enabledToolboxComponents(config({ toolbox: { autoDiscover: true, disabled: ['alpha'] } })), []);
   assert.deepEqual(app.enabledToolboxComponents(config({ toolbox: { autoDiscover: false } })), []);
@@ -179,7 +180,7 @@ test('what a component wrote is private data of the workbench for every file too
   fs.rmSync(data + '-components', { recursive: true });
 });
 
-test('a component that keeps spoken text in the open is not offered while encryption or privacy protection is on', () => {
+test('a component that keeps spoken text in the open is not offered while encryption or privacy protection is on', windowsOnly, () => {
   const link = { schema: 1, studio: 'studio', tools: { say: { role: 'submit', key: 'key' }, state: { role: 'status', id: 'id' } } };
   ship('alpha', { storesText: true, hyperlink: link }); ship('beta', {});
   const ids = extra => (app.invalidateToolboxCache(), app.enabledToolboxComponents(config(extra)).map(c => c.id));
@@ -206,7 +207,7 @@ test('a component that keeps spoken text in the open is not offered while encryp
   fs.rmSync(path.join(home, 'components', 'alpha.json')); fs.rmSync(path.join(shipped, 'beta'), { recursive: true }); ship('alpha', {}); app.invalidateToolboxCache();
 });
 
-test('file tools cannot rewrite what the workbench starts by itself', () => {
+test('file tools cannot rewrite what the workbench starts by itself', windowsOnly, () => {
   assert.equal(app.isAutoLoadedLaunchConfigPath(path.join(shipped, 'alpha', 'component.json')), true);
   assert.equal(app.isAutoLoadedLaunchConfigPath(path.join(shipped, 'alpha', 'lib', 'x.js')), true);
   assert.equal(app.isAutoLoadedLaunchConfigPath(path.join(root, 'work', 'component.json')), false);

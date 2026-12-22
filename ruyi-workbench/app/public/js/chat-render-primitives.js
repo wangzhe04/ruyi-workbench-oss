@@ -252,12 +252,25 @@ export function toolResultRichParts(result) {
 const TILDE_DEL = /^~~(?=[^\s~])([\s\S]*?[^\s~])~~(?=[^~]|$)/;
 // breaks:单个换行是否画成 <br>。对话里默认 true(聊天口吻,一行一回车);手册这类按段落硬折行写的英文文档要 false,
 // 否则每个源码折行都被画成断行(help-viewer.js 经 renderMarkdownInto 的 {breaks:false} 取用)。
+// Markdown 里反斜杠加标点是转义，于是 `![图](C:\项目\_素材\a.png)` 里 `_`、`.`、`-` 前面的反斜杠会被吃掉，路径就错了，图也出不来。
+// 盘符开头的本机路径按原文取；作者自己写成双反斜杠的，照原来的转义处理。
+const DRIVE_PATH_RE = /^[A-Za-z]:\\(?!\\)/;
+function keepLocalPath(token) {
+  if ((token.type !== 'link' && token.type !== 'image') || !/^[A-Za-z]:/.test(token.href || '')) return;
+  const at = token.raw.lastIndexOf('](');
+  if (at < 0) return;
+  let target = token.raw.slice(at + 2, -1).trim().replace(/\s+(?:"[^"]*"|'[^']*')$/, '');
+  if (target.startsWith('<') && target.endsWith('>')) target = target.slice(1, -1);
+  if (DRIVE_PATH_RE.test(target) && !target.includes('\\\\')) token.href = target;
+}
+
 export function createMarkdownParser(markedLib, { breaks = true } = {}) {
   if (!markedLib || typeof markedLib.Marked !== 'function') return null;
   try {
     return new markedLib.Marked({
       gfm: true,
       breaks,
+      walkTokens: keepLocalPath,
       tokenizer: {
         del(src) {
           const cap = TILDE_DEL.exec(src);
