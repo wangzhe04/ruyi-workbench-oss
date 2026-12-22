@@ -175,6 +175,7 @@ function routeToolCall(tc, state) {
     if (!state.has(TOOL_CALL_NAME)) return tc;
     // A built-in tool that is switched off or above the tier of a helper: the gate of that tool gives the reason.
     if (!refused && ToolDirectoryHooks.isNativeToolName(name) && !state.isOldMeta(name)) return { ...tc, name, rawArgs: JSON.stringify(args), wire };
+    if (!refused && state.policyOff && state.policyOff(name)) return { ...tc, name, rawArgs: JSON.stringify(args), wire };
     // Nobody should be asked to approve a tool that does not exist.
     return viaCall ? tc : { ...tc, name: TOOL_CALL_NAME, rawArgs: wire };
   }

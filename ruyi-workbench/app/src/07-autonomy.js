@@ -1509,7 +1509,10 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   // 都看不见它;冻结表里早先记下的名字按「目录里已经没有」处理(下方 current() 只输出仍在目录里的,与原生工具被关时同一条路)。
   // opts.desktopOverride 语义同 buildOpenAiTools(null = 跟随全局;09 传会话头上的 desktopTools)。
   const desktopOverride = (opts && opts.desktopOverride != null) ? opts.desktopOverride : null;
-  const catalog = buildToolCatalog(dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOverride), bridgedRoute, config);
+  const kept = dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOverride);
+  const catalog = buildToolCatalog(kept, bridgedRoute, config);
+  // Names the settings switched off: a call to one must reach the gate ("disabled by settings"), not be answered as unknown.
+  const policyOff = name => { const bridge = name ? resolveBridge(bridgedRoute || {}, name) : null; return !!bridge && bridgedToolDisabledByPolicy(bridge, config, desktopOverride); };
   const full = config && config.toolLoadingMode === 'full';
   // The words of a later message do not change the tools of a longer conversation: the provider would have to read all
   // of it again. The directory covers what is missing.
@@ -1752,7 +1755,7 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     if (freeze) { freeze.directory = text; freeze.directoryOwn = own; freeze.directoryNames = new Set(names); }
     return fixed = text;
   };
-  return { catalog, activePacks, current, list, search, shadowSearch, load, frozenNames, has, isMeta, isOldMeta: name => metaNames.has(name), shown, resolve, open, used, settle, directory, fullCount: catalog.length };
+  return { catalog, activePacks, current, list, search, shadowSearch, load, frozenNames, has, isMeta, isOldMeta: name => metaNames.has(name), shown, resolve, policyOff, open, used, settle, directory, fullCount: catalog.length };
 }
 
 function estimateToolSchemaTokens(tools, breakdown) {

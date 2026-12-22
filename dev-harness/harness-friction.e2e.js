@@ -42,7 +42,8 @@ const parseJson = s => { try { return JSON.parse(s); } catch { return null; } };
 const TURN_TIME_RE = /\n\n\[本条消息发送于 (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) 周[日一二三四五六]\(本地时间 UTC[+-]\d{2}:\d{2}\)\]$/;
 // 3.0 收口 · 记忆召回 #9(77751c2)起:每回合会变的记忆回执与相关索引贴在末条 user 的【时间行之后】、不落盘(与 recall / notes /
 // 草稿本同位;修前它前插历史首条 user,召回一变就从 messages[1] 起整段失去前缀缓存)。所以 T1「末尾带时间行」改判为
-// 「时间行之后只剩本回合的易变块」,T3「逐字节不变」比的是落盘的那一段(用户原话 + 时间行)—— 时间落盘、重放不变这条不变量原样钉着。
+// 「时间行之后只剩本回合的易变块」。rc.13(06z placeTurnNotes)起状态块留在它发出的那条 user 上,所以 T3「逐字节不变」比的是上一轮实际发出的整条
+// (用户原话 + 时间行 + 当时的状态块),且必以落盘那一段开头 —— 时间落盘、重放不变、前缀缓存不断这几条不变量原样钉着(且比旧口径更严)。
 const TURN_TIME_LINE_RE = new RegExp(TURN_TIME_RE.source.replace(/\$$/, ''));
 const splitTurnTime = s => {
   const m = TURN_TIME_LINE_RE.exec(s || '');
@@ -203,8 +204,8 @@ try {
   await stream({ message: 'SCN-TIMETWO 继续', sessionId: sid });
   const t2 = reqsOf('TIMETWO')[0];
   const t2Users = t2 ? t2.messages.filter(m => m.role === 'user').map(m => contentText(m.content)) : [];
-  ok(t2Users.length >= 2 && t1Split && t2Users[t2Users.length - 2] === t1Split.persisted,
-    'T3 下一回合请求里上一轮那条 user 消息 = 上一轮落盘的那一段,逐字节不变(时间落盘,易变块不落盘)');
+  ok(t2Users.length >= 2 && t1Split && t2Users[t2Users.length - 2] === t1Last && t2Users[t2Users.length - 2].startsWith(t1Split.persisted),
+    'T3 下一回合请求里上一轮那条 user 消息 = 上一轮实际发出的那一整条(含时间行与当时的状态块),逐字节不变(rc.13:状态块留在发出的位置,前缀缓存不断)');
   const t2Split = splitTurnTime(t2Users[t2Users.length - 1] || '');
   ok(t2Split && t2Split.persisted.includes('SCN-TIMETWO 继续') && tailIsTurnVolatile(t2Split.tail), 'T4 新一轮 user 消息带它自己的时间行');
 

@@ -23094,11 +23094,11 @@ async function listTurnFiles(root, budgetMs) {
   const files = new Map(), queue = [{ dir: root, depth: 0, documentsOnly: false }], deadline = Date.now() + budgetMs;
   let folders = 0, entries = 0, listed = 0;
   while (queue.length) {
-    const batch = queue.splice(0, 16);
-    folders += batch.length;
+    const folderChunk = queue.splice(0, 16);
+    folders += folderChunk.length;
     if (folders > TURN_FILE_MAX_FOLDERS || Date.now() >= deadline) return null;
     let failed = false;
-    await Promise.all(batch.map(async ({ dir, depth, documentsOnly }) => {
+    await Promise.all(folderChunk.map(async ({ dir, depth, documentsOnly }) => {
       const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') failed = failed || dir === root || error.code; return []; });
       entries += rows.length;
       if (entries > TURN_FILE_MAX_ENTRIES) return;
@@ -66756,6 +66756,7 @@ function routeToolCall(tc, state) {
     if (!state.has(TOOL_CALL_NAME)) return tc;
     // A built-in tool that is switched off or above the tier of a helper: the gate of that tool gives the reason.
     if (!refused && ToolDirectoryHooks.isNativeToolName(name) && !state.isOldMeta(name)) return { ...tc, name, rawArgs: JSON.stringify(args), wire };
+    if (!refused && state.policyOff && state.policyOff(name)) return { ...tc, name, rawArgs: JSON.stringify(args), wire };
     // Nobody should be asked to approve a tool that does not exist.
     return viaCall ? tc : { ...tc, name: TOOL_CALL_NAME, rawArgs: wire };
   }
@@ -68455,7 +68456,10 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   // 都看不见它;冻结表里早先记下的名字按「目录里已经没有」处理(下方 current() 只输出仍在目录里的,与原生工具被关时同一条路)。
   // opts.desktopOverride 语义同 buildOpenAiTools(null = 跟随全局;09 传会话头上的 desktopTools)。
   const desktopOverride = (opts && opts.desktopOverride != null) ? opts.desktopOverride : null;
-  const catalog = buildToolCatalog(dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOverride), bridgedRoute, config);
+  const kept = dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOverride);
+  const catalog = buildToolCatalog(kept, bridgedRoute, config);
+  // Names the settings switched off: a call to one must reach the gate ("disabled by settings"), not be answered as unknown.
+  const policyOff = name => { const bridge = name ? resolveBridge(bridgedRoute || {}, name) : null; return !!bridge && bridgedToolDisabledByPolicy(bridge, config, desktopOverride); };
   const full = config && config.toolLoadingMode === 'full';
   // The words of a later message do not change the tools of a longer conversation: the provider would have to read all
   // of it again. The directory covers what is missing.
@@ -68698,7 +68702,7 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     if (freeze) { freeze.directory = text; freeze.directoryOwn = own; freeze.directoryNames = new Set(names); }
     return fixed = text;
   };
-  return { catalog, activePacks, current, list, search, shadowSearch, load, frozenNames, has, isMeta, isOldMeta: name => metaNames.has(name), shown, resolve, open, used, settle, directory, fullCount: catalog.length };
+  return { catalog, activePacks, current, list, search, shadowSearch, load, frozenNames, has, isMeta, isOldMeta: name => metaNames.has(name), shown, resolve, policyOff, open, used, settle, directory, fullCount: catalog.length };
 }
 
 function estimateToolSchemaTokens(tools, breakdown) {

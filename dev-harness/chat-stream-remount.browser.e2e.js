@@ -346,7 +346,7 @@ true`;
       const clone = v => JSON.parse(JSON.stringify(v));
       const out = {};
       for (const mode of ['delta', 'full', 'server-full', 'bad-splice']) {
-        const rec = { paths: [] };
+        const rec = { paths: [], shownNames: {} };
         await window.__mk({ deps: {
           api: async u => {
             rec.paths.push(u);
@@ -356,6 +356,9 @@ true`;
           },
           renderStaticMessage: m => { const row = document.createElement('div'); row.className = 'user-row'; row.textContent = m.content; const bar = document.createElement('div'); bar.className = 'msg-actions'; row.appendChild(bar); return row; },
           msgActions: m => { rec.rebound = canon(m); const d = document.createElement('div'); d.className = 'msg-actions'; return d; },
+          // rc.13: the thread title is painted by session-experience.js (injected); the display name of the envelope goes through noteDisplayTitle first.
+          noteDisplayTitle: (sid, name) => { if (typeof name === 'string' && name) { rec.shownNames[sid] = name; return true; } return false; },
+          paintSessionTitle: s => { window.__h.$('sessionTitle').textContent = (s && rec.shownNames[s.id]) || (s && s.title) || ''; },
           paintSessionMeta: (node, s) => { rec.meta = canon(dropPH(s)); },
           renderStepBar: todos => { rec.todos = canon(todos); },
           renderMissionBar: mission => { rec.mission = canon(mission); },

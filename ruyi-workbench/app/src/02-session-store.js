@@ -6128,11 +6128,11 @@ async function listTurnFiles(root, budgetMs) {
   const files = new Map(), queue = [{ dir: root, depth: 0, documentsOnly: false }], deadline = Date.now() + budgetMs;
   let folders = 0, entries = 0, listed = 0;
   while (queue.length) {
-    const batch = queue.splice(0, 16);
-    folders += batch.length;
+    const folderChunk = queue.splice(0, 16);
+    folders += folderChunk.length;
     if (folders > TURN_FILE_MAX_FOLDERS || Date.now() >= deadline) return null;
     let failed = false;
-    await Promise.all(batch.map(async ({ dir, depth, documentsOnly }) => {
+    await Promise.all(folderChunk.map(async ({ dir, depth, documentsOnly }) => {
       const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') failed = failed || dir === root || error.code; return []; });
       entries += rows.length;
       if (entries > TURN_FILE_MAX_ENTRIES) return;

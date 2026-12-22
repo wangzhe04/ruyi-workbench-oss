@@ -237,8 +237,11 @@ async function main() {
     const reverse = JSON.stringify(back.messages);
     const blocks = back.messages.flatMap(row => Array.isArray(row.content) ? row.content : []);
     const use = blocks.find(b => b.type === 'tool_use' && b.id === 'call_resp_switch');
-    assert.equal(use.name, 'file_read');
-    assert.deepEqual(use.input, {path:'reverse-switch.txt'});
+    // rc.13: a tool that is not loaded (directory mode) is called, and kept in the history, through the tool_call envelope
+    // {name, arguments}; a loaded one keeps its own name. Both are the same call to the provider.
+    const call = use.name === 'tool_call' ? { name: use.input.name, input: use.input.arguments } : { name: use.name, input: use.input };
+    assert.equal(call.name, 'file_read');
+    assert.deepEqual(call.input, {path:'reverse-switch.txt'});
     const output = blocks.find(b => b.type === 'tool_result' && b.tool_use_id === use.id);
     assert.ok(JSON.stringify(output.content).includes('SYNTHETIC_REVERSE_OUTPUT_713'));
     assert.equal(back.headers['x-api-key'], fixtureApiKey('message-peer'));
