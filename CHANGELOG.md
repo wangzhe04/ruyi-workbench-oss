@@ -6,8 +6,8 @@
 - 工具按需装载重做：模型看得到所有工具的名字，用到时再展开说明。内置工具、MCP 和 HyperLink 用同一套方法。
 - 管家按上下文决定新开还是接续任务，可以转交附件、说明能力和看着指定任务。
 - 管家不再重复递同一句话，点名任务说「盯着」就生效。补齐待办、产物页和语言切换的显示。
-- 配合如意动作引擎 2.1.0 复用已有的 FBX、Blender、GLB、BVH 动画和 Unreal 动画序列。
-- What was said once is not charged again, tools are opened when needed from a directory of names, the steward picks new or existing tasks from the context, and existing animation can be reused with Ruyi Motion Engine 2.1.0.
+- 配合即将发布的如意动作引擎 2.1.0 复用已有的 FBX、Blender、GLB、BVH 动画和 Unreal 动画序列。
+- What was said once is not charged again, tools are opened when needed from a directory of names, the steward picks new or existing tasks from the context, and existing animation can be reused with the upcoming Ruyi Motion Engine 2.1.0.
 
 ## [3.1.0-rc.12](docs/release-notes/v3.1.0-rc.12.md) · Windows x64 · 2026-12-20
 

@@ -645,7 +645,7 @@ node dev-harness/<改动相关>.e2e.js             # 单件：末行 ... E2E: AL
 | 界面多语言契约 | [多语言兼容方案](docs/i18n/README.md) | [Localization Guide](docs/i18n/README_EN.md) |
 | 发布线与路线图 | [优化路线图](docs/OPTIMIZATION-ROADMAP.md) | — |
 | 3.1 补完与隐私路线（预览） | [当前范围与发布门](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) | — |
-| 3.1 发行说明 | [RC13 发行说明](docs/release-notes/v3.1.0-rc.13.md) | [RC13 发行说明（含英文摘要）](docs/release-notes/v3.1.0-rc.13.md) |
+| 3.1 发行说明 | [RC13 发行说明](docs/release-notes/v3.1.0-rc.13.md) | [RC13 release notes](docs/release-notes/v3.1.0-rc.13_EN.md) |
 | Ruyi HyperLink | [接入说明](docs/architecture/ruyi-hyperlink.md) · [动作项目面板指南](docs/architecture/ruyi-hyperlink-project.md) | [Integration](docs/architecture/ruyi-hyperlink_EN.md) · [Motion project panel](docs/architecture/ruyi-hyperlink-project_EN.md) |
 | 参考视频、配音与音效 | [在如意里用视频做建模和动画参考](docs/media-reference.md) | [Reference media](docs/media-reference_EN.md) |
 
