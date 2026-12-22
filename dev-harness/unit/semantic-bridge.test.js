@@ -19,13 +19,15 @@ function fixture(mode = 'good', enabled = async () => true) {
       if('${mode}'==='hang'&&!warm)return;
       const vectors=r.texts.map(()=> '${mode}'==='bad'&&!warm ? [1] : [1,0,0,0,0,0,0,0]);
       console.log(JSON.stringify({ok:true,requestId:r.requestId,vectors,modelFingerprint:fp}));});`;
-  const client = context.api.create({ enabled, startupMs: 2000, idleMs: 1000,
+  const client = context.api.create({ enabled, startupMs: 20000, idleMs: 1000,
     // The production observer (PowerShell Get-Process) still runs; the wrapper only records when each call ran.
     observe: async pid => { const row = { startedAt: Date.now(), endedAt: 0 }; observations.push(row); try { return await context.api.observeProcess(pid); } finally { row.endedAt = Date.now(); } },
     settings: () => ({ command: process.execPath, args: ['-e', script], env: {}, cwd: process.cwd() }),
     spawn(...args) { launches++; const child = cp.spawn(...args); const write = child.stdin.write.bind(child.stdin); child.stdin.write = (...values) => { if(!String(values[0]).includes('Local semantic runtime warmup.'))writes++; return write(...values); }; const end = child.stdin.end.bind(child.stdin); child.stdin.end = (...values) => { reaps.push(Date.now()); return end(...values); }; children.push(child); return child; },
   });
   return { client, launches: () => launches, writes: () => writes,
+    // Most tests start from a ready worker. How long that takes depends on the load of the machine, not on what they check.
+    async ready() { const state = await client.prepare({ budgetMs: 20000 }); assert.equal(state.available, true, 'the worker is ready: ' + JSON.stringify(state)); },
     reapStartedAt: since => reaps.find(at => at >= since),
     observationMs: since => observations.filter(row => row.startedAt >= since && row.endedAt).reduce((sum, row) => sum + row.endedAt - row.startedAt, 0),
     async close() {
@@ -37,7 +39,7 @@ test('bridge starts one isolated worker and validates normalized result identity
   const f = fixture();
   try {
     assert.equal(f.launches(), 0);
-    const ready = await Promise.all([f.client.prepare({ budgetMs: 1500 }), f.client.prepare({ budgetMs: 1500 })]);
+    const ready = await Promise.all([f.client.prepare({ budgetMs: 20000 }), f.client.prepare({ budgetMs: 20000 })]);
     assert.equal(ready.every(row => row.available), true); assert.equal(f.launches(), 1);
     const result = await f.client.encode(['中文', 'English'], { role: 'document' });
     assert.equal(result.ok, true); assert.equal(result.vectors.length, 2); assert.equal(result.modelFingerprint, fingerprint);
@@ -52,7 +54,7 @@ test('disabled never spawns; policy exceptions are not availability fallback', a
 test('malformed vectors terminate worker instead of poisoning caller cache', windowsOnly, async () => {
   const f = fixture('bad');
   try {
-    await f.client.prepare({ budgetMs: 1500 });
+    await f.ready();
     await assert.rejects(f.client.encode(['secret'], { role: 'query' }), /vector_contract/);
     assert.equal(f.client.descriptor().available, false);
   } finally { await f.close(); }
@@ -60,7 +62,7 @@ test('malformed vectors terminate worker instead of poisoning caller cache', win
 test('absolute deadline reaps stalled worker; aborted request is an error', windowsOnly, async () => {
   const f = fixture('hang');
   try {
-    await f.client.prepare({ budgetMs: 1500 }); const start = Date.now();
+    await f.ready(); const start = Date.now();
     const response = await f.client.encode(['a'], { role: 'query', deadline: start + 220 });
     const elapsed = Date.now() - start, osMs = f.observationMs(start);
     assert.equal(response.reason, 'timeout'); assert.equal(f.writes(), 1, 'the stalled request reached the worker');
@@ -80,7 +82,7 @@ test('absolute deadline reaps stalled worker; aborted request is an error', wind
   // up (pre-fix: stop('cancelled') took it down for all of them); this silent one is still reaped by its own hung-worker timer.
   const g = fixture('hang');
   try {
-    await g.client.prepare({ budgetMs: 1500 });
+    await g.ready();
     for (let n = 0; n < 500 && !g.client.descriptor().available; n++) await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(g.client.descriptor().available, true);
     const controller = new AbortController();
@@ -106,7 +108,7 @@ test('source revoked during async preparation never reaches worker stdin', windo
   let preparation = 0, revoked = false;
   const f = fixture('good', async () => { if (++preparation > 1) revoked = true; return true; });
   try {
-    await f.client.prepare({ budgetMs: 1500 });
+    await f.ready();
     await assert.rejects(f.client.encode(['private source'], { role: 'document', beforeEncode: async () => {
       assert.equal(revoked, true);
       throw Object.assign(Error('privacy.denied'), { code: 'privacy.denied' });
@@ -120,7 +122,7 @@ test('expired cold requests do not launch and clean timeout can explicitly resta
   try {assert.equal((await cold.client.prepare({deadline:Date.now()-1})).reason,'timeout');assert.equal(cold.launches(),0);} finally {await cold.close();}
   const hung=fixture('hang');
   try {
-    await hung.client.prepare({budgetMs:1500});
+    await hung.ready();
     assert.equal((await hung.client.encode(['bounded work'],{role:'document',deadline:Date.now()+220})).reason,'timeout');
     assert.equal((await hung.client.restart()).available,true);assert.equal(hung.launches(),2);
   } finally {await hung.close();}

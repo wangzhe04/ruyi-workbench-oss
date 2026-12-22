@@ -17,7 +17,8 @@ fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config));
 const app = loadServerInternals(['RuyiHyperLink', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'mcpClients', 'mcpEntryFingerprint', 'mcpClientFingerprints', 'bridgedToolTier', 'bridgedToolFunctionName', 'sanitizeServerId',
   'nativeToolGate', 'stewardPaidSubmissionReason', 'inferToolResources', 'recordNodeContinuation', 'rlinkPendingJobIds', 'rlinkStepMark', 'flushWorkbenchLogs', 'getMcpClient', 'killAllMcpClients', 'addExternalMcpServersToMap']);
 const link = app.RuyiHyperLink, schema = 'ruyi.hyperlink.v1';
-after(async () => { app.mcpClients.clear(); await app.flushWorkbenchLogs(); if (path.dirname(root) === fs.realpathSync.native(temp)) fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+after(async () => { app.mcpClients.clear(); await app.flushWorkbenchLogs(); if (path.dirname(root) === fs.realpathSync.native(temp)) // Windows can hold the working folder of a process for a moment after its exit. fs.rmSync gives up at once there.
+  await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 beforeEach(() => { app.mcpClients.clear(); app.mcpClientFingerprints.clear(); for (const name of fs.readdirSync(components)) fs.rmSync(path.join(components, name)); app.invalidateToolboxCache(); });
 
 const studio = id => { const dir = path.join(root, 'studio-' + id); fs.mkdirSync(dir, { recursive: true }); return dir; };
