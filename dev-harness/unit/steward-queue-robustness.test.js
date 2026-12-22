@@ -29,6 +29,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const inboxRows = () => {
   try { return fs.readFileSync(INBOX, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)); } catch { return []; }
 };
+// The tick reads requests from the ledger on disk. Under load that write takes longer than any fixed pause.
+const onDisk = async id => {
+  const holds = dir => fs.readdirSync(dir, { withFileTypes: true }).some(entry => {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) return holds(file);
+    try { return file !== INBOX && fs.readFileSync(file, 'utf8').includes(id); } catch { return false; }
+  });
+  const end = Date.now() + 20000;
+  while (!holds(root)) { assert.ok(Date.now() < end, id + ' reached the ledger'); await sleep(50); }
+  await sleep(50);
+};
 const STEWARD_CTX = { session: { id: 'steward', kind: 'steward' }, trigger: 'user' };
 
 before(async () => {
@@ -84,7 +95,7 @@ test('[Q1] 收件箱落盘失败:事件不丢,下一拍照样入箱;瞬时 EBUSY
   const base = inboxRows().length;
 
   srv.registerIntervention(s.id, 'permission', 'perm_q1_0001', { toolName: 'file_write', tier: 'edit', input: { path: 'x.txt' } });
-  await sleep(200);
+  await onDisk('perm_q1_0001');
   const inj = failInboxAppends(['EIO']);
   try { await srv.startStewardInbox(cfg); } finally { inj.restore(); }   // 幂等 start = 补一拍
   assert.equal(inj.left(), 0, '前提:这一拍的落盘确实失败了');
@@ -101,7 +112,7 @@ test('[Q1] 收件箱落盘失败:事件不丢,下一拍照样入箱;瞬时 EBUSY
 
   // 瞬时锁:两次 EBUSY 之后放行 —— 同一拍里就落盘了(有界重试)。
   srv.registerIntervention(s.id, 'permission', 'perm_q1_0002', { toolName: 'file_write', tier: 'edit', input: { path: 'y.txt' } });
-  await sleep(200);
+  await onDisk('perm_q1_0002');
   const busy = failInboxAppends(['EBUSY', 'EBUSY']);
   try { await srv.startStewardInbox(cfg); } finally { busy.restore(); }
   assert.equal(busy.left(), 0);
