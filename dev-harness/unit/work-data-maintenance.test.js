@@ -105,7 +105,7 @@ test('closed inbox drains accepted carry and adopted records without polling sou
  const record=id=>({kind:'done',sessionId:id,at:'2026-10-24T00:00:00Z'});
  const runtime={generation:1,cursor,adopted:[record('adopted')],adoptedRecent:[],sourcesSeen:{},carry:[record('carry')],seen:new Set(),inboxSeq:0};
  const context={WorkDataMaintenanceHooks:f.m,stewardRuntime:runtime,structuredClone,stewardLoadState:async()=>{},stewardCollectEvents:async()=>{polls++;throw Error('new journal intake');},
-  stewardNormalizeThreadAdopted:row=>row,stewardApplyPresenceGate:rows=>rows,stewardEventDedupeKey:row=>row.sessionId,stewardMergeInboxEvents:rows=>rows,STEWARD_TICK_MAX_EVENTS:200,STEWARD_MERGE_WINDOW_MS:1,STEWARD_SEEN_MAX_KEYS:2000,
+  stewardNormalizeThreadAdopted:row=>row,stewardManagedSeats:async()=>new Map(),stewardApplyPresenceGate:rows=>rows,stewardEventDedupeKey:row=>row.sessionId,stewardMergeInboxEvents:rows=>rows,STEWARD_TICK_MAX_EVENTS:200,STEWARD_MERGE_WINDOW_MS:1,STEWARD_SEEN_MAX_KEYS:2000,
   StewardHooks:{},stewardAppendInboxRows:async rows=>{written=rows;},stewardInboxRowDedupeKeys:row=>[row.sessionId],stewardSaveCursor:async(sids,rids)=>{cursorIds={sids:[...sids],rids:[...rids]};},stewardMaintainInbox:async()=>{},nowIso:()=>'',logEvent:()=>{}};
  const run=vm.runInNewContext(functionBlock(source('13i-steward-inbox.js'),'stewardTickInboxWithin')+'\nstewardTickInboxWithin',context);
  assert.equal((await run({})).written,2);assert.equal(polls,0);assert.deepEqual(Array.from(written,row=>row.sessionId),['carry','adopted']);

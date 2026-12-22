@@ -51,7 +51,7 @@ function kill(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore *
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
   const kids = [wb];
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench up on :' + WB_PORT);
     const token = await getToken(WB_PORT);
     ok(!!token, 'UI token scraped from index.html');

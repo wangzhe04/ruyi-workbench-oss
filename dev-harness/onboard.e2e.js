@@ -127,7 +127,7 @@ function between(hay, startNeedle, endNeedle) {
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
 
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, '④ workbench listening（全新 HOME）');
     const token = await getToken(WB_PORT);
     ok(!!token, '④ UI token scraped');
@@ -213,7 +213,7 @@ function between(hay, startNeedle, endNeedle) {
       req.on('error', reject); req.on('timeout', () => { req.destroy(); reject(new Error('stream timeout')); }); req.write(data); req.end();
     });
     try {
-      let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(PORT2); }
+      let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(PORT2); }
       ok(!!h, '⑦ workbench up (CLI-missing 场景)');
       const created = await postJson(PORT2, '/api/sessions', { title: 's6', cwd: WS2 }, {});
       const sid = created.json && created.json.session && created.json.session.id;

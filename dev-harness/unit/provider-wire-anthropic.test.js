@@ -151,7 +151,7 @@ test('[cache layers] async capture revalidates skill revocation, current provide
   const refresh = bracedBlock(source, 'const refreshCachePromptScope =');
   const provider = { id: 'p', models: ['STALE'] }, current = { providers: [{ id: 'p', models: ['CURRENT'] }] };
   let project = 'SMALL', revoke = false;
-  const context = { session: { skills: ['chosen'] }, config: {}, provider, currentProjectMemory: null, currentSkillEntries: [], currentPlaybookEntries: [],
+  const context = { session: { skills: ['chosen'] }, config: {}, promptConfig: () => context.config, provider, currentProjectMemory: null, currentSkillEntries: [], currentPlaybookEntries: [],
     promptMemoryEntries: [], promptMemoryConflicts: null, promptMemoryStatus: {}, initialTools: [{ function: { name: 'orchestrate_agents' } }],
     caps: {}, workingDir: root, useCachePromptLayers: true, stewardVolatile: false, keepsNotes: false, stateNotes: [], stewardPrompt: null,
     sys: 'BASE', cachePrompt: null, catalogReferences: '', parallelRules: 'HOST', volatileExtras: '', turnPolicyExtras: 'TURN POLICY',
@@ -328,7 +328,16 @@ function withBlocks(model) {
 
 test('[A3] 思考块回放', () => {
   const b = wire.encodeMessages({ model: 'claude-opus-5-5', messages: [{ role: 'system', content: 'S' }, ...withBlocks('claude-opus-5-5')], stream: true, provider: OFFICIAL, hasTools: true });
-  assert.deepEqual(b.messages[1].content, [{ type: 'text', text: '第一轮答' }], '最后一条 user 之前的思考块不回放(leading run 丢掉)');
+  // 更早回合的块也照原样发:上一回合就是带着它们发出去的,丢掉 = 同一段前缀变样,整个上一回合按未缓存重读(实测 16K)。
+  assert.deepEqual(b.messages[1].content, [{ type: 'thinking', thinking: 'old', signature: 'SIG-0' }, { type: 'text', text: '第一轮答' }], '更早回合的思考块照样回放');
+  // 上一回合最后一发的请求体,是下一回合第一发的逐字节前缀(提供方的前缀缓存靠它)。
+  const turn = (messages, extra) => JSON.stringify(wire.encodeMessages({ model: 'claude-opus-5-5', messages: [...messages, ...extra], stream: true, provider: GATEWAY, hasTools: true }).messages, (k, v) => (k === 'cache_control' ? undefined : v));
+  const lastOfTurn = turn(withBlocks('claude-opus-5-5'), []);
+  const nextTurn = turn(withBlocks('claude-opus-5-5'), [{ role: 'assistant', content: '第二轮答' }, { role: 'user', content: '第三轮' }]);
+  assert.ok(nextTurn.startsWith(lastOfTurn.slice(0, -1)), '新 user 消息不改动已经发过的前缀');
+  // 已经发过的前缀变了(replayThinking:false):整段一起丢 —— 思考块只许从头或从尾连着少,中间缺一段会被拒收。
+  const trimmed = wire.encodeMessages({ model: 'claude-opus-5-5', messages: withBlocks('claude-opus-5-5'), stream: true, provider: GATEWAY, hasTools: true, cachePrompt: { replayThinking: false } });
+  assert.deepEqual([trimmed.messages[1], trimmed.messages[3]].map(m => m.content.map(x => x.type)), [['text'], ['tool_use']]);
   assert.deepEqual(b.messages[3].content, [THINK, { type: 'tool_use', id: 'toolu_01', name: 'file_read', input: { path: 'a' } }], '当前工具循环的内容块原样回放(认 requestModel)');
   assert.notEqual(b.messages[3].content[0], THINK, '回放的是副本');
   const other = wire.encodeMessages({ model: 'claude-sonnet-5-5', messages: withBlocks('claude-opus-5-5'), stream: true, provider: OFFICIAL, hasTools: true });
@@ -373,18 +382,23 @@ test('[A4] 推理强度、工具、短补全', () => {
       { name: 'file_read', description: '读', input_schema: { type: 'object', properties: { path: { type: 'string' } } } },
       { name: 'web_search', description: '', input_schema: { type: 'object', properties: {} } },
     ],
-    tool_choice: { type: 'auto' },
-  });
+  }, 'tool_choice 不发:缺省就是 auto,有的网关不认这个字段');
   assert.equal(wire.outputTokensField, 'max_tokens');
   assert.equal(wire.serverWebSearch, false);
   assert.deepEqual(wire.encodeQuick({ model: 'claude-opus-5-5', messages: [{ role: 'system', content: 'FIX' }, { role: 'user', content: '句子' }] }),
     { model: 'claude-opus-5-5', max_tokens: 400, messages: [{ role: 'user', content: [{ type: 'text', text: '句子' }] }], stream: false, system: 'FIX', output_config: { effort: 'low' } });
   assert.ok(!('output_config' in wire.encodeQuick({ model: 'claude-opus-5-5', messages: [{ role: 'user', content: 'x' }], plain: true })));
-  // 网关上的非 Claude 模型:不发 output_config(短补全与推理强度都是);强度只折算经典思考的预算。
+  // 网关上的非 Claude 模型:短补全不发 output_config;主回合里【用户选了】强度就照发(DeepSeek 的 Anthropic 端点收它,修前菜单选什么都是同一份
+  // 请求),端点不认由 retryOn400 去掉并按端点 + 模型记住。开着经典思考时预算照样跟着折算。
   assert.ok(!('output_config' in wire.encodeQuick({ model: 'deepseek-chat', messages: [{ role: 'user', content: 'x' }] })));
-  assert.deepEqual(wire.applyEffort({ model: 'deepseek-chat' }, 'high'), { model: 'deepseek-chat' }, '没开思考:强度什么也不发');
+  assert.deepEqual(wire.applyEffort({ model: 'deepseek-chat' }, 'high'), { model: 'deepseek-chat', output_config: { effort: 'high' } });
+  assert.deepEqual(wire.applyEffort({ model: 'deepseek-chat' }, 'none'), { model: 'deepseek-chat', thinking: { type: 'disabled' } }, 'none = 不想');
+  assert.deepEqual(wire.applyEffort({ model: 'deepseek-chat', thinking: { type: 'disabled' } }, 'high'), { model: 'deepseek-chat', thinking: { type: 'disabled' } }, '关着思考就不再发强度');
   assert.deepEqual(wire.applyEffort({ model: 'deepseek-reasoner', max_tokens: 32000, thinking: { type: 'enabled', budget_tokens: 16000 } }, 'low'),
-    { model: 'deepseek-reasoner', max_tokens: 32000, thinking: { type: 'enabled', budget_tokens: 2048 } }, '开着经典思考:强度折算预算');
+    { model: 'deepseek-reasoner', max_tokens: 32000, thinking: { type: 'enabled', budget_tokens: 2048 }, output_config: { effort: 'low' } }, '开着经典思考:强度同时折算预算');
+  const gatewayOff = wire.encodeMessages({ model: 'deepseek-chat', messages: [{ role: 'user', content: 'x' }], stream: true, provider: { ...GATEWAY, anthropicThinking: 'off' } });
+  assert.deepEqual(gatewayOff.thinking, { type: 'disabled' }, '网关模型缺省会想:「关」要明说');
+  assert.ok(!('thinking' in wire.encodeMessages({ model: 'deepseek-chat', messages: [{ role: 'user', content: 'x' }], stream: true, provider: GATEWAY })), '缺省仍不发');
 });
 
 // 31 版(C):摘要 / 辅助调用的 Claude 行按最低档发 effort,而 output_config.effort 只有 opus 4.5 起、sonnet 4.6 起、haiku 5 起与
@@ -625,13 +639,23 @@ test('[A9] 新 Claude 模型的请求面(Opus 5.5 / Sonnet 5.5)', () => {
   for (const model of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-opus-4-7', 'claude-fable-5-1']) {
     assert.ok(!('temperature' in wire.applyTemperature({ model }, 0.3)), `${model} 不发 temperature`);
   }
-  // Haiku 5.5:非缺省 temperature 一律 400(思考开不开都一样)。它不走 adaptive 判据、缺省不带 thinking 字段,修前「没开思考就照发」,
-  // 31 版 haiku 行把摘要 / 辅助调用也接到这条路上,每一发都先吃一次 400。编码出来的请求体同样不带。
+  // Haiku 5.5:非缺省 temperature 一律 400(思考开不开都一样)。31 版 haiku 行把摘要 / 辅助调用也接到这条路上,每一发都先吃一次 400。
   for (const model of ['claude-haiku-5-5', 'claude-haiku-5']) {
     assert.ok(!('temperature' in wire.applyTemperature({ model }, 0.7)), `${model} 不发 temperature`);
     const encoded = wire.applyTemperature(wire.encodeMessages({ model, messages: [{ role: 'user', content: 'x' }], stream: false, provider: OFFICIAL }), 0.7);
-    assert.ok(!('thinking' in encoded) && !('temperature' in encoded), `${model} 编码 + 采样:没有 thinking 字段也不发 temperature`);
+    assert.ok(encoded.thinking.type === 'adaptive' && !('temperature' in encoded), `${model} 编码 + 采样:自适应思考、不发 temperature`);
   }
+  // 官方文档 2026-12 的取值表:between_tools 只有 Sonnet 5.5 收;Haiku 5.5 收 adaptive、不收 enabled;缺省会想又收 disabled 的才发 disabled。
+  const offOf = model => enc(model, { ...OFFICIAL, anthropicThinking: 'off' }).thinking;
+  for (const [model, off] of [['claude-sonnet-5-6', undefined], ['claude-opus-5-6', undefined], ['claude-fable-5-2', undefined], ['claude-mythos-5-2', undefined], ['claude-opus-4-8', undefined],
+    ['claude-haiku-5-5', { type: 'disabled' }], ['claude-opus-5', { type: 'disabled' }], ['claude-sonnet-5', { type: 'disabled' }]]) assert.deepEqual(offOf(model), off, model + ' 思考:关');
+  assert.equal(enc('claude-haiku-5-5', { ...GATEWAY, anthropicThinking: 'adaptive' }).thinking.type, 'adaptive', 'Haiku 5.5 收到 enabled + budget 会 400');
+  assert.equal(enc('claude-haiku-4-5', { ...GATEWAY, anthropicThinking: 'adaptive' }).thinking.type, 'enabled');
+  const effortOff = (model, effort) => wire.applyEffort(enc(model, { ...GATEWAY, anthropicThinking: 'off' }), effort).thinking.type;
+  assert.deepEqual([effortOff('claude-haiku-5-5', 'max'), effortOff('claude-opus-5', 'xhigh'), effortOff('claude-opus-5', 'high'), effortOff('claude-sonnet-5', 'max')], ['adaptive', 'adaptive', 'disabled', 'disabled'], 'Haiku 5.5 / Opus 5 的 disabled 只到 high');
+  const redirected = model => enc(model, OFFICIAL).fallbacks === 'default';
+  for (const model of ['claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', 'claude-mythos-5-2', 'claude-mythos-5-1', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-6', 'claude-sonnet-5-5']) assert.ok(redirected(model), model + ' 认拒答改派');
+  for (const model of ['claude-mythos-5', 'claude-sonnet-5', 'claude-haiku-5-5', 'claude-opus-4-8']) assert.ok(!redirected(model), model + ' 不认拒答改派');
   for (const model of ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5', 'glm-4.6']) {
     assert.equal(wire.applyTemperature({ model }, 0.3).temperature, 0.3, `${model} 照发`);
   }
@@ -649,6 +673,12 @@ test('[A9] 新 Claude 模型的请求面(Opus 5.5 / Sonnet 5.5)', () => {
   assert.deepEqual(wire.retryOn400(withBinding, 'thinking.block_binding: Extra inputs are not permitted').thinking, { type: 'adaptive', display: 'summarized' });
   assert.equal(wire.retryOn400({ model: 'm', thinking: { type: 'between_tools' }, messages: [] }, '"thinking.type.between_tools" is not supported for this model.').thinking, undefined);
   assert.ok(!('fallbacks' in wire.retryOn400({ model: 'm', fallbacks: 'default', messages: [] }, 'fallbacks: Extra inputs are not permitted')));
+  // 去掉了什么要告诉调用方(07 按端点 + 模型记住、09 给用户看一行 / 从历史里去掉失效的思考块)
+  const dropped = [];
+  wire.retryOn400({ model: 'm', output_config: { effort: 'max' }, messages: [] }, 'output_config.effort: Input should be \'low\', \'medium\' or \'high\'', { dropped });
+  wire.retryOn400({ model: 'm', thinking: { type: 'disabled' }, output_config: { effort: 'xhigh' }, messages: [] }, "output_config.effort 'xhigh' is not supported when thinking is disabled on this model.", { dropped });
+  wire.retryOn400(withBinding, 'messages.1.content.0: Invalid `signature` in `thinking` block.', { dropped });
+  assert.deepEqual(dropped, [{ field: 'output_config', value: { effort: 'max' } }, { field: 'output_config', value: { effort: 'xhigh' } }, { replay: true }]);
 });
 
 // 找 bug 波(Sonnet 复核)钉住的五条:每条先在修前的代码上复现过。
@@ -804,6 +834,8 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
   const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/09-workflow.js'), 'utf8');
   const governance = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/10-context-governance.js'), 'utf8');
   const append = functionBlock(governance, 'appendPromptToLastUserMessage');
+  const forget = functionBlock(fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/04i-provider-wire.js'), 'utf8'), 'forgetReplayBlocks');
+  const { fitHistoryRows } = require('../lib/server-internals').loadServerInternals(['fitHistoryRows']);
   // Exercise the real asynchronous outbound reference projection. These cache
   // fixtures contain no legacy refs, so no vault or journal fixture is needed.
   const references = [constBlock(governance, 'READ_DEDUP_PREFIX'), constBlock(governance, 'COMPACTION_TOOL_INDEX_HEADER'),
@@ -811,16 +843,16 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
     functionBlock(governance, 'sealObservationHistoryReferences')].join('\n');
   const model = 'claude-sonnet-5-5';
   const tool = { id: 'call_mission', type: 'function', function: { name: 'mission_update', arguments: '{}' } };
-  const fixture = async () => {
+  const fixture = async (sentPromptPrefixByRoute = new Map()) => {
     const tools = [{ type: 'function', function: { name: 'mission_update', parameters: { type: 'object', properties: {} } } }];
-    const context = { crypto, Map, model, provider: GATEWAY, visionOn:true, VisualPipeline:srv.VisualPipeline, wire, config: { locale: 'en-US' },
+    const context = { crypto, Map, model, fitHistoryRows, freezeRoute: 'route-a', provider: GATEWAY, visionOn:true, VisualPipeline:srv.VisualPipeline, wire, config: { locale: 'en-US' }, promptConfig: () => context.config, promptLocale: 'en-US', inGit: true, summary: undefined,
       session: { id: 'cache-layer-fixture', skills: [], providerHistory: [{ role: 'user', content: 'Complete the milestone' }],
         mission: { goal: 'Deliver', milestones: [{ id: 'one', desc: 'Do work', status: 'pending' }] } },
       currentProjectMemory: null, currentSkillEntries: [], currentPlaybookEntries: [], promptMemoryEntries: [],
       skillChars: 24000,
       promptMemoryConflicts: null, promptMemoryStatus: null, initialTools: tools, caps: {}, workingDir: root,
       useCachePromptLayers: true, stewardVolatile: false, keepsNotes: false, stateNotes: [], useVolatileTail: true, sys: 'BASE',
-      cachePrompt: null, cachePromptPrefix: null, cacheSkillConfig: {}, cacheSkillSelection: '[]',
+      cachePrompt: null, cachePromptPrefix: null, sentPromptPrefixByRoute, routeScope: 'cache-layer-fixture|route', cacheSkillConfig: {}, cacheSkillSelection: '[]',
       catalogReferences: '', parallelRules: '', volatileExtras: '', turnPolicyExtras: '', memoryTurnTail: 'MEMORY',
       buildVolatileParts: srv.buildVolatileParts, effectiveSkillSelection: srv.effectiveSkillSelection,
       memorySelectionSignature: () => '', memorySnapshotSelection: '', enabledMemoryEntries: [],
@@ -832,7 +864,7 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
       logEvent() {}, activeTraceId: 'cache-layer-fixture' };
     vm.createContext(context);
     vm.runInContext(selectionFingerprintSource(source) + 'cacheSkillSelection = skillSelectionKey(cacheSkillConfig);\n'
-      + append + '\n' + references + '\nthis.append=appendPromptToLastUserMessage;\n'
+      + append + '\n' + forget + '\n' + references + '\nthis.append=appendPromptToLastUserMessage;\n'
       + bracedBlock(source, 'const prepareSessionNotesPrompt =') + '\n' + bracedBlock(source, 'const renderPromptLayers =')
       + '\n' + bracedBlock(source, 'const buildBodyWithLayout =') + '\nthis.render=renderPromptLayers;this.build=buildBodyWithLayout;', context);
     context.render(); await context.build(true);
@@ -859,7 +891,20 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
   const changed = await mission.context.build(true);
   assert.ok(!signature(changed), 'real mission_update changes its injected user prefix before replay');
   assert.ok(JSON.stringify(changed).includes('call_mission'), 'tool use and paired result remain');
-  assert.equal(mission.context.cachePrompt.replayThinking, false);
+  assert.ok(mission.context.session.providerHistory.filter(row => row.providerBlocks).every(row => row.providerBlocks.retired === true), '旧前缀上的思考块打上不再回放的记号(原文留着),不然之后每一发都不带');
+  assert.ok(!signature(await mission.context.build(true)), '之后也不再回放它');
+  assert.equal(mission.context.cachePrompt.replayThinking, true, '新前缀上的思考块照常回放');
+  // 下一回合是新的闭包:上一回合贴在末条 user 上的临时内容(草稿本等)撤走后,第一发就得发现前缀变了,不能等网关回 400。
+  const turns = new Map(), one = await fixture(turns); await one.context.build(true);
+  const nextTurn = async same => {
+    const two = await fixture(new Map());
+    Object.assign(two.context, { sentPromptPrefixByRoute: new Map(turns), cachePromptPrefix: null, session: structuredClone(one.context.session) });
+    if (!same) two.context.scratchpadPrompt = '';
+    two.context.session.providerHistory.push({ role: 'assistant', content: 'DONE' });
+    return signature(await two.context.build(true));
+  };
+  assert.ok(await nextTurn(true), '前缀没变:上一回合的思考块照发,缓存接得上');
+  assert.ok(!await nextTurn(false), '前缀变了:第一发就不带旧思考块');
   for (const field of ['memoryTurnTail', 'scratchpadPrompt', 'recall', 'notes']) {
     const f = await fixture(); f.context[field] += ' CHANGED';
     assert.ok(!signature(await f.context.build(true)), field + ' is part of the actual signature prefix');

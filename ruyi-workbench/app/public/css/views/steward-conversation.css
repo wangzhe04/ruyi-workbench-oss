@@ -168,7 +168,19 @@
   color: var(--muted);
 }
 
-/* 一行按钮：≤3 个，主动作只有一个（.is-primary），其余安静。原型 .b 是 32px 高的药丸。 */
+/* 按钮按线程分组：组头是线程名，下面一行是它的按钮。 */
+.steward-act-group { display: grid; gap: var(--sp-1); }
+.steward-act-group + .steward-act-group { margin-top: var(--sp-2); }
+.steward-act-about,
+.steward-act-need {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.steward-act-about { font-weight: 600; }
+/* 一行按钮：主动作只有一个（.is-primary），其余安静。原型 .b 是 32px 高的药丸。 */
 .steward-acts {
   display: flex;
   flex-wrap: wrap;
@@ -904,7 +916,10 @@
 .steward-decision-history{margin-top:20px;border-top:1px solid var(--line);padding-top:12px}
 .steward-decision-history>summary{cursor:pointer;color:var(--muted);font-weight:600}
 .steward-decision-body .perm-tech{overflow-wrap:anywhere;white-space:normal}
-.steward-decision-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.steward-decision-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.steward-decision-source[hidden],.steward-decision-receipt[hidden]{display:none}
+.steward-decision-source-link{margin-inline-start:auto;background:transparent;border-color:transparent;color:var(--accent)}
+.steward-decision-group:first-child h4{margin-top:4px}
 .steward-decision-receipt{font-size:var(--fs-sm);color:var(--muted)}
 @media(max-width:640px){#stewardHeader{flex-wrap:wrap}.steward-decision-heading{display:list-item}.steward-decision-type{display:block}.steward-decision-body{padding-left:0}}
 

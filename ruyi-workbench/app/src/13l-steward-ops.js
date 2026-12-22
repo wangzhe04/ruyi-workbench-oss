@@ -193,7 +193,7 @@ async function stewardImplUsage(args) {
     const rowDay = dayKeyOf(row.tsMs);
     if (day && rowDay !== day) return;
     stewardAddUsageRow(total, row);
-    if (row.kind === 'aux' && row.note === 'steward') stewardAddUsageRow(steward, row);
+    if (row.kind === 'aux' && (row.note === 'steward' || row.note === 'steward-check')) stewardAddUsageRow(steward, row);
     const sid = String(row.sessionId || '');
     if (!bySession.has(sid)) bySession.set(sid, stewardEmptyUsageBucket());
     stewardAddUsageRow(bySession.get(sid), row);
@@ -268,22 +268,37 @@ function stewardDecideAttempted(interventionId) {
   return stewardDecideAttempts.has(String(interventionId || ''));
 }
 
+// 「这一条你批不了」不等于「该拒」:2026-12-22 走查里管家想批用户自己要的 curl,被挡回来之后转手拒绝了两次。
+// 放行被挡回的那一条,管家不许再替他拒:无人在场时一直不许;用户说话的回合只管同一回合(他说「批了」不是说「拒了」,
+// 下一句明说拒绝就照做)。用户亲手按的按钮、或管家一开始就判断该拒,都不受影响。
+const stewardAllowRefusedIn = new Map();   // interventionId -> 那一回合的键(13j stewardTaintKeyOf)
 async function stewardImplDecide(args, ctx, config) {
+  const probe = Boolean(ctx && ctx.probe === true);   // 只判不做(13p stewardReplaceDeadDecideActs)
+  const interventionId = String((args && args.interventionId) || ''), action = String((args && args.action) || '');
+  const refusing = action === 'deny' || action === 'reject', turnKey = stewardTaintKeyOf(ctx);
+  if (!probe && refusing && interventionId && !(ctx && ctx.userPressed === true) && stewardAllowRefusedIn.has(interventionId)
+    && (!stewardUserDirected(ctx) || stewardAllowRefusedIn.get(interventionId) === turnKey)) {
+    return stewardFail('propose_required', '刚才不能由你放行,不等于该拒绝。这一条留给用户在线程里决定', { reason: 'allow_refused', interventionId, delegable: false, blockedBy: 'allow_refused' });
+  }
+  const result = await stewardDecideWithin(args, ctx, config, probe);
+  if (!probe && !refusing && result && result.error === 'propose_required') {
+    stewardAllowRefusedIn.set(interventionId, turnKey);
+    while (stewardAllowRefusedIn.size > STEWARD_DECIDE_ATTEMPTS_MAX) stewardAllowRefusedIn.delete(stewardAllowRefusedIn.keys().next().value);
+  }
+  return result;
+}
+async function stewardDecideWithin(args, ctx, config, probe) {
   const missionId = safeSessionId(args.missionId);
   const interventionId = String(args.interventionId || '');
   const action = String(args.action || '');
   if (!missionId || !interventionId || !action) return stewardFail('invalid_request', 'missionId, interventionId and action are required');
-  stewardNoteDecideAttempt(interventionId);
+  if (!probe) stewardNoteDecideAttempt(interventionId);
   const head = await stewardReadSessionHead(missionId);
   if (!head || !head.id) return stewardFail('not_found', 'mission or intervention not found');
   const current = (await readInterventions(missionId).catch(() => [])).find(iv => iv && String(iv.id) === interventionId);
   if (!current) return stewardFail('not_found', 'mission or intervention not found');
-  // 121-K3(34 号文 §4.5「管家对你正坐着的线程」):【代答路径】。用户就坐在这条线程前面时,那道提问
-  // 是当着他的面弹出来的 —— 管家替他按下去,是在抢他手里的鼠标。判据与 13k 两处工具门同一份
-  // (stewardSeatedByUser,13k -> 13l 是后向边),拒绝信封也同一个形状。
-  // 注意这道门【只挡代答】:steward_thread_read 不过门(用户问「那条在干嘛」时管家还得答得上来)。
-  if (stewardSeatedByUser(missionId)) return stewardSeatedFail(missionId);
-
+  // 已经有结果的、那个回合早就不在了的(重启后留下的旧记录),按下去都办不成:不再给按钮。
+  if (probe && ((current.status && current.status !== 'pending') || (current.type === 'permission' && !pendingPermissions.has(interventionId)))) return stewardFail('already_terminal', 'intervention is no longer waiting', { missionId, interventionId });
   const type = String(current.type || '');
   const toolName = String(current.toolName || '');
   const tier = String(current.tier || '');
@@ -302,7 +317,12 @@ async function stewardImplDecide(args, ctx, config) {
   // 报,可它根本不是命令文本。
   // 127 波 2-quater B1 ③:tier 口径搬进 06i 的 stewardExemptScanInput(13k 的收件箱摘录读同一个函数),行为逐字不变。
   const exemptInput = stewardExemptScanInput(tier, current.input);
-  const exemptHit = stewardExemptReason(toolName, exemptInput);
+  // 命令里访问外部网络(curl、下载……):不在五类豁免里,但外发什么要有人看过。2026-12-22 起与豁免同走代批十道闸(写明理由、看得全、线程没读过
+  // 外部内容),管家看清了就能放行;修前一律交回用户,全自动线程里每条 curl 都停住等人。
+  const refusing = action === 'deny' || action === 'reject';
+  const sensitiveKind = type === 'permission' && !refusing ? stewardAutoAskSensitiveKind(toolName, exemptInput) : '';
+  const exemptHit = stewardExemptReason(toolName, exemptInput)
+    || (sensitiveKind === 'egress' && !stewardAutoAskIndirect(exemptInput) && !stewardAutoAskScanIncomplete(toolName, exemptInput) ? { by: 'network', category: 'network' } : null);
   // 127 波 2-quater B2(45 号文 §2-quater.2 B2):豁免命中不再是「一律提议」,而是先过十道代批闸
   // (06i stewardExemptDelegationVerdict,顺序即判定顺序)。任何一道不过 → 与修前【同形】的 propose_required
   // (message 与既有 details 逐字不变),details 只多 delegable:false 与 blockedBy(闸 8 拦下时再多一个 taintBy)。
@@ -321,20 +341,19 @@ async function stewardImplDecide(args, ctx, config) {
   // 第二轮工具走查(F13):拒绝类(deny / reject)是【收紧类】动作 —— 与 steward_run_action 的 pause/stop、steward_thread_stop
   // 同一条理由:它只会让事情【少】发生。修前 deny 与 allow 过一模一样的闸:命中永久豁免(rm -rf / git push 这类本该最想拒的)
   // 反而被 propose_required 挡下「必须用户亲自决定」,线程权限档不够(每步都问 / 只做计划)同样被挡 —— 越危险越拒不了。
-  // 现在拒绝类跳过永久豁免 / 代批十道闸与权限档判定(目标待决存在、没有被用户当面坐着,这两道前置闸仍在);
+  // 现在拒绝类跳过永久豁免 / 代批十道闸与权限档判定(目标待决存在、这道请求没正摆在用户面前,这两道仍在);
   // 放行类(allow / approve / answer)一个字不松。决策日志照常记,mayAct 如实写 'auto'。
-  const refusing = action === 'deny' || action === 'reject';
   // 3.1 发布前复核:新的付费生成提交(06i stewardPaidSubmissionReason:media_generate 不带 taskId)。智能自动档正是因为它才停下来问
   // (07 nativeToolGate);它不在五类豁免里、也没有任何闸咬得住,修前全自动线程里管家可以替用户批掉一次计费。现在放行类在任何档位
   // 一律交回用户,排在永久豁免与代批十道闸之前(代批放得行的类别也不能把它带过去);拒绝类照常可以;带 taskId 的续取不受影响。
   if (type === 'permission' && !refusing && toolName === 'retry_node') {
-    return stewardFail('propose_required', '重试代理节点须由你亲自确认。', {
+    return stewardFail('propose_required', '重试代理节点必须由用户在线程里亲自确认。', {
       reason:'node_retry', missionId, interventionId, type, toolName, tier, permissionMode,
       delegable:false, blockedBy:'node_retry',
     });
   }
   if (type === 'permission' && !refusing && stewardPaidSubmissionReason(toolName, current.input)) {
-    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次是一次新的付费生成提交(会向服务商计费,提交后无法撤回)—— 这一条必须你亲自决定`, {
+    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次是一次新的付费生成提交(会向服务商计费,提交后无法撤回)—— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
       reason: 'paid_generation', missionId, interventionId, type, toolName, tier, permissionMode,
       delegable: false, blockedBy: 'paid_generation',
     });
@@ -342,7 +361,7 @@ async function stewardImplDecide(args, ctx, config) {
   // 2026-10:命令是拼出来 / 编码出来 / 求值出来的(06i stewardAutoAskIndirect,智能自动正是因为它才停下来问):
   // 不在五类豁免里,但管家同样判不出它真正要跑什么 —— 放行类一律交回用户,拒绝类照常可以。
   if (type === 'permission' && !exemptHit && !refusing && stewardAutoAskIndirect(exemptInput)) {
-    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次要执行的命令是拼接、编码或求值出来的,看不出真正要跑什么 —— 这一条必须你亲自决定`, {
+    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次要执行的命令是拼接、编码或求值出来的,看不出真正要跑什么 —— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
       reason: 'indirect_command', missionId, interventionId, type, toolName, tier, permissionMode,
       delegable: false, blockedBy: 'indirect_command',
     });
@@ -351,33 +370,30 @@ async function stewardImplDecide(args, ctx, config) {
   // 修前非豁免分支只认窗口里的文本:命令前垫 4000 个空格,窗口外的 git push / rm -rf / curl 在这里判成「五类都没命中」、豁免十道闸
   // 整段不进、交给管家的摘录也是空的 —— 管家可以替你批一条它根本没看全的命令。窗口之后没人看过不等于安全:放行类一律交回用户,拒绝类照常可以。
   if (type === 'permission' && !exemptHit && !refusing && stewardAutoAskScanIncomplete(toolName, exemptInput)) {
-    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次要执行的命令太长或嵌套太深,我没能看全它真正要做什么 —— 这一条必须你亲自决定`, {
+    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次要执行的命令太长或嵌套太深,我没能看全它真正要做什么 —— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
       reason: 'scan_incomplete', missionId, interventionId, type, toolName, tier, permissionMode,
       delegable: false, blockedBy: 'scan_incomplete',
     });
   }
-  // 安全走查 S2:命令里有网络外发 / 读数据根密钥文件(06i stewardAutoAskSensitiveKind,智能自动正是因为它才停下来问):不在五类豁免里,
-  // 但「外发什么、读了什么」管家同样判不出 —— 放行类一律交回用户,拒绝类照常可以。
-  if (type === 'permission' && !exemptHit && !refusing) {
-    const sensitiveKind = stewardAutoAskSensitiveKind(toolName, exemptInput);
-    if (sensitiveKind) {
-      return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次要执行的命令会${sensitiveKind === 'dataroot' ? '读取如意数据目录里的密钥 / 状态文件' : '访问外部网络'},可能在外传数据 —— 这一条必须你亲自决定`, {
-        reason: sensitiveKind === 'dataroot' ? 'dataroot_read' : 'network_egress', missionId, interventionId, type, toolName, tier, permissionMode,
-        delegable: false, blockedBy: sensitiveKind === 'dataroot' ? 'dataroot_read' : 'network_egress',
-      });
-    }
+  // 安全走查 S2:命令里读如意数据目录的密钥 / 状态文件(06i stewardAutoAskSensitiveKind):放行类一律交回用户,拒绝类照常可以。
+  // 不管命令还命中了别的哪一类都查 —— 修前命中一类豁免就跳过这里,「关掉某程序; 读 config.json」管家能替他批。
+  if (sensitiveKind === 'dataroot') {
+    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次要执行的命令会读取如意数据目录里的密钥 / 状态文件 —— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
+      reason: 'dataroot_read', missionId, interventionId, type, toolName, tier, permissionMode,
+      delegable: false, blockedBy: 'dataroot_read',
+    });
   }
   // 3.0 收口走查(第四波):http_request 打回环 / 内网 / 元数据地址(07 httpRequestInternalTargetReason,智能自动正是因为它才停下来问)——
   // 本机其它服务与如意自己的接口都在这一类里,管家同样不替用户批,放行类一律交回用户。
   if (type === 'permission' && !refusing && httpRequestInternalTargetReason(toolName, current.input)) {
-    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次要访问本机或内网地址 —— 这一条必须你亲自决定`, {
+    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次要访问本机或内网地址 —— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
       reason: 'internal_target', missionId, interventionId, type, toolName, tier, permissionMode,
       delegable: false, blockedBy: 'internal_target',
     });
   }
   // 安全走查 S1:联网请求带疑似载荷(超长查询串 / 编码串,07 webPayloadReason)—— 它是「可能在外传数据」的那一问,管家同样不替用户批,放行类一律交回用户。
   if (type === 'permission' && !refusing && webPayloadReason(toolName, current.input)) {
-    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次的网址 / 查询带了大段数据,可能是在往外传内容 —— 这一条必须你亲自决定`, {
+    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次的网址 / 查询带了大段数据,可能是在往外传内容 —— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
       reason: 'web_payload', missionId, interventionId, type, toolName, tier, permissionMode,
       delegable: false, blockedBy: 'web_payload',
     });
@@ -393,8 +409,12 @@ async function stewardImplDecide(args, ctx, config) {
         // 3.1 复核 #2:桥接的删文件工具(06i stewardExemptStructuredDelete)不是命令文本,如实说是哪一种动作。
         : (exemptHit.by === 'structured_delete'
           ? `工具 ${safeTool} 这次要删除文件或文件夹,命中了永久豁免清单的「${categoryLabel}」类`
+          : exemptHit.by === 'network' ? `工具 ${safeTool} 这次要执行的命令会访问外部网络`
+          : exemptHit.by === 'structured_close' ? `工具 ${safeTool} 这次要按名字关掉程序,命中了永久豁免清单的「${categoryLabel}」类`
           : `工具 ${safeTool} 这次要执行的命令命中了永久豁免清单的「${categoryLabel}」类`));
     const exemptScan = stewardExemptHits(toolName, exemptInput);
+    // 命中别的类、同时还访问外网:外网这一类也要一起判(污染闸只看类别),不能让「关掉某程序; curl …」把它盖过去。
+    if (sensitiveKind === 'egress' && !exemptScan.hits.some(hit => STEWARD_EXEMPT_TAINT_CATEGORIES.includes(hit.category))) exemptScan.hits = [...exemptScan.hits, { by: 'network', category: 'network', floor: false }];
     // 107-S1 ①(46 号文 §5 ⑦b):摘录提前到【判之前】算 —— 闸 5 要的不只是「原文多长」,还要
     // 「真正交给管家的那一段有没有被截」(脱敏会把短值撑长,300 字以内的原文照样可能截)。
     // 生产者与修前逐字相同(13k stewardExemptPendingSummary,收件箱 / thread_status 同一个),
@@ -410,7 +430,7 @@ async function stewardImplDecide(args, ctx, config) {
     // 放在十道闸【之前】判,于是它连滚动窗口的名额都不占(被拦下的不该计数)。
     const selfTaint = stewardTurnTaintedBy(ctx);
     if (selfTaint.length) {
-      return stewardFail('propose_required', `${because}(不可撤销且外溢的动作);而且我这一回合读过外部内容(${selfTaint.join('/')}),按规矩读过就不替你批 —— 这一条必须你亲自决定`, {
+      return stewardFail('propose_required', `${because}(不可撤销且外溢的动作);而且我这一回合读过外部内容(${selfTaint.join('/')}),按规矩读过就不替你批 —— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
         reason: 'permanently_exempt', exemptBy: exemptHit.by, exemptCategory: exemptHit.category,
         missionId, interventionId, type, toolName, permissionMode,
         delegable: false, blockedBy: 'steward_turn_tainted', selfTaintBy: selfTaint,
@@ -421,7 +441,7 @@ async function stewardImplDecide(args, ctx, config) {
       liveMode: liveTurn.live ? liveTurn.mode : '',
       watched: stewardWatchedThread(head, String(head.id), String(head.missionId || head.id)),
       origin: threadOriginOf(head),
-      explicitUnwatch: head.stewardWatch === false,
+      explicitUnwatch: stewardWatchOf(head) === false,
       scan: exemptScan,
       excerptChars: exemptExcerpt.length,
       taint: liveTurn.taint,
@@ -435,7 +455,6 @@ async function stewardImplDecide(args, ctx, config) {
         delegable: false, blockedBy: verdict.blockedBy, ...(verdict.taintBy ? { taintBy: verdict.taintBy } : {}),
       });
     }
-    stewardExemptDelegationRecord(windowNow);
     delegation = {
       categories: verdict.categories,
       exemptBy: exemptHit.by,
@@ -444,7 +463,7 @@ async function stewardImplDecide(args, ctx, config) {
       commandExcerpt: exemptExcerpt,
       riskNote,
       liveMode: liveTurn.mode,
-      windowCount: stewardExemptDelegationsInWindow(windowNow),
+      windowNow,
     };
   }
   // 代批那一支按【活回合实效档】算 mayAct(闸 2 已钉死它是 'auto',于是恒为 'auto'):会话头档位与回合实效档
@@ -459,14 +478,56 @@ async function stewardImplDecide(args, ctx, config) {
   let actMode = permissionMode;
   if (liveActMode && stewardPermissionRank(liveActMode) >= 0 && stewardPermissionRank(liveActMode) < stewardPermissionRank(actMode)) actMode = liveActMode;
   if (!liveActMode && threadOriginOf(head) === 'schedule' && stewardPermissionRank(actMode) > stewardPermissionRank('default')) actMode = 'default';
-  const mayAct = refusing ? 'auto' : stewardMayAct(delegation ? delegation.liveMode : actMode, type === 'permission' ? 'permission' : type, tier);
+  // 用户在这条消息里亲口说「批了那条」:这就是他的决定,不再请他按一次。上面那几道(付费、外发、看不全的命令……)照旧排在前面。
+  // 用户亲手按下管家给的「放行」同样是他的决定 —— 那枚按钮按下去先摆出命令原文(13p stewardReplaceDeadDecideActs)。probe 问的就是「他按了行不行」。
+  const questions = type === 'question' && Array.isArray(current.questions) ? current.questions : [];
+  if (type === 'question' && !refusing) args = { ...args, payload: stewardFillQuestionIds(args.payload || {}, questions, interventionId) };
+  const answered = type === 'question' && !refusing ? normalizeContractQuestionDecision(args.payload || {}, questions) : null, reply = answered && answered.answer;
+  if (answered && !answered.ok) return stewardFail('payload_invalid', answered.message, { missionId, interventionId, type });
+  // 拒绝管家自己就能做,只有他正看着时才要分清是不是他开的口。
+  const pressed = probe || Boolean(ctx && ctx.userPressed === true);
+  const check = pressed ? { asked: true } : refusing && !stewardUserViewingAsk(missionId) ? { asked: false }
+    : await StewardHooks.userAskedFor(ctx, args.userQuote ?? '', { kind: refusing ? 'deny' : reply ? 'answer' : 'approve', sessionId: missionId, pending: current, note: type === 'plan' ? args.payload && args.payload.feedback : '', ...(reply ? { answer: stewardAnswerShown(reply, questions).filter(one => one.labelKey.endsWith('.answer')).map(one => one.value).join('；') } : {}) });
+  const byHand = check.asked, unanswered = check.answered === false;
+  // 这道提问 / 权限此刻正摆在用户面前:管家替他按下去,是在抢他手里的鼠标。只挡管家自己的主意 —— 他开口说了、亲手按了的照办
+  // (默认布局的右栏会自动选中停着的那条线程,修前他按「放行」得到的是「没做成」)。
+  if (!byHand && stewardUserViewingAsk(missionId)) return stewardViewedAskFail(missionId);
+  const byUser = refusing || byHand;
+  // 批计划时附带的那句话,线程当成用户的补充意见照办:核过是他说的才带,线程是什么档位都一样。
+  if (type === 'plan' && !byUser && String(args.payload?.feedback || '').trim()) {
+    return stewardFail('propose_required', unanswered ? '想核对附带的这句是不是用户的意思,模型这次没答上来。把它作为按钮交给用户,不要重试' : '批计划时附带的这句话不是用户说的,不能替他加。只批计划就去掉 feedback 再调用一次;要带上这句,就作为按钮交给用户按',
+      { reason: unanswered ? 'check_unanswered' : 'note_not_from_user', missionId, interventionId, type });
+  }
+  // 替他答一道题,与递话答题(steward_thread_continue)过同一道代答闸:开关、看管、档位、出处或「只是怎么做」。修前这条路只看档位,
+  // 「旧的备份目录还要吗」无人值守就答了「全部删除」。
+  let ownAnswer = null;
+  if (reply && !byHand) {
+    const notMine = stewardNotHandedOver(head, missionId, ctx);
+    if (notMine) return notMine;
+    const gate = { args: { ...args, message: reply.content }, ctx, config, head, sessionId: missionId, permissionMode: actMode, decided: { questions }, pending: current, used: null, own: true };
+    const refused = await stewardAnswerGate(gate);
+    if (refused) return refused;
+    ownAnswer = { ...reply, content: stewardAnswerAsOwn(reply.content, gate.used, stewardSpeaksEnglish(config)) };
+  }
+  // 交给管家的线程按「改文件不问」在跑、停在一条「智能自动」本来就不会问的命令上(列目录、跑测试):管家可以批。它走到这里已经过了付费、
+  // 豁免、外发、看不全那几道;修前无人值守的定时任务开头一句 pwd 就停住等人(2026-12-22 真模型走查)。「每步都问」是用户要亲自看的,不在此列。
+  const harmless = type === 'permission' && !exemptHit && actMode === 'acceptEdits' && stewardThreadHandedOver(head, missionId)
+    && !stewardTurnTaintedBy(ctx).length && nativeToolGate('auto', tier, toolName, current.input) === 'allow';
+  const mayAct = byUser || harmless || ownAnswer ? 'auto' : stewardMayAct(delegation ? delegation.liveMode : actMode, type === 'permission' ? 'permission' : type, tier);
   if (mayAct !== 'auto') {
-    return stewardFail('propose_required', `目标线程的权限档为「${stewardPermissionLabel(delegation ? permissionMode : actMode)}」,这类待决只能由用户决定;把它作为提议交给用户,不要重试`, {
-      reason: 'permission_mode', missionId, interventionId, type, toolName, tier, permissionMode,
+    return stewardFail('propose_required', unanswered ? '想核对这是不是用户的意思,模型这次没答上来(不是说他没要)。把它作为按钮交给用户,不要重试,并如实说是没核对成' : `目标线程的权限档为「${stewardPermissionLabel(delegation ? permissionMode : actMode)}」,这类待决只能由用户决定;把它作为提议交给用户,不要重试`, {
+      reason: unanswered ? 'check_unanswered' : 'permission_mode', missionId, interventionId, type, toolName, tier, permissionMode,
       ...(!delegation && actMode !== permissionMode ? { effectivePermissionMode: actMode } : {}),
     });
   }
 
+  if (probe) return { ok: true, probe: true, shows: answered ? stewardAnswerShown(reply, questions) : type === 'plan' && args.payload?.feedback ? [{ labelKey: 'stewardShell.acts.decideField.note', label: '', value: stewardSanitizeText(String(args.payload.feedback)) }] : stewardPendingShown(current), ...(answered ? { picks: stewardChosenWords(reply, questions) } : {}) };
+  // 拒绝时写的意见也是进线程的话:这一回合读过外部内容,就把标记一起带给那条线程。
+  if (type === 'plan' && refusing && args.payload && args.payload.feedback && !await stewardTaintThread(missionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, missionId);
+  if (delegation) {
+    stewardExemptDelegationRecord(delegation.windowNow);
+    delegation.windowCount = stewardExemptDelegationsInWindow(delegation.windowNow);
+  }
   const expectedVersion = Number.isInteger(args.expectedVersion) && args.expectedVersion >= 0
     ? args.expectedVersion
     : Math.max(0, Number(current.interventionVersion) || 0);
@@ -481,7 +542,7 @@ async function stewardImplDecide(args, ctx, config) {
   // 13d 的干预路由,不经这里,updatedInput 照旧可用。
   const rawPayload = (args.payload && typeof args.payload === 'object' && !Array.isArray(args.payload)) ? args.payload : {};
   const ignoredPayloadKeys = type === 'permission' ? ['updatedInput', 'scope'].filter(key => Object.prototype.hasOwnProperty.call(rawPayload, key)) : [];
-  const decisionPayload = { action, ...rawPayload };
+  const decisionPayload = { action, ...rawPayload, ...(ownAnswer ? { normalizedAnswer: ownAnswer } : {}) };
   for (const key of ignoredPayloadKeys) delete decisionPayload[key];
   const result = await decideIntervention({
     missionId,
@@ -491,7 +552,7 @@ async function stewardImplDecide(args, ctx, config) {
     idempotencyKey: makeId('stew'),
     source: 'steward',
     decidedBy: 'steward',
-    contractRequest: true,
+    contractRequest: !ownAnswer,   // 管家自己的主意要在答案里写明是谁的主意,那份正文是这里拼的,不走外部请求的字段契约
   });
   const body = (result && result.body) || {};
   // permission 放行后不可撤销(工具已经开跑);其余三类锚回会话 turnSeq(可回退检查点)。
@@ -503,7 +564,7 @@ async function stewardImplDecide(args, ctx, config) {
   if (body.ok === true) {
     stewardAppendDecision({
       tool: 'steward_decide',
-      args: { type, action, toolName, tier, interventionId, expectedVersion },
+      args: { type, action, toolName, tier, interventionId, expectedVersion, ...(rawPayload.feedback ? { feedback: sessionTextPrefix(String(rawPayload.feedback), 400) } : {}) },
       targetSessionId: missionId,
       permissionMode,
       mayAct,
@@ -555,14 +616,54 @@ async function stewardImplDecide(args, ctx, config) {
 
 // 14) steward_run_action。口径(§11.3 116c 行):
 //     pause / stop —— 收紧类,任何权限档都可做(把事情停下来永远比让它跑下去保守);
-//     resume / retry_node —— 失败处置类,按 §3.3 真值表的 'failed' 档口径:「改文件不问」以上可由管家直接做
-//     (续跑/重试只是让线程接着走,线程自己的权限门仍会对 exec 逐条问);「每步都问」「只做计划」只提议。
+//     resume / retry_node —— 失败处置类,按 §3.3 真值表的 'failed' 档口径:各档都可由管家直接做
+//     (续跑/重试只是让线程接着走,线程自己的权限门仍会逐条问)。
 //     116-2b 验收对齐(Fable):原先借 'plan' 档判定把它们限定为「只有全自动」,与 §3.3 自理清单
 //     (失败重试/重启续跑对改文件不问生效)及 13h 自理侧预闸口径不一致,两道闸统一为 'failed'。
-//     steer_node —— 改变线程要做的事,按 'plan' 档口径只有「全自动」可做。
+//     steer_node —— 给一个节点插一句话,与给线程递话同一口径('relay',2026-12-22 由 'plan' 放宽)。
+// 按「放行」之前摆给用户看的:工具、命令和【全部】会影响结果的参数(已脱敏)。一屏放不下、有哪一项摆不出来,就回 null,让他去线程里看清楚再批 ——
+// 只摆第一项的话,{command:'python', args:[…]} 屏上只有「python」。每行 { labelKey, label, value }:labelKey 是界面词条,认不出的参数名原样放 label。
+const STEWARD_SHOWN_FIELDS = Object.freeze({ command: 'command', cmd: 'command', script: 'command', code: 'command', args: 'args', argv: 'args', arguments: 'args', cwd: 'folder', workdir: 'folder', workingDirectory: 'folder',
+  path: 'path', file_path: 'path', paths: 'path', src: 'path', dest: 'to', destDir: 'to', to: 'to', content: 'content', text: 'content', old_string: 'oldText', oldText: 'oldText', new_string: 'newText', newText: 'newText',
+  url: 'url', method: 'method', headers: 'headers', body: 'body', data: 'body', query: 'query', sql: 'sql' });
+const STEWARD_SHOWN_CHARS = 600;
+function stewardPendingShown(iv) {
+  if (!iv || String(iv.type || '') !== 'permission') return [];
+  const input = iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : {}, target = unwrapToolInvokeCall({ name: String(iv.toolName || ''), input });
+  const body = target.input && typeof target.input === 'object' && !Array.isArray(target.input) ? target.input : input, rows = [];
+  for (const [name, raw] of Object.entries(body)) {
+    if (raw == null || raw === '') continue;
+    let value = '';
+    try { value = redact(typeof raw === 'string' ? raw : Array.isArray(raw) && raw.every(one => typeof one !== 'object') ? raw.map(one => /[\s"]/.test(String(one)) || one === '' ? JSON.stringify(String(one)) : String(one)).join(' ') : JSON.stringify(raw)).trim(); } catch { return null; }   // 给人看的原文,不做尖括号中和
+    if (!value) continue;
+    const field = Object.hasOwn(STEWARD_SHOWN_FIELDS, name) ? STEWARD_SHOWN_FIELDS[name] : 'other';
+    rows.push({ labelKey: 'stewardShell.acts.decideField.' + field, label: field === 'other' ? stewardSanitizeText(name) : '', value });
+  }
+  const rank = row => ['command', 'args', 'sql', 'method', 'url', 'path', 'to'].indexOf(row.labelKey.split('.').at(-1));
+  rows.sort((a, b) => (rank(a) < 0 ? 9 : rank(a)) - (rank(b) < 0 ? 9 : rank(b)));
+  if (!rows.length || rows.reduce((n, row) => n + row.label.length + row.value.length, 0) > STEWARD_SHOWN_CHARS) return null;
+  return [{ labelKey: 'stewardShell.acts.decideField.tool', label: '', value: stewardSanitizeText(target.name) }, ...rows];
+}
+// 按「就这么答」之前摆给用户看的:每道题,和这枚按钮会替他选的那一项。
+function stewardAnswerShown(reply, questions) {
+  if (!reply) return [];
+  return reply.answers.flatMap(row => {
+    const one = questions.find(q => q && q.id === row.questionId) || {}, picks = stewardChosenWords({ answers: [row] }, questions);
+    return [{ labelKey: 'stewardShell.acts.decideField.question', label: '', value: stewardSanitizeText(String(one.question || one.header || '')) }, { labelKey: 'stewardShell.acts.decideField.answer', label: '', value: stewardSanitizeText(picks.join('、')) }].filter(field => field.value);
+  });
+}
+// 这份答案选了哪几项(或自己写的那段话)。
+function stewardChosenWords(reply, questions) {
+  return reply.answers.flatMap(row => {
+    const options = questions.find(one => one && one.id === row.questionId)?.options || [];
+    return [...row.selectedOptionIds.map(id => {
+      return options.find(one => one.id === id)?.label || '';
+    }), row.otherText || ''].filter(Boolean);
+  });
+}
 const STEWARD_RUN_TIGHTENING = Object.freeze(['pause', 'stop']);
 const STEWARD_RUN_ADVANCING = Object.freeze(['resume', 'retry_node', 'steer_node']);
-const STEWARD_RUN_ACTION_KIND = Object.freeze({ resume: 'failed', retry_node: 'failed', steer_node: 'plan' });
+const STEWARD_RUN_ACTION_KIND = Object.freeze({ resume: 'failed', retry_node: 'failed', steer_node: 'relay' });
 // 116-3 P0-4(对抗审查):续跑的第六道闸(§11.3 116-2b 行「权限面不可证明就不自动」)此前【只】长在
 // 13h 的确定性自理路径上 —— 模型在结构化回复里声明 {tool:'steward_run_action', args:{action:'resume'}}
 // 的那条路完全绕开它,一个被判为 manual_resume_required(有非纯读节点停在半路 / 权限面变过)的班组
@@ -612,6 +713,8 @@ async function stewardImplRunAction(args, ctx, config) {
   const head = await stewardReadSessionHead(sessionId);
   if (!head || !head.id) return stewardFail('not_found', `thread ${sessionId} not found`);
   if (stewardRawKind(head) === 'steward') return stewardFail('invalid_target', 'the steward session has no agent runs');
+  const notMine = STEWARD_RUN_TIGHTENING.includes(action) ? null : stewardNotHandedOver(head, sessionId, ctx);
+  if (notMine) return notMine;
   const permissionMode = stewardThreadPermissionMode(head, config);
   const mayAct = STEWARD_RUN_TIGHTENING.includes(action) ? 'auto' : stewardMayAct(permissionMode, STEWARD_RUN_ACTION_KIND[action], 'exec');
   if (mayAct !== 'auto') {
@@ -653,6 +756,8 @@ async function stewardImplRunAction(args, ctx, config) {
       });
     }
   }
+  // 给节点的那句话也是递进线程的文字:读过外部内容的回合,标记先落到这条线程上。
+  if (action === 'steer_node' && activeAgentRuns.has(runId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
   const cmd = await agentRunActionCommand({
     sessionId, runId, action,
     nodeId: args.nodeId,
@@ -1341,10 +1446,39 @@ function stewardIsSecretFilePath(rawPath) {
   if (/^id_(?:rsa|dsa|ecdsa|ed25519)\.pub$/.test(name) || STEWARD_ENV_TEMPLATE_RE.test(name)) return false;
   return STEWARD_SECRET_FILE_RE.test(name);
 }
+// 管家的上下文只给工作区的【名字】,不给全路径,所以「名字/相对路径」和单独的相对路径都得能读。
+// 只在已登记工作区里找真实存在的文件:恰好一处就用它,多处列出来让模型挑,一处没有就照实说。
+// 这里只负责把写法换成绝对路径;在不在区内、能不能读,仍由下面同一道围栏判。
+async function stewardResolveReadPath(readRaw, config) {
+  if (path.isAbsolute(readRaw) || path.win32.isAbsolute(readRaw) || /^[a-z]:/i.test(readRaw)) return { path: readRaw };
+  const known = stewardKnownWorkspaces(config);
+  const rel = readRaw.replace(/[\\/]+/g, '/').replace(/^(?:\.\/)+/, '');
+  const tries = [];
+  for (const row of known) {
+    const label = String(row.label).toLowerCase() + '/';
+    if (rel.toLowerCase().startsWith(label)) tries.push({ row, rest: rel.slice(label.length) });
+    tries.push({ row, rest: rel });
+  }
+  const hits = [];
+  for (const one of tries) {
+    const file = path.join(one.row.path, one.rest);
+    if (!one.rest || !stewardWorkspaceRootFor(file, config) || hits.some(hit => stewardSamePath(hit.path, file))) continue;
+    const stat = await fsp.stat(file).catch(() => null);
+    if (stat && stat.isFile()) hits.push({ path: file, name: one.row.label + '/' + one.rest, readable: Boolean(stewardWorkspaceRootFor(file, config, { requireRead: true })) });
+  }
+  const readable = hits.filter(hit => hit.readable);
+  const usable = readable.length ? readable : hits;
+  if (usable.length === 1) return { path: usable[0].path };
+  if (usable.length) return { fail: stewardFail('ambiguous_path', 'several workspaces have that file; call again with one of these', { candidates: usable.slice(0, 8).map(hit => stewardSanitizeText(hit.name).slice(0, 200)) }) };
+  return { fail: stewardFail('not_found', 'no registered workspace has that file; write "<workspace name>/<path inside it>"', { path: stewardSanitizeText(readRaw).slice(0, 200), workspaces: known.slice(0, 12).map(row => stewardSanitizeText(row.label).slice(0, 80)) }) };
+}
 // 29) steward_file_read —— **只在 config.workspaces 之内**。
 async function stewardImplFileRead(args, ctx, config) {
-  const raw = String((args && args.path) || '').trim();
-  if (!raw) return stewardFail('invalid_request', 'path is required');
+  const given = String((args && args.path) || '').trim();
+  if (!given) return stewardFail('invalid_request', 'path is required');
+  const resolved = await stewardResolveReadPath(given, config);
+  if (resolved.fail) return resolved.fail;
+  const raw = resolved.path;
   // 管家侧的围栏是【工作区表】,不是线程那套 cwd 围栏:管家不在任何一个项目里,它能看的就是
   // 用户自己登记过的那几个目录。fail-closed —— 表外一律拒,不回落、不猜。
   // 3.0 收口走查(第四波):只认没关掉「读」的工作区(requireRead)。修前不看 read:false,用户在设置里关了读权限的工作区管家照读。
@@ -1353,7 +1487,7 @@ async function stewardImplFileRead(args, ctx, config) {
     if (stewardWorkspaceRootFor(raw, config)) {
       return stewardFail('read_disabled', 'that workspace has reading turned off in settings; the steward does not read files there', { path: stewardSanitizeText(raw).slice(0, 200) });
     }
-    return stewardFail('outside_workspace', 'path is outside every registered workspace; only paths inside config.workspaces can be read here', { path: stewardSanitizeText(raw).slice(0, 200) });
+    return stewardFail('outside_workspace', 'path is outside every registered workspace; only paths inside config.workspaces can be read here', { path: stewardSanitizeText(raw).slice(0, 200), workspaces: stewardKnownWorkspaces(config).slice(0, 12).map(row => stewardSanitizeText(row.label).slice(0, 80)) });
   }
   // 词法判过了,再按【真实落点】判一次:工作区里指向区外的符号链接/联接不能当成区内文件读。
   const [realTarget, realRoot] = await Promise.all([realpathForContainment(raw), realpathForContainment(root)]);
@@ -1476,7 +1610,7 @@ async function stewardImplNotify(args, ctx, config) {
   if (sid) {
     const head = await stewardReadSessionHead(sid);
     if (!head || !head.id) return stewardFail('not_found', `thread ${stewardSanitizeText(sid)} not found`);
-    // 用户此刻就坐在那条线程上 = 他在看着,不用叫(与 128f-⑪ 那道门同一个判据函数)。
+    // 用户此刻就在那条线程里 = 他看得见,不用叫。
     if (stewardSeatedByUser(sid)) {
       return stewardFail('seated_by_user', '用户正坐在那条线程上,不用叫他 —— 直接在对话里说就行', { sessionId: sid });
     }
@@ -1536,6 +1670,9 @@ async function stewardImplConfigGet(args, ctx, config) {
   const requested = Array.isArray(args.keys)
     ? args.keys.map(k => String(k || '').trim()).filter(Boolean).slice(0, 64)
     : Object.keys(masked);
+  // 省略 keys = 一次要一百多个键。逐键的说明、分级、生效时机占了其中八成,而且从此跟着每一轮重发;
+  // 总览只给值和「哪些要用户按按钮」,要细看或要改哪几个键再点名读。
+  const overview = !Array.isArray(args.keys);
   const values = {};
   const tiers = {};
   const help = {};
@@ -1549,8 +1686,13 @@ async function stewardImplConfigGet(args, ctx, config) {
     if (!Object.prototype.hasOwnProperty.call(masked, key)) { omitted.push(key); continue; }
     values[key] = masked[key];
     tiers[key] = tier;
-    const line = stewardConfigHelpFor(key, lang);
+    const line = overview ? '' : stewardConfigHelpFor(key, lang);
     if (line) help[key] = line;
+  }
+  if (overview) {
+    return { ok: true, provenance: 'configuration_snapshot', identityAuthority: false, values,
+      confirmKeys: Object.keys(tiers).filter(key => tiers[key] === 'confirm'), omitted,
+      note: '这是总览。要看某几项的含义、范围和生效时机,或准备修改时,用 keys 点名再读。' };
   }
   return { ok: true, provenance: 'configuration_snapshot', identityAuthority: false, values, tiers, help, omitted, settings: Object.fromEntries(Object.keys(values).map(key => [key, stewardSettingScope(key)])) };
 }
@@ -1617,10 +1759,14 @@ async function stewardImplConfigSet(args, ctx, config) {
     }
   }
   const confirmKeys = keys.filter(k => stewardConfigTierFor(k) === 'confirm');
-  if (confirmKeys.length && !pressed) {
+  const pressOnly = confirmKeys.some(key => STEWARD_CONFIG_PRESS_ONLY.includes(key));
+  const check = !confirmKeys.length || pressed ? { asked: true } : pressOnly ? { asked: false } : await StewardHooks.userAskedFor(ctx, args.userQuote ?? '', { kind: 'setting', patch, keys: confirmKeys, config });
+  // 核对的一两秒里他自己在设置页改了同一项:以他改的为准。
+  if (check.asked && confirmKeys.length && !pressed) { const live = await readConfig(); if (confirmKeys.some(key => !configValueEquals(live[key], config[key]))) Object.assign(check, { asked: false, moved: true }); }
+  if (!check.asked) {
     // 13h 既有的降级路径会把 propose_required 变成一个按钮;用户按下那个按钮走 POST /api/steward/act,
     // 只有那条路径会置 ctx.userPressed = true(06i 的契约注释里写死了唯一来源)。
-    return stewardFail('propose_required', `changing ${confirmKeys.join(', ')} needs the user to press the button`, { reason: 'confirm_required', keys: confirmKeys });
+    return stewardFail('propose_required', `changing ${confirmKeys.join(', ')} needs the user to press the button`, { reason: 'confirm_required', ...(check.answered === false ? { unanswered: true } : {}), ...(check.moved ? { changedMeanwhile: true } : {}), keys: confirmKeys, askable: !pressOnly && ctx.trigger === 'user' });
   }
 
   // 校验整份 patch 走【与 POST /api/config 同一条】normalize/sanitize:先合进当前配置跑一遍
@@ -1731,15 +1877,8 @@ async function stewardImplPlaybookDraft(args, ctx, config) {
   return { ok: true, sessionId, draft: draft.playbook || draft.draft || null, saveVia: 'POST /api/playbooks' };
 }
 
-// 新线程和已有线程共用同一个确认门。模型提供的同名参数不会进入 ctx。
-StewardHooks.requireSkillConfirmation = function requireSkillConfirmation(ctx, skills, sessionId) {
-  if (ctx.userPressed === true) return null;
-  return stewardFail('propose_required', 'changing the enabled skills of a thread needs the user to press the button',
-    { reason: 'confirm_required', ...(sessionId ? { sessionId } : {}), skills: skills.map(x => String((x && x.id) || x || '')).slice(0, 8) });
-};
-
 // 23) steward_skill_toggle —— 与 POST /api/session/skills 共用 setSessionSkillsCore(同一段校验/去重/
-//     截 8/来源锁定/活动回合同步)。须确认:改了技能就等于改了那条线程下一回合的工具面与提示词。
+//     截 8/来源锁定/活动回合同步)。直接生效、可撤销(2026-12-22 起不再要用户按一次)。
 async function stewardImplSkillToggle(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');
@@ -1755,8 +1894,8 @@ async function stewardImplSkillToggle(args, ctx, config) {
     return stewardFail('steward.forbidden', 'the steward session has no skills to toggle');
   }
   if (!Array.isArray(args.skills)) return stewardFail('invalid_request', 'skills must be an array of skill ids');
-  const confirmation = StewardHooks.requireSkillConfirmation(ctx, args.skills, sessionId);
-  if (confirmation) return confirmation;
+  const notMine = stewardNotHandedOver(head, sessionId, ctx);
+  if (notMine) return notMine;
   const result = await setSessionSkillsCore(sessionId, args.skills);
   if (!result.ok && result.status === 409) return stewardFail('version_conflict', '这条线程在写入期间被撤回过,技能没有改成,请重试');   // 128b
   if (!result.ok) return stewardFail('not_found', String(result.error || 'session not found'));
@@ -1765,7 +1904,7 @@ async function stewardImplSkillToggle(args, ctx, config) {
     args: { skills: result.skills.map(s => s.id) },
     targetSessionId: sessionId,
     permissionMode: stewardThreadPermissionMode(head, config),
-    mayAct: 'user',
+    mayAct: 'auto',
     undoRef: { kind: 'skills', sessionId, before: Array.isArray(head.skills) ? head.skills.map(s => (s && s.id) || '') : [] },
     basis: stewardBasisOf(args),
   });

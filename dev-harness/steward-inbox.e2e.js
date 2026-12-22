@@ -265,6 +265,24 @@ try {
     ok(all.every(x => x.inboxSeq >= 1) && all.every((x, i) => i === 0 || x.inboxSeq > all[i - 1].inboxSeq), '(E) inboxSeq 严格单调递增');
   }
 
+  /* ═════════════ (E2) 班组收工:用户自己的线程不叫醒管家,交给管家盯的才报 ═════════════ */
+  {
+    const succeed = async runId => {
+      const at = new Date().toISOString();
+      fs.writeFileSync(path.join(runDir, runId + '.events.ndjson'), JSON.stringify({ seq: 1, ts: at, runId, type: 'run_created', data: {} }) + '\n'
+        + JSON.stringify({ seq: 2, ts: at, runId, type: 'run_end', data: { status: 'succeeded' } }) + '\n', 'utf8');
+      fs.writeFileSync(path.join(runDir, runId + '.json'), JSON.stringify({ id: runId, sessionId: sidB, status: 'succeeded', eventSeq: 2, createdAt: at, updatedAt: at, completedAt: at, nodes: [] }), 'utf8');
+    };
+    await succeed('run_5731ac');
+    for (let i = 0; i < 3; i++) await post('/api/steward/start', {}, tok);
+    const unwatched = await get('/api/steward/inbox?since=0&limit=200', tok);
+    ok(!(unwatched.json.items || []).some(x => x.runId === 'run_5731ac'), '(E2) 用户自己的线程:班组收工不入箱(失败仍入箱,见 (E))');
+    await request('PATCH', '/api/sessions/' + sidB, { stewardWatch: true }, tok);
+    await succeed('run_5731ad');
+    const watchedRes = await tickUntil(tok, items => items.some(x => x.kind === 'done' && x.runId === 'run_5731ad'), 15000);
+    ok((watchedRes.items || []).some(x => x.kind === 'done' && x.runId === 'run_5731ad'), '(E2) 对照:交给管家盯之后,班组收工照报');
+  }
+
   /* ═════════════ (F) 幂等:连跑两轮不产生重复 ═════════════ */
   const before = await get('/api/steward/inbox?since=0&limit=200', tok);
   await post('/api/steward/start', {}, tok);

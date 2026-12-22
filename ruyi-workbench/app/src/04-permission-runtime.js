@@ -564,7 +564,7 @@ const pendingPermissions = new Map(); // requestId -> { resolve, sessionId, time
 // 只认 config.permissionTimeoutMs(定时线程上的 CLI 引擎于是 120 s 就被子进程那一侧放弃,服务端却还在等 30 分钟)。
 // 现在四处都问这一个函数;两格【迟绑定】(本文件拼在 07 与 13x 之前,直引它们的符号是前向边):
 //   · scheduler —— 07 的 schedulerAskWaitOverrideMs(定时任务派出去的回合,默认 30 分钟);
-//   · steward   —— 13k:管家开着、这条线程由管家盯着、用户此刻没坐在它前面 → 600 s。管家要么代批
+//   · steward   —— 13k:管家开着、这条线程由管家盯着、这道请求没正摆在用户面前 → 600 s。管家要么代批
 //                  (真模型实测 37 s),要么说「留给你」并立刻通知(13q 的 steward.deferred);留给用户的
 //                  那一件要真的等得到人,120 s 就过期的话「留给你」是一句空话(45 号文 §9.6.5 (b):120.015 s 超时拒)。
 // **只改「等多久」,不改「等到了怎么判」**:到时照旧是拒(fail-closed),与定时任务那张表同一条子集律。
@@ -1608,15 +1608,21 @@ class McpStdioClient {
   //     被停掉的那次也不能一直跑下去;
   //   · 超时、这段时间对端一行都没回、它前面又没有更早的调用 → 可能整个卡死了:发一个 ping,3 秒没有任何回音就杀。
   //     前面还有更早的调用时不问:一次只做一件事的服务器可能正忙着那一件。
+  //   · 组件里还有已经收下、没做完的作业(openJobs,04k 按组件自己的回答记)→ 同样只发取消,不杀:那可能是别的线程付了钱的活。
+  //     作业都结束以后,被停掉的那次仍没答复才杀(04k endWhenFree 会去问)。
   // 返回 true(或解析为 true 的 Promise)表示进程已结束。
+  // 还有别人的活:收下没做完的作业,或一次正在路上、还没答复的提交(submitting,04k 记)—— 那一次可能已经扣了钱。
+  _hasWork() { return this.openJobs?.size > 0 || this.submitting > 0; }
   retire(error) {
-    if (this._calls <= 1 && !this._pending.size) { this.kill(); return true; }
+    const working = this._hasWork();
+    if (this._calls <= 1 && !this._pending.size && !working) { this.kill(); return true; }
     this._retiring = true;
     if (!this._retireLimit) {
-      this._retireLimit = setTimeout(() => { this._retireLimit = null; this._closing = this._abandoned.size > 0; this._retireWhenIdle(); }, MCP_RETIRE_LIMIT_MS);
+      this._retireLimit = setTimeout(() => { this._retireLimit = null; this._closing = this._abandoned.size > 0 && !this._hasWork(); this._retireWhenIdle(); }, MCP_RETIRE_LIMIT_MS);
       this._retireLimit.unref?.();
     }
-    const suspect = error?.mcpTimeout === true && this._heardAt < error.mcpSentAt && ![...this._pending.keys()].some(id => id < error.mcpId);
+    const suspect = error?.mcpTimeout === true && this._heardAt < error.mcpSentAt && ![...this._pending.keys()].some(id => id < error.mcpId)
+      && (!working || Date.now() - this._heardAt > MCP_RETIRE_LIMIT_MS);   // 作业占着它时三秒不出声很平常,十分钟一声不响才算卡死
     return suspect ? this._endIfSilent() : false;
   }
   async _endIfSilent(waitMs = 3000) {
@@ -1630,7 +1636,7 @@ class McpStdioClient {
   _retireWhenIdle() {
     if (!this._retiring) return;
     if (!this._abandoned.size) { this._retiring = this._closing = false; clearTimeout(this._retireLimit); this._retireLimit = null; return; }
-    if (this._calls || this._pending.size || this.dead) return;
+    if (this._calls || this._pending.size || this.dead || this._hasWork()) return;
     try { this.kill(); } catch { /* already dead */ }
   }
   _failAllPending(err) {
@@ -1712,7 +1718,7 @@ class McpStdioClient {
 
     try {
       const init = await this._rpc('initialize', {
-        protocolVersion: this.toolboxKimodo && process.env.RUYI_HYPERLINK !== '0' ? '2025-11-25' : '2024-11-05',
+        protocolVersion: this.hyperlink && process.env.RUYI_HYPERLINK !== '0' ? '2025-11-25' : '2024-11-05',
         capabilities: {},
         clientInfo: { name: RUYI_MCP_SERVER_ID, version: VERSION }, // MCP 客户端标识名与 server id 一致
       }, mcpStartupRpcMs(this, 8000));
@@ -2288,8 +2294,11 @@ function sanitizeToolboxComponent(raw, fileId) {
   const out = {
     id, kind,
     name: (typeof raw.name === 'string' ? raw.name : '').trim().slice(0, 80) || id,
+    ...(typeof raw.nameEn === 'string' && raw.nameEn.trim() ? { nameEn: raw.nameEn.trim().slice(0, 80) } : {}),   // 英文界面用的名字
     version: (typeof raw.version === 'string' ? raw.version : '').trim().slice(0, 40),
     run: { command, args: rawArgs.slice(), cwd, env },
+    // HyperLink 声明原样带着走(04ja 校验)。写错了只是没有回执,组件照常当普通 MCP 用。
+    ...(raw.hyperlink !== undefined ? { hyperlink: raw.hyperlink } : {}),
   };
   if (worker) return { component: { ...out, protocol: raw.protocol } };
   if (kind === 'mcp') {
@@ -2330,6 +2339,64 @@ function sanitizeToolboxComponent(raw, fileId) {
   out.provides = provides;
   return { component: out };
 }
+// ── 随安装包带来的组件(3.1:本地配音是第一个)──
+// <安装目录>/components/<id>/component.json,和登记文件同一种格式、同一套校验,进同一张清单,也用同一个 toolbox.disabled 停用。
+// 只有四处不同:command 写 "node" = 工作台自带的 Node;没写 cwd = 组件自己的文件夹;platforms 限定系统;
+// hyperlink.studio 写相对名字 = 组件的作品文件夹下面(componentWorkDir)。用户主目录里不登记任何东西。
+// storesText:它把用户的文字(例如台词)明文存盘,所以工作数据加密或隐私保护开着时不提供(componentWithheld)。
+// 用户登记了同一个 id 的组件时用用户那份。RUYI_BUNDLED_COMPONENTS:'0' = 不带,绝对路径 = 换一个文件夹(测试)。
+function bundledComponentsDir() {
+  const override = String(process.env.RUYI_BUNDLED_COMPONENTS || '').trim();
+  if (path.isAbsolute(override)) return override;
+  // 只有真正在跑的工作台(server.js 是入口,同 00 isDirectServeInvocation 的判法)才带着它们;只把函数 require 进来用的进程
+  // (单测、脚本)不替别人起程序。
+  return override === '0' || require.main !== module ? '' : path.join(externalRoot(), 'components');
+}
+// 作品放在数据目录【旁边】的 <数据目录>-components/<id>/:加密迁移、导出、恢复会整读数据目录且有大小上限,一段长配音就能把它们卡住。
+// 按 dataRoot()(稳定的根)算,不随加密代际变。文件工具当应用内部数据拦,只放行本项目自己做出来的结果(03 guardFileToolPath)。
+function componentWorkRoot() { return path.resolve(dataRoot()) + '-components'; }
+function componentWorkDir(id) { return path.join(componentWorkRoot(), id); }
+function componentWithheld(component, config) {
+  if (!component.bundled || !component.storesText || !config) return '';
+  if (config.workDataEncryptionV1) return 'encryption';
+  if (config.privacyModeV1 && config.privacyModeV1 !== 'off') return 'privacy';
+  // 声明没通过 = 没有作品记录,也就分不清一段配音属于哪个项目:不提供。数据目录是盘符根时,旁边没有地方放作品。
+  return RuyiHyperLink.takesPart(component) ? '' : path.parse(path.resolve(dataRoot())).root === path.resolve(dataRoot()) ? 'place' : 'declaration';
+}
+// 某个 id 的随包那一份,不管它现在开没开、有没有被同名登记盖住。
+function bundledComponentOf(id) { return bundledComponents(new Set()).find(c => c.id === id) || null; }
+function bundledComponent(folder, id) {
+  let raw = null;
+  try { raw = safeJsonParse(fs.readFileSync(path.join(folder, 'component.json'), 'utf8').replace(/^\uFEFF/, ''), null); } catch { return null; }   // 没有清单的文件夹不是组件
+  if (Array.isArray(raw?.platforms) && !raw.platforms.includes(process.platform)) return null;
+  const data = componentWorkDir(id), run = raw?.run || {}, link = raw?.hyperlink;
+  const verdict = sanitizeToolboxComponent({ ...raw, run: { ...run, command: run.command === 'node' ? bundledNodeExe() : run.command, cwd: run.cwd || folder,
+    env: { ...run.env, RUYI_COMPONENT_DATA: data } } }, id);
+  if (!verdict.component) return verdict;
+  if (link && typeof link === 'object') verdict.component.hyperlink = { ...link, ...(typeof link.studio === 'string' && /^[a-z0-9_-]+$/i.test(link.studio) ? { studio: path.join(data, link.studio) } : {}) };
+  verdict.component.bundled = true;
+  if (raw.storesText === true) verdict.component.storesText = true;
+  return verdict;
+}
+function bundledComponents(taken) {
+  const dir = bundledComponentsDir(), out = [];
+  let folders = [];
+  try { folders = dir ? fs.readdirSync(dir, { withFileTypes: true }) : []; } catch { folders = []; }
+  for (const ent of folders) {
+    if (!ent.isDirectory() || taken.has(ent.name)) continue;
+    const verdict = bundledComponent(path.join(dir, ent.name), ent.name);
+    if (verdict?.component) out.push(verdict.component);
+    else if (verdict) logToolboxSkip(ent.name + '/component.json', verdict.error);
+  }
+  return out;
+}
+// 扫描是 2s 缓存、请求期频繁调:同一份坏文件只审计一次,不每两秒刷一行日志。
+function logToolboxSkip(file, reason) {
+  const key = file + ':' + reason;
+  if (_toolboxSkipLogged.has(key)) return;
+  _toolboxSkipLogged.add(key);
+  logEvent({ kind: 'toolbox_component_skip', file, reason });
+}
 function scanToolboxComponents() {
   const now = Date.now();
   if (_toolboxCache.list && (now - _toolboxCache.at) < MCP_DROPIN_CACHE_MS) return _toolboxCache.list;
@@ -2348,14 +2415,10 @@ function scanToolboxComponents() {
       raw = safeJsonParse(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''), null);
     } catch { raw = null; }
     const verdict = sanitizeToolboxComponent(raw, ent.name.slice(0, -5));
-    if (!verdict.component) {
-      // 扫描是 2s 缓存、请求期频繁调:同一份坏文件只审计一次,不每两秒刷一行日志。
-      const key = ent.name + ':' + (verdict.error || 'unreadable');
-      if (!_toolboxSkipLogged.has(key)) { _toolboxSkipLogged.add(key); logEvent({ kind: 'toolbox_component_skip', file: ent.name, reason: verdict.error || 'unreadable' }); }
-      continue;
-    }
+    if (!verdict.component) { logToolboxSkip(ent.name, verdict.error || 'unreadable'); continue; }
     out.push(verdict.component);
   }
+  out.push(...bundledComponents(new Set(out.map(c => c.id))));
   _toolboxCache = { at: now, list: out };
   return out;
 }
@@ -2370,7 +2433,12 @@ function enabledToolboxComponents(config) {
   const tb = (config && config.toolbox) || {};
   if (tb.autoDiscover === false) return [];
   const disabled = new Set(Array.isArray(tb.disabled) ? tb.disabled : []);
-  return scanToolboxComponents().filter(c => !disabled.has(c.id));
+  return scanToolboxComponents().filter(c => !disabled.has(c.id) && !componentWithheld(c, config));
+}
+// 不再提供的组件(停用、关掉自动发现、加密或隐私保护打开)连进程一起收:工具从清单里消失不等于程序结束了。
+function dropStrayToolboxClients(config) {
+  const keep = new Set(resolveExternalMcpServers(config).map(e => e.id));   // 用户自己配的同名连接器也在里面,不动它
+  for (const id of new Set([...mcpClients.keys(), ...mcpStartingClients.keys()])) if (id.startsWith('toolbox-') && !keep.has(id)) invalidateMcpRuntime(id);
 }
 
 // Merge the desktop MCP (detected/explicit) + user externalMcpServers (enabled) into one list of
@@ -2483,7 +2551,7 @@ function resolveExternalMcpServers(config) {
     if (out.some(o => o.id === id)) { logEvent({ kind: 'toolbox_component_skip', file: c.id + '.json', reason: 'mcp-id-conflict' }); continue; }
     const cleaned = sanitizeExternalMcpServer({ id, label: c.name, command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env });
     if (!cleaned) continue;
-    out.push({ id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id });
+    out.push({ id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id, ...(c.bundled ? { _bundled: true } : {}) });
   }
   return out;
 }
@@ -2753,6 +2821,7 @@ function mcpConnectorMutateError(id, config, opts) {
   if (opts && opts.allowMissing && isRuyiMcpServerId(id)) return { status: 409, error: `「${id}」是如意自己的 MCP 服务名,不能用作外部连接器的 id;请换一个 id。` };
   const list = (config && Array.isArray(config.externalMcpServers)) ? config.externalMcpServers : [];
   if (list.some(s => s && s.id === id)) return null;
+  if (opts && opts.allowMissing && isToolboxServerId(id)) return { status: 409, error: `以 toolbox- 开头的 id 留给扩展组件（「${id}」会和它们混在一起），请换一个 id。` };
   const drop = scanMcpDropIns().find(d => d && d.id === id);
   if (drop) return { status: 409, error: `连接器「${id}」是 drop-in 目录运行时合并的(${drop._dropInFolder}),不可在此启停/删除/改写;请移除对应目录后再试。` };
   if (opts && opts.allowMissing) return null;
@@ -2780,7 +2849,7 @@ const MCP_DROPIN_SHADOW_WARNING = {
 // 不收 config 入参:护栏与改 list 必须发生在 mutateConfig 的锁内、基于锁内刚读到的那一份,
 // 拿调用方的快照判定等于把丢失更新换个地方留着。
 // 返回 { ok:false, status, error } 或 { ok:true, op, id, config, server, removed, warning? }。
-async function mutateMcpConnector({ op, id, enabled, server }) {
+async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   const wantId = String(id || '').trim();
   if (!wantId) return { ok: false, status: 400, error: 'id is required' };
   const on = enabled !== false;
@@ -2792,6 +2861,9 @@ async function mutateMcpConnector({ op, id, enabled, server }) {
     const idx = list.findIndex(s => s && s.id === wantId);
     if (op === 'set-enabled') {
       list[idx] = { ...list[idx], enabled: on };
+    } else if (op === 'set-one-at-a-time') {
+      const { oneAtATime: _before, ...rest } = list[idx];
+      list[idx] = typeof oneAtATime === 'boolean' ? { ...rest, oneAtATime } : rest;
     } else if (op === 'remove') {
       list.splice(idx, 1);
       // 记入 dismissedMcpIds:启动时 autoImportClaudeCodeMcp 会跳过它,避免「删了又自动回来」。
@@ -2808,6 +2880,9 @@ async function mutateMcpConnector({ op, id, enabled, server }) {
       // 122-§2.6:用户/工具显式 upsert = 接管这条连接器 —— 清掉来源标记,它从此算 Ruyi 自己的、照常同步回
       // Claude Code。显式删掉(不是让 sanitize 缺省丢弃):调用方可能把读出来的整条 server 原样回传。
       delete clean.origin;
+      // 「一次只给一个代理用」只在连接器页面里改;改写连接器的其余部分不动它。
+      delete clean.oneAtATime;
+      if (typeof list[idx]?.oneAtATime === 'boolean') clean.oneAtATime = list[idx].oneAtATime;
       if (idx >= 0) list[idx] = clean; else list.push(clean);
       // 显式(再)导入覆盖撤销 —— 与 import-folder / import-config/apply 同语义。
       for (let i = dismissed.length - 1; i >= 0; i--) if (dismissed[i] === wantId) dismissed.splice(i, 1);
@@ -2820,6 +2895,10 @@ async function mutateMcpConnector({ op, id, enabled, server }) {
   });
   if (!r.ok) return r.value;
   const next = r.config;
+  if (op === 'set-one-at-a-time') {   // 只影响如意怎么排队,正开着的连接不必断
+    logEvent({ kind: 'mcp_connector_one_at_a_time', id: wantId, value: oneAtATime ?? 'auto' });
+    return { ok: true, op, id: wantId, config: next };
+  }
   invalidateMcpRuntime(wantId); // 杀活客户端 / 清失败冷却:停用后不再重连,启用后可立即重测
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
@@ -2952,8 +3031,10 @@ async function getMcpClient(entry) {
   if (mcpClientPending.has(entry.id)) return mcpClientPending.get(entry.id);
   const gen = (mcpClientGen.get(entry.id) || 0);
   const p = (async () => {
+    // 组件可能在这一轮开始之后被停用(或打开了加密/隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
+    if (entry._toolbox && !resolveExternalMcpServers(await readConfig()).some(e => e.id === entry.id)) return null;
     const client = (entry.transport === 'sse' || entry.transport === 'http') ? new McpHttpClient(entry) : new McpStdioClient(entry);
-    if (entry._toolbox === 'kimodo') client.toolboxKimodo = true;
+    if (entry._toolbox) client.hyperlink = RuyiHyperLink.speaks(entry.id);
     mcpStartingClients.set(entry.id, client);
     try {
       await client.start();
@@ -3008,6 +3089,127 @@ function bridgedToolFunctionName(prefix, toolName) {
   const raw = `${prefix}__${String(toolName).replace(/[^A-Za-z0-9_-]/g, '_')}`;
   if (raw.length <= 64) return raw;
   return raw.slice(0, 57) + '_' + mcpShortHash(`${prefix}__${toolName}`);
+}
+
+// 连接器自报的参数结构常常不合规:漏写最外层 type、最外层就是 anyOf / oneOf、type 写成 "datetime"、required 写在字段里……
+// Anthropic Messages 会为其中一个工具拒收整份请求(OpenAI 官方端点也拒最外层的 anyOf);修前一回合的工具因此一件不剩。
+// 发出去之前改成合规的:说法尽量保留,拿不准的放宽 —— 参数对不对,连接器自己还会再查一遍。没有要改的就原样返回同一个对象。
+const SCHEMA_TYPES = new Set(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']);
+const SCHEMA_TYPE_ALIASES = Object.freeze({ int: 'integer', int32: 'integer', int64: 'integer', long: 'integer', float: 'number', double: 'number', decimal: 'number', bool: 'boolean', str: 'string', text: 'string',
+  date: 'string', datetime: 'string', time: 'string', file: 'string', path: 'string', uri: 'string', url: 'string', uuid: 'string', enum: 'string', dict: 'object', map: 'object', json: 'object', list: 'array', tuple: 'array', none: 'null' });
+const isSchemaObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
+function conformingSchemaNode(node, depth) {
+  if (node === true || !isSchemaObject(node)) return {};
+  if (depth > 24) return {};
+  const out = {};
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'type') {
+      const types = [...new Set([].concat(value).map(t => { const name = String(t).toLowerCase(); return SCHEMA_TYPES.has(name) ? name : SCHEMA_TYPE_ALIASES[name] || ''; }).filter(Boolean))];
+      if (types.length) out.type = Array.isArray(value) && types.length > 1 ? types : types[0];
+    } else if (['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas'].includes(key)) {
+      if (isSchemaObject(value)) out[key] = Object.fromEntries(Object.entries(value).map(([name, child]) => [name, conformingSchemaNode(child, depth + 1)]));
+    } else if (key === 'items') {
+      if (Array.isArray(value)) { out.prefixItems = value.map(child => conformingSchemaNode(child, depth + 1)); if (!out.prefixItems.length) delete out.prefixItems; }
+      else out.items = typeof value === 'boolean' ? value : conformingSchemaNode(value, depth + 1);
+    } else if (['anyOf', 'oneOf', 'allOf', 'prefixItems'].includes(key)) {
+      if (Array.isArray(value) && value.length) out[key] = value.map(child => conformingSchemaNode(child, depth + 1));
+    } else if (['not', 'if', 'then', 'else', 'contains', 'propertyNames'].includes(key)) {
+      if (isSchemaObject(value)) out[key] = conformingSchemaNode(value, depth + 1);
+    } else if (['additionalProperties', 'unevaluatedProperties', 'unevaluatedItems', 'additionalItems'].includes(key)) {
+      if (key !== 'additionalItems') out[key] = typeof value === 'boolean' ? value : conformingSchemaNode(value, depth + 1);
+    } else if (key === 'required') {
+      if (Array.isArray(value)) { const names = [...new Set(value.filter(name => typeof name === 'string'))]; if (names.length) out.required = names; }
+    } else if (key === 'enum') {
+      if (Array.isArray(value) && value.length) out.enum = value;
+    } else if (['exclusiveMinimum', 'exclusiveMaximum'].includes(key)) {
+      if (typeof value === 'number') out[key] = value;   // 旧草案的 true / false 写法不认
+    } else if (['minimum', 'maximum', 'multipleOf', 'minLength', 'maxLength', 'minItems', 'maxItems', 'minProperties', 'maxProperties'].includes(key)) {
+      if (Number.isFinite(value)) out[key] = value;
+    } else if (['description', 'title', 'pattern', 'format', '$ref', '$id', '$anchor', '$comment', '$schema'].includes(key)) {
+      if (typeof value === 'string') out[key] = value;
+    } else out[key] = value;
+  }
+  // 「required: true」写在字段自己身上的(OpenAPI 2 的习惯):挪到上一层的名单里。
+  const flagged = isSchemaObject(node.properties) ? Object.entries(node.properties).filter(([, child]) => isSchemaObject(child) && child.required === true).map(([name]) => name) : [];
+  if (flagged.length) out.required = [...new Set([...(out.required || []), ...flagged])];
+  return out;
+}
+// 本地指针(#/$defs/X、#/components/schemas/X)指的那一份;指到外面的、找不到的返回 null。
+function schemaPointerTarget(root, ref) {
+  if (typeof ref !== 'string' || !ref.startsWith('#/')) return null;
+  let at = root;
+  for (const part of ref.slice(2).split('/')) {
+    let name = part; try { name = decodeURIComponent(part); } catch { /* 原样 */ }
+    name = name.replace(/~1/g, '/').replace(/~0/g, '~');
+    if (!at || typeof at !== 'object' || !Object.hasOwn(at, name)) return null;
+    at = at[name];
+  }
+  return isSchemaObject(at) ? at : null;
+}
+// 同一个字段在几种写法里各有说法:取值能并就并(action 是 create 或 delete),不能并就两种都收。
+function eitherSchema(a, b) {
+  if (require('node:util').isDeepStrictEqual(a, b)) return a;
+  const values = node => (Object.hasOwn(node, 'const') ? [node.const] : Array.isArray(node.enum) ? node.enum : null);
+  const one = values(a), other = values(b);
+  if (one && other) {
+    const { const: _one, ...first } = a, types = [...new Set([].concat(a.type || [], b.type || []))];
+    return { ...first, ...(types.length ? { type: types.length > 1 ? types : types[0] } : {}), enum: [...new Set([...one, ...other])] };
+  }
+  const forms = node => (Array.isArray(node.anyOf) && Object.keys(node).every(key => key === 'anyOf' || key === 'description') ? node.anyOf : [node]);
+  const all = [...forms(a)];
+  for (const form of forms(b)) if (!all.some(row => require('node:util').isDeepStrictEqual(row, form))) all.push(form);
+  return { ...(a.description || b.description ? { description: a.description || b.description } : {}), anyOf: all };
+}
+// 一份写法里有哪些字段、哪些必填、哪些是几选一(forms:每组几种写法的一句话)。指针带环、层数过深的停下来,open = 还有没展开的。
+function schemaFields(node, root, depth, seen = []) {
+  const flat = { properties: { ...(isSchemaObject(node.properties) ? node.properties : {}) }, required: Array.isArray(node.required) ? [...node.required] : [], forms: [], description: node.description || '', open: false, merged: false };
+  const both = part => {   // 同时成立:自己写明的优先,其余补上
+    for (const [name, child] of Object.entries(part.properties)) flat.properties[name] = Object.hasOwn(flat.properties, name) ? { ...child, ...flat.properties[name] } : child;
+    flat.required = [...new Set([...flat.required, ...part.required])];
+    flat.forms.push(...part.forms); flat.description ||= part.description; flat.open ||= part.open; flat.merged = true;
+  };
+  if (depth > 8) { flat.open = true; return flat; }
+  if (node.$ref) {
+    const target = seen.includes(node.$ref) ? null : schemaPointerTarget(root, node.$ref);
+    if (target) both(schemaFields(target, root, depth + 1, [...seen, node.$ref])); else flat.open = true;
+  }
+  for (const part of Array.isArray(node.allOf) ? node.allOf : []) both(schemaFields(part, root, depth + 1, seen));
+  for (const key of ['anyOf', 'oneOf']) {
+    if (!Array.isArray(node[key])) continue;
+    const forms = node[key].filter(form => form.type !== 'null').map(form => schemaFields(form, root, depth + 1, seen));
+    if (!forms.length) continue;
+    flat.merged = true; flat.open ||= forms.some(form => form.open); flat.forms.push(...forms.flatMap(form => form.forms));
+    const fields = {};
+    for (const form of forms) for (const [name, child] of Object.entries(form.properties)) fields[name] = Object.hasOwn(fields, name) ? eitherSchema(fields[name], child) : child;
+    for (const [name, child] of Object.entries(fields)) flat.properties[name] = Object.hasOwn(flat.properties, name) ? { ...child, ...flat.properties[name] } : child;
+    const always = forms[0].required.filter(name => forms.every(form => form.required.includes(name)));
+    // 每种写法一句:定死取值的字段写成 action=create,再列这一种还要的字段。每一种都要、又没定死取值的不用重复说。
+    const fixed = (form, name) => { const child = form.properties[name]; return isSchemaObject(child) ? (Object.hasOwn(child, 'const') ? child.const : Array.isArray(child.enum) && child.enum.length === 1 ? child.enum[0] : undefined) : undefined; };
+    const said = forms.map(form => [...new Set([...form.required, ...Object.keys(form.properties)])]
+      .map(name => (fixed(form, name) !== undefined ? name + '=' + String(fixed(form, name)).slice(0, 60) : form.required.includes(name) && !always.includes(name) ? name : '')).filter(Boolean).join(' + '));
+    const wanted = [...new Set(said.filter(Boolean))];
+    if (wanted.length > 1) flat.forms.push(wanted);
+    flat.required = [...new Set([...flat.required, ...always])];
+  }
+  return flat;
+}
+function conformingToolSchema(schema) {
+  if (!isSchemaObject(schema)) return { type: 'object', properties: {} };
+  let out;
+  try { out = conformingSchemaNode(schema, 0); } catch { return { type: 'object', properties: {} }; }
+  // 最外层只许是一个 object:指针、allOf、几选一都展开,合成一份字段表,各自要哪些字段写进说明。
+  if (out.$ref || out.allOf || out.anyOf || out.oneOf) {
+    const flat = schemaFields(out, out, 0);
+    out.properties = flat.properties;
+    if (flat.required.length) out.required = flat.required; else delete out.required;
+    if (flat.forms.length) out.description = [out.description || flat.description, ...flat.forms.map(forms => 'Give one of: ' + forms.slice(0, 12).join(', or ') + '.')].filter(Boolean).join(' ');
+    else if (!out.description && flat.description) out.description = flat.description;
+    if (flat.open) out.additionalProperties = true; else if (out.additionalProperties === false && flat.merged) delete out.additionalProperties;
+  }
+  for (const key of ['allOf', 'anyOf', 'oneOf', 'not', 'enum', 'const', 'if', 'then', 'else', '$ref']) delete out[key];
+  out = { ...out, type: 'object', properties: isSchemaObject(out.properties) ? out.properties : {} };
+  if (out.required) { out.required = out.required.filter(name => Object.hasOwn(out.properties, name)); if (!out.required.length) delete out.required; }
+  return require('node:util').isDeepStrictEqual(out, schema) ? schema : out;
 }
 
 // v0.7d line 2: collect bridged tools for THIS turn (once). Returns { tools:[openai fn schema], route }.
@@ -3241,34 +3443,13 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       // Never overwrite an already-claimed name (defensive; prefixes make collisions unlikely).
       if (route[bridgedName]) continue;
       // _toolbox 只由登记发现写入,显式配置的条目带不进来。权限分档按它认组件,不按工具名。
-      route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}) };
-      const tracked = entry._toolbox === 'kimodo' && process.env.RUYI_HYPERLINK !== '0' &&
-        ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop','motion_keyframe','motion_follow',
-          'motion_asset_inspect','motion_asset_import','motion_asset_ue','kimodo_status'].includes(t.name);
-      let parameters = (t.inputSchema && typeof t.inputSchema === 'object') ? t.inputSchema : { type: 'object', properties: {} };
-      // Keep JSON Schema constraints. The engine's full prose is available on demand.
-      const compactMotion=tracked && ['motion_keyframe','motion_follow','motion_asset_import'].includes(t.name);
-      if (compactMotion) {
-        parameters=JSON.parse(JSON.stringify(parameters,(k,v)=>
-          k==='description' && typeof v==='string' && v.length>150 ? v.slice(0,147)+'…' : v));
-      }
-      const info=entry._toolbox==='kimodo' && t.name==='kimodo_info';
-      const guided=tracked && ['kimodo_generate','motion_audition','motion_compose','kimodo_review','kimodo_status'].includes(t.name);
+      route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}), ...(entry._bundled ? { bundled: true } : {}) };
+      const parameters = conformingToolSchema(t.inputSchema);
+      // 参与 HyperLink 的组件:说明与等待参数由模块表给(04k offer)。其余工具原样。
+      const shown = entry._toolbox ? RuyiHyperLink.offer(entry, t, list, parameters) : null;
       tools.push({
         type: 'function',
-        function: {
-          name: bridgedName,
-          description: (info ? 'Motion summary and active reference worker. Request sections for details, all for full output. schemaTool returns one enabled tool schema.' : t.description || t.name) + (compactMotion?' Full schema via kimodo_info schemaTool.':'') + (tracked ? ' HyperLink waits on submit. Resume pending IDs via kimodo_status with rlinkWait. Never resubmit.' : '') +
-            (t.name==='kimodo_generate' && guided?' First use hyperlink action=brief. Check constraints, reuse and budget. Call only its next step.'+
-              (list.some(x=>x?.name==='motion_keyframe')?' Only pins returned by motion_keyframe go here directly.':''):''),
-          parameters: info ? { ...parameters, properties: { ...parameters.properties,
-            schemaTool:{type:'string',description:'Original Motion tool name, e.g. motion_keyframe.'},
-            sections:{type:'array',items:{type:'string',enum:['identity','compute','models','inbox','recent','workflow','capabilities','all']}},
-            offset:{type:'integer',minimum:0,description:'Start of the next 10 inbox or recent items.'}
-          } } : tracked ? { ...parameters, properties: { ...parameters.properties,
-            ...(guided?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged.'}}:{}),
-            rlinkWait: { type:'integer', minimum:0, maximum:300, description:'Host wait seconds, 0 returns immediately. Defaults to 120 for submit, 0 for status.' } } } : parameters,
-        },
+        function: { name: bridgedName, description: shown ? shown.description : t.description || t.name, parameters: shown ? shown.parameters : parameters },
       });
     }
   }
@@ -3494,6 +3675,7 @@ async function buildMcpConnectorInventory(config, opts = {}) {
     out.push({
       id: spec.id,
       label: spec.label || spec.id,
+      ...(spec.labelEn ? { labelEn: spec.labelEn } : {}),
       source: spec.source,
       builtIn: !!spec.builtIn,
       transport,
@@ -3504,6 +3686,7 @@ async function buildMcpConnectorInventory(config, opts = {}) {
       env: maskedEnv,
       argsCount: Array.isArray(spec.args) ? spec.args.length : 0,
       cwd: spec.cwd || '',
+      ...(spec.source === 'config' ? { oneAtATime: spec.oneAtATime ?? null, oneAtATimeAuto: !!SharedResources.programOfConnector(spec.id) } : {}),
       health: null,
     });
   };
@@ -3538,7 +3721,7 @@ async function buildMcpConnectorInventory(config, opts = {}) {
     const transport = (s.transport === 'sse' || s.transport === 'http') ? s.transport : 'stdio';
     if (transport !== 'stdio' && !s.url) continue;     // 远程条目缺 url 不入清单(与 resolveExternalMcpServers 一致)
     if (transport === 'stdio' && !s.command) continue;
-    addItem({ id: s.id, label: s.label, source: 'config', builtIn: false, transport, command: s.command, url: s.url, args: s.args || [], cwd: s.cwd || '', env: s.env || {}, enabled: s.enabled !== false });
+    addItem({ id: s.id, label: s.label, source: 'config', builtIn: false, transport, command: s.command, url: s.url, args: s.args || [], cwd: s.cwd || '', env: s.env || {}, enabled: s.enabled !== false, oneAtATime: s.oneAtATime });
   }
   // 3. drop-in(repo/<dataRoot>/mcp/*/ 运行时扫描 -- 内置,不写回 config)
   if (!config || config.enableMcpDropIn !== false) {
@@ -3554,7 +3737,7 @@ async function buildMcpConnectorInventory(config, opts = {}) {
     if (c.kind !== 'mcp') continue;
     const id = 'toolbox-' + c.id;
     if (out.some(o => o.id === id)) continue;
-    addItem({ id, label: c.name, source: 'toolbox', builtIn: true, transport: 'stdio', command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env, enabled: true });
+    addItem({ id, label: c.name, ...(c.nameEn ? { labelEn: c.nameEn } : {}), source: c.bundled ? 'bundled' : 'toolbox', builtIn: true, transport: 'stdio', command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env, enabled: true });
   }
   if (doProbe) {
     for (const item of out) {

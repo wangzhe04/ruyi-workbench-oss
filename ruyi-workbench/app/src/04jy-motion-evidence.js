@@ -226,10 +226,29 @@ const RuyiMotionEvidence=(()=>{
   const needs={effector_targets:'targets_unmet',body_clearance:'clearance_unmet',limb_reach:'reach_unmet',
     scene_constraints:'scene_unmet',space_constraints:'space_unmet',biomechanics_limits:'biomechanics_unmet'};
   const editing=['motion_compose','motion_loop','motion_keyframe'];
+  // Everything that is measured against poses: one take, a take for each kit, a performance on a take, several performers.
+  const posed=[...editing,'motion_scene','motion_fit','motion_perform'], reaching=['motion_keyframe','motion_scene','motion_fit','motion_perform'];
   // One edit can miss several. The first is its delivery, none may get lost. The
   // checks decide, so a receipt without settings or an older record says the same.
-  const missed=row=>Object.entries(needs).filter(([name,code])=>row?.delivery===code || editing.includes(row?.operation) &&
+  const missed=row=>Object.entries(needs).filter(([name,code])=>row?.delivery===code || posed.includes(row?.operation) &&
     Array.isArray(row.checks) && row.checks.some(c=>c?.name===name && c.status!=='passed')).map(([,code])=>code);
+  // A failed finding is measured and kept when it comes from one of these operations. The same name from
+  // another operation contradicts itself. Only failed proof of the files themselves ends a receipt.
+  const shaped=['motion_analyze','motion_loop','motion_compose'];
+  const findings={scene_constraints:shaped,space_constraints:shaped,biomechanics_limits:shaped,audition_constraints:['motion_audition'],
+    time_map_guard:['motion_compose'],analysis_limits:['motion_analyze'],effector_targets:posed,
+    limb_reach:reaching,body_clearance:reaching,numerical_quality:[]};
+  const integrity=/(?:^|_)integrity$|_unchanged$|_asset_reload$/;
+  const bad=c=>['failed','invalid'].includes(c?.status);
+  // A cut or a loop of a whole scene is measured like the scene.
+  const broken=(checks,operation,link)=>{
+    const made=link?.artifacts?.some?.(a=>a?.type==='motion.scene')?'motion_scene':operation;
+    return checks.filter(c=>bad(c) && (integrity.test(c.name) ||
+      Object.hasOwn(findings,c.name) && (c.status==='invalid' || !findings[c.name].includes(made)))).map(c=>c.name);
+  };
+  // Failed checks of a newer engine. They have no code here, so they are passed on by name.
+  const unfamiliar=row=>(Array.isArray(row?.checks)?row.checks:[]).filter(c=>bad(c) && !integrity.test(c.name) &&
+    !Object.hasOwn(findings,c.name)).map(c=>c.name);
   // The one take an edit changed as a whole. A cut or a join is a new take.
   function revised(row) {
     if (row?.replaceRange) return {path:row.replaceRange.source};
@@ -246,12 +265,14 @@ const RuyiMotionEvidence=(()=>{
   }
   // misses lists the take's own job first, then the jobs it was revised from.
   const unmetNote=list=>list.flatMap(([label,misses])=>misses.map(m=>(m.source?'The source of '+label[0].toLowerCase()+label.slice(1):label)+
-    ' ('+m.codes.join(', ')+', job '+m.path.slice(5,37)+')')).join(', ')+
+    ' ('+[...m.codes,...m.others].join(', ')+', job '+m.path.slice(5,37)+')')).join(', ')+
     ': the job that made it missed a requirement of its own. Passing this brief does not clear that. '+
     'Read that job with kimodo_status, tell the user what was missed, then correct it or get their consent before any import.';
   // A take nobody named must come from a job that met its own checks and whose
   // settings are all understood here. Anything else is used only by its ref.
-  const unprompted=row=>!!row && !row.settings?.incomplete && !missed(row).length;
+  // A job for several cars in which one take did not fit is for somebody who looks at the takes.
+  const unprompted=row=>!!row && !row.settings?.incomplete && !missed(row).length && !unfamiliar(row).length &&
+    !row.checks?.some(c=>c?.name==='fit_takes' && c.status!=='passed');
   const unclearNote=list=>list.join(', ')+': made with settings this workbench does not know. It can be previewed and imported, '+
     'but not rebuilt here. Say so before the user relies on it.';
   const known=new Set(['alignHeading','stabilizeFeet','blender','unreal','repair','repairSeams','lockFeet','repairScene','scene','space',
@@ -359,5 +380,5 @@ const RuyiMotionEvidence=(()=>{
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,agrees,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,revised,settled,unmetNote,unprompted,unclearNote});
+  return Object.freeze({profile,loop,targets,analysis,settings,agrees,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,broken,unfamiliar,revised,settled,unmetNote,unprompted,unclearNote});
 })();

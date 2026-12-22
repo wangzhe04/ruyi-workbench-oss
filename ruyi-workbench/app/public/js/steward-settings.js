@@ -30,6 +30,7 @@ export { STEWARD_TOOL_LABEL_KEYS };
 // 原始 Error 会退化成「[object Object]」那一类）——改成引用 steward-conversation.js 的权威实现，
 // 它正确调用 net.js 的 apiErrorInfo 解结构化信封。
 import { stewardErrorText } from './steward-conversation.js';
+import { stewardPlainReason } from './steward-conversation.js';   // 内部代号不填进给用户看的句子
 // 117 波 F5a：头部两枚常驻控件的字形全部取自 icons.js 的 ICONS 表（本模块零 SVG 路径常量）。
 // permissionIconName 是【纯派生】（档位名 → 盾内字形名），不是第二份四档表 —— 四档的唯一判据
 // 仍然是 steward-chips.js 的 STEWARD_PERMISSION_MODES，本文件一个档位名字面量都没有。
@@ -163,12 +164,12 @@ export function createStewardSettingsDomain({
     try {
       const response = await api(pathname, options);
       if (response && response.ok === false) {
-        problem(t('settings.steward.failed', { error: stewardErrorText(response.error) || stewardErrorText(response) }));
+        problem(t('settings.steward.failed', { error: stewardPlainReason(stewardErrorText(response.error) || stewardErrorText(response), t) }));
         return null;
       }
       return response;
     } catch (error) {
-      problem(t('settings.steward.failed', { error: stewardErrorText(error) }));
+      problem(t('settings.steward.failed', { error: stewardPlainReason(stewardErrorText(error), t) }));
       return null;
     }
   }
@@ -865,6 +866,8 @@ export function createStewardSettingsDomain({
       case 'tool_call_limit': return 'settings.steward.schedule.recovery.toolCallLimit';
       case 'budget_guard': return 'settings.steward.schedule.recovery.budgetGuard';
       case 'provider_misconfigured': return 'settings.steward.schedule.recovery.providerConfig';
+      case 'not_started': return 'settings.steward.schedule.recovery.notStarted';
+      case 'withdrawn': return 'settings.steward.schedule.recovery.withdrawn';
     }
     if (/target_session_not_found/.test(error)) return 'settings.steward.schedule.recovery.targetMissing';
     if (/target_busy/.test(error)) return 'settings.steward.schedule.recovery.targetBusy';
@@ -1149,7 +1152,7 @@ export function createStewardSettingsDomain({
     put('Title', task.title); put('Kind', task.schedule.kind); put('At', task.schedule.at);
     put('Date', task.schedule.date); put('Dom', task.schedule.dayOfMonth || 1); put('Cron', task.schedule.expr);
     put('Timezone', task.schedule.tz === 'local' ? Intl.DateTimeFormat().resolvedOptions().timeZone : task.schedule.tz);
-    put('PayloadKind', task.payload.kind); put('Text', task.payload.text); put('Target', task.target.mode);
+    put('PayloadKind', task.payload.kind); put('Text', task.payload.text); put('Target', task.target.fresh === true ? 'always-new' : task.target.mode);
     put('Permission', task.autonomy.permissionMode); put('Tier', task.target.tier);
     put('OnMissed', task.policy.onMissed); put('Grace', task.policy.graceMinutes);
     const days = byId('cfgStewardScheduleDaysBlock');
@@ -1226,7 +1229,7 @@ export function createStewardSettingsDomain({
       const mode = String((byId('cfgStewardScheduleTarget') || {}).value || 'new-session');
       body.target = mode === 'existing-session'
         ? { mode, sessionId: String((byId('cfgStewardScheduleSessionId') || {}).value || '') }
-        : { mode };
+        : mode === 'always-new' ? { mode: 'new-session', fresh: true } : { mode };
       // 选了档位才带 tier；「跟随全局」不落键（与不传 tier 的任务逐字节同形）。
       const tier = mode === 'existing-session' ? '' : String((byId('cfgStewardScheduleTier') || {}).value || '');
       if (tier) body.target.tier = tier;
@@ -1241,7 +1244,7 @@ export function createStewardSettingsDomain({
     if (/playbook_inputs_invalid/.test(code)) return t('settings.steward.schedule.form.inputsInvalid');
     if (/playbook_checks_required/.test(code)) return t('settings.steward.schedule.form.checksRequired');
     if (/invalid_timezone/.test(code)) return t('settings.steward.schedule.form.zoneInvalid');
-    return stewardErrorText(response?.error || response);
+    return stewardPlainReason(stewardErrorText(response?.error || response), t);
   }
   async function previewSchedule() {
     const epoch = scheduleEditingEpoch;
@@ -1308,6 +1311,7 @@ export function createStewardSettingsDomain({
       const newThread = byId('cfgStewardAutoNewThread'); if (newThread) newThread.checked = auto.newThread !== false;
       // 129g：代答默认【关】，所以判的是 === true（与 relay 同向，与 retry/newThread 反向）。
       const answer = byId('cfgStewardAutoAnswer'); if (answer) answer.checked = auto.answer === true;
+      const sched = byId('cfgStewardAutoSchedule'); if (sched) sched.checked = auto.schedule !== false;
       const cont = byId('cfgStewardAutoContinue'); if (cont) cont.checked = auto.continueUnfinished !== false;
       const resume = byId('cfgStewardAutoResume');
       if (resume) resume.value = RESUME_TO_SELECT[String(auto.resume)] || '';
@@ -1400,13 +1404,14 @@ export function createStewardSettingsDomain({
         relay: byId('cfgStewardAutoRelay') ? byId('cfgStewardAutoRelay').checked === true : false,
         newThread: byId('cfgStewardAutoNewThread') ? byId('cfgStewardAutoNewThread').checked === true : true,
         answer: byId('cfgStewardAutoAnswer') ? byId('cfgStewardAutoAnswer').checked === true : false,
+        schedule: byId('cfgStewardAutoSchedule') ? byId('cfgStewardAutoSchedule').checked === true : true,
         continueUnfinished: byId('cfgStewardAutoContinue') ? byId('cfgStewardAutoContinue').checked === true : true,
       };
     };
     // 这张名单漏一个键 = 那个键被【静默重置】：autoPatch() 整份覆写 stewardAutoActions，
     // 用户随手勾一下别的框就把漏掉的那一格打回默认，而界面上什么都看不出来。
     // 机械锁在 dev-harness/steward-config.static.e2e.js：后端 DEF_AA 的每个键都必须在这里出现。
-    for (const id of ['cfgStewardAutoRetry', 'cfgStewardAutoResume', 'cfgStewardAutoRelay', 'cfgStewardAutoNewThread', 'cfgStewardAutoAnswer', 'cfgStewardAutoContinue']) {
+    for (const id of ['cfgStewardAutoRetry', 'cfgStewardAutoResume', 'cfgStewardAutoRelay', 'cfgStewardAutoNewThread', 'cfgStewardAutoAnswer', 'cfgStewardAutoSchedule', 'cfgStewardAutoContinue']) {
       onChange(id, () => saveConfig({ stewardAutoActions: autoPatch() }));
     }
 
@@ -1577,6 +1582,7 @@ export function createStewardSettingsDomain({
     paintOnlyBar(tab, target, bar);
   }
   function openPanel(section) {
+    if (section === 'providers') { openSettingsTab('providers'); return ''; }   // 管家对话里的「改密钥」：直接去服务商那一页
     openSettingsTab(STEWARD_SETTINGS_TAB);
     fillStewardSettings();
     const loads = [refreshRunState()];

@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "voice",
+  "kind": "mcp",
+  "name": "本地配音",
+  "nameEn": "Local voice",
+  "version": "1.0.0",
+  "platforms": ["win32"],
+  "storesText": true,
+  "run": { "command": "node", "args": ["server.js"] },
+  "mcp": { "transport": "stdio" },
+  "hyperlink": {
+    "schema": 1,
+    "studio": "studio",
+    "tools": {
+      "voice_generate": { "role": "submit", "key": "idempotencyKey" },
+      "voice_status": { "role": "status", "id": "id" },
+      "voice_cancel": { "role": "cancel", "id": "id" },
+      "voice_voices": { "role": "info" }
+    },
+    "files": { "roots": ["jobs"], "master": ["audio.speech"] },
+    "clock": { "unit": "ms" },
+    "checks": { "integrity": ["artifact_integrity"] }
+  }
+}

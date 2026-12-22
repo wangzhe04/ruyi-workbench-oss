@@ -23,9 +23,9 @@ async function chain(t){
  const nodeBody=bracedBlock(workflow,'const runNode ='),step=functionBlock(runs,'computeSchedulerStep'),terminal=constBlock(workflow,'terminal');a.ok(nodeBody.length>18000&&step.length>1000);
  const dispatch=sliceBlock(workflow,'      runtime.registeredAgentTools.delete(node.id);','      let flight;');a.ok(dispatch.includes('node.attempts += 1'));
  c.startedCount=0;c.dispatched=0;
- c.poolWorkspace=f.head.cwd;
+ c.poolWorkspace=f.head.cwd;c.agentPeerBrief=()=>'';
  c.getPromptPack=()=>({toolProtocol:{contextBudget:'test context policy'}});
- vm.runInContext([functionBlock(workflow,'workflowNodeIsTerminal'),constBlock(workflow,'providerForNode'),constBlock(runs,'AGENT_RESULT_ARCHIVE_MAX'),functionBlock(runs,'agentResultBoundary'),functionBlock(runs,'archiveAgentNodeResult')].join('\n'),c);
+ vm.runInContext([functionBlock(workflow,'workflowNodeIsTerminal'),constBlock(workflow,'providerForNode'),constBlock(workflow,'modelForNode'),constBlock(runs,'AGENT_RESULT_ARCHIVE_MAX'),functionBlock(runs,'agentResultBoundary'),functionBlock(runs,'archiveAgentNodeResult')].join('\n'),c);
  const leases=read('06g-resource-leases.js');
  vm.runInContext([constBlock(leases,'liveAgentWorkspaces'),constBlock(leases,'sharedWorkspaceWrites'),functionBlock(leases,'createAgentWorkspaceChanges'),
   functionBlock(leases,'joinSharedWorkspaceWrites'),functionBlock(leases,'withSharedWorkspaceWrites'),

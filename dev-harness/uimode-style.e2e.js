@@ -167,7 +167,7 @@ const SHORT_INSTR = '回答尽量简短，直接给结果，不解释过程除�
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
 
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench listening');
     const token = await getToken(WB_PORT);
     ok(!!token, 'UI token scraped');

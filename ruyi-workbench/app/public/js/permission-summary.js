@@ -25,7 +25,7 @@ export function permissionTierMeta(tier, t) {
   return { ...meta, label: t(meta.labelKey) };
 }
 
-// 127 波 2-quater B2：管家「永久豁免」的类别键 → 人话键。表内写死五个（与 06i STEWARD_EXEMPT_CATEGORY_LABELS
+// 127 波 2-quater B2：管家「永久豁免」的类别键 → 人话键。表内写死六个（与 06i STEWARD_EXEMPT_CATEGORY_LABELS
 // 同一组键）：t() 是扁平查找，拼出来的键不在表里会渲染成 [key]，所以不拼键；表外的类别原样显示机器键（诚实兜底）。
 // 行动流水（steward-settings.js）与事项待决共用这一张。
 export const STEWARD_EXEMPT_CATEGORY_KEYS = Object.freeze({
@@ -34,17 +34,61 @@ export const STEWARD_EXEMPT_CATEGORY_KEYS = Object.freeze({
   install: 'settings.steward.decisions.exemptCategory.install',
   outbound_send: 'settings.steward.decisions.exemptCategory.outboundSend',
   push_remote: 'settings.steward.decisions.exemptCategory.pushRemote',
+  close_program: 'settings.steward.decisions.exemptCategory.closeProgram',
 });
 export function stewardExemptCategoryLabel(category, t) {
   const key = STEWARD_EXEMPT_CATEGORY_KEYS[String(category || '')];
   return typeof key === 'string' ? t(key) : String(category || '');
 }
 
+// ownFolder（服务端给的事实）：这次调用交给随包组件，只写它自己的文件夹。没有它就不替同名的别家组件说这句话。
+const BUNDLED_TOOL = /^(?:toolbox_voice__|mcp__toolbox-voice__)(voice_[a-z]+)$/;
+export const bundledToolName = name => BUNDLED_TOOL.exec(String(name || ''))?.[1] || '';
+// 弹窗上的动词：名字像随包组件、服务端却没认，就照原样显示，不替别家的程序说「配音」。
+export const permissionVerb = (tool, { humanizeToolName, ownFolder = false }) => {
+  if (ownFolder) return humanizeToolName('toolbox_voice__' + String(tool || '').split('__').pop());
+  return bundledToolName(tool) ? String(tool) : humanizeToolName(tool);
+};
+
+// 换行不只 \n 一种：\r、U+2028、U+2029、U+0085 都会让后半句变成另一条命令。
+const LINE_BREAK = /\r\n|[\n\r\u0085\u2028\u2029]/;
+const splitLines = value => String(value ?? '').split(LINE_BREAK);
+// 控制字符、改变书写方向的和零宽的字符都写成码位 —— 折掉或照原样吐出去，屏上看到的就不是要跑的那一句。
+export const visibleText = value => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g,
+  c => '⟨U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0') + '⟩');
+const oneLine = value => visibleText(splitLines(String(value ?? '').trim()).join(' ⏎ ')).replace(/\s+/g, ' ').trim();
+
+// 会执行一段文字的几种工具：屏上要看得见那段文字本身。
+const COMMAND_TOOLS = Object.freeze({ powershell_run: 'command', script_run: 'code', shell_start: 'command', shell_send: 'input' });
+export const isCommandTool = tool => Object.hasOwn(COMMAND_TOOLS, tool);
+// 这些字段屏上有（下面那句话、预览或文件夹），或者不改变会发生什么。别的字段一旦有值，就不能说「全在这里了」。
+const TOLD_FIELDS = Object.freeze({
+  powershell_run: ['command', 'cwd', 'timeoutMs', 'description'], script_run: ['language', 'code', 'cwd', 'timeoutMs', 'description'],
+  shell_start: ['command', 'cwd', 'timeoutMs', 'name'],
+});
+
+const winPath = value => String(value || '').trim().replace(/\//g, '\\');
+const samePlace = (a, b) => { const plain = v => winPath(v).replace(/\\+$/, '').toLowerCase(); return plain(a) === plain(b); };
+const folderOf = value => { const p = winPath(value), at = p.lastIndexOf('\\'); return at < 0 ? '' : at === 2 && p[1] === ':' ? p.slice(0, 3) : p.slice(0, at); };
+// 这一步在哪个文件夹：就是线程自己的文件夹时不说（回空串），不知道线程在哪儿时照说。
+export function permissionFolder(tool, input, threadFolder = '') {
+  const i = input && typeof input === 'object' ? input : {};
+  const at = isCommandTool(tool) ? i.cwd : tool === 'file_move' || tool === 'file_copy' ? folderOf(i.from) : folderOf(i.path || i.dest);
+  const folder = typeof at === 'string' ? at.trim() : '';
+  return !folder || folder === '.' || threadFolder && samePlace(folder, threadFolder) ? '' : visibleText(splitLines(folder).join(' ⏎ '));
+}
+
 // 只认得的几种给人话；认不出的回 null，正文照旧只有人话动词＋技术详情（不编造）。
-export function permissionPlainSummary(tool, input, { t, humanizeToolName = name => String(name || '') } = {}) {
+export function permissionPlainSummary(tool, input, { t, humanizeToolName = name => String(name || ''), ownFolder = false } = {}) {
   const i = input && typeof input === 'object' ? input : {};
   const file = p => fileBasename(String(p || '')) || String(p || '');
-  const lineCount = text => { const v = String(text ?? '').replace(/\r?\n$/, ''); return v ? v.split(/\r?\n/).length : 0; };   // 末尾那个换行不算一行
+  const lineCount = text => { const v = String(text ?? '').replace(/\r?\n$/, ''); return v ? splitLines(v).length : 0; };   // 末尾那个换行不算一行
+  const own = ownFolder ? String(tool || '').split('__').pop() : '';   // 服务端认过的随包组件：前缀撞名时会带短哈希，只看工具自己的名字
+  if (own === 'voice_generate' && Array.isArray(i.lines)) {
+    const lines = i.lines.map(l => typeof l === 'string' ? l : [l?.speaker, l?.text].filter(Boolean).join(': '));
+    return { text: t(lines.length === 1 ? 'permission.plain.voice.one' : 'permission.plain.voice.other', { count: lines.length }), preview: lines.join('\n') };
+  }
+  if (own === 'voice_cancel') return { text: t('permission.plain.voiceStop'), preview: '' };
   if (tool === 'retry_node' && i.to) {
     const route = r => [r?.engine, r?.provider, r?.model].filter(Boolean).join(' / ');
     const details = Array.isArray(i.routes) ? i.routes.map(r => [r?.nodeId, r?.toolTier, route(r)].filter(Boolean).join(' · ')) : [];
@@ -52,11 +96,14 @@ export function permissionPlainSummary(tool, input, { t, humanizeToolName = name
     return { text: t('permission.plain.retryNode', { node:i.nodeId, from:route(i.from), to:route(i.to) }),
       preview: [nodes, i.taskAmend].filter(Boolean).join('\n') };
   }
+  if (tool === 'orchestrate_agents' && Array.isArray(i.providers)) return { text: t('permission.plain.helperProvider', { provider: i.providers.join(', ') }), preview: (Array.isArray(i.nodes) ? i.nodes : []).map(n => [n?.id, n?.provider, n?.model, n?.toolTier, n?.task].filter(Boolean).join(' · ')).join('\n') };
   if (tool === 'file_write' && i.path) return { text: t('permission.plain.write', { file: file(i.path), lines: lineCount(i.content) }), preview: String(i.content ?? '') };
   if (tool === 'file_edit' && i.path) return { text: t('permission.plain.edit', { file: file(i.path) }), preview: i.newText != null ? String(i.newText) : '' };
   if (tool === 'file_delete' && i.path) return { text: t('permission.plain.delete', { file: file(i.path) }), preview: '' };
   if ((tool === 'file_move' || tool === 'file_copy') && (i.from || i.to)) return { text: t(tool === 'file_move' ? 'permission.plain.move' : 'permission.plain.copy', { from: file(i.from), to: String(i.to || '') }), preview: '' };
   if (tool === 'powershell_run' && i.command) return { text: t('permission.plain.command'), preview: String(i.command) };
+  if (tool === 'shell_start') return { text: t(i.command ? 'permission.plain.shellRun' : 'permission.plain.shellStart'), preview: String(i.command || '') };
+  if (tool === 'shell_send' && i.input) return { text: t('permission.plain.shellSend', { shell: visibleText(i.shellId || '') }), preview: String(i.input) };
   if (tool === 'script_run' && i.code) return { text: t('permission.plain.script', { language: String(i.language || '') }), preview: String(i.code) };
   if (tool === 'motion_build') return { text: t('permission.plain.motionBuild', { file: file(i.dest) }), preview: String(i.path || '') };
   if (tool === 'media_generate') return { text: t('permission.plain.generateMedia', { file: file(i.dest) }), preview: String(i.prompt || i.taskId || '') };
@@ -72,19 +119,41 @@ export function clipText(value, max) {
 }
 
 // 预览：前 PERMISSION_PREVIEW_MAX_LINES 行，多出的给一句「……还有 N 行」；再按字数顶截一次。
-export function permissionPreviewText(preview, t) {
-  const lines = String(preview ?? '').split(/\r?\n/);
-  const head = lines.slice(0, PERMISSION_PREVIEW_MAX_LINES).join('\n');
-  const more = lines.length > PERMISSION_PREVIEW_MAX_LINES ? '\n' + t('permission.plain.more', { count: lines.length - PERMISSION_PREVIEW_MAX_LINES }) : '';
-  return clipText(head, PERMISSION_PREVIEW_MAX_CHARS) + more;
+// whole：要跑的命令整段都给（框里可以滚动），只留一道防卡死的总量。
+export function permissionPreviewText(preview, t, { whole = false } = {}) {
+  const lines = splitLines(preview), most = whole ? 2000 : PERMISSION_PREVIEW_MAX_LINES;
+  const head = visibleText(lines.slice(0, most).join('\n'));
+  const more = lines.length > most ? '\n' + t('permission.plain.more', { count: lines.length - most }) : '';
+  return clipText(head, whole ? 200000 : PERMISSION_PREVIEW_MAX_CHARS) + more;
 }
 
 // 一行标题：「执行命令：Remove-Item …」。命令、脚本用预览；文件操作保留文件名，
 // 没有预览就用人话那一句；两样都没有就只给动词（认不出的工具不编造参数）。空白折成单个空格、按码点截。
-export function permissionHeadline(tool, input, { t, humanizeToolName = name => String(name || '') } = {}) {
-  const verb = humanizeToolName(tool) || String(tool || '');
-  const plain = permissionPlainSummary(tool, input, { t, humanizeToolName });
-  const detail = String((plain && (['powershell_run', 'script_run'].includes(tool) ? plain.preview : plain.text)) || '').replace(/\s+/g, ' ').trim();
-  if (!detail || !['powershell_run', 'script_run'].includes(tool)) return clipText(detail || verb, PERMISSION_HEADLINE_MAX_CHARS);
-  return clipText(t('decisions.permission.headline', { verb, detail }), PERMISSION_HEADLINE_MAX_CHARS);
+export function permissionHeadline(tool, input, { t, humanizeToolName = name => String(name || ''), ownFolder = false } = {}) {
+  return clipText(headlineOf(tool, input, { t, humanizeToolName, ownFolder }), PERMISSION_HEADLINE_MAX_CHARS);
+}
+function headlineOf(tool, input, { t, humanizeToolName, ownFolder }) {
+  const plain = permissionPlainSummary(tool, input, { t, humanizeToolName, ownFolder });
+  const detail = oneLine(plain && (isCommandTool(tool) && plain.preview || plain.text) || '');
+  // 脚本用什么语言跑也是内容的一部分。
+  const language = tool === 'script_run' && input?.language && !/^powershell$/i.test(input.language) ? ' ' + visibleText(input.language) : '';
+  const verb = (permissionVerb(tool, { humanizeToolName, ownFolder }) || String(tool || '')) + language;
+  return !detail || !isCommandTool(tool) || !plain.preview ? detail || verb : t('decisions.permission.headline', { verb, detail });
+}
+
+// 小窗、右栏、对话里的卡共用的一条判据：屏上这几句是不是已经是全部内容（complete）。是，才可以就地「允许」；不是，就给「看详情」。
+//   · 只读的不改东西，可撤销的改动按一下就能退回；
+//   · 其余的要整句都在：没截断、没有第二行、每个会改变结果的字段都写出来了。往开着的终端里打字不算 —— 那个终端此刻在哪个文件夹没人知道。
+export function describePermission(payload, { t, humanizeToolName = name => String(name || ''), threadFolder = '' } = {}) {
+  const target = payload?.displayTarget || { name: payload?.toolName || '', input: payload?.input };
+  const input = target.input && typeof target.input === 'object' ? target.input : {}, name = String(target.name || ''), ownFolder = payload?.ownFolder === true;
+  const full = headlineOf(name, input, { t, humanizeToolName, ownFolder }), whole = [...full].length < PERMISSION_HEADLINE_MAX_CHARS && !full.includes('⏎');
+  const told = Object.hasOwn(TOLD_FIELDS, name) && Object.entries(input).every(([key, value]) => TOLD_FIELDS[name].includes(key) || value === undefined || value === null || value === '' || value === false);
+  const folder = ownFolder ? '' : permissionFolder(name, input, threadFolder);
+  return {
+    text: clipText(full, PERMISSION_HEADLINE_MAX_CHARS),
+    folder: folder ? t('permission.plain.folder', { folder }) : '',
+    note: (payload?.exemptCategories || []).map(key => stewardExemptCategoryLabel(key, t)).join(' · '),
+    complete: whole && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
+  };
 }

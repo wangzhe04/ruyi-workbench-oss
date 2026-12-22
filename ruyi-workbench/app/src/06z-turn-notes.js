@@ -9,10 +9,12 @@
 //           more (skills that were switched off, a mode that ended) have no subject.
 //   event   belongs to its message, like the result of a memory check. Later ones add to it. It leaves when its scope
 //           (the selection it was made for) is another one, when its sources changed, or after its turn if once is set.
-// The history row keeps ids only. Texts of notes stay in memory, never in the session file. After a restart
-// texts that are no longer known are left out.
+// The history row keeps ids only. Memory excerpts stay in memory, never in the session file. The other texts (policies,
+// states) are saved with the session (02 setSessionPrefixCache): without them the first message after a restart was sent without its old notes,
+// and the provider read the whole session again at full price. After a restart unknown texts are left out.
 const TURN_NOTE_SESSIONS = 100;
 const TURN_NOTE_KEEP_CHARS = 2000;   // a longer one costs more in every later request than it saves
+const TURN_NOTE_SUBJECT_CHARS = 6000;   // states change rarely; a longer one (a very full scratchpad) leaves its old place when it changes
 const turnNoteTexts = new Map();
 function turnNoteId(text) { return require('node:crypto').createHash('sha256').update(text).digest('hex').slice(0, 16); }
 // event: false, or { scope, once, sources }. subject: see turnNoteSubject, or nothing.
@@ -21,10 +23,23 @@ function turnNote(text, event, subject) {
   return value ? { id: turnNoteId(value), text: value, event: !!event, ...(event || {}), ...(subject ? { subject } : {}) } : null;
 }
 const TURN_NOTE_SUBJECTS = [['language', /^<response-language-policy>/], ['permission', /^(?:权限：|Permission: )/],
-  ['capabilities', /^(?:当前能力：|Current capabilities: )/], ['folder', /^(?:工作目录：|Current working directory: )/]];
+  ['capabilities', /^(?:当前能力：|Current capabilities: )/], ['folder', /^(?:工作目录：|Current working directory: )/],
+  ['scratchpad', /^<session-scratchpad>/], ['recovery', /^\[Ruyi recovery index/], ['notes', /^\[Ruyi session notes/]];
 const turnNoteSubject = text => TURN_NOTE_SUBJECTS.find(([, start]) => start.test(String(text || '').trim()))?.[0] || '';
 const TURN_NOTE_REPLACES = '[Updated. This replaces the earlier note on the same subject. Follow only this one.]';
 const turnNoteIds = row => row && row.role === 'user' && Array.isArray(row.meta && row.meta.turnNotes) ? row.meta.turnNotes : [];
+
+// Copies the saved texts into memory once per process, and back into the session after a request was built.
+// Notes with sources quote memories, notes with once end with their turn: neither is saved.
+function restoreTurnNotes(session) {
+  const saved = session.prefixCache.notes;
+  if (turnNoteTexts.has(session.id) || !Array.isArray(saved)) return;
+  turnNoteTexts.set(session.id, new Map(saved.filter(n => typeof n?.text === 'string' && n.id === turnNoteId(n.text) && !n.sources).map(n => [n.id, n])));
+}
+function saveTurnNotes(session) {
+  const used = new Set(session.providerHistory.flatMap(turnNoteIds));
+  session.prefixCache.notes = [...(turnNoteTexts.get(session.id) || new Map()).values()].filter(n => used.has(n.id) && !n.sources && !n.once);
+}
 
 // Takes out event notes whose sources (memory files, relations) are no longer what was quoted.
 async function dropStaleTurnNotes(sessionId, current) {
@@ -51,7 +66,7 @@ function placeTurnNotes({ sessionId, history, view, at, notes, scope, turn, vali
   while (turnNoteTexts.size > TURN_NOTE_SESSIONS) turnNoteTexts.delete(turnNoteTexts.keys().next().value);
   const subjects = new Set([...now.values()].map(n => n.subject));
   for (const [id, n] of texts) if (n.scope && n.scope !== scope || n.once && n.once !== turn || n.subject && !subjects.has(n.subject) || valid && !valid(n)) texts.delete(id);
-  for (const n of now.values()) if (n.event || n.subject && n.text.length <= TURN_NOTE_KEEP_CHARS) texts.set(n.id, n);
+  for (const n of now.values()) if (n.event || n.subject && n.text.length <= TURN_NOTE_SUBJECT_CHARS) texts.set(n.id, n);
   const paired = history.length === view.length;
   const seen = new Set();
   const out = view.slice();

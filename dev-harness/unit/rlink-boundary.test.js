@@ -26,7 +26,7 @@ fs.writeFileSync(path.join(registry, 'kimodo.json'), JSON.stringify({
   run:{ cwd:root, command:process.execPath, args:['--version'] }
 }));
 const app = loadServerInternals(['RuyiHyperLink','resolveExternalMcpServers','mcpClients','mcpEntryFingerprint',
-  'RuyiMotionAssessment','RuyiMotionBrief','RuyiMotionCoach','RuyiMotionEvidence','RuyiMotionPolicy','RuyiMotionPhases','RuyiMotionSequence','RuyiMotionTiming',
+  'RuyiMotionAssessment','RuyiMotionBrief','RuyiMotionIntent','toolCall','RuyiMotionCoach','RuyiMotionEvidence','RuyiMotionPolicy','RuyiMotionPhases','RuyiMotionSequence','RuyiMotionTiming',
   'buildVolatileParts','buildBridgedCatalog','classifyToolPacks','invalidateToolboxCache',
   'mcpClientFingerprints','recordNodeContinuation','evaluateNodeToolEvidence','classifyNodeResumeRisk','flushWorkbenchLogs','ManagedMcp']);
 const link = app.RuyiHyperLink;
@@ -80,6 +80,22 @@ test('project, session, privacy and component scope apply to cached receipt acce
     assert.equal(read.ok,false);
     assert(!JSON.stringify(read).includes(result.rlink.run));
   }
+});
+
+test('a helper in its own copy of the project shares the history, the selection and the registered files of the project', async()=>{
+  // 2026-12-22: helpers got their own folder. The history was keyed by that folder, so they saw none of the project's, and what they registered was lost.
+  const done = await status(complete('7c'.repeat(16))), copy = fs.mkdtempSync(path.join(root,'copy-'));
+  const helper = {...ctx, workingDir:copy, projectDir:project};
+  assert.equal((await link.inspect({action:'inspect',run:done.rlink.run},helper,config)).ok,true);
+  assert.equal((await link.inspect({action:'inspect',run:done.rlink.run},{...ctx,workingDir:copy},config)).ok,false,'the copy itself has no history');
+  const file = path.join(copy,'take.bvh'); fs.writeFileSync(file,'HIERARCHY one');
+  const mine = await link.asset(file,helper,config);
+  assert.equal(mine.ok,true,JSON.stringify(mine).slice(0,200));
+  assert.equal((await link.inspect({action:'inspect',run:mine.rlink.run},ctx,config)).ok,true,'the main thread finds what the helper registered');
+  const shared = path.join(project,'shared.bvh'); fs.writeFileSync(shared,'HIERARCHY two');
+  assert.equal((await link.asset(shared,helper,config)).ok,true,'a file that only the project has');
+  const outside = path.join(other,'x.bvh'); fs.writeFileSync(outside,'HIERARCHY three');
+  assert.equal((await link.asset(outside,helper,config)).code,'rlink.scope');
 });
 
 test('native provider turns and subagents keep HyperLink; privacy mode still disables it', async()=>{
@@ -166,7 +182,7 @@ test('a role restricted to submission never polls and cannot inspect a motion re
     {segments:[],rlinkWait:1}, {...ctx,canPoll:()=>false});
   assert.deepEqual(calls.slice(before),[{name:'kimodo_generate',args:{segments:[]}}]);
   assert.equal(result.pending,true);
-  const read = await link.inspect({action:'inspect',run:result.rlink.run},{...ctx,rlinkMotionDenied:true},config);
+  const read = await link.inspect({action:'inspect',run:result.rlink.run},{...ctx,rlinkDenied:[serverId]},config);
   assert.equal(read.ok,false);
   // An authorized observer closes this legacy GPU job before the next test.
   await status({ok:true,id,state:'cancelled'});
@@ -625,8 +641,10 @@ test('an explicit dialogue draft uses visible cue edges, keeps the ledger read-o
     {activity:'interaction',seconds:1.5,gesture:'lower-hand',hand:'left'},{activity:'interaction',seconds:4.2,gesture:'look-up'}]);
   assert.deepEqual(draft.brief.budget,{generations:0,candidates:0,repairs:0,auditions:1,reviews:0,frameSteps:0});
   assert.deepEqual(draft.brief.criteria,{stepsMin:1,stepsMax:1});
+  // Only the wording is of interest, so plan while no engine is connected.
+  app.mcpClients.delete(serverId);
   const acting=await getBrief({...draft.brief,budget:{generations:1,candidates:1,reviews:0,repairs:0,auditions:1},
-    phases:draft.brief.phases.map(p=>p.hand?{...p,hand:'right'}:p)},c);
+    phases:draft.brief.phases.map(p=>p.hand?{...p,hand:'right'}:p)},c).finally(()=>app.mcpClients.set(serverId,client));
   assert.equal(acting.stage,'generate',JSON.stringify(acting));
   const prompts=acting.next.arguments.segments.map(s=>s.text);
   assert.match(prompts[1],/steps forward once.*right hand raised/);
@@ -901,7 +919,7 @@ function recoveryFixture() {
   return {context,read,write,submit,base,a,failure,verify,patch,compose,bind};
 }
 
-test('a failed master check revokes the full receipt and aliases cannot be compared or used as a replacement',async()=>{
+test('a failed master check revokes the full receipt until its files are verified again, and aliases cannot be compared or used as a replacement',async()=>{
   const {read,write,submit,base,failure,verify,bind}=recoveryFixture();
   const original=(await submit(base)).rlink;
   const proof=await verify();
@@ -913,8 +931,114 @@ test('a failed master check revokes the full receipt and aliases cannot be compa
   assert.equal((await read({action:'library'})).total,0);
   assert.equal((await read({action:'compose',clips:[{ref}]})).ok,false);
   assert.equal((await write({track:'copy',expectedRevision:0,run:original.run,digest:original.digest,ref})).ok,false);
-  assert.equal((await submit(base)).rlink.state,'invalid');
+  // The full check hashes the masters too, so it also settles the earlier failure of the master check.
+  assert.deepEqual([(await submit(base)).rlink.state,(await read({action:'library'})).total],['done',1]);
 });
+
+test('a changed file blocks its receipt, and the same run and selection work again once the engine verifies the original files',async()=>{
+  const {context,read,write,submit,base,failure,patch}=recoveryFixture();
+  const first=(await submit(base)).rlink, ref=first.artifacts[0].ref;
+  const saved=await write({track:'hero',expectedRevision:0,run:first.run,digest:first.digest,ref});
+  assert.equal(saved.ok,true,JSON.stringify(saved));
+  const broken=await submit(failure);
+  assert.deepEqual([broken.ok,broken.code,broken.rlink.state,broken.rlink.artifacts],[false,'rlink.invalid','invalid',[]]);
+  assert.match(broken.error,/missing or was changed.*Restore the original files and call kimodo_status with this id.*scope:"masters"/);
+  assert.equal((await read({action:'library'})).total,0);
+  assert.equal((await read({action:'compose',clips:[{ref}]})).ok,false);
+  // Other files are another delivery. A repeated submission was not checked against the disk.
+  const other=structuredClone(base);
+  other.rlink.artifacts[0].sha256=sha('something else');
+  assert.match((await submit(other)).error,/another result than the recorded delivery/);
+  response=base;
+  const again=await link.call(client,{serverId,toolName:'kimodo_generate'},{},context);
+  assert.deepEqual([again.ok,again.rlink.state],[false,'invalid']);
+  assert.match(again.error,/A change was seen in this job before/);
+
+  const back=await submit(base);
+  assert.deepEqual([back.ok,back.rlink.state,back.rlink.run,back.rlink.digest,back.rlink.artifacts],[true,'done',first.run,first.digest,first.artifacts]);
+  const file=JSON.parse(fs.readFileSync(path.join(storeOf(context.workingDir),first.run+'.json'),'utf8'));
+  assert.deepEqual([file.state,file.created,file.invalidated],['done',first.created,undefined]);
+  const selected=await read({action:'selected',track:'hero'});
+  assert.deepEqual([selected.ok,selected.ref,selected.state],[true,ref,'done'],JSON.stringify(selected));
+  assert.equal((await read({action:'compose',clips:[{ref}]})).ok,true);
+  assert.equal((await submit(patch)).ok,true);
+
+  // An answer that was requested before the damage was seen proves nothing.
+  const call=client.callTool;
+  let release;
+  try {
+    client.callTool=()=>new Promise(resolve=>{ release=()=>resolve(structuredClone(base)); });
+    const slow=status(base,context);
+    while (!release) await new Promise(r=>setTimeout(r,5));
+    await new Promise(r=>setTimeout(r,5));
+    client.callTool=async()=>structuredClone(failure);
+    assert.equal((await submit(failure)).rlink.state,'invalid');
+    release();
+    assert.equal((await slow).rlink.state,'invalid');
+  } finally { client.callTool=call; }
+  assert.equal((await submit(base)).rlink.state,'done');
+});
+
+test('a failed check of a newer engine fails the quality gate by name and never discards the finished job',async()=>{
+  const {context,read,submit,base,a,patch,compose}=recoveryFixture();
+  const origin=(await submit(base)).rlink, replacement=(await submit(patch)).rlink;
+  const reason='The right hand holds 40 N and slips at frame 12.\u0007\nTry a tighter grip.';
+  const failing=(seed,name,status='failed',operation='motion_compose')=>{
+    const value=compose(sha('unfamiliar '+seed).slice(0,32),[[a,0,20]]);
+    value.rlink.operation=operation;
+    value.rlink.checks.push({name,status,reason});
+    return value;
+  };
+  for (const [seed,name,state,operation] of [['a','grip_strength','failed'],['b','grip_strength','invalid'],['c','seam_sliding','failed'],
+      ['d','grip_strength','failed','motion_editor_x']]) {
+    const answer=await submit(failing(seed,name,state,operation));
+    assert.deepEqual([answer.ok,answer.rlink.state,answer.quality_gate],[true,'done','fail'],seed+JSON.stringify(answer).slice(0,300));
+    assert.deepEqual(answer.conflicts,[{kind:name,reason:'The right hand holds 40 N and slips at frame 12. Try a tighter grip.'}]);
+  }
+  const run=(await submit(failing('a','grip_strength'))).rlink.run;
+  const stored=fs.readFileSync(path.join(storeOf(context.workingDir),run+'.json'),'utf8');
+  assert(!stored.includes('slips'),'the words of the engine are not stored');
+  assert.deepEqual(JSON.parse(stored).conflicts,[{kind:'grip_strength'}]);
+  assert.equal((await read({action:'library'})).total,6);
+  const {receipt}=await read({action:'inspect',run,query:'motion'});
+  assert.deepEqual([receipt.missed,receipt.failedChecks],[undefined,['grip_strength']]);
+  // It is never taken over silently as a finished step.
+  const plan=await read({action:'rebuild',ref:origin.artifacts[0].ref,replacement:replacement.artifacts[0].ref});
+  assert.deepEqual(plan.reused,[]);
+  const {constraintWarnings}=await panel('hyperlink-body.js');
+  assert.equal(constraintWarnings(JSON.parse(stored)).length,1);
+
+  // Failed proof of the files still ends the receipt, also under a name that is new here.
+  for (const name of ['artifact_integrity','texture_integrity','outside_unchanged','editor_asset_reload']) {
+    const answer=await submit(failing('stop '+name,name));
+    assert.deepEqual([answer.ok,answer.rlink.state],[false,'invalid'],name);
+    assert.match(answer.error,new RegExp('reports a failed check: '+name+' \\(The right hand'));
+  }
+});
+
+test('a take with an unknown failed check is used only when it is named, and the brief says which check failed',()=>controlled(async(c,sent,cache)=>{
+  const engine=client.callTool;
+  client.callTool=async(name,args)=>{
+    const out=await engine(name,args);
+    if (name!=='kimodo_status') cache.set(out.id,out);
+    return out;
+  };
+  const value=keyed(sha('slippery').slice(0,32),{more:[['grip_strength','failed']]});
+  cache.set(value.id,value);
+  const made=await status(value,c), ref=made.rlink.artifacts.find(a=>a.role==='master').ref;
+  assert.deepEqual([made.rlink.state,made.quality_gate],['done','fail']);
+  const dry={budget:{generations:0,candidates:0}}, set={actions:[{activity:'walk',seconds:2},{activity:'run',seconds:2}]};
+  for (const body of [{activity:'walk',seconds:2},set]) assert(!JSON.stringify(await getBrief({...body,...dry},c)).includes(ref));
+  for (const extra of [{},{showAll:true}]) {
+    const plan=await getBrief({activity:'general',seconds:2,refs:[ref],...dry,...extra},c);
+    const end=await until(plan.briefId,c,undefined,plan);
+    assert.deepEqual([end.stage,end.reasons],['ready',['confirmed_preview']]);
+    assert(end.guidance.some(t=>t.includes(' (grip_strength, job '+value.id+')')),JSON.stringify(end.guidance));
+    assert.equal(await shows(end),true);
+  }
+  const pair=await getBrief({...set,refs:[ref],...dry},c), listed=await until(pair.briefId,c,undefined,pair);
+  assert.match(listed.guidance[0],/^The walk clip \(grip_strength, job /);
+}));
 
 test('an explicit verified master can feed a plan and its separate preview after losing only the auxiliary files',async()=>{
   const {context,read,write,submit,base,a,failure,verify,patch,compose,bind}=recoveryFixture();
@@ -1536,7 +1660,13 @@ test('a timing repair consumes exactly one edit and preserves original and rollb
   const base={seconds:2,refs:[a.ref],timeMap:timeCurve(),groundMetres:0,budget:{reviews:0}};
   const original=client.callTool;
   const tools=client.tools.find(t=>t.name==='motion_compose').inputSchema.properties;
+  // An engine that cannot do the edit gets no ticket, also when it changes after the plan.
+  const refused=await getBrief(base,c);
+  assert.deepEqual([refused.ok,refused.next],[false,undefined]);
+  assert.match(refused.error,/lacks the requested edit/);
+  tools.timeMap={};
   const plan=await getBrief(base,c);
+  delete tools.timeMap;
   assert.equal(plan.stage,'repair',JSON.stringify(plan));
   assert.equal(plan.estimate.frameSteps,0);
   assert.deepEqual(plan.budget.limits,{generations:0,candidates:0,repairs:1,reviews:0,auditions:1,frameSteps:0});
@@ -1626,7 +1756,11 @@ test('a body revision cannot expand its window, spend on the entire take or skip
   const spec={phases:[{activity:'walk',seconds:1},{activity:'turn',seconds:1}],refs:[a.ref],steps:24,
     returnNext:true,patch,budget:{generations:1,candidates:1,reviews:0,frameSteps:720}};
   const preflight=(change={},text=prompt)=>getBrief({...spec,...change},c,text);
+  const generator=client.tools.find(t=>t.name==='kimodo_generate').inputSchema.properties;
+  assert.match((await preflight()).error,/lacks the requested edit/);
+  generator.replaceRange={};
   const plan=await preflight();
+  delete generator.replaceRange;
   assert.equal(plan.stage,'generate',JSON.stringify(plan));
   assert.equal(plan.estimate.frames,60);
   assert.equal(plan.estimate.generatedFrames,30);
@@ -1636,7 +1770,7 @@ test('a body revision cannot expand its window, spend on the entire take or skip
   assert.deepEqual(replaceRange,{...patch,source:a.path});
   assert.deepEqual(segments,[{text:prompt,seconds:1}]);
   assert.equal((await runner(plan,c)).ok,false);
-  client.tools.find(t=>t.name==='kimodo_generate').inputSchema.properties.replaceRange={};
+  generator.replaceRange={};
   for (const change of [{replaceRange:{...replaceRange,bodyPart:'fullbody'}},{segments:[{text:prompt,seconds:2}]},
     {segments:[{text:'Other prompt',seconds:1}]},{quality:{attempts:2}},{device:'cuda'}])
     assert.equal((await runner(plan,c,change)).ok,false);
@@ -1677,6 +1811,8 @@ test('a body revision cannot expand its window, spend on the entire take or skip
   assert.equal(final.stage,'stop',JSON.stringify(final));
   assert.equal(final.candidate,audit.patch.ref);
   assert.deepEqual(final.patch,audit.patch);
+  // The audition never looked at the pose the patch was made for.
+  assert(final.guidance.some(t=>/^Not checked: whether the patch reached the requested pose/.test(t)),JSON.stringify(final.guidance));
   const summary=await getBrief({costs:[plan.briefId]},c);
   assert.equal(summary.costs.jobs,2);
   assert.deepEqual(summary.costs.reserved,plan.budget.limits);
@@ -1763,13 +1899,19 @@ test('no six-point work is admitted without a plane, compatible rig and capable 
   }
   for (const value of [-1,10.01,null,'0'])
     assert.equal((await getBrief({...action,criteria:{[metric]:value}},c)).ok,false);
+  const fields=client.tools.find(t=>t.name==='motion_audition').inputSchema.properties;
   for (const request of [action,{phases,groundMetres:0},{actions}]) {
+    const refused=await getBrief(request,c);
+    assert.deepEqual([refused.ok,refused.next],[false,undefined]);
+    assert.match(refused.error,/cannot verify the requested .*foot clearance/);
+    // The submission asks again, because the engine may change after the plan.
+    fields.criteria.properties[metric]={type:'number'};
     const first=await getBrief(request,c);
+    delete fields.criteria.properties[metric];
     assert.equal(first.stage,'generate',JSON.stringify(first));
     assert.equal((await runner(first,c)).ok,false);
   }
   assert.equal(sent.length,0);
-  const fields=client.tools.find(t=>t.name==='motion_audition').inputSchema.properties;
   fields.criteria.properties[metric]={type:'number'};
   const first=await getBrief({...action,budget:{reviews:0}},c);
   assert((await runner(first,c)).ok);
@@ -2406,9 +2548,13 @@ test('single-step evidence needs a complete takeoff and landing plus the stance 
 test('a one-step phase checks engine support before paying and cannot accept another step count',()=>controlled(async(c,sent)=>{
   const step={activity:'step',seconds:1.5};
   const phases=[step,{activity:'idle',seconds:1.5}];
+  const cues=client.tools.find(t=>t.name==='motion_audition').inputSchema.properties.phases.items.properties;
+  assert.match((await getBrief({phases},c)).error,/cannot verify the requested .*step counts/);
+  cues.intent={enum:['walk','step','idle']};
   const draft=await getBrief({phases},c);
   assert.equal(draft.stage,'generate');
   assert.equal(draft.sequence.phases[0].activity,'step');
+  delete cues.intent;
   assert.match(draft.next.arguments.segments[0].text,/steps forward once/);
   assert.equal((await runner(draft,c)).ok,false);
   assert.equal(sent.length,0);
@@ -2416,8 +2562,7 @@ test('a one-step phase checks engine support before paying and cannot accept ano
     assert.equal((await getBrief({phases:[{...step,criteria},phases[1]]},c)).ok,false);
   const classic=await getBrief({phases:[{activity:'walk',seconds:1.5,criteria:{stepsMin:1,stepsMax:1}},phases[1]]},c);
   assert.notEqual(classic.briefId,draft.briefId);
-  const fields=client.tools.find(t=>t.name==='motion_audition').inputSchema.properties;
-  fields.phases.items.properties.intent={enum:['walk','step','idle']};
+  cues.intent={enum:['walk','step','idle']};
   assert((await runner(draft,c)).ok);
   const next=await getBrief({id:draft.briefId},c);
   assert.equal(next.stage,'audition',JSON.stringify(next));
@@ -2605,7 +2750,7 @@ test('phase text replaces only its own template, fits the engine limit and chang
   for (const bad of ['','   ','two\nlines','two\rlines','nul\0',42,null,'x'.repeat(app.RuyiMotionSequence.promptMax+1)]) {
     const refused=await getBrief({phases:swap(1,bad)},c);
     assert.equal(refused.ok,false,JSON.stringify(bad));
-    assert.match(refused.error,/phase prompt/);
+    assert.match(refused.error,/^brief\.phases\[1\](?:\.prompt)? must be /);
   }
   assert.equal((await getBrief({phases},c,'A top-level prompt.')).ok,false);
   // The sentence keeps its own words. Gesture, held hand and counted cues
@@ -2676,6 +2821,7 @@ test('a take described in words is never swapped for unrelated stock, and an edi
   assert.equal(worded.matches.length,0);
   assert.equal((await getBrief({phases,refs:[ref]},c)).stage,'audition');
   const patch={startFrame:30,endFrame:60,bodyPart:'fullbody',strength:.5,blendFrames:4};
+  client.tools.find(t=>t.name==='kimodo_generate').inputSchema.properties.replaceRange={};
   const edit={refs:[ref],patch};
   assert.equal((await getBrief({phases:plain,...edit},c,'The body sinks.')).stage,'generate');
   assert.equal((await getBrief({phases,...edit},c,'The body sinks.')).ok,false);
@@ -2994,7 +3140,7 @@ test('key pose guidance follows the connected engine and leaves an older one unc
     client.tools.push({name:'motion_plan'},{name:'motion_guide'});
     assert.match((await capabilities()).plan,/no motion_keyframe.*own phase with a prompt/);
     client.tools.push({name:'motion_keyframe'});
-    for (const query of [undefined,'motion','sequence']) {
+    for (const query of [undefined,'sequence']) {
       const {plan}=await capabilities(query);
       for (const text of ['motion_guide {"example":','walks sideways','rhythm may be too even','result.keys.rhythm']) assert(plan.includes(text),text);
       assert.match(plan,/touches objects, pass the characterScale.*motion_editor_inspect.*to motion_keyframe/);
@@ -3006,7 +3152,7 @@ test('key pose guidance follows the connected engine and leaves an older one unc
     for (const query of [undefined,'motion']) assert.equal((await about(query)).motionGuide,undefined);
     assert.deepEqual([(await about('assets')).available,(await about('assets')).motionGuide,(await about('summary')).queries.includes('assets')],[false,undefined,false]);
     client.tools.push({name:'motion_asset_import'});
-    for (const query of [undefined,'motion','assets']) assert.match((await about(query)).motionGuide,/motion_asset_ue.*motion_asset_inspect.*expectedSources.*tool_open.*exportReadback.*separate authorization/);
+    for (const query of [undefined,'assets']) assert.match((await about(query)).motionGuide,/motion_asset_ue.*motion_asset_inspect.*expectedSources.*tool_open.*exportReadback.*separate authorization/);
     assert.deepEqual([(await about('assets')).brief,(await about('summary')).queries.includes('assets')],[undefined,true]);
     assert.equal((await link.inspect({action:'capabilities',query:'assets'},denied,config)).motionGuide,undefined);
     client.tools.pop();
@@ -3757,8 +3903,7 @@ test('planning is read-only, with feasibility before placement, audition and mod
   assert.match(await said({prompt:'x',phases:[{activity:'walk',seconds:2},{activity:'stop',seconds:2}]}),/^With phases there is no prompt for the whole take/);
   assert.match(await said({prompt:'x',timeMap:{}}),/^A timing edit takes no prompt\./);
   assert.match(await said({activity:'walk',guide:{},fps:30,'<b>':1}),/^brief has no field guide, fps\. Check the brief fields/);
-  for (const brief of [{activity:'walk',steps:0},{phases:[{activity:'walk',seconds:2}],transition:5},null])
-    assert.match(await said(brief),/^Check the brief fields/);
+  assert.match(await said(null),/^Check the brief fields/);
   const zero=await getBrief({activity:'walk',budget:{generations:0}},c);
   assert.equal(zero.stage,'stop');
   assert.equal(zero.estimate.frameSteps,0);
@@ -3773,6 +3918,202 @@ test('planning is read-only, with feasibility before placement, audition and mod
   assert.equal(sent.length,0);
   assert.equal(fs.readdirSync(storeOf(c.workingDir)).filter(x=>x.startsWith('brief-')).length,0);
 }));
+
+test('a rejected brief names the first wrong value and its limit',()=>controlled(async c=>{
+  const take=(await status(complete(sha('named take').slice(0,32)),c)).rlink.artifacts[0];
+  const walk={activity:'walk',seconds:2}, two=[walk,{activity:'stop',seconds:2}], edit={...walk,refs:[take.ref]};
+  const patch={startFrame:0,endFrame:40,bodyPart:'right-arm',strength:.5,blendFrames:5};
+  for (const [brief,said,prompt] of [
+    [{...walk,seconds:'2'},'brief.seconds must be a number from 1 to 10. See hyperlink capabilities.'],
+    [{...walk,steps:0},'brief.steps must be a whole number from 1 to 1000. '],
+    [{...walk,device:'gpu'},'brief.device must be one of auto, cuda, cpu. '],
+    [{...walk,showAll:'true'},'brief.showAll must be true or false. '],
+    [{...walk,showAll:true,query:'jog'},'brief.query must be left out with showAll. '],
+    [{...walk,budget:{reviews:5}},'brief.budget.reviews must be a whole number from 0 to 4. '],
+    [{...walk,refs:['jobs/x/motion.npz']},'brief.refs[0] must be rlink:<run>:<index> from the library, or the path jobs/<id>/'],
+    [{...walk,criteria:{speedMin:2,speedMax:1}},'brief.criteria.speedMin must be no more than speedMax. '],
+    [{...walk,criteria:{height:1}},'brief.criteria.height must be left out, there is no such criterion. Known are framesMin, '],
+    [{...walk,scene:[{joint:'left-hand',mode:'contact',position:[0,1,0]},{joint:'nose',mode:'contact',position:[0,1,0]}]},'brief.scene[1] must be {joint, mode: contact or avoid, '],
+    [{...walk,limits:{maxRootStepMetres:99}},'brief.limits.maxRootStepMetres must be a number from 0 to '],
+    [{...walk,style:null},'brief.style must be left out when it has no value. '],
+    [walk,'prompt must be one English line of at most 420 characters. ','two\nlines'],
+    [{phases:[walk]},'brief.phases must be a list of 2 to 8 phases. '],
+    [{phases:two,transition:30},'brief.transition must be a whole number from 1 to 29. '],
+    [{phases:two,seconds:4},'brief.seconds must be set in each phase, not for the whole take. '],
+    [{phases:[walk,{...walk,seconds:12}]},'brief.phases[1].seconds must be a number from 1 to 10. '],
+    [{phases:[walk,{...walk,criteria:{speedMin:-1}}]},'brief.phases[1].criteria.speedMin must be a number from 0 to 1000. '],
+    [{...edit,patch:{...patch,endFrame:15}},'brief.patch.endFrame must be a whole number from 30 to 60, because a patch covers 30 to 300 frames of this 60 frame take. ','He waves.'],
+    [{...edit,patch},'prompt must be one English line of at most 420 characters that says what the patch shows. '],
+    [{...edit,timeMap:{startFrame:0,endFrame:60,keys:[]},groundMetres:0},'brief.timeMap must be {startFrame,endFrame,keys:'],
+    [{actions:[walk]},'brief.actions must be a list of 2 to 7 actions. '],
+    [{actions:[walk,{activity:'run',seconds:0}]},'brief.actions[1].seconds must be a number from 1 to 10. See capabilities with query=actions.'],
+    [{actions:[walk,{activity:'run',seconds:2}],steps:0},'brief.steps must be a whole number from 1 to 1000. '],
+    [{actions:[walk,{activity:'run',seconds:2}],budget:{repairs:1}},'brief.budget.repairs must be 0 for a set. '],
+    [{actions:two},'prompt must be left out in a set of actions. ','He walks.'],
+    // A misplaced field does not hide the next mistake.
+    [{...walk,prompt:'He walks.',purpose:'to walk'},'Put prompt beside brief, not inside it: {action:"brief",prompt,brief}. brief.purpose must be one of general, '],
+    [{...walk,fps:30,samples:9},'brief has no field fps. brief.samples must be a whole number from 1 to 8. ']
+  ]) {
+    const reply=await getBrief(brief,c,prompt);
+    assert.equal(reply.code,'rlink.brief');
+    assert(reply.error.startsWith(said),JSON.stringify([said,reply.error]));
+  }
+  // Values are never repeated, and a name that is not a word is not either.
+  const {error}=await getBrief({...walk,criteria:{'<img src=x>':1}},c);
+  assert(!error.includes('<img'),error);
+}));
+
+test('a brief takes the path of a delivered take where a ref is expected, and both name the same work',()=>controlled(async(c,sent,cache)=>{
+  const value=complete(sha('take by path').slice(0,32),sha('take by path'));
+  Object.assign(value.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
+  cache.set(value.id,value);
+  const {ref,path:file}=(await status(value,c)).rlink.artifacts[0];
+  const dry={activity:'walk',seconds:2,budget:{generations:0,candidates:0}};
+  const byRef=await getBrief({...dry,refs:[ref]},c), byPath=await getBrief({...dry,refs:[file]},c);
+  assert.deepEqual([byPath.stage,byPath.briefId],['audition',byRef.briefId],JSON.stringify(byPath));
+  assert.match((await getBrief({...dry,refs:[ref,file]},c)).error,/^brief\.refs must be a list without repeated takes/);
+  assert.match((await getBrief({...dry,refs:['jobs/'+'9'.repeat(32)+'/motion.npz']},c)).error,/^brief\.refs\[0\] must be rlink:/);
+}));
+
+test('the guides describe every field a brief accepts, with the real defaults',async()=>{
+  const guide=async query=>{
+    const {brief}=await link.inspect({action:'capabilities',...(query?{query}:{})},ctx,config);
+    return brief;
+  };
+  const intent=app.RuyiMotionIntent, full=await guide(), plan=intent.compile({activity:'walk'},undefined,{},sha);
+  const text=JSON.stringify([full,await guide('sequence'),await guide('edits'),await guide('actions')]);
+  for (const field of [...intent.optionKeys,'phases','transition','patch','timeMap','suggestTimeMap','actions'])
+    assert.match(text,new RegExp('\\b'+field+'\\b'),field);
+  assert(full.settings.includes(`steps 1 to 1000 (default ${plan.steps}), seed (${plan.seed}), device auto, cuda or cpu (${plan.device})`),full.settings);
+  assert(full.settings.includes(`(${plan.skeleton}), lockFeet true to hold planted feet (${plan.lockFeet})`));
+  assert.doesNotMatch(text,/documentation is complete/);
+  const two=[{activity:'walk',seconds:1},{activity:'stop',seconds:1}];
+  assert.equal(app.RuyiMotionSequence.compile({phases:two},{},sha).sequence.transition,5);
+  assert.match((await guide('sequence')).settings,/^Beside phases: transition .* 1 to 29 \(default 5\)/);
+});
+
+test('the metric guide does not repeat the brief guide, and an unknown name lists the guides',async()=>{
+  const read=query=>link.inspect({action:'capabilities',query},ctx,config);
+  const full=await read(undefined), metrics=await read('motion');
+  assert.deepEqual(Object.keys(metrics.brief),['criteria','constraints','path']);
+  assert.equal(metrics.brief.criteria,full.brief.criteria);
+  assert.match(metrics.guide,/Omit query for how to write a brief/);
+  assert(JSON.stringify(metrics).length<JSON.stringify(full).length*.6);
+  assert.match((await read('summary')).guide,/^Before a brief read capabilities without query, the full guide\. motion adds only units/);
+  const unknown=await read('walking');
+  assert.deepEqual([unknown.ok,unknown.code,unknown.brief],[false,'rlink.query',undefined]);
+  for (const query of unknown.queries) assert.equal((await read(query)).ok,true,query);
+  assert((await read(' ')).brief.action);
+});
+
+test('an engine without auditions gets no ticket, and planning goes on while none is connected',()=>controlled(async c=>{
+  const ask=()=>getBrief({activity:'walk',seconds:2},c);
+  assert.equal((await ask()).next.tool,'kimodo_generate');
+  const tools=client.tools;
+  for (const old of [tools.filter(t=>t.name!=='motion_audition'),
+      tools.map(t=>t.name==='kimodo_generate'?{name:t.name,inputSchema:{type:'object',properties:{device:{}}}}:t)]) {
+    client.tools=old;
+    const reply=await ask();
+    assert.deepEqual([reply.ok,reply.next],[false,undefined]);
+    assert.match(reply.error,/needs Motion Engine 2\.0 or later/);
+  }
+  app.mcpClients.delete(serverId);
+  try { assert.equal((await ask()).next.tool,'kimodo_generate'); }
+  finally { app.mcpClients.set(serverId,client);client.tools=tools; }
+}));
+
+test('a stop for budget names the ceiling that was reached',()=>controlled(async c=>{
+  const walk={activity:'walk',seconds:2,returnNext:true};
+  const set=await getBrief({actions:[{activity:'walk',seconds:2},{activity:'run',seconds:2}],budget:{candidates:1}},c);
+  assert.deepEqual([set.reasons,set.budget.exhausted],[['insufficient_budget'],['candidates']]);
+  for (const [budget,names] of [[{auditions:0},['auditions']],[{generations:0},['generations']],[{candidates:0},['candidates']],
+      [{frameSteps:10},['frameSteps']]]) {
+    const reply=await getBrief({...walk,budget},c);
+    assert.deepEqual([reply.stage,reply.reasons],['stop',['insufficient_budget']]);
+    for (const name of names) assert(reply.budget.exhausted.includes(name),JSON.stringify([budget,reply.budget]));
+    assert(!reply.budget.exhausted.includes('reviews'));
+  }
+  let step=await getBrief({...walk,budget:{reviews:0}},c);
+  for (let n=0;step.next && n<4;n++) step=await runner(step,c);
+  assert.deepEqual([step.stage,step.reasons.includes('insufficient_budget'),step.budget.exhausted],['stop',true,['reviews']],JSON.stringify(step));
+}));
+
+test('a preview is named with its film and its sheet of stills on disk',()=>controlled(async(c,sent,cache)=>{
+  versioned(cache);
+  const engine=client.callTool;
+  client.callTool=async(name,args)=>{
+    const out=await engine(name,args);
+    if (name!=='kimodo_review') return out;
+    const film=out.rlink.artifacts[0], file=film.path.replace('review.mp4','sheet.png');
+    out.files.push(file);
+    out.rlink.artifacts.push({...film,type:'image',path:file,sha256:sha(file)});
+    return out;
+  };
+  const onDisk=(name,file)=>path.join(fs.realpathSync.native(root),'studio','motions',name,file);
+  const films=()=>sent.filter(x=>x.name==='kimodo_review').map(x=>sha(schema+'/motion/'+x.args.idempotencyKey).slice(0,32));
+  let step=await getBrief({phases:windup(),samples:2,showAll:true,returnNext:true},c);
+  for (let n=0;step.next && n<8;n++) step=await runner(step,c);
+  assert(step.versions,JSON.stringify(step));
+  const [one,two]=films();
+  assert.deepEqual(step.versions.map(v=>v.previews.map(p=>[p.path,p.sheet])),
+    [one,two].map(id=>[[onDisk(id,'review.mp4'),onDisk(id,'sheet.png')]]),JSON.stringify(step));
+  assert.equal(step.preview.path,onDisk(two,'review.mp4'));
+  const again=await getBrief({id:step.briefId},c);
+  assert.equal(again.versions[0].previews[0].path,onDisk(one,'review.mp4'));
+  assert(await shows(again));
+  // One take, whose preview comes from the brief before.
+  const solo=await getBrief({phases:windup().map(({prompt,...p})=>p),refs:[step.versions[0].ref],showAll:true,budget:{generations:0,candidates:0}},c);
+  const end=await until(solo.briefId,c,undefined,solo);
+  assert.deepEqual([end.versions[0].previews[0].path,end.versions[0].previews[0].sheet],[onDisk(one,'review.mp4'),onDisk(one,'sheet.png')]);
+}));
+
+test('the model gets short library rows, and whole ones for a named run',async()=>{
+  const {context,submit,base,patch,failure}=recoveryFixture();
+  Object.assign(base.rlink.artifacts[0],{skeleton:'somaskel77',metrics:{maxRootStepMetres:.1,peakRotationDegrees:20},
+    profile:{startSupport:'both',endSupport:'left',horizontalPathMetres:1,averageSpeedMetresPerSecond:.5,turnDegrees:0}});
+  const first=(await submit(base)).rlink;
+  await submit(patch);
+  const tool=args=>app.toolCall('hyperlink',{action:'library',...args},{...context,config});
+  const whole=await link.inspect({action:'library'},context,config), short=await tool({});
+  assert.deepEqual([short.total,short.items.map(r=>r.ref)],[whole.total,whole.items.map(r=>r.ref)],JSON.stringify(short));
+  const row=short.items.find(r=>r.run===first.run);
+  assert.deepEqual([row.sha256,row.digest,row.frames,row.skeleton,row.profile.endSupport],[base.rlink.artifacts[0].sha256,first.digest,60,'somaskel77','left']);
+  for (const key of ['metrics','analysis','repair','seams','timing','checks']) assert.equal(row[key],undefined,key);
+  assert.match(short.details,/Add run/);
+  assert.deepEqual((await tool({run:first.run})).items[0].metrics.maxRootStepMetres,.1);
+  assert(whole.items.every(r=>Array.isArray(r.checks)),'the page still gets every field');
+  await submit(failure);
+});
+
+test('an answer carries the numbers of an edit once, and the ones behind a join',async()=>{
+  const {submit,base,a,compose}=recoveryFixture();
+  await submit(base);
+  const value=compose(sha('joined').slice(0,32),[[a,0,40],[a,20,60,10]]);
+  const metrics={maxRootStepMetres:.1,peakRotationDegrees:20}, timing={schema:'ruyi.motion.timing.v1',lane:'cpu',totalMs:25};
+  const feet={method:'stepped',alignedOn:'left foot',slides:[{foot:'left',startFrame:30,endFrame:35,metres:.12,inSource:false}]};
+  const phase={scoreBefore:4.05,scoreAfter:3.82,meanSupportMismatch:.7};
+  const repair={evaluationSpace:'travel',fixedSupport:true,status:'unchanged',lockFeet:false,repairSeams:true,
+    stages:[{stage:'seam_root',status:'skipped',affectedFrames:0,maxCorrectionMetres:0,reason:'no_correction'}],before:metrics,after:metrics,delivered:metrics};
+  Object.assign(value.rlink.artifacts[0],{metrics,repair});
+  Object.assign(value.rlink,{timing,seams:[{startFrame:30,endExclusive:40,maxRootStepMetres:.1,phase,feet,
+    sourceHorizontalAcceleration:6.4,note:'x'.repeat(400)}]});
+  value.timing=timing;
+  value.result={frames:70,metrics,repair,warnings:['Rough joins.'],
+    seams:[{startFrame:30,frames:10,headingDeltaDegrees:14.9,headingAlignedBy:'body',phase,feet}]};
+  const answer=await submit(value);
+  assert.deepEqual([answer.ok,answer.result,answer.timing],[true,{frames:70,warnings:['Rough joins.']},undefined],JSON.stringify(answer));
+  assert.equal(answer.rlink.timing.totalMs,25);
+  assert.deepEqual([answer.rlink.artifacts[0].metrics.maxRootStepMetres,answer.rlink.artifacts[0].repair.status],[.1,'unchanged']);
+  const [seam]=answer.rlink.seams;
+  assert.deepEqual([seam.phase,seam.feet,seam.sourceHorizontalAcceleration,seam.headingDeltaDegrees,seam.headingAlignedBy,seam.note],
+    [phase,feet,6.4,14.9,'body',undefined]);
+  // Without the same numbers in the receipt nothing is left out.
+  delete value.rlink.artifacts[0].metrics;
+  value.id=value.rlink.jobId=sha('alone').slice(0,32);
+  const lone=compose(value.id,[[a,0,40]]);
+  lone.result={metrics,seams:[]};
+  assert.deepEqual((await submit(lone)).result,{metrics,seams:[]});
+});
 
 test('controlled tickets pin a single submission through contention, resume and preview without keeping the prompt',()=>controlled(async(c,sent)=>{
   const prompt='An original character walks naturally past an unmarked reference.';

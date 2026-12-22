@@ -794,6 +794,12 @@ EventStreamHooks.backgroundShells = Object.freeze({
   stop: (sessionId, shellId) => shellKill({ shellId }, { sessionId }),
 });
 
+// 06ga:一个代理用 shell 开着共用的程序时,程序退出之前不算它用完。交互式的回到提示符就是用完了。
+SharedResources.shellBusy = shellId => {
+  const sess = shellSessions.get(shellId);
+  return !!sess && sess.running && (sess.mode === 'background' || !/(?:PS [^\r\n]*>+|^>>) ?$/.test(String(sess.buf || '').slice(-400).split('\n').pop()));
+};
+
 // Reap every live shell session (called on serve-process shutdown alongside killAllMcpClients).
 function killAllShellSessions() {
   // 随服务退出被收掉的命令不是「失败」:记 interrupted,下次启动不为它叫醒会话(与后台代理同一条规矩)。
@@ -1281,6 +1287,8 @@ async function walkFiles(root, opts = {}) {
   let patternTimedOut = false;
   const ignore = buildIgnoreMatcher(opts);
   const foldName = n => (process.platform === 'win32' ? String(n).toLowerCase() : String(n));
+  // 根本身就是闸门按「组件替本项目做的结果」放行的(guardFileToolPath 的 own):下面全是同一个任务的结果。
+  const ownRoot = opts.ownRoot === true;
   const skipHidden = opts.skipHidden === true;
   const allowHidden = new Set((Array.isArray(opts.allowHidden) ? opts.allowHidden : []).map(foldName));
   const toSlash = r => (path.sep === '/' ? r : r.split(path.sep).join('/'));
@@ -1359,7 +1367,7 @@ async function walkFiles(root, opts = {}) {
           if (ignore.pruneName(entry.name, relSlash, dotnetDir)) { if (pruned.size < 12) pruned.add(relSlash); continue; }
         }
         const full = path.join(dir, entry.name);
-        if (isSensitiveDataPath(full)) continue; // 敏感控制面文件/目录:不返回、不下钻
+        if (!ownRoot && isSensitiveDataPath(full)) continue; // 敏感控制面文件/目录:不返回、不下钻
         if (entry.isSymbolicLink()) {
           if (!pathWithinRoot(await privacyLocalIo(full, false, () => realpathForContainment(full)), baseReal)) { skippedLinks += 1; continue; }
           // browse(file_list 非递归 = 目录浏览)下,指向目录的符号链接/联接(Windows 的 My Documents 之类)Dirent 报的是链接而不是目录,
@@ -1603,20 +1611,13 @@ async function searchFileContent(root, pattern, opts = {}) {
   // F2: single normalization point shared by the rg fast path and the JS scanner.
   const norm = normalizeSearchPattern(pattern);
   const effOpts = norm.extraFlags ? { ...opts, extraFlags: norm.extraFlags } : opts;
-  let results = null;
-  // Fast path: ripgrep, if vendored. Failure/timeout → silent fallback to the JS scanner below.
-  if (!privacySourceActive() && await hasRgAsync()) {
-    try {
-      const viaRg = await searchFileContentRg(root, norm.pattern, effOpts);
-      if (viaRg) {
-        results = viaRg;
-        // rg 不报被剪掉的目录;补一次有界探查,让「没搜到」不再静默地可能落在 build/dist/out/target 里。
-        const pd = await discoverPrunedDirs(root, effOpts, searchExplicitNames(root, effOpts)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; });
-        if (pd.length) results.prunedDirs = pd;
-      }
-    } catch { /* fall through to JS path */ }
+  let results = await searchFileContentOnce(root, norm.pattern, effOpts);
+  // `handler1(req)` 这样的代码是合法的正则,括号成了分组,零命中也没有任何提示。同 docs_search:按字面再搜一遍,命中了就说明。
+  const literal = norm.pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!results.length && !results.regexTimedOut && !results.walkTruncated && !norm.note && literal !== norm.pattern) {
+    const retry = await searchFileContentOnce(root, literal, effOpts);
+    if (retry.length) { results = retry; norm.note = 'regex matched nothing; matches below are for the pattern as literal text'; }
   }
-  if (!results) results = await searchFileContentJs(root, norm.pattern, effOpts);
   // Carry the literal-fallback note on the array (JSON.stringify of an array drops extra props, so the
   // file_search handler lifts it into the response as `patternNote`; other callers safely ignore it).
   if (norm.note) results.patternNote = norm.note;
@@ -1626,6 +1627,22 @@ async function searchFileContent(root, pattern, opts = {}) {
       + 'regex search hit its time budget (pattern too slow, possible catastrophic backtracking); results may be incomplete';
   }
   return results;
+}
+async function searchFileContentOnce(root, pattern, effOpts) {
+  let results = null;
+  // Fast path: ripgrep, if vendored. Failure/timeout → silent fallback to the JS scanner below.
+  if (!privacySourceActive() && await hasRgAsync()) {
+    try {
+      const viaRg = await searchFileContentRg(root, pattern, effOpts);
+      if (viaRg) {
+        results = viaRg;
+        // rg 不报被剪掉的目录;补一次有界探查,让「没搜到」不再静默地可能落在 build/dist/out/target 里。
+        const pd = await discoverPrunedDirs(root, effOpts, searchExplicitNames(root, effOpts)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return []; });
+        if (pd.length) results.prunedDirs = pd;
+      }
+    } catch { /* fall through to JS path */ }
+  }
+  return results || searchFileContentJs(root, pattern, effOpts);
 }
 
 // Group flat match records by file (stable order of first appearance) when opts.group is set.
@@ -1865,6 +1882,7 @@ async function searchFileContentJs(root, pattern, opts = {}) {
     skipHidden: opts.includeHidden !== true,
     allowHidden: names.allowHidden,
     accept: globRe ? (rel => globRe.test(rel)) : null,
+    ownRoot: opts.ownRoot === true,
   });
   // F2: extraFlags carries m/s harvested from a stripped inline-flag prefix (normalizeSearchPattern).
   const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (opts.extraFlags || '');

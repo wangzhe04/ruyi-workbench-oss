@@ -124,7 +124,8 @@
 
 /* ============================ modals ============================ */
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: grid; place-items: center; z-index: 50; padding: 20px; animation: backdrop-in var(--dur-2) var(--ease); }
-.modal { background: var(--glass-bg-2); border: 1px solid var(--glass-border);
+/* 弹窗底下是压暗的背影：半透明玻璃会把背影透上来，浅色下整张发灰、像是按不动。底色几乎不透明，边缘那层玻璃感留着 */
+.modal { background: color-mix(in srgb, var(--panel) 96%, transparent); border: 1px solid var(--glass-border);
   -webkit-backdrop-filter: var(--glass-blur-3); backdrop-filter: var(--glass-blur-3); /* 第50波:浮层族玻璃一档 */
   border-radius: 14px; box-shadow: var(--glass-highlight), var(--glass-shadow); width: min(640px, 100%); max-height: 88vh; display: flex; flex-direction: column; overflow: hidden; animation: modal-in var(--dur-2) var(--ease); }
 .modal.small { width: min(420px, 100%); }
@@ -378,7 +379,7 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
 
 /* command palette */
 .palette-backdrop { align-items: flex-start; padding-top: 12vh; }
-.palette { background: var(--glass-bg-2); border: 1px solid var(--glass-border);
+.palette { background: color-mix(in srgb, var(--panel) 97%, transparent); border: 1px solid var(--glass-border);
   -webkit-backdrop-filter: var(--glass-blur-3); backdrop-filter: var(--glass-blur-3); /* 第50波:浮层族玻璃一档 */
   border-radius: 12px; box-shadow: var(--glass-highlight), var(--glass-shadow); width: min(560px, 100%); overflow: hidden; animation: modal-in var(--dur-2) var(--ease); }
 .palette input { border: none; border-radius: 0; border-bottom: 1px solid var(--line); padding: 14px 16px; font-size: 1.071rem; /* body-input 特例:≈15px 视觉,rem 化随根缩放 */ }
@@ -387,6 +388,11 @@ kbd { background: var(--panel-2); border: 1px solid var(--line-2); border-bottom
 .palette-item { padding: 9px 12px; border-radius: var(--radius-sm); cursor: pointer; display: flex; gap: 10px; align-items: center; font-size: var(--fs-md); }
 .palette-item .p-hint { margin-left: auto; color: var(--muted); font-size: var(--fs-xs); }
 .palette-item.sel, .palette-item:hover { background: var(--accent-soft); }
+.palette-group { padding: 8px 12px 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.palette-item .p-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-item .p-hint { flex: none; white-space: nowrap; }
+.palette-item[data-state="needs_you"] .p-hint { color: var(--gold); font-weight: 600; }
+.palette-item[data-state="running"] .p-hint { color: var(--accent); }
 
 /* narrow-screen tool drawer backdrop: hidden by default everywhere; the ≤1180px block reveals it
    only while .app-shell.tools-open. Declared here so desktop never shows a stray full-screen overlay. */

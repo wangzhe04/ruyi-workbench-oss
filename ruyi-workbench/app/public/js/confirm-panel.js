@@ -22,7 +22,7 @@
 //   · 任何关闭路径都要兑现这个 Promise（见 openConfirm 里的兜底 MutationObserver），
 //     否则调用方会永久挂在 await 上 —— 对「停线程」「回退整单」这种动作，挂住等于点了没反应。
 import { el } from './util.js';
-import { t } from './i18n.js';
+import { hasTranslation, t } from './i18n.js';
 import { buildModal } from './modal.js';
 
 // §8.6 那条「切全自动」弹窗必须逐条写明的五件事（键名即顺序，测试按这个顺序核对）。
@@ -96,6 +96,20 @@ export const CONFIRM_TEXT = Object.freeze({
     okKey: 'common.confirm',
     cancelKey: 'common.cancel',
   }),
+  // 放行线程停下来问的那一步：fields 是服务端逐项给的工具名、命令与参数（已脱敏）；老版本只给一串文字时走 listItems。
+  stewardDecideConfirm: Object.freeze({
+    titleKey: 'stewardShell.acts.decideTitle',
+    bodyKey: 'stewardShell.acts.decideBody',
+    okKey: 'stewardShell.acts.decideOk',
+    cancelKey: 'common.cancel',
+  }),
+  // 替用户答线程的提问：fields 是题目与真正会递过去的答案。
+  stewardAnswerConfirm: Object.freeze({
+    titleKey: 'stewardShell.acts.answerTitle',
+    bodyKey: 'stewardShell.acts.answerBody',
+    okKey: 'stewardShell.acts.answerOk',
+    cancelKey: 'common.cancel',
+  }),
   // 「本轮变更」的撤销（聊天里那张卡与右栏「变更」页签共用）。修前用浏览器原生 confirm（标题是「127.0.0.1:xxxx 显示」，
   // 像钓鱼框），且「撤销新建」也写「恢复到改动前的内容」—— 实际是把文件删掉。正文按那条改动的 op 分三种说法。
   revertTurn: Object.freeze({ titleKey: 'changes.revertTurn.confirmTitle', bodyKey: 'changes.revertTurn.confirm', okKey: 'changes.revertTurn', cancelKey: 'common.cancel' }),
@@ -136,6 +150,8 @@ export function permissionConfirmSpec(mode) {
 // 107-S1 ④：listItems 是【已经是人话的纯文本】清单（与 listKeys 的「locale 键清单」并列，两者可同时给）。
 //   它存在的理由：管家那一族要列的是服务端按 args 派生的「键 = 新值」，不可能预先做成 locale 键。
 //   渲染一律走 el('li', '', text)（textContent），零 innerHTML —— 与本文件其余部分同一条纪律。
+// fields：[{ labelKey, label, value }]，一行一项。labelKey 是词条键；label 是认不出参数时的原名。value 按纯文本画，
+//   保留换行，长了在自己那一格里滚动。给了 fields 就不再画 listItems。
 export function confirmDanger({
   name = '',
   titleKey = '',
@@ -143,8 +159,9 @@ export function confirmDanger({
   bodyParams = null,
   listKeys = null,
   listItems = null,
-  okKey = 'common.confirm',
-  cancelKey = 'common.cancel',
+  fields = null,
+  okKey = '',   // 不在这里写缺省：写了就永远盖住登记表里的那一个（「放行」「撤销本轮」都曾显示成「确认」）
+  cancelKey = '',
 } = {}) {
   const spec = name ? CONFIRM_TEXT[name] : null;
   // fail-closed：确认名写错时不能「没键可渲染就当作同意」，危险操作一律当作没得到允许。
@@ -166,7 +183,18 @@ export function confirmDanger({
     }
     // 107-S1 ④：纯文本清单（服务端派生的「键 = 新值」）。与上面那一段同一个 <ul class="confirm-list"> 样式，
     // 只是文案不过 t() —— 它本来就不是 locale 键。
-    if (Array.isArray(listItems) && listItems.length) {
+    const rows = Array.isArray(fields) ? fields.filter(row => row && typeof row === 'object') : [];
+    if (rows.length) {
+      const table = el('div', 'confirm-fields');
+      for (const row of rows) {
+        const text = String(row.value == null ? '' : row.value), key = String(row.labelKey || '');
+        const label = String(row.label || '') || (hasTranslation(key) ? t(key) : t('stewardShell.acts.decideField.other'));
+        const value = el('div', 'confirm-field-value', text);
+        if (text.length > 160 || text.includes('\n')) { value.tabIndex = 0; value.setAttribute('role', 'group'); value.setAttribute('aria-label', label); }   // 会滚动的那一格用键盘也滚得动
+        table.append(el('div', 'confirm-field-label', label), value);
+      }
+      body.appendChild(table);
+    } else if (Array.isArray(listItems) && listItems.length) {
       const list = el('ul', 'confirm-list');
       for (const item of listItems) list.appendChild(el('li', '', String(item == null ? '' : item)));
       body.appendChild(list);

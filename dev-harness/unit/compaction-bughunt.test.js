@@ -200,7 +200,7 @@ test('增长预测只为同一路由连续增长且接近预算的工具回合�
 test('L2 与 L1 前后使用同一份主模型校准值，期间更新不改变本轮压缩收益', async () => {
   const { runAutoCompaction, __eval: set } = require('../lib/server-internals').loadServerInternals(['runAutoCompaction'], { withEval: true });
   set('logEvent = () => {};');
-  const sys = 'system', tools = [], provider = { id: 'main', model: 'test' };
+  const sys = 'system', tools = [], provider = { id: 'main', model: 'test', contextWindow: 5000 };
   const history = [{ role: 'user', content: 'task' }, { role: 'assistant', content: 'x'.repeat(40000) }];
   const config = srv.defaultConfig();
   for (const factor of [0.6, 1.5]) {
@@ -251,16 +251,16 @@ test('只有实测用量越线时照旧压缩，摘要收益按估算比；管�
   };
   assert.deepEqual(await run(200, 50, { window: 128000, budget: 108800, observedTokens: 110000 }), [2, 1], '估算没越线而实测越线，估算不可信，不能凭它说历史很短');
   assert.deepEqual(await run(20000, 60000, { window: 128000, budget: 108800, observedTokens: 120000 }), [0, 1], '摘要比原来还长，不能因为小于实测值就装上');
-  assert.deepEqual(await run(330, 20, { window: 1000000, budget: 4800, sys: 'word '.repeat(3000) }), [2, 1], '历史约一千：对 4800 的预算够多，要压');
+  assert.deepEqual(await run(330, 20, { window: 1000000, budget: 4800, sys: 'word '.repeat(3000), promptOverride: '只留三节', planOpts: { budgetOverride: 4800 } }), [2, 1], '历史约一千：对 4800 的预算够多，要压');
 });
 
 test('摘要换来的历史没有变小就丢掉它，保留原来的历史，并落水位', async () => {
   const { runAutoCompaction, __eval: set } = require('../lib/server-internals').loadServerInternals(['runAutoCompaction'], { withEval: true });
   set('logEvent = () => {}; providerSummaryCall = async () => ({ ok: true, summary: "word ".repeat(6000) });');
-  const history = [{ role: 'user', content: 'task' }, { role: 'assistant', content: 'word '.repeat(1200) }, { role: 'user', content: 'more' }, { role: 'assistant', content: 'word '.repeat(1200) }];
+  const history = [{ role: 'user', content: 'task' }, { role: 'assistant', content: 'word '.repeat(3000) }, { role: 'user', content: 'more' }, { role: 'assistant', content: 'word '.repeat(3000) }];
   const kept = JSON.parse(JSON.stringify(history)), events = [];
-  const result = await runAutoCompaction({ history, config: srv.defaultConfig(), provider: { id: 'wordy' }, model: 'm', sys: 'system', tools: [],
-    scope: 'main', window: 2400, budget: 2000, onEvent: e => events.push(e) });
+  const result = await runAutoCompaction({ history, config: srv.defaultConfig(), provider: { id: 'wordy', contextWindow: 9000 }, model: 'm', sys: 'system', tools: [],
+    scope: 'main', window: 9000, budget: 7650, onEvent: e => events.push(e) });
   assert.equal(result.level, 0);
   assert.equal(result.reseeded, undefined);
   assert.deepEqual(history, kept);

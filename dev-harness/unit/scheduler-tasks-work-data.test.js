@@ -72,7 +72,7 @@ function fixture(options = {}) {
     readConfig: async () => ({ schedulerEnabledV1: true, workDataEncryptionV1: state.enabled, permissionMode: 'default' }),
     logEvent: row => state.events.push(row), makeId: prefix => prefix + '_' + crypto.randomBytes(8).toString('hex'),
     StewardHooks: {}, stewardToolHandler: (_name, fn) => fn, stewardFail: (code, message, params) => ({ ok: false, error: code, message, ...params }),
-    stewardUnattendedByModel: () => false, stewardSanitizeText: value => String(value), stewardAppendDecision: row => { state.decisions.push(row); },
+    stewardUnattendedByModel: () => false, stewardTriggerOf: ctx => (ctx && ctx.trigger) || '', stewardCarryTaint: () => null, stewardSanitizeText: value => String(value), stewardAppendDecision: row => { state.decisions.push(row); },
     safeSessionId: id => String(id || ''), stewardReadSessionHead: async id => ({ id }), stewardRawKind: head => head.kind || '',
     loadAllPlaybooks: async () => state.playbooks || [],
     STEWARD_SESSION_ID: 'steward', turnSettlers: new Map(),
@@ -99,6 +99,7 @@ function fixture(options = {}) {
   const stewardSource = fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/06i-steward-core.js'), 'utf8');
   let source = constBlock(bootSource, 'RUYI_EVENT_SUBSCRIBERS') + '\n' + constBlock(bootSource, 'RUYI_EVENTS') + '\n'
     + constBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/01e-permission-modes.js'), 'utf8'), 'PERMISSION_MODES') + '\n'
+    + functionBlock(stewardSource, 'turnResultStopped') + '\n'
     + constBlock(stewardSource, 'STEWARD_PERMISSION_RANK') + '\n' + functionBlock(stewardSource, 'stewardPermissionRank') + '\n'
     + ['PLAYBOOK_INPUT_TYPES', 'PLAYBOOK_REQUIRES', 'PLAYBOOK_SERVICES', 'PLAYBOOK_REUSE_OPEN'].map(name => constBlock(providerSource, name)).join('\n') + '\n'
     + ['normalizePlaybookReuse', 'playbookReuseTemplate', 'normalizePlaybook'].map(name => functionBlock(providerSource, name)).join('\n') + '\n'
@@ -800,7 +801,7 @@ test('missed queued occurrence survives edits, pause and a cold reload with its 
   assert.equal(observed.sessionId, 'original_session'); assert.match(observed.message, /old\.txt/);
   assert.equal(loaded.state.queuedOccurrence, undefined); assert.equal(loaded.payload.revision, newer.template.revision);
 });
-test('Playbook snapshot is sealed by the same owner and crash recovery records unknown without replay after revision edits', async () => {
+test('Playbook snapshot is sealed by the same owner and a registered-only crash closes as not_started and catches up once with the registered revision', async () => {
   const f = fixture(); f.state.enabled = true;
   const task = await createScheduledPlaybook(f), due = Date.parse(task.state.nextFireAt), revision = task.payload.revision;
   f.state.onAppendFire = row => { if (row.phase === 'registered') throw Object.assign(Error('synthetic interrupted commit boundary'), { code: 'work_data.test_interrupt' }); };
@@ -809,12 +810,14 @@ test('Playbook snapshot is sealed by the same owner and crash recovery records u
   assert.equal(fs.readFileSync(f.file).includes(Buffer.from('old.txt')), false); assert.equal(fs.readFileSync(f.fires).includes(Buffer.from('old.txt')), false);
   const newer = scheduledPlaybook(f, 'new'); f.state.playbooks = [newer.template];
   await f.call('PATCH', '/api/scheduler/tasks/' + task.id, { payload: newer.payload });
-  f.state.onAppendFire = null; f.runtime.loaded = false;
+  f.state.onAppendFire = null; f.runtime.loaded = false; f.context.__clockNow = due + 300000;
   const fires = await f.schedulerLoad(); await f.schedulerRecover(fires);
   const loaded = f.runtime.tasks[0], rows = await f.schedulerReadFireRows();
-  assert.equal(loaded.state.lastResult, 'unknown'); assert.equal(rows.at(-1).outcome, 'unknown');
+  assert.deepEqual([loaded.state.lastResult, rows.at(-1).outcome, rows.at(-1).error], ['skipped', 'skipped', 'not_started']);
   assert.equal(rows.at(-1).snapshot.payload.revision, revision); assert.equal(f.state.turns, 0);
-  assert.equal(await f.schedulerFireOnce(loaded, 'late', due), 'skipped'); assert.equal(f.state.turns, 0);
+  assert.equal(loaded.state.queuedOccurrence.snapshot.payload.revision, revision, 'the catch-up runs the revision that was registered, not the edited one');
+  assert.equal(await f.schedulerFireOnce(loaded, 'late', due, true), 'succeeded'); assert.equal(f.state.turns, 1);
+  assert.equal(await f.schedulerFireOnce(loaded, 'late', due, true), 'skipped'); assert.equal(f.state.turns, 1, 'only once');
   f.state.missing = true;
   await assert.rejects(() => f.call('POST', '/api/scheduler/tasks/preview', { title: 'x' }), privateError);
 });

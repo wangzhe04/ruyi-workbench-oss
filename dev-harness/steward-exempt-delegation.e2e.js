@@ -30,7 +30,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //          → 仍 tainted(段表上只有代理名,由同一回合的粘性位接住);
 //       看管对照:用户按过「别盯了」的线程 → not_watched;用户自己开、没交给管家的线程(2026-10 放宽)→ 过闸 3,额度满时停在 hourly_cap;
 //       回执:管家用户回合里模型直调 steward_decide 代批,steward_reply.actions 里出现「代批…」那一行;
-//       ⑤ 本实例第 7 次 → hourly_cap(第 6 次是回执那一条)。
+//       ⑤ 本实例第 21 次 → hourly_cap(第 6 次是回执那一条;2026-12-22 上限由 6 提到 20)。
 //
 // 端口全部 getFreePort()。判定行:`STEWARD EXEMPT DELEGATION E2E: ALL PASS`。
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
@@ -661,16 +661,19 @@ try {
     ok(!!res && res.ok === true && res.exemptDelegation && !fs.existsSync(path.join(D.WORK, 'd10')),
       `D92 第 6 次真实代批仍可执行(实得 ${brief(res)})`);
   }
-  // ⑤ 本实例第 7 次代批 → hourly_cap
+  // ⑤ 本实例第 21 次代批 → hourly_cap
   {
-    // 第 6 次就是上面 D92 那一条(它落定了);这里再来一条就是本小时第 7 次。
+    // 第 6 次就是上面 D92 那一条(它落定了);一回合里再清十四个凑满二十,下一条就是第 21 次。
     ok(delegatedCount === 6, `D95 ⑤ 前提:本实例到此恰好代批过 6 次,第 6 次(D92)照常落定(实得 ${delegatedCount})`);
+    for (let i = 0; i < 14; i++) mkWorkDir(D, 'm' + i);
+    const { out: filled } = await turn(T, '把这十四个也清掉', 'auto', Array.from({ length: 14 }, (_, i) => ps(`Remove-Item .\\m${i} -Recurse`)), p => act(T, p.id, { riskNote: RISK_NOTE }));
+    ok(filled.filter(row => row.r.json && row.r.json.result && row.r.json.result.ok === true).length === 14, `D96 第 7 到第 20 次都照常代批(实得 ${filled.length})`);
     mkWorkDir(D, 'c7');
     const { out } = await turn(T, '再清一个', 'auto', [ps('Remove-Item .\\c7 -Recurse')], p => act(T, p.id, { riskNote: RISK_NOTE }));
     const seventh = out[0] && out[0].r.json && out[0].r.json.result;
-    ok(!!seventh && seventh.blockedBy === 'hourly_cap' && fs.existsSync(path.join(D.WORK, 'c7')), `D97 ⑤ 第 7 次 → blockedBy:hourly_cap、c7 仍在(实得 ${brief(seventh)})`);
+    ok(!!seventh && seventh.blockedBy === 'hourly_cap' && fs.existsSync(path.join(D.WORK, 'c7')), `D97 ⑤ 第 21 次 → blockedBy:hourly_cap、c7 仍在(实得 ${brief(seventh)})`);
     // 2026-10 放宽:用户自己开、没交给管家、也没按过「别盯了」的智能自动线程,修前停在闸 3(not_watched);
-    // 现在一路过到闸 10 —— 此刻额度已满,所以落在 hourly_cap,同时证明闸 3~9 都过了,而且不占那六次。
+    // 现在一路过到闸 10 —— 此刻额度已满,所以落在 hourly_cap,同时证明闸 3~9 都过了,而且不占额度。
     const U2 = (await reqJson(D, 'POST', '/api/sessions', { title: 'B2 用户自己开的另一条', cwd: D.WORK })).json.session.id;
     mkWorkDir(D, 'c8');
     const { out: out2 } = await turn(U2, '清理 c8', 'auto', [ps('Remove-Item .\\c8 -Recurse')], p => act(U2, p.id, { riskNote: RISK_NOTE }));
@@ -679,12 +682,12 @@ try {
       `D97b 用户自己开、没交给管家的智能自动线程过了闸 3(修前 not_watched),额度用完时停在 hourly_cap(实得 ${brief(userOpened)})`);
   }
   stamp('D scenarios done');
-  // 账本:本实例六次代批各一行 basis.delegation;被拦下的一行都不落
+  // 账本:本实例二十次代批各一行 basis.delegation;被拦下的一行都不落
   await sleep(500);
   const dRows = decisionsRows(D).filter(row => row.tool === 'steward_decide');
   const withDelegation = dRows.filter(row => row.basis && row.basis.delegation);
-  ok(withDelegation.length === 6 && dRows.length === 6 && withDelegation.some(row => JSON.stringify(row.basis.delegation.categories) === '["push_remote"]' && row.basis.delegation.riskNote === '推送任务点名的 main 分支'),
-    `D98 决策账本:六次代批六行、全带 basis.delegation(含 push_remote 那条的理由);被拦下的零行(实得 steward_decide ${dRows.length} 行 / 带 delegation ${withDelegation.length} 行)`);
+  ok(withDelegation.length === 20 && dRows.length === 20 && withDelegation.some(row => JSON.stringify(row.basis.delegation.categories) === '["push_remote"]' && row.basis.delegation.riskNote === '推送任务点名的 main 分支'),
+    `D98 决策账本:二十次代批二十行、全带 basis.delegation(含 push_remote 那条的理由);被拦下的零行(实得 steward_decide ${dRows.length} 行 / 带 delegation ${withDelegation.length} 行)`);
   const d1bRow = withDelegation[0];
   ok(!!d1bRow && d1bRow.mayAct === 'auto' && d1bRow.permissionMode === 'default', `D99 对照那条(会话头 default、回合 auto)账本如实记会话头档位、mayAct 按活回合 = auto(实得 ${brief(d1bRow && { permissionMode: d1bRow.permissionMode, mayAct: d1bRow.mayAct })})`);
 } catch (e) {

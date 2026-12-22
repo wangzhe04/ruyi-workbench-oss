@@ -5,7 +5,8 @@
 //        DeepSeek 的 prompt_cache_hit_tokens 计入 cached_input_tokens。
 //   [T2] 发现 1 + 2 + 3:回合在多迭代中途失败(前面已有文字 / 工具卡),失败文案总是进落盘助手消息(有正文就前面空一行)并作为 error 段写进
 //        segments(带 errorClass,经典壳静态重绘按现成的 msg-error 画);HTTP 500 归 provider_error 而不是 tool_error;
-//        500 的报文里带 "function dispatcher" 不再触发「去工具重打」,回合也不再报 ok:true。
+//        500 的报文里带 "function dispatcher" 不再触发「去工具重打」(500 按瞬时失败重试 3 次),回合也不再报 ok:true。
+//   [T13] 没有余额(402 / 429 insufficient_quota)不重试、归 provider_no_credit;200 回了网页归 provider_misconfigured。
 //   [T3] 发现 2:流中途被掐断(undici 的 TypeError('terminated'),真因在 cause)归 network_down,文案带上真因。
 //   [T4] 发现 4:网关无视 stream:true、直接回 application/json 的 200 + {error}:报真因(provider_error),不再落成「空回复」。
 //   [T5] 发现 7:服务商每轮都从 call_1 起编(跨迭代复用 tool_call id):本回合内规范成唯一,两张卡各自回写、历史配对不断。
@@ -95,6 +96,9 @@ async function startFake() {
         case 'T2':
           if (!toolsAnswered) return [...textFrames('我先看一下目录。', { finish: null }), ...toolCallFrames('file_read', { path: path.join(root, 'a.txt') }, 'call_b')];
           return { status: 500, json: { error: { message: 'upstream error: Internal Server Error in function dispatcher', type: 'server_error' } } };
+        case 'T13A': return { status: 402, json: { error: { message: 'Insufficient Balance' } } };
+        case 'T13B': return { status: 429, json: { error: { message: 'You exceeded your current quota', code: 'insufficient_quota' } } };
+        case 'T13C': req.res.writeHead(200, { 'content-type': 'text/html' }); req.res.end('<!doctype html><title>Sign in</title>'); return undefined;
         case 'T3':
           req.open();
           req.sse({ id: 'x', choices: [{ index: 0, delta: { content: 'partial answer text' }, finish_reason: null }] });
@@ -180,7 +184,7 @@ test('[T1] 多迭代文字补空行再拼;summary 取最后一个有文字迭代
   assert.ok(s.summary.startsWith('结论:'), `summary 是结论而不是第一轮开场白(实得 ${JSON.stringify(s.summary)})`);
   assert.deepEqual(m.segments.map(x => x.type), ['text', 'tool', 'text'], '叙事账本照旧:文字 → 工具卡 → 文字');
   assert.equal(m.usage && m.usage.usage.cached_input_tokens, 80, 'prompt_cache_hit_tokens 记为缓存命中输入');
-  assert.equal(m.usage.usage.input_tokens, 100);
+  assert.ok(m.usage.usage.input_tokens > 1000 && m.usage.estimated === true && m.usage.calls === 1, `第二发实报 100;第一发没报用量,按请求体估一笔补上,整回合标 estimated(实得 ${JSON.stringify(m.usage)})`);
   assert.equal(resultOf(t.events).ok, true);
 });
 
@@ -198,8 +202,8 @@ test('[T2] 多迭代中途失败:失败文案进落盘消息 + error 段;500 归
   const res = resultOf(t.events);
   assert.equal(res.ok, false);
   assert.equal(res.errorClass, 'provider_error', 'HTTP 500 不再归 tool_error「工具执行出错」');
-  assert.equal(scnRequests('T2').length, 2, '500 不触发「工具被拒 → 去掉工具重打」,也不是瞬时失败:一共两发');
-  assert.ok(scnRequests('T2')[1].tools.length > 0, '第二发仍带着工具');
+  assert.equal(scnRequests('T2').length, 5, '500 是瞬时失败:第二步首发 + 3 次重试');
+  assert.ok(scnRequests('T2').every(r => r.tools.length > 0), '500 不触发「工具被拒 → 去掉工具重打」:每一发都带着工具');
   assert.ok(t.events.some(e => e.type === 'assistant_delta' && /请求失败/.test(e.text || '')), '实时流里照旧能看到这句话');
   assert.ok(s.providerHistory.every(x => x.role !== 'assistant' || x.tool_calls || x.content !== undefined));
 });
@@ -378,6 +382,19 @@ test('[T8] 空闲看门狗中止:落盘消息同样留下失败痕迹(errorClass
   assert.equal(errSeg.type, 'error');
   assert.equal(errSeg.errorClass, 'idle_timeout');
   assert.ok(m.segments.some(x => x.type === 'text' && /先说了一半/.test(x.text)), '前面已流出的文字还在');
+  assert.match(m.content, /^先说了一半\n\n\[Fake 空闲超时\]/, '落盘正文同样留着已流出的那段');
+  assert.equal(s.providerHistory.at(-1).content, '先说了一半\n\n[interrupted here]', '下一发请求里也有');
+});
+
+test('[T13] 没有余额不重试、单独一类;地址回的是网页归「地址配错」', async () => {
+  for (const [tag, errorClass, said] of [['T13A', 'provider_no_credit', /HTTP 402/], ['T13B', 'provider_no_credit', /insufficient_quota/], ['T13C', 'provider_misconfigured', /returned a web page/]]) {
+    const t = await turn(tag);
+    const m = lastAssistant(await t.done());
+    assert.equal(resultOf(t.events).errorClass, errorClass, tag);
+    assert.match(m.content, said);
+    assert.equal(scnRequests(tag).length, 1, tag + ' 不重试:再打几次都一样');
+    assert.equal(m.usage, undefined, tag + ' 没有产出就被拒,不记用量');
+  }
 });
 
 test('[T9] baseUrl 带 user:pass@:meta 事件(进界面头部)不带明文凭据', async () => {
@@ -429,7 +446,7 @@ test('[T10] 项目角色说明过中和 + 单行 + 截断;计划模式提示词�
 test('[T11] 对照:用户停止不是失败(无失败文案、无 error 段)', async () => {
   await writeConfig({ killOnDisconnect: true, configExplicitKeysV1: ['killOnDisconnect'] });
   const t = await turn('T11');
-  await sleep(400);
+  for (let i = 0; i < 400 && !t.events.some(e => e.type === 'assistant_delta'); i++) await sleep(25);   // 等第一段字真的流出来再停
   t.ac.abort();   // 断线即停(killOnDisconnect)= 用户点了停止
   const s = await t.done();
   const m = lastAssistant(s);
@@ -437,7 +454,7 @@ test('[T11] 对照:用户停止不是失败(无失败文案、无 error 段)', a
   assert.equal(res.aborted, true);
   assert.ok(!res.errorClass, `用户停止不带 errorClass(实得 ${JSON.stringify(res)})`);
   assert.equal(m.source, 'aborted');
-  assert.doesNotMatch(String(m.content), /请求失败|空闲超时/);
+  assert.equal(m.content, '先说了一半', '停止前写出来的那段进落盘正文,不另加字');
   assert.ok(!m.segments.some(x => x.type === 'error'), '没有 error 段');
   await writeConfig();
 });

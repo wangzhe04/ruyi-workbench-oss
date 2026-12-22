@@ -25,6 +25,7 @@ const SERVER = process.env.RUYI_TEST_SERVER_JS
 // opts.withEval:再给一个 __eval(code) —— 在 server.js 的模块作用域里直接 eval,供单测把【模块级】依赖(netstat / tasklist /
 // 杀进程这类 Linux 上没有的外部命令封装)换成桩:`__eval('existsExecutable = () => true')`。同一份测试代码因此既能跑新码
 // 也能跑 RUYI_TEST_SERVER_JS 指到的修前基线,反向验证才是同一把尺子。默认不给,不扩大别的测试的接触面。
+// opts.transform(source): 编译前改一处源码,拿它当「旧版本」往同一个数据目录写数据,供存量兼容测试用。
 // opts.testPlatform: run platform-specific handlers against an isolated module-local process
 // facade. Only the platform name is overridden; the actual global/node:process is never changed.
 // Callers must replace external platform operations (for example DPAPI) with synthetic adapters.
@@ -32,7 +33,8 @@ function loadServerInternals(names, opts = {}) {
   if (!Array.isArray(names) || !names.length || !names.every(n => /^[A-Za-z_$][\w$]*$/.test(n))) {
     throw new Error('loadServerInternals: names must be a non-empty array of identifiers');
   }
-  const src = fs.readFileSync(SERVER, 'utf8');
+  const raw = fs.readFileSync(SERVER, 'utf8');
+  const src = opts && opts.transform ? opts.transform(raw) : raw;
   const mod = new Module(SERVER, module);
   mod.filename = SERVER;
   mod.paths = Module._nodeModulePaths(path.dirname(SERVER));

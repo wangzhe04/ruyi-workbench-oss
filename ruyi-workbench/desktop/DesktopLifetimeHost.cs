@@ -35,6 +35,14 @@ namespace RuyiDesktop
         private int lastCloseMembersCount=-1;
         private bool lastCloseMembersContainsCurrent;
         private long lastCloseMembersElapsedMilliseconds;
+        // 服务自己收完尾之后,还留在 Job 里的程序(助手打开的记事本、后台命令……)最多再等这么久。它们不持有如意的数据,
+        // 不该让窗口关不掉 —— 之后由 ReleaseLeftovers 处理。
+        private const int LeftoverGraceMs=2000;
+        private const int LeftoverAfterExitMs=500;   // 收尾时已经等过一轮,服务退出后只再留一小会儿
+        private readonly Stopwatch leftoverClock=new Stopwatch();
+        private bool leftoversReleased;
+        // 启动时在收尾上一次没做完的数据维护(服务在 stderr 打的固定标记):这段时间与正在维护同等对待。
+        private readonly Stopwatch healingClock=new Stopwatch();
         private TaskCompletionSource<bool> stopped;
         public event Action<string> UrlReady;
         public event Action<int> Exited;
@@ -107,14 +115,14 @@ namespace RuyiDesktop
                 if(error is Win32Exception)reason="win32";
                 else if(error!=null)switch(error.Message)
                 {
-                    case "children remain":reason="children_remain";break;case "job census":reason="job_census";break;
+                    case "job census":reason="job_census";break;
                     case "sequence":reason="sequence";break;case "protocol":reason="protocol";break;case "hello":reason="hello";break;
                     case "client identity":reason="client_identity";break;case "job identity":reason="job_identity";break;
                     case "capability":reason="capability";break;case "duplicate root":reason="duplicate_root";break;
                     case "frame budget":reason="frame_budget";break;case "role":reason="role";break;
                     case "transfer":reason="transfer";break;case "listener":reason="listener";break;
                 }
-                if(!DiagnosticAllowed(stage,"unspecified|grant-accept|wait-exit|hello|read-request|request|members|reply-finished|client-exited|client-uncertain|complete-members|stop-send|stop-timeout|startup|output-read|dispose-members|dispose-job"))stage="unspecified";
+                if(!DiagnosticAllowed(stage,"unspecified|grant-accept|wait-exit|hello|read-request|request|members|reply-finished|client-exited|client-uncertain|forced|complete-members|stop-send|stop-timeout|startup|output-read|dispose-members|dispose-job"))stage="unspecified";
                 var handler=Observed;if(handler!=null)handler(new JavaScriptSerializer().Serialize(new {schema=1,phase="close-failure-diagnostic",origin="csharp",stage=stage,reason=reason,name=name,nativeCode=error is Win32Exception?(int?)((Win32Exception)error).NativeErrorCode:null,membersCount=lastCloseMembersCount<0?(int?)null:lastCloseMembersCount,membersContainsCurrent=lastCloseMembersCount<0?(bool?)null:lastCloseMembersContainsCurrent,membersElapsedMs=lastCloseMembersCount<0?(long?)null:lastCloseMembersElapsedMilliseconds}));
             }
             catch{ /* Diagnostic output cannot change unknown/retained behavior. */ }
@@ -207,6 +215,7 @@ namespace RuyiDesktop
                 {
                     diagnosticStage="read-request";
                     var request = codec.Deserialize<Dictionary<string, object>>(ReadFrame(reader));
+                    bool finishing=false;
                     lock (sync)
                     {
                         diagnosticStage="request";
@@ -246,13 +255,22 @@ namespace RuyiDesktop
                         {Reply(client,client.Sequence,null);Failed("client-uncertain");}
                         else if (kind == "finished" && client == current && closing && Shape(request, "schema", "seq", "kind"))
                         {
-                            var deadline=Stopwatch.StartNew();
-                            diagnosticStage="members";
-                            while(true){int[] members=Members();lastCloseMembersCount=members.Length;lastCloseMembersContainsCurrent=Array.IndexOf(members,client.Pid)>=0;lastCloseMembersElapsedMilliseconds=deadline.ElapsedMilliseconds;if(members.Length==1&&members[0]==client.Pid)break;if(deadline.ElapsedMilliseconds>=12000)throw new IOException("children remain");Thread.Sleep(25);}
+                            finishing=true;
+                        }
+                        else throw new IOException("protocol");
+                    }
+                    if(finishing)
+                    {
+                        // Wait outside the lock: StopAsync polls it from the UI thread, and holding it here froze the window.
+                        var deadline=Stopwatch.StartNew();
+                        diagnosticStage="members";
+                        while(true){int[] members=Members();lastCloseMembersCount=members.Length;lastCloseMembersContainsCurrent=Array.IndexOf(members,client.Pid)>=0;lastCloseMembersElapsedMilliseconds=deadline.ElapsedMilliseconds;if(members.Length==1&&members[0]==client.Pid||deadline.ElapsedMilliseconds>=LeftoverGraceMs)break;Thread.Sleep(25);}
+                        lock(sync)
+                        {
+                            if(disposed||uncertain)throw new IOException("sequence");
                             diagnosticStage="reply-finished";
                             client.Finished = true; Observe("finished",client);Reply(client, client.Sequence, null);
                         }
-                        else throw new IOException("protocol");
                     }
                 }
             }
@@ -285,8 +303,158 @@ namespace RuyiDesktop
         }
         private void TryComplete()
         {
-            if(uncertain||stopped==null||current==null||(!current.Finished && !current.CredentialStartupRefused)||!current.Exited||!current.ChannelClosed||outputClosed!=2)return;
-            try{if(Members().Length!=0)return;Observe("normal-closed",current);stopped.TrySetResult(true);}catch(Exception error){Failed("complete-members",error);}
+            if(uncertain||stopped==null||current==null||(!current.Finished && !current.CredentialStartupRefused)||!current.Exited||!current.ChannelClosed)return;
+            try
+            {
+                int[] left=Members();
+                if(left.Length==0){if(outputClosed!=2)return;Observe("normal-closed",current);stopped.TrySetResult(true);return;}
+                // The service has drained and exited. What remains only borrowed this Job.
+                if(!leftoverClock.IsRunning)leftoverClock.Start();
+                if(leftoverClock.ElapsedMilliseconds<LeftoverAfterExitMs)return;
+                ReleaseLeftovers(left);Observe("normal-closed",current);stopped.TrySetResult(true);
+            }
+            catch(Exception error){Failed("complete-members",error);}
+        }
+        // 服务已经退出、Job 里却还有别的程序。有窗口的(连同它的父子进程)是用户可能正在用的 —— 记事本、浏览器、Word —— 让它们
+        // 继续开着,并把「关句柄即全杀」的限制拿掉;收进托盘的(窗口藏着,或者只有一个图标)也算。其余没有窗口的后台进程随如意一起结束
+        // (与崩溃时 Job 收底的结果相同)。
+        // 只动此刻确实在这个 Job 里的进程:按 pid 打开后再核一次 IsProcessInJob,进程号被复用也不会误伤别的程序。
+        private void ReleaseLeftovers(int[] members)
+        {
+            var parents=ProcessParents();var keep=new HashSet<int>();
+            var inJob=new HashSet<int>(members);
+            EnumWindows(delegate(IntPtr window,IntPtr unused)
+            {
+                uint owner;if(GetWindowThreadProcessId(window,out owner)!=0&&inJob.Contains((int)owner)&&!keep.Contains((int)owner)&&(IsWindowVisible(window)||TuckedAway(window,(int)owner)))keep.Add((int)owner);
+                return true;
+            },IntPtr.Zero);
+            KeepTrayPrograms(inJob,keep);
+            for(bool grew=true;grew;)
+            {
+                grew=false;
+                foreach(int pid in members)
+                {
+                    int parent;if(!parents.TryGetValue(pid,out parent)||!inJob.Contains(parent))continue;
+                    if(keep.Contains(pid)!=keep.Contains(parent)){keep.Add(pid);keep.Add(parent);grew=true;}
+                }
+            }
+            if(keep.Count>0)
+            {
+                var info=new Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+                if(!Native.SetInformationJobObject(job,9,ref info,Marshal.SizeOf(typeof(Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION))))throw new Win32Exception();
+            }
+            int ended=0;
+            foreach(int pid in members)
+            {
+                if(keep.Contains(pid))continue;
+                IntPtr handle=OpenProcess(0x00100000|0x1000|0x0001,false,(uint)pid);if(handle==IntPtr.Zero)continue;
+                try{bool member;if(IsProcessInJob(handle,job,out member)&&member&&TerminateProcess(handle,1))ended++;}
+                finally{CloseHandle(handle);}
+            }
+            leftoversReleased=true;
+            ObserveLeftovers(keep.Count,ended);
+        }
+        // 有托盘图标的程序。它的窗口可能连标题都没有(Ollama),看长相和后台服务分不开,所以直接问 Windows「这扇窗口名下有没有图标」。
+        // 图标编号由各家自己定:先用系统记着的那张表(设置 → 任务栏 → 其他系统托盘图标),再试常见的小号。
+        // 资源管理器卡住时不等它:到点就按已经问到的算,关闭不能停在这里。
+        private const int TrayAskMs=1000;
+        internal static Func<IntPtr,uint,Guid,bool> TrayIconAt=AskTray;
+        private static void KeepTrayPrograms(HashSet<int> inJob,HashSet<int> keep)
+        {
+            var windows=new Dictionary<int,List<IntPtr>>();
+            Action<IntPtr> note=delegate(IntPtr window)
+            {
+                uint owner;if(GetWindowThreadProcessId(window,out owner)==0||!inJob.Contains((int)owner)||keep.Contains((int)owner))return;
+                List<IntPtr> own;if(!windows.TryGetValue((int)owner,out own))windows.Add((int)owner,own=new List<IntPtr>());own.Add(window);
+            };
+            EnumWindows(delegate(IntPtr window,IntPtr unused){note(window);return true;},IntPtr.Zero);
+            IntPtr hidden=IntPtr.Zero;for(int i=0;i<5000&&(hidden=FindWindowEx(new IntPtr(-3),hidden,null,null))!=IntPtr.Zero;i++)note(hidden);   // HWND_MESSAGE
+            if(windows.Count==0)return;
+            var found=new List<int>();
+            var asking=Task.Run(delegate
+            {
+                foreach(var pair in windows)
+                {
+                    var numbers=new List<uint>();var items=new List<Guid>();
+                    RememberedIcons(ImageNameOf(pair.Key),numbers,items);
+                    for(uint i=0;i<32;i++)if(!numbers.Contains(i))numbers.Add(i);
+                    foreach(uint common in new uint[]{100,1000})if(!numbers.Contains(common))numbers.Add(common);
+                    if(items.Exists(delegate(Guid item){return TrayIconAt(IntPtr.Zero,0,item);})
+                        ||pair.Value.Exists(delegate(IntPtr window){return numbers.Exists(delegate(uint number){return TrayIconAt(window,number,Guid.Empty);});}))
+                        lock(found)found.Add(pair.Key);
+                }
+            });
+            try{asking.Wait(TrayAskMs);}catch(AggregateException){/* what was found so far still counts */}
+            lock(found)foreach(int pid in found)keep.Add(pid);
+        }
+        private static bool AskTray(IntPtr window,uint number,Guid item)
+        {
+            var icon=new NOTIFYICONIDENTIFIER{Size=Marshal.SizeOf(typeof(NOTIFYICONIDENTIFIER)),Window=window,Number=number,Item=item};
+            RECT place;return Shell_NotifyIconGetRect(ref icon,out place)==0;
+        }
+        private static void RememberedIcons(string image,List<uint> numbers,List<Guid> items)
+        {
+            if(image.Length==0)return;
+            try
+            {
+                using(var icons=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings"))
+                    if(icons!=null)foreach(string name in icons.GetSubKeyNames())using(var icon=icons.OpenSubKey(name))
+                    {
+                        string path=icon==null?null:icon.GetValue("ExecutablePath") as string;
+                        if(path==null||!String.Equals(path.Substring(path.LastIndexOf('\\')+1),image,StringComparison.OrdinalIgnoreCase))continue;
+                        object number=icon.GetValue("UID");if(number is int&&!numbers.Contains(unchecked((uint)(int)number)))numbers.Add(unchecked((uint)(int)number));
+                        Guid item;if(Guid.TryParse(icon.GetValue("IconGuid") as string,out item))items.Add(item);
+                    }
+            }
+            catch(Exception error){if(!(error is IOException||error is UnauthorizedAccessException||error is System.Security.SecurityException))throw;}
+        }
+        private static string ImageNameOf(int pid)
+        {
+            IntPtr handle=OpenProcess(0x1000,false,(uint)pid);if(handle==IntPtr.Zero)return "";
+            try{var path=new StringBuilder(1024);int size=path.Capacity;return QueryFullProcessImageName(handle,0,path,ref size)?Path.GetFileName(path.ToString()):"";}
+            finally{CloseHandle(handle);}
+        }
+        // 藏起来的窗口里,哪些是用户收进托盘的程序。后台程序也会建藏着的窗口来收系统消息(.NET 广播、输入法、adb 的电源通知……):
+        // 那些没有标题、没有标题栏按钮,或者没有大小。只有像一扇真窗口的才算;藏着的控制台和无界面浏览器不算。
+        private bool TuckedAway(IntPtr window,int owner)
+        {
+            long style=GetWindowLong(window,-16),extended=GetWindowLong(window,-20);
+            if((style&0x000E0000)==0||(style&0x08000000)!=0||(extended&0x80)!=0||GetWindowTextLength(window)==0)return false;
+            var place=new WINDOWPLACEMENT{Length=Marshal.SizeOf(typeof(WINDOWPLACEMENT))};
+            if(!GetWindowPlacement(window,ref place)||place.Right-place.Left<80||place.Bottom-place.Top<40)return false;
+            var name=new StringBuilder(64);GetClassName(window,name,name.Capacity);
+            if(name.ToString()=="ConsoleWindowClass"||name.ToString()=="PseudoConsoleWindow")return false;
+            return CommandLineOf(owner).IndexOf("--headless",StringComparison.OrdinalIgnoreCase)<0;
+        }
+        private static string CommandLineOf(int pid)
+        {
+            IntPtr handle=OpenProcess(0x1000,false,(uint)pid);if(handle==IntPtr.Zero)return "";
+            IntPtr buffer=Marshal.AllocHGlobal(66000);
+            try
+            {
+                // ProcessCommandLineInformation: a UNICODE_STRING whose text follows it in the same buffer.
+                int size;if(NtQueryInformationProcess(handle,60,buffer,66000,out size)!=0)return "";
+                return Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer,IntPtr.Size),(ushort)Marshal.ReadInt16(buffer)/2)??"";
+            }
+            finally{Marshal.FreeHGlobal(buffer);CloseHandle(handle);}
+        }
+        private void ObserveLeftovers(int kept,int ended)
+        {
+            var handler=Observed;if(handler==null)return;
+            try{handler(new JavaScriptSerializer().Serialize(new {schema=1,phase="leftovers-released",kept=kept,ended=ended}));}
+            catch{ /* Observation cannot change the close. */ }
+        }
+        private static Dictionary<int,int> ProcessParents()
+        {
+            var rows=new Dictionary<int,int>();IntPtr snapshot=CreateToolhelp32Snapshot(2,0);
+            if(snapshot==new IntPtr(-1))return rows;
+            try
+            {
+                var entry=new PROCESSENTRY32{Size=(uint)Marshal.SizeOf(typeof(PROCESSENTRY32))};
+                if(Process32First(snapshot,ref entry))do{rows[(int)entry.Pid]=(int)entry.ParentPid;}while(Process32Next(snapshot,ref entry));
+            }
+            finally{CloseHandle(snapshot);}
+            return rows;
         }
         private void RetireClient(Client client)
         {
@@ -298,20 +466,102 @@ namespace RuyiDesktop
             IntPtr buffer = Marshal.AllocHGlobal(8 + IntPtr.Size * 4096);
             try
             {
-                int returned; if (!QueryInformationJobObject(job, 3, buffer, 8 + IntPtr.Size * 4096, out returned)) throw new Win32Exception();
-                int assigned = Marshal.ReadInt32(buffer, 0), count = Marshal.ReadInt32(buffer, 4);
-                if (count < 0 || count > 4096 || count != assigned) throw new IOException("job census");
+                int returned, assigned, count;
+                // A process leaving right now can be counted but not listed. Read again before calling that a failure.
+                for (int attempt = 0; ; attempt++)
+                {
+                    if (!QueryInformationJobObject(job, 3, buffer, 8 + IntPtr.Size * 4096, out returned)) throw new Win32Exception();
+                    assigned = Marshal.ReadInt32(buffer, 0); count = Marshal.ReadInt32(buffer, 4);
+                    if (count >= 0 && count <= 4096 && count == assigned) break;
+                    if (attempt >= 5) throw new IOException("job census");
+                    Thread.Sleep(10);
+                }
                 var values = new int[count]; for (int i = 0; i < count; i++) values[i] = checked((int)Marshal.ReadIntPtr(buffer, 8 + i * IntPtr.Size).ToInt64()); return values;
             }
             finally { Marshal.FreeHGlobal(buffer); }
         }
         public bool Running { get { lock (sync) { return !disposed&&(current == null ? original != null && !original.HasExited : WaitForSingleObject(current.Handle,0)==258); } } }
+        // 数据维护(导出 / 加密切换)已经提交,关闭在等它做完:这时不催、也不提供强制关闭。
+        public bool MaintenanceRunning { get { lock(sync){ return !disposed&&(HealingNow()||!uncertain&&InMaintenance()); } } }
+        private bool InMaintenance(){return closeDeferred||current!=null&&current.Grant.Role=="cold";}
+        // 服务还在、还没开始对外服务、也没超过窗口给它的启动时限。
+        private bool HealingNow()
+        {
+            return healingClock.IsRunning&&healingClock.ElapsedMilliseconds<ShellForm.HealingBootWindowMs
+                &&(current==null||current.Url==null&&current.Grant.Role=="serve")&&!ServicesGone();
+        }
+        // 如意自己的服务进程是否都已经退了(没有登记过的话看最初那个进程)。
+        private bool ServicesGone()
+        {
+            if(startupHeldProcess!=IntPtr.Zero)return false;
+            foreach(Client client in clients)if(client.Handle!=IntPtr.Zero&&WaitForSingleObject(client.Handle,0)==258)return false;
+            return original==null||original.HasExited;
+        }
+        // 服务已经不在了(自己崩了,或被强制结束):没有东西可等,等剩下的程序退一小会儿,然后放手。
+        private async Task<bool> CloseWithoutServiceAsync()
+        {
+            var clock=Stopwatch.StartNew();
+            while(true)
+            {
+                lock(sync)
+                {
+                    if(disposed||leftoversReleased)return true;
+                    if(!ServicesGone())return false;
+                    int[] left;try{left=Members();}catch(IOException){left=null;}
+                    if(left!=null&&left.Length==0){Observe("closed-without-service",current);return true;}
+                    if(left!=null&&clock.ElapsedMilliseconds>=LeftoverGraceMs){ReleaseLeftovers(left);Observe("closed-without-service",current);return true;}
+                    if(clock.ElapsedMilliseconds>=LeftoverGraceMs*5)return false;
+                }
+                await Task.Delay(100);
+            }
+        }
+        // 与服务的联系断了。它要是正在退(管道先断、进程随后才没),等它一小会儿,再照「服务已不在」处理;还活着就如实说没关成。
+        private async Task<bool> CloseAfterLossAsync()
+        {
+            for(int i=0;i<10;i++){lock(sync)if(disposed||ServicesGone())break;await Task.Delay(100);}
+            lock(sync){if(disposed)return true;if(!ServicesGone())return false;}
+            return await CloseWithoutServiceAsync();
+        }
+        // 用户明确选择「强制关闭」:结束服务进程,再按同一套规则处理剩下的程序。磁盘上的结果与进程崩溃相同,下次启动照常恢复。
+        public async Task<bool> ForceStopAsync()
+        {
+            lock(sync)
+            {
+                if(disposed)return true;
+                if(!uncertain)Failed("forced");
+                Observe("forced",current);
+                if(startupHeldProcess!=IntPtr.Zero)
+                {
+                    TerminateProcess(startupHeldProcess,1);
+                    if(WaitForSingleObject(startupHeldProcess,2000)!=0)return false;
+                    CloseHandle(startupHeldProcess);CloseHandle(startupHeldThread);startupHeldProcess=startupHeldThread=IntPtr.Zero;
+                }
+                var pids=new List<int>();
+                foreach(Client client in clients)pids.Add(client.Pid);
+                if(original!=null)try{if(!original.HasExited&&!pids.Contains(original.Id))pids.Add(original.Id);}catch(InvalidOperationException){}
+                foreach(int pid in pids)
+                {
+                    IntPtr handle=OpenProcess(0x00100000|0x1000|0x0001,false,(uint)pid);if(handle==IntPtr.Zero)continue;
+                    try{bool member;if(IsProcessInJob(handle,job,out member)&&member)TerminateProcess(handle,1);}finally{CloseHandle(handle);}
+                }
+            }
+            for(int i=0;i<50;i++){lock(sync)if(ServicesGone())break;await Task.Delay(100);}
+            return await CloseWithoutServiceAsync();
+        }
         public async Task<bool> StopAsync()
         {
             Task<bool> pending;
+            bool lost;
             lock (sync)
             {
-                if (uncertain || disposed) return false;
+                if (disposed) return true;
+                lost = uncertain;
+            }
+            // 服务自己先没了(崩溃 / 被结束):修前这里恒回 false,窗口从此关不掉。
+            if (lost) return await CloseAfterLossAsync();
+            lock (sync)
+            {
+                if (disposed) return true;
                 if(current==null&&original==null&&Members().Length==0)return true;
                 if (stopped == null) { stopped = new TaskCompletionSource<bool>(); closing = true;closeClock.Restart(); try { SendClose(current); } catch (Exception error) { Failed("stop-send",error); } }
                 TryComplete();
@@ -319,7 +569,10 @@ namespace RuyiDesktop
             }
             while(true)
             {
-                if(await Task.WhenAny(pending,Task.Delay(1000))==pending)return await pending;
+                if(await Task.WhenAny(pending,Task.Delay(250))==pending)
+                {
+                    return await pending||await CloseAfterLossAsync();
+                }
                 lock(sync)
                 {
                     // An unregistered descendant can exit without raising a host event.
@@ -327,7 +580,7 @@ namespace RuyiDesktop
                     if(pending.IsCompleted)continue;
                     // A committed operation keeps its original maintenance budgets.
                     // Closing must not turn a valid long backup into a failed takeover.
-                    if(closeDeferred||current!=null&&current.Grant.Role=="cold")closeClock.Restart();
+                    if(InMaintenance()||HealingNow())closeClock.Restart();
                     else if(closeClock.ElapsedMilliseconds>=60000){Failed("stop-timeout");return false;}
                 }
             }
@@ -372,7 +625,12 @@ namespace RuyiDesktop
                 }
                 Observe("assigned-before-resume",startupWitness);
                 original = Process.GetProcessById((int)created.Pid);
-                original.Exited += delegate { lock (sync) { if (current == null) { Failed("startup"); var handler = Exited; if (handler != null) handler(original.ExitCode); } } };
+                // Process 在自己的锁里触发 Exited。在这里等 sync,就会和「拿着 sync 去问 / 释放 Process」的那几处互相等死,所以换一条线程再等。
+                original.Exited += delegate(object sender,EventArgs unused)
+                {
+                    int code=-1;try{code=((Process)sender).ExitCode;}catch(InvalidOperationException){}
+                    ThreadPool.QueueUserWorkItem(delegate { lock (sync) { if (current == null && !disposed) { Failed("startup"); var handler = Exited; if (handler != null) handler(code); } } });
+                };
                 original.EnableRaisingEvents = true;
                 if (ResumeThread(created.Thread) != 1) throw new IOException("desktop resume state invalid");Observe("resumed",startupWitness);
                 IntPtr stdout = outputRead, stderr = errorRead; outputRead = errorRead = IntPtr.Zero;
@@ -402,7 +660,7 @@ namespace RuyiDesktop
         {
             ThreadPool.QueueUserWorkItem(delegate {
                 try { using (var stream = new FileStream(new SafeFileHandle(handle, true), FileAccess.Read)) using (var reader = new StreamReader(stream, Encoding.UTF8))
-                    { string line; while ((line = reader.ReadLine()) != null) { if (error) { ObserveNodeDiagnostic(line); var handler = ErrorLine; if (handler != null) handler(line); } } } }
+                    { string line; while ((line = reader.ReadLine()) != null) { if (error) { if(line.IndexOf(ServerHost.BootHealingMarker,StringComparison.Ordinal)>=0)lock(sync)healingClock.Start(); ObserveNodeDiagnostic(line); var handler = ErrorLine; if (handler != null) handler(line); } } } }
                 catch (Exception failure) { lock (sync) { if (!disposed) Failed("output-read",failure); } }
                 finally { lock(sync){outputClosed++;Observe(error?"stderr-closed":"stdout-closed",null);TryComplete();} }
             });
@@ -415,7 +673,7 @@ namespace RuyiDesktop
                 if(startupHeldProcess!=IntPtr.Zero||startupHeldThread!=IntPtr.Zero)return;
                 // No forced shutdown is disguised as a normal close. OS process death
                 // still owns KILL_ON_JOB_CLOSE on a crash or explicit force termination.
-                try{if (Members().Length != 0) return;}catch(Exception error){Failed("dispose-members",error);return;}
+                if(!leftoversReleased)try{if (Members().Length != 0) return;}catch(Exception error){Failed("dispose-members",error);return;}
                 disposed = true;
                 foreach(Grant grant in grants.Values)grant.Endpoint.Dispose();
                 foreach (Client client in clients) { if (client.Handle != IntPtr.Zero) CloseHandle(client.Handle); }
@@ -426,6 +684,25 @@ namespace RuyiDesktop
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct STARTUPINFO { internal int Size; internal string Reserved, Desktop, Title; internal int X, Y, XSize, YSize, XCount, YCount, Fill, Flags; internal short Show, ReservedSize; internal IntPtr Reserved2, Input, Output, Error; }
         [StructLayout(LayoutKind.Sequential)] private struct PROCESS_INFORMATION { internal IntPtr Process, Thread; internal uint Pid, Tid; }
         [StructLayout(LayoutKind.Sequential)] private struct FILETIME { internal uint Low, High; }
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct PROCESSENTRY32 { internal uint Size, Usage, Pid; internal IntPtr HeapId; internal uint ModuleId, Threads, ParentPid; internal int Priority; internal uint Flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] internal string File; }
+        private delegate bool WindowVisitor(IntPtr window, IntPtr value);
+        [DllImport("user32.dll")] private static extern bool EnumWindows(WindowVisitor visitor, IntPtr value);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+        [StructLayout(LayoutKind.Sequential)] private struct WINDOWPLACEMENT { internal int Length, Flags, Show, MinX, MinY, MaxX, MaxY, Left, Top, Right, Bottom; }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr window, int index);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetWindowTextLengthW")] private static extern int GetWindowTextLength(IntPtr window);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")] private static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+        [DllImport("user32.dll")] private static extern bool GetWindowPlacement(IntPtr window, ref WINDOWPLACEMENT place);
+        [StructLayout(LayoutKind.Sequential)] private struct NOTIFYICONIDENTIFIER { internal int Size; internal IntPtr Window; internal uint Number; internal Guid Item; }
+        [StructLayout(LayoutKind.Sequential)] private struct RECT { internal int Left, Top, Right, Bottom; }
+        [DllImport("shell32.dll")] private static extern int Shell_NotifyIconGetRect(ref NOTIFYICONIDENTIFIER icon, out RECT place);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "FindWindowExW")] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string name, string title);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "QueryFullProcessImageNameW")] private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder path, ref int size);
+        [DllImport("ntdll.dll")] private static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr buffer, int size, out int returned);
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32FirstW")] private static extern bool Process32First(IntPtr snapshot, ref PROCESSENTRY32 entry);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "Process32NextW")] private static extern bool Process32Next(IntPtr snapshot, ref PROCESSENTRY32 entry);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool CloseHandle(IntPtr handle);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
         [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint pid);

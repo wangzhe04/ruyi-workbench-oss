@@ -103,8 +103,9 @@ ok(JSON.stringify(writeSites.sort()) === JSON.stringify([
 ok(/function applyShellMode\(value[\s\S]{0,900}documentRef\.documentElement\.setAttribute\('data-shell-mode', mode\);/.test(shellMode)
   && /function recoverClassicShell\(\) \{\s*return applyShellMode\('classic', \{ focus: false \}\);\s*\}/.test(shellMode),
   'A5 shell-mode 唯一那处写入住在 applyShellMode 里，recoverClassicShell 走同一条路（不另开写口）');
-ok(/if \(mode === 'steward' && !canEnterSteward\(\)\) return recoverStewardShell\(\{ persist \}\) \|\| 'classic';/.test(shellMode)
+ok(/if \(mode === 'steward' && !canEnterSteward\(\) && !configPending\(\)\) return recoverStewardShell\(\{ persist \}\) \|\| 'classic';/.test(shellMode)
   && /canEnterSteward = \(\) => false,/.test(shellMode)
+  && /configPending = \(\) => false,/.test(shellMode)   // 「配置还没到」只在开机头一拍为真；缺省照样 fail-closed
   && /recoverStewardShell = \(\) => '',/.test(shellMode),
   'A6 进管家视角前先过注入的准入判定，缺省注入即 fail-closed（准入恒 false）');
 

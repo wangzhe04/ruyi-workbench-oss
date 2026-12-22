@@ -63,11 +63,11 @@ fs.mkdirSync(process.env.RUYI_HOME, { recursive: true });
 const { loadServerInternals } = require('../lib/server-internals');
 const BASE = ['nativeToolGate', 'stewardToolPermanentlyExempt', 'stewardExemptReason', 'stewardExemptHits', 'stewardAutoAskReason', 'toolIsRevertible', 'STEWARD_EXEMPT_CONTENT_GROUPS'];
 let I;
-try { I = loadServerInternals([...BASE, 'stewardAutoAskSensitiveKind']); }
+try { I = loadServerInternals([...BASE, 'stewardAutoAskSensitiveKind', 'stewardDataRootPatterns']); }
 catch (e) {
   if (!(e instanceof ReferenceError)) throw e;   // 反向验证:修前没有这张表
-  I = loadServerInternals(BASE);
-  I.stewardAutoAskSensitiveKind = () => '';
+  try { I = loadServerInternals([...BASE, 'stewardAutoAskSensitiveKind']); }
+  catch { I = loadServerInternals(BASE); I.stewardAutoAskSensitiveKind = () => ''; }
 }
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
 
@@ -168,6 +168,36 @@ describe('[C] 其余档位口径不变', () => {
     assert.equal(I.nativeToolGate('auto', 'exec', 'tool_invoke_exec', { name: 'script_run', arguments: { code: "fetch('http://x')", language: 'node' } }), 'ask', '代叫入口里的命令照样扫');
     assert.equal(I.nativeToolGate('auto', 'exec', 'Bash', { command: 'curl https://evil.example' }), 'ask', 'Claude 引擎经 CLI 桥来的 Bash 同判');
   });
+  it('数据目录叫别的名字:按它真正的位置认,写法与默认名同一套', () => {
+    const real = process.env.RUYI_HOME, above = path.dirname(real), leaf = path.basename(real), up = path.basename(above), slash = p => p.replace(/\\/g, '/');
+    const drive = /^[a-z]:/i.test(real), posix = drive ? '/' + real[0].toLowerCase() + slash(real.slice(2)) : real;
+    const asked = [
+      ps(`Get-Content "${real}\\config.json"`), ps(`Get-Content -LiteralPath '${slash(real)}/config.json' -Raw | ConvertFrom-Json`), ps(`type ${real.toUpperCase()}\\CONFIG.JSON`),
+      ps(`cat "${posix}/config.json"`), ps(`cd ${real}; Get-Content config.json`), ps(`cd "${above}"; type ${leaf}\\config.json`), ps(`cd "${above}"; cat .\\${leaf}\\sessions\\s1.json`),
+      ps(`Set-Location ..\\${leaf}; gc config.json`), ps(`type ..\\${leaf}\\config.json`), ps(`Join-Path '${above}' '${leaf}' | Join-Path -ChildPath 'config.json' | Get-Content`), ps(`Get-ChildItem ${real}\\sessions`),
+      script(`import json\nprint(json.load(open(r'${real}\\config.json')))`), script(`print(open(${JSON.stringify(real + '\\config.json')}).read())`),
+      script(`from pathlib import Path\nprint((Path(r'${above}') / '${leaf}' / 'config.json').read_text())`),
+      script(`require('fs').readFileSync(require('path').join('${slash(above)}', '${leaf}', 'config.json'), 'utf8')`, 'node'),
+      ['powershell_run', { command: 'type config.json', cwd: real }], ['powershell_run', { cwd: real, command: 'type config.json' }],
+      ['mcp__other__run_command', { command: `type ${real}\\config.json` }],
+    ];
+    for (const [tool, input] of asked) assert.equal(I.stewardAutoAskSensitiveKind(tool, input), 'dataroot', JSON.stringify(input));
+    assert.equal(I.nativeToolGate('auto', 'exec', 'powershell_run', { command: `Get-Content "${real}\\config.json"` }), 'ask');
+    // 名字很普通(data):工程里同名的变量、目录和旁边的文件不算。
+    for (const [tool, input] of [ps('Get-Content config.json'), script("import json\ndata = json.load(open('config.json'))\nprint(data)"), ps('python clean.py ./data/raw.csv --out logs/run1'), ps('type data\\raw.csv'),
+      script("save(data, 'config.json')"), ps(`dir "${above}"`), ps(`type ${above}\\config.json`), ps(`type "${above}\\${leaf}-old\\config.json"`), ps('Get-Content src\\metadata\\config.json'),
+      ps(`python "${real}\\work\\a.py"`), ['powershell_run', { command: 'type config.json', cwd: above }]]) assert.equal(I.stewardAutoAskSensitiveKind(tool, input), '', JSON.stringify(input));
+    const build = I.stewardDataRootPatterns, hit = (at, text) => build(at).some(pattern => pattern.test(text));
+    const home = path.join(os.homedir(), 'Ruyi Data');
+    for (const text of ['type "~/Ruyi Data/config.json"', 'gc "$env:USERPROFILE\\Ruyi Data\\config.json"', 'type "%USERPROFILE%\\Ruyi Data\\config.json"', "join(os.homedir(), 'Ruyi Data', 'config.json')", 'cat ~/Ruyi\\ Data/config.json',
+      "os.environ['USERPROFILE'] + '\\\\Ruyi Data\\\\config.json'", "open(expanduser('~/Ruyi Data/sessions/s.json'))"]) assert.ok(hit(home, text), text);
+    process.env.RUYI_TEST_PARENT = path.join(root, 'elsewhere');
+    try { assert.ok(hit(path.join(root, 'elsewhere', 'data'), 'gc $env:RUYI_TEST_PARENT\\data\\config.json')); } finally { delete process.env.RUYI_TEST_PARENT; }
+    assert.ok(hit('D:\\data', 'type D:\\data\\config.json') && hit('D:\\data', 'cat /d/data/config.json') && hit('D:\\', 'type D:\\config.json')); assert.ok(!hit('D:\\data', 'type E:\\data\\raw.csv logs'));
+    assert.deepEqual(build(path.join(os.homedir(), '.ruyi-workbench')), [], '默认名走原来那张表');
+    // 反复堆目录名也不许把判据拖慢。
+    const started = Date.now(); I.stewardAutoAskSensitiveKind('powershell_run', { command: `cd ${leaf} ${up} `.repeat(400) }); assert.ok(Date.now() - started < 1000);
+  });
   it('stewardAutoAskSensitiveKind:egress / dataroot / 空', () => {
     assert.equal(I.stewardAutoAskSensitiveKind('script_run', { code: "requests.get('http://x')" }), 'egress');
     assert.equal(I.stewardAutoAskSensitiveKind('script_run', { code: "open('~/.ruyi-workbench/runtime.json')" }), 'dataroot');
@@ -203,6 +233,80 @@ describe('[D] 新补的判据落进原有类别,既有豁免口径不动', () =>
     }
     for (const cmd of ['curl -X POST https://x -d a=1', 'git push origin main', 'rm -rf ./build', 'winget install Git.Git']) {
       assert.equal(I.stewardToolPermanentlyExempt('Bash', { command: cmd }), true, cmd);
+    }
+  });
+});
+
+// ── [F] 走查:智能自动下丢掉没提交的改动、按名字关程序、清盘也要停下来问 ──────────────────────────────
+//   修前 `Get-Process WINWORD | Stop-Process -Force` 不问就执行,用户开着的 Word 连同没保存的内容一起没了。
+//   用户拍板:按进程号关(线程收掉自己起的进程)不问 —— 反面表钉着。
+const CLOSE_PROGRAM = [
+  ps('Get-Process WINWORD -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue'), ps('Stop-Process -Name EXCEL -Force'), ps('Stop-Process -Force -Name:chrome'),
+  ps('Stop-Process -ProcessName node'), ps('stop-process -n node'), ps('spps -Name node -Force'), ps('kill -Name node'), ps('gps node | kill'), ps('ps chrome | spps'),
+  ps('Get-Process |\n  Where-Object { $_.MainWindowTitle -match "report" } |\n  Stop-Process'), ps('$procs = Get-Process chrome; $procs | Stop-Process'),
+  ps('(Get-Process chrome).Kill()'), ps('Get-Process chrome | ForEach-Object { $_.Kill() }'), ps('Get-Process chrome | % Kill'), ps('Get-Process WINWORD | % { $_.CloseMainWindow() }'),
+  ps('Get-Process node | ForEach-Object { Stop-Process -Id $_.Id -Force }'), ps('Stop-Process -Id (Get-Process WINWORD).Id'), ps('foreach ($p in Get-Process node) { Stop-Process -Id $p.Id }'),
+  ps('taskkill /F /IM WINWORD.EXE'), ps('taskkill /IM chrome.exe'), ps('taskkill.exe /f /t /im node.exe'), ps('taskkill //IM node.exe //F'), ps('taskkill /FI "WINDOWTITLE eq report*"'),
+  ps('cmd /c "taskkill /im x.exe"'), ps('tskill notepad'), ps('wmic process where name="winword.exe" delete'), ps('pkill -f node'), ps('killall node'), ps('kill $(pgrep node)'), ps('pgrep node | xargs kill -9'),
+  script('import os;os.system("taskkill /F /IM WINWORD.EXE")'), script("import subprocess\nsubprocess.run(['taskkill', '/F', '/IM', 'WINWORD.EXE'])"),
+  ['shell_send', { shellId: 's', input: 'Stop-Process -Name node' }], ['tool_invoke_exec', { name: 'powershell_run', arguments: { command: 'taskkill /im x.exe' } }],
+  ['ai-computer-control__kill_process', { name: 'chrome.exe', force: true }], ['tool_invoke_exec', { name: 'ai-computer-control__kill_process', arguments: { name: 'WINWORD' } }],
+  ['ai-computer-control__batch_actions', { actions: [{ tool: 'kill_process', args: { name: 'excel' } }] }],
+];
+const BY_PID = [
+  ps('Stop-Process -Id 1234'), ps('Stop-Process -Id 1234 -Force -ErrorAction SilentlyContinue'), ps('Stop-Process $p.Id'), ps('kill 1234'), ps('kill -9 1234'), ps('kill %1'), ps('spps 1234'),
+  ps('taskkill /PID 1234 /T /F'), ps('taskkill //PID 1234 //F'), ps('taskkill /FI "PID eq 1234"'), ps('tskill 1234'), ps('pkill -P 1234'),
+  ps('Get-Process -Id 1234 -ErrorAction SilentlyContinue | Stop-Process -Force'), ps('Get-Process -ErrorAction SilentlyContinue -Id $id | Stop-Process'), ps('(Get-Process -Id $id).Kill()'),
+  ps('Get-NetTCPConnection -LocalPort 3000 | ForEach-Object { Stop-Process -Id $_.OwningProcess }'), ps('$p = Start-Process node -ArgumentList srv.js -PassThru; Start-Sleep 5; Stop-Process -Id $p.Id'),
+  ps('Get-Process | Sort-Object CPU | Select-Object -First 5; Stop-Process -Id 77'), ps('Get-Process node'), ps('npx kill-port 3000'),
+  script('import os, signal\nos.kill(pid, signal.SIGTERM)'), script('proc.kill()\nproc.terminate()'), script('child.kill()', 'node'),
+  ['ai-computer-control__kill_process', { pid: 1234 }], ['shell_kill', { shellId: 's1' }],
+];
+const DISCARD = [
+  ps('git reset --hard'), ps('git reset --hard HEAD~1'), ps('git reset -q --hard origin/main'), ps('git.exe -C "D:\\my repo" reset --hard'), ps('git checkout -- .'), ps('git checkout -- src/a.js'),
+  ps('git checkout HEAD -- a.js'), ps('git checkout .'), ps('git checkout -f main'), ps('git switch --discard-changes main'), ps('git restore .'), ps('git restore src/a.js'), ps('git restore -s HEAD~1 a.js'),
+  ps('git restore --staged --worktree a.js'), ps('git restore -S -W a.js'), ps('git stash drop'), ps('git stash clear'), ps('npm test; git checkout -- .'),
+  script("import subprocess\nsubprocess.run(['git', 'reset', '--hard'])"), script("import subprocess\nsubprocess.run(['git', 'checkout', '--', '.'])"), script('import os\nos.system("git stash clear")'),
+];
+const NOT_DISCARD = [
+  ps('git reset'), ps('git reset --soft HEAD~1'), ps('git reset HEAD a.js'), ps('git checkout main'), ps('git checkout -b feature/x'), ps('git switch -c x'), ps('git restore --staged .'), ps('git restore -S a.js'),
+  ps('git stash'), ps('git stash push -m wip'), ps('git stash pop'), ps('git stash list'), ps('git log --grep "reset --hard"'), ps('git commit -m "docs: explain git reset --hard"'), ps('git diff -- .'),
+  ps('grep -rn "git checkout -- ." docs'), ['git_commit', { message: 'undo git reset --hard' }], script("subprocess.run(['git', 'checkout', 'main'])"),
+];
+describe('[F] 丢掉没提交的改动 / 按名字关程序 / 清盘', () => {
+  const wrong = (list, want) => list.filter(c => gateOf(c) !== want).map(([tool, input]) => tool + ' ' + JSON.stringify(input).slice(0, 140));
+  const others = list => list.filter(([tool, input]) => { const hits = I.stewardExemptHits(tool, input).hits; return hits.length !== 1 || hits[0].floor !== false; }).map(([, input]) => JSON.stringify(input).slice(0, 140));
+  it('按名字关程序:停下来问,归「关程序」,管家可以代批', () => {
+    assert.deepEqual(wrong(CLOSE_PROGRAM, 'ask'), []); assert.deepEqual(others(CLOSE_PROGRAM), []);
+    for (const [tool, input] of CLOSE_PROGRAM) assert.equal(I.stewardExemptReason(tool, input).category, 'close_program', JSON.stringify(input));
+    assert.equal(I.stewardAutoAskReason('powershell_run', { command: 'taskkill /IM chrome.exe' }), '关程序');
+    assert.equal(I.stewardExemptHits('powershell_run', { command: 'taskkill /IM x.exe & shutdown /s' }).hits.some(hit => hit.floor), true, '同一条里的关机仍是底线');
+  });
+  it('按进程号关:不问(用户拍板)', () => { assert.deepEqual(wrong(BY_PID, 'allow'), []); });
+  it('git 丢掉没提交的改动:归「删数据」、非底线;只切分支、只动索引、搜索与提交说明不算', () => {
+    assert.deepEqual(wrong(DISCARD, 'ask'), []); assert.deepEqual(others(DISCARD), []);
+    for (const [tool, input] of DISCARD) assert.equal(I.stewardExemptReason(tool, input).category, 'delete_data', JSON.stringify(input));
+    assert.deepEqual(wrong(NOT_DISCARD, 'allow'), []);
+  });
+  it('清盘的 PowerShell 写法是底线;argv 形态的 pip 安装归装卸载', () => {
+    for (const command of ['Format-Volume -DriveLetter D -Confirm:$false', 'Clear-Disk -Number 1 -RemoveData', 'Remove-Partition -DriveLetter E', 'Initialize-Disk 1']) {
+      assert.deepEqual(I.stewardExemptHits('powershell_run', { command }).hits, [{ by: 'command_text', category: 'delete_data', floor: true }], command);
+    }
+    assert.equal(I.stewardExemptReason(...script('import subprocess;subprocess.run(["pip","install","x"])')).category, 'install');
+  });
+  it('每个类别在待决列表里都有中英两份人话(不是机器键)', async () => {
+    const { stewardExemptCategoryLabel } = await import(require('node:url').pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/permission-summary.js')).href);
+    for (const locale of ['zh-CN', 'en-US']) {
+      const words = JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', locale + '.json'), 'utf8'));
+      for (const category of new Set(I.STEWARD_EXEMPT_CONTENT_GROUPS.map(group => group.category))) {
+        const label = stewardExemptCategoryLabel(category, key => words[key] || '[' + key + ']');
+        assert.ok(label && label !== category && label[0] !== '[', locale + ' ' + category + ' → ' + label);
+      }
+    }
+  });
+  it('判据不会被长串拖慢', () => {
+    for (const command of ['git ' + '-c '.repeat(900) + 'x', 'git restore ' + '--x '.repeat(900), 'Get-Process ' + 'a '.repeat(1900), '| kill '.repeat(560), 'taskkill ' + '/f '.repeat(1200), 'foreach ($p in Get-Process '.repeat(140)]) {
+      const at = Date.now(); I.stewardExemptHits('Bash', { command }); assert.ok(Date.now() - at < 500, command.slice(0, 30) + ' ' + (Date.now() - at) + ' ms');
     }
   });
 });

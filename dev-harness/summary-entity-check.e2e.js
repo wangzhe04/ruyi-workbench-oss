@@ -14,8 +14,8 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   [H] 真实历史(本机 checkpoints 存在时;缺失显式 SKIP,不计通过):
 //       真实快照抽取 ≥ minSamples 且含版本/路径类实体;篡改摘要被正确标记缺失
 //   [E] fake-openai 集成(真实 HTTP 回合):
-//       场景1 首稿缺实体 → 恰好一次修补(请求体含缺失清单、不重发全量历史)→ reseed 采用修补稿
-//       场景2 修补稿结构非法 → 保留原稿,总摘要调用恰好 2 次(不无界重试)
+//       场景1 首稿缺实体 → 由代码补在末尾,不再付第二次调用(修前会改写整份摘要;真机 19 次抽检 18 次触发,补的多是工具输出碎片)
+//       场景2 首稿一个不缺 → 不追加
 //       场景3 显式关闭 → 总摘要调用恰好 1 次,原样采用首稿(可回退旧行为)
 // ─────────────────────────────────────────────────────────────────────────────
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
@@ -209,7 +209,7 @@ const REPAIRED = FLAWED.replace('支付相关代码与配置',
     wb.stderr.on('data', d => { out.log += String(d); });
     fake.stderr.on('data', d => { out.log += '[fake!] ' + String(d); });
     try {
-      let h = null; for (let i = 0; i < 80 && !h; i++) { await sleep(250); h = await health(WB_PORT); }
+      let h = null; for (let i = 0; i < 120 && !h; i++) { await sleep(250); h = await health(WB_PORT); }
       if (!h) throw new Error('workbench not listening :: ' + out.log.slice(-400));
       const events = await postStream(WB_PORT, { message: PLANTED });
       const sid = (events.find(e => e.type === 'session') || {}).session?.id;
@@ -240,26 +240,25 @@ const REPAIRED = FLAWED.replace('支付相关代码与配置',
     return out;
   }
 
-  // 场景1:首稿缺实体 → 恰好一次修补 → 采用修补稿。
-  const s1 = await runScenario('repaired', { flagValue: true, sequence: [FLAWED, REPAIRED] });
+  // 场景1:首稿缺实体 → 代码追加一行原文。
+  const s1 = await runScenario('appended', { flagValue: true, sequence: [FLAWED, REPAIRED] });
   ok(s1.ok, 'E1 场景1流程跑通' + (s1.error ? ' (' + s1.error + ')' : ''));
-  ok(s1.requests.length === 2, 'E2 摘要调用恰好 2 次(首稿+一次定向修补,实际 ' + s1.requests.length + ')');
-  ok(s1.requests.length >= 2 && s1.requests[1].includes('v9.8.7') && s1.requests[1].includes('夜莺'), 'E3 修补请求体含缺失清单(逐字实体)');
-  ok(s1.requests.length >= 2 && !s1.requests[1].includes('请记住以下事实'), 'E4 修补不重发全量历史(只发 当前摘要+缺失清单)');
-  ok(s1.ph0.includes('v9.8.7') && s1.ph0.includes('夜莺') && s1.ph0.includes('E:' + BS + 'proj'), 'E5 reseed 采用修补稿(实体已回摘要)');
-  ok(s1.events.some(e => e.outcome === 'repaired' && e.missingCount >= 4), 'E6 遥测 summary_entity_check outcome=repaired 且缺失计数正确');
+  ok(s1.requests.length === 1, 'E2 摘要调用恰好 1 次(实际 ' + s1.requests.length + ')');
+  const added = (s1.ph0.match(/^对话里出现过、摘要没有提到的原文.*$/m) || [''])[0];
+  ok(EXPECT.filter(e => e !== '12345 条' && e !== '7.5%').every(e => added.includes(e)), 'E3 漏掉的原文逐字补在一行里:' + added);
+  ok(s1.ph0.includes('标记甲') && s1.ph0.indexOf('标记甲') < s1.ph0.indexOf(added), 'E4 首稿原样保留,补的一行在它后面');
+  ok(s1.events.some(e => e.outcome === 'appended' && e.missingCount >= 4), 'E5 遥测 summary_entity_check outcome=appended 且缺失计数正确');
 
-  // 场景2:修补稿结构非法 → 保留原稿,恰好 2 次调用。
-  const s2 = await runScenario('repair_rejected', { flagValue: true, sequence: [FLAWED, '标记乙 无法修订的退化输出'] });
+  // 场景2:首稿一个不缺 → 不追加。
+  const s2 = await runScenario('complete', { flagValue: true, sequence: [REPAIRED] });
   ok(s2.ok, 'E7 场景2流程跑通' + (s2.error ? ' (' + s2.error + ')' : ''));
-  ok(s2.requests.length === 2, 'E8 修补稿非法时总调用恰好 2 次(不二次重试,实际 ' + s2.requests.length + ')');
-  ok(s2.ph0.includes('标记甲') && !s2.ph0.includes('标记乙'), 'E9 保留原摘要(修补稿被拒)');
-  ok(s2.events.some(e => e.outcome === 'repair_rejected'), 'E10 遥测 outcome=repair_rejected');
+  ok(s2.requests.length === 1 && !s2.ph0.includes('摘要没有提到的原文'), 'E8 不缺就不追加');
+  ok(s2.events.some(e => e.outcome === 'pass'), 'E10 遥测 outcome=pass');
 
   // 场景3:显式关闭 → 恰好 1 次调用,原样采用首稿,零抽检事件(默认开后的回退契约)。
   const s3 = await runScenario('disabled', { flagValue: false, sequence: [FLAWED] });
   ok(s3.ok, 'E11 场景3流程跑通' + (s3.error ? ' (' + s3.error + ')' : ''));
-  ok(s3.requests.length === 1, 'E12 显式关闭时摘要调用恰好 1 次(零修补,实际 ' + s3.requests.length + ')');
+  ok(s3.requests.length === 1, 'E12 显式关闭时摘要调用恰好 1 次(实际 ' + s3.requests.length + ')');
   ok(s3.ph0.includes('标记甲'), 'E13 显式关闭时原样采用首稿(回退旧行为)');
   ok(!s3.events.length, 'E14 显式关闭时零 summary_entity_check 事件');
 

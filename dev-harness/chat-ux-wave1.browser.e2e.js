@@ -174,6 +174,8 @@ async function main() {
       await setText('HOLD-attach');
       await fx.evaluate(`document.getElementById('sendBtn').click()`);
       ok(await waitStreaming(), 'F3-3 带附件的回合起来了');
+      // 等这一发真到了假模型再往下走：慢机器上它可能比 releaseAll() 还晚，那就没人放行它，F9-3 永远等不到收尾（改前的代码也这样）。
+      for (let i = 0; i < 300 && !calls.some(text => text.includes('HOLD-attach')); i++) await sleep(50);
       attachedThread = await fx.evaluate(`window.state.currentSession.id`);
       await fx.waitForEval(`(() => { const i = document.querySelector('.msg-attachment-thumb img'); return i && i.src ? 1 : null; })()`, 200);
       await fx.evaluate(`(() => { const b = document.querySelector('.msg-attachment-thumb'); b.focus(); b.click(); return true; })()`);
@@ -437,7 +439,7 @@ async function main() {
       await fx.evaluate(`document.getElementById('sendBtn').click()`);
       ok(Boolean(await fx.waitForEval(`document.querySelector('.permission-modal') ? 1 : null`, 300)), 'F12-0 权限弹窗出来了');
       await esc();   // 收进小窗,对话里的卡带「允许 / 拒绝」
-      await sleep(400);
+      await sleep(700);   // 卡上的按钮刚换过的 600 毫秒里按了不算（prompt-press.js）
       ok(Boolean(await fx.waitForEval(`document.querySelector('#messages .narrative-perm-actions button') ? 1 : null`, 200)), 'F12-1 对话里的待决权限卡带「允许 / 拒绝」');
       await fx.evaluate(`window.__failDecision = true`);
       await fx.evaluate(`document.querySelector('#messages .narrative-perm-actions button').click()`);

@@ -413,6 +413,8 @@ function fileAllowedRoots(session, config) {
   for (const w of (config && Array.isArray(config.workspaces) ? config.workspaces : [])) {
     if (w && typeof w === 'object' && w.read !== false) push(w.path);
   }
+  // 管家给它的线程开的文件夹:管家自己的对话要能给用户看里面的图、打开里面的文件。别的线程没有这一条。
+  if (session && session.id === 'steward') for (const w of (config && Array.isArray(config.stewardManagedWorkspaces) ? config.stewardManagedWorkspaces : [])) push(w && w.path);
   push(dataRoot()); // generated artifacts, uploads, checkpoints all live here
   // De-dupe (case-insensitive on Windows).
   const seen = new Set();
@@ -560,6 +562,8 @@ function isSensitiveDataPath(p) {
   const bases = [...new Set([root, ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
     ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : [])])];
   for (const b of bases) for (const n of names) if (pathWithinRoot(p, path.join(b, n))) return true;
+  // 随包组件的作品(04 componentWorkDir)在数据根旁边:里面有各个项目的台词。本项目自己的结果由 guardFileToolPath 单独放行。
+  for (const b of bases) if (pathWithinRoot(p, path.resolve(b) + '-components')) return true;
   // 151 阶段 3A(150 号文 W7):冷端演练是每个数据根(及其别名)【同级】的 .ruyi-work-data-rehearsal-<id> —— 明文模式下
   // 是整根明文副本(凭据库、config.json 都在里面)。它不在数据根内,上面的名单管不到;崩溃留下时也绝不让文件工具读到。
   try {
@@ -669,6 +673,13 @@ function isWorkbenchOwnFile(p, workingDir) {
   const top = path.relative(root, file).split(path.sep);
   return top.length === 1 && /^\.|\.json(?:\.|$)/i.test(top[0]) || Object.values(paths).some(kept => kept !== paths.data && path.dirname(kept) === paths.data && path.basename(kept).toLowerCase() === top[0].toLowerCase());
 }
+// 数据根里属于用户的文件:附件、技能、剧本(上面写闸特意放行的那几处)。文件工具改了它们就是这一回合的活,也要能撤;
+// 只有整夹扫描仍按 isWorkbenchOwnFile 一律不收 —— 别的会话的附件不能算到这一回合头上。
+function isUserFileInDataRoot(p) {
+  if (!p || isWriteProtectedDataPath(p)) return false;
+  const file = path.resolve(String(p));
+  return [dataRoot(), _dataRootReal, ...dataRootAliases()].some(base => base && ['uploads', 'skills', 'playbooks'].some(dir => pathWithinRoot(file, path.join(base, dir))));
+}
 // 安全审计 #1:数据根之外、同样会被【不经审批自动加载成可执行启动配置】的位置,按真实路径比(env 可改的那几处
 // 不能靠文件名正则):ruyi-toolbox 组件登记目录(04 scanToolboxComponents 按登记文件起服务进程,RUYI_TOOLBOX_HOME
 // 可改位置)、发行包 mcp/ 整棵(随包 drop-in 的清单与它要起的代码,同 scanMcpDropIns)、Kimi Code 的 mcp.json(KIMI_CODE_HOME
@@ -677,6 +688,7 @@ function isAutoLoadedLaunchConfigPath(p) {
   if (!p) return false;
   try {
     if (pathWithinRoot(p, path.resolve(toolboxComponentsDir()))) return true;
+    if (bundledComponentsDir() && pathWithinRoot(p, path.resolve(bundledComponentsDir()))) return true;   // 随包组件的清单与它要起的代码
   } catch { /* 取不到登记目录:由正则兜底 */ }
   try {
     // 与 scanMcpDropIns 同一张目录表(发行包 mcp/ 与数据根 mcp/);数据根那一处另由 WRITE_PROTECTED_DATA_DIRS 整棵拦。
@@ -696,7 +708,8 @@ function isAutoLoadedLaunchConfigPath(p) {
 //   ok:true            → absPath is the realpath'd, in-workspace target (存在性由调用方另判)。
 // Mirrors the containment logic already proven in the /api/file/preview handler; centralized so reveal can't
 // drift from preview's护栏。Never throws.
-async function guardWorkspacePath(rawPath, session, config) {
+// opts.results:用户自己在界面上点开(在资源管理器里显示)组件替本项目做出来的结果时放行;写快照等其它调用方不带。
+async function guardWorkspacePath(rawPath, session, config, opts) {
   if (!rawPath || !path.isAbsolute(rawPath)) return { ok: false, code: 'bad-path', error: '路径必须是绝对路径' };
   const targetRaw = path.resolve(rawPath);
   const target = normalizeGuardPath(targetRaw);
@@ -711,6 +724,7 @@ async function guardWorkspacePath(rawPath, session, config) {
   // 不许暴露也不许被覆写(否则可覆写 config.json/runtime.json 致配置损毁/token 替换)。与文件工具同源拒绝。
   // (http_download 落盘自安全审计 #3 起改走 guardFileToolPath 写闸,见 11 guardDownloadDest。)
   await ensureDataRootReal();
+  if (opts?.results && await madeForProject(target, real, { session }, config)) return { ok: true, absPath: real };
   if (isSensitiveDataPath(target) || isSensitiveDataPath(real)) return { ok: false, code: 'not-allowed', error: '该路径属于应用内部数据,已禁止访问' };
   if (await isSensitiveHardlinkAlias(real)) return { ok: false, code: 'not-allowed', error: '该路径属于应用内部数据,已禁止访问' };   // 安全走查 S7:硬链接别名
   const realRoots = await Promise.all(roots.map(r => realpathForContainment(r)));
@@ -1154,6 +1168,20 @@ function invalidFileName(target) {
   const rest = String(target || '').replace(/^\\\\[?.]\\/, '').replace(/^[A-Za-z]:/, '');
   return rest.split(/[\\/]/).find(part => /[<>:"|?*\x00-\x1f]/.test(part)) || '';
 }
+// <数据根>-components/<组件>/studio/jobs/<任务>/out/… → { id, jobId };两条路径必须指同一个任务,别的一律 null。
+function componentResultOf(abs, real) {
+  const read = (p, base) => {
+    const rel = path.relative(path.resolve(base) + '-components', p).split(path.sep);
+    return rel.length >= 5 && rel[1] === 'studio' && rel[2] === 'jobs' && rel[4] === 'out' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(rel[0]) && /^[a-f0-9]{32}$/.test(rel[3]) ? { id: rel[0], jobId: rel[3] } : null;
+  };
+  const one = read(abs, dataRoot()), two = read(real, _dataRootReal || dataRoot()) || read(real, dataRoot());
+  return one && two && one.id === two.id && one.jobId === two.jobId ? one : null;
+}
+// 这个结果是不是替这条线程所在的项目做的(项目的 HyperLink 记录里有这个任务)。只用于读。
+async function madeForProject(abs, real, ctx, config) {
+  const result = componentResultOf(abs, real);
+  return !!result && await RuyiHyperLink.made?.(result, ctx, config) === true;
+}
 async function guardFileToolPath(rawPath, ctx, opts) {
   const write = !!(opts && opts.write);
   const tool = (opts && opts.tool) || 'file';
@@ -1203,7 +1231,10 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // 开了越界豁免,应用自身的 config/runtime/sessions/memory 等也绝不可经文件工具读写(密钥/会话/token 外传面)。
   // 词法 abs 与 realpath 后 real 都查,双保险(junction/短名部署下两者不同)。
   await ensureDataRootReal();
-  if (isSensitiveDataPath(abs) || isSensitiveDataPath(real)) {
+  // 组件替这个项目做出来的结果(配音、字幕、口型)属于这个项目:项目的 HyperLink 记录里有这个任务,就能读、能复制出来,云端模型也一样。
+  // 别的项目、任务文件夹里的其余文件、以及任何写入,都照下面当内部数据拒。
+  const own = !write && await madeForProject(abs, real, ctx, config);
+  if (!own && (isSensitiveDataPath(abs) || isSensitiveDataPath(real))) {
     logEvent({ kind: 'workspace_boundary', tool, op: write ? 'write' : 'read', decision: 'deny-sensitive', pathLen: abs.length });
     return { ok: false, code: 'not-allowed', error: '该路径属于应用内部数据(配置/会话/记忆/日志等),已禁止文件工具访问' };
   }
@@ -1246,6 +1277,7 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // 仅对 write 生效 -- 读仍维持原 exfil 防护(远端 provider 越界读拒、本地放行),用户只要"写权限"放开。
   // 三层硬地板(应用数据/autoexec/OS 关键目录)已在上方拦截,此处放行的仅是"越工作区但非系统保护"的用户路径。
   await assertFileAccessCeiling([absRaw]);
+  if (own) return { ok: true, absPath: real, own: true };   // own:遍历这个根时,里面的条目也放行(11 walkFiles 的 ownRoot)
   const wideWrite = write && wideWriteModeEnabled(ctx, config);
   if ((config && config.allowOutsideWorkspace === true) || wideWrite) {
     // The actual private destination already passed local-medium proof and every
@@ -1650,7 +1682,8 @@ const PREVIEW_IMG_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpe
 // well-formed missing file — returns {ok:false,error}. Kind selection is suffix-driven (kindForPath +
 // PREVIEW_TEXT_EXTS): html gets its own kind (front-end sandboxes it); img → dataURI (≤5MB, else too-big);
 // text-family → decoded text content (≤1MB, truncated flag; 走查 W1·F4: BOM / UTF-8 / GBK 按内容判,见 00-boot decodeTextFileBytes); everything else → binary (front-end offers「打开」).
-async function readFilePreview(absPath, snapshot = null) {
+// An image also carries `tag` (size + mtime); a caller that passes it back as `known` gets {unchanged:true} instead of the bytes.
+async function readFilePreview(absPath, snapshot = null, known = '') {
   let st;
   try { st = snapshot ? { size: snapshot.length, isDirectory: () => false } : await fsp.stat(absPath); } catch { return { ok: false, error: 'file not found' }; }
   if (st.isDirectory()) return { ok: false, error: 'is a directory', hint: '只支持预览文件' };
@@ -1659,9 +1692,11 @@ async function readFilePreview(absPath, snapshot = null) {
   // Image family → base64 data URI (bounded).
   if (kind === 'img') {
     if (st.size > PREVIEW_IMAGE_MAX) return { ok: true, kind: 'image-toobig', size: st.size, canOpen: true };
+    const tag = snapshot ? '' : st.size + '-' + st.mtimeMs;
+    if (tag && known === tag) return { ok: true, kind: 'image', unchanged: true, tag };
     const buf = snapshot || await fsp.readFile(absPath);
     const mime = PREVIEW_IMG_MIME[ext] || 'application/octet-stream';
-    return { ok: true, kind: 'image', dataUri: `data:${mime};base64,${buf.toString('base64')}`, size: st.size };
+    return { ok: true, kind: 'image', dataUri: `data:${mime};base64,${buf.toString('base64')}`, size: st.size, ...(tag ? { tag } : {}) };
   }
   // HTML → return raw source; the front-end renders it inside a fully-locked sandbox iframe (never here).
   if (ext === 'html' || ext === 'htm') {
@@ -1755,7 +1790,10 @@ function buildAttachmentPrompt(attachments) {
     }
     lines.push(`- ${file.name || path.basename(file.path)}: ${file.path || '[sealed attachment]'}`);
     if (file.textPreview) {
-      lines.push('  <preview>');
+      // 整份原文就标出来,省得模型再读一遍同一个小文件。判据:字节数与文件一致、没有尖括号被改写、长度不是截断会停住的那两个数
+      // (管家 4000,上传 12000)。GBK 等转过码的字节对不上,不标。
+      const text = file.textPreview, whole = Buffer.byteLength(text) === file.size && fence(text) === text && ![4000, 12000].includes(text.length);
+      lines.push(whole ? '  <preview whole-file="true">' : '  <preview>');
       lines.push(fence(file.textPreview));
       lines.push('  </preview>');
     }

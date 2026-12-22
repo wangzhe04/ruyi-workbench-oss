@@ -21,6 +21,7 @@ const path = require('path');
 const { REAL_HOME, isRealHome, fixtureHomeDir, fakeAppDataDirs } = require('./fixture-home');
 
 function selfIsolateHome() {
+  if (process.env.RUYI_BUNDLED_COMPONENTS === undefined) process.env.RUYI_BUNDLED_COMPONENTS = '0';   // 同 fixtureChildEnv:随包组件默认不进夹具
   const current = process.env.USERPROFILE || os.homedir();
   if (!isRealHome(current)) return { isolated: false, home: current };
   const home = fixtureHomeDir();

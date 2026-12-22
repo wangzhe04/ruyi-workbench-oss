@@ -1,4 +1,4 @@
-import { count, positive, digest, refRun, frameRange } from './hyperlink-model.js';
+import { count, positive, digest, refRun, frameRange } from './hyperlink-core.js';
 
 const knownRig={somaskel77:77,somaskel30:30,smplx22:22};
 const between=(n,lo,hi)=>Number.isFinite(n) && n>=lo && n<=hi;

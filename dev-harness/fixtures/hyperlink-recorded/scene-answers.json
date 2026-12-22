@@ -1,0 +1,1294 @@
+{
+ "listen": {
+  "id": "2726012356004e5095d8ac57929a555e",
+  "state": "done",
+  "files": [
+   "jobs/2726012356004e5095d8ac57929a555e/listen.json"
+  ],
+  "rlink": {
+   "schema": "ruyi.hyperlink.v1",
+   "profile": "motion",
+   "operation": "motion_listen",
+   "sources": [
+    "inbox/beat.wav"
+   ],
+   "sourceHashes": {
+    "inbox/beat.wav": "aabf7f6379dc9ba51731eed2c8e0b4c453db7ab70ada6caa9d84ee2956f1bb17"
+   },
+   "artifacts": [
+    {
+     "path": "jobs/2726012356004e5095d8ac57929a555e/listen.json",
+     "type": "sound.report",
+     "role": "metadata",
+     "bytes": 1777,
+     "sha256": "cec0d23fc2841605ece6ba8c7e7722aeffac7684d6c0751a6691fd1c46b37905"
+    }
+   ],
+   "checks": [
+    {
+     "name": "artifact_integrity",
+     "status": "passed"
+    }
+   ],
+   "seams": []
+  },
+  "result": {
+   "schema": "ruyi.motion.listen.v1"
+  }
+ },
+ "scene": {
+  "id": "95c8085682874f9383dad1ecded6d24f",
+  "state": "done",
+  "files": [
+   "jobs/95c8085682874f9383dad1ecded6d24f/01/edit.json",
+   "jobs/95c8085682874f9383dad1ecded6d24f/01/motion.npz",
+   "jobs/95c8085682874f9383dad1ecded6d24f/02/edit.json",
+   "jobs/95c8085682874f9383dad1ecded6d24f/02/motion.npz",
+   "jobs/95c8085682874f9383dad1ecded6d24f/objects.json",
+   "jobs/95c8085682874f9383dad1ecded6d24f/scene.glb",
+   "jobs/95c8085682874f9383dad1ecded6d24f/scene.json",
+   "jobs/95c8085682874f9383dad1ecded6d24f/view.json"
+  ],
+  "rlink": {
+   "schema": "ruyi.hyperlink.v1",
+   "profile": "motion",
+   "operation": "motion_scene",
+   "sources": [],
+   "sourceHashes": {},
+   "artifacts": [
+    {
+     "path": "jobs/95c8085682874f9383dad1ecded6d24f/01/edit.json",
+     "type": "report",
+     "role": "metadata",
+     "bytes": 2328,
+     "sha256": "81fbf61d0fc7cc15b188347e3e6e6664b5f694744b30a3806cbea277f31fbc50",
+     "performer": "a"
+    },
+    {
+     "path": "jobs/95c8085682874f9383dad1ecded6d24f/01/motion.npz",
+     "type": "motion.clip",
+     "role": "master",
+     "bytes": 1435370,
+     "sha256": "e94dd84b3988002955a701836a414c1100b308c3731684383e250759b373fb9f",
+     "performer": "a",
+     "skeleton": "somaskel77",
+     "joints": 77,
+     "frames": 220,
+     "fps": 30,
+     "unit": "m",
+     "up": "Y",
+     "representation": "local_rotation_matrices",
+     "start": {
+      "xMetres": 0.06,
+      "zMetres": -2.15,
+      "unrealLocationCm": [
+       6.0,
+       -215.0,
+       0.0
+      ]
+     },
+     "metrics": {
+      "maxRootStepMetres": 0.05294713306688964,
+      "peakPair": [
+       24,
+       25
+      ],
+      "peakRotationDegrees": 17.240853639273407,
+      "rotationPeakPair": [
+       51,
+       52
+      ],
+      "rotationJoint": 41,
+      "contactPairs": 213,
+      "contactChannelPairs": 756,
+      "peakAngularSpeedDegrees": 517.2256091782023,
+      "maxRootAcceleration": 4.528195536987622,
+      "accelerationFrame": 50,
+      "maxContactStepMetres": 0.0019070872760710226,
+      "contactPeakPair": [
+       9,
+       10
+      ],
+      "minFootHeightMetres": 0.01960444450378418,
+      "maxContactDriftMetres": 0.0028873222667353186,
+      "maxContactNetMetres": 0.0028873222667353186,
+      "maxContactPathMetres": 0.002894295420324028,
+      "supportRuns": 11,
+      "groundMetres": 0.0,
+      "maxPenetrationMetres": 0.0,
+      "contactEvidence": {
+       "source": "authored_and_measured",
+       "status": "estimated",
+       "supportedFrames": 217,
+       "sustainedFrames": 217,
+       "coverage": 0.9863636363636363,
+       "longestRunFrames": 181
+      },
+      "contactPeakChannel": 0,
+      "driftPeakFrame": 10,
+      "driftChannel": 0,
+      "driftWindow": [
+       0,
+       11
+      ],
+      "pathWindow": [
+       0,
+       11
+      ]
+     },
+     "profile": {
+      "startSupport": "both",
+      "endSupport": "both",
+      "horizontalPathMetres": 2.0786147117614746,
+      "averageSpeedMetresPerSecond": 0.2847417413371883,
+      "turnDegrees": 0.0002428330908586379
+     },
+     "characterScale": 1.0,
+     "fidelity": "native_skeleton"
+    },
+    {
+     "path": "jobs/95c8085682874f9383dad1ecded6d24f/02/edit.json",
+     "type": "report",
+     "role": "metadata",
+     "bytes": 2111,
+     "sha256": "726dc3fc71fc48f7acd5dc8576d4d682322bea36bbd8be19df395f2a4c89dcd0",
+     "performer": "b"
+    },
+    {
+     "path": "jobs/95c8085682874f9383dad1ecded6d24f/02/motion.npz",
+     "type": "motion.clip",
+     "role": "master",
+     "bytes": 1435370,
+     "sha256": "d90f157cfabc82c86b5ee098928bafc64fba4010d0c0e6d82b9bd0f1384291ea",
+     "performer": "b",
+     "skeleton": "somaskel77",
+     "joints": 77,
+     "frames": 220,
+     "fps": 30,
+     "unit": "m",
+     "up": "Y",
+     "representation": "local_rotation_matrices",
+     "start": {
+      "xMetres": -0.01,
+      "zMetres": 0.74,
+      "unrealLocationCm": [
+       -1.0,
+       74.0,
+       0.0
+      ]
+     },
+     "metrics": {
+      "maxRootStepMetres": 0.013707285207681682,
+      "peakPair": [
+       33,
+       34
+      ],
+      "peakRotationDegrees": 12.797919452291852,
+      "rotationPeakPair": [
+       60,
+       61
+      ],
+      "rotationJoint": 43,
+      "contactPairs": 219,
+      "contactChannelPairs": 793,
+      "peakAngularSpeedDegrees": 383.93758356875554,
+      "maxRootAcceleration": 2.2369771851838194,
+      "accelerationFrame": 27,
+      "maxContactStepMetres": 0.0029973915773282315,
+      "contactPeakPair": [
+       64,
+       65
+      ],
+      "minFootHeightMetres": 0.019809186458587646,
+      "maxContactDriftMetres": 0.016450283443521306,
+      "maxContactNetMetres": 0.016450283443521306,
+      "maxContactPathMetres": 0.016511726531421776,
+      "supportRuns": 9,
+      "groundMetres": 0.0,
+      "maxPenetrationMetres": 0.0,
+      "contactEvidence": {
+       "source": "authored_and_measured",
+       "status": "estimated",
+       "supportedFrames": 220,
+       "sustainedFrames": 220,
+       "coverage": 1.0,
+       "longestRunFrames": 173
+      },
+      "contactPeakChannel": 3,
+      "driftPeakFrame": 39,
+      "driftChannel": 2,
+      "driftWindow": [
+       0,
+       40
+      ],
+      "pathWindow": [
+       0,
+       40
+      ]
+     },
+     "profile": {
+      "startSupport": "both",
+      "endSupport": "both",
+      "horizontalPathMetres": 0.7037854194641113,
+      "averageSpeedMetresPerSecond": 0.09640896157042621,
+      "turnDegrees": -0.0003994581146287146
+     },
+     "characterScale": 1.0,
+     "fidelity": "native_skeleton"
+    },
+    {
+     "path": "jobs/95c8085682874f9383dad1ecded6d24f/objects.json",
+     "type": "metadata",
+     "role": "metadata",
+     "bytes": 44849,
+     "sha256": "c09f40c094c417e51249d1a5d11173ec804b658ff43658f097dce1fadca793a8"
+    },
+    {
+     "path": "jobs/95c8085682874f9383dad1ecded6d24f/scene.glb",
+     "type": "glb",
+     "role": "export",
+     "bytes": 901072,
+     "sha256": "66af4d56a141df0bb1e25d9c780f8712a9e035272033563788414e6a106163b5"
+    },
+    {
+     "path": "jobs/95c8085682874f9383dad1ecded6d24f/scene.json",
+     "type": "motion.scene",
+     "role": "metadata",
+     "bytes": 54268,
+     "sha256": "c413a00d99e131cd18ed24d89c463a37ddc6fbf83e640eecc4ce8b4e0db646a2"
+    },
+    {
+     "path": "jobs/95c8085682874f9383dad1ecded6d24f/view.json",
+     "type": "motion.view",
+     "role": "view",
+     "bytes": 297490,
+     "sha256": "648b4809d1b015d12153aa0f513c7e9d2b43b424cc04028cddb0704b03282430",
+     "frames": 220,
+     "fps": 30,
+     "joints": 77,
+     "skeleton": "somaskel77",
+     "sourceSha256": "e94dd84b3988002955a701836a414c1100b308c3731684383e250759b373fb9f",
+     "characters": 2
+    }
+   ],
+   "checks": [
+    {
+     "name": "effector_targets",
+     "status": "passed"
+    },
+    {
+     "name": "limb_reach",
+     "status": "passed"
+    },
+    {
+     "name": "body_clearance",
+     "status": "passed"
+    },
+    {
+     "name": "artifact_integrity",
+     "status": "passed"
+    }
+   ],
+   "seams": [],
+   "performers": [
+    {
+     "name": "a",
+     "path": "jobs/95c8085682874f9383dad1ecded6d24f/01/motion.npz",
+     "sha256": "e94dd84b3988002955a701836a414c1100b308c3731684383e250759b373fb9f",
+     "start": {
+      "xMetres": 0.06,
+      "zMetres": -2.15,
+      "unrealLocationCm": [
+       6.0,
+       -215.0,
+       0.0
+      ]
+     },
+     "characterScale": 1.0
+    },
+    {
+     "name": "b",
+     "path": "jobs/95c8085682874f9383dad1ecded6d24f/02/motion.npz",
+     "sha256": "d90f157cfabc82c86b5ee098928bafc64fba4010d0c0e6d82b9bd0f1384291ea",
+     "start": {
+      "xMetres": -0.01,
+      "zMetres": 0.74,
+      "unrealLocationCm": [
+       -1.0,
+       74.0,
+       0.0
+      ]
+     },
+     "characterScale": 1.0
+    }
+   ],
+   "timeline": {
+    "fps": 30,
+    "frameBase": 0,
+    "endExclusive": true,
+    "blend": "smoothstep",
+    "ranges": []
+   },
+   "settings": {}
+  },
+  "result": {
+   "schema": "ruyi.motion.scene.v1",
+   "passed": true
+  }
+ },
+ "fit": {
+  "id": "df888b14343f4603a2b06f8fa032391c",
+  "state": "done",
+  "files": [
+   "jobs/df888b14343f4603a2b06f8fa032391c/01/edit.json",
+   "jobs/df888b14343f4603a2b06f8fa032391c/01/keys.json",
+   "jobs/df888b14343f4603a2b06f8fa032391c/01/motion.npz",
+   "jobs/df888b14343f4603a2b06f8fa032391c/01/objects.json",
+   "jobs/df888b14343f4603a2b06f8fa032391c/01/request.json",
+   "jobs/df888b14343f4603a2b06f8fa032391c/01/view.json",
+   "jobs/df888b14343f4603a2b06f8fa032391c/02/edit.json",
+   "jobs/df888b14343f4603a2b06f8fa032391c/02/keys.json",
+   "jobs/df888b14343f4603a2b06f8fa032391c/02/motion.npz",
+   "jobs/df888b14343f4603a2b06f8fa032391c/02/objects.json",
+   "jobs/df888b14343f4603a2b06f8fa032391c/02/request.json",
+   "jobs/df888b14343f4603a2b06f8fa032391c/02/view.json"
+  ],
+  "rlink": {
+   "schema": "ruyi.hyperlink.v1",
+   "profile": "motion",
+   "operation": "motion_fit",
+   "sources": [],
+   "sourceHashes": {},
+   "artifacts": [
+    {
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/01/edit.json",
+     "type": "report",
+     "role": "metadata",
+     "bytes": 39051,
+     "sha256": "238019c4e87b154dcb1d624365ce7043744596649aab9aa66e3bbd3be4cabb70",
+     "candidate": 1
+    },
+    {
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/01/keys.json",
+     "type": "metadata",
+     "role": "metadata",
+     "bytes": 36674,
+     "sha256": "5b1c2209d211e293756717bf7c1449a673ab95d8f54cd4ceea6ffdef0dec7618",
+     "candidate": 1
+    },
+    {
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/01/motion.npz",
+     "type": "motion.clip",
+     "role": "master",
+     "bytes": 1031378,
+     "sha256": "c3de636e579b90d19185a48facb6272423c2d6e96e73b46724989ebcbeba4d57",
+     "candidate": 1,
+     "fidelity": "native_skeleton",
+     "skeleton": "somaskel77",
+     "joints": 77,
+     "frames": 158,
+     "fps": 30,
+     "unit": "m",
+     "up": "Y",
+     "representation": "local_rotation_matrices",
+     "keys": {
+      "schema": "ruyi.motion.keys.v1",
+      "passed": true,
+      "score": 78,
+      "poses": 26,
+      "overlaps": 0,
+      "targets": 52,
+      "failedTargets": 0,
+      "contacts": 11,
+      "failedContacts": 0,
+      "outOfReach": 0,
+      "maxTargetErrorMetres": 0.003146,
+      "maxContactDriftMetres": 0.006633
+     }
+    },
+    {
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/01/objects.json",
+     "type": "metadata",
+     "role": "metadata",
+     "bytes": 26890,
+     "sha256": "a4b93dc114e51edf77af2a6179354ee541f48cfca2303f0748b642fdb5e0ad92",
+     "candidate": 1
+    },
+    {
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/01/request.json",
+     "type": "metadata",
+     "role": "metadata",
+     "bytes": 72034,
+     "sha256": "c9c034a873a7c188467b3e6dd9bbb804bb285eaf734e17c102fce1d9fd806749",
+     "candidate": 1
+    },
+    {
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/01/view.json",
+     "type": "motion.view",
+     "role": "view",
+     "bytes": 271073,
+     "sha256": "e3f29717f818c176b4bdf554b520ae1e7c21bdf56a2831e09d75e1f80cbd450c",
+     "frames": 158,
+     "fps": 30,
+     "joints": 77,
+     "skeleton": "somaskel77",
+     "sourceSha256": "c3de636e579b90d19185a48facb6272423c2d6e96e73b46724989ebcbeba4d57",
+     "candidate": 1
+    },
+    {
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/02/edit.json",
+     "type": "report",
+     "role": "metadata",
+     "bytes": 38402,
+     "sha256": "f3ed0251457a66a0a50570211760525dbb290b98195dcb7711a6a236de97a45a",
+     "candidate": 2
+    },
+    {
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/02/keys.json",
+     "type": "metadata",
+     "role": "metadata",
+     "bytes": 36024,
+     "sha256": "7d155b8e49a410157bfc3692e30ba486783ca6db5b92b6cca13e194384aa5c56",
+     "candidate": 2
+    },
+    {
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/02/motion.npz",
+     "type": "motion.clip",
+     "role": "master",
+     "bytes": 1018346,
+     "sha256": "9fe2c280c87693d96240a530dd2e2f2d2fadcd864af4ff1061bf9b9176000ebb",
+     "candidate": 2,
+     "fidelity": "native_skeleton",
+     "skeleton": "somaskel77",
+     "joints": 77,
+     "frames": 156,
+     "fps": 30,
+     "unit": "m",
+     "up": "Y",
+     "representation": "local_rotation_matrices",
+     "keys": {
+      "schema": "ruyi.motion.keys.v1",
+      "passed": true,
+      "score": 82,
+      "poses": 26,
+      "overlaps": 0,
+      "targets": 52,
+      "failedTargets": 0,
+      "contacts": 11,
+      "failedContacts": 0,
+      "outOfReach": 0,
+      "maxTargetErrorMetres": 0.013067,
+      "maxContactDriftMetres": 0.014848
+     }
+    },
+    {
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/02/objects.json",
+     "type": "metadata",
+     "role": "metadata",
+     "bytes": 26644,
+     "sha256": "324398d18bc94f385cc7c90cfb636e61309d1a043fa7211c51868c3a6915d1ff",
+     "candidate": 2
+    },
+    {
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/02/request.json",
+     "type": "metadata",
+     "role": "metadata",
+     "bytes": 71765,
+     "sha256": "0efcec3bd65f2a65f3ae0c9031c84e16a3cd211a09d042b1d641e562c8557409",
+     "candidate": 2
+    },
+    {
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/02/view.json",
+     "type": "motion.view",
+     "role": "view",
+     "bytes": 267244,
+     "sha256": "8107ceeab8cc18c2f3bff83d4423d8f3eea7316b4f5224cc4d5cc232d400c00b",
+     "frames": 156,
+     "fps": 30,
+     "joints": 77,
+     "skeleton": "somaskel77",
+     "sourceSha256": "9fe2c280c87693d96240a530dd2e2f2d2fadcd864af4ff1061bf9b9176000ebb",
+     "candidate": 2
+    }
+   ],
+   "checks": [
+    {
+     "name": "fit_takes",
+     "status": "passed",
+     "reason": "2 of 2 kits passed. See result.takes for the others."
+    },
+    {
+     "name": "artifact_integrity",
+     "status": "passed"
+    }
+   ],
+   "seams": []
+  },
+  "result": {
+   "schema": "ruyi.motion.fit.v1",
+   "passed": 2,
+   "count": 2,
+   "takes": [
+    {
+     "take": 1,
+     "kit": "suv",
+     "passed": true,
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/01/motion.npz",
+     "frames": 158
+    },
+    {
+     "take": 2,
+     "kit": "sedan right side",
+     "passed": true,
+     "path": "jobs/df888b14343f4603a2b06f8fa032391c/02/motion.npz",
+     "frames": 156
+    }
+   ]
+  }
+ },
+ "perform": {
+  "id": "73dfd5b0961a4c3989e6a15003ae569d",
+  "state": "done",
+  "files": [
+   "jobs/73dfd5b0961a4c3989e6a15003ae569d/edit.json",
+   "jobs/73dfd5b0961a4c3989e6a15003ae569d/motion.npz",
+   "jobs/73dfd5b0961a4c3989e6a15003ae569d/objects.json",
+   "jobs/73dfd5b0961a4c3989e6a15003ae569d/view.json"
+  ],
+  "rlink": {
+   "schema": "ruyi.hyperlink.v1",
+   "profile": "motion",
+   "operation": "motion_perform",
+   "sources": [
+    "jobs/df888b14343f4603a2b06f8fa032391c/01/motion.npz"
+   ],
+   "sourceHashes": {
+    "jobs/df888b14343f4603a2b06f8fa032391c/01/motion.npz": "c3de636e579b90d19185a48facb6272423c2d6e96e73b46724989ebcbeba4d57"
+   },
+   "artifacts": [
+    {
+     "path": "jobs/73dfd5b0961a4c3989e6a15003ae569d/edit.json",
+     "type": "report",
+     "role": "metadata",
+     "bytes": 2802,
+     "sha256": "c29687ac6d95a5c613cead35e51f713de21a7eb9b2cddd4328ea73a3ff65525c"
+    },
+    {
+     "path": "jobs/73dfd5b0961a4c3989e6a15003ae569d/motion.npz",
+     "type": "motion.clip",
+     "role": "master",
+     "bytes": 1031378,
+     "sha256": "3f2c4dcc45c8738a68480a760adc423e92257aed1ff2c40613734a0abff2a1f5",
+     "fidelity": "native_skeleton",
+     "skeleton": "somaskel77",
+     "joints": 77,
+     "frames": 158,
+     "fps": 30,
+     "unit": "m",
+     "up": "Y",
+     "representation": "local_rotation_matrices",
+     "metrics": {
+      "maxRootStepMetres": 0.04598409821197612,
+      "peakPair": [
+       82,
+       83
+      ],
+      "peakRotationDegrees": 28.597412114378102,
+      "rotationPeakPair": [
+       37,
+       38
+      ],
+      "rotationJoint": 15,
+      "contactPairs": 91,
+      "contactChannelPairs": 208,
+      "peakAngularSpeedDegrees": 857.922363431343,
+      "maxRootAcceleration": 12.691718044532273,
+      "accelerationFrame": 86,
+      "maxContactStepMetres": 0.0014471492144189533,
+      "contactPeakPair": [
+       74,
+       75
+      ],
+      "minFootHeightMetres": 0.019854605197906494,
+      "maxContactDriftMetres": 0.01873638697030331,
+      "maxContactNetMetres": 0.01873638697030331,
+      "maxContactPathMetres": 0.01883964230994363,
+      "supportRuns": 8,
+      "groundMetres": 0.0,
+      "maxPenetrationMetres": 0.0,
+      "contactEvidence": {
+       "source": "fk_velocity_height",
+       "status": "estimated",
+       "supportedFrames": 94,
+       "sustainedFrames": 94,
+       "coverage": 0.5949367088607594,
+       "longestRunFrames": 42
+      },
+      "contactPeakChannel": 0,
+      "driftPeakFrame": 75,
+      "driftChannel": 0,
+      "driftWindow": [
+       54,
+       76
+      ],
+      "pathWindow": [
+       54,
+       76
+      ]
+     },
+     "profile": {
+      "startSupport": "both",
+      "endSupport": "none",
+      "horizontalPathMetres": 1.527132511138916,
+      "averageSpeedMetresPerSecond": 0.2918087600902387,
+      "turnDegrees": 49.80269775747204
+     },
+     "sourceSha256": "c3de636e579b90d19185a48facb6272423c2d6e96e73b46724989ebcbeba4d57"
+    },
+    {
+     "path": "jobs/73dfd5b0961a4c3989e6a15003ae569d/objects.json",
+     "type": "metadata",
+     "role": "metadata",
+     "bytes": 34767,
+     "sha256": "0594adc80c3b438ff357dab475f59406efa2e87ce08e0cca3a8bdc0d0465e1ce"
+    },
+    {
+     "path": "jobs/73dfd5b0961a4c3989e6a15003ae569d/view.json",
+     "type": "motion.view",
+     "role": "view",
+     "bytes": 265716,
+     "sha256": "894f629c96feab60b43360cf5956d2568720190f1b3793dd3b46078a8ae65612",
+     "frames": 158,
+     "fps": 30,
+     "joints": 77,
+     "skeleton": "somaskel77",
+     "sourceSha256": "3f2c4dcc45c8738a68480a760adc423e92257aed1ff2c40613734a0abff2a1f5"
+    }
+   ],
+   "checks": [
+    {
+     "name": "contacts_kept",
+     "status": "passed",
+     "maxMetres": 0.0
+    },
+    {
+     "name": "artifact_integrity",
+     "status": "passed"
+    }
+   ],
+   "seams": [],
+   "timeline": {
+    "fps": 30,
+    "frameBase": 0,
+    "endExclusive": true,
+    "blend": "smoothstep",
+    "ranges": [
+     {
+      "source": "jobs/df888b14343f4603a2b06f8fa032391c/01/motion.npz",
+      "sourceStart": 0,
+      "sourceEnd": 158,
+      "sourceFps": 30,
+      "startFrame": 0,
+      "endExclusive": 158
+     }
+    ]
+   },
+   "settings": {
+    "unreal": false
+   }
+  },
+  "result": {
+   "kept": {
+    "left-foot": 0.0,
+    "right-foot": 0.0,
+    "left-hand": 0.0,
+    "right-hand": 0.0
+   }
+  }
+ },
+ "scene-view": {
+  "id": "3abda9f1cdb94dbbbd8e55b8d2e91279",
+  "state": "done",
+  "files": [
+   "motions/3abda9f1cdb94dbbbd8e55b8d2e91279/review.mp4",
+   "motions/3abda9f1cdb94dbbbd8e55b8d2e91279/sheet.png",
+   "motions/3abda9f1cdb94dbbbd8e55b8d2e91279/closeups.png",
+   "motions/3abda9f1cdb94dbbbd8e55b8d2e91279/report.json"
+  ],
+  "rlink": {
+   "schema": "ruyi.hyperlink.v1",
+   "profile": "motion",
+   "operation": "kimodo_review",
+   "sources": [
+    "jobs/95c8085682874f9383dad1ecded6d24f/scene.json"
+   ],
+   "sourceHashes": {
+    "jobs/95c8085682874f9383dad1ecded6d24f/scene.json": "c413a00d99e131cd18ed24d89c463a37ddc6fbf83e640eecc4ce8b4e0db646a2"
+   },
+   "artifacts": [
+    {
+     "path": "motions/3abda9f1cdb94dbbbd8e55b8d2e91279/review.mp4",
+     "type": "video",
+     "role": "preview",
+     "bytes": 329903,
+     "sha256": "53c9c80640a35d59cd0b0a64683c284c18d97667bcbf4db8436612ad2ba98c72",
+     "fps": 30,
+     "sourceSha256": "c413a00d99e131cd18ed24d89c463a37ddc6fbf83e640eecc4ce8b4e0db646a2",
+     "sourceStart": 0,
+     "sourceEnd": 220,
+     "sourceFps": 30,
+     "frameAligned": true,
+     "frames": 220,
+     "skeleton": "ruyi.motion.scene.v1",
+     "joints": 77,
+     "fidelity": "proxy"
+    },
+    {
+     "path": "motions/3abda9f1cdb94dbbbd8e55b8d2e91279/sheet.png",
+     "type": "image",
+     "role": "preview",
+     "bytes": 1739425,
+     "sha256": "f2177b7238eaab445fe3045aec3471f60721cae2a085b0387ef1331805845ea9",
+     "fps": 30,
+     "sourceSha256": "c413a00d99e131cd18ed24d89c463a37ddc6fbf83e640eecc4ce8b4e0db646a2",
+     "sourceStart": 0,
+     "sourceEnd": 220,
+     "sourceFps": 30,
+     "frameAligned": true,
+     "frames": 220,
+     "skeleton": "ruyi.motion.scene.v1",
+     "joints": 77,
+     "fidelity": "proxy"
+    },
+    {
+     "path": "motions/3abda9f1cdb94dbbbd8e55b8d2e91279/closeups.png",
+     "type": "image",
+     "role": "preview",
+     "bytes": 1387459,
+     "sha256": "567c0765d6ae0ddca9d848951397f3b7fd337796649693c3bfdebd7644eab649",
+     "fps": 30,
+     "sourceSha256": "c413a00d99e131cd18ed24d89c463a37ddc6fbf83e640eecc4ce8b4e0db646a2",
+     "sourceStart": 0,
+     "sourceEnd": 220,
+     "sourceFps": 30,
+     "frameAligned": true,
+     "frames": 220,
+     "skeleton": "ruyi.motion.scene.v1",
+     "joints": 77,
+     "fidelity": "proxy"
+    },
+    {
+     "path": "motions/3abda9f1cdb94dbbbd8e55b8d2e91279/report.json",
+     "type": "report",
+     "role": "metadata",
+     "bytes": 973,
+     "sha256": "747ec9ef0bb92059613594b12a6765b2bf94abc429f28963c5f9c73975c9d899"
+    }
+   ],
+   "checks": [
+    {
+     "name": "artifact_integrity",
+     "status": "passed"
+    }
+   ],
+   "seams": []
+  },
+  "result": {
+   "schema": "ruyi.motion.scene.review.v1"
+  }
+ },
+ "scene-review": {
+  "id": "7966855d3336430cb88e9ed312069c5e",
+  "state": "done",
+  "files": [
+   "motions/7966855d3336430cb88e9ed312069c5e/review.mp4",
+   "motions/7966855d3336430cb88e9ed312069c5e/sheet.png",
+   "motions/7966855d3336430cb88e9ed312069c5e/closeups.png",
+   "motions/7966855d3336430cb88e9ed312069c5e/report.json"
+  ],
+  "rlink": {
+   "schema": "ruyi.hyperlink.v1",
+   "profile": "motion",
+   "operation": "kimodo_review",
+   "sources": [
+    "jobs/95c8085682874f9383dad1ecded6d24f/scene.json"
+   ],
+   "sourceHashes": {
+    "jobs/95c8085682874f9383dad1ecded6d24f/scene.json": "c413a00d99e131cd18ed24d89c463a37ddc6fbf83e640eecc4ce8b4e0db646a2"
+   },
+   "artifacts": [
+    {
+     "path": "motions/7966855d3336430cb88e9ed312069c5e/review.mp4",
+     "type": "video",
+     "role": "preview",
+     "bytes": 119319,
+     "sha256": "0efbbbb67c1e817f848fb0dfd0d4ac1c53702703e9ae182008bd9201fe46b12e",
+     "fps": 30,
+     "sourceSha256": "c413a00d99e131cd18ed24d89c463a37ddc6fbf83e640eecc4ce8b4e0db646a2",
+     "sourceStart": 0,
+     "sourceEnd": 60,
+     "sourceFps": 30,
+     "frameAligned": true,
+     "frames": 60,
+     "skeleton": "ruyi.motion.scene.v1",
+     "joints": 77,
+     "fidelity": "proxy"
+    },
+    {
+     "path": "motions/7966855d3336430cb88e9ed312069c5e/sheet.png",
+     "type": "image",
+     "role": "preview",
+     "bytes": 1741306,
+     "sha256": "a2bb159906d32fa417cdd22bbe139c362d0defa7c41b8e40e72945c5225bae8c",
+     "fps": 30,
+     "sourceSha256": "c413a00d99e131cd18ed24d89c463a37ddc6fbf83e640eecc4ce8b4e0db646a2",
+     "sourceStart": 0,
+     "sourceEnd": 60,
+     "sourceFps": 30,
+     "frameAligned": true,
+     "frames": 60,
+     "skeleton": "ruyi.motion.scene.v1",
+     "joints": 77,
+     "fidelity": "proxy"
+    },
+    {
+     "path": "motions/7966855d3336430cb88e9ed312069c5e/closeups.png",
+     "type": "image",
+     "role": "preview",
+     "bytes": 1387459,
+     "sha256": "567c0765d6ae0ddca9d848951397f3b7fd337796649693c3bfdebd7644eab649",
+     "fps": 30,
+     "sourceSha256": "c413a00d99e131cd18ed24d89c463a37ddc6fbf83e640eecc4ce8b4e0db646a2",
+     "sourceStart": 0,
+     "sourceEnd": 60,
+     "sourceFps": 30,
+     "frameAligned": true,
+     "frames": 60,
+     "skeleton": "ruyi.motion.scene.v1",
+     "joints": 77,
+     "fidelity": "proxy"
+    },
+    {
+     "path": "motions/7966855d3336430cb88e9ed312069c5e/report.json",
+     "type": "report",
+     "role": "metadata",
+     "bytes": 963,
+     "sha256": "53300862fc40c92ea1808e4a6fe91c44b5506b107cb290b3d04b185482edb27b"
+    }
+   ],
+   "checks": [
+    {
+     "name": "artifact_integrity",
+     "status": "passed"
+    }
+   ],
+   "seams": []
+  },
+  "result": {
+   "schema": "ruyi.motion.scene.review.v1"
+  }
+ },
+ "scene-loop": {
+  "id": "a10750dc1006425a9c3befa0e165963f",
+  "state": "done",
+  "files": [
+   "jobs/a10750dc1006425a9c3befa0e165963f/01/edit.json",
+   "jobs/a10750dc1006425a9c3befa0e165963f/01/motion.npz",
+   "jobs/a10750dc1006425a9c3befa0e165963f/02/edit.json",
+   "jobs/a10750dc1006425a9c3befa0e165963f/02/motion.npz",
+   "jobs/a10750dc1006425a9c3befa0e165963f/objects.json",
+   "jobs/a10750dc1006425a9c3befa0e165963f/scene.json",
+   "jobs/a10750dc1006425a9c3befa0e165963f/view.json"
+  ],
+  "rlink": {
+   "schema": "ruyi.hyperlink.v1",
+   "profile": "motion",
+   "operation": "motion_compose",
+   "sources": [
+    "jobs/95c8085682874f9383dad1ecded6d24f/scene.json"
+   ],
+   "sourceHashes": {
+    "jobs/95c8085682874f9383dad1ecded6d24f/scene.json": "c413a00d99e131cd18ed24d89c463a37ddc6fbf83e640eecc4ce8b4e0db646a2"
+   },
+   "artifacts": [
+    {
+     "path": "jobs/a10750dc1006425a9c3befa0e165963f/01/edit.json",
+     "type": "report",
+     "role": "metadata",
+     "bytes": 1920,
+     "sha256": "61c3397497d078a007f20400be3f0caa053864a78410d98ec55e8da7fa053cb9",
+     "performer": "a"
+    },
+    {
+     "path": "jobs/a10750dc1006425a9c3befa0e165963f/01/motion.npz",
+     "type": "motion.clip",
+     "role": "master",
+     "bytes": 653450,
+     "sha256": "9e3900fa89a69c6d181be174343aaf2936abb46e8ad29db2ffc4887f8e40f0db",
+     "performer": "a",
+     "skeleton": "somaskel77",
+     "joints": 77,
+     "frames": 100,
+     "fps": 30,
+     "unit": "m",
+     "up": "Y",
+     "representation": "local_rotation_matrices",
+     "start": {
+      "xMetres": 0.06,
+      "zMetres": -2.15,
+      "unrealLocationCm": [
+       6.0,
+       -215.0,
+       0.0
+      ]
+     },
+     "metrics": {
+      "maxRootStepMetres": 0.05294713306688964,
+      "peakPair": [
+       24,
+       25
+      ],
+      "peakRotationDegrees": 17.240853639273407,
+      "rotationPeakPair": [
+       51,
+       52
+      ],
+      "rotationJoint": 41,
+      "contactPairs": 93,
+      "contactChannelPairs": 276,
+      "peakAngularSpeedDegrees": 517.2256091782023,
+      "maxRootAcceleration": 4.528195536987622,
+      "accelerationFrame": 50,
+      "maxContactStepMetres": 0.0019070872760710226,
+      "contactPeakPair": [
+       9,
+       10
+      ],
+      "minFootHeightMetres": 0.01960444450378418,
+      "maxContactDriftMetres": 0.0028873222667353186,
+      "maxContactNetMetres": 0.0028873222667353186,
+      "maxContactPathMetres": 0.002894295420324028,
+      "supportRuns": 11,
+      "groundMetres": 0.0,
+      "maxPenetrationMetres": 0.0,
+      "contactEvidence": {
+       "source": "authored_and_measured",
+       "status": "estimated",
+       "supportedFrames": 97,
+       "sustainedFrames": 97,
+       "coverage": 0.97,
+       "longestRunFrames": 61
+      },
+      "contactPeakChannel": 0,
+      "driftPeakFrame": 10,
+      "driftChannel": 0,
+      "driftWindow": [
+       0,
+       11
+      ],
+      "pathWindow": [
+       0,
+       11
+      ]
+     },
+     "profile": {
+      "startSupport": "both",
+      "endSupport": "both",
+      "horizontalPathMetres": 1.794760823249817,
+      "averageSpeedMetresPerSecond": 0.5438669161363081,
+      "turnDegrees": 2.6974103308596842e-05
+     },
+     "characterScale": 1.0,
+     "fidelity": "native_skeleton"
+    },
+    {
+     "path": "jobs/a10750dc1006425a9c3befa0e165963f/02/edit.json",
+     "type": "report",
+     "role": "metadata",
+     "bytes": 1925,
+     "sha256": "f05d7e04c1603e28ddabf44d53f0aedf80d15ff8fc2576728096ca164178d644",
+     "performer": "b"
+    },
+    {
+     "path": "jobs/a10750dc1006425a9c3befa0e165963f/02/motion.npz",
+     "type": "motion.clip",
+     "role": "master",
+     "bytes": 653450,
+     "sha256": "f1d178264542a5320573fc6082877538883ece123d89a793f233ec21f1758fc6",
+     "performer": "b",
+     "skeleton": "somaskel77",
+     "joints": 77,
+     "frames": 100,
+     "fps": 30,
+     "unit": "m",
+     "up": "Y",
+     "representation": "local_rotation_matrices",
+     "start": {
+      "xMetres": -0.01,
+      "zMetres": 0.74,
+      "unrealLocationCm": [
+       -1.0,
+       74.0,
+       0.0
+      ]
+     },
+     "metrics": {
+      "maxRootStepMetres": 0.013707285207681682,
+      "peakPair": [
+       33,
+       34
+      ],
+      "peakRotationDegrees": 12.797919452291852,
+      "rotationPeakPair": [
+       60,
+       61
+      ],
+      "rotationJoint": 43,
+      "contactPairs": 99,
+      "contactChannelPairs": 310,
+      "peakAngularSpeedDegrees": 383.93758356875554,
+      "maxRootAcceleration": 2.2369771851838194,
+      "accelerationFrame": 27,
+      "maxContactStepMetres": 0.0029973915773282315,
+      "contactPeakPair": [
+       64,
+       65
+      ],
+      "minFootHeightMetres": 0.019809186458587646,
+      "maxContactDriftMetres": 0.014107793946204514,
+      "maxContactNetMetres": 0.014107793946204514,
+      "maxContactPathMetres": 0.014148631609622526,
+      "supportRuns": 8,
+      "groundMetres": 0.0,
+      "maxPenetrationMetres": 0.0,
+      "contactEvidence": {
+       "source": "authored_and_measured",
+       "status": "estimated",
+       "supportedFrames": 100,
+       "sustainedFrames": 100,
+       "coverage": 1.0,
+       "longestRunFrames": 53
+      },
+      "contactPeakChannel": 3,
+      "driftPeakFrame": 38,
+      "driftChannel": 2,
+      "driftWindow": [
+       0,
+       39
+      ],
+      "pathWindow": [
+       0,
+       39
+      ]
+     },
+     "profile": {
+      "startSupport": "both",
+      "endSupport": "both",
+      "horizontalPathMetres": 0.4108005464076996,
+      "averageSpeedMetresPerSecond": 0.12448501406293927,
+      "turnDegrees": -0.00045936319475003984
+     },
+     "characterScale": 1.0,
+     "fidelity": "native_skeleton"
+    },
+    {
+     "path": "jobs/a10750dc1006425a9c3befa0e165963f/objects.json",
+     "type": "metadata",
+     "role": "metadata",
+     "bytes": 20595,
+     "sha256": "6b0fa8b93aded1ea545e81bae40db3cf03112b923f3d3ad7b8113c8526864280"
+    },
+    {
+     "path": "jobs/a10750dc1006425a9c3befa0e165963f/scene.json",
+     "type": "motion.scene",
+     "role": "metadata",
+     "bytes": 6745,
+     "sha256": "117df35d692d1f92ec0e0d4976c1f7a0c57f4639d730927be99dbce14452cf2a"
+    },
+    {
+     "path": "jobs/a10750dc1006425a9c3befa0e165963f/view.json",
+     "type": "motion.view",
+     "role": "view",
+     "bytes": 137782,
+     "sha256": "15a73c2c4f8d004afdc45ce8c1207db209771de9cb3e65bd56f88c0c6bec9d50",
+     "frames": 100,
+     "fps": 30,
+     "joints": 77,
+     "skeleton": "somaskel77",
+     "sourceSha256": "9e3900fa89a69c6d181be174343aaf2936abb46e8ad29db2ffc4887f8e40f0db",
+     "characters": 2
+    }
+   ],
+   "checks": [
+    {
+     "name": "effector_targets",
+     "status": "passed"
+    },
+    {
+     "name": "limb_reach",
+     "status": "passed"
+    },
+    {
+     "name": "body_clearance",
+     "status": "passed"
+    },
+    {
+     "name": "artifact_integrity",
+     "status": "passed"
+    }
+   ],
+   "seams": [],
+   "performers": [
+    {
+     "name": "a",
+     "path": "jobs/a10750dc1006425a9c3befa0e165963f/01/motion.npz",
+     "sha256": "9e3900fa89a69c6d181be174343aaf2936abb46e8ad29db2ffc4887f8e40f0db",
+     "start": {
+      "xMetres": 0.06,
+      "zMetres": -2.15,
+      "unrealLocationCm": [
+       6.0,
+       -215.0,
+       0.0
+      ]
+     },
+     "characterScale": 1.0
+    },
+    {
+     "name": "b",
+     "path": "jobs/a10750dc1006425a9c3befa0e165963f/02/motion.npz",
+     "sha256": "f1d178264542a5320573fc6082877538883ece123d89a793f233ec21f1758fc6",
+     "start": {
+      "xMetres": -0.01,
+      "zMetres": 0.74,
+      "unrealLocationCm": [
+       -1.0,
+       74.0,
+       0.0
+      ]
+     },
+     "characterScale": 1.0
+    }
+   ],
+   "timeline": {
+    "fps": 30,
+    "frameBase": 0,
+    "endExclusive": true,
+    "blend": "smoothstep",
+    "ranges": []
+   },
+   "settings": {}
+  },
+  "result": {
+   "schema": "ruyi.motion.scene.v1",
+   "passed": true
+  }
+ },
+ "one-of-scene": {
+  "id": "262c1946e2ee4c859376cd23b30a3152",
+  "state": "done",
+  "files": [
+   "motions/262c1946e2ee4c859376cd23b30a3152/animation.blend",
+   "motions/262c1946e2ee4c859376cd23b30a3152/motion.json",
+   "motions/262c1946e2ee4c859376cd23b30a3152/report.json",
+   "motions/262c1946e2ee4c859376cd23b30a3152/review.mp4",
+   "motions/262c1946e2ee4c859376cd23b30a3152/sheet.png"
+  ],
+  "rlink": {
+   "schema": "ruyi.hyperlink.v1",
+   "profile": "motion",
+   "operation": "kimodo_review",
+   "sources": [
+    "jobs/95c8085682874f9383dad1ecded6d24f/02/motion.npz"
+   ],
+   "sourceHashes": {
+    "jobs/95c8085682874f9383dad1ecded6d24f/02/motion.npz": "d90f157cfabc82c86b5ee098928bafc64fba4010d0c0e6d82b9bd0f1384291ea"
+   },
+   "artifacts": [
+    {
+     "path": "motions/262c1946e2ee4c859376cd23b30a3152/animation.blend",
+     "type": "blender",
+     "role": "proxy",
+     "bytes": 213198,
+     "sha256": "54801591d1b08bd69fea0001d6e76ff8ccbed7fecd556a159e6f06ec2b98f418",
+     "frames": 30,
+     "fps": 30,
+     "skeleton": "ruyi.motion.v1",
+     "joints": 15,
+     "fidelity": "proxy",
+     "sourceSha256": "d90f157cfabc82c86b5ee098928bafc64fba4010d0c0e6d82b9bd0f1384291ea",
+     "sourceStart": 0,
+     "sourceEnd": 30,
+     "sourceFps": 30,
+     "frameAligned": true
+    },
+    {
+     "path": "motions/262c1946e2ee4c859376cd23b30a3152/motion.json",
+     "type": "motion.proxy",
+     "role": "proxy",
+     "bytes": 17332,
+     "sha256": "ec695c4a3af71571e3256d6a44914fe820bb427f5a66d871662fd8dd4a46343a",
+     "frames": 30,
+     "fps": 30,
+     "skeleton": "ruyi.motion.v1",
+     "joints": 15,
+     "fidelity": "proxy",
+     "sourceSha256": "d90f157cfabc82c86b5ee098928bafc64fba4010d0c0e6d82b9bd0f1384291ea",
+     "sourceStart": 0,
+     "sourceEnd": 30,
+     "sourceFps": 30,
+     "frameAligned": true
+    },
+    {
+     "path": "motions/262c1946e2ee4c859376cd23b30a3152/report.json",
+     "type": "report",
+     "role": "metadata",
+     "bytes": 10030,
+     "sha256": "54e54c4a2070ad7ecb320f7a0be1151d8e2e9b1955bc573b0c69be6192252b6e"
+    },
+    {
+     "path": "motions/262c1946e2ee4c859376cd23b30a3152/review.mp4",
+     "type": "video",
+     "role": "preview",
+     "bytes": 125816,
+     "sha256": "bb5160cb0ca141ce523cf88c1140d20378a35c71be9bfa18223c5df663c9e292",
+     "frames": 30,
+     "fps": 30,
+     "skeleton": "ruyi.motion.v1",
+     "joints": 15,
+     "fidelity": "proxy",
+     "sourceSha256": "d90f157cfabc82c86b5ee098928bafc64fba4010d0c0e6d82b9bd0f1384291ea",
+     "sourceStart": 0,
+     "sourceEnd": 30,
+     "sourceFps": 30,
+     "frameAligned": true
+    },
+    {
+     "path": "motions/262c1946e2ee4c859376cd23b30a3152/sheet.png",
+     "type": "image",
+     "role": "preview",
+     "bytes": 679560,
+     "sha256": "f4f31707eef06785610f9bf8b0606f008f302061459c988f596bb607fba7ac9c",
+     "frames": 30,
+     "fps": 30,
+     "skeleton": "ruyi.motion.v1",
+     "joints": 15,
+     "fidelity": "proxy",
+     "sourceSha256": "d90f157cfabc82c86b5ee098928bafc64fba4010d0c0e6d82b9bd0f1384291ea",
+     "sourceStart": 0,
+     "sourceEnd": 30,
+     "sourceFps": 30,
+     "frameAligned": true
+    }
+   ],
+   "checks": [
+    {
+     "name": "artifact_integrity",
+     "status": "passed"
+    }
+   ],
+   "seams": []
+  },
+  "result": {}
+ }
+}

@@ -297,6 +297,9 @@ function estimateHistoryTokens(history, systemPrompt, tools, breakdown) {
     if (typeof m.reasoning_content === 'string' && m.reasoning_content) {
       t += textTokens(m.reasoning_content);
     }
+    // 原样带回的签名、密文也是请求的一部分。不是给人读的字,按长度粗算。
+    const sealed = [m.reasoning_details, m.extra_content, m.providerBlocks && !m.providerBlocks.retired && m.providerBlocks.items, ...(Array.isArray(m.tool_calls) ? m.tool_calls.map(tc => tc && tc.extra_content) : [])].filter(Boolean);
+    if (sealed.length) t += Math.ceil(JSON.stringify(sealed).length / 4);
     // assistant tool_calls: the function arguments are real payload sent to the model — count them.
     if (Array.isArray(m.tool_calls)) {
       for (const tc of m.tool_calls) {

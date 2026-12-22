@@ -195,6 +195,11 @@ export function apiErrorInfo(e) {
   return { code: '', params: {}, message: raw };
 }
 
+// 打开随包组件存文件的地方。place：'components' 或 'components/<组件>'，真正的路径由服务端算。成功时没有话要说，失败时抛出原因。
+export async function openPlace(place) {
+  const r = await api('/api/file/reveal', { method: 'POST', body: JSON.stringify({ place }) });
+  if (!r?.ok) throw new Error(apiErrText(r?.error));
+}
 export function apiErrText(e) {
   return apiErrorInfo(e).message;
 }

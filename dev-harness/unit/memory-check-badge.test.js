@@ -36,26 +36,29 @@ test('model reads only the memoryCheck counters and classifies fallback reasons'
   assert.equal(memoryCheckBadgeModel({ enabled: true, checked: true, matchCount: -4, coreActiveCount: 'x' }).matches, 0);
 });
 
-test('badge summary says matches/core/fill and the fallback in both languages; details carry the full receipt', async () => {
+test('badge summary says how many memories were used and whether the search fell short; details carry the full receipt', async () => {
   const { renderMemoryCheckBadge } = await load();
   const check = { enabled: true, checked: true, candidateCount: 5, matchCount: 0, projectMatches: 0, globalMatches: 0, coreActiveCount: 2, ruleFillCount: 1, semantic: { fallback: { reason: 'timeout' } } };
   const zh = renderMemoryCheckBadge(check, { t: tFor('zh-CN'), doc });
   assert.equal(zh.tagName, 'details'); assert.equal(zh.className, 'memory-check-badge'); assert.equal(zh.dataset.fallback, 'keyword');
   assert.equal(zh.children[0].tagName, 'summary');
-  assert.equal(zh.children[0].textContent, '记忆：匹配 0 · 核心 2 · 补位 1 · 关键词回退');
+  assert.equal(zh.children[0].textContent, '带上了 3 条记忆 · 按关键词找的');
   assert.match(zh.children[1].textContent, /已检索 5 条候选/); assert.match(zh.children[1].textContent, /关键词召回/);
   const en = renderMemoryCheckBadge(check, { t: tFor('en-US'), doc });
-  assert.equal(en.children[0].textContent, 'Memory: 0 matched · 2 core · 1 filled · keyword fallback');
+  assert.equal(en.children[0].textContent, '3 memories used · found by keywords');
   assert.ok(!/[㐀-鿿]/.test(en.textContent), 'English badge has no Chinese');
-  for (const [reason, zhTag, enTag, zhDetail] of [['unavailable', '语义不可用', 'semantic unavailable', /语义服务暂不可用/], ['stale', '基础结果', 'basic result', /记忆库有变化/]]) {
+  for (const [reason, zhTag, enTag, zhDetail] of [['unavailable', '按关键词找的', 'found by keywords', /语义服务暂不可用/], ['stale', '用的是基础结果', 'basic result', /记忆库有变化/]]) {
     const row = { ...check, semantic: { fallback: { reason } } };
     const zhRow = renderMemoryCheckBadge(row, { t: tFor('zh-CN'), doc });
     assert.equal(zhRow.dataset.fallback, reason);
-    assert.equal(zhRow.children[0].textContent, '记忆：匹配 0 · 核心 2 · 补位 1 · ' + zhTag);
+    assert.equal(zhRow.children[0].textContent, '带上了 3 条记忆 · ' + zhTag);
     assert.match(zhRow.children[1].textContent, zhDetail); assert.doesNotMatch(zhRow.children[1].textContent, /重排未完成/);
-    assert.equal(renderMemoryCheckBadge(row, { t: tFor('en-US'), doc }).children[0].textContent, 'Memory: 0 matched · 2 core · 1 filled · ' + enTag);
+    assert.equal(renderMemoryCheckBadge(row, { t: tFor('en-US'), doc }).children[0].textContent, '3 memories used · ' + enTag);
   }
-  assert.match(renderMemoryCheckBadge({ enabled: false }, { t: tFor('zh-CN'), doc }).children[0].textContent, /已关闭/);
+  // 3.1 收尾走查：没带上记忆、检索也没出岔子（或这条线程关着记忆）就不占一行；没查成、或没带上但走了退路的仍要说。
+  for (const quiet of [{ enabled: false }, { enabled: true, checked: true }]) assert.equal(renderMemoryCheckBadge(quiet, { t: tFor('zh-CN'), doc }), null);
+  assert.match(renderMemoryCheckBadge({ enabled: true, checked: false }, { t: tFor('zh-CN'), doc }).children[0].textContent, /没能检查记忆/);
+  assert.equal(renderMemoryCheckBadge({ enabled: true, checked: true, semantic: { fallback: { reason: 'timeout' } } }, { t: tFor('zh-CN'), doc }).children[0].textContent, '按关键词找的');
 });
 
 test('attacher joins the usage line once, or adds its own tail line when the turn ends without usage', async () => {
@@ -66,7 +69,7 @@ test('attacher joins the usage line once, or adds its own tail line when the tur
   const usage = new Node('div');
   assert.ok(attach(live, usage)); assert.equal(usage.children.length, 1);
   assert.equal(attach(live, null), null, 'finalize does not add a second badge'); assert.equal(main.children.length, 0);
-  const bare = { main: new Node('div'), memoryCheck: { enabled: true, checked: true } };
+  const bare = { main: new Node('div'), memoryCheck: { enabled: true, checked: true, coreActiveCount: 2 } };
   assert.ok(attach(bare, null)); assert.equal(bare.main.children.length, 1); assert.equal(bare.main.children[0].className, 'usage-line memory-check-line');
   assert.equal(attach({ main: new Node('div') }, null), null, 'no memoryCheck, no badge');
 });
@@ -143,15 +146,15 @@ test('history rows draw the persisted badge on the usage line (or its own line) 
   const root = new QNode('div'), main = root.appendChild(new QNode('div')), usage = main.appendChild(new QNode('div'));
   const badge = appendStaticMemoryBadge(main, { role: 'assistant', memoryCheck: persisted }, usage, { t: tFor('zh-CN'), doc: qdoc });
   assert.ok(badge); assert.equal(usage.children[0], badge);
-  assert.equal(badge.children[0].textContent, '记忆：匹配 0 · 核心 2 · 补位 1 · 关键词回退');
+  assert.equal(badge.children[0].textContent, '带上了 3 条记忆 · 按关键词找的');
   const bareMain = root.appendChild(new QNode('div'));
-  const own = appendStaticMemoryBadge(bareMain, { role: 'assistant', memoryCheck: { enabled: false, checked: false } }, null, { t: tFor('zh-CN'), doc: qdoc });
+  const own = appendStaticMemoryBadge(bareMain, { role: 'assistant', memoryCheck: { enabled: true, checked: false } }, null, { t: tFor('zh-CN'), doc: qdoc });
   assert.equal(bareMain.children[0].className, 'usage-line memory-check-line'); assert.equal(bareMain.children[0].children[0], own);
   assert.equal(appendStaticMemoryBadge(main, { role: 'user', memoryCheck: persisted }, null, { t: tFor('zh-CN'), doc: qdoc }), null, 'never on a user row');
   assert.equal(appendStaticMemoryBadge(main, { role: 'assistant' }, null, { t: tFor('zh-CN'), doc: qdoc }), null, 'old messages without the field draw nothing');
   badge.open = true;
   assert.equal(repaintMemoryCheckBadges(root, { t: tFor('en-US'), doc: qdoc }), 2);
-  assert.equal(badge.children[0].textContent, 'Memory: 0 matched · 2 core · 1 filled · keyword fallback');
+  assert.equal(badge.children[0].textContent, '3 memories used · found by keywords');
   assert.equal(usage.children[0], badge, 'rewritten in place'); assert.equal(badge.open, true, 'expanded state survives');
   assert.ok(!/[㐀-鿿]/.test(root.textContent), 'no Chinese left after switching to English');
   const foreign = root.appendChild(new QNode('details')); foreign.className = 'memory-check-badge';
@@ -166,8 +169,8 @@ test('the attacher repaints live badges on i18n:change', async () => {
   const main = qdoc.appendChild(new QNode('div'));
   const attach = createMemoryBadgeAttacher({ t, doc: qdoc, win });
   const badge = attach({ main, memoryCheck: { enabled: true, checked: true, matchCount: 1 } }, null);
-  assert.match(badge.children[0].textContent, /记忆：匹配 1/);
+  assert.match(badge.children[0].textContent, /带上了 1 条记忆/);
   lang = 'en-US'; listeners.get('i18n:change')();
-  assert.match(badge.children[0].textContent, /^Memory: 1 matched/);
+  assert.match(badge.children[0].textContent, /^1 memory used/);
 });
 

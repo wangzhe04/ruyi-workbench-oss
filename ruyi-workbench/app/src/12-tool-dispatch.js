@@ -340,12 +340,12 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
     try {
       if (typeof PrivacyGateway !== 'undefined') targetArgs = await PrivacyGateway.revalidateExecution(targetName, targetArgs || {}, { ...(ctx || {}), bridge });
       if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, targetName);
-      const res = client.toolboxKimodo ? await RuyiHyperLink.call(client, bridge, targetArgs || {}, {
+      const res = await RuyiHyperLink.call(client, bridge, targetArgs || {}, {
         ...ctx, session, config, restricted: typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx),
-        canPoll: (cfg = config) => toolInvokeTierCovers(proxyTier, bridgedToolTier('kimodo_status', cfg, {})),
+        canPoll: (cfg = config) => toolInvokeTierCovers(proxyTier, bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})),
         // Same session execution recheck as the direct bridged route, at every wait boundary.
         recheck: ctx?.recheck || (ctx?.executionOwner?.authority ? () => revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner) : undefined),
-      }) : await client.callTool(bridge.toolName, targetArgs || {}, undefined, ctx && ctx.signal ? { signal: ctx.signal } : undefined);   // 审计 N1:中止信号一路带到桥接目标
+      });   // 审计 N1:中止信号一路带到桥接目标
       if (session?.resourceUsage) recordThreadResource(session, 'mcpServers', bridge.serverId, res);
       await checkpoint?.complete(res);
       return withToolArgsGuide(res, targetSchema, true);
@@ -1392,6 +1392,16 @@ const FILE_EDIT_ENCODING_HINT_UNDECODABLE = '先确认文件编码:file_read 的
   + '要改内容就用 file_write 带同一 encoding 整体写回,或征得用户同意后整体转存为 UTF-8(file_write 传 encoding:"utf8")。' + FILE_EDIT_PS_ENCODING_TIP;
 const FILE_EDIT_ENCODING_HINT_NOT_ROUNDTRIP = '这类文件按文本替换无法保证其余字节不变。先用 file_read(自动识别编码)看内容;'
   + '要改就征得用户同意后整体转存为 UTF-8(file_write 传 encoding:"utf8")。必须保留原编码的,' + FILE_EDIT_PS_ENCODING_TIP;
+// Office / PDF / 图片 / 压缩包不是文本。修前 file_write 把一段文字存成 report.docx 还回 ok:true,已有的那份就此打不开。
+const BINARY_FORMAT_EXT = /\.(?:doc[xm]|dotx|xls[xm]|xltx|ppt[xm]|potx|pdf|png|jpe?g|gif|webp|bmp|ico|tiff?|zip|7z|rar|gz|jar)$/i;
+const BINARY_FORMAT_HEAD = /^(?:PK\x03\x04|%PDF-|\x89PNG|\xff\xd8\xff|GIF8|RIFF[^]{4}WEBP|\xd0\xcf\x11\xe0)/;
+const binaryFormatHead = bytes => BINARY_FORMAT_HEAD.test(Buffer.from(bytes).subarray(0, 12).toString('latin1'));
+function binaryFormatRefusal(p, editing) {
+  return { ok: false, code: 'binary_format', path: p, written: false,
+    error: `${path.win32.basename(p)} 不是纯文本格式(Office / PDF / 图片 / 压缩包),${editing ? '不能按文本替换' : '写进文字会得到一个打不开的文件'};文件没有改动。`,
+    hint: (editing ? '改 Word / Excel / PPT' : '生成 Word / Excel / PPT / PDF') + '用 script_run(Python 的 python-docx / openpyxl / python-pptx,另存为新文件,脚本改动没有检查点)'
+      + (editing ? ';正文用 file_read 读。' : ',或已启用的文档工具;要的只是文字就换成 .md / .txt / .csv;手里有文件的原始字节就传 encoding:"base64"。') };
+}
 // 改动起始行(1 起,三种换行都认;oldText 开头的空行不算)。全部替换时另列前 20 处的行号。
 function editedLines(raw, matchText, all) {
   const skip = matchText.length - matchText.replace(/^[\r\n]+/, '').length, starts = [];
@@ -1404,6 +1414,8 @@ function fileToolUnencodable(e, p, encoding, what) {
   const hint = `${what}含有 ${encoding} 无法表示的字符 ${JSON.stringify(e.char)};文件未被改动。如确需写入该字符,请显式传 encoding:"utf8" 把文件转存为 UTF-8(先征得用户同意),或换用 ${encoding} 能表示的字符`;
   return { ok: false, code: 'unencodable', error: e.message, path: p, encoding, hint };
 }
+const foldLookalikes = text => text.replace(/\r\n?/g, '\n').normalize('NFKC').replace(/[\u2018\u2019\u201a\u2032]/g, "'").replace(/[\u201c\u201d\u201e\u2033]/g, '"')
+  .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\u2192/g, '->').replace(/\u3002/g, '.').replace(/\u3001/g, ',');
 // F6:file_edit 未命中。按「空白差异 > 整段 oldText 的最接近窗口」给出可操作的诊断。
 function buildFileEditMiss(p, raw, oldText, sourceLineEnding, sourceView = null, oldView = null) {
   const fileLines = raw.split(/\r?\n/);
@@ -1433,20 +1445,11 @@ function buildFileEditMiss(p, raw, oldText, sourceLineEnding, sourceView = null,
       ...(oldLines.length > 1 ? { matchedLines: win.matched, oldTextLines: oldLines.length } : {}),
     };
   }
-  // v2.6: explicit diagnostics — lookalike traps + first differing character (mirrors ACC edit_file).
+  // 只说查到的原因。统一 LF / CRLF 的文件里 oldText 的换行已按文件规范过,换行只在混用时才可能是原因;
+  // 形近字符要折叠之后真的对上了才提 —— 修前中文 oldText 一律被说成「含非 ASCII 字符」,模型去查不存在的问题。
   const hints = [];
-  const rawHasCrlf = raw.includes('\r\n');
-  const oldHasCrlf = oldText.includes('\r\n');
-  if (sourceLineEnding === 'mixed') hints.push('文件混用了 CRLF/LF；为避免猜测性替换，未自动转换 oldText。请先统一换行或提供逐字节一致的 oldText');
-  else if (oldHasCrlf && !rawHasCrlf) hints.push('oldText 用 CRLF 换行，文件是 LF；请用 LF 版 oldText 或先 file_read 复制原文');
-  else if (!oldHasCrlf && rawHasCrlf && !oldText.includes('\r')) hints.push('文件在磁盘上是 CRLF 换行——oldText 用 LF 无法命中,请从 file_read 复制含 \\r\\n 的原文');
-  if (oldText.normalize('NFC') !== oldText) hints.push('oldText 含组合字符(NFD 形式),文件可能是预组合 NFC');
-  for (const ch of oldText) {
-    const cp = ch.codePointAt(0);
-    if (cp >= 0xFF01 && cp <= 0xFF5E) { hints.push(sourceView ? 'oldText 含全角字符,文件里可能是半角' : 'oldText 含全角字符 ' + accCpName(ch) + ',文件里可能是半角'); break; }
-  }
-  const nonAsciiOld = [...oldText].filter(c => c.codePointAt(0) > 0x7F);
-  if (nonAsciiOld.length) hints.push(sourceView ? 'oldText 含非 ASCII 字符;请核对原文中的空白和形近字符。' : 'oldText 含非 ASCII 字符: ' + nonAsciiOld.slice(0, 8).map(accCpName).join(', ') + '——文件对应位置可能是 ASCII 形近字符(或反之),逐字节必然不匹配');
+  if (sourceLineEnding === 'mixed' && hasTextLineBreak(oldText)) hints.push('文件混用了 CRLF/LF；为避免猜测性替换，未自动转换 oldText。请先统一换行或提供逐字节一致的 oldText');
+  if (raw.length <= 2000000 && foldLookalikes(raw).includes(foldLookalikes(oldText))) hints.push('只差形近字符(全角/半角、弯引号、长短横、箭头或组合字符):照文件里的原样写 oldText');
   // firstDiff: independent two-phase scan (long tokens, then single alnum chars) with per-line
   // sliding-window alignment. NOT derived from closest.best — whole-line Levenshtein distance
   // favours short unrelated lines over the real lookalike line (e.g. 'return x' beats 'x = a → b'
@@ -1540,18 +1543,62 @@ function invalidNameFailure(target) {
   const name = invalidFileName(target);
   return name ? { ok: false, code: 'invalid_name', path: target, error: `文件名 ${JSON.stringify(name.slice(0, 120))} 含有 Windows 不允许的字符(< > : " | ? * 或控制字符),换一个名字` } : null;
 }
+// 批量操作的检查点:一段文件一次记好、做完一次确认。逐个文件各把整份索引重写两三遍,100 个文件要十几秒。
+// 单文件处理照旧在自己的锁里重读内容:与记下时一样才用那一条,不一样就当场另记;没用上的那几条收尾时撤掉。
+const FILE_BATCH_CHUNK = 50, FILE_BATCH_CHUNK_BYTES = 32 * 1024 * 1024;
+const SINGLE_FILE_CHECKPOINTS = Object.freeze({ record: journalRecord, confirm: confirmFileCheckpoints });
+function fileBatchCheckpoints(jctx, operation) {
+  const ready = new Map(), done = [];
+  const sameBytes = (a, b) => a === b || (Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b));
+  return {
+    async prepare(rows) {
+      const saved = await journalRecordMany(jctx.sessionId, jctx.turnSeq, rows);
+      rows.forEach((row, i) => { if (saved[i]?.ok) ready.set(row.op + '\0' + row.filePath, { row, saved: saved[i] }); });
+    },
+    async record(sessionId, turnSeq, tool, file, op, before, after) {
+      const key = op + '\0' + file, hit = ready.get(key);
+      if (!hit || !sameBytes(hit.row.beforeContent, before) || (after || hit.row.afterImage) && !journalImagesMatch(after, hit.row.afterImage)) return journalRecord(sessionId, turnSeq, tool, file, op, before, after);
+      ready.delete(key);
+      return hit.saved;
+    },
+    async confirm(saved) { done.push(...saved); return ''; },
+    async finish() {
+      const left = [...ready.values()]; ready.clear();
+      if (left.length) await journalDropEntries(jctx.sessionId, jctx.turnSeq, operation, left.map(x => x.row.filePath), left.map(x => x.saved.entrySeq));
+      return confirmFileCheckpoints(done.splice(0));
+    },
+  };
+}
 // Preflight the complete explicit batch before any mutation. Each file then uses the existing
 // guarded, locked, journaled primitive. A batch is deliberately not advertised as a transaction.
 async function fileToolBatch(operation, args, ctx) {
   const deleting = operation === 'file_delete';
   const inputs = deleting ? (args.paths || [args.path]).map(p => ({ from: p })) : (args.items || [{ from: args.from, to: args.to }]);
-  const files = [], directories = [], roots = [], results = [];
-  let changedDirectories = 0, entries = 0;
+  const files = [], directories = [], roots = [], done = [], notUndoable = [];
+  let changedDirectories = 0, entries = 0, checkpointWarn = '';
   const fail = (code, error) => { throw Object.assign(new Error(error), { code }); };
   const inside = (a, b) => { const rel = path.relative(a, b); return !rel || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel)); };
   const check = async (p, write) => { const g = await guardFileToolPath(p, ctx, { tool: operation, write }); if (!g.ok) fail(g.code, g.error); if (write) { const bad = invalidNameFailure(p); if (bad) fail(bad.code, bad.error); } return g.absPath || p; };
   const workspaceRaw = await fileToolWorkspaceDir(ctx);
   const workspace = await privacyLocalIo(workspaceRaw, false, () => fsp.realpath(workspaceRaw)).catch(() => workspaceRaw);
+  // 每个文件一行 {from,to,op} 的回执,100 个文件就是两万字符:只给个数、前 20 个名字,以及没做成 / 撤不回的那些。
+  const names = list => { const shown = list.slice(0, 20).map(p => inside(workspaceRaw, p) ? path.relative(workspaceRaw, p) : p); if (list.length > shown.length) shown.push(`… +${list.length - shown.length}`); return shown; };
+  const summary = () => ({ files: done.length, names: names(done), ...(notUndoable.length ? { notUndoable: names(notUndoable) } : {}), ...(checkpointWarn ? { checkpointWarn } : {}) });
+  const prepareRows = async chunk => {
+    const rows = [];
+    for (const file of chunk) {
+      if (Math.max(file.size, file.lost) > JOURNAL_MAX_BEFORE_BYTES) continue;   // 存不下的由单文件那一层逐个说明
+      const row = (filePath, op, beforeContent, afterImage) => rows.push({ tool: operation, filePath, op, beforeContent, afterImage });
+      try {
+        const source = operation === 'file_copy' ? null : await fileToolBeforeForCheckpoint(file.from, file.size);
+        const old = file.replaces ? await fileToolBeforeForCheckpoint(file.to, file.lost) : null;
+        const after = !file.to ? undefined : source ? journalBytesImage(source) : await journalCurrentFileImage(file.from);
+        if (source) row(file.from, 'delete', source);
+        if (file.to) row(file.to, file.replaces ? 'modify' : 'create', old, after);
+      } catch (error) { if (String(error?.code || '').startsWith('privacy.')) throw error; }
+    }
+    return rows;
+  };
   async function visit(from, to, depth) {
     if (++entries > 1000 || depth > 32) fail('batch_limit', 'Batch exceeds 1000 entries or depth 32; nothing was changed. Split it into smaller batches, or use powershell_run for a very large tree.');
     const realFrom = await check(from, operation !== 'file_copy');
@@ -1569,15 +1616,20 @@ async function fileToolBatch(operation, args, ctx) {
     } else {
       if (!st.isFile()) fail('unsupported_file', 'Only regular files/directories are supported.');
       if (dest && (dest.isDirectory() || !args.overwrite)) fail('target_exists', 'Destination exists; use overwrite:true for files: ' + to);
-      files.push({ from, to, size: st.size, lost: dest ? dest.size : 0 });
+      files.push({ from, to, size: st.size, lost: dest ? dest.size : 0, replaces: !!dest });
     }
   }
   try {
     if (!inputs.length || inputs.length > 100) fail('invalid_batch', 'Provide 1..100 paths/items.');
     for (const input of inputs) {
       if (!input || !input.from || (!deleting && !input.to)) fail('invalid_batch', 'Every item requires a source and, for copy/move, a destination.');
-      const from = await resolveFileToolPath(input.from, ctx), to = deleting ? null : await resolveFileToolPath(input.to, ctx);
-      const realFrom = await check(from, operation !== 'file_copy'), realTo = to && await check(to, true);
+      let from = await resolveFileToolPath(input.from, ctx); const to = deleting ? null : await resolveFileToolPath(input.to, ctx);
+      const realFrom = await check(from, operation !== 'file_copy'), spelled = await privacyLocalIo(from, false, () => fsp.realpath(from)).catch(() => from);
+      // 记账用盘上的真名:写成 LONGFO~1 或换了大小写的,撤销时照抄就会建出一个叫那个名字的文件夹。
+      // 点名的那一项本身是链接时一个字不换:真名是链接背后的地方,换过去删的就是那里的真东西(下面 visit 见到链接就拒)。
+      const isLink = !!(await privacyLocalIo(from, false, () => fsp.lstat(from)).catch(() => null))?.isSymbolicLink();
+      if (!isLink && (samePathKey(spelled) === samePathKey(from) || /~\d/.test(from) && samePathKey(spelled) === samePathKey(realFrom))) from = spelled;
+      const realTo = to && await check(to, true);
       const endpoints = [{ at: realFrom, source: true }, ...(realTo ? [{ at: realTo }] : [])];
       if (realTo && (inside(realFrom, realTo) || inside(realTo, realFrom))) fail('overlapping_paths', 'Source and destination must not overlap.');
       // 复制只读来源:同一个来源可以复制到几个目标。其余的重叠(目标相同、一条的目标是另一条的来源)结果取决于先后,整批不做。
@@ -1593,33 +1645,45 @@ async function fileToolBatch(operation, args, ctx) {
     if (deleting) {
       const oversize = files.filter(file => file.size > JOURNAL_MAX_BEFORE_BYTES);
       const unasked = oversize.length ? await fileDeleteUnaskedMode(ctx) : '';
-      if (unasked) return { ...fileDeleteNotUndoableRefusal(unasked, oversize.map(file => ({ path: file.from, size: file.size })), true), partial: false, results };
+      if (unasked) return { ...fileDeleteNotUndoableRefusal(unasked, oversize.map(file => ({ path: file.from, size: file.size })), true), partial: false };
     } else for (const file of files) {
       const refused = await fileOverwriteRefusal(ctx, file.to, file.lost);
-      if (refused) return { ...refused, error: refused.error + '整批都没有动。', partial: false, results };
+      if (refused) return { ...refused, error: refused.error + '整批都没有动。', partial: false };
     }
     for (const dir of directories) if (dir.to) {
       await check(dir.to, true);
       if (!(await privacyLocalIo(dir.to, false, () => fsp.lstat(dir.to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }))) { await privacyLocalIo(dir.to, true, () => fsp.mkdir(dir.to, { recursive: true }), 'mkdir'); changedDirectories++; }
     }
-    for (const file of files) {
-      // Recheck type immediately before the guarded primitive; reject links introduced since preflight.
-      if ((await privacyLocalIo(file.from, false, () => fsp.lstat(file.from))).isSymbolicLink() || (file.to && (await privacyLocalIo(file.to, false, () => fsp.lstat(file.to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }))?.isSymbolicLink())) fail('symlink_refused', 'A batch path changed into a symlink.');
-      const result = await FILE_TOOL_HANDLERS[operation].handler(deleting ? { path: file.from } : { from: file.from, to: file.to, overwrite: args.overwrite }, ctx);
-      results.push(result);
-      if (!result.ok) return { ok: false, code: 'batch_failed', partial: results.some(r => r.ok) || changedDirectories > 0, results, error: result.error, ...(result.hint ? { hint: result.hint } : {}) };
+    const journal = await journalSessionCtx(ctx), checkpoints = fileBatchCheckpoints(journal, operation);
+    for (let at = 0; at < files.length;) {
+      const chunk = [];
+      for (let bytes = 0; at < files.length && chunk.length < FILE_BATCH_CHUNK && (!chunk.length || bytes < FILE_BATCH_CHUNK_BYTES); at++) { chunk.push(files[at]); bytes += files[at].size + files[at].lost; }
+      let failed = null;
+      try {
+        if (chunk.length > 1) await checkpoints.prepare(await prepareRows(chunk));
+        for (const file of chunk) {
+          // Recheck type immediately before the guarded primitive; reject links introduced since preflight.
+          if ((await privacyLocalIo(file.from, false, () => fsp.lstat(file.from))).isSymbolicLink() || (file.to && (await privacyLocalIo(file.to, false, () => fsp.lstat(file.to)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; }))?.isSymbolicLink())) fail('symlink_refused', 'A batch path changed into a symlink.');
+          const result = await FILE_TOOL_HANDLERS[operation].handler(deleting ? { path: file.from } : { from: file.from, to: file.to, overwrite: args.overwrite }, ctx, checkpoints);
+          if (!result.ok) { failed = { file, result }; break; }
+          done.push(file.to || file.from);
+          if (result.checkpointWarn) { notUndoable.push(file.to || file.from); checkpointWarn = String(result.checkpointWarn); }
+        }
+      } finally { checkpointWarn = await checkpoints.finish() || checkpointWarn; }
+      if (failed) return { ok: false, code: 'batch_failed', partial: done.length > 0 || changedDirectories > 0, ...summary(), failed: names([failed.file.from])[0], notDone: files.length - done.length, error: failed.result.error, ...(failed.result.hint ? { hint: failed.result.hint } : {}) };
     }
-    if (operation !== 'file_copy') for (const dir of directories.slice().reverse()) {
-      await check(dir.from, true);
-      if ((await privacyLocalIo(dir.from, false, () => fsp.lstat(dir.from))).isSymbolicLink()) fail('symlink_refused', 'A source directory changed into a symlink.');
-      await privacyLocalIo(dir.from, true, () => fsp.rmdir(dir.from)); changedDirectories++;
-    }
-    return { ok: true, operation, files: results.length, directories: directories.length, results,
-      checkpointWarn: results.some(r => !!r.checkpointWarn), checkpointScope: 'File contents only, subject to per-file snapshot limits. Empty directories and directory metadata are not restored.' };
+    if (operation !== 'file_copy' && directories.length) await journalRemoveFolders(journal.sessionId, directories.map(dir => dir.from), async () => {
+      for (const dir of directories.slice().reverse()) {
+        await check(dir.from, true);
+        if ((await privacyLocalIo(dir.from, false, () => fsp.lstat(dir.from))).isSymbolicLink()) fail('symlink_refused', 'A source directory changed into a symlink.');
+        await privacyLocalIo(dir.from, true, () => fsp.rmdir(dir.from)); changedDirectories++;
+      }
+    });
+    return { ok: true, operation, ...summary(), directories: directories.length, checkpointScope: 'File contents only, subject to per-file snapshot limits. Empty directories and directory metadata are not restored.' };
   } catch (error) {
-    const partial = results.some(r => r.ok) || changedDirectories > 0;
-    return { ok: false, code: error.code || 'batch_failed', error: error.message, partial, results,
-      ...(error.code === 'ENOENT' ? { hint: `找不到 ${error.path || '其中一项'};${partial ? '前面的项已经做完,见 results' : '没有改动任何文件'}。先用 glob 或 file_list 确认路径。` } : {}) };
+    const partial = done.length > 0 || changedDirectories > 0;
+    return { ok: false, code: error.code || 'batch_failed', error: error.message, partial, ...(partial ? summary() : {}),
+      ...(error.code === 'ENOENT' ? { hint: `找不到 ${error.path || '其中一项'};${partial ? '前面的项已经做完,见 names' : '没有改动任何文件'}。先用 glob 或 file_list 确认路径。` } : {}) };
   }
 }
 
@@ -1736,7 +1800,7 @@ const FILE_TOOL_HANDLERS = {
     return output.ok ? { ...output, report } : output;
   } },
   hyperlink: { paths: null, guardNote: 'Bounded receipt IDs within the current project. No user paths.', handler: async (args, ctx) =>
-    RuyiHyperLink.inspect(args, ctx, await readConfig()) },
+    RuyiHyperLink.concise(args, await RuyiHyperLink.inspect(args, ctx, await readConfig())) },
   hyperlink_select: { paths: null, guardNote: 'Project selection metadata only. No user paths.', handler: async (args, ctx) =>
     RuyiHyperLink.inspect(args, ctx, await readConfig(), true) },
   motion_search: { paths: 'read', guardNote: '', handler: async (args, ctx) => {
@@ -1892,7 +1956,9 @@ const FILE_TOOL_HANDLERS = {
             hint: 'The generated file is complete and was kept at recoverable_path. Move it to a final name with file_move. Do not generate it again.' };
         } finally { if (created && !keep) await fsp.unlink(tmp).catch(() => {}); }
         const warn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
-        return { ok: true, path: dest, output_path: dest, op: 'create', bytes: data.length, ...(warn ? { checkpointWarn: warn } : {}) };
+        // A receipt lets the result be compared, chosen and laid on a timeline. It never decides whether the file was made.
+        const rlink = await RuyiHyperLink.generated(dest, ctx, config);
+        return { ok: true, path: dest, output_path: dest, op: 'create', bytes: data.length, ...(rlink ? { rlink } : {}), ...(warn ? { checkpointWarn: warn } : {}) };
       });
     };
     return MediaGeneration.generate(args, {
@@ -2143,6 +2209,8 @@ const FILE_TOOL_HANDLERS = {
         if (args.encoding && Buffer.isEncoding(String(args.encoding))) legacyEncoding = String(args.encoding);
         else return { ok: false, code: 'bad_encoding', error: `unsupported encoding: ${String(args.encoding)}`, path: p, hint: `可用: ${FileTextIo.ACCEPTED_ENCODINGS_TEXT}` };
       }
+      const plainText = !legacyEncoding && !binaryFormatHead(String(args.content).slice(0, 12));
+      if (plainText && BINARY_FORMAT_EXT.test(p)) return binaryFormatRefusal(p);
       return withNativeFileChange(ctx, 'file_write', [p], async () => {
         // v0.8-S4a: checkpoint BEFORE writing. op = create when the file doesn't yet exist (no before to
         // store), else modify (snapshot the existing bytes). Reading the old content can't block the write.
@@ -2164,6 +2232,7 @@ const FILE_TOOL_HANDLERS = {
           }
         }
         const existed = exists && before !== null;
+        if (plainText && head && binaryFormatHead(head)) return binaryFormatRefusal(p);
         // 目标编码:显式 > 已存在文件的原编码 > utf8。
         let existingEnc = 'utf8';
         if (existed && head && head.length) {
@@ -2292,6 +2361,7 @@ const FILE_TOOL_HANDLERS = {
         // ASCII 就把全文件的中文写成乱码并回 ok:true。F3:现在按 BOM / 严格 UTF-8 / GB18030 判编码,【原编码写回】
         // (UTF-16 保 BOM、GBK 逐字节等价,UTF-8 的 BOM 留在文本里原样写回);编码后必须与读到的原字节逐字节一致
         // (往返校验),否则拒绝 —— 宁可不改也不把文件悄悄转成别的编码。既非合法 UTF-8 也非 GBK 的仍拒绝。
+        if (binaryFormatHead(rawBytes)) return binaryFormatRefusal(p, true);
         const dm = FileTextIo.decodeBuffer(rawBytes, 'auto');
         if (dm.lossy) {
           return { ok: false, code: 'not_utf8', path: p,
@@ -2390,7 +2460,7 @@ const FILE_TOOL_HANDLERS = {
         return ret;
       });
   } },
-  file_delete: { paths: "write", guardNote: '', handler: async (args, ctx) => {
+  file_delete: { paths: "write", guardNote: '', handler: async (args, ctx, checkpoints = SINGLE_FILE_CHECKPOINTS) => {
       if (!args.path && !args.paths) return { ok: false, code: 'invalid_request', error: 'path 或 paths 必填' };
       if (args.path && args.paths) return { ok: false, code: 'invalid_request', error: 'path 与 paths 只能给一个;要删多个就都写进 paths。没有删除任何文件。' };
       if (args.recursive || args.paths) return fileToolBatch('file_delete', args, ctx);
@@ -2420,7 +2490,7 @@ const FILE_TOOL_HANDLERS = {
         const jctx = await journalSessionCtx(ctx);
         // b2-P0: 检查点记录失败(无 session 上下文/写盘失败)时,删除不可回滚 → 中止。
         // 「没有会话上下文/写盘失败」是安全网本身坏了,宁可拒绝也不零记录删除。
-        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_delete', p, 'delete', before);
+        const jr = await checkpoints.record(jctx.sessionId, jctx.turnSeq, 'file_delete', p, 'delete', before);
         if (!jr || jr.ok === false) {
           return { ok: false, error: `无法写入回滚检查点(${jr ? jr.reason : 'unknown'}),已中止删除以保证可回滚。请检查会话上下文或先手动备份。`, path: p, checkpointWarn: true,
             hint: '想保留一份再删:先 file_copy 到备份位置,再重试 file_delete;或让用户手动处理' };
@@ -2436,11 +2506,11 @@ const FILE_TOOL_HANDLERS = {
           if (f) return f;
           throw e;
         }
-        const checkpointWarn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
+        const checkpointWarn = journalCheckpointWarn(jr) || await checkpoints.confirm([jr]);
         return { ok: true, path: p, op: 'delete', ...(checkpointWarn ? { checkpointWarn, hint: `文件 ${Math.round(st.size / 1024 / 1024 * 10) / 10}MB,超过检查点快照上限(${Math.round(JOURNAL_MAX_BEFORE_BYTES / 1024 / 1024)}MB),本次删除没有检查点、无法一键撤销;如需恢复只能从用户自己的备份找回` } : {}) };
       });
   } },
-  file_move: { paths: "both", guardNote: '', handler: async (args, ctx) => {
+  file_move: { paths: "both", guardNote: '', handler: async (args, ctx, checkpoints = SINGLE_FILE_CHECKPOINTS) => {
       if (args.recursive || args.items) return fileToolBatch('file_move', args, ctx);
     // v1.1-W2 (T1) file_move(from, to, overwrite=false): 移动/重命名。检查点两条各自逆操作（见下注释）。
     // 逆操作语义表（把关人可据此审）：
@@ -2479,7 +2549,7 @@ const FILE_TOOL_HANDLERS = {
         const jctx = await journalSessionCtx(ctx);
         // ① from 侧：op:delete（回滚=写回 from）。
         let jrTo;
-        const jrFrom = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_move', from, 'delete', fromBefore);
+        const jrFrom = await checkpoints.record(jctx.sessionId, jctx.turnSeq, 'file_move', from, 'delete', fromBefore);
         // hunt2 #1:from 侧快照没存下内容(>5MB 被标 skipped,或写盘失败)时,这对条目回滚起来是【丢数据】的:
         // 逆序先撤 to(create → 删掉 to,也就是删掉唯一一份内容),再撤 from 时又报 before 没存 —— 实测 A、B 两头都没了。
         // 目标原本不存在:丢掉这对条目,照常移动并如实披露「不可一键撤销」(移动不毁任何内容,文件就在 to)。
@@ -2499,7 +2569,7 @@ const FILE_TOOL_HANDLERS = {
           checkpointWarn = journalCheckpointWarn(jrFrom || { ok: false, reason: 'unknown' });
         } else {
           // ② to 侧：已存在=modify（回滚=写回原 to）；不存在=create（回滚=删 to）。
-          jrTo = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_move', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, journalBytesImage(fromBefore));
+          jrTo = await checkpoints.record(jctx.sessionId, jctx.turnSeq, 'file_move', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, journalBytesImage(fromBefore));
           if (jrTo && Number.isFinite(jrTo.entrySeq)) recordedSeqs.push(jrTo.entrySeq);
           checkpointWarn = journalCheckpointWarn(jrTo);
         }
@@ -2536,11 +2606,11 @@ const FILE_TOOL_HANDLERS = {
             return { ok: false, error: `移动失败: ${(e && e.message) || String(e)}。`, from, to, ...(f ? { code: f.code, hint: f.hint } : {}), checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
           }
         }
-        if (jrTo) checkpointWarn = (await confirmFileCheckpoints([jrFrom,jrTo])) || checkpointWarn;
+        if (jrTo) checkpointWarn = (await checkpoints.confirm([jrFrom,jrTo])) || checkpointWarn;
         return { ok: true, from, to, op: 'move', overwritten: toExists, ...(checkpointWarn ? { checkpointWarn } : {}) };
       });
   } },
-  file_copy: { paths: "both", guardNote: '', handler: async (args, ctx) => {
+  file_copy: { paths: "both", guardNote: '', handler: async (args, ctx, checkpoints = SINGLE_FILE_CHECKPOINTS) => {
       if (args.recursive || args.items) return fileToolBatch('file_copy', args, ctx);
     // v1.1-W2 (T1) file_copy(from, to, overwrite=false)。逆操作：仅 to 一条。
     //   to 已存在 → op:modify（回滚=写回原 to）；不存在 → op:create（回滚=删 to）。from 不动，无需检查点。
@@ -2566,7 +2636,7 @@ const FILE_TOOL_HANDLERS = {
         if (refused) return refused;
         const toBefore = toExists ? await fileToolBeforeForCheckpoint(to, toSt.size) : null;
         const jctx = await journalSessionCtx(ctx);
-        const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, await journalCurrentFileImage(from));
+        const jr = await checkpoints.record(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, await journalCurrentFileImage(from));
         try {
           await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
           await privacyLocalIo([from, to], true, () => fsp.copyFile(from, to));
@@ -2576,7 +2646,7 @@ const FILE_TOOL_HANDLERS = {
           const f = fileToolFsFailure(e, to);
           return { ok: false, error: `复制失败: ${(e && e.message) || String(e)}。`, from, to, ...(f ? { code: f.code, hint: f.hint } : {}), checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
         }
-        const checkpointWarn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]);
+        const checkpointWarn = journalCheckpointWarn(jr) || await checkpoints.confirm([jr]);
         return { ok: true, from, to, op: 'copy', overwritten: toExists, ...(checkpointWarn ? { checkpointWarn } : {}) };
       });
   } },
@@ -2592,7 +2662,7 @@ const FILE_TOOL_HANDLERS = {
       if (cls.kind === 'invalid') return { ok: false, error: cls.error, code: 'bad_pattern', hint: cls.hint, root };
       const recursive = args.recursive !== false;
       const walked = await walkFiles(walkRoot, {
-        recursive, maxFiles: args.maxFiles, maxDepth: args.maxDepth, ignoreCase: args.ignoreCase,
+        recursive, maxFiles: args.maxFiles, maxDepth: args.maxDepth, ignoreCase: args.ignoreCase, ownRoot: g.own === true,
         pattern: cls.kind === 'regex' ? String(args.pattern) : '', accept: cls.kind === 'glob' ? cls.accept : null,
         // 递归列举:广度优先(先把浅层列全);非递归 = 目录浏览,只藏 node_modules/.git/.venv(build/dist 也要能点开看)。
         bfs: true, browse: !recursive, ignoreDirs: args.ignoreDirs, includeIgnored: args.includeIgnored === true,
@@ -2620,7 +2690,7 @@ const FILE_TOOL_HANDLERS = {
       // maxResults ≤0 / 非数字按没传(200)—— 修前 0 或负数让两个引擎都立刻停在 0 条并报 truncated。
       const maxResultsReq = Number(args.maxResults);
       const maxResults = args.maxResults != null && maxResultsReq >= 1 ? Math.floor(maxResultsReq) : 200;
-      let matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ...fileToolPrivacySourceOptions(ctx, 'file_search') });
+      let matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: g.own === true });
       // 审计 P1(对抗轮补漏): JS 扫描路径已在 walkFiles 跳过敏感子树;rg 路径不经 walkFiles,这里补一道结果层过滤
       // (对 flat 与 group:true 两种形态,项内都带 .path)。ensureDataRootReal 已由上游 guardFileToolPath(root) 预热。
       const regexTimedOut = !!(matches && matches.regexTimedOut);   // 审计 F:JS 正则撞了时间预算
@@ -2631,7 +2701,7 @@ const FILE_TOOL_HANDLERS = {
         const ids = await sensitiveFileIdentities();
         const kept = [];
         for (const m of matches) {
-          if (isSensitiveDataPath(m && m.path)) continue;
+          if (!g.own && isSensitiveDataPath(m && m.path)) continue;
           if (ids.size && m && m.path && await isSensitiveHardlinkAlias(m.path, ids)) continue;
           kept.push(m);
         }
@@ -2642,7 +2712,7 @@ const FILE_TOOL_HANDLERS = {
       if (Array.isArray(meta.documents) && meta.documents.length) {
         const ids = await sensitiveFileIdentities();
         const documents = [];
-        for (const d of meta.documents) if (!isSensitiveDataPath(d.path) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) documents.push(d);
+        for (const d of meta.documents) if ((g.own || !isSensitiveDataPath(d.path)) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) documents.push(d);
         const room = maxResults - (args.group ? matches.reduce((n, m) => n + m.matches.length, 0) : matches.length);
         const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
         let unread = documents.map(d => ({ relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
@@ -2690,6 +2760,10 @@ const FILE_TOOL_HANDLERS = {
       if (meta.engine === 'rg' && args.includeIgnored !== true && Array.isArray(matches) && matches.length === 0 && await nearestGitignore(root)) {
         resp.ignoreNote = 'searched with .gitignore respected (git-ignored files were not searched); pass includeIgnored:true to include them';
       }
+      if (!matches.length && args.glob && !/[*?[{]/.test(String(args.glob)) && !/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(String(args.glob)) && !path.isAbsolute(String(args.glob))) {
+        const st = await fsp.stat(path.join(walkRoot, String(args.glob))).catch(() => null);
+        if (st && st.isDirectory()) resp.hint = `glob "${args.glob}" is a folder and matches no file; use glob:"${String(args.glob).replace(/[\\/]+$/, '')}/**" or make it the root`;
+      }
       return resp;
   } },
   glob: { paths: "read", guardNote: '', handler: async (args, ctx) => {
@@ -2716,7 +2790,7 @@ const FILE_TOOL_HANDLERS = {
       // 个条目(含目录、无关文件)再事后匹配,前面塞满 __pycache__/.github 时 `**/*.md` 一个都找不到。
       const scanCap = Math.max(maxResults * 4, 4000);
       const all = await walkFiles(walkRoot, {
-        recursive: true, maxFiles: scanCap, maxDepth: args.maxDepth != null ? Number(args.maxDepth) : 12,
+        recursive: true, maxFiles: scanCap, maxDepth: args.maxDepth != null ? Number(args.maxDepth) : 12, ownRoot: g.own === true,
         emitDirs: false, accept: rel => globRe.test(rel), ignoreDirs: args.ignoreDirs, includeIgnored: args.includeIgnored === true,
         allowDirs: explicitAllowDirs(walkRoot, explicitSegmentsOfGlob(pattern)),   // `dist/**/*.js` 点名了 dist → 不剪
       });
@@ -3337,14 +3411,17 @@ const DESKTOP_TOOL_HANDLERS = {
       // path 为空时 path.resolve('') 是【服务进程的当前目录】—— 修前会把它在资源管理器里打开。
       if (!String(args.path == null ? '' : args.path).trim()) return { ok: false, code: 'invalid_args', error: 'path 不能为空', hint: '传入要打开的文档 / 图片 / 文件夹的完整路径' };
       if (await openToolUncDenied(args.path, ctx)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR };
-      const target = path.resolve(String(args.path || ''));
+      // 相对路径按工作区解析(同文件工具);文件不在就直说 —— 修前 explorer 找不到也照回 opened。
+      const target = await resolveFileToolPath(args.path, ctx);
+      if (await openToolUncDenied(target, ctx)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR };
+      const targetStat = await fsp.stat(target).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+      if (!targetStat) return fileToolNotFound(target, args.path);
       // 只「打开」查看类文件(与 /api/file/reveal 同一张白名单 REVEAL_OPEN_SAFE_EXTS):修前 office_open 一个 .bat/.exe/.lnk
       // 就是交给关联程序【执行】—— allowCommandTools:false 时命令工具全关,这条路照样能跑脚本。其余扩展名只在资源管理器里
       // 定位出来,让用户自己决定要不要运行。
       const ext = path.extname(target).slice(1).toLowerCase();
       if (!REVEAL_OPEN_SAFE_EXTS.has(ext)) {
-        const st = await fsp.stat(target).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
-        if (!(st && st.isDirectory())) {
+        if (!targetStat.isDirectory()) {
           const r = buildRevealSpawn('select', target);
           const shown = await spawnDetachedChecked(r.command, r.args, { detached: true, windowsHide: true, stdio: 'ignore' });
           if (!shown.ok) return { ok: false, error: `无法启动资源管理器:${shown.error}`, target };
@@ -3407,7 +3484,9 @@ const NETWORK_TOOL_HANDLERS = {
       const pre = ssrfCheck(url);
       if (!pre.allowed) return { ok: false, error: pre.reason, blocked: pre.host, ...localTargetHint(pre, true) };
       // ② 落盘目标护栏（工作区内）。
-      const rawDest = String(args.dest);
+      // 相对路径按工作区解析(同其它文件工具);结尾的分隔符表示文件夹,解析时会被吞掉,补回来。
+      const askedDest = String(args.dest);
+      const rawDest = path.isAbsolute(askedDest) ? askedDest : await resolveFileToolPath(askedDest, ctx) + (/[\\/]$/.test(askedDest) ? path.sep : '');
       const guard = await guardDownloadDest(rawDest, ctx);
       if (!guard.ok) return { ok: false, error: guard.error, ...(guard.code ? { code: guard.code } : {}) };
       let dest = guard.absPath;
@@ -3469,17 +3548,26 @@ const NETWORK_TOOL_HANDLERS = {
       return ret;
   } },
   browser_open: { paths: null, guardNote: "spawn 默认浏览器(buildBrowserOpenSpawn 无 shell);exec tier 门,不触文件路径", handler: async (args, ctx) => {
-      const target = String(args.url || '').trim();
+      let target = String(args.url || '').trim();
       if (!target) return { ok: false, error: 'url is required', hint: '传一个 http(s) 网址或本地 .html 文件路径' };
       // 以 `-` 开头的值会被浏览器当成命令行开关(--renderer-cmd-prefix=… 这类),不是网址。
       if (target.startsWith('-')) return { ok: false, error: 'url 不能以 - 开头', target };
       if (await openToolUncDenied(target, ctx)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR, target };
-      // 网址 / 本地 HTML 之外只放行【文件夹】(资源管理器打开)。修前 calc.exe、.bat 之类的路径会落到系统关联打开 = 执行。
-      if (!isBrowserDocumentTarget(target)) {
-        const st = await fsp.stat(path.resolve(target)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
-        if (!(st && st.isDirectory())) {
+      // 本地路径同 office_open:相对的按工作区解析,不在就直说(修前浏览器打开一张「找不到文件」还算成功)。
+      const local = !/^(?:https?|file):/i.test(target);
+      if (local) {
+        const asked = target;
+        target = await resolveFileToolPath(asked, ctx);
+        if (await openToolUncDenied(target, ctx)) return { ok: false, code: 'not-allowed', error: UNC_DENIED_ERROR, target };
+        const st = await fsp.stat(target).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+        if (!st) return { ...fileToolNotFound(target, asked), hint: '本地文件先用 glob 确认路径;网址要写全 https://' };
+        // 网址 / 本地 HTML 之外只放行【文件夹】(资源管理器打开)。修前 calc.exe、.bat 之类的路径会落到系统关联打开 = 执行。
+        if (!isBrowserDocumentTarget(target) && !st.isDirectory()) {
           return { ok: false, error: 'browser_open 只打开网址(http/https/file)、本地 .html 文件或文件夹', target, hint: '打开文档用 office_open;运行程序用命令工具' };
         }
+      } else if (/^file:/i.test(target)) {
+        let file = ''; try { file = require('url').fileURLToPath(target); } catch {}
+        if (file && !fs.existsSync(file)) return fileToolNotFound(file);
       }
       // Shell-free and non-destructive: URLs/local HTML open in an explicit new browser tab where the
       // default-browser executable is available; folders keep the safe Explorer handoff behavior.
@@ -3596,7 +3684,7 @@ const CODE_TOOL_HANDLERS = {
         sessionId: ctx?.sessionId || ctx?.session?.id, signal: ctx?.signal });
       if (result.busy) return result.busy;
       if (result.failure) return { ok: false, error: result.failure.message, code: result.failure.code };
-      const rlink = result.rlink && await RuyiHyperLink.capture(result.rlink, ctx, config);
+      const rlink = result.rlink && await RuyiHyperLink.capture(result.rlink, ctx, config, await fsp.realpath(p).catch(() => ''));
       return { ok: true, text: result.text, ...(result.outLanguage ? { language: result.outLanguage } : {}), durationMs: result.durationMs, providerId: result.providerId, model: result.model, estimated: result.estimated, untrusted: true, ...(rlink ? { rlink } : {}) };
   } },
   data_profile: { paths: "read", guardNote: '', handler: async (args, ctx) => {
@@ -3694,7 +3782,7 @@ const AGENT_TOOL_HANDLERS = {
   } },
   orchestrate_agents: { paths: null, guardNote: "MCP 子进程 loopback /api/agent-workflow/launch(envelope:true;background→async);无会话上下文拒绝", handler: async (args, ctx) => {
       // The MCP loopback cannot carry a parent turn's retry scope or approval. Never fall through to launch.
-      if (args?.action != null) return { ok:false, reason:'unsupported_action', error:'请从原服务商会话或工作流面板重试失败节点。' };
+      if (args?.action != null) return { ok:false, reason:'unsupported_action', error:'这里不能用 action:停止运行、重试失败节点请到原服务商会话或工作流面板。' };
       if ((typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx))) return InternalMcpHooks.business('orchestrate_agents', args, ctx);
       if (RUNTIME.isMcpChild) {
         const a = args && typeof args === 'object' ? args : {};
@@ -3976,8 +4064,9 @@ function jsonSchemaObjectProblems(schema, obj, at) {
   const props = (schema && schema.properties) || {};
   const prefix = at ? `${at}.` : '';
   for (const key of Array.isArray(schema && schema.required) ? schema.required : []) {
+    const sub = props[key];
+    if (obj[key] === null && sub && Array.isArray(sub.type) && sub.type.includes('null')) continue;   // 写明可以为空的字段,给了空就是给了
     if (obj[key] === undefined || obj[key] === null) {
-      const sub = props[key];
       problems.push(`missing required '${prefix}${key}'${sub && sub.type ? ` (${sub.type})` : ''}`);
     }
   }
@@ -4107,6 +4196,7 @@ async function toolCall(name, args = {}, ctx = null) {
       }
     }
     const tracker = name === 'file_read' && ctx?.workspaceFiles;
+    if (!tracker && typeof checked?.path === 'string') ctx?.workspaceFiles?.touch?.(checked.path);   // data_profile、文档类工具也是读
     if (!tracker?.readFile) return entry.handler(checked, ctx);
     // Snapshot before I/O. A sibling write during this read requires another read.
     const asked = await resolveFileToolPath(checked.path, ctx).then(realpathForContainment).catch(() => '');

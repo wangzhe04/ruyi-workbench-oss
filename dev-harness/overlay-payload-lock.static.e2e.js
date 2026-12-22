@@ -44,7 +44,7 @@ ok(/if \(!fs\.existsSync\(src\)\) \{[^\n]*continue; \}/.test(optionalLoop) && !/
 const DESKTOP_BUILD_OUTPUTS = ['RuyiDesktop.exe', 'RuyiTower.exe', 'WebView2Loader.dll'];
 ok(payload.has('tools/motion-studio.js'),'Motion Studio launcher has its local helper');
 const expectedRoot = [...DESKTOP_BUILD_OUTPUTS, 'RuyiTower-Private.cmd','Motion-Studio.cmd'];
-const rootLevel = [...payload].filter(f => !/^(app|resources|tools)\//.test(f));
+const rootLevel = [...payload].filter(f => !/^(app|resources|tools|components)\//.test(f));
 ok(rootLevel.length === expectedRoot.length && expectedRoot.every(f => payload.has(f)),
   '② 根目录载荷与桌面程序、运行库及启动脚本一致 (实得 ' + rootLevel.join(', ') + ')');
 const desktop = file => fs.readFileSync(path.join(ROOT, 'desktop', file), 'utf8');
@@ -99,6 +99,7 @@ const RESOURCE_DIRS = [
   'resources/playbooks',                                              // 06 builtinPlaybooksDir:整目录 *.json
   'resources/plugins/ruyi-offline/offline-toolkit/skills',   // 12 loadSkillRegistry:<id>/SKILL.md
   'resources/plugins/ruyi-offline/offline-toolkit/commands', // 12 loadSkillRegistry:*.md
+  'components',                                                       // 04 bundledComponents:<id>/component.json 与它起的代码
 ];
 const sensitiveDirs = ['app/public', 'app/src', ...RESOURCE_DIRS];
 const unregistered = [];
@@ -135,6 +136,8 @@ ok(unregistered.length === 0, '③ 敏感目录(app/public 整棵、app/src、re
     && fullPackager.includes('Copy-Item -LiteralPath (Join-Path $mediaSources "opencv-windows-ffmpeg-source-sidecar.zip") -Destination $mediaDestination')
     && fullPackager.includes('Assert-MediaArtifactInventory $stage $accDst $mediaDestination');
   ok(fullMediaSourcesCovered, '③b Full 包提供并验证对应源码目录');
+  // 拷哪些、不拷哪些由 unit/bundled-components.test.js 真跑这一段来验。
+  ok(fullPackager.includes('$componentTarget = Join-Path (Join-Path $stage "components") $componentPath'), '③c 离线包带上随包组件(components/)');
   ok(readPoints.size >= 4, `③b 服务端 resources 读口扫得到(实得 ${readPoints.size} 处:${[...readPoints].join('、')})`);
   const uncovered = [...readPoints].filter(rp => {
     if (rp === fullMediaSourceDir) return !fullMediaSourcesCovered;

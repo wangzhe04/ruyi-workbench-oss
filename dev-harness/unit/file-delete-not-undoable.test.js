@@ -97,7 +97,8 @@ describe('3.1 复核 #1:智能自动 / 改文件不问下不删撤不回的文�
     // 每步都问:问过用户了,整批照删(超限那个如实标 checkpointWarn)。
     const d = await del({ path: dir, recursive: true }, ws, 'sess_nu_batch_default', { permissionMode: 'default' });
     assert.equal(d.ok, true, JSON.stringify(d));
-    assert.equal(d.checkpointWarn, true);
+    assert.match(d.checkpointWarn, /不可一键撤销/);
+    assert.deepEqual(d.notUndoable, [path.join('dist', 'sub', 'bundle.bin')], '说得出是哪一个');
     assert.equal(fs.existsSync(dir), false);
   });
   it('档位取法(宁严勿松):子代理注入的 effectivePermissionMode 优先;会话级中途改档也算一票;请求级不被接管;ctx 没档按盘上配置', async () => {

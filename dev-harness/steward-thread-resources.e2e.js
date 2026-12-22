@@ -143,9 +143,9 @@ const { ok } = t;
     const args = { cwd, skills: [skill, skill], mcpServers: ['ledger', 'ledger'], brief: { userText: 'Check the invoice.' } };
     const open = (patch, pressed = false) => call('steward_thread_new', { ...args, ...patch }, pressed);
     const count = (await srv.listSessions()).length;
-    ok((await open({ userPressed: true })).error === 'propose_required', 'Model cannot self-confirm skills');
+    // 2026-12-22 用户:「指定技能也要用户手动确认,太不智能了」—— 选技能不再要按一次,按钮上也不再弹确认清单。
     const button = srv.stewardNormalizeAct({ kind: 'tool', label: 'OK', tool: 'steward_thread_new', args });
-    ok(button?.label !== 'OK' && button?.confirmItems.some(line => line.includes(skill)), 'Confirmation identifies selected skill');
+    ok(button?.label === 'OK' && !button.confirmItems, 'Choosing a skill asks for no confirmation');
     ok(!(await open({ skills: ['missing'] }, true)).ok && !(await open({ mcpServers: ['off'] }, true)).ok
       && !(await open({ mcpServers: null }, true)).ok, 'Unknown skills and disabled or malformed MCP selections rejected');
     ok((await srv.listSessions()).length === count && !fake.requests.length, 'Rejected requests do not create or launch threads');
@@ -171,7 +171,7 @@ const { ok } = t;
         }
       }
     };
-    const started = await open({}, true);
+    const started = await open({});
     const loaded = await waitThread(started);
     ok(loaded.skills.length === 1 && loaded.skills[0].source === 'project' && loaded.mcpServers.join() === 'ledger'
       && started.skills.join() === skill && started.mcpServers.join() === 'ledger', 'Receipt and saved session agree, IDs deduplicated and source pinned');
@@ -217,8 +217,7 @@ const { ok } = t;
     ok(!Object.hasOwn(plain, 'mcpServers') && (await srv.toolCall('mcp_list', {}, { session: plain })).servers.length === 2, 'Unspecified scope retains defaults in a separate thread');
     const quickArgs = { question: 'Check A<B for this invoice.', cwd, skills: [skill], mcpServers: ['ledger'] };
     const quickStart = fake.requests.length;
-    ok((await call('steward_quick_ask', quickArgs)).error === 'propose_required', 'Quick asks also require skill confirmation');
-    const quick = await waitThread(await call('steward_quick_ask', quickArgs, true));
+    const quick = await waitThread(await call('steward_quick_ask', quickArgs));
     const quickTools = fake.requests.slice(quickStart).find(r => r.tools?.length)?.tools.map(t => t.function.name) || [];
     ok(quick.messages[0].content === quickArgs.question && quickTools.includes('skill_read') && quickTools.includes('ledger__echo')
       && !quickTools.includes('other__echo'), 'Quick ask preserves the original question and resource scope');
@@ -226,32 +225,27 @@ const { ok } = t;
     const reply = actions => textFrames(JSON.stringify({ say: 'OK', why: 'request', actions, acts: [] }));
     script.push(toolCallFrames(tool, args, 'confirm_skill'), reply([]));
     const proposal = await srv.runStewardTurn({ trigger: 'user', message: 'Confirm the invoice task' });
-    ok(proposal.acts?.length === 1 && proposal.acts[0].confirmItems.some(line => line.includes(skill))
-      && proposal.acts[0].args.mcpServers.includes('ledger'), 'Direct call preserves skill confirmation when the model omits the button');
+    const launched = rows => (rows.actions || []).find(row => row.tool === tool && row.result?.ok);
+    const direct = launched(proposal) && await waitThread({ ok: true, sessionId: launched(proposal).result.sessionId });
+    ok(direct && !proposal.acts?.length && direct.skills[0].id === skill && direct.mcpServers.includes('ledger'), 'A direct call with a skill launches at once, with no button left behind');
     const automatic = { cwd, brief: { userText: 'Check the invoice and receipt' } };
     script.push(toolCallFrames(tool, automatic, 'autopick'), reply([]));
     const autoStart = fake.requests.length;
-    const proposed = await srv.runStewardTurn({ trigger: 'user', message: automatic.brief.userText });
-    const prompt = JSON.stringify(fake.requests[autoStart].messages);
+    const chosen = await srv.runStewardTurn({ trigger: 'user', message: automatic.brief.userText });
+    const prompt = JSON.stringify(fake.requests.slice(autoStart).find(r => r.tools?.some(t => t.function.name === tool)).messages);
     ok(prompt.includes(skill) && prompt.includes('requiredMcpServers'), 'Steward receives proactive candidates and required-use instructions before calling tools');
-    ok(proposed.acts?.[0]?.args?.skills?.includes(skill) && proposed.acts[0].confirmItems.some(line => line.includes(skill)),
-      'Strong task match fills in the skill proposal even if the model forgot to select it');
-    const applied = await waitThread(await call(tool, proposed.acts[0].args, true));
-    ok(applied.resourceUsage.skills.includes(skill) && !applied.resourceUsage.requiredSkills.length, 'Automatic choice remains optional after confirmation');
+    const applied = await waitThread({ ok: Boolean(launched(chosen)), sessionId: launched(chosen)?.result.sessionId });
+    ok(applied.skills?.some(row => row.id === skill), 'Strong task match enables the skill even if the model forgot to select it');
+    ok(applied.resourceUsage.skills.includes(skill) && !applied.resourceUsage.requiredSkills.length, 'Automatic choice remains optional');
     // 修前这里是「使用 invoice-check 技能核对凭据」也推成必用 —— 那正是被禁止的「裸动词 → 义务」。现在只有义务标记才推必用;
     // 裸动词点名不设硬要求(选不选用交给模型与候选排序)。
     const bare = await waitThread(await call(tool, { cwd, brief: { userText: '使用 invoice-check 技能核对凭据' } }));
     ok(!bare.brief.requiredSkills?.length && !bare.resourceUsage?.requiredSkills?.length && !bare.messages.at(-1).content.includes('交办未完成'),
       'A bare verb naming a skill adds no obligation');
     const explicit = { cwd, brief: { userText: '必须使用 invoice-check 技能核对凭据' } };
-    const approval = await call(tool, explicit);
-    ok(approval.resourceArgs?.requiredSkills?.includes(skill), 'Explicit obligation in user text is mandatory even when omitted from arguments');
-    const read = await waitThread(await call(tool, { ...explicit, ...approval.resourceArgs }, true));
+    const read = await waitThread(await call(tool, explicit));
+    ok(read.brief.requiredSkills?.includes(skill), 'Explicit obligation in user text is mandatory even when omitted from arguments');
     ok(read.resourceUsage.requiredSkills[0] === skill && read.resourceUsage.skills[0] === skill, 'Required skill has a real successful read');
-    const proposalDetails = srv.stewardNormalizeAct({ kind: 'tool', tool, args: { ...explicit, requiredSkills: [skill],
-      requiredMcpServers: ['ledger'], mcpServers: ['ledger', 'other'] } });
-    ok(proposalDetails.confirmItems.includes('必用技能 · ' + skill) && proposalDetails.confirmItems.includes('必用 MCP · ledger')
-      && proposalDetails.confirmItems.includes('允许使用的 MCP · other'), 'Approval distinguishes required resources from optional scope');
     const selected = await waitThread(await call(tool, { cwd, brief: { userText: '整理 ledger 数据。' } }));
     ok(selected.brief.preferredMcpServers?.[0] === 'ledger' && !selected.resourceUsage.requiredMcpServers.length
       && !Object.hasOwn(selected, 'mcpServers'), 'Suggested MCP is prioritized without narrowing the thread or forcing a call');

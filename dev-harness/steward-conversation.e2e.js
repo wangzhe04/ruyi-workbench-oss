@@ -64,8 +64,8 @@ const REPLY_SEQUENCE = [
     text: JSON.stringify({
       say: STEWARD_SAY,
       why: '来自线程总览与收件箱',
-      // 121-K6b（34 号文 §2.4 文字预算「按钮 ≤2」）：剧本仍然给四枚 —— 要钉的正是「多的被丢掉」。
-      // 顺序换过：留在屏上的两枚是「知道了」（主动作，金色）与「再看看」（下面 D1/D2 点的就是它，
+      // 2026-12-22：剧本给四枚，屏上就该有四枚（修前前端只画两枚，管家话里说的按钮屏上找不到）。
+      // 前两枚是「知道了」（主动作，金色）与「再看看」（下面 D1/D2 点的就是它，
       // 它是一枚真 dismiss；「改一下」走的是 isChangeAct 那条不落回执的支线，当不了落定的证人）。
       acts: [
         { label: '知道了', kind: 'dismiss', primary: true },
@@ -529,12 +529,11 @@ try {
     return snapshot.acts.indexOf('再看看') >= 0 ? snapshot : null;
   })()`, 600);
   ok(Boolean(settledTurn) && settledTurn.typing === 0, 'C4 回合结束后「···」占位已消失');
-  // 121-K6b 重钉 C5（§2.4 文字预算）：上限 3 → 2。剧本仍然给四枚，屏上只该有「知道了」与
-  // 「再看看」——「改一下」与「第四个」都被 renderActs 那一处 slice 丢掉。
+  // 2026-12-22 重钉 C5：一枚都不丢（前后端同一个上限）。
   // 只数这一回合【自己那三枚】：'知道了' 在别处（首帧的空状态按钮行）也出现，混进来数不清。
   const turnActs = settledTurn ? settledTurn.acts.filter(label => ['再看看', '改一下', '第四个'].includes(label)) : [];
-  ok(JSON.stringify(turnActs) === JSON.stringify(['再看看']),
-    `C5 一行按钮 ≤2（剧本给了 4 个，屏上只剩「知道了」＋「再看看」，「改一下」「第四个」被丢弃；实测本回合非主动作那几枚 ${JSON.stringify(turnActs)}）`);
+  ok(JSON.stringify(turnActs) === JSON.stringify(['再看看', '改一下', '第四个']),
+    `C5 剧本给四枚，屏上就有四枚（实测本回合非主动作那几枚 ${JSON.stringify(turnActs)}）`);
 
   // ─── 117j W2-3：头像跟着话走（用户 2026-09-06 第二轮走查③，推翻「固定顶部」的拍板）────────
   ok(Boolean(typing) && typing.avatarOnLastRuyi === true,
@@ -2017,8 +2016,8 @@ try {
     return (row && row.receipts === 1) ? snapshot : null;
   })()`, 300) || await cdp.evaluate(V_SHOT);
   const vDismissRow = (vDismissed.cards || []).filter(card => card.thread === V_LIVE)[0] || null;
-  ok(Boolean(vDismissRow) && vDismissRow.receipts === 1 && vDismissRow.acts.length === 0,
-    `AA9 ② 的对照面没坏：「知道了」这类【表态】点完仍然整行换成灰字回执、按钮一个不剩（实测 回执 ${vDismissRow && vDismissRow.receipts} / 剩余按钮 ${vDismissRow && vDismissRow.acts.length}）`);
+  ok(Boolean(vDismissRow) && vDismissRow.receipts === 1 && vDismissRow.acts.length === 1 && !vDismissRow.acts.includes('知道了'),
+    `AA9 ② 「知道了」这类【表态】点完换成灰字回执、自己收起；去看线程的那一枚还在（2026-12-22：说了知道了，还得能再点进去看；实测 回执 ${vDismissRow && vDismissRow.receipts} / 剩余按钮 ${JSON.stringify(vDismissRow && vDismissRow.acts)}）`);
 
   // ─── AB 123-N1 ①（34 号文；用户 2026-09-13 真机走查「同一段对话出现两遍」）────────────────────
   // 病根：`appendSince` 用 lastRenderedAt 当水位，而水位【只在】renderHistorySince（进壳画历史）里

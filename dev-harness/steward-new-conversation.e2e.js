@@ -23,7 +23,7 @@ const anthropicRequests = [];
         if (req.messages.some(m => m.providerBlocks)) return { status: 400, json: { error: { message: 'unknown field providerBlocks' } } };
         if (phase === 'openai' && !firstTool) { firstTool = true; return toolCallFrames('steward_threads_search', { q: 'test' }, 'call.with:punctuation'); }
         if (phase === 'tainted' && toolStage++ === 0) return toolCallFrames('steward_file_read', { path: path.join(work, 'external.txt') }, 'call_read_external');
-        if (phase === 'tainted' && toolStage === 2) return toolCallFrames('steward_thread_continue', { sessionId: targetId, message: 'blocked relay' }, 'call_blocked_write');
+        if (phase === 'tainted' && toolStage === 2) return toolCallFrames('steward_config_set', { patch: { stewardNotifyPerHour: 3 } }, 'call_blocked_write');
         if (phase === 'fresh-write' && toolStage++ === 0) return toolCallFrames('steward_thread_continue', { sessionId: targetId, message: 'new clean relay' }, 'call_clean_write');
         if (phase === 'slow') return new Promise(resolve => setTimeout(() => resolve(textFrames(reply('old reply'))), 600));
         return textFrames(reply('reply ' + phase));
@@ -75,7 +75,7 @@ const anthropicRequests = [];
     const taintedSession = await srv.loadSession('steward');
     const taintedCalls = taintedSession.messages.filter(m => m.role === 'assistant').flatMap(m => m.toolCalls || []);
     const blocked = taintedCalls.find(c => c.id === 'call_blocked_write');
-    run.ok(blocked?.result?.error === 'propose_required' && blocked.result.reason === 'steward_turn_tainted', 'external read blocks same-turn write through normal tool gate');
+    run.ok(blocked?.result?.error === 'propose_required' && blocked.result.reason === 'steward_turn_tainted', 'external read blocks a same-turn settings change through normal tool gate');
     run.ok((await srv.loadSession(other.id)).title === 'keep other', 'tainted write preserves target thread');
     const old = await srv.loadSession('steward'); const oldSeq = old.turnSeq;
     phase = 'slow'; const seen = fake.requests.length;

@@ -86,6 +86,14 @@ export function toolCardName(name, input) {
   const meant = invokeObject(input)?.name;
   return typeof meant === 'string' && meant.trim() && meant.length <= 120 ? meant.trim() : name;
 }
+// Failed checks that have no label of their own, for example those of a newer engine. They are shown by name.
+const LABELLED_CHECKS = ['effector_targets','body_clearance','limb_reach','scene_constraints','space_constraints','biomechanics_limits',
+  'audition_constraints','analysis_limits','time_map_guard','numerical_quality'];
+export function failedChecks(item) {
+  const checks = Array.isArray(item?.checks) ? item.checks.slice(0,24) : [];
+  return checks.filter(c => ['failed','invalid'].includes(c?.status) && typeof c.name === 'string' &&
+    /^[a-z][a-z0-9_.-]{0,47}$/.test(c.name) && !LABELLED_CHECKS.includes(c.name)).map(c => c.name);
+}
 // Where an imported clip expects its actor, and how large that character is. `say` adds the hl. prefix.
 export function actorLabels(editor, say) {
   const spot=editor?.placement, size=editor?.characterScale, short=v=>Number(v.toFixed(3)), out=[];
@@ -165,6 +173,7 @@ export function hyperlinkSummary(name, result, t, tCount) {
       const flag=Array.isArray(link.checks) && link.checks.find(c=>c?.name===name)?.status;
       if (link.delivery===delivery || ['failed','inconclusive','not_verified'].includes(flag)) labels.push(t('hl.'+key));
     }
+    labels.push(...failedChecks(link).slice(0,4).map(name=>t('hl.checkFailed',{name})));
     const trial=link.operation==='motion_audition' && link.audition;
     if (trial?.reviewRequired===true && Number.isSafeInteger(trial.count) && trial.count>0 && trial.count<=12 &&
         Number.isSafeInteger(trial.eligibleCount) && trial.eligibleCount>=0 && trial.eligibleCount<=trial.count) {
@@ -187,6 +196,22 @@ export function hyperlinkSummary(name, result, t, tCount) {
   return labels;
 }
 
+// A result of a module this page has no words for: a component that is only known by its declaration. Where it stands and how
+// many files it made. Everything it says about itself stays plain text.
+export function moduleSummary(result, t) {
+  const link = result?.rlink;
+  if (link?.schema !== 'ruyi.hyperlink.v1' || typeof link.profile !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(link.profile) ||
+      ['motion','asr','reference','video','asset','generated'].includes(link.profile) || !/^[a-f0-9]{32}$/.test(link.run)) return [];
+  if (['submitting','running','queued','cancelling'].includes(link.state)) {
+    const ahead = link.queue?.ahead;
+    if (link.stage === 'queued' || link.queue) return [Number.isSafeInteger(ahead) && ahead >= 0 ? t(ahead ? 'hl.run.ahead' : 'hl.run.next',{n:ahead}) : t('hl.run.waiting')];
+    return [t('hl.run.working')];
+  }
+  if (!['done','partial'].includes(link.state)) return [t('hl.state.'+(['failed','cancelled','invalid'].includes(link.state) ? link.state : 'unknown'))];
+  const files = Array.isArray(link.artifacts) ? link.artifacts.filter(a => a?.role === 'master').length : 0;
+  return [t('hl.state.'+link.state), ...(files ? [t('hl.card.files',{n:files})] : [])];
+}
+
 export function toolResultRichParts(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const texts = [], images = [], meta = {};
@@ -195,6 +220,8 @@ export function toolResultRichParts(result) {
       for (const att of v) if (att && typeof att === 'object' && att.id && att.name) images.push({ kind: 'attachment', att });
       continue;
     }
+    // 已经另存为附件的那几张(连接器一次交回多张图),这里不再留一串占位。
+    if (key === 'images' && Array.isArray(v) && v.length && v.every(row => RESULT_OMITTED_IMAGE_RE.test(row?.data))) continue;
     if (typeof v === 'string') {
       const uri = resultImageDataUri(key, v);
       if (uri) { images.push({ kind: 'data', src: uri, field: key, tooBig: v.length > RESULT_IMAGE_INLINE_MAX }); continue; }
@@ -253,6 +280,9 @@ export function sanitizeMarkdownClassValue(value) {
   return String(value == null ? '' : value).split(/\s+/).filter(token => SAFE_MARKDOWN_CLASS_RE.test(token)).join(' ');
 }
 
+// Pictures an answer may carry itself. Everything else (remote addresses, unknown data) is not loaded by the page.
+const INLINE_PICTURE_RE = /^data:image\/(?:png|jpe?g|gif|webp|bmp);base64,[A-Za-z0-9+/=]+$/i;
+
 // Only chat links opt into local file actions. Manuals and file previews keep their own link routing.
 function conversationFilePath(href) {
   let raw = String(href || '').trim();
@@ -296,9 +326,10 @@ export function createChatRenderPrimitives(deps = {}) {
     // N11: 落盘后的截图(result.imageAttachments)经既有 /api/upload/content 取回,返回 objectURL 的 Promise。
     // 默认拒绝(=不画图,只留文字);组合根注入 app.js 的 attachmentImageUrl(带鉴权头的 fetch → blob)。
     fetchAttachmentImage = () => Promise.reject(new Error('no attachment loader')),
-    fetchFilePreview = filePath => {
-      const sessionId = state && state.currentSession && state.currentSession.id;
-      const query = '?path=' + encodeURIComponent(filePath) + (sessionId ? '&sessionId=' + encodeURIComponent(sessionId) : '');
+    // known:手里那张图的标记(服务端给的 tag);文件没变时只回 unchanged,不再传一遍。
+    fetchFilePreview = (filePath, ofSession, known) => {
+      const sessionId = ofSession || state && state.currentSession && state.currentSession.id;
+      const query = '?path=' + encodeURIComponent(filePath) + (sessionId ? '&relativeToSession=1&sessionId=' + encodeURIComponent(sessionId) : '') + (known ? '&known=' + encodeURIComponent(known) : '');
       return api('/api/file/preview' + query);
     },
     fmtTime,
@@ -312,6 +343,7 @@ export function createChatRenderPrimitives(deps = {}) {
     // 切到文件页签 + renderFilePreviewInto)。缺省空实现,按钮点了也不报错,只是静默无动作。
     mountReference = () => {},
     openHyperLinkProject,
+    warmHyperLink = () => {},
     openFilePreview = () => {},
     refreshPlaybooks,
     refreshSessions,
@@ -362,6 +394,15 @@ export function createChatRenderPrimitives(deps = {}) {
             filePath = conversationFilePath(val);
             if (filePath) { node.removeAttribute(attr.name); continue; }
           }
+          // 回答里的图:本机文件经带鉴权的预览接口取(下面换成按钮),网页自己取不到;远程图片一律不加载,留一条链接。
+          if (fileActions && node.tagName === 'IMG' && name === 'src') {
+            if (INLINE_PICTURE_RE.test(val.trim())) continue;
+            filePath = conversationFilePath(val);
+            const remote = val.trim().replace(/^\/\//, 'https://');
+            if (!filePath && /^https?:/i.test(remote)) fileActions.push({ node, note: 'chat.image.remote', href: remote });
+            node.removeAttribute(attr.name);
+            continue;
+          }
           if (name === 'href' || name === 'src') {
             // Strip control/whitespace chars (browsers ignore them in schemes, e.g. "java\tscript:")
             // then allowlist protocols: http/https/mailto + relative/fragment. Everything else out.
@@ -384,6 +425,8 @@ export function createChatRenderPrimitives(deps = {}) {
           }
         }
         if (filePath) fileActions.push({ node, filePath });
+        // sandbox:、blob:、认不出的 data: 这类来源页面画不了,留一句话,不留一块空白。
+        else if (fileActions && node.tagName === 'IMG' && !node.hasAttribute('src') && fileActions.at(-1)?.node !== node) fileActions.push({ node, note: 'chat.image.unsupported' });
       }
       node = walker.nextNode();
     }
@@ -447,13 +490,18 @@ export function createChatRenderPrimitives(deps = {}) {
         tpl.innerHTML = html;
         const fileActions = conversation ? [] : null;
         sanitizeNode(tpl.content, fileActions);
-        for (const { node, filePath } of fileActions || []) {
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'chat-file-link';
+        for (const { node, filePath, note, href } of fileActions || []) {
+          const picture = node.tagName === 'IMG';
+          // 图片包在链接(或上一轮刚换成按钮的本机链接)里时不再套一层:外层已经能点开,再套一层浏览器会把两层拆散。
+          const linked = picture && node.closest('a,button');
+          if (note) { node.replaceWith(pictureNote(node.alt, href && linked ? 'chat.image.remoteInLink' : note, linked ? '' : href)); continue; }
+          const button = document.createElement(linked ? 'span' : 'button');
+          if (button.tagName === 'BUTTON') button.type = 'button';
+          button.className = picture ? 'chat-file-link chat-image' : 'chat-file-link';
           button.dataset.filePath = filePath;
           button.title = filePath;
-          button.append(...node.childNodes);
+          if (picture) button.dataset.alt = node.alt;
+          else button.append(...node.childNodes);
           node.replaceWith(button);
         }
         prepareExternalLinks(tpl.content, conversation);
@@ -465,6 +513,79 @@ export function createChatRenderPrimitives(deps = {}) {
       if (mdCache.size > MD_CACHE_MAX) mdCache.delete(mdCache.keys().next().value); // 淘汰最久未用
     }
     return out;
+  }
+  // 图画不出来时留一行能看懂的话,不留裂图。href 只给远程图片(点开在浏览器里看)。
+  function pictureNote(alt, key, href) {
+    const note = document.createElement('span');
+    note.className = 'chat-image-note';
+    note.dataset.alt = String(alt || '');
+    note.dataset.i18nKey = key;
+    const name = String(alt || '').trim();
+    if (href) { const link = document.createElement('a'); link.setAttribute('href', href); link.textContent = name || href; note.append(link); }
+    else if (name) note.append(name);
+    return note;
+  }
+  const pictureFile = node => String(node.dataset.filePath || '').replace(/^.*[\\/]/, '');
+  // 同一张图几秒内又要画(回合收尾、列表重排):先摆出手里这张,不闪;同时带着它的标记问一句变没变,同名文件重新生成过就换成新的。
+  // 正在问的那一次大家共用,所以一次重排里同一张图只问一遍。
+  const PICTURE_KEEP_MS = 10_000, PICTURE_KEEP_MAX = 24;
+  const pictureLoads = new Map();
+  function loadPicture(filePath, sessionId) {
+    const key = sessionId + '|' + filePath, now = Date.now();
+    for (const [k, hit] of pictureLoads) if (!hit.asking && (now - hit.at > PICTURE_KEEP_MS || pictureLoads.size > PICTURE_KEEP_MAX)) pictureLoads.delete(k);
+    const kept = pictureLoads.get(key);
+    if (kept?.asking) return kept;
+    const entry = { at: now, asking: true, preview: kept?.preview };
+    entry.load = fetchFilePreview(filePath, sessionId, kept?.preview?.tag).then(
+      preview => { entry.asking = false; entry.preview = preview?.unchanged ? kept?.preview : preview; return entry.preview; },
+      error => { pictureLoads.delete(key); throw error; });
+    pictureLoads.set(key, entry);
+    return entry;
+  }
+  function putPicture(host, dataUri) {
+    if (host.querySelector('img')?.src === dataUri) return;
+    const img = document.createElement('img');
+    img.alt = host.dataset.alt?.trim() || pictureFile(host);
+    img.onerror = () => showPictureNote(host, 'chat.image.failed');
+    img.src = dataUri;
+    host.replaceChildren(img);
+  }
+  async function drawPicture(host) {
+    if (host.dataset.drawn) return;
+    host.dataset.drawn = '1';
+    const sessionId = host.closest('[data-session-id]')?.dataset.sessionId || (host.closest('#stewardFeed') ? 'steward' : '');
+    const entry = loadPicture(host.dataset.filePath, sessionId || String(state?.currentSession?.id || ''));
+    if (entry.preview?.dataUri) putPicture(host, entry.preview.dataUri);
+    let preview, key = '';
+    try { preview = await entry.load; }
+    catch (error) { let code = ''; try { code = JSON.parse(error.message).error?.code; } catch { /* not a structured answer */ } key = code === 'file.not_in_workspace' ? 'chat.image.outside' : 'chat.image.failed'; }
+    if (!key && !(preview?.kind === 'image' && typeof preview.dataUri === 'string')) key = preview?.kind === 'image-toobig' ? 'chat.image.tooBig' : preview?.ok === false ? 'chat.image.missing' : 'chat.image.failed';
+    // 只是这一次没问到(断线、服务重启中)而图已经摆出来了:留着图。
+    if (key === 'chat.image.failed' && host.querySelector('img')) return;
+    if (key) showPictureNote(host, key);
+    else putPicture(host, preview.dataUri);
+  }
+  // 文件还在(只是太大、不在工作文件夹里)时按钮留着:点一下照旧交给系统打开。
+  function showPictureNote(host, key) {
+    const note = pictureNote(host.dataset.alt, key);
+    note.textContent = t(key, { name: pictureFile(host) });
+    note.dataset.told = '1';
+    host.removeAttribute('aria-label');   // 名字让给这句话:留着的话读屏只念图的名字,听不到为什么没画出来
+    if (key === 'chat.image.missing') { note.title = host.dataset.filePath; host.replaceWith(note); }
+    else { host.classList.remove('chat-image'); host.replaceChildren(note); }
+  }
+  let pictureObserver = null;
+  function drawPictures(container) {
+    for (const note of container.querySelectorAll('.chat-image-note[data-i18n-key]:not([data-told])')) {
+      note.dataset.told = '1'; note.append((note.textContent ? ' ' : '') + t(note.dataset.i18nKey));
+    }
+    const hosts = container.querySelectorAll('.chat-image[data-file-path]:not([data-drawn])');
+    if (!hosts.length) return;
+    if (typeof IntersectionObserver !== 'function') { hosts.forEach(drawPicture); return; }
+    pictureObserver ||= new IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.isIntersecting) { pictureObserver.unobserve(entry.target); drawPicture(entry.target); }
+    }, { rootMargin: '800px 0px', scrollMargin: '800px 0px' });
+    for (const host of hosts) { if (host.tagName === 'BUTTON') host.setAttribute('aria-label', host.dataset.alt?.trim() || pictureFile(host)); pictureObserver.observe(host); }
   }
   function renderMarkdownInto(container, text, opts) {
     if (!container) return container;
@@ -536,6 +657,7 @@ export function createChatRenderPrimitives(deps = {}) {
     // 图表运行时;vendor/mermaid.min.js 缺失或渲染失败时它把原代码块留在原地并补一行提示。
     // 异步且不阻塞高亮;失败已在运行时内部收敛,这里只兜住 promise 防未处理拒绝。
     try { Promise.resolve(renderMermaidBlocks(container, { t, toast, renderMarkdownInto })).catch(() => {}); } catch { /* ignore */ }
+    drawPictures(container);
     if (typeof hljs === 'undefined') return;
     const blocks = Array.from(container.querySelectorAll('pre code'))
       .filter(block => !block.dataset.hl && !(block.classList && block.classList.contains('language-mermaid')));
@@ -984,7 +1106,7 @@ export function createChatRenderPrimitives(deps = {}) {
         || result.errorInfo && typeof result.errorInfo === 'object' || result.error && typeof result.error === 'object');
     if (privacyErrorResult && privacyFailure(result)) { const card = privacyFailureCard(result); if (card) { resPre.textContent = ''; resPre.copyText = () => card.textContent; resPre.classList.add('tc-result-rich'); resPre.appendChild(card); return; } }
     const linkedTool = hyperlinkToolName(name, input);
-    const receipt = hyperlinkSummary(linkedTool, result, t, tCount);
+    const moduleLabels = moduleSummary(result, t), receipt = moduleLabels.length ? moduleLabels : hyperlinkSummary(linkedTool, result, t, tCount);
     const parts = toolResultRichParts(result);
     if (receipt.length && !parts) {
       resPre.textContent = '';
@@ -996,7 +1118,7 @@ export function createChatRenderPrimitives(deps = {}) {
       details.appendChild(el('div', 'tc-res-meta', safeStringify(result)));
       resPre.appendChild(details);
       const link = linkedTool === 'hyperlink' ? result?.receipt : result?.rlink;
-      if (typeof openHyperLinkProject === 'function' && link?.profile === 'motion'
+      if (typeof openHyperLinkProject === 'function' && (link?.profile === 'motion' || moduleLabels.length)
           && typeof link.run === 'string' && /^[a-f0-9]{32}$/.test(link.run)) {
         const open = el('button','mini hl-card-open',t('hl.openReceipt'));
         open.type = 'button';
@@ -1004,8 +1126,23 @@ export function createChatRenderPrimitives(deps = {}) {
         const sessionId = state?.currentSession?.id;
         open.onclick = () => {
           if (sessionId && sessionId === state.currentSession?.id) openHyperLinkProject({run:link.run,
-            history:!Array.isArray(link.artifacts) || !link.artifacts.some(a => a?.role === 'master')});
+            history:link.profile !== 'motion' || !Array.isArray(link.artifacts) || !link.artifacts.some(a => a?.role === 'master')});
         };
+        warmHyperLink(open);
+        // A motion, or sound, pictures and text of a module, can be played or read right here. The cards are only fetched when one is on screen.
+        const motions = link.profile === 'motion' && Array.isArray(link.artifacts) && link.artifacts.some(a => a?.role === 'master' && a.type === 'motion.clip');
+        if ((moduleLabels.length || motions) && ['done','partial'].includes(link.state)) {
+          const inline = el('div','hl-inline-slot');
+          resPre.appendChild(inline);
+          const seen = new IntersectionObserver(entries => {
+            if (!entries.some(e => e.isIntersecting)) return;
+            seen.disconnect();
+            const same = () => sessionId && sessionId === state?.currentSession?.id && inline.isConnected;
+            const show = motions ? import('./hyperlink-inline.js').then(m => m.mountMotions) : import('./hyperlink-cards.js').then(m => m.mountResult);
+            show.then(mount => { if (same()) return mount(inline, link, { sessionId, current: same }); }).catch(() => {});
+          });
+          seen.observe(inline);
+        }
         resPre.appendChild(open);
       }
       return;
@@ -1361,6 +1498,7 @@ export function createChatRenderPrimitives(deps = {}) {
         box.focus();
       };
       const retry = el('button', '', t('chat.retry'));
+      retry.dataset.act = 'retry';   // 错误卡上的「重试」按的就是它（session-experience.js retryLastTurn）
       retry.onclick = () => {
         // 回合还在跑时 sendPrompt 会把这句话当【插话】递进去(它判的是「此刻有回合在跑」)—— 那不是「重试」。
         const relay = state.sessionRelay;

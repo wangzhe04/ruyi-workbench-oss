@@ -6,14 +6,19 @@ import { api, wcwToken } from './net.js';
 import { $, el, fmtTokens, toast, stewardShortTitle, workflowTemplateLabel } from './util.js';   // 33 号文 §4：业务名的截短走 util.js 的唯一口径（码点安全，不再 slice 切半代理对）
 import { getLocale, hasTranslation, t } from './i18n.js';
 import { createWorkbenchDomain } from './workbench.js';
+import { buildModal as openModal } from './modal.js';
 import { EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 import { openThreadRelay } from './thread-relay.js';
+import { resourceHolderWords } from './turn-activity.js';
 // 32 号文 §4（M2-b）：pause/resume 的判据与文案键搬进叶子 js/run-state.js —— 2.0 这张 run 卡与
 // 3.0 管家壳的看板行／抽屉底部同一份（修前四处各写一遍 `live && !paused` 之类的判据）。
 import { runControlAction, runIsLive, runTextKeys } from './run-state.js';
-import { appendReadHealth, appendRunBlockingReasons, appendRunFaults, readQualitySignature, hasReadNotice, validRunSnapshot, validRunList, validRunEvents } from './run-health.js';
+import { helperFolder, mergeChoice, appendReadHealth, appendRunBlockingReasons, appendRunFaults, readQualitySignature, hasReadNotice, validRunSnapshot, validRunList, validRunEvents } from './run-health.js';
 
 const WORKFLOW_KEYS = runTextKeys('v2');
+
+// 正在合进项目的助手：可能要等占着项目文件夹的命令结束，这期间按钮按不了，并说明在等什么。
+const mergesUnderWay = new Set();
 
 export function createAgentWorkflowsDomain({
   apiErrText = error => String(error && error.message || error || ''),
@@ -449,13 +454,33 @@ function agentEngineBadge(engine) {
   if (engine === 'openai') return el('span', 'wf-engine-badge eng-provider', 'Provider');
   return null;
 }
-async function agentRunAction(runId, action, extra) {
-  const sid = state.currentSession?.id; if (!sid) return;
+async function agentRunAction(runId, action, extra, answered = () => {}) {
+  const sid = state.currentSession?.id; if (!sid) { answered(); return; }
   try {
-    const r = await api(`/api/agent-runs/${encodeURIComponent(runId)}`, { method: 'POST', body: JSON.stringify({ sessionId: sid, action, ...(extra || {}) }) });
+    const r = await api(`/api/agent-runs/${encodeURIComponent(runId)}`, { method: 'POST', body: JSON.stringify({ sessionId: sid, action, ...(extra || {}) }) }).finally(answered);
     if (!r.ok) throw new Error(apiErrText(r.error) || t('workflow.operationFailed'));
-    toast(t("toast.wfActionSubmitted"), 'ok'); await loadAgentRuns(true); // 29a: 动作后强制全量(apply_isolation 等冷路径不发事件)
+    if (r.notMerged !== true) toast(t("toast.wfActionSubmitted"), 'ok');   // 没合进去时原因写在节点卡片上
+    await loadAgentRuns(true); // 29a: 动作后强制全量(apply_isolation 等冷路径不发事件)
   } catch (e) { toast(t("toast.wfError", { p1: apiErrText(e) }), 'err'); }
+}
+// 助手的改动里有要用户同意的文件：点名列出，三个去处分开写。关掉、Esc、点旁边都是什么也不做。
+function askMerge(asks, rest) {
+  return new Promise(resolve => {
+    const body = el('div', 'confirm-body'), list = el('ul', 'confirm-list'), foot = el('div', 'confirm-foot');
+    body.append(el('p', '', t(rest ? 'workflow.isolation.ask.body' : 'workflow.isolation.ask.only')), list);
+    for (const ask of asks) list.appendChild(el('li', '', `${ask.path} · ${t(ask.why)}`));
+    const modal = openModal({ title: t('workflow.isolation.ask.title'), body, foot, onCancel: () => resolve(''), size: 'small', extraClass: 'dynamic confirm-panel' });
+    for (const [answer, key] of [['', 'common.cancel'], ...(rest ? [['rest', 'workflow.isolation.ask.rest']] : []), ['all', rest ? 'workflow.isolation.ask.all' : 'workflow.isolation.apply']]) {
+      const button = el('button', 'btn btn-sm', t(key)); button.type = 'button'; button.dataset.confirm = answer || 'cancel';
+      button.onclick = () => { resolve(answer); if (answer) modal.close(); else modal.cancel(); };
+      foot.appendChild(button);
+      if (!answer) setTimeout(() => button.focus(), 0);
+    }
+  });
+}
+function showMergeWait(box) {
+  for (const button of [...box.querySelectorAll('button'), ...(box.parentElement?.querySelectorAll('[data-retry-node]') || [])]) button.disabled = true;   // 合着的时候也别重试它
+  if (!box.querySelector('.agent-isolation-wait')) box.appendChild(el('span', 'agent-isolation-status agent-isolation-wait', t('workflow.isolation.applying')));
 }
 // 定向插话（steer 到指定运行中子代理节点）：Provider 在下一次 API 调用前注入，Claude 通过其持续
 // stream-json stdin 通道注入。prompt() 取文本（与现有 confirm 风格一致，不引入新组件）；成功后刷新
@@ -714,20 +739,30 @@ function renderAgentRuns(runs, quality = agentRunsQuality) {
       if (Array.isArray(shownResources) && shownResources.length) {
         const resourceRow = el('div', 'agent-node-resources');
         resourceRow.appendChild(el('span', 'agent-resource-label', disp === 'waiting_resource' ? t('workflow.resource.waiting') : t('workflow.resource.label')));
-        for (const resource of shownResources) resourceRow.appendChild(el('span', `agent-resource-chip${waitingSet.has(resource) ? ' blocking' : ''}`, resource));
+        for (const resource of shownResources) resourceRow.appendChild(el('span', `agent-resource-chip${waitingSet.has(resource) ? ' blocking' : ''}`, String(resource).replace(/^shared:/, '')));
         body.appendChild(resourceRow);
       }
-      if (Array.isArray(node.resourceBlockers) && node.resourceBlockers.length) body.appendChild(el('div', 'agent-resource-wait', `${t('workflow.resourceBlocked',{groups:node.resourceBlockers.map(b=>b.group).join(', ')})}`));
-      if (node.isolation && node.isolation.mode === 'worktree') {
-        const iso = el('div', `agent-isolation ai-${node.isolation.status || 'unknown'}`);
-        const shortCommit = node.isolation.commit ? String(node.isolation.commit).slice(0, 10) : '';
-        iso.appendChild(el('span', 'agent-isolation-status', t('workflow.isolation.status', { status: node.isolation.status || 'unknown' }) + (shortCommit ? ` · ${shortCommit}` : '')));
-        if (!run.live && node.isolation.status === 'ready' && node.isolation.commit) {
-          const apply = el('button', 'mini primary', t('workflow.isolation.apply')); apply.setAttribute('aria-label', t('workflow.isolation.applyAria', { node: node.id }));
-          apply.onclick = () => agentRunAction(run.id, 'apply_isolation', { nodeId: node.id });
-          iso.appendChild(apply);
+      if (Array.isArray(node.resourceBlockers) && node.resourceBlockers.length) body.appendChild(el('div', 'agent-resource-wait', `${t('workflow.resourceBlocked',{groups:resourceHolderWords(node.resourceBlockers.map(b=>b.group),t).join(', ')})}`));
+      const folder = helperFolder(node, run.live === true);
+      if (folder) {
+        const iso = el('div', `agent-isolation ai-${folder.state}`);
+        iso.appendChild(el('span', 'agent-isolation-status', folder.why ? t('workflow.isolation.shared', { why: t(folder.why) }) : folder.lines.map(line => t(line.key, line.params)).join(' ')));
+        if (folder.files.length) iso.appendChild(el('pre', 'agent-isolation-changes', folder.files.map(file => file.text + (file.why ? ` · ${t(file.why)}` : '')).join('\n')));
+        for (const action of folder.actions) {
+          const label = t('workflow.isolation.' + (action === 'apply' && !folder.first ? 'applyAgain' : action));
+          const button = el('button', action === 'apply' ? 'mini primary' : 'mini', label);
+          button.setAttribute('aria-label', action === 'apply' ? t('workflow.isolation.applyAria', { node: node.id }) : `${label} · ${node.id}`);
+          button.onclick = async () => {
+            if (action === 'discard' && !confirm(t('workflow.isolation.discardConfirm', { node: node.id }))) return;
+            const choice = action === 'apply' ? await mergeChoice(folder, askMerge) : {}, key = run.id + ':' + node.id;
+            if (!choice || mergesUnderWay.has(key)) return;
+            if (action === 'apply') { mergesUnderWay.add(key); showMergeWait(iso); }
+            await agentRunAction(run.id, action + '_isolation', { nodeId: node.id, ...choice }, () => mergesUnderWay.delete(key));
+            if (action === 'apply' && iso.isConnected) { iso.querySelector('.agent-isolation-wait')?.remove(); for (const item of [...iso.querySelectorAll('button'), ...(iso.parentElement?.querySelectorAll('[data-retry-node]') || [])]) item.disabled = false; }
+          };
+          iso.appendChild(button);
         }
-        if (Array.isArray(node.isolation.changeSummary) && node.isolation.changeSummary.length) iso.appendChild(el('pre', 'agent-isolation-changes', node.isolation.changeSummary.join('\n')));
+        if (mergesUnderWay.has(run.id + ':' + node.id)) showMergeWait(iso);
         body.appendChild(iso);
       }
       if (Array.isArray(node.progressLog) && node.progressLog.length) {
@@ -746,6 +781,7 @@ function renderAgentRuns(runs, quality = agentRunsQuality) {
         const actions = el('div', 'agent-node-actions');
         const retry = el('button', 'mini', t('workflow.retry.node')); retry.setAttribute('aria-label', t('workflow.retry.nodeAria', { nodeId: node.id })); retry.onclick = () => agentRunAction(run.id, 'retry_node', { nodeId: node.id, cascade: false });
         const cascade = el('button', 'mini', t('workflow.retry.cascade')); cascade.setAttribute('aria-label', t('workflow.retry.cascadeAria', { nodeId: node.id })); cascade.onclick = () => agentRunAction(run.id, 'retry_node', { nodeId: node.id, cascade: true });
+        for (const button of [retry, cascade]) { button.dataset.retryNode = node.id; button.disabled = mergesUnderWay.has(run.id + ':' + node.id); }
         actions.append(retry, cascade);
         if ((disp === 'failed' || disp === 'rejected') && (node.error || (Array.isArray(node.schemaErrors) && node.schemaErrors.length))) {
           const viewErr = el('button', 'mini', t('workflow.viewError')); viewErr.setAttribute('aria-label', t('workflow.viewErrorAria', { nodeId: node.id }));

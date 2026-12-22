@@ -312,12 +312,18 @@ const ASK_PERMISSION_VERB_KEYS = Object.freeze({
 });
 export function stewardAskText(asks, translate) {
   const text = String((asks && asks.text) || '');
-  if (!asks || typeof translate !== 'function' || String(asks.kind || '') !== 'permission') return text;
+  const what = stewardAskWhat(asks, translate);
+  return what ? translate('stewardShell.askYou.permission', { what }) : text;
+}
+// 「要做的那件事」本身（写入文件「x」）：旁边已经有「它等你放行」那枚药丸时只说这一半。
+// 不是权限、或服务端没给工具名（老形状）时回空串，由调用方用原句。
+export function stewardAskWhat(asks, translate) {
+  if (!asks || typeof translate !== 'function' || String(asks.kind || '') !== 'permission') return '';
   const verbKey = ASK_PERMISSION_VERB_KEYS[String(asks.toolName || '')];
-  if (!verbKey) return text;
+  if (!verbKey) return '';
   const verb = translate(verbKey);
   const name = String(asks.target || '').trim();
-  return translate('stewardShell.askYou.permission', { what: name ? translate('stewardShell.askYou.permissionTarget', { verb, name }) : verb });
+  return name ? translate('stewardShell.askYou.permissionTarget', { verb, name }) : verb;
 }
 
 // W2-F5 顺手：等锁时占用者在 wait.blockedBy 里，服务端给的是 { sessionId, title } 对象（06i），而看板与抽屉两处原来

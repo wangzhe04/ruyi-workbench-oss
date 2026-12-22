@@ -320,7 +320,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     logEvent({ kind: 'steward_turn_failed', trigger, error: detail });
     if (trigger === 'inbox') stewardRequeueFailedInboxBatch(events, 'turn_failed');
     // 自理动作已经真的发生了,回合失败不能把它们吞掉 —— 如实带回去(界面与 /api/steward/state 都能看到)。
-    return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...externalToolFacts, stopped: !!turn.stopped, actions: selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf)) });
+    return stewardFail('steward.turn_failed', detail || 'the steward turn did not complete', { trigger, ...externalToolFacts, ...(turnInner && turnInner.errorClass ? { errorClass: String(turnInner.errorClass) } : {}), stopped: !!turn.stopped, actions: selfServe.executed.concat(settingReceipts, stewardMergeDelegationReceipts(selfServe.executed, delegationCalls, delegationTitleOf)) });
   }
   const finalText = await stewardLastAssistantContent();
   // 123-N1 ①(34 号文;用户 2026-09-13 真机走查「同一段对话出现两遍」):回执带上【本回合落盘的
@@ -331,12 +331,12 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   // 它(盖章只写 .steward,不动 createdAt,所以先读后盖、先盖后读拿到的是同一个值)。用户那条消息
   // 的 createdAt 更早,水位推到助手这条即把两条一起盖住。
   const stampedAt = await stewardLastAssistantCreatedAt();
-  let parsedReply = stewardParseReply(finalText);
+  let parsedReply = stewardParseReply(finalText, config.locale);
   // 135:整段解析失败时退到【最后一段文字】再解析一次(见 13p stewardLastAssistantFinalSegment 头注)——
   // 工具调用之前那些边做边说的过程话不再和答复一起上屏。没有多段就是同一个结果,不另起一套兜底。
   if (!parsedReply.parsed) {
     const finalSegment = await stewardLastAssistantFinalSegment();
-    if (finalSegment.trim()) parsedReply = stewardParseReply(finalSegment);
+    if (finalSegment.trim()) parsedReply = stewardParseReply(finalSegment, config.locale);
   }
   // 123-P1 ①(38 号文;用户 2026-09-14 真机取证):契约不完整 —— 模型没给必填的 why(判据与理由见
   // 13o stewardParseReply 那一段头注)。这里做两件事:记一条审计(trigger / 模型给了哪些键 / say
@@ -387,9 +387,12 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const executed = selfServe.executed.concat(settingReceipts, delegationRows, [...launched.values()], actionRows);
   // Direct tool calls happen before the final JSON reply too. Their receipts
   // must invalidate duplicate buttons just like the structured actions do.
-  const acts = stewardDowngradeActions(executed, parsedReply.acts, directReceipts);
-  // 确认面板是给人看的:会话编号换成任务标题(按钮执行的 args 不动)。
-  for (const act of acts) if (act.confirmItems) act.confirmItems = await Promise.all(act.confirmItems.map(line => stewardHumanizeSay(line)));
+  // 来安排到点任务的回合:那条任务由调度器起跑,屏上不留「立即运行 / 开线程」的按钮,按了就是第二遍。
+  const due = events.some(evt => evt?.payload?.notice === 'dispatch');
+  const offered = stewardDowngradeActions(executed, parsedReply.acts, directReceipts).filter(act => !(due && ['steward_schedule_run_now', 'steward_thread_new', 'steward_thread_continue', 'steward_quick_ask'].includes(act.tool)));
+  const acts = await stewardAlignActs(await stewardReplaceDeadDecideActs(offered, session, config));
+  // 确认面板是给人看的:会话编号换成任务标题(按钮执行的 args 不动)。要放行的命令原文一个字都不换。
+  for (const act of acts) if (act.confirmItems && act.confirm !== 'decide') act.confirmItems = await Promise.all(act.confirmItems.map(line => stewardHumanizeSay(line)));
   if (trigger === 'user') {
     const prepared = turnToolCalls.find(call => call.name === 'steward_bot_setup' && call.input?.op === 'prepare'
       && call.result?.ok === true && call.result.prepared === true && /^[a-z][a-z0-9_-]{0,63}$/.test(call.result.connectionId));
@@ -400,8 +403,8 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   }
   // 117l D5:say/why 在【这里】过一遍人话化 —— 于是 steward_reply 帧、落盘的 meta、/api/steward/state
   // 的 lastReply 三处拿到的是【同一份】文字(修前 ※ 里满是 sess_/question_)。acts/actions 不动。
-  const say = await stewardHumanizeSay(parsedReply.say);
-  const why = await stewardHumanizeSay(parsedReply.why);
+  const say = stewardSayWithoutButtons(await stewardHumanizeSay(parsedReply.say), acts, String(config.locale || '').startsWith('en'), parsedReply.droppedActs) + stewardFailedActionNote(actionRows, String(config.locale || '').startsWith('en'));
+  const why = stewardPlainStates(await stewardHumanizeSay(parsedReply.why));
   const reply = {
     trigger,
     ...externalToolFacts,
@@ -426,6 +429,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
     // 123-P1 ①:落盘的章也带这一面 —— 回放那条路(前端 renderHistorySince)只看得到这份章,
     // live 与刷新之后看到的必须是同一句话。同样缺省不写。
     ...(reply.contractIncomplete === true ? { contractIncomplete: true } : {}),
+    ...(stewardTurnTaintedBy({ session: actionSession, trigger }).length ? { taintedBy: stewardTurnTaintedBy({ session: actionSession, trigger }) } : {}),   // 这几枚按钮以后按下去、或用户接着说「好」,标记还跟得上
     trigger: await stewardTriggerStamp(trigger, events).catch(() => ({ kind: trigger })),
   });
   // 121-K2a(§6.1 第 3 条):管家刚说完一句并落了盘。**正文不进事件**(§6.1 红线;避免双写)——
@@ -444,7 +448,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
       if (!pending || stewardDeferredNotified.has(interventionId)) continue;
       if (Number(pending.deadlineAt) && Number(pending.deadlineAt) <= Date.now()) continue;
       // 只报管家【经手】的线程(13k stewardMediatesPermissions;2026-10 起含用户自己开、按智能自动在跑的):
-      // 不归管家处理的线程,那条请求的通知是收件箱 needs_you 自己那一路;用户此刻就坐在 / 看着那条线程,也不报(请求是当面弹着的)。
+      // 不归管家处理的线程,那条请求的通知是收件箱 needs_you 自己那一路;用户此刻正看着那道请求,也不报(它是当面弹着的)。
       const sid = String(evt.sessionId || '');
       const head = await stewardReadSessionHead(sid).catch(() => null);
       if (!stewardMediatesPermissions(sid, config, head)) continue;
@@ -477,7 +481,8 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
 
   // 无进展熔断的计数:只看收件箱回合(用户回合永远清零 —— 用户说话就是进展)。
   if (trigger === 'inbox') {
-    if (!acts.length && !executed.length) stewardRunnerRuntime.noProgress += 1;
+    // 安排一次到点的定时任务就是进展(它走工具直调,不在 acts / executed 里)。
+    if (!acts.length && !executed.length && !events.some(evt => evt && evt.payload && evt.payload.notice === 'dispatch')) stewardRunnerRuntime.noProgress += 1;
     else stewardRunnerRuntime.noProgress = 0;
   } else {
     stewardRunnerRuntime.noProgress = 0;
@@ -542,7 +547,7 @@ function stewardInboxDebounceMs(rows) {
 // 2026-10(用户:「用户在看提问、权限,管家被立刻唤醒也不要插手」):起回合之前,把【用户此刻正看着】的那几条待决
 // (在场信号 viewing,见 13r / 13i)从这一批里拿出来先扣着 —— 不为它起回合,也就不会去插手。收件箱那一行照常在
 // (安静卡、到访摘要都读它),扣的只是「管家处理」这一步。每 STEWARD_VIEW_RECHECK_MS 重判一次:已经结算的作罢;
-// 用户不看了(收起弹窗 / 走开一分钟)就排回队头、照常排空。工具层另有一道同判据的门(13k stewardSeatedByUser)。
+// 用户不看了(收起弹窗 / 走开一分钟)就排回队头、照常排空。工具层另有一道同判据的门(13k stewardUserViewingAsk)。
 function stewardViewedPendingStillOpen(evt) {
   const payload = (evt && evt.payload && typeof evt.payload === 'object') ? evt.payload : {};
   if (payload.interventionType === 'permission') return pendingPermissions.has(String(payload.interventionId || ''));
@@ -1034,10 +1039,11 @@ async function stewardVisit(opts) {
 //   · 那一档没配 → 不写 session.engineRoute = createSession 的既有缺省(跟随全局),存量零变化;
 //   · 端点已删 → 同样回落全局,但必须留下审计:否则用户会看到「我明明配了强模型」而无从解释
 //     (不报错、不拒绝开线程是故意的 —— 模型配错不该把事儿卡死)。
-function stewardApplyThreadTier(session, tier, config) {
+// picked:用户点名的服务商(与模型),优先于这一档的配置。
+function stewardApplyThreadTier(session, tier, config, picked) {
   const decided = stewardThreadEngineRoute(tier, config);
-  let route = decided.found
-    ? normalizeSessionEngineRoute({ engine: 'openai', providerId: decided.providerId, model: decided.model })
+  let route = picked || decided.found
+    ? normalizeSessionEngineRoute({ engine: 'openai', providerId: (picked || decided).providerId, model: (picked || decided).model })
     : null;
   if (route) session.engineRoute = route;
   else {
@@ -1145,10 +1151,10 @@ async function stewardRelayDeliver(input) {
   const settleDeadline = Date.now() + STEWARD_RELAY_SETTLE_WAIT_MS;
   while (decided.channel === 'queued' && decided.settling === true && Date.now() < settleDeadline) {
     const settler = turnSettlers.get(sid);
-    await Promise.race([
-      settler && settler.promise ? settler.promise.catch(() => {}) : Promise.resolve(),
-      new Promise(resolve => { const t = setTimeout(resolve, 100); if (t && t.unref) t.unref(); }),
-    ]);
+    // 「刚发起、还没登记」的那一小段没有 settler 可等,只等定时器。修前这里给一个已完成的 Promise:循环在微任务里空转满 5 秒,
+    // 整个服务什么都处理不了,那个标记也就摘不掉,最后还回一句「还在排队」(2026-12-22 用 CPU 采样抓到)。
+    const pause = new Promise(resolve => { const t = setTimeout(resolve, 50); if (t && t.unref) t.unref(); });
+    await (settler && settler.promise ? Promise.race([settler.promise.catch(() => {}), pause]) : pause);
     decided = stewardRelayChannelFor(sid);
   }
 
@@ -1170,8 +1176,9 @@ async function stewardRelayDeliver(input) {
     }
     // 用户这句话【就是】那道提问的答案。走与 /api/chat/answer 逐字相同的核心(13d 的 decideIntervention
     // 命令核心 + 04 的 normalizeQuestionAnswer),于是 CAS 行、审计、回合唤醒三样一个不少。
-    const normalizedAnswer = normalizeQuestionAnswer({ content: message, answers: [] }, decided.questions);
-    if (normalizedAnswer.content !== message) return stewardFail('invalid_request', '回答过长，未提交。请精简或引用文件。', {
+    const spoken = typeof o.answerText === 'function' ? o.answerText(message) : message;
+    const normalizedAnswer = normalizeQuestionAnswer({ content: spoken, answers: [] }, decided.questions);
+    if (normalizedAnswer.content !== spoken) return stewardFail('invalid_request', '回答过长，未提交。请精简或引用文件。', {
       channel: 'answer', reason: 'answer_too_long', maxChars: normalizedAnswer.content.length,
     });
     const result = await decideIntervention({
@@ -1210,6 +1217,8 @@ async function stewardRelayDeliver(input) {
   }
 
   if (decided.channel === 'steer') {
+    const held = typeof o.beforeSteer === 'function' ? await o.beforeSteer() : null;   // 读过外部内容的回合:标记先落到这条线程上
+    if (held) return held;
     const outcome = await steerSessionCore({ sessionId: sid, text: message });
     if (outcome.kind === 'failure') return stewardFail('invalid_request', outcome.message, { channel: 'steer', ...outcome.detail });
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
@@ -1320,6 +1329,8 @@ async function stewardRunActOnce(act, config) {
   const ensured = await ensureStewardSession(config);
   if (!ensured.ok) return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported');
   const args = (raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args)) ? raw.args : {};
+  // 这枚按钮是哪一回合提的:那一回合读过网页、文件的话,标记跟着这次动作走。只认会话里存着的那份,不信界面传回来的。
+  const actTaint = [...new Set((ensured.session.messages || []).filter(m => m?.steward?.taintedBy && (m.steward.acts || []).some(one => one?.tool === tool && configValueEquals(one.args || {}, args))).flatMap(m => m.steward.taintedBy))];
   // 用户【亲自】按下的按钮:自理清单不适用(那是「管家该不该主动做」的清单),但目标线程权限与
   // 永久豁免清单照旧由 13g 内部裁决 —— 管家不会因为用户点了一下就获得放宽权限的能力。
   // 116-2e:`userPressed` 的【唯一】来源就是这一行 —— 用户在界面上亲手按下了这个按钮。
@@ -1327,7 +1338,7 @@ async function stewardRunActOnce(act, config) {
   // 116-3 P0-2:trigger:'user' —— 用户就站在这个按钮前面,线程族的「无人值守」闸门不适用。
   // 它与 userPressed 是两件不同的事:trigger 说的是「用户在不在场」,userPressed 说的是
   // 「这一次操作是不是用户亲手按的」。
-  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true });
+  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(actTaint.length ? { actTaint } : {}) });
   // 按钮【被执行了】就是 ok:true —— 工具自己的稳定信封(propose_required / not_found / version_conflict …)
   // 原样放在 result 里交给界面去说人话。只有 act 本身不合法(未知 kind、非管家工具、开关关)才是 4xx:
   // 把「工具说不行」翻译成 HTTP 错误会让前端分不清「按钮坏了」和「这件事不该这么做」。

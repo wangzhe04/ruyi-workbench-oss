@@ -1,10 +1,10 @@
 import { el } from './util.js';
-import { text, note, heading, label, numberField, group, badge, button, progress, feedback, clipTitle,
-  projectCopyButton, coverageDetails, soleFields, shortlistDetails, versionDetails } from './hyperlink-controls.js';
-import { positive, rows, refRun, runId } from './hyperlink-model.js';
+import { text, note, heading, label, numberField, group, badge, button, progress, feedback, projectCopyButton } from './hyperlink-controls.js';
+import { clipTitle, coverageDetails, soleFields, shortlistDetails, versionDetails } from './hyperlink-evidence.js';
+import { positive, rows, refRun, runId } from './hyperlink-core.js';
 import { briefHandoff, usageDetails, renderBriefList } from './hyperlink-set.js';
 import { timingEditor, showTiming, verifyTimingSource } from './hyperlink-timing.js';
-import { activities, styles, purposes, skeletons, budgetMax, defaultBudget, efforts, presetLimits, reasonCodes, briefParams, briefConstraints,
+import { projectCopyText, activities, styles, purposes, skeletons, budgetMax, defaultBudget, efforts, presetLimits, reasonCodes, briefParams, briefConstraints,
   checkedBrief, referenceSource, referenceProblem, referenceProof, shortlistValid, cueKeys, cueBounds, cueConstraints,
   routeModes, routeSettings, directionKeys, soleParams
 } from './hyperlink-brief-model.js';
@@ -129,7 +129,7 @@ function copyReport(result,active,data,request) {
   if (!request) return actions;
   const copied=el('div','hl-stack');
   copied.setAttribute('role','status');
-  const copy=projectCopyButton({kind:'brief',data,request},copied,active);
+  const copy=projectCopyButton({kind:'brief',data,request},copied,active,projectCopyText);
   actions.append(copy);
   result.append(actions,copied);
   return actions;
@@ -219,18 +219,53 @@ export function renderBrief(host,ctx,item,memory) {
       show('sequence',true);
       host.querySelector('[data-time=mapOut]')?.focus();
     }};
-    if (mode==='single') renderSingle(host,local,item,memory);
+    if (mode==='ask') renderAsk(host,local,item,memory);
+    else if (mode==='single') renderSingle(host,local,item,memory);
     else renderBriefList(host,local,mode,preview,item);
     if (refresh) host.querySelector('.hl-sequence [name=preset]')?.focus();
   };
-  for (const key of ['single','set','sequence','lookup']) {
+  for (const key of ['ask','single','set','sequence','lookup']) {
     const tab=button(text('briefMode.'+key),()=>show(key));
     tab.dataset.mode=key;
     tabs.set(key,tab);
     modes.append(tab);
   }
   host.append(modes);
-  show(memory.mode||'single');
+  show(memory.mode||'ask');
+}
+
+// The short way: say what the character does. The agent plans, makes and checks the motion.
+const examples=['chair','car','sword','wave'];
+function renderAsk(host,ctx,item,memory) {
+  const wrap=el('div','hl-timeline hl-brief hl-ask'), form=el('form','hl-stack'), box=el('textarea'), seconds=numberField('briefSeconds',memory.askSeconds ?? '',1,60), ideas=el('div','hl-tools'), like=item?toggle(text('ask.like',{name:clipTitle(item)}),'like',false):null;
+  box.name='what';
+  box.rows=4;
+  box.maxLength=2000;
+  box.placeholder=text('ask.placeholder');
+  box.setAttribute('aria-label',text('ask.what'));
+  box.value=memory.ask || '';
+  box.oninput=()=>{ memory.ask=box.value; go.disabled=!box.value.trim(); };
+  seconds.name='askSeconds';
+  seconds.placeholder=text('ask.anyLength');
+  seconds.oninput=()=>{ memory.askSeconds=seconds.value; };
+  for (const key of examples) ideas.append(button(text('ask.example.'+key),()=>{ box.value=memory.ask=text('ask.example.'+key); go.disabled=false; box.focus(); }));
+  const go=button(text('ask.go'),null,'primary');
+  go.type='submit';
+  go.disabled=!box.value.trim();
+  form.append(heading(text('ask.what')),box,note(text('ask.ideas')),ideas,label('ask.length',seconds));
+  if (like) form.append(like);
+  form.append(go,note(text('ask.hint')));
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const what=box.value.trim(), n=seconds.valueAsNumber;
+    if (!what) return;
+    const parts=[text('ask.draft',{what})];
+    if (Number.isFinite(n) && n>=1 && n<=60) parts.push(text('ask.draftLength',{n}));
+    if (like?.querySelector('input').checked) parts.push(text('ask.draftLike',{ref:item.ref}));
+    ctx.draft(parts.join('\n'));
+  };
+  wrap.append(form);
+  host.append(wrap);
 }
 
 function renderSingle(host,ctx,item,memory) {

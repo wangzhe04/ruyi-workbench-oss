@@ -173,12 +173,11 @@ function desktopToolsDisabledReason(cfg, desktopOverride) {
   if (allowDesk) return '';
   return desktopOverride === false ? 'desktopTools=false (this session)' : 'allowDesktopTools=false';
 }
-// HyperLink 不设组件闸:回执既来自这三个 Toolbox 组件(04k 的 motion / asr / reference 作用域),也来自 file_read
+// HyperLink 不设组件闸:回执既来自参与它的 Toolbox 组件(内置模块,或登记里带 hyperlink 声明的),也来自 file_read
 // hyperlinkAsset(asset 作用域,不需要任何组件)。所以 hyperlink / hyperlink_select 在每个安装上都进目录、都能分发;
-// 只是不随文件包自动注入 —— 它们住按需的 hyperlink 包(classifyToolPacks),启用下面任一组件时随文件读写一起装。
-const HYPERLINK_TOOLBOX_COMPONENTS = Object.freeze([['mcp', 'kimodo'], ['service', 'asr-shim'], ['worker', 'motion-reference']]);
+// 只是不随文件包自动注入 —— 它们住按需的 hyperlink 包(classifyToolPacks),启用任一这样的组件时随文件读写一起装。
 function hyperlinkComponentEnabled(config) {
-  return enabledToolboxComponents(config || {}).some(c => HYPERLINK_TOOLBOX_COMPONENTS.some(([kind, id]) => c.kind === kind && c.id === id));
+  return enabledToolboxComponents(config || {}).some(c => !c.bundled && RuyiHyperLink.takesPart(c));   // 随包组件每台机器都有,不能让每个文件回合都带上这个包
 }
 function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
   const cfg = config || {};
@@ -356,8 +355,8 @@ function buildOpenAiTools(config, caps, opts) {
   }
   // 代理模式 v2:wait_agents / agent_result 现随 MCP_TOOLS 一起 offer(上面的 AGENT_TOOL_NAMES 门),不再在此手工追加 ——
   // MCP 子进程侧靠 /api/agent-workflow/wait|result 回环,两面同一份 schema。
-  // v1 技能体系: skill_read(provider 引擎, read tier)—— 仅在本会话有启用技能时注册(offer 条件由调用方传
-  // opts.skillsEnabled 决定,仿代理工具的 enable 门)。不入 MCP_TOOLS(否则会泄漏给 Claude CLI 且恒开)。
+  // v1 技能体系: skill_read(provider 引擎, read tier)—— offer 条件由调用方传 opts.skillsEnabled 决定(仿代理工具的
+  // enable 门);普通会话的主回合按需装载时恒开:名录里一直有它的名字,中途启用第一个技能时工具表和名录才不用变。不入 MCP_TOOLS(否则会泄漏给 Claude CLI 且恒开)。
   // 管家明确分配技能时，服务商子任务也按角色权限提供该工具。dispatch 在 toolCall 的 'skill_read' 分支;tier 在 NATIVE_TOOL_TIER。
   if (opts && opts.skillsEnabled) {
     out.push({ type: 'function', function: {
@@ -538,14 +537,14 @@ function loopToolTarget(name, args) {
   return { bare, input: input && typeof input === 'object' ? input : null };
 }
 function loopAbortExempt(name, args) { return LOOP_POLLING_TOOLS.has(loopToolTarget(name, args).bare); } // 轮询原语: 完全豁免
-// Ruyi HyperLink 续查:kimodo_status 带 rlinkWait>0 时工作台可能在调用内等待(最多 300 s)。它先按普通调用计入连击,
+// Ruyi HyperLink 续查:组件的 status 工具(如 kimodo_status)带 rlinkWait>0 时工作台可能在调用内等待(最多 300 s)。它先按普通调用计入连击,
 // 只有结果表明工作台确实等满了预算(仍待定且 reason=wait_budget,loopRlinkWaited)时,调用方才撤销这一次计数 ——
 // 那是按设计的节流轮询。立即返回的续查(隐私模式、此上下文未启用 HyperLink、作业已终态、无会话)照常累计,
 // 第 5 次相同调用仍被拦下。按参数判定的候选同样不进压缩后重取守卫(续查结果本就每次不同)。
 function loopRlinkResume(name, args) {
   const { bare, input } = loopToolTarget(name, args);
-  return bare === 'kimodo_status' && process.env.RUYI_HYPERLINK !== '0' && !!input
-    && Number.isSafeInteger(input.rlinkWait) && input.rlinkWait > 0;
+  return process.env.RUYI_HYPERLINK !== '0' && !!input && Number.isSafeInteger(input.rlinkWait) && input.rlinkWait > 0
+    && RuyiHyperLink.statusTools().includes(bare);
 }
 function loopRlinkWaited(result) {
   return !!result && typeof result === 'object' && result.pending === true
@@ -613,18 +612,26 @@ function bridgedCallTierFloor(unprefixedName, args) {
   if (!writes) return '';
   return a.allow_protected === true ? 'exec' : 'edit';
 }
-// 如意自家组件里只查不写的工具:规划就发生在只读 / 计划模式里,所以给 read 档。只认路由上的 toolbox 身份
+// 如意自家组件里只查不写的工具:规划就发生在只读 / 计划模式里,所以给 read 档。本地配音只在自己的作品目录里写声音文件,
+// 不联网、不碰工作区,给 edit 档。这个理由只对随包的那份程序成立,所以它的键是 bundled/<id>:谁都能在用户目录里登记一个
+// 同名组件,登记的 id 里不可能有斜杠。只认路由上的 toolbox 身份
 // (登记发现写的,见 04 buildBridgedCatalog),不认工具名:别的服务器报同名工具,仍按未知工具落 exec。
-const TOOLBOX_READ_TOOLS = Object.freeze({ kimodo: new Set(['motion_plan', 'motion_guide']) });
+const TOOLBOX_TOOL_TIERS = Object.freeze({
+  kimodo: new Map([['motion_plan', 'read'], ['motion_guide', 'read']]),
+  'bundled/voice': new Map([['voice_status', 'read'], ['voice_voices', 'read'], ['voice_generate', 'edit'], ['voice_cancel', 'edit']]),
+});
 // Resolve a bridged tool's tier: user override (config.bridgedToolTiers) wins, then the built-in table,
 // then default 'exec'. `tool` is the route entry from resolveBridge, or a bare toolName (never the
 // serverId__tool form). A bare name carries no identity and never gets a toolbox tier.
 // 第三参 args(可选):按本次调用的入参抬档(见 bridgedCallTierFloor)。
 function bridgedToolTier(tool, config, args) {
   const unprefixedName = typeof tool === 'string' ? tool : tool.toolName;
-  const base = bridgedToolTierByName(unprefixedName, config, typeof tool === 'string' ? '' : tool.toolbox);
+  const base = bridgedToolTierByName(unprefixedName, config, typeof tool === 'string' ? '' : (tool.bundled ? 'bundled/' : '') + (tool.toolbox || ''));
   const floor = args === undefined ? '' : bridgedCallTierFloor(unprefixedName, args);
   const rank = { read: 0, edit: 1, exec: 2 };
+  // 声明里写着「要花钱」的工具永远是 exec;写着「会开工」的不因为名字像查询(get_…)就当只读。用户自己定的档只管后一种。
+  if (typeof tool !== 'string' && base !== 'exec' && (RuyiHyperLink.paidTool(tool)
+    || base === 'read' && !Object.hasOwn(config?.bridgedToolTiers || {}, unprefixedName) && RuyiHyperLink.startsWork(tool))) return 'exec';
   return floor && rank[floor] > rank[base] ? floor : base;
 }
 function bridgedToolTierByName(unprefixedName, config, toolbox) {
@@ -635,8 +642,7 @@ function bridgedToolTierByName(unprefixedName, config, toolbox) {
   if (BRIDGED_NOT_READ.has(unprefixedName)) return 'exec';
   if (BRIDGED_READ_TOOLS.has(unprefixedName)) return 'read';
   if (BRIDGED_READ_PREFIXES.some(p => unprefixedName.startsWith(p))) return 'read';
-  if (toolbox && Object.hasOwn(TOOLBOX_READ_TOOLS, toolbox) && TOOLBOX_READ_TOOLS[toolbox].has(unprefixedName)) return 'read';
-  return 'exec';
+  return toolbox && Object.hasOwn(TOOLBOX_TOOL_TIERS, toolbox) && TOOLBOX_TOOL_TIERS[toolbox].get(unprefixedName) || 'exec';
 }
 
 const TOOL_PACK_DESCRIPTIONS = Object.freeze({
@@ -1504,6 +1510,8 @@ function sanitizeToolSchemaNames(v) {
   return out;
 }
 
+const TOOL_NEED_OFFICE_RE = /(?:创建|新建|生成|制作|编写|撰写|写一|编辑|修改|填写|渲染|预览|转换|转成|转为|导出|合并|\b(?:create|make|write|generate|edit|fill|render|preview|convert|export|merge)\b)[^]*(?:word|excel|ppt|powerpoint|docx|xlsx|pptx|pdf|spreadsheet)|(?:word|excel|ppt|powerpoint|docx|xlsx|pptx|pdf)[^]*(?:转成|转为|转换|导出|渲染|\bto\b)/i;
+const TOOL_NEED_TEXT_RE = /文字|文本|内容|text|markdown|csv/i;   // 读出文字有现成的工具
 function createToolLoadingState(config, message, attachments, tools, bridgedRoute, freezeKey, opts) {
   // 2026-10 能力总闸:被设置关掉的内置桌面 MCP 工具不进目录 —— 于是 full 注入、tool_load 按名拉入、tool_search / list_tools
   // 都看不见它;冻结表里早先记下的名字按「目录里已经没有」处理(下方 current() 只输出仍在目录里的,与原生工具被关时同一条路)。
@@ -1528,7 +1536,8 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   const metaNames = new Set(['list_tools', 'tool_search', 'tool_load', TOOL_OPEN_NAME, TOOL_CALL_NAME]);
   // Packs somebody asked for by name come whole. A pack guessed from the words brings its front tools only (06y).
   const wholePacks = new Set();
-  const brings = x => full || wholePacks.has(x.pack) || !TOOL_PACK_FRONT[x.pack] || !NATIVE_TOOL_PACKS[x.name] || TOOL_PACK_FRONT[x.pack].includes(x.name);
+  // Without an enabled skill skill_read can only refuse. It is in the directory, the words of a message do not bring it.
+  const brings = x => full || !(opts && opts.noSkills && x.name === 'skill_read') && (wholePacks.has(x.pack) || !TOOL_PACK_FRONT[x.pack] || !NATIVE_TOOL_PACKS[x.name] || TOOL_PACK_FRONT[x.pack].includes(x.name));
   // 名字 → 它为什么进了工具表(starter / tool_load / proxy_promote;缺省 = 分包)。只给冻结表的追加日志分桶,不影响装载。
   const reasonOf = new Map();
   // 起手工具:目录里有、且不是桥接的才装(管家会话的目录里没有它们;被设置关掉的命令工具本来就不在目录里)。
@@ -1544,19 +1553,26 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   if (!full && !settled) for (const n of toolsNamedByWords(message)) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
   const motionFile = /\b(?:fbx|glb|gltf|bvh|mixamo|mocap)\b|\.blend\b|动捕|animation[ _-]?sequence|blender action/i.test(String(message || ''));
   if (!full && !settled && (motionFile || /motion_|动作|姿态|骨骼|重定向|建模|动画|关键帧|blender|kimodo|retarget|keyfram|motion capture|animate/i.test(String(message || '')))) {
-    // A file that already holds animation starts with reading it. An engine without the import keeps the usual start.
+    // A file that already holds animation starts with reading it. An engine without the import keeps the usual start:
+    // new motion is generated, only a request to join or cut takes begins with the editor.
     const reads = motionFile && catalog.some(x => x.bridged && x.name === 'toolbox_kimodo__motion_asset_inspect');
-    const first = reads ? /^toolbox_kimodo__(kimodo_(?:info|status)|motion_(?:guide|asset_inspect))$/ : /^toolbox_kimodo__(kimodo_info|motion_(?:compose|plan|guide))$/;
+    const joins = /拼接|衔接|接起来|接在一起|合并|剪辑|裁剪|剪掉|motion_compose|\b(?:join|stitch|splice|trim|concatenate|crossfade)/i.test(String(message || ''));
+    const first = reads ? /^toolbox_kimodo__(kimodo_(?:info|status)|motion_(?:guide|asset_inspect))$/ :
+      joins ? /^toolbox_kimodo__(kimodo_info|motion_(?:compose|plan|guide))$/ : /^toolbox_kimodo__(kimodo_(?:info|generate)|motion_(?:plan|guide))$/;
     for (const item of catalog) if (item.bridged && first.test(item.name)) activeNames.add(item.name);
     for (const n of ['motion_build', 'motion_search', 'file_read', 'hyperlink']) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
   }
+  // Lines to be spoken: the bundled voice component begins with the tool that speaks and the one that lists the voices.
+  if (!full && !settled && /配音|旁白|台词|对白|朗读|口型|(?:念|读|说)(?:出来|一遍)|开口说话|会说话|voice[ -]?over|text[ -]to[ -]speech|\btts\b|lip[ -]?sync|narrat(?:e|ion|or)|\bdialogue\b/i.test(String(message || '')))
+    for (const item of catalog) if (item.bridged && /^toolbox_voice__voice_(?:generate|voices)$/.test(item.name)) activeNames.add(item.name);
   // Load generation and inspection together for reference work, without adding the whole web pack.
   if (!full && !settled && catalog.some(x => !x.bridged && x.name === 'media_generate')
       && /参考图|生图|生成.{0,8}图|画一|banana|veo|generate.{0,18}image|reference image|视频|音频|台词|配音|音效|文生|转台|建模参考|动作参考|K\s*动画|关键帧|media_generate|video|audio|voiceover|sound effect|text.to.speech|turntable|keyfram/i.test(String(message || ''))) {
     for (const n of ['media_generate', 'file_read', 'audio_inspect']) activeNames.add(n);
   }
   // 显式交办的小工具集首轮可用。大型连接器仍走搜索与按名加载，避免一次塞进上百份 schema。
-  if (!full && opts?.selectedSkills) activeNames.add('skill_read');
+  // 会话聊长之后才启用技能:工具表不动(整段历史要按原价重读),名录里本来就有 skill_read,经 tool_call 用。
+  if (!full && !settled && opts?.selectedSkills) activeNames.add('skill_read');
   if (!full && (opts?.selectedMcp || opts?.priorityMcp?.length)) {
     const selected = catalog.filter(x => x.bridged && (opts.selectedMcp || opts.priorityMcp.includes(bridgedRoute?.[x.name]?.serverId)));
     if (selected.length <= 8) for (const item of selected) activeNames.add(item.name);
@@ -1678,7 +1694,7 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     return row ? { near: [], refused: row.reason } : found;
   };
   const pending = new Set(); // opened or used through tool_call, without a schema of their own
-  const uses = new Map();
+  const uses = new Set();
   const shown = new Set(); // parameters are already in the conversation
   const add = (names, reason) => {
     const wanted = names.filter(n => !has(n));
@@ -1722,7 +1738,14 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     if (need) {
       const found = searchToolCatalog(catalog.filter(x => !isMeta(x.name)), { query: need, limit: 6 }, config, { legacyNameBoost: 3 });
       const rows = (found.matches || []).map(m => catalog.find(x => x.name === m.name)).filter(Boolean);
-      if (!rows.length) return { ok: true, tools: [], note: 'Nothing in the directory fits. Use the general tools you have, or say what is missing.' };
+      // 一个都不合适时照样回三件最像的,模型会挨个打开看、换个说法再问。得分还不到撞上一个罕见别名词的,就说没有。
+      // 做 / 改 / 转 Office 文件单独判:「Word」「PDF」这些字总会撞上打开和读取文件的工具。
+      const best = Math.max(0, ...searchToolCatalog(catalog.filter(x => !isMeta(x.name)), { query: need, limit: 1 }, config, { forceV1: true }).matches.map(m => m.score || 0));
+      const office = TOOL_NEED_OFFICE_RE.test(need) && !TOOL_NEED_TEXT_RE.test(need) && !rows.some(x => x.bridged);
+      if (!rows.length || office || best < 6 * Math.log(catalog.length + 2)) return { ok: true, tools: [], ...(rows.length && !office ? { maybe: rows.slice(0, 3).map(x => x.name) } : {}),
+        note: (office ? 'No built-in tool does this: ' : 'No tool matches well. If maybe and the tool directory have nothing for it, no built-in tool does this: ')
+          + (catalog.some(x => x.name === 'script_run') ? 'write a short script and run it with script_run' + (office ? ' (Python: python-docx, openpyxl, python-pptx).' : '.') : 'say what is missing.')
+          + (office ? ' The built-in skill office-automation has instructions. If it is off, the user can turn it on in the Skill Library.' : '') };
       const direct = rows.filter(x => has(x.name)).map(x => x.name);
       return { ok: true, ...(direct.length ? { direct } : {}),
         tools: rows.filter(x => !has(x.name)).map((x, i) => toolOpenEntry(x, bridgedRoute, i < 3 ? 'brief' : 'line')), next: usage,
@@ -1734,28 +1757,44 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   const used = (name, { cheap = false } = {}) => {
     const item = catalog.find(x => x.name === name);
     if (!item || has(name)) return [];
-    const count = (uses.get(name) || 0) + 1;
-    uses.set(name, count);
+    uses.add(name);
     pending.add(name);
-    if (cheap) return add([name], 'tool_call');
-    return !item.bridged && count >= TOOL_CALL_SETTLE_USES ? add([...pending], 'tool_call') : [];
+    // In a longer conversation it waits for settle(): a new schema in front makes the provider read all of it again,
+    // and the parameters are in the conversation since the first call.
+    return cheap ? add([name], 'tool_call') : [];
   };
   // The conversation was just rewritten, so the request is read again in any case.
-  const settle = () => { const names = [...uses.keys()]; pending.clear(); return add(names, 'compaction'); };
+  const settle = () => { const names = [...uses]; pending.clear(); return add(names, 'compaction'); };
+  // The directory is saved with the session as well. After a restart an MCP server that is still starting would otherwise
+  // be missing from it, and the first message pays for the whole session again.
+  const saved = opts && opts.restoredDirectory;
+  if (freeze && !freeze.directory && saved && [saved.text, saved.own].every(v => typeof v === 'string' && v.length <= 40000) && Array.isArray(saved.names)) {
+    Object.assign(freeze, { directory: saved.text, directoryOwn: saved.own, directoryNames: new Set(saved.names) });
+  }
+  const savedDirectory = () => (freeze && freeze.directory ? { text: freeze.directory, own: freeze.directoryOwn, names: [...freeze.directoryNames] } : undefined);
   let fixed = null;
-  const directory = () => {
+  const directory = (locale = config && config.locale) => {
     if (fixed !== null) return fixed;
     if (full || !catalog.some(x => x.name === TOOL_CALL_NAME)) return fixed = '';
-    const names = catalog.map(x => x.name);
-    const own = [config && config.locale, ...catalog.filter(x => !x.bridged).map(x => x.name)].join();
-    // A server that drops out for a moment must not change the start of the prompt.
-    if (freeze && freeze.directory && freeze.directoryOwn === own && names.every(n => freeze.directoryNames.has(n))) return fixed = freeze.directory;
+    const names = catalog.map(x => x.name), own = String(locale);
+    // A server that drops out for a moment must not change the start of the prompt. Neither must a built-in tool that waits
+    // for a probe (git and network are unknown right after a start). One that was switched off does leave the directory.
+    // Nor does a connector the user has removed or switched off: only one that is still set up may be starting.
+    let setUp = null;
+    const connectorGone = n => {
+      if (!n.includes('__')) return false;
+      // 桌面组件开机后还在探测时不在列表里,配着就算在:不能因此重写目录。
+      setUp ||= [...resolveExternalMcpServersForTurn(config || {}).map(entry => entry.id), ...(config?.desktopMcp?.enabled ? ['ai-computer-control'] : [])].map(sanitizeServerId);
+      return !setUp.some(id => n.startsWith(id + '_'));
+    };
+    const away = n => !names.includes(n) && (NATIVE_TOOL_PACKS[n] ? !TOOL_REQUIRES[n] || nativeToolDisabledByPolicy(n, config, desktopOverride) : connectorGone(n));
+    if (freeze && freeze.directory && freeze.directoryOwn === own && names.every(n => freeze.directoryNames.has(n)) && ![...freeze.directoryNames].some(away)) return fixed = freeze.directory;
     // Every session carries the base tools, so naming them again only makes the model look them up.
-    const text = toolDirectoryText(catalog.filter(x => !base.has(x.name)), bridgedRoute, config && config.locale) + refusedServersText(refused, bridgedRoute, config && config.locale);
+    const text = toolDirectoryText(catalog.filter(x => !base.has(x.name)), bridgedRoute, locale) + refusedServersText(refused, bridgedRoute, locale);
     if (freeze) { freeze.directory = text; freeze.directoryOwn = own; freeze.directoryNames = new Set(names); }
     return fixed = text;
   };
-  return { catalog, activePacks, current, list, search, shadowSearch, load, frozenNames, has, isMeta, isOldMeta: name => metaNames.has(name), shown, resolve, policyOff, open, used, settle, directory, fullCount: catalog.length };
+  return { catalog, activePacks, current, list, search, shadowSearch, load, frozenNames, has, isMeta, isOldMeta: name => metaNames.has(name), shown, resolve, policyOff, open, used, settle, directory, savedDirectory, fullCount: catalog.length };
 }
 
 function estimateToolSchemaTokens(tools, breakdown) {
@@ -1879,18 +1918,50 @@ function httpRequestInternalTargetReason(toolName, input) {
   try { host = new URL(String(input.url == null ? '' : input.url).trim()).host; } catch { return ''; }
   return host && providerBaseIsLocalOrLan('http://' + host) ? 'internal_target' : '';
 }
-function nativeToolGate(mode, tier, toolName, input) {
+// 数据目录可以叫别的名字(RUYI_HOME、便携版、用户自己选的位置),06i 那张表按默认名认就全漏了:走查里 Get-Content <数据根>\config.json 一声不问就读了。
+// 自定义名可能很普通(data),所以不能像默认名那样见名就算:要么前面跟着它真正的上一级(目录名、盘符、~、指到那里的环境变量),要么是 cd 进去,
+// 要么紧接着就是 config.json。只按路径写法认,不碰盘;默认名不进这里,行为不变。
+let stewardDataRootMemo = { root: '', patterns: [] };
+function stewardDataRootPatterns(root = dataRoot()) {
+  if (stewardDataRootMemo.root === root) return stewardDataRootMemo.patterns;
+  const parts = String(root).split(/[\\/]+/).filter(Boolean), patterns = [];
+  const name = parts.pop() || '', above = parts[parts.length - 1] || '';
+  if (/^[a-z]:$/i.test(name)) patterns.push(new RegExp(`\\b${name}[\\\\/]{1,4}(?:config\\.json\\b|${STEWARD_DATAROOT_STATE})`, 'i'));   // 数据目录就是盘符根
+  else if (name && !['.ruyi-workbench', '.win-claude-workbench'].includes(name.toLowerCase())) {
+    const word = text => `(?<![\\p{L}\\p{N}_.-])${text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replace(/ /g, '[\\\\^`]? ')}(?![\\p{L}\\p{N}_.-])`;
+    const same = (a, b) => !!a && path.resolve(String(a)).toLowerCase() === path.resolve(b).toLowerCase(), dir = path.dirname(root);
+    const drive = /^[a-z]:$/i.test(above);
+    const parents = drive ? [above, `[\\\\/]${above[0]}(?=[\\\\/])`] : above ? [word(above)] : [];
+    for (const [key, value] of Object.entries(process.env)) if (/^\w+$/.test(key) && path.isAbsolute(String(value)) && same(value, dir)) parents.push(word(key));
+    if (same(os.homedir(), dir)) parents.push('~', word('HOME'), word('homedir'), word('USERPROFILE'));
+    const leaf = word(name), parent = `(?:${parents.join('|') || '(?!)'})`;
+    const join = `(?:['"]?[\\\\/]{1,4}['"]?|['"][\\s,+\\\\/]{1,8}['"])`;   // data\config.json、'data', 'config.json'
+    for (const source of [
+      parent + `[\\\\/'"\\s,+()}%\\]]{1,12}` + leaf + STEWARD_DATAROOT_TAIL,
+      `\\b(?:cd|chdir|pushd|sl|(?:set|push)-location)\\s[^\\n;&|]{0,200}?` + leaf + STEWARD_DATAROOT_TAIL,
+      leaf + join + 'config\\.json\\b',
+      parent + '[^\\n]{0,160}?' + leaf + join + STEWARD_DATAROOT_STATE,
+    ]) patterns.push(new RegExp(source, 'iu'));
+  }
+  stewardDataRootMemo = { root, patterns };
+  return patterns;
+}
+StewardHooks.dataRootPatterns = stewardDataRootPatterns;   // 用的人在 06i(stewardAutoAskSensitiveKind),它不引用 00-boot 的 path / os / dataRoot
+StewardHooks.paidTool = name => RuyiHyperLink.paidTool(name);   // 同上:06i stewardPaidSubmissionReason 问的「这个组件工具要不要花钱」
+function nativeToolGate(mode, tier, toolName, input, resolve = null) {
   // v1.4.3: accept both 'bypass' (internal) and 'bypassPermissions' (CLI-native) as full-bypass
   if (mode === 'bypass' || mode === 'bypassPermissions') return 'allow';
   // 安全走查 S1:联网请求看起来带了载荷 → 除 bypass 以外所有档位(含 plan、read 档)先确认;走既有的权限请求,不另造一套。
   // 第三波(复核):载荷这一问只把本来的 allow 升成 ask,【不】把 block 放宽成 ask —— plan / dontAsk 档里本来就被挡的 exec / edit 工具(http_request / browser_open 等)带长网址仍是 block。
   const payloadAsk = toolName && webPayloadReason(toolName, input) ? 'ask' : 'allow';
-  if (tier === 'read') return payloadAsk;
+  // 工作台自己的只读工具不花钱;外来的(名字带 __)和代叫的,就算归在 read 档也要看一眼。
+  const paid = tier === 'read' && !/__|^tool_invoke_/.test(String(toolName || '')) ? '' : stewardPaidSubmissionReason(toolName, input, resolve);
+  if (tier === 'read' && !paid) return payloadAsk;
   if (mode === 'plan' || mode === 'dontAsk') return 'block';
   // v1.4.3: 'auto' mode — AI risk-classifier decides. In the native engine we approximate:
   // allow edit-tier (low-risk, reversible) and prompt for exec-tier.
-  // 新的付费生成(06i stewardPaidSubmissionReason)在 bypass 以外的放行档一律问人;管家同样不代批(13l)。
-  if (stewardPaidSubmissionReason(toolName, input)) return 'ask';
+  // 新的付费生成(06i stewardPaidSubmissionReason)在 bypass 以外的放行档一律问人,哪怕它被归在 read 档;管家同样不代批(13l)。
+  if (paid) return 'ask';
   if (mode === 'auto' && tier === 'edit') return payloadAsk;
   if (mode === 'acceptEdits' && tier === 'edit') return payloadAsk;
   if (mode === 'auto') {
@@ -1956,13 +2027,48 @@ function permissionDisplayTarget(name, input) {
   const target = unwrapToolInvokeCall({ name, input });
   return target.name !== name ? target : undefined;
 }
+// 停下来问的理由(删数据 / 关程序 …):判据只有 06i 那一份,弹窗与待决列表按机器键取两种语言的人话。没命中就没有这个字段。
+function permissionExemptCategories(name, tier, input) {
+  const target = unwrapToolInvokeCall({ name, input });
+  const keys = stewardExemptHits(target.name, stewardExemptScanInput(tier, target.input)).hits.map(hit => hit.category).filter(Boolean);
+  return keys.length ? { exemptCategories: [...new Set(keys)] } : {};
+}
+// 随包组件的【改】档工具只往组件自己的文件夹里写:弹窗据此用一句人话说清要做什么,也不再提示「无法自动撤销」。
+// 认的是这一次真要去执行的那条路由(bridge),不是工具名 —— 用户自己的连接器可以叫 toolbox_voice,工具也叫 voice_generate。
+// CLI 引擎(Claude Code / Kimi Code)自己起 MCP,只报一个名字,背后也可能是它自己设置里的同名服务:那一侧(13ae)不给这句话。
+function permissionOwnFolder(bridge) {
+  return !!bridge && bridge.bundled === true && TOOLBOX_TOOL_TIERS['bundled/' + bridge.toolbox]?.get(bridge.toolName) === 'edit';
+}
+// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder。
+function permissionCardFacts(name, tier, input, bridge) {
+  return { ...permissionExemptCategories(name, tier, input), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}) };
+}
+// 用户把线程改成更宽的一档时,已经停在那儿等人的请求按新档位重判:这一档本来就不会问的,当场放行。修前新档位只管下一次调用 —— 用户说了
+// 「改成智能自动」,线程还停在旧请求上等他再点一次(2026-12-22 真模型走查)。只会放行「新档位本来就放行」的,别的原样等着。
+function settlePromptsAfterModeChange(sessionId) {
+  for (const [requestId, entry] of pendingPermissions) {
+    if (entry.sessionId !== sessionId || entry.commandApplying || typeof entry.stillAsks !== 'function') continue;
+    let asks = true;
+    try { asks = entry.stillAsks() !== false; } catch { /* 判不出就继续等人 */ }
+    if (asks) continue;
+    runAutomaticInterventionDecision({ missionId: sessionId, interventionId: requestId, source: 'permission_mode_change', decidedBy: 'user',
+      idempotencyKey: `mode:${requestId}`, payload: { action: 'allow' } }, () => {
+      if (pendingPermissions.get(requestId) !== entry || entry.commandApplying) return;
+      pendingPermissions.delete(requestId); clearTimeout(entry.timer);
+      entry.resolve({ behavior: 'allow' });
+    });
+  }
+}
+RUYI_EVENTS.subscribe((name, payload) => { if (name === 'session.permission_mode' && payload) setImmediate(settlePromptsAfterModeChange, String(payload.sessionId || '')); });
+
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
+  const stillAsks = origin && origin.stillAsks, bridge = origin && origin.bridge;   // bridge:这次调用真要走的那条桥接路由(没有 = 不是桥接工具)
   origin = captureInterventionConsumer(sessionId, origin);
   const owner = origin.owner;
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
     const requestId = makeId('perm');
-    onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: toolIsRevertible(toolName) });
+    onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: toolIsRevertible(toolName), ...permissionCardFacts(toolName, tier, input, bridge) });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: toolIsRevertible(toolName),
       // Wave 81: persist the concrete scope shown by the classic prompt so a cross-session
@@ -1984,7 +2090,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09／05b);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs,
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: permissionOwnFolder(bridge),
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
     registerInterventionConsumer(entry, sessionId, { ...origin, input });
@@ -2108,7 +2214,7 @@ const failoverStickyBase = new Map();
 
 // 58 号方案批 1:04i 协议登记表要用的四个环内工具在这里一次填好 —— 04i 直接引用它们会被拽进唯一大 SCC(见 04i 头注)。
 // 单文件加载即执行,早于任何一次请求。
-Object.assign(ProviderWireHooks, { makeId, redact, repairProviderHistoryPairing, repairProviderHistoryToolArgs });
+Object.assign(ProviderWireHooks, { makeId, redact, schemaPointerTarget, repairProviderHistoryPairing, repairProviderHistoryToolArgs });
 
 // 21-E3: 已执行动作的参数历史双视图 —— 纯函数(可 e2e 直测)。execution/audit view 保留完整 rawArgs
 // (session.actionAudit + providerHistory 原消息),provider model view 投影为紧凑 envelope。
@@ -2188,12 +2294,26 @@ function projectActionModelView(history, auditMap) {
 // protocol;没传(老调用点、单测)时按请求体形状认(Responses 用 input 项,chat 用 messages)。
 async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsage, rawSeqRef, touch, protocol, allowCompatibilityRetry = true, assertRequest, recordings }) {
   const wire = protocol || providerWireProtocolForBody(body);
+  const talkKeys = conversationKeys(body, chatUrl);   // 按改写之前的样子认这条对话、这一回合
+  const readable = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active?.();   // 隐私保护开着:思考块、密文一律发不出去
+  body = providerBodyWithoutRejected(body, chatUrl, talkKeys, readable);   // 这个端点 + 模型此前点名拒收过的可选字段不再发
   const original = body;
   const prepare = () => recordings.prepare(original, { chatUrl, headers, signal: ctrl?.signal, assertRequest });
   if (recordings) body = await prepare();
   const nativeMedia = body !== original;
   const doFetch = b => providerModelPostOnce({ url: chatUrl, headers, body: b, signal: ctrl ? ctrl.signal : undefined,
     nativeMedia, assertRequest: nativeMedia ? () => { recordings.assertAllowed(); assertRequest?.(); } : assertRequest });
+  // Pre-first-byte throw. An abort (user Stop / watchdog) is NOT a failover case — re-throw so the caller's
+  // AbortError handling runs. A connect/TLS-class failure is surfaced structurally for the failover decision;
+  // anything else is re-thrown to preserve the existing error path & attribution.
+  const transportFailure = e => {
+    if (e && e.name === 'AbortError') throw e;
+    const disconnected = providerConnectionReset(e);
+    const reason = failoverConnectReason(e) || (disconnected ? 'connect' : null);
+    if (reason) return { transportError: (e && e.message) ? e.message : String(e), transportReason: reason,
+      ...(disconnected ? { disconnected: true } : {}), text: '', reasoning: '', toolCalls: [] };
+    throw e;
+  };
   let res;
   try {
     res = await doFetch(body);
@@ -2207,69 +2327,41 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       body = await prepare();
       res = await doFetch(body);
     }
-  } catch (e) {
-    // Pre-first-byte throw. An abort (user Stop / watchdog) is NOT a failover case — re-throw so the caller's
-    // AbortError handling runs. A connect/TLS-class failure is surfaced structurally for the failover decision;
-    // anything else is re-thrown to preserve the existing error path & attribution.
-    if (e && e.name === 'AbortError') throw e;
-    const disconnected = providerConnectionReset(e);
-    const reason = failoverConnectReason(e) || (disconnected ? 'connect' : null);
-    if (reason) return { transportError: (e && e.message) ? e.message : String(e), transportReason: reason,
-      ...(disconnected ? { disconnected: true } : {}), text: '', reasoning: '', toolCalls: [] };
-    throw e;
-  }
+  } catch (e) { return transportFailure(e); }
   touch();
-  // v0.9-S0 400 attribution (§0.9-S0): tighten the order in which we classify a 400.
-  // The old code sniffed stream_options FIRST. But a provider that rejects a tools-bearing request
-  // often phrases it as "tools are not supported here" / "function calling is not supported" — the
-  // "not support" fragment matched the stream_options regex, so we stripped stream_options and RETRIED
-  // WITH TOOLS, hitting the same 400 forever (v0.8-S6 收官遗留误判案例; caught while wiring FAKE_REJECT_TOOLS).
-  // Fix: when the request CARRIES tools AND the error text has tool/function semantics, attribute it to
-  // tools-rejected FIRST (caller retries once without tools). Only if it is NOT a tools/function 400 do we
-  // fall back to the stream_options sniff. For requests WITHOUT tools the behavior is unchanged — the
-  // requestHasTools guard means the tools-first branch never fires, so the stream_options path is preserved.
-  const requestHasTools = Array.isArray(body.tools) && body.tools.length > 0;
-  if (res && res.status === 400) {
+  // 400 的归因顺序(每一步都因为一次误判才排在那里):
+  //   1) 【确凿】的超窗信号(OpenAI 的 code context_length_exceeded / "maximum context length")最先:OpenAI 的超窗报文会写
+  //      "…11000 in the functions",放在后面就会被当成「工具被拒」,整回合去掉工具、永远不压缩;
+  //   2) 协议字段的明确拒收(采样参数、缓存提示):报文可能带 tool_result 等路径,不能据此判成工具不支持;
+  //      参数结构里有它不认的词,换成最基本的写法重打;仍然点名某一个工具不合格的,只去掉那一个;
+  //   3) 报文真在说「不支持工具」(04i providerToolsUnsupported)→ toolsRejected,调用方去掉工具再打一次。只出现 tool / function 字样
+  //      不算:一个工具名不合法、tool_choice 不认都曾让整回合悄悄失去全部工具;
+  //   4) 其余超窗写法(tools 拒绝报文可能带 "in this context",所以排在 3 之后;'invalid_request_error' 是所有 400 的标准 type,不算);
+  //   5) 点名某个可选字段(思考强度、tool_choice、stream_options;Anthropic 的 thinking / output_config / 签名失效的思考块)→ 只去掉它。
+  // 重打至多 8 次:每次都少带一样,一发里先后拒几样的网关才不会让回合失败。保留媒体的禁止重放开关、同一出站断言、取消及用量回调。
+  const dropped = [];
+  let builtInOnly = false;
+  for (let left = allowCompatibilityRetry ? 8 : 0; res && (res.status === 400 || res.status === 422); left -= 1) {
     let t = ''; try { t = await res.text(); } catch { /* ignore */ }
-    const toolsSemantics = /tool|function/i.test(t);
-    // 例外:报文带【确凿】的超窗信号(OpenAI 的 code context_length_exceeded / "maximum context length")时超窗优先。
-    // OpenAI 的超窗报文会写 "…11000 in the functions. Please reduce the length of the messages or functions",
-    // 按下面的 tools-first 顺序会被当成「工具被拒」:整回合去掉工具重打、永远不压缩。tools 拒绝报文不会带这些超窗标记。
+    const failed = extra => ({ httpError: `HTTP ${res.status}${t ? ': ' + redact(t.slice(0, 500)) : ''}`, ...extra, text: '', reasoning: '', toolCalls: [] });
     const definiteOverflow = /\b(?:model_)?context_(?:(?:length|window)_)?exceeded\b|maximum context length|prompt (?:is )?too long|exceed(?:s|ed)? (?:the )?context (?:window|limit)|上下文.{0,8}(超限|过长|超出|已满)/i.test(t) && isContextOverflowError('HTTP 400: ' + t);
-    if (definiteOverflow) {
-      return { httpError: `HTTP 400${t ? ': ' + redact(t.slice(0, 500)) : ''}`, contextOverflow: true, text: '', reasoning: '', toolCalls: [] };
+    if (definiteOverflow) return failed({ contextOverflow: true });
+    const ctx = { url: chatUrl, dropped, simplifyTools: plainToolSchemas, readable, ...talkKeys };   // url:学到的拒收与 max_tokens 上限都记在「这个端点 + 这个模型」名下
+    let retryBody = left > 0 ? wire.retryBeforeToolsOn400(body, t, ctx) || retryWithFittedHistory(body, t, ctx) || retryWithSystemText(body, t, dropped) || retryWithFewerTools(body, t, dropped) || retryWithToolDefinitions(body, t, dropped) : null;
+    if (!retryBody) {
+      const requestHasTools = Array.isArray(body.tools) && body.tools.length > 0;
+      if (requestHasTools && providerToolsUnsupported(t, body)) return failed({ toolsRejected: true });
+      if (isContextOverflowError('HTTP ' + res.status + ': ' + t)) return failed({ contextOverflow: true });
+      retryBody = left > 0 ? wire.retryOn400(body, t, ctx) || retryVagueRefusal(body, t, ctx) : null;
+      // 办法用完、说的还是工具:先只带内置工具再试一次;连这也不行就让调用方不带工具把话答完(toolsUnclear:不当成「这家不支持工具」记住)。
+      if (!retryBody && allowCompatibilityRetry && requestHasTools && !builtInOnly) { builtInOnly = true; retryBody = retryWithBuiltInTools(body, t, dropped, talkKeys.turn); }
+      if (!retryBody) {
+        return failed(allowCompatibilityRetry && requestHasTools && providerToolComplaint(t) ? { toolsRejected: true, toolsUnclear: true } : { toolsRejected: false });
+      }
     }
-    // 协议字段的明确拒收可能带tool_result等路径，不能据此判成「工具不支持」。最多再发一次，
-    // 保留媒体的禁止重放开关、同一出站断言、取消及用量回调；后续400不再进入兼容重打。
-    const earlyRetryBody = allowCompatibilityRetry ? wire.retryBeforeToolsOn400(body, t, { url: chatUrl }) : null;
-    if (earlyRetryBody) return openAiStreamOnce({ chatUrl, headers, body: earlyRetryBody, ctrl, onEvent, markUsage, rawSeqRef, touch,
-      protocol: wire, allowCompatibilityRetry: false, assertRequest });
-    // tools-rejected 仍最先(45f 对抗轮 P1-1 恢复既有存活路径):真实超窗报文一般不含 tool/function 字样,
-    // 而 tools 拒绝报文可能带 "in this context" —— 顺序反了会把非超窗错误吸进破坏性压缩。
-    if (requestHasTools && toolsSemantics) {
-      // tools-rejected takes priority over the stream_options retry (§0.9-S0).
-      return { httpError: `HTTP 400${t ? ': ' + redact(t.slice(0, 500)) : ''}`, toolsRejected: true, text: '', reasoning: '', toolCalls: [] };
-    }
-    // 第45波:context-overflow 先于 stream_options 误判 —— "invalid_request_error" 是 OpenAI 系 400
-    // 的标准 type(真实 DeepSeek 超限报文正是它),而 stream_options 嗅探的正则含裸 /invalid/,会把上下文
-    // 超限误吸进「剥 stream_options 静默重试」(剥了也照样超窗,纯浪费一次调用还掩盖 45b 的强压入口)。
-    // (45f P1-1:判定器已收紧为「上下文×长度共现」,裸 invalid/context 字样不再命中。)
-    if (isContextOverflowError('HTTP 400: ' + t)) {
-      return { httpError: `HTTP 400${t ? ': ' + redact(t.slice(0, 500)) : ''}`, contextOverflow: true, text: '', reasoning: '', toolCalls: [] };
-    }
-    // 58 号批 2:协议内的兼容重打(Anthropic:思考块签名校验失败 → 去掉思考块;网关不认 thinking / output_config 等 → 去掉点名字段)。
-    // chat / responses 恒返回 null,走下面原有的 stream_options 分支,行为不变。
-    const retryBody = allowCompatibilityRetry ? wire.retryOn400(body, t, { url: chatUrl }) : null;   // url:从 400 学到的 max_tokens 上限记在「这个端点 + 这个模型」名下
-    if (retryBody) {
-      res = await doFetch(retryBody);
-    } else if (allowCompatibilityRetry && body.stream_options && /stream_options|include_usage|unsupported|unknown|not\s*support/i.test(t)) {
-      // 不再认裸 invalid:OpenAI 系所有 400 的 type 都是 invalid_request_error,认它等于把每个注定失败的 400
-      // 都剥 stream_options 白打第二遍。真拒收 stream_options 的端点会点名它(或说 unsupported / unknown)。
-      // Some servers reject stream_options — retry once without it before failing.
-      const b2 = Object.assign({}, body); delete b2.stream_options; res = await doFetch(b2);
-    } else {
-      return { httpError: `HTTP 400${t ? ': ' + redact(t.slice(0, 500)) : ''}`, toolsRejected: toolsSemantics, text: '', reasoning: '', toolCalls: [] };
-    }
+    body = retryBody;
+    try { res = await doFetch(body); } catch (e) { return transportFailure(e); }
+    touch();
   }
   if (!res || !res.ok) {
     let d = ''; if (res) { try { d = await res.text(); } catch { /* ignore */ } }
@@ -2280,25 +2372,24 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     // 「工具被拒」只在 400 / 422(请求体校验类)时才有意义:修前对【所有】非 ok 状态都按 /tool|function/ 打标,
     // 一发 500 的正文里带 "function dispatcher" 就让 09 整回合去掉工具重打、回合还报 ok:true。
     const overflow = res && isContextOverflowError('HTTP ' + res.status + ': ' + d);
-    const toolsRejectedStatus = !overflow && Boolean(res && (res.status === 400 || res.status === 422));
+    const toolsRejectedStatus = !overflow && Boolean(res && [400, 404, 422].includes(res.status));   // 404:OpenRouter 的「No endpoints found that support tool use」
     // Retry-After(429 / 503 常带;秒或 HTTP 日期,封顶 30 s):带出给调用方的退避取 max(自己的退避, 它)。没有 / 认不出不带这个键。
     const retryAfterMs = res && res.headers && typeof res.headers.get === 'function' ? providerRetryAfterMs(name => res.headers.get(name), Date.now()) : 0;
-    return { httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && /tool|function/i.test(d), ...(overflow ? { contextOverflow: true } : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] };
+    return { httpError: `HTTP ${res ? res.status : '?'}${d ? ': ' + redact(d.slice(0, 500)) : ''}`, toolsRejected: toolsRejectedStatus && providerToolsUnsupported(d, body), ...(overflow ? { contextOverflow: true } : {}), failoverStatus, ...(retryAfterMs > 0 ? { retryAfterMs } : {}), text: '', reasoning: '', toolCalls: [] };
   }
+  rememberProviderRejections(chatUrl, body.model, dropped);
+  const compat = dropped.length ? { dropped } : {};   // 调用方据此告诉用户「思考强度没发出去」
   // Non-streaming fallback: single JSON body. The protocol decoder normalizes it to the same
   // { text, reasoning, toolCalls } shape so every caller is protocol-agnostic.
   // 无视 stream:true、直接回一整份 application/json 的网关也走这里:按 SSE 分帧读它一行 data: 都找不到,
   // 修前返回空回答(工具调用、正文全丢)。content-type 声明了 event-stream 的仍按流读。
   const contentType = String((res.headers && typeof res.headers.get === 'function' && res.headers.get('content-type')) || '');
   const jsonBody = /\bjson\b/i.test(contentType) && !/event-stream/i.test(contentType);
-  if (!res.body || typeof res.body.getReader !== 'function' || jsonBody) {
-    let j;
-    try { j = await res.json(); }
-    catch (error) {
-      if (error?.name === 'AbortError' || ctrl?.signal.aborted) throw error;
-      if (providerConnectionReset(error)) return { httpError: providerThrownErrorText(error), disconnected: true, text: '', reasoning: '', toolCalls: [] };
-      j = null;
-    }
+  // 200 + 网页:地址填错落到了网关首页、登录页或公司代理的拦截页。修前报成「流意外结束」、归到断网,用户被支去查网络。
+  const webPage = () => ({ httpError: 'HTTP ' + res.status + ': the address returned a web page (text/html), not a model reply; check the Base URL and the protocol', webPage: true, text: '', reasoning: '', toolCalls: [] });
+  if (/\btext\/html\b/i.test(contentType)) { try { await res.body?.cancel(); } catch { /* 连接已断 */ } return webPage(); }
+  const withPlainArgs = calls => (calls || []).map(tc => (tc.rawArgs === undefined ? tc : { ...tc, rawArgs: providerToolArgsUnwrapped(tc.rawArgs) }));
+  const fromJson = j => {
     const d = wire.decodeCompletion(j, { requestModel: body.model });
     // 回体本身装着失败(200 + 顶层 error、Responses status:'failed'、Anthropic type:'error' / refusal):与流式分支一致地报 httpError。
     // 修前这里把 failed / failedDetail 全丢了,落成「空回复」,真因(额度用尽 / 拒答 / 服务端报错)用户看不到。用量照记(失败那一发也花了钱)。
@@ -2310,11 +2401,22 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     // chain used to be invisible in the UI).
     if (d.reasoning) onEvent({ type: 'thinking_delta', text: d.reasoning });
     if (d.text) onEvent({ type: 'assistant_delta', text: d.text });
-    return { text: d.text, reasoning: d.reasoning, toolCalls: d.toolCalls, finishReason: d.finishReason, providerResponseId: d.responseId, ...(d.providerBlocks ? { providerBlocks: d.providerBlocks } : {}) };
+    return { text: d.text, reasoning: d.reasoning, toolCalls: withPlainArgs(d.toolCalls), finishReason: d.finishReason, providerResponseId: d.responseId, ...(d.providerBlocks ? { providerBlocks: d.providerBlocks } : {}), ...(d.reasoningInline ? { reasoningInline: true } : {}), ...replayExtras(d.reasoningDetails, d.extraContent), ...compat };
+  };
+  if (!res.body || typeof res.body.getReader !== 'function' || jsonBody) {
+    let j;
+    try { j = await res.json(); }
+    catch (error) {
+      if (error?.name === 'AbortError' || ctrl?.signal.aborted) throw error;
+      if (providerConnectionReset(error)) return { httpError: providerThrownErrorText(error), transportError: providerThrownErrorText(error), transportReason: 'connect', disconnected: true, text: '', reasoning: '', toolCalls: [] };
+      j = null;
+    }
+    return fromJson(j);
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');
   let buf = '', done = false;
+  let sawEvent = false, head = '';   // 还没见到任何 data: 行时的原文(封顶),用来认「标错类型的 JSON / 网页」
   // A queue may send only heartbeats for a long time before the first token. They keep
   // the turn alive up to this limit. After the first output only output counts.
   const heartbeatUntil = Date.now() + (Number(process.env.WCW_STREAM_HEARTBEAT_MS) || 20 * 60 * 1000); // env is a test seam
@@ -2345,6 +2447,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       dataLines.push(rawLine.slice(5).replace(/^ /, ''));  // strip 'data:' + one optional leading space (SSE)
     }
     if (!dataLines.length) return false;
+    sawEvent = true; head = '';
     const joined = dataLines.join('\n').trim();
     if (joined === '') return false;
     if (joined === '[DONE]') return true;
@@ -2371,7 +2474,7 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       if (!ctrl?.signal?.aborted && providerConnectionReset(e)) {
         const partial = wireDecoder.finish();
         if (!partial.text && !partial.reasoning && !partial.toolCalls?.length && !partial.finishReason) {
-          return { ...partial, httpError: e.message, disconnected: true };
+          return { ...partial, httpError: e.message, transportError: e.message, transportReason: 'connect', disconnected: true };
         }
       }
       throw e;
@@ -2379,7 +2482,9 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
     if (r.done) break;
     // SSE comments, pings and empty deltas are not model progress. Decoders signal actual text, thinking and tool work.
     if (!started && Date.now() < heartbeatUntil) touch();
-    buf += decoder.decode(r.value, { stream: true });
+    const piece = decoder.decode(r.value, { stream: true });
+    buf += piece;
+    if (!sawEvent && head.length < 4 * 1024 * 1024) head += piece;
     let m;
     // Consume every COMPLETE event (terminated by a blank line); leave any trailing partial in buf.
     while ((m = /\r?\n\r?\n/.exec(buf)) !== null) {
@@ -2390,13 +2495,20 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   }
   // Flush a trailing event that arrived without a terminating blank line (some servers omit the final one).
   if (!done && buf.trim()) done = handleEventBlock(buf);
-  const out = wireDecoder.finish();
+  if (!done && !sawEvent && head.trim()) {
+    if (/^\s*(?:<!doctype html|<html\b)/i.test(head)) return webPage();
+    const j = safeJsonParse(head.trim());   // 整份 JSON 回体,只是 content-type 没标成 json(text/plain 等)
+    if (j && typeof j === 'object') return fromJson(j);
+  }
+  const out = Object.assign(wireDecoder.finish(), compat);
+  if (out.toolCalls) out.toolCalls = withPlainArgs(out.toolCalls);
   // 截断的流:连接干净地关了,却既没有终止信号([DONE] / responses 的 completed·incomplete·failed / anthropic 的
   // message_stop)也没有 finish_reason —— 上游中途断了。修前半截回答被当作完整的成功回复落盘;现在走 httpError
   // (不带状态码,调用方不会重打,防重放)。有 finish_reason 的(个别网关省掉 [DONE])照旧算完整。
   if (!done && !out.httpError && !out.finishReason) {
-    if (!out.text && !out.reasoning && !out.toolCalls?.length) out.disconnected = true;
     out.httpError = 'stream ended unexpectedly (connection closed before a finish_reason or end-of-stream marker)';
+    // 一个字都还没出就断了:与首字节前的断线同一回事,重试不会重放任何内容。
+    if (!out.text && !out.reasoning && !out.toolCalls?.length) Object.assign(out, { disconnected: true, transportError: out.httpError, transportReason: 'connect' });
   }
   return out;
 }
@@ -2564,42 +2676,16 @@ function gitExec(cwd, args, timeout = 30000) {
     });
   });
 }
-async function createAgentWorktree(cwd, runId, nodeId, attempt) {
-  const repoRoot = await gitExec(cwd, ['rev-parse', '--show-toplevel']);
-  const dirty = await gitExec(repoRoot, ['status', '--porcelain=v1', '--untracked-files=all']);
-  if (dirty) throw new Error('原工作区有未提交改动，无法从一致快照创建隔离节点；请先提交或移走这些改动');
-  const baseCommit = await gitExec(repoRoot, ['rev-parse', 'HEAD']);
-  const folder = `${safeSessionId(runId)}-${safeSessionId(nodeId)}-a${Math.max(1, Number(attempt) || 1)}`;
-  const worktreePath = path.resolve(paths.agentWorktrees, folder);
-  if (!pathWithinRoot(worktreePath, path.resolve(paths.agentWorktrees))) throw new Error('invalid agent worktree path');
-  await fsp.mkdir(path.dirname(worktreePath), { recursive: true });
-  await gitExec(repoRoot, ['worktree', 'add', '--detach', worktreePath, baseCommit], 60000);
-  return { mode: 'worktree', status: 'running', path: worktreePath, repoRoot: path.resolve(repoRoot), baseCommit, createdAt: nowIso() };
+// 没写 isolation 的节点：开关开着就是 auto(要跑命令又撞上别人时自己开一份文件夹，12b)，关着就和从前一样共用项目文件夹。
+const defaultAgentIsolation = config => config && config.agentSubWorkspacesV1 === false ? 'none' : 'auto';
+// The folder goes first, git's entry second. `git worktree remove` deletes THROUGH a junction: a node that linked the project's
+// node_modules into its own folder lost the project's files with it (reproduced with git 2.52 for Windows). fs.rm removes the link only.
+async function removeAgentWorktree(repoRoot, worktreePath) {
+  await fsp.rm(worktreePath, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+  // Twice: an entry whose `worktree add` was cut short stays locked, and one --force refuses it.
+  await gitExec(repoRoot, ['worktree', 'remove', '--force', '--force', worktreePath], 60000).catch(() => {});
 }
-async function finalizeAgentWorktree(isolation, runId, nodeId) {
-  if (!isolation || isolation.mode !== 'worktree') return isolation;
-  const changes = await gitExec(isolation.path, ['status', '--porcelain=v1', '--untracked-files=all']);
-  if (!changes) {
-    isolation.status = 'clean'; isolation.completedAt = nowIso();
-    try { await gitExec(isolation.repoRoot, ['worktree', 'remove', '--force', isolation.path], 60000); } catch {}
-    isolation.path = ''; return isolation;
-  }
-  await gitExec(isolation.path, ['add', '-A']);
-  // 走查 W1·F5:这是工作台自己给隔离节点拍的内部快照提交,不是用户的提交 —— 不能受用户仓库配置牵连:
-  //   · pre-commit / commit-msg 钩子(lint、测试、commitlint)会让快照失败,整个隔离节点跟着报错 → --no-verify;
-  //     prepare-commit-msg / post-commit 钩子(commitizen、通知脚本)--no-verify 管不到,worktree 与主仓共用钩子目录,
-  //     所以再把 core.hooksPath 指到一个不存在的目录,一并不跑;
-  //   · commit.gpgsign=true 在没有 gpg / 没有私钥的环境里直接报错 → 显式关掉。
-  //   user.name / user.email 照旧用 -c 注入(用户没配身份时也提得成)。
-  await gitExec(isolation.path, [
-    '-c', 'user.name=Ruyi Agent', '-c', 'user.email=agent@ruyi.local', '-c', 'commit.gpgsign=false',
-    '-c', 'core.hooksPath=' + path.join(paths.agentWorktrees, '.no-hooks'),
-    'commit', '--no-verify', '-m', `agent(${nodeId}): isolated result for ${runId}`,
-  ], 60000);
-  isolation.commit = await gitExec(isolation.path, ['rev-parse', 'HEAD']);
-  isolation.status = 'ready'; isolation.completedAt = nowIso(); isolation.changeSummary = changes.split(/\r?\n/).slice(0, 100);
-  return isolation;
-}
+// 旧版(3.1 之前)留下的隔离记录:改动在一个提交里,用户点应用时 cherry-pick。新记录(v:2)由 12b 合并。
 async function applyAgentWorktree(run, nodeId) {
   const node = (run.nodes || []).find(n => n.id === nodeId);
   if (!node || !node.isolation || node.isolation.mode !== 'worktree' || !node.isolation.commit) return { ok: false, error: '该节点没有可应用的隔离提交' };
@@ -2610,15 +2696,17 @@ async function applyAgentWorktree(run, nodeId) {
   if (!currentRoot || path.resolve(currentRoot) !== repoRoot) return { ok: false, error: '原工作区已不可用' };
   const dirty = await gitExec(repoRoot, ['status', '--porcelain=v1', '--untracked-files=all']);
   if (dirty) return { ok: false, error: '当前工作区有未提交改动；为避免覆盖，请先提交或移走这些改动' };
+  // Without a git identity cherry-pick stops with "Committer identity unknown" and the result could never be applied.
+  const identity = await gitExec(repoRoot, ['var', 'GIT_COMMITTER_IDENT']).then(() => [], () => ['-c', 'user.name=Ruyi Agent', '-c', 'user.email=agent@ruyi.local']);
   try {
-    await gitExec(repoRoot, ['cherry-pick', iso.commit], 120000);
+    await gitExec(repoRoot, [...identity, 'cherry-pick', iso.commit], 120000);
   } catch (e) {
     try { await gitExec(repoRoot, ['cherry-pick', '--abort'], 30000); } catch {}
     return { ok: false, error: `隔离提交无法安全应用：${e.gitStderr || e.message || e}` };
   }
   iso.status = 'applied'; iso.appliedAt = nowIso();
   if (iso.path && await agentWorktreePathOwned(iso.path)) {
-    try { await gitExec(repoRoot, ['worktree', 'remove', '--force', iso.path], 60000); iso.path = ''; } catch {}
+    try { await removeAgentWorktree(repoRoot, iso.path); iso.path = ''; } catch {}
   }
   await saveAgentRun(run);
   return { ok: true, commit: iso.commit };
@@ -2636,11 +2724,7 @@ async function cleanupAgentWorktree(isolation) {
   if (!isolation || !isolation.path) return;
   const worktreePath = path.resolve(isolation.path);
   if (!(await agentWorktreePathOwned(worktreePath))) return;
-  try { await gitExec(path.resolve(isolation.repoRoot), ['worktree', 'remove', '--force', worktreePath], 60000); }
-  catch {
-    try { await fsp.rm(worktreePath, { recursive: true, force: true }); } catch {}
-    try { await gitExec(path.resolve(isolation.repoRoot), ['worktree', 'prune'], 30000); } catch {}
-  }
+  try { await removeAgentWorktree(path.resolve(isolation.repoRoot), worktreePath); } catch {}
   isolation.path = '';
 }
 

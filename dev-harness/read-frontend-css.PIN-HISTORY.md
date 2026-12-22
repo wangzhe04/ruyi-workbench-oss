@@ -1009,3 +1009,7 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // 将该层替回 37bc83338 复现前值 4b02de82…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
 // HyperLink 2.0 局部时间调整，views/hyperlink.css 保留原帧、输出帧与删除按钮的窄屏对齐。
 // 将该层替回 cb03e3718 复现前值 5c4a3f58…。单独改变 .hl-dialog 视口上限，D51 和 F3 均拒绝。
+
+// 移除 views/chat-narrative.css 的技能进度和排序控件样式。还原 RC12 该文件可复现 7a21765a…。
+// 移除对话流预判目标之后更新 views/steward-conversation.css 与 views/steward-shell.css 的注释，规则没有改变。
+// 将这两层替回 05dfffd16 复现前值 4d632c23…。单独改变 .steward-receipt 的间距，D51 和 F3 均拒绝。

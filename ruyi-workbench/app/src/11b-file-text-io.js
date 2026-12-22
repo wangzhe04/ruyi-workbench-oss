@@ -406,11 +406,14 @@ const FileTextIo = (() => {
     const inPlace = async () => { await io(target, true, () => nodeFsp.writeFile(target, data)); };
     // 符号链接 / 多硬链接:直接原地写(writeFile 自己会在无权时报 EACCES)。必须在 access 之前 —— 悬空链接的 access 会
     // 跟随链接报 ENOENT(假的 not_found),而原地写正好会经链接把目标创建出来(与改前 writeFile 行为一致)。
-    if (st && (st.isSymbolicLink() || st.nlink > 1)) { await inPlace(); return { atomic: false, reason: st.isSymbolicLink() ? 'symlink' : 'hardlink' }; }
+    // opts.inPlace === false:只许整份换上去,换不了就报原错误 —— 目标可能是别的程序正开着的数据库,原地盖写会把它写坏(12b 合并)。
+    const replaceOnly = opts.inPlace === false;
+    if (!replaceOnly && st && (st.isSymbolicLink() || st.nlink > 1)) { await inPlace(); return { atomic: false, reason: st.isSymbolicLink() ? 'symlink' : 'hardlink' }; }
     // rename 会无视目标文件自身的只读位(只看目录权限),原地写不会 —— 先确认我们本来就有权写它,保持「只读文件写不进去」的语义。
     if (st) await io(target, false, () => nodeFsp.access(target, 2));
     const dir = nodePath.dirname(target);
-    const tmp = nodePath.join(dir, '.' + nodePath.basename(target) + '.' + process.pid + '.' + nodeCrypto.randomBytes(4).toString('hex') + '.tmp');
+    // 只许整份换时没有原地写兜底,临时名要短:文件名本来就很长的,加长之后会建不出来。
+    const tmp = nodePath.join(dir, (replaceOnly ? '.ruyi' : '.' + nodePath.basename(target)) + '.' + process.pid + '.' + nodeCrypto.randomBytes(4).toString('hex') + '.tmp');
     const cleanTemp = async () => { try { if (typeof opts.cleanup === 'function') await opts.cleanup(tmp, () => nodeFsp.unlink(tmp)); else await nodeFsp.unlink(tmp); } catch { /* owned temporary cleanup is best effort */ } };
     try { await io({ path: tmp, temporaryFor: target }, true, () => nodeFsp.writeFile(tmp, data)); }
     catch (e) {
@@ -419,7 +422,7 @@ const FileTextIo = (() => {
       // 建不了临时文件(目录没有「创建文件」权 / 只读目录 / 加了临时名后路径超长 …)但目标文件本身可写:退回原地写(改前的行为),
       // 只有原地写也失败才报原错误。ENOSPC 不退(原地写会先截断目标,写不满就丢数据)。
       const c = e && e.code;
-      if (c === 'EACCES' || c === 'EPERM' || c === 'EROFS' || c === 'ENAMETOOLONG' || c === 'ENOENT') {
+      if (!replaceOnly && (c === 'EACCES' || c === 'EPERM' || c === 'EROFS' || c === 'ENAMETOOLONG' || c === 'ENOENT')) {
         try { await inPlace(); return { atomic: false, reason: 'tmp_create_failed:' + c }; }
         catch (fallback) { if (String(fallback?.code || '').startsWith('privacy.')) throw fallback; throw e; }
       }
@@ -429,7 +432,8 @@ const FileTextIo = (() => {
     const retries = Number.isFinite(opts.retries) ? opts.retries : 8;
     let lastErr = null;
     for (let attempt = 0; ; attempt += 1) {
-      try { await io([{ path: tmp, temporaryFor: target }, target], true, () => nodeFsp.rename(tmp, target)); return { atomic: true }; }
+      // opts.check:换上去的前一刻再看一眼(目标被别人改过就抛错),重试等的那一会儿也算在内。
+      try { await opts.check?.(); await io([{ path: tmp, temporaryFor: target }, target], true, () => nodeFsp.rename(tmp, target)); return { atomic: true }; }
       catch (e) {
       if (String(e?.code || '').startsWith('privacy.')) { await cleanTemp(); throw e; }
         lastErr = e;
@@ -440,7 +444,7 @@ const FileTextIo = (() => {
     }
     await cleanTemp();
     // 目录/权限类错误不必再试原地写(同样会失败且会掩盖真因);锁类错误给原地写一次机会。
-    if (lastErr && (lastErr.code === 'EISDIR' || lastErr.code === 'ENOTDIR' || lastErr.code === 'ENOSPC' || lastErr.code === 'EROFS')) throw lastErr;
+    if (lastErr && (replaceOnly || lastErr.code === 'EISDIR' || lastErr.code === 'ENOTDIR' || lastErr.code === 'ENOSPC' || lastErr.code === 'EROFS')) throw lastErr;
     try { await inPlace(); return { atomic: false, reason: 'rename_failed:' + (lastErr && lastErr.code) }; }
     catch (fallback) { if (String(fallback?.code || '').startsWith('privacy.')) throw fallback; throw lastErr; }
   }
@@ -549,9 +553,9 @@ const FileTextIo = (() => {
     if (k > 1) {
       const lim = Math.min(k, 200);
       for (let i = 0; i < scan; i += 1) {
-        let m = 0;
-        for (let j = 0; j < lim && i + j < fileLines.length; j += 1) if (fileLines[i + j] === oldLines[j] || fileLines[i + j].trim() === oldLines[j].trim()) m += 1;
-        if (m > bestMatched) { bestMatched = m; bestStart = i; }
+        let m = 0, solid = false;   // 只对上了空行不算像
+        for (let j = 0; j < lim && i + j < fileLines.length; j += 1) if (fileLines[i + j] === oldLines[j] || fileLines[i + j].trim() === oldLines[j].trim()) { m += 1; if (oldLines[j].trim()) solid = true; }
+        if (solid && m > bestMatched) { bestMatched = m; bestStart = i; }
       }
     }
     let anchor = 0;
@@ -562,6 +566,7 @@ const FileTextIo = (() => {
       const lb = Math.min(needle.length, 500);
       let best = -1, bestDist = Infinity;
       for (let i = 0; i < scan; i += 1) {
+        if (needle.trim() && !fileLines[i].trim()) continue;   // 短的 oldText 与空行的编辑距离最小,那不是「最接近的位置」
         const la = Math.min(fileLines[i].length, 500);
         if (Math.abs(la - lb) >= bestDist) continue;
         const d = lev(needle, fileLines[i]);

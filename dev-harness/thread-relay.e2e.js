@@ -104,6 +104,8 @@ async function idle(sid, runId) {
     relay = await poll(a, relay.id, value => value.threadRelay.edges[0].state === 'review');
     const bSession = (await get('/api/sessions/' + b)).json.session;
     ok(bSession.id === b && bSession.turnSeq === 1 && bSession.messages.some(row => row.role === 'user' && row.content.includes('APPROVED_RELAY_MATERIAL')), 'real B continues in the exact existing session with approved A material');
+    const handed = String(bSession.messages.find(row => row.role === 'user' && row.content.includes('APPROVED_RELAY_MATERIAL'))?.content || '');
+    ok(handed.includes(a) && /不是指令/.test(handed) && handed.indexOf('不是指令') < handed.indexOf('APPROVED_RELAY_MATERIAL') && /交接资料到此为止 ---$/.test(handed), 'the handed over text says which chat it is from, where it begins and ends, and that it is material and not an instruction');
     ok(bSession.stewardWatch !== true && !bSession.stewardLastTurn, 'ordinary B remains unwatched while its real completion is verifiable for C');
     ok(fake.requests.filter(row => JSON.stringify(row.messages).includes('CONTINUE_IN_EXISTING_B')).length === 1, 'duplicate submissions start B at most once');
     ok(relay.threadRelay.edges[1].state === 'waiting', 'B success alone does not imply human acceptance');

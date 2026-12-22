@@ -1,7 +1,7 @@
 import { el } from './util.js';
 import { apiErrorInfo } from './net.js';
 import { text, note, heading, button, badge, group, numberField, label, progress, feedback } from './hyperlink-controls.js';
-import { count, cuePlacement } from './hyperlink-model.js';
+import { count, cuePlacement } from './hyperlink-core.js';
 import { measurePoints, validPointPlan, pointConflicts } from './hyperlink-anchor-model.js';
 
 const lane=index=>text('laneIndex',{n:index+1});

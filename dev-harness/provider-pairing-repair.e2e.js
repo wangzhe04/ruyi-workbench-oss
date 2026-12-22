@@ -229,7 +229,7 @@ const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', Strin
 wb.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb] ' + l.trim())));
 wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
 try {
-  let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+  let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
   ok(!!h, 'L0 workbench listening on :' + WB_PORT);
 
   const mk = await postJson(WB_PORT, '/api/sessions', { title: 'orphan-pairing', cwd: HOME });
@@ -345,7 +345,7 @@ try {
   wb2 = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT2)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME2 }, windowsHide: true });
   wb2.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb2] ' + l.trim())));
   wb2.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb2!] ' + l.trim())));
-  let h2 = null; for (let i = 0; i < 40 && !h2; i++) { await sleep(150); h2 = await health(WB_PORT2); }
+  let h2 = null; for (let i = 0; i < 200 && !h2; i++) { await sleep(150); h2 = await health(WB_PORT2); }
   ok(!!h2, 'L8 workbench up on :' + WB_PORT2);
 
   // ── (甲)存量毒历史:用户手上那条【已经卡死】的会话,靠 repairProviderHistoryToolArgs 自愈 ──

@@ -225,6 +225,32 @@ test('8000 pixel bound uses actual bytes, preserves original and reuses model co
   await VisualPipeline.fitRetainedImages(history);
   assert.equal(history[0].content[0],prior);
 });
+// A package without the bundled Python (Slim) scales with Windows' own decoder. As PNG a photo is far above 5 MB.
+test('a large photo is scaled as JPEG, small enough and upright, without the bundled Python', { skip: process.platform !== 'win32' }, async t => {
+  const none = path.join(root, 'no-runtime'), name = path.join(root, 'phone.jpg'), before = process.env.RUYI_MEDIA_RUNTIME_ROOT;
+  fs.mkdirSync(none, { recursive: true }); process.env.RUYI_MEDIA_RUNTIME_ROOT = none;
+  t.after(() => { if (before === undefined) delete process.env.RUYI_MEDIA_RUNTIME_ROOT; else process.env.RUYI_MEDIA_RUNTIME_ROOT = before; });
+  // 9000x3000 noise, stored lying on its side with EXIF orientation 6 as a phone does: shown upright it is 3000x9000. The first 600 columns are white.
+  const make = `$ErrorActionPreference='Stop'; Add-Type -AssemblyName PresentationCore
+    $w=9000; $h=3000; $noise=New-Object byte[] ($w*64); [Random]::new(1).NextBytes($noise); $row=New-Object byte[] ($w*$h)
+    for($y=0;$y -lt $h;$y++){ [Buffer]::BlockCopy($noise,($y%64)*$w,$row,$y*$w,$w) }
+    $white=New-Object byte[] 600; for($i=0;$i -lt 600;$i++){$white[$i]=255}; for($y=0;$y -lt $h;$y++){ [Buffer]::BlockCopy($white,0,$row,$y*$w,600) }
+    $b=[Windows.Media.Imaging.BitmapSource]::Create($w,$h,96,96,[Windows.Media.PixelFormats]::Gray8,$null,$row,$w)
+    $m=[Windows.Media.Imaging.BitmapMetadata]::new('jpg'); $m.SetQuery('/app1/ifd/{ushort=274}',[uint16]6)
+    $e=[Windows.Media.Imaging.JpegBitmapEncoder]::new(); $e.QualityLevel=20; $e.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($b,$null,$m,$null))
+    $s=[IO.File]::Create('${name}'); $e.Save($s); $s.Close()`;
+  const { execFileSync } = require('node:child_process');
+  const ps = script => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from("$ProgressPreference='SilentlyContinue';" + script, 'utf16le').toString('base64')], { encoding: 'utf8' });
+  ps(make);
+  const parts = await VisualPipeline.buildUserContentParts('look', [{ path: name, name: 'phone.jpg' }]);
+  assert.equal(parts[1].type, 'image_url', JSON.stringify(parts[1]).slice(0, 200));
+  const bytes = Buffer.from(parts[1].image_url.url.split(',')[1], 'base64'), size = VisualPipeline.imageSizeFromBuffer(bytes);
+  assert.match(parts[1].image_url.url, /^data:image\/jpeg;/); assert.ok(bytes.length <= 5 * 1024 * 1024);
+  assert.ok(size.height <= 8000 && Math.abs(size.height / size.width - 3) < 0.02, JSON.stringify(size));
+  const out = path.join(root, 'sent.jpg'); fs.writeFileSync(out, bytes);
+  const at = ps(`Add-Type -AssemblyName System.Drawing; $b=[Drawing.Bitmap]::new('${out}'); $b.GetPixel([int]($b.Width/2),20).R; $b.Dispose()`);
+  assert.ok(Number(at) > 240, 'the white edge is on top: ' + at);
+});
 // The rows as 09 / 08 / 07 write them: the turn prompt carries the send-time line.
 const shot = (text, n = 1) => ({ role: 'user', content: [{ type: 'text', text },
   ...Array.from({ length: n }, () => ({ type: 'image_url', image_url: { url: 'data:image/png;base64,' + 'A'.repeat(64) } }))] });

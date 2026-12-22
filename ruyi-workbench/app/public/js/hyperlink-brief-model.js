@@ -1,4 +1,5 @@
-import { count, positive, digest, refRun, runId, validClip, soleEvidence } from './hyperlink-model.js';
+import { validClip, soleEvidence } from './hyperlink-model.js';
+import { count, positive, digest, refRun, runId } from './hyperlink-core.js';
 import { timingReceipt, revertedTime, patchReceipt } from './hyperlink-timing-model.js';
 
 export const activities=['general','walk','idle','run','turn','stop','slide','jump','interaction','dance'];

@@ -50,7 +50,7 @@ const src13h = read('13h-steward-runner.js');
 // 的判据一律改读整族 —— 事实一个字没变,只是它现在住在族里的哪个文件由拆分决定;钉【落点】的那几条
 // (① 的顺序链、② 的注册表与 threadStop 实现)仍各自钉到确切的那个文件。
 const STEWARD_RUNNER_FAMILY = ['13m-steward-runner-base.js', '13n-steward-arbiter.js', '13o-steward-runner-prompt.js',
-  '13p-steward-runner-actions.js', '13q-steward-runner-turn.js', '13h-steward-runner.js'];
+  '13p-steward-runner-actions.js', '13p1-steward-checks.js', '13q-steward-runner-turn.js', '13h-steward-runner.js'];
 const srcRunnerFamily = STEWARD_RUNNER_FAMILY.map(read).join('\n');
 const src01b = read('01b-route-auth.js');
 
@@ -245,8 +245,8 @@ const srv = require(path.join(APP, 'server.js'));
     '③ 138 中英稳定层都写明「四个键每次都写全」(13o 契约兜底判的正是缺 why,提示词侧同一口径)');
   ok(/说到做到/.test(zh.stable) && /Words match deeds/i.test(en.stable),
     '③ 138 中英稳定层都有「说到做到」(say 里的完成时陈述必须有同回合的工具调用或 actions 背书)');
-  ok(/本回合调用工具或列入 actions/.test(zh.stable) && /call tools or emit actions/.test(en.stable)
-    && /say 只按实际回执报告完成/.test(zh.stable) && /completion only from receipts/.test(en.stable),
+  ok(/本回合直接调用工具,拿到回执再说结果/.test(zh.stable) && /call tools now .* speak from the receipt/.test(en.stable)
+    && /尚未执行说将办理,失败如实报告/.test(zh.stable) && /Report pending work and failures honestly/.test(en.stable),
     '③ 授权完整请求当轮执行,完成声明仍须实际回执(未执行的 actions 不能当已完成证据)');
   ok(!/职责:看\(/.test(zh.stable) && !/^My job:/m.test(en.stable),
     '③ 138 电报体「职责:看(…)、递(…)」行已并进第一句(提示词自己不再示范填表体)');

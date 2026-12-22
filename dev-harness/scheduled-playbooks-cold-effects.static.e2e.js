@@ -18,7 +18,8 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const collector = names(inbox, ['STEWARD_EVENT_KINDS', 'STEWARD_SOURCE_EVENT_MAP', 'STEWARD_SUMMARY_CHARS', 'STEWARD_RUN_TERMINAL', 'STEWARD_ACTIVE_WINDOW_MS', 'stewardHeldTurnSessions'], constBlock)
   + '\n' + names(inbox, ['stewardResolveMissionResultKind', 'stewardResolveRunEndKind', 'stewardResolveNodeSettledKind', 'stewardResolveSessionTurnKind']) + '\n' + constBlock(inbox, 'STEWARD_KIND_RESOLVERS')
   + '\n' + names(inbox, ['stewardKindFor', 'stewardClipSummary', 'stewardIsoAt', 'stewardNormalizeSessionTurn', 'stewardReadTurnHead', 'stewardThreadBackgroundBusy', 'stewardCollectSessionTurn'])
-  + '\n' + names(core, ['stewardCoveringLastTurn', 'stewardWatchedThread']);
+  + '\n' + names(core, ['stewardCoveringLastTurn', 'stewardWatchedThread'])
+  + '\n' + constBlock(shared('02d-session-overrides.js'), 'sessionWatchOverrides') + '\n' + functionBlock(shared('02d-session-overrides.js'), 'stewardWatchOf');
 async function fixture({ newTarget = false, legacy = false, legacyPrompt = false } = {}) {
   const directory = await fsp.mkdtemp(path.join(os.tmpdir(), 'ruyi-schedule-cold-source-')), sessions = path.join(directory, 'sessions');
   await fsp.mkdir(sessions);
@@ -70,7 +71,7 @@ async function fixture({ newTarget = false, legacy = false, legacyPrompt = false
     const workspace = functionBlock(shared('03aa-thread-workspace.js'), 'createThreadWorkspace') + '\nconst ThreadWorkspace = createThreadWorkspace({});';
     const source = workspace + '\n' + constants + '\n' + names(boot, ['RUYI_EVENT_SUBSCRIBERS', 'RUYI_EVENTS'], constBlock) + '\n' + functionBlock(boot, 'runKeyedChain')
       + '\n' + functionBlock(shared('01-config.js'), 'readFileTail') + '\n' + methods + '\n' + calendar + '\n' + pb + '\n' + functionBlock(core, 'stewardAssemblePlaybookPrompt')
-      + '\n' + scheduler + '\n' + collector + '\nStewardHooks.normalizePlaybook=normalizePlaybook; SchedulerHooks.onSchedulerNotice=async row=>__notices.push(row); schedulerClockNow=()=>__now;';
+      + '\nconst sessionMetaPatchNow = (id, patch) => patch;\n' + scheduler + '\n' + collector + '\nStewardHooks.normalizePlaybook=normalizePlaybook; SchedulerHooks.onSchedulerNotice=async row=>__notices.push(row); schedulerClockNow=()=>__now;';
     context.__notices = notices; context.__now = now;
     api = vm.runInContext(source + '\n({saveSession,readSessionHeadText,updateSessionMeta,schedulerRuntime,normalizePlaybook,normalizeSchedulerTask,schedulerOccurrenceSnapshot,occurrenceKey,schedulerSaveTasks,schedulerAppendFire,schedulerLoad,schedulerRecover,schedulerReadFireRows,schedulerMergeRuns,schedulerFiresPath,schedulerTasksPath,schedulerFireOnce,schedulerRunNow,handleSchedulerApiRoutes,schedulerBindPlaybookBody,schedulerNormalizePlaybookPayload,schedulerRestorePersistedState,schedulerPermissionModeFor,schedulerTaskAdmission,schedulerTaskPayload,schedulerReadTasksFile,sessionSchedulerTurnReceipt,nextFireAt,missedOccurrence,collect:stewardCollectSessionTurn})', context, { timeout: 2000 });
     return { api, context, poll: () => api.collect('sess_cold', 'sess_cold', { sourceStamp: 'source-control-' + crypto.randomBytes(3).toString('hex') }, now), head: async () => JSON.parse(await api.readSessionHeadText('sess_cold')) };
@@ -167,7 +168,7 @@ async function coldControls() {
 }
 function effectControls() {
   const fire = functionBlock(scheduler, 'schedulerFireOnce'), context = vm.createContext({ path, fs, isWorkbenchOwnFile: () => false, isTemporaryWorkFile: () => false, nowIso: () => '2026-10-30T09:00:00Z', meaningfulChange: false, pendingAsks: new Set(), permissionDenied: 0, costTokens: 0, askOpenSince: 0, askClosedMs: 0, askCapMs: 1000, executionFinished: false, timer: null, queueTimedOut: false, timedOut: false, task: { id: 'sch_effects', payload: { kind: 'playbook' } }, runId: 'run_effects', occKey: 'sch_effects@2026-10-30T09:00:00.000Z' });
-  const source = shared('02f-turn-effect-kinds.js') + '\n' + constBlock(store, 'ARTIFACT_IMG_EXTS') + '\n' + names(store, ['asResultObject', 'kindForPath', 'buildTurnSummary']) + '\n' + functionBlock(scheduler, 'schedulerTurnOutcome') + '\n' + bracedBlock(fire, 'const onEvent = evt =>') + ';\n({summary:buildTurnSummary,onEvent,outcome:({' + bracedBlock(fire, 'schedulerOutcome: turn =>') + '}).schedulerOutcome})';
+  const source = functionBlock(core, 'turnResultStopped') + '\n' + shared('02f-turn-effect-kinds.js') + '\n' + constBlock(store, 'ARTIFACT_IMG_EXTS') + '\n' + names(store, ['asResultObject', 'kindForPath', 'buildTurnSummary']) + '\n' + functionBlock(scheduler, 'schedulerTurnOutcome') + '\n' + bracedBlock(fire, 'const onEvent = evt =>') + ';\n({summary:buildTurnSummary,onEvent,outcome:({' + bracedBlock(fire, 'schedulerOutcome: turn =>') + '}).schedulerOutcome})';
   const api = vm.runInContext(source, context, { timeout: 1000 });
   const cases = [
     ['read', [{ name: 'file_read', input: { path: 'C:/synthetic/a.txt' }, result: { ok: true, content: 'UNCHANGED' } }], [], true],

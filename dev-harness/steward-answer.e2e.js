@@ -63,6 +63,17 @@ const providerServer = http.createServer(async (req, res) => {
   }
   let body = {}; try { body = JSON.parse(raw || '{}'); } catch { body = {}; }
   const messages = Array.isArray(body.messages) ? body.messages : [];
+  // 「这句话是不是用户说的」的核对小请求(13p1):用户那条消息里有这句答案才算。不进剧本、不记进 providerBodies。
+  if (/你是核对员/.test(raw)) {
+    const facts = String(messages.at(-1)?.content || ''), answer = (/把答案「(.*?)」告诉/s.exec(facts) || [])[1] || '\0', problem = facts.split('## 用户刚发的消息(原文)')[1]?.includes(answer) ? '无' : '他没说过这句';
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify({ problem, asked: problem === '无' }) }, finish_reason: 'stop' }] }));
+  }
+  if (/那句话是不是直接|助手能不能自己拿主意/.test(raw)) {
+    const facts = String(messages.at(-1)?.content || ''), both = facts.split('## 助手打算这么答').map(part => /均价/.test(part));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(/那句话是不是直接/.test(raw) ? { decides: both[0] && both[1] } : { own: false }) }, finish_reason: 'stop' }] }));
+  }
   const sys = messages.filter(m => m && m.role === 'system').map(m => String(m.content || '')).join('\n');
   const isSteward = /我是如意/.test(sys);
   const users = messages.filter(m => m && m.role === 'user').map(m => String(m.content || ''));
@@ -188,6 +199,8 @@ async function mkPending(brief) {
   }
   return session.id;
 }
+const adopted = [];
+srv.RUYI_EVENTS.subscribe((name, data) => { if (name === 'thread.adopted') adopted.push(data); });
 const channelOf = sid => String((srv.StewardHooks.relayChannel(sid) || {}).channel || '');
 
 // 管家在【无人值守回合的工具循环里】自己调 steward_thread_continue。ctx 一个字段都不手工塞。
@@ -279,6 +292,48 @@ try {
     ok(r && r.ok === true && r.channel === 'answer', `C5 委托书原文片段核住了 -> 代答(got ${r && (r.error || r.channel)})`);
     const row = readDecisions().reverse().find(d => d.tool === 'steward_thread_continue' && d.targetSessionId === sid);
     ok(row && row.basis && row.basis.briefRef === '这一单按均价结算', `C6 账本记的是【核住的那一段】原文(got ${row && row.basis && row.basis.briefRef})`);
+  }
+
+  {
+    // 用户坐在线程里:提问弹窗正摆在眼前(viewing)→ 依据再硬也留给用户答;弹窗收起、人还在线程里 → 照常代答。
+    const sid = await mkPending('这一单按均价结算,不要用收盘价');
+    const mine = await mkPending('这一单按均价结算,不要用收盘价');   // 用户自己开的、没交给管家
+    // 「帮我盯着」是在线程停下来等人的时候说的:回合还活着,会话头要等收尾才落盘,但这句话此刻就得算数。
+    const adoptedBefore = adopted.length;
+    await srv.updateSessionMeta(sid, { stewardWatch: true });
+    ok(channelOf(sid) === 'answer' && adopted.slice(adoptedBefore).some(evt => evt && evt.sessionId === sid),
+      'C6b 线程正停在提问上时交给管家 -> 交接事件立刻就派,不等这一轮结束');
+    const snapshot = srv.EventStreamHooks.presenceSnapshot;
+    try {
+      srv.EventStreamHooks.presenceSnapshot = () => [{ lens: 'classic', sessionId: sid, viewing: [sid] }];
+      const held = await stewardAnswers(sid, '按均价算', { briefQuote: '这一单按均价结算' });
+      ok(held && held.ok === false && held.error === 'seated_by_user' && channelOf(sid) === 'answer',
+        `C7 提问正摆在用户面前 -> 不抢着答,提问还挂着(got ${held && (held.reason || held.error || held.channel)})`);
+      srv.EventStreamHooks.presenceSnapshot = () => [{ lens: 'classic', sessionId: sid, viewing: [] }];
+      const answered = await stewardAnswers(sid, '按均价算', { briefQuote: '这一单按均价结算' });
+      ok(answered && answered.ok === true && answered.channel === 'answer',
+        `C8 交给管家的线程:用户坐在里面、没在看那道提问 -> 照常代答(got ${answered && (answered.reason || answered.error || answered.channel)})`);
+
+      // 没交给管家的线程:用户正坐在里面,无人值守回合里管家不自己动它;他开口让管家做就做。
+      const inbox = { session: { id: 'steward', kind: 'steward', providerHistory: [] }, trigger: 'inbox' };
+      srv.EventStreamHooks.presenceSnapshot = () => [{ lens: 'classic', sessionId: mine, viewing: [] }];
+      const pushed = await stewardAnswers(mine, '按均价算', { briefQuote: '这一单按均价结算' });
+      ok(pushed && pushed.reason === 'not_handed_over' && channelOf(mine) === 'answer',
+        `C9 没交给管家、用户正坐在里面 -> 不自己往里递话(got ${pushed && (pushed.reason || pushed.error || pushed.channel)})`);
+      const tighten = await srv.StewardHooks.threadPermission({ sessionId: mine, permissionMode: 'plan' }, inbox);
+      ok(tighten && tighten.reason === 'not_handed_over', `C10 也不自己改它的权限(got ${tighten && (tighten.reason || tighten.error || 'ok')})`);
+      srv.EventStreamHooks.presenceSnapshot = () => [];
+      await srv.updateSessionMeta(mine, { stewardWatch: false });
+      const released = await srv.StewardHooks.threadPermission({ sessionId: mine, permissionMode: 'plan' }, inbox);
+      ok(released && released.reason === 'not_handed_over', `C11 用户说过「别盯了」-> 他不在也不动(got ${released && (released.reason || released.error || 'ok')})`);
+      srv.EventStreamHooks.presenceSnapshot = () => [{ lens: 'classic', sessionId: mine, viewing: [] }];
+      const told = await srv.StewardHooks.threadPermission({ sessionId: mine, permissionMode: 'plan' }, { ...inbox, trigger: 'user' });
+      ok(told && told.ok === true, `C12 对照:用户开口让管家改,坐在里面也照改(got ${told && (told.reason || told.error || 'ok')})`);
+      // 收掉这条线程(用户自己答了),别占着并发位影响后面几段。
+      const closing = await srv.StewardHooks.threadContinue({ sessionId: mine, message: '按均价算' }, { ...inbox, trigger: 'user', session: { ...inbox.session, id: 'steward', kind: 'steward', turnSeq: 9001, messages: [{ role: 'user', content: '告诉它按均价算', turnSeq: 9001, createdAt: new Date().toISOString() }] } });
+      for (let i = 0; i < 100 && channelOf(mine) !== 'turn'; i++) await sleep(50);
+      ok(closing && closing.ok === true && channelOf(mine) === 'turn', 'C13 用户自己的话照样递得进去,线程接着跑完');
+    } finally { srv.EventStreamHooks.presenceSnapshot = snapshot; }
   }
 
   /* ═════════ (D) 伪造与失效的依据 ═════════ */

@@ -506,7 +506,14 @@ try {
   // 「空右栏」快照必须在下面新加的 B0 等待【之前】就拍下来——晚一步（哪怕只是为了等 B0 的
   // shell-mode 稳定）就足够那条 fire-and-forget 链子跑完，右栏悄悄有了焦点，C1b 就会假红
   // （本波实测：加完 B0 的等待后 C1b 从 3/3 绿变 2/2 红，退回原始顺序复测确认二者互不相干）。
-  const emptySide = await snap();
+  // 3.1 收尾走查起视角从第一帧就在管家（配置没到也不翻走），那个窄窗口随之不可观察：改成把右栏【确定地】收空再量，量完还原。
+  const emptySide = await cdp.evaluate(`(() => {
+    const side = document.querySelector('.steward-side'), shell = document.getElementById('stewardShell'), was = side.hidden, motion = shell.style.transition;
+    shell.style.transition = 'none'; side.hidden = true;
+    const frame = ${FRAME};
+    side.hidden = was; void shell.offsetWidth; shell.style.transition = motion;
+    return frame;
+  })()`);
   // 123-M3（37 号文 §3.7）：B0 偶红的签名与 quiet-card A0g2 一致——READY 只要求 state.config 在，
   // 而默认落点那次 applyShellMode('steward') 的写回调可能被 View Transitions 推迟一帧；快照读
   // 在它落地之前就会撞见还没翻过来的临时值（单跑复现过一次：before.mode 读到 classic）。等

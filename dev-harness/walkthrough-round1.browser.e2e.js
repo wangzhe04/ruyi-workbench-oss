@@ -455,19 +455,20 @@ try {
   };
 
   // Startup reconciliation (interaction-prompts.js) discovers A's pending question asynchronously.
-  // Wait for it and use the real minimize control before probing non-modal overlays: modals are
-  // supposed to cover these menus (B4). Keep A unanswered so its needs_you/chip fixtures stay valid.
+  // 3.1 收尾走查起，不是正看着的线程来问时不再弹窗，而是展开右下角小窗（右栏已经摆着同一条时小窗保持收起）。
+  // Collapse whatever is open before probing the menus. Keep A unanswered so its needs_you/chip fixtures stay valid.
   const pendingPrompt = await waitForEval(cdp, `(() => {
-    const modal = document.querySelector('.prompt-queue-modal');
-    return modal && modal.textContent.includes('华南那张表要等吗？')
-      && modal.querySelector('.prompt-minimize') ? 1 : null;
+    const dock = document.querySelector('.prompt-dock:not([hidden])');
+    const drawer = document.getElementById('stewardDrawer');
+    if (document.querySelector('.prompt-queue-modal') || !dock) return null;
+    return [dock, drawer].some(node => node && node.innerText.includes('华南那张表要等吗？')) ? 1 : null;
   })()`);
   ok(Boolean(pendingPrompt), 'A11 启动对账已呈现线程 A 的待回答提问');
-  if (!pendingPrompt) throw new Error('pending question modal did not load');
-  if (!await clickSelector('.prompt-queue-modal .prompt-minimize')) throw new Error('pending question minimize control unavailable');
-  const promptMinimized = await waitForEval(cdp, `!document.querySelector('.prompt-queue-modal') ? 1 : null`);
-  ok(Boolean(promptMinimized), 'A12 通过稍后处理收起提问，再检查非模态菜单层级');
-  if (!promptMinimized) throw new Error('pending question modal did not minimize');
+  if (!pendingPrompt) throw new Error('pending question did not show');
+  await cdp.evaluate(`(() => { const dock = document.querySelector('.prompt-dock'); if (!dock.querySelector('.prompt-dock-panel').hidden) dock.querySelector('.pd-collapse').click(); return true; })()`);
+  const promptMinimized = await waitForEval(cdp, `document.querySelector('.prompt-dock-panel')?.hidden !== false && !document.querySelector('.prompt-queue-modal') ? 1 : null`);
+  ok(Boolean(promptMinimized), 'A12 收起提问小窗，再检查非模态菜单层级');
+  if (!promptMinimized) throw new Error('pending question dock did not collapse');
   const stillPending = await request(appPort, 'GET', '/api/interventions?limit=100', null, token);
   ok(Boolean(stillPending?.json?.pending?.some(item => item.type === 'question' && item.sessionId === created.A)),
     'A13 收起提问后线程 A 仍待回答，保留等你与权限 chip 的夹具');

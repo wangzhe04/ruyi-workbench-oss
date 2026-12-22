@@ -13,7 +13,7 @@ import { icon } from './icons.js';
 import { getLocale, setLocale, t, tCount } from './i18n.js';
 // 118a: 壳无关欢迎向导。经典壳与预览壳引用同一个模块;provider 序列化复用设置页的同一实现。
 // 118d: registerOnboardingWizard 把本壳持有的唯一实例登记给帮助菜单复用(同 registerHelpViewer 口径)。
-import { createOnboardingWizardDomain, registerOnboardingWizard, shouldShowOnboarding, providerKeyOptional } from './onboarding-wizard.js';
+import { createOnboardingWizardDomain, registerOnboardingWizard, shouldShowOnboarding, providerKeyOptional, isLocalEndpointUrl } from './onboarding-wizard.js';
 // 118a-fix: 应用内手册阅读器。与向导同一口径:模块壳无关,由本壳注入环境依赖后持有唯一实例。
 import { createHelpViewerDomain, registerHelpViewer } from './help-viewer.js';
 // 118b: 体检项的人话映射(纯函数)。首跑卡的「体检摘要」与设置页的体检行读同一张表。
@@ -31,6 +31,7 @@ import {
 } from './turn-narrative.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
+import { turnErrorView } from './turn-error.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
@@ -346,6 +347,8 @@ let sessionOpenSeq = 0;
 let sessionChoices = 0;
 let sessionOpenPending = null;
 let sessionOpenRefreshPending = false;
+// 右栏那几页（文件／产物／改动）讲的是当前线程：换线程时说一声，由右栏自己重读正开着的那一页（navigation-controls.js）。
+function announceThreadShown() { setTimeout(() => document.dispatchEvent(new CustomEvent('ruyi:thread-shown')), 0); }
 async function openSession(id, opts = {}) {
   const restore = Boolean(opts && opts.restore === true);
   if (restore && sessionChoices > 0) return;
@@ -390,9 +393,10 @@ async function openSession(id, opts = {}) {
       const bounds = row.getBoundingClientRect();
       // Scroll the transcript only. Long messages start at the top of its viewport.
       box.scrollTop += bounds.top - box.getBoundingClientRect().top - Math.max(0, (box.clientHeight - bounds.height) / 2);
-    } else if (switchedSession) scrollMessagesToBottom();
+    } else if (switchedSession && res.session.messages?.length) scrollMessagesToBottom();
     syncOwnTurnLiveIndicator(); // 137x：切回一条仍在跑的会话——这条路径不经过 sendPrompt，补一次同步
     syncLivePolling(); // 117m-A5: 唯一的开表入口 —— 该不该开由 liveTurnPollable() 一处判
+    if (switchedSession) announceThreadShown();
     if (switchedSession) syncEventStreamPresence(); // 121-K2b: 在场信号改了(§4.3) —— 服务端只在连接时读它,所以换会话就是重连(去抖 300ms)
     // The global status denominator describes the new-session default. Resolve this session's pinned route
     // after every switch so the context meter and model list do not lag behind until the next completed turn.
@@ -751,58 +755,56 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
       if (turnSummaryExpanded.size > 128) turnSummaryExpanded.delete(turnSummaryExpanded.keys().next().value);
     }
   };
-  if (!files.length && commands === 0) {
-    body.append(el('div', 'turn-summary-empty', t('changes.empty')));
-  } else {
-    for (const f of files) {
-      if (!f) continue;
-      const row = el('div', 'turn-summary-file');
-      row.dataset.path = String(f.path || '');   // rollbackTurn 按它把撤掉的那几行就地改成「已撤销」
-      row.setAttribute('role','group'); row.setAttribute('aria-label',f.path);
-      const op = (f.op === 'create' || f.op === 'modify' || f.op === 'delete') ? f.op : 'unknown';
-      row.dataset.op = op;
-      const opLabel = f.artifactOnly ? `${ARTIFACT_KIND_ICON[f.kind] || ARTIFACT_KIND_ICON.other} ${t('tool.artifacts')}`
-        : op === 'create' ? t('changes.create') : op === 'modify' ? t('changes.modify') : op === 'delete' ? t('changes.delete') : t('common.unknown');
-      // In simple mode duplicate names need a visible directory on touch and keyboard, too.
-      let displayPath = f.path;
-      if (document.documentElement.getAttribute('data-ui-mode') !== 'pro') {
-        if (!duplicateNames.has(fileBasename(pathKey(f.path)))) displayPath = fileBasename(f.path) || f.path;
-        else if (workspacePrefix && pathKey(f.path).startsWith(workspacePrefix)) {
-          displayPath = summaryPath(f.path,workspace).split('/').slice(workspacePrefix.split('/').length-1).join('/');
-        }
+  // 什么都没改也没跑命令：不画这张卡（修前每一句普通回答下面都挂一张「本次未改动任何文件」）。
+  if (!files.length && commands === 0) return null;
+  for (const f of files) {
+    if (!f) continue;
+    const row = el('div', 'turn-summary-file');
+    row.dataset.path = String(f.path || '');   // rollbackTurn 按它把撤掉的那几行就地改成「已撤销」
+    row.setAttribute('role','group'); row.setAttribute('aria-label',f.path);
+    const op = (f.op === 'create' || f.op === 'modify' || f.op === 'delete') ? f.op : 'unknown';
+    row.dataset.op = op;
+    const opLabel = f.artifactOnly ? `${ARTIFACT_KIND_ICON[f.kind] || ARTIFACT_KIND_ICON.other} ${t('tool.artifacts')}`
+      : op === 'create' ? t('changes.create') : op === 'modify' ? t('changes.modify') : op === 'delete' ? t('changes.delete') : t('common.unknown');
+    // In simple mode duplicate names need a visible directory on touch and keyboard, too.
+    let displayPath = f.path;
+    if (document.documentElement.getAttribute('data-ui-mode') !== 'pro') {
+      if (!duplicateNames.has(fileBasename(pathKey(f.path)))) displayPath = fileBasename(f.path) || f.path;
+      else if (workspacePrefix && pathKey(f.path).startsWith(workspacePrefix)) {
+        displayPath = summaryPath(f.path,workspace).split('/').slice(workspacePrefix.split('/').length-1).join('/');
       }
-      const pathNode = el('span','ts-path',absolute(f.path) ? displayPath : f.path);
-      if (f.path) pathNode.title = f.path;
-      row.append(el('span', `ts-op ${op}`, opLabel), pathNode);
-      const actions = el('div', 'ts-file-actions');
-      // A reverted creation or a deletion has no file to open. Restored modifications remain usable.
-      if (!absolute(f.path)) actions.append(el('span','muted',t('changes.pathOriginUnknown')));
-      else if (op === 'delete' ? f.reverted : !((f.lastOp || op) === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId);
-      // v0.8-S4b: per-file 「撤销」— rolls back a single entry (turnSeq + entrySeq). Only for revertible
-      // files that carry an entrySeq (journal-driven). Non-revertible files show nothing extra.
-      if (f.reverted) {
-        row.classList.add('reverted');
-        actions.append(el('span', 'ts-undo done', t('changes.revert.done')));
-      } else if (f.revertible && absolute(f.path) && Number.isSafeInteger(turnSeq) && hasEntry(f)) {
-        if (openChangeDiff && isTextishPath(f.path)) {
-          const diff = summaryFileButton('ts-diff',t('changes.viewDiff'),'diff');
-          diff.onclick = () => {
-            let preview = body.querySelector('.ts-diff-preview');
-            if (!preview) { preview = el('section','changes-preview ts-diff-preview hidden'); body.append(preview); }
-            openChangeDiff({...f,turnSeq},sessionId,preview);
-          };
-          actions.append(diff);
-        }
-        const undo = summaryFileButton('ts-undo',t('changes.revert'),'rewind');
-        undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(f.lastOp || op), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
-        actions.append(undo);
-      } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t('changes.skippedLabel')));
-      row.append(actions);
-      body.append(row);
     }
-    // commands can't be auto-undone — say so, once, when any command ran (C6/B3 discipline).
-    if (commands > 0) body.append(el('div', 'turn-summary-warn', `⚠ ${t('changes.commandNotRevertible')}`));
+    const pathNode = el('span','ts-path',absolute(f.path) ? displayPath : f.path);
+    if (f.path) pathNode.title = f.path;
+    row.append(el('span', `ts-op ${op}`, opLabel), pathNode);
+    const actions = el('div', 'ts-file-actions');
+    // A reverted creation or a deletion has no file to open. Restored modifications remain usable.
+    if (!absolute(f.path)) actions.append(el('span','muted',t('changes.pathOriginUnknown')));
+    else if (op === 'delete' ? f.reverted : !((f.lastOp || op) === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId);
+    // v0.8-S4b: per-file 「撤销」— rolls back a single entry (turnSeq + entrySeq). Only for revertible
+    // files that carry an entrySeq (journal-driven). Non-revertible files show nothing extra.
+    if (f.reverted) {
+      row.classList.add('reverted');
+      actions.append(el('span', 'ts-undo done', t('changes.revert.done')));
+    } else if (f.revertible && absolute(f.path) && Number.isSafeInteger(turnSeq) && hasEntry(f)) {
+      if (openChangeDiff && isTextishPath(f.path)) {
+        const diff = summaryFileButton('ts-diff',t('changes.viewDiff'),'diff');
+        diff.onclick = () => {
+          let preview = body.querySelector('.ts-diff-preview');
+          if (!preview) { preview = el('section','changes-preview ts-diff-preview hidden'); body.append(preview); }
+          openChangeDiff({...f,turnSeq},sessionId,preview);
+        };
+        actions.append(diff);
+      }
+      const undo = summaryFileButton('ts-undo',t('changes.revert'),'rewind');
+      undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(f.lastOp || op), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
+      actions.append(undo);
+    } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t('changes.skippedLabel')));
+    row.append(actions);
+    body.append(row);
   }
+  // commands can't be auto-undone — say so, once, when any command ran (C6/B3 discipline).
+  if (commands > 0) body.append(el('div', 'turn-summary-warn', `⚠ ${t('changes.commandNotRevertible')}`));
   card.append(body);
   return card;
 }
@@ -845,6 +847,7 @@ async function revealArtifact(fullPath, mode, sessionId, relativeToSession = fal
 const ERROR_CLASS_I18N = {
   provider_misconfigured: { title: 'error.providerMisconfigured', next: 'error.providerMisconfigured.next' },
   provider_error: { title: 'error.providerError', next: 'error.providerError.next' },
+  provider_no_credit: { title: 'error.providerNoCredit', next: 'error.providerNoCredit.next' },
   network_down: { title: 'error.networkDown', next: 'error.networkDown.next' },
   permission_denied: { title: 'error.permissionDenied', next: 'error.permissionDenied.next' },
   tool_error: { title: 'error.toolFailed' },
@@ -882,10 +885,53 @@ function errorClassAction(cls) {
       return null; // tool_error / idle_timeout / tool_loop → text-only guidance
   }
 }
+// 错误卡上的「重试」按的就是最后那句话自己的「重试」钮：带附件、在跑时不当插话，口径只有那一处。
+function retryLastTurn() {
+  const last = [...document.querySelectorAll('#messages .message.user [data-act="retry"]')].at(-1);
+  if (last) last.click();
+}
+function turnErrorButtons(view, progressed) {
+  const buttons = {
+    fixKey: { label: t('error.turn.fixKey'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
+    providers: { label: t('error.turn.openProviders'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
+    // 这一轮已经做过事（跑过工具）就接着做，别把同一句话从头再发一遍。
+    retry: progressed
+      ? { label: t('error.turn.resume'), act: 'resume', run: () => sendPrompt(t('chat.resume.prompt')) }
+      : { label: t('chat.retry'), act: 'retry', run: retryLastTurn },
+  };
+  const row = el('div', 'error-card-actions');
+  view.actions.forEach((name, index) => {
+    const spec = buttons[name];
+    const button = el('button', index ? 'error-card-btn is-secondary' : 'error-card-btn', spec.label);
+    button.type = 'button';
+    if (spec.act) button.dataset.act = spec.act;   // 「重试／接着做」只在最后一条消息上露出来（css ui-modes）
+    button.onclick = () => { try { spec.run(); } catch { /* ignore */ } };
+    row.append(button);
+  });
+  return row;
+}
 // Render the human error card. `noFilesChanged` appends the reassurance line 「本次未改动任何文件」 (C6) when
 // this turn's turn_summary was empty (a failed turn that touched nothing shouldn't leave the user unsure).
-function errorCard(cls, rawError, noFilesChanged) {
+function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false } = {}) {
   const privacy = privacyFailure(rawError);
+  const provider = (state.config?.providers || []).find(p => p && p.id === (providerId || currentEngineMeta().providerId));
+  const view = privacy ? null : turnErrorView({ errorClass: cls, raw: rawError, local: isLocalEndpointUrl(provider?.baseUrl) });
+  if (view) {
+    const card = el('div', 'error-card turn-error-card');
+    card.dataset.kind = view.kind;
+    const params = { provider: view.provider || provider?.label || t('error.turn.thisProvider') };
+    const head = el('div', 'error-card-head');
+    head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t(view.titleKey, params)));
+    const body = el('div', 'error-card-body');
+    body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed));
+    if (view.detail) {
+      const detail = el('details', 'error-card-detail');
+      detail.append(el('summary', '', t('error.turn.detail')), el('div', 'error-card-raw', view.detail));
+      body.append(detail);
+    }
+    card.append(head, body);
+    return card;
+  }
   const info = privacy ? { title: t(privacy.titleKey), next: t(privacy.key) } : errorClassInfo(cls);
   const card = el('div', 'error-card');
   const head = el('div', 'error-card-head');
@@ -950,6 +996,7 @@ function markSummaryRowsReverted(card, reverted) {
 }
 function revertFailureReason(reason) {
   if (String(reason || '').startsWith('workspace_file_changed')) return t('changes.revert.reason.peerChanged');
+  if (String(reason || '').startsWith('move_kept')) return t('changes.revert.reason.moveKept');
   return /too large/i.test(String(reason || '')) ? t('changes.revert.reason.tooLarge') : String(reason || t('common.unknown'));
 }
 // v0.8-S4b: roll back a turn (entrySeq omitted) or a single file (entrySeq given). On success the button
@@ -996,6 +1043,8 @@ function renderResumeBanner() {
   const fingerprint = `${Number(info.turnSeq) || 0}:${Number(info.historyLength) || 0}:${String(info.kind || '')}`;
   let dismissed = info.dismissed === true;
   try { if (!dismissed && dismissKey) dismissed = localStorage.getItem(dismissKey) === fingerprint; } catch { /* storage unavailable */ }
+  // 最后一条已经画着错误卡（自带「重试／接着做」）：不在输入框上面再摆第二条「上次任务未完成」。
+  if ([...document.querySelectorAll('#messages > .message')].at(-1)?.querySelector('.error-card [data-act]')) dismissed = true;
   if (dismissed) { box.classList.add('hidden'); return; }
   box.classList.remove('hidden');
   const label = el('span', 'resume-banner-text', t('chat.resume.title'));
@@ -1041,6 +1090,7 @@ async function newSession(options = {}) {
   renderCurrentSession();
   renderResumeBanner();
   syncStreamingUi();
+  announceThreadShown();
   if (options.focus !== false) $('promptInput').focus();
   void refreshSessions().catch(error => toast(apiErrText(error), 'err'));
   return res.session;
@@ -1621,6 +1671,7 @@ function renderCurrentSession() {
   // 那时也不能落空态 —— 空态会把「它正在跑」这张气泡整个吞掉。
   if (!session || (!session.messages?.length && !liveForSession && !liveTurnVisible())) {
     box.replaceChildren(buildEmptyState());
+    releaseSticky(); box.scrollTop = 0;   // 起始页从头看起；「跟着最新一条」只属于有消息的线程（修前新线程一开就停在任务卡中间）
     settleLog();
     renderContextMeter(null);
     refreshKimiContextForSession(session);
@@ -1916,8 +1967,15 @@ function buildRuyiLogo() {
   return box;
 }
 function buildEmptyState() {
+  // 配置还没到：不能拿空配置当「还没设置过」—— 修前每次打开都先闪一屏「第一步…去配置 API Key」再换掉。
+  if (!state.status) {
+    const opening = el('div', 'empty-state is-opening');
+    opening.append(buildRuyiLogo(), el('p', 'muted', t('common.loading')));
+    return opening;
+  }
   // v1.0-S3 (A): 首跑引导变体 —— 会话空 && 无最近工作区时渲染，否则走常规空状态。
-  if (isFirstRun()) return buildFirstRunState();
+  // 引导走完了就不再说「第一步」：还没开过线程也直接给平常的起始页。
+  if (isFirstRun() && !state.config?.onboarding?.completedAt) return buildFirstRunState();
   const wrap = el('div', 'empty-state');
   wrap.appendChild(buildRuyiLogo());
   wrap.appendChild(el('h2', '', t('emptyState.title')));
@@ -1928,7 +1986,8 @@ function buildEmptyState() {
   const dot = el('span', 'empty-eng-dot'); dot.style.background = vis.colorVar;
   engLine.append(dot, el('span', '', t('emptyState.currentEngine', { engine: engineLabel(), model: currentModelId() || t('provider.defaultModel') })));
   wrap.appendChild(engLine);
-  wrap.appendChild(el('p', '', t('emptyState.description')));
+  const folder = fileBasename(state.currentSession?.cwd || state.config?.defaultWorkspace || '');
+  wrap.appendChild(el('p', '', folder ? t('emptyState.descriptionIn', { folder }) : t('emptyState.description')));
   // Conditional CTA (at most one). Claude + CLI not detected -> set path; provider + no key -> fill key.
   const cta = buildEmptyCTA();
   if (cta) wrap.appendChild(cta);
@@ -2007,6 +2066,8 @@ async function loadPlaybooks(isRetry) {
 // Build the playbook card grid section, filtered by the current uiMode (a card's uiMode:'simple'|'pro'|'both'
 // gates where it shows). Returns null when there are no cards to show. XSS discipline: all playbook text goes
 // through el()/textContent — never innerHTML.
+const PLAYBOOK_FIRST_SCREEN = 6;
+let playbooksExpanded = false;
 function buildPlaybookSection() {
   const mode = document.documentElement.getAttribute('data-ui-mode') === 'simple' ? 'simple' : 'pro';
   const cards = (state.playbooks || []).filter(pb => pb && (pb.uiMode === 'both' || pb.uiMode === mode || !pb.uiMode));
@@ -2016,8 +2077,24 @@ function buildPlaybookSection() {
   const grid = el('div', 'pb-grid');
   // 体验走查 #19：用不了（需要配置／离线）的卡不隐藏（C2：给一行原因），但排到能用的后面 —— 首屏留给点了就能跑的。
   const ordered = [...cards.filter(pb => pb.available !== false), ...cards.filter(pb => pb.available === false)];
-  for (const pb of ordered) grid.appendChild(buildPlaybookCard(pb));
+  // 首屏只摆前六张能用的，其余（含要先配置的）收在「更多」后面：起始页是给人开口用的，不是目录。
+  const shown = Math.min(PLAYBOOK_FIRST_SCREEN, ordered.filter(pb => pb.available !== false).length || PLAYBOOK_FIRST_SCREEN);
+  ordered.forEach((pb, index) => { const card = buildPlaybookCard(pb); if (index >= shown) card.classList.add('pb-card-more'); grid.appendChild(card); });
   sec.appendChild(grid);
+  const extra = ordered.length - shown;
+  if (extra > 0) {
+    grid.classList.toggle('is-short', !playbooksExpanded);
+    const more = el('button', 'pb-more', t(playbooksExpanded ? 'emptyState.fewerTasks' : 'emptyState.moreTasks', { count: extra }));
+    more.type = 'button';
+    more.setAttribute('aria-expanded', String(playbooksExpanded));
+    more.onclick = () => {
+      playbooksExpanded = !playbooksExpanded;
+      grid.classList.toggle('is-short', !playbooksExpanded);
+      more.setAttribute('aria-expanded', String(playbooksExpanded));
+      more.textContent = t(playbooksExpanded ? 'emptyState.fewerTasks' : 'emptyState.moreTasks', { count: extra });
+    };
+    sec.appendChild(more);
+  }
   return sec;
 }
 // A single playbook card. Available → clickable (opens the input form modal). Unavailable → greyed +

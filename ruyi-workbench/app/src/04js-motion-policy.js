@@ -7,6 +7,14 @@ const RuyiMotionPolicy=(()=>{
     Object.keys(v).every(k=>keys.includes(k) && v[k]!==null && v[k]!==undefined);
   const list=(v,max)=>Array.isArray(v) && integer(v.length,1,max);
   const vector=v=>Array.isArray(v) && v.length===3 && v.every(n=>finite(n,-10000,10000));
+  // Limits in words, for the answer to a request that breaks one.
+  const number=(lo,hi)=>'a number from '+lo+' to '+hi, whole=(lo,hi)=>lo===hi?String(lo):'a whole number from '+lo+' to '+hi;
+  const oneOf=names=>'one of '+names.join(', ');
+  // The first row of a list that fails on its own, as [2]. Empty when only the whole list is wrong.
+  const rowOf=(rows,test)=>{
+    const i=Array.isArray(rows)?rows.findIndex(r=>!test([r])):-1;
+    return i<0?'':'['+i+']';
+  };
   const effectors=['left-hand','right-hand','left-foot','right-foot'];
   const joints=['body','pelvis','head','torso','left-arm','right-arm','left-leg','right-leg',...effectors];
   const spaceKeys=['joint','mode','startFrame','endFrame','position','boxMin','boxMax','radiusMetres','toleranceMetres'];
@@ -118,6 +126,25 @@ const RuyiMotionPolicy=(()=>{
     }
     return true;
   }
+  const criterionShapes={
+    grip:'{distanceMetres 0 to 5, toleranceMetres 0 to 1, startFrame?, endFrame?}',
+    carriedBox:'{anchor: both-hands, left-hand or right-hand, sizeMetres:[x,y,z] up to 10, obstacles:[{boxMin,boxMax}], offsetMetres?, toleranceMetres?, startFrame?, endFrame?}',
+    trajectoryXZ:'{points:[{frame,x,z}] with rising frames, mode: keys or linear, toleranceMetres 0 to 1000}',
+    pinTargets:'{source: path of a motion.npz, keys:[{type,sourceFrame,targetFrame,maxDistanceMetres,maxRotationDegrees for fullbody only,join?}]}'};
+  // The first criterion that criteria() refuses, and what it must be.
+  function criterionFault(v,loopMode) {
+    if (!v || typeof v!=='object' || Array.isArray(v) || !Object.keys(v).length) return ['','an object with at least one criterion, or left out'];
+    for (const [k,n] of Object.entries(v)) {
+      if (criteria({[k]:n},loopMode)) continue;
+      const range=criterionBounds[k];
+      if (!range && !criterionShapes[k]) return [/^[A-Za-z]{1,32}$/.test(k)?'.'+k:' name','left out, there is no such criterion. Known are '+
+        [...Object.keys(criterionBounds),...Object.keys(criterionShapes)].join(', ')];
+      if (k.startsWith('maxLoop') && !loopMode) return ['.'+k,'used together with loopMode'];
+      return ['.'+k,range?(/^(?:frames|steps)/.test(k)||k==='maxLoopContactMismatch'?whole:number)(...range):criterionShapes[k]];
+    }
+    const pair=Object.keys(v).find(k=>k.includes('Min') && v[k]>v[k.replace('Min','Max')]);
+    return ['.'+pair,'no more than '+pair?.replace('Min','Max')];
+  }
   return Object.freeze({fields,finite,integer,vector,list,space,spaceKeys,biomechanics,angles,bounds,activities,styles,
-    criteria,criterionBounds,joints,effectors,intents,route,pinTargets});
+    criteria,criterionBounds,criterionFault,joints,effectors,intents,route,pinTargets,number,whole,oneOf,rowOf});
 })();

@@ -93,6 +93,8 @@ const CODE_COPY = new Set([
   'work_data_hygiene.record_invalid',
   // 151 阶段 3H（150 §9.2）：实验开关关着时，新的「启用加密」作业在 13ah 准入时被拒（什么都没改）。
   'work_data_setup.experimental_disabled',
+  // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
+  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
 const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed']);

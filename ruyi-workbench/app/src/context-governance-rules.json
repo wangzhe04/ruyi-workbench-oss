@@ -573,7 +573,8 @@
         "backtick": "`([^`\\n]{2,80})`",
         "cjkQuote": "「([^」\\n]{2,40})」"
       },
-      "repairPrompt": "你是摘要修订器。下面给出一份对话摘要,以及确定性抽检发现它遗漏的【必须原样保留】事实清单。请在保持原有五节结构(【目标】/【已确认的决定】/【未完成事项】/【当前执行状态】/【关键文件与上下文】)不变的前提下,把清单中的每条事实原样织入对应小节;不得删除摘要中已有的其他事实,不得改写数字、路径、版本与代号的写法。遗漏事实清单不表示它们仍有效;已取代、取消、完成的目标或决定仅补入历史上下文,不得恢复为当前目标、有效约束或未完成工作。只输出修订后的完整摘要。"
+      "appendHeader": "对话里出现过、摘要没有提到的原文(不表示仍然有效):",
+      "appendHeaderEn": "Exact strings from the conversation that the summary left out (not necessarily still valid):"
     },
     "factTable": {
       "maxSamples": 64,
@@ -597,7 +598,12 @@
     "reattachMaxTokens": 8000,
     "reattachHeadLines": 40,
     "reattachMaxFiles": 8,
-    "l1SufficientRatio": 0.75
+    "l1SufficientRatio": 0.75,
+    "summaryTargetRatio": 0.2,
+    "summaryTargetMinTokens": 600,
+    "summaryDirectiveBelowTokens": 8000,
+    "prefixDirectiveBelowTokens": 10000,
+    "summaryExpectedMaxTokens": 8000
   },
   "estimation": {
     "sampleChars": 2048,

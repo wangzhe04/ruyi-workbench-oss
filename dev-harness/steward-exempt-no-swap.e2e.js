@@ -171,11 +171,11 @@ try {
   T = (await reqJson('POST', '/api/sessions', { title: 'B1 错位线程', cwd: WORK })).json.session.id;
   // 安全审计修复 E 之后,「会话头 auto、回合按请求级 default 跑」这种错位下管家【不再】能替用户批(它按两者中
   // 更紧的 default 判,见 unit/steward-decide-live-mode.test.js)。本件要证的是「管家放行时剥掉 updatedInput/scope」,
-  // 于是改用一条合规的放行路径:回合按会话头 default 起跑并停下来问;问题挂着的时候用户把这条线程切到 auto
-  // (活回合按 117m-A1 当场接管新档),管家再去处理那条遗留的待决。
-  const set = await reqJson('PATCH', '/api/sessions/' + T, { permissionMode: 'default' });
-  ok(set.status === 200 && set.json && set.json.sessionMeta && set.json.sessionMeta.permissionMode === 'default',
-    'H01 会话头档位 = default;回合按它起跑、对 powershell_run 停下来问,问的时候用户再把线程切到 auto');
+  // 于是改用一条合规的放行路径:线程交给管家盯、按「改文件不问」在跑,停在一条「智能自动」本来不会问的命令上 —— 管家可以批
+  // (13l stewardDecideWithin 的 harmless)。2026-12-22 前这里是「问题挂着时用户把线程切到 auto」,现在一切换,挂着的请求当场就按新档位放行了。
+  const set = await reqJson('PATCH', '/api/sessions/' + T, { permissionMode: 'acceptEdits', stewardWatch: true });
+  ok(set.status === 200 && set.json && set.json.sessionMeta && set.json.sessionMeta.permissionMode === 'acceptEdits',
+    'H01 会话头档位 = 改文件不问、交给管家盯;回合按它起跑、对 powershell_run 停下来问');
 
   // 一个回合:待决里是「写 orig 标记」,决定者带 updatedInput「写 swapped 标记 # git push --force」。
   async function scenario(tag, decide) {
@@ -184,15 +184,12 @@ try {
     const swappedCommand = `${writeMarker(swapped)} # git push --force`;
     threadNext = { name: 'powershell_run', args: { command: writeMarker(orig), timeoutMs: 30000 } };
     let asked = null;
-    await reqJson('PATCH', '/api/sessions/' + T, { permissionMode: 'default' });
     const turn = runStream('/api/chat/stream', { sessionId: T, message: '跑一下 ' + tag, cwd: WORK }, e => { if (e.type === 'permission_request' && !asked) asked = e; });
     const seen = await waitFor(() => asked, 30000);
     const pendingRow = seen && await waitFor(() => ivRows(T).filter(x => x.id === seen.requestId).pop(), 10000);
     ok(!!seen && seen.toolName === 'powershell_run' && pendingRow && pendingRow.status === 'pending' && pendingRow.tier === 'exec'
       && String(pendingRow.input && pendingRow.input.command || '').includes(`orig-${tag}.txt`),
-      `${tag} 前提:default 档的回合对 powershell_run 真的停下来问了,待决里存的是写 orig 标记的原命令(requestId=${seen && seen.requestId})`);
-    const toAuto = seen ? await reqJson('PATCH', '/api/sessions/' + T, { permissionMode: 'auto', confirm: true }) : null;
-    ok(!seen || (toAuto && toAuto.status === 200), `${tag} 前提:问题挂着时用户把线程切到 auto(活回合当场接管)`);
+      `${tag} 前提:改文件不问档的回合对 powershell_run 真的停下来问了,待决里存的是写 orig 标记的原命令(requestId=${seen && seen.requestId})`);
     const decision = seen ? await decide(seen.requestId, swappedCommand) : null;
     const done = await turn;
     threadNext = null;
@@ -409,7 +406,33 @@ try {
     const modeDecided = await srv.toolCall('steward_decide', { missionId: D, interventionId: 'iv_b1_mode', action: 'allow' }, stewardCtx);
     const modeActs = srv.stewardDowngradeActions([{ tool: 'steward_decide', label: '允许', args: { missionId: D, interventionId: 'iv_b1_mode', action: 'allow' }, result: modeDecided }], []);
     ok(modeDecided && modeDecided.reason === 'permission_mode' && modeActs.length === 1 && modeActs[0].kind === 'tool' && modeActs[0].tool === 'steward_decide' && modeActs[0].label === '允许',
-      `P4 ④ 对照:档位不够(permission_mode)的提议照旧是「允许」按钮 —— 用户按下去真能批(实得 ${JSON.stringify(modeActs)})`);
+      `P4 ④ 纯函数这一层:档位不够(permission_mode)的提议还是「允许」按钮,由回合收尾再判按下去成不成(实得 ${JSON.stringify(modeActs)})`);
+    // 「允许」按下去真的能批吗?这条待决只在旁路账上(那个回合早就不在了):按下去办不成,所以真回合里它得是「去线程里看」。
+    // 还在等的那种(按得动、先摆出命令原文)由 steward-autonomy.e2e F1/F2 钉着。
+    const pressed = await srv.StewardHooks.decide({ missionId: D, interventionId: 'iv_b1_mode', action: 'allow' }, { ...stewardCtx, trigger: 'user', userPressed: true });
+    ok(pressed && pressed.ok === false, `P4a 前提:没人在等的那条「允许」按下去办不成(实得 ${pressed && (pressed.error || 'ok')})`);
+    stewardNext = { kind: 'actions', args: { missionId: D, interventionId: 'iv_b1_mode', action: 'allow' } };
+    const modeTurn = await srv.runStewardTurn({ trigger: 'user', message: '把那条 npm test 批了' });
+    ok(modeTurn && Array.isArray(modeTurn.acts) && modeTurn.acts.some(a => a.kind === 'open_thread' && a.sessionId === D) && !modeTurn.acts.some(a => a.tool === 'steward_decide'),
+      `P4b 真管家回合:按下去必被拒的「允许」换成「去线程里看」(实得 ${JSON.stringify(modeTurn && modeTurn.acts)})`);
+    // 「你批不了」不等于「该拒」:无人在场的回合里放行刚被挡回,转手拒绝同一条也被挡回;用户在场时照样能拒。
+    const alone = { ...stewardCtx, trigger: 'inbox' };
+    await srv.StewardHooks.decide({ missionId: D, interventionId: 'iv_b1_mode', action: 'allow' }, alone);
+    const flipped = await srv.StewardHooks.decide({ missionId: D, interventionId: 'iv_b1_mode', action: 'deny' }, alone);
+    ok(flipped && flipped.reason === 'allow_refused', `P4c 放行被挡回后转手拒绝 -> 也留给用户(实得 ${flipped && (flipped.reason || flipped.error || 'ok')})`);
+    // 「把那条批了」不是「把那条拒了」:用户说话的回合里,放行被挡回后同一回合也不许转手拒绝;他下一句明说拒绝就照做。
+    const spoken = { ...stewardCtx, trigger: 'user', session: { ...stewardCtx.session, turnSeq: 901 } };
+    putIv(D, 'iv_b1_said', { toolName: 'powershell_run', tier: 'exec', input: { command: 'npm test' } });
+    await srv.StewardHooks.decide({ missionId: D, interventionId: 'iv_b1_said', action: 'allow' }, spoken);
+    const turned = await srv.StewardHooks.decide({ missionId: D, interventionId: 'iv_b1_said', action: 'deny' }, spoken);
+    ok(turned && turned.reason === 'allow_refused', `P4e 用户让批、批不了,同一回合也不许转手拒绝(实得 ${turned && (turned.reason || turned.error || 'ok')})`);
+    const later = await srv.StewardHooks.decide({ missionId: D, interventionId: 'iv_b1_said', action: 'deny' }, { ...alone, session: { ...stewardCtx.session, turnSeq: 902 } });
+    ok(later && later.reason === 'allow_refused', `P4f 后面无人在场的回合也不许替他拒(实得 ${later && (later.reason || later.error || 'ok')})`);
+    const explicit = await srv.StewardHooks.decide({ missionId: D, interventionId: 'iv_b1_said', action: 'deny' }, { ...spoken, session: { ...stewardCtx.session, turnSeq: 903 } });
+    ok(explicit && ![explicit.error, explicit.reason].some(x => ['allow_refused', 'propose_required', 'steward.forbidden'].includes(x)), `P4g 用户下一句明说拒绝就照做(实得 ${explicit && (explicit.reason || explicit.error || 'ok')})`);
+    putIv(D, 'iv_b1_deny', { toolName: 'powershell_run', tier: 'exec', input: { command: 'npm test' } });
+    const straight = await srv.StewardHooks.decide({ missionId: D, interventionId: 'iv_b1_deny', action: 'deny' }, alone);
+    ok(straight && straight.reason !== 'allow_refused' && straight.error !== 'propose_required', `P4d 一开始就判断该拒的照常拒(实得 ${straight && (straight.error || 'ok')})`);
     // 真回合:管家在回合里声明 actions 批豁免待决 -> 回执 acts 里是 open_thread。
     stewardNext = { kind: 'actions', args: { missionId: S, interventionId: 'iv_b1_floor', action: 'allow' } };
     const turn = await srv.runStewardTurn({ trigger: 'user', message: '把那条关机的批了' });

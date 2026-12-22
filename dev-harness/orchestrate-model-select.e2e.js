@@ -61,7 +61,7 @@ ok(/if \(m\) return m;\s*\/\/ 显式非空 → 原样尊重/.test(src), 'S resol
 ok(/if \(engine === 'claude'\) return '';/.test(src), 'S tier 兜底:claude 引擎继承 CLI 默认(不猜)');
 ok(/for \(const id of \(config\.knownModels \|\| \[\]\)\) if \(id\) ids\.push\(String\(id\)\);/.test(src) && /\.filter\(id => !CLAUDE_ALIAS_IDS\.has\(id\) && !claudeCacheIds\.has\(id\)\)/.test(src), 'S tier 池拓宽 knownModels/config.model 且排除 Claude 别名+代理缓存(修 provider.models=[] 静默失效;第44波缓存同属 Claude 端)');
 // 三写入点都走 resolveNodeModel(engine 参)。
-ok(/const matProvider = engine === 'openai' \? \(defaultRoute\.provider \|\| provider\) : provider;/.test(src) && /engine, model: resolveNodeModel\(raw\.model, roleModel, explicitTier \|\| \(role && role\.toolTier\) \|\| 'read', engine, routeConfig, matProvider, proxyModelsCache\)/.test(src), 'S 主 DAG 写入点使用预检后的默认路由解析模型(带 engine)');
+ok(/const matProvider = own \|\| \(engine === 'openai' \? \(defaultRoute\.provider \|\| provider\) : provider\);/.test(src) && /let nodeModel = resolveNodeModel\(raw\.model, roleModel, explicitTier \|\| \(role && role\.toolTier\) \|\| 'read', engine, [^;]*routeConfig, matProvider, proxyModelsCache\);/.test(src), 'S 主 DAG 写入点使用预检后的默认路由(或节点自己的服务商)解析模型(带 engine;行为见 subagent-cross-provider.e2e)');
 ok(/const poolModel = resolveNodeModel\(item\.model, poolRoleModel \|\| \(proposer && proposer\.model\), toolTier, engine, opts\.config, opts\.provider, opts\.proxyModelsCache\);/.test(src), 'S 池物化用 resolveNodeModel');
 ok(/function singleAgentShorthandNode\(args\)/.test(src) && /if \(args\.model\) node\.model = args\.model;/.test(src), 'S 代理模式 v2:单代理简写透传 model,由主 DAG 写入点 resolveNodeModel 解析(旧 spawn 站点已删)');
 // propose_task model 通道。
@@ -72,9 +72,9 @@ ok(/const oh = buildOrchestrateHint\(wfs\);/.test(src) && /if \(oh\) indexSecs\.
 // 限定到 DAG 节点的 model 和同一工具的 providerId，顶层简写或重试的 model 不能代替节点路由声明。
 const orchestrateTool = bracedBlock(src, /(?=\{\s*name:\s*'orchestrate_agents',\s*description:)/);
 const nodeModel = bracedBlock(bracedBlock(orchestrateTool, /\bnodes:/), /\bmodel:/);
-const providerOverride = bracedBlock(orchestrateTool, /\bproviderId:/);
+const providerOverride = bracedBlock(orchestrateTool.slice(orchestrateTool.indexOf('background: {')), /\bproviderId:/);   // 顶层那个;节点里的 providerId 在它前面
 ok(/description: 'Engine-compatible override\. Default: validated sub-agent preference, then current route\.'/.test(nodeModel)
-  && /Omit by default so runtime routing can validate the configured sub-agent preference and safely fall back to the current conversation route\.'/.test(providerOverride),
+  && /Usually omit: routing validates the configured sub-agent preference and falls back to the current conversation route\.'/.test(providerOverride),
   'S orchestrate model 描述要求默认走预检偏好→当前对话回退');
 // ── 第44波(模型列表 API 化):版本化型号不再硬编码;代理 /v1/models 发现写 sidecar 缓存;Claude 组=别名∪缓存 ──
 ok(!/id: 'claude-opus-4-8'/.test(src) && !/id: 'claude-fable-5'/.test(src) && !/id: 'claude-sonnet-5'/.test(src), 'S 版本化型号不再硬编码(列表=API 返回+自定义)');
@@ -103,7 +103,8 @@ const resolve = functionBlock(src, 'resolveNodeModel');
 // 第44波: offlineModelList/buildModelHint/tierModelForNode 现在读代理缓存 —— 抽取沙箱里注入 stub(夹具 2 条)。
 const cacheFixture = [{ id: 'claude-cache-strong', label: 'Claude Cache Strong【强】' }, { id: 'claude-cache-fast', label: 'Claude Cache Fast【快】' }];
 const cacheStub = 'const getProxyModelsCache = () => ({ at: "", models: ' + JSON.stringify(cacheFixture) + ' });';
-const M = new Function(cacheStub + '\n' + mpresets + '\n' + presetIds + '\n' + tierLbl + '\n' + tierUse + '\n' + offList + '\n' + tier + '\n' + hint + '\n' + tierModel + '\n' + resolve + '\nreturn {modelCapabilityTier,buildModelHint,tierModelForNode,resolveNodeModel,offlineModelList};')();
+const providerStub = 'const findChatProvider = (c, id) => ({ list: (c && c.providers || []), provider: (c && c.providers || []).find(p => p.id === id) || null }); const providerName = p => p.label || p.id;';
+const M = new Function(cacheStub + '\n' + providerStub + '\n' + mpresets + '\n' + presetIds + '\n' + tierLbl + '\n' + tierUse + '\n' + offList + '\n' + tier + '\n' + hint + '\n' + tierModel + '\n' + resolve + '\nreturn {modelCapabilityTier,buildModelHint,tierModelForNode,resolveNodeModel,offlineModelList};')();
 
 // 能力档位分类。
 ok(M.modelCapabilityTier('deepseek-v4-flash', '') === 'fast', 'P flash→快');

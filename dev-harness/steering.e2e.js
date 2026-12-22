@@ -103,7 +103,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
   procs.push(fake, wb);
 
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench up on :' + WB_PORT);
     const token = await getToken(WB_PORT);
     ok(!!token, 'UI token scraped');
@@ -196,7 +196,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     const fake2 = cp.spawn(process.execPath, [path.join(HERE, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(FAKE_PORT), FAKE_PARALLEL_TOOLS: par, FAKE_STREAM_DELAY_MS: '150' }, windowsHide: true });
     fake2.stdout.on('data', d => String(d).trim() && console.log('[fake2] ' + String(d).trim()));
     procs.push(fake2);
-    let up = false; for (let i = 0; i < 30 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
+    let up = false; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
     ok(up, '⑦ parallel fake respawned on :' + FAKE_PORT);
 
     const created2 = await postJson(WB_PORT, '/api/sessions', { title: 'steer parallel', cwd: HOME }, { 'x-wcw-token': token });

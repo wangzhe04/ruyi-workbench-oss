@@ -370,8 +370,9 @@ try {
   ok((await cfg()).stewardEnabledV1 === true, 'B4 开关落盘（POST /api/config 与 start 是两步，顺序 save→start）');
   const afterEnable = await waitForEval(cdp, `(() => {
     const snapshot = ${PANEL};
-    return snapshot.enabled === true && snapshot.runState ? snapshot : null;
-  })()`);
+    // 开关先变、状态那一行随下一次取数才变:等到它变,别拿刚按下那一刻的旧字来判。
+    return snapshot.enabled === true && snapshot.runState === ${JSON.stringify(zh['settings.steward.stateRunning'])} ? snapshot : null;
+  })()`) || await cdp.evaluate(PANEL);
   ok(afterEnable && afterEnable.runState === zh['settings.steward.stateRunning'],
     `B5 运行态一行变成「管家在盯着」（实测「${afterEnable && afterEnable.runState}」）`);
 

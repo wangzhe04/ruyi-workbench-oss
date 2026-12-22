@@ -7,6 +7,7 @@ const home = path.join(root, 'home'), data = path.join(home, '.ruyi-workbench');
 fs.mkdirSync(data, { recursive: true });
 process.env.WIN_CLAUDE_WORKBENCH_HOME = data; process.env.RUYI_HOME = data;
 const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
+const { journalRollback } = require('../lib/server-internals').loadServerInternals(['journalRollback']);
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} });
 let n = 0;
 function folder(files = {}) {
@@ -52,6 +53,102 @@ test('file_copy copies one source to several targets; other overlaps change noth
   assert.equal(moved.code, 'overlapping_paths'); assert.equal(f.has('s.txt'), true);
   const missing = await f.call('file_delete', { paths: ['b.txt', 'gone.txt'] });
   assert.equal(missing.ok, false); assert.match(missing.hint, /gone\.txt.*没有改动任何文件/s); assert.equal(f.has('b.txt'), true);
+});
+
+test('text is not written into Office, PDF, picture or archive files; real bytes still are', async () => {
+  const zip = Buffer.from('504b030414000600', 'hex'), f = folder({ 'plain.txt': 'text' });
+  fs.writeFileSync(path.join(f.ws, 'real.docx'), zip); fs.writeFileSync(path.join(f.ws, 'zip-inside'), zip);
+  for (const name of ['new.docx', 'new.xlsx', 'new.pdf', 'pic.png', 'real.docx', 'zip-inside']) {
+    const r = await f.call('file_write', { path: name, content: '季度报告' });
+    assert.equal(r.code, 'binary_format', name + JSON.stringify(r)); assert.match(r.hint, /script_run.*base64/s);
+    assert.equal(f.has(name), !name.startsWith('new') && name !== 'pic.png');
+  }
+  assert.deepEqual(fs.readFileSync(path.join(f.ws, 'real.docx')), zip);
+  const edit = await f.call('file_edit', { path: 'real.docx', oldText: '甲', newText: '乙' });
+  assert.equal(edit.code, 'binary_format', JSON.stringify(edit)); assert.match(edit.hint, /script_run/);
+  for (const args of [{ path: 'new.png', content: 'iVBORw0KGgo=', encoding: 'base64' }, { path: 'mini.pdf', content: '%PDF-1.1\n%%EOF' }, { path: 'logo.svg', content: '<svg/>' }, { path: 'plain.txt', content: 'PK 不是压缩包' }])
+    assert.equal((await f.call('file_write', args)).ok, true, args.path);
+});
+
+test('a missed edit names only a reason that was found', async () => {
+  const f = folder({ 'crlf.md': '第一行\r\n\r\n第二行:价格\r\n', 'quotes.js': 'const a = 1;\nlet s = “hi”;\n', 'mixed.txt': 'a\r\nb\nc\n' });
+  const miss = async (path, oldText) => { const r = await f.call('file_edit', { path, oldText, newText: 'x' }); assert.equal(r.ok, false); return r; };
+  const zh = await miss('crlf.md', '第三行');
+  assert.doesNotMatch(JSON.stringify(zh), /CRLF|ASCII|形近/); assert.notEqual(zh.closest && zh.closest.line, 2, 'an empty line is not the nearest text');
+  assert.match(JSON.stringify(await miss('quotes.js', 'let s = "hi";')), /形近字符/);
+  assert.match(JSON.stringify(await miss('mixed.txt', 'a\nb\nz')), /混用了 CRLF/);
+  assert.doesNotMatch(JSON.stringify(await miss('mixed.txt', 'zz')), /混用了 CRLF/);
+});
+
+test('file_search reads code that is a valid regex as text when the regex finds nothing', async () => {
+  const f = folder({ 'src/a.js': 'handler1(req)\n', 'b.js': 'x' });
+  for (const pattern of ['handler1(req)', '(?=h)?handler1(req)']) {
+    const r = await f.call('file_search', { pattern });
+    if (pattern === 'handler1(req)') { assert.equal(r.matches.length, 1, JSON.stringify(r)); assert.match(r.patternNote, /literal text/); }
+    else assert.equal(r.matches.length, 0);
+  }
+  assert.equal((await f.call('file_search', { pattern: 'handler\\d' })).patternNote, undefined);
+  const inFolder = await f.call('file_search', { pattern: 'handler1', glob: 'src' });
+  assert.equal(inFolder.matches.length, 0); assert.match(inFolder.hint, /src\/\*\*/);
+});
+
+test('office_open and browser_open read a relative path from the work folder and say when nothing is there', async () => {
+  const f = folder({ 'report.txt': 'r', 'page.html': '<p>' }), opened = [], real = cp.spawn;
+  cp.spawn = (command, args) => { opened.push(args); const child = new (require('node:events').EventEmitter)(); child.unref = () => {}; child.pid = 1; setImmediate(() => child.emit('spawn')); return child; };
+  try {
+    for (const [tool, key] of [['office_open', 'path'], ['browser_open', 'url']]) {
+      const gone = await f.call(tool, { [key]: 'gone.html' });
+      assert.equal(gone.code, 'not_found', JSON.stringify(gone));
+    }
+    assert.equal((await f.call('browser_open', { url: require('node:url').pathToFileURL(path.join(f.ws, 'gone.html')).href })).code, 'not_found');
+    assert.equal(opened.length, 0);
+    assert.equal((await f.call('office_open', { path: 'report.txt' })).opened, path.join(f.ws, 'report.txt'));
+    assert.equal((await f.call('browser_open', { url: 'page.html' })).opened, path.join(f.ws, 'page.html'));
+    assert.ok(opened.length === 2 && opened.every(args => args.join(' ').includes(f.ws)), JSON.stringify(opened));
+  } finally { cp.spawn = real; }
+});
+
+test('a relative download target is read from the work folder', async () => {
+  const f = folder();
+  const r = await f.call('http_download', { url: 'https://ruyi-no-such-host.invalid/a.txt', dest: 'got/a.txt' });
+  assert.equal(r.ok, false); assert.doesNotMatch(JSON.stringify(r), /绝对路径/);
+});
+
+test('a batch writes its checkpoints in bulk, answers briefly, and can be undone as a whole', async () => {
+  const names = Array.from({ length: 60 }, (_, i) => 'in/第' + i + '个.txt');
+  const f = folder(Object.fromEntries(names.map((name, i) => [name, 'text ' + i]))), sid = 'sess_r3_' + n;
+  const rename = fs.promises.rename; let indexWrites = 0;
+  fs.promises.rename = function (from, to) { if (String(to).endsWith('index.json')) indexWrites += 1; return rename.apply(this, arguments); };
+  let r;
+  try { r = await f.call('file_move', { items: names.map((from, i) => ({ from, to: 'out/' + i + '.txt' })) }); } finally { fs.promises.rename = rename; }
+  assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(r.files, 60);
+  assert.deepEqual([r.names.length, r.names[0], r.names.at(-1)], [21, path.join('out', '0.txt'), '… +40']);
+  assert.ok(JSON.stringify(r).length < 800, JSON.stringify(r)); assert.equal(r.checkpointWarn, undefined);
+  assert.ok(indexWrites <= 4, 'journal index written ' + indexWrites + ' times');
+  assert.deepEqual([f.has('in/第3个.txt'), f.read('out/3.txt')], [false, 'text 3']);
+  const undone = await journalRollback(sid, 1);
+  assert.deepEqual([undone.reverted.length, undone.failed], [120, []]);
+  assert.deepEqual([f.read('in/第3个.txt'), f.has('out/3.txt')], ['text 3', false]);
+});
+
+test('a batch that stops half way says what is done, and keeps checkpoints for that part only', async () => {
+  const f = folder({ 'a.txt': 'A', 'b.txt': 'B', 'c.txt': 'C', 'd.txt': 'D', 'old.txt': 'OLD' }), sid = 'sess_r3_' + n;
+  const copy = fs.promises.copyFile;
+  fs.promises.copyFile = function (from) { return String(from).endsWith('c.txt') ? Promise.reject(Object.assign(Error('locked'), { code: 'EBUSY' })) : copy.apply(this, arguments); };
+  let r;
+  try { r = await f.call('file_copy', { overwrite: true, items: ['a', 'b', 'c', 'd'].map(x => ({ from: x + '.txt', to: x === 'a' ? 'old.txt' : 'to/' + x + '.txt' })) }); } finally { fs.promises.copyFile = copy; }
+  assert.deepEqual([r.ok, r.code, r.partial, r.files, r.names, r.failed, r.notDone], [false, 'batch_failed', true, 2, ['old.txt', path.join('to', 'b.txt')], 'c.txt', 2]);
+  const undone = await journalRollback(sid, 1);
+  assert.deepEqual([undone.reverted.map(x => path.basename(x.path)).sort(), undone.failed], [['b.txt', 'old.txt'], []]);
+  assert.equal(f.read('old.txt'), 'OLD');
+});
+
+test('a file that changes while the batch runs is saved as it was at that moment', async () => {
+  const f = folder({ 'a.txt': 'A', 'b.txt': 'B' }), sid = 'sess_r3_' + n, unlink = fs.promises.unlink;
+  fs.promises.unlink = function (file) { if (String(file).endsWith('a.txt')) fs.writeFileSync(path.join(f.ws, 'b.txt'), 'B2'); return unlink.apply(this, arguments); };
+  try { assert.equal((await f.call('file_delete', { paths: ['a.txt', 'b.txt'] })).ok, true); } finally { fs.promises.unlink = unlink; }
+  const undone = await journalRollback(sid, 1);
+  assert.deepEqual([undone.reverted.length, undone.failed, f.read('b.txt')], [2, [], 'B2']);
 });
 
 test('file_delete asks for a path, and takes only one way to name it', async () => {

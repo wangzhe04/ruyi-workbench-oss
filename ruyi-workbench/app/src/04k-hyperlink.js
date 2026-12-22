@@ -1,658 +1,339 @@
-// Ruyi HyperLink 2.0 uses the backward-compatible v1 receipt format.
-// The ledger contains bounded receipts only. No prompts,
-// recordings, transcript text, arbitrary paths or model/provider credentials.
+// Ruyi HyperLink: the core. Tasks, receipts, references, choices and one timeline for any component.
+// What a component is, which tools it has and what its files mean stands in the module table (04ja) and in the files of
+// the modules (*-motion-*, *-media-*). Nothing here names one of them. dev-harness/unit/hyperlink-core-boundary.test.js
+// keeps it that way. Receipts use the backward-compatible format ruyi.hyperlink.v1.
 Object.assign(RuyiHyperLink, (() => {
-  const schema = 'ruyi.hyperlink.v1';
-  const server = 'toolbox-kimodo';
-  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import', 'motion_editor_playback', 'motion_analyze', 'motion_audition', 'motion_loop', 'motion_keyframe', 'motion_follow',
-    'motion_asset_inspect', 'motion_asset_import', 'motion_asset_ue']);
-  // Existing animation: shown only while the connected engine offers the import.
-  const assetGuide = "Check kimodo_info for inbox, paths and actual tools. Read motion_guide topics=['engine'] to choose a workflow and topics=['assets'] for animation files. "
-    + 'Sample a granted UE sequence with motion_asset_ue. Read any other file with motion_asset_inspect. Then motion_asset_import with its next.arguments, or next.common plus your action and mapping, including expectedSources. '
-    + 'Open a missing tool by name first (tool_open, or tool_search in a CLI engine). Edit and export the returned master motion.npz with motion_compose. Check it with motion_analyze and kimodo_review, and read exportReadback. '
-    + "Read topics=['delivery'] before writing to a project, which needs separate authorization.";
-  // CPU editors that deliver one finished master with their settings.
-  const editing = new Set(['motion_compose', 'motion_loop', 'motion_keyframe']);
-  const idPattern = /^[a-f0-9]{32}$/;
-  const digestPattern = /^[a-f0-9]{64}$/;
-  const token = /^[a-z][a-z0-9_.-]{0,47}$/;
-  const sha = value => crypto.createHash('sha256').update(value).digest('hex');
-  const short = value => sha(value).slice(0, 32);
-  const bounded = (n, max) => Number.isSafeInteger(n) && n >= 0 && n <= max;
-  const safePath = p => typeof p === 'string' && /^(jobs|motions)\/[0-9a-f]{32}\/(?:[0-9]{2}\/)?[a-zA-Z0-9_-]{1,60}(?:\.[a-zA-Z0-9_-]{1,16}){1,3}$/.test(p);
-  const problem = (code, error, extra) => ({ ok: false, code: 'rlink.' + code, error, ...extra });
+  const {schema,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,sweep,damaged,delivered,compact,advice,view,general}=HyperLinkReceipts;
+  const {wait,INTERRUPTED,answer,settled,ending,reserve,heard,holds,queueOf,stageOf,connectionOf,computeSnapshot,admit,admitSubmission,lineOf,activeCalls,pendingGpu,over}=HyperLinkTasks;
+  const {parseRef,resolveRef,mainOf}=HyperLinkTimeline;
+  const {toolOf,kindOf}=RuyiHyperLinkModules;
   // Every native provider turn and subagent runs inside ManagedMcp.runTurn.
   // That binding is not a privacy context and must not switch HyperLink off;
   // privacy mode and an active PrivacyGateway scope still do.
   const enabled = config => process.env.RUYI_HYPERLINK !== '0' && config?.toolbox?.autoDiscover !== false &&
     (!config?.privacyModeV1 || config.privacyModeV1 === 'off') && !PrivacyGateway.active();
-  function entryFor(config, ctx) {
-    if (ctx?.rlinkMotionDenied) return null;
-    if (Array.isArray(ctx?.session?.mcpServers) && !ctx.session.mcpServers.includes(server)) return null;
-    return resolveExternalMcpServers(config).find(e => e.id === server && e._toolbox === 'kimodo');
+
+  // ---- who may use which component ----
+  function entryFor(module, config, ctx) {
+    if (!module?.server || ctx?.rlinkDenied?.includes(module.server)) return null;
+    if (Array.isArray(ctx?.session?.mcpServers) && !ctx.session.mcpServers.includes(module.server)) return null;
+    return resolveExternalMcpServers(config).find(e => e.id === module.server && e._toolbox === module.component) || null;
   }
-  const motionIdentity = entry => short(mcpEntryFingerprint(entry));
-  function scopeFor(profile, config, ctx) {
-    if (profile === 'asset') return short('workspace-media-v1');
-    if (profile === 'motion') {
-      const entry = entryFor(config, ctx);
-      return entry && mcpToolAllowed(entry, 'kimodo_status') ? motionIdentity(entry) : '';
+  // Receipts belong to a studio, not to the command that starts it. A new variable, a moved interpreter or an upgrade
+  // that links its studio to the old folder must not hide the history of a project.
+  const launchIdentity = entry => short(mcpEntryFingerprint(entry));
+  function moduleIdentity(module, entry) {
+    const root = module.studio?.(entry);
+    return root ? short(JSON.stringify([module.component,root])) : module.source === 'declared' ? short(JSON.stringify([module.component])) : launchIdentity(entry);
+  }
+  // Older builds put every launch detail into the identity, so one studio may have receipts under several. They count
+  // as its own when the record of the job in this studio names the same files (module.adopts). Stored files are never rewritten.
+  const adopted = new Set();
+  function studioOf(module, entry) {
+    const root = module.studio?.(entry) || '', identity = moduleIdentity(module, entry);
+    const known = module.adopts ? [identity, launchIdentity(entry)] : [identity];
+    const names = new Set(known), key = row => [root,row.identity,row.run].join('|');
+    const owns = row => typeof row?.identity === 'string' && (known.includes(row.identity) || adopted.has(key(row)));
+    // A selection, a plan, a label and a step of a brief name their receipt and are judged by it.
+    async function recognise(dir, row) {
+      if (!module.adopts || typeof row?.identity !== 'string' || row.profile && row.profile !== module.id || owns(row)) return;
+      const receipt = row.state ? row : await read(dir, row.run + '.json');
+      if (!receipt || receipt === damaged || receipt.profile !== module.id || receipt.identity !== row.identity) return;
+      if (!await module.adopts(receipt, root)) return;
+      if (adopted.size >= 16384) adopted.clear();
+      adopted.add(key(row));
     }
-    const component = enabledToolboxComponents(config).find(c => profile === 'asr'
-      ? c.kind === 'service' && c.id === 'asr-shim'
-      : profile === 'reference' && c.id === 'motion-reference' && c.kind === 'worker' && config.allowCommandTools !== false);
-    return component ? short(JSON.stringify(component.run)) : '';
-  }
-  async function project(ctx) {
-    const home = ctx?.workingDir || ctx?.session?.cwd;
-    if (!home || !path.isAbsolute(home)) throw Error('missing project');
-    // realpath already returns the on-disk spelling (8.3, \\?\ and junction
-    // forms resolve to it). Case folding would only merge distinct folders of
-    // a case-sensitive directory, or names that only Unicode folding equates.
-    const real = await fsp.realpath(home);
-    const parent = path.join(paths.data, 'hyperlink');
-    const dir = path.join(parent, sha(real));
-    for (const p of [parent, dir]) {
-      if (p === dir) await adoptFolded(parent, dir, real);
-      try { await fsp.mkdir(p, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
-      const st = await fsp.lstat(p);
-      if (st.isSymbolicLink() || !st.isDirectory()) throw Error('invalid project');
+    async function settle(dir, rows) {
+      if (!module.adopts) return rows;
+      const strange = [...rows.values()].filter(row => row !== damaged && row.profile === module.id && !known.includes(row.identity));
+      for (let i = 0; i < strange.length; i += 16) await Promise.all(strange.slice(i,i+16).map(row => recognise(dir, row)));
+      for (const row of strange) if (owns(row)) names.add(row.identity);
+      return rows;
     }
-    return dir;
+    const scan = async (dir, files, ctx) => settle(dir, await HyperLinkIndex.scan(dir, files, read, damaged, ctx));
+    // Every record of one job, newest first.
+    async function records(dir, id) {
+      const rows = await scan(dir, await fsp.readdir(dir), {});
+      return [...rows.values()].filter(row => row !== damaged && row.jobId === id && row.profile === module.id && owns(row))
+        .sort((a,b) => (b.updated||0)-(a.updated||0));
+    }
+    // A job stays filed under the identity of its first record. Refs, selections and labels name that run.
+    async function identityOf(dir, id) {
+      if (!module.adopts) return identity;
+      for (const name of known) for (const suffix of ['',...module.suffixes])
+        if (await fsp.lstat(path.join(dir, short(name+'/'+id+suffix)+'.json')).catch(() => null)) return name;
+      return (await records(dir, id))[0]?.identity || identity;
+    }
+    return { module, entry, identity, root, names, owns, scan, settle, recognise, records, identityOf,
+      runOf: async (dir, id, suffix = '') => short(await identityOf(dir, id)+'/'+id+suffix),
+      read: async (dir, name) => {
+        const row = await read(dir, name);
+        if (row !== damaged) await recognise(dir, row);
+        return row;
+      } };
   }
-  // Pre-release builds keyed Windows projects by the lower-cased real path.
-  // Adopt such a directory only while this project has none and both folded
-  // spellings resolve to this very folder: the path is case-insensitive, so
-  // the old key named this workspace alone. Under a case-sensitive folder it
-  // may mix two workspaces' histories, so it is left untouched.
-  async function adoptFolded(parent, dir, real) {
-    if (process.platform !== 'win32' || real.toLowerCase() === real) return;
-    try {
-      await fsp.lstat(dir);
-      return;
-    } catch (e) { if (e.code !== 'ENOENT') return; }
-    try {
-      for (const spelling of [real.toLowerCase(), real.toUpperCase()]) if (await fsp.realpath(spelling) !== real) return;
-      const legacy = path.join(parent, sha(real.toLowerCase()));
-      const st = await fsp.lstat(legacy);
-      if (st.isDirectory() && !st.isSymbolicLink()) await fsp.rename(legacy, dir);
-    } catch { /* absent, adopted concurrently or no longer resolvable */ }
-  }
-  // Settled damage is a miss for that file only, as in DurableJsonStore: one
-  // bad receipt never disables the project. Bad JSON within the size limit is
-  // copied once to <name>.corrupt (a data-root hygiene leftover). Links,
-  // non-files, oversized files and empty revision claims are never copied.
-  // Transient I/O errors still propagate.
-  const damaged = Object.freeze({ damaged: true });
-  async function read(dir, name, known) {
-    const file = path.join(dir, name);
-    let text;
-    let handle;
-    try {
-      const st=known||await fsp.lstat(file,{bigint:true});
-      if (!st.isFile() || st.nlink!==1n || st.size<1n || st.size>131072n) return damaged;
-      handle=await fsp.open(file,'r');
-      const compare=s=>s.isFile() && s.nlink===1n && s.dev===st.dev && s.ino===st.ino && s.size===st.size &&
-        s.mtimeNs===st.mtimeNs && s.ctimeNs===st.ctimeNs;
-      if (!compare(await handle.stat({bigint:true}))) return damaged;
-      const buf=Buffer.alloc(Number(st.size));
-      let pos=0;
-      while (pos<buf.length) {
-        const count=(await handle.read(buf,pos,buf.length-pos,pos)).bytesRead;
-        if (!count) return damaged;
-        pos+=count;
-      }
-      if (!compare(await handle.stat({bigint:true}))) return damaged;
-      text=buf.toString('utf8');
-    } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
-    finally { if (handle) await handle.close(); }
-    let value = null;
-    try { value = JSON.parse(text); } catch { /* settled damage */ }
-    if (value?.schema === schema && idPattern.test(value.run)) return value;
-    await fsp.writeFile(file+'.corrupt',text,{flag:'wx',mode:0o600}).catch(()=>{});
-    return damaged;
-  }
-  // Serialize writes in this process. A terminal receipt always wins over a
-  // late progress response. A changed content digest invalidates the run.
-  const writers = new Map();
-  // The reader, index and writer share one byte limit. Write the checked
-  // representation verbatim, including on a later integrity refresh.
-  async function saveReceipt(file,item) {
-    const payload=JSON.stringify(item);
-    if (Buffer.byteLength(payload)>131072) throw Error('receipt too large');
-    await atomicWriteJson(file,payload);
-    HyperLinkIndex.forget(file);
-  }
-  async function put(dir, item, masterFailure=false) {
-    const file = path.join(dir, item.run + '.json');
-    return runKeyedChain(writers, file, async () => {
-      let old = await read(dir, item.run + '.json');
-      if (old === damaged) old = null;
-      if (old && (old.identity !== item.identity || old.profile !== item.profile)) throw Error('receipt identity changed');
-      // A master-only probe of an editor report or a review has no masters to
-      // verify and must not revoke the independent delivery.
-      if (masterFailure && (!delivered(old) || !old.artifacts?.some(a=>a.role==='master' && a.type==='motion.clip'))) return old;
-      if (old?.state === 'invalid') return old;
-      if (delivered(old) && (['invalid','failed','cancelled'].includes(item.state) ||
-          delivered(item) && (item.digest !== old.digest || old.state!==item.state ||
-            ['operation','sources','sourceHashes','timeline','replaceRange','originDigest','scope'].some(k=>
-              old[k]!==undefined && JSON.stringify(old[k])!==JSON.stringify(item[k])) ||
-            old.settings && !RuyiMotionEvidence.agrees(old.settings,item.settings)))) {
-        item = { ...old, state: 'invalid', invalidated: old.artifacts, artifacts: [], checks: [{ name: 'artifact_integrity', status: 'failed' }] };
-      } else if (old && ['done', 'partial', 'failed', 'cancelled'].includes(old.state)) {
-        // A plan may only rely on a cached side branch after the engine
-        // rehashed it. Never advance the watermark for a late progress packet.
-        if (delivered(old) && delivered(item)) {
-          const fresh=item.verifiedAt>(old.verifiedAt||0);
-          // The digest matches, so this is the same report read by a host that understands all of it.
-          const learned=old.settings?.incomplete && item.settings && !item.settings.incomplete;
-          if (fresh) old.verifiedAt=item.verifiedAt;
-          if (learned) old.settings=item.settings;
-          const assessed = item.quality_gate && (!old.quality_gate || old.quality_gate!=='fail' && item.quality_gate==='fail');
-          if (assessed) Object.assign(old,{execution_state:item.state,quality_gate:item.quality_gate,conflicts:item.conflicts,warnings:item.warnings});
-          if (fresh || learned || assessed) await saveReceipt(file,old);
+  // The modules this caller can use now, each with the identity its receipts carry. An empty identity means no access.
+  function access(config, ctx) {
+    const rows = new Map();
+    for (const found of RuyiHyperLinkModules.list(enabledToolboxComponents(config))) {
+      const {module,component} = found;
+      if (!module) continue;
+      let entry = null, studio = null, identity = '';
+      if (module.server) {
+        entry = component && entryFor(module, config, ctx);
+        if (entry && (!module.statusTool || mcpToolAllowed(entry, module.statusTool))) {
+          studio = studioOf(module, entry);
+          identity = studio.identity;
         }
-        return old;
-      }
-      if (old && old.state === item.state && old.stage === item.stage && old.jobId === item.jobId &&
-          old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return old;
-      item.created = old?.created || Date.now();
-      item.updated = Date.now();
-      await saveReceipt(file,item);
-      return item;
-    });
+      } else if (!module.component) identity = module.identity;
+      else if (component && module.allowed?.(config) !== false) identity = short(JSON.stringify(component.run));
+      rows.set(module.id, {...found, entry, studio, identity});
+    }
+    const get = id => rows.get(id);
+    const of = id => rows.get(id)?.module || general;
+    const studios = [...rows.values()].map(row => row.studio).filter(Boolean);
+    return { rows, get, of, studios,
+      // Transcripts and video references have no studio. They belong to the component in this project, whatever command
+      // started it when they were made.
+      visible: row => { const mine=row?.identity && rows.get(row.profile); return !!mine && !!mine.identity &&
+        (mine.studio ? mine.studio.owns(row) : !!mine.module.component || mine.identity === row.identity); },
+      read: async (dir, name) => {
+        const row = await read(dir, name);
+        if (row !== damaged) for (const studio of studios) await studio.recognise(dir, row);
+        return row;
+      },
+      scan: async (dir, files) => {
+        const found = await HyperLinkIndex.scan(dir, files, read, damaged, ctx);
+        for (const studio of studios) await studio.settle(dir, found);
+        return found;
+      } };
   }
-  // Crash leftovers only: atomicWriteJson stages (<name>.<pid>.<8hex>.tmp) and
-  // the hard-link stages of pre-release selection writers (<32hex>.tmp).
-  const staging = /^(?:(?:(?:plan-)?[a-f0-9]{32}|track-[a-f0-9]{64}-\d{1,9})\.json\.\d{1,10}\.[a-f0-9]{8}|[a-f0-9]{32})\.tmp$/;
-  async function sweep(dir, names) {
-    for (const name of names) {
-      if (!staging.test(name)) continue;
-      try {
-        const st = await fsp.lstat(path.join(dir, name));
-        if (st.isFile() && Date.now() - st.mtimeMs > 600000) await fsp.unlink(path.join(dir, name));
-      } catch { /* in use, already gone or replaced */ }
-    }
+  // The live tool list of this registration. Nothing while the component is not connected.
+  function connected(row) {
+    const client = row?.entry && mcpClients.get(row.module.server);
+    return client && !client.dead && mcpClientFingerprints.get(row.module.server) === mcpEntryFingerprint(row.entry) ? client.tools : null;
   }
-  function artifact(a, i, run, settings) {
-    const row = { ref: 'rlink:' + run + ':' + i, type: typeof a?.type === 'string' && token.test(a.type) ? a.type : 'file',
-      role: typeof a?.role === 'string' && token.test(a.role) ? a.role : 'unknown' };
-    if (typeof a?.fidelity === 'string' && token.test(a.fidelity)) row.fidelity = a.fidelity;
-    if (a?.unit === 'm') row.unit = 'm';
-    if (a?.up === 'Y') row.up = 'Y';
-    if (a?.representation === 'local_rotation_matrices') row.representation = a.representation;
-    if (bounded(a?.candidate,8) && a.candidate) row.candidate = a.candidate;
-    if (row.role==='master') {
-      for (const key of ['seed','batch','sample','batchSize']) if (bounded(a[key],key==='seed'?0xffffffff:64)) row[key]=a[key];
-      if (a.metrics && typeof a.metrics==='object') row.metrics=metricsView(a.metrics);
-      if (a.profile) row.profile=RuyiMotionEvidence.profile(a.profile);
-      if (typeof a.generationFingerprint==='string' && digestPattern.test(a.generationFingerprint)) row.generationFingerprint=a.generationFingerprint;
-      if (a.loop) row.loop=RuyiMotionEvidence.loop(a.loop,a.frames);
-      if (a.targets) row.targets=RuyiMotionEvidence.targets(a.targets,0,a.frames);
-      if (a.scene) row.scene=RuyiMotionEvidence.scene(a.scene,0,a.frames);
-      if (a.space) row.space=RuyiMotionAssessment.space(a.space,0,a.frames);
-      if (a.sceneSummary) row.sceneSummary=RuyiMotionAssessment.summary(a.sceneSummary,false);
-      if (a.spaceSummary) row.spaceSummary=RuyiMotionAssessment.summary(a.spaceSummary,true);
-      if (a.biomechanics) row.biomechanics=RuyiMotionAssessment.biomechanics(a.biomechanics,0,a.frames,a.fps);
-      if (a.repair) row.repair=RuyiMotionEvidence.repair(a.repair,metricsView);
-      if (a.timeMap && typeof a.sourceSha256==='string' && digestPattern.test(a.sourceSha256)) {
-        row.timeMap=RuyiMotionTiming.report(a.timeMap,settings?.timeMap,a.frames);
-        row.sourceSha256=a.sourceSha256;
-      }
-    }
-    if (['proxy','preview'].includes(row.role) && typeof a?.sourceSha256==='string' && digestPattern.test(a.sourceSha256)) {
-      row.sourceSha256=a.sourceSha256;
-      if (bounded(a.sourceStart,9599) && bounded(a.sourceEnd,9600) && a.sourceEnd>a.sourceStart &&
-          Number.isFinite(a.sourceFps) && a.sourceFps>0 && a.sourceFps<=240) {
-        row.sourceStart=a.sourceStart;
-        row.sourceEnd=a.sourceEnd;
-        row.sourceFps=a.sourceFps;
-        row.frameAligned=a.frameAligned===true && a.fps===a.sourceFps && a.frames===a.sourceEnd-a.sourceStart;
-      }
-    }
-    if (safePath(a?.path)) row.path = a.path;
-    if (digestPattern.test(a?.sha256)) row.sha256 = a.sha256;
-    if (typeof a?.skeleton === 'string' && /^[a-zA-Z0-9_.-]{1,48}$/.test(a.skeleton)) row.skeleton = a.skeleton;
-    for (const name of ['bytes', 'fps', 'frames', 'joints']) if (bounded(a?.[name], 2 ** 40)) row[name] = a[name];
-    return row;
+  // Names of the tools that this thread may call at the connected component.
+  function offered(row) {
+    return row?.identity && row.entry ? (mcpClients.get(row.module.server)?.tools||[]).map(t => t.name).filter(name => mcpToolAllowed(row.entry, name)) : [];
   }
-  function compact(link, run, identity) {
-    const artifacts = (Array.isArray(link.artifacts) ? link.artifacts : []).slice(0, 128).map((a,i) => artifact(a, i, run,link.settings));
-    const checks = (Array.isArray(link.checks) ? link.checks : []).slice(0, 24)
-      .filter(c => typeof c?.name === 'string' && token.test(c.name) && typeof c.status === 'string' && token.test(c.status))
-      .map(c => ({ name: c.name, status: c.status }));
-    const item = { schema, run, identity, profile: link.profile, state: 'done', artifacts, checks,
-      digest: sha(JSON.stringify(artifacts)) };
-    if (Array.isArray(link.sources)) item.sources = link.sources.slice(0, 128)
-      .map(s => safePath(s) ? s : digestPattern.test(s?.sha256) ? s.sha256 : null).filter(Boolean);
-    if (link.profile==='asset' && link.timeline) item.timeline=link.timeline;
-    if (link.profile==='reference' && link.facingEvidence) {
-      item.facingEvidence=RuyiMotionEvidence.facing(link.facingEvidence,
-        artifacts.find(a=>a.type==='video')?.frames,link.facingEvidence.correctionFrames);
-    }
-    if (link.profile === 'asr' && link.timeline) {
-      item.legacy = link.origin === 'legacy';
-      item.durationSource = link.durationSource === 'pcm' ? 'pcm' : 'component';
-      item.origin = ['component','legacy'].includes(link.origin) ? link.origin : 'invalid';
-      if (typeof link.resolvedModel === 'string' && /^qwen3-asr-\d{1,3}(?:\.\d{1,3})?b$/.test(link.resolvedModel)) item.resolvedModel = link.resolvedModel;
-      const t = link.timeline;
-      item.timeline = { unit: 'ms', precision: t.precision === 'chunk' ? 'chunk' : 'unavailable',
-        durationMs: bounded(t.durationMs, 86400000) ? t.durationMs : null, count: Array.isArray(t.segments) ? t.segments.length : 0 };
-      item.timeline.segments = (Array.isArray(t.segments) ? t.segments : []).slice(0, 128)
-        .filter(s => bounded(s?.startMs, 86400000) && bounded(s?.endMs, 86400000) && s.startMs < s.endMs)
-        .map(s => ({ startMs: s.startMs, endMs: s.endMs, ...(bounded(s.startByte, 1e8) && bounded(s.endByte, 1e8)
-          ? { startByte: s.startByte, endByte: s.endByte } : {}) }));
-    }
-    if (link.profile==='motion' && link.sourceHashes) {
-      // Retain hashes of inbox inputs without storing their filenames.
-      const inputs=Object.entries(link.sourceHashes).filter(([key,val])=>!safePath(key) && digestPattern.test(val)).map(([,val])=>val);
-      item.sources=[...new Set([...(item.sources||[]),...inputs])].slice(0,128);
-    }
-    if (link.profile === 'motion' && Array.isArray(link.timeline?.ranges)) {
-      item.timeline = { unit: 'frames', fps: 30, ranges: link.timeline.ranges.slice(0,24).map(x => ({
-        ...(safePath(x?.source) ? { source: x.source } : {}),
-        ...Object.fromEntries(['sourceStart','sourceEnd','sourceFps','startFrame','endExclusive']
-          .filter(k => Number.isFinite(x?.[k])).map(k => [k,x[k]]))
-      })) };
-      if (Array.isArray(link.timeline.requestedRanges)) {
-        item.timeline.requestedRanges=link.timeline.requestedRanges.slice(0,24).filter(r=>safePath(r?.source) &&
-          bounded(r.sourceStart,9599) && bounded(r.sourceEnd,9600) && r.sourceStart<r.sourceEnd &&
-          Number.isFinite(r.sourceFps) && r.sourceFps>0 && r.sourceFps<=240).map(({source,sourceStart,sourceEnd,sourceFps})=>
-            ({source,sourceStart,sourceEnd,sourceFps}));
-      }
-    }
-    if (Array.isArray(link.seams)) item.seams = link.seams.slice(0, 23).filter(s =>
-      bounded(s?.startFrame, 3599) && bounded(s.endExclusive, 3600) && s.endExclusive > s.startFrame).map(s => {
-        const seam = { startFrame: s.startFrame, endExclusive: s.endExclusive };
-        for (const key of [...metricKeys,'contactCorrectionMetres']) {
-          if (Number.isFinite(s[key])) seam[key] = s[key];
-        }
-        for (const key of ['peakPair','rotationPeakPair','contactPeakPair']) {
-          const pair=s[key];
-          if (Array.isArray(pair) && pair.length===2 && pair.every(n=>bounded(n,3599) && n>=s.startFrame && n<s.endExclusive) &&
-              pair[1]===pair[0]+1) seam[key]=pair;
-        }
-        return seam;
-      });
-    // A negative result is valid diagnostic evidence. Keep the measured
-    // issue, never turn a failed constraint into a positive delivery check.
-    if (checks.some(c => c.status === 'invalid' || c.status==='failed' &&
-        !(['scene_constraints','space_constraints','biomechanics_limits'].includes(c.name) &&
-          ['motion_analyze','motion_loop','motion_compose'].includes(link.operation)) &&
-        !(c.name==='audition_constraints' && link.operation==='motion_audition') &&
-        !(c.name==='time_map_guard' && link.operation==='motion_compose') &&
-        !(link.operation==='motion_analyze' && c.name==='analysis_limits') &&
-        !(editing.has(link.operation) && c.name==='effector_targets') &&
-        !(link.operation==='motion_keyframe' && ['limb_reach','body_clearance'].includes(c.name)))) item.state = 'invalid';
-    return item;
-  }
-  // Execution, file integrity and artistic/functional checks are independent.
-  // Persist only bounded codes, never free-form notes from the engine.
-  function verdict(row, report = {}) {
-    const candidates = Array.isArray(row.audition?.candidates) ? row.audition.candidates.slice(0,64) : [];
-    const conflicts = [];
-    const warnings = [];
-    const conflict = v => (v?.status ?? v) === 'conflict';
-    for (const c of candidates) {
-      if (!c) continue;
-      if (conflict(c.intent)) conflicts.push({ candidate:c.index, kind:'intent' });
-      const start=conflicts.length;
-      for (const p of Array.isArray(c.phases)?c.phases.slice(0,64):[]) {
-        if (!p) continue;
-        for (const kind of ['gesture','intent']) if (conflict(p[kind]))
-          conflicts.push({ candidate:c.index, phase:p.index, kind });
-      }
-      if (start===conflicts.length && (conflict(c.phaseIntentStatus)||conflict(c.phaseGestureStatus)))
-        conflicts.push({candidate:c.index,kind:'phase'});
-    }
-    const keys = report?.keys;
-    const warningCount = [keys?.warnings, report?.warnings].reduce((n,v)=>Math.max(n,Array.isArray(v)?v.length:0),0);
-    if (warningCount) warnings.push({ kind:'engine', count:warningCount });
-    if (row.artifacts?.some(a=>a.type==='motion.proxy' && (a.joints===15 || !a.joints && row.operation==='kimodo_review')))
-      warnings.push({kind:'proxy_15_joints_no_fingers'});
-    for (const check of row.checks || []) {
-      if (check.status==='failed') conflicts.push({kind:check.name});
-      else if (['inconclusive','not_verified'].includes(check.status)) warnings.push({kind:check.name});
-    }
-    if (keys?.passed===false) conflicts.push({kind:'keyframe_targets'});
-    const failed = conflicts.length || row.quality?.passed===false || row.audition?.status==='failed';
-    const evaluated = keys?.passed===true || row.quality?.passed===true || row.audition?.status==='passed';
-    const gate = failed ? 'fail' : row.state==='done' && evaluated &&
-      !row.checks?.some(c=>c.status==='inconclusive') ? 'pass' : 'not_evaluated';
-    return { execution_state:row.state, quality_gate:gate, conflicts:conflicts.slice(0,32), warnings:warnings.slice(0,24) };
-  }
-  function outcome(answer,row) {
-    if (!row || row.profile!=='motion') return answer;
-    const fields = row.quality_gate ? {execution_state:row.state,quality_gate:row.quality_gate,
-      conflicts:row.conflicts||[],warnings:row.warnings||[]} : verdict(row);
-    const result={...answer,...fields};
-    const look=answer.result?.look;
-    if (Array.isArray(look)) {
-      const groups=new Map();
-      for (const item of look.slice(0,200)) {
-        if (!Number.isInteger(item?.frame) || !['depth','hidden-hand'].includes(item.kind)) continue;
-        const side=item.side || (typeof item.limb==='string'?item.limb.split('-')[0]:undefined);
-        const key=[item.frame,side].join('/');
-        if (!groups.has(key)) groups.set(key,{frame:item.frame,side,signals:[],options:[]});
-        const group=groups.get(key);
-        group.signals.push(item.kind);
-        if (Array.isArray(item.notes)) group.options.push(...item.notes.slice(0,4));
-      }
-      result.occlusions=[...groups.values()].filter(g=>new Set(g.signals).size>1);
-    }
-    if (fields.quality_gate==='fail') {
-      if (answer.eligibility) {
-        const affected = new Set(fields.conflicts.map(c=>c.candidate).filter(Boolean));
-        const usable=row.audition?.candidates?.filter(c=>c.eligible && !affected.has(c.index))||[];
-        const eligible=usable.length;
-        result.eligibility={...answer.eligibility,numericalStatus:answer.eligibility.status,
-          status:eligible?'passed_with_conflicts':'failed',eligible,...(eligible && !affected.has(answer.eligibility.recommendedIndex)?{}:{recommendedIndex:null})};
-      }
-      result.nextActions=['Inspect conflicts before use. Correct the failed phase or key poses and reassess. A preview is not approval.'];
-    }
-    if (answer.reasons?.includes('insufficient_budget') && answer.reasons.includes('review_required'))
-      result.nextActions=[...(result.nextActions||[]),'Review budget exhausted. Preview existing files locally or ask before increasing budget.reviews. Do not regenerate.'];
-    return result;
-  }
-  function view({ identity, invalidated, ...row }) { return row; }
-  async function capture(link, ctx, config) {
+  const moduleFor = (server, config) => typeof server === 'string' && server.startsWith('toolbox-') ?
+    RuyiHyperLinkModules.find(enabledToolboxComponents(config), m => m.server === server) : null;
+
+  // ---- receipts that do not come from a component's own answer ----
+  // `file` is where the described bytes lie now. That is remembered in this process only.
+  async function capture(link, ctx, config, file) {
     if (!enabled(config) || link?.schema !== schema) return undefined;
     try {
-      const identity = scopeFor(link.profile, config, ctx);
+      const row = access(config, ctx).get(link.profile), identity = row?.identity;
       if (!identity || config.workDataEncryptionV1) return { ...link, recorded: false };
       const run = short(JSON.stringify([identity, link]));
-      const item = await put(await project(ctx), compact(link, run, identity));
+      const item = await put(row.module, await project(ctx), compact(row.module, link, run, identity));
+      const heard = (link.sources||link.artifacts)?.[0]?.sha256;
+      if (file && digestPattern.test(heard)) HyperLinkFiles.remember(heard, file);
       return { ...link, run, digest: item.digest, artifacts: item.artifacts, state: item.state };
     } catch { return { ...link, recorded: false }; }
   }
-  async function reference(files, summary, ctx, config) {
-    const artifacts = Object.entries(files).map(([name, data]) => ({
-      type: ({ 'motion.json': 'motion.proxy', 'review.mp4': 'video', 'animation.blend': 'blender', 'report.json': 'report' })[name],
-      role: name === 'review.mp4' ? 'preview' : name === 'report.json' ? 'metadata' : 'proxy',
-      sha256: sha(data), bytes: data.length, frames: summary.frameCount, fps: summary.fps, joints: 15
-    }));
-    const facing=summary.source==='video'?RuyiMotionEvidence.facing(summary.facingEvidence,summary.frameCount,summary.sideCorrections):null;
-    return capture({ schema, profile: 'reference', artifacts, checks: [{ name: 'worker_format', status: 'passed' }],
-      ...(facing?{facingEvidence:facing}:{}) }, ctx, config);
-  }
-  const shortBatch = row=>row.quality?.mode==='per_candidate' && row.quality.passed===false &&
-    row.quality.acceptedCount>0 && row.quality.acceptedCount<row.quality.targetAccepted;
-  const delivered = row => row?.state==='done' || row?.state==='partial' && row?.operation==='kimodo_generate' &&
-    (shortBatch(row) || row.reviewUnavailable?.reason==='preview_failed');
-  function manifestFor(status) {
-    const link = status.rlink;
-    const files = status.files;
-    if (!Array.isArray(files) || files.length > 128 || new Set(files).size !== files.length ||
-        !files.every(p => safePath(p) && p.split('/')[1] === status.id)) return null;
-    if (link === undefined) {
-      // v1.1.0 names are useful for navigation, never for a verified edit.
-      return { profile: 'motion', artifacts: files.map(p => ({
-        path: p, type: p.endsWith('/motion.npz') ? 'motion.clip' : p.endsWith('/motion.json') ? 'motion.proxy' : 'file',
-        role: p.endsWith('/motion.json') ? 'proxy' : 'unknown'
-      })), checks: [{ name: 'artifact_integrity', status: 'not_verified' }], legacy: true };
+
+  // ---- calling a component ----
+  const progressOf = r => Number.isFinite(r.progress) && r.progress >= 0 && r.progress <= 1 ? { progress: Math.round(r.progress*100)/100 } : {};
+  // One answer of a component about one job as a receipt. `base` says which job of whom it is.
+  function readAnswer(module, result, base, {toolRow,name,args,part,stage,queue}) {
+    const done = result.state === 'done' || result.state==='partial';
+    const report = done && module.manifest(result);
+    const link = report && typeof report === 'object' ? report : null, fault = typeof report === 'string' ? report : '';
+    const changedFiles = /(?:^|\.)artifact_changed$/.test(result.code);
+    if (done && module.wrongScope?.(result,link,part)) return {done,wrongScope:true};
+    let row;
+    if (link) {
+      row = { ...compact(module, link, base.run, base.identity), jobId: base.jobId, legacy: !!link.legacy };
+      if (toolRow(link.operation)?.role === 'submit') row.operation = link.operation;
+      module.finish(row, link, {name,args,id:base.jobId,result,part});
+    } else {
+      const state = changedFiles || done ? 'invalid' :
+        ['running', 'cancelling', 'cancelled', 'failed'].includes(result.state) ? result.state : 'unknown';
+      row = { ...base, state };
+      if (stage) row.stage = stage;
+      if (queue && ['running','cancelling'].includes(state)) row.queue = queue;
+      if (['running','cancelling'].includes(state)) Object.assign(row, progressOf(result));
     }
-    if (link?.schema !== schema || link.profile !== 'motion' || !Array.isArray(link.artifacts) ||
-        (!files.length && link.operation !== 'kimodo_score') ||
-        link.artifacts.length !== files.length || !Array.isArray(link.checks) || link.checks.length > 24 ||
-        !link.checks.every(c => typeof c?.name === 'string' && token.test(c.name) && typeof c.status === 'string' && token.test(c.status)) ||
-        (files.length && !link.checks.some(c => c.name === 'artifact_integrity' && c.status === 'passed')) ||
-        !link.artifacts.every((a, i) => a?.path === files[i] && bounded(a.bytes, 2 ** 40) && a.bytes > 0 &&
-          typeof a.sha256 === 'string' && digestPattern.test(a.sha256) && typeof a.type === 'string' && typeof a.role === 'string' && token.test(a.type) && token.test(a.role))) return null;
-    return link;
+    module.failed?.(row, result);
+    return {done,link,fault,changedFiles,row};
   }
-  function wait(ms, signal) {
-    return new Promise(resolve => {
-      const finish = () => { clearTimeout(timer); signal?.removeEventListener('abort', finish); resolve(); };
-      const timer = setTimeout(finish, ms);
-      signal?.addEventListener('abort', finish, { once: true });
-      if (signal?.aborted) finish();
-    });
+  // Writes down an answer that somebody else asked for. Never waits, never asks again, never changes the answer, and a
+  // failure here is nobody's concern. `own` says that the answer came over the connection of the workbench. Anything else
+  // counts only when the component's own files say the same.
+  async function note({module,entry,toolRow,name,args,result,ctx,config,asked=0,own=false}) {
+    try {
+      const spec = toolRow(name), id = result?.id;
+      if (!enabled(config) || config.workDataEncryptionV1 || !['submit','status','cancel'].includes(spec?.role) || !module.jobId(id)) return;
+      if (spec.role !== 'submit' && args?.[spec.id] !== id) return;
+      const answer = ending(module, settled(result));
+      if (!answer.ok) return;
+      const studio = studioOf(module, entry), dir = await project(ctx), part = module.scoped(name,args||{});
+      const identity = await studio.identityOf(dir, id), run = short(identity + '/' + id + (part?.suffix || ''));
+      const queue = queueOf(module, answer), stage = ['running','cancelling'].includes(answer.state) ? stageOf(module, answer, queue) : undefined;
+      const said = readAnswer(module, answer, { schema, identity, profile: module.id, run, jobId: id, ...(spec.role === 'submit' ? { operation: name } : {}) }, {toolRow,name,args,part,stage,queue});
+      const {row,done} = said;
+      if (said.wrongScope || row.state === 'unknown') return;
+      // Nothing proves that a job failed. It may end a record that is still open, and never one with a delivery. A module
+      // with a state file of its own reads that instead (localState).
+      const open = async () => { const old = await read(dir, run + '.json'); return old && old !== damaged && ['submitting','running','cancelling'].includes(old.state); };
+      if (!own && row.state !== 'running' && !(!module.localState && ['failed','cancelled'].includes(row.state) && await open()) &&
+        !await proven(module, studio.root, row)) return;
+      if (own && delivered(row) && !row.legacy && spec.role === 'status') row.verifiedAt = Date.now();
+      if (done && delivered(row)) Object.assign(row, module.verdict(row, answer.result));
+      await put(module, dir, row, false, asked);
+    } catch { /* the answer itself is what counts */ }
   }
-  // The shim and reference worker each accept one request. The studio accepts
-  // one submission at a time; it owns the job after the acknowledgement. Its
-  // worker lock and ruyi.compute tickets, not a polling caller, guard the GPU.
-  const activeCalls = new Map(), pendingGpu = new Map(), connections = new WeakMap();
-  // Sessions share one connection. A submission of another session is accepted
-  // within a moment, so wait for it here instead of sending the model away.
-  // 0 means no wait.
-  const admissionSetting = String(process.env.WCW_RLINK_ADMISSION_MS ?? '').trim();
-  const admissionMs = admissionSetting && Number(admissionSetting) >= 0 && Number.isFinite(Number(admissionSetting)) ? Number(admissionSetting) : 20000;
-  const slotWaiters = new Set();
-  function computeSnapshot(value) {
-    if (value?.schema !== 'ruyi.compute.v1' || !bounded(value.waiting, 63)) return null;
-    if (value.state === 'idle' ? value.owner != null || value.waiting :
-        value.state !== 'busy' || !['asr','motion','editor'].includes(value.owner)) return null;
-    return { owner: value.owner || null, waiting: value.waiting, at: Date.now() };
+  // Whether the files of a receipt really lie in this studio.
+  async function proven(module, root, row) {
+    if (!root) return false;
+    if (module.adopts) return !!row.artifacts?.length && await module.adopts(row, root);
+    for (const a of row.artifacts||[]) {
+      const at = a.bytes <= HyperLinkFiles.limit && await HyperLinkFiles.inStudio(root, a.path).catch(() => null);
+      if (!at || at.st.size !== a.bytes || (await HyperLinkFiles.digest(at.file)).sha256 !== a.sha256) return false;
+    }
+    return !!row.artifacts?.length;
   }
-  function admit(kind, ctx, gpu = false, snapshot = null) {
-    const snapshotFresh = snapshot && bounded(Date.now() - snapshot.at, 5000);
-    const busy = (resource, owner, queueAhead = 0) => ({
-      busy: { ok: false, code: 'resource_busy', executed: false, retryable: true, resourceTypes: [resource],
-        holder: owner ? { group: owner.group, heldMs: Math.max(0, Date.now() - owner.start) } : null,
-        queueAhead, retryAfterMs: 2000, error: 'Local compute is busy. Nothing was submitted.',
-        hint: 'Do other work before retrying. Have the submitting session check accepted jobs by ID with kimodo_status. Use kimodo_info to refresh device availability.' }
-    });
-    if (activeCalls.has(kind)) return busy(kind, activeCalls.get(kind));
-    if (gpu) {
-      // v1 has 64 tickets including the owner. Each component must independently
-      // demonstrate the shared arbiter. Without that evidence even a detached
-      // legacy job counts against the single local device until a terminal status.
-      if (snapshotFresh && snapshot.waiting === 63)
-        return busy('toolbox-gpu', {group:snapshot.owner,start:snapshot.at},64);
-      for (const owner of [...activeCalls.values(), ...pendingGpu.values()]) {
-        // A live connection retains the v1 capability, never an old queue depth.
-        if (owner.gpu && !(owner.guarded && snapshot)) return busy('toolbox-gpu', owner);
+  // Claude Code and Kimi Code can also run a component themselves. Then only the events of their session show what it
+  // answered. names: how the tool may be called there (mcp__<server>__<tool>).
+  async function overheard(names, input, content, {session, config, workingDir}) {
+    if (!session || !enabled(config) || config.workDataEncryptionV1) return;
+    const m = names.map(name => /^mcp__(toolbox-[a-z0-9-]{1,40})__([A-Za-z0-9_.-]{1,64})$/.exec(String(name||''))).find(Boolean);
+    const found = m && moduleFor(m[1], config), ctx = {session, workingDir}, entry = found && entryFor(found.module, config, ctx);
+    if (!entry || !mcpToolAllowed(entry, m[2])) return;
+    const inner = Array.isArray(content?.content) ? content.content : content;
+    const blocks = Array.isArray(inner) ? inner : [{ type: 'text', text: typeof inner === 'string' ? inner : JSON.stringify(inner?.structuredContent || inner || '') }];
+    if (blocks.reduce((n, b) => n + String(b?.text||'').length, 0) > 4*1024*1024) return;
+    const result = normalizeMcpToolResult({ content: blocks });
+    await note({module:found.module, entry, toolRow: tool => toolOf(found.module, tool, {component:found.component,tools:mcpClients.get(m[1])?.tools}), name: m[2], args: input, result, ctx, config});
+  }
+  // Before a submission is sent away: is the card really taken? Asks each declared component once about its own job. A
+  // built-in module is never asked for another thread, its state file is read instead (localState). Only whether the
+  // job ended is used. True when something became free.
+  async function askHolders() {
+    let free = false;
+    await Promise.all([...pendingGpu].filter(([,owner]) => !owner.guarded && owner.heard).slice(0,8).map(async ([key,owner]) => {
+      const {module} = owner, now = mcpClients.get(owner.server), alive = now && !now.dead ? now : null;
+      if (module.source !== 'declared') {
+        const state = await module.localState?.(owner.root, {jobId:owner.id,profile:module.id,state:'running'}).catch(() => undefined);
+        if (state && heard(key, {ok:true,state})) free = true;
+        return;
       }
-      if (pendingGpu.size >= 64) return busy('toolbox-gpu', pendingGpu.values().next().value, pendingGpu.size);
-    }
-    const actor = ctx?.session?.id || ctx?.sessionId;
-    const owner = { group: actor ? kind + ':' + short(String(actor)).slice(0, 10) : kind,
-      start: Date.now(), gpu, guarded: !!snapshot };
-    activeCalls.set(kind, owner);
-    return { owner, release: () => {
-      if (activeCalls.get(kind) !== owner) return;
-      activeCalls.delete(kind);
-      for (const wake of [...slotWaiters]) wake();
-    } };
+      // Its program is gone and so is the work it did. One that leaves work behind has to take part in ruyi.compute.v1.
+      if (!alive) { pendingGpu.delete(key); free = true; return; }
+      if (Date.now() - (owner.asked||0) < 2000) return;
+      owner.asked = Date.now();
+      // Switched off, or without a status tool, it cannot be asked. That counts as no answer.
+      const config = await readConfig(), entry = entryFor(module, config, {}), late = Symbol();
+      const listen = async result => {
+        const freed = heard(key, result, alive !== owner.client);
+        if (freed && over(result)) await owner.tell(result, config);
+        return freed;
+      };
+      const asking = entry && mcpToolAllowed(entry, module.statusTool) ? ask(alive, module, owner.id).catch(() => null) : Promise.resolve(null);
+      const said = await Promise.race([asking, wait(4000).then(() => late)]);
+      if (said !== late) { if (await listen(said)) free = true; return; }
+      // Nobody waits longer than that. An answer that comes later still ends the silence.
+      if (heard(key, null)) free = true;
+      void asking.then(result => result && pendingGpu.get(key) === owner && listen(result)).catch(() => {});
+    }));
+    return free;
   }
-  // Waiters try again in the order in which they came.
-  async function admitSubmission(ctx, gpu, connection, signal) {
-    const until = Date.now() + admissionMs;
-    for (let waited = false; ; waited = true) {
-      signal?.throwIfAborted();
-      const slot = admit('motion-submit', ctx, gpu, connection.snapshot), left = until - Date.now();
-      if (!slot.busy || !activeCalls.has('motion-submit') || left <= 0) return { ...slot, waited };
-      await new Promise(resolve => {
-        const wake = () => { clearTimeout(timer); slotWaiters.delete(wake); signal?.removeEventListener('abort', wake); resolve(); };
-        const timer = setTimeout(wake, left);
-        slotWaiters.add(wake);
-        signal?.addEventListener('abort', wake, { once: true });
-        if (signal?.aborted) wake();
-      });
-    }
+  // A tool was stopped while the component still works on jobs, perhaps of other threads. Its program goes on until the
+  // last job has ended. If the stopped call never answered by then, the program is ended (04 retire).
+  async function endWhenFree(client, module) {
+    if (client.watched) return;
+    client.watched = true;
+    try {
+      while (!client.dead && client._abandoned?.size && (client.openJobs?.size || client.submitting > 0)) {
+        for (const id of [...client.openJobs || []]) if (!client.dead) await ask(client, module, id).catch(() => null);
+        if (client.openJobs?.size || client.submitting > 0) await new Promise(resolve => { setTimeout(resolve, jobCheckMs).unref?.(); });
+      }
+      if (!client.dead) client._retireWhenIdle?.();
+    } finally { client.watched = false; }
   }
-  function queueView(result) {
-    const match = typeof result.stage === 'string' && /^queued for GPU \((\d{1,2}) ahead\)$/.exec(result.stage);
-    if (match && bounded(Number(match[1]), 63)) return { lane: 'gpu', ahead: Number(match[1]) };
-    if (result.stage === 'queued') return { lane: 'studio',
-      ...(bounded(result.queuePosition, 64) && result.queuePosition > 0 ? { ahead: result.queuePosition - 1 } : {}) };
+  const jobCheckMs = Number(process.env.RUYI_HYPERLINK_JOB_CHECK_MS) || 15000;
+  // Which jobs a component has accepted and not ended, by its own words. Its program must not be ended meanwhile.
+  function track(client, module, id, result) {
+    if (module.source !== 'declared' || !module.jobId(id)) return;
+    if (['running','cancelling'].includes(result?.state)) (client.openJobs ||= new Set()).add(id);
+    else if (over(result)) client.openJobs?.delete(id);
   }
-  // A Motion Engine RPC never carries the turn's abort signal: an aborted MCP
-  // call ends the engine's whole process tree (McpClient.callTool) and with it
-  // the running GPU jobs of every session. A steer or stop only stops waiting
-  // for the answer. The call still completes in the engine, where it is checked
-  // or resumed by ID. Cancellation stays explicit (kimodo_cancel).
-  const INTERRUPTED = Symbol('interrupted');
-  function answer(sent, signal) {
-    if (!signal) return sent;
-    return new Promise((resolve, reject) => {
-      const stop = () => resolve(INTERRUPTED);
-      signal.addEventListener('abort', stop, { once: true });
-      sent.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
-      if (signal.aborted) stop();
-    });
+  // Asks for one job in the name of the workbench. Nobody sees the answer.
+  async function ask(client, module, id) {
+    const row = module.tools.get(module.statusTool);
+    if (!row || !client.tools?.some(t => t.name === row.name)) return null;
+    const said = await client.callTool(row.name, {[row.id]:id,...(row.wait?{[row.wait]:0}:{})});
+    const result = said && typeof said === 'object' && (said.id === undefined || said.id === id) ? ending(module, settled(said)) : null;
+    track(client, module, id, result);
+    return result;
   }
   // The original, permission-checked bridge owns every submission. The host can
   // only query that exact job on the same connection, never resubmit or cancel.
-  // Local status is advisory only. It can retire a spinner but cannot create
-  // a verified master or publish a selection. Only kimodo_status can do that.
-  async function studioJson(root,parts) {
-    try {
-      let dir=await fsp.realpath(root);
-      for (const part of parts.slice(0,-1)) {
-        dir=path.join(dir,part);
-        const st=await fsp.lstat(dir);
-        if (!st.isDirectory() || st.isSymbolicLink()) return;
-      }
-      const file=path.join(dir,parts.at(-1)), before=await fsp.lstat(file);
-      if (!before.isFile() || before.nlink!==1 || before.size>4*1024*1024 || before.size<2) return;
-      const handle=await fsp.open(file,'r');
-      try {
-        const after=await handle.stat();
-        if (before.dev!==after.dev || before.ino!==after.ino || before.size!==after.size) return;
-        const data=Buffer.alloc(after.size);
-        if ((await handle.read(data,0,data.length,0)).bytesRead!==data.length) return;
-        return JSON.parse(data.toString('utf8').replace(/^\uFEFF/,''));
-      } finally { await handle.close(); }
-    } catch { return undefined; }
-  }
-  async function legacyDigest(root,relative,budget) {
-    if (!/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(relative)) return;
-    try {
-      let dir=await fsp.realpath(root);
-      for (const part of relative.split('/').slice(0,-1)) {
-        dir=path.join(dir,part);
-        if (!(await fsp.lstat(dir)).isDirectory()) return;
-      }
-      const file=path.join(dir,'motion.npz'), before=await fsp.lstat(file);
-      if (!before.isFile() || before.nlink!==1 || !before.size || before.size>Math.min(budget.bytes,32*1024*1024)) return;
-      const handle=await fsp.open(file,'r');
-      try {
-        const st=await handle.stat();
-        if (st.dev!==before.dev || st.ino!==before.ino || st.size!==before.size) return;
-        budget.bytes-=st.size;
-        const bytes=Buffer.alloc(st.size);
-        if ((await handle.read(bytes,0,bytes.length,0)).bytesRead===st.size)
-          return crypto.createHash('sha256').update(bytes).digest('hex');
-      } finally {await handle.close();}
-    } catch { return undefined; }
-  }
-  async function localTerminal(entry,row) {
-    if (!entry?.cwd || !idPattern.test(row?.jobId) || !['submitting','running','cancelling'].includes(row.state)) return;
-    const status=await studioJson(path.join(entry.cwd,'studio'),['jobs',row.jobId,'status.json']);
-    if (status?.id===row.jobId && ['failed','cancelled','done','partial'].includes(status.state)) return status.state;
-  }
-  async function studioReport(args,ctx,config) {
-    const entry=entryFor(config,ctx);
-    if (!entry?.cwd || !mcpToolAllowed(entry,'kimodo_status') || !mcpToolAllowed(entry,'kimodo_info'))
-      return problem('disabled','Motion Engine is unavailable for this project.');
-    const root=path.join(entry.cwd,'studio');
-    const referenceWorker=workerState(config,entry);
-    const grants=[];
-    if (mcpToolAllowed(entry,'motion_editor_inspect')) {
-      const dir=path.join(entry.cwd,'editor-projects');
-      const st=await fsp.lstat(dir).catch(()=>null);
-      if (st?.isDirectory() && !st.isSymbolicLink()) {
-        for (const name of (await fsp.readdir(dir)).filter(n=>/^project-[a-z][a-z0-9_-]{0,31}\.json$/.test(n)).slice(0,128)) {
-          const g=await studioJson(entry.cwd,['editor-projects',name]);
-          if (['ue','godot','blender'].includes(g?.engine))
-            grants.push({alias:name.slice(8,-5),engine:g.engine,writable:g.write===true});
-        }
-      }
-    }
-    const info={ok:true,referenceWorker,grants,studio:root,items:[]};
-    if (!args.scan) return info;
-    const dir=path.join(root,'jobs'), st=await fsp.lstat(dir).catch(()=>null);
-    if (!st?.isDirectory() || st.isSymbolicLink()) return info;
-    const ids=(await fsp.readdir(dir)).filter(id=>idPattern.test(id)).sort();
-    const offset=bounded(args.offset,1e6)?args.offset:0;
-    info.jobCount=ids.length;
-    if (offset+120<ids.length) info.nextOffset=offset+120;
-    const budget={bytes:256*1024*1024};
-    for (const id of ids.slice(offset,offset+120)) {
-      ctx.signal?.throwIfAborted();
-      const status=await studioJson(root,['jobs',id,'status.json']);
-      if (status?.id!==id || !['done','partial'].includes(status.state)) continue;
-      const link=manifestFor(status);
-      if (!link) continue;
-      const gate=verdict({...link,state:status.state},status.result);
-      for (const a of link.artifacts) {
-        if (a.type!=='motion.clip' || !a.path.endsWith('/motion.npz')) continue;
-        if (link.legacy) a.sha256=await legacyDigest(root,a.path,budget);
-        if ((!link.legacy && a.role!=='master') || !digestPattern.test(a.sha256)) continue;
-        info.items.push({id,path:a.path,sha256:a.sha256,legacy:!!link.legacy,operation:jobs.has(link.operation)?link.operation:undefined,
-          seconds:bounded(a.frames,1000000) && bounded(a.fps,240) && a.fps ? a.frames/a.fps : undefined,
-          quality_gate:gate.quality_gate});
-      }
-    }
-    return info;
-  }
-  function workerState(config, entry) {
-    const enabled = enabledToolboxComponents(config);
-    const engine = enabled.find(c=>c.id==='kimodo' && c.kind==='mcp');
-    const worker = enabled.find(c=>c.id==='motion-reference' && c.kind==='worker');
-    const same = worker && worker.run.command===entry.command && worker.run.cwd===entry.cwd &&
-      worker.run.args.includes('ruyi_motion_reference');
-    const modern = /^2\./.test(engine?.version);
-    return { engine:engine?.version, registered:worker?.version, command:worker?.run.command,
-      bundled:modern ? entry.command : undefined,
-      status:!worker?'unavailable':!modern?'standalone':same?'bundled':'separate_registration',
-      recommended:!!(modern && same && config.allowCommandTools!==false),
-      nextActions:modern && !same?['Check the bundled worker in Motion Studio before switching. No registration was changed.']:[] };
-  }
-  function infoView(data, sections, offset, config, entry) {
-    if (!data?.ok) return data;
-    const referenceWorker=workerState(config,entry);
-    if (sections.includes('all')) return {...data,referenceWorker};
-    const out={ok:true,engine:data.engine,version:data.version,default:data.default,referenceWorker,
-      counts:{models:Object.keys(data.models||{}).length,inbox:data.inbox?.length,recent:data.recent?.length},
-      availableSections:['identity','compute','models','inbox','recent','workflow','capabilities','all']};
-    if (sections.includes('identity')) Object.assign(out,{root:data.root,editor:data.editor,ruyiLibrary:data.ruyiLibrary});
-    for (const key of ['models','compute']) if (sections.includes(key)) out[key]=data[key];
-    for (const key of ['recent','inbox']) if (sections.includes(key)) {
-      out[key]=(data[key]||[]).slice(offset,offset+10);
-      if (out.counts[key]>offset+10) out.nextOffset=offset+10;
-    }
-    if (sections.includes('capabilities')) out.rlink=data.rlink;
-    if (sections.includes('workflow')) Object.assign(out,{workflow:data.workflow,example:data.example,constraints:data.constraints,
-      video:'Use the bundled Python with -I -m ruyi_motion_reference read <video> <studio>/inbox/<name>.npz, then motion_follow with source inbox/<name>.npz. A 15-joint proxy cannot verify fingers.'});
-    if (data.smplxUse) out.smplxUse=data.smplxUse;
-    return out;
-  }
   async function call(client, bridge, input, ctx) {
-    const name = bridge.toolName;
-    const signal = ctx?.signal;
-    if (bridge.serverId !== server || !client.toolboxKimodo) return client.callTool(name, input, undefined, { signal });
-    const entry = entryFor(ctx.config, ctx);
+    const found = moduleFor(bridge.serverId, ctx?.config), module = found?.module;
+    if (module?.source !== 'declared' || toolOf(module, bridge.toolName, {component:found.component,tools:client.tools})?.role !== 'submit') return answerCall(client, bridge, input, ctx);
+    // The program also stays until the caller has the answer: a job of a second would otherwise end it before that.
+    client.submitting = (client.submitting || 0) + 1;
+    try { return await answerCall(client, bridge, input, ctx); }
+    finally { client.submitting--; if (client._abandoned?.size) void endWhenFree(client, module); }
+  }
+  async function answerCall(client, bridge, input, ctx) {
+    const name = bridge.toolName, signal = ctx?.signal, server = bridge.serverId;
+    const found = moduleFor(server, ctx?.config), module = found?.module;
+    // A tool that the declaration leaves out is an ordinary MCP tool: Stop ends it, its answer goes through as it is, and
+    // it does not matter whether the caller may use the status tool. The built-in modules answer for all their tools.
+    if (module?.source === 'declared' && !toolOf(module, name, {component:found.component,tools:client.tools})) {
+      const own = entryFor(module, ctx.config, {...ctx,rlinkDenied:undefined});
+      if (!own || !mcpToolAllowed(own, name)) return problem('disabled', 'Toolbox component or tool disabled.');
+      const result = await client.callTool(name, input, undefined, { signal });
+      if (client.openJobs?.size && client._abandoned?.size) void endWhenFree(client, module);
+      return result;
+    }
+    const entry = module && entryFor(module, ctx.config, ctx);
+    // A connector of the user with the same id is not the component.
+    if (!module || !entry && resolveExternalMcpServers(ctx.config).some(e => e.id === server && !e._toolbox)) return client.callTool(name, input, undefined, { signal });
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
     const { rlinkWait, rlinkBrief, ...requested } = input || {};
     let args=requested,managed;
-    const identity = motionIdentity(entry);
-    if (!connections.has(client)) connections.set(client, { snapshot:null });
-    const connection = connections.get(client);
-    const scope = ctx?.session?.id && short(JSON.stringify([identity,ctx.session.id,ctx.workingDir || ctx.session.cwd]));
-    let refused, recheckJob;
+    const toolRow = tool => toolOf(module, tool, {component:found.component,tools:client.tools});
+    const {statusTool,cancelTool} = module, role = toolRow(name)?.role, submits = role === 'submit';
+    const studio = studioOf(module, entry), launch = launchIdentity(entry), {identity} = studio;
+    const connection = connectionOf(client);
+    const scope = ctx?.session?.id && short(JSON.stringify([identity,ctx.session.id,ctx.projectDir || ctx.workingDir || ctx.session.cwd]));
+    const line = lineOf(module), what = module.noun || 'component';
+    let refused, recheckJob, asked = 0;
+    // Whether the grant and the connection still hold after a wait. A tracked call checks more, see below.
+    let authorize = async () => {
+      if (ctx.recheck) await ctx.recheck();
+      const now = entryFor(module, await readConfig(), ctx);
+      return !!now && launchIdentity(now) === launch && mcpToolAllowed(now, name) && !client.dead;
+    };
+    // The arguments that ask about one job.
+    const about = (id, extra) => { const t = toolRow(statusTool); return { [t.id]: id, ...(t.wait ? { [t.wait]: 0 } : {}), ...extra }; };
     const rpc = async (tool, value, prepare) => {
       signal?.throwIfAborted();
-      const options = client.tools.find(t => t.name === tool)?.inputSchema?.properties;
-      const cpuOnly = value?.device === 'cpu' && Array.isArray(options?.device?.enum) && options.device.enum.includes('cpu');
-      const gpu = (tool === 'kimodo_generate' || tool === 'kimodo_score') && !cpuOnly;
-      let slot = jobs.has(tool) ? await admitSubmission(ctx, gpu, connection, signal) : null;
-      if (gpu && slot?.busy && recheckJob && ctx.canPoll() && !activeCalls.has('motion-submit')) {
+      const spec = toolRow(tool), options = client.tools.find(t => t.name === tool)?.inputSchema?.properties;
+      const cpuOnly = !!spec?.cpu && value?.[spec.cpu.argument] === spec.cpu.value &&
+        Array.isArray(options?.[spec.cpu.argument]?.enum) && options[spec.cpu.argument].enum.includes(spec.cpu.value);
+      const gpu = !!spec?.gpu && !cpuOnly;
+      let slot = spec?.role === 'submit' ? await admitSubmission(module, ctx, gpu, connection, signal) : null;
+      if (gpu && slot?.busy && recheckJob && ctx.canPoll() && !activeCalls.has(line)) {
         const stale = [...pendingGpu.values()].find(owner => owner.connection === connection &&
           owner.scope && owner.scope === scope && !owner.polls && (!owner.guarded || pendingGpu.size >= 64));
         if (stale) {
           refused = await recheckJob(stale.id);
           if (refused) return refused;
-          slot = admit('motion-submit', ctx, gpu, connection.snapshot);
+          slot = admit(line, ctx, gpu, connection.snapshot, module);
         }
       }
+      if (gpu && slot?.busy && !activeCalls.has(line) && await askHolders()) slot = await admitSubmission(module, ctx, gpu, connection, signal);
       if (slot?.busy) { refused = slot.busy; return refused; }
       if (gpu) Object.assign(slot.owner,{connection,scope});
-      if (gpu && options?.idempotencyKey && options.expectedSources &&
-          typeof value.idempotencyKey === 'string' && idPattern.test(value.idempotencyKey)) {
-        slot.owner.anticipated = identity + '/' + short(schema + '/motion/' + value.idempotencyKey);
-      }
+      const keyName = gpu ? module.keyOf(spec, options) : '';
+      if (keyName && typeof value[keyName] === 'string' && idPattern.test(value[keyName])) slot.owner.anticipated = identity + '/' + module.keyed(value[keyName]);
       // Do not write a 'submitting' receipt for work refused at admission.
       try {
         // The grant was checked before the wait. It may be gone by now.
@@ -667,108 +348,133 @@ Object.assign(RuyiHyperLink, (() => {
         }
         signal?.throwIfAborted();
       } catch (error) { slot?.release(); throw error; }
+      let left = false;
       const dispatch = async () => {
-        const tracking = tool === 'kimodo_status' && pendingGpu.get(identity + '/' + value.id);
+        const asks = ['status','cancel'].includes(spec?.role) ? value?.[spec.id] : undefined;
+        const tracking = spec?.role === 'status' && pendingGpu.get(identity + '/' + asks);
         if (tracking) tracking.polls = (tracking.polls || 0) + 1;
+        asked = Date.now();
+        // An order on its way counts as work: nobody may end the program between the order and its answer (04 retire).
+        const ordering = module.source === 'declared' && spec?.role === 'submit';
+        if (ordering) client.submitting = (client.submitting || 0) + 1;
         try {
-          const result = await client.callTool(tool, value);
-          if (tool === 'kimodo_info') {
+          const raw = await client.callTool(tool, value);
+          const result = ['submit','status','cancel'].includes(spec?.role) ? ending(module, settled(raw)) : raw;
+          if (spec?.role === 'info') {
             connection.snapshot = result?.ok ? computeSnapshot(result.compute) : null;
             // A job can predate our first authorized capability query.
             for (const owner of [...activeCalls.values(), ...pendingGpu.values()]) {
               if (owner.connection === connection) owner.guarded = !!connection.snapshot;
             }
           }
-          if (result?.ok && typeof result.id === 'string' && idPattern.test(result.id)) {
+          // Only the status tool tells whether a declared job still runs. A refused or accepted cancel does not, and an
+          // unclear answer to a question of somebody else is no silence either.
+          if (asks !== undefined && result && (result.id === undefined || result.id === asks)) {
+            const tells = spec.role === 'status' || !module.words;
+            if (tells && (over(result) || ['running','cancelling'].includes(result.state))) heard(identity + '/' + asks, result);
+            if (tells) track(client, module, asks, result);
+          }
+          if (spec?.role === 'submit' && result?.ok) track(client, module, result.id, result);
+          if (result?.ok && module.jobId(result.id)) {
             const key = identity + '/' + result.id;
             if (gpu && ['running','cancelling'].includes(result.state) && slot.owner.terminal !== key) {
-              slot.owner.id = result.id;
-              pendingGpu.set(key, slot.owner);
+              Object.assign(slot.owner, { id: result.id, server, client, identity, root: studio.root,
+                // The history learns the end too, whoever asked.
+                tell: (answer, config) => note({module,entry,toolRow,name:statusTool,args:about(result.id),result:answer,ctx,config,asked:Date.now(),own:true}) });
+              reserve(key, slot.owner);
+              slot.owner.listed = !!ctx.session && enabled(ctx.config) && !ctx.config.workDataEncryptionV1;
             }
-            if ((tool === 'kimodo_status' || tool === 'kimodo_cancel') && value.id === result.id &&
-                ['done','partial','failed','cancelled'].includes(result.state)) {
-              pendingGpu.delete(key);
-              // An interrupted modern submit can be resumed by its deterministic
-              // ID before the original RPC returns a stale 'running' answer.
-              const current = activeCalls.get('motion-submit');
+            // Stop was pressed before the component answered, so nobody wrote the job down. note checks the settings of now.
+            if (left && spec.role === 'submit' && ctx.session) await note({module,entry,toolRow,name:tool,args:value,result,ctx,config:await readConfig(),own:true});
+            if (asks !== undefined && asks === result.id && ['done','partial','failed','cancelled'].includes(result.state)) {
+              // An interrupted submit can be resumed by its deterministic
+              // ID before the original call returns a stale 'running' answer.
+              const current = activeCalls.get(line);
               if (current?.anticipated === key) current.terminal = key;
             }
           }
           return result;
         } finally {
           if (tracking) tracking.polls--;
+          if (ordering) { client.submitting--; if (client._abandoned?.size) void endWhenFree(client, module); }
           slot?.release();
         }
       };
-      return answer(dispatch(), signal);
+      const out = await answer(dispatch(), signal);
+      if (out === INTERRUPTED) left = true;
+      return out;
     };
-    const stopped = (id, extra) => problem('interrupted', 'Stopped waiting for the Motion Engine. Nothing was cancelled and the call may still '
-      + 'complete in the engine. ' + (id ? 'Check job ' + id + ' with kimodo_status before repeating anything.' : 'Check its jobs before repeating the call.'),
+    const stopped = (id, extra) => problem('interrupted', 'Stopped waiting for the ' + module.name + '. Nothing was cancelled and the call may still '
+      + 'complete in the ' + what + '. ' + (id ? 'Check job ' + id + (statusTool ? ' with ' + statusTool : '') + ' before repeating anything.' : 'Check its jobs before repeating the call.'),
       { ...(id ? { id } : {}), ...extra });
-    const direct = async value => { const result = await rpc(name, value); return result === INTERRUPTED ? stopped(typeof value?.id === 'string' && idPattern.test(value.id) ? value.id : '') : result; };
-    if (rlinkBrief!==undefined && (!enabled(ctx.config) || !ctx.session || ctx.restricted ||
-        !['motion_audition','kimodo_generate','motion_compose','kimodo_review','kimodo_status'].includes(name)))
+    const direct = async value => { const result = await rpc(name, value); return result === INTERRUPTED ? stopped(module.jobId(value?.id) ? value.id : '') : result; };
+    if (rlinkBrief!==undefined && (!enabled(ctx.config) || !ctx.session || ctx.restricted || !module.brief?.tools.has(name)))
       return problem('brief','Controlled work needs the original visible project, session and tool.');
-    if (name==='kimodo_info') {
-      const {sections=['identity','compute'],offset=0,schemaTool,...native}=requested;
-      if (schemaTool!==undefined) {
-        const tool=client.tools.find(t=>t.name===schemaTool);
-        if (!tool || !mcpToolAllowed(entry,schemaTool)) return problem('disabled','Unknown or unavailable Motion tool.');
-        return {ok:true,name:tool.name,description:tool.description,inputSchema:tool.inputSchema};
-      }
-      if (!Array.isArray(sections) || !sections.every(x=>['identity','compute','models','inbox','recent','workflow','capabilities','all'].includes(x)) ||
-          !bounded(offset,1000000)) return problem('arguments','Use named sections and a nonnegative offset.');
-      return infoView(await direct(native),sections,offset,ctx.config,entry);
+    if (module.direct && Object.hasOwn(module.direct,name)) return module.direct[name]({direct,input,requested,client,entry,config:ctx.config});
+    if (!['submit','status','cancel'].includes(role)) return direct(input);
+    // A component that keeps the user's own words answers only the project it worked for. An id from elsewhere leaves no
+    // record here either: a record opens the files of the job, see made().
+    if (!submits && found.component.bundled && found.component.storesText && enabled(ctx.config)) {
+      const id = args[toolRow(name).id];
+      const ours = async () => (await studio.records(await project(ctx), id)).some(row => row.state !== 'not_submitted');
+      if (module.jobId(id) && !await ours().catch(() => false))
+        return problem('not_found', 'This project has no such job. Its jobs: hyperlink {"action":"list","profile":"' + module.id + '"}.');
     }
-    if (name==='motion_editor_inspect') {
-      const result=await direct(input);
-      if (result?.ok===false) {
-        const grants=input?.project && await direct({});
-        return {...result,...(grants?.ok?{availableProjects:grants.projects}:{}),nextActions:['Call motion_editor_inspect without project to list local grants.',
-        'Check the project alias, editor and version in Motion Studio. A local grant is required before writing.']};
-      }
+    if (!enabled(ctx.config) || !ctx.session) return direct(args);
+    if (ctx.restricted) {
+      // A command-line engine asks through the workbench. It gets the plain answer and nobody waits for it, but the
+      // project remembers the job.
+      const since = Date.now(), result = await direct(args);
+      await note({module,entry,toolRow,name,args,result,ctx,config:ctx.config,asked:since,own:true});
       return result;
     }
-    if (!jobs.has(name) && !['kimodo_status', 'kimodo_cancel'].includes(name)) return direct(input);
-    if (!enabled(ctx.config) || !ctx.session || ctx.restricted) return direct(args);
     const active = config => {
-      const now = entryFor(config, ctx);
-      return enabled(config) && now && motionIdentity(now) === identity && mcpClients.get(server) === client &&
+      const now = entryFor(module, config, ctx);
+      return enabled(config) && now && launchIdentity(now) === launch && mcpClients.get(server) === client &&
         !client.dead && mcpClientFingerprints.get(server) === mcpEntryFingerprint(now);
     };
     if (!active(ctx.config) || !mcpToolAllowed(entry, name)) return problem('changed', 'Toolbox component changed. Refresh tools.');
     if (rlinkWait !== undefined && !bounded(rlinkWait, 300)) return problem('invalid_wait', 'Use 0–300 seconds.');
-    const budget = rlinkWait ?? (jobs.has(name) ? 120 : 0);
+    const budget = rlinkWait ?? (submits ? 120 : 0);
     const properties = client.tools.find(t => t.name === name)?.inputSchema?.properties;
-    const modern = jobs.has(name) && properties?.idempotencyKey && properties.expectedSources;
+    // A component that takes a request key gives the job an id that is known before anything is sent.
+    const keyName = submits ? module.keyOf(toolRow(name), properties) : '';
     let dir;
-    try { if (!ctx.config.workDataEncryptionV1) dir = await project(ctx); } catch { /* the actual engine is still usable */ }
+    try { if (!ctx.config.workDataEncryptionV1) dir = await project(ctx); } catch { /* the actual component is still usable */ }
     if (rlinkBrief!==undefined) {
-      if (!dir || !ctx.canPoll?.(ctx.config) || !mcpToolAllowed(entry,'kimodo_status') || !mcpToolAllowed(client,'kimodo_status') ||
-          !client.tools.some(t=>t.name==='motion_audition') || name!=='kimodo_status' && !modern)
-        return problem('brief','Use an accessible Motion 2 session with protected submissions and status access.');
+      if (!dir || !ctx.canPoll?.(ctx.config) || !mcpToolAllowed(entry,statusTool) || !mcpToolAllowed(client,statusTool) ||
+          !module.brief.ready(client) || name!==statusTool && !keyName)
+        return problem('brief',module.brief.needs);
       try {
-        managed=await RuyiMotionBrief.create({dir,ctx,schema,identity,read,damaged,sha,short,qualityLimits,
-          resolveRef,delivered,problem,tools:client.tools,auditionFields:client.tools.find(t=>t.name==='motion_audition')?.inputSchema?.properties})
-          .submission(name,args,rlinkBrief);
+        managed=await module.brief.open({dir,ctx,studio,read:studio.read,tools:connected({module,entry})}).submission(name,args,rlinkBrief);
       } catch { return problem('brief','Brief evidence unavailable. No work submitted.'); }
       if (!managed.ok) return managed;
       args=managed.expanded;
     }
-    if (modern && args.idempotencyKey === undefined) args.idempotencyKey = crypto.randomBytes(16).toString('hex');
-    const anticipated = modern && typeof args.idempotencyKey === 'string' && idPattern.test(args.idempotencyKey)
-      ? short(schema + '/motion/' + args.idempotencyKey) : jobs.has(name) ? null : args.id;
-    const mastersOnly=name==='kimodo_status' && args.scope==='masters';
-    const runFor = id => short(identity + '/' + id + (mastersOnly?'/masters':''));
+    const minted = !!keyName && args[keyName] === undefined;
+    if (minted) args[keyName] = crypto.randomBytes(16).toString('hex');
+    const anticipated = keyName && typeof args[keyName] === 'string' && idPattern.test(args[keyName])
+      ? module.keyed(args[keyName]) : submits ? null : args[toolRow(name).id];
+    // A module can answer for a part of a job. That part has a receipt of its own.
+    const part = module.scoped(name,args), suffix = part?.suffix || '';
+    const filed = new Map();
+    const file = async id => {
+      if (dir && module.jobId(id) && !filed.has(id)) filed.set(id, await studio.identityOf(dir, id).catch(() => identity));
+    };
+    if (minted) filed.set(anticipated, identity);
+    else if (typeof anticipated === 'string') await file(anticipated);
+    const ownerOf = id => filed.get(id) || identity;
+    const runFor = id => short(ownerOf(id) + '/' + id + suffix);
     const save = async row => {
       if (!dir) return { ...row, recorded: false };
-      try { return await put(dir, row); } catch { return { ...row, recorded: false }; }
+      try { return await put(module, dir, row, false, asked); } catch { return { ...row, recorded: false }; }
     };
-    const base = id => ({ schema, identity, profile: 'motion', run: runFor(id), jobId: id });
+    const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name } : {}) });
+    const resume = (id, extra) => { const t = toolRow(statusTool); return { tool: statusTool, id, rlinkWait: 120, ...extra, ...(t.id !== 'id' ? { arguments: { [t.id]: id, rlinkWait: 120 } } : {}) }; };
     // The configuration may change during a long model operation. Recheck
-    // both the tool grant and the identity at every result boundary.
+    // both the tool grant and the launch details at every result boundary.
     let replaced = false;
-    const authorize = async polling => {
+    authorize = async polling => {
       let denied;
       replaced = false;
       try { if (ctx.recheck) await ctx.recheck(); } catch (error) { denied = { error }; }
@@ -777,24 +483,24 @@ Object.assign(RuyiHyperLink, (() => {
       if (current.workDataEncryptionV1) dir = null;
       if (denied) throw denied.error;
       if (active(current) && (!managed || dir && ctx.canPoll(current)) && (!polling || ctx.canPoll(current))) return true;
-      const now = entryFor(current, ctx);
-      replaced = enabled(current) && !!now && motionIdentity(now) === identity && mcpToolAllowed(now, 'kimodo_status') &&
+      const now = entryFor(module, current, ctx);
+      replaced = enabled(current) && !!now && launchIdentity(now) === launch && !!statusTool && mcpToolAllowed(now, statusTool) &&
         !!ctx.canPoll?.(current) && (client.dead || mcpClients.get(server) !== client);
       return false;
     };
-    // The engine may have been restarted while several sessions waited. The job is their own and can go on, so name it.
+    // The component may have been restarted while several sessions waited. The job is their own and can go on, so name it.
     // Not when access was taken away: then the caller may not ask for it either.
-    const revoked = () => replaced && typeof anticipated === 'string' && idPattern.test(anticipated)
-      ? problem('changed', 'The engine connection was replaced while waiting. The job may still run. Check job ' + anticipated + ' with kimodo_status before repeating anything.', { id: anticipated })
+    const revoked = () => replaced && module.jobId(anticipated)
+      ? problem('changed', 'The ' + what + ' connection was replaced while waiting. The job may still run. Check job ' + anticipated + ' with ' + statusTool + ' before repeating anything.', { id: anticipated })
       : problem('changed', 'Permission or connection changed. The operation may have run. Do not retry blindly.');
     // Reconcile at most one older submission from this exact session, project
     // and connection. Never probe for voice, restricted callers or another
     // session; never expose the old result or submit on a revoked grant.
-    if (ctx.canPoll && client.tools.some(t => t.name === 'kimodo_status') &&
-        mcpToolAllowed(client,'kimodo_status') && mcpToolAllowed(entry,'kimodo_status')) {
+    const canAsk = () => !!statusTool && client.tools.some(t => t.name === statusTool) && mcpToolAllowed(client,statusTool);
+    if (ctx.canPoll && canAsk() && mcpToolAllowed(entry,statusTool)) {
       recheckJob = async id => {
         if (!await authorize(true)) return problem('changed','Status access changed. Nothing was sent.');
-        try { await rpc('kimodo_status',{id,wait:0}); } catch { /* retain the busy reservation */ }
+        try { await rpc(statusTool,about(id)); } catch { /* retain the busy reservation */ }
         signal?.throwIfAborted();
         if (!await authorize(false)) return problem('changed','Permission changed. Nothing was submitted.');
       };
@@ -804,7 +510,7 @@ Object.assign(RuyiHyperLink, (() => {
     signal?.throwIfAborted();
     if (!await authorize(false)) return problem('changed', 'Permission or connection changed before submission. Nothing was sent.');
     signal?.throwIfAborted();
-    let result = await rpc(name, args, modern && anticipated ? async () => {
+    let result = await rpc(name, args, keyName && anticipated ? async () => {
       if (managed) {
         const failed=await managed.reserve();
         if (failed) return failed;
@@ -816,9 +522,9 @@ Object.assign(RuyiHyperLink, (() => {
       }
       const opening=await save({ ...base(anticipated), state: 'submitting' });
       if (managed && (opening.recorded===false || opening.state!=='submitting'))
-        return problem('brief','Cannot establish a fresh durable motion job. No work submitted.');
+        return problem('brief',module.brief.stale);
       // An interrupt while the receipt was written means nothing is sent:
-      // record that this submission never reached the engine.
+      // record that this submission never reached the component.
       if (signal?.aborted) {
         await save({ ...base(anticipated), state: 'not_submitted' });
         signal.throwIfAborted();
@@ -826,63 +532,60 @@ Object.assign(RuyiHyperLink, (() => {
     } : undefined);
     if (refused) return refused;
     if (result === INTERRUPTED) {
-      // The request was sent, so a job may exist. Hand back its ID (modern
-      // submissions know it in advance) for a resume, never a resubmission.
-      const id = typeof anticipated === 'string' && idPattern.test(anticipated) ? anticipated : '';
-      if (!id || name === 'kimodo_cancel') return stopped(id);
-      return stopped(id, { pending: true, rlink: { schema, profile: 'motion', run: runFor(id), jobId: id,
-        ...(jobs.has(name) ? { state: 'submitting' } : {}), reason: 'interrupted', resume: { tool: 'kimodo_status', id, rlinkWait: 120 } } });
+      // The request was sent, so a job may exist. Hand back its ID (a submission
+      // with a request key knows it in advance) for a resume, never a resubmission.
+      const id = module.jobId(anticipated) ? anticipated : '';
+      if (!id || !statusTool || name === cancelTool) return stopped(id);
+      return stopped(id, { pending: true, rlink: { schema, profile: module.id, run: runFor(id), jobId: id,
+        ...(submits ? { state: 'submitting' } : {}), reason: 'interrupted', resume: resume(id) } });
     }
-    // The engine checked the request and created no job. There is nothing to look up, whatever happened to the grant.
-    const declined = jobs.has(name) && result?.ok === false && result.code === 'motion.refused' && result.executed === false && anticipated;
+    // The component checked the request and created no job. There is nothing to look up, whatever happened to the grant.
+    const declined = submits && module.refused(result) && (anticipated || module.source === 'declared');
     let allowed = false;
     try { allowed = await authorize(false); }
-    finally { if (declined) await save({ ...base(anticipated), state: 'not_submitted' }); }
+    finally { if (declined && anticipated) await save({ ...base(anticipated), state: 'not_submitted' }); }
     if (!allowed) return declined ? problem('changed', 'Permission or connection changed. Nothing was submitted.') : revoked();
-    if (!result?.ok || !idPattern.test(result.id) || typeof result.id !== 'string' ||
-        (anticipated && result.id !== anticipated)) {
+    if (!result?.ok || !module.jobId(result.id) || (anticipated && result.id !== anticipated)) {
       if (declined) {
         return { ...result, hint: managed ? 'Nothing was submitted. This step of the brief is used up. Start a new brief, or leave out rlinkBrief.'
           : 'Nothing was submitted. Correct the request and send it again.' };
       }
-      if (jobs.has(name)) {
+      if (submits) {
         const run = anticipated ? runFor(anticipated) : crypto.randomBytes(16).toString('hex');
-        const row = await save({ schema, identity, profile: 'motion', run, state: 'unknown', ...(anticipated ? { jobId: anticipated } : {}) });
+        const row = await save({ schema, identity: ownerOf(anticipated), profile: module.id, run, state: 'unknown', ...(anticipated ? { jobId: anticipated } : {}) });
         return { ...result, ok: false, rlink: view(row), hint: 'Check the job before retrying. No automatic resubmission.' };
       }
       return result?.ok ? problem('invalid_response', 'Wrong job identity.') : result;
     }
     const id = result.id;
+    await file(id);
     const waitingSince = Date.now(), stop = waitingSince + budget * 1000;
-    let lastStage, lastQueue, polled = false;
+    let lastStage, lastQueue, lastProgress, polled = false;
     let reason = 'wait_budget';
     while (result.state === 'running' || result.state === 'cancelling') {
-      const stage = typeof result.stage === 'string' &&
-        /^(queued|loading|reading key poses|solving bodies, hands and contacts|text encoding and diffusion|exporting|Blender|reading clip \d{1,2}|rebuilding joint and contact tracks|preparing UE animation|baking full skeleton in Blender|finalizing|publishing)$/.test(result.stage)
-          ? result.stage : result.state;
-      const queue = queueView(result);
-      if (stage !== lastStage || queue?.ahead !== lastQueue?.ahead || queue?.lane !== lastQueue?.lane) {
-        await save({ ...base(id), state: result.state, stage, ...(queue ? {queue} : {}) });
+      const queue = queueOf(module, result), stage = stageOf(module, result, queue), {progress} = progressOf(result);
+      if (stage !== lastStage || queue?.ahead !== lastQueue?.ahead || queue?.lane !== lastQueue?.lane || progress !== lastProgress) {
+        await save({ ...base(id), state: result.state, stage, ...(queue ? {queue} : {}), ...progressOf(result) });
         lastStage = stage;
         lastQueue = queue;
+        lastProgress = progress;
       }
       // A plain 'queued' is also the normal acceptance response on an idle
       // studio. Only yield the implicit wait when there is actual work ahead.
-      if (rlinkWait === undefined && jobs.has(name) && queue?.ahead > 0) { reason = 'queued'; break; }
-      if (!budget || Date.now() >= stop || name === 'kimodo_cancel') break;
+      if (rlinkWait === undefined && submits && queue?.ahead > 0) { reason = 'queued'; break; }
+      if (!budget || Date.now() >= stop || name === cancelTool) break;
       if (signal?.aborted) { reason = 'interrupted'; break; }
-      if (!client.tools.some(t => t.name === 'kimodo_status') || !mcpToolAllowed(client, 'kimodo_status') ||
-          !ctx.canPoll || !ctx.canPoll()) { reason = 'status_unavailable'; break; }
+      if (!canAsk() || !ctx.canPoll || !ctx.canPoll()) { reason = 'status_unavailable'; break; }
       try {
         const config = await readConfig();
-        if (!active(config) || !mcpToolAllowed(entry, 'kimodo_status') || !ctx.canPoll(config)) { reason = 'access_changed'; break; }
+        if (!active(config) || !mcpToolAllowed(entry, statusTool) || !ctx.canPoll(config)) { reason = 'access_changed'; break; }
         if (ctx.recheck) await ctx.recheck();
         if (signal?.aborted) { reason = 'interrupted'; break; }
         if (!active(config) || !ctx.canPoll(config)) { reason = 'access_changed'; break; }
         // Stop waiting without turning a UI interrupt into a kill of the
-        // engine process tree. Wait here, never in the engine: it answers one
+        // component's process tree. Wait here, never in the component: it answers one
         // call after the other, and other sessions use the same connection.
-        const next = await rpc('kimodo_status', { id, wait: 0, ...(mastersOnly?{scope:'masters'}:{}) });
+        const next = await rpc(statusTool, about(id, part?.args));
         polled = true;
         if (next === INTERRUPTED || signal?.aborted) { reason = 'interrupted'; break; }
         if (!await authorize(true)) return revoked();
@@ -895,814 +598,126 @@ Object.assign(RuyiHyperLink, (() => {
       }
     }
     if (!await authorize(polled)) return revoked();
-    const done = result.state === 'done' || result.state==='partial';
-    const link = done && manifestFor(result);
-    if (done && (mastersOnly!==!!result.scope || mastersOnly!==!!link?.scope || mastersOnly &&
-        (result.scope!=='masters' || link.scope!=='masters' || !digestPattern.test(link.originDigest) ||
-        !['motion.master_verified','motion.partial'].includes(result.code) || !link.artifacts.length ||
-        !link.artifacts.every(a=>a.role==='master' && a.type==='motion.clip' && a.path.endsWith('/motion.npz')) ||
-        !link.checks.some(c=>c.name==='master_integrity' && c.status==='passed') ||
-        !link.checks.some(c=>c.name==='auxiliary_integrity' && c.status==='not_verified'))))
-      return problem('scope','The requested integrity scope was not verified.');
-    let row;
-    if (link) {
-      row = { ...compact(link, runFor(id), identity), jobId: id, legacy: !!link.legacy };
-      if (jobs.has(link.operation)) row.operation = link.operation;
-      if (link.timing) row.timing=RuyiMotionEvidence.timing(link.timing);
-      if (row.operation==='kimodo_review' && result.result?.source==='video') {
-        const review=result.result;
-        const video=row.artifacts.find(a=>a.type==='video' && a.role==='preview');
-        const paired=video && video.frames===review.frameCount && video.fps===review.fps &&
-          digestPattern.test(video.sourceSha256) && video.sourceSha256===review.sourceSha256;
-        row.facingEvidence=RuyiMotionEvidence.facing(paired && review.facingEvidence,video?.frames,review.sideCorrections);
-      }
-      if (link.promptBatch!==undefined) {
-        const masters=row.artifacts.filter(a=>a.role==='master' && a.type==='motion.clip');
-        row.promptBatch=RuyiMotionEvidence.promptBatch(link.promptBatch,masters);
-        if (!row.promptBatch || row.operation!=='kimodo_generate') row.state='invalid';
-      }
-      if (mastersOnly) { row.scope='masters'; row.originDigest=link.originDigest; }
-      if (link.sourceHashes && row.sources) row.sourceHashes = Object.fromEntries(row.sources.filter(p => safePath(p) &&
-        digestPattern.test(link.sourceHashes[p])).map(p => [p, link.sourceHashes[p]]));
-      if (row.operation==='kimodo_score' && Array.isArray(result.result?.ranking)) {
-        row.ranking=result.result.ranking.slice(0,32).filter(s=>safePath(s?.source) && row.sourceHashes?.[s.source] &&
-          Number.isFinite(s.cosine) && Math.abs(s.cosine)<=1.00001).map(s=>({source:s.source,sha256:row.sourceHashes[s.source],cosine:s.cosine}));
-      }
-      row.delivery = row.artifacts.some(a => a.type === 'unreal.bundle') ? 'ue_package_only' : 'engine_output';
-      if (row.operation === 'motion_editor_import') {
-        const {engine,project,asset,frames,fps,tracks,revision,sha256,bytes,sampledFrames,reloaded,verifyOnlyId} = link.editor || {};
-        if (row.sources?.length!==1 || !/^jobs\/[a-f0-9]{32}\/motion\.npz$/.test(row.sources[0]) || !row.sourceHashes?.[row.sources[0]] ||
-            name==='motion_editor_import' && (project!==args.project || args.source!==row.sources[0] || args.expectedSources?.[args.source]!==row.sourceHashes[args.source]) ||
-            verifyOnlyId!==undefined && (typeof verifyOnlyId!=='string' || !idPattern.test(verifyOnlyId) || verifyOnlyId===id) ||
-            name==='motion_editor_import' && verifyOnlyId!==args.verifyOnlyId ||
-            reloaded!==true || !['ue','blender','godot'].includes(engine) || asset!=='Ruyi_'+(verifyOnlyId??id) ||
-            typeof project!=='string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(project) ||
-            !bounded(frames,3600) || frames<3 || fps!==30 || !bounded(tracks,1024) || !tracks ||
-            !digestPattern.test(revision) || !digestPattern.test(sha256) || !bounded(bytes,2**40) || !bytes ||
-            !Array.isArray(sampledFrames) || !sampledFrames.length || sampledFrames.length>128 ||
-            !sampledFrames.every(i=>bounded(i,frames-1)) || !row.checks.some(c=>c.name==='editor_asset_reload' && c.status==='passed') ||
-            row.artifacts.length!==1 || row.artifacts[0].type!=='editor.report') row.state='invalid';
-        else {
-          row.editor={engine,project,asset,frames,fps,tracks,revision,sha256,bytes,sampledFrames,reloaded};
-          if (verifyOnlyId) row.editor.verifyOnlyId=verifyOnlyId;
-          // Present only when the actor must be moved to meet the objects.
-          const spot=link.editor.placement, size=link.editor.characterScale;
-          const near=(v,max)=>Number.isFinite(v) && Math.abs(v)<=max;
-          if (spot!==undefined) {
-            if (near(spot?.xMetres,10000) && near(spot.zMetres,10000) && (spot.yawDegrees===undefined || near(spot.yawDegrees,180)))
-              row.editor.placement={xMetres:spot.xMetres,zMetres:spot.zMetres,
-                ...(spot.yawDegrees!==undefined?{yawDegrees:spot.yawDegrees}:{})};
-            else row.state='invalid';
-          }
-          if (size!==undefined) {
-            // The asset is already in the project. An odd size is for the user to see, not a reason to import again.
-            if (near(size,100) && size>0) row.editor.characterScale=size;
-            else row.state='invalid';
-          }
-          const rig=link.editor.targetRig;
-          if (rig && typeof rig.profile==='string' && digestPattern.test(rig.profile) && bounded(rig.mapped,1024) &&
-              Number.isFinite(rig.scale) && rig.scale>0 && ['travel','inPlace'].includes(rig.rootMotion) &&
-              bounded(rig.skinnedMeshes,4096) && [rig.maxPositionErrorMetres,rig.maxRotationErrorDegrees].every(v=>Number.isFinite(v)&&v>=0)) {
-            row.editor.targetRig={profile:rig.profile,mapped:rig.mapped,scale:rig.scale,rootMotion:rig.rootMotion,
-              skinnedMeshes:rig.skinnedMeshes,maxPositionErrorMetres:rig.maxPositionErrorMetres,maxRotationErrorDegrees:rig.maxRotationErrorDegrees};
-            if (bounded(rig.supportFrames,frames)) {
-              row.editor.targetRig.supportFrames=rig.supportFrames;
-              if (Number.isFinite(rig.heightOffsetMetres)) row.editor.targetRig.heightOffsetMetres=rig.heightOffsetMetres;
-              if (rig.supportFrames && Number.isFinite(rig.supportHeightP95Metres) && rig.supportHeightP95Metres>=0)
-                row.editor.targetRig.supportHeightP95Metres=rig.supportHeightP95Metres;
-            }
-          }
-          if (rig?.comparison!==undefined) {
-            const checked=engine==='godot' && row.editor.targetRig &&
-              RuyiMotionAssessment.rigComparison(rig.comparison,frames,rig.rootMotion);
-            if (!checked) row.state='invalid';
-            else row.editor.targetRig.comparison=checked;
-          }
-          if (rig?.footLock!==undefined) {
-            const lock=RuyiMotionAssessment.footLock(rig.footLock,row.editor.targetRig);
-            if (!lock) row.state='invalid';
-            else row.editor.targetRig.footLock=lock;
-          }
-          if (rig?.cycleClosure!==undefined) {
-            const cycle=RuyiMotionAssessment.cycleClosure(rig.cycleClosure,row.editor.targetRig);
-            if (!cycle) row.state='invalid';
-            else row.editor.targetRig.cycleClosure=cycle;
-          }
-          row.delivery='editor_asset_reloaded';
-        }
-      }
-      if (row.operation==='motion_editor_playback') {
-        const editor=RuyiMotionEvidence.playback(link.editor,row,name==='motion_editor_playback'?args:null);
-        if (!editor) row.state='invalid';
-        else { row.editor=editor; row.delivery='editor_playback_verified'; }
-      }
-      if (row.operation==='motion_analyze') {
-        const a=link.artifacts[0], src=row.sources?.[0];
-        const analysis=RuyiMotionEvidence.analysis(link.analysis,metricsView,qualityLimits);
-        const numeric=analysis?.numericStatus??analysis?.status;
-        if (!analysis || row.sources?.length!==1 || !a?.sourceSha256 || !digestPattern.test(a.sourceSha256) ||
-            (row.sourceHashes?.[src]||src)!==a.sourceSha256 || !a.path.endsWith('/analysis.json') ||
-            !['measured','passed'].includes(numeric) && !row.checks.some(c=>c.name==='analysis_limits' && c.status===numeric))
-          row.state='invalid';
-        else row.analysis=analysis;
-      }
-      if (editing.has(row.operation) && link.settings!==undefined) {
-        row.settings=RuyiMotionEvidence.settings(link.settings);
-        if (!row.settings) row.state='invalid';
-      }
-      const scenes=row.checks.filter(c=>c.name==='scene_constraints');
-      const authored=link.artifacts.filter(a=>a.scene!==undefined);
-      const diagnostic=row.operation==='motion_analyze';
-      if (scenes.length && row.operation!=='kimodo_generate' || authored.length || link.settings?.scene!==undefined || link.settings?.repairScene ||
-          link.analysis?.scene!==undefined) {
-        const file=authored[0];
-        const measured=diagnostic ? row.analysis?.scene :
-          file && RuyiMotionEvidence.scene(file.scene,0,file.frames,row.settings?.scene);
-        if (!measured || scenes.length!==1 || measured.status!==scenes[0].status ||
-            (diagnostic ? authored.length || measured.repair.requested :
-              !['motion_compose','motion_loop'].includes(row.operation) || authored.length!==1 || file.role!=='master' ||
-              !row.settings?.scene || measured.repair.requested!==!!row.settings.repairScene))
-          row.state='invalid';
-      }
-      if (!row.legacy && !RuyiMotionAssessment.reconcile(row,link,qualityLimits,RuyiMotionEvidence)) row.state='invalid';
-      row.delivery=RuyiMotionEvidence.missed(row)[0]||row.delivery;
-      if (row.operation==='kimodo_generate' && link.replaceRange) {
-        const {source,startFrame,endFrame,generatedFrames,preservedFrames,bodyPart='fullbody',strength=1,blendFrames}=link.replaceRange;
-        if (safePath(source) && row.sourceHashes?.[source] && bounded(startFrame,9599) && bounded(endFrame,9600) &&
-            endFrame>startFrame && endFrame-startFrame===generatedFrames && bounded(preservedFrames,9600) &&
-            row.artifacts.some(a=>a.role==='master' && a.frames===generatedFrames+preservedFrames && a.frames>=endFrame) &&
-            row.checks.some(c=>c.name==='outside_unchanged' && c.status==='passed') &&
-            bodyParts.has(bodyPart) && Number.isFinite(strength) && strength>=.01 && strength<=1 &&
-            (blendFrames===undefined || bounded(blendFrames,Math.min(120,Math.floor(generatedFrames/2))) && blendFrames>=2) &&
-            (bodyPart==='fullbody'||row.checks.some(c=>c.name==='unselected_unchanged' && c.status==='passed')))
-          row.replaceRange={source,startFrame,endFrame,generatedFrames,preservedFrames,bodyPart,strength,
-            ...(blendFrames!==undefined?{blendFrames}:{})};
-        else row.state='invalid';
-      }
-      if (link.quality) row.quality=qualityView(link.quality);
-      const previewCheck=link.checks?.find(c=>c.name==='preview_unavailable');
-      if (result.state==='partial') {
-        const masters=row.artifacts.filter(a=>a.type==='motion.clip' && a.role==='master');
-        if (previewCheck && previewCheck.status==='not_verified' && bounded(previewCheck.candidate,8) && previewCheck.candidate>0 &&
-            previewCheck.reason===(masters.length>=previewCheck.candidate?'preview_failed':'candidate_not_accepted') &&
-            !row.artifacts.some(a=>a.role==='preview' || a.role==='proxy'))
-          row.reviewUnavailable={candidate:previewCheck.candidate,reason:previewCheck.reason};
-        const approved=shortBatch(row)?
-          row.checks.some(c=>c.name==='numerical_quality' && c.status==='partial') && masters.length===row.quality.acceptedCount:
-          row.reviewUnavailable?.reason==='preview_failed' && (!link.quality || row.quality?.passed===true &&
-            row.checks.some(c=>c.name==='numerical_quality' && c.status==='passed') && masters.length===row.quality.acceptedCount);
-        if (row.state==='done' && row.operation==='kimodo_generate' && result.code==='motion.partial' && approved &&
-            (!previewCheck || row.reviewUnavailable) && masters.length>0 && masters.every((m,i)=>m.candidate===i+1 && m.metrics)) row.state='partial';
-        else row.state='invalid';
-      } else if (row.quality?.passed===false || previewCheck) row.state='invalid';
-    } else {
-      const state = result.code === 'motion.artifact_changed' || done ? 'invalid' :
-        ['running', 'cancelling', 'cancelled', 'failed'].includes(result.state) ? result.state : 'unknown';
-      row = { ...base(id), state };
-      if (lastStage) row.stage = lastStage;
-      if (lastQueue && ['running','cancelling'].includes(state)) row.queue = lastQueue;
-    }
-    if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality);
-    if (dir && mastersOnly && result.scope==='masters' && result.state==='failed' && result.code==='motion.artifact_changed') {
-      // An auxiliary failure can leave verified masters intact. Failure to
-      // verify the masters themselves revokes both views of those same bytes.
-      try { await put(dir,{...base(id),run:short(identity+'/'+id),state:'invalid'},true); }
+    const {done,link,fault,changedFiles,row:told,wrongScope} = readAnswer(module, result, base(id), {toolRow,name,args,part,stage:lastStage,queue:lastQueue});
+    if (wrongScope) return problem('scope','The requested integrity scope was not verified.');
+    let row = told;
+    if (dir && part && result.scope===part.name && result.state==='failed' && changedFiles) {
+      // An auxiliary failure can leave verified main files intact. Failure to
+      // verify the main files themselves revokes both views of those same bytes.
+      try { await put(module,dir,{...base(id),run:short(ownerOf(id)+'/'+id),state:'invalid'},true); }
       catch { return problem('unavailable','Could not invalidate the master delivery.'); }
     }
-    if (delivered(row) && !row.legacy && (name==='kimodo_status' || polled)) row.verifiedAt=Date.now();
-    if (done && delivered(row)) Object.assign(row,verdict(row,result.result));
-    const received = row.state;
+    if (delivered(row) && !row.legacy && (name===statusTool || polled)) row.verifiedAt=Date.now();
+    if (done && delivered(row)) Object.assign(row,module.verdict(row,result.result));
+    const received = row.state, reread = !!row.verifiedAt;
     row = await save(row);
+    // Older builds recorded a job again after each change of its launch command. A changed file holds for all of them.
+    if (dir && received === 'invalid' && module.adopts) for (const copy of await studio.records(dir, id).catch(() => []))
+      if (copy.run !== row.run && delivered(copy) && !!copy.scope === !!part)
+        await put(module, dir, { ...base(id), identity: copy.identity, run: copy.run, state: 'invalid' }).catch(() => {});
     if (row.state !== received && row.state !== 'invalid') return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
     const pending = ['running', 'cancelling'].includes(row.state);
-    const rlink = { ...view(row), ...(pending ? { reason, resume: { tool: 'kimodo_status', id, rlinkWait: 120, ...(mastersOnly?{scope:'masters'}:{}) } } : {}) };
-    if (row.state === 'invalid' || row.state === 'unknown') return problem(row.state, 'Receipt is incomplete or changed. Recheck the engine job.', { id, state: row.state, rlink });
+    const rlink = { ...view(row), ...(pending ? { reason, ...(statusTool ? { resume: resume(id, part?.args) } : {}) } : {}) };
+    const notes = advice(link);
+    if (row.state === 'invalid') {
+      const failed = link ? module.broken(link.checks, link.operation, link) : [];
+      const why = failed.length ? 'The ' + what + ' reports a failed check: ' + failed.map(n => n + (notes.has(n) ? ' (' + notes.get(n) + ')' : '')).join(', ') + '.' :
+        received === 'invalid' ? done ? fault ? 'The report of the component is not usable: ' + fault : 'The report of the ' + what + ' contradicts itself.' : 'A file of this job is missing or was changed.' :
+        reread ? 'The ' + what + ' now reports another result than the recorded delivery.' : 'A change was seen in this job before.';
+      return problem('invalid', why + ' Do not use this result. Restore the original files and call ' + (statusTool||'the component') + ' with this id' + (module.recovery?.(part)||'.'), { id, state: row.state, rlink });
+    }
+    if (row.state === 'unknown') return problem(row.state, 'Receipt is incomplete or changed. Recheck the ' + what + ' job.', { id, state: row.state, rlink });
+    if (link) module.enrich(rlink, row, link, result);
     if (managed) {
-      const receipt=RuyiMotionBrief.compact(rlinkBrief,row,pending?{reason,resume:rlink.resume}:{},pending);
-      if (!managed.advance || row.recorded===false) return outcome(receipt,row);
+      const receipt=managed.receipt(row,pending?{reason,resume:rlink.resume}:{},pending);
+      if (!managed.advance || row.recorded===false) return module.outcome(receipt,row,notes);
       let next;
       try { next=await managed.advance(receipt); } catch { next=receipt; }
-      return await authorize(false)?outcome(next,row):revoked();
+      return await authorize(false)?module.outcome(next,row,notes):revoked();
     }
-    return outcome({ ...result, ok: row.state === 'done' || pending, rlink,
-      ...(pending ? { pending: true, hint: 'Job accepted, not delivered. Resume by ID. Do not resubmit.' } : {}) },row);
-  }
-  const bodyParts = new Set(['fullbody','upper-body','lower-body','left-arm','right-arm','left-hand','right-hand','left-leg','right-leg','head']);
-  const metricKeys = ['maxRootStepMetres','peakRotationDegrees','maxContactStepMetres','contactPairs','contactChannelPairs',
-    'maxContactDriftMetres','maxContactPathMetres','maxContactNetMetres','maxPenetrationMetres','minFootHeightMetres','groundMetres',
-    'rotationJoint','contactPeakChannel','driftPeakFrame','driftChannel','penetrationFrame','maxRootAcceleration','accelerationFrame','peakAngularSpeedDegrees'];
-  function metricsView(obj) {
-    const result=Object.fromEntries(metricKeys.filter(k=>Number.isFinite(obj?.[k]) || obj?.[k]===null).map(k=>[k,obj[k]]));
-    const contact=obj?.contactEvidence;
-    if (contact?.status==='unavailable') result.contactEvidence={status:'unavailable',source:'unavailable',
-      supportedFrames:null,sustainedFrames:null,coverage:null,longestRunFrames:null};
-    else if (['no_support','sparse','estimated'].includes(contact?.status) &&
-        typeof contact.source==='string' && token.test(contact.source) && bounded(contact.supportedFrames,9600) &&
-        bounded(contact.longestRunFrames,contact.supportedFrames) && Number.isFinite(contact.coverage) && contact.coverage>=0 && contact.coverage<=1) {
-      const {source,status,supportedFrames,coverage,longestRunFrames}=contact;
-      result.contactEvidence={source,status,supportedFrames,coverage,longestRunFrames,
-        sustainedFrames:bounded(contact.sustainedFrames,supportedFrames)?contact.sustainedFrames:null};
-    }
-    for (const k of ['peakPair','rotationPeakPair','contactPeakPair','pathWindow','driftWindow']) {
-      const a=obj?.[k];
-      if (Array.isArray(a) && a.length===2 && bounded(a[0],9599) && bounded(a[1],9600) &&
-          (k.endsWith('Pair')?a[1]===a[0]+1:a[1]>a[0])) result[k]=a;
-    }
-    return result;
-  }
-  function qualityView(data) {
-    if (!Array.isArray(data.attempts) || data.attempts.length>4) return undefined;
-    const counts={};
-    if (data.mode==='per_candidate' || data.mode==='strict') counts.mode=data.mode;
-    for (const key of ['acceptedCount','targetAccepted','totalSamples','maxTotalSamples'])
-      if (bounded(data[key],key.endsWith('Samples')?32:8)) counts[key]=data[key];
-    return {...counts,passed:data.passed===true,limits:metricsView(data.limits),attempts:data.attempts.map(x=>({
-      passed:x?.passed===true,seed:bounded(x?.seed,4294967295)?x.seed:null,
-      metrics:Array.isArray(x?.metrics)?x.metrics.slice(0,8).map(metricsView):[]
-    }))};
-  }
-  function proposal(args, selected) {
-    if (!Array.isArray(args.clips) || args.clips.length < 1 || args.clips.length > 24) return problem('clips', 'Supply 1–24 master clip references.');
-    const clips = [], expectedSources = {};
-    let frames = 0, lastFrames = 0, previousOverlap = 0, robot = null;
-    for (let i=0; i<args.clips.length; ++i) {
-      const c = args.clips[i], a = selected.get(c?.ref);
-      if (a?.timeMap?.status==='reverted') return problem('candidate','This timing edit was rolled back. Use the original master.');
-      if (a?.fidelity === 'contains_estimated_pose') return problem('precision', 'Estimated poses are proxy-derived. Use original masters for a verified edit.');
-      if (!a || a.role !== 'master' || a.type !== 'motion.clip' || !a.path?.endsWith('/motion.npz') ||
-          !a.sha256 || !a.frames || a.fps !== 30 || ![22,30,34,77].includes(a.joints)) return problem('precision', 'Use a verified 30 fps NPZ master. Legacy paths remain available via motion_compose.');
-      if (robot !== null && robot !== (a.joints === 34)) return problem('skeleton', 'G1 requires only G1 sources.');
-      robot = a.joints === 34;
-      const startFrame = c.startFrame ?? 0, endFrame = c.endFrame ?? a.frames;
-      const length = endFrame - startFrame;
-      const overlap = i ? (c.blendFrames ?? Math.max(3, Math.min(12, Math.floor(length/2), Math.floor(lastFrames/2)))) : 0;
-      if (!bounded(startFrame, Math.min(9599,a.frames)) || !bounded(endFrame, Math.min(9600,a.frames)) || length < 3 || length > 3600 || (!i && c.blendFrames != null) ||
-          (i && (!bounded(overlap,120) || overlap < 3 || overlap >= Math.min(lastFrames,length) || overlap + previousOverlap > lastFrames))) {
-        return problem('range', 'Invalid frame interval or overlapping transitions.');
-      }
-      clips.push({ source: a.path, startFrame, endFrame, ...(i ? { blendFrames: overlap } : {}) });
-      expectedSources[a.path] = a.sha256;
-      frames += length - overlap;
-      lastFrames = length;
-      previousOverlap = overlap;
-    }
-    if (frames > 3600 || (args.expectedFrames != null && args.expectedFrames !== frames)) return problem('duration', 'Planned output violates the requested duration.', { frames });
-    if (robot && args.unreal === true) return problem('skeleton', 'G1 has no UE export.');
-    const request = { clips, expectedSources, expectedFrames: frames, unreal: !robot && args.unreal !== false };
-    if (typeof args.stabilizeFeet === 'boolean') request.stabilizeFeet = args.stabilizeFeet;
-    return { ok: true, schema, mode: 'proposal', executed: false, tool: 'motion_compose', arguments: request,
-      fidelity: [...new Set([...selected.values()].map(a => a.fidelity || 'untracked'))],
-      constraints: ['source_hashes', 'duration'], unchecked: ['hand_pose', 'foot_sliding', 'ue_asset_reload'] };
-  }
-  // file_read has already applied its normal path and role guards. Hash a
-  // bounded local snapshot. Never store file names, subtitles or raw bytes.
-  async function asset(file, ctx, config) {
-    if (!enabled(config) || config.workDataEncryptionV1) return problem('disabled', 'Local asset receipts disabled.');
-    // Same containers as MediaInspection's video formats (11d).
-    const type = /\.(mp4|m4v|mov|mkv|webm|avi)$/i.test(file) ? 'video' :
-      /\.(wav|mp3|m4a|flac|ogg|aac|opus)$/i.test(file) ? 'audio' :
-      /\.(srt|vtt)$/i.test(file) ? 'subtitle' : /\.(npz|bvh|fbx|glb|blend)$/i.test(file) ? 'animation' : null;
-    if (!type) return problem('type','Use a supported motion, video, audio or SRT/VTT file.');
-    const real = await fsp.realpath(file);
-    const rel = path.relative(await fsp.realpath(ctx.workingDir || ctx.session.cwd),real);
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return problem('scope','Use a file in this project.');
-    const hash = crypto.createHash('sha256'), buffers = [];
-    const fp = await fsp.open(real,'r');
-    let bytes = 0;
-    try {
-      const first = await fp.stat(), limit = type === 'subtitle' ? 2097152 : 2**31;
-      if (!first.isFile() || first.nlink !== 1 || !first.size || first.size > limit) return problem('size','Use a single ordinary file within the size limit.');
-      const measure=type==='audio' && /\.wav$/i.test(file) && first.size<=24*1024*1024;
-      const buf = Buffer.alloc(256*1024);
-      while (bytes < first.size) {
-        ctx.signal?.throwIfAborted();
-        const n = (await fp.read(buf,0,Math.min(first.size-bytes,buf.length),bytes)).bytesRead;
-        if (!n) break;
-        bytes += n;
-        hash.update(buf.subarray(0,n));
-        if (type === 'subtitle' || measure) buffers.push(Buffer.from(buf.subarray(0,n)));
-      }
-      const last = await fp.stat();
-      if (first.mtimeMs !== last.mtimeMs || last.size !== bytes || bytes !== first.size) return problem('changed','Source changed during registration.');
-    } finally { await fp.close(); }
-    const link = {schema,profile:'asset',artifacts:[{type,role:'source',bytes,sha256:hash.digest('hex')}],
-      checks:[{name:'content_hash',status:'passed'}]};
-    if (type==='audio' && buffers.length) {
-      const t=await hyperlinkWaveform(Buffer.concat(buffers,bytes),ctx.signal);
-      if (t) link.timeline=t;
-    }
-    if (type === 'subtitle') {
-      const cues = [];
-      const stamp = /^(?:(\d{1,2}):)?([0-5]\d):([0-5]\d)[.,](\d{3})$/;
-      const ms = m => ((Number(m[1]||0)*60+Number(m[2]))*60+Number(m[3]))*1000+Number(m[4]);
-      for (const line of Buffer.concat(buffers).toString('utf8').split(/\r?\n/)) {
-        const parts = line.trim().split(/\s+/);
-        if (parts[1] !== '-->') {
-          if (line.includes('-->')) return problem('subtitle','Invalid subtitle timing separator.');
-          continue;
-        }
-        const a = stamp.exec(parts[0]), b = stamp.exec(parts[2]);
-        if (!a || !b || ms(a)>=ms(b) || ms(b)>86400000 || cues.length>=1024) return problem('subtitle','Invalid subtitle timing or more than 1024 cues.');
-        cues.push({startMs:ms(a),endMs:ms(b)});
-      }
-      if (!cues.length) return problem('subtitle','No SRT or WebVTT cues.');
-      link.timeline = {unit:'ms',segments:cues,durationMs:Math.max(...cues.map(c=>c.endMs))};
-    }
-    const latest = await readConfig();
-    if (!enabled(latest) || latest.workDataEncryptionV1) return problem('changed','Project access changed.');
-    const rlink = await capture(link, ctx, latest);
-    return rlink?.run ? { ok:true, rlink, contentReadByModel:false } : problem('unavailable','Asset was not recorded.');
-  }
-  const parseRef = ref => typeof ref === 'string' && /^rlink:([a-f0-9]{32}):(\d{1,3})$/.exec(ref);
-  async function resolveRef(lookup, ref) {
-    const m = parseRef(ref);
-    if (!m) return null;
-    const row = await lookup(m[1]);
-    const a = row?.artifacts?.[Number(m?.[2])];
-    return delivered(row) && !row.legacy && a?.ref === ref && a.sha256 ? { row, a } : null;
-  }
-  // One project clock, in integer milliseconds. Frames/cues are projected
-  // directly from the source clock, never by summing rounded frame times.
-  const maxMs = 86400000;
-  async function timeline(layers, lookup, args, saving=false) {
-    if (!Array.isArray(layers) || !layers.length || layers.length>48) return problem('layers','Supply 1–48 timeline layers.');
-    const tracks = [], events = [], markers = [], priorities = [];
-    let durationMs = 0;
-    for (const [index,l] of layers.entries()) {
-      if (!l || !bounded(l.atMs,maxMs-1) || l.lane!==undefined && (typeof l.lane!=='string' || !token.test(l.lane))) return problem('layer','Invalid lane or time.');
-      const lane = l.lane || 'main';
-      if (typeof l.event === 'string' && token.test(l.event) && !l.ref && l.inMs===undefined && l.outMs===undefined && l.dependsOn===undefined) {
-        events.push({index,lane,event:l.event,atMs:l.atMs});
-        markers.push({lane,event:l.event,atMs:l.atMs});
-        durationMs=Math.max(durationMs,l.atMs+1);
-        continue;
-      }
-      const found = !l.event && await resolveRef(lookup,l.ref);
-      if (!found) return problem('stale','A timeline layer is unavailable or changed.');
-      if (saving && found.a.timeMap?.status==='reverted')
-        return problem('candidate','This timing edit was rolled back. Add the original master instead.');
-      const {row,a} = found;
-      const timed = a.fps && a.frames;
-      const known = timed ? Math.ceil(a.frames*1000/a.fps) : row.timeline?.durationMs;
-      const start = l.inMs ?? 0, end = l.outMs ?? known;
-      if (!bounded(start,maxMs) || !bounded(end,known ?? maxMs) || end<=start || l.atMs+end-start>maxMs)
-        return problem('timing','Specify valid inMs/outMs, including an explicit end for sources without measured duration.');
-      const item = {ref:l.ref,lane,atMs:l.atMs,inMs:start,outMs:end};
-      if (l.dependsOn!==undefined) {
-        // Only earlier media layers may be parents. Dependencies describe
-        // editorial intent in this revision, never proven producer provenance.
-        if (!Array.isArray(l.dependsOn) || l.dependsOn.length>8 || new Set(l.dependsOn).size!==l.dependsOn.length ||
-            !l.dependsOn.every(i=>bounded(i,index-1)&&markers[i]?.ref)) return problem('dependency','Use indices of earlier media layers.');
-        item.dependsOn = l.dependsOn;
-      }
-      markers.push(item);
-      const endMs=l.atMs+end-start;
-      durationMs=Math.max(durationMs,endMs);
-      tracks.push({...item,index,endMs,type:a.type,precision:timed?'frame':row.timeline?.precision || (known?'cue':'declared'),a,row});
-    }
-    if (saving) return {ok:true,layers:markers,durationMs};
-    const start = args.startMs ?? 0, end = args.endMs ?? durationMs;
-    if (!bounded(start,durationMs)||!bounded(end,durationMs)||start>=end) return problem('range','Use a valid timeline window.');
-    const visible = [];
-    for (const {row,a,...item} of tracks) {
-      if (item.endMs<=start || item.atMs>=end) continue;
-      const offset = item.atMs-item.inMs;
-      const from = Math.max(start,item.atMs)-offset, to = Math.min(end,item.endMs)-offset;
-      const intersects = x=>x.startMs<to && x.endMs>from;
-      const projectTime = x=>({...x,startMs:Math.max(from,x.startMs)+offset,endMs:Math.min(to,x.endMs)+offset});
-      const view = {...item,sourceWindowMs:[from,to],sha256:a.sha256};
-      if (a.fps && a.frames) {
-        view.fps=a.fps;
-        view.sourceFrames=[Math.floor(from*a.fps/1000),Math.min(a.frames,Math.ceil(to*a.fps/1000))];
-      }
-      if (a.role==='master' && row.seams?.length) {
-        view.seams=row.seams.map(s=>({startMs:Math.floor(s.startFrame*1000/30),endMs:Math.ceil(s.endExclusive*1000/30)}))
-          .filter(intersects).map(projectTime);
-        priorities.push(...view.seams);
-      }
-      if (row.timeline?.segments) {
-        const cues = row.timeline.segments.map((x,i)=>({...x,index:i})).filter(intersects);
-        view.cues = cues.slice(0,32).map(x=>({...projectTime(x),sourceStartMs:x.startMs,sourceEndMs:x.endMs}));
-        view.cueCount = cues.length;
-        view.partial = cues.length>32;
-        // ASR byte ranges remain whole decoder chunks even for a clipped window.
-        if (row.profile==='asr') view.audioSha256=row.sources[0];
-      }
-      visible.push(view);
-    }
-    const points=events.filter(e=>e.atMs>=start&&e.atMs<end);
-    for (const e of points) priorities.push({startMs:Math.max(start,e.atMs-100),endMs:Math.min(end,e.atMs+101)});
-    for (const v of visible.filter(v=>v.type==='video')) {
-      const offset=v.atMs-v.inMs, [lo,hi]=v.sourceWindowMs;
-      const ranges=priorities.map(p=>({startMs:Math.max(lo,p.startMs-offset),endMs:Math.min(hi,p.endMs-offset)})).filter(p=>p.startMs<p.endMs);
-      // Read only the visible source slice. Adaptive mode would scan the whole
-      // registered file (at most 6000 frames in one 30 s decode) for any slice.
-      const span=hi-lo, count=Math.min(8,Math.max(1,Math.ceil(span/250))), step=Math.min(30000,Math.max(250,Math.floor(span/count)));
-      v.file_read={as:'image',videoMode:'window',startSeconds:lo/1000,intervalSeconds:step/1000,frameCount:count};
-      if (step===30000 && count*step<span) v.windowPartial=true;
-      if (ranges.length) v.priorityRanges=ranges.slice(0,8);
-      v.priorityPartial=ranges.length>8;
-    }
-    return {ok:true,schema,unit:'ms',endExclusive:true,durationMs,window:[start,end],tracks:visible,events:points,
-      note:'Layer times are editorial. Verify the source hash when reading media. ASR byte ranges describe full chunks. Video reads use source time: narrow a window to a priority range for detail.'};
-  }
-  const qualityLimits = Object.freeze({maxRootStepMetres:10,peakRotationDegrees:180,maxContactStepMetres:5,
-    maxContactDriftMetres:20,maxContactPathMetres:1000,maxPenetrationMetres:10,maxRootAcceleration:10000,peakAngularSpeedDegrees:5400});
-  function validQuality(q) {
-    if (!q || typeof q!=='object' || Array.isArray(q) || !Object.keys(q).some(k=>Object.hasOwn(qualityLimits,k))) return false;
-    for (const [k,v] of Object.entries(q)) {
-      if (k==='mode' && ['per_candidate','strict'].includes(v)) continue;
-      if (k==='attempts' && v>=1 && bounded(v,4)) continue;
-      if (k==='groundMetres' && Number.isFinite(v) && Math.abs(v)<=10000) continue;
-      if (Object.hasOwn(qualityLimits,k) && Number.isFinite(v) && v>=0 && v<=qualityLimits[k]) continue;
-      if (q.mode==='per_candidate') {
-        // Patches propose one sample per attempt.
-        if (k==='targetAccepted' && v>=1 && bounded(v,q.attempts??4)) continue;
-        if (k==='maxTotalSamples' && v>=(q.targetAccepted??1) && bounded(v,32)) continue;
-        if (k==='maxSeconds' && Number.isFinite(v) && v>=1 && v<=86400) continue;
-      }
-      return false;
-    }
-    return q.maxPenetrationMetres===undefined || q.groundMetres!==undefined;
-  }
-  function patchPlan(args, item) {
-    const a = item?.a;
-    if (a?.timeMap?.status==='reverted') return problem('candidate','Patch the original master after rollback.');
-    const startFrame=args.startFrame, endFrame=args.endFrame, n=endFrame-startFrame;
-    if (item?.row?.profile!=='motion' || a.type!=='motion.clip' || a.role!=='master' || !safePath(a.path) || a.fps!==30 ||
-        !['generated','native_skeleton','retargeted'].includes(a.fidelity)) return problem('precision','Use a full, verified engine master.');
-    if (!bounded(startFrame,a.frames) || !bounded(endFrame,a.frames) || n<4 || n>300 || ![22,34,77].includes(a.joints))
-      return problem('range','Use a 4–300 frame interval on a supported 30 fps generator skeleton.');
-    if (typeof args.prompt!=='string' || !args.prompt.trim() || args.prompt.length>512) return problem('prompt','Supply an English replacement prompt.');
-    if (args.bodyPart!==undefined && (!bodyParts.has(args.bodyPart) || a.joints===34 && args.bodyPart==='head') ||
-        args.strength!==undefined && (!Number.isFinite(args.strength) || args.strength<.01 || args.strength>1))
-      return problem('mask','Use a supported body part with strength between 0.01 and 1.');
-    if (args.quality!==undefined && !validQuality(args.quality)) return problem('quality','Use bounded kimodo_generate quality limits.');
-    const model = ({22:'Kimodo-SMPLX-RP-v1',34:'Kimodo-G1-RP-v1',77:'Kimodo-SOMA-RP-v1.2'})[a.joints];
-    const request = {model,segments:[{text:args.prompt,seconds:Math.min(10,Math.max(1,(n+0.001)/30))}],
-      replaceRange:{source:a.path,startFrame,endFrame,blendFrames:Math.min(6,Math.floor(n/2)),
-        ...(args.bodyPart!==undefined?{bodyPart:args.bodyPart}:{}),...(args.strength!==undefined?{strength:args.strength}:{})},
-      expectedSources:{[a.path]:a.sha256},quality:args.quality??{attempts:2,peakRotationDegrees:120}};
-    return {ok:true,schema,mode:'proposal',executed:false,tool:'kimodo_generate',arguments:request,
-      unchanged:[[0,startFrame],[endFrame,a.frames]],note:'Preview and recheck the new output before selecting. No track will be replaced.'};
-  }
-  function reuseCandidate(row) {
-    return row?.state==='done' && row.quality_gate!=='fail' && !row.scope && !row.legacy && !row.settings?.incomplete &&
-      row.delivery!=='time_map_reverted' && !RuyiMotionEvidence.missed(row).length && row.artifacts?.length>0 &&
-      row.artifacts.every(a=>digestPattern.test(a.sha256)) &&
-      row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed');
-  }
-  const missesEdit=(s,lo,hi)=>s.sourceFps===30 && bounded(s.sourceStart,9599) &&
-    bounded(s.sourceEnd,9600) && s.sourceStart<s.sourceEnd && (s.sourceEnd<=lo || s.sourceStart>=hi);
-  async function dependencyView(args, dir, names, lookup, visible, ctx, readHead) {
-    const origin = args.ref ? await resolveRef(lookup,args.ref) : null;
-    const focus = origin?.row || await lookup(args.run);
-    if (!focus || args.ref && !origin || args.run && args.run!==focus.run) return problem('not_found','Use a visible project receipt.');
-    const rows = new Map(), byPath = new Map(), byHash = new Map(), edges=[], tracks=new Map();
-    const add = (from,to,kind,ref,extra={})=>{ if(from!==to) edges.push({from,to,kind,ref,...extra}); };
-    for (const name of names) {
-      ctx.signal?.throwIfAborted();
-      if (/^[a-f0-9]{32}\.json$/.test(name)) {
-        const row = await lookup(name.slice(0,32));
-        if (!row) continue;
-        rows.set(row.run,row);
-        for (const a of row.invalidated||row.artifacts||[]) {
-          if (!a.sha256) continue;
-          if (a.path) {
-            const previous=byPath.get(a.path)?.row;
-            // A masters-only recovery can share a path with an invalidated
-            // full delivery. Prefer the requested ref, then a complete receipt.
-            if (!previous || row.run===focus.run || previous.run!==focus.run &&
-                (!delivered(previous) && delivered(row) || previous.scope && delivered(row) && !row.scope)) byPath.set(a.path,{row,a});
-          }
-          if (row.profile==='asset') {
-            if (!byHash.has(a.sha256)) byHash.set(a.sha256,[]);
-            byHash.get(a.sha256).push({row,a});
-          }
-        }
-      } else {
-        const m=/^track-([a-f0-9]{64})-(\d{1,9})\.json$/.exec(name);
-        if (m) {
-          if (!tracks.has(m[1])) tracks.set(m[1],[]);
-          tracks.get(m[1]).push(Number(m[2]));
-        }
-      }
-    }
-    for (const row of rows.values()) {
-      for (const src of row.sources||[]) {
-        const digest=row.sourceHashes?.[src]||src;
-        const entry=byPath.get(src);
-        if (entry && entry.a.sha256===digest) {
-          const spans = influenceRanges(row)?.filter(r=>r.source===src);
-          add(entry.row.run,row.run,'input',entry.a.ref,spans?.length?{spans}:{});
-        }
-        for (const match of byHash.get(digest)||[]) {
-          if (row.profile!=='asr' || match.a.type==='audio') add(match.row.run,row.run,'matching_content',match.a.ref);
-        }
-      }
-    }
-    for (const [hash,revisions] of tracks) {
-      // The newest readable revision is the selection in force. A damaged
-      // newer head (an interrupted claim, bad JSON) is counted as unreadable
-      // and skipped, so its track's edges are never silently dropped.
-      let head=null, revision=0;
-      for (const r of revisions.sort((a,b)=>b-a)) {
-        ctx.signal?.throwIfAborted();
-        const row=await readHead('track-'+hash+'-', r);
-        if (row===damaged || !row) continue;
-        head=row; revision=r; break;
-      }
-      if (!visible(head) || !rows.has(head.run)) continue;
-      const selection='track:'+hash.slice(0,32)+':'+revision;
-      const layers=head.layers||[];
-      const ids=layers.map(l=>parseRef(l.ref)?.[1]);
-      if (layers.some((l,i)=>l.ref && !rows.has(ids[i]))) continue;
-      add(head.run,selection,'selected',head.ref);
-      for (const [index,l] of layers.entries()) {
-        if (!ids[index]) continue;
-        add(ids[index],selection,'placed',l.ref,{atMs:l.atMs,inMs:l.inMs,outMs:l.outMs});
-        for (const p of l.dependsOn||[]) if (ids[p]) add(ids[p],ids[index],'editorial',layers[p].ref,{selection,targetRef:l.ref});
-      }
-    }
-    const byFrom=new Map(), byTo=new Map();
-    for(const e of edges) {
-      if(!byFrom.has(e.from)) byFrom.set(e.from,[]);
-      if(!byTo.has(e.to)) byTo.set(e.to,[]);
-      byFrom.get(e.from).push(e); byTo.get(e.to).push(e);
-    }
-    if (args.action==='plan_snapshot') return {ok:true,rows,byFrom,byTo,byPath};
-    const interval=args.startFrame!==undefined || args.endFrame!==undefined;
-    if (interval && (!origin?.a?.fps || !bounded(args.startFrame,origin.a.frames) || !bounded(args.endFrame,origin.a.frames) ||
-        args.endFrame<=args.startFrame)) return problem('range','Supply a framed source ref and a valid half-open edit.');
-    const linked=new Set(), skipped=new Set(), repairs=new Set();
-    // An unchanged interval says nothing about the downstream delivery.
-    // Keep broken edges for diagnosis, never offer those jobs for reuse.
-    function walk(down) {
-      const seen=new Set([focus.run]), queue=[focus.run];
-      for (let i=0;i<queue.length;i++) {
-        const run=queue[i];
-        for (const e of (down?byFrom:byTo).get(run)||[]) {
-          const next=down?e.to:e.from;
-          if (down && origin && run===focus.run) {
-            if (e.ref && e.ref!==origin.a.ref) continue;
-            if (interval && origin.a.fps===30 && e.spans && e.spans.every(s=>missesEdit(s,args.startFrame,args.endFrame))) {
-              if (reuseCandidate(rows.get(next))) { skipped.add(next); continue; }
-              repairs.add(next);
-            }
-          }
-          linked.add(e);
-          if (!seen.has(next)) {seen.add(next);queue.push(next);}
-        }
-      }
-      return queue.slice(1);
-    }
-    const descendants=walk(true), ancestors=args.action==='graph'?walk(false):[];
-    const found=new Set([focus.run,...descendants,...ancestors]);
-    const nodes=[...found].map(run=>{
-      const r=rows.get(run);
-      return r?{run,profile:r.profile,operation:r.operation,state:r.awaitingVerification?r.execution_state:r.state,awaitingVerification:r.awaitingVerification,jobId:r.jobId,quality_gate:r.quality_gate,editor:r.editor?.engine}:{run,profile:'selection'};
-    });
-    if (args.action==='rebuild') {
-      const replacement=await resolveRef(lookup,args.replacement);
-      const old=origin?.a, fresh=replacement?.a;
-      if (fresh?.timeMap?.status==='reverted') return problem('candidate','A rollback cannot replace the original master.');
-      if (!old || !fresh || !old.path || !fresh.path || old.role!=='master' || fresh.role!=='master' ||
-          old.type!=='motion.clip'||fresh.type!==old.type||old.joints!==fresh.joints||old.frames!==fresh.frames||
-          old.fps!==30||fresh.fps!==30||old.path===fresh.path||old.fidelity==='contains_estimated_pose'||
-          fresh.fidelity==='contains_estimated_pose') return problem('replacement','Use two distinct matched full skeleton master refs.');
-      // Skipping work needs producer evidence, never trust an asserted edit window.
-      const edit=replacement.row.replaceRange;
-      const verified=edit?.source===old.path && replacement.row.sourceHashes?.[old.path]===old.sha256;
-      if (interval && !(verified && args.startFrame<=edit.startFrame && args.endFrame>=edit.endFrame))
-        return problem('range','Use the producer-verified replacement range or omit it.');
-      const kinds=hyperlinkAffectedBranches({rows,byFrom},origin,replacement,{reuseCandidate,missesEdit,ctx});
-      const tasks=[],reused=[];
-      for(const to of new Set((byFrom.get(focus.run)||[]).filter(e=>e.kind==='input'&&e.ref===old.ref).map(e=>e.to))) {
-        const row=rows.get(to);
-        const ranges=row.timeline?.ranges;
-        if (to===replacement.row.run) continue;
-        if (!reuseCandidate(row)) {
-          tasks.push({run:to,action:'review',operation:row.operation,reason:'delivery_unavailable',state:row.state});
-          continue;
-        }
-        if (kinds.get(to)==='reuse') { reused.push(to); continue; }
-        if ((byTo.get(to)||[]).some(e=>e.kind==='input' && kinds.get(e.from)==='rebuild')) {
-          tasks.push({run:to,action:'review',operation:row.operation,reason:'blocked'}); continue;
-        }
-        if (row.settings?.timeMap) {
-          tasks.push({run:to,action:'review',operation:row.operation,reason:'timing_source_changed'});continue;
-        }
-        if (row.operation!=='motion_compose' || !row.settings || row.settings.incomplete || row.state!=='done' || !ranges?.length || ranges.some(r=>r.sourceFps!==30)) {
-          tasks.push({run:to,action:'review',operation:row.operation});continue;
-        }
-        const clips=[], selected=new Map();
-        for (const [i,r] of ranges.entries()) {
-          const current=byPath.get(r.source);
-          const input=r.source===old.path?replacement:current;
-          if (!delivered(input?.row)||!current||current.a.sha256!==row.sourceHashes?.[r.source]) return problem('stale','Refresh upstream receipts.');
-          selected.set(input.a.ref,input.a);
-          clips.push({ref:input.a.ref,startFrame:r.sourceStart,endFrame:r.sourceEnd,...(i?{blendFrames:ranges[i-1].endExclusive-r.startFrame}:{})});
-        }
-        const plan=proposal({clips,expectedFrames:row.artifacts.find(a=>a.role==='master')?.frames,...row.settings},selected);
-        if(!plan.ok) return plan;
-        const request={...plan.arguments,...row.settings};
-        request.idempotencyKey=short(JSON.stringify(['incremental/v1',path.basename(dir),to,request]));
-        tasks.push({run:to,action:'recompose',tool:plan.tool,arguments:request});
-      }
-      return {ok:true,schema,cached:true,executed:false,verifiedWindow:verified?edit:undefined,tasks,reused,
-        recheck:reused.map(run=>({run,tool:'kimodo_status',id:rows.get(run).jobId})),
-        note:'Reused means outside the edit in cached records. Verify each delivery with kimodo_status before use. Run tasks via normal permissions. Editor imports need fresh authorization.'};
-    }
-    const offset=bounded(args.offset,1e6)?args.offset:0;
-    const reusable=[...skipped].filter(x=>!found.has(x));
-    return {ok:true,schema,cached:!nodes.some(n=>n.awaitingVerification),focus:focus.run,nodes:nodes.slice(offset,offset+80),edges:[...linked].slice(offset,offset+80),
-      nodeCount:nodes.length,edgeCount:linked.size,offset,partial:Math.max(nodes.length,linked.size,reusable.length,repairs.size)>offset+80,
-      downstream:descendants.slice(offset,offset+80),upstream:ancestors.slice(offset,offset+80),reusable:reusable.slice(offset,offset+80),
-      needsRepair:[...repairs].slice(offset,offset+80),
-      note:'Input edges match recorded SHA-256. Editorial edges are user-declared. Impact is conservative beyond the first edit. Recheck cached reuse candidates with kimodo_status before using them.'};
+    return module.outcome({ ...module.unrepeated(result, row), ok: row.state === 'done' || pending, rlink,
+      ...(pending ? { pending: true, hint: 'Job accepted, not delivered. Resume by ID. Do not resubmit.' } : {}) },row,notes);
   }
 
-
-  function influenceRanges(row) {
-    const actual=row.timeline?.ranges;
-    // Single poses borrowed from a source are not listed as ranges, so every
-    // edit of that source can reach this take.
-    if (row.operation==='motion_keyframe') return;
-    if (row.operation!=='motion_loop' || !row.settings?.searchFrames) return actual;
-    const requested=row.timeline?.requestedRanges;
-    if (actual?.length!==1 || requested?.length!==1 || requested[0].source!==actual[0].source ||
-        requested[0].sourceFps!==actual[0].sourceFps || requested[0].sourceStart>actual[0].sourceStart ||
-        requested[0].sourceEnd<actual[0].sourceEnd) return;
-    return requested;
+  // ---- reading and choosing ----
+  const trackChains = new Map(), trackName = /^[a-z][a-z0-9_-]{0,39}$/;
+  // Reading aids that hold for every module. The module that has a guide puts them in its own order.
+  const help = {
+    projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
+    sync:'For 2–24 explicit points use suggest with suggestion {mode:anchors,cueLayer,anchors:[{motionIndex,sourceFrame,cueIndex,edge:start|end,offsetMs?}],toleranceMs?}. Preview one time shift per clip and the worst residual. Save only by proposalId on that revision. For 16-bit PCM WAV up to 120s, file_read hyperlinkAsset can estimate sound activity (energy). Neither activity nor decoder chunks identify words or speakers.',
+    selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
+    localAssets:'file_read hyperlinkAsset=true',
+    exactFrames:{ tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
+    alignment:'Preview align with track, revision, anchor {motionIndex,sourceFrame,cueLayer,cueIndex,edge:start|end,offsetMs?,move:motion|cue}. Save via hyperlink_select preserveLayers + anchor. Chunks are not word timestamps, precision=word is.',
+    plans:'hyperlink_select planFrom saves a plan without changing a track. Inspect planId to resume. Require separate authorization for editor work.',
+  };
+  // What a model needs to know about components that only have a declaration.
+  function declaredHelp(open) {
+    const rows=[...open.rows.values()].filter(row=>row.module.source==='declared' && row.identity);
+    return rows.length?{components:rows.map(row=>({profile:row.module.id,name:row.module.name,tools:offered(row).filter(name=>row.module.tools.has(name)),
+      status:row.module.statusTool||undefined,files:row.module.files?.master,clock:row.module.clock?.unit})),
+      componentHelp:'Call submit tools directly, the host waits. Resume a pending job by the status tool with rlinkWait. List work with action=library profile=<component>. action=file ref=<ref> gives the local path. An answer with segmentCount left its times out: action=observe run=<run> startMs endMs reads them. Place files with hyperlink_select layers.'}:{};
   }
-  // Materialize only summaries in the project panel. A review belongs to a
-  // master through its recorded source path AND bytes, never by recency.
-  async function candidates(dir, lookup, args, ctx, names, catalog, onlyRefs, frameCounts) {
-    if (args.favorite!==undefined && typeof args.favorite!=='boolean' ||
-        args.loopMode!==undefined && !['travel','inPlace'].includes(args.loopMode) ||
-        [args.speedMin,args.speedMax].some(v=>v!==undefined && (!Number.isFinite(v) || v<0 || v>1000)) ||
-        args.speedMin>args.speedMax || args.framesMin>args.framesMax)
-      return problem('range','Use an ordered speed range in metres per second, frame range and a valid loop mode.');
-    const masters=[], previews=new Map(), scores=new Map(), analysisByPath=new Map(), full=new Set(), editors=new Map();
-    for (const name of names||await fsp.readdir(dir)) {
-      if (!/^[a-f0-9]{32}\.json$/.test(name)) continue;
-      ctx.signal?.throwIfAborted();
-      const row=await lookup(name.slice(0,32));
-      if (row?.profile!=='motion'||!delivered(row)||row.legacy) continue;
-      for (const a of row.artifacts||[]) {
-        if (a.role==='master' && a.type==='motion.clip' && a.path && a.sha256) {
-          if ((!onlyRefs || onlyRefs.has(a.ref)) && (!frameCounts || frameCounts.has(a.frames))) masters.push({row,a});
-          if (!row.scope) full.add(a.path+'/'+a.sha256);
-        } else if (a.role==='preview' && a.type==='video' && a.sourceSha256 && a.sourceEnd && a.path==='motions/'+row.jobId+'/review.mp4') {
-          const key=a.sourceSha256;
-          if (!previews.has(key)) previews.set(key,[]);
-          previews.get(key).push({row,a});
-        }
-      }
-      if (row.operation==='kimodo_score') for (const s of row.ranking||[]) {
-        if (!scores.has(s.source)||scores.get(s.source).updated<row.updated) scores.set(s.source,{...s,updated:row.updated,run:row.run});
-      }
-      if (row.analysis || row.editor) for (const src of row.sources||[]) {
-        const key=src+'/'+row.sourceHashes?.[src], collection=row.analysis?analysisByPath:editors;
-        if (!collection.has(key) || collection.get(key).updated<row.updated) collection.set(key,row);
-      }
-    }
-    const details=a=>{
-      const key=a.path+'/'+a.sha256, report=analysisByPath.get(key), editor=editors.get(key);
-      const analysis=report?.analysis;
-      const compatible=analysis?.fps===a.fps && analysis.joints===a.joints && analysis.sourceEnd<=a.frames;
-      return {...(compatible?{analysis:{...analysis,run:report.run}}:{}),
-        ...(!a.profile && compatible && !analysis.sourceStart && analysis.sourceEnd===a.frames && analysis.profile?{profile:analysis.profile}:{}),
-        ...(editor?{editor:{...editor.editor,run:editor.run}}:{})};
-    };
-    const filters = typeof args.query==='string' ? args.query.trim().slice(0,128).toLowerCase().split(/\s+/) : [];
-    const wanted=args.action==='compare' ? [args.ref,args.otherRef] : null;
-    const annotations=await catalog.load(names,wanted?masters.filter(m=>wanted.includes(m.a.ref)):masters);
-    const hits=masters.filter(({row,a})=>{
-      if (wanted) return wanted.includes(a.ref);
-      if (!onlyRefs && !args.run && row.scope && full.has(a.path+'/'+a.sha256)) return false;
-      const profile=a.profile||details(a).profile;
-      const card=annotations(row,a);
-      const speed=profile?.averageSpeedMetresPerSecond;
-      if (args.favorite===true && !card.favorite || args.loopMode && args.loopMode!==a.loop?.after?.mode ||
-          args.speedMin!==undefined && !(speed>=args.speedMin) || args.speedMax!==undefined && !(speed<=args.speedMax)) return false;
-      if (args.startSupport && profile?.startSupport!==args.startSupport ||
-          args.endSupport && profile?.endSupport!==args.endSupport) return false;
-      if (args.run && args.run!==row.run || args.skeleton && args.skeleton!==a.skeleton ||
-          args.framesMin>a.frames || args.framesMax<a.frames) return false;
-      const text=[row.operation,row.run,row.jobId,a.ref,a.skeleton,a.fidelity,a.candidate,a.seed,
-        a.frames+'f',a.fps+'fps',profile?.startSupport,profile?.endSupport,a.loop?.after?.mode,
-        a.biomechanics?.activity,a.biomechanics?.style,card.category,...card.tags].join(' ').toLowerCase();
-      return filters.every(word=>text.includes(word));
-    }).sort((x,y)=>y.row.updated-x.row.updated||x.row.run.localeCompare(y.row.run)||x.a.ref.localeCompare(y.a.ref, 'en', {numeric:true}));
-    const offset=!wanted && bounded(args.offset,1e6)?args.offset:0;
-    const limit=bounded(args.limit,40) && args.limit && !wanted?args.limit:20;
-    const items=hits.slice(offset,offset+limit).map(({row,a})=>{
-      const matches=(previews.get(a.sha256)||[]).filter(({row:producer,a:p})=>hyperlinkPreviewMatches(producer,p,row,a));
-      const score=scores.get(a.path);
-      const quality=row.quality?{limits:row.quality.limits,passed:row.quality.passed,mode:row.quality.mode,
-        acceptedCount:row.quality.acceptedCount,targetAccepted:row.quality.targetAccepted}:undefined;
-      const patch=row.replaceRange && {...row.replaceRange,sourceSha256:row.sourceHashes?.[row.replaceRange.source]};
-      if (patch) delete patch.source;
-      return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
-        ...(patch?{patch}:{}),
-        quality_gate:row.quality_gate,conflicts:row.conflicts,warnings:row.warnings,scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
-        updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),
-        ...(row.operation==='kimodo_generate' && row.ranking?{ranking:row.ranking.find(r=>r.candidate===a.candidate)}:{}),
-        ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
-        previews:matches.sort((x,y)=>y.row.updated-x.row.updated).slice(0,8).map(p=>p.a)};
-    });
-    if (wanted) {
-      const compared=wanted.map(ref=>items.find(a=>a.ref===ref));
-      if (compared.some(x=>!x) || compared[0].path===compared[1].path) return problem('candidate','Use two distinct visible master references.');
-      return {ok:true,schema,cached:true,candidates:compared};
-    }
-    return {ok:true,schema,cached:true,items,total:hits.length,offset,...(!hits.length?{nextActions:[
-      'Clear filters or use Motion Studio to scan earlier jobs. Recheck selected job IDs with kimodo_status before reusing.']}: {})};
+  function capabilities(args,open,config) {
+    const persistence=!config.workDataEncryptionV1, version='2.0.0';
+    const profiles=[...open.rows.values()].filter(row=>row.identity && !row.module.quiet?.(config)).map(row=>row.module.id);
+    const about={schema,version,persistence,profiles,help,open,offered};
+    const guides=[...open.rows.values()].filter(row=>row.module.guides);
+    const query=typeof args.query==='string' && args.query.trim()?args.query:'';
+    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?declaredHelp(open):{})};
+    if (query) return problem('query','There is no guide with this name. Use one of queries, or omit query for the full guide.',
+      {queries:guides.flatMap(row=>Object.keys(row.module.guides)).filter(Boolean)});
+    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open)};
   }
-  function observation(seam) {
-    const {startFrame:firstFrame,endExclusive:end}=seam;
-    const window=(lo,hi)=>({as:'image',videoMode:'frames',firstFrame:lo,endFrame:hi,overviewCount:4});
-    const plans=[window(firstFrame,Math.min(firstFrame+20,end))];
-    // Long cross-fades may peak after the first 20 frames. Return separate
-    // bounded reads, including the outgoing edge. They are proposals only.
-    for (const pair of [seam.peakPair,seam.rotationPeakPair,seam.contactPeakPair,[end-2,end-1]]) {
-      if (!pair || plans.some(w=>pair[0]>=w.firstFrame && pair[1]<w.endFrame)) continue;
-      const lo=Math.max(firstFrame,Math.min(end-20,pair[0]-9));
-      plans.push(window(lo,Math.min(end,lo+20)));
-    }
-    return {ok:true,seam,partial:plans[0].endFrame!==end,requires:'Frame-aligned preview of this version at 30 fps',
-      file_read:plans[0],windows:plans,note:'Numerical evidence only. No video has been read or sent.'};
+  // The table itself, for the page.
+  function modules(open) {
+    return {ok:true,schema,contract:RuyiHyperLinkModules.contract,modules:RuyiHyperLinkModules.list(scanToolboxComponents()).map(({module,component,errors,warnings})=>{
+      if (!module) return {id:component.id,name:component.name,nameEn:component.nameEn,source:'declared',available:false,component:component.id,version:component.version,panel:null,
+        halves:[],clock:null,timeline:false,roles:[],tools:[],statusTool:null,cancelTool:null,errors,warnings};
+      const row=open.get(module.id), live=connected(row), names=new Set(offered(row)), tools=new Map(module.tools);
+      for (const t of live||[]) { const known=toolOf(module,t.name,{component,tools:live}); if (known) tools.set(t.name,known); }
+      const roles=(module.roles||[...(module.files?.master||[]).map(type=>({role:'master',type})),...(module.files?.preview||[]).map(type=>({role:'preview',type}))])
+        .map(({role,type})=>({role,type,kind:kindOf(module,{type})}));
+      const missing=live && module.source==='declared'?[...module.tools.keys()].filter(name=>!live.some(t=>t.name===name))
+        .map(name=>({field:'tools.'+name,code:'missing_tool',message:'The connected component has no tool with this name.'})):[];
+      return {id:module.id,name:module.name,nameEn:module.source==='declared'?component?.nameEn:undefined,source:module.source,available:!!row?.identity,component:module.component,version:component?.version||'',panel:module.panel,
+        halves:module.halves,clock:module.clock||null,timeline:module.halves.includes('files') && (!!module.clock || roles.some(r=>['audio','video'].includes(r.kind))),roles,
+        tools:[...tools.values()].map(t=>({name:t.name,role:t.role==='query'?'info':t.role,gpu:!!t.gpu,paid:!!t.paid,network:!!t.network,...(t.native?{native:true}:{}),offered:t.native?!!row?.identity:names.has(t.name)}))
+          .sort((a,b)=>a.name.localeCompare(b.name)),
+        statusTool:module.statusTool,cancelTool:module.cancelTool,errors,warnings:[...warnings,...missing]};
+    })};
   }
-  const trackChains = new Map();
   async function inspect(args, ctx, config, select = false) {
-    if (!enabled(config) || config?.workDataEncryptionV1) { HyperLinkIndex.clear(); RuyiMotionBrief.clear(); }
+    if (!enabled(config) || config?.workDataEncryptionV1) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); }
     if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
     ctx?.signal?.throwIfAborted();
-    const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
-    // Documented only while the connected engine offers the tools.
-    const offered=()=>{
-      const entry=identities.get('motion') && entryFor(config,ctx);
-      return entry?(mcpClients.get(server)?.tools||[]).map(t=>t.name).filter(name=>mcpToolAllowed(entry,name)):[];
-    };
-    const planning=()=>RuyiMotionBrief.planning(offered());
-    const imports=()=>offered().includes('motion_asset_import')?{motionGuide:assetGuide}:{};
-    // Files that already hold animation need neither the generation brief nor its pose rules.
-    if (!select && args.action==='capabilities' && args.query==='assets') {
-      const guide=imports();
-      return {ok:true,schema,version:'2.0.0',available:!!guide.motionGuide,...guide};
-    }
-    if (!select && args.action==='capabilities' && args.query==='summary') {
-      const profiles=[...identities].filter(([,value])=>value).map(([name])=>name);
-      const tools=identities.get('motion')?(mcpClients.get(server)?.tools||[]).map(t=>t.name)
-        .filter(name=>mcpToolAllowed(entryFor(config,ctx),name)).sort():[];
-      return {ok:true,schema,version:'2.0.0',profiles,persistence:!config.workDataEncryptionV1,
-        etag:short(JSON.stringify([profiles,tools,!!config.workDataEncryptionV1])),queries:['motion','actions','edits','sequence',...(tools.includes('motion_asset_import')?['assets']:[])],
-        tools,guide:'Omit query for the full guide. Use kimodo_info sections to expand engine details.'};
-    }
-    if (!select && args.action==='capabilities' && args.query==='edits')
-      return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
-        brief:RuyiMotionRevision.capabilities};
-    if (!select && args.action==='capabilities' && args.query==='sequence')
-      return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
-        brief:{...RuyiMotionSequence.capabilities,...planning()}};
-    if (!select && args.action==='capabilities' && args.query==='actions')
-      return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
-        brief:RuyiMotionSet.capabilities};
-    if (!select && args.action==='capabilities' && args.query==='motion')
-      return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
-        brief:{...RuyiMotionBrief.capabilities,...planning()},...imports(),measurements:RuyiMotionCoach.guide};
-    if (!select && args.action === 'capabilities') return { ok: true, schema, version:'2.0.0', persistence: !config.workDataEncryptionV1,
-      projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
-      brief:{...RuyiMotionBrief.capabilities,...planning()},...imports(),
-      suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
-      sync:'For 2–24 explicit points use suggest with suggestion {mode:anchors,cueLayer,anchors:[{motionIndex,sourceFrame,cueIndex,edge:start|end,offsetMs?}],toleranceMs?}. Preview one time shift per clip and the worst residual. Save only by proposalId on that revision. For 16-bit PCM WAV up to 120s, file_read hyperlinkAsset can estimate sound activity (energy). Neither activity nor decoder chunks identify words or speakers.',
-      selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
-      catalog:'Filter library by category/tag text, speedMin, speedMax (m/s), favorite, loopMode and support. Only save labels on explicit request with hyperlink_select track=library, ref, run, digest, expectedRevision=catalog.revision and catalog {category,tags,favorite}. No track changes.',
-      localAssets:'file_read hyperlinkAsset=true', profiles: [...identities].filter(([,id])=>id).map(([p])=>p), exactFrames: { tool: 'file_read', as: 'image', videoMode: 'frames', max: 24 },
-      alignment:'Preview align with track, revision, anchor {motionIndex,sourceFrame,cueLayer,cueIndex,edge:start|end,offsetMs?,move:motion|cue}. Save via hyperlink_select preserveLayers + anchor. Chunks are not word timestamps.',
-      plans:'hyperlink_select planFrom saves a plan without changing a track. Inspect planId to resume. Require separate authorization for editor work.',
-      patch:{bodyPart:[...bodyParts],strength:[.01,1],qualityLimits},
-      motion: { waitSeconds: [0,300], resume: 'kimodo_status', cancel: 'kimodo_cancel', delivery: 'UE packages are not imports. Explicitly grant an editor project, inspect and import, then verify editor_asset_reload.' } };
+    const open = access(config, ctx), {of} = open;
+    if (!select && args.action==='capabilities') return capabilities(args,open,config);
+    if (!select && args.action==='modules') return modules(open);
     if (config.workDataEncryptionV1) return problem('protected', 'HyperLink receipt history is disabled for encrypted work data.');
-    if (!select && args.action==='studio' && ctx.recheckProject) return studioReport(args,ctx,config);
+    // An action that only one module has. A named profile decides, otherwise the first module that has it.
+    const special = (action, profile) => {
+      for (const row of open.rows.values()) if (row.module.actions && Object.hasOwn(row.module.actions,action) && (!profile || row.module.id===profile)) return row;
+      return null;
+    };
+    if (!select && args.action==='studio' && ctx.recheckProject) return special('studio').module.actions.studio({args,ctx,config,row:special('studio')});
     try {
       const dir = await project(ctx);
-      const visible = row => !!row?.identity && identities.get(row.profile) === row.identity;
+      const {visible} = open, known = open.read, scan = names => open.scan(dir,names);
+      const jobRun = (module,id,suffix) => { const studio=open.get(module.id)?.studio; return studio?studio.runOf(dir,id,suffix):short(''); };
       const unreadable = new Set();
       const summary=!select && (['library','list','impact','graph','media','rebuild'].includes(args.action) ||
         args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
         args.action==='compare' && (args.ref || args.otherRef));
       const names=summary?await fsp.readdir(dir):null;
-      const index=summary?await HyperLinkIndex.scan(dir,names,read,damaged,ctx):null;
-      const localMotion=identities.get('motion') && entryFor(config,ctx);
+      const index=summary?await scan(names):null;
       const lookup = async id => {
         if (typeof id !== 'string' || !idPattern.test(id)) return null;
-        const row = index?index.get(id):await read(dir, id + '.json');
+        const row = index?index.get(id):await known(dir, id + '.json');
         if (row === damaged) { unreadable.add(id); return null; }
         if (row?.run!==id || !visible(row)) return null;
-        if (row.profile==='motion' && ['inspect','graph','list'].includes(args.action)) {
-          const terminal=await localTerminal(localMotion,row);
+        if (['inspect','graph','list'].includes(args.action) && ['submitting','running','cancelling'].includes(row.state)) {
+          const {module,studio} = open.get(row.profile), terminal = studio && await module.localState?.(studio.root,row);
           if (terminal) return {...row,execution_state:terminal,awaitingVerification:true};
         }
         return row;
@@ -1712,51 +727,61 @@ Object.assign(RuyiHyperLink, (() => {
       const counted = result => unreadable.size && result?.ok ? { ...result, unreadable: unreadable.size } : result;
       const readHead = async (prefix, revision) => {
         const name = prefix + revision + '.json';
-        const head = await runKeyedChain(trackChains, path.join(dir, prefix), () => read(dir, name));
+        const head = await runKeyedChain(trackChains, path.join(dir, prefix), () => known(dir, name));
         if (head === damaged) unreadable.add(name);
         return head;
       };
-      const align=(layers,anchor,measureOnly)=>hyperlinkAlignment(layers,anchor,lookup,{resolveRef,bounded,maxMs,problem},measureOnly);
-      const suggest=(head,revision,params)=>hyperlinkCuePlan(head,args.track,revision,params,lookup,{resolveRef,bounded,maxMs,problem,align,sha});
-      const inventory=async()=>{
-        const current=await HyperLinkIndex.scan(dir,await fsp.readdir(dir),read,damaged,ctx);
-        return Array.from(current.values()).filter(visible);
-      };
-      const transfer=()=>createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bounded,token,safePath,parseRef,delivered,align,inventory});
-      const catalog=()=>createHyperLinkCatalog({schema,dir,ctx,lookup,visible,read,resolveRef,sha,bounded,problem,damaged,trackChains});
+      // Where a layer lies on this computer, without reading it.
+      const place=async (row,a)=>(await placeOf(open,row,a,ctx).catch(()=>null))?.file;
+      const timeline=(layers,options,saving)=>HyperLinkTimeline.timeline(layers,lookup,options,{of,place},saving);
+      const align=(layers,anchor,measureOnly)=>hyperlinkAlignment(layers,anchor,lookup,of,measureOnly);
+      const drafts=Object.assign({},...[...open.rows.values()].map(row=>row.module.drafts||{}));
+      const suggest=(head,revision,params)=>hyperlinkCuePlan(head,args.track,revision,params,lookup,{of,align,drafts});
+      const inventory=async()=>Array.from((await scan(await fsp.readdir(dir))).values()).filter(visible);
+      const transfer=()=>createHyperLinkTransfer({ctx,lookup,timeline,align,inventory,jobRun,of});
+      const catalog=()=>createHyperLinkCatalog({dir,ctx,lookup,visible,read:known,trackChains,of});
       if (select && args.catalog!==undefined) return catalog().save(args);
-      if (!select && args.action==='brief') {
-        const flow=RuyiMotionBrief.create({dir,ctx,schema,identity:identities.get('motion'),read,damaged,sha,short,
-          qualityLimits,resolveRef,delivered,problem,
-          search:(options,refs,sizes)=>candidates(dir,lookup,options,ctx,names,catalog(),refs,sizes)});
-        const reply=await flow.inspect(args.brief,args.prompt);
-        if (reply?.reasons?.includes('insufficient_budget') && reply.reasons.includes('review_required'))
-          reply.nextActions=['Existing takes remain available. Preview locally or ask before increasing budget.reviews. Do not regenerate.'];
-        if (reply?.reasons?.includes('intent_conflict')) {
-          if (reply.eligibility?.status==='passed') reply.eligibility={...reply.eligibility,numericalStatus:'passed',
-            status:'failed',eligible:0,recommendedIndex:null};
-          reply.quality_gate='fail';
-          reply.conflicts=reply.audition?.phases?.filter(p=>p.intent==='conflict'||p.gesture==='conflict')||[];
-        }
-        return counted(reply);
+      // What a module gets to answer its own actions.
+      const desk=row=>({args,ctx,config,dir,names,lookup,catalog,of,row,studio:row.studio,read:known,tools:connected(row),jobRun});
+      const missing = () => problem('not_found', 'No visible receipt in this project.', {
+        nextActions:['Check the current workspace and enabled studio. Use hyperlink action=list or '+(special('library')?.module.statusTool||'the status tool')+' with the engine job ID.']
+      });
+      if (!select && ['brief','compose','patch'].includes(args.action)) {
+        const row=special(args.action);
+        if (!row) return problem('action','Unknown operation.');
+        return counted(await row.module.actions[args.action](desk(row),missing));
       }
       if (!select && args.action==='rebind') return counted(await transfer().rebind(args));
-      const planner=()=>createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,lookup,ctx,resolveRef,
-        reuseCandidate,missesEdit,proposal,idPattern,parseRef,damaged,bounded});
+      const planner=()=>createHyperLinkPlanner({dir,read:known,jobRun,visible,lookup,ctx,of});
       if (!select && ['plan','plans'].includes(args.action)) return counted(await planner().inspect(args));
-      if (!select && (args.action==='library' || args.action==='compare' && (args.ref || args.otherRef)))
-        return counted(await candidates(dir,lookup,args,ctx,names,catalog()));
+      if (!select && (args.action==='library' || args.action==='compare' && (args.ref || args.otherRef))) {
+        const profile=args.action==='library'?args.profile:(await lookup(parseRef(args.ref)?.[1]))?.profile;
+        const own=special('library',profile), named=open.get(profile);
+        if (args.action==='library' && profile!==undefined && !named) return problem('not_found','No component with this profile is enabled here.');
+        // Without a name: the library of the module that has one. Where that component is missing, whatever else was made here.
+        const plain=named && !own || profile===undefined && args.action==='library' && !own?.identity;
+        return counted(await (plain?HyperLinkTimeline.shelf(row=>named?row.profile===profile && named.module:of(row.profile),names,lookup,args,ctx):
+          own.module.actions.library(desk(own))));
+      }
+      if (!select && args.action==='file') return await usableFile(args.ref);
+      // The user takes the graphics card back from a job. Only the page can ask for it. The job itself goes on, or not.
+      if (!select && args.action==='release') {
+        const row=ctx.recheckProject && await lookup(args.run);
+        if (!row?.jobId) return missing();
+        return {ok:true,schema,run:row.run,jobId:row.jobId,released:pendingGpu.delete(row.identity+'/'+row.jobId)};
+      }
       if (!select && args.action==='media') {
         const media=[];
         for (const name of names) {
           ctx.signal?.throwIfAborted();
           if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
           const row=await lookup(name.slice(0,32));
-          if (!delivered(row) || row.legacy || !['asr','asset'].includes(row.profile)) continue;
+          if (!delivered(row) || row.legacy) continue;
+          const module=of(row.profile);
           for (const a of row.artifacts) {
-            if (!a.sha256 || !(row.profile==='asr' || ['audio','subtitle','video'].includes(a.type))) continue;
+            if (!a.sha256 || !module.media(row,a)) continue;
             media.push({ref:a.ref,type:a.type,sha256:a.sha256,updated:row.updated,profile:row.profile,
-              durationMs:row.timeline?.durationMs??null,precision:row.timeline?.precision||(a.type==='subtitle'?'cue':'declared'),
+              durationMs:a.durationMs??row.timeline?.durationMs??null,precision:row.timeline?.precision||(a.type==='subtitle'?'cue':'declared'),
               cueCount:row.timeline?.segments?.length??0});
           }
         }
@@ -1773,7 +798,7 @@ Object.assign(RuyiHyperLink, (() => {
         for (const [prefix,revision] of latest) {
           const head=await readHead(prefix,revision);
           if (!head || head===damaged || !visible(head) || typeof head.track!=='string' ||
-              !/^[a-z][a-z0-9_-]{0,39}$/.test(head.track) || prefix!=='track-'+sha(head.track)+'-') continue;
+              !trackName.test(head.track) || prefix!=='track-'+sha(head.track)+'-') continue;
           const current=await lookup(head.run);
           if (current) tracks.push({track:head.track,revision,ref:head.ref,run:head.run,state:current.state,layers:head.layers?.length||0});
         }
@@ -1787,36 +812,35 @@ Object.assign(RuyiHyperLink, (() => {
           ctx.signal?.throwIfAborted();
           const item = await lookup(id.slice(0,32));
           if (!item || args.profile && args.profile !== item.profile) continue;
-          const { run, jobId, operation, profile, state, updated, stage, delivery } = item;
-          latest.push({ run, jobId, operation, profile, state:item.awaitingVerification?item.execution_state:state, awaitingVerification:item.awaitingVerification, updated, stage:item.awaitingVerification?undefined:stage, delivery, quality_gate:item.quality_gate, scope:item.scope, artifacts: item.artifacts?.length || 0 });
+          const { run, jobId, operation, profile, state, updated, stage, delivery, reason } = item, module = of(profile);
+          const main = !module.rowsAsStored && delivered(item) && mainOf(module, item);
+          latest.push({ run, jobId, operation, profile, state:item.awaitingVerification?item.execution_state:state, awaitingVerification:item.awaitingVerification, updated, stage:item.awaitingVerification?undefined:stage, delivery, quality_gate:item.quality_gate, scope:item.scope, artifacts: item.artifacts?.length || 0,
+            ...(item.queue && !module.rowsAsStored?{queue:item.queue}:{}),...(item.progress!==undefined?{progress:item.progress}:{}),...(reason?{reason}:{}),
+            ...(jobId && holds(item.identity+'/'+jobId)?{holdsGpu:holds(item.identity+'/'+jobId)}:{}),
+            ...(main?{main:{ref:main.ref,sha256:main.sha256,kind:kindOf(module,main),type:main.type,name:main.name,durationMs:main.durationMs??item.timeline?.durationMs??undefined}}:{}) });
         }
         latest.sort((a,b) => b.updated-a.updated);
         const offset = bounded(args.offset, 1e6) ? args.offset : 0;
         return counted({ ok: true, schema, total:latest.length, items: latest.slice(offset,offset+20) });
       }
-      const missing = () => problem('not_found', 'No visible receipt in this project.', {
-        nextActions:['Check the current workspace and enabled studio. Use hyperlink action=list or kimodo_status with the engine job ID.']
-      });
-      if (!select && args.action === 'compose') {
-        const selected = new Map();
-        if (!Array.isArray(args.clips) || args.clips.length > 24) return problem('clips', 'Use at most 24 clips.');
-        for (const c of args.clips) {
-          const ref = /^rlink:([a-f0-9]{32}):([0-9]{1,3})$/.exec(c?.ref);
-          const row = ref && await lookup(ref[1]);
-          const a = row?.artifacts?.[Number(ref?.[2])];
-          if (row?.profile !== 'motion' || !delivered(row) || !a || a.ref !== c.ref) return missing();
-          selected.set(c.ref, a);
-        }
-        return proposal(args, selected);
-      }
-      if (!select && ['graph','impact','rebuild'].includes(args.action)) return counted(await dependencyView(args,dir,names||await fsp.readdir(dir),lookup,visible,ctx,readHead));
-      if (!select && args.action==='patch') return patchPlan(args,await resolveRef(lookup,args.ref));
+      if (!select && ['graph','impact','rebuild'].includes(args.action))
+        return counted(await HyperLinkTimeline.graph(args,{dir,names:names||await fsp.readdir(dir),lookup,visible,ctx,readHead,of}));
       if (select || ['selected','timeline','align','export','suggest'].includes(args.action)) {
-        if (typeof args.track !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(args.track)) return problem('track','Use a lowercase track name.');
+        if (typeof args.track !== 'string' || !trackName.test(args.track)) return problem('track','Use a lowercase track name.');
         const prefix = 'track-' + sha(args.track) + '-';
         // Keep the snapshot and publication in one queue per canonical project and track.
         // An active wx claim must not look like a crashed revision to another session.
         return await runKeyedChain(trackChains, path.join(dir, prefix), () => inspectTrack(prefix));
+      }
+      // The local file behind a reference, checked against its digest now.
+      async function usableFile(ref) {
+        const found=await resolveRef(lookup,ref);
+        if (!found) return missing();
+        const {row,a}=found, module=of(row.profile), target=module.soundOf?.(row,a)||a;
+        const at=await placeOf(open,row,a,ctx,true);
+        if (!at) return problem('file_missing','The file of this reference is gone, was changed or lies outside this project.',{ref,sha256:target.sha256});
+        return {ok:true,schema,ref,profile:row.profile,kind:kindOf(module,target),type:target.type,mime:HyperLinkFiles.mimeOf(at.file),bytes:at.st.size,
+          sha256:target.sha256,name:path.basename(at.file),path:at.file};
       }
       async function inspectTrack(prefix) {
         ctx.signal?.throwIfAborted();
@@ -1826,19 +850,20 @@ Object.assign(RuyiHyperLink, (() => {
         const requested = !select && args.revision !== undefined ? args.revision : revision;
         if (!bounded(requested,revision) || (!requested && revision)) return missing();
         if (select) await sweep(dir, names);
-        const head = requested && await read(dir, prefix + requested + '.json');
+        const head = requested && await known(dir, prefix + requested + '.json');
         if (requested && !head) return missing();
         // An interrupted or damaged revision blocks only itself: reads report
         // it, and a new selection may still advance the track past it.
         if (head === damaged) {
           if (!select) return problem('damaged', 'This selection revision is unreadable. Select again to create a newer revision.', {revision:requested, latestRevision:revision});
-        } else if (head && !visible(head)) return missing();
+        } else if (head && !visible(head)) return select && open.get(head.profile)?.studio ?
+          problem('track','This name belongs to a selection of another studio. Use another track name.') : missing();
         if (!select && args.action==='export') return transfer().exportSelection(head,args.track,requested);
         if (!select && ['timeline','align','suggest'].includes(args.action)) {
           if (!head?.layers) return problem('timeline','This revision has no timeline. Save layers with hyperlink_select.');
           const primary=await lookup(head.run);
           if (!delivered(primary) || primary.digest!==head.digest) return problem('stale','Primary selection changed.');
-          const view=await timeline(head.layers,lookup,args);
+          const view=await timeline(head.layers,args);
           if (!view.ok) return view;
           if (args.action==='align') return {...await align(head.layers,args.anchor),revision:requested,latestRevision:revision};
           if (args.action==='suggest') {
@@ -1857,8 +882,8 @@ Object.assign(RuyiHyperLink, (() => {
         let item = await lookup(args.run);
         if (!item) return missing();
         if (!delivered(item) || item.legacy || item.digest !== args.digest || !item.artifacts?.length) return problem('stale','A completed matching receipt is required.');
-        if (item.artifacts.some(a=>a.timeMap?.status==='reverted'))
-          return problem('candidate','This edit was rolled back. Select the original master.');
+        const module = of(item.profile), retired = item.artifacts.find(a=>module.retired(a));
+        if (retired) return problem('candidate',module.retired(retired,'selection'));
         const masters = item.artifacts.filter(a => a.role === 'master');
         if (item.state==='partial' && !masters.some(a=>a.ref===args.ref)) return problem('candidate','Explicitly select one accepted master from the incomplete batch.');
         if ((args.ref !== undefined && !item.artifacts.some(a => a.ref === args.ref)) ||
@@ -1871,14 +896,14 @@ Object.assign(RuyiHyperLink, (() => {
           if (head===damaged || revision && head?.ref!==args.planFrom || !args.ref || args.marker!==undefined ||
               args.layers!==undefined || args.preserveLayers) return problem('conflict','Use the current ref and revision to save a plan without changing layers.');
           // The track lock is already held. Read immutable heads directly here.
-          const snapshot=await HyperLinkIndex.scan(dir,names,read,damaged,ctx);
+          const snapshot=await scan(names);
           const fromSnapshot=async id=>{
             const row=snapshot.get(id);
             if (row===damaged) unreadable.add(id);
             return row?.run===id && visible(row)?row:null;
           };
-          const graph=await dependencyView({ref:args.planFrom,action:'plan_snapshot'},dir,names,fromSnapshot,visible,ctx,
-            (key,n)=>read(dir,key+n+'.json'));
+          const graph=await HyperLinkTimeline.graph({ref:args.planFrom,action:'plan_snapshot'},{dir,names,lookup:fromSnapshot,visible,ctx,of,
+            readHead:(key,n)=>known(dir,key+n+'.json')});
           if (!graph.ok) return graph;
           return planner().create(args,graph,head);
         }
@@ -1914,7 +939,7 @@ Object.assign(RuyiHyperLink, (() => {
           if (!bounded(args.restoreRevision,revision-1) || !args.restoreRevision || args.layers!==undefined ||
               !head || head.ref!==ref || head.run!==item.run || head.digest!==item.digest)
             return problem('conflict','Restore an earlier revision from the current selection.');
-          const previous=await read(dir,prefix+args.restoreRevision+'.json');
+          const previous=await known(dir,prefix+args.restoreRevision+'.json');
           if (!previous || previous===damaged || !visible(previous)) return missing();
           const source=await resolveRef(lookup,previous.ref);
           if (!source || source.row.run!==previous.run || source.row.digest!==previous.digest)
@@ -1949,7 +974,7 @@ Object.assign(RuyiHyperLink, (() => {
             return problem('layers','Edit the current revision using preserveLayers.');
           if (args.addLayer!==undefined) {
             const layer=args.addLayer, asset=await resolveRef(lookup,layer?.ref);
-            if (!asset || !(asset.row.profile==='asr' || asset.row.profile==='asset' && ['audio','video','subtitle'].includes(asset.a.type)) ||
+            if (!asset || !of(asset.row.profile).media(asset.row,asset.a) ||
                 Object.keys(layer).some(k=>!['atMs','inMs','outMs','lane','ref'].includes(k))) return problem('layers','Use a registered media ref and its timing.');
             proposed.push(layer);
           } else {
@@ -1966,7 +991,7 @@ Object.assign(RuyiHyperLink, (() => {
           proposed.push({event:args.marker.event,atMs:args.marker.atMs,lane:'marks'});
         }
         if (proposed!==undefined) {
-          const plan=await timeline(proposed,lookup,{},true);
+          const plan=await timeline(proposed,{},true);
           if (!plan.ok) return plan;
           layers=plan.layers;
           if (!ref || !layers.some(l=>l.ref===ref)) return problem('anchor','Include the selected ref in the timeline.');
@@ -1995,150 +1020,210 @@ Object.assign(RuyiHyperLink, (() => {
         return problem('ref','Use the full rlink:<32 hex run>:<index> and the same run.',{nextActions:['hyperlink action=list']});
       const row = await lookup(reference?.[1] || args.run);
       if (!row) return missing();
+      const module = of(row.profile), {statusTool} = module;
       if (args.action === 'inspect') {
         if (reference && !row.awaitingVerification && row.artifacts?.[Number(reference[2])]?.ref!==args.ref)
           return problem('not_found','No such artifact in this visible receipt.',{run:row.run,state:row.state,jobId:row.jobId,
-            nextActions:[row.jobId?'Call kimodo_status with this jobId, then inspect by run.':'Inspect by run to list current refs.']});
+            nextActions:[row.jobId?'Call '+statusTool+' with this jobId, then inspect by run.':'Inspect by run to list current refs.']});
         const receipt=view(row);
-        if (row.profile==='motion' && !receipt.quality_gate) Object.assign(receipt,verdict(row));
+        if (module.graded && !receipt.quality_gate) Object.assign(receipt,module.verdict(row));
         if (row.awaitingVerification) return {ok:true,cached:false,execution_state:row.execution_state,
-          quality_gate:'not_evaluated',receipt:{...receipt,state:row.execution_state,stage:undefined},recheck:'kimodo_status',
-          nextActions:[{tool:'kimodo_status',arguments:{id:row.jobId,rlinkWait:0}}]};
-        const localMaster=async (p,digest)=>{
-          if (!p || !digest || row.sourceHashes?.[p]!==digest) return;
-          for (const suffix of ['','/masters']) {
-            const source=await lookup(short(row.identity+'/'+p.split('/')[1]+suffix));
-            if (!delivered(source) || source.legacy ||
-                !source.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed')) continue;
-            const m=source.artifacts.find(a=>a.path===p && a.role==='master' && a.type==='motion.clip' && a.sha256===digest);
-            if (m) return {ref:m.ref,sha256:m.sha256,frames:m.frames,fps:m.fps};
-          }
-        };
-        if (row.operation==='motion_editor_import' && row.editor && delivered(row)) {
-          const p=row.sources?.[0], m=await localMaster(p,row.sourceHashes?.[p]);
-          if (m && m.frames===row.editor.frames && m.fps===row.editor.fps) receipt.editor={...row.editor,source:m};
-        }
-        if (row.audition) {
-          const items=[];
-          for (const c of row.audition.candidates) {
-            const match=await localMaster(row.sources[c.index-1],c.sha256);
-            items.push(match?{...c,ref:match.ref}:c);
-          }
-          receipt.audition={...row.audition,candidates:items};
-          if (row.audition.reference) {
-            const r=row.audition.reference,m=await localMaster(row.sources.at(-1),r.sourceSha256);
-            if (m && m.frames===r.frames && m.fps===r.fps) receipt.audition.reference={...r,ref:m.ref};
-          }
-        }
-        if (typeof args.query==='string' && /^motion(?::|$)/.test(args.query)) {
-          if (!['motion','reference'].includes(row.profile) || !delivered(row) || row.legacy)
-            return problem('unavailable','Only delivered motion evidence has a summary.');
-          const summary=RuyiMotionCoach.describe(receipt,args.query,problem);
-          if (summary?.ok===false) return summary;
-          return outcome({ok:true,receipt:summary,cached:true,recheck:'kimodo_status'},row);
-        }
-        return outcome({ ok:true,receipt,cached:true,recheck:row.jobId?'kimodo_status':undefined },row);
+          quality_gate:'not_evaluated',receipt:{...receipt,state:row.execution_state,stage:undefined},recheck:statusTool,
+          nextActions:[{tool:statusTool,arguments:{[module.tools.get(statusTool).id]:row.jobId,rlinkWait:0}}]};
+        const own=await module.detail?.(receipt,row,args,desk(open.get(row.profile)));
+        if (own) return own;
+        return module.outcome({ ok:true,receipt,cached:true,recheck:row.jobId?statusTool||undefined:undefined },row);
       }
       if (args.action === 'compare') {
         const other = await lookup(args.other);
         if (!other || row.profile !== other.profile) return missing();
-        const summarize = x => ({run:x.run,state:x.state,delivery:x.delivery,checks:x.checks,seams:x.seams,timeline:x.timeline,
-          masters:x.artifacts?.filter(a => a.role === 'master') });
+        const summarize = x => module.summary?.(x) || {run:x.run,state:x.state,delivery:x.delivery,checks:x.checks,timeline:x.timeline,
+          masters:x.artifacts?.filter(a => a.role === 'master') };
         return { ok: true, cached: true, candidates:[summarize(row),summarize(other)] };
       }
-      if (args.action === 'observe' && row.profile === 'asr') {
-        const { durationMs, segments, precision } = row.timeline || {};
-        if (row.state !== 'done' || precision !== 'chunk') return problem('timing', 'No verified transcript timing available.');
-        const start = args.startMs ?? 0, end = args.endMs ?? durationMs;
-        if (!bounded(start,durationMs) || !bounded(end,durationMs) || start >= end) return problem('range', 'Use a nonempty interval in milliseconds.');
-        return { ok:true, schema, cached:true, unit:'ms', requested:[start,end], precision,
-          segments: segments.filter(s=>s.endMs > start && s.startMs < end), source:row.sources?.[0],
-          transcript:row.artifacts[0], note:'Use UTF-8 byte ranges on the matching transcript only. Timing refers to decoder chunks, not individual words.' };
-      }
       if (args.action === 'observe') {
-        const seam = row.seams?.[args.seam ?? 0];
-        if (!seam || row.state !== 'done') return problem('seam','No such seam.');
-        return observation(seam);
+        const own=module.observe?.(row,args);
+        if (own) return own;
+        const {durationMs,segments,precision}=row.timeline||{}, end=args.endMs??durationMs, start=args.startMs??0;
+        if (!delivered(row) || !segments?.length) return problem('timing','This receipt has no times to look at.');
+        if (!bounded(start,maxMs) || !bounded(end,maxMs) || start>=end) return problem('range','Use a nonempty interval in milliseconds.');
+        return {ok:true,schema,cached:true,unit:'ms',requested:[start,end],precision,segments:segments.filter(s=>s.endMs>start && s.startMs<end),
+          source:mainOf(module,row)?.ref};
       }
       return problem('action','Unknown operation.');
     } catch { return problem('unavailable','Project receipt storage unavailable.'); }
   }
+
+  // ---- files ----
+  // The folders a project file may lie in.
+  async function projectRoots(ctx) {
+    const roots=await Promise.all([ctx.workingDir || ctx.session?.cwd, ctx.projectDir].filter(Boolean).map(root => fsp.realpath(root)));
+    return [...new Set(roots)];
+  }
+  // The file of an artifact: in the studio of its component, or anywhere in the project by digest. `exact` reads it.
+  async function placeOf(open,row,a,ctx,exact=false) {
+    const {module,studio}=open.get(row.profile)||{};
+    if (!module) return null;
+    if (a.path && module.path(a.path)) {
+      if (!studio?.root) return null;
+      const at=await HyperLinkFiles.inStudio(studio.root,a.path).catch(()=>null);
+      if (!at || a.bytes!==undefined && at.st.size!==a.bytes) return null;
+      return !exact || (await HyperLinkFiles.digest(at.file,ctx.signal)).sha256===a.sha256 ? at : null;
+    }
+    const target=module.soundOf?.(row,a)||a, roots=await projectRoots(ctx);
+    return exact ? HyperLinkFiles.find(target,roots,ctx.signal) : HyperLinkFiles.known(target.sha256,target.bytes,roots);
+  }
   // Token-gated local downloads accept receipt references only. The browser
   // cannot choose a root, path, file extension, arbitrary MCP server or command.
-  async function artifactBytes(args,ctx,config,master) {
-    const entry=entryFor(config,ctx), parsed=parseRef(args.ref);
-    if (!enabled(config)||config.workDataEncryptionV1||!parsed||!entry?.cwd ||
-        !path.isAbsolute(entry.cwd)||typeof args.sha256!=='string'||!digestPattern.test(args.sha256)) return null;
-    const dir=await project(ctx), identity=scopeFor('motion',config,ctx);
+  async function artifactBytes(args,ctx,config,download) {
+    const parsed=parseRef(args.ref);
+    if (!enabled(config)||config.workDataEncryptionV1||!parsed||typeof args.sha256!=='string'||!digestPattern.test(args.sha256)) return null;
+    const open=access(config,ctx), dir=await project(ctx);
     const lookup=async id=>{
-      const row=await read(dir,id+'.json');
-      return identity && row?.profile==='motion' && row.run===id && row.identity===identity?row:null;
+      const row=await open.read(dir,id+'.json');
+      return row && row!==damaged && row.run===id && open.visible(row)?row:null;
     };
     const match=await resolveRef(lookup,args.ref);
-    if (!match || !idPattern.test(match.row.jobId)) return null;
-    const {row,a}=match;
-    if (a.sha256!==args.sha256 || !bounded(a.bytes,128*1024*1024) || !a.bytes || !safePath(a.path) ||
-        a.path.split('/')[1]!==row.jobId || !row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed')) return null;
-    let parent=row;
-    if (master) {
-      if (!['kimodo_generate','kimodo_convert','motion_follow','motion_asset_import',...editing].includes(row.operation) ||
-          a.role!=='master' || a.type!=='motion.clip' || !/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(a.path)) return null;
-    } else {
-      if (row.operation==='kimodo_review' && row.sources?.length===1 && safePath(row.sources[0]) &&
-          row.sourceHashes?.[row.sources[0]]===a.sourceSha256) {
-        const job=identity+'/'+row.sources[0].split('/')[1];
-        parent=await lookup(short(job));
-        if (!delivered(parent)) parent=await lookup(short(job+'/masters'));
-      }
-      if (!delivered(parent) || parent.legacy || !parent.artifacts.some(m=>hyperlinkPreviewMatches(row,a,parent,m))) return null;
+    if (!match) return null;
+    const {row,a}=match, {module,studio}=open.get(row.profile);
+    // The bytes that go out always have the digest that was asked for. A transcript has no file, only its sound.
+    const target=module.soundOf?.(row,a)||a;
+    if (target.sha256!==args.sha256) return null;
+    // Everything the answer rests on. It is looked up again after the file was read.
+    const proof=module.serves?await module.serves(row,a,download,{lookup,runOf:(id,suffix)=>studio.runOf(dir,id,suffix)}):[row];
+    if (!proof || !delivered(row)) return null;
+    const at=a.path?studio?.root && module.path(a.path) && await HyperLinkFiles.inStudio(studio.root,a.path):await placeOf(open,row,a,ctx,true);
+    if (!at) return null;
+    if (!download && !HyperLinkFiles.playable(at.file) && !module.opens?.(a)) return null;
+    const bytes=await HyperLinkFiles.load(at,{bytes:a.path?a.bytes:at.st.size,sha256:target.sha256});
+    if (!bytes) return null;
+    for (const saved of new Set(proof)) {
+      const current=await lookup(saved.run);
+      if (!delivered(current) || current.digest!==saved.digest) return null;
     }
-    const parts=a.path.split('/'), name=parts.pop();
-    let folder=await fsp.realpath(entry.cwd);
-    for (const part of ['studio',...parts]) {
-      folder=path.join(folder,part);
-      const st=await fsp.lstat(folder);
-      if (!st.isDirectory()||st.isSymbolicLink()) return null;
-    }
-    const file=path.join(folder,name), before=await fsp.lstat(file);
-    if (!before.isFile()||before.nlink!==1||before.size!==a.bytes||await fsp.realpath(file)!==file) return null;
-    const handle=await fsp.open(file,'r');
-    try {
-      const st=await handle.stat();
-      if (st.dev!==before.dev || st.ino!==before.ino || st.size!==a.bytes || st.nlink!==1) return null;
-      const bytes=Buffer.alloc(a.bytes);
-      let count=0;
-      while (count<bytes.length) {
-        const part=await handle.read(bytes,count,bytes.length-count,count);
-        if (!part.bytesRead) return null;
-        count+=part.bytesRead;
-      }
-      const after=await handle.stat(), latest=await fsp.lstat(file);
-      if (after.size!==bytes.length || after.nlink!==1 || !latest.isFile() || latest.dev!==after.dev || latest.ino!==after.ino ||
-          after.mtimeMs!==st.mtimeMs || after.ctimeMs!==st.ctimeMs || sha(bytes)!==args.sha256) return null;
-      for (const saved of new Set([row,parent])) {
-        const current=await lookup(saved.run);
-        if (!delivered(current) || current.digest!==saved.digest) return null;
-      }
-      return master?{bytes,name:'Ruyi-'+row.jobId.slice(0,8)+'-'+(bounded(a.candidate,8)&&a.candidate||'clip')+'.npz'}:bytes;
-    } finally { await handle.close(); }
+    const ext=HyperLinkFiles.extension(at.file), type=HyperLinkFiles.mimeOf(at.file);
+    return {bytes,type,name:module.downloadName?.(row,a)||module.id+'-'+(row.jobId||row.run).slice(0,8)+'-'+parsed[2]+(ext?'.'+ext:'')};
   }
-  // Pictures and films of the enabled motion engine, for the ordinary file preview (chat, Artifacts tab). The engine
+  // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component
   // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
   async function studioMedia(real, config, session) {
-    const entry = entryFor(config, {session});
-    if (!entry?.cwd || !path.isAbsolute(entry.cwd) || config.workDataEncryptionV1 || !/\.(?:png|jpe?g|webp|gif|mp4|webm)$/i.test(real)) return false;
-    try {
-      const parts = path.relative(await fsp.realpath(path.join(entry.cwd,'studio')), real).split(path.sep);
-      if (parts.length < 3 || parts.length > 4 || !/^(?:jobs|motions)$/.test(parts[0]) || !idPattern.test(parts[1])) return false;
-      const st = await fsp.lstat(real);
-      return st.isFile() && st.nlink === 1;
-    } catch { return false; }
+    if (config.workDataEncryptionV1 || !HyperLinkFiles.playable(real)) return false;
+    for (const {module} of RuyiHyperLinkModules.list(enabledToolboxComponents(config))) {
+      const entry = module?.files && entryFor(module, config, {session});
+      try {
+        const root = entry && module.studio?.(entry), relative = root && path.relative(await fsp.realpath(root), real);
+        if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || !module.viewable(relative.split(path.sep))) continue;
+        const st = await fsp.lstat(real);
+        if (st.isFile() && st.nlink === 1) return true;
+      } catch { /* not in this studio */ }
+    }
+    return false;
   }
-  const preview=(args,ctx,config)=>artifactBytes(args,ctx,config,false);
+
+  // ---- what the rest of the workbench asks ----
+  const preview=async(args,ctx,config)=>(await artifactBytes(args,ctx,config,false))?.bytes||null;
   const master=(args,ctx,config)=>artifactBytes(args,ctx,config,true);
   function scopeStamp(config,ctx) {
     return enabled(config) && !config.workDataEncryptionV1 ? sha(JSON.stringify([ctx.session.cwd,
-      ...['asset','motion','asr','reference'].map(p=>scopeFor(p,config,ctx))])) : '';
+      ...[...access(config,ctx).rows.values()].map(row=>row.module.id+row.identity)])) : '';
   }
-  return { call, inspect, capture, reference, asset, admit, computeSnapshot, preview, master, studioMedia, scopeStamp };
+  // A model gets short library rows, the page draws whole ones.
+  function concise(args,reply) {
+    if (args?.action!=='library' || !Array.isArray(reply?.items)) return reply;
+    const module=RuyiHyperLinkModules.ids().map(id=>RuyiHyperLinkModules.builtin(id)).find(m=>m.concise && (args.profile===undefined || args.profile===m.id));
+    return module?module.concise(args,reply):reply;
+  }
+  // How a tool of a component is shown to a model: the wait argument and how to go on with a pending job.
+  function offer(entry,tool,list,parameters) {
+    const found=entry._toolbox && RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===entry.id);
+    if (!found) return null;
+    const {module,component}=found, row=toolOf(module,tool.name,{component,tools:list});
+    const tracked=process.env.RUYI_HYPERLINK !== '0' && ['submit','status'].includes(row?.role);
+    let shown={description:tool.description||tool.name,parameters};
+    if (module.offer) shown=module.offer({tool,row,tracked,list,...shown});
+    const {extra,more,...plain}=shown;
+    if (!tracked) return plain;
+    return {description:plain.description+' HyperLink waits on submit.'+(module.statusTool?' Resume pending IDs via '+module.statusTool+' with rlinkWait.':'')+' Never resubmit.'+
+        (row.paid?' This call costs money. Use it only on explicit request.':'')+(row.network?' It goes online.':'')+(more||''),
+      parameters:{ ...plain.parameters, properties: { ...plain.parameters.properties,...extra,
+        rlinkWait: { type:'integer', minimum:0, maximum:300, description:'Host wait seconds, 0 returns immediately. Defaults to 120 for submit, 0 for status.' } } }};
+  }
+  // The role of a tool at the component behind this server id, or nothing.
+  function roleOf(server,tool) {
+    const found=typeof server==='string' && server.startsWith('toolbox-')?RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===server):null;
+    return found?toolOf(found.module,tool,{component:found.component,tools:mcpClients.get(server)?.tools}):null;
+  }
+  // Programs of this computer that a call opens, for the queue of shared programs (06ga). Nothing for an unknown tool.
+  async function programs(server,tool,input,config) {
+    const row=roleOf(server,tool), found=moduleFor(server,config);
+    return row && found?.module.programs ? found.module.programs(row,input,entryFor(found.module,config)) : null;
+  }
+  // Tools of a component keep their state in its own studio, so they take no lease on the project folder. An unknown
+  // tool keeps the ordinary rules (null).
+  function leases(server,tool,input) {
+    const row=roleOf(server,tool);
+    return row ? RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===server).module.leases(row,input) : null;
+  }
+  const speaks=server=>typeof server==='string' && server.startsWith('toolbox-') && !!RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===server);
+  const servers=()=>RuyiHyperLinkModules.list(scanToolboxComponents()).map(row=>row.module?.server).filter(Boolean);
+  const statusTools=()=>[...new Set(RuyiHyperLinkModules.list(scanToolboxComponents()).map(row=>row.module?.statusTool).filter(Boolean))];
+  const statusToolOf=server=>typeof server==='string' && server.startsWith('toolbox-')?RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===server)?.module.statusTool||null:null;
+  // The names under which a model or a command-line engine calls one tool of a component. The bridge (04) replaces
+  // characters and shortens long names, so the whole name is built here in the same way. A name is never cut apart: a
+  // tool called media__make or image.generate is still found, and an equal name at another server never counts.
+  function calledAs(server,tool) {
+    const prefix=sanitizeServerId(server);
+    return [bridgedToolFunctionName(prefix,tool),bridgedToolFunctionName(prefix+'_'+mcpShortHash(server),tool),
+      'mcp__'+server+'__'+tool,'mcp__'+server+'__'+tool.replace(/[^A-Za-z0-9_-]/g,'_')];
+  }
+  // Whether this call is a new submission that costs money. `call` is the name a model uses, or {serverId,toolName}.
+  function paidTool(call) {
+    const route=call && typeof call==='object'?call:null, name=route?'':String(call||'');
+    // Without a route a name may also be the bare one a model used. Then an equal name is enough to ask, unless it is a tool of the workbench.
+    const bare=!route && !!name && !/^(?:mcp__|toolbox_)/.test(name) && !isNativeToolName(name);
+    if (!route && !bare && !/^(?:mcp__toolbox-|toolbox_)/.test(name)) return false;
+    return RuyiHyperLinkModules.list(scanToolboxComponents()).some(({module,component})=>{
+      if (!module?.server || route && route.serverId!==module.server) return false;
+      const about={component,tools:mcpClients.get(module.server)?.tools};
+      return (route?[route.toolName]:RuyiHyperLinkModules.namesOf(module,about)).some(tool=>
+        toolOf(module,tool,about)?.paid===true && (route || (bare ? tool===name : calledAs(module.server,tool).includes(name))));
+    });
+  }
+  // Whether a component with a declaration says that this tool starts work. Such a tool is no reading tool, whatever its name.
+  const startsWork=route=>{ const found=typeof route?.serverId==='string' && route.serverId.startsWith('toolbox-') &&
+      RuyiHyperLinkModules.find(scanToolboxComponents(),m=>m.server===route.serverId);
+    return !!found && found.module.source==='declared' && toolOf(found.module,route.toolName,{component:found.component,tools:mcpClients.get(route.serverId)?.tools})?.role==='submit'; };
+  // A component with paid tools is never handed to a command-line engine to run by itself: there nobody would ask.
+  const paidComponent=server=>typeof server==='string' && server.startsWith('toolbox-') && RuyiHyperLinkModules.list(scanToolboxComponents()).some(({module,component})=>
+    module?.server===server && RuyiHyperLinkModules.namesOf(module,{component,tools:mcpClients.get(server)?.tools}).some(toolName=>paidTool({serverId:server,toolName})));
+  Object.assign(RuyiHyperLink,{askHolders,startsWork,paidComponent});
+  // Problems of the declaration of one component, for the settings page.
+  function declaration(component) {
+    if (component?.hyperlink===undefined || RuyiHyperLinkModules.owner(component)) return undefined;
+    const {errors,warnings}=RuyiHyperLinkModules.declared(component);
+    return {ok:!errors.length,errors,warnings};
+  }
+  // Whether the records of this project have a finished job of a component that ships with the workbench. The file guard
+  // asks this before it opens the files of such a component: what was made for a project belongs to that project.
+  async function made({id,jobId}, ctx, config) {
+    try {
+      if (process.env.RUYI_HYPERLINK==='0' || config.workDataEncryptionV1) return false;
+      // Reading a finished file needs no running program: it does not matter whether the component is switched on now.
+      const component=bundledComponentOf(id), module=component && RuyiHyperLinkModules.declared(component)?.module;
+      if (!module?.studio?.(null)) return false;
+      const dir=await project(ctx).catch(error=>error?.code==='ENOENT'?formerProject(ctx):'');
+      return !!dir && (await studioOf(module,null).records(dir,jobId)).some(delivered);
+    } catch { return false; }
+  }
+  // The records of a project folder that was renamed or moved, for a thread that still names it. Never made new.
+  function formerProject(ctx) {
+    const home=path.resolve(ctx.projectDir||ctx.workingDir||ctx.session.cwd);
+    return path.join(paths.data,'hyperlink',crypto.createHash('sha256').update(home).digest('hex'));
+  }
+  const takesPart=component=>!!RuyiHyperLinkModules.owner(component) || !!RuyiHyperLinkModules.declared(component)?.module;
+  // Modules build on the same helpers instead of reaching into the core.
+  const kit={...HyperLinkReceipts,...HyperLinkTasks,...HyperLinkTimeline,capture,launchIdentity,files:HyperLinkFiles,projectRoots,enabled};
+  RuyiHyperLinkModules.start(kit);
+  return { call, inspect, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+    paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
 })());

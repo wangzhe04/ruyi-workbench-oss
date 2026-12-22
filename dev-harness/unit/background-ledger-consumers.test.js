@@ -73,7 +73,7 @@ test('wait_agents pending Promise resolving false never pretends to be ready mai
 function wakeFixture() {
   const attempts = new Map(), calls = [], resolves = [];
   const job = { id: 'agent:run_x', runId: 'run_x', status: 'succeeded', completedAt: '2026-10-24' };
-  const context = { Map, Set, turnSettlers: new Map(), activeChildren: new Map(), providerCompactInFlight: new Map(), agentWakeSuppressed: new Set(),
+  const context = { Map, Set, turnSettlers: new Map(), activeChildren: new Map(), providerCompactInFlight: new Map(), agentWakeSuppressed: new Set(), agentWakeRetries: new Map(), agentWakeSettled() {}, clearTimeout,
     agentWakeAttempted: attempts, agentWakeChain: new Map(), commandWakeChain: new Map(), COMMAND_WAKE_MAX: 3, AGENT_WAKE_SOURCE: 'agent_wake',
     readConfig: async () => ({}), loadSession: async () => ({ id: 'sess_x' }), logEvent: () => {}, agentWakeMessage: () => 'wake',
     EventStreamHooks: { pendingAgentWakeJobs: () => new Promise(resolve => resolves.push(resolve)) },

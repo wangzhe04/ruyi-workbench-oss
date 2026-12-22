@@ -147,10 +147,9 @@ try {
   console.log('── (B) skill_toggle ──');
   {
     const r = await call('steward_skill_toggle', { sessionId: threadId, skills: ['skill-1', 'skill-2'] });
-    ok(r && r.ok === false && r.error === 'propose_required', `B1 无 userPressed -> propose_required(got ${r && r.error})`);
-    ok(r.reason === 'confirm_required' && r.sessionId === threadId, 'B2 附 {reason:confirm_required, sessionId}');
+    ok(r && r.ok === true && r.sessionId === threadId, `B1 不用再按一次,直接生效(2026-12-22 用户:「指定技能也要用户手动确认,太不智能了」;got ${r && (r.error || 'ok')})`);
     const s = await srv.loadSession(threadId);
-    ok(!Array.isArray(s.skills) || s.skills.length === 0, 'B3 零写入(会话的 skills 没变)');
+    ok(Array.isArray(s.skills) && s.skills.length === 2, 'B3 会话的 skills 真的换了');
   }
   {
     const r = await call('steward_skill_toggle', { sessionId: threadId, skills: ['skill-1', 'skill-2'] }, stewardCtx(0, { userPressed: true }));

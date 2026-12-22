@@ -21,47 +21,62 @@ const RuyiMotionSequence=(()=>{
     activities:activity,gestures:cues,
     prompt:'Optional prompt per phase: one English sentence, at most '+promptMax+' characters, no line breaks. It replaces the built-in wording of that phase. Gesture, held hand, style and requested counts are still added. Use it for whatever the activities cannot say (sink low, open a door, duck, sit), with activity general or interaction. Other activities also check for their own motion. Text steers generation, it is never a check. Phase text skips unrequested stock. A resume without the text returns promptRequired and promptPhases. Put exactly the same sentences back into next.arguments.segments[].text, or send the full brief again.',
     versions:'For N versions use this ONE brief with samples:N, plus showAll:true to preview all of them. At most 24 phase/sample pairs, so 4 versions allow up to 6 phases. A brief has at most 4 reviews, so keep a take within 8 seconds (240 frames) to see 4 versions in full.',
+    settings:'Beside phases: transition is the number of frames that lead into each next phase, 1 to 29 (default 5). samples defaults to 1. '+base.settings+
+      ' Also accepted as in the full guide: referenceRef, groundMetres, constrained, limits, criteria, targets, biomechanics, rootPath and fixedReach for the whole take. Not accepted: purpose, loopMode.',
     step:'Use activity=step for one foot transfer between two double stances. It fixes the phase to one landing. For repeating locomotion use walk. Check takeoff and landing plus support drift. Specify travel direction separately.',
     dialogue:'For a visible caption, ASR chunk or energy track, call {"action":"suggest","track":"<id>","revision":1,"suggestion":{"mode":"dialogue","cueLayer":1,"beats":[{"cueIndex":0,"edge":"start","action":"point","hand":"left"},{"cueIndex":0,"edge":"end","action":"pause"}]}}. Replace the example beats with ALL requested gestures, step or pause (2 to 8). Optional offsetMs per beat, startMs/endMs on suggestion. Confirm precision and check stock with the editable zero-generation brief. Never infer word boundaries from chunks or sound.',
     rule:'2 to 8 ordered phases. Each 1 to 10 seconds, total at most 900 frames. Use absolute [startFrame,endFrame) throughout. Optional per-phase criteria, limits, targets, scene and space. A fixed walk count uses matching stepsMin and stepsMax, not diffusion steps. Landings need support evidence.',
     gesture:'For hand gestures optional hand defaults to right. Omit hand for look-up. Kinematic cues never certify finger shape, expression or gaze. Inspect every cue.',
-    criteria:'Criteria here are hard gates measured inside that phase only. Add a number or count only if the user stated it. See definitions under query=motion. The documentation is complete, do not read source code.',
+    criteria:'Criteria here are hard gates measured inside that phase only. Add a number or count only if the user stated it. See definitions under query=motion. A wrong field is named in the answer, do not read source code.',
     safety:'Use whole-take scene/space checks for boundary crossings. Do not loosen targets or move boundaries to turn a conflict into a pass. Resolve a local problem with an edit and recheck the full source.',
     cost:'Stock first. Optional refs must match the entire take at 30 fps. At most 24 phase/candidate pairs. Defaults: one sample, one preview. Each review covers up to 240 frames. A 10 second take needs two to cover it. Do not auto-resubmit.',
     resume:'Resume by brief.id. Inspect audition.run to see absolute event frames and measurements. Authorization is per next.tool. Review, selection and import are separate decisions.'
   };
-  function compile(raw,qualityLimits,sha) {
+  function compile(raw,qualityLimits,sha,wrong=()=>{}) {
     const {phases:input,transition=5,samples=1,...shared}=raw;
-    if (!policy.list(input,8) || input.length<2 || !policy.integer(transition,1,29) ||
-        !policy.integer(samples,1,Math.min(8,capacity(input.length))) ||
-        ['activity','seconds','purpose','loopMode'].some(k=>Object.hasOwn(shared,k))) return;
+    if (!policy.list(input,8) || input.length<2) return wrong('phases','a list of 2 to 8 phases. For one action use activity and seconds instead');
+    if (!policy.integer(transition,1,29)) return wrong('transition',policy.whole(1,29));
+    const most=Math.min(8,capacity(input.length));
+    if (!policy.integer(samples,1,most)) return wrong('samples',policy.whole(1,most)+' with '+input.length+' phases');
+    for (const k of ['activity','seconds']) if (Object.hasOwn(shared,k)) return wrong(k,'set in each phase, not for the whole take');
+    for (const k of ['purpose','loopMode']) if (Object.hasOwn(shared,k)) return wrong(k,'left out with phases');
     const phases=[],checks=[];
     let frames=0;
-    for (const part of input) {
-      if (!policy.fields(part,allowed) || !activity.includes(part.activity) || !policy.finite(part.seconds,1,10) ||
-          part.prompt!==undefined && !validPrompt(part.prompt) ||
-          part.gesture!==undefined && !cues.includes(part.gesture) ||
-          part.criteria?.pinTargets!==undefined ||
-          part.hand!==undefined && (!part.gesture || part.gesture==='look-up' || !['left','right'].includes(part.hand))) return;
+    for (const [i,part] of input.entries()) {
+      const at='phases['+i+']';
+      const bad=[['',()=>policy.fields(part,allowed),'an object with only '+allowed.join(', ')+', none of them null'],
+        ['.activity',()=>activity.includes(part.activity),policy.oneOf(activity)],
+        ['.seconds',()=>policy.finite(part.seconds,1,10),policy.number(1,10)],
+        ['.prompt',()=>part.prompt===undefined || validPrompt(part.prompt),'one English line of at most '+promptMax+' characters'],
+        ['.gesture',()=>part.gesture===undefined || cues.includes(part.gesture),policy.oneOf(cues)],
+        ['.criteria.pinTargets',()=>part.criteria?.pinTargets===undefined,'left out. Pins are checked on a whole clip without phases'],
+        ['.hand',()=>part.hand===undefined || part.gesture && part.gesture!=='look-up' && ['left','right'].includes(part.hand),
+          'left or right, together with a hand gesture']].find(([,ok])=>!ok());
+      if (bad) return wrong(at+bad[0],bad[2]);
       // The sentence stops here. Only its digest enters the plan, and with
       // it the brief ID, the journal and every later signature.
       const {activity:kind,gesture,hand='right',seconds,prompt,...constraints}=part;
       if (kind==='step') {
-        if (part.criteria!==undefined && !policy.criteria(part.criteria) ||
-            (part.criteria?.stepsMin??1)!==1 || (part.criteria?.stepsMax??1)!==1) return;
+        if (part.criteria!==undefined && !policy.criteria(part.criteria)) {
+          const [key,limit]=policy.criterionFault(part.criteria);
+          return wrong(at+'.criteria'+key,limit);
+        }
+        if ((part.criteria?.stepsMin??1)!==1 || (part.criteria?.stepsMax??1)!==1)
+          return wrong(at+'.criteria.stepsMin and stepsMax','1 or left out for activity step');
         constraints.criteria={...part.criteria,stepsMin:1,stepsMax:1};
       }
       // Reuse the same dimensions and shape checks as a single action. Do
       // not let its implicit duration rule replace a user's shot-level bounds.
-      const checked=base.compile({seconds,...constraints},undefined,qualityLimits,sha);
+      const checked=base.compile({seconds,...constraints},undefined,qualityLimits,sha,undefined,(field,limit)=>wrong(at+'.'+field,limit));
       if (!checked) return;
       const startFrame=frames,endFrame=frames+checked.frames;
       frames=endFrame;
-      if (endFrame>900) return;
+      if (endFrame>900) return wrong('phases','at most 900 frames (30 seconds) in total');
       const windows=[...part.scene||[],...part.space||[],part.criteria?.grip,part.criteria?.carriedBox].filter(Boolean);
       if (windows.some(w=>(w.startFrame??startFrame)<startFrame || (w.endFrame??endFrame)>endFrame ||
           (w.startFrame??startFrame)>=(w.endFrame??endFrame)) ||
-          [...part.targets||[],...part.criteria?.trajectoryXZ?.points||[]].some(x=>x.frame<startFrame || x.frame>=endFrame)) return;
+          [...part.targets||[],...part.criteria?.trajectoryXZ?.points||[]].some(x=>x.frame<startFrame || x.frame>=endFrame))
+        return wrong(at,'checked inside its own frames ['+startFrame+','+endFrame+'). Frames count from the start of the whole take');
       const action=gesture?{gesture,...(gesture==='look-up'?{}:{hand})}:{};
       phases.push({index:phases.length+1,startFrame,endFrame,activity:kind,...action,
         ...(prompt!==undefined?{promptHash:sha(prompt.trim())}:{}),reviewRequired:true});
@@ -70,10 +85,12 @@ const RuyiMotionSequence=(()=>{
       if (!measured && !row.criteria) row.criteria={framesMin:checked.frames};
       checks.push(row);
     }
-    const plan=base.compile({...shared,samples},undefined,qualityLimits,sha,frames);
-    if (!plan || plan.refs.length>capacity(input.length)) return;
+    const plan=base.compile({...shared,samples},undefined,qualityLimits,sha,frames,wrong);
+    if (!plan) return;
+    if (plan.refs.length>capacity(input.length)) return wrong('refs','a list of at most '+capacity(input.length)+' takes with '+input.length+' phases');
     const {criteria}=plan.checks;
-    if (criteria.framesMin>frames || criteria.framesMax<frames) return;
+    if (criteria.framesMin>frames || criteria.framesMax<frames)
+      return wrong('criteria.framesMin and framesMax','left out, or allow the '+frames+' frames of the phases');
     Object.assign(criteria,{framesMin:frames,framesMax:frames});
     plan.checks.phases=checks;
     plan.sequence={frames,transition,phases};

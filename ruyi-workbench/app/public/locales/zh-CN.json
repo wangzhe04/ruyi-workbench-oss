@@ -175,6 +175,7 @@
   "changes.revert.failed": "撤销失败：{{reason}}",
   "changes.revert.reason.tooLarge": "没有留底（文件太大，或是由命令改动的）",
   "changes.revert.reason.peerChanged": "另一线程正在或已经修改该文件。已保留当前文件和检查点，请查看差异后合并。",
+  "changes.revert.reason.moveKept": "原来的位置没能恢复，所以新位置的文件也没有动，免得两处都没有。",
   "changes.revert.partial.one": "撤回了 {{reverted}} 个文件，另有 {{failed}} 个没能撤回：{{reason}}",
   "changes.revert.partial.other": "撤回了 {{reverted}} 个文件，另有 {{failed}} 个没能撤回：{{reason}}",
   "changes.revertTitle": "回撤到此前状态",
@@ -194,6 +195,7 @@
   "changes.lineDelta": "+{{added}} 行 / −{{removed}} 行",
   "changes.skippedLabel": "没有留底，不能撤销",
   "changes.title": "本轮变更",
+  "changes.tool.agent_merge": "从助手的文件夹合并",
   "changes.tool.archive_unzip": "解压",
   "changes.tool.archive_zip": "压缩",
   "changes.tool.chart_image": "制图",
@@ -235,6 +237,13 @@
   "chat.loadNewer": "加载更新的 {{count}} 条（还有 {{remaining}} 条）",
   "chat.placeholder": "说你想做什么",
   "chat.result.collapse": "收起",
+  "chat.image.missing": "（图片没能显示：找不到文件 {{name}}）",
+  "chat.image.outside": "图片不在工作文件夹里，页面不能直接显示：{{name}}",
+  "chat.image.tooBig": "图片太大，点这里打开：{{name}}",
+  "chat.image.failed": "图片没能显示，点这里打开：{{name}}",
+  "chat.image.remote": "（网络图片不自动加载，点链接查看）",
+  "chat.image.remoteInLink": "（网络图片不自动加载）",
+  "chat.image.unsupported": "（图片没能显示：页面不支持这种来源）",
   "chat.result.imageMissing": "(截图已不可用)",
   "chat.result.imageTooBig": "{{name}}:图片太大,不在此处内联显示",
   "chat.result.showAll": "展开全部({{lines}} 行)",
@@ -354,12 +363,12 @@
   "emptyState.configureClaude": "设置 Agent CLI 路径",
   "emptyState.configureProviderKey": "填写 {{provider}} 密钥",
   "emptyState.currentEngine": "当前引擎：{{engine}} · {{model}}",
-  "emptyState.description": "发送需求、拖入文件、选择项目目录。对话与本机工具会交给当前引擎处理。",
+  "emptyState.description": "直接说，或把文件拖进来。",
   "emptyState.starter.projectSummary": "阅读该项目并总结结构",
   "emptyState.starter.reviewChanges": "审查未提交的改动",
   "emptyState.starter.unitTests": "给这段代码写单元测试",
   "emptyState.starter.windowsStartup": "修复 Windows 下的启动问题",
-  "emptyState.title": "直接开始工作",
+  "emptyState.title": "说说要做什么",
   "error.api.actionUnknown": "请求操作无效。",
   "error.api.agentRunRequired": "请提供线程和工作流运行标识",
   "error.api.authToken": "工作台会话令牌缺失或无效",
@@ -398,6 +407,8 @@
   "error.permissionDenied.next": "在弹窗中允许，或在“安全与权限”中调整模式",
   "error.providerError": "模型服务商返回了错误",
   "error.providerError.next": "多为服务端暂时故障或请求被拒：请稍后重试；反复出现时查看错误详情，或前往“设置 → 模型与服务 → 模型服务商”检查模型名与地址",
+  "error.providerNoCredit": "模型服务商账户余额不足或额度用尽",
+  "error.providerNoCredit.next": "请到服务商那里充值或提高额度后再发，或前往“设置 → 模型与服务 → 模型服务商”换一个；等待重试不会恢复",
   "error.providerMisconfigured": "模型端点未配置或不可用",
   "error.providerMisconfigured.next": "前往“设置 → 模型与服务 → 模型服务商”检查地址与密钥",
   "error.toolFailed": "工具执行出错",
@@ -487,7 +498,7 @@
   "help.anchor.power": "6. 用得更顺手（技能库 / 工作台记忆 / 用量看板 / 工作流插话）",
   "help.anchor.settings": "5. 设置指南（用户视角）",
   "help.answerQuestion": "提交问题卡的回答",
-  "help.commandPalette": "命令面板",
+  "help.commandPalette": "快速跳转：线程、动作、设置",
   "help.doc.langLabel": "手册语言",
   "help.doc.lang.en-US": "English",
   "help.doc.lang.zh-CN": "中文",
@@ -529,15 +540,15 @@
   "help.title": "快捷键",
   "mcp.copyOk": "已复制 ✓",
   "mcp.missing.title": "缺少 MCP 清单",
-  "memory.check.disabled": "记忆=当前线程已关闭",
-  "memory.check.done": "记忆=已检索 {{candidates}} 条候选，匹配 {{matches}} 条（项目 {{project}} / 全局 {{global}}）",
+  "memory.check.disabled": "当前线程已关闭记忆",
+  "memory.check.done": "已检索 {{candidates}} 条候选，匹配 {{matches}} 条（项目 {{project}} / 全局 {{global}}）",
   "memory.check.fill": "；另补入默认规则 {{fill}} 条",
   "memory.check.core": "；核心记忆 {{core}} 条",
   "memory.check.semanticPreparing": "记忆语义服务准备中，本轮先用关键词召回。",
   "memory.check.semanticFallback": "本轮记忆语义重排未完成，已使用关键词召回结果继续。",
   "memory.check.semanticUnavailable": "记忆语义服务暂不可用，本轮已用关键词召回结果继续。",
   "memory.check.staleRecovered": "本轮记忆检索未完成（期间记忆库有变化），已用基础结果继续。",
-  "memory.check.unavailable": "记忆=预检暂不可用（本轮已安全降级）",
+  "memory.check.unavailable": "这一轮没能检查记忆，不影响回答",
   "memory.createNew": "＋ 手写新建记忆",
   "memory.defaultPolicyHint": "核心摘要每轮自动加载；其余项目与全局记忆参与轻量相关性检索，每轮最多补充 {{count}} 条结果。",
   "memory.deleteConfirm": "删除记忆「{{name}}」？此操作不可撤销。",
@@ -676,6 +687,7 @@
   "modelMenu.deleteFailed": "删除模型失败：{{error}}",
   "modelMenu.effortChanged": "思考强度：{{effort}}",
   "modelMenu.effortChangedNextTurn": "思考强度：{{effort}}（下回合生效）",
+  "modelMenu.effortRebillHint": "对话中途改思考强度，有的服务商会把前面的内容按原价重新计费一次。",
   "modelMenu.manageProviders": "管理服务商",
   "modelMenu.modelWithEffort": "{{model}} · 思考 {{effort}}",
   "modelMenu.modelCount.one": "{{count}} 个模型",
@@ -745,9 +757,9 @@
   "onboarding.wizard.engine.cli.hint": "命令行工具的路径与端点在设置里配置，配好后回到这里继续。",
   "onboarding.wizard.engine.cli.summary": "已装命令行工具的用户看这里",
   "onboarding.wizard.engine.cli.title": "我已装好命令行工具",
-  "onboarding.wizard.engine.cloud.description": "选一家服务商，只填一个 API Key 就能用。",
+  "onboarding.wizard.engine.cloud.description": "填服务商给你的接口地址、密钥和模型名。这三样一般在它官网的「API」或「开放平台」页面里。",
   "onboarding.wizard.engine.cloud.title": "云端 API（推荐）",
-  "onboarding.wizard.engine.hint": "三选一。不确定就选第一个：注册一个云端账号，填一个密钥就能用。",
+  "onboarding.wizard.engine.hint": "三选一。不确定就选第一个：到一家云端服务商注册账号，再把它给的接口地址、密钥和模型名填进来。",
   "onboarding.wizard.engine.local.description": "Ollama、LM Studio 等本地服务也填这里，Key 可留空。",
   "onboarding.wizard.engine.local.title": "自定义 / 本地端点",
   "onboarding.wizard.engine.title": "选择 AI 引擎",
@@ -779,7 +791,7 @@
   "onboarding.wizard.provider.showKey": "显示或隐藏密钥",
   "onboarding.wizard.provider.skipStep": "这一步先跳过",
   "onboarding.wizard.provider.test": "测试连接",
-  "onboarding.wizard.provider.testSuccess": "连接成功，发现 {{count}} 个模型，可在「高级」里挑一个",
+  "onboarding.wizard.provider.testSuccess": "连上了，找到 {{count}} 个模型。上面「高级」里可以换",
   "onboarding.wizard.provider.testSuccessNoModels": "连接成功；服务端没有返回模型清单，可在「高级」里手填模型名",
   "onboarding.wizard.provider.testing": "正在测试…",
   "onboarding.wizard.provider.title": "填入 API Key",
@@ -787,21 +799,21 @@
   "onboarding.wizard.provider.whatNow": "怎么办：{{next}}",
   "onboarding.wizard.reopen": "重新打开引导",
   "onboarding.wizard.reopenHint": "忘了怎么配？随时可以再走一遍新手引导。",
-  "onboarding.wizard.safety.acceptEdits.description": "改文件直接做，运行命令仍会先问你。文件改动可回滚。",
+  "onboarding.wizard.safety.acceptEdits.description": "改文件直接做，运行命令先问你。文件改动可以撤销。",
   "onboarding.wizard.safety.acceptEdits.title": "改文件不问",
-  "onboarding.wizard.safety.auto.description": "低风险的直接做、做完给回执；删数据、装卸软件、推送、对外发送这类动作，常见写法仍会停下来问你（按命令文字的规则认，不是沙箱）。",
+  "onboarding.wizard.safety.auto.description": "平常的活直接做，做完告诉你。删数据、装卸软件、推送、对外发送这类动作，常见写法仍会停下来问你（按命令文字认，不是沙箱）。",
   "onboarding.wizard.safety.auto.title": "智能自动（新装默认）",
   "onboarding.wizard.safety.autoConfirm.title": "确定用「智能自动」吗？",
   "onboarding.wizard.safety.autoConfirm.body": "选了它，AI 会在你不在时直接改文件、运行命令，不再逐步问你。以后随时可以在「设置 → 通用 → 权限与安全」里改回来。",
   "onboarding.wizard.safety.autoConfirm.ok": "确定，用智能自动",
   "onboarding.wizard.safety.autoConfirm.cancel": "再想想",
-  "onboarding.wizard.safety.default.description": "任何改动前都先弹窗问你。最安全，也最费点击。",
+  "onboarding.wizard.safety.default.description": "每一次改动前都先问你。最稳妥，也最费点击。",
   "onboarding.wizard.safety.default.title": "每步都问",
-  "onboarding.wizard.safety.hint": "决定 AI 动手前要不要先问你。新装默认是智能自动；想让它每一步都先问你，选「每步都问」。随时可改。",
+  "onboarding.wizard.safety.hint": "AI 动手前要不要先问你。不确定就用第一个，随时能改。",
   "onboarding.wizard.safety.plan.description": "只写方案不动手，适合先看看它打算干什么。",
   "onboarding.wizard.safety.plan.title": "只做计划",
   "onboarding.wizard.safety.saved": "已切换到：{{name}}",
-  "onboarding.wizard.safety.stewardDelegation": "例外：在「智能自动」下，你没在看着的线程停下来问这类动作时，管家可以按规则替你批（关机、格式化、改注册表、发邮件这些底线项仍只等你按）；不想要的话，到「设置 → 管家 → 管家可以自己做的事」里关掉。",
+  "onboarding.wizard.safety.stewardDelegation": "你没在看的线程停下来问时，管家可以按规则替你批。关机、格式化、改注册表、发邮件始终只等你。不想要就到「设置 → 管家 → 管家可以自己做的事」关掉。",
   "onboarding.wizard.safety.title": "选一个安全档",
   "onboarding.wizard.saveFailed": "保存失败：{{reason}}",
   "onboarding.wizard.settingsLabel": "新手引导",
@@ -820,7 +832,7 @@
   "onboarding.wizard.stepCounter": "第 {{current}} / {{total}} 步 · {{title}}",
   "onboarding.wizard.steward.title": "管家用哪个模型",
   "onboarding.wizard.steward.hint": "如意在后台替你盯线程时用它。和对话用同一个模型最省事；挑一个便宜的小模型更省钱。",
-  "onboarding.wizard.steward.contractHint": "但别挑得太弱：如意要调工具、还要按固定格式回话，快档小模型常常守不住——只回一句话、动作一个都不做，看着像办了其实没办。拿不准就选强的那一档。",
+  "onboarding.wizard.steward.contractHint": "别挑太小的：小模型常常只说不做。拿不准就选强一点的。",
   "onboarding.wizard.steward.follow": "跟随对话主模型",
   "onboarding.wizard.steward.followHint": "不另外挑，用你刚配好的那一个。",
   "onboarding.wizard.steward.custom": "另挑一个",
@@ -866,9 +878,9 @@
   "palette.memories": "工作台记忆（跨线程）",
   "palette.newSession": "新线程",
   "palette.openDataDirectory": "打开数据目录",
-  "palette.openProviders": "打开 Providers 设置",
+  "palette.openProviders": "改密钥和模型服务商",
   "palette.openSettings": "打开设置",
-  "palette.placeholder": "输入命令（线程名、模型、工具）",
+  "palette.placeholder": "去哪条线程，或者要做什么",
   "palette.refreshDiagnostics": "刷新体检",
   "palette.saveInputAsTemplate": "把当前输入存为模板",
   "palette.session": "线程 → {{title}}",
@@ -880,8 +892,8 @@
   "permission.activeCount": "{{count}} 份授权",
   "permission.allow": "允许",
   "permission.allowNetwork": "允许联网",
-  "permission.allowPersistent": "永久允许（记入配置）",
-  "permission.allowSession": "本次线程自动允许此工具",
+  "permission.allowPersistent": "以后所有线程都不再问我",
+  "permission.allowSession": "这条线程里，这个操作不再问我",
   "permission.request.gone": "这条申请已经不在等待了（超时自动拒绝，或已在别处处理）",
   "permission.alwaysAllowed": "已永久允许「{{tool}}」",
   "permission.deny": "拒绝",
@@ -932,8 +944,7 @@
   "permission.remaining": "剩余 {{duration}}",
   "permission.request.cancelled": "用户取消",
   "permission.request.denied": "用户拒绝",
-  "permission.request.intent": "{{engine}} 想执行：",
-  "permission.request.title": "工具权限请求 · {{engine}}",
+  "permission.request.title": "等你同意",
   "permission.revertible": "✓ 此操作可一键撤销",
   "permission.plain.write": "写入文件「{{file}}」（{{lines}} 行）",
   "permission.plain.edit": "修改文件「{{file}}」里的一段内容，改成：",
@@ -941,11 +952,18 @@
   "permission.plain.move": "把「{{from}}」挪到 {{to}}",
   "permission.plain.copy": "把「{{from}}」复制到 {{to}}",
   "permission.plain.retryNode": "重试节点 {{node}}（{{from}} → {{to}}）。任务上下文将交给目标引擎，可能产生费用。成功后继续执行受阻的下游步骤。",
+  "permission.plain.helperProvider": "把子代理任务交给服务商 {{provider}}。任务内容会发给它，可能产生费用。",
   "permission.plain.command": "在终端里运行这条命令：",
   "permission.plain.script": "运行一段 {{language}} 脚本：",
   "permission.plain.download": "从 {{url}} 下载，存成「{{file}}」",
   "permission.plain.onFile": "{{verb}}：「{{file}}」",
   "permission.plain.more": "……还有 {{count}} 行",
+  "permission.plain.folder": "在文件夹：{{folder}}",
+  "permission.plain.shellRun": "开一个终端，在后台运行：",
+  "permission.plain.shellStart": "开一个终端",
+  "permission.plain.shellSend": "在终端 {{shell}} 里输入：",
+  "promptQueue.row.settled": "已处理",
+  "promptQueue.dock.new": "又来了 {{count}} 条",
   "permission.plain.techDetails": "技术详情",
   "permission.revoke": "撤销",
   "permission.revoke.failed": "撤销失败：{{reason}}",
@@ -1863,6 +1881,7 @@
   "storage.store.agentRuns": "工作流运行",
   "storage.store.agentWorkflows": "工作流模板",
   "storage.store.agentWorktrees": "隔离工作树",
+  "storage.store.components": "配音等自带组件的文件",
   "storage.store.checkpoints": "检查点",
   "storage.store.generated": "生成物",
   "storage.store.logs": "日志",
@@ -2236,7 +2255,7 @@
   "hl.briefReason.timing_unavailable": "本次没有可用的刹停建议，原片和原判断不变。",
   "hl.briefReason.time_map_reverted": "调整未通过保护检查，输出保留原动作。",
   "hl.localTiming": "局部调整",
-  "hl.mapEdit": "用选段做局部预检",
+  "hl.mapEdit": "调这段的快慢",
   "hl.mapOff": "关闭，沿用原预检",
   "hl.mapManual": "手动调整时间点",
   "hl.mapSuggest": "试算刹停建议",
@@ -2332,7 +2351,7 @@
   "hl.beatReplace": "替换时间片段草稿",
   "hl.beatHandoff": "默认只试库存，最多 1 次。此处不执行任务或修改时间轴。",
   "hl.beatOrigins": "查看原始时间点",
-  "hl.beatSourceNote": "来自轨道 {{track}}。下方保留带入时的时间点，编辑镜头后需重新核对。",
+  "hl.beatSourceNote": "来自时间轴 {{track}}。下面是带过来时的时间点，改过镜头后请重新核对。",
   "hl.beatIssue.short": "片段不足 1 秒。请拉开相邻时间点或延长最后一拍。",
   "hl.beatIssue.long": "片段超过 10 秒。请靠近相邻时间点或缩短最后一拍。",
   "hl.beatIssue.order": "时间点重复或逆序。请检查先后顺序和偏移。",
@@ -2340,7 +2359,7 @@
   "hl.beatIssue.duration": "包含开头待机后，镜头最多 8 段、30 秒。请调整时间范围或减少拍数。",
   "hl.beatAdjust": "去调整",
   "hl.pointConflict": "最大误差至少 {{ms}} 毫秒，允许 {{limit}} 毫秒",
-  "hl.pointUnchanged": "以下为预估，未修改允许误差或轨道。",
+  "hl.pointUnchanged": "以下只是估计，没有改动时间轴。",
   "hl.pointLock.none": "可整体平移",
   "hl.pointLock.manual": "保护手动对齐",
   "hl.pointLock.dependency": "保护依赖关系",
@@ -2705,7 +2724,7 @@
   "hl.cueReason.support_uncertain": "支撑尚不确定",
   "hl.cueReason.weak_cues": "关键特征较弱",
   "hl.cueReason.missing_evidence": "缺少运动测量",
-  "hl.quickBrief": "带入预检",
+  "hl.quickBrief": "照着它再做",
   "hl.effort": "用量方案",
   "hl.effort.custom": "自定预算",
   "hl.effort.stock": "只试库存",
@@ -2794,7 +2813,7 @@
   "hl.briefTrial": "查看已有试用结果",
   "hl.briefChosen": "查看建议候选",
   "hl.briefAsset": "素材 {{n}}",
-  "hl.briefDraftBtn": "起草复核请求",
+  "hl.briefDraftBtn": "让 AI 复核",
   "hl.briefLifetime": "当前线程可在预检后 15 分钟内按编号回读。首次授权提交后保留进度。",
   "hl.briefDraft": "请先用 HyperLink 的 action=brief 和 brief.id={{id}} 回读这份预检，核对可复用的动作、约束、已用预算和下一步。若已过期请提醒我重新预检。仅报告建议，等我明确授权后再提交任何任务。",
   "hl.briefReason.intent_conflict": "动作要求之间有冲突。请核对时长、速度、位移上限和锁脚设置。",
@@ -2930,7 +2949,7 @@
   "hl.pairScoreNote": "偏好分依赖动作类型、风格和检查设置。片段分析仅覆盖标注范围。",
   "hl.motion_audition": "库存动作试用",
   "hl.trialCount": "可供复核 {{hits}} / {{total}} 条",
-  "hl.trialScope": "按原始输入编号列出试用结果。建议优先复核的动作仍需审片，试用不会改动轨道。",
+  "hl.trialScope": "按原始输入编号列出试用结果。建议优先看的动作仍要自己看一遍，试用不会改动时间轴。",
   "hl.trialSource": "输入 {{n}}",
   "hl.trialFirst": "优先复核",
   "hl.trialOpen": "打开原动作",
@@ -2952,8 +2971,8 @@
   "hl.trial.sparse_evidence": "样本稀少",
   "hl.trialIssue": "请复核动作要求",
   "error.code.rlinkBrief": "预检参数不受支持，请检查动作设置、约束与预算范围。",
-  "hl.brief": "预检",
-  "hl.briefTitle": "生成前先查动作库",
+  "hl.brief": "做新动作",
+  "hl.briefTitle": "先查有没有现成的",
   "hl.briefIntro": "先看可复用的动作和约束冲突。修改设置后请重新预检。",
   "hl.briefFooter": "只读预检，不自动调用模型",
   "hl.briefReport": "预检结果",
@@ -3099,11 +3118,11 @@
   "hl.sourceCue": "片段 {{n}} · {{start}}–{{end}} 毫秒",
   "hl.pauseLength": "停顿 {{ms}} 毫秒",
   "hl.previewHint": "尚未保存。发布会生成一版完整的时间轴，保留已有图层和版本。",
-  "hl.noEventSpace": "轨道已达 48 层，无法再添加事件。",
+  "hl.noEventSpace": "时间轴已达 48 层，放不下更多标记了。",
   "hl.noNewEvents": "此窗口没有新的事件或位置变化。可调整窗口或停顿阈值。",
   "hl.bringIntoPreview": "带入预览",
   "hl.publishSuggestion": "确认发布为版本 {{n}}",
-  "hl.draftSuggestion": "起草编排请求",
+  "hl.draftSuggestion": "让 AI 编排",
   "hl.suggestionDraft": "请对 HyperLink 轨道 {{track}} 的版本 {{n}} 用 suggest 重新核对编排参数 {{params}}，确认原摘要和事件数量、精度、动作移动及依赖。仅在取得授权且方案一致后用 hyperlink_select 保存为新版本，保留已有图层和历史。",
   "hl.dismissSuggestion": "放弃预览",
   "hl.publishedEvents": "已从版本 {{base}} 编排 {{n}} 个事件",
@@ -3112,31 +3131,31 @@
   "hl.undoProposal": "撤销本次编排",
   "hl.useHistorical": "恢复版本 {{n}}",
   "hl.confirmHistory": "确认保存为版本 {{n}}",
-  "hl.draftHistory": "起草恢复请求",
+  "hl.draftHistory": "让 AI 恢复",
   "hl.historyDraft": "请核对 HyperLink 轨道 {{track}} 的当前版本 {{n}} 与历史版本 {{source}}。如原文件与依赖仍可核验，获得授权后用 restoreRevision 恢复为新版本，保留历史。",
   "hl.confirmHistoryHint": "将版本 {{from}} 的主动作和全部图层复制为版本 {{next}}。当前版本 {{now}} 仍在历史中。",
   "hl.keepVersion": "保留当前版本",
   "hl.jumpFrame": "跳到源帧",
-  "hl.downloadMaster": "另存主动作 · NPZ",
-  "hl.verifyMaster": "正在核验主动作的文件大小与摘要…",
-  "hl.masterRequested": "主动作已核验，已请求浏览器保存 {{filename}}。",
-  "hl.downloadFailed": "未能保存主动作。可刷新后重新核验、复制引用或起草交付请求。",
-  "hl.masterTooLarge": "主动作超过 128 MiB。可复制引用或起草交付请求。",
+  "hl.downloadMaster": "另存动作文件",
+  "hl.verifyMaster": "正在核对动作文件…",
+  "hl.masterRequested": "已核对并保存 {{filename}}，请到下载文件夹查看。",
+  "hl.downloadFailed": "没有保存成功。可以刷新后再试，或让 AI 交付文件。",
+  "hl.masterTooLarge": "文件超过 128 MiB，不能在这里另存。可以让 AI 交付到文件夹。",
   "hl.copyRef": "复制引用",
-  "hl.refCopied": "已复制主动作引用。",
-  "hl.manualCopy": "请复制已选中的主动作引用。",
-  "hl.draftDelivery": "起草交付请求",
+  "hl.refCopied": "已复制引用。",
+  "hl.manualCopy": "请手动复制下面选中的引用。",
+  "hl.draftDelivery": "让 AI 用到工程里",
   "hl.deliveryDraft": "请核对项目中的主动作 {{ref}} 和 SHA-256 {{sha256}}，确认文件可用、核验范围及可交付格式。提供可用的本地交付方式，缺失时先核对原任务。请勿自动重跑任务、改写文件或导入编辑器。",
   "hl.masterReceipt": "仅核验主动作",
   "hl.statusMasterDraft": "请用 kimodo_status 的原任务 ID {{job}} 和 scope=masters 重新核验主动作。请单列尚未核验的附属输出，不要重新提交作业。",
   "hl.goAlign": "去时间轴对齐",
   "hl.useTake": "使用 {{role}} · {{name}}",
-  "hl.chooseHelp": "选 A 或 B 返回对应动作，可另存 NPZ 或选择轨道版本。",
-  "hl.otherTrack": "另存到新轨道",
+  "hl.chooseHelp": "选好一个，就能另存或放到时间轴。",
+  "hl.otherTrack": "放到另一条时间轴",
   "hl.viewPlan": "查看此计划",
   "hl.allPlans": "所有重建计划",
-  "hl.chooseFrameTrack": "已保留源帧 {{frame}}。请选择包含此动作的轨道，或回到动作库将它保存为轨道版本。",
-  "hl.noMotionHere": "当前范围中没有可对齐的动作层，请展开时间范围或切换轨道。",
+  "hl.chooseFrameTrack": "已记住第 {{frame}} 帧。换到含有这段动作的时间轴，或先把动作放上去。",
+  "hl.noMotionHere": "这一段里没有动作层，请放大时间范围，或换一条时间轴。",
   "hl.supportEvidence": "接触证据",
   "hl.support.estimated": "根据动作估算脚部支撑。",
   "hl.support.sparse": "连续支撑样本较少，滑动测量仅供定位。",
@@ -3180,17 +3199,17 @@
   "hl.actorScale": "角色比例 · 标准骨架的 {{n}} 倍",
   "hl.heightP95": "支撑高度 P95 {{value}} mm",
   "hl.anchorTimes": "动作 {{motion}} 毫秒 · 对白边界 {{cue}} 毫秒",
-  "hl.exportTrack": "导出轨道清单",
+  "hl.exportTrack": "导出时间轴",
   "hl.transferHint": "清单只包含版本、素材指纹、Studio 相对引用和时间信息，最多 60 KiB。导入时会匹配本项目已有记录，不会复制媒体或授予权限。",
-  "hl.exported": "已请求下载轨道清单，包含 {{n}} 项素材。",
-  "hl.restoreTrack": "从清单恢复轨道",
+  "hl.exported": "已导出时间轴，包含 {{n}} 项素材的记录。",
+  "hl.restoreTrack": "从文件恢复时间轴",
   "hl.chooseManifest": "选择 HyperLink 清单（JSON）",
   "hl.restoreSource": "来源 {{track}} · 版本 {{n}} · {{assets}} 份素材 · {{layers}} 层",
-  "hl.restoreTarget": "目标轨道",
-  "hl.restoreNew": "将新建轨道 {{track}}，保留清单中的图层和有效锚点。",
+  "hl.restoreTarget": "恢复到哪条时间轴",
+  "hl.restoreNew": "会新建时间轴 {{track}}，恢复文件里的各层。",
   "hl.restoreExisting": "{{track}} 已有版本 {{n}}。保存会将导入的完整时间轴设为新版本，原版保留在历史中。",
   "hl.restoreSave": "核对素材并保存版本",
-  "hl.restoreDraftBtn": "起草恢复请求",
+  "hl.restoreDraftBtn": "让 AI 恢复",
   "hl.restoreDraft": "请先确认我准备导入的 HyperLink 清单，并核对本项目已登记的素材及轨道 {{track}} 版本 {{n}}。使用 rebind 预览匹配，遇到歧义请让我选择。获得授权后再保存新版本，保留历史。",
   "hl.binding.bound": "已匹配",
   "hl.binding.missing": "未找到素材",
@@ -3200,7 +3219,7 @@
   "hl.exactBinding": "完整本地引用",
   "hl.retryBinding": "重新匹配",
   "hl.missingBindings": "先为缺失的文件重新登记，或用原任务 ID 核实已有交付物，再匹配清单。",
-  "hl.locateBindings": "起草素材恢复请求",
+  "hl.locateBindings": "让 AI 找回素材",
   "hl.locateDraft": "请协助确认当前项目缺少的清单素材。对已有的 Motion 交付物按原任务 ID 使用 kimodo_status 核验，对确认过的本地素材通过 file_read 登记。请勿自动重新生成、导入编辑器或更改轨道。",
   "error.code.rlinkManifest": "轨道清单不完整、格式不支持或校验失败。请从原项目重新导出。",
   "error.code.rlinkBinding": "素材缺失、已变更或有多个匹配项。请登记素材或确认具体引用后再试。",
@@ -3231,7 +3250,7 @@
   "hl.playbackCoverage": "检查 {{n}} 帧 · {{transitions}} 处过渡 · 混合 {{blend}} 帧 · {{meshes}} 个蒙皮网格",
   "hl.playbackLimit": "回放记录覆盖已测动作和过渡。仍需在目标场景中检查观感、碰撞与角色适配。",
   "hl.transitionEvidence": "逐段过渡检查",
-  "hl.frameHeld": "已记住源帧 {{frame}}。可在时间轴对齐声音或对白。",
+  "hl.frameHeld": "已记住第 {{frame}} 帧，可以到时间轴对齐声音或对白。",
   "hl.precision.cue": "字幕时间码",
   "hl.precision.chunk": "转写区块边界",
   "hl.precision.declared": "手动指定时间",
@@ -3241,13 +3260,13 @@
   "hl.shift": "{{what}} · 起点 {{from}} → {{to}} 毫秒（{{by}} 毫秒）",
   "hl.alignmentSaved": "已保存对齐",
   "hl.addMedia": "添加字幕、转写或音视频",
-  "hl.registerMedia": "起草素材登记请求",
+  "hl.registerMedia": "让 AI 登记素材",
   "hl.registerDraft": "请先确认项目中要使用的音视频、SRT 或 WebVTT 文件。通过 file_read 的 hyperlinkAsset 选项登记素材，在获得授权后按需转写。请核对来源与时间精度，不要把转写区块当作逐字时间戳。",
   "hl.mediaSource": "已登记素材",
   "hl.cueCount": "{{n}} 个片段",
   "hl.mediaDuration": "声明时长（毫秒）",
   "hl.saveMedia": "添加层并保存版本",
-  "hl.draftMedia": "起草添加图层请求",
+  "hl.draftMedia": "让 AI 加上这一层",
   "hl.mediaDraft": "请在 HyperLink 轨道 {{track}} 的版本 {{n}} 上核对素材 {{ref}} 的时间范围。保留已有层，在 {{atMs}} 毫秒处新增素材图层，源终点 {{outMs}} 毫秒（不含）。仅在获得授权后保存为新版本。",
   "hl.noMedia": "项目里还没有已登记的字幕、转写或音视频。",
   "hl.motionLane": "动作层",
@@ -3266,14 +3285,14 @@
   "hl.movedLayers": "受影响的图层编号 {{layers}}",
   "hl.alignedAlready": "两个时间点已经对齐。保存只记录关联。",
   "hl.saveAlignment": "保存对齐为新版本",
-  "hl.draftAlignment": "起草对齐操作请求",
+  "hl.draftAlignment": "让 AI 对齐",
   "hl.alignmentDraft": "请使用 HyperLink 的 align 核对轨道 {{track}} 第 {{n}} 版的这一组锚点。motionIndex={{motionIndex}}, sourceFrame={{sourceFrame}}, cueLayer={{cueLayer}}, cueIndex={{cueIndex}}, edge={{edge}}, move={{move}}, offsetMs={{offsetMs}}。请检查时间精度与依赖，保留已有层，获得授权后再保存新版本。",
   "hl.alignCue": "对齐动作",
   "hl.alignCueAt": "将动作与 {{start}}–{{end}} 毫秒片段对齐",
   "hl.clear": "清空筛选",
   "hl.jobClips": "任务 {{run}}",
-  "hl.searchHint": "搜索分类、标签、骨架、种子或任务 ID",
-  "hl.searchLibrary": "搜索动作库",
+  "hl.searchHint": "可以搜分类、标签、种子或编号",
+  "hl.searchLibrary": "按名称、标签或编号查找",
   "hl.search": "搜索",
   "hl.filter": "筛选",
   "hl.framesMin": "最少帧数",
@@ -3332,8 +3351,8 @@
   "hl.rig": "目标骨架核验",
   "hl.rigInfo": "映射 {{mapped}} 个骨骼 · {{n}} 个蒙皮网格 · 缩放 {{scale}} · {{mode}}",
   "hl.rigError": "最大位置误差 {{position}} mm · 最大旋转误差 {{rotation}}°",
-  "hl.askAnalysis": "起草动作分析请求",
-  "hl.askLoop": "起草循环动作请求",
+  "hl.askAnalysis": "让 AI 检查这段",
+  "hl.askLoop": "让 AI 做成循环",
   "hl.analysisDraft": "请核对 HyperLink 原始动作 {{ref}} 的文件摘要。经授权后用 motion_analyze 检查源帧 [{{startFrame}}, {{endFrame}}) 的速度、脚部接触、滑动与穿透，保留原始帧率，列出异常帧和缺失证据。不要改写文件或选择版本。",
   "hl.loopDraft": "请核对 HyperLink 原始动作 {{ref}} 的源帧 [{{startFrame}}, {{endFrame}})，分析首尾支撑和速度差，建议保留位移或原地循环。待我确认后再用 motion_loop 生成独立版本，并报告闭合前后误差。",
   "error.code.rlinkAction": "当前版本不支持这项项目操作，请刷新工作台后重试。",
@@ -3362,16 +3381,16 @@
   "error.code.rlinkUnpublished": "无法确认选择是否保存，请核对当前版本后再试。",
   "hl.openResult": "查看结果",
   "hl.reason.editorial": "需复核手动依赖",
-  "hl.planVersions": "轨道 {{track}} · 原版本 {{n}}",
+  "hl.planVersions": "时间轴 {{track}} · 原第 {{n}} 版",
   "hl.planSource": "原引用 {{ref}}",
   "hl.planReplacement": "替换为 {{ref}}",
   "hl.parents": "依赖 {{runs}}",
   "hl.createPlan": "创建重建计划",
-  "hl.wrongBase": "该轨道的当前版本与 A 不一致，请重新核对，或输入新轨道名称。",
-  "hl.planTarget": "轨道 {{track}} · 基于版本 {{n}} 记录计划。",
+  "hl.wrongBase": "这条时间轴现在用的不是 A，请核对，或换个名称。",
+  "hl.planTarget": "时间轴 {{track}} · 以第 {{n}} 版为准记录计划。",
   "hl.savePlan": "仅保存计划",
   "hl.planSaved": "已保存计划 {{id}}。",
-  "hl.planInfo": "选择使用 A 的轨道，或输入新名称。保存计划不会切换版本、执行任务或写入编辑器。",
+  "hl.planInfo": "选一条用到 A 的时间轴。保存计划不会改动时间轴，也不会开始任务。",
   "hl.motion_analyze": "动作分析",
   "hl.motion_loop": "循环动作",
   "hl.motion_keyframe": "关键姿态",
@@ -3380,22 +3399,22 @@
   "hl.state.review": "待复核",
   "hl.state.reuse": "可复用",
   "hl.state.stale": "需更新",
-  "hl.pin": "设为对照 A",
-  "hl.unpin": "取消对照",
-  "hl.pinned": "已设为 A。再选一个动作，即可对照指标和逐帧预览。",
-  "hl.compare": "对比 A / B",
-  "hl.pickFrame": "选取当前帧",
-  "hl.comparison": "对比项",
+  "hl.pin": "拿来对比",
+  "hl.unpin": "取消对比",
+  "hl.pinned": "已选作 A。再点左边另一个，就能并排看。",
+  "hl.compare": "对比 A 和 B",
+  "hl.pickFrame": "记住这一帧",
+  "hl.comparison": "比较项",
   "hl.structure": "骨架与时长",
   "hl.cosine": "语义相似度",
   "hl.differentScores": "两个评分来自不同任务，文本条件可能不同。",
   "hl.overlap": "同步区间 · 第 {{start}}–{{end}} 帧",
   "hl.noOverlap": "暂无可同步的区间",
   "hl.needAligned": "两个预览需逐帧对齐，帧率相同且覆盖区间重合。仍可查看下方指标。",
-  "hl.pairReview": "起草双预览请求",
+  "hl.pairReview": "让 AI 渲染两段成片",
   "hl.pairDraft": "请核对 HyperLink 候选 {{a}} 和 {{b}}。检查当前预览覆盖和原始动作，评估如何为两者生成逐帧对齐且范围重合的预览，并先向我说明所需计算。",
   "hl.incompatible": "重建需要同帧数、同关节数且均为 30 fps 的主动作。",
-  "hl.rebuild": "替换 A → B 与重建计划",
+  "hl.rebuild": "把用到 A 的地方换成 B",
   "hl.replaceDirection": "用 {{to}} 替换 {{from}}，检查受影响的已有任务。",
   "hl.recompose": "需重新合成",
   "hl.reviewNeeded": "需复核",
@@ -3403,48 +3422,48 @@
   "hl.noRebuild": "已记录的依赖中没有发现需要重建的任务。",
   "hl.recheck": "仅根据已记录的依赖预估。复用或执行前需核对输入和交付物。",
   "hl.partialList": "只展示了部分记录，可能有遗漏。",
-  "hl.draftPlan": "起草重建计划请求",
+  "hl.draftPlan": "让 AI 做更新计划",
   "hl.planDraft": "请检查将 HyperLink 旧版 {{a}} 替换为 {{b}} 的影响，核对轨道 {{track}} 的版本 {{n}}，用新版的 run、digest、ref 及旧版 planFrom、track、expectedRevision 调用 hyperlink_select 保存重建计划。请勿切换版本、执行重建或写入编辑器。",
   "hl.inspectRebuild": "预估重建任务",
-  "hl.track": "轨道名称",
-  "hl.selectVersion": "保存为轨道版本",
-  "hl.checkVersion": "核对版本",
-  "hl.tracks": "已有轨道",
-  "hl.knownTracks": "从已有轨道中选择",
+  "hl.track": "时间轴名称",
+  "hl.selectVersion": "放到时间轴",
+  "hl.checkVersion": "核对",
+  "hl.tracks": "已有的时间轴",
+  "hl.knownTracks": "选一个已有的",
   "hl.revision": "版本 {{n}}",
   "hl.trackHint": "以小写字母开头，可用小写字母、数字、短横线或下划线，最多 40 个字符。",
-  "hl.alreadySelected": "该轨道已选中此候选。",
-  "hl.replaceVersion": "轨道 {{track}} 当前为版本 {{n}}，共 {{layers}} 层。保存前将重新验证原时间轴。",
-  "hl.newTrack": "将创建轨道 {{track}}，用此动作作为第一层。",
+  "hl.alreadySelected": "这条时间轴用的就是这段动作。",
+  "hl.replaceVersion": "时间轴 {{track}} 现在是第 {{n}} 版，有 {{layers}} 层。这段动作会换掉它的主动作，其他层不变。",
+  "hl.newTrack": "会新建时间轴 {{track}}，先放这段动作。",
   "hl.selectionDraft": "请核对 HyperLink 轨道 {{track}} 的版本 {{n}} 和候选 {{ref}}，保留已有时间轴及依赖。如无法安全保留，请列出需要调整的层。获得授权后再保存新版本。",
   "hl.editNeeded": "当前权限需要通过 Agent 确认保存。",
-  "hl.selectDraft": "起草版本选择请求",
-  "hl.commitSelection": "保存新版本",
-  "hl.saved": "轨道 {{track}} 已保存为版本 {{n}}。",
-  "hl.openTrack": "查看轨道",
+  "hl.selectDraft": "让 AI 放上去",
+  "hl.commitSelection": "放上去",
+  "hl.saved": "已放到时间轴 {{track}}（第 {{n}} 版）。",
+  "hl.openTrack": "打开时间轴",
   "hl.checkBeforeRetry": "请先重新核对当前版本，再决定是否保存。",
-  "hl.selectionInfo": "仅记录项目选择。操作会保留历史版本，不会改写动作文件或编辑器资产。",
+  "hl.selectionInfo": "放上去只是做个记录，不会改动动作文件，随时能换回来。",
   "hl.repair": "需修复",
-  "hl.trackDependency": "受影响的轨道版本",
+  "hl.trackDependency": "受影响的时间轴版本",
   "hl.affected": "受影响的任务",
-  "hl.interval": "选段与影响范围",
+  "hl.interval": "只改其中一段",
   "hl.first": "首帧",
   "hl.last": "末帧",
   "hl.rangeError": "请输入有效帧号，首帧不能晚于末帧。",
   "hl.missingFrame": "已选中该区间，起点暂无逐帧预览。",
   "hl.noImpact": "已记录的依赖中未发现受影响的任务。",
   "hl.rangeDraft": "请核对 HyperLink 动作 {{ref}} 的区间 [{{startFrame}}, {{endFrame}})（从 0 起，右端不含）。分析接缝与接触质量，检查影响范围，再给出局部修复或重组建议。请先保持原文件和轨道版本不变。",
-  "hl.seek": "定位首帧",
-  "hl.impact": "检查影响",
-  "hl.askRange": "起草选段请求",
-  "hl.rangeHint": "帧号从 0 起，选段包含首帧和末帧。点击峰值可选中相邻两帧。",
+  "hl.seek": "看起点",
+  "hl.impact": "看看会影响什么",
+  "hl.askRange": "让 AI 改这段",
+  "hl.rangeHint": "帧号从 0 起，首帧和末帧都算在内。",
   "hl.seam": "接缝 {{start}}–{{end}}",
   "hl.peakPair": "位移峰值 · {{frame}}",
   "hl.rotationPeakPair": "旋转峰值 · {{frame}}",
   "hl.contactPeakPair": "接触峰值 · {{frame}}",
   "hl.seams": "{{n}} 处接缝",
   "hl.timeline": "时间轴",
-  "hl.plans": "重建计划",
+  "hl.plans": "更新计划",
   "hl.times": "{{start}}–{{end}} 毫秒",
   "hl.layer": "图层",
   "hl.layerMotion": "动作",
@@ -3462,18 +3481,18 @@
   "hl.event": "事件名称",
   "hl.atMs": "位置（毫秒）",
   "hl.saveMarker": "保存为新版本",
-  "hl.draftMarker": "起草事件标记请求",
+  "hl.draftMarker": "让 AI 加标记",
   "hl.badEvent": "请核对事件名称和时间。",
   "hl.markerDraft": "请检查 HyperLink 轨道 {{track}} 的版本 {{n}}。获得授权后保留全部层，在 {{atMs}} 毫秒添加事件 {{event}}，保存为新版本。",
   "hl.markerHint": "在当前时间窗口内标记事件，保留所有层。名称以小写字母开头，可用小写字母、数字、点、短横线或下划线，最多 48 个字符。",
-  "hl.noTrack": "尚无该轨道，可从动作库选择版本创建。",
+  "hl.noTrack": "没有这个名称的时间轴。",
   "hl.revisionLabel": "版本号",
   "hl.readRevision": "查看版本",
   "hl.latestRevision": "最新版 · {{n}}",
   "hl.oldRevision": "历史版本 · 只读",
   "hl.selectionId": "主动作引用 · {{ref}}",
   "hl.noLayers": "该版本只保存了选择，暂无时间轴。",
-  "hl.draftLayers": "起草时间轴请求",
+  "hl.draftLayers": "让 AI 分层",
   "hl.layersDraft": "请检查 HyperLink 轨道 {{track}} 的版本 {{n}}，在保留主引用的前提下建议时间轴分层，待我确认后再保存新版本。",
   "hl.msFrom": "起点（毫秒）",
   "hl.msTo": "终点（不含）",
@@ -3482,11 +3501,11 @@
   "hl.resetWindow": "完整时间轴",
   "hl.duration": "总时长 {{ms}} 毫秒",
   "hl.noLayerInWindow": "该区间没有图层或事件。",
-  "hl.askSync": "起草对齐请求",
+  "hl.askSync": "让 AI 检查对齐",
   "hl.syncDraft": "请检查 HyperLink 轨道 {{track}} 的版本 {{n}}，聚焦 [{{start}}, {{end}}) 毫秒。核对事件、动作接缝及音视频或字幕的时间关系，指出证据不足处，先给出调整方案。",
-  "hl.noTracks": "还没有可列出的轨道。从动作库选择版本，或输入旧项目的轨道名称。",
+  "hl.noTracks": "还没有时间轴",
   "hl.planHint": "展开计划查看每步状态。继续执行前，请通过 Agent 核对输入、授权与交付物。",
-  "hl.emptyPlans": "暂未保存重建计划。可先在动作库对比两个候选，预估替换影响。",
+  "hl.emptyPlans": "没有要更新的内容",
   "hl.completed": "完成 {{done}} / {{n}}",
   "hl.blocked": "{{n}} 项受阻",
   "hl.reason.delivery_unavailable": "交付物不可用",
@@ -3497,19 +3516,19 @@
   "hl.reason.unverified": "尚未验证",
   "hl.reason.failed": "上次尝试失败",
   "hl.planId": "计划 {{id}}",
-  "hl.reviewPlan": "起草结果复核请求",
-  "hl.resumePlan": "起草继续重建请求",
+  "hl.reviewPlan": "让 AI 复核结果",
+  "hl.resumePlan": "让 AI 继续做",
   "hl.planCheckDraft": "请用 hyperlink 的 plan 操作核对计划 {{id}} 的结果、复用证据和待验证项，保留已有文件及选择。",
   "hl.planResumeDraft": "请用 hyperlink 的 plan 操作读取计划 {{id}}，复核依赖和原任务状态。对已提交项先按原任务 ID 续查，经授权后仅推进就绪步骤。请勿自动写入编辑器或切换轨道版本。",
-  "hl.title": "HyperLink 动作项目",
+  "hl.title": "HyperLink 作品",
   "hl.openReceipt": "在项目中查看",
   "hl.needSession": "先打开一个工作线程。",
-  "hl.studio": "工作室",
+  "hl.studio": "设置",
   "hl.motion_follow": "参考视频跟随",
   "hl.motion_asset_inspect": "检查动画文件",
   "hl.motion_asset_import": "导入动画文件",
   "hl.motion_asset_ue": "读取 UE 动画序列",
-  "hl.connection": "动作引擎与参考组件",
+  "hl.connection": "动作引擎",
   "hl.engineVersion": "引擎 {{version}} · 已登记参考组件 {{worker}}",
   "hl.workerReady": "使用引擎内置参考组件",
   "hl.workerCheck": "参考组件独立登记、未启用或缺失，请核对路径",
@@ -3521,35 +3540,36 @@
   "hl.readGrant": "只读",
   "hl.checkProject": "检查工程",
   "hl.inspectProject": "请使用 motion_editor_inspect 检查已授权工程 {{project}} 的版本、角色、比例和限制。只检查，不要导入。",
-  "hl.scanJobs": "扫描历史作业",
-  "hl.checkSelected": "起草核验与入库请求",
+  "hl.scanJobs": "找回以前做过的",
+  "hl.checkSelected": "让 AI 核对并收录",
   "hl.importDraft": "请对以下作业分别调用 kimodo_status 验证文件并登记到本项目的 HyperLink。标出质量未通过的草稿。不要重新生成或导入编辑器。作业 ID 为 {{ids}}。",
-  "hl.followVideo": "起草视频跟随请求",
+  "hl.followVideo": "照着视频做动作",
   "hl.followDraft": "请用 kimodo_info 的 identity 和 inbox 查看读数，确认我要用的 NPZ 后再运行 motion_follow。预览只有 15 点时不能验收手型。",
   "hl.noMasters": "本页未找到有校验记录的动作原件。",
   "hl.scanError": "扫描失败，请检查引擎与工作室路径。",
-  "hl.historyHint": "按作业勾选。下列校验值来自历史记录，发送请求后才会重新核验，不自动收录。",
+  "hl.historyHint": "勾选要收录的作业，让 AI 核对文件后再加进来。",
   "hl.qualityFail": "执行结束 · 质量未通过",
+  "hl.checkFailed": "检查未通过：{{name}}",
   "hl.needsVerification": "引擎已结束，待复核文件",
   "hl.conflictPhase": "阶段 {{n}}",
-  "hl.localOnly": "仅查看本机登记与作业记录",
-  "hl.library": "动作库",
-  "hl.history": "任务记录",
+  "hl.localOnly": "这里只读取本机信息",
+  "hl.library": "作品",
+  "hl.history": "记录",
   "hl.loading": "正在读取项目…",
-  "hl.cached": "历史记录，使用前请核验文件",
+  "hl.cached": "内容来自项目记录",
   "hl.unreadable": "{{n}} 份记录无法读取",
-  "hl.emptyLibrary": "项目中还没有动作",
-  "hl.planFirst": "规划第一个动作",
+  "hl.emptyLibrary": "这里还没有动作",
+  "hl.planFirst": "做第一个动作",
   "hl.emptyHistory": "当前工作文件夹还没有任务记录",
-  "hl.emptyHelp": "在当前工作文件夹中生成、拼接或审片后，动作会出现在这里。不确定引擎是否可用时，可以先检查配置。",
-  "hl.checkSetup": "起草配置检查请求",
+  "hl.emptyHelp": "在这个文件夹里让 Ruyi 做一段动作，做好后会出现在这里。",
+  "hl.checkSetup": "检查能不能用",
   "hl.setupDraft": "请检查当前项目的 HyperLink 能力和 Motion Engine 本地模型，说明哪些操作可以使用，先不要生成或导入。",
   "hl.draftBusy": "输入框暂不可用，请稍后重试。",
   "hl.unavailable": "暂时无法读取，请刷新后重试。",
   "hl.denied": "当前线程无权查看这些项目记录。",
   "hl.disabled": "当前设置未启用 HyperLink。请检查隐私模式和 Toolbox 自动发现。",
   "hl.protected": "保护工作数据时无法读取明文历史。",
-  "hl.conflict": "轨道已改变。请重新查看当前修订后再选择。",
+  "hl.conflict": "时间轴刚被改过，请重新打开再选。",
   "hl.damaged": "修订记录无法读取，请检查原任务。",
   "hl.missing": "当前项目中找不到这份记录。",
   "hl.stale": "之前的文件已更改或缺失。使用前请重新核验。",
@@ -3585,9 +3605,9 @@
   "hl.retargeted": "已重定向",
   "hl.seed": "种子 {{seed}}",
   "hl.sample": "批次 {{batch}} · 样本 {{n}}",
-  "hl.unreviewed": "暂无匹配的审片视频",
-  "hl.noPreview": "这份动作缺少可核验的预览。可让 Agent 单独为它生成审片视频。",
-  "hl.askReview": "起草审片请求",
+  "hl.unreviewed": "还没有成片",
+  "hl.noPreview": "需要带场景的视频时，可以让 AI 渲染一段。",
+  "hl.askReview": "让 AI 渲染成片",
   "hl.reviewDraft": "请核验 HyperLink 动作 {{ref}} 的原始文件和帧范围，只为这份动作生成审片预览，注明覆盖范围，不导入工程。",
   "hl.coverage": "源帧 {{start}}–{{end}}",
   "hl.aligned": "按帧对齐",
@@ -3622,15 +3642,325 @@
   "hl.samples": "抽查帧 {{frames}}",
   "hl.checkLimit": "回读仅验证记录的轨道和姿态。仍需在实际项目中检查蒙皮和运行效果。",
   "hl.recoveryHint": "文件可能已经写入。先核验原任务，避免重复创建资产。",
-  "hl.verifyDraftBtn": "起草回读检查",
+  "hl.verifyDraftBtn": "让 AI 回读检查",
   "hl.verifyDraft": "请用 motion_editor_import 的 verifyOnlyId={{job}} 核对 HyperLink 已有资产。仅在授权后验证，禁止重新导入、创建、覆盖或删除资产。",
   "hl.openCandidates": "查看动作（{{n}}）",
-  "hl.askStatus": "起草状态查询",
+  "hl.askStatus": "让 AI 查一下状态",
   "hl.statusDraft": "请使用原任务 ID {{job}} 续查 HyperLink 状态并核验文件，不要重新提交作业。",
   "hl.asrLimit": "转写时间只能定位到解码窗口，无法逐字定位。",
   "hl.notPassed": "此批次未通过数值检查。",
   "hl.state.partial": "部分完成",
   "hl.shortfall": "已获 {{accepted}} / {{target}} 份合格动作，未达目标",
+  "hl.openFailed": "面板没有加载出来。请确认工作台还在运行，再试一次。",
+  "hl.emptyShelf": "这里还没有作品",
+  "hl.emptyShelfHelp": "这个组件做出的文件会出现在这里。",
+  "hl.look.how": "观看方式",
+  "hl.look.stage": "3D",
+  "hl.look.film": "成片",
+  "hl.look.opening": "正在打开 3D 画面…",
+  "hl.look.noDrawing": "这台电脑的浏览器画不了 3D，下面是渲染好的成片。",
+  "hl.look.failed": "动作文件暂时读不出来，先看下面的成片。",
+  "hl.look.pickHint": "哪里不对？选中那一段，让 AI 只改那里。",
+  "hl.look.pickHere": "选中当前位置",
+  "hl.look.picked": "已选第 {{start}}–{{end}} 帧 · {{seconds}} 秒",
+  "hl.look.askEdit": "让 AI 改这段",
+  "hl.look.timing": "调快慢",
+  "hl.look.clearPick": "取消选择",
+  "hl.look.editDraft": "请修改 HyperLink 动作 {{ref}} 的第 {{startFrame}} 帧到第 {{endFrame}} 帧之前（从 0 数），其余部分保持不变，另存为新版本。我想改的是：",
+  "hl.run.working": "进行中",
+  "hl.run.waiting": "排队中",
+  "hl.run.ahead": "排队中，前面还有 {{n}} 个",
+  "hl.run.next": "排队中，下一个就是它",
+  "hl.run.stopping": "正在停止",
+  "hl.run.stage.starting": "准备中",
+  "hl.run.stage.loading": "加载模型",
+  "hl.run.stage.generating": "生成中",
+  "hl.run.stage.analyzing": "检查中",
+  "hl.run.stage.rendering": "渲染中",
+  "hl.run.stage.exporting": "导出中",
+  "hl.run.stage.checking": "核对文件",
+  "hl.run.leave": "可以关掉这个窗口，不影响它继续做。",
+  "hl.run.noReason": "组件没有说明原因。",
+  "hl.run.askContinue": "让 AI 等它做完",
+  "hl.run.askWhy": "让 AI 查原因",
+  "hl.run.askContinueDraft": "请用 {{tool}} 续查作业 {{job}}，做完后告诉我结果，不要重新提交。",
+  "hl.run.askWhyDraft": "作业 {{job}} 没有做成。请用 {{tool}} 查清原因，告诉我怎么办，先不要重新提交。",
+  "hl.kind.audio": "声音",
+  "hl.kind.video": "视频",
+  "hl.kind.image": "图片",
+  "hl.kind.text": "文字",
+  "hl.kind.model": "3D 文件",
+  "hl.kind.data": "文件",
+  "hl.file.loading": "正在打开…",
+  "hl.file.big": "文件较大，请另存后查看。",
+  "hl.file.cut": "只显示了前面一部分，另存后可看全文。",
+  "hl.file.cannotShow": "浏览器打不开这种格式，请另存后查看。",
+  "hl.file.failed": "文件没有打开。它可能被改动或移走了。",
+  "hl.file.save": "另存",
+  "hl.file.checking": "正在核对文件…",
+  "hl.file.saved": "已保存为 {{name}}，请到下载文件夹查看。",
+  "hl.file.where": "在文件夹中显示",
+  "hl.file.opened": "已打开所在文件夹。",
+  "hl.file.use": "让 AI 用它",
+  "hl.file.useDraft": "请使用 HyperLink 文件 {{ref}}：",
+  "hl.file.openShelf": "在作品里打开",
+  "hl.file.others": "其他文件",
+  "hl.file.show": "打开",
+  "hl.file.search": "按名称或编号查找",
+  "hl.file.flagged": "有检查未通过",
+  "hl.place": "放到时间轴",
+  "hl.place.where": "放到哪里",
+  "hl.place.new": "新的时间轴",
+  "hl.place.at": "从第几毫秒开始",
+  "hl.place.save": "放上去",
+  "hl.place.done": "已放到时间轴 {{track}}。",
+  "hl.place.draft": "请把 HyperLink 文件 {{ref}} 放到时间轴 {{track}}，从第 {{atMs}} 毫秒开始。",
+  "hl.module.motion": "动作",
+  "hl.module.reference": "参考动作",
+  "hl.module.asr": "语音转写",
+  "hl.module.asset": "项目素材",
+  "hl.module.generated": "生成的图片和视频",
+  "hl.module.shelf": "看哪一类作品",
+  "hl.module.title": "已接入的组件",
+  "hl.module.ready": "可用",
+  "hl.module.off": "未启用",
+  "hl.module.wrong": "接入说明有误",
+  "hl.generated": "生成媒体",
+  "hl.precision.word": "逐词时间",
+  "hl.stage.camera.cut": "按成片切换",
+  "hl.file.position": "播放位置",
+  "hl.briefMode.ask": "说一说",
+  "hl.ask.what": "想让角色做什么？",
+  "hl.ask.placeholder": "例如：从椅子上站起来，转身走向门口，边走边回头挥手。",
+  "hl.ask.ideas": "没想好？先试试这些：",
+  "hl.ask.example.chair": "从椅子上站起来，伸个懒腰",
+  "hl.ask.example.car": "拉开车门，坐进驾驶座，再关上门",
+  "hl.ask.example.sword": "从背后拔剑，向前劈砍两下，收势",
+  "hl.ask.example.wave": "慢慢走路，走到一半回头挥手",
+  "hl.ask.length": "大约多少秒（可不填）",
+  "hl.ask.anyLength": "由 AI 定",
+  "hl.ask.like": "参考正在看的「{{name}}」",
+  "hl.ask.go": "写进输入框",
+  "hl.ask.hint": "点一下只会写进对话的输入框，你看过再发送。",
+  "hl.ask.draft": "请在当前文件夹做一段角色动作：{{what}}",
+  "hl.ask.draftLength": "时长约 {{n}} 秒。",
+  "hl.ask.draftLike": "可以参考已有的 HyperLink 动作 {{ref}}。",
+  "hl.trackOther": "按名称打开",
+  "hl.noTracksHelp": "时间轴把动作、声音和字幕排在一起。先挑一段动作或声音，点「放到时间轴」。",
+  "hl.noTracksGo": "去挑作品",
+  "hl.emptyPlansHelp": "把旧动作换成新动作时，这里会列出需要跟着重做的部分。先在作品里对比两段动作。",
+  "hl.card.files": "{{n}} 个文件",
+  "hl.watch": "时间轴画面",
+  "hl.watch.go": "连声音一起看",
+  "hl.watch.silent": "有 {{n}} 段声音没有读出来。",
+  "hl.watch.failed": "时间轴里的文件暂时读不出来。",
+  "hl.versionNow": "第 {{n}} 版 · 共 {{total}} 版",
+  "hl.downloadGlb": "另存 GLB（Blender、游戏引擎）",
+  "hl.precision.segment": "逐句时间",
+  "hl.stage.ended": "已结束",
+  "hl.stage.picture.save": "存成图片",
+  "hl.stage.picture.now": "当前画面",
+  "hl.look.play": "在这里看「{{name}}」",
+  "hl.file.noSound": "没有找到转写时的那段声音，它可能被改动或移走了。",
+  "hl.stage.say.floor": "{{a}}低于地面",
+  "hl.stage.say.inside": "{{a}}穿进{{b}}",
+  "hl.stage.say.near": "{{a}}离{{b}}太近",
+  "hl.stage.say.bent": "{{a}}弯得太多",
+  "hl.stage.say.angle": "{{a}}角度不对",
+  "hl.stage.say.aim": "{{a}}方向没到位",
+  "hl.stage.say.place": "{{a}}没到指定位置",
+  "hl.stage.say.sudden": "{{a}}转得太急",
+  "hl.stage.say.skips": "{{a}}突然跳动",
+  "hl.stage.say.stiff": "{{a}}一直不动",
+  "hl.stage.say.balance": "重心不稳",
+  "hl.stage.say.floats": "身体悬空",
+  "hl.stage.say.lowered": "髋部被压低",
+  "hl.stage.say.seatRise": "起身没有支撑",
+  "hl.stage.say.seatDrop": "坐下太重",
+  "hl.stage.say.join": "接缝不顺",
+  "hl.stage.say.slides": "{{a}}打滑",
+  "hl.stage.say.stride": "{{a}}一步迈得太远",
+  "hl.stage.say.knee": "{{a}}转了回去",
+  "hl.stage.say.alone": "{{a}}自己动了",
+  "hl.stage.say.stops": "{{a}}停得太突然",
+  "hl.stage.say.fast": "{{a}}动得太快",
+  "hl.stage.say.heavy": "{{a}}用力过大",
+  "hl.stage.say.armAlone": "只有{{a}}在用力",
+  "hl.stage.say.brace": "用力时脚没站稳",
+  "hl.stage.say.grip": "{{a}}没握好",
+  "hl.stage.say.askew": "{{a}}没握正",
+  "hl.stage.say.eyes": "视线没跟上",
+  "hl.stage.say.headTurn": "头没转到位",
+  "hl.stage.say.blow": "这一击不够有力",
+  "hl.stage.say.accent": "重音没落在动作上",
+  "hl.stage.say.swing": "{{a}}挥到一半慢下来",
+  "hl.stage.say.together": "全身同时起停",
+  "hl.stage.say.rest": "道具只在其中一段里跟着动",
+  "hl.stage.say.clip": "第 {{n}} 段从这里接上",
+  "hl.stage.say.taken": "{{a}}交到{{b}}",
+  "hl.stage.say.release": "放开{{a}}",
+  "hl.stage.say.touch": "{{a}}碰到{{b}}",
+  "hl.stage.sided": "{{side}}{{part}}",
+  "hl.stage.whose": "{{who}} 的{{part}}",
+  "hl.stage.side.left": "左",
+  "hl.stage.side.right": "右",
+  "hl.stage.part.forearm": "前臂",
+  "hl.stage.part.upperArm": "上臂",
+  "hl.stage.part.arm": "手臂",
+  "hl.stage.part.hand": "手",
+  "hl.stage.part.wrist": "手腕",
+  "hl.stage.part.palm": "手掌",
+  "hl.stage.part.thumb": "拇指",
+  "hl.stage.part.fingers": "手指",
+  "hl.stage.part.elbow": "手肘",
+  "hl.stage.part.shoulder": "肩",
+  "hl.stage.part.thigh": "大腿",
+  "hl.stage.part.shin": "小腿",
+  "hl.stage.part.leg": "腿",
+  "hl.stage.part.knee": "膝盖",
+  "hl.stage.part.foot": "脚",
+  "hl.stage.part.ankle": "脚踝",
+  "hl.stage.part.heel": "脚跟",
+  "hl.stage.part.toes": "脚尖",
+  "hl.stage.part.head": "头",
+  "hl.stage.part.neck": "脖子",
+  "hl.stage.part.cheek": "脸颊",
+  "hl.stage.part.jaw": "下巴",
+  "hl.stage.part.torso": "躯干",
+  "hl.stage.part.chest": "胸口",
+  "hl.stage.part.belly": "腹部",
+  "hl.stage.part.hips": "髋部",
+  "hl.stage.part.body": "身体",
+  "hl.look.noDrawingAlone": "这台电脑的浏览器画不了 3D，没法在这里播放。",
+  "hl.look.failedAlone": "动作文件暂时读不出来。",
+  "hl.look.pickedOne": "已选第 {{start}} 帧",
+  "hl.watch.someMotions": "动作太多，只放出前 {{n}} 段，共 {{total}} 段。",
+  "hl.watch.someSounds": "声音太多，只放出前 {{n}} 段，共 {{total}} 段。",
+  "hl.watch.short": "时间轴太长，只放前 {{minutes}} 分钟。",
+  "hl.card.more": "还有 {{n}} 个，在项目里看",
+  "hl.stage.say.range": "{{a}}超出活动范围",
+  "hl.stage.say.reach": "{{a}}够不着",
+  "hl.stage.say.sideways": "侧着身子走",
+  "hl.stage.say.even": "节奏太平均",
+  "hl.stage.say.early": "{{a}}动得太早",
+  "hl.stage.thing.door": "门",
+  "hl.stage.thing.rearDoor": "后门",
+  "hl.stage.thing.farDoor": "另一侧车门",
+  "hl.stage.thing.doorLeaf": "门板",
+  "hl.stage.thing.doorFrame": "门框",
+  "hl.stage.thing.doorFrameTop": "门框上沿",
+  "hl.stage.thing.doorFrameFront": "门框前沿",
+  "hl.stage.thing.doorHandle": "门把手",
+  "hl.stage.thing.handle": "把手",
+  "hl.stage.thing.insidePull": "内拉手",
+  "hl.stage.thing.armrest": "扶手",
+  "hl.stage.thing.doorArmrest": "门扶手",
+  "hl.stage.thing.steeringWheel": "方向盘",
+  "hl.stage.thing.wheel": "轮子",
+  "hl.stage.thing.sill": "门槛",
+  "hl.stage.thing.step": "踏板",
+  "hl.stage.thing.roof": "车顶",
+  "hl.stage.thing.roofEdge": "车顶边沿",
+  "hl.stage.thing.aPillar": "A 柱",
+  "hl.stage.thing.aPost": "A 柱",
+  "hl.stage.thing.bPillar": "B 柱",
+  "hl.stage.thing.hingePillar": "门铰柱",
+  "hl.stage.thing.windowTop": "车窗上沿",
+  "hl.stage.thing.seat": "座椅",
+  "hl.stage.thing.seatBack": "椅背",
+  "hl.stage.thing.farSeat": "另一侧座椅",
+  "hl.stage.thing.farSeatBack": "另一侧椅背",
+  "hl.stage.thing.dashboard": "仪表台",
+  "hl.stage.thing.console": "中控台",
+  "hl.stage.thing.bonnet": "引擎盖",
+  "hl.stage.thing.boot": "后备箱",
+  "hl.stage.thing.sidePanel": "车身侧面",
+  "hl.stage.thing.floor": "地板",
+  "hl.stage.thing.ground": "地面",
+  "hl.stage.thing.bench": "长凳",
+  "hl.stage.thing.chair": "椅子",
+  "hl.stage.thing.table": "桌子",
+  "hl.stage.thing.sword": "剑",
+  "hl.stage.thing.cup": "杯子",
+  "hl.stage.thing.crate": "箱子",
+  "hl.stage.thing.ball": "球",
+  "hl.performer": "角色 {{name}}",
+  "hl.castCount": "{{n}} 人场景",
+  "hl.fitFailed": "没有贴合",
+  "hl.downloadSceneGlb": "另存 GLB（全部角色）",
+  "hl.holdsGpu": "这个任务占着显卡",
+  "hl.release": "让出显卡",
+  "hl.releaseHint": "别的任务要等它结束。它可能还在运行，让出以后两个任务同时用，显存可能不够。",
+  "hl.motion_scene": "多人场景",
+  "hl.motion_fit": "适配车型或门",
+  "hl.motion_perform": "补充表演",
+  "hl.motion_listen": "听节拍",
+  "hl.module.voice": "本地配音",
+  "hl.noMotion": "没有安装动作组件",
+  "hl.noMotionHelp": "其他组件照常可用。装好 Ruyi Motion 以后，动作会自动出现在这里。已经装过的话，看看它在“设置”的扩展组件里有没有打开。",
+  "hl.stage.picture": "3D 动作画面",
+  "hl.stage.lost": "图形画面中断了，正在恢复。若一直不恢复，请重新打开。",
+  "hl.stage.wheel": "先点一下画面，滚轮才会缩放",
+  "hl.stage.angle": "视角",
+  "hl.stage.angle.corner": "斜",
+  "hl.stage.angle.front": "正",
+  "hl.stage.angle.side": "侧",
+  "hl.stage.angle.top": "顶",
+  "hl.stage.angleFull.corner": "斜前方",
+  "hl.stage.angleFull.front": "正面",
+  "hl.stage.angleFull.side": "侧面",
+  "hl.stage.angleFull.top": "从上往下",
+  "hl.stage.follow": "镜头跟着人走",
+  "hl.stage.show": "显示选项",
+  "hl.stage.full": "全屏",
+  "hl.stage.layout": "两段怎么摆",
+  "hl.stage.layout.side": "并排",
+  "hl.stage.layout.over": "叠加",
+  "hl.stage.layoutFull.side": "左右并排看",
+  "hl.stage.layoutFull.over": "叠在一起看",
+  "hl.stage.play": "播放",
+  "hl.stage.pause": "暂停",
+  "hl.stage.space": "空格",
+  "hl.stage.previous": "上一帧",
+  "hl.stage.next": "下一帧",
+  "hl.stage.frameSlider": "播放位置",
+  "hl.stage.frameAt": "第 {{frame}} 帧",
+  "hl.stage.loopStart": "循环起点，可拖动",
+  "hl.stage.loopEnd": "循环终点，可拖动",
+  "hl.stage.speed": "播放速度",
+  "hl.stage.loop": "循环播放",
+  "hl.stage.lookAt": "值得看",
+  "hl.stage.poses": "关键姿势",
+  "hl.stage.goTo": "跳到第 {{frame}} 帧",
+  "hl.stage.more": "还有 {{n}} 处",
+  "hl.stage.shape": "外形",
+  "hl.stage.shape.body": "身体",
+  "hl.stage.shape.bones": "骨架",
+  "hl.stage.shape.both": "透视",
+  "hl.stage.trails": "运动轨迹",
+  "hl.stage.trail.hands": "手",
+  "hl.stage.trail.feet": "脚",
+  "hl.stage.trail.hips": "髋",
+  "hl.stage.trail.head": "头",
+  "hl.stage.extras": "同时显示",
+  "hl.stage.ghosts": "前后姿势残影",
+  "hl.stage.contacts": "落脚点",
+  "hl.stage.things": "道具和场景",
+  "hl.stage.grid": "地面网格",
+  "hl.stage.align": "起点对齐",
+  "hl.stage.camera": "镜头",
+  "hl.stage.camera.free": "自由查看",
+  "hl.stage.camera.n": "镜头 {{n}}",
+  "hl.stage.person": "角色 {{n}}",
+  "hl.stage.mark.key": "关键姿势",
+  "hl.stage.mark.warning": "需要注意",
+  "hl.stage.mark.review": "值得看",
+  "hl.stage.mark.seam": "接缝",
+  "hl.stage.mark.event": "事件",
+  "hl.stage.mark.takeoff": "离地",
+  "hl.stage.mark.landing": "落地",
+  "hl.stage.mark.contact": "接触变化",
+  "hl.stage.keys": "拖动转视角，右键或按住 Shift 拖动平移。空格播放，左右键逐帧（加 Shift 十帧），上下键跳到关键姿势，[ 和 ] 设循环起止，1–4 换视角，F 跟随，WASD 转视角，+ − 缩放，0 复位。",
   "hl.layers": "当前时间轴需要核对多个关联层，已保留原修订。请让 Agent 先列出完整时间轴。",
   "tools.verb.motion_search": "检索动作库",
   "permission.plain.motionBuild": "运行本机姿态提取和 Blender 渲染，在「{{file}}」生成工程与对比视频。",
@@ -3650,7 +3980,14 @@
   "media.modelDraft": "请用 file_read 读取视频 {{path}}（as=image，videoMode=window，startSeconds={{seconds}}，frameCount=1），再用 overview 补看其他角度。以选中帧为主，核对轮廓、部件比例及遮挡后建模，标明无法确认的尺寸。",
   "media.motionDraft": "请用 file_read 读取 {{path}} 的 overview 和 {{seconds}} 秒附近的动作帧，按 {{fps}} fps 从第 1 帧起算，当前约 F{{frame}}。列出关键姿势、接触点、重心和缓动，再据此 K 动画，检查滑步和穿插。",
   "media.cueDraft": "请把 {{path}} 的 {{seconds}} 秒标为声音同步点，分析附近节奏或台词，并给出动作或口型对齐建议。",
+  "tools.verb.voice_cancel": "停止配音",
+  "tools.verb.voice_generate": "配音",
+  "tools.verb.voice_status": "查询配音",
+  "tools.verb.voice_voices": "查看声音",
   "tools.verb.media_generate": "生成音视频",
+  "permission.plain.voice.one": "用本机声音念 {{count}} 句台词，存成音频文件。不改动项目里的文件。",
+  "permission.plain.voice.other": "用本机声音念 {{count}} 句台词，存成音频文件。不改动项目里的文件。",
+  "permission.plain.voiceStop": "停止一个还没做完的配音。",
   "permission.plain.generateMedia": "将文本发送给生成服务并保存为「{{file}}」，可能产生费用。",
   "tools.verb.http_download": "下载文件",
   "tools.verb.http_request": "网络请求",
@@ -3663,7 +4000,7 @@
   "tools.verb.mission_update": "更新任务进度",
   "tools.verb.observation_recall": "回看原始结果",
   "tools.verb.office_open": "打开文档",
-  "tools.verb.orchestrate_agents": "派出代理",
+  "tools.verb.orchestrate_agents": "请助手分头做",
   "tools.verb.permission_prompt": "请求授权",
   "tools.verb.playbook_list": "查看预置流程清单",
   "tools.verb.playbook_read": "读取预置流程步骤",
@@ -3673,7 +4010,7 @@
   "tools.verb.shell": "终端操作",
   "tools.verb.skill_list": "查看可用技能",
   "tools.verb.skill_read": "读取技能",
-  "tools.verb.spawn_agent": "派出代理（旧）",
+  "tools.verb.spawn_agent": "请一个助手帮忙",
   "tools.verb.steward": "管家操作",
   "tools.verb.todo_write": "更新待办",
   "tools.verb.tool_invoke": "调用工具",
@@ -3681,8 +4018,8 @@
   "tools.verb.tool_open": "查看工具用法",
   "tools.verb.tool_search": "查找工具",
   "tools.verb.unknown": "未知操作",
-  "tools.verb.wait_agents": "等待代理完成",
-  "tools.verb.agent_result": "读取代理产出",
+  "tools.verb.wait_agents": "等助手做完",
+  "tools.verb.agent_result": "看助手的结果",
   "tools.verb.web_fetch": "读取网页",
   "tools.verb.web_search": "联网搜索",
   "tools.verb.workbench_self_status": "查看工作台状态",
@@ -3800,9 +4137,8 @@
   "workflow.empty.runTemplate": "从模板运行",
   "workflow.empty.subtitle": "交办一个多 Agent 任务，这里会实时画出它们的协作图 —— 谁在跑、跑到哪、卡在哪。",
   "workflow.empty.title": "本线程还没有 Agent 工作流",
-  "workflow.isolation.apply": "应用到当前工作区",
-  "workflow.isolation.applyAria": "应用节点 {{node}} 的隔离工作树",
-  "workflow.isolation.status": "隔离工作树：{{status}}",
+  "workflow.isolation.apply": "合进项目",
+  "workflow.isolation.applyAria": "把节点 {{node}} 的改动合进项目",
   "workflow.loadFailed": "加载失败：{{err}}",
   "workflow.mail.delivered": "已送达 · {{time}}",
   "workflow.mail.dropped": "未送达",
@@ -3887,8 +4223,8 @@
   "workflow.retry.cascadeAria": "重试节点 {{nodeId}} 及其下游",
   "workflow.retry.node": "仅重试此节点",
   "workflow.retry.nodeAria": "仅重试节点 {{nodeId}}",
-  "workflow.run.description": "依赖图已持久化，节点将按依赖自动解锁。",
-  "workflow.run.heartbeat": "仍在运行 · {{done}}/{{total}} · {{seconds}} 秒 · 活动节点：{{active}}",
+  "workflow.run.description": "按先后顺序做，后面的等前面的做完。",
+  "workflow.run.heartbeat": "做完 {{done}}/{{total}} · 已跑 {{seconds}} 秒",
   "workflow.run.wrapUpRequested": "节点 {{nodeId}} 运行较久，已要求立即收尾",
   "workflow.run.wrapUpForced": "节点 {{nodeId}} 未按时收尾，已仅中止该节点",
   "workflow.run.wrapUpForcedCap": "节点 {{nodeId}} 总时长已达硬上限（约为自动收尾时限的 2 倍），已仅中止该节点；可在设置里调大「节点自动收尾」",
@@ -3899,7 +4235,7 @@
   "workflow.run.progress": "{{done}}/{{total}} 完成 · {{nodeId}} {{status}}",
   "workflow.run.retry": "{{nodeId}} 自动重试 {{attempt}}/{{maxRetries}}",
   "workflow.run.running": "运行中 · 并发 {{count}}",
-  "workflow.run.title": "Agent 工作流 · {{count}} 个节点",
+  "workflow.run.title": "助手分头做 · {{count}} 个助手",
   "workflow.run.background": "后台运行 · 并行 {{count}} · 本回合不等待",
   "workflow.runTemplate": "运行模板",
   "workflow.runbar.selectHistory": "选择运行记录（共 {{count}} 次）",
@@ -4038,11 +4374,11 @@
   "chat.conversationAria": "对话记录",
   "chat.assistantTurnAria": "如意的本轮回复",
   "narrative.permission": "权限确认",
-  "narrative.workflow": "工作流",
+  "narrative.workflow": "助手分头做",
   "narrative.status.background": "后台运行",
   "narrative.mission": "任务进度",
   "narrative.event": "过程事件",
-  "narrative.workflowNodes": "{{count}} 个节点",
+  "narrative.workflowNodes": "{{count}} 个助手",
   "narrative.missionProgress": "{{done}} / {{total}} 个里程碑",
   "narrative.status.pending": "等待决定",
   "narrative.status.paused": "已暂停",
@@ -4351,7 +4687,7 @@
   "role.permSmart": "智能自动",
   "role.permSkip": "跳过权限",
   "role.clampedBadge": "(项目角色,按线程权限实际生效:{{tier}} / {{mode}})",
-  "role.noIsolation": "不隔离",
+  "role.noIsolation": "跟随设置",
   "chat.roleUser": "你",
   "chat.thinkingProcessCount": "思考 · {{count}} 字",
   "workflow.nodeLabel": "节点：{{id}}",
@@ -4427,20 +4763,29 @@
   "settings.mcp.source.desktop": "内置桌面",
   "settings.mcp.source.config": "用户导入",
   "settings.mcp.source.dropIn": "drop-in 目录",
+  "settings.mcp.source.bundled": "随工作台提供",
   "settings.mcp.source.toolbox": "扩展组件（ruyi-toolbox）",
   "settings.toolbox.title": "扩展组件（ruyi-toolbox）",
-  "settings.toolbox.hint": "装在这台电脑上的 ruyi-toolbox 组件会被自动发现并接入：本地服务自动启动并配置好，MCP 工具自动加入上面的连接器列表。这里能看到接了什么，也能停用。卸载组件请按它自己的说明操作。",
+  "settings.toolbox.hint": "随工作台一起安装的组件，和装在这台电脑上的 ruyi-toolbox 组件，都会自动接入：本地服务自动启动并配置好，MCP 工具自动加入上面的连接器列表。下面能看到接了什么，也能停用。卸载组件请按它自己的说明操作。",
   "settings.toolbox.autoDiscover": "自动发现并接入扩展组件",
   "settings.toolbox.enable": "启用 {{name}}",
   "settings.toolbox.kind.asr": "本地语音识别",
   "settings.toolbox.kind.mcp": "MCP 工具",
+  "settings.toolbox.kind.bundled": "随工作台提供",
   "settings.toolbox.kind.service": "本地服务",
   "settings.toolbox.state.running": "运行中",
   "settings.toolbox.state.starting": "正在启动…",
   "settings.toolbox.state.failed": "没有启动成功",
   "settings.toolbox.state.stopped": "已停止",
   "settings.toolbox.state.disabled": "已停用",
+  "settings.toolbox.state.withheld": "暂不提供",
   "settings.toolbox.state.registered": "已加入连接器列表",
+  "settings.toolbox.withheld.encryption": "工作数据加密开着时不提供，因为它会把台词原文不加密地存在这台电脑上。关掉加密后自动恢复。以前生成的配音文件还在，也没有加密。",
+  "settings.toolbox.withheld.privacy": "隐私保护开着时不提供，因为它会把台词原文不加密地存在这台电脑上。关掉隐私保护后自动恢复。以前生成的配音文件还在，也没有加密。",
+  "settings.toolbox.folder": "它存的文件在：{{path}}",
+  "settings.toolbox.openFolder": "打开文件夹",
+  "settings.toolbox.withheld.declaration": "现在不能提供：组件自己的说明没有通过检查，如意分不清配音属于哪个项目。重新安装如意通常能修好。",
+  "settings.toolbox.withheld.place": "数据目录是磁盘根目录时不提供，因为旁边没有地方单独存放配音文件。把数据目录换成一个文件夹后自动恢复。",
   "settings.toolbox.failedDetail": "原因：{{reason}}",
   "settings.toolbox.discovered": "发现并接入了扩展组件：{{name}}",
   "settings.mcp.status.enabled": "已启用",
@@ -4464,6 +4809,13 @@
   "settings.mcp.action.disable": "停用",
   "settings.mcp.action.remove": "移除",
   "settings.mcp.retestDisabledHint": "已停用的连接器需先启用才能重测",
+  "settings.mcp.turns.label": "一次只给一个代理用",
+  "settings.mcp.turns.hint": "几个代理同时干活时，如果这个连接器操作的程序只开着一份，就让它们轮流用。",
+  "settings.mcp.turns.autoYes": "自动（是）",
+  "settings.mcp.turns.autoNo": "自动（否）",
+  "settings.mcp.turns.yes": "是",
+  "settings.mcp.turns.no": "否",
+  "settings.mcp.turns.saved": "已保存：{{p1}}",
   "settings.mcp.retestOk": "「{{p1}}」连接正常，{{p2}} 个工具可用",
   "settings.mcp.enabledOk": "连接器「{{p1}}」已启用",
   "settings.mcp.disabledOk": "连接器「{{p1}}」已停用",
@@ -4562,12 +4914,15 @@
   ,"turnActivity.action.tool": "{{p1}}"
   ,"turnActivity.compact.running": "正在分段汇总并压缩历史"
   ,"turnActivity.compact.applied": "摘要已应用，正在收尾"
-  ,"turnActivity.waiting.permission": "要不要允许 {{p1}}"
+  ,"turnActivity.waiting.permission": "要不要允许「{{p1}}」"
   ,"turnActivity.waiting.someTool": "这个操作"
   ,"turnActivity.waiting.plan": "计划等你批准"
   ,"turnActivity.waiting.question": "有问题等你回答"
   ,"turnActivity.waiting.resource": "等待资源：{{p1}}"
   ,"turnActivity.waiting.resourceBlocked": "等待资源：{{p1}}；被 {{p2}} 占着"
+  ,"turnActivity.waiting.turn": "等着用「{{p1}}」：{{p2}}正在用，轮到就继续"
+  ,"turnActivity.holder.agent": "代理「{{p1}}」"
+  ,"turnActivity.holder.other": "另一个代理或对话"
   ,"turnActivity.orchestrating.partialWait": "{{p1}} 人执行中，{{p3}} 人等待资源，共 {{p2}} 人"
   ,"turnActivity.orchestrating.detail": "{{p1}}/{{p2}} 个成员在跑"
   ,"turnActivity.part.toolElapsed": "本次已跑 {{p1}}"
@@ -4579,6 +4934,7 @@
   ,"turnActivity.notice.toolBudget": "工具步数上限从 {{p1}} 提到 {{p2}}"
   ,"turnActivity.notice.loopRecovery": "{{p1}} 在原地打转，已第 {{p2}}/{{p3}} 次纠偏"
   ,"turnActivity.notice.failover": "主线路失败，已切到 {{p1}}"
+  ,"turnActivity.notice.subagentRoute": "子代理用不了「{{p1}}」，这次改用「{{p2}}」"
   ,"turnActivity.notice.resumeRecovery": "引擎会话已失效，正在自动重开"
   ,"turnActivity.notice.subagentStalled": "有成员连续 {{p1}} 轮没有新动作"
   ,"turnActivity.notice.adaptiveToolBudget": "成员工具步数从 {{p1}} 调到 {{p2}}"
@@ -4622,9 +4978,10 @@
   ,"stewardShell.chat.openThread": "打开这条线程"
   ,"stewardShell.chat.gotIt": "知道了"
   ,"stewardShell.chat.intro": "我是如意。说你想做的事，我来判断该接着哪条线程做，或者另起一件。"
-  ,"stewardShell.chat.example1": "看看我有哪些线程"
+  ,"stewardShell.chat.example1": "帮我写一份本周工作总结"
   ,"stewardShell.chat.example2": "明天 9 点提醒我交周报"
   ,"stewardShell.chat.example3": "把下载文件夹整理一下"
+  ,"stewardShell.chat.unreadable": "（这条回答没有写完，读不出来）"
   ,"stewardShell.chat.whyLabel": "依据与影响范围"
   ,"stewardShell.chat.whyLabelCount": "{{label}}（{{n}}）"
   ,"stewardShell.chat.whyEmpty": "这一条没有更多依据。"
@@ -4690,8 +5047,52 @@
   ,"stewardShell.acts.change": "改一下"
   ,"stewardShell.acts.dismiss": "知道了"
   ,"stewardShell.acts.open": "打开"
+  ,"stewardShell.acts.decideTitle": "放行这一步？"
+  ,"stewardShell.acts.decideBody": "这条任务停在下面这一步，放行后它马上执行："
+  ,"stewardShell.acts.decideOk": "放行"
+  ,"stewardShell.acts.decideField.tool": "工具"
+  ,"stewardShell.acts.decideField.command": "命令"
+  ,"stewardShell.acts.decideField.args": "参数"
+  ,"stewardShell.acts.decideField.folder": "所在文件夹"
+  ,"stewardShell.acts.decideField.path": "文件"
+  ,"stewardShell.acts.decideField.to": "目标位置"
+  ,"stewardShell.acts.decideField.content": "内容"
+  ,"stewardShell.acts.decideField.oldText": "原来的文字"
+  ,"stewardShell.acts.decideField.newText": "换成"
+  ,"stewardShell.acts.decideField.url": "网址"
+  ,"stewardShell.acts.decideField.method": "请求方式"
+  ,"stewardShell.acts.decideField.headers": "请求头"
+  ,"stewardShell.acts.decideField.body": "发送的内容"
+  ,"stewardShell.acts.decideField.query": "查询"
+  ,"stewardShell.acts.decideField.sql": "数据库语句"
+  ,"stewardShell.acts.decideField.other": "其他"
+  ,"stewardShell.acts.decideField.question": "它问的是"
+  ,"stewardShell.acts.decideField.answer": "答案",
+"stewardShell.acts.decideField.note": "附带的话"
+  ,"stewardShell.acts.answerTitle": "就这么答复它？"
+  ,"stewardShell.acts.answerBody": "下面这个答案会交给这条任务，它接着往下做："
+  ,"stewardShell.acts.answerOk": "就这么答"
+  ,"stewardShell.acts.permission.mode": "权限改成{{mode}}"
+  ,"stewardShell.acts.permission.modeLine": "权限改成「{{mode}}」"
+  ,"stewardShell.acts.permission.desktop": "给它开桌面"
+  ,"stewardShell.acts.permission.desktopLine": "允许它操作鼠标、键盘和窗口"
+  ,"stewardShell.acts.permission.watch": "交给管家盯"
+  ,"stewardShell.acts.permission.watchLine": "交给管家看管"
+  ,"stewardShell.acts.permission.unwatch": "停止看管"
+  ,"stewardShell.acts.permission.unwatchLine": "停止看管，任务本身不受影响"
+  ,"stewardShell.acts.permission.task": "任务：{{title}}"
   ,"stewardShell.acts.confirmTitle": "要按下这个改动吗？"
   ,"stewardShell.acts.confirmBody": "如意要替你改下面这几项。按下「确认」才会生效："
+  ,"stewardShell.acts.need.confirm_required": "这一步要你点一下才生效。"
+  ,"stewardShell.acts.need.self_serve_off": "这类事在设置里没有交给管家自己做，要你点一下。"
+  ,"stewardShell.acts.need.target_permission": "这条任务的权限要求你亲自点。"
+  ,"stewardShell.acts.need.permission_mode": "这条任务的权限要求你亲自点。"
+  ,"stewardShell.acts.need.steward_turn_tainted": "管家这一轮读过外面的内容，这一步请你核对后再点。"
+  ,"stewardShell.acts.need.target_stopped": "它是被停下来的，要不要再动由你定。"
+  ,"stewardShell.acts.need.not_handed_over": "这条任务没有交给管家，要你点一下。"
+  ,"stewardShell.acts.need.no_basis": "管家没有把握替你回答，请你看过再点。"
+  ,"stewardShell.acts.need.note_not_from_user": "这句话会跟着批准一起交给任务，请你看过再点。"
+  ,"stewardShell.acts.need.check_unanswered": "刚才没能核对这是不是你的意思，请你点一下确认。"
   ,"stewardShell.chat.openInWorkbench": "在工作台打开"
   ,"stewardShell.channels.label": "线程频道"
   ,"stewardShell.channels.only": "只看"
@@ -4844,7 +5245,7 @@
   ,"stewardShell.permission.confirmTitle": "要把它切成智能自动吗？"
   ,"stewardShell.permission.confirm1": "它可以在你不在的时候改文件、跑命令。"
   ,"stewardShell.permission.confirm2": "如意会替你答复它的提问。"
-  ,"stewardShell.permission.confirm3": "永久豁免的动作仍会停下来：支付、关机格式化、改系统设置、发邮件，以及拼接、编码出来看不出真实意图的命令，永远等你按；删文件、装卸软件、推送、对外请求管家可按规则写明理由替你批，读过网页后不替你推送或外发。"
+  ,"stewardShell.permission.confirm3": "永久豁免的动作仍会停下来：支付、关机格式化、改系统设置、发邮件，以及拼接、编码出来看不出真实意图的命令，永远等你按；删文件、按名字关程序、装卸软件、推送、对外请求管家可按规则写明理由替你批，读过网页后不替你推送或外发。"
   ,"stewardShell.permission.confirm4": "每个动作都记账，可以撤销。"
   ,"stewardShell.permission.confirm5": "停机键一直在，随时能按。"
   ,"stewardShell.permission.confirmCancel": "先不要"
@@ -4894,9 +5295,9 @@
   ,"settings.steward.auto.newThread": "需要时自己新开线程"
   ,"settings.steward.auto.newThreadHint": "定时任务到点、或接力需要一条新线程时，管家自己开一条，不再等你按。"
   ,"settings.steward.auto.answer": "你不在时，管家可以替你回答线程的提问"
-  ,"settings.steward.auto.answerHint": "只在答案有出处时才答：出处必须是管家记忆里的一条，或者你那份委托书里的原话，服务端逐条核实。没有出处、这一回合读过网页、或者那条线程不是「智能自动」档，都照旧转给你。每一次代答都记进行动流水，可以回退。"
+  ,"settings.steward.auto.answerHint": "答案在管家记忆或你的委托书里有原话的，照着答。没有现成答案、问的只是怎么做的，管家自己拿主意，并告诉线程这是它的主意。花钱、删除、对外发送、账号密码这类问题一律转给你。每一次都记进行动流水。"
   ,"settings.steward.auto.exemptDelegation": "线程停下来问永久豁免的动作时，管家可以按规则替我批"
-  ,"settings.steward.auto.exemptDelegationHint": "只对按「智能自动」在跑、你此刻没在看着的线程生效（你按过「别盯了」的线程除外）。支付、关机格式化、改注册表、发邮件这些底线项永远等你按；线程读过网页后不替你推送或外发；每小时最多 6 次，每次都要写理由、出回执、记进行动流水。这一项管家自己改不了。"
+  ,"settings.steward.auto.exemptDelegationHint": "只对按「智能自动」在跑、你此刻没在看着的线程生效（你按过「别盯了」的线程除外）。支付、关机格式化、改注册表、发邮件这些底线项永远等你按；线程读过网页后不替你推送或外发；每小时最多 20 次，每次都要写理由、出回执、记进行动流水。这一项管家自己改不了。"
   ,"settings.steward.group.budget": "模型与预算"
   ,"settings.steward.group.budgetHint": "管家自己跑回合也花钱。默认跟随主端点，也可以给它换一个便宜模型。"
   ,"settings.steward.group.rhythm": "节奏与上下文"
@@ -4989,7 +5390,8 @@
   ,"settings.steward.schedule.kind.cron": "高级（cron）"
   ,"settings.steward.schedule.payload.reminder": "只提醒我（不动模型）"
   ,"settings.steward.schedule.payload.prompt": "让如意跑一个回合"
-  ,"settings.steward.schedule.target.new": "每次开一条新线程"
+  ,"settings.steward.schedule.target.new": "由管家安排，通常新开一条",
+  "settings.steward.schedule.target.always": "每次都新开一条线程"
   ,"settings.steward.schedule.target.existing": "在一条已有线程里"
   ,"settings.steward.schedule.permission.global": "跟随全局设置"
   ,"settings.steward.schedule.tier.global": "跟随对话主模型"
@@ -5081,6 +5483,7 @@
   ,"settings.steward.decisions.exemptCategory.install": "装卸载"
   ,"settings.steward.decisions.exemptCategory.outboundSend": "对外发送"
   ,"settings.steward.decisions.exemptCategory.pushRemote": "推送远端"
+  ,"settings.steward.decisions.exemptCategory.closeProgram": "关程序"
   ,"settings.steward.tool.threadNew": "新开线程"
   ,"settings.steward.tool.threadContinue": "接着办"
   ,"settings.steward.tool.threadRename": "改标题"
@@ -5221,7 +5624,7 @@
   ,"threadHead.backToSteward": "回到管家"
   ,"threadHead.steward.seeing": "如意看得见、不插手"
   ,"threadHead.steward.watching": "如意盯着这条"
-  ,"threadHead.steward.watchingSeated": "如意盯着这条，你坐着时它不动手"
+  ,"threadHead.steward.watchingSeated": "如意盯着这条，会接着推进；你随时插话或叫停"
   ,"stewardShell.chips.setAsDefault": "设为新任务默认"
   ,"stewardShell.chips.defaultSaved": "已设为新任务默认"
   ,"quietCard.go": "去看"
@@ -5267,7 +5670,7 @@
   ,"composer.voice.learned": "记住了：{{heard}} → {{term}}{{more}}（可在 设置 → 模型与服务 → 语音识别 → 语音词库 里管理）"
   ,"composer.voice.learnedTerm": "记住了：{{term}}{{more}}（可在 设置 → 模型与服务 → 语音识别 → 语音词库 里管理）"
   ,"composer.voice.learnedMore": "（另有 {{count}} 个）"
-  ,"promptQueue.dock.title": "等你处理的提问与权限"
+  ,"promptQueue.dock.title": "等你处理"
   ,"promptQueue.dock.label": "等你处理"
   ,"promptQueue.dock.longest": "最久 {{time}}"
   ,"promptQueue.dock.collapse": "收起"
@@ -5283,15 +5686,15 @@
   ,"promptQueue.modal.minimize": "稍后处理"
   ,"promptQueue.modal.minimizeHint": "收进右下角,不替你做决定;超时仍会按原规则处理"
   ,"promptQueue.modal.queued": "后面还有 {{count}} 件在排队"
-  ,"promptQueue.modal.fromThread": "来自线程「{{title}}」"
+  ,"promptQueue.modal.fromThread": "线程「{{title}}」"
   ,"promptQueue.thread.unknown": "未命名线程"
-  ,"bgTray.title": "这条线程的后台任务"
+  ,"bgTray.title": "正在后台做的事"
   ,"bgTray.collapse": "收起"
   ,"bgTray.chip.count": "后台 {{count}}"
   ,"bgTray.chip.longest": "已跑 {{time}}"
   ,"bgTray.chip.label": "这条线程有 {{count}} 个后台任务在跑,点开查看"
   ,"bgTray.kind.shell": "命令"
-  ,"bgTray.kind.agent": "代理"
+  ,"bgTray.kind.agent": "助手"
   ,"bgTray.kind.run": "班组"
   ,"bgTray.row.elapsed": "已跑 {{time}}"
   ,"bgTray.row.steps": "{{done}}/{{total}} 步"
@@ -5313,6 +5716,22 @@
   ,"bgTray.stale": "连接中断，状态截至 {{time}}"
   ,"stewardShell.chat.errInvalidAct": "这项操作缺少有效参数，请重新说明具体内容。"
   ,"stewardShell.chat.errUnavailableAct": "这项操作当前无法执行，请直接告诉我你要处理什么。"
+  ,"stewardShell.chat.errSeated": "这条请求正摆在你面前，请直接在那里允许或拒绝。"
+  ,"stewardShell.chat.errCancelled": "已经停下，这件事没有做。"
+  ,"stewardShell.chat.errOff": "这项功能现在关着，请先在设置里打开。"
+  ,"stewardShell.chat.errLimit": "已经到了设定的上限，这次没有做。"
+  ,"stewardShell.chat.errFolder": "这个文件夹不在你的工作区里，没有改动。"
+  ,"stewardShell.chat.errAlreadySent": "这句话已经送到了，没有再发一遍。"
+  ,"stewardShell.chat.errUnsureSent": "不确定这句话有没有送到，请先到线程里看看。"
+  ,"stewardShell.chat.errNotRunning": "它现在没有在运行，这一步用不上。"
+  ,"stewardShell.chat.errNoChange": "现在就是这样，没有改动。"
+  ,"stewardShell.chat.errVetoed": "这条你否决过，没有再记下来。"
+  ,"stewardShell.chat.errSecret": "内容像是密码或密钥，没有记下来。"
+  ,"stewardShell.chat.errRevoked": "外部机器人的授权已经收回，没有执行。"
+  ,"stewardShell.chat.errAttachment": "附件没有带过去，请重新上传后再试。"
+  ,"stewardShell.chat.errNoReason": "原因不清楚，可以再试一次，或者到线程里看看。"
+  ,"stewardShell.chat.errHandled": "这条请求已经处理过了。"
+  ,"stewardShell.chat.errNotSaved": "没有存下来，所以没有生效，可以再试一次。"
   ,"stewardShell.chat.actUnconfirmed": "没有收到执行回执，暂时不能确认是否成功。请先核实结果，避免重复执行。"
   ,"stewardShell.chat.handOffUnknown": "递送结果未确认：网络或超时，管家可能已经收到「{{title}}」这一次。原话已保留；先核对回执，再决定是否重发。"
   ,"stewardShell.chat.handOffCheck": "核对是否已递到"
@@ -5500,6 +5919,8 @@
   ,"settings.catalog.toolTimeBudgetHardMsV1.hint": "0 = 不强制结束。"
   ,"settings.catalog.autoCompactThreshold": "上下文用到多少自动压缩"
   ,"settings.catalog.autoCompactThreshold.hint": "对话占满上下文窗口的这个比例时，自动把早期内容压缩成摘要。"
+  ,"settings.catalog.autoCompactMaxTokens": "对话到多少 token 自动压缩"
+  ,"settings.catalog.autoCompactMaxTokens.hint": "0 = 只按上面的比例。填一个数，对话到这么多 token 就提前压缩，每条消息的费用会低一些；但复杂任务会更频繁地压缩，早先的细节可能丢失，影响完成质量。只对主对话生效。"
   ,"settings.catalog.shellSessionMax": "同时保持的命令行窗口"
   ,"settings.catalog.shellSessionMax.hint": "每个线程可同时运行 1–24 个持久终端，默认 6 个。整个工作台最多同时运行 32 个。"
   ,"settings.catalog.agentTaskPoolPolicy": "新任务要不要你批"
@@ -5555,9 +5976,11 @@
   ,"settings.catalog.runtimeSummaryRefineV1": "少量分块时逐块精修"
   ,"settings.catalog.runtimeSummaryRefineV1.hint": "分块不超过 4 块时改用逐块精修，质量更好、更慢。"
   ,"settings.catalog.runtimeSummaryEntityCheckV1": "摘要关键名词抽检"
-  ,"settings.catalog.runtimeSummaryEntityCheckV1.hint": "检查摘要是否丢了文件名、人名等关键名词，丢了补一次。"
+  ,"settings.catalog.runtimeSummaryEntityCheckV1.hint": "检查摘要是否丢了文件名、人名等关键名词，丢了就在摘要末尾补上原文。"
   ,"settings.catalog.runtimeSummaryPromptI18nV1": "摘要跟随界面语言"
   ,"settings.catalog.runtimeSummaryPromptI18nV1.hint": "摘要用界面语言写，而不是固定用英文。"
+  ,"settings.catalog.runtimeCompactPrefixReuseV1": "压缩摘要复用缓存"
+  ,"settings.catalog.runtimeCompactPrefixReuseV1.hint": "自动压缩写摘要时接着上一次请求往下问，前面的内容按服务商的缓存价计费；不适用时自动改回单独请求。"
   ,"settings.catalog.runtimeSessionNotesV1": "线程笔记"
   ,"settings.catalog.runtimeSessionNotesV1.hint": "压缩时把要紧的事记成笔记，后续回合不忘。"
   ,"settings.catalog.runtimeSessionNotesInjectV1": "笔记带进每回合"
@@ -5632,7 +6055,7 @@
   ,"provider.anthropicThinking.auto": "按模型默认（新一代 Claude 自动开）"
   ,"provider.anthropicThinking.adaptive": "开"
   ,"provider.anthropicThinking.off": "关（尽量少想）"
-  ,"provider.anthropicThinking.hint": "网关上的模型（DeepSeek、Kimi、GLM 等）选「开」才会思考；新一代 Claude 不选也会思考。下面「能力与选项」里的思考强度只在这里不是「关」时生效。"
+  ,"provider.anthropicThinking.hint": "选「按模型默认」时由模型自己决定：DeepSeek 等不少模型和新一代 Claude 都会思考。选「关」会要求模型不思考，关不掉的模型只会尽量少想。下面「能力与选项」里的思考强度只在这里不是「关」时生效。"
   ,"provider.anthropicFallbacks": "被拒答时自动改派"
   ,"provider.anthropicFallbacks.hint": "只对 Anthropic 官方地址（api.anthropic.com）上的部分新模型生效：模型拒绝回答时，由服务端自动换一个模型重试。不想换模型就取消勾选。"
   ,"role.color": "颜色"
@@ -5691,6 +6114,8 @@
   ,"settings.skills.templates.deleteTitle": "删除模板"
   ,"settings.skills.templates.deleteBody": "确定删除模板「{{name}}」吗？不能恢复。"
   ,"settings.skills.templates.deleted": "已删除模板「{{name}}」"
+  ,"settings.steward.auto.schedule": "定时任务到点时，先由管家安排在哪里做"
+  ,"settings.steward.auto.scheduleHint": "管家看过任务和上次的情况，再决定接着哪条线程做，还是新开一条。你自己指定了线程的任务照旧。管家关着或没答上来时，照常新开一条，不会漏跑。"
   ,"settings.steward.auto.continueUnfinished": "任务没做完时，自己让线程接着做"
   ,"settings.steward.auto.continueUnfinishedHint": "线程这一回合收了，但计划还有没完成的步骤、或界面亮着「上次任务未完成」时，管家替你点一下「继续」。同一条线程最多连续续几次，计划没往前走就停；每一次都记进行动流水。"
   ,"settings.steward.tool.continueStopped": "没做完，不再自动续"
@@ -5719,7 +6144,7 @@
   ,"migration.import.sensitiveSkipped.other": "{{count}} 段疑似含口令或密钥，已跳过不导入"
   ,"provider.anthropic.more": "连接细节（一般不用改）"
   ,"provider.apiStyle.urlHint.chat": "OpenAI 兼容：Base URL 填到 /v1 这一级（例如 https://api.example.com/v1），工作台自己补端点路径。"
-  ,"provider.apiStyle.urlHint.responses": "Responses API：Base URL 填服务商给的根地址（例如 https://api.example.com），工作台自己补 /responses。"
+  ,"provider.apiStyle.urlHint.responses": "Responses API：Base URL 填服务商文档里给 SDK 用的地址，原样填写（例如 https://api.openai.com/v1、https://api.deepseek.com），工作台只在后面补 /responses。"
   ,"provider.apiStyle.urlHint.anthropic": "Anthropic：官方填 https://api.anthropic.com；兼容网关填到 /anthropic 这一级（例如 https://api.deepseek.com/anthropic），不要带 /v1/messages。很多网关不提供模型清单，在下面「模型」里手动填上模型名即可。"
   ,"provider.baseUrlPlaceholder.chat": "https://api.example.com/v1"
   ,"provider.baseUrlPlaceholder.responses": "https://api.example.com"
@@ -5733,6 +6158,9 @@
   ,"provider.testError.unreachable": "连不上端点：检查网络与 Base URL，内网端点确认可达（{{detail}}）"
   ,"provider.testError.needsModel": "这个端点不提供模型清单：请先在「模型」里填上这家服务商的模型名，再测试连接。"
   ,"provider.testError.failed": "连接失败（{{detail}}）"
+  ,"provider.testError.wrongProtocol": "协议选错了：这个地址用「{{working}}」能通，用「{{current}}」不行。请在上面把协议改成「{{working}}」再保存。"
+  ,"provider.testError.noCredit": "账户余额不足或额度用尽：请到服务商那里充值或提高额度（{{detail}}）"
+  ,"provider.testSuccessSlow": "但「{{model}}」15 秒内没有答复，可能还在装载，稍后再发消息试试。"
   ,"chat.subagent.note.init": "子代理初始化中"
   ,"chat.subagent.note.streaming": "模型流式响应中"
   ,"chat.subagent.note.generating": "生成中 · {{chars}} 字"
@@ -6289,7 +6717,7 @@
   "workData.unknownHelp": "请先连接后台并读取实际状态。",
   "workData.scopeTitle": "保护范围与保留副本",
   "workData.scopeIncluded": "加密面向清册中的受管工作记录：线程与运行、记忆、用量与日志、索引、受管附件，以及技能导入记录和保留备份。实际迁移结果以完成回执为准。",
-  "workData.scopeExcluded": "工作区源文件、外部 CLI 自有的配置与转录不在此范围内。加密不提供运行进程隔离。",
+  "workData.scopeExcluded": "工作区源文件、外部 CLI 自有的配置与转录不在此范围内。随工作台提供的组件自己存的文件（例如本地配音的台词和声音）也不加密，所以加密开着时不提供这类组件。加密不提供运行进程隔离。",
   "workData.retainedPlaintext": "首次启用会保留原数据根，其中可能仍有明文。完成加密不会擦除旧副本；请在验证恢复可用后再按保留策略处理。",
   "workData.operationLabel": "操作",
   "workData.operation.enable": "启用加密",
@@ -6491,6 +6919,8 @@
   ,"settings.steward.schedule.recovery.providerConfig": "请在设置中检查服务商地址、模型和密钥，再重新运行。"
   ,"settings.steward.schedule.recovery.failedRun": "本次运行未成功。核对并修正缺少的资料、权限或错误后，可立即运行一个新任务。"
   ,"settings.steward.schedule.recovery.targetBusy": "目标线程正忙，本次已跳过。下一次按计划执行。"
+  ,"settings.steward.schedule.recovery.notStarted": "登记了还没开始，如意就关掉了，什么都没做。重新打开后已按这条任务的补跑设置处理。"
+  ,"settings.steward.schedule.recovery.withdrawn": "开始之前你暂停或删除了它，或关掉了定时任务，所以这次没有跑。"
   ,"settings.steward.schedule.recovery.targetMissing": "目标线程已不存在。编辑任务选择另一条线程；本次不会改在别处运行。"
   ,"settings.steward.schedule.recovery.unknown": "结果未知，不会自动重跑。先打开线程核对，再决定是否立即运行一次新任务。"
   ,"settings.steward.schedule.savedCopy": "已保存的做法"
@@ -6873,14 +7303,14 @@
   ,"maintenance.composer.uncertain": "维护结果尚未确认（{{operation}}），暂时不能发送消息。请完全退出并重新启动如意。"
   ,"maintenance.composer.failed": "维护操作没有完成（{{operation}}），这个维护进程不会继续，暂时不能发送消息。请完全退出并重新启动如意。"
   ,"maintenance.composer.unknownOperation": "工作数据维护"
-  ,"memory.badge.summary": "记忆：匹配 {{matches}} · 核心 {{core}} · 补位 {{fill}}"
-  ,"memory.badge.keywordFallback": "关键词回退"
-  ,"memory.badge.semanticPreparing": "语义准备中"
-  ,"memory.badge.semanticUnavailable": "语义不可用"
-  ,"memory.badge.staleRecovered": "基础结果"
+  ,"memory.badge.summary": "带上了 {{count}} 条记忆"
+  ,"memory.badge.keywordFallback": "按关键词找的"
+  ,"memory.badge.semanticPreparing": "按关键词找的"
+  ,"memory.badge.semanticUnavailable": "按关键词找的"
+  ,"memory.badge.staleRecovered": "用的是基础结果"
   ,"memory.badge.disabled": "记忆：本线程已关闭"
-  ,"memory.badge.unavailable": "记忆：本轮预检不可用"
-  ,"memory.badge.title": "本轮记忆检查详情"
+  ,"memory.badge.unavailable": "这一轮没能检查记忆"
+  ,"memory.badge.title": "点开看这些记忆是怎么来的"
   ,"privacy.previewNeedFile": "请先选择要预览的恢复包文件。"
   ,"privacy.previewNeedPassword": "请填写恢复包密码（至少 12 个字符）后再解锁。"
   ,"privacy.previewFileTooLarge": "所选文件超过 2 MiB，不是有效的恢复包。请重新选择。"
@@ -6954,4 +7384,151 @@
   ,"settings.catalog.workDataEncryptionExperimentalV1": "工作数据加密（实验性）"
   ,"settings.catalog.workDataEncryptionExperimentalV1.hint": "打开后，「权限与安全」页的工作数据一段才会出现「启用加密」。建议只在约 50 MB 以下、文件不多的数据根上试用：文件多时很慢（上万个文件时每一步可能要几十分钟）；启用后加密副本约为原数据的 1.4 倍，加上保留的旧明文，整个数据根约为原来的 2.4 倍；导出与转为明文按整个数据根计入 120 MiB 上限，超过会被拒绝，拒绝时不会改动任何数据。已经加密的数据根上，转为明文、导出与恢复与这个开关无关。"
   ,"error.code.workDataSetupExperimentalDisabled": "工作数据加密是实验性功能，默认关闭，这次没有启用，也没有改动任何数据。需要时可在「设置 → 高级 → 实验性功能」里打开后再试；转为明文、导出与恢复不受影响。"
+  ,"workflow.isolation.applyAgain": "再合一次"
+  ,"workflow.isolation.open": "打开文件夹"
+  ,"workflow.isolation.discard": "丢弃改动"
+  ,"workflow.isolation.discardConfirm": "丢弃节点 {{node}} 没有合进项目的改动？它的文件夹会被删除，不能恢复。"
+  ,"workflow.isolation.running": "在自己的文件夹里工作，做完后改动会合进项目。"
+  ,"workflow.isolation.runningAsk": "在自己的文件夹里工作，做完后由你决定要不要合进项目。"
+  ,"workflow.isolation.merging": "正在把改动合进项目。"
+  ,"workflow.isolation.resolving": "项目在同一处也有新改动，它正在把两边合到一起。"
+  ,"workflow.isolation.merged": "在自己的文件夹里做完，合进项目的文件：{{count}} 个。"
+  ,"workflow.isolation.mergedOver": "期间项目也有改动，合到一起后还没有测试过。"
+  ,"workflow.isolation.mergedBefore": "更早已经合进项目的文件：{{count}} 个。"
+  ,"workflow.isolation.clean": "在自己的文件夹里做完，没有改动文件。"
+  ,"workflow.isolation.partial": "合进项目的文件：{{count}} 个。下面这些没有合进去，还在它的文件夹里。"
+  ,"workflow.isolation.conflict": "改动还没有进项目：项目在同一处也有新改动。项目里什么都没有写。按“再合一次”，两份内容会一起放进它的文件夹，由你来选。"
+  ,"workflow.isolation.blockedNow": "改动还没有进项目：项目里的文件正在变动，或者仓库里有没做完的合并、变基，或没解决的冲突。处理好后再合一次。"
+  ,"workflow.isolation.blocked": "改动还没有进项目，下面的文件写不进去。"
+  ,"workflow.isolation.stopped": "还没合并就停下了。没进项目的改动：{{count}} 个。"
+  ,"workflow.isolation.interrupted": "中途停下了，改动还没有进项目。"
+  ,"workflow.isolation.failed": "没有做完。没进项目的改动：{{count}} 个。"
+  ,"workflow.isolation.error": "合并时出错，改动还没有进项目：{{error}}"
+  ,"workflow.isolation.ready": "改了 {{count}} 个文件，等你决定要不要合进项目。"
+  ,"workflow.isolation.applied": "改动已合进项目。"
+  ,"workflow.isolation.discarded": "改动已丢弃。"
+  ,"workflow.isolation.expired": "没有合并的改动在最后一次使用 7 天后已经清理。"
+  ,"workflow.isolation.ownCommits": "它自己做的提交没有带过来，只带了文件。"
+  ,"workflow.isolation.installed": "它装的依赖只在自己的文件夹里，项目里需要时请再装一次。"
+  ,"workflow.isolation.stoppedCommands": "它留在后台的命令已停止：{{count}} 个。"
+  ,"workflow.isolation.outputsLeft": "两边都重新构建过，项目里保留的是原来那份，需要时请再构建一次。"
+  ,"workflow.isolation.shared": "直接在项目文件夹里工作：{{why}}"
+  ,"workflow.isolation.why.noGit": "没有安装 Git，或者版本太旧（需要 2.38 以上）。"
+  ,"workflow.isolation.why.noRepository": "项目不在有提交的 Git 仓库里。"
+  ,"workflow.isolation.why.gitBusy": "仓库正在合并或变基。"
+  ,"workflow.isolation.why.gitFeature": "仓库里有子模块、链接、过滤器或部分检出，不能安全地复制。"
+  ,"workflow.isolation.why.tooLarge": "项目太大，不适合复制一份。"
+  ,"workflow.isolation.why.tiedToPlace": "项目里有只能在原位置使用的内容，例如 Python 环境、构建目录，或对仓库外文件的引用。"
+  ,"workflow.isolation.why.editor": "这是 Unreal 或 Unity 项目，编辑器打开的是原来那份。"
+  ,"workflow.isolation.why.disk": "磁盘空间不够，或者已经有太多份文件夹。"
+  ,"workflow.isolation.why.task": "这个任务要在项目文件夹里做。"
+  ,"workflow.isolation.why.privacy": "隐私保护或工作数据加密开着。"
+  ,"workflow.isolation.why.other": "没能准备好自己的文件夹。"
+  ,"workflow.isolation.file.protected": "受保护的位置"
+  ,"workflow.isolation.file.link": "链接"
+  ,"workflow.isolation.file.repository": "项目里的另一个仓库"
+  ,"workflow.isolation.file.exists": "项目里已有同名文件"
+  ,"workflow.isolation.file.both_changed": "项目里也改了"
+  ,"workflow.isolation.file.large": "被忽略的输出太多"
+  ,"workflow.isolation.file.tied": "只能待在原位置"
+  ,"workflow.isolation.file.in_use": "正被别的程序打开"
+  ,"workflow.isolation.file.read_only": "只读"
+  ,"workflow.isolation.file.no_undo": "文件太大，换掉后不能撤销"
+  ,"workflow.isolation.file.half_written": "合并没有做完，这个文件没能恢复原样，请检查"
+  ,"workflow.isolation.file.write_failed": "写入失败"
+  ,"workflow.isolation.file.busy": "正在恢复"
+  ,"workflow.isolation.file.changing": "一直在变"
+  ,"workflow.isolation.file.database": "数据库，不自动替换，请自行决定"
+  ,"workflow.isolation.file.user_work": "会冲掉或删掉你还没提交的内容"
+  ,"workflow.isolation.overWork": "它也改了这些文件，里面原来就有你没提交的内容；可以撤销：{{files}}。"
+  ,"workflow.isolation.stashLeft": "它运行的脚本在仓库的 stash 里留下了 {{count}} 条，标着“(no branch)”。"
+  ,"workflow.isolation.conflictMarked": "改动还没有进项目：下面的文件两边都改了。打开文件夹，在“<<<<<<< this copy”和“>>>>>>> project now”之间，上半是它写的，下半是项目里的。留下要的内容，删掉标记行，再按“再合一次”。"
+  ,"workflow.isolation.overWorkOnly": "它也改了这些文件，里面原来就有你没提交的内容：{{files}}。"
+  ,"workflow.isolation.noUndo": "这些文件太大，没有留下原来的内容，不能撤销：{{files}}。"
+  ,"workflow.isolation.undoUnsure": "原来的内容没有全部留下，这次合并可能不能撤销。"
+  ,"workflow.isolation.repos": "它在项目里新建的仓库已经整个复制过来，撤销时不会去掉：{{files}}。"
+  ,"workflow.isolation.branchNow": "开始时项目在分支 {{from}}，现在在 {{to}}，改动进了 {{to}}。"
+  ,"workflow.isolation.keptUntil": "它的文件夹保留到 {{date}}，之后没合进项目的改动会一起清理。"
+  ,"workflow.isolation.applying": "正在合进项目。有命令正在用项目文件夹时，要等它结束。"
+  ,"workflow.isolation.file.newRepository": "它新建的仓库，没有自动复制过来，还在它的文件夹里"
+  ,"workflow.isolation.file.folder": "项目里这是一个文件夹，里面还有别的文件"
+  ,"workflow.isolation.file.twoVersions": "两边各改了一版，合不到一起；要用它那一版，请照着改项目里的文件"
+  ,"workflow.isolation.file.together": "和同名的文件夹或文件要一起换，另一个没合进去，它也先不合"
+  ,"workflow.isolation.ask.title": "这些文件要你决定"
+  ,"workflow.isolation.ask.body": "合进项目前请看一下。除了它们，还有别的改动可以合。"
+  ,"workflow.isolation.ask.only": "别的改动都已处理，只剩这些。"
+  ,"workflow.isolation.ask.rest": "只合别的改动"
+  ,"workflow.isolation.ask.all": "连它们一起合"
+  ,"error.code.agentFolderMerging": "这个助手的改动正在合进项目，或者在等项目文件夹空出来，不用再按。"
+  ,"settings.catalog.agentSubWorkspacesV1": "助手各用各的文件夹"
+  ,"settings.catalog.agentSubWorkspacesV1.hint": "几个助手同时在一个 Git 项目里跑命令时，各自在一份副本里工作，不用互相等。做完后改动自动合进项目，你的提交和暂存区不受影响。会冲掉你没提交内容的改动先不合，点名列出来由你决定。关掉后，它们在项目文件夹里轮流运行命令。"
+  ,"error.code.agentFolderRunning": "这个助手还在运行，等它停下再试。"
+  ,"error.code.agentFolderGone": "这个助手的文件夹已经不在了。"
+  ,"error.code.agentFolderOpenFailed": "打不开这个文件夹，它可能已经被移走或删除。"
+  ,"error.turn.key.title": "{{provider}} 不认这把密钥"
+  ,"error.turn.key.next": "密钥可能填错或过期，也可能没有用这个模型的权限。换一把，再重试。"
+  ,"error.turn.notFound.title": "{{provider}} 那边找不到这个模型"
+  ,"error.turn.notFound.next": "到设置里核对模型名和接口地址，再重试。"
+  ,"error.turn.webpage.title": "填的地址不是模型接口"
+  ,"error.turn.webpage.next": "对方回了一个网页，多半填成了网站地址。到设置里改成接口地址。"
+  ,"error.turn.local.title": "本机的模型服务没有回应"
+  ,"error.turn.local.next": "先在电脑上打开它（例如 Ollama 或 LM Studio），再重试。"
+  ,"error.turn.cut.title": "连接中途断了"
+  ,"error.turn.cut.next": "回答只收到一部分。可以直接重试。"
+  ,"error.turn.timeout.title": "{{provider}} 迟迟没有回应"
+  ,"error.turn.timeout.next": "稍等一会儿再重试；经常这样就换个模型。"
+  ,"error.turn.network.title": "连不上 {{provider}}"
+  ,"error.turn.network.next": "检查一下网络，再重试。"
+  ,"error.turn.rate.title": "{{provider}} 说请求太频繁"
+  ,"error.turn.rate.next": "等一两分钟再重试。"
+  ,"error.turn.credit.title": "{{provider}} 的余额用完了"
+  ,"error.turn.credit.next": "到服务商那里充值，或在设置里换一家。等待不会恢复。"
+  ,"error.turn.server.title": "{{provider}} 那边出错了"
+  ,"error.turn.server.next": "多半是暂时的，稍后重试。"
+  ,"error.turn.rejected.title": "{{provider}} 返回了错误"
+  ,"error.turn.rejected.next": "可以重试，或换个模型。原因见下面的原话。"
+  ,"error.turn.idle.title": "太久没有动静，已经停下"
+  ,"error.turn.idle.next": "可以重试；经常这样就把任务拆小一点。"
+  ,"error.turn.thisProvider": "服务商"
+  ,"error.turn.detail": "服务商的原话"
+  ,"error.turn.fixKey": "改密钥"
+  ,"error.turn.openProviders": "去模型设置"
+  ,"error.turn.resume": "接着做"
+  ,"chat.stoppedByYou": "这一轮停在了这里。"
+  ,"changes.noneTouched": "没有改动任何文件"
+  ,"memory.badge.summary.one": "带上了 1 条记忆"
+  ,"chat.processDone.one": "做了 1 步"
+  ,"chat.processDone.other": "做了 {{count}} 步"
+  ,"chat.processDone.failed.one": "1 步没成"
+  ,"chat.processDone.failed.other": "{{count}} 步没成"
+  ,"turnActivity.phase.writing": "正在写回答"
+  ,"promptQueue.row.answer": "回答"
+  ,"promptQueue.row.details": "看详情"
+  ,"emptyState.descriptionIn": "直接说，或把文件拖进来。结果会放在「{{folder}}」文件夹里。"
+  ,"emptyState.moreTasks": "还有 {{count}} 个任务"
+  ,"emptyState.fewerTasks": "收起"
+  ,"bgTray.chip.helpers.one": "1 个助手在干活"
+  ,"bgTray.chip.helpers.other": "{{count}} 个助手在干活"
+  ,"bgTray.note": "做完会自动接着往下做，你可以先忙别的。"
+  ,"bgTray.helper.writing": "正在写"
+  ,"bgTray.helper.thinking": "在想下一步"
+  ,"bgTray.helper.waiting": "等前面的做完"
+  ,"bgTray.helper.waitingTurn": "排队等用同一样东西"
+  ,"bgTray.helper.done": "做完了"
+  ,"bgTray.helper.failed": "没做成"
+  ,"bgTray.helper.stopped": "停下了"
+  ,"stewardShell.drawer.actingAgo": "{{ago}}有输出"
+  ,"common.sentenceStop": "。"
+  ,"palette.group.waiting": "等你"
+  ,"palette.group.threads": "线程"
+  ,"palette.group.actions": "动作"
+  ,"palette.group.settings": "设置"
+  ,"palette.group.models": "换模型"
+  ,"palette.group.search": "找不到？"
+  ,"palette.searchAll": "在所有线程的内容里搜「{{query}}」"
+  ,"palette.settingsPage": "设置 · {{page}}"
+  ,"palette.switchToSteward": "切到管家"
+  ,"palette.switchToWorkbench": "切到工作台"
+  ,"palette.empty": "没有匹配的"
+  ,"onboarding.wizard.provider.localDown.other": "本机这个地址上没有模型服务在回应。先把它打开，再点一次「测试连接」。"
 }

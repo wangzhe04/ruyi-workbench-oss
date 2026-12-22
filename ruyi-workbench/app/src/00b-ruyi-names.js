@@ -11,6 +11,10 @@ const RUYI_MCP_CLI_TOOL_PREFIX = `mcp__${RUYI_MCP_SERVER_ID}__`;
 function isRuyiMcpServerId(id) {
   return id === RUYI_MCP_SERVER_ID || LEGACY_RUYI_MCP_SERVER_IDS.includes(id);
 }
+// `toolbox-` 归自动发现的组件所有。工具名里别的字符都会变成下划线,所以 toolbox_voice、Toolbox.voice 与 toolbox-voice 是同一个前缀:都不收作外部连接器。
+function isToolboxServerId(id) {
+  return /^toolbox[^a-z0-9]/i.test(String(id || ''));
+}
 // 存量配置(Agent 角色的 mcpServers 白名单)里写的旧 id 一律当新 id 认,否则改名后如意自己的 MCP 会被白名单滤掉。
 function canonicalRuyiMcpServerId(id) {
   return isRuyiMcpServerId(id) ? RUYI_MCP_SERVER_ID : id;

@@ -159,14 +159,15 @@ try {
   const full = srv.buildOpenAiTools({ ...cfg, toolLoadingMode: 'full', subagentMaxPerTurn: 4 }, null, { skillsEnabled: true });
   const stew = srv.buildOpenAiTools({ ...cfg, toolLoadingMode: 'full', subagentMaxPerTurn: 4 }, null, { skillsEnabled: true, stewardSession: true });
   const byName = new Map(); for (const x of [...full, ...stew]) byName.set(x.function.name, x.function);
+  // absolute 不再列给模型(结果里 root 加相对路径就够,每件少一项);界面的文件树照旧能传。
   const WANT = {
     workbench_memory_list: ['scope', 'limit'], workbench_memory_read: ['id'], workbench_memory_propose: ['name', 'type'],
     powershell_run: ['command', 'timeoutMs'], shell_send: ['shellId', 'input'], shell_poll: ['shellId'], script_run: ['language', 'code', 'timeoutMs'],
-    file_write: ['createDirs'], file_list: ['root', 'recursive', 'maxFiles', 'maxDepth', 'ignoreDirs', 'includeIgnored', 'absolute', 'ignoreCase'],
+    file_write: ['createDirs'], file_list: ['root', 'recursive', 'maxFiles', 'maxDepth', 'ignoreDirs', 'includeIgnored', 'ignoreCase'],
     file_search: ['root', 'maxResults', 'maxFiles', 'maxDepth', 'ignoreDirs', 'includeIgnored', 'ignoreCase', 'group'],
-    glob: ['root', 'maxResults', 'maxDepth', 'ignoreDirs', 'includeIgnored', 'absolute'], mcp_configure: ['operation'],
+    glob: ['root', 'maxResults', 'maxDepth', 'ignoreDirs', 'includeIgnored'], mcp_configure: ['operation'],
     desktop_screenshot: ['outputPath', 'timeoutMs'], keyboard_send_keys: ['keys', 'delayMs', 'timeoutMs'],
-    project_snapshot: ['root', 'maxFiles', 'maxDepth', 'ignoreDirs', 'includeIgnored', 'absolute'],
+    project_snapshot: ['root', 'maxFiles', 'maxDepth', 'ignoreDirs', 'includeIgnored'],
     code_review_scan: ['root', 'maxFiles', 'maxDepth', 'maxFindings', 'ignoreDirs'], frontend_audit: ['root', 'maxFiles', 'maxDepth', 'ignoreDirs'],
     docs_search: ['root', 'maxResults', 'maxFiles', 'maxDepth', 'ignoreDirs', 'includeIgnored'], codebase_symbol_search: ['symbol'],
     http_request: ['url', 'method', 'headers', 'body', 'timeoutMs', 'maxBodyChars'], web_fetch: ['url'], mission_update: ['milestones', 'goal'],

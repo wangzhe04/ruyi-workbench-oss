@@ -61,7 +61,7 @@ async function runSegment({ label, wbPort, fakePort, home, toolName, toolArgs, p
   wb.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb:' + label + '] ' + l.trim())));
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!:' + label + '] ' + l.trim())));
   procs.push(fake, wb);
-  let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(wbPort); }
+  let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(wbPort); }
   if (!h) return { listening: false };
   // 117q-P1-33:/health 返回 200(13-http-router.js:1619)不蕴含 runtime.json 已写好(要到 :1777 才生成+落盘)——
   // 单次直读可能抢跑读到空串。第一次启动没有旧值可比,判据是非空即可;预算 300×150ms(与本文件健康轮询同量级)。

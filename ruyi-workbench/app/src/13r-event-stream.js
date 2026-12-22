@@ -83,7 +83,7 @@ function stewardPresenceSnapshot() {
 // 2026-10(用户:「用户在看提问、权限时,管家被立刻唤醒也不要插手」):第三个在场参数 viewing —— 此刻【摆在用户
 // 面前】、且用户人在跟前的那几条线程(权限/提问弹窗、展开的「等你处理」小窗、管家视角里开着且有待决的焦点栏)。
 // 前端只在窗口有焦点、近 60 秒有操作时才报(js/presence-viewing.js),服务端只做形状清洗:逗号分隔、
-// 每个过 safeSessionId、去重、至多 EVENT_STREAM_VIEWING_MAX 条。消费者是 13i 的在场门与 13k 的 stewardSeatedByUser。
+// 每个过 safeSessionId、去重、至多 EVENT_STREAM_VIEWING_MAX 条。消费者是 13q 的回合排空器与 13k 的 stewardUserViewingAsk。
 const EVENT_STREAM_VIEWING_MAX = 8;
 function eventStreamViewingFrom(raw) {
   const out = [];

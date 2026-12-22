@@ -360,7 +360,8 @@ button.ghost-danger:hover { background: var(--danger-veil); border-color: transp
 .agent-isolation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; margin: 6px 0; border: 1px dashed var(--line); border-radius: 6px; }
 .agent-isolation-status { font-size: var(--fs-xs); color: var(--muted); }
 .agent-isolation.ai-ready { border-color: var(--accent); }
-.agent-isolation.ai-applied { border-color: var(--ok); }
+.agent-isolation.ai-applied, .agent-isolation.ai-merged { border-color: var(--ok); }
+.agent-isolation:is(.ai-partial, .ai-conflict, .ai-blocked, .ai-error, .ai-stopped, .ai-failed) { border-color: var(--warn); }
 .agent-isolation-changes { flex-basis: 100%; max-height: 100px; overflow: auto; margin: 0; font-size: var(--fs-xs); white-space: pre-wrap; }
 .agent-role-driver-status { padding: 8px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel-2); font-size: var(--fs-sm); }
 .agent-role-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 6px; }
@@ -431,6 +432,11 @@ button.ghost-danger:hover { background: var(--danger-veil); border-color: transp
 /* confirm modal (G1 rollback) — shared confirm shell body/foot */
 .confirm-body { font-size: var(--fs-md); color: var(--ink-2); line-height: 1.6; }
 .confirm-foot { display: flex; gap: 8px; justify-content: flex-end; width: 100%; }
+/* 放行前逐项列出要执行的东西：左边名字、右边原文；原文保留换行，长了在自己那一格里滚。 */
+.confirm-fields { display: grid; grid-template-columns: fit-content(8em) minmax(0, 1fr); gap: 6px 10px; margin-top: 8px; font-size: var(--fs-sm); }
+.confirm-field-label { color: var(--muted); overflow-wrap: anywhere; }
+.confirm-field-value { max-height: 32vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono, monospace); color: var(--ink); }
+.modal.small:has(.confirm-fields) { width: min(620px, 100%); }
 
 /* v1.0.2 (G5c): 缺 MCP 清单说明 modal + 可复制模板 */
 .mcp-tpl-body { font-size: var(--fs-md); color: var(--ink-2); line-height: 1.6; display: flex; flex-direction: column; gap: 8px; }

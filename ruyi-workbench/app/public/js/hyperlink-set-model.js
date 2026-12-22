@@ -1,4 +1,5 @@
-import { count, positive, digest, refRun, runId, soleEvidence } from './hyperlink-model.js';
+import { soleEvidence } from './hyperlink-model.js';
+import { count, positive, digest, refRun, runId } from './hyperlink-core.js';
 import { skeletons, checkedBrief, shortlistValid, soleParams, unmetLabels } from './hyperlink-brief-model.js';
 
 export const setActivities=['idle','walk','run','stop','turn','jump','slide'];

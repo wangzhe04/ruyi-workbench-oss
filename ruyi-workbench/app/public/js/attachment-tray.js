@@ -21,7 +21,10 @@ const UPLOAD_MAX_BYTES = 90 * 1048576;
 const needsProtectedPreview = record => isProtectedImage(record) && (state.config?.privacyModeV1 || 'off') !== 'off';
 
 export function createAttachmentTray({ apiErrText = error => String((error && error.message) || error || ''), onChange = () => {} } = {}) {
-  const pendingUploads = [];   // 「上传中…」占位 { name, size, controller, cancelled },与 state.uploading 同步
+  // 每条线程自己的托盘（只在这一页里记着）：没发出去的附件、还在传的那几个，都跟着线程走，不跟着人走。
+  const kept = new Map();      // 线程 id -> { attachments, uploads }
+  let owner = null;            // 屏上这一份是谁的；null = 还没打开过线程
+  let pendingUploads = [];     // 「上传中…」占位 { name, size, controller, cancelled },与 state.uploading 同步
   function revokeAttachmentPreview(record) {
     releaseImagePreviews(record);
   }
@@ -75,10 +78,29 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     onChange();
   }
 
+  // 换到另一条线程：手上的留给原来那条，那条自己的摆出来。还没开线程时加的，归第一条打开的线程。
+  function showThreadTray() {
+    const id = String(state.currentSession?.id || '');
+    if (id === owner) return;
+    if (owner === null) { owner = id; return; }
+    const mine = kept.get(id) || { attachments: [], uploads: [] };
+    kept.delete(id);
+    if (state.attachments.length || pendingUploads.length) kept.set(owner, { attachments: state.attachments, uploads: pendingUploads });
+    owner = id;
+    state.attachments = mine.attachments;
+    pendingUploads = mine.uploads;
+    state.uploading = pendingUploads.length;
+    renderAttachments();
+  }
+  globalThis.document?.addEventListener('ruyi:thread-shown', showThreadTray);
+  // 传完的那一刻人可能已经在别的线程：落进它出发时那条线程的托盘。
+  const trayOf = slot => [{ attachments: state.attachments, uploads: pendingUploads }, ...kept.values()].find(tray => tray.uploads.includes(slot));
+
   // 放行一个占位(成功 / 失败 / 过大 / 取消)就撤一个;幂等。
   function settleSlot(slot) {
-    const at = pendingUploads.indexOf(slot);
-    if (at >= 0) pendingUploads.splice(at, 1);
+    const uploads = trayOf(slot)?.uploads || [];
+    const at = uploads.indexOf(slot);
+    if (at >= 0) uploads.splice(at, 1);
     state.uploading = pendingUploads.length;
     renderAttachments();
   }
@@ -87,26 +109,19 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     try { slot.controller.abort(); } catch { /* 没有 AbortController 的宿主：靠 cancelled 标记丢结果 */ }
     settleSlot(slot);
   }
-  // A thread request may fail or be superseded. Capture identities now and remove only those
-  // uploads/records when that thread actually becomes current. New uploads belong to the new draft.
+  // 「＋ 新线程」可能失败或被后一次取代：先记下此刻手上的是哪几个，等那条线程真的成了当前线程，这几个留给原来那条，
+  // 这中间新加的归新线程。
   function captureAttachmentCleanup() {
-    const uploads = new Set(pendingUploads);
-    const records = new Set(state.attachments);
+    const uploads = new Set(pendingUploads), records = new Set(state.attachments);
     return () => {
-      for (const slot of uploads) {
-        if (slot.record) records.add(slot.record);
-        const index = pendingUploads.indexOf(slot);
-        if (index < 0) continue;
-        slot.cancelled = true;
-        slot.controller.abort();
-        pendingUploads.splice(index, 1);
-      }
+      for (const slot of uploads) if (slot.record) records.add(slot.record);
+      const newer = { attachments: state.attachments.filter(record => !records.has(record)), uploads: pendingUploads.filter(slot => !uploads.has(slot)) };
+      state.attachments = state.attachments.filter(record => records.has(record));
+      pendingUploads = pendingUploads.filter(slot => uploads.has(slot));
+      showThreadTray();
+      state.attachments.push(...newer.attachments);
+      pendingUploads.push(...newer.uploads);
       state.uploading = pendingUploads.length;
-      state.attachments = state.attachments.filter(record => {
-        if (!records.has(record)) return true;
-        revokeAttachmentPreview(record);
-        return false;
-      });
       renderAttachments();
     };
   }
@@ -117,7 +132,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
 
   async function uploadFiles(files) {
     const list = [...files].filter(Boolean);
-    const slots = list.map(file => ({ name: file.name, size: file.size, cancelled: false, controller: typeof AbortController === 'function' ? new AbortController() : { abort() {} } }));
+    const slots = list.map(file => ({ name: file.name, size: file.size, cancelled: false, owner: String(state.currentSession?.id || ''), controller: typeof AbortController === 'function' ? new AbortController() : { abort() {} } }));
     pendingUploads.push(...slots);
     state.uploading = pendingUploads.length;
     renderAttachments();
@@ -135,8 +150,9 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         if (record && IMAGE_NAME_RE.test(String(record.name || '')) && !needsProtectedPreview(record)) {
           record.previewUrl = URL.createObjectURL(file);
         }
-        if (record) { slot.record = record; state.attachments.push(record); }
-        if (record && state.currentSession?.id) await prepareProtectedImages([record], state.currentSession.id, { signal:slot.controller.signal });
+        if (record) { slot.record = record; (trayOf(slot)?.attachments || state.attachments).push(record); }
+        const thread = slot.owner || state.currentSession?.id;
+        if (record && thread) await prepareProtectedImages([record], thread, { signal:slot.controller.signal });
       } catch (e) {
         if (slot.cancelled || (e && e.name === 'AbortError')) continue;   // 用户点了 ×：不是失败，不弹错
         toast(t('toast.uploadFail', { p1: apiErrText(e) }), 'err');

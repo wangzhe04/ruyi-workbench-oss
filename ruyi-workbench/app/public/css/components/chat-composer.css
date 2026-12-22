@@ -191,6 +191,9 @@
 .turn-activity[data-severity="warn"] .ta-dot { background: var(--warn); }
 .turn-activity[data-severity="attention"] { color: var(--danger-fg); background: var(--danger-bg); }
 .turn-activity[data-severity="attention"] .ta-dot { background: var(--danger); }
+/* 等你拍板不是出错：用「等你」那一族的金色，和左栏、小窗一致 */
+.turn-activity[data-phase="waiting_you"] { color: var(--warn-fg); background: var(--warn-bg); }
+.turn-activity[data-phase="waiting_you"] .ta-dot { background: var(--warn); }
 @media (prefers-reduced-motion: reduce) { .turn-activity .ta-dot { animation: none; } }
 /* 窄屏(≤560px):通知先让位;≤430px 再把「本回合已运行/第几次工具调用」这些尾部细节也丢掉,
    只保留「在干什么」与本次工具计时 —— 390px 实测整句会被省略号从中间切断,而句首才是要看的。 */

@@ -248,11 +248,14 @@ async function main() {
     assert.equal(back.body.model, claude);
     assert.ok(
       reverse.includes('Responses follow-up received') &&
-        reverse.includes('Chat follow-up received') &&
-        !reverse.includes(signature),
+        reverse.includes('Chat follow-up received'),
     );
+    // 回到同一家、同一个模型、前缀没变:它自己的思考块照原样回到自己那条消息里(前缀变了就一块也不带);别处不许出现这个签名。
+    const thoughts = blocks.filter((b) => JSON.stringify(b).includes(signature));
+    assert.ok(thoughts.length <= 1 && thoughts.every((b) => { const { cache_control, ...block } = b; return signed.providerBlocks.blocks.some((one) => JSON.stringify(one) === JSON.stringify(block)); }));
     assert.deepEqual(
-      stored().find((r) => r.providerBlocks?.protocol === 'anthropic'),
+      // 前缀变了的思考块不再回放,只多一个 retired 记号;原文一字不动。
+      (({ providerBlocks: { retired, ...blocks }, ...row }) => ({ ...row, providerBlocks: blocks }))(stored().find((r) => r.providerBlocks?.protocol === 'anthropic')),
       signed,
     );
     t.ok(true, 'returning to Messages preserves prior visible replies and leaves the original signed row intact');

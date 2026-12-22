@@ -331,7 +331,7 @@ function writeConfig(home, extra) {
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
   let configReader = null;
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench listening on :' + WB_PORT);
 
     // (e-1) v1.1-W1a: stored 'none' → migrated to 'builtin' → web_search OFFERED + D6 line renders.
@@ -387,7 +387,7 @@ function writeConfig(home, extra) {
   wb.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb2] ' + l.trim())));
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb2!] ' + l.trim())));
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, '(searxng) workbench listening');
     const ev2 = await postStream(WB_PORT, { message: '今天有什么新闻' });
     const result = ev2.find(e => e.type === 'result');

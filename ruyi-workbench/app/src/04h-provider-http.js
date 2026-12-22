@@ -15,16 +15,19 @@ const ProviderMediaHooks = {};
 function providerBaseWithV1(baseUrl) {
   const b = String(baseUrl || '').trim().replace(/\/+$/, '');
   if (!b) return '';
-  if (/\/v\d+$/i.test(b)) return b;
+  // Google 的 OpenAI 兼容地址不以 /vN 结尾(…/v1beta/openai、Vertex 的 …/endpoints/openapi):修前后面被多拼一段 /v1,每个请求都是 404。
+  if (/^https:\/\/generativelanguage\.googleapis\.com(?:\/v1(?:beta)?)?$/i.test(b)) return 'https://generativelanguage.googleapis.com/v1beta/openai';
+  if (/\/v\d+(?:(?:alpha|beta)\d*)?(?:\/openai|\/projects\/.+\/endpoints\/[^/]+)?$/i.test(b)) return b;
   return b + '/v1';
 }
 // v1.7-对抗轮(open-risk):Responses API 端点 URL —— 官方 OpenAI SDK 示例 base_url 就是
 // `https://api.deepseek.com`(无 /v1),SDK 直接拼 `/responses`。为与官方逐字节一致(且不依赖
 // "/v1/responses 是否被接受"这一无官方明文的事实),responses 走【原样 baseUrl + /responses】,
 // 只有 chat 走 providerBaseWithV1。若用户 baseUrl 自带 /vN 段则原样保留(拼出 /vN/responses,
-// 与 chat 的保留策略对称)。
+// 与 chat 的保留策略对称)。例外只有 OpenAI 自己:它的端点只在 /v1 下(根地址拼出来的 /responses 是 404),填根地址时替用户补上。
 function providerResponsesBase(baseUrl) {
-  return String(baseUrl || '').trim().replace(/\/+$/, '');
+  const b = String(baseUrl || '').trim().replace(/\/+$/, '');
+  return /^https?:\/\/api\.openai\.com$/i.test(b) ? b + '/v1' : b;
 }
 // 按协议取端点 base:responses → 原样 base;chat → 归一到 /vN。修前五处各写一遍这个三元式。
 function providerApiBase(baseUrl, responses) {
@@ -187,13 +190,25 @@ async function providerPostJsonOnce({ url, headers, body, timeoutMs, sseFallback
 // transportError)、网关不可用 502/503/504(failoverStatus)、限流 429。流式已开始后的错误 openAiStreamOnce 直接抛出,
 // 根本到不了这里 —— 防重放是结构性的,不靠这个判据。
 // 529 是 Anthropic 的「服务过载」(58 号批 2;流内 overloaded_error 在还没吐内容时也报成 HTTP 529),对别的协议无害。
+// 500 / 408 / 520–524 同样多半是一阵子的事:修前长任务里一次 500 就把整回合打死。还没有任何输出就断掉的流由 07 报成 transportError。
 // 状态码只认【开头】的 `HTTP <nnn>`:openAiStreamOnce / 04i 解码器报的 httpError 恒以它起头;流内错误(已吐过内容)写成
 // 'Provider stream error: …' / 'Anthropic stream error: …',错误正文里完全可能引用别处的 "HTTP 429" —— 不锚定就把这种
 // 「已显示内容的流内失败」误判成瞬时失败重放一遍。
 function providerCallIsTransient(call) {
   const he0 = String((call && call.httpError) || '');
   const status0 = Number((/^\s*HTTP (\d{3})\b/.exec(he0) || [])[1]);
-  return Boolean(call && (call.transportError || call.failoverStatus || status0 === 429 || status0 === 529));
+  return Boolean(call && (call.transportError || call.failoverStatus || PROVIDER_TRANSIENT_STATUSES.has(status0)) && !providerOutOfCredit(he0));
+}
+// 408 与 5xx 里「再发一次多半就好」的几种;520–524 是 Cloudflare 报的源站不可达 / 超时。
+const PROVIDER_TRANSIENT_STATUSES = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 529]);
+// 没有余额:各家状态码不一(OpenAI 429 insufficient_quota、DeepSeek 402、Anthropic 400、阿里 / 火山 400·403),等多久都不会好,不重试。
+// 「exceeded your current quota / billing」单独出现时不算准:Gemini 的每分钟限流也这么写,报文里有「多久后再试」的按限流处理。
+function providerOutOfCredit(httpError) {
+  const said = String(httpError || '');
+  if (!/^\s*HTTP 4\d\d\b/.test(said)) return false;
+  if (/^\s*HTTP 402\b/.test(said)) return true;
+  if (/insufficient[_ -]?(?:quota|balance|credits?|funds)|credit balance is too low|\barrearage\b|overdue[_ -]?(?:balance|payment)|account[_ ]?overdue|余额不足|余额已用完|欠费/i.test(said)) return true;
+  return /exceeded your current quota|\bbilling\b/i.test(said) && /^\s*HTTP 429\b/.test(said) && !/retry[_ ]?(?:delay|after|in\b)|per[_ ]?(?:minute|day)|RESOURCE_EXHAUSTED/i.test(said);
 }
 // 把【本次请求带出去的凭据】(provider.apiKey 与 extraHeaders 的各个值)在文本里按字面抹掉。redact() 的模式表认的是常见形态
 // (sk- / Bearer / 「key: 值」标签…),服务商把 key 回显成别的形态(zk9.xxx、前面是「key=」而不是标签)时它抹不掉 —— 「测试连接」把

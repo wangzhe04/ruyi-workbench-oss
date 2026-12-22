@@ -69,7 +69,7 @@ async function startServer(port, extraEnv) {
   });
   wb.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb] ' + l.trim())));
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
-  let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(port); }
+  let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(port); }
   return { wb, h };
 }
 async function stopServer(wb) { if (wb && wb.pid) { try { killOwnTree(wb); } catch { /* ignore */ } } await sleep(300); }

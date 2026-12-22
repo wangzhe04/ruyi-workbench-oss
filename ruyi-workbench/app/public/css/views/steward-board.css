@@ -47,17 +47,20 @@
   font: inherit;
   font-size: var(--fs-xs);
   line-height: 1;
+  /* 它跟在「N 条等你」后面当一个去处，不再是第三枚圆钮（修前还比旁边两枚低 12px） */
   color: var(--gold);
-  background: var(--gold-soft);
-  border: 1px solid var(--gold-line);
-  border-radius: var(--r-pill);
-  padding: 3px var(--sp-2);
-  margin-inline-start: var(--sp-1);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-sm);
+  min-height: 0;
+  padding: 3px var(--sp-1);
+  text-decoration: underline;
+  text-underline-offset: 3px;
   cursor: pointer;
   white-space: nowrap;
 }
 .steward-status-needsyou[hidden] { display: none; }
-.steward-status-needsyou:hover { background: var(--gold); color: var(--panel); }
+.steward-status-needsyou:hover { background: var(--gold-soft); }
 .steward-status-needsyou:focus-visible { outline: none; box-shadow: var(--ring); }
 
 /* ── ② 左栏：任务索引（121-K4，34 号文 §2.3）──────────────────────────────────────
@@ -467,6 +470,12 @@
 .app-frame:not(.rail-board) .rail-list .steward-board-thread-head > .steward-board-pill[data-state="done"],
 .app-frame:not(.rail-board) .rail-list .steward-board-thread-head > .steward-board-pill[data-state="quick_ask"],
 .app-frame:not(.rail-board) .rail-list .steward-board-thread-head > .rail-origin[data-origin="user"] { display: none; }
+/* 等你的那一行：「等你」修前在同一行里说四遍（组头、药丸、第二行、卡尾），一条占四行高。
+   现在是两行：名字＋药丸；要做什么＋等了多久。卡尾那句「等你(1 条待决)」不再重复，时间落到第二行右端。 */
+.app-frame:not(.rail-board) .rail-list .steward-board-thread:has(> .steward-board-sub):has(.steward-board-pill.is-asks-you) > .steward-board-tail > .steward-board-wait { display: none; }
+.app-frame:not(.rail-board) .rail-list .steward-board-thread:has(> .steward-board-sub) > .steward-board-thread-head:has(.steward-board-pill.is-asks-you) { position: relative; }
+.app-frame:not(.rail-board) .rail-list .steward-board-thread:has(> .steward-board-sub) > .steward-board-thread-head:has(.steward-board-pill.is-asks-you) > .steward-board-meta { position: absolute; inset-inline-end: 0; top: calc(100% + 3px); }
+.app-frame:not(.rail-board) .rail-list .steward-board-thread:has(.steward-board-pill.is-asks-you) > .steward-board-sub { padding-inline-end: 76px; }
 .steward-board-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: 2px; }
 /* §2.3：多出来的那一行事实（验收 a/b · 线程数）只在【看板】密度印；紧凑密度下左栏只留主信息。 */
 .rail-list .steward-board-facts { display: none; }

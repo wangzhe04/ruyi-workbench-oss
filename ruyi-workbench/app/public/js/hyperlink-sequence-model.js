@@ -1,4 +1,5 @@
-import { count, positive, digest, refRun, runId, soleEvidence } from './hyperlink-model.js';
+import { soleEvidence } from './hyperlink-model.js';
+import { count, positive, digest, refRun, runId } from './hyperlink-core.js';
 import { styles, skeletons, briefConstraints, budgetMax, checkedWork, shortlistValid, soleParams } from './hyperlink-brief-model.js';
 import { gamePreset, setFrames } from './hyperlink-set-model.js';
 

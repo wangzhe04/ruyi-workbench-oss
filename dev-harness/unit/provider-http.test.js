@@ -92,6 +92,10 @@ test('[H1] 端点 base 归一化(chat 归 /vN,responses 原样)', () => {
     ['https://a.b/V3//', 'https://a.b/V3', 'https://a.b/V3'],
     ['https://a.b/compatible-mode/v1', 'https://a.b/compatible-mode/v1', 'https://a.b/compatible-mode/v1'],
     ['https://a.b/api', 'https://a.b/api/v1', 'https://a.b/api'],
+    // OpenAI 的 Responses 只在 /v1 下:根地址拼出来的 /responses 是 404
+    ['https://api.openai.com/', 'https://api.openai.com/v1', 'https://api.openai.com/v1'],
+    ['https://api.openai.com/v1', 'https://api.openai.com/v1', 'https://api.openai.com/v1'],
+    ['https://api.openai.com.a.b', 'https://api.openai.com.a.b/v1', 'https://api.openai.com.a.b'],
   ];
   for (const [input, v1, resp] of table) {
     assert.equal(providerBaseWithV1(input), v1, 'v1 ' + input);

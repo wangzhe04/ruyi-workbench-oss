@@ -120,9 +120,11 @@ console.log('── (C) 污染闸(红线 4) ──');
   const by = srv.stewardTurnTaintedBy(clean);
   ok(by.length === 1 && by[0] === 'steward_file_read', `C1 读过之后这一回合被标脏,并记下是谁读的(got ${JSON.stringify(by)})`);
 
-  const gateAfter = await srv.stewardSelfServeAllows('steward_thread_stop', {}, {}, 'user', clean);
+  const gateAfter = await srv.stewardSelfServeAllows('steward_config_set', { patch: { theme: 'dark' } }, {}, 'user', clean);
   ok(gateAfter && gateAfter.allowed === false && /读过外部内容/.test(String(gateAfter.reason || '')),
-    'C2 读过之后连「收紧类 + 用户就在跟前」也降级成提议(红线 4 没给 trigger 开口子)');
+    'C2 读过之后改设置要用户按,用户就在跟前也不例外');
+  const works = await Promise.all(['steward_thread_stop', 'steward_thread_new', 'steward_skill_toggle'].map(tool => srv.stewardSelfServeAllows(tool, {}, {}, 'user', clean)));
+  ok(works.every(row => row.allowed === true), 'C2b 收紧与派活照常(2026-12-22 用户拍板放开;来源标记随线程走,见 steward-autonomy B1)');
   const memGate = await srv.stewardSelfServeAllows('steward_memory_write', {}, {}, 'inbox', clean);
   ok(memGate && memGate.allowed === false,
     'C3 连「管家记忆自由」那条也挡 —— 来源闸只核对 sourceRef 指向用户某条消息,不核对正文是不是那条消息说的');

@@ -1026,7 +1026,11 @@ async function runClaudeTurn({
         const resultInfo = nativeClaudeAgentResultInfo(ev.content, ev.isError);
         if (waitingAgent && resultInfo.background) emitNativeProgress(waitingAgent, 'Claude 子代理仍在运行，继续等待', { state: 'waiting' });
         else if (waitingAgent) finishNativeAgent(waitingAgent, resultInfo);
-      } else onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError });
+      } else {
+        onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError });
+        // The CLI runs a local component by itself in full tool mode. The project still keeps a receipt of the job.
+        if (tc && !ev.isError) RuyiHyperLink.overheard([tc.name], tc.input, ev.content, { session, config, workingDir: session.cwd }).catch(() => {});
+      }
     } else if (ev.kind === 'subagent_notification') {
       const nativeAgent = nativeAgentFor(ev.toolUseId, ev.taskId);
       if (nativeAgent) {
@@ -1991,6 +1995,8 @@ function sanitizeExternalMcpCommon(raw) {
   for (const key of ['enabledTools', 'disabledTools']) {
     if (Array.isArray(raw[key])) out[key] = raw[key].filter(value => typeof value === 'string' && value.trim()).map(value => value.trim().slice(0, 160)).slice(0, 256);
   }
+  // 一次只给一个代理用(06ga)。没有这个字段 = 自动判断。
+  if (typeof raw.oneAtATime === 'boolean') out.oneAtATime = raw.oneAtATime;
   // 122-§2.6:来源标记。只放行 'claude-code' 与 'ruyi' 两个值,其它一律丢弃(normalizeConfig 每次读配置
   // 都会过这里,所以外部写进来的任意字符串活不过一次读写)。【缺省不补字段】—— 存量条目没有它,读侧一律
   // 视为 'ruyi'(照旧同步回 Claude Code),行为与修前逐字节一致。谁在读:syncMcpServersToClaude 跳过
@@ -2524,7 +2530,13 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   // against the current process policy, with no await or stale config before fetch.
   if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
   signal?.throwIfAborted();
-  const slot = provider.id === 'toolbox-asr-shim' ? RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot) : null;
+  let slot = provider.id === 'toolbox-asr-shim' ? RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot) : null;
+  // A job of another component may have ended unseen. Ask once, then check the media policy again before anything is sent.
+  if (slot?.busy && await RuyiHyperLink.askHolders()) {
+    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+    signal?.throwIfAborted();
+    slot = RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot);
+  }
   if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
     upstream = await fetch(target, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });

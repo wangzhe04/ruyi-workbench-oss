@@ -26,7 +26,8 @@ async function main() {
   const requests = [];
   let requestedRetry, observedRetry;
   const fake = id => startFakeProvider({ handler(r) {
-    const text = JSON.stringify(r.messages);
+    // 开工说明里会列出别人在做什么(08 agentPeerBrief):按任务名认人时只看自己的那一段。
+    const text = JSON.stringify(r.messages).replace(/\\n\\n同时在做的其他部分.*?(?=\\n\\n|")/g, '');
     requests.push({ id, text, model: r.body.model });
     if (id === 'old' && text.includes('MAIN-AGENT-RETRY')) {
       const result = r.messages.find(m => m.role === 'tool' && m.tool_call_id === 'retry_current');
@@ -68,6 +69,9 @@ async function main() {
     let token = await start();
     const api = async (route, body) => (await requestJson('http://127.0.0.1:' + port, token, route, body, 30000)).value;
     const sid = (await api('/api/sessions', { title: 'retry', cwd: project })).session.id;
+    // 「每步都问」档:重跑要先征得同意。能直接新开的档位(改文件不问 / 智能自动 / 全自动)不再问,见文末与 unit。
+    const ask = mode => fetch('http://127.0.0.1:' + port + '/api/sessions/' + sid, { method: 'PATCH', headers: { 'x-wcw-token': token, 'content-type': 'application/json' }, body: JSON.stringify({ permissionMode: mode }) });
+    await ask('default');
     const first = await api('/api/agent-workflow/launch', { sessionId: sid, token, envelope: true, nodes: [
       { id: 'root', task: 'RETRY-ROOT', outputSchema: { type: 'object', required: ['ok'] } },
       { id: 'down', task: 'NORMAL-DOWN', dependsOn: ['root'] },
@@ -132,13 +136,15 @@ async function main() {
       assert.equal(after.nodes[0].attempts, 2);
       assert.equal((await retry({ nodeId: 'unrelated', expectedAttempt: attempt })).reason, 'stale_attempt');
     }
+    t.ok((await ask('')).ok, 'the thread follows the global mode again');   // 每步都问的线程派不出能写能跑的节点:先派好,再收紧
     const unsafe = await api('/api/agent-workflow/launch', { sessionId: sid, token, envelope: true, nodes: [
       { id: 'read', task: 'UNRELATED-FAILURE' },
       { id: 'cli', task: 'NEVER-RUN', engine: 'claude', dependsOn: ['read'] },
       { id: 'writer', task: 'NEVER-RUN', toolTier: 'exec', dependsOn: ['read'] },
     ] });
+    await ask('default');
     const blocked = api('/api/agent-runs/' + unsafe.runId, { action: 'retry_node', sessionId: sid, nodeId: 'read', expectedAttempt: 1 });
-    const blockedPrompt = await permission();
+    const blockedPrompt = await Promise.race([permission(), blocked.then(r => { throw Error("no prompt: " + JSON.stringify([r, unsafe]).slice(0, 900)); })]);
     assert.deepEqual(blockedPrompt.input.routes.map(r => [r.nodeId, r.engine, r.toolTier]), [
       ['read', 'openai', 'read'], ['cli', 'claude', 'read'], ['writer', 'openai', 'exec'],
     ]);
@@ -146,8 +152,7 @@ async function main() {
     t.ok((await blocked).reason === 'permission_denied', 'a same-route read retry still asks before unlocking CLI and exec successors');
     await stop(); token = await start();
     t.ok((await retry({ nodeId: 'unrelated', expectedAttempt: 3 })).reason === 'retry_unavailable', 'per-node retry budget survives restart');
-    // The parent receives a structured failure and can ask for a different route, but
-    // even a bypass-mode model cannot confirm its own switch.
+    // The parent receives a structured failure and can ask for a different route. In a turn that asks at every step the user confirms it.
     const chat = (await api('/api/sessions', { title:'coordinator', cwd:project })).session.id;
     const failed = await api('/api/agent-workflow/launch', { sessionId:chat, token, envelope:true,
       nodes:[{id:'step',task:'UNRELATED-FAILURE'},{id:'follow',task:'DOWNSTREAM',dependsOn:['step']}] });
@@ -175,6 +180,16 @@ async function main() {
     });
     assert.deepEqual(repaired.nodes.map(n=>n.attempts),[2,1]);
     t.ok(next.requests.length===previousCalls+1,'parent retry_node waits for consent, changes one provider and unblocks its downstream');
+    // 同一件事在「全自动 / 智能自动」回合里不再问:模型本来就能直接新开这样一组。
+    observedRetry = null;
+    const free = (await api('/api/sessions', { title:'free', cwd:project })).session.id;
+    const lost = await api('/api/agent-workflow/launch', { sessionId:free, token, envelope:true, nodes:[{id:'step',task:'UNRELATED-FAILURE',toolTier:'exec'}] });
+    requestedRetry = { action:'retry_node', runId:lost.runId, nodeId:'step', provider:'new', model:'new-alternate', expectedAttempt:lost.nodes[0].failure.attempt };
+    await (await fetch('http://127.0.0.1:'+port+'/api/chat/stream',{ method:'POST', headers:{ 'x-wcw-token':token,'content-type':'application/json' },
+      body:JSON.stringify({sessionId:free,cwd:project,permissionMode:'auto',message:'MAIN-AGENT-RETRY 重试失败的子代理节点'}), signal:AbortSignal.timeout(45000) })).text();
+    const asked = (await api('/api/interventions?sessionId='+free)).pending.filter(p=>p.toolName==='retry_node');
+    t.ok(observedRetry?.accepted === true && !asked.length, 'in automatic mode the parent runs a failed command node again by itself ' + JSON.stringify([observedRetry, asked.length]).slice(0, 300));
+    await until('the free rerun', async () => (await api('/api/agent-runs/'+lost.runId+'?sessionId='+free)).run.status === 'succeeded');
     await stop();
     assert.deepEqual([...old.errors, ...next.errors], []);
   } finally {

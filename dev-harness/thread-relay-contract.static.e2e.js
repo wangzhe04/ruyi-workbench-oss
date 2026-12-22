@@ -41,7 +41,7 @@ const sandbox = { crypto, Buffer, URL, Object, Set, Map, WeakSet, JSON,
   readInterventionsWithMeta: async sid => ({ degraded: false, interventions: interventions.get(sid) || [] }),
   stewardThreadStateFromHead: (value, extra) => ({ state: value.stopped || value.stewardLastTurn?.ok === false || extra?.lastRunIncomplete === true ? 'stopped' : 'done' }),
   stewardThreadLastRunIncomplete: async sid => incompleteRunThreads.has(sid),
-  sessionDisplayTitle: value => value.title,
+  sessionDisplayTitle: value => value.title, redact: value => String(value),
   nowIso: () => '2026-10-30T00:00:00.000Z',
   saveAgentRun: async run => {
     if (refuseSuccessSave && run.threadRelayExecution?.receipt?.status === 'succeeded') throw Object.assign(Error('synthetic disk failure'), { code: 'synthetic_disk_failure' });

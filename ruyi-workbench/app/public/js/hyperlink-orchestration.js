@@ -1,6 +1,6 @@
 import { el } from './util.js';
 import { text, note, heading, button, badge, group, numberField, label, progress, feedback } from './hyperlink-controls.js';
-import { rows, positive, count, refRun, digest, cueEvents, timedLayer, validSuggestion } from './hyperlink-model.js';
+import { rows, positive, count, refRun, digest, cueEvents, timedLayer, validSuggestion, cuePrecisions } from './hyperlink-core.js';
 import { anchorEvidenceValid } from './hyperlink-anchor-model.js';
 import { pointEvidence } from './hyperlink-anchors.js';
 
@@ -221,7 +221,7 @@ export function suggestionEvidence(host,data,head,track,ctx,inspect) {
     section.append(heading(text('historyRestored',{n:data.restoredFrom,now:head.revision})));
   }
   const published=!!p && digest(p.proposalId) && count(p.events) && p.events<=48 && count(p.cueLayer) &&
-    ['cue','chunk','energy'].includes(p.precision) && positive(p.baseRevision) && p.baseRevision<head.revision &&
+    cuePrecisions.includes(p.precision) && positive(p.baseRevision) && p.baseRevision<head.revision &&
     (p.mode!=='anchors' || p.events===0 && anchorEvidenceValid(p));
   if (published) {
     const line=el('div','hl-tools');

@@ -30,6 +30,7 @@ export function catalogFilters(host,filters) {
 // Keep user-authored labels separate from measured motion properties and from
 // any text handed to an agent. The same digest can belong to multiple takes.
 export function catalogLine(entry,card) {
+  if (!entry) return;
   entry.querySelector('.hl-labels')?.remove();
   if (!validCatalog(card)) return;
   const line=el('span','hl-labels');

@@ -1,8 +1,8 @@
 // Resource-aware agent scheduling. A lease is scoped to an agent group: the node-level declaration and
 // its individual tool calls may overlap each other, while other agents still see the resource as busy.
 // Resource strings are intentionally portable/persistable: desktop, browser:<profile>, file:<path>,
-// office:<path>, workspace:<path>. Prefix a declaration with "read:" for a shared/read lease.
-const resourceLeases = new Map(); // token -> { group, resources, acquiredAt }
+// office:<path>, workspace:<path>, shared:<name> (06ga). Prefix a declaration with "read:" for a shared/read lease.
+const resourceLeases = new Map(); // token -> { group, resources, acquiredAt, lifetime, hold? }; hold: kept between calls (06ga)
 const resourceWaiters = [];
 // v1.x (B1) deadlock backstop: a lease that cannot be acquired within this window is abandoned with a clear
 // error instead of waiting forever. This bounds the nested-lease deadlock a DAG can hit — two concurrent
@@ -40,6 +40,7 @@ function normalizeAgentResource(value, cwd) {
   else { type = raw.slice(0, colon).toLowerCase(); target = raw.slice(colon + 1); }
   // A Motion Engine editor project alias granted on that machine (never a path).
   if (type === 'toolbox-editor' && /^[a-z][a-z0-9_-]{0,31}$/.test(target)) return { type, target, mode, key: 'toolbox-editor:' + target, label: 'toolbox-editor:' + target };
+  if (type === 'shared') return SharedResources.spec(target, mode, cwd);
   if (type === 'desktop') return { type, target: 'global', mode, key: 'desktop', label: 'desktop' };
   if (type === 'browser') {
     target = String(target || 'default').trim().toLowerCase() || 'default';
@@ -64,7 +65,7 @@ function normalizeAgentResources(values, cwd) {
 function remapAgentResources(values, sourceRoot, targetRoot) {
   const specs = normalizeAgentResources(values, sourceRoot);
   return specs.map(spec => {
-    let label = spec.label;
+    let label = spec.type === 'shared' ? spec.key : spec.label;   // the key keeps the project the name belongs to
     if (spec.target && ['file', 'office', 'workspace'].includes(spec.type) && pathWithinRoot(spec.target, sourceRoot)) {
       label = `${spec.type}:${path.resolve(targetRoot, path.relative(sourceRoot, spec.target))}`;
     }
@@ -78,6 +79,8 @@ function resourcePathContains(parent, child) {
 }
 function agentResourcesConflict(a, b) {
   if (!a || !b || (a.mode === 'read' && b.mode === 'read')) return false;
+  if (a.type === 'shared' || b.type === 'shared') return a.type === b.type && a.scope === b.scope
+    && (a.target === b.target || a.target.startsWith(b.target + '/') || b.target.startsWith(a.target + '/'));
   if (a.type === 'desktop' || b.type === 'desktop') return a.type === 'desktop' && b.type === 'desktop';
   if (a.type === 'browser' || b.type === 'browser') return a.type === 'browser' && b.type === 'browser' && a.target === b.target;
   const pathTypes = new Set(['file', 'office', 'workspace']);
@@ -91,12 +94,19 @@ function agentResourcesConflict(a, b) {
 }
 // An agent may reserve one document for its whole task. Looking into the folder around it (list, search) needs no such
 // promise: every write takes a brief lease of its own as well, and that one the look still respects.
+// The same goes for a subfolder another node reserved: a look costs nothing, and until 2026-12 two nodes with a small folder each
+// kept everybody else from searching the project or asking git for its state until they ended.
 // A command reserves the whole folder only because nobody can tell what it will touch (guess). That keeps writers and
 // other commands apart. A read does not mind: it costs nothing to look, and what the command changed is reported to
 // everybody who read the file before (12 toolCall, noteReadPastCommand), so a whole-file write from an old read is still refused.
+// The same guess must not run into what another node merely reserved for its whole task: two helpers with a folder each would
+// refuse every command of the other until one ends. That goes for commands whose changes are looked up afterwards (watched),
+// so that an old read is still refused. It still counts when the command starts inside the reserved folder, and in the folder
+// of a CLI member (unseen: it writes without leases and receipts, so nothing else would notice a lost update).
 function resourcesClash(request, held, heldForLife) {
-  return agentResourcesConflict(request, held) && !(heldForLife && request.glance && held.type !== 'workspace')
-    && !(held.guess && !heldForLife && request.mode === 'read');
+  return agentResourcesConflict(request, held) && !(heldForLife && request.glance)
+    && !(held.guess && !heldForLife && request.mode === 'read')
+    && !(heldForLife && request.guess === 'watched' && !held.unseen && !(held.type === 'workspace' && resourcePathContains(held.target, request.target)));
 }
 // In the queue a look gives way only to a task that another task keeps waiting. One that waits for brief calls alone goes
 // first: a stream of overlapping looks could otherwise hold it off for good.
@@ -119,8 +129,25 @@ function queuedClash(request, waiter) {
   const parked = waitsForTask(waiter);
   return waiter.resources.some(b => resourcesClash(request, b, parked));
 }
+// A shared resource with copies is taken once that many other agents are in it or queue for it first. What the agent
+// holds already is never waited for.
+function contendedResources(group, resources, ahead = []) {
+  return resources.filter(spec => {
+    if (spec.type !== 'shared') return true;
+    const others = new Set();
+    let copies = spec.copies;
+    for (const entry of [...resourceLeases.values(), ...ahead]) {
+      const hit = entry.resources.find(b => agentResourcesConflict(spec, b));
+      if (!hit) continue;
+      if (entry.group !== group) { others.add(entry.group); copies = Math.min(copies, hit.copies); }
+      else if (entry.acquiredAt && (hit.mode === 'write' || spec.mode === 'read') && (spec.target + '/').startsWith(hit.target + '/')) return false;
+    }
+    return others.size >= copies;
+  });
+}
 function resourceBlockers(group, resources) {
   const blockers = [];
+  resources = contendedResources(group, resources);
   for (const [token, lease] of resourceLeases) {
     if (lease.group === group) continue;
     if (resources.some(a => lease.resources.some(b => resourcesClash(a, b, lease.lifetime)))) blockers.push({ token, group: lease.group, resources: lease.resources.map(r => r.label) });
@@ -194,10 +221,19 @@ function waiterYieldsTo(earlier, later) {
   return earlier.slotOnly === true && later.lifetime !== true;
 }
 function conflictsWithLifetimeLease(group, resources) {
+  resources = contendedResources(group, resources);
   for (const [, lease] of resourceLeases) {
     if (lease.group !== group && lease.lifetime && resources.some(a => lease.resources.some(b => resourcesClash(a, b, true)))) return true;
   }
   return false;
+}
+// Who goes first. A group that holds something skips the line, because those in it may be waiting for exactly that. For a
+// program it wants to keep for a stretch it queues like everybody else, only not behind somebody who waits for it.
+function queuedBefore(request, earlier) {
+  if (!request.hold && groupHoldsLease(request.group)) return [];
+  const wanted = contendedResources(request.group, request.resources, earlier);
+  return earlier.filter(waiter => !waiterYieldsTo(waiter, request) && wanted.some(a => queuedClash(a, waiter))
+    && !(request.hold && waitsForGroup(waiter.group, request.group)));
 }
 function drainResourceWaiters() {
   for (let i = 0; i < resourceWaiters.length;) {
@@ -206,8 +242,7 @@ function drainResourceWaiters() {
     // 公平排队(写者不被后来的读者插队)只约束【手里没有租约】的组。握着租约的组不排在任何人后面,只看真正的持有者:
     // 更早的等待者若正等着这个组释放(典型:节点 A 持有 workspace 租约、节点 B 在等它,A 的某次工具调用再要 A 自己
     // workspace 下的文件),排在它后面就是 A 等 B、B 等 A 的死局 —— wouldDeadlock 只给「持有者」建边,看不见排队边。
-    const ahead = groupHoldsLease(waiter.group) ? [] : resourceWaiters.slice(0, i).filter(earlier => !waiterYieldsTo(earlier, waiter)
-      && waiter.resources.some(a => queuedClash(a, earlier)));
+    const ahead = queuedBefore(waiter, resourceWaiters.slice(0, i));
     const held = resourceBlockers(waiter.group, waiter.resources).length > 0;
     if (ahead.length || held) {
       // Queued only behind members that lack a slot (a lifetime request keeps its place behind them): nobody
@@ -225,7 +260,7 @@ function drainResourceWaiters() {
     resourceWaiters.splice(i, 1);
     if (waiter.expired) { waiter.reject(waiter.expired); continue; }
     const token = makeId('lease');
-    resourceLeases.set(token, { group: waiter.group, resources: waiter.resources, acquiredAt: nowIso(), lifetime: waiter.lifetime === true });
+    resourceLeases.set(token, { group: waiter.group, resources: waiter.resources, acquiredAt: nowIso(), lifetime: waiter.lifetime === true, ...(waiter.hold ? { hold: true } : {}) });
     waiter.resolve(token);
   }
 }
@@ -237,24 +272,29 @@ function drainResourceWaiters() {
 // reachability-back-to-self is sufficient. Complexity is O(V+E) over resourceLeases x resourceWaiters (a
 // visited set prevents revisits / self-edge infinite recursion). A block that is NOT a cycle (a peer holding
 // the resource for a legitimately long time) returns false and is left to wait for the eventual release.
-function wouldDeadlock(group, specs) {
+// A program kept between calls (hold) is no such edge: its owner gives it back as soon as it stands still (06ga).
+function wouldDeadlock(group, specs, withHolds = false) {
+  return waitsForGroup(group, group, [{ group, resources: specs }], withHolds);
+}
+function waitsForGroup(start, target, requests = [], withHolds = true) {
   const edges = new Map(); // waiterGroup -> Set(holderGroup)
-  const addEdges = (from, resources) => {
+  const addEdges = (from, wanted) => {
+    const resources = contendedResources(from, wanted);
     for (const [, lease] of resourceLeases) {
-      if (lease.group === from) continue; // a group never waits on resources it already holds
+      if (lease.group === from || lease.hold && !withHolds) continue; // a group never waits on resources it already holds
       if (resources.some(a => lease.resources.some(b => resourcesClash(a, b, lease.lifetime)))) {
         if (!edges.has(from)) edges.set(from, new Set());
         edges.get(from).add(lease.group);
       }
     }
   };
-  addEdges(group, specs); // the tentative new wait edge for this request
+  for (const r of requests) addEdges(r.group, r.resources); // the tentative new wait edge for this request
   for (const w of resourceWaiters) addEdges(w.group, w.resources); // edges implied by already-parked waiters
   const visited = new Set();
-  const stack = [...(edges.get(group) || [])];
+  const stack = [...(edges.get(start) || [])];
   while (stack.length) {
     const g = stack.pop();
-    if (g === group) return true; // reached the start again -> the new edge closes a wait cycle -> real deadlock
+    if (g === target) return true; // reached the start again -> the new edge closes a wait cycle -> real deadlock
     if (visited.has(g)) continue;
     visited.add(g);
     for (const next of (edges.get(g) || [])) stack.push(next);
@@ -267,13 +307,14 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
   if (signal?.aborted) throw Object.assign(new Error('resource wait aborted'), { name:'AbortError' });
   const specs = Array.isArray(resources) ? resources : [];
   if (!specs.length) return '';
-  const lifetime = options?.lifetime === true;
+  const lifetime = options?.lifetime === true, hold = options?.hold === true;
+  const shared = specs.some(spec => spec.type === 'shared');
+  if (shared) SharedResources.makeRoom(group, specs);
   const blockers = resourceBlockers(group, specs);
   // 握着租约的组不排队(理由见 groupHoldsLease / drainResourceWaiters):嵌套的工具级请求只会被真正的持有者挡住。
-  const queuedAhead = groupHoldsLease(group) ? [] : resourceWaiters.filter(waiter => !waiterYieldsTo(waiter, { lifetime })
-    && specs.some(a => queuedClash(a, waiter)));
+  const queuedAhead = queuedBefore({ group, resources: specs, lifetime, hold }, resourceWaiters);
   if (!blockers.length && !queuedAhead.length) {
-    const token = makeId('lease'); resourceLeases.set(token, { group, resources: specs, acquiredAt: nowIso(), lifetime }); return token;
+    const token = makeId('lease'); resourceLeases.set(token, { group, resources: specs, acquiredAt: nowIso(), lifetime, ...(hold ? { hold } : {}) }); return token;
   }
   // A model can do other work. Decide against the same snapshot used for admission, before
   // parking a workflow slot or adding a waiter that would block later unrelated operations.
@@ -290,7 +331,9 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
       resourceTypes:[...new Set(conflict.map(r=>r.type))],
       holder:holder ? { group:groupLabel(holder.group), heldMs:Math.max(0, Date.now()-Date.parse(holder.acquiredAt)) } : null,
       queueAhead:queuedAhead.length, queuedBy:ahead ? groupLabel(ahead.group) : null, retryAfterMs:1500,
-      hint:'Continue with a part of the task that does not need it. Reading files in the folder is still possible while a command runs. Then call this tool again with the same arguments; read the target again first if you are going to change it. If it is still busy after three tries, tell the user what is in the way. Do not end processes and do not work around it.',
+      // Asking three times is right for a command that ends in seconds, not for a task that ends in minutes.
+      hint:holder?.lifetime ? 'It is freed when that task ends, not in a moment. Do everything that does not need it first, then try again; read the target again before you change it. If it is still busy then, say what is left and why. Do not end processes and do not work around it.'
+        : 'Continue with a part of the task that does not need it. Reading files in the folder is still possible while a command runs. Then call this tool again with the same arguments; read the target again first if you are going to change it. If it is still busy after three tries, tell the user what is in the way. Do not end processes and do not work around it.',
     };
     throw Object.assign(new Error(busy.error), { code:busy.code, resourceBusy:busy, brief:holder ? !holder.lifetime : !!ahead && !waitsForTask(ahead) });
   }
@@ -310,7 +353,7 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
       if (timer) clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
     };
-    const waiter = { group, resources: specs, signal, slot, lifetime, resolve: token => { cleanup(); resolve(token); }, reject: err => { cleanup(); reject(err); } };
+    const waiter = { group, resources: specs, signal, slot, lifetime, hold, resolve: token => { cleanup(); resolve(token); }, reject: err => { cleanup(); reject(err); } };
     const remove = error => {
       const i = resourceWaiters.indexOf(waiter);
       if (i < 0) return;
@@ -342,6 +385,7 @@ async function acquireResourceLease(group, resources, signal, onWait, timeoutMs,
     // request without a slot is queued only behind a holder or a waiter that does not yield, so it is never
     // slot-only and needs no drain.
     else if (slot || lifetime) drainResourceWaiters();
+    if (shared) SharedResources.arm();   // the holder keeps it only as long as it goes on using it
   });
 }
 // What the model is told: no paths, titles or commands of the other conversation.
@@ -359,15 +403,26 @@ function busyReason(conflict, holder) {
 const BRIEF_LEASE_WAIT_MS = Number(process.env.WCW_BRIEF_LEASE_WAIT_MS) || 15000;
 const BRIEF_LEASE_POLL_MS = 40;
 const BRIEF_LEASE_QUIET_MS = 1200;   // a shorter wait is not worth a line on the screen
+// The model asks for the same thing again right after a refusal: it has nothing else to do. Waiting here costs no tokens, one more
+// refusal costs a whole round. So the second and later times it waits longer, also for a holder that keeps it for its whole task.
+const BRIEF_LEASE_WAIT_MAX_MS = BRIEF_LEASE_WAIT_MS * 8;
+const refusedLeases = new Map();   // group -> { key, times }
+function noteRefusedLease(group, key) {
+  const last = refusedLeases.get(group), times = last?.key === key ? last.times + 1 : 1;
+  refusedLeases.delete(group); refusedLeases.set(group, { key, times });
+  if (refusedLeases.size > 200) refusedLeases.delete(refusedLeases.keys().next().value);
+}
 async function acquireBriefLease(group, resources, signal, onWait, slot, yieldOnBusy) {
-  const started = Date.now();
+  const started = Date.now(), key = resources.map(r => r.mode + ':' + r.key).join('|'), refused = refusedLeases.get(group);
+  const again = refused?.key === key ? refused.times : 0, patience = Math.min(BRIEF_LEASE_WAIT_MAX_MS, BRIEF_LEASE_WAIT_MS * 2 ** again);
   for (let shown = false;;) {
-    try { return await acquireResourceLease(group, resources, signal, onWait, undefined, slot, { yieldOnBusy }); }
+    try { const token = await acquireResourceLease(group, resources, signal, onWait, undefined, slot, { yieldOnBusy }); refusedLeases.delete(group); return token; }
     catch (error) {
-      if (error?.code !== 'resource_busy' || !error.brief) throw error;
+      if (error?.code !== 'resource_busy') throw error;
       const waited = Date.now() - started;
-      if (waited >= BRIEF_LEASE_WAIT_MS) {
-        if (error.resourceBusy) Object.assign(error.resourceBusy, { waitedMs: waited, error: error.resourceBusy.error + ` Ruyi waited ${Math.round(waited / 1000)} s for it.` });
+      if (!error.brief && !again || waited >= patience) {
+        noteRefusedLease(group, key);
+        if (error.resourceBusy && waited >= 1000) Object.assign(error.resourceBusy, { waitedMs: waited, error: error.resourceBusy.error + ` Ruyi waited ${Math.round(waited / 1000)} s for it.` });
         throw error;
       }
       if (!shown && waited >= BRIEF_LEASE_QUIET_MS) { shown = true; onWait?.(resourceBlockers(group, resources)); }
@@ -379,7 +434,7 @@ async function acquireBriefLease(group, resources, signal, onWait, slot, yieldOn
 async function acquireToolResourceLease(group, resources, signal, onEvent, actor = {}, slot, modelCall = false) {
   let waitId;
   const emit = (state, blockers) => {
-    try { onEvent?.({ type: 'agent_resource', state, waitId, ...actor, resources: resources.map(r => r.label), blockers }); }
+    try { onEvent?.({ type: 'agent_resource', state, waitId, ...actor, resources: contendedResources(group, resources).map(r => r.label), blockers }); }
     catch { /* A disconnected observer must not retain or lose a lease. */ }
   };
   try {
@@ -403,6 +458,7 @@ function workflowNodeResourceSpecs(node, cwd, cliAccess) {
     const root = normalizeAgentResource((cliAccess === 'read' ? 'read:' : '') + 'workspace:' + cwd, cwd);
     if (root && !specs.some(r => r.type === 'workspace' && (r.mode === 'write' || root.mode === 'read')
         && resourcePathContains(r.target, root.target))) specs.push(root);
+    for (const spec of specs) spec.unseen = true;   // resourcesClash
   }
   return specs;
 }
@@ -414,8 +470,10 @@ function preferWorkflowResource(runId, cwd) {
   return node => {
     // The final role and permission ceiling are unknown until CLI preparation.
     // Forecast an exclusive attempt; the actual grant can narrow it to read.
+    // auto：命令行助手会先开自己的文件夹(12b)，不预占项目；声明了路径资源的留在项目里，照旧预占。
+    const own = node.isolationMode === 'worktree' || (node.isolationMode === 'auto' && !node.sharedReason && !(node.resources || []).length);
     const specs = workflowNodeResourceSpecs(node, cwd, 'write').filter(spec =>
-      node.isolationMode !== 'worktree' || !['file', 'office', 'workspace'].includes(spec.type) || !resourcePathContains(cwd, spec.target));
+      !own || !['file', 'office', 'workspace'].includes(spec.type) || !resourcePathContains(cwd, spec.target));
     if (!specs.length) return true;
     const overlaps = other => specs.some(a => other.some(b => agentResourcesConflict(a, b)));
     // Coalesce only requests covered by this run's existing wait. Unrelated
@@ -539,9 +597,11 @@ function withSharedWorkspaceWrites(local, shared) {
       shared.observe(result, paths, scope);
     },
     // Files that a command of this participant changed. Whoever read them before must read them again before replacing them.
-    commandChanged(paths) { for (const file of paths) shared.observe({ ok: true, op: 'modify' }, [file]); },
+    commandChanged(paths) { for (const file of paths) { shared.observe({ ok: true, op: 'modify' }, [file]); local.touch(file); } },
+    touch: file => local.touch(file),
+    staleFiles: () => [...local.staleFiles(), ...shared.staleFiles()],
     revoke() { local.revoke(); shared.revoke(); },
-    pending: () => local.pending(),
+    pending: own => local.pending(own),
     read: recipient => local.read(recipient),
   };
 }
@@ -589,9 +649,11 @@ function createAgentWorkspaceChanges(cwd) {
     const joinedAt = fromNow ? sequence : Math.max(0, Math.min(sequence, Number(since) || 0));
     let cursor = joinedAt, revoked = false;
     const stale = new Map();   // file -> { seq, partly }: changed by a command after this node read it (noteReadPastCommand)
+    const touched = new Set();   // what this node read or wrote
     function changed(file, op, scope) {
       const name = relative(file);
       if (!name) return;
+      touched.add(key(name));
       // An in-place change (a merged file_edit) keeps the peer text this node never read. Its own receipt must
       // not hide that: the node still answers for the peer's change until it reads the file again, or a
       // whole-file write prepared from its earlier read would pass as an overwrite of its own latest version.
@@ -649,6 +711,7 @@ function createAgentWorkspaceChanges(cwd) {
       version() { return sequence; },
       readFile(file, startedAtVersion, missing, complete) {
         const name = key(relative(file)), entry = latest.get(name), late = stale.get(name);
+        touched.add(name);
         if (late && late.seq <= startedAtVersion) { if (missing || complete) stale.delete(name); else late.partly = true; }
         if (!revoked && entry && entry.seq > joinedAt && entry.seq <= startedAtVersion && (entry.op === 'delete') === missing) {
           entry.readers.set(node, missing || complete || entry.readers.get(node) === true);
@@ -660,7 +723,15 @@ function createAgentWorkspaceChanges(cwd) {
         if (result.op === 'move' || result.op === 'copy') changed(paths[1], result.op, scope);
         else if (['modify', 'create', 'delete'].includes(result.op)) changed(paths[0], result.op, scope);
       },
-      pending() { return !revoked && events.some(row => row.seq > cursor && row.node !== node); },
+      // What this node knows and must read again before replacing it (12b carries this over into a folder of its own).
+      staleFiles() { return [...touched].map(name => cwd ? path.join(cwd, name) : name).filter(file => this.before('file_write', [file])); },
+      // Used without a receipt: read by another tool than file_read, or changed by this node's command.
+      touch(file) { touched.add(key(relative(file))); },
+      // own: only changes to what this node itself read or wrote (or to a folder around it).
+      pending(own = false) {
+        const mine = row => { const name = key(row.path); return touched.has(name) || [...touched].some(file => file.startsWith(name + '/')); };
+        return !revoked && events.some(row => row.seq > cursor && row.node !== node && (!own || mine(row)));
+      },
       async read(recipient) {
         if (revoked) return null;
         const batch = events.filter(row => row.seq > cursor && row.node !== node);
@@ -744,19 +815,6 @@ const WORKSPACE_FREE_NATIVE_TOOLS = new Set([
   // revisions are guarded by expectedRevision, so it needs no workspace lease.
   'hyperlink_select',
 ]);
-// Ruyi HyperLink (04k) Motion Engine tools keep engine-owned state, never workspace files. Queries take no
-// lease even while a resume waits up to 300 s (rlinkWait); submissions use the component's admission gate. The
-// component puts imports into one editor project in order and refuses a stale expectedRevision. A lease here
-// would turn other sessions away from that project for the whole wait. Other names keep the generic rules (null).
-const TOOLBOX_KIMODO_QUERY_TOOLS = new Set(['kimodo_status', 'kimodo_cancel', 'kimodo_info', 'motion_plan', 'motion_guide']);
-function toolboxKimodoResources(bare, input) {
-  if (TOOLBOX_KIMODO_QUERY_TOOLS.has(bare)) return [];
-  const project = typeof input.project === 'string' && /^[a-z][a-z0-9_-]{0,31}$/.test(input.project) ? input.project : '';
-  if (bare === 'motion_editor_inspect') return [];
-  if (bare === 'motion_editor_import' || bare === 'motion_editor_playback') return project ? [] : null;
-  if (/^(kimodo_(generate|review|convert|score)|motion_(compose|analyze|audition|loop|keyframe|follow|asset_(inspect|import|ue)))$/.test(bare)) return [];
-  return null;
-}
 // Opt-in Node analysis only. An explicit list is also enforced by the child process.
 // Never infer read-only access from script text, a declared tool tier, or a narrower cwd.
 function nodeScriptReadFiles(input, cwd) {
@@ -776,27 +834,33 @@ function nodeScriptReadFiles(input, cwd) {
 function commandHoldsFolder(root, token) {
   return !!resourceLeases.get(token)?.resources.some(spec => spec.guess && spec.type === 'workspace' && resourcePathContains(spec.target, root));
 }
-function inferToolResources(name, args, bridge, cwd, tier, config) {
+// projectRoot: the folder of the project when the caller works in a copy of it. A connector knows only the project itself.
+function inferToolResources(name, args, bridge, cwd, tier, config, projectRoot) {
+  if (bridge && projectRoot) cwd = projectRoot;
   const bare = String(bridge ? bridge.toolName : name || '').toLowerCase();
   const input = args && typeof args === 'object' ? args : {};
   if (!bridge && name === 'script_run' && input.readFiles !== undefined) {
     const files = nodeScriptReadFiles(input, cwd);
     if (files) return normalizeAgentResources(files.map(file => 'read:file:' + file), cwd);
   }
-  const kimodo = bridge && bridge.serverId === 'toolbox-kimodo' ? toolboxKimodoResources(bare, input) : null;
-  if (kimodo) return normalizeAgentResources(kimodo, cwd);
+  // Tools of a HyperLink component keep their state in the component's own studio, never in workspace files. Queries take
+  // no lease even while a resume waits up to 300 s (rlinkWait); submissions use the component's admission gate. The
+  // component puts imports into one editor project in order and refuses a stale expectedRevision. A lease here
+  // would turn other sessions away from that project for the whole wait. The module says which rule holds for a tool
+  // (04k leases). A tool nobody described keeps the generic rules (null).
+  const component = bridge ? RuyiHyperLink.leases(bridge.serverId, bridge.toolName, input) : null;
+  if (component) return normalizeAgentResources(component, cwd);
   // A proxy call to a native tool takes the target's own lease (a file, the desktop, a browser profile, the
   // script roots, or none for workbench-state tools). Targets without a rule still fail closed below.
   if (!bridge && /^tool_invoke_(read|edit|exec)$/.test(name)) {
     // Match toolCall's envelope repair, whitespace trimming and JSON-string argument handling.
     const target = unwrapToolInvokeCall({ name, input });
-    if (target.name !== name && !target.name.includes('__')) return inferToolResources(target.name, target.input, null, cwd, tier, config);
+    if (target.name !== name && !target.name.includes('__')) return inferToolResources(target.name, target.input, null, cwd, tier, config, projectRoot);
   }
   const specs = [];
   const add = (raw, mode, guess) => { const s = normalizeAgentResource((mode === 'read' ? 'read:' : '') + raw, cwd); if (s) specs.push(guess ? { ...s, guess } : s); };
   const exactReadNames = new Set(['file_read', 'docs_search']);
   const treeReadNames = new Set(['file_list', 'file_search', 'glob', 'project_snapshot', 'git_status', 'git_diff', 'git_log', 'dependency_inventory', 'code_review_scan', 'frontend_audit', 'claude_md_audit', 'codebase_symbol_search']);
-  const glanceNames = new Set(['file_list', 'file_search', 'glob', 'project_snapshot', 'codebase_symbol_search']);
   const writeNames = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'media_generate', 'acceptance_report']);
   // Component capacity is checked at dispatch (also covers CLI and voice).
   // A queued GPU job must never reserve files or a node lifetime lease.
@@ -806,7 +870,7 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   if (exactReadNames.has(name)) add(`file:${input.path || input.root || input.cwd || cwd}`, 'read');
   if (treeReadNames.has(name)) {
     add(`workspace:${input.path || input.root || input.cwd || cwd}`, 'read');
-    if (glanceNames.has(name) && specs.length) specs[specs.length - 1].glance = true;
+    if (specs.length) specs[specs.length - 1].glance = true;
   }
   if (writeNames.has(name)) {
     for (const key of ['path', 'source', 'destination', 'dest', 'output', 'output_path']) if (input[key]) add(`file:${input[key]}`, 'write');
@@ -834,9 +898,16 @@ function inferToolResources(name, args, bridge, cwd, tier, config) {
   }
   // Shell and script contents cannot be classified reliably. Reserve both roots
   // for the invocation, not for all the model streaming and thinking around it.
-  if (['shell_start','shell_send','powershell_run','script_run','git_commit'].includes(name) || bridge && bare === 'run_command') {
-    add('workspace:' + cwd, 'write', true);
-    if (input.cwd) add('workspace:' + input.cwd, 'write', true);
+  // A commit of named files (git commit --only) needs those files and the index, not the whole folder.
+  const commitPaths = name === 'git_commit' && Array.isArray(input.paths) ? input.paths.filter(p => typeof p === 'string' && p.trim()) : [];
+  if (commitPaths.length) {
+    const root = path.resolve(cwd, String(input.cwd || ''));
+    for (const file of commitPaths) add('workspace:' + path.resolve(root, file), 'write');
+    add('file:' + path.join(root, '.git', 'index'), 'write');
+  } else if (['shell_start','shell_send','powershell_run','script_run','git_commit'].includes(name) || bridge && bare === 'run_command') {
+    const guess = TURN_FILE_COMMAND_TOOLS.has(name) ? 'watched' : true;
+    add('workspace:' + cwd, 'write', guess);
+    if (input.cwd) add('workspace:' + input.cwd, 'write', guess);
   }
   if (name === 'browser_open' || /browser|chrom(e|ium)|playwright/.test(bare)) add(`browser:${input.profile || input.profileName || 'default'}`, 'write');
   if (name === 'office_open' || /excel|word|powerpoint|office|docx|xlsx|pptx|pdf/.test(bare)) {

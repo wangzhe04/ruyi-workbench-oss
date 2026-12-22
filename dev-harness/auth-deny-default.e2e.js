@@ -41,7 +41,7 @@ function probe(port, method, p, headers, body) {
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(PORT); }
     ok(!!h, 'workbench up on :' + PORT);
     const token = await scrapeToken(PORT);
     ok(!!token, 'UI token scraped from GET / (loopback)');

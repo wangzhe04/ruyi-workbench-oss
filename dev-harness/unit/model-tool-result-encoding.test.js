@@ -28,6 +28,15 @@ test('OFF retains exact JSON/truncation bytes and never creates privacy state', 
   } finally { app.PrivacyCore.configHooks.sealLocal = original; }
 });
 
+test('the model gets each path of file_search once, the stored result keeps both', async () => {
+  gateway.configure({ privacyModeV1: 'off' });
+  const value = { ok: true, root: 'D:/a', matches: [{ path: 'D:/a/b.txt', relativePath: 'b.txt', line: 1, text: 'x' }, { path: 'D:/c.txt', line: 2, text: 'y' }] }, before = JSON.stringify(value);
+  const seen = JSON.parse(await app.encodeModelToolResult('file_search', value));
+  assert.deepEqual(seen.matches, [{ relativePath: 'b.txt', line: 1, text: 'x' }, { path: 'D:/c.txt', line: 2, text: 'y' }]);
+  assert.equal(JSON.stringify(value), before);
+  assert.equal(await app.encodeModelToolResult('fixture', value), before);
+});
+
 test('agent_result pages survive model encoding without gaps, stale flags or duplicate large objects', async () => {
   gateway.configure({ privacyModeV1: 'off' });
   const node = { id: 'worker', status: 'succeeded' };

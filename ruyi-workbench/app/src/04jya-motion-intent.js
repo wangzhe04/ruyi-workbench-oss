@@ -2,10 +2,10 @@
 // dimensional impossibility is a blocker. A missing artistic preference is
 // not. Positions are world-space metres relative to the source origin, Y up.
 const RuyiMotionIntent=(()=>{
-  const {finite,integer,list,vector,fields,activities,styles,angles,criteria,effectors}=RuyiMotionPolicy;
+  const {finite,integer,list,vector,fields,activities,styles,angles,criteria,effectors,number,whole,oneOf,rowOf}=RuyiMotionPolicy;
   const maxima=Object.freeze({generations:3,candidates:12,repairs:3,reviews:4,auditions:8,frameSteps:3600000});
   const purposes=['general','reach','sit','carry','stairs','passage','slide'];
-  const schemas=['somaskel77','somaskel30','smplx22','g1skel34'];
+  const schemas=['somaskel77','somaskel30','smplx22','g1skel34'], devices=['auto','cuda','cpu'];
   const hints={
     general:'Check the action and silhouette at the target scale. Compare only clips of the same intent.',
     idle:'Check balanced weight transfer, relaxed changes and the loop. Keep deliberate asymmetry.',
@@ -42,42 +42,75 @@ const RuyiMotionIntent=(()=>{
   const optionKeys=['activity','style','purpose','seconds','steps','samples','loopMode','skeleton','budget','constrained',
     'query','refs','limits','scene','space','biomechanics','targets','criteria','groundMetres','rootPath','fixedReach',
     'lockFeet','seed','device','referenceRef','pathToleranceMetres','pathMode','showAll'];
+  // Fields without a guide entry of their own. Undocumented ones are looked up in the source or sent to the engine instead.
+  const settings='Optional fields inside brief, never in next.arguments: steps 1 to 1000 (default 24), seed (42), device auto, cuda or cpu (auto), skeleton '+
+    schemas.join(', ')+' (somaskel77), lockFeet true to hold planted feet (false), query words to search stock (at most 128 characters, not with showAll), '+
+    'refs with at most 12 takes, each as ref or as path jobs/<id>/.../motion.npz.';
   const pick=(v,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(v,k)).map(k=>[k,v[k]]));
-  function compile(raw,prompt,qualityLimits,sha,sequenceFrames) {
-    if (!fields(raw,optionKeys) ||
-        prompt!==undefined && (typeof prompt!=='string' || !prompt.trim() || prompt.length>420 || /[\r\n\0]/.test(prompt))) return;
+  const flag='true or false', takeRef='rlink:<run>:<index> from the library, or the path jobs/<id>/.../motion.npz of a take with a receipt in this project';
+  const window='startFrame?, endFrame?';
+  const volume='position:[x,y,z] or boxMin:[x,y,z] with a larger boxMax:[x,y,z]';
+  // wrong(field,limit) hears about the first value that fails. An answer that only says no is tried again and again.
+  function compile(raw,prompt,qualityLimits,sha,sequenceFrames,wrong=()=>{}) {
+    if (!fields(raw,optionKeys)) {
+      const empty=raw && Object.keys(raw).every(k=>optionKeys.includes(k)) && Object.keys(raw).find(k=>raw[k]===null || raw[k]===undefined);
+      return empty?wrong(empty,'left out when it has no value'):undefined;
+    }
     const validRef=r=>typeof r==='string' && /^rlink:[a-f0-9]{32}:\d{1,3}$/.test(r);
     const {activity='general',style='neutral',purpose=activity==='slide'?'slide':'general',seconds=2,steps=24,samples=2,
       query='',refs=[],budget={},showAll=false,constrained=false,skeleton='somaskel77',lockFeet=false,seed=42,device='auto'}=raw;
-    if (!activities.includes(activity) || !styles.includes(style) || !purposes.includes(purpose) ||
-        !finite(seconds,1,10) || !integer(steps,1,1000) || !integer(samples,1,8) || !integer(seed,0,0xffffffff) ||
-        !['auto','cuda','cpu'].includes(device) || !schemas.includes(skeleton) ||
-        typeof constrained!=='boolean' || typeof lockFeet!=='boolean' || typeof showAll!=='boolean' ||
-        typeof query!=='string' || query.length>128 || !Array.isArray(refs) || refs.length>12 ||
-        showAll && query.trim() || new Set(refs).size!==refs.length || !refs.every(validRef) ||
-        raw.referenceRef!==undefined && !validRef(raw.referenceRef) ||
-        !fields(budget,Object.keys(maxima)) || Object.entries(budget).some(([k,n])=>!integer(n,0,maxima[k])) ||
-        raw.loopMode!==undefined && !['travel','inPlace'].includes(raw.loopMode) ||
-        raw.groundMetres!==undefined && !finite(raw.groundMetres,-10000,10000) ||
-        raw.biomechanics!==undefined && (!fields(raw.biomechanics,['limits']) || !RuyiMotionPolicy.biomechanics(raw.biomechanics)) ||
-        raw.space!==undefined && !RuyiMotionPolicy.space(raw.space) ||
-        raw.scene!==undefined && !RuyiMotionEvidence.sceneRequest(raw.scene) ||
-        raw.targets!==undefined && !RuyiMotionEvidence.validTargets(raw.targets) ||
-        raw.limits!==undefined && (!fields(raw.limits,Object.keys(qualityLimits)) || !Object.keys(raw.limits).length ||
-          Object.entries(raw.limits).some(([k,n])=>!finite(n,0,qualityLimits[k]))) ||
-        raw.criteria!==undefined && !criteria(raw.criteria,raw.loopMode)) return;
+    const limitKeys=Object.keys(qualityLimits||{}), trajectory=raw.criteria?.trajectoryXZ;
+    const {sceneRequest,validTargets,sameSettings}=RuyiMotionEvidence, {space,biomechanics,route}=RuyiMotionPolicy;
+    const reach=rows=>list(rows,12) && rows.every(r=>
+      fields(r,['joint','anchor','maxMetres','startFrame','endFrame']) && effectors.includes(r.joint) && vector(r.anchor) &&
+      finite(r.maxMetres,0,10) && integer(r.startFrame??0,0,9599) && integer(r.endFrame??9600,(r.startFrame??0)+1,9600));
+    // [field, check, what it must be]. The third may be a function that finds the exact part.
+    const bad=[
+      ['prompt',()=>prompt===undefined || typeof prompt==='string' && !!prompt.trim() && prompt.length<=420 && !/[\r\n\0]/.test(prompt),
+        'one English line of at most 420 characters'],
+      ['activity',()=>activities.includes(activity),oneOf(activities)],['style',()=>styles.includes(style),oneOf(styles)],
+      ['purpose',()=>purposes.includes(purpose),oneOf(purposes)],['seconds',()=>finite(seconds,1,10),number(1,10)],
+      ['steps',()=>integer(steps,1,1000),whole(1,1000)],['samples',()=>integer(samples,1,8),whole(1,8)],
+      ['seed',()=>integer(seed,0,0xffffffff),whole(0,0xffffffff)],['device',()=>devices.includes(device),oneOf(devices)],
+      ['skeleton',()=>schemas.includes(skeleton),oneOf(schemas)],['constrained',()=>typeof constrained==='boolean',flag],
+      ['lockFeet',()=>typeof lockFeet==='boolean',flag],['showAll',()=>typeof showAll==='boolean',flag],
+      ['query',()=>typeof query==='string' && query.length<=128,'text of at most 128 characters'],
+      ['refs',()=>Array.isArray(refs) && refs.length<=12,'a list of at most 12 takes, each '+takeRef],
+      ['refs',()=>refs.every(validRef),()=>['['+refs.findIndex(r=>!validRef(r))+']',takeRef]],
+      ['refs',()=>new Set(refs).size===refs.length,'a list without repeated takes'],
+      ['query',()=>!(showAll && query.trim()),'left out with showAll. Name existing takes in refs instead'],
+      ['referenceRef',()=>raw.referenceRef===undefined || validRef(raw.referenceRef),takeRef],
+      ['budget',()=>fields(budget,Object.keys(maxima)),'an object with only '+Object.keys(maxima).join(', ')],
+      ...Object.keys(maxima).map(k=>['budget.'+k,()=>budget[k]===undefined || integer(budget[k],0,maxima[k]),whole(0,maxima[k])]),
+      ['loopMode',()=>raw.loopMode===undefined || ['travel','inPlace'].includes(raw.loopMode),'travel or inPlace'],
+      ['groundMetres',()=>raw.groundMetres===undefined || finite(raw.groundMetres,-10000,10000),number(-10000,10000)],
+      ['biomechanics',()=>raw.biomechanics===undefined || fields(raw.biomechanics,['limits']) && biomechanics(raw.biomechanics),()=>[
+        '.limits'+rowOf(raw.biomechanics?.limits,rows=>biomechanics({limits:rows})),
+        '{metric (names in query=motion), kind: hard or soft, and at least one of minDegrees, maxDegrees, maxSpeedDegreesPerSecond, maxChangeDegreesPerFrame, weight .1 to 10 for soft only}, each metric and kind once, at most 24']],
+      ['space',()=>raw.space===undefined || space(raw.space),()=>[rowOf(raw.space,space),
+        '{joint, mode: inside or avoid with radiusMetres above 0 to 0.5, or mode: reach for a hand or foot without a radius, '+volume+', toleranceMetres? 0 to 0.25, '+window+'}, at most 24 rows']],
+      ['scene',()=>raw.scene===undefined || sceneRequest(raw.scene),()=>[rowOf(raw.scene,sceneRequest),
+        '{joint, mode: contact or avoid, '+volume+' (position for contact only), radiusMetres? and toleranceMetres? 0 to 0.25, '+window+'}, at most 24 rows']],
+      ['targets',()=>raw.targets===undefined || validTargets(raw.targets),()=>[rowOf(raw.targets,validTargets),
+        '{joint, frame, position:[x,y,z], toleranceMetres? 0 to 10, falloffFrames? 1 to 120}, each joint and frame once, at most 32 rows']],
+      ['limits',()=>raw.limits===undefined || fields(raw.limits,limitKeys) && Object.keys(raw.limits).length>0,'an object with at least one of '+limitKeys.join(', ')],
+      ...limitKeys.map(k=>['limits.'+k,()=>raw.limits?.[k]===undefined || finite(raw.limits[k],0,qualityLimits[k]),number(0,qualityLimits[k])]),
+      ['criteria',()=>raw.criteria===undefined || criteria(raw.criteria,raw.loopMode),()=>RuyiMotionPolicy.criterionFault(raw.criteria,raw.loopMode)],
+      ['rootPath',()=>raw.rootPath===undefined || route(raw.rootPath) && raw.rootPath.length>1,'2 to 64 points {frame,x,z} with rising whole frame numbers'],
+      ['pathToleranceMetres',()=>raw.pathToleranceMetres===undefined || !!raw.rootPath && finite(raw.pathToleranceMetres,0,1000),number(0,1000)+', together with rootPath'],
+      ['pathMode',()=>raw.pathMode===undefined || raw.pathToleranceMetres!==undefined && ['keys','linear'].includes(raw.pathMode),'keys or linear, together with pathToleranceMetres'],
+      ['criteria.trajectoryXZ',()=>!trajectory || !raw.rootPath || sameSettings(raw.rootPath,trajectory.points) &&
+        (raw.pathToleranceMetres===undefined || raw.pathToleranceMetres===trajectory.toleranceMetres && (raw.pathMode??'keys')===trajectory.mode),
+        'the same route as rootPath, pathToleranceMetres and pathMode, or left out'],
+      ['fixedReach',()=>raw.fixedReach===undefined || reach(raw.fixedReach),()=>[rowOf(raw.fixedReach,reach),
+        '{joint: a hand or foot, anchor:[x,y,z], maxMetres 0 to 10, '+window+'}, at most 12 rows']]
+    ].find(([,ok])=>!ok());
+    if (bad) {
+      const [part,limit]=typeof bad[2]==='function'?bad[2]():['',bad[2]];
+      return wrong(bad[0]+part,limit);
+    }
     const frames=sequenceFrames??Math.floor(seconds*30+1e-8);
-    const trajectory=raw.criteria?.trajectoryXZ;
-    if (raw.rootPath!==undefined && (!RuyiMotionPolicy.route(raw.rootPath) || raw.rootPath.length<2) ||
-        raw.pathToleranceMetres!==undefined && (!raw.rootPath || !finite(raw.pathToleranceMetres,0,1000)) ||
-        raw.pathMode!==undefined && (raw.pathToleranceMetres===undefined || !['keys','linear'].includes(raw.pathMode)) ||
-        trajectory && raw.rootPath && (!RuyiMotionEvidence.sameSettings(raw.rootPath,trajectory.points) ||
-          raw.pathToleranceMetres!==undefined && (raw.pathToleranceMetres!==trajectory.toleranceMetres ||
-            (raw.pathMode??'keys')!==trajectory.mode))) return;
     const rootPath=raw.rootPath||trajectory?.points;
-    if (raw.fixedReach!==undefined && (!list(raw.fixedReach,12) || !raw.fixedReach.every(r=>
-        fields(r,['joint','anchor','maxMetres','startFrame','endFrame']) && effectors.includes(r.joint) && vector(r.anchor) &&
-        finite(r.maxMetres,0,10) && integer(r.startFrame??0,0,9599) && integer(r.endFrame??9600,(r.startFrame??0)+1,9600)))) return;
     const views=showAll?Math.min(maxima.reviews,(refs.length||samples)*Math.ceil(frames/240)):1;
     const cap={generations:1,candidates:samples,repairs:1,reviews:views,auditions:3,...budget};
     if (cap.frameSteps===undefined) cap.frameSteps=Math.min(maxima.frameSteps,steps*frames*cap.candidates);
@@ -310,5 +343,5 @@ const RuyiMotionIntent=(()=>{
     if (plan.skeleton==='g1skel34' && (fix.lockFeet || fix.repairScene || fix.repairBiomechanics || fix.targets)) return;
     return {clips:[{source:master.path}],...fix,expectedSources:{[master.path]:master.sha256}};
   }
-  return Object.freeze({optionKeys,maxima,compile,blockers,guide,promptFor,generation,repair,purposes,schemas});
+  return Object.freeze({optionKeys,settings,maxima,compile,blockers,guide,promptFor,generation,repair,purposes,schemas});
 })();

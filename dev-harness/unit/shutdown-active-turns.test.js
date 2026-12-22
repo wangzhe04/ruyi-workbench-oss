@@ -6,6 +6,8 @@
 //        一项抛错不拦后面的。跨平台(Windows 上 killChildTree 走 PowerShell 那一支)。
 //   [S2] 真服务 + 假 CLI(WCW_FAKE_CLAUDE 指到一个记下 pid 后永不收尾的小脚本):回合在途时给服务发 SIGTERM →
 //        服务退出后 CLI 子进程也没了。修前它活着(孤儿)。Windows 上外发 SIGTERM 是无条件终止、走不到收尾,跳过。
+//   [S3] 语义引擎的退出确认不了(一直不回 / 回「没观察到」)→ 服务仍在限时内退出、退出码 1。修前只设 exitCode 就返回,
+//        开着的页面(SSE 长连接)让进程永远不退、继续占着数据目录(2026-12-22「有时候关不掉」)。跨平台:用预载脚本触发收尾。
 // 反向验证:RUYI_TEST_SERVER_JS 指到修前产物 → [S1] 因 stopAllActiveTurnsSync 不存在而红(ReferenceError);
 // [S2] 用的是工作树里的 server.js,拿修前产物覆盖后跑会红(CLI 子进程活过服务)。
 const { test, after } = require('node:test');
@@ -95,3 +97,40 @@ test('[S2] 真服务回合在途时收到 SIGTERM → 退出后 CLI 子进程不
   if (!gone) { try { process.kill(cliPid, 'SIGKILL'); } catch { /* gone */ } }
   assert.equal(gone, true, `服务退出后 CLI 子进程(pid ${cliPid})不该还活着(修前变孤儿)`);
 });
+
+for (const [name, reply] of [['一直不回', 'new Promise(() => {})'], ['没观察到退出', "Promise.resolve({ ok: false, cleanupStatus: 'uncertain', workerExited: false })"]]) {
+  test(`[S3] 语义引擎${name} → 服务仍在限时内退出`, async () => {
+    const home = fs.mkdtempSync(path.join(root, 's3-'));
+    const wbDir = path.resolve(__dirname, '../../ruyi-workbench');
+    fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
+      configSchema: 14, defaultWorkspace: home, semanticRetrievalV1: false, stewardEnabledV1: false, schedulerEnabledV1: false,
+      autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
+    }));
+    const go = path.join(home, 'go');
+    // 只换掉那一个钩子的回话,再从里面触发真的 SIGTERM 处理器(Windows 不投递外发的 SIGTERM)。
+    const preload = path.join(home, 'preload.cjs');
+    fs.writeFileSync(preload, `const fs=require('fs'),Module=require('module'),compile=Module.prototype._compile;
+Module.prototype._compile=function(source,file){return compile.call(this,/[\\\\/]app[\\\\/]server\\.js$/.test(file)?source+${JSON.stringify(';SemanticRuntimeHooks.shutdown=()=>' + reply + ';')}:source,file);};
+const timer=setInterval(()=>{if(process.listenerCount('SIGTERM')&&fs.existsSync(${JSON.stringify(go)})){clearInterval(timer);process.emit('SIGTERM');}},50);`);
+    const port = await getFreePort();
+    const wb = cp.spawn(process.execPath, ['--require', preload, 'app/server.js', 'serve', '--port', String(port)], {
+      cwd: wbDir, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
+      env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: home, RUYI_HOME: home, HOME: home, USERPROFILE: home },
+    });
+    spawned.push(wb);
+    wb.stderr.resume();
+    const wbExited = new Promise(r => wb.once('exit', code => r({ code })));
+    const runtime = path.join(home, 'runtime.json');
+    assert.ok(await waitUntil(() => fs.existsSync(runtime), 45000), '服务起来了');
+    const { token } = JSON.parse(fs.readFileSync(runtime, 'utf8'));
+    let streaming = false;   // 开着的页面:一条不会自己断的事件流
+    const page = http.get({ host: '127.0.0.1', port, path: '/api/events/stream', agent: false, headers: { 'x-wcw-token': token } }, res => { streaming = res.statusCode === 200; res.on('error', () => {}); res.resume(); });
+    page.on('error', () => {});
+    assert.ok(await waitUntil(() => streaming, 10000), '页面的事件流连着');
+    fs.writeFileSync(go, '1');
+    const ex = await Promise.race([wbExited, deadline(20000)]);
+    page.destroy();
+    assert.ok(ex, '服务在限时内退出');
+    assert.equal(ex.code, 1, '退出码说明收尾没有确认');
+  });
+}

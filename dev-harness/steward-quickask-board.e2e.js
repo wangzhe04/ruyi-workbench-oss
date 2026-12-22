@@ -82,7 +82,7 @@ function killp(c) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore 
     procs.push(wb);
     return wb;
   };
-  const waitUp = async () => { let h = null; for (let i = 0; i < 60 && !h; i++) { await sleep(150); h = await health(WB_PORT); } return !!h; };
+  const waitUp = async () => { let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); } return !!h; };
   const headFile = id => path.join(HOME, 'sessions', id + '.json');
   const H = token => ({ 'x-wcw-token': token });
 

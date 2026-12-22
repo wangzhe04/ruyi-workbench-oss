@@ -36,6 +36,9 @@
   font: inherit; box-shadow: var(--elev-1); /* v3 (§C1): 卡片 elev-1;第23波 min-height 让一键任务卡在网格里等高 */
   transition: border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out); }
 button.pb-card:hover { border-color: var(--accent); transform: translateY(-2px); box-shadow: var(--elev-2); } /* v3 (§C2): hover 抬起 + 投影升一级 */
+.pb-grid.is-short > .pb-card-more { display: none; }
+.pb-more { display: block; margin: 10px auto 0; padding: 5px 14px; font-size: var(--fs-sm); color: var(--muted); background: transparent; border: 1px solid var(--line); border-radius: var(--r-pill); }
+.pb-more:hover { color: var(--ink); border-color: var(--accent); }
 .pb-card-head { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .pb-card-icon { font-size: var(--fs-lg); line-height: 1; flex: none; }
 .pb-card-title { min-width: 0; font-size: var(--fs-base); font-weight: 600; color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
@@ -213,6 +216,10 @@ button.pb-card:hover { border-color: var(--accent); transform: translateY(-2px);
 .attachment-viewer-caption { color: rgba(255,255,255,.85); font-size: var(--fs-sm); text-align: center; overflow-wrap: anywhere; }
 
 .md .chat-file-link { display: inline; padding: 0; margin: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
+/* 回答里的本机图片:按钮只是外壳,点开原图;还没取到时先占住一行高,免得下面的字跳太多。 */
+.md .chat-image { display: inline-block; max-width: 100%; min-height: 48px; min-width: 48px; text-decoration: none; vertical-align: top; cursor: zoom-in; }
+.md .chat-image img { display: block; max-width: 100%; max-height: 480px; border-radius: 6px; border: 1px solid var(--line); background: var(--code-bg); }
+.md .chat-image-note { color: var(--muted); font-size: .92em; }
 .conversation-link-menu { position: fixed; inset: auto; margin: 0; padding: 4px; max-width: 100vw; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
 .conversation-link-menu > :is(button, a) { display: block; width: 100%; padding: 6px 12px; background: none; border: 0; color: inherit; text-align: start; font: inherit; text-decoration: none; cursor: pointer; }
 .conversation-link-menu > :is(button, a):is(:hover, :focus-visible) { background: var(--panel-2); }

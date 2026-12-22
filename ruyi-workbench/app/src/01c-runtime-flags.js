@@ -59,8 +59,13 @@ function sessionNotesMergeEnabled(config) {
   return !!(config && config.runtimeSessionNotesMergeV1 === true);
 }
 
+// 自动压缩的摘要接着上一次请求往下问(复用服务商的前缀缓存)的生效条件 —— 单开关。显式 false / 缺省 = 摘要始终另起一次请求。
+function compactPrefixReuseEnabled(config) {
+  return !!(config && config.runtimeCompactPrefixReuseV1 === true);
+}
+
 // 105c: 摘要实体确定性抽检生效条件 —— 单开关。挂钩点(wrapper)与 e2e 共用本判定；
-// 显式 false / 缺省保证零检查、零修补、零事件(零行为变化)。
+// 显式 false / 缺省保证零检查、零追加、零事件(零行为变化)。
 function summaryEntityCheckEnabled(config) {
   return !!(config && config.runtimeSummaryEntityCheckV1 === true);
 }

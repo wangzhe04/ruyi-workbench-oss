@@ -398,6 +398,8 @@
 .mcp-conn-health .mcp-health-failed { color: var(--danger); }
 .mcp-conn-health .mcp-health-degraded { color: var(--warn); }
 .mcp-conn-health .mcp-health-ok { color: var(--ok); }
+.mcp-conn-turns { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font-size: var(--fs-sm); }
+.mcp-conn-turns select { width: auto; padding: 2px 6px; font-size: var(--fs-sm); }
 .mcp-conn-actions { display: flex; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .mcp-compat { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); color: var(--muted); }
 .mcp-compat-item { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel-2); }
@@ -407,6 +409,10 @@
 /* Shared by the toolbox and crew: read quality is separate from run faults. */
 .workflow-read-health, .workflow-run-health { flex: 1 1 100%; min-width: 0; max-width: 100%; padding: 9px 12px; border: 1px solid var(--warn); border-radius: var(--r-sm); color: var(--warn-fg); background: var(--warn-bg); font-size: var(--fs-xs); line-height: 1.55; overflow-wrap: anywhere; }
 .workflow-read-health { margin-bottom: 8px; border-style: dashed; }
+/* 头一次在读：安静一行，不用黄框；抽屉的标题已经写着「读取中…」，那里整块不占位 */
+.workflow-read-health.is-loading { padding: 2px 0; border: 0; background: transparent; color: var(--muted); }
+.workflow-read-health.is-loading > .workflow-read-line + .workflow-read-line { display: none; }
+.steward-drawer .workflow-read-health.is-loading { display: none; }
 .workflow-run-health { margin: 8px 0; }
 .wb-overview .workflow-run-health, .wb-overview .workflow-read-health { margin: 0; order: 3; }
 .workflow-health-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }

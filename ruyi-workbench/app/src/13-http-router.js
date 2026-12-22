@@ -665,20 +665,35 @@ async function handleApi(req, res, pathname) {
     }
     const sp = sanitizeProvider(rawProvider);
     if (!sp) return send(res, json({ ok: false, error: 'invalid provider (need at least an id + baseUrl)' }));
-    // 先列模型清单(顺带回填下拉);端点不提供清单(404 / 405 / 501,或回了空表)时,用填好的模型发一次最小补全确认能通 ——
-    // 多数 Anthropic 兼容网关(如 https://api.deepseek.com/anthropic)没有 /v1/models,修前这一步直接判「端点地址可能不对」。
+    // 先列模型清单(顺带回填下拉),再用填好的模型按选定的协议发一次最小补全。修前有清单就算通:清单不分协议、有的网关还不查密钥,
+    // 协议选错时测试说成功、之后每个回合都 404。没有清单的端点(多数 Anthropic 兼容网关)必须填了模型才测得了。
     let probe = await fetchOpenAiModels(sp, 6000);
     const modelsMissing = (!probe.ok && (probe.notAList === true || /\bHTTP (?:404|405|501)\b/.test(String(probe.error || '')))) || (probe.ok && !(probe.models || []).length);
     const apiStyle = normalizeProviderApiStyle(sp.apiStyle);
-    if (modelsMissing) {
-      const model = String(sp.model || (sp.models && sp.models[0] && sp.models[0].id) || '').trim();
-      if (!model) {
-        return send(res, json({ ok: false, code: 'provider.test_needs_model', errorClass: 'provider_misconfigured', apiStyle, models: [],
-          error: '这个端点不提供模型清单:请先填写模型名再测试' }));
-      }
+    const model = String(sp.model || (modelsMissing && sp.models && sp.models[0] && sp.models[0].id) || '').trim();
+    if (modelsMissing && !model) {
+      return send(res, json({ ok: false, code: 'provider.test_needs_model', errorClass: 'provider_misconfigured', apiStyle, models: [],
+        error: '这个端点不提供模型清单:请先填写模型名再测试' }));
+    }
+    // 只做语音识别的模型没有对话接口,拿它发补全必然 404:清单拿到了就是通了;清单也拿不到时按清单那一次的报错说。
+    const caps = (sp.models || []).find(m => m && m.id === model)?.caps;
+    const speech = Array.isArray(caps) && caps.length > 0 && caps.every(cap => cap === 'asr' || cap === 'asr-stream');
+    if (speech && probe.ok) return send(res, json({ ok: true, models: probe.models || [], model, apiStyle }));
+    if (!speech && (modelsMissing || (probe.ok && model))) {
+      const listed = modelsMissing ? { models: [], modelsUnavailable: true } : { models: probe.models };
       const reach = await probeProviderCompletion(sp, model, 15000);
-      if (reach.ok) return send(res, json({ ok: true, models: [], probe: 'completion', model, modelsUnavailable: true, apiStyle }));
-      probe = { ok: false, error: reach.error, models: [], probe: 'completion', model };
+      if (reach.ok) return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle }));
+      // 清单拿到了、只是模型 15 秒内没答完:多半是本机模型还在装载。地址与密钥没有问题,不报失败,界面补一句。
+      if (!modelsMissing && reach.error === 'timeout') return send(res, json({ ok: true, ...listed, probe: 'completion', model, apiStyle, modelSlow: true }));
+      // 404 / 405:这个地址多半说的是另一种协议。另外两种各试一次,有应答的就点名。
+      const others = /\bHTTP 40[45]\b/.test(String(reach.error || '')) ? Object.keys(PROVIDER_WIRE_PROTOCOLS).filter(style => style !== apiStyle) : [];
+      const answers = await Promise.all(others.map(style => probeProviderCompletion({ ...sp, apiStyle: style }, model, 8000)));
+      const workingApiStyle = others.find((style, i) => answers[i].ok);
+      if (workingApiStyle) {
+        return send(res, json({ ok: false, code: 'provider.test_wrong_protocol', errorClass: 'provider_misconfigured', apiStyle, workingApiStyle, model, models: listed.models,
+          error: '协议选错了:这个地址用的是 ' + workingApiStyle + ' 协议' }));
+      }
+      probe = { ok: false, error: reach.error, models: listed.models, probe: 'completion', model };
     }
     // 审计 P2: 测试连接把裸 'HTTP 401' 直接回吐给用户 —— 首跑最高频故障(密钥错/无权限)却无人话、无下一步。常见状态映射成
     // 稳定 code(前端按 code 取本地化文案,并按协议给 Base URL 的写法提示)+ errorClass;error 仍是中文兜底句,detail 是原始报文。
@@ -686,7 +701,8 @@ async function handleApi(req, res, pathname) {
       const e = String(probe.error);
       // 先按字面抹掉本次请求带出去的 key / 自定义头的值(服务商常把它们回显在报文里,模式表认不全),再过模式表。
       const detail = redact(providerScrubSecrets(e, sp)).slice(0, 300);
-      if (/\bHTTP 40[13]\b|unauthorized|authentication/i.test(e)) Object.assign(probe, { code: 'provider.test_unauthorized', errorClass: 'provider_misconfigured', error: '密钥无效或无权限(' + detail + '):请检查 API Key 是否正确、是否有额度/权限' });
+      if (providerOutOfCredit(e)) Object.assign(probe, { code: 'provider.test_no_credit', errorClass: 'provider_no_credit', error: '账户余额不足或额度用尽(' + detail + '):请充值或提高额度' });
+      else if (/\bHTTP 40[13]\b|unauthorized|authentication/i.test(e)) Object.assign(probe, { code: 'provider.test_unauthorized', errorClass: 'provider_misconfigured', error: '密钥无效或无权限(' + detail + '):请检查 API Key 是否正确、是否有额度/权限' });
       // 补全试探的 404 若正文点名了模型(Anthropic 官方 / OpenAI / vLLM 对未知模型都回 404)是「模型名」的问题,不是地址;
       // 裸 404(地址 / 路径错)正文里没有独立的 model 一词。model 后面接 _ 的(model_not_found)照算,models / remodel 不算。
       else if (probe.probe === 'completion' && /\bHTTP 404\b/.test(e) && /(?<![a-z])model(?![a-z])/i.test(e)) Object.assign(probe, { code: 'provider.test_model_rejected', errorClass: 'provider_misconfigured', error: '模型名可能不对(' + detail + ')' });
@@ -1189,7 +1205,7 @@ async function handleApi(req, res, pathname) {
     const enriched = await Promise.all(entries.map(async e => {
       let currentBytes = null;
       if (e && e.path) { try { const st = await fsp.stat(e.path); currentBytes = st.isFile() ? st.size : null; } catch { currentBytes = null; } }
-      const {afterImage,physicalTarget,mutationId,...visible} = e || {};
+      const {afterImage,physicalTarget,physicalAnchor,mutationId,...visible} = e || {};
       return { ...visible, currentBytes };
     }));
     const totalBytes = entries.reduce((s, e) => s + (Number(e.bytes) || 0), 0);
@@ -1288,8 +1304,9 @@ async function handleApi(req, res, pathname) {
     if (!path.isAbsolute(p)) return send(res, apiFailure('checkpoint.reference_invalid', {}, 'Invalid checkpoint path', 409));
     const gate = await guardFileToolPath(p, {session,config}, {tool:'checkpoint_rollback',write:true,rootSet:'read'});
     if (!gate.ok) return send(res, apiFailure('file.not_in_workspace', {}, 'The checkpoint path is outside the allowed workspace', 403));
-    const targetAtStart = await journalPhysicalTarget(p).catch(() => null);
-    const checkedTarget = await journalPhysicalTarget(gate.absPath).catch(() => null);
+    const anchorOf = file => journalTargetAnchor(file).catch(() => ''), anchor = await anchorOf(p);   // the folder may be deleted with the file
+    const targetAtStart = await journalPhysicalTarget(p, anchor).catch(() => null);
+    const checkedTarget = await journalPhysicalTarget(gate.absPath, await anchorOf(gate.absPath)).catch(() => null);
     const ext = String(path.extname(p).replace(/^\./, '')).toLowerCase();
     const DIFF_TEXT_MAX = 256 * 1024; // 单侧文本上限;超限只给大小
     const textish = PREVIEW_TEXT_EXTS.has(ext) || ext === '' || ext === 'log';
@@ -1299,7 +1316,7 @@ async function handleApi(req, res, pathname) {
     }
     const {state:afterState,bytes:afterSize,content:afterBuf} = targetAtStart === checkedTarget
       ? await readCheckpointDiffCurrent(gate.absPath,DIFF_TEXT_MAX) : {state:'unavailable',bytes:null,content:null};
-    const targetAtEnd = await journalPhysicalTarget(p).catch(() => null);
+    const targetAtEnd = await journalPhysicalTarget(p, anchor).catch(() => null);
     if (targetAtEnd !== targetAtStart) return send(res, apiFailure('checkpoint.reference_invalid', {}, 'The checkpoint directory changed during comparison', 409));
     const looksBinary = b => !!b && b.slice(0, 8192).includes(0);
     const tooBig = b => !!b && b.length > DIFF_TEXT_MAX;
@@ -1316,10 +1333,15 @@ async function handleApi(req, res, pathname) {
           beforeState !== 'unavailable' && afterState !== 'unavailable' && exactText(beforeBuf,out.before) && exactText(afterBuf,out.after)) {
         const current = afterState === 'missing' ? {state:'missing'} : journalBytesImage(afterBuf);
         out.reviewToken = CheckpointDiffReviews.issue(sessionId, turnSeq, entrySeq, {...current,
-          checkpoint:{path:p, op:entry.op, ts:entry.ts, physicalTarget:targetAtEnd, beforeSha256:beforeBuf ? journalBytesImage(beforeBuf).sha256 : null}});
+          checkpoint:{path:p, op:entry.op, ts:entry.ts, physicalTarget:targetAtEnd, physicalAnchor:anchor, beforeSha256:beforeBuf ? journalBytesImage(beforeBuf).sha256 : null}});
       }
     } else {
       out.isText = false; out.binary = true;
+      // 图片、大文件没法并排看,但原处什么都没有的时候放回去不会盖掉任何东西。
+      if (q.get('review') === '1' && session && targetAtEnd && typeof entry.ts === 'string' && !entry.skipped && ['modify','delete'].includes(entry.op) && beforeBuf && afterState === 'missing') {
+        out.reviewToken = CheckpointDiffReviews.issue(sessionId, turnSeq, entrySeq, {state:'missing',
+          checkpoint:{path:p, op:entry.op, ts:entry.ts, physicalTarget:targetAtEnd, physicalAnchor:anchor, beforeSha256:journalBytesImage(beforeBuf).sha256}});
+      }
     }
     return send(res, json(out, 200, {'cache-control':'no-store'}));
   }
@@ -1411,11 +1433,13 @@ async function handleApi(req, res, pathname) {
     const q = new URL(req.url, 'http://x').searchParams;
     const rawPath = q.get('path') || '';
     if (!rawPath) return send(res, apiFailure('file.path_required', {}, 'path is required', 400));
-    if (!path.isAbsolute(rawPath)) return send(res, apiFailure('file.path_not_absolute', {}, 'path must be absolute', 400));
-    const target = path.resolve(rawPath);
     const sessionId = safeSessionId(q.get('sessionId')); // may be null (session-less preview still allowed if in a global root)
     const session = sessionId ? await loadSession(sessionId) : null;
     const config = await readConfig();
+    // 回答里写的相对路径按这条会话的工作文件夹算(与 /api/file/reveal 的 relativeToSession 同一口径)。
+    const base = q.get('relativeToSession') === '1' && !/^[a-z]:/i.test(rawPath) ? session?.cwd || (session && config.defaultWorkspace) || '' : '';
+    if (!path.isAbsolute(rawPath) && !path.isAbsolute(base)) return send(res, apiFailure('file.path_not_absolute', {}, 'path must be absolute', 400));
+    const target = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(base, rawPath);
     const roots = fileAllowedRoots(session, config);
     // 安全走查 W1:非本机 UNC 在 realpath(会去连对方主机)之前拒,除非落在用户配置的 UNC 工作区里。
     if (await remoteUncDenialResolved([rawPath, target], session, config)) return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
@@ -1427,16 +1451,17 @@ async function handleApi(req, res, pathname) {
     // 审计 P1(对抗轮补漏): preview 端点原来只做 fileAllowedRoots+realpath 包含校验,不查敏感表 —— 「file_read
     // runtime.json 拿 token → 用 token 打 preview 读 config.json」的链由此成立。这里与文件工具同源拒绝敏感控制面文件。
     await ensureDataRootReal();
-    if (isSensitiveDataPath(target) || isSensitiveDataPath(real)) {
+    const made = await madeForProject(target, real, { session }, config);   // 组件替这个项目做的结果(例如配音)
+    if (!made && (isSensitiveDataPath(target) || isSensitiveDataPath(real))) {
       return send(res, json({ ok: false, error: '该路径属于应用内部数据(配置/会话/记忆等),已禁止预览' }, 403));
     }
     if (await isSensitiveHardlinkAlias(real)) {   // 安全走查 S7:config.json / runtime.json 的硬链接别名
       return send(res, apiFailure('file.internal_data', {}, '该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 403));
     }
     const realRoots = await Promise.all(roots.map(r => fsp.realpath(r).catch(() => r)));
-    if (!pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config, session)) {
+    if (!made && !pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config, session)) {
       // 防任意文件读取:第二道闸(GET-token 之外)。不在任何允许根下 → 403。
-      return send(res, json({ ok: false, error: 'path not in an allowed workspace' }, 403));
+      return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
     }
     try {
       if (q.get('playback') === '1') {
@@ -1459,7 +1484,7 @@ async function handleApi(req, res, pathname) {
           throw error;
         } finally { await handle.close(); }
       }
-      return send(res, json(await readFilePreview(target)));
+      return send(res, json(await readFilePreview(target, null, q.get('known') || '')));
     } catch (e) {
       return send(res, json({ ok: false, error: String(e && e.message || e) }, 500));
     }
@@ -1476,13 +1501,20 @@ async function handleApi(req, res, pathname) {
     const sessionId = safeSessionId(body && body.sessionId);
     const session = sessionId ? await readSessionRouteHead(sessionId) : null;
     const config = await readConfig();
+    // 设置页与存储页的「打开文件夹」:随包组件的作品文件夹。路径由服务端算,页面只说是哪个组件。
+    const place = /^components(?:\/([a-z0-9][a-z0-9-]{0,39}))?$/.exec(String(body?.place || ''));
+    if (place) {
+      const folder = place[1] ? componentWorkDir(place[1]) : componentWorkRoot();
+      if (!(await fsp.stat(folder).catch(() => null))?.isDirectory()) return send(res, json({ ok: false, error: '文件不存在' }, 404));
+      return send(res, json(DesktopShell.revealInExplorer(path.join(folder, path.sep), 'open') ? { ok: true } : { ok: false, error: '无法打开资源管理器(系统未提供 PowerShell/Explorer)' }));
+    }
     let targetPath = rawPath;
     if (body?.relativeToSession === true && rawPath && !path.isAbsolute(rawPath)) {
       const cwd = session?.cwd || (session && config.defaultWorkspace);
       if (!cwd || !path.isAbsolute(cwd) || /^[a-z]:/i.test(rawPath)) return send(res, json({ ok: false, error: '无法确定此链接所属的工作目录' }, 400));
       targetPath = path.resolve(cwd, rawPath);
     }
-    const guard = await guardWorkspacePath(targetPath, session, config);
+    const guard = await guardWorkspacePath(targetPath, session, config, { results: true });
     if (!guard.ok) return send(res, json({ ok: false, error: guard.error }, guard.code === 'bad-path' ? 400 : 403));
     // 文件必须存在(realpath 已解析符号链接;此处确认目标本身在盘上)。
     let stat = null;
@@ -2043,7 +2075,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   void warmPretenderProjectionIndex().catch(() => {});
   // 第29波(§29b): boot 自动恢复分级(opt-in,默认 false=零行为变化)。放在诚实标死【之后】、fire-and-forget:
   // 恢复失败/慢盘绝不阻塞 boot;真正的续跑在 runAgentWorkflow 内自走调度环。
-  void waitForBootCliPathProbes().then(() => autoResumeInterruptedRuns()).catch(() => {});
+  void waitForBootCliPathProbes().then(() => autoResumeInterruptedRuns()).catch(() => {}).then(() => SubWorkspaceHooks.sweep()).catch(() => {});
   // PF2 fix: a hard crash (SIGKILL / power loss, where no exit handler ran to flush) can leave sessions/index.json
   // stale while its id-set still MATCHES the session files on disk — listSessions' fast path would then trust that
   // stale index FOREVER (renames / pins / messageCounts / summaries never re-surface until some OTHER session is
@@ -2192,7 +2224,15 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof ExternalBotHooks.stop === 'function') ExternalBotHooks.stop(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox(); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
   let semanticShutdown = null;
   const shutdownSemanticRuntime = () => { if (!semanticShutdown) semanticShutdown = Promise.resolve().then(() => SemanticRuntimeHooks.shutdown?.()); return semanticShutdown; };
-  const exitAfterCleanup = async code => { cleanupMcp(); server.close(); let result;try { result=await shutdownSemanticRuntime(); } catch { process.exitCode=1;return; }if(result&&(result.cleanupStatus!=='observed'||result.workerExited!==true)){process.exitCode=1;return;}process.exit(code); };
+  // 语义引擎的退出确认不了(抛错、没观察到、一直不回)也要在限时内退。修前只设退出码就返回,还连着的页面会让进程永远不退、
+  // 继续占着数据目录,下一次启动被拒。它的子进程在我们退出后读到 stdin 断开会自己收尾。
+  const SHUTDOWN_CONFIRM_MS = 10000;
+  const exitAfterCleanup = async code => {
+    cleanupMcp(); server.close();
+    const limit = new Promise(resolve => setTimeout(resolve, SHUTDOWN_CONFIRM_MS, false));
+    const observed = shutdownSemanticRuntime().then(result => !result || (result.cleanupStatus === 'observed' && result.workerExited === true), () => false);
+    process.exit(await Promise.race([observed, limit]) ? code : 1);
+  };
   // PF2 fix: flush the pending session-index batch synchronously on the way out. 'exit' runs for a normal exit,
   // for the SIGINT/SIGTERM handlers below (they call process.exit), and for the uncaughtException handler — so a
   // single registration here covers every graceful termination path.
@@ -2442,7 +2482,8 @@ const CLAUDE_ALIAS_IDS = new Set(['opus', 'sonnet', 'haiku']); // Claude CLI 内
 async function buildModelHint(config, provider) {
   const proxyCache = await getProxyModelsCache();
   const all = (await offlineModelList(config, proxyCache)).filter(m => m.id);
-  if (!all.length) return '';
+  // 设了子代理首选服务商,子代理就在那一家跑:清单要给那一家的。修前给的是主对话这家的,模型照单挑一个,发过去就是 404。
+  provider = findChatProvider(config, config && config.subagentPreferredProvider).provider || provider;
   // OpenAI 组【优先用当前激活 provider 声明的模型】—— 只有它们对该 provider 真实可用;knownModels/config.model 可能
   // 是【别的 provider】的模型(如 deepseek 激活时 knownModels 里的 qwen 属 dashscope),混进来会诱导 AI 选了必失败。
   // 直接从 provider.models 构建(它们未必在 offlineModelList 里),label 命中 offlineModelList 则取其 label。
@@ -2456,12 +2497,17 @@ async function buildModelHint(config, provider) {
   const claudeModels = all.filter(m => CLAUDE_ALIAS_IDS.has(m.id) || claudeCacheIds.has(m.id)); // 别名(用户持有的) + 代理缓存(Claude)
   const fmt = m => { const t = modelCapabilityTier(m.id, m.label); const lb = m.label && m.label !== m.id ? '（' + String(m.label).replace(/\s+/g, ' ').trim() + '）' : ''; return `- ${m.id}【${MODEL_TIER_LABEL[t]}·${MODEL_TIER_USE[t]}】${lb}`; };
   const parts = [];
-  if (openaiModels.length) parts.push('OpenAI 引擎节点(engine:openai)可选:\n' + openaiModels.map(fmt).join('\n'));
+  // 用户点名别家(「交给 X 去做」)时要知道有这么一家、叫什么:修前只能去翻配置文件或猜。
+  const others = findChatProvider(config, '').list.filter(p => p.id !== (provider && provider.id)).slice(0, 8)
+    .map(p => providerName(p).replace(/\s+/g, ' ') + ':' + ((Array.isArray(p.models) ? p.models : []).slice(0, 4).map(m => String((m && m.id) || m)).join(', ') || p.model || '未列模型'));
+  const othersText = others.length ? '\n\n其他配置好的服务商(用户点名才用,providerId 写名字即可):' + others.join(';') : '';
+  if (openaiModels.length + claudeModels.length < 2) return othersText;   // 只有一个可用的,没什么可选
+  if (openaiModels.length) parts.push('OpenAI 引擎节点(engine:openai)可选' + (provList.length ? '(服务商 ' + providerName(provider).replace(/\s+/g, ' ') + ')' : '') + ':\n' + openaiModels.slice(0, 40).map(fmt).join('\n'));
   if (claudeModels.length) parts.push('Claude 引擎节点(engine:claude)可选:\n' + claudeModels.map(fmt).join('\n'));
-  if (!parts.length) return '';
+  if (!parts.length) return othersText;
   return '\n\n可选模型（node.model 按任务难易自主选;须与节点 engine 匹配;省略 model=用默认模型）:\n'
     + parts.join('\n')
-    + '\n按难度选型:简单/大批量节点用【快】省成本提速;核心推理/综合/质量门/难题用【强】保质量;其余用【均衡】。填与引擎不符或不存在的模型会让该节点失败,不确定就省略 model。';
+    + '\n按难度选型:简单/大批量节点用【快】省成本提速;核心推理/综合/质量门/难题用【强】保质量;其余用【均衡】。填与引擎不符或不存在的模型会让该节点失败,不确定就省略 model。' + othersText;
 }
 // 按 toolTier 挑一个档位合适的模型(后端兜底,opt-in agentAutoModelTiering):read→快、exec→强、edit→均衡;
 // 目标档缺则顺位降级,全无则空(继承)。【引擎感知】:claude→空(继承 CLI 默认,不替它挑贵模型);openai 从 provider

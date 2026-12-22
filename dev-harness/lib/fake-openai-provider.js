@@ -28,6 +28,8 @@
 //   · { status, json[, headers] } → 按该状态码回一份 JSON(429/500/503 之类的错误信封);headers 追加响应头(如 { 'retry-after': '2' })。
 //   · undefined / null  → handler 自己接管 req.res(例如 setTimeout 后再写、或者故意挂住不回)。
 //                          接管时可用 req.open() 写 SSE 头、req.sse(frame) 写一帧、req.end() 补 [DONE] 并 end。
+// 管家的核对小请求(13p1:「这是用户亲口要的吗」「这道题管家能自己定吗」)不经 handler,也不记进 fake.requests:由 opts.stewardCheck(kind, facts) 答,
+// kind 为 'asked'(回 '无' = 核上了,别的字 = 哪里站不住)、'own' 或 'basis'(引的那句定没定下这个答案;都回 true / false);没给就都答核上了。每一次都记在 fake.checks。
 // handler 抛错 → 回 500 JSON(头已写出则直接 end),错误记进 fake.errors。
 // 路由:GET …/models → { object:'list', data:[{ id, object:'model' }] }(models:false 关掉);
 //       POST …/chat/completions → handler;其余交给 opts.fallback(req, res),没给就 404。
@@ -132,6 +134,7 @@ async function startFakeProvider(opts = {}) {
   const models = opts.models === false ? null : (Array.isArray(opts.models) ? opts.models : ['fake-model']);
   const requests = [];
   const errors = [];
+  const checks = [];
   const sockets = new Set();
 
   async function respond(ctx, out) {
@@ -190,6 +193,13 @@ async function startFakeProvider(opts = {}) {
         sse(frame) { ctx.open(); res.write('data: ' + (typeof frame === 'string' ? frame : JSON.stringify(frame)) + '\n\n'); },
         end() { if (res.writableEnded) return; ctx.open(); res.write('data: [DONE]\n\n'); res.end(); },
       };
+      const check = /你是核对员/.test(raw) ? 'asked' : /助手能不能自己拿主意/.test(raw) ? 'own' : /那句话是不是直接/.test(raw) ? 'basis' : '';
+      if (check) {
+        const facts = String(ctx.messages.at(-1)?.content || ''), said = typeof opts.stewardCheck === 'function' ? await opts.stewardCheck(check, facts) : undefined;
+        checks.push({ kind: check, facts });
+        await respond(ctx, said && typeof said === 'object' ? said : textFrames(JSON.stringify(check === 'asked' ? { user: 'x', helper: 'x', problem: said === undefined ? '无' : String(said), asked: said === undefined || /^(?:无|没有|none|no problem|n\/a)/i.test(String(said)) } : check === 'basis' ? { fixed: 'x', decides: said !== false } : { about: 'x', own: said !== false })));
+        return;
+      }
       requests.push({ method: ctx.method, url, headers: ctx.headers, raw, body, messages: ctx.messages, tools: ctx.tools, stream: ctx.stream });
       try {
         await respond(ctx, await handler(ctx));
@@ -212,6 +222,7 @@ async function startFakeProvider(opts = {}) {
     url: `http://127.0.0.1:${port}`,
     requests,
     errors,
+    checks,
     server,
     close() {
       if (!closed) {

@@ -19,7 +19,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离（见 lib 
 //   P6 点「允许」→ 文件真的写出来；
 //   P7 新装的 config.killOnDisconnect 是 false；
 //   P8/P9 普通模式下上下文计量与线程头下那一行也说人话（走查 #12 的另两处）；
-//   P10/P10a 「本次线程自动允许」只给改文件档，执行档不给；P11 申请已经不在等待 → 弹窗如实说明再关；
+//   P10/P10a 「本次线程自动允许」只给改文件档，执行档不给；P10c 高风险命令写明是哪一类；P11 申请已经不在等待 → 弹窗如实说明再关；
 //   U5/U7 写工作文件夹外面：不弹权限窗，报错说人话、不印配置键名；U8 本轮变更只印文件名。
 // 判定行：`PERMISSION PLAIN BROWSER E2E: ALL PASS`。
 const fs = require('fs');
@@ -51,7 +51,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
         }
         if (/跑个命令/.test(String(lastUser && lastUser.content || ''))) {
           const last = ctx.messages[ctx.messages.length - 1];
-          if (!last || last.role !== 'tool') { ctx.toolCall('powershell_run', { command: 'Get-Date' }); return; }
+          if (!last || last.role !== 'tool') { ctx.toolCall('powershell_run', { command: 'Stop-Process -Name ruyi-no-such-program' }); return; }
           ctx.text('好了。'); ctx.stop(); return;
         }
         if (!ctx.answered) { ctx.toolCall('file_write', { path: path.join(workDir, 'report.md'), content: '# 周报\n本周完成三件事\n下周计划\n' }); return; }
@@ -193,10 +193,11 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
     const execModal = await fx.waitForEval(`(() => {
       const m = document.querySelector('.modal-backdrop.permission-modal');
       if (!m) return null;
-      return { sessionBox: Boolean(m.querySelector('label.check:not(.perm-persist) input[type=checkbox]')), persist: Boolean(m.querySelector('.perm-persist')), tier: (m.querySelector('.perm-tier') || {}).className || '' };
+      return { sessionBox: Boolean(m.querySelector('label.check:not(.perm-persist) input[type=checkbox]')), persist: Boolean(m.querySelector('.perm-persist')), tier: (m.querySelector('.perm-tier') || {}).className || '', why: (m.querySelector('.perm-title-row .steward-decision-category') || {}).textContent || '' };
     })()`, 200);
     ok(Boolean(execModal) && /exec/.test(execModal.tier) && execModal.sessionBox === false && execModal.persist === false,
       `P10 执行档的弹窗不给「本次线程自动允许」也不给「永久允许」（实测 ${JSON.stringify(execModal)}）`);
+    ok(execModal?.why === '关程序', `P10c 命中高风险判据的命令，弹窗写明是哪一类（实测 ${JSON.stringify(execModal?.why)}）`);
     await fx.evaluate(`(() => {
       const orig = window.fetch;
       window.fetch = (url, opts) => String(url).includes('/api/permission/decision')

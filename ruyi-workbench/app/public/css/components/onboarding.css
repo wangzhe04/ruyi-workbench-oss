@@ -40,6 +40,7 @@
 .onboard-wiz-cards, .onboard-wiz-presets, .onboard-wiz-playbooks {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-2);
 }
+.onboard-wiz-safety-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }   /* 四张摆成两行两列，不再是 3＋1 */
 .onboard-wiz-card {
   display: flex; flex-direction: column; gap: 3px; text-align: left; cursor: pointer;
   /* Buttons do not wrap by default in this shell, so long vendor blurbs would run past the card edge. */

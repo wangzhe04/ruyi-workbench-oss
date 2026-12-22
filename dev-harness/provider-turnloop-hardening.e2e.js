@@ -15,6 +15,10 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   [H] 子代理回合(08)同 [B]:半截参数的工具调用回「截断、未执行」的配对结果,不按 {} 执行。
 //   [I] 2026-10(用户真机日志:21 分钟的回合在第 51 次模型调用 network_down 整回合失败):首字节前连接被掐断(只配一个
 //       Base URL,没有端点可切)也退避重试,一次瞬断不再打死整回合;[J] 一次 503 同样重试。
+//   [K] 回答写到一半按停止(还带着半个工具调用):写出来的那段进正文(只一份)与下一发请求、带「被中断」记号,工具调用不进;
+//       用量按流出来的估一笔;撤回后重发,那段仍在、记号只一个。[L] 写到一半连接断掉同样留下。[M] 一个字还没写就停:用户的话还在。
+//   [R] 工具参数被多编码了一层照样执行。[S] 没有用量帧:每一发各估一笔,被拒的那一发不记。
+//   [P] 思考强度被这个模型拒收:去掉它接着答,正文说一行,下一回合不再发。[N] 这个模型不支持工具:正文说一次、记住,之后直接不带工具。
 const { killOwnTree } = require('./lib/kill-own-tree');
 const fs = require('fs');
 const os = require('os');
@@ -99,6 +103,28 @@ const fake = await startFakeProvider({
       case 'J':
         if (n === 1) return { status: 503, json: { error: { message: 'service unavailable', type: 'unavailable' } } };
         return textFrames('503 后成功');
+      case 'K':
+      case 'L':
+        req.open();
+        for (const f of textFrames(['从前有座山，', '山里有座庙。'], { finish: null })) req.sse(f);
+        if (scn === 'L') { await sleep(150); req.res.socket.destroy(); return undefined; }
+        req.sse(toolCallFrames('file_write', '{"path":"k-out.txt","con', 'k1', { finish: null })[0]);
+        await new Promise(resolve => req.res.once('close', resolve));
+        return undefined;
+      case 'M':
+        await new Promise(resolve => req.res.once('close', resolve));
+        return undefined;
+      case 'R':
+        if (toolsAnswered) return textFrames('okR');
+        return toolCallFrames('todo_write', JSON.stringify(JSON.stringify({ items: [{ text: 'r', status: 'pending' }] })), 'r1');
+      case 'P1':
+      case 'P2':
+        if (req.body.reasoning_effort) return { status: 400, json: { error: { message: "Unsupported value: 'reasoning_effort' does not support 'xhigh' with this model.", param: 'reasoning_effort' } } };
+        return textFrames('强度回答');
+      case 'N1':
+      case 'N2':
+        if (req.tools.length) return { status: 400, json: { error: { message: 'fake-notools does not support tools' } } };
+        return textFrames('纯文字回答');
       case 'H': // 子代理(08 runSubAgentCore):半截参数的 file_write 同样不执行
         if (toolsAnswered) return textFrames('子任务完成');
         return toolCallFrames('file_write', '{"path":"' + path.join(HOME, 'h-out.txt').replace(/\\/g, '\\\\') + '","content":"半截', 'h1', { finish: 'length' });
@@ -157,7 +183,9 @@ function pairingOk(messages) {
 fs.mkdirSync(path.join(HOME, 'sessions'), { recursive: true });
 fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
   configSchema: 4, version: '1.0.0', permissionMode: 'bypass', defaultWorkspace: HOME,
-  providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'F' }] }],
+  providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'F' }] },
+    { id: 'effort', label: 'Effort', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-effort', models: [{ id: 'fake-effort', label: 'E' }], reasoningEffort: 'xhigh' },
+    { id: 'notools', label: 'NoTools', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-notools', models: [{ id: 'fake-notools', label: 'N' }] }],
   activeProvider: 'fake',
 }));
 const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WP)], {
@@ -288,6 +316,81 @@ try {
     const evs2 = await stream({ message: 'SCN-J 你好' });
     const res2 = evs2.find(e => e.type === 'result');
     ok(res2 && res2.ok === true && scnRequests('J').length === 2, `J1 一次 503 后自动重试成功(实得 ${scnRequests('J').length} 发)`);
+  }
+
+  // ── [K] / [L] / [M] 停止与断线时写到一半的回答 ──
+  const story = '从前有座山，山里有座庙。';
+  const spoken = message => (message && message.segments || []).filter(s => s.type === 'text').map(s => s.text).join('');
+  const lastReply = async sid => (await getSession(sid)).messages.filter(m => m.role === 'assistant').pop() || {};
+  const interrupted = messages => messages.filter(m => m.role === 'assistant' && contentText(m.content).includes(story));
+  {
+    const evs = [];
+    const p = stream({ message: 'SCN-K 讲个故事' }, e => evs.push(e));
+    await waitFor(() => evs.filter(e => e.type === 'assistant_delta').map(e => e.text).join('') === story, 10000);
+    const sid = sessionIdOf(evs);
+    await sleep(200);
+    await request('POST', '/api/stop', { sessionId: sid, expectedExecution: evs.find(event => event.type === 'session')?.execution }, H);
+    await p;
+    const stopped = await lastReply(sid);
+    ok(stopped.content === story && stopped.source === 'aborted' && spoken(stopped) === story, `K1 停止后落盘的正文就是已写出的那段,只有一份(实得 ${JSON.stringify([stopped.content, stopped.source, spoken(stopped)])})`);
+    ok(stopped.usage && stopped.usage.estimated === true && stopped.usage.usage.input_tokens > 500 && stopped.usage.usage.output_tokens > 0, `K2 这一发没有用量帧:按请求与已流出的文字估一笔(实得 ${JSON.stringify(stopped.usage && stopped.usage.usage)})`);
+    await stream({ message: 'SCN-D2 接着写', sessionId: sid });
+    const next = scnRequests('D2').pop().messages, part = interrupted(next);
+    ok(part.length === 1 && contentText(part[0].content) === story + '\n\n[interrupted here]' && !part[0].tool_calls && next.at(-1).role === 'user' && !next.some(m => m.role === 'tool'),
+      `K3 下一发请求里有那段文字与记号、没有半个工具调用(实得 ${JSON.stringify(next.slice(1).map(m => [m.role, contentText(m.content).slice(0, 40)]))})`);
+    const seq = (await getSession(sid)).messages.filter(m => m.role === 'user').pop().turnSeq;
+    const back = await request('POST', '/api/session/rewind', { sessionId: sid, targetTurnSeq: seq }, H);
+    await stream({ message: 'SCN-D2 换个写法', sessionId: sid });
+    const again = scnRequests('D2').pop().messages;
+    ok(back.json && back.json.ok && interrupted(again).length === 1 && contentText(interrupted(again)[0].content) === story + '\n\n[interrupted here]' && !JSON.stringify(again).includes('接着写'),
+      `K4 撤回最后一轮再发:那段还在、仍是一份一个记号(实得 ${JSON.stringify(again.slice(1).map(m => [m.role, contentText(m.content).slice(0, 40)]))})`);
+
+    const cut = await stream({ message: 'SCN-L 讲个故事' });
+    const cutId = sessionIdOf(cut), cutReply = await lastReply(cutId);
+    ok(cut.find(e => e.type === 'result')?.ok === false && scnRequests('L').length === 1, 'L1 已经有字出来的断线不重试,回合失败');
+    ok(String(cutReply.content).split(story).length === 2 && /请求失败/.test(cutReply.content), `L2 落盘正文里那段恰好一份,后面是失败说明(实得 ${JSON.stringify(cutReply.content)})`);
+    await stream({ message: 'SCN-D2 接着写', sessionId: cutId });
+    ok(interrupted(scnRequests('D2').pop().messages).length === 1, 'L3 下一发请求里有断线前写出的那段');
+
+    const quiet = [];
+    const q = stream({ message: 'SCN-M 一个问题' }, e => quiet.push(e));
+    await waitFor(() => scnRequests('M').length === 1, 10000);
+    await request('POST', '/api/stop', { sessionId: sessionIdOf(quiet), expectedExecution: quiet.find(event => event.type === 'session')?.execution }, H);
+    await q;
+    await stream({ message: 'SCN-D2 继续', sessionId: sessionIdOf(quiet) });
+    const kept = scnRequests('D2').pop().messages.filter(m => m.role !== 'system');
+    ok(kept.map(m => m.role).join() === 'user,assistant,user' && /SCN-M 一个问题/.test(contentText(kept[0].content)), `M1 一个字还没写就停:下一发里用户的话还在,角色照旧交替(实得 ${JSON.stringify(kept.map(m => [m.role, contentText(m.content).slice(0, 40)]))})`);
+  }
+
+  // ── [R] 多编码一层的参数 / [S] 每一发各估一笔 ──
+  {
+    const evs = await stream({ message: 'SCN-R 记一条待办' });
+    const s = await getSession(sessionIdOf(evs));
+    ok(Array.isArray(s.todos) && s.todos.length === 1, `R1 整段再编码成字符串的参数拆开后照常执行(实得 ${JSON.stringify(s.todos)})`);
+    const usage = evs.filter(e => e.type === 'usage').pop(), plain = (await stream({ message: 'SCN-D2 你好' })).filter(e => e.type === 'usage').pop();
+    ok(usage && plain && usage.estimated === true && usage.calls === 0 && plain.usage.output_tokens > 0 && Math.round(usage.usage.input_tokens / plain.usage.input_tokens) === 2,
+      `S1 两发模型调用记两笔输入(实得 ${usage && usage.usage.input_tokens},一发的回合 ${plain && plain.usage.input_tokens})`);
+    const refused = await stream({ message: 'SCN-G 你好' });
+    ok(refused.find(e => e.type === 'result')?.ok === false && !refused.some(e => e.type === 'usage') && !(await lastReply(sessionIdOf(refused))).usage, 'S2 没有产出就被拒的请求不记用量');
+  }
+
+  // ── [P] 思考强度被拒收 / [N] 不支持工具 ──
+  {
+    const pinned = async (providerId, model) => {
+      const made = await request('POST', '/api/sessions', { title: providerId, cwd: HOME }, H);
+      const sid = made.json.session.id;
+      await request('POST', '/api/sessions/' + sid, { engineRoute: { engine: 'openai', providerId, model } }, { ...H, 'x-http-method': 'PATCH' });
+      return sid;
+    };
+    const said = evs => evs.filter(e => e.type === 'assistant_delta').map(e => e.text).join('');
+    const effortId = await pinned('effort', 'fake-effort');
+    const p1 = await stream({ message: 'SCN-P1 你好', sessionId: effortId }), p2 = await stream({ message: 'SCN-P2 再来', sessionId: effortId });
+    ok(p1.find(e => e.type === 'result')?.ok === true && /强度回答/.test(said(p1)) && /思考强度「xhigh」/.test(said(p1)) && scnRequests('P1').at(-1).tools.length > 0, `P1 去掉被拒的思考强度后答完,工具还在,正文说了一行(实得 ${JSON.stringify(said(p1))})`);
+    ok(scnRequests('P2').length === 1 && !scnRequests('P2')[0].body.reasoning_effort && said(p2) === '强度回答', 'P2 下一回合直接不带它,也不再提');
+    const plainId = await pinned('notools', 'fake-notools');
+    const n1 = await stream({ message: 'SCN-N1 你好', sessionId: plainId }), n2 = await stream({ message: 'SCN-N2 再来', sessionId: plainId });
+    ok(n1.find(e => e.type === 'result')?.ok === true && /不支持工具调用/.test(said(n1)) && /纯文字回答/.test(said(n1)), `N1 去掉工具后答完,正文告诉用户不能用工具(实得 ${JSON.stringify(said(n1))})`);
+    ok(scnRequests('N2').length === 1 && !scnRequests('N2')[0].tools.length && said(n2) === '纯文字回答', `N2 记住了:下一回合直接不带工具,也不重复提示(实得 ${scnRequests('N2').length} 发)`);
   }
 
   // ── [H] 子代理回合同样不执行半截参数的工具调用 ──

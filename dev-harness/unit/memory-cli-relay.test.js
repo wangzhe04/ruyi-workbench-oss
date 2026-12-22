@@ -79,7 +79,7 @@ test('ROUTE_AUTH accepts only the exact bounded loopback capability transport an
 
 test('full MCP keeps complete memory results while unrelated tool results keep their original truncation',async()=>{
  const f=fixture(),output=[],truncated=[];let result={ok:true,memory:{id:'one',body:'x'.repeat(70000)}};
- Object.assign(f.context,{InternalMcpHooks:{},MAX_BODY_BYTES:128*1024*1024,dataRoot:()=>f.dir,process,TOOL_PACK_DESCRIPTIONS:{core:'core'},isStewardToolName:()=>false,VisualPipeline:{modelImageParts:async uris=>uris.map(url=>({type:'image_url',image_url:{url}})),extractToolImages:()=>[]},toolCall:async()=>result,truncateToolResult:(name,text)=>{truncated.push(name);return'TRUNCATED';}});
+ Object.assign(f.context,{InternalMcpHooks:{},MAX_BODY_BYTES:128*1024*1024,dataRoot:()=>f.dir,process,stewardPaidSubmissionReason:()=>'',TOOL_PACK_DESCRIPTIONS:{core:'core'},isStewardToolName:()=>false,VisualPipeline:{modelImageParts:async uris=>uris.map(url=>({type:'image_url',image_url:{url}})),extractToolImages:()=>[]},toolCall:async()=>result,truncateToolResult:(name,text)=>{truncated.push(name);return'TRUNCATED';},modelToolView:(_name,value)=>value});
  f.context.ThreadWorkspace={
    membership(session,cwd){assert.equal(session,f.session);assert.equal(cwd,f.session.cwd);return null;},
    fileReceipts(member){assert.equal(member,null);return null;},

@@ -121,6 +121,10 @@ fetches). To override it:
 $env:RUYI_HOME = "D:\workbench-data"
 ```
 
+Beside the data root there can be a folder `<data root>-components` with the files of components that come with the workbench,
+such as the lines and sounds of local voice. It is not encrypted and not part of the export and restore of work data. Back it
+up separately if you need it.
+
 ### Port
 
 The default HTTP port is 8765 (`--port <n>` → `PORT` → 8765). Ruyi binds `127.0.0.1` only; `--host` with any non-loopback address is refused at startup unless you also pass `--allow-remote` explicitly (and even then non-local peers never receive the page token — see `SECURITY.md`). Ruyi is not a multi-user or public web service.
@@ -252,9 +256,9 @@ hand-entered base URL and key. The protocol drop-down (`apiStyle`) sits right un
 the address**: `api.anthropic.com`, a path ending in `/anthropic` (or `/anthropic/vN`), or one ending in `/messages` means
 Anthropic Messages; `/chat/completions` means Chat; `/responses` means Responses. Once the user picks a protocol by hand
 the address stops changing it, and when the address box loses focus a pasted `/v1/messages`, `/chat/completions` or
-`/responses` suffix is stripped. "Test connection" reads the endpoint's model list; when the endpoint has none (404 /
-405 / 501, or an empty list) it falls back to one minimal completion with the configured model, and asks for a model if
-none is set.
+`/responses` suffix is stripped. "Test connection" reads the endpoint's model list and then sends one minimal completion with the configured model over
+the chosen protocol. On a 404 or 405 it also tries the other two protocols and names the one that answers. If the endpoint
+has no model list and no model is set, it asks for a model.
 Test the connection in Settings before production use. API keys remain on the local machine and are masked in
 ordinary API responses.
 
@@ -440,7 +444,7 @@ The gate `nativeToolGate(mode, tier)` is:
 | Level | read | edit | exec |
 |---|---|---|---|
 | `bypass` (Fully automatic) | allow | allow | allow |
-| `auto` (Smart auto, the default for new installs) | allow | allow | allow, except permanently exempt actions (deleting data, installing or uninstalling software, pushing, sending outbound; see user guide section 9), network access started from a command or script (plain reads included), reading secret files in the data folder, and commands built by concatenation, encoding or evaluation, which still ask (the steward never approves the network and secret-file ones) |
+| `auto` (Smart auto, the default for new installs) | allow | allow | allow, except permanently exempt actions (deleting data, closing programs by name, installing or uninstalling software, pushing, sending outbound; see user guide section 9), network access started from a command or script (plain reads included), reading secret files in the data folder, and commands built by concatenation, encoding or evaluation, which still ask (the steward may approve the network ones under its rules, but never commands that read secret files, spliced or encoded commands, or paid generation; SECURITY.md lists the full conditions) |
 | `default` (Ask me every step) | allow | ask | ask |
 | `acceptEdits` (Edit files without asking) | allow | allow | ask |
 | `plan` (Plan only) | allow | block | block |
@@ -525,9 +529,9 @@ Skills, workbench memories and inter-node messages can come from **untrusted sou
   automatic write (the poisoning defence). Storage is `dataRoot/memory/{global,project/<projectKey>}`, where
   `projectKey` is a truncated sha256 of the normalized (win32 lowercased) cwd, so case differences do not split it.
 
-### Merged, unreleased privacy and recovery capabilities
+### Privacy and recovery capabilities (3.1 release candidate)
 
-PR #58 merged credential encryption and redaction before sending; the application version remains 3.0.1. This does not mean the existing 3.0.1 release package includes them. Open Local privacy protection in settings or More → Privacy protection in the composer. Both default to off on a new install; upgrades preserve choices. Encryption protects local configuration secrets. Redaction substitutes reversible tokens in model/tool text, requires explicit opt-in to credential encryption, and keeps existing tool permissions. Local encryption currently depends on Windows account protection; automatic unlocking on another machine is not guaranteed.
+Credential encryption and redaction before sending are part of the 3.1 release candidates. The 3.0 packages do not include them. Open Local privacy protection in settings or More → Privacy protection in the composer. Both default to off on a new install; upgrades preserve choices. Encryption protects local configuration secrets. Redaction substitutes reversible tokens in model/tool text, requires explicit opt-in to credential encryption, and keeps existing tool permissions. Local encryption currently depends on Windows account protection; automatic unlocking on another machine is not guaranteed.
 
 The basic/enhanced/strict profiles protect credentials, add personal information, then add explicitly marked confidential content. Technical information is separate. Custom terms, fields and regex rules support local trials using the unsaved draft without a cloud-model call; save to apply changes. Recognition does not guarantee protection against every meaning, encoding or script-derived output.
 

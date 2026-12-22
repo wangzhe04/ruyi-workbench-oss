@@ -326,6 +326,8 @@ try {
       ['http', 'http_request', { method: 'POST', url: 'https://x.example/api' }, 'structured_write', 'outbound_send', '对外发送'],
       // 3.1 复核 #2:内置桌面 MCP 的删文件工具入参只有一个路径(不是命令文本),按工具裸名归「删数据」;message 如实说「删除文件或文件夹」。
       ['accdel', 'ai-computer-control__delete_file', { path: 'D:\\Photos', confirm: true }, 'structured_delete', 'delete_data', '删数据', '删除文件或文件夹'],
+      ['close', 'shell_send', { shellId: SHELL_ID, input: 'Get-Process WINWORD | Stop-Process -Force' }, 'command_text', 'close_program', '关程序'],
+      ['acckill', 'ai-computer-control__kill_process', { name: 'WINWORD', force: true }, 'structured_close', 'close_program', '关程序', '按名字关掉程序'],
     ];
     const wrong = [];
     for (const [id, toolName, input, by, category, label, phrase] of CASES) {

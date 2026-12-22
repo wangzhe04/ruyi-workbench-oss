@@ -7,6 +7,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const cp = require('child_process');
 const fs = require('fs');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 
@@ -14,6 +15,14 @@ process.env.WIN_CLAUDE_WORKBENCH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'r
 const srv = require('../ruyi-workbench/app/server.js');
 const { getFreePort } = require('./free-port.js');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// 等假服务真的在听了再发:机器忙时固定等 350ms 不够,请求落空会被当成「没有重试」。
+const listening = async port => {
+  for (let i = 0; i < 150; i++) {
+    const up = await new Promise(resolve => { const s = net.connect(port, '127.0.0.1', () => { s.destroy(); resolve(true); }); s.on('error', () => resolve(false)); });
+    if (up) return;
+    await sleep(100);
+  }
+};
 const user = content => ({ role: 'user', content });
 let failures = 0;
 const ok = (value, label) => { if (value) console.log('PASS ' + label); else { failures++; console.error('FAIL ' + label); } };
@@ -42,6 +51,8 @@ function provider(port, id, model = 'deepseek-v4-flash') {
   ok(responses.output.field === 'max_output_tokens' && responses.output.tiers[0] === 4096 && responses.output.tiers[1] === 6144, 'U2 Responses map 输出候选 4096→6144');
   const chat = srv.resolveSummaryCallPolicy({ id: 'deepseek', baseUrl: 'https://api.deepseek.com' }, 'deepseek-v4-pro', 'chat', 'reduce');
   ok(chat.output.field === 'max_tokens' && chat.output.tiers[0] === 6144 && chat.output.tiers[1] === 8192, 'U3 Chat reduce 输出候选 6144→8192');
+  const flash = srv.resolveSummaryCallPolicy({ id: 'deepseek', baseUrl: 'https://api.deepseek.com' }, 'deepseek-flash', 'chat', 'single');
+  ok(!flash.known && flash.reasoning.mode === 'omit' && flash.output.field === '', 'U3b deepseek-flash 的摘要不压推理:实测压到 minimal 会偶发回空摘要');
   const unknown = srv.resolveSummaryCallPolicy({ id: 'custom', baseUrl: 'https://custom.invalid', reasoningEffort: 'xhigh' }, 'vendor-model', 'chat', 'map');
   ok(!unknown.known && unknown.reasoning.mode === 'omit' && unknown.output.field === '', 'U4 未知模型不发送 reasoning/max-output 控制');
   const normalized = srv.normalizeConfig({ providers: [{ id: 'p', baseUrl: 'https://x.invalid', reasoningEffort: 'MAX' }] }).config.providers[0];
@@ -59,7 +70,7 @@ function provider(port, id, model = 'deepseek-v4-flash') {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-105j-reject-'));
     const fake = fakeUp(port, { FAKE_RECORD_SUMMARY_DIR: dir, FAKE_SUMMARY_REJECT_PARAMS: 'max_tokens' });
     try {
-      await sleep(350);
+      await listening(port);
       const result = await srv.providerSummaryCall(provider(port, 'reject-case'), [user('兼容参数拒绝测试')], { config: {} });
       const sent = bodies(dir);
       ok(result.ok && result.summaryPolicy && result.summaryPolicy.retries === 1, 'A1 参数拒绝只做一次兼容重试并成功');
@@ -71,7 +82,7 @@ function provider(port, id, model = 'deepseek-v4-flash') {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-105j-incomplete-'));
     const fake = fakeUp(port, { FAKE_RECORD_SUMMARY_DIR: dir, FAKE_SUMMARY_INCOMPLETE_UNTIL: '6144' });
     try {
-      await sleep(350);
+      await listening(port);
       const result = await srv.providerSummaryCall(provider(port, 'incomplete-case'), [user('输出上限阶梯测试')], { config: {} });
       const sent = bodies(dir);
       ok(result.ok && result.summaryPolicy && result.summaryPolicy.retries === 1, 'A4 incomplete 只升一档后成功');
@@ -82,7 +93,7 @@ function provider(port, id, model = 'deepseek-v4-flash') {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-105j-unknown-'));
     const fake = fakeUp(port, { FAKE_RECORD_SUMMARY_DIR: dir });
     try {
-      await sleep(350);
+      await listening(port);
       const result = await srv.providerSummaryCall(provider(port, 'unknown-case', 'vendor-model'), [user('未知模型兼容测试')], { config: {} });
       const sent = bodies(dir)[0];
       ok(result.ok && sent && !Object.prototype.hasOwnProperty.call(sent, 'reasoning_effort') && !Object.prototype.hasOwnProperty.call(sent, 'max_tokens'), 'A6 未知端点请求体保持最低兼容形状');

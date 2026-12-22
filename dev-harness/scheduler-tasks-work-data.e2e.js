@@ -95,10 +95,10 @@ async function serve(api) {
   await cold.schedulerAppendFire({ taskId: task.id, title: task.title, occurrenceKey: task.id + '@' + task.state.nextFireAt, dueAt: task.state.nextFireAt,
     runId: task.state.inFlightRunId, executionGeneration: 1, mode: 'manual', phase: 'registered' });
   cold.workDataKeys.clear(); const recovered = load(), rows = await recovered.schedulerLoad(); await recovered.schedulerRecover(rows);
-  assert.equal(recovered.schedulerRuntime.tasks[0].state.inFlightRunId, ''); assert.equal(recovered.schedulerRuntime.tasks[0].state.lastResult, 'unknown');
+  assert.equal(recovered.schedulerRuntime.tasks[0].state.inFlightRunId, ''); assert.equal(recovered.schedulerRuntime.tasks[0].state.lastResult, 'skipped');
   assert.equal(recovered.schedulerRuntime.firedTotal, 0);
-  const fires = await recovered.schedulerReadFireRows(); assert.equal(fires.at(-1).outcome, 'unknown'); assert.equal(fires.filter(row => row.phase === 'registered').length, 1);
-  t.ok(true, 'cold registered occurrence recovers as unknown once without replaying a reminder or model turn');
+  const fires = await recovered.schedulerReadFireRows(); assert.deepEqual([fires.at(-1).outcome, fires.at(-1).error], ['skipped', 'not_started']); assert.equal(fires.filter(row => row.phase === 'registered').length, 1);
+  t.ok(true, 'a cold registered-only manual run closes as skipped/not_started once, without replaying a reminder or model turn');
 
   const fireFile = recovered.schedulerFiresPath(), large = 'FIRE-PRIVATE-PAYLOAD' + '火😀'.repeat(1050000);
   await recovered.schedulerAppendFire({ taskId: task.id, phase: 'reconciled', outcome: 'succeeded', occurrenceKey: 'large-fire', opaque: large });

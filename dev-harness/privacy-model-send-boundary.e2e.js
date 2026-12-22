@@ -144,8 +144,9 @@ async function check(label, work) { try { await work(); runner.ok(true, label); 
       for (const row of rows.slice(start)) { assert.equal(row.raw.includes(secret), false); assert.match(row.raw, /RUYI_PVT/); }
     });
     await check('policy switch before compatibility retry prevents the second send', async () => {
+      // 另一个模型名:上一项已让 fixture-model 记住「不收 stream_options」,同名就不会再有兼容重打可测。
       gateway.configure(policy('basic')); switchAfterResponse = true; const start = rows.length;
-      await assert.rejects(gateway.withPolicy('fixture-retry-switch-' + (++serial), () => stream({ model: 'fixture-model', messages: messages(), stream: false, stream_options: { include_usage: true } })), /privacy.policy_changed/);
+      await assert.rejects(gateway.withPolicy('fixture-retry-switch-' + (++serial), () => stream({ model: 'fixture-model-switch', messages: messages(), stream: false, stream_options: { include_usage: true } })), /privacy.policy_changed/);
       assert.equal(rows.length, start + 1); assert.equal(rows.at(-1).raw.includes(secret), false);
     });
   } finally {

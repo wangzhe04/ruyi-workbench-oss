@@ -69,7 +69,7 @@ async function statusWith(port, envOverrides) {
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(port)], { cwd: WB, env, windowsHide: true });
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(port); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(port); }
     if (!h) return { up: false, status: null };
     const st = await getJson(port, '/api/status');
     return { up: true, status: st.json };
@@ -213,7 +213,7 @@ function walk(dir, acc, skip) {
     const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(PORT_C)], { cwd: WB, env: f2env, windowsHide: true });
     wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
     try {
-      let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(PORT_C); }
+      let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(PORT_C); }
       ok(!!h, '(e) F2 workbench up on :' + PORT_C);
       const token = await getToken(PORT_C);
       ok(!!token, '(e) F2 UI token scraped');

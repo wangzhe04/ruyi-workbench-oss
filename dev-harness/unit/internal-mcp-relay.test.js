@@ -19,12 +19,12 @@ function fixture(extra={}){
   PrivacyGateway:{assertSupported:()=>{if(state.config.privacy)throw Object.assign(Error('PRIVATE'),{code:'privacy.engine_not_supported'});},assertPolicyAvailable:()=>{},enabled:cfg=>!!cfg.privacy},readConfig:async()=>{if(state.onConfig)await state.onConfig();return state.config;},
   requestIsLoopback:req=>req.local!==false,json:(value,status=200)=>({body:JSON.stringify(value),status}),send:(res,payload)=>{res.status=payload.status;res.raw=payload.body;res.writableEnded=true;},
   nativeToolAvailableInContext:()=>true,isStewardToolName:name=>String(name).startsWith('steward_'),observationRecallEnabled:()=>true,toolPackForName:()=> 'files',
-  VisualPipeline:{modelImageParts:async uris=>uris.map(url=>({type:'image_url',image_url:{url}})),extractToolImages:result=>result.images||[],stripToolImageFields:result=>({...result,images:'[image attached in MCP content]'})},truncateToolResult:(name,text)=>name==='file_read'?'TRUNCATED':text,maskProviders:()=>({masked:true}),
+  VisualPipeline:{modelImageParts:async uris=>uris.map(url=>({type:'image_url',image_url:{url}})),extractToolImages:result=>result.images||[],stripToolImageFields:result=>({...result,images:'[image attached in MCP content]'})},truncateToolResult:(name,text)=>name==='file_read'?'TRUNCATED':text,modelToolView:(_name,value)=>value,permissionExemptCategories:()=>({}),permissionCardFacts:()=>({}), permissionOwnFolder: () => false,maskProviders:()=>({masked:true}),
   setInterval:fn=>{const timer={fn,unref(){},cleared:false};state.timers.push(timer);return timer;},clearInterval:timer=>{timer.cleared=true;},
   normalizeTodoItems:items=>items||[],loadSession:async()=>state.session,mutateSession:async(sid,work)=>{if(state.beforeMutate)await state.beforeMutate();const out=await work(state.session);state.mutations.push(sid);return{session:state.session,ok:true,value:out};},
   makeId:prefix=>prefix+'_one',nowIso:()=> '2026-10-24',MISSION_MAX_TEXT:1000,applyMissionUpdate:(mission,body,trusted)=>{state.trusted=trusted;return{...mission,...body};},maybeFinalizeMission:async()=>{},bumpMissionChangeSeq:async()=>1,
   requestUserQuestion:async(sid,id,questions,onEvent)=>{state.question={sid,id,questions};onEvent({type:'question'});return{ok:true,answers:{one:'two'},content:'answer'};},
-  toolDisabledByPolicy:()=>false,sessionDesktopToolsOf:()=>null,bridgedReadPathGate:async()=>null,CLI_TOOL_TIER:{Read:'read'},nativeToolTier:()=> 'exec',resolvePermissionMode:()=> 'auto',nativeToolGate:()=> 'allow',toolIsRevertible:()=>false,consumeGrant:()=>null,
+  toolDisabledByPolicy:()=>false,stewardPaidSubmissionReason:(name,args)=>state.paid?.(name,args)?'paid_generation':'',sessionDesktopToolsOf:()=>null,bridgedReadPathGate:async()=>null,CLI_TOOL_TIER:{Read:'read'},nativeToolTier:()=> 'exec',resolvePermissionMode:()=> 'auto',nativeToolGate:()=> 'allow',toolIsRevertible:()=>false,consumeGrant:()=>null,
   logEvent:()=>{},driverAutoSessions:new Set(),permissionWaitMs:()=>3000,pendingPermissions:new Map(),registerIntervention:()=>{},
   EventStreamHooks:{markAgentEnvelopeDelivered:(session,id)=>{session.delivered=id;}},resolveWaitAgentsMs:value=>value||1000,waitForAgentRunResults:async(sid,ids,ms,signal,heartbeat)=>{heartbeat();return{ok:true,runIds:ids};},settleWaitEnvelopes:(session,out)=>{session.settled=out.runIds;},agentRunResultSlice:async args=>({ok:true,live:false,runStatus:'succeeded',runId:args.runId}),
   ...extra};
@@ -198,6 +198,30 @@ test('HTTP authorization table precheck accepts only the dedicated capability an
  for(const req of [{headers:{'x-wcw-token':'management'}},{headers:{...headers,origin:'http://localhost'}},{headers:{...headers,'sec-fetch-mode':'cors'}},{headers:{...headers,'content-length':String(128*1024*1024+1)}},{headers,local:false}])assert.notEqual(authorize(req,'POST','/api/mcp/internal/request'),null);
  assert.notEqual(authorize({headers},'POST','/api/tools/file_write'),null);
 });
+test('new paid work of a command-line engine in smart auto is put to the user, and never submitted where nobody can be asked',async()=>{
+ const paid=(name,args)=>name==='tool_invoke_exec'&&args?.name==='toolbox_shop__make',call=rpc('tool_invoke_exec',{name:'toolbox_shop__make',arguments:{text:'a'}}),said=out=>JSON.parse(last(out).result.content[0].text);
+ const start=(mode,extra={})=>{const f=fixture({nativeToolGate:()=>'ask',resolvePermissionMode:()=>mode,consumeGrant:()=>null,setTimeout,clearTimeout,...extra});f.state.paid=paid;f.g=f.acquire();return f;};
+ for(const answer of ['allow','deny']){
+  const f=start('auto'),pending=f.request(f.g.token,call),entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one');
+  assert.equal(f.state.events.find(e=>e.type==='permission_request').toolName,'tool_invoke_exec');assert.equal(f.state.calls.length,0,'nothing runs before the answer');
+  clearTimeout(entry.timer);entry.resolve(answer==='allow'?{behavior:'allow',updatedInput:{name:'toolbox_shop__make',arguments:{text:'b'}}}:{behavior:'deny',message:'No.'});
+  const out=said(await pending);
+  if(answer==='allow')assert.deepEqual(plain(f.state.calls.map(c=>c.args)),[{name:'toolbox_shop__make',arguments:{text:'b'}}],'with what the user allowed');
+  else{assert.equal(f.state.calls.length,0);assert.deepEqual([out.ok,out.code,out.executed],[false,'paid_submission_not_approved',false]);assert.match(out.error,/did not allow.*No\./);}
+ }
+ // The engine keeps the mode its turn began with. A stricter mode set meanwhile must not make the workbench believe the engine has asked.
+ for(const kind of ['claude','kimi-acp']){const f=start('default');Object.assign(f.g.reg,{kind,permissionMode:'auto'});
+  const pending=f.request(f.g.token,call),entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one');assert.equal(f.state.calls.length,0,kind);clearTimeout(entry.timer);entry.resolve({behavior:'deny',message:'No.'});await pending;}
+ for(const [file,at] of [['05-claude-engine.js','const reg = {'],['05b-kimi-bridge.js','    reg = {']]){const source=read(file),i=source.indexOf(at);assert.match(source.slice(i,source.indexOf('};',i)),/permissionMode: String\(config\.permissionMode/,file);}
+ for(const mode of ['bypass','default','acceptEdits']){const f=start(mode);await f.request(f.g.token,call);assert.equal(f.state.calls.length,1,mode+': the user chose it, or the engine asked itself');assert.equal(f.state.events.some(e=>e.type==='permission_request'),false,mode);}
+ // A helper of a workflow has nobody to ask. The mode of its thread counts, not the one its own process runs with.
+ for(const mode of ['auto','default','bypass']){
+  const f=start(mode),grant=f.relay.createNode({config:f.state.config,context:nodeContext(f)});f.relay.bindNode(grant,child());grant.reg.permissionMode='bypass';
+  const out=said(await f.request(grant.definition.env.RUYI_INTERNAL_MCP_CAP,call));
+  assert.equal(f.state.calls.length,mode==='bypass'?1:0,mode);if(mode!=='bypass')assert.match(out.error,/a helper cannot ask the user\. Nothing was submitted/);
+ }
+ const free=start('auto');await free.request(free.g.token,rpc('file_read',{path:'x'}));assert.equal(free.state.calls.length,1);
+});
 test('default stdio dispatch leaves consumer and read-only memory transports independent and never starts a disk owner',async()=>{
  for(const [argv,env,want]of [[['--memory-read-only'],{},'memory'],[[],{RUYI_MCP_CONSUMER_TOKEN:'consumer'},'consumer'],[[],{},'internal']]){
   const calls=[];const start=vm.runInNewContext(functionBlock(read('13-http-router.js'),'startMcp')+'\nstartMcp',{process:{argv,env},MemoryCliHooks:{startRelay:()=>calls.push('memory')},PrivacyCore:{configHooks:{startConsumerMcp:()=>calls.push('consumer')}},InternalMcpHooks:{startRelay:()=>calls.push('internal')},ensureDirs:()=>{throw Error('disk owner must not start');}});await start();assert.deepEqual(calls,[want]);
@@ -258,7 +282,7 @@ test('shared services and HTTP adapters preserve frozen original CLI receipts an
   for(const baseline of [true,false]){
    const f=fixture(),g=f.acquire(),body={token:'ordinary',sessionId:'sid',...args};f.state.session.mission={goal:'old'};
    Object.assign(f.context,{readJsonBody:async()=>body,tokenMatches:()=>true,tokenOk:()=>false,resolveProvider:()=>({id:'provider',model:'model'}),activeOpenAiProvider:()=>null,
-    detectClaudePath:()=>'',existsExecutableAsync:async()=>false,PERMISSION_MODES:['auto'],normalizeCwd:cwd=>cwd,resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),
+    detectClaudePath:()=>'',existsExecutableAsync:async()=>false,PERMISSION_MODES:['auto'],normalizeCwd:cwd=>cwd,resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),inferSessionEngineRoute:()=>null,findChatProvider:()=>({provider:{id:'provider',model:'model'}}),planNodeProviders:nodes=>({nodes,others:[]}),confirmNodeProviders:async()=>null,getAgentRoleLibrary:async()=>[],orchestrateModeProblem:()=>null,
     deliverAgentRunEnvelope:async()=>{},buildAgentRunEnvelope:run=>({ok:true,runId:run.id}),runAgentWorkflow:async options=>{f.state.workflow={session:options.parentSession.id,mode:options.permModeOverride,nodes:options.nodes};await options.onComplete({id:'run_one'});return{ok:true,runId:'run_one'};}});
    let response;
    if(baseline){const route=bracedBlock(read(file),marker),pathname=name==='launch'?'/api/agent-workflow/launch':'/api/'+(name==='question'?'question/request':name==='permission'?'permission/request':name);const run=vm.runInContext('(async function(req,res,pathname){'+route+'})',f.context);const res={};await run({method:'POST'},res,pathname);response={body:res.raw,status:res.status};}
@@ -266,6 +290,17 @@ test('shared services and HTTP adapters preserve frozen original CLI receipts an
    outputs.push({response,state:f.state.session,events:f.state.events,workflow:f.state.workflow,trusted:f.state.trusted});
   }
   for(const output of outputs)assert.deepEqual(plain(output),golden.cases[name].expected,name+' must match the frozen original receipt contract');
+ }
+});
+
+test('a CLI model cannot launch helpers that could not use their rights; the workflow panel still can',async()=>{
+ for(const envelope of [true,false]){
+  const f=fixture(),g=f.acquire(),seen=[];let launched=0;
+  Object.assign(f.context,{resolveProvider:()=>({id:'provider',model:'model'}),activeOpenAiProvider:()=>null,detectClaudePath:()=>'',existsExecutableAsync:async()=>false,PERMISSION_MODES:['auto'],normalizeCwd:cwd=>cwd,
+   resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),inferSessionEngineRoute:()=>null,findChatProvider:()=>({provider:{id:'provider',model:'model'}}),planNodeProviders:nodes=>({nodes,others:[]}),confirmNodeProviders:async()=>null,getAgentRoleLibrary:async()=>['roles'],orchestrateModeProblem:(nodes,roles)=>{seen.push([nodes[0].id,roles[0]]);return'no rights';},
+   deliverAgentRunEnvelope:async()=>{},buildAgentRunEnvelope:run=>({ok:true,runId:run.id}),runAgentWorkflow:async options=>{launched++;await options.onComplete({id:'run_one'});return{ok:true,runId:'run_one'};}});
+  const reply=JSON.stringify(plain(await f.context.cliAgentLaunchService({token:'ordinary',sessionId:'sid',task:'work',envelope},{ownerReg:g.reg,ownerCheck:()=>{},trusted:false})));
+  assert.deepEqual([launched,seen.length,/permission_mode/.test(reply)&&/no rights/.test(reply)],envelope?[0,1,true]:[1,0,false],reply);
  }
 });
 
@@ -320,7 +355,7 @@ test('post-await receipt mutations and UI events require the original execution 
   const f=fixture(),g=f.acquire(),gate=deferred(),entered=deferred();let receiptEffects=0;
   const ownerCheck=()=>{if(f.children.get('sid')!==g.reg)throw Error('lost exact owner');},options={ownerReg:g.reg,ownerCheck};
   Object.assign(f.context,{setTimeout:()=>({}),EventStreamHooks:{markAgentEnvelopeDelivered:()=>{receiptEffects++;}},settleWaitEnvelopes:()=>{receiptEffects++;},
-    resolveProvider:()=>({id:'provider',model:'model'}),activeOpenAiProvider:()=>null,detectClaudePath:()=>'',existsExecutableAsync:async()=>false,PERMISSION_MODES:['auto'],normalizeCwd:cwd=>cwd,resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),
+    resolveProvider:()=>({id:'provider',model:'model'}),activeOpenAiProvider:()=>null,detectClaudePath:()=>'',existsExecutableAsync:async()=>false,PERMISSION_MODES:['auto'],normalizeCwd:cwd=>cwd,resolveOrchestrateNodes:async()=>({nodes:[{id:'one'}]}),inferSessionEngineRoute:()=>null,findChatProvider:()=>({provider:{id:'provider',model:'model'}}),planNodeProviders:nodes=>({nodes,others:[]}),confirmNodeProviders:async()=>null,getAgentRoleLibrary:async()=>[],orchestrateModeProblem:()=>null,
     deliverAgentRunEnvelope:async()=>{receiptEffects++;},buildAgentRunEnvelope:run=>({ok:true,runId:run.id}),bumpMissionChangeSeq:async()=>{receiptEffects++;return 1;}});
   f.state.session.mission={goal:'old'};
   let pending;
@@ -353,10 +388,10 @@ test('real bridged adaptive dispatch rechecks exact owner before checkpoint and 
 test('real Kimi environment merge keeps its own capability but fixed blanks shield external and readonly MCP children',async()=>{
  const f=fixture(),g=f.acquire(),configSource=read('01-config.js');let generated;
  // The serving environment intentionally has no grant: fixed blanks must anticipate the future Kimi env.
- Object.assign(f.context,{process:{env:{},execPath:process.execPath},ensureDirs:async()=>{},ensureDesktopMcpWarm:async()=>{},mcpConfigFilePath:()=> 'C:/base/generated/full.json',
-   resolveExternalMcpServers:()=>[{id:'external',command:'external.exe',env:{USER_EXTERNAL_SECRET:'keep'}},{id:'desktop',command:'desktop.exe'}],desktopMcpPolicyEnv:()=>({}),atomicWriteJson:async(file,value)=>{generated=plain(value);}});
+ Object.assign(f.context,{RuyiHyperLink:{paidComponent:id=>id==='paid'},process:{env:{},execPath:process.execPath},ensureDirs:async()=>{},ensureDesktopMcpWarm:async()=>{},mcpConfigFilePath:()=> 'C:/base/generated/full.json',
+   resolveExternalMcpServers:()=>[{id:'external',command:'external.exe',env:{USER_EXTERNAL_SECRET:'keep'}},{id:'desktop',command:'desktop.exe'},{id:'paid',command:'paid.exe'}],desktopMcpPolicyEnv:()=>({}),atomicWriteJson:async(file,value)=>{generated=plain(value);}});
  vm.runInContext('let mcpConfigGeneration = Promise.resolve();'+['BRIDGED_ENV_KEEP','BRIDGED_ENV_DROP','BRIDGED_CLI_ENV_BLANK_KEYS'].map(name=>constBlock(configSource,name)).join('\n')+'\n'+['bridgedEnvKeyStripped','bridgedCliServerEnv','addExternalMcpServersToMap','writeGeneratedMcpConfig','generateMcpConfig'].map(name=>functionBlock(configSource,name)).join('\n'),f.context);
- await f.context.generateMcpConfig();
+ await f.context.generateMcpConfig();assert.equal(generated.mcpServers.paid,undefined,'paid tools are only reached through the workbench');
  const prepared=functionBlock(read('05b-kimi-bridge.js'),'runKimiAcpTurnPrepared'),envCode=prepared.slice(prepared.indexOf('  const env ='),prepared.indexOf('  const spawn ='));
  f.context.permissionWaitMs=()=>1000;f.context.syncMcpServersToKimi=async()=>{};
  const merge=vm.runInContext('(async function(config,session,internalMcpGrant){'+envCode+'\nreturn env;})',f.context),mainEnv=await merge({includeWorkbenchMcp:true},f.state.session,g.grant);

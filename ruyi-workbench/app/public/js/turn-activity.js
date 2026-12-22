@@ -121,6 +121,7 @@ function blankState() {
     context: null,             // { tokens, window }
     notices: [],               // [{ key, severity, data }]
     ended: null,               // { ok, reason }
+    writing: false,            // 最近一次输出是正文：说「正在写回答」，不再说「正在思考」
   };
 }
 
@@ -202,11 +203,13 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
       case 'thinking_delta':
         beginTurn(at);
         touchOutput(at);
+        state.writing = type === 'assistant_delta';
         break;
 
       case 'tool_use': {
         beginTurn(at);
         touchOutput(at);
+        state.writing = false;
         if (evt.subagentId) break; // 班组内部的工具调用不计主线步数,由 orchestrating 概括
         state.toolCalls += 1;
         // 没有 id 就只计步数、不登记活动工具:tool_result 同样没 id，登了就注销不掉，
@@ -292,7 +295,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         break;
 
       case 'failover':
-        pushNotice(state, 'failover', 'warn', { to: String(evt.to || '') });
+        pushNotice(state, 'failover', 'warn', { to: String(evt.to || ''), ...(evt.scope === 'subagent' ? { from: String(evt.from || ''), scope: 'subagent' } : {}) });
         break;
 
       case 'resume_recovery':
@@ -465,6 +468,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
 
     return {
       phase,
+      ...(state.writing && phase === 'thinking' ? { writing: true } : {}),
       turnActive: state.turnActive,
       turnElapsedMs: state.turnActive ? Math.max(0, stamp - state.startedAt) : 0,
       sinceLastOutputMs: state.turnActive ? Math.max(0, stamp - state.lastOutputAt) : 0,
@@ -487,14 +491,23 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
   return { consume, snapshot, start, settle, reset };
 }
 
+// 谁占着,换成人话:同一批活里的代理说名字,别的只说是另一个代理或对话(运行号、会话号对人没有意义)。
+export function resourceHolderWords(groups, translate) {
+  return [...new Set((groups || []).map(group => {
+    const node = /^run[^:]*:(.+)$/.exec(String(group));
+    return node ? translate('turnActivity.holder.agent', { p1: node[1] }) : translate('turnActivity.holder.other');
+  }))];
+}
+
 // ── 渲染侧:结构化状态 -> 一行人话。文案键在四份 locale 里,t() 由调用方注入(与 health-i18n.js 同款)。
 // 返回 { severity, label, action, parts, text, notices },两壳各自决定放在哪、怎么排版。
-export function describeTurnActivity(snapshot, t) {
+// toolLabel：工具名 → 人话动词（「执行命令」），不给就照原样。
+export function describeTurnActivity(snapshot, t, { toolLabel = name => name } = {}) {
   const translate = typeof t === 'function' ? t : (key => key);
   if (!snapshot) return { severity: 'idle', label: '', action: '', parts: [], text: '', notices: [] };
 
   const phase = String(snapshot.phase || 'idle');
-  const label = translate(`turnActivity.phase.${phase}`);
+  const label = translate(snapshot.writing ? 'turnActivity.phase.writing' : `turnActivity.phase.${phase}`);
   const parts = [];
   let action = '';
   let severity = 'info';
@@ -503,7 +516,7 @@ export function describeTurnActivity(snapshot, t) {
     severity = 'attention';
     const waiting = snapshot.waiting || {};
     action = waiting.kind === 'permission' || waiting.kind === 'permission_paused'
-      ? translate('turnActivity.waiting.permission', { p1: waiting.label || translate('turnActivity.waiting.someTool') })
+      ? translate('turnActivity.waiting.permission', { p1: waiting.label ? toolLabel(waiting.label) : translate('turnActivity.waiting.someTool') })
       : waiting.kind === 'plan'
         ? translate('turnActivity.waiting.plan')
         : translate('turnActivity.waiting.question');
@@ -515,7 +528,9 @@ export function describeTurnActivity(snapshot, t) {
     const listSeparator = typeof t === 'function' ? t('common.listSeparator') : '、';   // 未注入 t 时照旧用顿号（translate 的兜底会把键名本身印出来）
     const resources = (wait.resources || []).join(listSeparator);
     const blockers = (wait.blockers || []).join(listSeparator);
-    action = blockers
+    const programs = (wait.resources || []).filter(name => String(name).startsWith('shared:')).map(name => String(name).slice(7));
+    if (programs.length) action = translate('turnActivity.waiting.turn', { p1: programs.join(listSeparator), p2: resourceHolderWords(wait.blockers, translate).join(listSeparator) || translate('turnActivity.holder.other') });
+    else action = blockers
       ? translate('turnActivity.waiting.resourceBlocked', { p1: resources, p2: blockers })
       : translate('turnActivity.waiting.resource', { p1: resources });
   } else if (phase === 'orchestrating') {
@@ -527,13 +542,13 @@ export function describeTurnActivity(snapshot, t) {
     });
   } else if (phase === 'calling_tool') {
     const tool = snapshot.tool || {};
-    action = translate('turnActivity.action.tool', { p1: tool.name || '' });
+    action = translate('turnActivity.action.tool', { p1: tool.name ? toolLabel(tool.name) : '' });
     if (tool.budget === 'soft') severity = 'warn';
     if (tool.budget === 'hard') severity = 'attention';
     const toolElapsed = formatElapsedMs(tool.elapsedMs);
     if (toolElapsed) parts.push(translate('turnActivity.part.toolElapsed', { p1: toolElapsed }));
   } else if (phase === 'thinking') {
-    action = translate('turnActivity.action.thinking');
+    action = snapshot.writing ? '' : translate('turnActivity.action.thinking');
   } else {
     severity = 'idle';
   }
@@ -575,7 +590,7 @@ export function describeTurnNotice(notice, t) {
     case 'loop_recovery':
       return translate('turnActivity.notice.loopRecovery', { p1: data.tool, p2: data.attempt, p3: data.max });
     case 'failover':
-      return translate('turnActivity.notice.failover', { p1: data.to });
+      return data.scope === 'subagent' ? translate('turnActivity.notice.subagentRoute', { p1: data.from, p2: data.to }) : translate('turnActivity.notice.failover', { p1: data.to });
     case 'resume_recovery':
       return translate('turnActivity.notice.resumeRecovery');
     case 'subagent_no_progress':

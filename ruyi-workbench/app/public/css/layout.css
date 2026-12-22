@@ -490,6 +490,11 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
   /* 折叠着的分组(默认「更早」)在这一档连组头都收起了,点不开 —— 色点必须照样列出来。 */
   .task-rail .rail-group.is-collapsed .rail-tasks { display: flex; }
   /* 读数提示(「正在读取…」)在 56px 栏里按字折行成竖排:收成一颗警示点,文字留给读屏与 title。 */
+  /* 「N 项运行提示」同一个道理：药丸比这一栏还宽，会把整行撑高。缩成色点角上的一颗小点，不占行。 */
+  .task-rail .steward-health-badge {
+    position: absolute; inset: -3px 2px auto auto; width: 8px; height: 8px; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0;
+    border-radius: 50%; overflow: hidden; font-size: 0; line-height: 0; background: var(--warn);
+  }
   .task-rail .steward-read-health .workflow-read-health {
     width: 10px; height: 10px; margin: 2px auto; padding: 0; border: 0; border-radius: 50%;
     overflow: hidden; font-size: 0; line-height: 0; background: var(--warn);
@@ -516,6 +521,9 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
     border-radius: 50%;
     background: var(--thread-color, var(--muted));
   }
+  /* 56px 栏里只剩色点，色点只说「是哪条」：等你的那几条加一圈金色，在跑的加一圈蓝色，不用展开就看得出谁在等 */
+  .task-rail .steward-board-thread:has(.steward-board-pill.is-asks-you, .steward-board-pill[data-state="needs_you"]) .steward-board-thread-head::after { box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--gold); }
+  .task-rail .steward-board-thread:has(.steward-board-pill[data-state="running"]) .steward-board-thread-head::after { box-shadow: 0 0 0 3px var(--panel), 0 0 0 4px var(--accent); }
 }
 /* 全局 reduced-motion 熔断（base.css）之外，本层自己也把过渡关掉（§2.9：动效可以没有，信息不能少）。
    两道一起：CSS 过渡在这里关；View Transitions 那一路【根本不起】—— js/shell-mode.js 的

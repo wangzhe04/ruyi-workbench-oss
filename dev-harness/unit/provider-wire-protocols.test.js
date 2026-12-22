@@ -103,7 +103,7 @@ const MEMBERS = {
   endpointBase: 'function', completionUrl: 'function', modelsUrl: 'function', requestHeaders: 'function',
   encodeMessages: 'function', applyEffort: 'function', applyTemperature: 'function', applyTools: 'function', encodeQuick: 'function', applyOutputLimit: 'function',
   decodeCompletion: 'function', createStreamDecoder: 'function', normalizeUsage: 'function', assistantHistoryFields: 'function',
-  retryOn400: 'function', retryBeforeToolsOn400: 'function', preferVolatileTail: 'function',
+  retryOn400: 'function', retryBeforeToolsOn400: 'function', preferVolatileTail: 'function', thinkingBoundToPrefix: 'function',
 };
 // 修前的三元式,外加批 2 登记的 anthropic(大小写错、带空格的照旧落回 chat)。
 const legacyStyle = value => (value === 'responses' ? 'responses' : value === 'anthropic' ? 'anthropic' : 'chat');

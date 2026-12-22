@@ -68,13 +68,13 @@ ok(!STEWARD_CONFIG_TIERS.free.some(k => new RegExp(STEWARD_CONFIG_TIERS.secretPa
 // free      = 改错了用户一眼看得见、一键改回,不花钱、不改权限、不扩大能动世界的范围;
 // confirm   = 花钱 / 换执行主体 / 改「谁能不问就做什么」的边界,须用户亲手按下按钮;
 // forbidden = 任何权限都不经管家(密钥、数据根与围栏、命令与桌面放行、提示词注入、授权书面)。
-// 132b(53 号文 §2):三张表逐键重判 —— 136 起 free 33 / confirm 95 / forbidden 39(默认表 166 键)。判据只有三条:
+// 132b(53 号文 §2):三张表逐键重判 —— 136 起 free 33 / confirm 96 / forbidden 40(默认表 168 键)。判据只有三条:
 //   free      改错了一眼看得见、一键改回,不花钱、不改权限、不扩大能动世界的范围;
 //   confirm   会花钱、换执行主体、改「谁能不问就做什么」的边界,或影响用户多久看得见一件事 —— 用户按一下按钮;
 //   forbidden 密钥、数据根与围栏、命令／桌面／工具放行、提示词注入面、自我扩权开关、簿记与用户行为记录。
 // 117l D7 / 121-K3 / 123-M1 / 123-N2 原本【明确】留在 forbidden 的 stewardThreadModels / threadIndexRecent / scheduler* /
 // quietCardSnoozeMinutes / newThreadEngine 按用户 2026-09-21 拍板改成 confirm:管家仍不能自己动,只能递按钮。
-// 含 Tokens 的三个键(stewardContextBudgetTokens / summarySingleShotMaxTokensV1 / budgetGuardTurnTokensV1)撞密钥兜底正则 → forbidden,不开例外。
+// 含 Tokens 的四个键(stewardContextBudgetTokens / summarySingleShotMaxTokensV1 / budgetGuardTurnTokensV1 / autoCompactMaxTokens)撞密钥兜底正则 → forbidden,不开例外。
 const EXPECTED = {
   // ── free (31) 改错了一眼看得见、一键改回;不花钱、不改权限、不扩大能动世界的范围 ─────────────────────────────
   theme: 'free', locale: 'free', includePartialMessages: 'free', killOnDisconnect: 'free',
@@ -87,7 +87,7 @@ const EXPECTED = {
   stewardMaxParallelThreads: 'free', stewardGlobalMaxTurnsPerHour: 'free', stewardGlobalMaxCostPerDay: 'free',
   // 136:人设两键 —— 纯装饰(自称/口吻),改错了一眼看得见、一键清空,与 locale/theme 同类。
   stewardPersonaName: 'free', stewardPersonaStyle: 'free',
-  // ── confirm (94) 花钱／换执行主体／改「谁能不问就做什么」的边界／决定用户多久看见 —— 用户按一下按钮 ─────────────────────────────
+  // ── confirm (95) 花钱／换执行主体／改「谁能不问就做什么」的边界／决定用户多久看见 —— 用户按一下按钮 ─────────────────────────────
   agentCliType: 'confirm', newThreadEngine: 'confirm', permissionMode: 'confirm', includeWorkbenchMcp: 'confirm',
   autoResumeClaudeSessions: 'confirm', model: 'confirm', compactProviderId: 'confirm', compactModel: 'confirm',
   contextWindowOverrides: 'confirm', maxTurns: 'confirm', thinkingBudget: 'confirm', claudeThinkingEffort: 'confirm',
@@ -97,7 +97,7 @@ const EXPECTED = {
   asrFixMode: 'confirm', asrFixProviderId: 'confirm', asrFixModel: 'confirm', openaiMaxToolIterations: 'confirm',
   browserAutomation: 'confirm', externalMcpServers: 'confirm', toolLoadingMode: 'confirm', runtimeOptimizationShadowV1: 'confirm',
   runtimeToolRetrievalV1: 'confirm', runtimeObservationReducerV1: 'confirm', runtimeEvaporateBudgetBoundaryV1: 'confirm', runtimeHistoryReadDedupV1: 'confirm',
-  runtimeSummaryPromptI18nV1: 'confirm', runtimeReseedTailUnitsV1: 'confirm', runtimeReseedReattachFilesV1: 'confirm', runtimeObservationRecallV1: 'confirm',
+  runtimeSummaryPromptI18nV1: 'confirm', runtimeReseedTailUnitsV1: 'confirm', runtimeReseedReattachFilesV1: 'confirm', runtimeCompactPrefixReuseV1: 'confirm', runtimeObservationRecallV1: 'confirm',
   runtimeSessionNotesV1: 'confirm', runtimeSessionNotesInjectV1: 'confirm', runtimeSessionNotesMergeV1: 'confirm', runtimeSummaryEntityCheckV1: 'confirm',
   runtimeEstimateBucketsV1: 'confirm', runtimeSummarySingleShotV1: 'confirm', summarySingleShotMaxOverridesV1: 'confirm', runtimeSummaryFactTableV1: 'confirm',
   summaryFactTableMaxSamplesV1: 'confirm', runtimeSummaryRefineV1: 'confirm', runtimeBudgetGuardV1: 'confirm', budgetGuardWarnRatioV1: 'confirm',
@@ -114,9 +114,11 @@ const EXPECTED = {
   claudePricing: 'confirm',
   // 后台代理完成自动唤醒对话 —— 关掉它会让结果等用户下一句话,开着会多起回合(多花钱),与子代理上限同类。
   agentAutoWake: 'confirm',
+  // 3.1:几个助手各用各的文件夹、做完自动合回项目 —— 改的是文件怎么写进用户的项目,由用户点头。
+  agentSubWorkspacesV1: 'confirm',
   // 136:触发线系数 —— 调高 = 管家每回合更贵,归「会花钱」;不含 Tokens 不撞密钥正则,故与其姊妹键不同档。
   stewardContextBudgetRatio: 'confirm',
-  // ── forbidden (41) 密钥、数据根与围栏、放行面、注入面、自我扩权、簿记与行为记录;含 Tokens 的三个键撞密钥正则 ─────────────────────────────
+  // ── forbidden (41) 密钥、数据根与围栏、放行面、注入面、自我扩权、簿记与行为记录;含 Tokens 的四个键撞密钥正则 ─────────────────────────────
   // W7:stewardManagedWorkspaces(如意自己为任务开的文件夹那张表)与 workspaces 同属围栏 —— 它进管家的
   // 已知工作区、cwd 校验与 steward_file_read 的可读根。管家能改它 = 能给自己登记一个可读可派的新目录。
   mediaProtocolProfiles: 'forbidden', stewardWorkspaceParallelV1: 'forbidden',
@@ -127,7 +129,7 @@ const EXPECTED = {
   allowCommandTools: 'forbidden', allowDesktopTools: 'forbidden', mcpCommandMode: 'forbidden', permissionBridge: 'forbidden',
   autonomyAutoResume: 'forbidden', modelsApiKey: 'forbidden', claudeAuthMode: 'forbidden', providers: 'forbidden',
   desktopMcp: 'forbidden', autoImportClaudeCodeMcp: 'forbidden', bridgeExternalToolsToProvider: 'forbidden', summarySingleShotMaxTokensV1: 'forbidden',
-  budgetGuardTurnTokensV1: 'forbidden', toolbox: 'forbidden', bridgedToolTiers: 'forbidden', toolAllowRules: 'forbidden',
+  budgetGuardTurnTokensV1: 'forbidden', autoCompactMaxTokens: 'forbidden', toolbox: 'forbidden', bridgedToolTiers: 'forbidden', toolAllowRules: 'forbidden',
   capabilityProbeUrl: 'forbidden', residentSkills: 'forbidden', recentWorkspaces: 'forbidden', onboarding: 'forbidden',
   workspaces: 'forbidden', allowOutsideWorkspace: 'forbidden', stewardExemptDelegationV1: 'forbidden', stewardWorkspaceRoot: 'forbidden',
   stewardContextBudgetTokens: 'forbidden', agentRoleOverrides: 'forbidden', searchBackend: 'forbidden', appendSystemPrompt: 'forbidden',
@@ -183,6 +185,12 @@ ok(defaultKeys.length >= 100, `② 默认表抽到 ${defaultKeys.length} 个键(
   for (const key of defaultKeys) counts[stewardConfigTierFor(key)] += 1;
   ok(counts.free + counts.confirm + counts.forbidden === defaultKeys.length,
     `② 三级分档覆盖全部默认键(free ${counts.free} / confirm ${counts.confirm} / forbidden ${counts.forbidden})`);
+  // 两份 README 写着「能改多少项、多少项直接生效、多少项要你点头、多少项永远不经管家」:加一个配置键就要跟着改,写错过一次(128/33/95/40)。
+  const said = file => { const line = fs.readFileSync(path.join(repo, file), 'utf8').split('\n').find(text => /^- \*\*(?:能改的设置|Settings it can change)\*\*/.test(text)) || ''; return [...line.matchAll(/\d+/g)].slice(0, 4).map(match => Number(match[0])); };
+  for (const file of ['README.md', 'README_EN.md']) {
+    ok(JSON.stringify(said(file)) === JSON.stringify([counts.free + counts.confirm, counts.free, counts.confirm, counts.forbidden]),
+      `② ${file} 的四个数与分档表一致(文档 ${said(file).join('/')},实际 ${counts.free + counts.confirm}/${counts.free}/${counts.confirm}/${counts.forbidden})`);
+  }
   // 132b(53 号文 §2):白名单语义没变(判据仍是 fail-closed 的「不在两张表里」),但可写的不再是少数 ——
   // 用户拍板「尽量改更多」。钉住的是【结构】:forbidden 仍必须非空且盖住六类里点名的那些键(下面 ⑤ 逐个点名)。
   ok(counts.forbidden >= 30 && counts.free + counts.confirm >= 100,
@@ -355,16 +363,16 @@ for (const key of ['stewardWorkspaceRoot', 'workspaces', 'defaultWorkspace', 'st
   ok(embedded && !embeddedShown.includes('p'.repeat(12)) && embeddedShown.includes('«redacted»'),
     `⑥ confirm 档键的值也过 redact（URL 里的 user:pass 没了）（实得 ${brief(embedded && embedded.confirmItems)}）`);
 
-  // ④ 另外两支：技能开关恒进本族；线程权限只在放宽桌面那一支进，且标签一个字没动（guardrails Q2c 钉着它）。
+  // ④ 另外两支：技能开关 2026-12-22 起不再要确认（用户：「指定技能也要用户手动确认，太不智能了」）；改线程权限（开桌面、换档位）进本族。
   const skillAct = stewardNormalizeAct({ kind: 'tool', tool: 'steward_skill_toggle', label: MODEL_LABEL, args: { sessionId: 'sess_a', skills: ['web'] } });
-  ok(skillAct && skillAct.label !== MODEL_LABEL && skillAct.label.startsWith('改技能:') && JSON.stringify(skillAct.confirmItems) === JSON.stringify(['skills = ["web"]']),
-    `⑥ 改技能:模型标签被丢掉、清单列出技能（实得 ${brief(skillAct)}）`);
+  ok(skillAct && skillAct.label === MODEL_LABEL && !('confirmItems' in skillAct),
+    `⑥ 改技能:不弹确认清单（实得 ${brief(skillAct)}）`);
   const deskAct = stewardNormalizeAct({ kind: 'tool', tool: 'steward_thread_permission', label: MODEL_LABEL, args: { sessionId: 'sess_a', capabilities: { desktop: true } } });
   ok(deskAct && deskAct.label === '给它开桌面' && JSON.stringify(deskAct.confirmItems) === JSON.stringify(['capabilities.desktop = true']),
     `⑥ 给它开桌面:标签逐字未改、另带确认清单（实得 ${brief(deskAct)}）`);
   const tightenAct = stewardNormalizeAct({ kind: 'tool', tool: 'steward_thread_permission', label: MODEL_LABEL, args: { sessionId: 'sess_a', permissionMode: 'default' } });
-  ok(tightenAct && tightenAct.label === MODEL_LABEL && !('confirmItems' in tightenAct),
-    `⑥ 收紧档位那一支不在本族（不出按钮，也不改既有行为）（实得 ${brief(tightenAct)}）`);
+  ok(tightenAct && tightenAct.label === '权限改成每步都问' && JSON.stringify(tightenAct.confirmItems) === JSON.stringify(['这条任务的权限改成「每步都问」']),
+    `⑥ 换档位的按钮写清改成什么，标签不由模型定（实得 ${brief(tightenAct)}）`);
 
   // ⑤ 其余 act 逐字节不变：模型标签仍然优先，零 confirmItems。
   const others = [

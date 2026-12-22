@@ -11,7 +11,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   ② 切模型只改这条线程：整个过程 POST /api/config 【零请求】，PATCH /api/sessions/:id 恰一发；
 //      菜单里那一项「设为新任务默认」点下去才 POST /api/config，恰【一】发（反向断言面）；
 //   ③ 「任务 › 线程」面包屑只在多线程任务出现：A（挂在事项容器下、共两条线程）出，C（自成一件）不出；
-//   ④ 管家条三态（§2.5／§4.5）：没盯 → 「看得见、不插手」；盯着且你正坐着 → 「你坐着时它不动手」；
+//   ④ 管家条三态（§2.5／§4.5）：没盯 → 「看得见、不插手」；盯着且你正坐着 → 「会接着推进；你随时插话或叫停」；
 //      盯着但你不在这条线程上（切到管家视角，在场信号随之变）→ 「盯着这条」；
 //   ⑤ 那枚开关真的写进去了：PATCH 之后 /api/missions 行上的 watched 翻面（服务端事实，不是界面自说）；
 //   ⑥ 用户手按的停止进决策日志（§4.4 末条／33 号文 §0 的不对称）：点「它正在跑」卡上的停止 →
@@ -513,7 +513,7 @@ try {
     return node && node.textContent === ${JSON.stringify(zh['threadHead.steward.watchingSeated'])} ? { text: node.textContent } : null;
   })()`);
   ok(Boolean(seated),
-    `E3 盯着 ＋ 你正坐在这条线程上 → 「${zh['threadHead.steward.watchingSeated']}」（§4.5：你坐着时它不动手）`);
+    `E3 盯着 ＋ 你正坐在这条线程上 → 「${zh['threadHead.steward.watchingSeated']}」（2026-12-22 起坐着也接着推进）`);
   if (!seated) {
     // 128f（c3a3585 全量里首次偶发，重跑过）：红时就地留证。服务端那一行的 seatedBy 是每次请求现算的在场事实 ——
     // 此刻它是 'user' ⇒ 服务端早知道、是界面那一行没重取；是 null ⇒ 在场信号根本没登记上 C（事件流重连那一环）。

@@ -232,8 +232,10 @@ try {
   `O9 op:"list" 按写入顺序列出全部条目与限额(got ${JSON.stringify(o9).slice(0, 400)})`);
   ok(padKeys(sid).join(',') === 'facts', `O10 收尾删掉临时条目后盘上只剩 facts(got ${padKeys(sid).join(',')})`);
   const oReqs = reqsOf('OVER');
-  ok(oReqs.length >= 10 && oReqs.every(q => lastUserText(q) === lastUserText(oReqs[0])) && /- plan: step 1 done/.test(lastUserText(oReqs[0])),
-    `O11 回合内 ${oReqs.length} 发的末条 user 逐字节相同,都是回合开头的快照`);
+  // 草稿本从上一条消息起没变,就留在上一条消息上,不重发、不搬家:搬走它,上一回合要按未缓存价整段重读(见 prefix-stability)。
+  const users = q => q.messages.filter(m => m.role === 'user').map(m => contentText(m.content)).join('\n');
+  ok(oReqs.length >= 10 && oReqs.every(q => users(q) === users(oReqs[0])) && count(users(oReqs[0]), '- plan: step 1 done') === 1 && !lastUserText(oReqs[0]).includes(FENCE_OPEN),
+    `O11 回合内 ${oReqs.length} 发的 user 正文逐字节相同,草稿本只有一份(回合开头的快照)`);
 
   // ── [L] 限额 ──
   await stream({ message: 'SCN-LIMIT 压测限额', sessionId: sid });

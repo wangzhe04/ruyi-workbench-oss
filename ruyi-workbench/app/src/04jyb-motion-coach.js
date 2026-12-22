@@ -44,6 +44,7 @@ const RuyiMotionCoach=(()=>{
     const common={...take(r,['schema','profile','run','jobId','state','operation','digest']),
       // The summary replaces the checks, so it must still say what they found.
       ...(RuyiMotionEvidence.missed(r).length?{missed:RuyiMotionEvidence.missed(r)}:{}),
+      ...(RuyiMotionEvidence.unfamiliar(r).length?{failedChecks:RuyiMotionEvidence.unfamiliar(r)}:{}),
       summaryOnly:true,reviewRequired:true};
     if (r.facingEvidence) {
       const f=r.facingEvidence;

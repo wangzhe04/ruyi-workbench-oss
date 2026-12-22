@@ -50,7 +50,7 @@ const plan = (task, extra = {}) => ({ scope: 'main', trigger: 'auto', task, kept
     ok(injected.includes('current user instructions take precedence') && injected.includes('never automatically restore') && !injected.includes('Finish A'), 'historical notes cannot assert old goal or constraints as active');
     const rules = s.CONTEXT_GOVERNANCE_RULES.summary;
     ok(s.SUMMARY_PROMPT.includes('不得只凭最新一句重置目标') && s.SUMMARY_PROMPT_EN.includes('do not reset the goal from the latest sentence alone'), 'Chinese and English summary protect continuity');
-    ok(rules.refine.prompt.includes('普通补充和进度追问不取消主目标') && rules.entityCheck.repairPrompt.includes('不得恢复为当前目标'), 'refine and entity repair preserve goal status');
+    ok(rules.refine.prompt.includes('普通补充和进度追问不取消主目标') && rules.entityCheck.appendHeader.includes('不表示仍然有效') && rules.entityCheck.appendHeaderEn.includes('not necessarily still valid'), 'refine and appended exact strings preserve goal status');
     const session = await s.createSession({ title: 'Initial A', cwd: taskHome });
     const secret = 'sk-' + 'q'.repeat(40);
     session.summary = 'Working on B';

@@ -1,4 +1,5 @@
-import { count, positive, digest, refRun, rows, soleEvidence } from './hyperlink-model.js';
+import { soleEvidence } from './hyperlink-model.js';
+import { count, positive, digest, refRun, rows } from './hyperlink-core.js';
 import { activities, styles, angleMetrics, cueActivities, cueReasons } from './hyperlink-brief-model.js';
 import { gestures, stepEvidence } from './hyperlink-sequence-model.js';
 

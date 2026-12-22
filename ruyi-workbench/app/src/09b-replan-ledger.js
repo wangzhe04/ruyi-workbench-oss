@@ -33,7 +33,12 @@ function recordNodeContinuation(node, evt) {
     // nor a failure: keep it pending with its job ID (the digest below may cut
     // the hint off) so a resume queries it instead of submitting it again.
     const link = evt.content?.rlink?.schema === 'ruyi.hyperlink.v1' ? evt.content : null;
-    if (link && /^[a-f0-9]{32}$/.test(String(link.id || ''))) step.jobId = link.id;
+    if (link) {
+      if (rlinkJobId(link.id)) step.jobId = link.id;
+      // Which tool tells about this job. '' = nobody said, so the note names none. The first tool stays unwritten, as before.
+      const ask = link.rlink.resume?.tool || '', known = RuyiHyperLink.statusTools();
+      if (link.pending === true && ask !== known[0]) step.statusTool = known.includes(ask) ? ask : '';
+    }
     // An interrupt while the job was being submitted or queried is reported as
     // a failure (ok:false) but still names a job that may be running.
     if (link?.pending === true && (evt.isError !== true || link.code === 'rlink.interrupted')) step.pending = true;
@@ -45,9 +50,12 @@ function recordNodeContinuation(node, evt) {
   }
   c.updatedAt = nowIso();
 }
+// A job id as a component gives it. It goes into the trusted text of a resumed node, so only plain ids count.
+// The rule is the one of the core.
+function rlinkJobId(id) { return RuyiHyperLink.jobId(id); }
 // HyperLink jobs still pending after this node's attempts: carried IDs plus the
 // current continuation, where a later step on the same job (done, failed or a
-// problem) settles it. Newest last, at most 8, hex IDs only.
+// problem) settles it. Newest last, at most 8, plain IDs only.
 function rlinkPendingJobIds(node) {
   const open = new Map();
   for (const id of Array.isArray(node?.rlinkPendingJobs) ? node.rlinkPendingJobs : []) open.set(id, true);
@@ -56,12 +64,12 @@ function rlinkPendingJobIds(node) {
     open.delete(s.jobId);
     open.set(s.jobId, s.pending === true);
   }
-  return [...open].filter(([id, pending]) => pending && /^[a-f0-9]{32}$/.test(String(id))).map(([id]) => id).slice(-8);
+  return [...open].filter(([id, pending]) => pending && rlinkJobId(id)).map(([id]) => id).slice(-8);
 }
 // Status mark of one continuation step in the trusted crash-resume list.
 function rlinkStepMark(step) {
-  if (step?.pending === true) return ' [已提交未完成' + (/^[a-f0-9]{32}$/.test(String(step.jobId || '')) ? '，作业 ' + step.jobId : '')
-    + '；请用 kimodo_status 按作业 ID 续查，勿重新提交]';
+  if (step?.pending === true) return ' [已提交未完成' + (rlinkJobId(step.jobId) ? '，作业 ' + step.jobId : '')
+    + '；请用' + ((tool) => tool ? ' ' + tool + ' ' : '这个组件的状态查询工具')(step.statusTool ?? RuyiHyperLink.statusTools()[0]) + '按作业 ID 续查，勿重新提交]';
   return step?.ok === false ? ' [失败]' : '';
 }
 
@@ -165,7 +173,7 @@ function applyReplanPatch(run, patchId) {
         const node = {
           id, task: String(c.reason ? ('（重规划补节点：' + String(c.reason).slice(0, 120) + '）\n') : '') + task,
           roleId: '', roleLabel: '', roleSnapshot: null,
-          dependsOn, resources: [], isolationMode: 'none',
+          dependsOn, resources: [], isolationMode: nodes.some(n => n.isolationMode === 'auto') ? 'auto' : 'none',
           toolTier: 'read',
           engine: triggerNode && (triggerNode.engine === 'claude' || triggerNode.engine === 'openai') ? triggerNode.engine : 'openai',
           model: triggerNode ? triggerNode.model : '',

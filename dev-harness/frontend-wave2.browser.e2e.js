@@ -501,7 +501,7 @@ function fireAndForget(fx, pathname, body) {
       const badge = await waitFor(`(() => { if (window.state.streaming) return null; const all = [...document.querySelectorAll('#messages .message .memory-check-badge')]; const b = all[all.length - 1]; if (!b) return null; const s = b.querySelector('summary'); const r = s.getBoundingClientRect(); return { summary: s.textContent, visible: b.offsetParent !== null && s.offsetParent !== null && r.height > 0 && r.width > 0, inUsageLine: Boolean(b.closest('.usage-line')) }; })()`, 900);
       ok(Boolean(badge && badge.visible && badge.inUsageLine), `M.1 最后一条助手消息尾部的用量行里有【可见】的记忆尾标（${JSON.stringify(badge)}；${JSON.stringify(await ev(`({ streaming: window.state.streaming, sid: window.state.currentSession && window.state.currentSession.id, lang: document.documentElement.lang, msgs: [...document.querySelectorAll('#messages .message')].slice(-2).map(n => n.textContent.slice(0, 60)), toasts: [...document.querySelectorAll('#toastTray > *')].map(n => n.textContent.slice(0, 80)), btn: document.getElementById('sendBtn').textContent.trim(), val: document.getElementById('promptInput').value, modals: [...document.querySelectorAll('.modal-backdrop:not(.hidden)')].map(n => n.id || n.className) })`))}）`);
       const summaryText = (badge && badge.summary) || '';
-      ok(/匹配 0 /.test(summaryText) && /补位 1/.test(summaryText), `M.1b 尾标一行常显「匹配 0 · 核心 N · 补位 1」（${summaryText}）`);
+      ok(/带上了 \d+ 条记忆/.test(summaryText), `M.1b 尾标一行常显「带上了 N 条记忆」（${summaryText}）；匹配／核心／默认规则各几条在点开的那段里`);
       const line = await ev(`(() => { const all = [...document.querySelectorAll('#messages .message .memory-check-badge')]; const b = all[all.length - 1]; if (!b) return null; b.querySelector('summary').click(); const p = b.querySelector('.memory-check-detail p'); return p && p.offsetParent !== null && p.getBoundingClientRect().height > 0 ? p.textContent : null; })()`);
       ok(Boolean(line), `M.1c 点开尾标后详情行可见（${line}）`);
       const matched = /匹配 (\d+) 条（项目 (\d+) \/ 全局 (\d+)）/.exec(line || '');
@@ -511,13 +511,13 @@ function fireAndForget(fx, pathname, body) {
       // 修前 memoryCheck 只活在流里：切语言重绘或刷新页面后尾标整个消失。
       const lastBadge = `(() => { if (window.state.streaming) return null; const all = [...document.querySelectorAll('#messages .message .memory-check-badge')]; const b = all[all.length - 1]; if (!b) return null; const s = b.querySelector('summary'); const r = s.getBoundingClientRect(); return { summary: s.textContent, visible: b.offsetParent !== null && r.height > 0 }; })()`;
       await setLocale('en-US');
-      const enBadge = await waitFor(`(() => { const b = ${lastBadge}; return b && /^Memory:/.test(b.summary) ? b : null; })()`, 300);
-      ok(Boolean(enBadge && enBadge.visible && /0 matched/.test(enBadge.summary) && /1 filled/.test(enBadge.summary) && !CJK.test(enBadge.summary)), `M.4 切到英文后尾标按英文重画且可见（${JSON.stringify(enBadge)}）`);
+      const enBadge = await waitFor(`(() => { const b = ${lastBadge}; return b && /memor(?:y|ies) used/.test(b.summary) ? b : null; })()`, 300);
+      ok(Boolean(enBadge && enBadge.visible && !CJK.test(enBadge.summary)), `M.4 切到英文后尾标按英文重画且可见（${JSON.stringify(enBadge)}）`);
       await setLocale('zh-CN');
       const sid = await ev(`window.state.currentSession && window.state.currentSession.id`);
       await fx.cdp.send('Page.reload', { ignoreCache: true });   // 与 boot-failure-kind / focus-rail 等件同一种重载法
       const reloaded = await waitFor(`(() => { if (!window.state || !window.state.currentSession || window.state.currentSession.id !== ${JSON.stringify(sid)}) return null; const b = ${lastBadge}; return b && b.visible ? b : null; })()`, 900);
-      ok(Boolean(reloaded && /匹配 0 /.test(reloaded.summary) && /补位 1/.test(reloaded.summary)), `M.5 刷新页面后同一线程的历史消息仍画出可见的记忆尾标（${JSON.stringify(reloaded)}）`);
+      ok(Boolean(reloaded && reloaded.summary === summaryText), `M.5 刷新页面后同一线程的历史消息仍画出可见的记忆尾标（${JSON.stringify(reloaded)}）`);
     });
   } catch (error) {
     t.fail(`fatal: ${error && error.stack || error}`);

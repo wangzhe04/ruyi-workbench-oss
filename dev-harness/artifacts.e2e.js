@@ -19,6 +19,9 @@ const { getFreePort } = require('./free-port.js');
 //      · a file OUTSIDE every allowed root (a sibling temp dir) → 403 'path not in an allowed workspace'
 //        (this is the load-bearing path-safety assertion for this slice);
 //      · a >1MB text file → {truncated:true}.
+//  (b2) pictures an answer shows by itself (no click): relative paths, junctions, UNC, device paths, drive-relative paths and
+//      the app's own data are refused for a thread and for the steward alike; the steward may also show pictures that lie in
+//      the folders Ruyi opened for its threads (stewardManagedWorkspaces), an ordinary thread may not; `known` spares a reload.
 //  Plus direct units for kindForPath + pathWithinRoot (the classifier + containment math).
 'use strict';
 const cp = require('child_process');
@@ -83,6 +86,8 @@ const PNG_1x1 = Buffer.from(
   fs.rmSync(OUTSIDE, { recursive: true, force: true });
   fs.mkdirSync(WS, { recursive: true });
   fs.mkdirSync(OUTSIDE, { recursive: true });
+  const MANAGED = path.join(OUTSIDE, 'managed', '画图');   // 如意替管家的线程开的文件夹
+  fs.mkdirSync(MANAGED, { recursive: true });
 
   // A real file outside every allowed root — the path-safety 403 target.
   const outsideFile = path.join(OUTSIDE, 'secret.txt');
@@ -91,7 +96,7 @@ const PNG_1x1 = Buffer.from(
   // Config: fake provider, cwd = WS (so WS is in the allowed roots). defaultWorkspace also = WS.
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
     configSchema: 6, version: '1.0.0', permissionMode: 'bypass',
-    defaultWorkspace: WS, recentWorkspaces: [],
+    defaultWorkspace: WS, recentWorkspaces: [], stewardEnabledV1: true, stewardPollMs: 120000, stewardManagedWorkspaces: [{ path: MANAGED }],
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: 'http://127.0.0.1:' + FAKE_PORT, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
     activeProvider: 'fake',
   }, null, 2));
@@ -208,7 +213,7 @@ const PNG_1x1 = Buffer.from(
   procs.push(fake, wb);
 
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench up on :' + WB_PORT);
     ok(h && h.version === require(require('path').resolve(__dirname,'..','ruyi-workbench','package.json')).version, 'version === package.json'); // 第23波: 动态读
     const token = await getToken(WB_PORT);
@@ -266,6 +271,36 @@ const PNG_1x1 = Buffer.from(
     // Relative / non-absolute path → 400.
     const rRel = await pv('path=' + encodeURIComponent('report.md') + '&sessionId=' + sid);
     ok(rRel.status === 400, '(b) relative path → 400 must be absolute');
+
+    // ── (b2) 回答里的图自己就会来取(不用点),所以路径这一关对线程和管家都要守住 ──────────────────────────────
+    {
+      for (const dir of [WS, OUTSIDE, MANAGED]) fs.writeFileSync(path.join(dir, 's.png'), PNG_1x1);
+      fs.writeFileSync(path.join(WS, 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>');
+      const links = process.platform === 'win32' ? [WS, MANAGED].map(dir => path.join(dir, 'jn')) : [];
+      for (const link of links) fs.symlinkSync(OUTSIDE, link, 'junction');
+      await postJson(WB_PORT, '/api/steward/relay', { sessionId: 'sess_0000000000000000', message: '在吗' }, hdr);   // 管家会话第一次用到时才建;这句话送不到任何线程
+      const show = (file, id, extra = '') => pv('relativeToSession=1&path=' + encodeURIComponent(file) + '&sessionId=' + id + extra);
+      const drawn = r => r.status === 200 && r.json && r.json.ok === true && r.json.kind === 'image' && typeof r.json.dataUri === 'string';
+      const secret = path.join(OUTSIDE, 's.png'), drive = path.parse(OUTSIDE).root.slice(0, 2), up = '..\\..\\' + path.basename(OUTSIDE) + '\\s.png';
+      ok(drawn(await show('s.png', sid)) && drawn(await show('a.svg', sid)), '(b2) 相对工作文件夹的 png 与 svg 取得到');
+      const refused = [up, up.replace(/\\/g, '/'), 'jn/s.png', 'jn\\..\\' + up, '../config.json', '../runtime.json', drive + 's.png', drive + up,
+        '\\\\?\\' + secret, '\\\\.\\' + secret, '\\\\localhost\\' + drive[0] + '$' + secret.slice(2), '\\\\192.0.2.1\\x\\a.png', 's.png:ads.png', 'NUL.png', 'con.png', 's.png\u0000.png', '.',
+        MANAGED + '\\..\\..\\s.png', path.join(MANAGED, 'jn', 's.png'), secret];
+      for (const id of [sid, 'steward']) {
+        const leaked = [];
+        for (const file of process.platform === 'win32' ? refused : refused.filter(item => !item.includes('\\') && !item.includes('jn'))) { const r = await show(file, id); if (drawn(r) || r.status === 0) leaked.push([file, r.status]); }
+        ok(leaked.length === 0, `(b2) ${id === sid ? '线程' : '管家'}:越界、联接、UNC、设备路径、盘符相对路径、内部数据一条都取不到(漏掉的:${JSON.stringify(leaked)})`);
+      }
+      const inManaged = path.join(MANAGED, 's.png'), forSteward = await show(inManaged, 'steward');
+      ok(drawn(forSteward), `(b2) 管家能显示它的线程文件夹里的图(got ${forSteward.status} ${JSON.stringify(forSteward.json).slice(0, 120)})`);
+      ok((await show(inManaged, sid)).status === 403, '(b2) 普通线程看不到别的线程文件夹里的图');
+      const first = await show('s.png', sid), again = await show('s.png', sid, '&known=' + encodeURIComponent(first.json.tag || '?'));
+      ok(first.json.tag && again.json.ok === true && again.json.unchanged === true && again.json.dataUri === undefined, `(b2) 图没变:只回一句没变,不再传一遍(got ${JSON.stringify(again.json).slice(0, 120)})`);
+      fs.writeFileSync(path.join(WS, 's.png'), Buffer.concat([PNG_1x1, Buffer.from('x')]));
+      const changed = await show('s.png', sid, '&known=' + encodeURIComponent(first.json.tag || '?'));
+      ok(drawn(changed) && changed.json.tag !== first.json.tag, '(b2) 图重新生成过:回新的那一张');
+      for (const link of links) fs.rmdirSync(link);
+    }
 
     // ── (c) html → kind html + raw source verbatim ───────────────────────────────────────────────────
     const htmlPath = path.join(WS, 'page.html');

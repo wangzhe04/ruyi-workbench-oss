@@ -1,6 +1,7 @@
 'use strict';
 // 架构还债批 2·A:瞬时错误重试骨架只有一份(04h withTransientRetry),08 的 OpenAI 子回合与 07 的 Claude CLI 子代理共用。
-//   [R1] 瞬时判据 providerCallIsTransient:首字节前连接/TLS 失败、502/503/504(failoverStatus)、429 算;其余 4xx/500 与成功不算。
+//   [R1] 瞬时判据 providerCallIsTransient:首字节前连接/TLS 失败、502/503/504(failoverStatus)、408/429/500/520–524/529 算;其余 4xx、
+//        没有余额(402、insufficient_quota …)与成功不算。
 //   [R2] 非瞬时失败不重试、不睡。
 //   [R3] 次数上限与退避序列(08:至多 3 次重试,250/500/750;07:总共 3 次 = 2 次重试,300/600;封顶 2000)。
 //   [R4] 'again'(工具被拒 → 去掉工具再打一次)立即重来、不计数、不睡。
@@ -42,10 +43,17 @@ test('[R1] providerCallIsTransient 判据', () => {
   assert.equal(providerCallIsTransient({ httpError: 'HTTP 429: slow down' }), true);
   assert.equal(providerCallIsTransient({ httpError: 'HTTP 400: bad' }), false);
   assert.equal(providerCallIsTransient({ httpError: 'HTTP 401' }), false);
-  assert.equal(providerCallIsTransient({ httpError: 'HTTP 500: oops' }), false);   // 500 不带 failoverStatus → 不算
+  for (const status of [408, 500, 520, 521, 522, 523, 524]) assert.equal(providerCallIsTransient({ httpError: `HTTP ${status}: oops` }), true, `${status} 多半是一阵子的事`);
   assert.equal(providerCallIsTransient({ httpError: 'HTTP 404: no such model' }), false);
   assert.equal(providerCallIsTransient({ text: 'ok', toolCalls: [] }), false);
   assert.equal(providerCallIsTransient(null), false);
+});
+
+test('[R1c] 没有余额:等多久都不会好,不重试;每分钟限流照样重试', () => {
+  for (const httpError of ['HTTP 402: {"error":{"message":"Insufficient Balance"}}', 'HTTP 429: {"error":{"code":"insufficient_quota","message":"You exceeded your current quota, please check your plan and billing details."}}',
+    'HTTP 429: You exceeded your current quota, please check your plan and billing details.', 'HTTP 429: {"error":{"message":"账户余额不足,请充值"}}']) assert.equal(providerCallIsTransient({ httpError }), false, httpError);
+  for (const httpError of ['HTTP 429: Rate limit reached for requests per minute. Visit https://x/billing to raise it', 'HTTP 429: {"error":{"status":"RESOURCE_EXHAUSTED","message":"You exceeded your current quota, please check your plan and billing details."}}',
+    'HTTP 429: exceeded your current quota. Please retry in 12.5s.']) assert.equal(providerCallIsTransient({ httpError }), true, httpError);
 });
 
 test('[R1b] 状态码只认开头的 HTTP <nnn>:流内错误文案里引用的 "HTTP 429" 不算瞬时失败(防已吐内容的重放)', () => {

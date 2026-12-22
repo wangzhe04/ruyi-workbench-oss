@@ -16,7 +16,7 @@ const boot = fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/00-boot.js'
 const ui = read('ruyi-workbench/app/public/js/steward-settings.js'), scheduler = src('13s-scheduler.js');
 const navigation = read('ruyi-workbench/app/public/js/navigation-controls.js');
 const provider = src('06-provider-engine.js'), core = src('06i-steward-core.js'), calendar = src('06j-scheduler-core.js');
-const inbox = src('13i-steward-inbox.js'), store = src('02-session-store.js'), governance = src('10-context-governance.js');
+const inbox = src('13i-steward-inbox.js'), overrides = src('02d-session-overrides.js'), store = src('02-session-store.js'), governance = src('10-context-governance.js');
 const fire = functionBlock(scheduler, 'schedulerFireOnce');
 const plain = value => JSON.parse(JSON.stringify(value));
 const defer = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
@@ -64,7 +64,8 @@ async function accepted(f, body) {
 const collectorSource = ['STEWARD_EVENT_KINDS', 'STEWARD_SOURCE_EVENT_MAP', 'STEWARD_SUMMARY_CHARS', 'STEWARD_RUN_TERMINAL', 'STEWARD_ACTIVE_WINDOW_MS', 'stewardHeldTurnSessions'].map(n => constBlock(inbox, n)).join('\n')
   + '\n' + ['stewardResolveMissionResultKind', 'stewardResolveRunEndKind', 'stewardResolveNodeSettledKind', 'stewardResolveSessionTurnKind'].map(n => functionBlock(inbox, n)).join('\n') + '\n' + constBlock(inbox, 'STEWARD_KIND_RESOLVERS')
   + '\n' + ['stewardKindFor', 'stewardClipSummary', 'stewardIsoAt', 'stewardNormalizeSessionTurn', 'stewardThreadBackgroundBusy', 'stewardCollectSessionTurn'].map(n => functionBlock(inbox, n)).join('\n')
-  + '\n' + ['stewardCoveringLastTurn', 'stewardWatchedThread'].map(n => functionBlock(core, n)).join('\n');
+  + '\n' + ['stewardCoveringLastTurn', 'stewardWatchedThread'].map(n => functionBlock(core, n)).join('\n')
+  + '\n' + constBlock(overrides, 'sessionWatchOverrides') + '\n' + functionBlock(overrides, 'stewardWatchOf');
 const finalizeSlice = sliceBlock(functionBlock(governance, 'runSessionTurn'), '    const outcomeId = session.id;', '    // 116-5a(§11.8.4)');
 assert.ok(finalizeSlice.includes('turnSettlers.delete(session.id)'));
 function publication({ failed = false, meaningfulChange = false, source = 'scheduler', stopped = false, denied = 0, loadError = null, missing = false, holdWake = false } = {}) {
@@ -72,7 +73,7 @@ function publication({ failed = false, meaningfulChange = false, source = 'sched
   const runtime = { cold: false, cursor: { sessionTurns: { sess_existing: { turnSeq: 1, stamp: 'previous' } } }, sourcesSeen: { sessionTurns: 0 } };
   const writes = [], timers = [], wake = defer(), owner = { source, driverRunId: 'owned', cancelRequested: stopped, requestMeta: { taskId: 'sch_owned', runId: 'run_owned', occurrenceKey: 'sch_owned@2026-10-30T09:00:00.000Z' } };
   const context = vm.createContext({ session: { ...plain(head), kind: 'thread' }, source, body: {}, settleEntry: owner, lastResult: { ok: !failed, aborted: stopped, errorClass: failed ? 'source_missing' : '' }, turnError: '', turnStopped: stopped,
-    todosStartSig: '', STEWARD_SESSION_ID: 'steward', turnSettlers: new Map([[head.id, owner]]), activeChildren: new Map(), turnOutcomePending: new Map(), activeAgentRuns: new Map(), agentWakeSuppressed: new Set(),
+    todosStartSig: '', STEWARD_SESSION_ID: 'steward', turnSettlers: new Map([[head.id, owner]]), activeChildren: new Map(), turnOutcomePending: new Map(), activeAgentRuns: new Map(), agentWakeSuppressed: new Set(), turnResultStopped: result => result?.aborted === true && result.errorClass !== 'idle_timeout',
     stewardRuntime: runtime, EventStreamHooks: { backgroundShells: { rows: () => [] }, pendingAgentWakeJobs: holdWake ? () => wake.promise : async () => [] }, StewardHooks: { onThreadSettled() {} },
     stewardReadTurnHead: async () => plain(head), stewardSanitizeText: String, nowIso: () => head.updatedAt, sessionMissionId: s => s.id,
     loadSession: async () => { if (loadError) throw Object.assign(new Error(loadError), { code: loadError }); return missing ? null : plain(head); },
@@ -83,7 +84,7 @@ function publication({ failed = false, meaningfulChange = false, source = 'sched
   const metaSource = ['sessionMetaDeferChains', 'SESSION_META_DEFER_TIMEOUT_MS', 'SESSION_META_STALE_REPLAYS', 'sessionMutateChains', 'STEWARD_WATCH_NOTE_MAX'].map(n => constBlock(store, n)).join('\n')
     + '\n' + functionBlock(boot, 'runKeyedChain') + '\n' + ['withSessionMutateLock', 'stewardWatchNoteFrom', 'sessionSchedulerTurnReceipt', 'sessionSchedulerTurnMatches', 'sessionStampSchedulerTurn', 'applySessionMetaPatch', 'updateSessionMeta', 'updateSessionMetaAttempt'].map(n => functionBlock(store, n)).join('\n');
   const helper = flag ? '' : functionBlock(scheduler, 'schedulerTurnOutcome');
-  const api = vm.runInContext(metaSource + '\n' + collectorSource + '\n' + helper + '\n({collect:stewardCollectSessionTurn,meta:updateSessionMeta,apply:applySessionMetaPatch,finalize:async()=>{' + finalizeSlice + '\n}})', context, { timeout: 1000 });
+  const api = vm.runInContext(metaSource + '\nconst sessionMetaPatchNow = (id, patch) => patch;\n' + collectorSource + '\n' + helper + '\n({collect:stewardCollectSessionTurn,meta:updateSessionMeta,apply:applySessionMetaPatch,finalize:async()=>{' + finalizeSlice + '\n}})', context, { timeout: 1000 });
   if (functionBlock(store, 'sessionStampSchedulerTurn') && source === 'scheduler') {
     context.headForStamp = head;
     vm.runInContext('sessionStampSchedulerTurn(headForStamp, settleEntry)', context, { timeout: 1000 });

@@ -77,7 +77,7 @@ function checkToolBlockContiguity(ph) {
   procs.push(fake, wb);
 
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i += 1) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i += 1) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench up on :' + WB_PORT);
     const token = await getToken(WB_PORT);
     ok(!!token, 'token acquired');

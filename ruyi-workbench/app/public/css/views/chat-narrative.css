@@ -28,6 +28,11 @@
   color: var(--warn-fg); background: var(--warn-bg); border-color: color-mix(in srgb, var(--warn) 38%, transparent); }
 .narrative-state-note { margin-top: 5px; color: var(--muted); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .narrative-permission { border-left-color: var(--warn); }
+/* 答过「允许」的那一条只剩一行小字，不再占一张卡 */
+.narrative-permission.is-settled { margin: 0; padding: 2px 10px; border: 0; border-left: 2px solid var(--line); border-radius: 0; background: transparent; }
+.narrative-permission.is-settled .narrative-state-head { font-size: var(--fs-xs); color: var(--muted); }
+.narrative-permission.is-settled .narrative-state-title { flex: 0 1 auto; }
+.narrative-permission.is-settled .narrative-state-pill { padding: 0; border: 0; background: transparent; color: var(--muted); }
 .narrative-perm-actions { display: flex; gap: 8px; margin-top: 8px; }   /* 走查 #5：待决权限就地「允许／拒绝」 */
 .narrative-mission { border-left-color: var(--ok); }
 .narrative-located { outline: none; animation: narrative-locate 1.35s ease-out; box-shadow: var(--ring); }

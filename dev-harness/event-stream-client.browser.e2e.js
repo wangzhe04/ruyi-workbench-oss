@@ -66,7 +66,8 @@ const HANG_MS = 120000;              // 「HANGHERE」那一支把回合挂住�
 // **当前动作行**（#stewardDrawerActing：`工具 · 第 N 次调用 · N 秒前有输出`），引文只放它说的话。
 // 原来这里读的是已经删掉的 `stewardShell.drawer.usingTool`，取不到会变成空串，而
 // `indexOf('') >= 0` 恒真 —— 指标 d 会退化成「只看标题变没变」的半个假绿。改钉那一行的工具人话。
-const USING_TOOL_TEXT = String(zh['stewardShell.drawer.tool.other'] || '');
+// 3.1 收尾走查：如意自己的 file_read 也说人话（「读一个文件」这一类），不再落到兜底的「用一个工具」。
+const USING_TOOL_TEXT = String(zh['stewardShell.drawer.tool.read'] || '');
 
 function request(port, method, pathname, body, token, onHeaders) {
   return new Promise(resolve => {

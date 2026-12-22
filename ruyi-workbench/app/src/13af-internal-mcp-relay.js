@@ -121,6 +121,23 @@ const InternalMcpRelay = (() => {
     const result = response ? JSON.parse(response.body) : { ok: false, error: 'request unavailable' };
     return name === 'mission_update' && result.ok ? { ok: true, mission: result.mission } : result;
   }
+  // New paid work: a paid tool of a component, or media_generate. Claude Code and Kimi Code do not ask anybody in smart
+  // auto, and neither does a helper they run for a workflow. So the question is put here, through the permission card of
+  // the main turn. Where nobody can be asked, nothing is submitted. In the other modes the engine itself has asked.
+  async function paidAnswer(name, args, grant, ctx) {
+    if (!stewardPaidSubmissionReason(name, args)) return { args };
+    // For a helper the mode of the thread it works for counts, not the one its own process was started with.
+    const config = await readConfig(), mode = String(!grant.nodeContext && grant.reg?.permissionMode || resolvePermissionMode({ session: grant.nodeContext?.session || ctx.session, config }) || '');
+    if (mode === 'bypass' || mode === 'bypassPermissions' || !grant.nodeContext && mode !== 'auto') return { args };
+    const refused = error => ({ refusal: { ok: false, code: 'paid_submission_not_approved', executed: false, error } });
+    if (grant.nodeContext) return refused('This call costs money, and a helper cannot ask the user. Nothing was submitted. Name the call in your result, so that the main conversation can make it.');
+    const response = await cliPermissionService({ sessionId: grant.sessionId, toolName: name, input: args }, { ownerReg: grant.reg, trusted: false,
+      ownerCheck: () => contextOwner(ctx), isClosed: () => ctx.signal?.aborted === true });
+    contextOwner(ctx);
+    const decision = JSON.parse(response.body);
+    if (decision.behavior !== 'allow') return refused('The user did not allow this paid call' + (decision.message ? ': ' + decision.message : '') + '. Nothing was submitted. Do not try it another way.');
+    return { args: decision.updatedInput && typeof decision.updatedInput === 'object' && !Array.isArray(decision.updatedInput) ? decision.updatedInput : args };
+  }
   async function dispatch(msg, grant, ctx, check, notify) {
         if (msg.method === 'initialize') {
           return ({
@@ -158,7 +175,7 @@ const InternalMcpRelay = (() => {
           const name = msg.params?.name;
           const refusal = resourceRefusal(ctx, name);
           if (!refusal && !cliToolAllowed(name, grant)) fail('tool_not_allowed');
-          const args = msg.params?.arguments || {};
+          const asked = msg.params?.arguments || {};
           const progressToken = msg.params?._meta?.progressToken;
           const progressStartedAt = Date.now();
           // Claude CLI may attach an MCP progress token to a long tool call. Report elapsed liveness while
@@ -170,13 +187,18 @@ const InternalMcpRelay = (() => {
           }, 10000) : null;
           if (progressTimer && progressTimer.unref) progressTimer.unref();
           try {
-            const result = refusal || await toolCall(name, args, ctx);
+            // 命令行助手有自己的文件夹时(12b)：它经如意调的文件与命令工具也在那份里干活，和它自带的工具看到的是同一份。
+            const paid = refusal ? null : await paidAnswer(name, asked, grant, ctx), args = paid?.args || asked;
+            const place = refusal || paid.refusal ? null : await grant.nodeContext?.place?.route(name, args, { signal: ctx.signal });
+            if (place) Object.assign(ctx, { session: place.session, workingDir: place.dir, ...(place.project ? { projectDir: place.project } : {}) });
+            const result = refusal || paid.refusal || place?.refusal || await toolCall(name, place ? place.args : args, ctx);
+            if (place?.note && result && typeof result === 'object' && !Array.isArray(result) && !Object.isFrozen(result)) result.workspace = place.note;
             PrivacyGateway.assertSupported(await readConfig(), 'external-tool-result');
             // S1 修复:MCP tools/call 路径(Claude 引擎)原样直出大结果会灌爆 CLI context。
             // 经 truncateToolResult 截断(file_read 走 head/tail,其余 60KB+标记),与 OpenAI 引擎 push 路径一致。
             const images = VisualPipeline.extractToolImages(result);
             const modelResult = images.length ? VisualPipeline.stripToolImageFields(result, '[image attached in MCP content]') : result;
-            const serialized = JSON.stringify(modelResult, null, 2);
+            const serialized = JSON.stringify(modelToolView(name, modelResult), null, 2);
             const memoryRead = name === 'workbench_memory_list' || name === 'workbench_memory_read';
             if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('memory_cli.result_too_large');
             const text = memoryRead ? serialized : truncateToolResult(name, serialized);

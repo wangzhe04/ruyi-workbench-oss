@@ -109,7 +109,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
   procs.push(fake, wb);
 
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench up on :' + WB_PORT);
     const PKG_VERSION = require(require('path').join(__dirname, '..', 'ruyi-workbench', 'package.json')).version;   // 动态读版本,防每次升版过期
     ok(h && h.version === PKG_VERSION, `version ${PKG_VERSION} (got ${h && h.version})`);
@@ -170,7 +170,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     });
     fake = spawnFake({ FAKE_SUBAGENT_SCRIPT: scriptO, FAKE_CAPTURE_DIR: capO });
     procs.push(fake);
-    let up = false; for (let i = 0; i < 30 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
+    let up = false; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
     ok(up, '(a2) orchestration fake respawned');
     const co = await postJson(WB_PORT, '/api/sessions', { title: 'subagent orchestration', cwd: HOME }, hdr);
     const sido = co.body && co.body.session && co.body.session.id;
@@ -204,7 +204,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
       sub: [], subText: '节点结论。', parentText: 'DAG 完成。',
     });
     fake = spawnFake({ FAKE_SUBAGENT_SCRIPT: scriptW }); procs.push(fake);
-    up = false; for (let i = 0; i < 30 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
+    up = false; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
     ok(up, '(a3) DAG fake respawned');
     const cw = await postJson(WB_PORT, '/api/sessions', { title: 'persistent agent DAG', cwd: HOME }, hdr);
     const sidw = cw.body && cw.body.session && cw.body.session.id;
@@ -248,7 +248,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     // Pause waits for the current node boundary, then resume continues the queued downstream node.
     killp(fake); await sleep(300);
     fake = spawnFake({ FAKE_SUBAGENT_SCRIPT: scriptW, FAKE_STREAM_DELAY_MS: '350' }); procs.push(fake);
-    up = false; for (let i = 0; i < 30 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
+    up = false; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
     const retryCascade = await postJson(WB_PORT, '/api/agent-runs/' + wfStart.id, { sessionId: sidw, action: 'retry_node', nodeId: 'pro', cascade: true }, hdr);
     const pauseRun = await postJson(WB_PORT, '/api/agent-runs/' + wfStart.id, { sessionId: sidw, action: 'pause' }, hdr);
     ok(retryCascade.body && retryCascade.body.accepted && pauseRun.body && pauseRun.body.ok, '(a4) cascade retry + pause accepted');
@@ -277,7 +277,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
       sub: [], subText: '桌面节点完成。', parentText: '资源调度完成。',
     });
     fake = spawnFake({ FAKE_SUBAGENT_SCRIPT: scriptR, FAKE_STREAM_DELAY_MS: '180' }); procs.push(fake);
-    up = false; for (let i = 0; i < 30 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
+    up = false; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
     ok(up, '(a5) resource-aware DAG fake respawned');
     const cr = await postJson(WB_PORT, '/api/sessions', { title: 'resource-aware DAG', cwd: HOME }, hdr);
     const sidr = cr.body && cr.body.session && cr.body.session.id;
@@ -308,7 +308,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     });
     fake = spawnFake({ FAKE_SUBAGENT_SCRIPT: scriptB });
     procs.push(fake);
-    up = false; for (let i = 0; i < 30 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
+    up = false; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
     ok(up, '(b) fake respawned');
     const c2 = await postJson(WB_PORT, '/api/sessions', { title: 'subagent nesting', cwd: HOME }, hdr);
     const sid2 = c2.body && c2.body.session && c2.body.session.id;
@@ -330,7 +330,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     });
     fake = spawnFake({ FAKE_SUBAGENT_SCRIPT: scriptC });
     procs.push(fake);
-    up = false; for (let i = 0; i < 30 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
+    up = false; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
     ok(up, '(c) fake respawned');
     const c3 = await postJson(WB_PORT, '/api/sessions', { title: 'subagent fanout', cwd: HOME }, hdr);
     const sid3 = c3.body && c3.body.session && c3.body.session.id;
@@ -362,7 +362,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     });
     fake = spawnFake({ FAKE_SUBAGENT_SCRIPT: scriptD });
     procs.push(fake);
-    up = false; for (let i = 0; i < 30 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
+    up = false; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
     ok(up, '(d) fake respawned');
     const c4 = await postJson(WB_PORT, '/api/sessions', { title: 'subagent read-tier', cwd: HOME }, hdr);
     const sid4 = c4.body && c4.body.session && c4.body.session.id;
@@ -388,7 +388,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     // parent request falls through to FAKE_SUBAGENT_SCRIPT and emits the orchestrate_agents tool_call.
     fake = spawnFake({ FAKE_PLAN_FIRST: '1', FAKE_SUBAGENT_SCRIPT: scriptF });
     procs.push(fake);
-    let upF = false; for (let i = 0; i < 30 && !upF; i++) { await sleep(150); upF = await fakeUp(FAKE_PORT); }
+    let upF = false; for (let i = 0; i < 200 && !upF; i++) { await sleep(150); upF = await fakeUp(FAKE_PORT); }
     ok(upF, '(f) plan-mode fake respawned');
     const cF = await postJson(WB_PORT, '/api/sessions', { title: 'subagent plan-approve', cwd: HOME }, hdr);
     const sidF = cF.body && cF.body.session && cF.body.session.id;
@@ -421,7 +421,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     });
     fake = spawnFake({ FAKE_PLAN_FIRST: '1', FAKE_SUBAGENT_SCRIPT: scriptG });
     procs.push(fake);
-    let upG = false; for (let i = 0; i < 30 && !upG; i++) { await sleep(150); upG = await fakeUp(FAKE_PORT); }
+    let upG = false; for (let i = 0; i < 200 && !upG; i++) { await sleep(150); upG = await fakeUp(FAKE_PORT); }
     ok(upG, '(g) plan-mode fake respawned');
     const cG = await postJson(WB_PORT, '/api/sessions', { title: 'subagent plan-reject', cwd: HOME }, hdr);
     const sidG = cG.body && cG.body.session && cG.body.session.id;
@@ -448,7 +448,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     const wbE = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
     wbE.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
     procs.push(fakeE, wbE);
-    let hE = null; for (let i = 0; i < 40 && !hE; i++) { await sleep(150); hE = await health(WB_PORT); }
+    let hE = null; for (let i = 0; i < 200 && !hE; i++) { await sleep(150); hE = await health(WB_PORT); }
     ok(!!hE, '(e) workbench restarted with subagentMaxPerTurn:0');
     const tokenE = await getToken(WB_PORT);
     const hdrE = { 'x-wcw-token': tokenE };

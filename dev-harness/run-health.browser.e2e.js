@@ -100,6 +100,30 @@ const { ok } = runner;
     ok(await fx.evaluate(`document.activeElement.matches('.agent-run-head')`), 'H14b vanished toolbox health action falls back to the safe run summary');
     await fx.enter();
     ok(await fx.evaluate(`document.activeElement.matches('.agent-run-head')`), 'H14c Enter after fault recovery stays on a read-only summary, not pause/resume');
+    // A helper's folder that is not merged: what would undo uncommitted work, or replace a database, is named before anything is sent.
+    const folder = { mode: 'worktree', v: 2, auto: true, status: 'blocked', path: 'C:/copy', blocked: { path: 'table.csv', reason: 'in_use' }, withheld: [{ path: 'notes.md', reason: 'user_work' }, { path: 'dev.db', reason: 'database' }] };
+    const press = async (isolation, yes) => {
+      saved.nodes[0].isolation = isolation; saved.eventSeq++; fs.writeFileSync(runFile, JSON.stringify(saved));
+      return fx.evaluate(`(async()=>{
+        await firstReader.loadAgentRuns(true); const inner=window.fetch,sent=[],asked=[];
+        window.fetch=async(input,init)=>{if(init&&init.method==='POST'&&String(input.url||input).includes('/api/agent-runs/')){sent.push(JSON.parse(init.body));return new Response(JSON.stringify({ok:true}),{headers:{'content-type':'application/json'}});}return inner(input,init);};
+        const iso=document.querySelector('#agentRunsList .agent-isolation'),text=iso.textContent;[...iso.querySelectorAll('button')].find(b=>b.classList.contains('primary')).click();await new Promise(r=>setTimeout(r,200));
+        const box=document.querySelector('.confirm-panel');if(box){asked.push(box.textContent);const yes=${JSON.stringify(yes)};if(yes==='Esc')box.__cancel();else box.querySelector('[data-confirm="'+yes+'"]').click();}
+        await new Promise(r=>setTimeout(r,300));if(document.querySelector('.confirm-panel'))asked.push('STILL OPEN');
+        window.fetch=inner;return {text,sent:sent.map(b=>[b.action,b.nodeId,b.include||null]),asked};})()`);
+    };
+    const agreed = await press(folder, 'all'), rest = await press(folder, 'rest'), declined = await press(folder, 'cancel'), escaped = await press(folder, 'Esc'), only = await press({ ...folder, status: 'partial', blocked: undefined, notMerged: [folder.withheld[0]] }, 'cancel');
+    ok(['table.csv', 'notes.md', 'dev.db'].every(name => agreed.text.includes(name)) && agreed.asked.length === 1 && ['notes.md', 'dev.db'].every(name => agreed.asked[0].includes(name)), 'H14d the card and the question both name the files: ' + JSON.stringify(agreed));
+    ok(JSON.stringify(agreed.sent) === '[["apply_isolation","worker",["notes.md","dev.db"]]]' && JSON.stringify(rest.sent) === '[["apply_isolation","worker",null]]', 'H14e the two answers send the named files too, or only the rest: ' + JSON.stringify([agreed.sent, rest.sent]));
+    ok([declined, escaped, only].every(row => row.asked.length === 1 && row.sent.length === 0), 'H14f cancel and Esc send nothing: ' + JSON.stringify([declined.sent, escaped.sent, only.sent]));
+    // While a merge waits for the project folder the card says so and cannot be pressed twice.
+    await press({ ...folder }, 'cancel'); const waiting = await fx.evaluate(`(async()=>{
+      const inner=window.fetch;let free,sent=0;window.fetch=async(input,init)=>{if(init&&init.method==='POST'&&String(input.url||input).includes('/api/agent-runs/')){sent++;await new Promise(r=>free=r);return new Response(JSON.stringify({ok:true}),{headers:{'content-type':'application/json'}});}return inner(input,init);};
+      const box=()=>document.querySelector('#agentRunsList .agent-isolation'),primary=()=>[...box().querySelectorAll('button')].find(b=>b.classList.contains('primary'));
+      primary().click();await new Promise(r=>setTimeout(r,200));document.querySelector('.confirm-panel [data-confirm="all"]').click();await new Promise(r=>setTimeout(r,200));
+      const during=[primary().disabled,!!box().querySelector('.agent-isolation-wait')];await firstReader.loadAgentRuns(true);during.push(primary().disabled,!!box().querySelector('.agent-isolation-wait'));primary().click();
+      free();await new Promise(r=>setTimeout(r,500));window.fetch=inner;return [...during,sent,primary().disabled,!!box().querySelector('.agent-isolation-wait')];})()`);
+    ok(JSON.stringify(waiting) === '[true,true,true,true,1,false,false]', 'H14g a waiting merge is shown, also after a refresh, and is sent once: ' + JSON.stringify(waiting));
     fs.unlinkSync(runFile); await act(`await firstReader.loadAgentRuns(true)`);
     ok(await fx.evaluate(`Boolean(document.querySelector('#wbCanvasWrap .wb-empty-title')) && !document.querySelector('#wbOverview .workflow-read-health')`), 'H15 only a valid successful empty list shows the empty workflow state');
     ok(fx.exceptions.length === 0, 'H16 no uncaught browser exceptions');

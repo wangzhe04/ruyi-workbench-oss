@@ -1529,7 +1529,7 @@
  },
  "nonstream.responses": {
   "result": {
-   "text": "文本",
+   "text": "文本no",
    "reasoning": "想",
    "toolCalls": [
     {
@@ -1543,7 +1543,7 @@
      "rawArgs": "{}"
     }
    ],
-   "finishReason": "stop",
+   "finishReason": "content_filter",
    "providerResponseId": "resp_ns"
   },
   "thrown": null,
@@ -1554,7 +1554,7 @@
    },
    {
     "type": "assistant_delta",
-    "text": "文本"
+    "text": "文本no"
    }
   ],
   "usages": [
@@ -2337,7 +2337,15 @@
    "reasoning": "",
    "finishReason": null,
    "toolCalls": [],
-   "providerResponseId": ""
+   "providerResponseId": "",
+   "dropped": [
+    {
+     "field": "stream_options",
+     "value": {
+      "include_usage": true
+     }
+    }
+   ]
   },
   "thrown": null,
   "events": [
@@ -2360,7 +2368,7 @@
     "headers": {
      "content-type": "application/json"
     },
-    "body": "{\"model\":\"m\",\"messages\":[{\"role\":\"user\",\"content\":\"q\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
+    "body": "{\"model\":\"m-strict\",\"messages\":[{\"role\":\"user\",\"content\":\"q\"}],\"stream\":true,\"stream_options\":{\"include_usage\":true}}"
    },
    {
     "url": "http://127.0.0.1:1/v1/chat/completions",
@@ -2368,7 +2376,7 @@
     "headers": {
      "content-type": "application/json"
     },
-    "body": "{\"model\":\"m\",\"messages\":[{\"role\":\"user\",\"content\":\"q\"}],\"stream\":true}"
+    "body": "{\"model\":\"m-strict\",\"messages\":[{\"role\":\"user\",\"content\":\"q\"}],\"stream\":true}"
    }
   ],
   "unusedSteps": 0
@@ -2433,6 +2441,7 @@
   "result": {
    "httpError": "HTTP 400: function name invalid",
    "toolsRejected": true,
+   "toolsUnclear": true,
    "text": "",
    "reasoning": "",
    "toolCalls": []

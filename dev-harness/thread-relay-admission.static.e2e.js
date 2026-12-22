@@ -20,9 +20,11 @@ const outcomeClause = sliceBlock(turn, '    const outcomeId = session.id;',
   turn.includes('const schedulerPublishes =') ? '    if (outcomePatch || outcomePublicationError)' : '    const turnStillOwned =');
 const captureClause = sliceBlock(turn, "    let deliveryCompletion = { status: 'unknown' };", "    if (source === 'thread_relay' && body.relayLifecycle)");
 const core = read('06i-steward-core.js');
-const helpers = vm.runInNewContext(constBlock(core, 'STEWARD_THREAD_STATE_RULES') + '\n' + ['stewardPendingTotal', 'deriveStewardThreadState', 'stewardThreadTurnQueued',
-  'stewardCoveringLastTurn', 'stewardThreadStateFromHead', 'stewardWatchedThread'].map(name => functionBlock(core, name)).join('\n')
-  + '\n({stewardThreadStateFromHead,stewardCoveringLastTurn,stewardWatchedThread})', { StewardHooks: {}, stewardStateLabel: value => value });
+const overrides = read('02d-session-overrides.js');
+const watchSource = overrides.includes('function stewardWatchOf(') ? constBlock(overrides, 'sessionWatchOverrides') + '\n' + functionBlock(overrides, 'stewardWatchOf') + '\n' : '';
+const helpers = vm.runInNewContext(watchSource + constBlock(core, 'STEWARD_THREAD_STATE_RULES') + '\n' + ['stewardPendingTotal', 'deriveStewardThreadState', 'stewardThreadTurnQueued',
+  'stewardCoveringLastTurn', 'stewardThreadStateFromHead', 'stewardWatchedThread', 'turnResultStopped'].map(name => functionBlock(core, name)).join('\n')
+  + '\n({stewardThreadStateFromHead,stewardCoveringLastTurn,stewardWatchedThread,turnResultStopped})', { StewardHooks: {}, stewardStateLabel: value => value });
 function fixture() {
   const sessions = new Map(), records = new Map(), owners = new Map(), live = new Map(), children = new Map(), journal = new Map(), cache = new Map();
   const permissions = new Map(), questions = new Map(), plans = new Map(), revisions = new Map();
@@ -39,7 +41,7 @@ function fixture() {
     configReadFence: () => { const captured = hash(config); return () => { if (captured !== hash(config)) throw Object.assign(Error('policy changed'), { code: 'thread_relay.permission_changed' }); }; },
     autonomyGrants: new Map(), turnSettlers: owners, activeAgentRuns: live, activeChildren: children, turnOutcomePending: new Set(),
     pendingPermissions: permissions, pendingQuestions: questions, pendingPlans: plans, interventionRecordCache: cache,
-    sessionDiskWriteSeqOf: sid => revisions.get(sid) || 0, agentRunWriteChains: new Map(),
+    sessionDiskWriteSeqOf: sid => revisions.get(sid) || 0, agentRunWriteChains: new Map(), redact: value => String(value),
     agentRunFile: (sid, rid) => sid + '/' + rid + '.json',
     sessionExecutionSnapshot: sid => owners.get(sid)?.snapshot || null, sessionSaveIsTombstoned: () => false,
     loadSession: async sid => value(sid) ? copy(value(sid)) : null,
@@ -63,7 +65,7 @@ function fixture() {
   };
   async function finish(sid, owner, result = { ok: true }, stopped = false) {
     const session = value(sid), inputs = { session, source: 'http', STEWARD_SESSION_ID: 'steward', lastResult: result, turnError: '', nowIso: now,
-      todosStartSig: '', settleEntry: owner, turnSettlers: owners, turnOutcomePending: sandbox.turnOutcomePending, sessionMissionId: s => s.missionId, stewardWatchedThread: helpers.stewardWatchedThread };
+      todosStartSig: '', settleEntry: owner, turnSettlers: owners, turnOutcomePending: sandbox.turnOutcomePending, sessionMissionId: s => s.missionId, stewardWatchedThread: helpers.stewardWatchedThread, turnResultStopped: helpers.turnResultStopped };
     const patch = vm.runInNewContext('(function(){' + outcomeClause + '\nreturn outcomePatch;})()', inputs);
     if (patch) session.stewardLastTurn = copy(patch);
     sandbox.turnOutcomePending.delete(sid); // The synthetic metadata writer committed the patch above.

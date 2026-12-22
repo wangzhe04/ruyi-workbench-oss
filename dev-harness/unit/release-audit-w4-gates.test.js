@@ -277,7 +277,7 @@ test('[T] 管家这一回合读过外界内容后,直调写工具降级为提议
   const sched = await I.toolCall('steward_schedule_create', { title: 'x', kind: 'prompt', prompt: 'do it', schedule: { type: 'interval', everyMinutes: 15 } }, ctx);
   assert.ok(sched && sched.error === 'propose_required' && sched.blockedBy === 'steward_turn_tainted', `schedule_create:${brief(sched)}`);
   const relay = await I.toolCall('steward_thread_continue', { sessionId: 'w4thread', message: 'hi' }, ctx);
-  assert.ok(relay && relay.error === 'propose_required' && relay.blockedBy === 'steward_turn_tainted', `thread_continue:${brief(relay)}`);
+  assert.ok(!(relay && relay.blockedBy === 'steward_turn_tainted'), `递话是派活,读过外部内容也放开(2026-12-22;标记随线程走):${brief(relay)}`);
   const mem = await I.toolCall('steward_memory_write', { kind: 'preference', body: 'x' }, ctx);
   assert.ok(mem && mem.error === 'propose_required' && mem.blockedBy === 'steward_turn_tainted', `memory_write:${brief(mem)}`);
   const stop = await I.toolCall('steward_thread_stop', { sessionId: 'w4thread' }, ctx);

@@ -192,8 +192,10 @@ test('[C5] 动作生成工具一可见,只读的关键姿态规划与知识就�
   const seen = state => names(state).filter(n => n.startsWith('toolbox_kimodo__')).map(n => n.slice(16)).sort();
   const PLAN = ['motion_guide', 'motion_plan'];
   assert.deepEqual(seen(start('你好', now, null)), []);
-  assert.deepEqual(seen(start('做一个上车坐下的动画', now, null)), ['kimodo_info', 'motion_compose', ...PLAN]);
-  assert.deepEqual(seen(start('做一个上车坐下的动画', old, null)), ['kimodo_info', 'motion_compose']);
+  // 新动作要的是生成工具;只有说到拼接、剪裁现成片段时才先给编辑器。
+  assert.deepEqual(seen(start('做一个上车坐下的动画', now, null)), ['kimodo_generate', 'kimodo_info', ...PLAN]);
+  assert.deepEqual(seen(start('做一个上车坐下的动画', old, null)), ['kimodo_generate', 'kimodo_info']);
+  for (const message of ['把这两段走路动作拼接起来', 'use kimodo to join the walk and the stop']) assert.deepEqual(seen(start(message, now, null)), ['kimodo_info', 'motion_compose', ...PLAN], message);
   // tool_load、代理自动装载、重启后恢复会话工具表:三条路都一样
   for (const reason of [undefined, 'proxy_promote']) {
     const st = start('你好', now, freshKey());
@@ -216,7 +218,7 @@ test('[C6] 提到现成动画文件时先给读取工具;引擎没有导入工�
   const READ = ['kimodo_info', 'kimodo_status', 'motion_asset_inspect', 'motion_guide'];
   for (const message of ['把 knight.fbx 里的 Walk 导进来', '检查 inbox 里的 BVH', '这段动捕放慢一半', 'read the UE animation sequence', 'open rehearsal.blend and list its takes'])
     assert.deepEqual(seen(message, now), READ, message);
-  const USUAL = ['kimodo_info', 'motion_compose', 'motion_guide', 'motion_plan'];
+  const USUAL = ['kimodo_generate', 'kimodo_info', 'motion_guide', 'motion_plan'];
   assert.deepEqual(seen('把 knight.fbx 里的 Walk 导进来', old), USUAL);
   assert.deepEqual(seen('做一个上车坐下的动画', now), USUAL);
   assert.deepEqual(seen('blend the two summaries into one', now), []);
