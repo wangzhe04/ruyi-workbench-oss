@@ -173,7 +173,7 @@ ok(JSON.stringify(STEWARD_EVENT_KINDS) === JSON.stringify(['needs_you', 'failed'
 const { stewardTrimSayAtSentence, stewardClipSay, STEWARD_SAY_TARGET, STEWARD_SAY_CEILING } = srv;
 
 ok(STEWARD_SAY_TARGET === 600, `④ TARGET = 600(提示词目标;got ${STEWARD_SAY_TARGET})`);
-ok(STEWARD_SAY_CEILING === 4000, `④ CEILING = 4000(病态载荷天花板;got ${STEWARD_SAY_CEILING})`);
+ok(STEWARD_SAY_CEILING === 16000, `④ CEILING = 16000(病态载荷天花板;got ${STEWARD_SAY_CEILING})`);
 ok(STEWARD_SAY_CEILING >= STEWARD_SAY_TARGET * 6,
   `④ 天花板 ≥ 目标的 6 倍 —— 守规矩的回复永远碰不到它(got ${STEWARD_SAY_CEILING / STEWARD_SAY_TARGET} 倍)`);
 
@@ -191,26 +191,26 @@ ok(STEWARD_SAY_CEILING >= STEWARD_SAY_TARGET * 6,
   ok(stewardTrimSayAtSentence(exact, STEWARD_SAY_CEILING) === exact, '④ 恰到天花板不裁剪、不加标记(边界值)');
 }
 {
-  // §11.18.5 第 2 条:5000 字触顶 -> 切在句末标点上,末尾有明说。
+  // 触顶时按句界裁剪并标明。
   const sentence = '管家把这件事的来龙去脉讲清楚。';                       // 15 字,以 U+3002 结尾
-  const say5000 = sentence.repeat(334).slice(0, 5000);
-  ok(say5000.length === 5000, `④ 样本恰 5000 字(got ${say5000.length})`);
-  const trimmed = stewardTrimSayAtSentence(say5000, STEWARD_SAY_CEILING);
+  const over = sentence.repeat(Math.ceil(STEWARD_SAY_CEILING / sentence.length) + 2);
+  ok(stewardTrimSayAtSentence(over.slice(0, 5000), STEWARD_SAY_CEILING).length === 5000, '长答可超过旧的 4000 字上限');
+  const trimmed = stewardTrimSayAtSentence(over, STEWARD_SAY_CEILING);
   const note = trimmed.slice(trimmed.indexOf('\n'));
   const body = trimmed.slice(0, trimmed.indexOf('\n'));
   ok(body.length > 0 && body.length <= STEWARD_SAY_CEILING, `④ 正文不超过天花板(got ${body.length})`);
-  ok(say5000.startsWith(body), '④ 正文是原文的前缀(只截不改写)');
+  ok(over.startsWith(body), '④ 正文是原文的前缀(只截不改写)');
   ok(/[。！？.!?]$/.test(body), `④ 切在句末标点上,不是半句话(结尾 ${JSON.stringify(body.slice(-3))})`);
   ok(body.length > STEWARD_SAY_CEILING - sentence.length,
     `④ 切点是天花板【之前的最后一个】句号,不是更早的某个(got ${body.length},下界 ${STEWARD_SAY_CEILING - sentence.length})`);
-  ok(note.length > 10 && trimmed !== say5000.slice(0, body.length), '④ 触顶必留标记,不许静默');
+  ok(note.length > 10 && trimmed !== over.slice(0, body.length), '④ 触顶必留标记,不许静默');
   ok(/截断|没说完|后面还有/.test(note), `④ 标记是诚实的明说(不假装说完了):${JSON.stringify(note)}`);
 }
 {
   // 全角叹号/问号也在表里 —— 这条专防「字面量被静默归一成半角」那类看不见的损坏:
   // 若表里只剩半角三个,下面两句会退化成裸切,body 就不再以标点结尾。
   for (const [mark, label] of [['！', '全角叹号 U+FF01'], ['？', '全角问号 U+FF1F']]) {
-    const src = ('管家说了一句话' + mark).repeat(700).slice(0, 5000);
+    const src = ('管家说了一句话' + mark).repeat(STEWARD_SAY_CEILING);
     const body = stewardTrimSayAtSentence(src, STEWARD_SAY_CEILING).split('\n')[0];
     ok(body.endsWith(mark), `④ ${label} 认得出来(切在它上面;结尾 ${JSON.stringify(body.slice(-2))})`);
   }
@@ -218,7 +218,7 @@ ok(STEWARD_SAY_CEILING >= STEWARD_SAY_TARGET * 6,
 }
 {
   // 一个句号都找不到才退回裸切 —— 但【仍然】要留标记。
-  const noStop = '啊'.repeat(5000);
+  const noStop = '啊'.repeat(STEWARD_SAY_CEILING + 1);
   const trimmed = stewardTrimSayAtSentence(noStop, STEWARD_SAY_CEILING);
   const body = trimmed.split('\n')[0];
   ok(body === '啊'.repeat(STEWARD_SAY_CEILING), `④ 全文无句末标点 -> 退回裸切到天花板(got ${body.length})`);

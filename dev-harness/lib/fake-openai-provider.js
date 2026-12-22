@@ -112,6 +112,19 @@ function aggregate(frames, model) {
   return out;
 }
 
+// The history names a tool that is not in the request `tool_call` with { name, arguments }. Scripts look for the call
+// they made, so req.messages shows it under its own name. req.body and opts.rawToolCalls keep what was sent.
+function namedCalls(m) {
+  if (!m || !Array.isArray(m.tool_calls)) return m;
+  return { ...m, tool_calls: m.tool_calls.map(c => {
+    if (c?.function?.name !== 'tool_call') return c;
+    try {
+      const a = JSON.parse(c.function.arguments);
+      return a?.name ? { ...c, function: { ...c.function, name: a.name, arguments: JSON.stringify(a.arguments ?? {}) } } : c;
+    } catch { return c; }
+  }) };
+}
+
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function startFakeProvider(opts = {}) {
@@ -168,7 +181,7 @@ async function startFakeProvider(opts = {}) {
       if (!body || typeof body !== 'object') body = {};
       const ctx = {
         method: req.method, url, headers: req.headers, raw, body,
-        messages: Array.isArray(body.messages) ? body.messages : [],
+        messages: Array.isArray(body.messages) ? (opts.rawToolCalls ? body.messages : body.messages.map(namedCalls)) : [],
         tools: Array.isArray(body.tools) ? body.tools : [],
         stream: body.stream !== false,
         index: requests.length,

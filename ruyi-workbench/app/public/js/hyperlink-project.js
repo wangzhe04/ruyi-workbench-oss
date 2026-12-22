@@ -4,7 +4,7 @@ import { t } from './i18n.js';
 import { state } from './state.js';
 import { buildModal } from './modal.js';
 import { icon } from './icons.js';
-import { count, positive, runId, refRun, rows, matchingPreviews, coverage, editorVerified, aligned, semanticScore, validClip, promptBatch } from './hyperlink-model.js';
+import { count, positive, runId, refRun, rows, matchingPreviews, coverage, editorVerified, aligned, semanticScore, validClip, preferredClip, promptBatch } from './hyperlink-model.js';
 import { mountPlayback } from './hyperlink-playback.js';
 import { mountDelivery } from './hyperlink-transfer.js';
 import { mountCatalog, catalogLine } from './hyperlink-catalog.js';
@@ -129,7 +129,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
     activeTrack = name;
     showTab('timeline');
   }
-  for (const key of ['library','brief','timeline','plans','history']) {
+  for (const key of ['library','brief','timeline','plans','history','studio']) {
     const tab = button(text(key), () => showTab(key));
     tab.dataset.section = key;
     toolbar.append(tab);
@@ -169,6 +169,62 @@ export function openHyperLinkProject({run, history = false} = {}) {
     nav.append(back, el('span','hl-sub',text('page',{page:1+Math.floor(offset/step),total:Math.ceil(total/step)})),next);
     return nav;
   }
+  async function showStudio(section,signal) {
+    const studio=await query('studio',{},signal);
+    const worker=studio.referenceWorker;
+    const info=el('div','hl-stack');
+    info.append(heading(text('connection')),note(studio.studio),
+      note(text('engineVersion',{version:worker.engine||'?',worker:worker.registered||'—'})),
+      badge(text(worker.recommended?'workerReady':'workerCheck'),worker.recommended?'':'warn'));
+    if (worker.command) info.append(note(worker.command));
+    if (worker.bundled) info.append(note(text('bundledPath',{path:worker.bundled})));
+    info.append(note(text('localHelper')),heading(text('editorGrants')));
+    if (!studio.grants.length) info.append(note(text('noGrants')));
+    for (const item of studio.grants) {
+      const line=el('div','hl-tools');
+      line.append(note([item.alias,item.engine,text(item.writable?'writeGrant':'readGrant')].join(' · ')),
+        button(text('checkProject'),()=>draft(text('inspectProject',{project:item.alias}))));
+      info.append(line);
+    }
+    const results=el('div','hl-stack'), selected=new Set();
+    const importButton=button(text('checkSelected'),()=>{
+      if (selected.size) draft(text('importDraft',{ids:[...selected].join(', ')}));
+    });
+    importButton.disabled=true;
+    let offset=0;
+    const scan=button(text('scanJobs'),async()=>{
+      scan.disabled=true;
+      try {
+        const page=await query('studio',{scan:true,offset},signal);
+        if (signal.aborted) return;
+        for (const item of page.items) {
+          const line=el('label','hl-tools'), check=el('input');
+          check.type='checkbox';
+          check.onchange=()=>{
+            if (check.checked) selected.add(item.id); else selected.delete(item.id);
+            for (const other of results.querySelectorAll('input')) other.checked=selected.has(other.value);
+            importButton.disabled=!selected.size;
+          };
+          check.value=item.id;
+          check.checked=selected.has(item.id);
+          line.append(check,el('span','hl-sub',[item.operation,item.path,item.seconds?item.seconds.toFixed(2)+' s':'',
+            'SHA-256 '+item.sha256].filter(Boolean).join(' · ')));
+          if (item.legacy) line.append(badge(text('needsVerification'),'warn'));
+          if (item.quality_gate==='fail') line.append(badge(text('qualityFail'),'warn'));
+          results.append(line);
+        }
+        if (!page.items.length) results.append(note(text('noMasters')));
+        offset=page.nextOffset;
+        if (offset===undefined) scan.hidden=true;
+        else scan.textContent=text('nextPage');
+      } catch { if (!signal.aborted) results.append(note(text('scanError'))); }
+      finally { scan.disabled=false; }
+    });
+    const actions=el('div','hl-tools');
+    actions.append(scan,importButton,button(text('followVideo'),()=>draft(text('followDraft'))));
+    info.append(heading(text('scanJobs')),note(text('historyHint')),actions,results);
+    section.append(info);
+  }
   async function refresh() {
     if (!current()) return;
     page?.abort();
@@ -185,6 +241,11 @@ export function openHyperLinkProject({run, history = false} = {}) {
     if (stage.contains(document.activeElement)) tabs.get(view)?.focus({preventScroll:true});
     stage.replaceChildren(section);
     try {
+      if (view==='studio') {
+        await showStudio(section,signal);
+        if (!signal.aborted) message.textContent=text('localOnly');
+        return;
+      }
       if (view==='brief') {
         renderBrief(section,{query,signal,current,openClip,draft,pinned:pinned?.source,
           history:id=>{ view='history'; offset=0; filterRun=''; focusRun=id; refresh(); }
@@ -249,6 +310,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
             plan.dataset.go='brief';
             actions.append(plan);
           }
+          actions.append(button(text('scanJobs'),()=>showTab('studio')));
           actions.append(button(text('checkSetup'),() => draft(text('setupDraft'))));
           empty.append(heading(text(filterRun ? 'missing' : view==='library' ? 'emptyLibrary' : 'emptyHistory')),
             note(text('emptyHelp')),actions);
@@ -306,9 +368,11 @@ export function openHyperLinkProject({run, history = false} = {}) {
         const scoped=row.scope==='masters';
         line.append(caption,clip ? el('span','hl-id',row.run.slice(0,6)) :
           badge(scoped && row.state==='done' ? text('masterReceipt') : statusText(row.state),scoped || row.state==='invalid' ? 'warn' : ''));
-        entry.append(line, el('span','hl-sub',clip ? clipKind(row) : [date(row.updated),row.run.slice(0,8)].filter(Boolean).join(' · ')));
+        entry.append(line, el('span','hl-sub',clip ? [clipKind(row),date(row.updated)].filter(Boolean).join(' · ') : [date(row.updated),row.run.slice(0,8)].filter(Boolean).join(' · ')));
         if (clip && row.state === 'partial') entry.append(badge(partialStatus(row),'warn'));
         if (clip && scoped) entry.append(badge(text('masterReceipt'),'warn'));
+        if (row.quality_gate==='fail') entry.append(badge(text('qualityFail'),'warn'));
+        if (row.awaitingVerification) entry.append(badge(text('needsVerification'),'warn'));
         const warnings=constraintWarnings(row);
         if (warnings.length) {
           const alert=badge('','warn');
@@ -324,7 +388,7 @@ export function openHyperLinkProject({run, history = false} = {}) {
       }
       const initial = view === 'library' ? activeRef : focusRun;
       if (view === 'history' && initial && !controls.has(initial)) selectItem(null,initial);
-      else (controls.get(initial) || controls.values().next().value)?.click();
+      else (controls.get(initial) || (view === 'library' && controls.get(preferredClip(list)?.ref)) || controls.values().next().value)?.click();
     } catch (e) {
       if (signal.aborted || !current()) return;
       message.textContent = '';
@@ -512,6 +576,9 @@ export function openHyperLinkProject({run, history = false} = {}) {
       head.append(heading(opName(r)),badge(scoped && r.state==='done' ? text('masterReceipt') : statusText(r.state),
         scoped || r.state==='invalid' ? 'warn' : ''));
       pane.replaceChildren(head, note([date(r.updated),r.run].filter(Boolean).join(' · ')));
+      if (r.quality_gate==='fail') pane.append(badge(text('qualityFail'),'warn'));
+      if (r.awaitingVerification) pane.append(badge(text('needsVerification'),'warn'));
+      for (const c of rows(r.conflicts)) pane.append(note([c.kind,c.phase!=null?text('conflictPhase',{n:c.phase}):''].filter(Boolean).join(' · ')));
       const verified = editorVerified(r);
       if (r.operation==='motion_editor_playback') playbackDetails(pane,r);
       else if (r.operation==='motion_editor_import' || r.editor) {

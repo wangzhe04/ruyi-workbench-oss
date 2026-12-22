@@ -384,3 +384,25 @@ export function threadShownTitle(row, untitledLabel) {
   if (!shown || UNTITLED_THREAD_TITLES.has(shown)) return String(untitledLabel || r.sessionId || '');
   return shown;
 }
+
+// 线程头（#sessionTitle）的名字。左栏／抽屉读的是服务端 displayTitle（02 sessionDisplayTitle：人起的 > 生成的 > 原话），
+// 线程头以前读 session.title 原话，于是同一条线程三处三个名字。现在三处走同一个 threadShownTitle：
+//   · store 是 sessionId → 最近一次【像样的】displayTitle，由会话信封（res.displayTitle）与 thread.state 推送（frame.title）喂；
+//   · 回合在跑时 `?view=live` 信封不带 displayTitle，索引行又给占位 'New session'，所以【占位不覆盖已有的好名字】
+//     （否则每来一帧 thread.state，线程头就从「助手能力咨询」掉回「未命名线程」）；
+//   · 名字一到（推送里 title 变成非占位）就写进来，调用方重画线程头即可。
+export function rememberDisplayTitle(store, sessionId, title) {
+  const id = String(sessionId || '');
+  if (!id || !(store instanceof Map)) return false;
+  const next = threadShownTitle({ displayTitle: title }, '');
+  if (!next) return false;                       // 空或占位：不写，也不抹掉旧名
+  if (store.get(id) === next) return false;
+  store.set(id, next);
+  if (store.size > 400) store.delete(store.keys().next().value);
+  return true;
+}
+export function sessionHeadTitle(store, session, untitledLabel) {
+  const s = session && typeof session === 'object' ? session : {};
+  const known = store instanceof Map ? store.get(String(s.id || '')) : '';
+  return threadShownTitle({ displayTitle: known || '', title: s.title }, untitledLabel);
+}

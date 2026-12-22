@@ -51,6 +51,15 @@ describe('executable steward proposals', () => {
     assert.equal(srv.stewardDowngradeActions([], [proposal], [{ tool: proposal.tool, args, result: {ok:true} }]).length, 0);
     assert.equal(srv.stewardDowngradeActions([{ tool: proposal.tool, args, result: {ok:false,error:'propose_required'} }], [], [{ tool: proposal.tool, args, result: {ok:true} }]).length, 0);
   });
+  it('keeps an omitted monitor proposal, with an explicit label and no bundled permissions', () => {
+    const tool = 'steward_thread_permission', args = { sessionId: 'sess_check', capabilities: { watch: false } };
+    const result = { ok: false, error: 'propose_required', reason: 'confirm_required' };
+    const acts = srv.stewardDowngradeActions([], [], [{ tool, args, result }]);
+    assert.equal(acts.length, 1);
+    assert.equal(acts[0].label, '停止看管');
+    assert.ok(acts[0].confirmItems.some(line => line.includes('sess_check')));
+    assert.equal(parse([{ kind: 'tool', tool, args: { ...args, permissionMode: 'plan' } }]).length, 0);
+  });
   it('unattended downgrade cannot turn an invalid reminder into a button', () => {
     assert.equal(srv.stewardDowngradeActions([{ tool: 'steward_schedule_create', args: {}, result: { ok: false, error: 'propose_required' } }], []).length, 0);
   });
@@ -70,6 +79,7 @@ describe('executable steward proposals', () => {
     });
     const names = ['stewardImplThreadNew', 'stewardImplQuickAsk', 'stewardDelegationSteps', 'stewardThreadResources', 'stewardCreateThreadSession', 'stewardUnconfirmedLaunch'];
     require('node:vm').runInContext([functionBlock(read('13j-steward-tool-base.js'), 'stewardFail'),
+      functionBlock(read('13j-steward-tool-base.js'), 'stewardSelectedUploads'),
       ...names.map(name => functionBlock(src, name))].join('\n'), context);
     for (const [tool, launch, args] of [
       ['steward_thread_new', context.stewardImplThreadNew, { brief: { userText: 'Check' } }],

@@ -110,7 +110,7 @@ function mcpSession(extraEnv) {
     const requests = fs.readdirSync(CAPTURE).filter(f => f.endsWith('.json')).sort().map(f => JSON.parse(fs.readFileSync(path.join(CAPTURE, f), 'utf8')));
     const names = body => new Set((body.tools || []).map(t => t.function && t.function.name));
     ok(requests.length >= 6, 'six provider calls captured (list -> search -> load -> success -> failure -> answer)');
-    ok(names(requests[0]).has('list_tools') && names(requests[0]).has('tool_search') && names(requests[0]).has('tool_load'), 'simple request exposes compact discovery controls');
+    ok(names(requests[0]).has('tool_open') && names(requests[0]).has('tool_call') && JSON.stringify(requests[0].messages[0]).includes('file_read'), 'simple request exposes compact discovery controls');
     ok(!names(requests[0]).has('file_read') && !names(requests[1]).has('file_read') && !names(requests[2]).has('file_read'), 'unrelated file schema absent before tool_load');
     ok(names(requests[3]).has('file_read') && names(requests[4]).has('file_read') && names(requests[5]).has('file_read'), 'loaded file schema appears next iteration and remains stable');
     const meta = events.find(e => e.type === 'meta');
@@ -120,7 +120,7 @@ function mcpSession(extraEnv) {
     ok(ranked && ranked.retrievalVersion === 'deterministic-v1' && ranked.queryHash && ranked.candidateTopTools.includes('file_read') && !('query' in ranked), '20-T1 provider path emits a redacted shadow comparison');
     const providerSearchResult = events.find(e => e.type === 'tool_result' && e.content && e.content.query === 'read workspace file');
     ok(providerSearchResult && !providerSearchResult.content.retrievalVersion, '20-T1 shadow leaves the provider-visible legacy search result unchanged');
-    ok(events.some(e => e.type === 'tool_result' && e.content && e.content.groups && Array.isArray(e.content.groups.core) && e.content.groups.core.includes('list_tools')), 'Provider compact directory lists names without loading schemas');
+    ok(events.some(e => e.type === 'tool_result' && e.content && e.content.groups && Array.isArray(e.content.groups.core) && e.content.groups.core.includes('tool_open')), 'Provider compact directory lists names without loading schemas');
     ok(events.some(e => e.type === 'tool_result' && JSON.stringify(e.content).includes('ADAPTIVE_TOOL_LOADING_OK')), 'concrete tool executes after loading');
     const failure = events.find(e => e.type === 'failure_classified');
     ok(failure && failure.source === 'runtime-shadow' && failure.toolName === 'file_read' && failure.evidenceHash && !('error' in failure), '20-F1 master shadow emits a redacted deterministic failure record');

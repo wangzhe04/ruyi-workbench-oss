@@ -179,6 +179,10 @@ async function startProvider(port) {
       sse({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] });
       return done();
     }
+    if (JSON.stringify(messages).includes('TOOLLESS')) {
+      sse({ choices: [{ index: 0, delta: { role: 'assistant', content: '好。' }, finish_reason: 'stop' }] });
+      return done();
+    }
     if (!toolMsgs.length) {
       // 慢慢说,让活回合的尾巴反复更新 —— thread.live 的节流要在这段里被真的触发两次以上。
       const ticks = Math.max(4, Math.round(STREAM_MS / 300));
@@ -457,6 +461,20 @@ try {
   ok(Boolean(doomedId) && Boolean(deleted && deleted.status === 200) && Boolean(removedFrame),
     `H2 删掉一条线程 -> thread.removed(实得 ${JSON.stringify(removedFrame && removedFrame.data)})`);
   ok(Boolean(removedFrame && latencyMs(removedFrame) <= 1000), `H2b thread.removed 延迟 ${removedFrame ? latencyMs(removedFrame) : '∞'} ms ≤ 1000`);
+
+  /* ═════════ H4 收工之后最后一帧不是「在跑」═════════ */
+  // thread.done 那一刻执行登记还在,那时算出的状态仍是「在跑」。登记摘掉之后必须再推一帧,否则左栏一直转到下一次轮询。
+  // 用没归任务的普通线程的第二回合测:第一回合起标题、归了任务的线程记账都会再存一次会话头,把这个缺口盖住。
+  const chat = await request(appPort, 'POST', '/api/sessions', { title: '普通线程', cwd: home }, token);
+  const chatId = chat && chat.json && chat.json.session && chat.json.session.id;
+  let states = [];
+  for (const message of ['TOOLLESS 说一句', 'TOOLLESS 再说一句']) {
+    const from = reconnected.frames.length;
+    await request(appPort, 'POST', '/api/chat/stream', { sessionId: chatId, message, cwd: home }, token);
+    await sleep(1500);
+    states = reconnected.frames.slice(from).filter(f => f.event === 'thread.state' && f.data && f.data.sessionId === chatId).map(f => f.data.state);
+  }
+  ok(states.includes('running') && states.at(-1) !== 'running', `H4 收工后最后一帧 thread.state 不再是「在跑」(实得 ${states.join(' → ')})`);
 
   /* ═════════ 心跳存在性(不等 25 s,只钉「连接还活着且没乱写」)═════════ */
   ok(reconnected.comments.every(c => c.text.startsWith(':')), 'F1 心跳行是 SSE 注释形态(`: ping`),不污染事件解析');

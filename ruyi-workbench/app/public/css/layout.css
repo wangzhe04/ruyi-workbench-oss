@@ -406,6 +406,10 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
     transition: transform var(--dur-slow) var(--ease-out), visibility 0s;
   }
   .app-side-toggle { display: inline-grid; }
+  /* 新用户走查(右栏盖住输入框):抽屉只盖到输入区上沿,输入框与「发送／停止」始终整枚可点。
+     --side-clear 由 js/app-frame.js 的 syncSideClearance 量出(输入区上沿到外壳底边的距离,随输入框长高自动跟),
+     量不到(无输入区／工作台视角不在场)时退回 0 = 与改前一致。 */
+  .app-shell .tool-pane { bottom: var(--side-clear, 0px); }
 }
 /* W4b（用户 2026-09-25 走查⑧；W4 报告登记的既有问题）：390px 下顶栏的分段钮与右侧那组按钮重叠。
    根在 `1fr auto 1fr`：左右两格恒等宽，右格要 ~215px 时左格也占 215，中格只剩负数，分段钮就压到
@@ -462,7 +466,6 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
   .task-rail .rail-chev,
   .task-rail .rail-task-count,
   .task-rail .rail-threads,
-  .task-rail .steward-board-thread-title,
   .task-rail .steward-board-sub,
   .task-rail .steward-board-meta,
   .task-rail .steward-board-pill,
@@ -476,6 +479,21 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
   .task-rail .rail-pocket-new,
   .task-rail .classic-sidebar-primary-actions span { display: none; }
   .task-rail .rail-pocket-item { grid-template-columns: 1fr; justify-items: center; padding: 5px 0; }
+  /* 线程标题钮不再 display:none —— 那样键盘与读屏够不到这一行。视觉上收起(1px 夹剪)、仍可聚焦且有名字,
+     聚焦时由行头画一圈环;悬停色点的提示在 .steward-board-thread-head 的 title 上。 */
+  .task-rail .steward-board-thread-head > .steward-board-thread-title {
+    position: absolute; width: 1px; min-width: 0; max-width: 1px; height: 1px; flex: none; margin: -1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .task-rail .steward-board-thread-head { position: relative; }
+  .task-rail .steward-board-thread-head:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
+  /* 折叠着的分组(默认「更早」)在这一档连组头都收起了,点不开 —— 色点必须照样列出来。 */
+  .task-rail .rail-group.is-collapsed .rail-tasks { display: flex; }
+  /* 读数提示(「正在读取…」)在 56px 栏里按字折行成竖排:收成一颗警示点,文字留给读屏与 title。 */
+  .task-rail .steward-read-health .workflow-read-health {
+    width: 10px; height: 10px; margin: 2px auto; padding: 0; border: 0; border-radius: 50%;
+    overflow: hidden; font-size: 0; line-height: 0; background: var(--warn);
+  }
   /* 带字形的药丸要【多写一条】：`.steward-board-pill.has-icon { display: inline-flex }`
      住在后加载的 steward-board.css 里，与上面那条 `.task-rail .steward-board-pill` 同为
      0,2,0 —— 同分时后来的赢，于是「需要你」「已停工」两截字在 56px 栏里还看得见

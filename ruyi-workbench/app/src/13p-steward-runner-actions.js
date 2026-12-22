@@ -10,10 +10,10 @@
 //     stewardRunnerRuntime、停机/唤醒/中止,以及管家会话单例(引擎解析 + 懒创建);
 //   · 13n-steward-arbiter.js —— 116h 线程间仲裁(并发位 / 同 cwd 写锁 / 预算 / 可解释的排队 / 饥饿提升)。
 //     它排在提示词之前,因为总览行与递话通道都要读它的等待原因(stewardArbiterWait);
-//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 递话预判 / 总览 /
+//   · 13o-steward-runner-prompt.js —— 提示词装配(记忆块 / 线程摘要 / 总览 /
 //     两个分叉入口)与 {say,acts,actions,why} 输出契约解析;
 //   · 13p-steward-runner-actions.js —— actions 执行与降级、116-2b 确定性自理动作、id 人话化、
-//     熔断、收件箱消息装配、输入区预判归一;
+//     熔断、收件箱消息装配;
 //   · 13q-steward-runner-turn.js —— 回合入口 runStewardTurn、收件箱去抖驱动、到访与归档、
 //     117l D2 递话通道、117l D7 线程分档落盘、acts 落定;
 //   · 13h-steward-runner.js —— 两个「够不着才落在这里」的工具实现(thread_prioritize /
@@ -134,7 +134,7 @@ async function stewardExecuteActions(actions, session, config, trigger, priorTar
     }
     // 一次回复可能既直调工具，又把同一委托重复写进 actions。仅对同回合、参数完全相同、
     // 已有创建回执的开线程请求去重。不同工作区、技能或任务仍可并行。
-    if ((tool === 'steward_thread_new' || tool === 'steward_quick_ask')
+    if ((tool === 'steward_thread_new' || tool === 'steward_quick_ask' || tool === 'steward_thread_continue')
         && [...directReceipts, ...out].some(row => row.tool === tool && row.result?.sessionId
           && (row.result.ok || row.result.reason === 'launch_unconfirmed') && configValueEquals(row.args, args))) continue;
     if (target) touched.add(target);
@@ -165,9 +165,11 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
     row && row.tool === act.tool && configValueEquals(row.args || {}, act.args || {})
     && row.result && (row.result.ok === true || row.result.reason === 'launch_unconfirmed' || ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key'].includes(row.result.error)));
   const next = acts.filter(act => !settled(act));
-  // 直调请求也可能触发技能确认。即使模型漏了 acts，仍保留可执行的原始提议。
-  const confirmations = priorReceipts.filter(row => (row?.tool === 'steward_thread_new' || row?.tool === 'steward_quick_ask')
-    && row.result?.reason === 'confirm_required' && (row.result?.resourceArgs || row.args?.skills?.length));
+  // Preserve actionable proposals even if the model omitted a duplicate entry in acts.
+  const confirmations = priorReceipts.filter(row => row?.result?.reason === 'confirm_required' && (
+    (row.tool === 'steward_thread_permission' && typeof row.args?.capabilities?.watch === 'boolean') ||
+    ((row.tool === 'steward_thread_new' || row.tool === 'steward_quick_ask') && (row.result.resourceArgs || row.args?.skills?.length))
+  ));
   for (let row of executed.concat(confirmations)) {
     if (row.result?.resourceArgs && ['steward_thread_new', 'steward_quick_ask'].includes(row.tool)) {
       const updated = { ...row.args, ...row.result.resourceArgs };
@@ -908,29 +910,4 @@ async function stewardLastAssistantFinalSegment() {
     return texts.length > 1 ? String(texts[texts.length - 1].text) : '';
   }
   return '';
-}
-
-// 117l D1(§11.9;用户第四轮走查第 2 条):输入区预判的服务端归一。
-// **只信 sessionId**:标题一律自己按显示名重查,原因串按既有的中和口径清洗并截断,前端给的标题
-// 一个字都不进提示词 —— 否则「输入框里打什么,提示词里就出现什么」,那是一条现成的注入入口。
-// 最多 3 条(§11.9 派单稿),查不到会话的行整条丢掉(id 编的就当没给)。
-const STEWARD_ROUTE_HINT_MAX = 3;
-const STEWARD_ROUTE_HINT_REASON_CHARS = 80;
-async function stewardNormalizeRouteHint(raw) {
-  const src = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : null;
-  if (!src) return null;
-  const hits = Array.isArray(src.hits) ? src.hits.slice(0, STEWARD_ROUTE_HINT_MAX) : [];
-  const rows = [];
-  const seen = new Set();
-  for (const hit of hits) {
-    const sid = safeSessionId(hit && hit.sessionId);
-    if (!sid || seen.has(sid) || sid === STEWARD_SESSION_ID) continue;
-    const title = await stewardDisplayTitleOf(sid);
-    if (!title) continue;                       // 会话不存在 = 这一条当没给
-    seen.add(sid);
-    rows.push({ sessionId: sid, title, reason: stewardSanitizeText(hit && hit.reason).slice(0, STEWARD_ROUTE_HINT_REASON_CHARS) });
-  }
-  if (!rows.length) return null;
-  const picked = safeSessionId(src.picked);
-  return { kind: String(src.kind || '').slice(0, 24), rows, picked: seen.has(picked) ? picked : '' };
 }

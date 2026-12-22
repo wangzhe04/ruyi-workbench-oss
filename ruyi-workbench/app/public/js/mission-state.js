@@ -49,11 +49,11 @@
     { id: 'facts_unknown', state: 'quick_ask', when: s => s.factsUnknown },
     // 1. 需要你:有未决 Intervention 永远最先亮(鎏金)——哪怕任务同时在跑/已停,等你拿主意是最高打扰级。
     { id: 'pending', state: 'needs_you', when: s => s.pendingTotal > 0 },
-    // 2. 已收工:结果章 complete(72波持久化盖章,全部里程碑 done 的权威记录)。
+    // 2. 任务达标后仍可能在验收、收尾或接着跑下一回合。只认真实执行、排队或未暂停的班组。
+    // 3. 没有活执行时才读完成章，避免遗留的 until-done 驱动档或看管标记让已完成任务永远在跑。
+    { id: 'live', state: 'running', when: s => s.activeTurn || s.queued || s.liveRuns > 0 },
     { id: 'result_complete', state: 'done', when: s => s.resultStatus === 'complete' },
-    // 3. 进行中:活回合 / until-done 驱动中 / 有未暂停的活 run —— 有权威活证据才算在干,不靠猜。
-    // hunt3:queued = 回合排在管家仲裁器里(等锁/等预算/等并发位),已交出去的活,同算进行中。
-    { id: 'live', state: 'running', when: s => s.activeTurn || s.queued || s.autoMode === 'until-done' || s.liveRuns > 0 },
+    { id: 'driver', state: 'running', when: s => s.autoMode === 'until-done' },
     // 4. 交办中:立了单但还没有任何执行痕迹(无 run、无回合、无里程碑完成)——刚交办待启动。
     { id: 'untouched', state: 'dispatching',
       when: s => s.runCount === 0 && s.turnSeq === 0 && s.milestonesDone === 0 && s.resultStatus !== 'stopped' },
@@ -156,7 +156,7 @@
       budgetExhausted: m.budgetExhausted === true,
       resultStatus: (m.result && m.result.status) || '',
       pending: card && card.pending,
-      activeTurn: card && card.activeTurn === true,
+      activeTurn: !!(card && (card.activeTurn === true || card.execution?.driverRunId)),
       queued: card && card.queued === true,
       liveRuns: lr && lr.live && !lr.paused ? 1 : 0,
       runCount: card && card.runCount,
@@ -184,7 +184,7 @@
       budgetExhausted: m.budgetExhaustedAt ? true : false,
       resultStatus: (snap && snap.result && snap.result.status) || (m.result && m.result.status) || '',
       pending: snap && snap.pending,
-      activeTurn: snap && snap.activeTurn === true,
+      activeTurn: !!(snap && (snap.activeTurn === true || snap.execution?.driverRunId)),
       queued: snap && snap.queued === true,
       liveRuns: runs.filter(r => r && r.live && !r.paused).length,
       runCount: runs.length,

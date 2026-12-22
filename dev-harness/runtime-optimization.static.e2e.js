@@ -126,7 +126,7 @@ const c1Start = src.indexOf('const OBSERVATION_REDUCE_MIN = 1200;');
 const c1End = src.indexOf('\n// v0.8-S5 SHARED SUMMARY KERNEL', c1Start);
 ok(c1Start >= 0 && c1End > c1Start, 'C1 source block found');
 const c1Block = src.slice(c1Start, c1End);
-const c1 = new Function('crypto', 'EVAPORATED_PREFIX', c1Block + '\nreturn { reduceObservationContent, protectedObservation, evaporateHistory, measureObservationReductionShadow };')(crypto, '[已省略:');
+const c1 = new Function('crypto', 'EVAPORATED_PREFIX', 'historyToolName', c1Block + '\nreturn { reduceObservationContent, protectedObservation, evaporateHistory, measureObservationReductionShadow };')(crypto, '[已省略:', fn => String(fn && fn.name || ''));
 const large = JSON.stringify({ ok: true, query: 'needle', matches: Array.from({ length: 80 }, (_, i) => ({ path: `src/f${i}.js`, line: i, text: 'X'.repeat(180) })) });
 const reduced = c1.reduceObservationContent('file_search', large, 'history:3:aaaaaaaaaaaaaaaa:2:bbbbbbbbbbbbbbbb');
 ok(reduced.reduced && reduced.visibleChars < reduced.originalChars && reduced.content.includes('rawRef'), 'C1 large JSON becomes a smaller structured model view with rawRef');
@@ -215,7 +215,7 @@ console.log('\n── [E3] action-argument model view wiring (21) ──');
 ok(/actionArgumentModelViewV1: false/.test(src), 'E3 action model view defaults false');
 ok(/function projectActionModelView/.test(src) && /ACTION_VIEW_TOOLS = new Set\(/.test(src) && /ACTION_VIEW_MIN_CHARS = 512/.test(src), 'E3 projection block present (whitelist + threshold)');
 ok(/const privacyHistory = typeof PrivacyGateway !== 'undefined' \? PrivacyGateway\.projectHostHistory\(session, session\.providerHistory\) : session\.providerHistory;/.test(src)
-  && /const viewHistory = actionAuditMap\.size \? projectActionModelView\(referenceHistory, actionAuditMap\)\.history : referenceHistory;/.test(src), 'E3 buildBody consumes the privacy history projection followed by the action view');
+  && /const actionHistory = actionAuditMap\.size \? projectActionModelView\(referenceHistory, actionAuditMap\)\.history : referenceHistory;\n\s*const viewHistory = visionOn \? actionHistory : VisualPipeline\.textOnlyHistory\(actionHistory\);/.test(src), 'E3 buildBody consumes the privacy history projection followed by the action view, without images for a text model');
 ok(/crypto\.createHash\('sha256'\)\.update\(rawArgs\)\.digest\('hex'\) !== entry\.sha256/.test(src), 'E3 sha256 tamper gate on projection');
 ok(/session\.actionAudit\.length > 200/.test(src), 'E3 audit capped (no unbounded growth)');
 ok(/status: isErr \? 'failed' : 'completed'/.test(src), 'E3 failed actions never projected');

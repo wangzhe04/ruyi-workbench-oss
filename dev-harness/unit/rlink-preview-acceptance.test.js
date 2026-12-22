@@ -269,3 +269,18 @@ test('a 60-frame seam whose worst error is at frame 50 is proposed for observati
   assert.equal(covered || uncoveredReported, true,
     'frame 50 must be in an observation window or explicitly reported uncovered: ' + JSON.stringify(plan));
 });
+
+test('the file preview may read pictures and films of the enabled motion engine, and nothing else there', async () => {
+  const studio = path.join(root, 'studio'), id = 'a'.repeat(32), put = (...parts) => {
+    const file = path.join(studio, ...parts); fs.mkdirSync(path.dirname(file), { recursive:true }); fs.writeFileSync(file, 'x'); return fs.realpathSync(file); };
+  const may = (file, cfg = config, session = ctx.session) => link.studioMedia(file, cfg, session);
+  const sheet = put('motions', id, 'sheet.png'), film = put('motions', id, 'review.mp4'), take = put('jobs', id, '01', 'sheet.png');
+  for (const file of [sheet, film, take]) assert.equal(await may(file), true, file);
+  for (const file of [put('motions', id, 'motion.json'), put('jobs', id, 'request.json'), put('inbox', id, 'photo.png'), put('motions', 'notes', 'sheet.png'), put('sheet.png'),
+    put('motions', id, 'a', 'b', 'deep.png'), path.join(root, 'photo.png'), path.join(studio, 'motions', id, '..', '..', '..', 'photo.png')]) assert.equal(await may(file), false, file);
+  assert.equal(await may(sheet, { ...config, toolbox:{ autoDiscover:true, disabled:['kimodo'] } }), false, 'engine switched off');
+  assert.equal(await may(sheet, { ...config, workDataEncryptionV1:true }), false, 'encrypted work data');
+  assert.equal(await may(sheet, config, { ...ctx.session, mcpServers:[] }), false, 'chat without the engine');
+  fs.linkSync(sheet, path.join(studio, 'motions', id, 'linked.png'));
+  assert.equal(await may(sheet), false, 'a hard link may be any file');
+});

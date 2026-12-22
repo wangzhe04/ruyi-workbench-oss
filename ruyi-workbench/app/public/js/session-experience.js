@@ -1,6 +1,7 @@
 'use strict';
 
 // EC-D：会话侧栏、任务/授权状态、历史渲染、空态与 Playbook 领域。
+import { rememberDisplayTitle, sessionHeadTitle } from './thread-facts.js';
 import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from './state.js';
 import { api } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
@@ -359,6 +360,7 @@ async function openSession(id, opts = {}) {
     const prevId = state.currentSession?.id;
     const switchedSession = prevId !== id;
     state.currentSession = res.session;
+    rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     rememberMessagesStamp(res.session.messages, res.messagesStamp);
     currentChangedWhileAway = false;   // 128f-⑫：刚整份读过，「离开期间动过」那一笔作废
     state.resumable = res.resumable || null; // v0.8-S0 A6: dangling-turn info for the resume banner
@@ -425,11 +427,17 @@ function renderStepBar(todos) {
   bar.classList.remove('hidden');
   const done = items.filter(t => t && t.status === 'done').length;
   const current = items.find(t => t && t.status === 'in_progress') || items.find(t => t && t.status !== 'done') || items[items.length - 1];
+  // No turn runs and the list is not all done: the model stopped updating it. Say so instead of showing
+  // "已完成 0/4" with a "current" step as if work went on.
+  const id = state.currentSession && state.currentSession.id;
+  const idle = !state.streaming && !(id && activeTurns.has(id)) && !liveTurnVisible();
+  const stale = idle && done < items.length;
+  bar.classList.toggle('stale', stale);
   const sum = $('stepBarSummary');
   if (sum) {
     sum.innerHTML = '';
-    sum.append(el('span', 'sb-count', t('stepBar.progress', { done, total: items.length })));
-    if (current && current.text) { sum.append(document.createTextNode(' · ')); sum.append(el('span', 'sb-cur', current.text)); }
+    sum.append(el('span', 'sb-count', t(stale ? 'stepBar.stale' : 'stepBar.progress', { done, total: items.length })));
+    if (!stale && current && current.text) { sum.append(document.createTextNode(' · ')); sum.append(el('span', 'sb-cur', current.text)); }
   }
   const list = $('stepBarList');
   if (list) {
@@ -437,8 +445,8 @@ function renderStepBar(todos) {
     for (const t of items) {
       if (!t) continue;
       const status = (t.status === 'done' || t.status === 'in_progress') ? t.status : 'pending';
-      const li = el('li', status);
-      li.append(el('span', 'sb-mark', STEP_MARK[status] || '○'), el('span', 'sb-text', t.text || ''));
+      const li = el('li', stale && status === 'in_progress' ? 'pending' : status);
+      li.append(el('span', 'sb-mark', STEP_MARK[stale && status === 'in_progress' ? 'pending' : status] || '○'), el('span', 'sb-text', t.text || ''));
       list.appendChild(li);
     }
   }
@@ -769,7 +777,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
       const actions = el('div', 'ts-file-actions');
       // A reverted creation or a deletion has no file to open. Restored modifications remain usable.
       if (!absolute(f.path)) actions.append(el('span','muted',t('changes.pathOriginUnknown')));
-      else if (op === 'delete' ? f.reverted : !(op === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId);
+      else if (op === 'delete' ? f.reverted : !((f.lastOp || op) === 'create' && f.reverted)) appendSummaryFileActions(actions, f.path, sessionId);
       // v0.8-S4b: per-file 「撤销」— rolls back a single entry (turnSeq + entrySeq). Only for revertible
       // files that carry an entrySeq (journal-driven). Non-revertible files show nothing extra.
       if (f.reverted) {
@@ -786,9 +794,9 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
           actions.append(diff);
         }
         const undo = summaryFileButton('ts-undo',t('changes.revert'),'rewind');
-        undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(op), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
+        undo.onclick = async () => { if (!await confirmDanger({ name: revertConfirmName(f.lastOp || op), bodyParams: { path: fileBasename(f.path || '') } })) return; rollbackTurn(turnSeq, Number(f.entrySeq), undo, f.path || '', sessionId); };
         actions.append(undo);
-      }
+      } else if (f.revertible === false && absolute(f.path)) actions.append(el('span', 'ts-undo muted', t('changes.skippedLabel')));
       row.append(actions);
       body.append(row);
     }
@@ -1040,6 +1048,10 @@ async function newSession(options = {}) {
 async function patchSession(id, patch) {
   await api(`/api/sessions/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-http-method': 'PATCH' }, body: JSON.stringify(patch) });
   if (state.currentSession?.id === id) Object.assign(state.currentSession, patch);
+  if (patch && typeof patch.title === 'string') {   // 人起的名字压过一切（与服务端展示名同一规则）
+    const named = patch.title.trim();
+    if (named) state.displayTitles.set(String(id), named); else state.displayTitles.delete(String(id));
+  }
   await refreshSessions();
   renderCurrentSession();
 }
@@ -1356,11 +1368,11 @@ function bindLiveEventStream() {
   });
   for (const name of [EVENT_STREAM_LIVE_EVENT, ...EVENT_STREAM_ROW_EVENTS]) {
     eventStream.on(name, data => {
-      if (name === 'thread.state' && data && typeof data.title === 'string' && data.sessionId === state.currentSession?.id) {
-        state.currentSession.title = data.title;
-        const node = $('sessionTitle');
-        if (node && node.textContent !== data.title) { node.textContent = data.title; node.title = data.title; }
-        // Keep the streaming message tree intact; rail rows refresh through their existing subscriber.
+      if (name === 'thread.state' && data && typeof data.title === 'string') {
+        // frame.title 是服务端 displayTitle（13r eventStreamEmitThreadState），不是会话头的 title 原话 —— 修前它被写进
+        // state.currentSession.title，把原话盖掉、且占位 'New session' 会把线程头打回「未命名线程」。现在进展示名表，
+        // 占位不覆盖已有的好名字；名字一到线程头当场换（不重画消息树，左栏那一行由它自己的订阅者刷）。
+        if (rememberDisplayTitle(state.displayTitles, data.sessionId, data.title) && data.sessionId === state.currentSession?.id) paintSessionTitle();
       }
       void pushLiveTurn(data && data.sessionId);
     });
@@ -1385,6 +1397,7 @@ async function reloadCurrentSessionAfterAway() {
   try { res = await api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`); } catch { res = null; }
   if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id || activeTurns.has(id) || state.streaming) return false;
   state.currentSession = res.session;
+  rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
   rememberMessagesStamp(res.session.messages, res.messagesStamp);
   state.resumable = res.resumable || null;
   captureLiveTurn(id, res, executionRead);
@@ -1399,10 +1412,7 @@ bindLiveEventStream();
 // #sessionTitle 带 data-i18n(没有会话时的「未命名线程」占位),applyTranslations 每次都会把它改回占位文案;开机第二次
 // setLocale(changed:false)不重画会话,于是刷新后线程头一直写着「未命名线程」(真浏览器走查实测)。标题是数据,事件到了就写回。
 window.addEventListener('i18n:change', () => {
-  const node = $('sessionTitle');
-  if (!node || !state.currentSession) return;
-  node.textContent = isUntitledTitle(state.currentSession.title) ? t('session.untitled') : String(state.currentSession.title).trim();
-  node.title = node.textContent;
+  paintSessionTitle();
 });
 // 一拍：重取信封 → 还在跑就只刷这张气泡（整份重绘会抹掉阅读位置，长会话还很贵）；
 // 已经跑完就把服务端刚落盘的正文整份换上来，临时气泡随之消失。
@@ -1420,6 +1430,7 @@ async function refreshLiveTurn() {
   try { res = await (typeof api.conditional === 'function' ? api.conditional : api)(`/api/sessions/${encodeURIComponent(id)}?view=live`); } catch { res = null; }
   if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id) { syncLivePolling(); return; }
   const wasLive = liveTurnVisible();
+  if (rememberDisplayTitle(state.displayTitles, id, res.displayTitle)) paintSessionTitle();
   captureLiveTurn(id, res, executionRead);
   if (liveTurnVisible()) {
     if (!paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次
@@ -1431,6 +1442,7 @@ async function refreshLiveTurn() {
       if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id || state.streaming || activeTurns.has(id)) { syncLivePolling(); return; }
     }
     state.currentSession = res.session;
+    rememberDisplayTitle(state.displayTitles, id, res.displayTitle);
     state.resumable = res.resumable || null;
     liveTurnCardEls = null;
     renderCurrentSession();
@@ -1576,10 +1588,19 @@ function reconcileMessageChildren(box, wanted) {
   }
   while (cur) { const next = cur.nextSibling; box.removeChild(cur); cur = next; }
 }
+// 线程头的名字只在这一处写：与左栏、管家抽屉同一个 threadShownTitle（见 thread-facts.js sessionHeadTitle）。
+// 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」。
+function paintSessionTitle(session = state.currentSession) {
+  const node = $('sessionTitle');
+  if (!node || !session) return;
+  const shown = sessionHeadTitle(state.displayTitles, session, t('session.untitled'));
+  if (node.textContent !== shown) node.textContent = shown;
+  node.title = shown;
+}
 function renderCurrentSession() {
   const session = state.currentSession;
   state.shownUsage = null;
-  $('sessionTitle').textContent = isUntitledTitle(session?.title) ? t('session.untitled') : session.title.trim(); $('sessionTitle').title = $('sessionTitle').textContent; // 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」
+  paintSessionTitle(session); // 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」
   paintSessionMeta($('sessionMeta'), session);
   renderWorkspacePicker(); // v0.9-S3 (C3): keep the top-bar picker in sync with this session's cwd
   updateSkillBadge(); // v1 技能体系: 会话切换时刷新 composer 技能徽标(已启用技能数)
@@ -2140,6 +2161,8 @@ function buildEmptyCTA() {
     errorCard,
     isFirstRun,
     isUntitledTitle,
+    noteDisplayTitle: (id, title) => rememberDisplayTitle(state.displayTitles, id, title),
+    paintSessionTitle,
     loadAutonomyGrants,
     newSession,
     sessionSelectionSeq: () => sessionOpenSeq,

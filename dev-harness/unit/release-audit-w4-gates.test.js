@@ -29,6 +29,7 @@ test('离线包只携带独立回调网关并能用随包 Node 运行帮助', { 
     const gateway = path.resolve(__dirname, '../../ruyi-workbench/tools/external-bot-gateway.js');
     fs.copyFileSync(gateway, path.join(wb, 'tools/external-bot-gateway.js'));
     fs.writeFileSync(path.join(wb, 'tools/developer-only.js'), 'must not ship');
+    for (const f of ['Motion-Studio.cmd', 'tools/motion-studio.js']) fs.copyFileSync(path.resolve(__dirname, '../../ruyi-workbench', f), path.join(wb, f));
     const packager = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/tools/package-offline.ps1'), 'utf8');
     const copy = sliceBlock(packager, '# Optional callback gateway', '# Optional vendor payloads');
     assert.ok(copy.length > 100, 'slice contains the actual production packaging statements');
@@ -37,7 +38,7 @@ test('离线包只携带独立回调网关并能用随包 Node 运行帮助', { 
       env: { ...process.env, RUYI_TEST_PACKAGE_SOURCE: wb, RUYI_TEST_PACKAGE_STAGE: stage }, windowsHide: true, stdio: 'pipe',
     });
     stageGateway();
-    assert.deepEqual(fs.readdirSync(path.join(stage, 'tools')), ['external-bot-gateway.js']);
+    assert.deepEqual(fs.readdirSync(path.join(stage, 'tools')), ['external-bot-gateway.js', 'motion-studio.js']);
     assert.equal(fs.readFileSync(path.join(stage, 'tools/external-bot-gateway.js'), 'utf8'), fs.readFileSync(gateway, 'utf8'));
     fs.mkdirSync(path.join(stage, 'runtime/node'), { recursive: true });
     fs.copyFileSync(process.execPath, path.join(stage, 'runtime/node/node.exe'));

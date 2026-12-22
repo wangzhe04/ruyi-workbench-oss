@@ -299,7 +299,7 @@ function decodeChatCompletion(j) {
   return providerWireDecoded(j, { text: outText, reasoning, toolCalls, finishReason: failureText ? 'error' : (ch && ch.finish_reason), incomplete: providerWireIncomplete(j, false), failureText });
 }
 // chat 流式:choices[0].delta 的 content / reasoning_content(或 reasoning)/ tool_calls 分片;终止靠分帧层的 [DONE]。
-function createChatStreamDecoder({ onEvent, markUsage }) {
+function createChatStreamDecoder({ onEvent, markUsage, onProgress }) {
   let outText = '', reasoning = '', finishReason = null, providerResponseId = '', streamError = '', emitted = false;
   // 用量:有的服务商在【每一帧】都带累计 usage(不止 include_usage 的末帧)。逐帧 markUsage 会把同一次调用记好几遍
   // (调用方按次累加 input/output),所以只记最后一份、在 finish() 里报一次。
@@ -356,6 +356,7 @@ function createChatStreamDecoder({ onEvent, markUsage }) {
         if (typeof delta.content === 'string' && delta.content) { outText += delta.content; emitted = true; onEvent({ type: 'assistant_delta', text: delta.content }); }
         if (Array.isArray(delta.tool_calls)) {
           for (const tc of delta.tool_calls) {
+            if (tc.id || tc.function?.name || tc.function?.arguments) onProgress?.();
             const slot = selectSlot(tc);
             emitted = true;
             // 有的端点每一片都重复完整的 function.name:与已拼出的名字相同就不再追加(否则成了 file_readfile_read);
@@ -394,6 +395,10 @@ function responsesInstructions(messages, foldSystem) {
   return [lead, ...extras].join('\n\n');
 }
 function responsesOutputText(payload) {
+  // Some compatible gateways flatten non-streamed output. Do not combine
+  // this mirror with typed output or override a failure/incomplete status.
+  if (payload?.status==='completed' && !payload.error && !payload.output?.length && typeof payload.output_text==='string')
+    return payload.output_text;
   let out = '';
   for (const item of (Array.isArray(payload && payload.output) ? payload.output : [])) {
     if (!item || item.type !== 'message' || !Array.isArray(item.content)) continue;
@@ -444,7 +449,7 @@ function decodeResponsesCompletion(j) {
 // response.content_part.added/done | response.reasoning_text.delta/done | response.output_text.delta/done |
 // response.function_call_arguments.delta/done | response.completed | response.incomplete | response.failed.
 // No `data: [DONE]` — the stream ends on response.completed/incomplete/failed.
-function createResponsesStreamDecoder({ onEvent, markUsage }) {
+function createResponsesStreamDecoder({ onEvent, markUsage, onProgress }) {
   let outText = '', reasoning = '', finishReason = null, providerResponseId = '', responsesFailedError = '', emitted = false;
   // 「服务端搜索已在本次回复内跑完并接着作答」的判据:web_search_call 项出现之后又到了正文(DashScope / OpenAI 的 hosted web_search
   // 就是这个形状:搜索与作答在同一个 response 里,结果只在模型这一发里用掉,不会再恢复给下一发)。DeepSeek 的形状是搜索项之后
@@ -463,6 +468,9 @@ function createResponsesStreamDecoder({ onEvent, markUsage }) {
       if (!providerResponseId) providerResponseId = providerWireResponseIdOf(evt);
       if (evt && evt.usage) lastUsage = evt.usage; // some events carry usage directly
       const t = evt && evt.type;
+      if ((t === 'response.output_item.added' || t === 'response.output_item.done') && evt.item
+          || (t === 'response.function_call_arguments.delta' || t === 'response.reasoning_summary_text.delta') && evt.delta
+          || t === 'response.web_search_call.searching') onProgress?.();
       if (t === 'response.output_item.added' && evt.item && evt.item.type === 'function_call') {
         // A function_call output item opens/selects its slot (call_id + name), arguments stream separately.
         // 对抗轮(P1-2):以 call_id 为主键选槽 —— 并行 function_call 是常态(官方文档 parallel_tool_calls 忽略

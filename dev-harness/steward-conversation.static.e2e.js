@@ -6,7 +6,7 @@
 //   A 零 innerHTML / 零第三方 import；
 //   B 按钮行契约 ≤3（常量 + 渲染处的 slice 锚）与主动作唯一（全文件恰好一处 .is-primary）；
 //   C 禁词表（速问／不立单／已切到档位／Pretender／3.0）零出现；
-//   D 预判去抖 + 序号丢弃；
+//   D 用户选定目标才直递。
 //   E 撤回窄窗 10 秒 + 单次 guarded rewind 的身份与锚点；
 //   F 两个 CustomEvent 事件名是导出常量；
 //   G i18n 三组键中英对称；
@@ -132,83 +132,26 @@ for (const pattern of FORBIDDEN) {
   ok(!pattern.test(html), `C3 index.html 零出现 ${pattern.source}`);
 }
 
-// ─── D 输入即预判：去抖 + 序号丢弃 ───────────────────────────────────────────────
-ok(/export const STEWARD_PREROUTE_DEBOUNCE_MS = 150;/.test(composer),
-  'D1 预判去抖窗口是 150ms 的导出常量');
-ok(/debounceTimer = setTimeout\(\(\) => \{ debounceTimer = 0; runPreroute\(text\); \}, STEWARD_PREROUTE_DEBOUNCE_MS\);/.test(composer),
-  'D2 去抖用的是 STEWARD_PREROUTE_DEBOUNCE_MS，不是散落的字面量');
-ok(/const seq = \+\+prerouteSeq;/.test(composer) && /if \(seq !== prerouteSeq\) return;/.test(composer),
-  'D3 预判请求带序号，过期响应直接丢弃（慢的那一次不许覆盖新判定）');
-ok(/if \(!isStewardMode\(\)\) return;/.test(composer)
-  && /if \(!\(state && state\.config && state\.config\.stewardEnabledV1 === true\)\) return;/.test(composer),
-  'D4 预判受「管家模式 + 管家开关」双重门控（非管家模式零请求，延续 117b 纪律）');
-ok(/api\(`\/api\/steward\/preroute\?q=\$\{encodeURIComponent\(query\)\}\$\{focusParam\}`\)/.test(composer),
-  'D5 预判走既有的 GET /api/steward/preroute（128h-J03 起多带一个可缺的 focus）');
-// hunt2-steward ⑦:两个「这一趟预判不该再落屏」的时刻也要让在途请求作废(序号 +1),不止离开管家壳那一处 ——
-// 输入框被清空(runPreroute 的空串分支)与一句话发出去之后(submit)。修前慢响应回来会把刚复位的 chip 又填回去。
-{
-  const { functionBlock } = require('./lib/source-slice');
-  const runBody = functionBlock(composer, 'runPreroute');
-  const submitBody = functionBlock(composer, 'submit');
-  ok(/if \(!query\) \{ prerouteSeq \+= 1;/.test(runBody),
-    'D5e 输入框清空的那一支让在途预判作废(prerouteSeq += 1)');
-  ok(/cancelPreroute\(\);\s*closePicker\(\);\s*prerouteSeq \+= 1;/.test(submitBody),
-    'D5f 发出一句话之后在途预判作废(cancelPreroute / closePicker 之后 prerouteSeq += 1)');
-}
-// 128h-J03（41 号文 J03「继续那个」）：focus 取自 focusThreadId()（取不到当没有），壳层接的是右栏抽屉此刻那一条 ——
-// 拿掉任一处，「继续那个」就又落不到焦点上（纯函数与路由那两层由 unit/steward-preroute ⑫ 与 steward-preroute.e2e (J) 钉）。
-ok(/try \{ focus = String\(focusThreadId\(\) \|\| ''\); \} catch \{ focus = ''; \}/.test(composer)
-  && /const focusParam = focus \? `&focus=\$\{encodeURIComponent\(focus\)\}` : '';/.test(composer)
-  && /focusThreadId: \(\) => \(drawer && typeof drawer\.currentSessionId === 'function' \? drawer\.currentSessionId\(\) : ''\)/.test(stewardShell),
-  'D5b 预判随请求带上焦点（右栏抽屉此刻那一条）—— 「继续那个」据此定位');
-// 117l D1（用户第四轮走查②「无论关键词匹配到什么，都要发给管家让它决定」）：预判从「目标」降级
-// 成「提示」。修前 currentTarget() 把 routeHits[0] 当目标返回，submit() 于是直递 —— 用户说
-// 「大A这周走势会怎么样」被「走势」命中美股那条线程，一句新话把它正在等的提问 supersede 掉。
+ok(!/preroute|routeHint|hintedThread/i.test(composerCode + conversationCode), '输入不触发匹配，普通消息不带猜测的目标');
 ok(/function currentTarget\(\) \{\s*return picked;/.test(composer),
   'D6 currentTarget() 只回 picked —— 自动预判永远不是递送目标');
-ok(/function hintedThread\(\) \{/.test(composer)
-  && /if \(routeKind === 'thread' && routeHits\.length\) \{/.test(composer)
-  && /label\.textContent = t\('stewardShell\.compose\.targetSteward\.hint', \{ title: hint\.title \}\);/.test(composer),
-  'D6b 预判命中只用来显示 chip 上那句「像是接着『X』」（hintedThread 一处判定）');
-ok(/if \(target\) await conversation\.handOff\(/.test(composer)
-  && /else await conversation\.sendToSteward\(text, \{ routeHint: routeHintPayload\(\), \.\.\.\(files\.length \? \{ attachments: files \} : \{\}\) \}\);/.test(composer),
-  'D6c companion：**手选的目标仍然直递**（那是用户明示），其余一律经管家并带上 routeHint（133e：托盘里的附件作为独立键一起走，用户那句话仍逐字不动）');
-ok(/hits: routeHits\.slice\(0, 3\)\.map\(hit => \(\{ sessionId: String\(\(hit && hit\.sessionId\) \|\| ''\), reason: String\(\(hit && hit\.reason\) \|\| ''\) \}\)\)/.test(composer)
-  && !/displayTitle/.test(composer.slice(composer.indexOf('function routeHintPayload'), composer.indexOf('function renderChip'))),
-  'D6d routeHint 只带 sessionId 与命中理由，≤3 条 —— 标题一个字都不进请求（服务端自己重查）');
-ok(/const hint = \(opts && opts\.routeHint && typeof opts\.routeHint === 'object'\) \? opts\.routeHint : null;/.test(conversation)
-  && /body: JSON\.stringify\(\{ message, \.\.\.\(hint \? \{ routeHint: hint \} : \{\}\), \.\.\.\(atts \? \{ attachments: atts \} : \{\}\) \}\)/.test(conversation),
-  'D7 routeHint 与附件都与用户那句话分开走请求体（用户消息逐字不动）；没有 hint／附件时那个键整个不出现');
+ok(composer.includes('conversation.handOff(') && composer.includes('conversation.sendToSteward(text, files.length'), '手选直递与普通消息都保留附件');
 ok(!/sending/.test(composerCode),
   'D8 输入区不再有「上一句没发完就不许再发」的闸（走查⑥：第二句此前被无声丢弃）');
 
-// ─── D9/D10 117r-D3（用户第八轮走查②「关键词匹配……最好不要和输入框放同一行，会把输入框内容
-// 挤没」「而且匹配的没法删掉/关掉」）：三条根因逐条钉。①③是本文件能扫的机械口径；②（chip 挪到
-// 输入框上面一行）是纯样式改动，靠 steward-conversation.e2e.js 的真实浏览器宽度断言与截图核验。
 ok(/import \{ stewardShortTitle \} from '\.\/util\.js';/.test(composer),
   'D9 复用【唯一那一份】stewardShortTitle（住 util.js，STEWARD_TITLE_MAX=24），不在本文件里另起一份截断函数'
   + '（33 号文 §4：这份实现的落点从 steward-conversation.js 搬到 util.js 叶子，函数体逐字未改）');
-ok(/if \(hint\) hint\.title = stewardShortTitle\(hint\.title\);/.test(composerCode),
-  'D9b 自动预判（hintedThread 命中）的标题在塞进 chip 之前过 stewardShortTitle —— 不再原样吐一整句用户的话');
 ok(/label\.textContent = t\('stewardShell\.compose\.targetThread', \{ title: stewardShortTitle\(target\.title\)/.test(composerCode),
   'D9c 手选目标（target/picked）的标题同样过 stewardShortTitle —— ①的截短对两条分支都成立');
-ok(/const active = Boolean\(target \|\| hint\);/.test(composerCode)
+ok(/const active = Boolean\(target\);/.test(composerCode)
   && /if \(clear\) clear\.hidden = !active \|\| explicitMode;/.test(composerCode)
   && /cancel\.hidden = !explicitMode;/.test(composerCode)
   && !/clear\.hidden = !picked/.test(composerCode),
-  'D10 × 的显隐判据是「手选或自动命中，两者之一就有东西可撤」，不再只看 picked（修前自动命中的提示没有关闭出口）');
+  'D10 手选目标可取消');
 const cancelTargetCode = functionBlock(composerCode, 'cancelTarget');
 ok(/if \(event\.target === clear\) \{\s*cancelTarget\(\);/.test(composerCode)
-  && /routeKind = 'steward'; routeHits = \[\]; routeReason = ''; hintDismissed = true;/.test(cancelTargetCode)
-  && /cancelPreroute\(\); prerouteSeq \+= 1;/.test(cancelTargetCode),
-  'D10b 点 × 撤自动预判：routeKind/routeHits/routeReason 清空，并置 hintDismissed（「用户已经否掉这一次预判」的状态位）');
-ok(/if \(hintDismissed\) return;/.test(composerCode)
-  && composerCode.indexOf('if (hintDismissed) return;') < composerCode.indexOf('routeKind = String(result.kind'),
-  'D10c runPreroute 响应回来时先看 hintDismissed —— 否掉之后不会随后续输入自己把 chip 变回去');
-// 排掉 `let hintDismissed = false;` 那处声明本身（否则声明单独一条就能把这条断言撑到 1，
-// 数不出「真的复位了几处」）——三个消费点都是裸赋值 `hintDismissed = false;`，前面不带 `let `。
-ok((composerCode.match(/(?<!let )hintDismissed = false;/g) || []).length >= 3,
-  'D10d hintDismissed 至少三处复位（runPreroute 空查询分支／resetComposer／submit 的 finally）——用户重打一句新的话，预判要正常回来');
+  && cancelTargetCode.includes('picked = null;') && cancelTargetCode.includes('targetGeneration += 1;'), '取消目标会撤掉选择并使迟到回执失效');
 
 // ─── E 撤回：10 秒窄窗 + 单次受保护请求 ───────────────────────────────────────────
 ok(mod.STEWARD_UNDO_WINDOW_MS === 10000 && /export const STEWARD_UNDO_WINDOW_MS = 10000;/.test(conversation),
@@ -298,8 +241,7 @@ ok(count(conversation, /setTimeout\(/g) === 1
   && /const ACCEPTANCE_LEDGER_RETRY_MS = \d+;/.test(conversation)
   && /await new Promise\(resolve => setTimeout\(resolve, ACCEPTANCE_LEDGER_RETRY_MS\)\);/.test(conversation),
   `I2 steward-conversation.js 恰好一处 setTimeout（立账本的有界重试，次数与间隔都是常量；实测 ${count(conversation, /setTimeout\(/g)} 处）`);
-ok(count(composer, /setTimeout\(/g) === 1 && count(composer, /clearTimeout\(/g) === 1,
-  'I3 steward-composer.js 恰好一处 setTimeout（预判去抖）与一处 clearTimeout');
+ok(!/setTimeout\(/.test(composerCode), '输入不再启动匹配定时器');
 ok(count(composer, /setInterval\(/g) === 0, 'I4 steward-composer.js 零 setInterval');
 ok(count(stewardShell, /setInterval\(/g) === 1,
   'I5 steward-shell.js 仍然全文件恰好一处 setInterval（117b 的 C2a 未被 117c 稀释）');
@@ -308,8 +250,7 @@ ok(/function startUndoCountdown\(btn, onExpire\) \{\s*stopUndoCountdown\(\);/.te
   && /stopUndoCountdown\(\);\s*onExpire\(\);/.test(conversation),
   'I6 倒计时只在一次真实递话后起，且到点自清（不会有「没递话却在跑的计时器」）');
 ok(/function resetConversation\(\) \{\s*entered = false;\s*stopUndoCountdown\(\);\s*\}/.test(conversation)
-  && /function resetComposer\(\) \{\s*cancelPreroute\(\);\s*prerouteSeq \+= 1;/.test(composer),
-  'I7 离开管家壳时两个模块各自收摊（倒计时清掉、去抖清掉、在途预判作废）');
+  && functionBlock(composerCode, 'resetComposer').includes('closePicker();'), '离开管家壳时收起手选列表');
 ok(/if \(isStewardMode\(\)\) conversation\.ensureVisit\(\);\s*else \{ conversation\.resetConversation\(\); composer\.resetComposer\(\); \}/.test(stewardShell),
   'I8 进壳即到访、出壳即收摊，由 steward-shell.js 的模式观察者单点驱动');
 ok(/function ensureVisit\(\) \{\s*if \(entered\) return null;\s*entered = true;\s*return enterVisit\(\);\s*\}/.test(conversation)
@@ -326,7 +267,7 @@ const routes = [...new Set([...`${conversation}\n${composer}`.matchAll(/'(\/api\
 // 账本立起来（GET 一次看账本空不空，空才 POST {action:'start'}）。它同样是**既有**路由 ——
 // 13-http-router.js:889 那一条，交办台退役前的派单输入框走的就是它；本刀零后端。
 // 133e 补一条 `/api/upload`：管家输入框「＋ → 添加文件」与工作台 uploadFiles 走同一条既有路由（13-http-router.js 的 POST /api/upload），零后端新面。
-const ALLOWED = ['/api/mission', '/api/session/rewind', '/api/sessions/', '/api/sessions/steward', '/api/steward/act', '/api/steward/message', '/api/steward/reset', '/api/steward/visit', '/api/upload'];
+const ALLOWED = ['/api/mission', '/api/session/rewind', '/api/sessions', '/api/sessions/', '/api/sessions/steward', '/api/steward/act', '/api/steward/message', '/api/steward/reset', '/api/steward/visit', '/api/upload'];
 ok(JSON.stringify(routes) === JSON.stringify(ALLOWED),
   `J1 只调 116 已有的路由，零新增后端面（实测 ${JSON.stringify(routes)}）`);
 ok(importNamesFrom(conversation, 'net.js').includes('authHeaders')
@@ -403,8 +344,7 @@ ok(/pop\.appendChild\(el\('h4', 'steward-why-h', t\('stewardShell\.chat\.whyHead
 ok(/if \(whyLines\.length\) \{/.test(conversation) && /if \(doneRows\.length\) \{/.test(conversation)
   && /if \(!whyLines\.length && !doneRows\.length\) pop\.appendChild\(el\('p', 'steward-why-line', t\('stewardShell\.chat\.whyEmpty'\)\)\);/.test(conversation),
   'L8b 两段各自只在有内容时才渲染；两段都空时仍是那句「这一条没有更多依据」');
-ok(/appendSteward\(t\('stewardShell\.chat\.handedOff', \{ title: label \}\), String\(reason \|\| ''\), \[\],/.test(conversation),
-  'L8c 「其它候选」走【依据】那一段，不会被扣上「已办」的帽子（分段之后的必然要求）');
+ok(!conversationCode.includes('otherCandidates'), '递话回执不再夹带相似话题');
 ok(/\.steward-why-h \{/.test(cssCode), 'L9 样式层有 .steward-why-h');
 ok(/\.steward-composer-note:empty \{ display: none; \}/.test(cssCode)
   && html.includes('id="stewardComposerNote"'),

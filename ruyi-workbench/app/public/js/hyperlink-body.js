@@ -697,8 +697,9 @@ export function auditionDetails(host,a,openClip) {
   for (const c of a.candidates) {
     const row=el('li','hl-line'), box=el('div','hl-stack'), summary=el('div','hl-tools');
     const title=text('trialSource',{n:c.index});
-    summary.append(el('strong','',title),state(c.status));
-    if (score(c)) summary.append(badge(score(c)));
+    const conflict=cueStates[cueTier(c)]==='conflict';
+    summary.append(el('strong','',title),conflict?badge(text('qualityFail'),'warn'):state(c.status));
+    if (score(c)) summary.append(badge(score(c),conflict?'warn':''));
     box.append(summary);
     const details=group('trialChecks');
     if (c.phases) {

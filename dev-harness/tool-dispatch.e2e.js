@@ -62,17 +62,15 @@ ok(l3Bad.length === 0, 'L3 paths 非 null 条目 handler 内全部含 guard 调�
 // ── L4/L5: 表间一致性 ──
 const packNames = Object.keys(PACKS);
 const onlyReg = names.filter(n => !packNames.includes(n));
-const closurePacks = new Set(['send_to_agent', 'skill_step']);
+// tool_open / tool_call are turned into the target call before dispatch (06y resolveDirectoryCall, tool loading state in 07).
+const closurePacks = new Set(['send_to_agent', 'tool_open', 'tool_call']);
 const onlyPack = packNames.filter(n => !names.includes(n) && !closurePacks.has(n)); // provider/node closure dispatch, not a global handler
-ok(onlyReg.length === 0 && onlyPack.length === 0, 'L4 注册表键集 === NATIVE_TOOL_PACKS 键集(send_to_agent 和 skill_step 在回合闭包分发)' + ((onlyReg.length || onlyPack.length) ? ` → reg-only:${onlyReg} pack-only:${onlyPack}` : ''));
+ok(onlyReg.length === 0 && onlyPack.length === 0, 'L4 注册表键集 === NATIVE_TOOL_PACKS 键集(send_to_agent 在回合闭包分发)' + ((onlyReg.length || onlyPack.length) ? ` → reg-only:${onlyReg} pack-only:${onlyPack}` : ''));
 ok(PACKS.send_to_agent === 'agents', 'L4b 定向协作消息归agents包');
 const mailConfig = { ...S.defaultConfig(), toolLoadingMode: 'auto' };
-const offersStep = opts => S.buildOpenAiTools(mailConfig, null, opts).some(t => t.function.name === 'skill_step');
-ok(!REG.skill_step && TIER.skill_step === 'read' && PACKS.skill_step === 'skills'
-  && offersStep({ skillsEnabled: true, skillSequence: true })
-  && !offersStep({ skillsEnabled: true }) && !offersStep({ skillSequence: true })
-  && !offersStep({ skillsEnabled: true, skillSequence: true, stewardSession: true }),
-  'L4f skill_step 仅在多选主回合提供，注册表和管家没有该工具');
+const skillTools = S.buildOpenAiTools(mailConfig, null, { skillsEnabled: true });
+ok(!REG.skill_step && !TIER.skill_step && !PACKS.skill_step && !skillTools.some(t => t.function.name === 'skill_step')
+  && skillTools.some(t => t.function.name === 'skill_read'), 'L4f 技能按需读取，无步骤回执工具');
 const mainMailTools = S.buildOpenAiTools(mailConfig, null, { sendToAgentEnabled: true });
 const mainMailLoading = S.createToolLoadingState(mailConfig, '你好', null, mainMailTools, null, null);
 ok(!mainMailLoading.current().some(t => t.function.name === 'send_to_agent'), 'L4c 普通闲聊起手不自动装载消息schema');
@@ -83,7 +81,7 @@ ok(peerMailTools.some(t => t.function.name === 'send_to_agent') && !peerMailTool
 const noTier = names.filter(n => !Object.prototype.hasOwnProperty.call(TIER, n));
 ok(noTier.length === 0, 'L4 每个注册工具都有 NATIVE_TOOL_TIER 声明' + (noTier.length ? ' → ' + noTier.join(',') : ''));
 const tierOrphan = Object.keys(TIER).filter(n => !names.includes(n) && n !== 'propose_task' && !closurePacks.has(n));
-ok(tierOrphan.length === 0, 'L5 tier 表无注册表外孤儿(propose_task/send_to_agent/skill_step 走闭包特例,有意豁免)' + (tierOrphan.length ? ' → ' + tierOrphan.join(',') : ''));
+ok(tierOrphan.length === 0, 'L5 tier 表无注册表外孤儿(propose_task/send_to_agent 走闭包特例,有意豁免)' + (tierOrphan.length ? ' → ' + tierOrphan.join(',') : ''));
 const dangerous = names.filter(n => TIER[n] === 'edit' || TIER[n] === 'exec');
 ok(dangerous.length > 0 && dangerous.every(n => REG[n]), 'L5 edit/exec 级工具全部在注册表(' + dangerous.length + ' 个)');
 

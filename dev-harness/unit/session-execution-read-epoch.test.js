@@ -17,6 +17,7 @@ function fixture(imageApi) {
     invalidateImageOperations: images.invalidateImageOperations,
     sessionOpenPending: null, sessionOpenRefreshPending: false,
     sessionExecutionNeedsRefresh: false, activeTurns: new Map(), api: async () => result,
+    rememberDisplayTitle: () => false, paintSessionTitle() {},
     syncLivePolling() {}, renderCurrentSession() { throw Error('stale read rendered'); },
   });
   return { c, state, release, images };

@@ -60,6 +60,14 @@ function auditBridgedWriteCoverage(toolNames) {
 //   安全:用与文件工具同一路径护栏(guardWorkspacePath)判定;越界 → 不快照(工具照常执行,ACC 有自己
 //   的 protected_path 护栏兜底)。
 async function journalBridgedWrite(bridgedName, args, session, config, ctx) {
+  const checkpoint = await journalBridgedTargets(bridgedName, args, session, config, ctx);
+  // What else it leaves in the folder (02 watchTurnFiles): connectors do not say which files they write.
+  const changed = bridgedToolMayLeaveFiles(unprefixedBridgedName(bridgedName), args)
+    ? await watchTurnFiles(ctx?.sessionId, ctx?.turnSeq, session?.cwd) : null;
+  if (!changed) return checkpoint;
+  return { complete: async result => { await checkpoint?.complete(result); await changed(); }, release: () => checkpoint?.release() };
+}
+async function journalBridgedTargets(bridgedName, args, session, config, ctx) {
   let release;
   try {
     const targets = collectBridgedWriteTargets(bridgedName, args);
@@ -646,6 +654,20 @@ function isWriteProtectedDataPath(p) {
     for (const n of WRITE_PROTECTED_DATA_FILES) if (pathWithinRoot(p, path.join(b, n))) return true;
   }
   return false;
+}
+// The app's own data. It never counts as the work of a turn, and an undo never writes there: old session or index files
+// would destroy what other conversations did meanwhile. Not meant: worktrees of helpers (copies of a project). For a
+// conversation that itself works in or below the data folder, only what the app keeps there counts.
+function isWorkbenchOwnFile(p, workingDir) {
+  if (!p) return false;
+  const file = path.resolve(String(p));
+  const root = [dataRoot(), _dataRootReal, ...dataRootAliases()].find(base => base && pathWithinRoot(file, base));
+  if (!root || pathWithinRoot(file, path.join(root, 'agent-worktrees'))) return false;
+  if (isWriteProtectedDataPath(file)) return true;
+  const own = workingDir ? path.resolve(String(workingDir)) : '';
+  if (!own || !pathWithinRoot(own, root)) return true;
+  const top = path.relative(root, file).split(path.sep);
+  return top.length === 1 && /^\.|\.json(?:\.|$)/i.test(top[0]) || Object.values(paths).some(kept => kept !== paths.data && path.dirname(kept) === paths.data && path.basename(kept).toLowerCase() === top[0].toLowerCase());
 }
 // 安全审计 #1:数据根之外、同样会被【不经审批自动加载成可执行启动配置】的位置,按真实路径比(env 可改的那几处
 // 不能靠文件名正则):ruyi-toolbox 组件登记目录(04 scanToolboxComponents 按登记文件起服务进程,RUYI_TOOLBOX_HOME
@@ -1699,6 +1721,13 @@ async function probeGitCliAsync() {   // 128f-⑬:能力矩阵过期重算时用
   const value = !result.error && result.status === 0;
   _gitCliProbe = { at: Date.now(), value };
   return value;
+}
+
+// Keep the user's words intact in the transcript. Only the model's first
+// turn gets this receipt, including when reconstructing provider history.
+function stewardAssignmentReceipt(session, seq) {
+  if (seq !== 1 || session?.createdBy !== 'steward' || !(session.brief?.by === 'steward' || session.stewardQuick)) return '';
+  return '\n\n[如意交办回执 / Assignment received] 你就是管家已经建好并收到本次任务的执行线程。原话中让管家开线程、交办、转交本轮附件的步骤已执行，不要再为这些步骤查工具或重复派单。直接完成实质任务，遵守用户约束。已有材料足够就直接作答，缺少必需附件才说明缺口。';
 }
 
 function buildDeliveryRevisionPrompt(meta) {

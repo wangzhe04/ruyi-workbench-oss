@@ -79,6 +79,13 @@ export function hyperlinkToolName(name, input) {
   const target = args && typeof args.name === 'string' ? args.name.trim() : '';
   return target.startsWith('tool_invoke_') ? '' : target;
 }
+// A call that stayed `tool_call` (the server resolves the others to the tool they run) failed on its target or
+// its arguments. The card then names the tool that was meant (input.name), so the red card says which one failed.
+export function toolCardName(name, input) {
+  if (name !== 'tool_call') return name;
+  const meant = invokeObject(input)?.name;
+  return typeof meant === 'string' && meant.trim() && meant.length <= 120 ? meant.trim() : name;
+}
 // Where an imported clip expects its actor, and how large that character is. `say` adds the hl. prefix.
 export function actorLabels(editor, say) {
   const spot=editor?.placement, size=editor?.characterScale, short=v=>Number(v.toFixed(3)), out=[];
@@ -107,8 +114,9 @@ export function hyperlinkSummary(name, result, t, tCount) {
     Array.isArray(link.artifacts) && link.artifacts.some(a=>a?.role==='master' && a.type==='motion.clip');
   if (link?.schema !== 'ruyi.hyperlink.v1' || (result?.ok !== true && !partial) ||
       !['motion','asr','reference','video','asset'].includes(link.profile) ||
-      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_playback|motion_analyze|motion_audition|motion_loop|motion_keyframe))$/.test(name)) return [];
+      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_playback|motion_analyze|motion_audition|motion_loop|motion_keyframe|motion_follow|motion_asset_inspect|motion_asset_import|motion_asset_ue))$/.test(name)) return [];
   const labels = [];
+  if (result.quality_gate==='fail' || link.quality_gate==='fail') labels.push(t('hl.qualityFail'));
   if (link.profile === 'video' && Array.isArray(link.frameIndices)) {
     labels.push(count('hyperlink.frames', link.frameIndices.length));
   } else if (link.profile === 'asr') {
@@ -765,8 +773,10 @@ export function createChatRenderPrimitives(deps = {}) {
     // v0.9-S1 (C1): both a raw name (pro) and a plain-language verb (simple) ship; CSS shows one per uiMode
     // via [data-ui-mode]. The verb reuses humanizeToolName (the shared 人话 map, also used by permission popups).
     const tcIconEl = el('span', 'tc-icon'); tcIconEl.appendChild(icon(isDesktopTool ? 'monitor' : 'wrench', 13));
-    const nameEl = el('span', 'tc-name', tc.name || 'tool');
-    const verbEl = el('span', 'tc-verb', humanizeToolName(tc.name));
+    const shownName = toolCardName(tc.name, tc.input);
+    const nameEl = el('span', 'tc-name', shownName || 'tool');
+    if (shownName !== tc.name) nameEl.title = tc.name;
+    const verbEl = el('span', 'tc-verb', humanizeToolName(shownName));
     sum.append(
       tcIconEl,
       nameEl,
@@ -787,8 +797,9 @@ export function createChatRenderPrimitives(deps = {}) {
     const staleHost = el('span', 'tc-stale');
     sum.appendChild(staleHost);
     if (settled && tc.result !== undefined) renderStaleBadgeInto(staleHost, tc.name, tc.result);
-    const status = el('span', 'tc-status', settled ? (isError ? t('status.error') : t('status.done')) : t('status.running'));
-    if (settled) status.classList.add(isError ? 'err' : 'ok');
+    const qualityFailed = tc.result?.quality_gate==='fail';
+    const status = el('span', 'tc-status', settled ? (qualityFailed ? t('hl.qualityFail') : isError ? t('status.error') : t('status.done')) : t('status.running'));
+    if (settled) status.classList.add(isError || qualityFailed ? 'err' : 'ok');
     sum.appendChild(status);
     sum.appendChild(el('span', 'tc-caret'));
     d.appendChild(sum);

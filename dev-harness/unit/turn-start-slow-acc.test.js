@@ -49,14 +49,15 @@ function writeConfig(accScript) {
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model' }], activeProvider: 'fake',
   }));
 }
-const capLine = text => (String(text).match(/当前能力：[^。\n]*。/) || [''])[0];
+// The line stays with the message it was first sent with. The last one in the request is the current one.
+const capLine = text => (String(text).match(/当前能力：[^。\n]*。/g) || ['']).at(-1);
 async function turn(sessionId) {
   const events = [];
   const before0 = requests.length;
   await srv.runSessionTurn({ sessionId, message: 'hi', cwd: work, source: 'http', onEvent: e => events.push(e) });
   const req = requests.slice(before0).find(r => r.stream);
-  const last = req ? (req.messages || []).findLast(m => m && m.role === 'user') : null;
-  const lastText = last ? (Array.isArray(last.content) ? last.content.map(x => x && x.text || '').join('') : String(last.content || '')) : '';
+  const lastText = (req ? req.messages || [] : []).filter(m => m && m.role === 'user')
+    .map(m => Array.isArray(m.content) ? m.content.map(x => x && x.text || '').join('') : String(m.content || '')).join('\n');
   return { meta: events.find(e => e.type === 'meta') || null, capLine: capLine(lastText) };
 }
 

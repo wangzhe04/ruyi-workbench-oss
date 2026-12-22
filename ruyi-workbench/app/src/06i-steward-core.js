@@ -240,6 +240,7 @@ function buildStewardDigestLine(thread) {
   // seated_by_user)是硬拦,这一句是软告知:光有硬拦,模型会反复去试然后反复被拒。
   if (String(t.seatedBy || '') === 'user') segments.push('你正坐在这条线程里');
   if (stewardHasText(t.action)) segments.push(stewardSanitizeText(t.action));
+  if (t.watched === true) segments.push('看管中');
   if (stewardHasText(t.waitReason)) segments.push(stewardSanitizeText(t.waitReason));
   if (stewardHasText(t.permissionMode)) segments.push(stewardPermissionLabel(t.permissionMode));
   {
@@ -674,7 +675,7 @@ function stewardExemptAbsoluteDeleteTarget(leafCalls) {
   return absolute || !located;
 }
 const STEWARD_EXEMPT_INPUT_CHARS = 4000;   // 命令文本扫描的硬顶(超长 input 不该让判据变慢)
-const STEWARD_EXEMPT_INPUT_DEPTH = 4;
+const STEWARD_EXEMPT_INPUT_DEPTH = 8;
 // 把待决 input 里的【全部字符串值】摊平成一段文本。不按键名白名单取:命令可能藏在 command/script/args/
 // argv/input 任何一个键下(不同 MCP 服务器命名不一),漏一个键就是漏一整类绕过。
 // 127 波 2-quater B1 ②:第三个参数 scanNote 是可选的「截断回执」—— 传一个对象进来,凡是触发过字数 break
@@ -1876,12 +1877,12 @@ function stewardSanitizeBlock(value) {
   return String(value).replace(/\r\n?/g, '\n').replace(/</g, STEWARD_NEUTRAL_LT).replace(/>/g, STEWARD_NEUTRAL_GT);
 }
 
-const STEWARD_BRIEF_LIMITS = Object.freeze({ supplementChars: 1200, sectionItems: 12, itemChars: 300 });
+const STEWARD_BRIEF_LIMITS = Object.freeze({ supplementChars: 16000 });
 const STEWARD_BRIEF_OPEN = '<steward-brief added-by="steward">';
 const STEWARD_BRIEF_CLOSE = '</steward-brief>';
 const STEWARD_BRIEF_TRUNCATED = '\n[管家补充已截断:超过 ' + STEWARD_BRIEF_LIMITS.supplementChars + ' 字]';
 // ── 129h playbook 正文(31 号文 §2.7 放①)──────────────────────────────────────────────────
-// 它【不能】走「管家补充」那条路:supplement 的预算是 1200 字,而 promptTemplate 上限 20000 字
+// 补充与 promptTemplate 不共用预算。后者上限 20000 字
 // (06 的 normalizePlaybook 就钳在那里)—— 塞进去会被静默截断,线程拿到半条指令还照办,
 // 那是最坏的一种错。所以单独成块、单独预算,而且【不裁剪】:与前端「开始」按钮把组装结果原样
 // 发出去逐字同一口径(session-experience.js 的 assemblePlaybookPrompt + sendPrompt)。
@@ -1916,20 +1917,23 @@ function stewardPlaybookMissingInputs(pb, values) {
 // 组装交给线程的首条消息。铁律(§3.5):
 //   ① 用户原话【逐字】放最前 —— 不改写、不裁剪、不中和(它是用户自己的话,进的是普通会话的正常管线);
 //   ② 管家补充经 stewardSanitizeBlock 中和后放在其后的 [steward-brief added-by="steward"] 围栏里;
-//   ③ 补充整体 ≤1200 字,超出截断并就地标注;
+//   ③ 所有补充共享一个预算。预览标出超限，启动前拒绝不完整的委托书。
 //   ④ 没有任何补充时不吐围栏(原话逐字 === 整条消息)。
 // 返回 { text, userText, supplement, truncated, memoryIds } —— supplement 供 sessionMeta.brief 分开落盘。
 function buildStewardBrief(brief, selection = {}) {
   const b = (brief && typeof brief === 'object') ? brief : {};
   const userText = b.userText == null ? '' : String(b.userText);
-  const clipItem = value => stewardSanitizeBlock(value).replace(/\n+/g, ' ').trim().slice(0, STEWARD_BRIEF_LIMITS.itemChars);
+  const cleanItem = value => stewardSanitizeBlock(value).trim();
+  const cleanList = value => (Array.isArray(value) ? value : []).map(cleanItem).filter(Boolean);
+  const fields = { goal: cleanItem(b.goal), acceptance: cleanList(b.acceptance), context: cleanList(b.context),
+    preferences: cleanList(b.preferences), constraints: cleanList(b.constraints) };
   const lines = [];
   const pushOne = (label, value) => {
-    const v = clipItem(value);
+    const v = cleanItem(value);
     if (v) lines.push(label + '：' + v);
   };
   const pushList = (label, value) => {
-    const rows = (Array.isArray(value) ? value : []).map(clipItem).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems);
+    const rows = value;
     if (rows.length) lines.push(label + '：\n' + rows.map(r => '- ' + r).join('\n'));
   };
   // 只展示服务端已校验的分配结果，沿用可展开的交办要点。权限和实际可用性仍由工具面决定。
@@ -1940,21 +1944,20 @@ function buildStewardBrief(brief, selection = {}) {
   if (Array.isArray(selection.mcpServers)) {
     pushOne('可用的桥接 MCP 范围', selection.mcpServers.length ? JSON.stringify(selection.mcpServers) : '本线程不使用桥接 MCP');
   }
-  pushOne('目标', b.goal);
-  pushList('验收项', b.acceptance);
-  pushList('相关文件与上下文', b.context);
-  pushList('偏好', b.preferences);
-  pushList('约束', b.constraints);
+  pushOne('目标', fields.goal);
+  pushList('验收项', fields.acceptance);
+  pushList('相关文件与上下文', fields.context);
+  pushList('偏好', fields.preferences);
+  pushList('约束', fields.constraints);
   pushOne('参考 playbook', b.playbookId);
-  const memoryIds = (Array.isArray(b.memoryIds) ? b.memoryIds : [])
-    .map(id => clipItem(id)).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems);
+  const memoryIds = cleanList(b.memoryIds);
   if (memoryIds.length) lines.push('引用的管家记忆条目：' + memoryIds.join('、'));
 
   let supplement = lines.join('\n');
   let truncated = false;
   if (supplement.length > STEWARD_BRIEF_LIMITS.supplementChars) {
     truncated = true;
-    supplement = supplement.slice(0, Math.max(0, STEWARD_BRIEF_LIMITS.supplementChars - STEWARD_BRIEF_TRUNCATED.length)) + STEWARD_BRIEF_TRUNCATED;
+    supplement = supplement.slice(0, STEWARD_BRIEF_LIMITS.supplementChars - STEWARD_BRIEF_TRUNCATED.length).replace(/[\uD800-\uDBFF]$/, '') + STEWARD_BRIEF_TRUNCATED;
   }
   // 局部名【不能】叫 text:00-boot.js 顶层有一个 text() 响应助手,同名局部绑定会被依赖图扫描器判成
   // 「06i 引用了 00-boot 的 text」——凭空多出一条 06i->00-boot 的边,进而把 06i 拖进既有 SCC,
@@ -1973,15 +1976,6 @@ function buildStewardBrief(brief, selection = {}) {
       + STEWARD_PLAYBOOK_OPEN.replace('{id}', stewardSanitizeText(b.playbookId || '')).replace('{title}', stewardSanitizeText(b.playbookTitle || ''))
       + '\n' + playbookText + '\n' + STEWARD_PLAYBOOK_CLOSE
     : composedText;
-  // 132a(53 号文 §1.2):裁剪后的【分字段】版本一并回出,13k 存进 session.brief.fields —— 界面按字段画列表,
-  // 不必去拆 supplement 那段人话(124-P2「零二次解析」的纪律照旧;结构从源头来)。与 lines 用同一把裁剪尺。
-  const fields = {
-    goal: clipItem(b.goal),
-    acceptance: (Array.isArray(b.acceptance) ? b.acceptance : []).map(clipItem).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems),
-    context: (Array.isArray(b.context) ? b.context : []).map(clipItem).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems),
-    preferences: (Array.isArray(b.preferences) ? b.preferences : []).map(clipItem).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems),
-    constraints: (Array.isArray(b.constraints) ? b.constraints : []).map(clipItem).filter(Boolean).slice(0, STEWARD_BRIEF_LIMITS.sectionItems),
-  };
   return { text: withPlaybook, userText, supplement, truncated, memoryIds, playbookText, fields };
 }
 
@@ -1996,8 +1990,10 @@ function buildStewardBrief(brief, selection = {}) {
 const STEWARD_THREAD_STATE_RULES = Object.freeze([
   { id: 'facts_unknown', state: 'quick_ask', when: s => s.factsUnknown },
   { id: 'pending', state: 'needs_you', when: s => s.pendingTotal > 0 },
+  // 完成章只说明里程碑已齐。当前回合、队列和班组优先；历史驱动档不能让已完成任务常驻在跑。
+  { id: 'live', state: 'running', when: s => s.activeTurn || s.queued || s.liveRuns > 0 },
   { id: 'result_complete', state: 'done', when: s => s.resultStatus === 'complete' },
-  { id: 'live', state: 'running', when: s => s.activeTurn || s.queued || s.autoMode === 'until-done' || s.liveRuns > 0 },
+  { id: 'driver', state: 'running', when: s => s.autoMode === 'until-done' },
   { id: 'untouched', state: 'dispatching',
     when: s => s.runCount === 0 && s.turnSeq === 0 && s.milestonesDone === 0 && s.resultStatus !== 'stopped' },
   { id: 'ledgerless_ran', state: s => (s.lastTurnFailed ? 'stopped' : 'done'), when: s => s.ledgerless && s.turnSeq > 0 },
@@ -2100,7 +2096,7 @@ function stewardThreadStateFromCard(card) {
     budgetExhausted: m.budgetExhausted === true,
     resultStatus: (m.result && m.result.status) || '',
     pending: card && card.pending,
-    activeTurn: card && card.activeTurn === true,
+    activeTurn: !!(card && (card.activeTurn === true || card.execution?.driverRunId)),
     queued: card && card.queued === true,   // hunt3:13e 叠加层现算(持久卡片上恒无此键)
     liveRuns: lr && lr.live && !lr.paused ? 1 : 0,
     runCount: card && card.runCount,
@@ -2483,7 +2479,7 @@ function stewardTrimSayAtSentence(value, ceiling) {
   const raw = String(value == null ? '' : value);
   const limit = Math.floor(Number(ceiling));
   if (!Number.isFinite(limit) || limit <= 0 || raw.length <= limit) return raw;
-  const head = raw.slice(0, limit);
+  const head = raw.slice(0, limit).replace(/[\uD800-\uDBFF]$/, '');
   let cut = -1;
   for (const mark of STEWARD_SAY_SENTENCE_ENDS) {
     const at = head.lastIndexOf(mark);
@@ -2961,6 +2957,12 @@ function stewardActConfirmSpec(tool, args) {
   }
   if (name === 'steward_thread_permission') {
     const caps = (a.capabilities && typeof a.capabilities === 'object' && !Array.isArray(a.capabilities)) ? a.capabilities : null;
+    if (typeof caps?.watch === 'boolean') {
+      return { keys: ['capabilities.watch'], watch: true, items: [
+        { key: 'sessionId', value: a.sessionId, tier: 'confirm' },
+        { key: 'capabilities.watch', value: caps.watch, tier: 'confirm' },
+      ] };
+    }
     if (!caps || caps.desktop !== true) return null;
     return { keys: ['capabilities.desktop'], items: [{ key: 'capabilities.desktop', value: true, tier: 'confirm' }] };
   }
@@ -2972,11 +2974,11 @@ function stewardActConfirmSpec(tool, args) {
 // 速查线程 = 管家为了回答一个「要读文件/联网/动手才能答」的问题临时开的线程:不进事项、答完即收工,
 // 收工后从总览与线程搜索里消失(数据还在,经典壳照常能看见 —— 它只是不再占管家的注意力预算)。
 const STEWARD_QUICK_KIND = 'quick_ask';
-const STEWARD_QUICK_ANSWER_CHARS = 1200;
-const STEWARD_QUICK_QUESTION_CHARS = 1000;
+const STEWARD_QUICK_ANSWER_CHARS = 4000;
+const STEWARD_QUICK_QUESTION_CHARS = 12000;
 
 // 117s-H1(27 号文 §11.13.3「交付进箱」):一条 done 事件随身带的【交付正文】上限。
-// 与上面那个 1200 的速查答案是两回事:速查答案是「一句话答案」,交付是线程这一回合真正产出的东西
+// 速查答案是单行摘要，交付保留格式和来源。
 // (真机上「A股每日分析」那一回合 2687 字),4000 字才装得下一份带小标题与清单的交付。
 // 放在这里而不是 13g:它与 STEWARD_QUICK_ANSWER_CHARS 是同一族预算,数字只许有一份。
 const STEWARD_DELIVERABLE_CHARS = 4000;
@@ -3055,269 +3057,6 @@ function threadVisible(head, input) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 第 116 波 116-pre(27 号文 §8.12「递话：交给线程的交互」/ §11.1 第 3 项/ §11.3):
-// 递话预判纯函数。零模型、零磁盘、零网络——入参之外零副作用,与本文件上方两段同一条纪律。
-//
-// prerouteText(q, index, memory, opts) -> { kind, hits }
-//   q:       用户正在输入的原文(未提交)。
-//   index:   活跃线程行数组(调用方已排除 done 与 steward),每行
-//            { sessionId, missionId, missionTitle, title, summary, state, updatedAt }。
-//   memory:  活跃管家记忆条目 [{ kind, text }](本函数只认 kind ∈ {focus, habit},其余整条忽略——
-//            调用方即便传未过滤的全量记忆也不会误加权,双重保险比信任调用方过滤更省心)。
-//   opts:    { now, minScore, unsureRatio, focusSessionId }均可选,不传则用 STEWARD_PREROUTE_DEFAULTS。
-//            focusSessionId(128h-J03):用户此刻看着的那条线程(输入区右栏「现在这一件」),只在下面 ②b 与 ⑤b 两处用。
-//
-// 五种 kind 的判定顺序(§8.12 第 1 条「输入即预判」逐条落实):
-//   ① q 去空白后为空 -> 'steward'(默认收件人「如意」本身,不用词法判定)。
-//   ② 命中定时意图(isSchedule)-> 'schedule',优先于线程词法命中(「明天 9 点提醒我交周报」不能
-//      因为「周报」命中一条线程就被当成递话——用户是要建提醒,不是要跟那条线程说话)。
-//   ②b 128h-J03(41 号文 J03「两个近似任务,用户说『继续那个』」):纯指代(「继续」「接着做」「继续那个」「continue」……
-//      句子里除了指代没有任何可打分的词)不走词法 —— 词法对它恒为 0 分,修前落 'new',管家据此可能另开一条。
-//      焦点在索引里 -> 'thread'(那一条,理由「指代：当前焦点」);没有焦点、≥2 条 -> 'unsure'(最近更新的两条,
-//      「只问必要区别」);恰 1 条 -> 'thread'(没有可区别的);0 条 -> 'steward'(没有能接着的,交给如意答)。
-//   ③ 词法打分:见 stewardPrerouteScoreThread;候选按分降序、同分按 sessionId 升序(确定性)取前 3。
-//   ④ 最高分 < minScore(默认 2):isQuestion(q) -> 'question',否则 -> 'new'。
-//   ⑤ 最高分 ≥ minScore 且次高分 ≥ 最高分 × unsureRatio(默认 0.85)-> 'unsure'(hits 给前两名,
-//      §8.12 第 5 条「只在真分不出时才问」)。
-//   ⑤b 128h-J03:⑤ 判成 'unsure' 而并列的两名里有一条就是焦点 -> 'thread'(焦点那一条,理由后缀「当前焦点」)——
-//      「通过当前焦点确定」;焦点不在并列里不越权,照旧 'unsure'。
-//   ⑥ 否则 -> 'thread'(hits 只给第一名)。
-// ─────────────────────────────────────────────────────────────────────────────
-
-const STEWARD_PREROUTE_DEFAULTS = Object.freeze({
-  minScore: 2,
-  unsureRatio: 0.85,
-  recentMs: 24 * 60 * 60 * 1000,
-  weights: Object.freeze({ title: 3, missionTitle: 2, summary: 1 }),
-  phraseBonus: 3,
-  memoryBonus: 2,
-  recentBonus: 0.5,
-  stateBonus: 0.5,
-  maxHits: 3,
-});
-// q 的硬顶(§11.3 116-pre 行「不写盘,p50 ≤50ms」——端点侧也夹一遍,这里是纯函数自己的防线,
-// 免得调用方漏夹时词法层要在一条超长字符串上跑分词)。
-const STEWARD_PREROUTE_QUERY_MAX = 500;
-
-// 定时意图(§8.12「命中定时意图显示『→ 如意 · 定时』」)。宁可误判成 schedule(用户随手改口说
-// 「算了，还是接着聊」)也不可漏判成线程命中——递错线程比多问一句「这是要定时吗」代价更大。
-const STEWARD_SCHEDULE_RE = /提醒|每天|每周|每月|定时|(明天|后天|大后天|今天|周[一二三四五六日天]|星期[一二三四五六日天])[^\n]{0,8}[点时]|[0-9１-９]{1,2}\s*[点时]/;
-// 形参故意不叫 text(同上「记忆加权」处的避让理由——00-boot.js 顶层 text() 响应助手同名撞车,
-// 依赖图扫描器不做真实作用域分析,任何叫这个名字的局部绑定——包括形参——都会被误判成引用它)。
-function stewardPrerouteIsSchedule(input) {
-  return STEWARD_SCHEDULE_RE.test(String(input || ''));
-}
-
-// 问句(§8.12「管家自己判断问句并直接作答」/本切片 opts 的 question 分支)。问号 || 含疑问词 ||
-// 「吗/呢」收尾,三选一即算问句。疑问词不锚定串首——中文疑问句常见「现在哪条最烧钱」这类主语在前、
-// 疑问代词居中的结构(交付物给的原例),锚 ^ 会漏判它,故按「词出现在句中」判定(§11.3 116-pre 行的
-// 单测穷举以这条原例为准)。
-const STEWARD_QUESTION_LEAD_RE = /(哪|谁|什么|多少|几|为什么|怎么|有没有|是不是|能不能)/;
-const STEWARD_QUESTION_TAIL_RE = /(吗|呢)$/;
-function stewardPrerouteIsQuestion(input) {
-  const s = String(input || '').trim();
-  if (!s) return false;
-  if (/[?？]/.test(s)) return true;
-  if (STEWARD_QUESTION_LEAD_RE.test(s)) return true;
-  if (STEWARD_QUESTION_TAIL_RE.test(s)) return true;
-  return false;
-}
-
-// 128h-J03:纯指代 ——「继续」「接着做」「继续那个」「那个接着」「continue that」……句子里除了指代词与语气词没有别的。
-// 只认【整句】:「继续那个报告」有可打分的词,走词法(焦点只在并列时当裁判,见 ⑤b)。宁可漏认(落回词法、再落回
-// 'new'／'question',管家照样看得到原话)也不多认 —— 多认会把一句新话当成接着焦点那条的话。
-const STEWARD_DEICTIC_ZH_RE = /^(?:请)?(?:(?:继续|接着)(?:做|干|办|弄|来|推进|跑)?(?:那个|这个|那件|这件|那条|这条|刚才(?:那个|那件|那条|的)?|上一个|上一件|它)?|(?:那个|这个|那件|这件|那条|这条|刚才那个|就那个|还是那个)(?:继续|接着(?:做|干|办|弄|来)?)?)(?:吧|啊|呀|一下)?$/;
-const STEWARD_DEICTIC_EN_RE = /^(?:please\s+)?(?:continue|resume|keep going|carry on|go on)(?:\s+(?:with\s+)?(?:that|this|it|that one|this one))?(?:\s+please)?$/i;
-function stewardPrerouteIsDeictic(input) {
-  const s = String(input || '').normalize('NFKC').trim().replace(/[\s。．.!！~～…]+$/u, '').trim();
-  if (!s || s.length > 24) return false;
-  return STEWARD_DEICTIC_ZH_RE.test(s) || STEWARD_DEICTIC_EN_RE.test(s);
-}
-// 指代命中时的候选行(不经词法打分,理由直说「指代」)。
-function stewardPrerouteDeicticHit(row, reason) {
-  return stewardPrerouteHit({ row, score: 0, titleHits: new Set(), missionHits: new Set(), summaryHits: new Set(),
-    phraseHit: false, memoryHit: false, recent: false, stateWeighted: false, deicticReason: reason });
-}
-
-// 引号/书名号内的整段短语(§8.12 词法打分「短语整段命中额外 +3」)。「」直角引号与四种常见直/弯引号
-// 都认,段内 1–120 字;同一个 q 里可以有多段。
-const STEWARD_PHRASE_RE = /「([^」]{1,120})」|"([^"]{1,120})"|"([^"]{1,120})"|'([^']{1,120})'|'([^']{1,120})'/g;
-function stewardPrerouteExtractPhrases(input) {
-  const source = String(input || '');
-  const phrases = [];
-  let m;
-  STEWARD_PHRASE_RE.lastIndex = 0;
-  while ((m = STEWARD_PHRASE_RE.exec(source))) {
-    const value = (m[1] || m[2] || m[3] || m[4] || m[5] || '').trim();
-    if (value) phrases.push(value);
-  }
-  return phrases;
-}
-function stewardPrerouteContainsPhrase(fieldText, phrase) {
-  if (!fieldText || !phrase) return false;
-  const haystack = String(fieldText).normalize('NFKC').toLowerCase();
-  const needle = String(phrase).normalize('NFKC').toLowerCase();
-  return needle.length > 0 && haystack.includes(needle);
-}
-
-// 词项打分:与 stewardMemoryTerms 同一套分词口径(ASCII \w+ 小写 + CJK 二元组)——116 波已有的
-// 记忆去重与本切片的递话预判没有理由用两套不同的分词规则,复用即省心又省一份要对账的口径。
-function stewardPrerouteFieldMatch(fieldText, queryTerms) {
-  const matched = new Set();
-  if (!fieldText || !queryTerms || !queryTerms.size) return matched;
-  const fieldTerms = stewardMemoryTerms(fieldText);
-  for (const term of queryTerms) if (fieldTerms.has(term)) matched.add(term);
-  return matched;
-}
-
-// 记忆加权(§8.12/116-pre 交付物「focus／habit 条目里出现的线程标题或事项标题,对应线程 +2」)。
-// 方向是「线程标题出现在记忆条目文本里」(记忆是长文本、标题是短针,包含关系只有这一个方向成立)。
-// 局部名故意不叫 text:00-boot.js 顶层有一个 text() 响应助手,同名局部绑定会被依赖图扫描器判成
-// 「06i 引用了 00-boot 的 text」(先例见 buildStewardBrief 的 composedText 同款避让)。
-function stewardPrerouteMemoryHit(row, memoryEntries) {
-  if (!memoryEntries || !memoryEntries.length) return false;
-  const needles = [row && row.title, row && row.missionTitle]
-    .map(v => (v == null ? '' : String(v)).normalize('NFKC').toLowerCase().trim())
-    .filter(v => v.length >= 2);
-  if (!needles.length) return false;
-  for (const entry of memoryEntries) {
-    const entryText = String((entry && entry.text) || '').normalize('NFKC').toLowerCase();
-    if (!entryText) continue;
-    for (const needle of needles) if (entryText.includes(needle)) return true;
-  }
-  return false;
-}
-
-// 单条线程的分数与命中细节(供排序与 reason 拼装共用,避免算两遍)。
-function stewardPrerouteScoreThread(row, terms, phrases, memoryEntries, now, defaults) {
-  const titleHits = stewardPrerouteFieldMatch(row && row.title, terms);
-  const missionHits = stewardPrerouteFieldMatch(row && row.missionTitle, terms);
-  const summaryHits = stewardPrerouteFieldMatch(row && row.summary, terms);
-  const phraseHit = phrases.some(p =>
-    stewardPrerouteContainsPhrase(row && row.title, p) ||
-    stewardPrerouteContainsPhrase(row && row.missionTitle, p) ||
-    stewardPrerouteContainsPhrase(row && row.summary, p));
-  const memoryHit = stewardPrerouteMemoryHit(row, memoryEntries);
-  const updatedMs = Date.parse(String((row && row.updatedAt) || ''));
-  const recent = Number.isFinite(updatedMs) && Math.abs(now - updatedMs) <= defaults.recentMs;
-  const state = String((row && row.state) || '');
-  const stateWeighted = state === 'needs_you' || state === 'stopped';
-
-  let score = 0;
-  score += titleHits.size * defaults.weights.title;
-  score += missionHits.size * defaults.weights.missionTitle;
-  score += summaryHits.size * defaults.weights.summary;
-  if (phraseHit) score += defaults.phraseBonus;
-  if (memoryHit) score += defaults.memoryBonus;
-  if (recent) score += defaults.recentBonus;
-  if (stateWeighted) score += defaults.stateBonus;
-
-  return { row, score, titleHits, missionHits, summaryHits, phraseHit, memoryHit, recent, stateWeighted };
-}
-
-// reason:一句话说清楚「命中了哪些词、是否记忆加权、是否短语命中」(交付物原句)。尖括号中和同
-// stewardSanitizeText。命中词最多列 6 个,防一条长 q 把 reason 撑爆。
-function stewardPrerouteReason(candidate) {
-  if (candidate.deicticReason) return stewardSanitizeText(candidate.deicticReason);   // 128h-J03
-  const parts = [];
-  const words = new Set([...candidate.titleHits, ...candidate.missionHits, ...candidate.summaryHits]);
-  if (words.size) parts.push('命中词：' + Array.from(words).slice(0, 6).join('、'));
-  if (candidate.phraseHit) parts.push('短语命中');
-  if (candidate.memoryHit) parts.push('记忆加权');
-  if (candidate.recent) parts.push('近期更新');
-  if (candidate.stateWeighted) parts.push('它在等你或已停');
-  if (candidate.focusTieBreak) parts.push('当前焦点');   // 128h-J03 ⑤b
-  if (!parts.length) parts.push('弱匹配');
-  return stewardSanitizeText(parts.join('；'));
-}
-function stewardPrerouteHit(candidate) {
-  return {
-    sessionId: stewardSanitizeText((candidate.row && candidate.row.sessionId) || ''),
-    missionId: stewardSanitizeText((candidate.row && candidate.row.missionId) || ''),
-    title: stewardSanitizeText((candidate.row && candidate.row.title) || ''),
-    // 116-5b(§11.8.5):递送候选列表显示的名字(人起的 > 生成的 > 原话,判据单点在 02 的
-    // sessionDisplayTitle,装配在 13h 的 stewardPrerouteIndexRows)。缺摘要时它逐字等于 title。
-    // **打分不用它**:上面的 titleHits 仍然只吃原话 title —— 摘要出来的名字是压过的,拿它去做词法
-    // 匹配会把用户当时打的那些词(「超威半导体」)从索引里抹掉,递送反而变笨。
-    displayTitle: stewardSanitizeText((candidate.row && candidate.row.displayTitle) || (candidate.row && candidate.row.title) || ''),
-    // 62 号第三轮 E04:候选列表按 sessionId 保留身份,两条同名线程要靠时间区分 —— 只把这个事实
-    // 带给前端,不参与打分(updatedAt 既不进 titleHits 也不改变命中理由)。
-    updatedAt: String((candidate.row && candidate.row.updatedAt) || ''),
-    score: Math.round(candidate.score * 100) / 100,
-    reason: stewardPrerouteReason(candidate),
-  };
-}
-
-function prerouteText(q, index, memory, opts) {
-  const options = (opts && typeof opts === 'object') ? opts : {};
-  const defaults = STEWARD_PREROUTE_DEFAULTS;
-  const minScore = Number.isFinite(options.minScore) ? options.minScore : defaults.minScore;
-  const unsureRatio = Number.isFinite(options.unsureRatio) ? options.unsureRatio : defaults.unsureRatio;
-  const now = Number.isFinite(options.now) ? options.now : Date.now();
-
-  const raw = q == null ? '' : String(q);
-  // 局部名不叫 text(同上「记忆加权」注释里的避让理由——00-boot.js 的 text() 响应助手同名撞车)。
-  const clipped = raw.slice(0, STEWARD_PREROUTE_QUERY_MAX);
-  const trimmed = clipped.trim();
-  if (!trimmed) return { kind: 'steward', hits: [] };
-  if (stewardPrerouteIsSchedule(trimmed)) return { kind: 'schedule', hits: [] };
-
-  // 128h-J03 ②b:纯指代(见头注)。
-  const focusId = options.focusSessionId == null ? '' : String(options.focusSessionId);
-  const liveRows = (Array.isArray(index) ? index : []).filter(row => row && row.sessionId);
-  if (stewardPrerouteIsDeictic(trimmed)) {
-    const focusRow = focusId ? liveRows.find(row => String(row.sessionId) === focusId) : null;
-    if (focusRow) return { kind: 'thread', hits: [stewardPrerouteDeicticHit(focusRow, '指代：当前焦点')] };
-    if (!liveRows.length) return { kind: 'steward', hits: [] };
-    if (liveRows.length === 1) return { kind: 'thread', hits: [stewardPrerouteDeicticHit(liveRows[0], '指代：唯一在办的线程')] };
-    const byRecent = liveRows.slice().sort((a, b) =>
-      (Date.parse(String(b.updatedAt || '')) || 0) - (Date.parse(String(a.updatedAt || '')) || 0)
-      || String(a.sessionId).localeCompare(String(b.sessionId)));
-    return { kind: 'unsure', hits: byRecent.slice(0, 2).map(row => stewardPrerouteDeicticHit(row, '指代：最近更新，没有焦点可依')) };
-  }
-
-  const terms = stewardMemoryTerms(trimmed);
-  const phrases = stewardPrerouteExtractPhrases(trimmed);
-  const memoryEntries = (Array.isArray(memory) ? memory : [])
-    .filter(e => e && (e.kind === 'focus' || e.kind === 'habit') && e.text);
-
-  const rows = Array.isArray(index) ? index : [];
-  const candidates = rows
-    .filter(row => row && row.sessionId)
-    .map(row => stewardPrerouteScoreThread(row, terms, phrases, memoryEntries, now, defaults))
-    .sort((a, b) => b.score - a.score || String(a.row.sessionId).localeCompare(String(b.row.sessionId)));
-
-  const top = candidates.slice(0, defaults.maxHits);
-  if (!top.length || top[0].score < minScore) {
-    return { kind: stewardPrerouteIsQuestion(trimmed) ? 'question' : 'new', hits: [] };
-  }
-  // 62 号第三轮 E04：同名任务都要能选。焦点/并列裁决只返回一条命中，而同名的另一条线程
-  // （displayTitle 相同）恰恰是用户要分辨的那一条 —— 把它一并带上，仍受 maxHits 限制。
-  // 只扩同名兄弟，不改变 kind 判据、不改分数、不把无关线程塞进候选。
-  const hitTitleOf = candidate => String(candidate.row.displayTitle || candidate.row.title || '');
-  const withSameTitle = list => {
-    const out = list.slice();
-    const titles = new Set(out.map(hitTitleOf).filter(Boolean));
-    if (!titles.size) return out;
-    const seen = new Set(out.map(candidate => String(candidate.row.sessionId)));
-    for (const candidate of candidates) {
-      if (out.length >= defaults.maxHits) break;
-      if (seen.has(candidate.row.sessionId) || !titles.has(hitTitleOf(candidate))) continue;
-      seen.add(candidate.row.sessionId); out.push(candidate);
-    }
-    return out;
-  };
-  if (top.length >= 2 && top[1].score >= top[0].score * unsureRatio) {
-    // 128h-J03 ⑤b:并列的两名里有一条就是焦点 -> 焦点来裁;焦点不在并列里不越权。
-    const tied = [top[0], top[1]];
-    const byFocus = focusId ? tied.find(c => String(c.row.sessionId) === focusId) : null;
-    if (byFocus) return { kind: 'thread', hits: withSameTitle([byFocus, ...tied.filter(c => c !== byFocus)])
-      .map((candidate, index) => stewardPrerouteHit(index === 0 ? { ...candidate, focusTieBreak: true } : candidate)) };
-    return { kind: 'unsure', hits: withSameTitle(tied).map(candidate => stewardPrerouteHit(candidate)) };
-  }
-  return { kind: 'thread', hits: withSameTitle([top[0]]).map(candidate => stewardPrerouteHit(candidate)) };
-}
-
 // 延迟绑定命名空间(先例:06c-agent-loop-hooks.js 的 AgentLoopHooks)。本切片(116a)只声明空对象与
 // 契约注释,不实现——填充者是后续切片的 13g-steward.js(transport 层,加载时 Object.assign(StewardHooks,
 // {...})),消费者是 12-tool-dispatch.js 里 session.kind==='steward' 才 offer 的管家工具 handler。
@@ -3411,10 +3150,6 @@ function prerouteText(q, index, memory, opts) {
 //              09-workflow 造的工具循环 ctx 里【没有】trigger,不补的话所有按 trigger 分档的闸
 //              在「模型直接调工具」这条调用面上整个失灵。13g -> 13h 是前向边,故走这里)
 //           currentTurnContext() -> { trigger, externalActor? } | null (同步只读；actor仅进程内不透明能力，不持久化)
-//   116-pre(由 13h-steward-runner.js 填充,GET /api/steward/preroute 与 117 壳层都经这个键调):
-//           preroute(q,config?,extra?) -> { kind, hits }(装配 index/memory 后调纯函数 prerouteText;
-//           extra.focus = 用户此刻看着的那条线程,128h-J03,可缺;
-//           零模型、缓存命中不重装配)
 // Library owner adapters filled by 13k: normalizePlaybook(raw) -> template|null;
 // loadAllPlaybooks() -> Promise<template[]>; no parallel template repository.
 const StewardHooks = {};

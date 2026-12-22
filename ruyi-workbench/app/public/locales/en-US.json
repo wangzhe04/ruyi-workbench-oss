@@ -146,7 +146,7 @@
   "changes.delete": "Deleted",
   "changes.diffBinary": "Binary file (Excel/Word/PPT/image, etc.), line-by-line diff unavailable. Size: {{before}} → {{after}}.",
   "changes.diffLoadFailed": "Failed to load diff: ",
-  "changes.diffSkipped": "The pre-change content was too large and no snapshot was saved; diff is unavailable.",
+  "changes.diffSkipped": "No earlier copy was kept (too large, or changed by a command), so there is nothing to compare.",
   "changes.diffUnavailable": "Cannot read diff: {{err}}",
   "changes.empty": "No files were changed in this turn",
   "changes.emptyHint": "No revertible file changes in this thread yet. AI file tools or ACC writes will appear here.",
@@ -173,7 +173,7 @@
   "changes.revert.done": "Reverted",
   "changes.revert.partialDone": "Partly reverted",
   "changes.revert.failed": "Could not revert: {{reason}}",
-  "changes.revert.reason.tooLarge": "the file was too large to keep a copy of its earlier content",
+  "changes.revert.reason.tooLarge": "no earlier copy was kept (too large, or changed by a command)",
   "changes.revert.reason.peerChanged": "Another thread is editing this file or has updated it since the checkpoint. The current file and checkpoint were kept. Review the diff to merge the changes.",
   "changes.revert.partial.one": "Reverted {{reverted}} file; {{failed}} could not be reverted: {{reason}}",
   "changes.revert.partial.other": "Reverted {{reverted}} files; {{failed}} could not be reverted: {{reason}}",
@@ -192,7 +192,7 @@
   "changes.sizeDeleted": "Deleted",
   "changes.sizeBefore": "Was {{size}}",
   "changes.lineDelta": "+{{added}} lines / −{{removed}} lines",
-  "changes.skippedLabel": "Too large, cannot revert",
+  "changes.skippedLabel": "No earlier copy, cannot be reverted",
   "changes.title": "Changes in this turn",
   "changes.tool.archive_unzip": "Extract",
   "changes.tool.archive_zip": "Archive",
@@ -212,6 +212,7 @@
   "changes.tool.image_resize": "Resize image",
   "changes.tool.move_file": "Move",
   "changes.tool.turn_baseline": "Turn baseline",
+  "changes.tool.turn_files": "Command or connector",
   "changes.tool.window_screenshot": "Window screenshot",
   "changes.tool.write_document": "Generate Word",
   "changes.tool.write_docx": "Generate Word",
@@ -1600,7 +1601,7 @@
   "settings.search.bocha": "Bocha (Chinese Search API)",
   "settings.search.deepseek": "DeepSeek (Search & Fetch API)",
   "stewardShell.chat.handOffRejected": "Not delivered to “{{title}}”. Your words and attachments are kept here; resolve the issue and retry this delivery.",
-  "stewardShell.compose.searchScope": "Candidates use titles, summaries and a limited body index. No match does not mean it never happened. Long threads may be missed; try other keywords or open the task to check.",
+  "stewardShell.compose.searchScope": "Recent tasks. Find more on the board.",
   "settings.search.brave": "Brave Search API",
   "settings.search.builtin": "Built-in free search (ready to use)",
   "settings.search.custom": "Custom (SearXNG JSON compatible)",
@@ -1849,6 +1850,7 @@
   "status.currentProvider": "Current provider",
   "status.processState": "{{engine}} process state: {{state}}",
   "stepBar.progress": "Completed {{done}}/{{total}}",
+  "stepBar.stale": "Not all done {{done}}/{{total}} · turn ended, list not updated",
   "storage.cleanDone.one": "Cleanup done: freed {{bytes}} ({{count}} item)",
   "storage.cleanDone.other": "Cleanup done: freed {{bytes}} ({{count}} items)",
   "storage.cleanNothing": "Nothing to clean",
@@ -3502,6 +3504,35 @@
   "hl.title": "HyperLink motion project",
   "hl.openReceipt": "View in project",
   "hl.needSession": "Open a thread first.",
+  "hl.studio": "Studio",
+  "hl.motion_follow": "Video follow",
+  "hl.motion_asset_inspect": "Animation file check",
+  "hl.motion_asset_import": "Animation import",
+  "hl.motion_asset_ue": "UE sequence reading",
+  "hl.connection": "Motion engine and reference worker",
+  "hl.engineVersion": "Engine {{version}} · Registered worker {{worker}}",
+  "hl.workerReady": "Bundled worker active",
+  "hl.workerCheck": "Reference worker separate, disabled or missing. Check paths.",
+  "hl.bundledPath": "Bundled runtime · {{path}}",
+  "hl.localHelper": "Run Motion-Studio.cmd in the installation folder for grants, upgrade checks and video readings.",
+  "hl.editorGrants": "Registered editor projects",
+  "hl.noGrants": "No visible grants. Grant access locally, then inspect the project.",
+  "hl.writeGrant": "Writable",
+  "hl.readGrant": "Read only",
+  "hl.checkProject": "Inspect project",
+  "hl.inspectProject": "Use motion_editor_inspect to check version, character, scale and limitations for {{project}}. Do not import.",
+  "hl.scanJobs": "Scan previous jobs",
+  "hl.checkSelected": "Draft verification and import",
+  "hl.importDraft": "Call kimodo_status for each job to verify files and record receipts in this HyperLink project. Flag failed checks. Do not regenerate or import into editors. Job IDs are {{ids}}.",
+  "hl.followVideo": "Draft video follow request",
+  "hl.followDraft": "Use kimodo_info sections identity and inbox, confirm my readings NPZ, then run motion_follow. A 15-joint preview cannot verify hand shapes.",
+  "hl.noMasters": "No recorded motion masters on this page.",
+  "hl.scanError": "Scan failed. Check the engine and studio path.",
+  "hl.historyHint": "Select jobs. Hashes come from past records. Send the draft to verify the files before reuse.",
+  "hl.qualityFail": "Execution finished · Quality failed",
+  "hl.needsVerification": "Engine finished, files need verification",
+  "hl.conflictPhase": "Phase {{n}}",
+  "hl.localOnly": "Local registrations and job records only",
   "hl.library": "Motion library",
   "hl.history": "Job history",
   "hl.loading": "Reading project…",
@@ -3561,7 +3592,7 @@
   "hl.coverage": "Source frames {{start}}–{{end}}",
   "hl.aligned": "Frame aligned",
   "hl.approximate": "Approximate timing",
-  "hl.proxy": "15-point proxy",
+  "hl.proxy": "15-point proxy, fingers and palm orientation unavailable",
   "hl.choosePreview": "Choose a preview range",
   "hl.load": "Load local preview",
   "hl.loadPair": "Load both previews",
@@ -3641,29 +3672,13 @@
   "tools.verb.scratchpad_write": "Update scratchpad",
   "tools.verb.shell": "Terminal operation",
   "tools.verb.skill_list": "List skills",
-  "tools.verb.skill_step": "Update skill progress",
-  "skills.order": "Order {{n}} / {{total}}",
-  "skills.earlier": "Move earlier",
-  "skills.later": "Move later",
-  "skills.progress.summary": "Skills · {{done}} / {{total}} reported complete",
-  "skills.progress.inline": "Instructions provided",
-  "skills.progress.partial": "Partial instructions",
-  "skills.progress.read": "Instructions read",
-  "skills.progress.resources": "Resource reads {{n}}",
-  "skills.progress.actions": "Successful tools {{n}}",
-  "skills.progress.pending": "Pending",
-  "skills.progress.running": "In progress",
-  "skills.progress.completed": "Reported complete",
-  "skills.progress.skipped": "Skipped",
-  "skills.progress.blocked": "Blocked",
-  "skills.progress.unavailable": "Unavailable",
-  "skills.progress.unconfirmed": "Unconfirmed",
   "tools.verb.skill_read": "Read skill",
   "tools.verb.spawn_agent": "Delegate to an agent (legacy)",
   "tools.verb.steward": "Steward action",
   "tools.verb.todo_write": "Update to-dos",
   "tools.verb.tool_invoke": "Use a tool",
   "tools.verb.tool_load": "Load tools",
+  "tools.verb.tool_open": "Look up tools",
   "tools.verb.tool_search": "Search tools",
   "tools.verb.unknown": "Unknown operation",
   "tools.verb.wait_agents": "Wait for agents",
@@ -4618,7 +4633,6 @@
   ,"stewardShell.chat.queued": "Queued"
   ,"stewardShell.chat.queueFull": "Hold on a moment — a few lines are still waiting to go out."
   ,"stewardShell.chat.pendingWhy": "This thread is waiting on your call ({{type}})."
-  ,"stewardShell.chat.otherCandidates": "Other threads under the same task: {{list}}"
   ,"stewardShell.chat.actionLine": "Done: {{tool}} — {{state}}"
   ,"stewardShell.chat.actionNoReceipt": "I started it, but got no receipt"
   ,"stewardShell.chat.actionDone": "succeeded"
@@ -4666,10 +4680,7 @@
   ,"stewardShell.compose.placeholderChange": "Tell me what to change"
   ,"stewardShell.compose.targetLabel": "Hand to"
   ,"stewardShell.compose.targetSteward": "→ Ruyi"
-  ,"stewardShell.compose.targetSteward.hint": "→ Ruyi · looks like a follow-up to “{{title}}”"
   ,"stewardShell.compose.targetThread": "→ {{title}}"
-  ,"stewardShell.compose.targetSchedule": "→ Ruyi · scheduled"
-  ,"stewardShell.compose.targetUnsure": "→ Ruyi · will ask you"
   ,"stewardShell.compose.targetNew": "→ Ruyi · new thread"
   ,"stewardShell.compose.pick": "Pick a thread"
   ,"stewardShell.compose.send": "Send"
@@ -4856,6 +4867,8 @@
   ,"settings.steward.wake": "Wake the steward"
   ,"settings.steward.stopHint": "Stopping only halts the steward's own polling and in-flight turns. Threads already running carry on under their own permission."
   ,"settings.steward.stateOff": "The steward is off."
+  ,"settings.steward.offNotice": "The steward is off, so the Steward view is not available. Turn it on in Settings."
+  ,"settings.steward.offNoticeGo": "Open settings"
   ,"settings.steward.stateRunning": "The steward is watching."
   ,"settings.steward.stateStopped": "The steward is stopped."
   ,"settings.steward.saved": "Saved."

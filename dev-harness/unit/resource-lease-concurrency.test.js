@@ -30,6 +30,7 @@ for (const key of ['RUYI_HOME', 'WIN_CLAUDE_WORKBENCH_HOME']) process.env[key] =
 process.env.HOME = process.env.USERPROFILE = path.join(root, 'home');
 process.env.APPDATA = path.join(root, 'appdata');
 process.env.LOCALAPPDATA = path.join(root, 'localappdata');
+process.env.WCW_BRIEF_LEASE_WAIT_MS = '2500';
 for (const dir of ['data', 'home', 'appdata', 'localappdata', 'proj/sub']) fs.mkdirSync(path.join(root, dir), { recursive: true });
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* a file still open on Windows; tmp cleanup is best effort */ } });
 
@@ -276,7 +277,7 @@ test('[X3] main and delegated calls lease the normalized proxy target, including
   const direct = I.inferToolResources('audio_transcribe', { path: 'source.wav' }, null, proj, 'exec', config);
   assert.deepEqual(lease(asr).resources, direct);
   assert.deepEqual(I.inferToolResources('tool_invoke_exec', asr, null, proj, 'exec', config), direct);
-  assert.deepEqual(lease({ name: 'tool_invoke_exec', arguments: {} }).resources, res('workspace:' + proj));
+  assert.deepEqual(lease({ name: 'tool_invoke_exec', arguments: {} }).resources, wholeFolder);
 });
 
 test('[X3] the parallel read pool admits proxied file reads but leaves bridged reads to serial dispatch', () => {
@@ -488,6 +489,63 @@ test('[X5] a park during the scheduler\'s save is not lost when a poll tick won 
   a.finish();
 });
 
+// The whole folder, reserved because nobody can tell what the call touches.
+const wholeFolder = res('workspace:' + proj).map(spec => ({ ...spec, guess: true }));
+const infer = (name, input, tier, bridge) => I.inferToolResources(name, input, bridge || null, proj, tier);
+const brief = (group, resources, signal, onEvent) => I.acquireToolResourceLease(group, resources, signal, onEvent, {}, undefined, true);
+const later = (ms, run) => setTimeout(run, ms);
+
+test('a read goes ahead while another conversation runs a command; writers, other commands and whole-task reservations still exclude each other', async () => {
+  const reads = [['file_read', { path: 'a.txt' }], ['file_list', { root: proj }], ['file_search', { root: proj }], ['glob', { root: proj }], ['git_status', { cwd: proj }], ['git_diff', { cwd: proj }], ['git_log', { cwd: proj }], ['docs_search', { root: proj }]];
+  const now = (group, specs) => I.acquireResourceLease(group, specs, null, null, null, null, { yieldOnBusy: true });
+  for (const call of [infer('powershell_run', {}, 'exec'), infer('third__mutate', {}, 'exec', { serverId: 'third', toolName: 'mutate' })]) {
+    const command = await now('turn:runs:1', call);
+    try {
+      for (const [name, input] of reads) I.releaseResourceLease(await now('turn:reads:1', infer(name, input, 'read')));
+      for (const [name, input] of [['file_edit', { path: 'a.txt' }], ['file_write', { path: 'sub/b.txt' }], ['powershell_run', {}]]) {
+        await assert.rejects(now('turn:writes:1', infer(name, input, name === 'powershell_run' ? 'exec' : 'edit')), error => {
+          assert.match(error.resourceBusy.error, /another conversation or agent is running a command in this folder\. This tool did not run and nothing was changed/);
+          assert.match(error.resourceBusy.hint, /same arguments[^]*tell the user/); assert.ok(!JSON.stringify(error.resourceBusy).includes('proj')); return error.brief === true;
+        });
+      }
+    } finally { I.releaseResourceLease(command); }
+  }
+  const writing = await now('turn:writes:1', infer('file_write', { path: 'a.txt' }, 'edit'));
+  await assert.rejects(now('turn:reads:1', infer('file_read', { path: 'a.txt' }, 'read')), { code: 'resource_busy' });
+  await assert.rejects(now('turn:writes:2', infer('file_edit', { path: 'a.txt' }, 'edit')), { code: 'resource_busy' }, 'two writers of one file');
+  I.releaseResourceLease(writing);
+  const reserved = await I.acquireResourceLease('crew:member', res('workspace:' + proj), null, null, 0, undefined, { lifetime: true });
+  const asked = Date.now();
+  await assert.rejects(brief('turn:reads:1', infer('file_read', { path: 'a.txt' }, 'read')), error => /reserved this file or folder for its whole task/.test(error.resourceBusy.error));
+  assert.ok(Date.now() - asked < 1000, 'waiting for a whole task is of no use');
+  I.releaseResourceLease(reserved);
+});
+
+test('a connector call that is clearly a lookup and names no path does not wait for the folder; every other one does', () => {
+  const crm = (toolName, input) => infer('crm__' + toolName, input, 'exec', { serverId: 'crm', toolName });
+  for (const [name, input] of [['customer_search', { text: '' }], ['customer_search', { text: '华东 2026/12/18' }], ['getOrders', {}], ['list_contacts', { page: 2 }], ['status', {}], ['查询客户', { id: 3 }], ['库存查询', {}]]) assert.deepEqual(crm(name, input), [], name);
+  for (const [name, input] of [['mutate', {}], ['run_tests', { suite: 'unit' }], ['git_commit', { message: 'x' }], ['report_export', { format: 'pdf' }], ['customer_search', { text: 'C:\\data\\a.txt' }],
+    ['customer_import', { rows: ['list.csv'] }], ['order_update', { id: 'A-17', state: 'paid' }], ['add_slide', { title: 'x', layout: '2' }], ['add_table_row', { id: 3, values: ['a', 'b'] }], ['notebook_update_cell', { cell: 1, source: 'print(1)' }],
+    ['append_note', { title: 'Plan', content: 'hello' }], ['blender_scene_update', { object: 'Cube' }], ['set_status', { id: 1 }], ['mark_read', { id: 1 }], ['get_or_create', { id: 1 }], ['get_item', { outputDir: 'x' }], ['更新客户', { id: 1 }], ['查询并修改订单', { id: 1 }]]) assert.deepEqual(crm(name, input), wholeFolder, name + JSON.stringify(input));
+});
+
+test('writes and commands wait inside the app, the stop button ends the wait, and two that want each other do not hang', async () => {
+  const command = infer('powershell_run', {}, 'exec'), edit = infer('file_edit', { path: 'a.txt' }, 'edit'), events = [];
+  let held = await brief('turn:runs:2', command);
+  later(1700, () => I.releaseResourceLease(held));
+  const started = Date.now(), token = await brief('turn:writes:3', edit, null, event => events.push(event.state));
+  assert.ok(token && Date.now() - started >= 1600); assert.deepEqual(events, ['waiting', 'acquired']); assert.equal(I.resourceWaiters.length, 0);
+  I.releaseResourceLease(token);
+  held = await brief('turn:runs:2', command);
+  const stop = new AbortController(); later(100, () => stop.abort());
+  const asked = Date.now(); await assert.rejects(brief('turn:writes:3', edit, stop.signal), { name: 'AbortError' }); assert.ok(Date.now() - asked < 1000);
+  I.releaseResourceLease(held);
+  const [a, b] = [await brief('turn:a:1', res('file:a.txt')), await brief('turn:b:1', res('file:b.txt'))];
+  const both = await Promise.allSettled([brief('turn:a:1', res('file:b.txt')), brief('turn:b:1', res('file:a.txt'))]);
+  for (const row of both) { assert.equal(row.reason?.code, 'resource_busy'); assert.ok(row.reason.resourceBusy.waitedMs >= 2500); assert.match(row.reason.resourceBusy.error, /Ruyi waited 3 s/); }
+  I.releaseResourceLease(a); I.releaseResourceLease(b); assert.equal(I.resourceLeases.size, 0);
+});
+
 test('model leases yield before enqueue, expose only the conflicting owner, and respect pre-cancel without a slot',async()=>{
   const owner=await I.acquireResourceLease('run_ABC:reader',res('file:busy.txt','file:private.txt'));
   const ctrl=new AbortController(); ctrl.abort();
@@ -509,7 +567,7 @@ test('model leases yield before enqueue, expose only the conflicting owner, and 
     I.releaseResourceLease(other);
     const bridge={toolName:'memory_save',serverId:'ai-computer-control'};
     assert.deepEqual(I.inferToolResources('acc__memory_save',{},bridge,proj,'edit'),[]);
-    assert.deepEqual(I.inferToolResources('third__memory_save',{},{...bridge,serverId:'third'},proj,'edit'),res('workspace:'+proj));
+    assert.deepEqual(I.inferToolResources('third__memory_save',{},{...bridge,serverId:'third'},proj,'edit'),wholeFolder);
   } finally { I.releaseResourceLease(owner); }
 });
 
@@ -526,7 +584,7 @@ test('scoped Node analysis locks only the input and enforces the same list in th
   try {
     assert.deepEqual(infer(input),res('read:file:scoped.txt'));
     assert.deepEqual(infer({...input,readFiles:[]}),[]);
-    assert.deepEqual(infer({language:'node',code:input.code}),res('workspace:'+proj));
+    assert.deepEqual(infer({language:'node',code:input.code}),wholeFolder);
     assert.deepEqual(I.inferToolResources('tool_invoke_exec',{name:'script_run',arguments:JSON.stringify(input)},null,proj,'exec'),infer(input));
     if (!process.allowedNodeEnvironmentFlags.has('--permission')) {
       assert.equal((await a.call('script_run',input)).code,'invalid_read_scope');

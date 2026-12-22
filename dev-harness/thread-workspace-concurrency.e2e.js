@@ -70,9 +70,14 @@ async function main() {
     }
     if (text.includes('BUSY-PROBE') && results.length) {
       state.busyResults = results;
-      if (results.length === 2) return toolCallFrames('scratchpad_write', { op:'list' }, 'busy_other');
+      if (results.length === 2) return toolCallFrames('file_edit', { path: 'notes.txt', oldText: 'hello', newText: 'bye' }, 'busy_edit');
+      if (results.length === 3) return toolCallFrames('scratchpad_write', { op:'list' }, 'busy_other');
     }
-    if ((text.includes('READ-WHILE-HELD') || text.includes('BUSY-PROBE')) && !results.length) return toolCallFrames([
+    // A command does not keep readers out, so the waiting call is a write.
+    if (text.includes('EDIT-WHILE-HELD') && !results.length) return toolCallFrames([
+      { name: 'tool_invoke_edit', args: { name: ' file_edit ', arguments: '{"path":"notes.txt","oldText":"hello","newText":"hello again"}' }, id: 'b_read' },
+    ]);
+    if (text.includes('BUSY-PROBE') && !results.length) return toolCallFrames([
       { name: 'file_read', args: { path: 'notes.txt' }, id: 'b_read' },
       { name: 'tool_invoke_read', args: { name: ' file_read ', arguments: '{"path":"plan.txt"}' }, id: 'b_proxy' },
     ]);
@@ -147,7 +152,7 @@ async function main() {
       const holder = wb.turn(a, 'HOLD-WORKSPACE 运行脚本');
       await until('holder script started', () => fs.existsSync(marker));
       const started = Date.now();
-      const reader = await wb.turn(b, 'READ-WHILE-HELD 读 notes.txt');
+      const reader = await wb.turn(b, 'EDIT-WHILE-HELD 改 notes.txt');
       const elapsed = Date.now() - started;
       const held = await holder;
       const waits = reader.events.filter(e => e.type === 'agent_resource');
@@ -160,11 +165,10 @@ async function main() {
         `T2 the wait outlasts the idle limit with heartbeats (${elapsed} ms, ${beats.length} beats)`);
       ok(!reader.events.some(e => e.type === 'stderr' && /watchdog/.test(e.text || '')) && result.ok === true && result.errorClass !== 'idle_timeout',
         'T2 the waiting reader is not aborted as idle (before: idle_timeout, "resource wait aborted"): ' + JSON.stringify({ ok: result.ok, errorClass: result.errorClass }));
-      ok(waits.some(e => e.state === 'acquired') && JSON.stringify(read.content || '').includes('hello from notes'), 'T2 the read runs once the script releases the workspace');
-      const proxyWait = waits.find(e => e.state === 'waiting' && e.resources?.includes('file:' + plan));
-      const proxyRead = reader.events.find(e => e.type === 'tool_result' && e.id === 'b_proxy');
-      ok(proxyWait && waits.some(e => e.state === 'acquired' && e.waitId === proxyWait.waitId)
-        && JSON.stringify(proxyRead?.content || '').includes('step one'), 'T2 the parallel proxy read takes the file lease for its normalized arguments');
+      const notes = path.join(project, 'notes.txt');
+      ok(waits.some(e => e.state === 'acquired') && read.isError !== true && fs.readFileSync(notes, 'utf8') === 'hello again from notes', 'T2 the edit runs once the script releases the workspace');
+      const proxyWait = waits.find(e => e.state === 'waiting' && e.resources?.includes('file:' + notes));
+      ok(proxyWait && waits.some(e => e.state === 'acquired' && e.waitId === proxyWait.waitId), 'T2 the proxy call takes the file lease for its normalized arguments');
       ok(held.events.some(e => e.type === 'result' && e.ok), 'T2 the holder turn completes');
       await stop();
     }
@@ -172,17 +176,20 @@ async function main() {
     // against the still-running holder, without asserting a wall clock bound.
     {
       fs.rmSync(marker, { force:true });
-      const wb=await start({ WCW_TOOL_RESOURCE_POLICY:'' });
+      const wb=await start({ WCW_TOOL_RESOURCE_POLICY:'', WCW_BRIEF_LEASE_WAIT_MS:'1500' });
       const [a,b]=[await wb.session('active writer'),await wb.session('independent reader')];
       let finished=false;
       const holder=wb.turn(a,'BUSY-HOLDER 运行脚本').finally(()=>{finished=true;});
       await until('holder started before busy probe',()=>fs.existsSync(marker));
       const reader=await wb.turn(b,'BUSY-PROBE 读两个文件并处理其他任务');
       const results=state.busyResults || [];
-      ok(results.length===3 && results.slice(0,2).every(r=>r.code==='resource_busy' && r.executed===false &&
-        r.retryable && r.holder?.group.startsWith('turn:'+a+':') && !JSON.stringify(r).includes(project)),
-        'T3 both model reads see a scoped busy result and the holder before execution');
-      ok(!finished && results[2]?.ok && reader.events.some(e=>e.type==='result' && e.ok),
+      ok(results.length===4 && results.slice(0,2).every(r=>r.ok===true && r.content),
+        'T3 both reads are answered while the other conversation runs its script');
+      const refused=results[2] || {};
+      ok(refused.code==='resource_busy' && refused.executed===false && refused.waitedMs>=1500 &&
+        refused.retryable && refused.holder?.group.startsWith('turn:'+a+':') && !JSON.stringify(refused).includes(project),
+        'T3 the edit waits, then sees a scoped busy result and the holder before execution');
+      ok(!finished && results[3]?.ok && reader.events.some(e=>e.type==='result' && e.ok),
         'T3 independent work completes while the script still runs');
       fs.writeFileSync(path.join(project,'reader-done.txt'),'done');
       await holder;

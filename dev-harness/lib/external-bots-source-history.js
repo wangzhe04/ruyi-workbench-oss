@@ -73,6 +73,13 @@ function beforeRetention(value) {
   assert.equal(hash(value),history.baseSha256);return value;
 }
 function beforeCollaborationAuth(value) {
+  // Historical fixture only: undo the removal of the single retired GET before replaying older changes.
+  if (hash(value)==='3eb52560e73c6547a02e805a3eeee621ea050bf8173720cbdebb6dcf2cb5a238') {
+    const anchor="  // 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的只读状态与插队。";
+    assert.equal(value.split(anchor).length,2);
+    value=value.replace(anchor,"  // 第116波116-pre(27号文§8.12/§11.1第3项/§11.3): 递话预判 — 只读、零模型、不写盘,内容敏感度同上\n  // (透出线程标题/最后一句原话),一律 token 级(不给 token-browser)。\n  { m: 'GET', p: '/api/steward/preroute', auth: 'token' },\n"+anchor);
+    assert.equal(hash(value),'17d6124deabf2c3529dca81f0a56eaff2dcc7041864aaa2313f92d28355235e1');
+  }
   // HyperLink project queries and media reads were added together after
   // collaboration. Reduce only the complete reviewed token-only registry.
   if (hash(value)==='17d6124deabf2c3529dca81f0a56eaff2dcc7041864aaa2313f92d28355235e1') {

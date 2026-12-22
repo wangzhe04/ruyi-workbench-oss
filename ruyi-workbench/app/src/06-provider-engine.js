@@ -2148,12 +2148,9 @@ function shouldExtendToolIterationBudget({ currentLimit, hardLimit, iter, lastPr
 
 // Every provider loop owns one tracker. A checkpoint counts successful, distinct actions
 // since the last extension. Reads can demonstrate recency but never earn more rounds alone.
-const EXPLORATORY_TOOLS = new Set(['file_search', 'file_list', 'tool_search', 'file_read', 'read_file', 'list_directory', 'grep', 'glob', 'find_template', 'web_search', 'ocr_screen', 'ocr_find_text', 'ocr_image', 'ui_find', 'ui_inspect', 'screenshot', 'find_on_screen', 'find_all_templates']);
+const EXPLORATORY_TOOLS = new Set(['file_search', 'file_list', 'tool_search', 'tool_open', 'file_read', 'read_file', 'list_directory', 'grep', 'glob', 'find_template', 'web_search', 'ocr_screen', 'ocr_find_text', 'ocr_image', 'ui_find', 'ui_inspect', 'screenshot', 'find_on_screen', 'find_all_templates']);
 
-// 结果指纹: ok + toolName(不同工具结果不混比) + 结果内容摘要(前200字+长度)。【不含】调用参数--"换参数但
-// 结果相同"正是要抓的语义死循环(若含参数则换路径自动 reset,退化为同签名连击的重复)。错误/空结果返回 null
-// (错误本身是新信息,reset 计数)。轻量字符串摘要(非 sha256,主回合每轮调用性能敏感;节点级
-// workflowProgressFingerprint 用 sha256 是节点级低频)。
+// 同样长度、同样页眉的两页内容也可能不同。比较全文摘要，不把完整工具输出留在循环状态里。
 function resultFingerprint(resultObj, toolName) {
   if (!resultObj || typeof resultObj !== 'object' || resultObj.ok === false) return null;
   // A write receipt can carry no content. Include the entire destination even when
@@ -2168,15 +2165,15 @@ function resultFingerprint(resultObj, toolName) {
   else if (typeof resultObj.output === 'string') text = resultObj.output;
   else if (typeof resultObj.result === 'string') text = resultObj.result;
   else {
-    // N3: 只要前 500 个字符 —— 顶层字符串先截到 500 再序列化,前 500 个输出字符与整体序列化逐字节相同(转义只会变长),
-    // 但不必给 240KB–2MB 的 stdout 白白序列化一遍。
     const clipped = {};
-    for (const k of Object.keys(resultObj)) { const v = resultObj[k]; clipped[k] = typeof v === 'string' && v.length > 500 ? v.slice(0, 500) : v; }
-    text = JSON.stringify(clipped).slice(0, 500);
+    for (const [k, v] of Object.entries(resultObj)) {
+      if (k === 'loopWarning' || k === 'compactionWarning') continue;
+      clipped[k] = typeof v === 'string' && v.length > 500 ? crypto.createHash('sha256').update(v).digest('hex') : v;
+    }
+    text = JSON.stringify(clipped);
   }
-  text = String(text).replace(/\s+/g, ' ').trim();
-  if (!text) return null;
-  return toolName + '|' + text.length + '|' + text.slice(0, 200);
+  if (!text.trim()) return null;
+  return toolName + '|' + crypto.createHash('sha256').update(text).digest('hex');
 }
 
 function createToolIterationTracker(policy) {
@@ -2400,9 +2397,6 @@ function buildStableSystemPrompt(provider, model, cwd, tools, identityOnly, conf
     lines.push(getPromptPack(config && config.locale).toolProtocol.batching);
     lines.push(getPromptPack(config && config.locale).toolProtocol.authorization);
     lines.push(getPromptPack(config && config.locale).toolProtocol.questioning);
-    if ((tools || []).some(t => t && t.function && t.function.name === 'tool_search')) {
-      lines.push(getPromptPack(config && config.locale).toolProtocol.onDemand);
-    }
     lines.push(getPromptPack(config && config.locale).toolProtocol.priority);
     lines.push(getPromptPack(config && config.locale).toolProtocol.contextBudget);
     // C2(61 号文):会话草稿本何时用。工具表里有 scratchpad_write 才说(只有模型服务商普通会话主回合有;它常驻 core,
@@ -2457,6 +2451,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
     add('rules',getPromptPack(config && config.locale).capability.motionBrief);
     // An older engine has no planner, and its turns stay as they were.
     if (offeredNames.has('toolbox_kimodo__motion_plan')) add('rules',getPromptPack(config && config.locale).capability.motionPlan);
+    if (offeredNames.has('toolbox_kimodo__motion_asset_inspect')) add('rules',getPromptPack(config && config.locale).capability.motionAssets);
   }
   if (offeredNames.has('orchestrate_agents') || offeredNames.has('shell_start')) {
     add('rules', getPromptPack(config && config.locale).toolProtocol.asyncWork);
@@ -2526,7 +2521,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   }
   // [技能层]
   if (Array.isArray(skillEntries) && skillEntries.length) {
-    const skillSec = buildSkillsPromptSection(skillEntries, 'openai', config, options?.skillChars, options?.partialSkills);
+    const skillSec = buildSkillsPromptSection(skillEntries, 'openai', config, options?.skillChars);
     if (skillSec) add('references', skillSec);
   }
   // [Playbook 索引层] - 108b · 紧跟技能层之后、记忆层之前
@@ -2566,6 +2561,8 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
     if (misSec) add('turn', misSec);
   }
   const full = lines.join('\n');
+  if (options && options.notes === true) return { notes: options.cacheLayers === true ? cacheLayers.turn : lines, mission: mission ? buildMissionPromptSection(mission, 'openai', config) : '',
+    full, rules: cacheLayers.rules.join('\n'), references: cacheLayers.references.join('\n'), turn: cacheLayers.turn.join('\n') };
   return options && options.cacheLayers === true
     ? { full, rules: cacheLayers.rules.join('\n'), references: cacheLayers.references.join('\n'), turn: cacheLayers.turn.join('\n') }
     : full;
@@ -2582,7 +2579,7 @@ function buildProviderSystemPrompt(provider, model, cwd, tools, caps, config, pr
 // 说明用 Read 工具读取路径下的 SKILL.md 及其目录内脚本/资源；否则(provider) → 每行附 [id]，说明用 skill_read
 // 工具按需读取全文。每技能一行「- <name>：<description ≤160字>」。索引上限 3000 字符，会话手选正文另计预算。
 // 只认 kind==='skill' 且带 dir 的条目;其余(command/playbook)不进系统提示。
-function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24000, partialSkills) {
+function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24000) {
   const skills = (Array.isArray(enabledSkills) ? enabledSkills : []).filter(s => s && s.kind === 'skill' && s.dir);
   if (!skills.length) return '';
   const isClaude = engine === 'claude';
@@ -2622,7 +2619,6 @@ function buildSkillsPromptSection(enabledSkills, engine, config, bodyBudget = 24
   }
   const pack = getPromptPack(config?.locale).skillsHeader;
   const sections = selected.map(item => {
-    if (item.clipped && partialSkills) partialSkills.push(item.id);
     const ref = isClaude ? ' ' + fence(path.join(item.dir, 'SKILL.md')) : '';
     return '[' + item.id + ']' + ref + (item.clipped ? ' PARTIAL' : '') + '\n' + item.body;
   });

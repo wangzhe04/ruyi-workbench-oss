@@ -181,7 +181,9 @@ const InternalMcpRelay = (() => {
             if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('memory_cli.result_too_large');
             const text = memoryRead ? serialized : truncateToolResult(name, serialized);
             return ({
-              content: [{ type: 'text', text }, ...images.map(uri => {
+              content: [{ type: 'text', text }, ...(await VisualPipeline.modelImageParts(images)).map(part => {
+                if (part.type === 'text') return part;
+                const uri = part.image_url.url;
                 const split = uri.indexOf(';base64,');
                 return { type: 'image', mimeType: uri.slice(5, split), data: uri.slice(split + 8) };
               })],

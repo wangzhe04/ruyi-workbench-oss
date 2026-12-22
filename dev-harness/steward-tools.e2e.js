@@ -176,7 +176,15 @@ try {
     const sec = await call('steward_self_status', { section: 'steward' }, stewardCtx());
     ok(sec && sec.ok === true && sec.steward && !('counts' in sec) && !('config' in sec),
       "C1c section:'steward' 只带身份 + 管家段(省上下文)");
-
+    const reach = await call('steward_self_status', { section: 'capabilities' }, stewardCtx());
+    ok(reach.ok && reach.direct.includes('steward_thread_status') && !reach.direct.includes('file_write')
+      && reach.thread.includes('file_write') && !reach.thread.some(name => name.startsWith('steward_'))
+      && !JSON.stringify(reach).includes('apiKey'), 'C1d 管家与普通执行线程的原生工具分开，不泄露配置');
+    const detail = await call('steward_self_status', { section: 'capabilities', tool: 'file_write' }, stewardCtx());
+    ok(detail.ok && detail.route === 'thread' && detail.dispatch === 'steward_thread_new'
+      && detail.required.includes('path'), 'C1e 按需展开单项的真实必填参数与交办入口');
+    const none = await call('steward_self_status', { section: 'capabilities', tool: 'not_installed' }, stewardCtx());
+    ok(!none.ok && none.reason === 'not_listed', 'C1f 不承诺未登记工具可用');
     const health = await call('steward_health', {}, stewardCtx());
     ok(health && health.ok === true && Array.isArray(health.health) && health.health.length > 0, 'C2 steward_health 返回体检项数组');
 
@@ -218,6 +226,9 @@ try {
   {
     const hitsBefore = providerHits;
     const userText = '把 <b>季度报告</b> 整理成一页纸';
+    const tooLong = await call('steward_thread_new', { cwd: HOME, brief: { userText, context: ['x'.repeat(16001)] } }, stewardCtx());
+    ok(tooLong?.error === 'invalid_request' && tooLong.reason === 'brief_too_long' && !tooLong.sessionId, 'D0 超限不启动残缺任务');
+    const longItem = '细节'.repeat(2100) + '\n末尾🧭';
     const res = await call('steward_thread_new', {
       title: '季度报告整理',
       cwd: HOME,
@@ -225,7 +236,7 @@ try {
         userText,
         goal: '产出 <one-pager> 摘要',
         acceptance: ['一页纸内讲清三件事', '中文输出'],
-        context: ['E:\\reports\\q3.md'],
+        context: ['E:\\reports\\q3.md', ...Array(14).fill('附件'), longItem],
         preferences: ['中文'],
         constraints: ['不要联网'],
         memoryIds: ['smem_demo'],
@@ -253,6 +264,7 @@ try {
     }
     ok(!!first, 'D4 委托书作为首条用户消息落盘');
     if (first) {
+      ok(head.brief.fields.context.at(-1) === longItem && first.content.includes(longItem) && first.content.includes('不要联网'), 'D4a 长字段与第16项、最后约束全部投递');
       ok(first.content.startsWith(userText), 'D5 用户原话【逐字】在最前(尖括号原样保留,不被中和)');
       const fence = first.content.slice(userText.length);
       ok(fence.includes('<steward-brief added-by="steward">') && fence.includes('</steward-brief>'),

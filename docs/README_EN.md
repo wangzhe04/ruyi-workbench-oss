@@ -2,7 +2,7 @@
 
 [中文](README.md) · **English**
 
-The current stable version is 3.0.3. The release candidate is [3.1.0-rc.12](release-notes/v3.1.0-rc.12_EN.md) (2026-12-20). User, administrator, deployment and integration guides exist in Chinese and English. Plans, audits and historical records stay in their original language, mostly Chinese, and keep their original dates. Do not read them as proof that the current version has passed a test.
+The current stable version is 3.0.3. The release candidate is [3.1.0-rc.13](release-notes/v3.1.0-rc.13_EN.md) (2026-12-21). User, administrator, deployment and integration guides exist in Chinese and English. Plans, audits and historical records stay in their original language, mostly Chinese, and keep their original dates. Do not read them as proof that the current version has passed a test.
 
 ## Use and deployment
 
@@ -18,6 +18,7 @@ The current stable version is 3.0.3. The release candidate is [3.1.0-rc.12](rele
 
 | Document | Content |
 |---|---|
+| [3.1 RC13 release notes](release-notes/v3.1.0-rc.13_EN.md) | Release candidate of 2026-12-21 |
 | [3.1 RC12 release notes](release-notes/v3.1.0-rc.12_EN.md) | Release candidate of 2026-12-20 |
 | [Releases](https://github.com/wangzhe04/ruyi-workbench-oss/releases) | Downloads and notes of all versions |
 | [HARD-51 report](benchmarks/hard51-2026-10-15/README_EN.md) | SWE-bench Pro V2 results, measured with 3.0.0 |

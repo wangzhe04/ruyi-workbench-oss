@@ -209,15 +209,19 @@ try {
       const { tag, lastUser } = tagOf(req);
       const answered = req.messages.slice(lastUser + 1).some(m => m && m.role === 'tool');
       const has = name => (req.tools || []).some(x => x && x.function && x.function.name === name);
+      // 3.1-rc.13 起记忆维护工具(revise 等)只在工具名录里、不带 schema:模型照提示词里的名字经 tool_call 调用。
+      // 工具表里有(full 装载模式)就直调,默认配置下走 tool_call;不论哪条路，都得落到同一张修订卡上。
+      const reach = name => has(name) || has('tool_call');
+      const callTool = (name, args, id) => toolCallFrames(has(name) ? name : 'tool_call', has(name) ? args : { name, arguments: args }, id);
       if (!answered && tag === 'DOWN' && has('workbench_memory_propose')) return toolCallFrames('workbench_memory_propose', { name: '提交信息用中文 kqhdown', description: '写提交信息时适用 kqhdown', type: 'convention', scope: 'global', body: '提交信息一律用中文写。', reason: '用户要求' }, 'c_down');
       if (!answered && tag === 'KEEP' && has('workbench_memory_propose')) return toolCallFrames('workbench_memory_propose', { name: '回复语言偏好 kqhkeep', description: '所有对话回复语言 kqhkeep', type: 'preference', scope: 'global', body: '回复一律用简洁中文。', reason: '用户说全局偏好' }, 'c_keep');
       if (!answered && tag === 'BATCH' && has('workbench_memory_propose')) return toolCallFrames('workbench_memory_propose', { items: [
         { name: 'kqhb1vale kqhb1mirt', description: 'when editing kqhb1sorn kqhb1pelt', type: 'convention', scope: 'global', body: '批量第一条正文', reason: 'r1' },
         { name: 'kqhb2vale kqhb2mirt', description: 'when editing kqhb2sorn kqhb2pelt', type: 'lesson', scope: 'project', body: '批量第二条正文', reason: 'r2' },
         { name: 'kqhb3vale kqhb3mirt', description: 'when editing kqhb3sorn kqhb3pelt', type: 'convention', scope: 'project', body: '批量第三条正文', reason: 'r3' }] }, 'c_batch');
-      if (!answered && tag === 'REV' && has('workbench_memory_revise')) return toolCallFrames('workbench_memory_revise', { id: targets.up, scope: 'project', newScope: 'global', reason: '用户说所有项目都适用' }, 'c_rev');
-      if (!answered && tag === 'REVSTALE' && has('workbench_memory_revise')) return toolCallFrames('workbench_memory_revise', { id: targets.stale, scope: 'project', description: 'AI 建议的新描述 HSTALE', reason: '过时了' }, 'c_revstale');
-      if (!answered && tag === 'REVDESC' && has('workbench_memory_revise')) return toolCallFrames('workbench_memory_revise', { id: targets.desc, scope: 'global', description: 'HNEWDESC 新的说明', reason: '更准确' }, 'c_revdesc');
+      if (!answered && tag === 'REV' && reach('workbench_memory_revise')) return callTool('workbench_memory_revise', { id: targets.up, scope: 'project', newScope: 'global', reason: '用户说所有项目都适用' }, 'c_rev');
+      if (!answered && tag === 'REVSTALE' && reach('workbench_memory_revise')) return callTool('workbench_memory_revise', { id: targets.stale, scope: 'project', description: 'AI 建议的新描述 HSTALE', reason: '过时了' }, 'c_revstale');
+      if (!answered && tag === 'REVDESC' && reach('workbench_memory_revise')) return callTool('workbench_memory_revise', { id: targets.desc, scope: 'global', description: 'HNEWDESC 新的说明', reason: '更准确' }, 'c_revdesc');
       if (/^LONG\d$/.test(tag)) return textFrames(LONG_REPLY(Number(tag.slice(4))));
       if (/AUTO-(KEEP|DOWN)/.test(contentText(req.messages[lastUser] && req.messages[lastUser].content))) return textFrames('好的,以后所有项目的回答语言都会使用简洁中文,我已经记住这个长期偏好,并会在后续回合持续遵守这个约定,不会再改回别的语言。'.repeat(2));
       return textFrames('好的。');

@@ -384,6 +384,7 @@ function toolArgPropertyLenient(p) {
   const alts = Array.isArray(p.anyOf) ? p.anyOf : (Array.isArray(p.oneOf) ? p.oneOf : []);
   return alts.some(a => a && typeof a === 'object' && a.type === 'null');
 }
+Object.assign(ToolDirectoryHooks, { isNativeToolName, resolveBridge, createToolLoadingState, toolArgsSkeleton, suggestToolNames, toolArgsMissingRequired, withToolArgsGuide });
 function toolArgsMissingRequired(schema, args) {
   const props = (schema && schema.properties && typeof schema.properties === 'object') ? schema.properties : {};
   const required = Array.isArray(schema && schema.required) ? schema.required : [];
@@ -2810,7 +2811,7 @@ const ARCHIVE_TOOL_HANDLERS = {
       }
       const fileCount = entries.filter(e => !e.isDir).length;
       const checkpointWarn = journalCheckpointWarn(jr) || await confirmFileCheckpoints([jr]); // hunt2 #17
-      return { ok: true, dest, op: destExists ? 'modify' : 'create', entries: entries.length, files: fileCount, bytes: zipBuf.length,
+      return { ok: true, dest, op: destExists ? 'modify' : 'create', entries: entries.length, files: fileCount, names: entries.filter(e => !e.isDir).slice(0, 20).map(e => e.name), bytes: zipBuf.length,
         // 被悄悄丢掉的东西如实报:符号链接(不入包,免得打进包外内容)、dest 自己、重复的输入、因同名而改了包内名字的输入。
         ...(entries.skippedLinks ? { skippedLinks: entries.skippedLinks, linksHint: 'symbolic links are never packed (they could point outside the packed folder)' } : {}),
         ...(entries.skippedDest ? { skippedDest: true, destHint: 'dest lies inside a packed folder; the output file itself was left out of the archive' } : {}),
@@ -4095,14 +4096,27 @@ async function toolCall(name, args = {}, ctx = null) {
   const invalid = validateNativeToolArgs(name, args);
   if (invalid) return invalid;
   const invoke = async checked => {
+    if (TURN_FILE_COMMAND_TOOLS.has(name) && ctx?.sessionId && !Array.isArray(checked?.readFiles)) {
+      // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work.
+      const folder = ctx.workingDir || ctx.session?.cwd;
+      const changed = await watchTurnFiles(ctx.sessionId, ctx.turnSeq, folder, { holdsFolder: !!folder && commandHoldsFolder(path.resolve(folder), ctx.resourceLease), background: TURN_FILE_BACKGROUND_TOOLS.has(name) });
+      try { return await entry.handler(checked, ctx); }
+      finally {
+        const files = await changed?.() || [];
+        if (files.length) ctx.workspaceFiles?.commandChanged?.(await Promise.all(files.map(file => realpathForContainment(file.path))));
+      }
+    }
     const tracker = name === 'file_read' && ctx?.workspaceFiles;
     if (!tracker?.readFile) return entry.handler(checked, ctx);
     // Snapshot before I/O. A sibling write during this read requires another read.
+    const asked = await resolveFileToolPath(checked.path, ctx).then(realpathForContainment).catch(() => '');
+    const pastCommand = asked && await noteReadPastCommand(asked, tracker, ctx.resourceLease);
     const version = tracker.version(), result = await entry.handler(checked, ctx);
     if (result?.path && (result.ok || result.code === 'not_found')) {
       const fromStart = result.mode === 'lines' ? result.lineOffset === 1 : result.offset === 0;
       const complete = fromStart && result.truncated === false && !result.lineTruncated;
       tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
+      if (pastCommand) pastCommand(complete || result.code === 'not_found');
     }
     return result;
   };
@@ -4507,9 +4521,10 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   const dirReal = await realpathForContainment(dir);
   // P3-1: 传了 file(相对路径)→ 返回该文件内容(截 20000)而非清单;复用同款目录内守卫(path.relative 不得越界)。
   const fileArg = String(args.file || '').trim();
+  if (args.filesOnly === true && (fileArg || args.offset != null)) return { ok: false, id, error: '只列目录时不能指定 file 或 offset' };
   const manifestArg = fileArg && path.relative(path.join(dir, 'SKILL.md'), path.resolve(dir, fileArg)) === '';
   if (fileArg && !manifestArg) {
-    if (args.offset != null) return { ok: false, id, error: 'offset 只用于续读 SKILL.md，不能与 file 合用' };
+    if (args.offset != null && args.offset !== 0) return { ok: false, id, error: 'offset 只用于续读 SKILL.md，读取附件时请省略 offset。' };
     const fabs = path.resolve(dir, fileArg);
     const frel = path.relative(dir, fabs);
     if (frel.startsWith('..') || path.isAbsolute(frel)) return { ok: false, id, file: fileArg, error: '文件路径越界(只能读取该技能目录内的文件)' };
@@ -4522,17 +4537,6 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
     const fileTruncated = fileContent.length > 20000;
     if (fileTruncated) fileContent = fileContent.slice(0, 20000);
     return { ok: true, id, name: entry.name, dir, file: frel.split(path.sep).join('/'), content: fileContent, truncated: fileTruncated };
-  }
-  let raw;
-  try {
-    const real = await fsp.realpath(path.join(dir, 'SKILL.md'));
-    const rel = path.relative(dirReal, real);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) return { ok: false, id, error: 'SKILL.md 路径越界' };
-    raw = await fsp.readFile(real, 'utf8');
-  } catch { return { ok: false, id, error: '无法读取 SKILL.md' }; }
-  const offset = args.offset ?? 0;
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset >= raw.length || !raw.trim()) {
-    return { ok: false, id, error: 'SKILL.md 为空或 offset 越界' };
   }
   const files = [];
   const walk = async (d, depth) => {
@@ -4548,7 +4552,21 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
       else if (ent.isFile()) files.push(rel.split(path.sep).join('/'));
     }
   };
-  try { await walk(dir, 1); } catch { /* 清单尽力而为 */ }
+  if (!args.offset) {
+    try { await walk(dir, 1); } catch { /* 清单尽力而为 */ }
+  }
+  if (args.filesOnly === true) return { ok: true, id, name: entry.name, dir, files };
+  let raw;
+  try {
+    const real = await fsp.realpath(path.join(dir, 'SKILL.md'));
+    const rel = path.relative(dirReal, real);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) return { ok: false, id, error: 'SKILL.md 路径越界' };
+    raw = await fsp.readFile(real, 'utf8');
+  } catch { return { ok: false, id, error: '无法读取 SKILL.md' }; }
+  const offset = args.offset ?? 0;
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset >= raw.length || !raw.trim()) {
+    return { ok: false, id, error: 'SKILL.md 为空或 offset 越界' };
+  }
   // 必须在确定 nextOffset 前适配序列化预算，否则通用工具收缩会从一页中间挖掉文字。
   const flat = ctx?.contextWindow > 0 ? toolBudgetFor(ctx)() : 0;
   let length = Math.min(20000, raw.length - offset);
@@ -4558,14 +4576,14 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
     const end = offset + length;
     const truncated = end < raw.length;
     const page = {
-      ok: true, id, name: entry.name, dir, content: raw.slice(offset, end), truncated, files, offset,
+      ok: true, id, name: entry.name, dir, content: raw.slice(offset, end), truncated, ...(!offset ? { files } : {}), offset,
       ...(truncated ? { nextOffset: end } : {}),
-      note: truncated ? '说明尚未读完。用同一 id 和 offset=nextOffset 继续读取，直到 truncated=false。' : '可用 skill_read 的 file 参数读取清单中的相对路径。',
+      ...(truncated ? { note: '如需后文，用同一 id 和 offset=nextOffset 续读。' } : {}),
     };
     const encoded = JSON.stringify(page);
     if (!flat || encoded.length <= toolResultCharCap(encoded, flat)) {
       const usage = session?.resourceUsage && session.turnSeq === session.resourceUsage.turnSeq ? session.resourceUsage : null;
-      // 独立队列不能借用另一回合/子代理的分页证据。摘要指纹只在内存保留。
+      // 不同回合或子代理不能混用分页。摘要指纹只在内存保留。
       const owner = ctx?.skillPageOwner || usage;
       if (owner) {
         let progress = skillReadProgress.get(owner);

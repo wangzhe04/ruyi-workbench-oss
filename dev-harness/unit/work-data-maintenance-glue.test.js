@@ -62,8 +62,8 @@ test('private commands prefer the 13au process composition and hand the successo
  }
 });
 test('runtime glue does not add or modify the production module.exports surface',()=>{
- // Exact reviewed export declaration from 27b1788d; no TEMP baseline file dependency.
- const declaration=bracedBlock(main,'module.exports = {');assert.ok(declaration.length>100);assert.equal(require('node:crypto').createHash('sha256').update(declaration).digest('hex'),'0099fa1678c03e487fab5da1f11973a879cde3348da67ea604b77c1a5a9821d9');
+ // Exact reviewed export declaration (3.1.0-rc.13: 27b1788d plus the tool-loading and turn-note test hooks); no TEMP baseline file dependency.
+ const declaration=bracedBlock(main,'module.exports = {');assert.ok(declaration.length>100);assert.equal(require('node:crypto').createHash('sha256').update(declaration).digest('hex'),'da34004fc1f4bbd3d06843e3fc28e65f93ab3f3ceef7d8ba28393d92d7240f4b');
 });
 
 const sourceDoctorContext=(args=['doctor','--recover-work-data-source'],recover=async()=>({schema:1,kind:'owned-source-recovery',sourceReadable:true,maintenanceOutcome:'unknown'}))=>{

@@ -6,6 +6,8 @@
 import { stewardShortTitle } from './util.js';
 // 151 阶段 1E：历史消息的记忆尾标与实时回合同一个纯模块（同一样式、同一份文案），同样不经组合根注入。
 import { appendStaticMemoryBadge } from './memory-check-badge.js';
+// A failed tool_call card names the tool that was meant (pure leaf function, no deps).
+import { toolCardName } from './chat-render-primitives.js';
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -459,7 +461,7 @@ export function createChatStaticRenderer(deps = {}) {
     const body = el('div', 'turn-record-body');
     for (const item of items) {
       const row = el('div', 'turn-record-tool');
-      const name = String(item.tc && item.tc.name || 'tool');
+      const name = String(item.tc && toolCardName(item.tc.name, item.tc.input) || 'tool');
       const status = item.status === 'error' ? t('status.error') : (item.status === 'running' ? t('status.running') : t('status.done'));
       row.append(el('span', 'turn-record-tool-name', name), el('span', `turn-record-tool-status ${item.status === 'error' ? 'err' : 'ok'}`, status));
       if (item.anchorId && item.anchorId !== 'turn-tool-') {
@@ -588,31 +590,6 @@ export function createChatStaticRenderer(deps = {}) {
     return details;
   }
 
-  // 流式与历史共用同一个视图。回执来自模型，工具次数来自实际成功调用。
-  function renderSkillProgress(items, existing) {
-    if (!Array.isArray(items) || !items.length) return null;
-    const box = existing || el('details', 'skill-progress');
-    if (!existing) box.open = true;
-    const done = items.filter(item => item?.state === 'completed').length;
-    const summary = el('summary', '', t('skills.progress.summary', { done, total: items.length }));
-    const list = el('ol');
-    for (const item of items) {
-      if (!item?.id) continue;
-      const line = el('li');
-      line.dataset.state = item.state;
-      line.appendChild(el('strong', '', item.id));
-      const labels = [];
-      if (['inline', 'partial', 'read'].includes(item.guide)) labels.push(t('skills.progress.' + item.guide));
-      if (item.resources) labels.push(t('skills.progress.resources', { n: item.resources }));
-      if (item.actions) labels.push(t('skills.progress.actions', { n: item.actions }));
-      labels.push(t('skills.progress.' + item.state));
-      line.appendChild(el('span', '', labels.join(' · ')));
-      list.appendChild(line);
-    }
-    box.replaceChildren(summary, list);
-    return box;
-  }
-
   function renderStaticMessage(msg, messageKey, renderSignature, options = {}) {
     const sourceLocator = options.sessionId && Number.isSafeInteger(options.messageIndex) && !options.running ? {
       sessionId: options.sessionId, messageIndex: options.messageIndex,
@@ -636,8 +613,6 @@ export function createChatStaticRenderer(deps = {}) {
     const { row, main } = messageShell(msg.role, msg.createdAt, meta);
     if (options.sessionId) row.dataset.sessionId = options.sessionId;
     if (sourceLocator) bindDisclosureSource(row, { ...sourceLocator, slot: 'content' }, String(msg.content || ''));
-    const progress = msg.role === 'assistant' && renderSkillProgress(msg.skillProgress);
-    if (progress) main.appendChild(progress);
     const segments = validTurnSegments(msg);
     // 50d(02 Phase D):插话卡静态重渲染 -- steered:true 消息(刷新/重进会话后从 session.messages 读出)
     //   统一在此加「插话」徽章,与流式期 renderSteeredMessage 同源(后者也传 steered:true 走此路径)。
@@ -706,7 +681,6 @@ export function createChatStaticRenderer(deps = {}) {
     narrativeQuestionCard,
     narrativeSemanticCard,
     narrativeToolAnchor,
-    renderSkillProgress,
     renderStaticMessage,
     turnToolIndexCard,
   };

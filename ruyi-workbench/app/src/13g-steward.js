@@ -81,27 +81,6 @@ async function handleStewardApiRoutes(req, res, pathname) {
     return send(res, json({ ok: true, ...result }));
   }
 
-  // 116-pre(27号文§8.12/§11.1第3项/§11.3):递话预判——只读、零模型、不写盘。装配(读投影+会话头+
-  // 记忆存储、缓存)在 13h-steward-runner.js(拼接顺序在本文件之后),故经 StewardHooks 转交(同
-  // handleRunnerApiRoutes 一手法);q 长度在这里再夹一遍(纯函数自己也夹,双重防线)。tookMs 只计
-  // StewardHooks.preroute 这一段(排除 token 校验与 HTTP 层开销),与「p50 ≤50ms」的度量口径对齐。
-  if (req.method === 'GET' && pathname === '/api/steward/preroute') {
-    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
-    const config = await readConfig();
-    if (config.stewardEnabledV1 !== true) {
-      return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
-    }
-    const query = new URL(req.url, 'http://x').searchParams;
-    const q = String(query.get('q') || '').slice(0, STEWARD_PREROUTE_QUERY_MAX);
-    const focus = String(query.get('focus') || '').slice(0, 80);   // 128h-J03:可缺;合法性由钩子那一侧(13o)的 safeSessionId 判,不合法当没给
-    const startedAt = Date.now();
-    const result = typeof StewardHooks.preroute === 'function'
-      ? await StewardHooks.preroute(q, config, { focus })
-      : { kind: 'new', hits: [] }; // 理论上不可能(13h 恒填充);兜底而不是抛异常
-    const tookMs = Date.now() - startedAt;
-    return send(res, json({ ok: true, kind: result.kind, hits: result.hits, tookMs }));
-  }
-
   // ── 116-2e 记忆面板(27 号文 §4「面板」:按 kind 分组、可编辑、可否决、可清空、导出 JSON)──────
   // 六条 exact 路由,与其余 /api/steward/* 同一鉴权等级(token 级,ROUTE_AUTH 逐条登记)。刻意【不写】
   // `pathname.startsWith('/api/steward/memory')` 的前缀守卫 —— 那会在路由清册里多出一个裸前缀判定点
@@ -300,6 +279,11 @@ async function stewardDirectLaunch(tool, args, ctx, execute) {
 
 function stewardToolHandler(toolName, impl) {
   return async (args, ctx) => {
+    const result = await run(args, ctx);
+    // 被拒成提议的调用,模型常原样再试一次才肯做成按钮。把下一步说死。
+    return result?.reason === 'confirm_required' ? { ...result, next: '不要再调用一次。把同样的 tool 和 args 放进这次回复的 acts，由用户按' } : result;
+  };
+  async function run(args, ctx) {
     let config = null;
     try { config = await readConfig(); } catch { config = null; }
     if (!config || config.stewardEnabledV1 !== true) {
@@ -327,7 +311,7 @@ function stewardToolHandler(toolName, impl) {
         }
       }
       if (STEWARD_DECISION_TOOLS.has(toolName)) await stewardPreflightDecision();
-      if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask')) {
+      if (turnCtx.mainTurn && turnCtx.session && (toolName === 'steward_thread_new' || toolName === 'steward_quick_ask' || toolName === 'steward_thread_continue')) {
         return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
       }
       return toolName==='steward_threads_search' ? await SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(turnCtx,toolName,null,work,limits), () => SessionFullTextHooks.withSearchTotals(() => impl(clean,turnCtx,config)), clean.q, { signal: turnCtx?.signal, own: turnCtx?.session?.id }) : await impl(clean, turnCtx, config);
@@ -338,7 +322,7 @@ function stewardToolHandler(toolName, impl) {
       logEvent({ kind: 'steward_tool_error', tool: toolName, message: message.slice(0, 400) });
       return stewardFail('steward.failed', `${toolName} failed: ${message}`);
     }
-  };
+  }
 }
 
 // ════════════════════════════════════════════════════════════════════════════

@@ -254,8 +254,9 @@ const FRAME = `(() => {
     railCount: (byId('railCount') || {}).textContent || '',
     rows: document.querySelectorAll('#railList .steward-board-thread').length,
     taskRows: document.querySelectorAll('#railList .rail-task').length,
+    // 图标栏里标题钮不再 display:none（那样键盘与读屏够不到这一行）：收成 1×1 的只读屏元素，仍可聚焦、有名字。
     titleDisplays: [...new Set([...document.querySelectorAll('#railList .steward-board-thread-title')]
-      .map(node => getComputedStyle(node).display))],
+      .map(node => { const box = node.getBoundingClientRect(); return getComputedStyle(node).display === 'none' || (box.width <= 1 && box.height <= 1) ? 'hidden' : 'shown'; }))],
     // ≤980 图标栏那一档的硬判据：左栏里【一个字都不该看得见】（§2.3 末条「只留每行那颗任务
     // 色点」）。只数真的画出来了的叶子节点（有字、display 不是 none、rect 有宽度）——
     // 祖先被收起的叶子 rect 会是 0，不会混进来。
@@ -275,7 +276,9 @@ const FRAME = `(() => {
         const range = document.createRange();
         range.selectNodeContents(node);
         const box = range.getBoundingClientRect();
-        if (box.width > 0 && box.height > 0) {
+        // 宿主元素收成 1×1 的是只读屏元素（clip 收起的线程标题钮；文字本身仍按自然宽度排版），不算「看得见」。
+        const holder = node.parentElement && node.parentElement.getBoundingClientRect();
+        if (box.width > 0 && box.height > 0 && !(holder && holder.width <= 1 && holder.height <= 1)) {
           const parent = node.parentElement;
           out.push(String((parent && parent.className) || 'text') + '「' + text.slice(0, 10) + '」');
         }
@@ -610,7 +613,7 @@ try {
   ok(at900.rail && at900.rail.w === 56,
     `D4 900：左栏折成 56px 图标栏（实测 ${at900.rail && at900.rail.w}px）`);
   ok(at900.rows === at1200.rows && fixtureRows(at900)
-    && at900.titleDisplays.length === 1 && at900.titleDisplays[0] === 'none'
+    && at900.titleDisplays.length === 1 && at900.titleDisplays[0] === 'hidden'
     && at900.dotAfter === '10px',
     `D5 900：行一条不少（${at900.rows} 条，与 1200 那一档逐条相同，DOM 一个节点没删），只是字收起、每行留一颗 ${at900.dotAfter} 的任务色点`);
   // display 的【计算值】是 grid 不是 inline-grid：顶栏是 flex 容器，行内级会被块化

@@ -389,7 +389,7 @@ try {
     const turn = srv.runSessionTurn({ sessionId: SID_RUN, message: '跑一段给插话用', cwd: NOTE_CWD, source: 'test', onEvent: () => {} });
     let noted = null;
     for (let i = 0; i < 150; i++) {
-      noted = await srv.toolCall('steward_thread_note', { sessionId: SID_RUN, text: '相关文件在 <docs> 目录' }, stewardCtx());
+      noted = await srv.toolCall('steward_thread_note', { sessionId: SID_RUN, text: '相关文件在 <docs> 目录' + '说明'.repeat(2100) + '\n最后约束🧭' }, stewardCtx());
       if (noted && noted.ok === true) break;
       await sleep(80);
     }
@@ -406,7 +406,7 @@ try {
       } catch { return []; }
     })();
     const steered = body.find(m => m && m.role === 'user' && m.steered === true && /（管家补充）相关文件在 ＜docs＞ 目录/.test(String(m.content || '')));
-    ok(!!steered, 'G7 插话被下一步消费:会话正文里出现 steered:true 的「（管家补充）」那一条(与用户手动插话同一通道)');
+    ok(steered?.content.endsWith('\n最后约束🧭'), 'G7 长补充被下一步完整消费');
     const decisions = readDecisions();
     ok(decisions.some(d => d.tool === 'steward_thread_note' && d.targetSessionId === SID_RUN), 'G8 插话补充落决策日志');
     const empty = await srv.toolCall('steward_thread_note', { sessionId: SID_RUN, text: '' }, stewardCtx());

@@ -146,7 +146,7 @@
   "changes.delete": "删除",
   "changes.diffBinary": "二进制文件(Excel/Word/PPT/图片等),无法逐行比对。大小:{{before}} → {{after}}。",
   "changes.diffLoadFailed": "加载改动失败:",
-  "changes.diffSkipped": "此条改动前的内容过大未保存快照,无法比对。",
+  "changes.diffSkipped": "这次改动前的内容没有留底（太大，或由命令改动），无法比对。",
   "changes.diffUnavailable": "无法读取改动:{{err}}",
   "changes.empty": "本次未改动任何文件",
   "changes.emptyHint": "本线程还没有可回撤的文件变更。AI 用文件工具或 ACC 写文件后会出现在这里。",
@@ -173,7 +173,7 @@
   "changes.revert.done": "已撤销",
   "changes.revert.partialDone": "部分已撤销",
   "changes.revert.failed": "撤销失败：{{reason}}",
-  "changes.revert.reason.tooLarge": "改动前的内容太大，当时没有留底",
+  "changes.revert.reason.tooLarge": "没有留底（文件太大，或是由命令改动的）",
   "changes.revert.reason.peerChanged": "另一线程正在或已经修改该文件。已保留当前文件和检查点，请查看差异后合并。",
   "changes.revert.partial.one": "撤回了 {{reverted}} 个文件，另有 {{failed}} 个没能撤回：{{reason}}",
   "changes.revert.partial.other": "撤回了 {{reverted}} 个文件，另有 {{failed}} 个没能撤回：{{reason}}",
@@ -192,7 +192,7 @@
   "changes.sizeDeleted": "已删除",
   "changes.sizeBefore": "原 {{size}}",
   "changes.lineDelta": "+{{added}} 行 / −{{removed}} 行",
-  "changes.skippedLabel": "过大未存,不可撤",
+  "changes.skippedLabel": "没有留底，不能撤销",
   "changes.title": "本轮变更",
   "changes.tool.archive_unzip": "解压",
   "changes.tool.archive_zip": "压缩",
@@ -212,6 +212,7 @@
   "changes.tool.image_resize": "缩放图片",
   "changes.tool.move_file": "移动",
   "changes.tool.turn_baseline": "任务基线",
+  "changes.tool.turn_files": "命令或连接器",
   "changes.tool.window_screenshot": "窗口截图",
   "changes.tool.write_document": "生成 Word",
   "changes.tool.write_docx": "生成 Word",
@@ -1600,7 +1601,7 @@
   "settings.search.bocha": "博查 Bocha（中文搜索 API）",
   "settings.search.deepseek": "DeepSeek（搜索与网页抓取 API）",
   "stewardShell.chat.handOffRejected": "还没递给「{{title}}」。原话和附件已保留，可处理后重发这一次。",
-  "stewardShell.compose.searchScope": "候选来自标题、摘要和有限正文索引；未找到不代表从未做过。长线程可能有遗漏，可换关键词或打开任务核对。",
+  "stewardShell.compose.searchScope": "这里列出最近的任务。更多任务可在看板查找。",
   "settings.search.brave": "Brave 搜索 API",
   "settings.search.builtin": "内置免费搜索（开箱即用）",
   "settings.search.custom": "自定义（兼容 SearXNG JSON）",
@@ -1849,6 +1850,7 @@
   "status.currentProvider": "当前 Provider",
   "status.processState": "{{engine}} 进程状态：{{state}}",
   "stepBar.progress": "已完成 {{done}}/{{total}}",
+  "stepBar.stale": "未全部完成 {{done}}/{{total}} · 回合已结束,清单没有更新",
   "storage.cleanDone.one": "清理完成: 释放 {{bytes}}({{count}} 项)",
   "storage.cleanDone.other": "清理完成: 释放 {{bytes}}({{count}} 项)",
   "storage.cleanNothing": "没有需要清理的内容",
@@ -3502,6 +3504,35 @@
   "hl.title": "HyperLink 动作项目",
   "hl.openReceipt": "在项目中查看",
   "hl.needSession": "先打开一个工作线程。",
+  "hl.studio": "工作室",
+  "hl.motion_follow": "参考视频跟随",
+  "hl.motion_asset_inspect": "检查动画文件",
+  "hl.motion_asset_import": "导入动画文件",
+  "hl.motion_asset_ue": "读取 UE 动画序列",
+  "hl.connection": "动作引擎与参考组件",
+  "hl.engineVersion": "引擎 {{version}} · 已登记参考组件 {{worker}}",
+  "hl.workerReady": "使用引擎内置参考组件",
+  "hl.workerCheck": "参考组件独立登记、未启用或缺失，请核对路径",
+  "hl.bundledPath": "引擎自带环境 · {{path}}",
+  "hl.localHelper": "要授权工程、检查升级或读取视频，请在安装目录运行 Motion-Studio.cmd。",
+  "hl.editorGrants": "已登记编辑器工程",
+  "hl.noGrants": "未发现可见授权。先在本机授权，再检查工程。",
+  "hl.writeGrant": "可写",
+  "hl.readGrant": "只读",
+  "hl.checkProject": "检查工程",
+  "hl.inspectProject": "请使用 motion_editor_inspect 检查已授权工程 {{project}} 的版本、角色、比例和限制。只检查，不要导入。",
+  "hl.scanJobs": "扫描历史作业",
+  "hl.checkSelected": "起草核验与入库请求",
+  "hl.importDraft": "请对以下作业分别调用 kimodo_status 验证文件并登记到本项目的 HyperLink。标出质量未通过的草稿。不要重新生成或导入编辑器。作业 ID 为 {{ids}}。",
+  "hl.followVideo": "起草视频跟随请求",
+  "hl.followDraft": "请用 kimodo_info 的 identity 和 inbox 查看读数，确认我要用的 NPZ 后再运行 motion_follow。预览只有 15 点时不能验收手型。",
+  "hl.noMasters": "本页未找到有校验记录的动作原件。",
+  "hl.scanError": "扫描失败，请检查引擎与工作室路径。",
+  "hl.historyHint": "按作业勾选。下列校验值来自历史记录，发送请求后才会重新核验，不自动收录。",
+  "hl.qualityFail": "执行结束 · 质量未通过",
+  "hl.needsVerification": "引擎已结束，待复核文件",
+  "hl.conflictPhase": "阶段 {{n}}",
+  "hl.localOnly": "仅查看本机登记与作业记录",
   "hl.library": "动作库",
   "hl.history": "任务记录",
   "hl.loading": "正在读取项目…",
@@ -3561,7 +3592,7 @@
   "hl.coverage": "源帧 {{start}}–{{end}}",
   "hl.aligned": "按帧对齐",
   "hl.approximate": "时间估算",
-  "hl.proxy": "15 点参考",
+  "hl.proxy": "15 点参考，无法核验手指或掌面",
   "hl.choosePreview": "选择预览区间",
   "hl.load": "加载本地预览",
   "hl.loadPair": "同步加载两段预览",
@@ -3641,29 +3672,13 @@
   "tools.verb.scratchpad_write": "记草稿",
   "tools.verb.shell": "终端操作",
   "tools.verb.skill_list": "查看可用技能",
-  "tools.verb.skill_step": "更新技能进度",
-  "skills.order": "执行顺序 {{n}} / {{total}}",
-  "skills.earlier": "提前一位",
-  "skills.later": "推后一位",
-  "skills.progress.summary": "技能进度 · 已报告完成 {{done}} / {{total}}",
-  "skills.progress.inline": "正文已注入",
-  "skills.progress.partial": "说明未读完",
-  "skills.progress.read": "说明已读完",
-  "skills.progress.resources": "资源读取 {{n}} 次",
-  "skills.progress.actions": "工具执行成功 {{n}} 次",
-  "skills.progress.pending": "等待中",
-  "skills.progress.running": "处理中",
-  "skills.progress.completed": "已报告完成",
-  "skills.progress.skipped": "已跳过",
-  "skills.progress.blocked": "受阻",
-  "skills.progress.unavailable": "未载入",
-  "skills.progress.unconfirmed": "未确认完成",
   "tools.verb.skill_read": "读取技能",
   "tools.verb.spawn_agent": "派出代理（旧）",
   "tools.verb.steward": "管家操作",
   "tools.verb.todo_write": "更新待办",
   "tools.verb.tool_invoke": "调用工具",
   "tools.verb.tool_load": "加载工具",
+  "tools.verb.tool_open": "查看工具用法",
   "tools.verb.tool_search": "查找工具",
   "tools.verb.unknown": "未知操作",
   "tools.verb.wait_agents": "等待代理完成",
@@ -4618,7 +4633,6 @@
   ,"stewardShell.chat.queued": "排队中"
   ,"stewardShell.chat.queueFull": "先等一等，前面还有几句没发出去。"
   ,"stewardShell.chat.pendingWhy": "这条线程在等你拿主意（{{type}}）。"
-  ,"stewardShell.chat.otherCandidates": "同任务的其它线程：{{list}}"
   ,"stewardShell.chat.actionLine": "已办：{{tool}} —— {{state}}"
   ,"stewardShell.chat.actionNoReceipt": "我发起了，但没拿到回执"
   ,"stewardShell.chat.actionDone": "做成了"
@@ -4666,10 +4680,7 @@
   ,"stewardShell.compose.placeholderChange": "告诉我怎么改"
   ,"stewardShell.compose.targetLabel": "递给谁"
   ,"stewardShell.compose.targetSteward": "→ 如意"
-  ,"stewardShell.compose.targetSteward.hint": "→ 如意 · 像是接着「{{title}}」"
   ,"stewardShell.compose.targetThread": "→ {{title}}"
-  ,"stewardShell.compose.targetSchedule": "→ 如意 · 定时"
-  ,"stewardShell.compose.targetUnsure": "→ 如意 · 会问你"
   ,"stewardShell.compose.targetNew": "→ 如意 · 另起一件"
   ,"stewardShell.compose.pick": "挑一条线程"
   ,"stewardShell.compose.send": "发送"
@@ -4856,6 +4867,8 @@
   ,"settings.steward.wake": "唤醒管家"
   ,"settings.steward.stopHint": "停机只停管家自己的轮询与在途回合；已经在跑的线程照旧，由它们自己的权限管。"
   ,"settings.steward.stateOff": "管家没打开。"
+  ,"settings.steward.offNotice": "管家还没打开,所以进不了管家视角。到设置里打开「管家总开关」。"
+  ,"settings.steward.offNoticeGo": "去设置"
   ,"settings.steward.stateRunning": "管家在盯着。"
   ,"settings.steward.stateStopped": "管家已停机。"
   ,"settings.steward.saved": "已保存。"

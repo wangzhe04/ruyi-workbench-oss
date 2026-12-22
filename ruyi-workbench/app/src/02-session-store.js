@@ -1637,7 +1637,7 @@ function sessionAutoTitle(message) { return sessionTextPrefix(String(message == 
 function sessionAutoSummary(text) { return sessionTextPrefix(String(text == null ? '' : text).replace(/\s+/g, ' ').trim(), SESSION_AUTO_SUMMARY_CHARS, { verify: true }); }
 // 117l-A1-fix (2)(27 号文 §11.9;用户真机天天看见):占位标题不是名字,它是「还没有名字」。
 // 未命名线程在第一回合结束、摘要(threadBrief)生成之前,raw 逐字就是后端占位符 'New session'
-// (createSession 写的),于是收件箱事件行写成「线程「New session」(sess_x)」、routeHint 块与
+// (createSession 写的),于是收件箱事件行与
 // humanize 出来的 say/why 也全是「New session」—— 用户真机上管家说「十几条 New session 还在交办中」。
 // 补一档兜底:占位标题 + 【手上真有正文】时,用首条用户消息的前 24 个字顶上(与 SESSION_BRIEF_TITLE_CHARS
 // 同一个上限,摘要落盘后自然被生成的名字接管)。
@@ -3847,10 +3847,20 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   // (POST /api/checkpoints/rollback {turnSeq, entrySeq}). When a path was written more than once in the
   // turn the last journal entry wins here — its entrySeq is the newest `before`, i.e. rolling back that
   // one entry restores the state just prior to the last write (single-file undo semantics).
+  // op says what the turn did to the file as a whole: new and then edited is new, new and then removed is nothing.
+  // lastOp is the step that this one entry would take back, when it is another one.
+  const madeHere = new Set(), removed = new Set(), missing = file => !!workingDir && path.isAbsolute(file) && !fs.existsSync(file);
   for (const je of (Array.isArray(journalEntries) ? journalEntries : [])) {
     if (!je || !je.path) continue;
-    byPath.set(path.resolve(String(je.path)), { path: String(je.path), op: je.op || 'unknown', revertible: !je.skipped, entrySeq: Number(je.entrySeq) });
+    const key = path.resolve(String(je.path)), last = je.op || 'unknown';
+    if (last === 'create' && !removed.has(key) || je.newInTurn) madeHere.add(key);
+    if (last === 'delete') { if (madeHere.delete(key)) { byPath.delete(key); continue; } removed.add(key); }
+    const op = madeHere.has(key) ? 'create' : last === 'create' ? 'modify' : last;   // removed and made again: changed
+    byPath.set(key, { path: String(je.path), op, revertible: !je.skipped, entrySeq: Number(je.entrySeq), ...(op !== last ? { lastOp: last } : {}) });
   }
+  // Not a result: the app's own data, helper scripts, and what is gone again (a command may have removed it).
+  const shown = file => !isWorkbenchOwnFile(path.resolve(workingDir || '', file), workingDir) && !isTemporaryWorkFile(file, workingDir);
+  for (const [key, row] of byPath) if (!shown(row.path) || row.op === 'create' && Number.isFinite(row.entrySeq) && missing(row.path)) byPath.delete(key);
   const filesChanged = [...byPath.values()];
   // v0.9-S4 (C4): artifacts — files this turn PRODUCED, for the右栏「产物」gallery. Two sources, merged
   // by resolved path (last write wins, so kind stays consistent):
@@ -3870,8 +3880,8 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   // 本当产物, 与用户「右侧产物页签」的心智一致)。
   const ARTIFACT_MODIFY_KINDS = new Set(['img', 'md', 'csv', 'html', 'xlsx', 'docx', 'pdf']);
   for (const je of (Array.isArray(journalEntries) ? journalEntries : [])) {
-    if (!je || !je.path) continue;
-    if (je.op === 'create') addArtifact(je.path);
+    if (!je || !je.path || !byPath.has(path.resolve(String(je.path)))) continue;
+    if (je.op === 'create' || je.newInTurn) addArtifact(je.path);
     else if (je.op === 'modify' && ARTIFACT_MODIFY_KINDS.has(kindForPath(je.path))) addArtifact(je.path);
   }
   for (const tc0 of (Array.isArray(toolCalls) ? toolCalls : [])) {
@@ -5574,7 +5584,8 @@ async function journalRecordManyContents(sessionId, turnSeq, rows, operation) {
     for (const { tool, filePath, op, beforeContent, afterImage, confirmed } of list) {
       const entrySeq = nextSeq++;
       let bytes = 0, skipped = false;
-      if (op !== 'create' && beforeContent != null) {
+      // A new file has no former content. A marker says that even its present version could not be fixed (oversized): not revertible.
+      if (beforeContent != null && (op !== 'create' || (typeof beforeContent === 'object' && !Buffer.isBuffer(beforeContent)))) {
         // Workspace turn baselines may discover a pre-change file whose bytes they could not (oversized) or
         // must not (git read failed) load. Such a caller passes a non-Buffer `{ skippedBytes }` marker: always
         // recorded as the honest non-revertible entry, never as a fabricated snapshot (hunt2 #4: 修前只认
@@ -5807,7 +5818,7 @@ function workspaceBaselineNulPaths(raw) {
 
 function workspaceBaselineGitAbs(repoRoot, relativePath, scopeRoot) {
   const abs = path.resolve(repoRoot, String(relativePath || '').replace(/\//g, path.sep));
-  return pathWithinRoot(abs, scopeRoot) && workspaceBaselineIsCodePath(abs) ? abs : '';
+  return pathWithinRoot(abs, scopeRoot) && workspaceBaselineIsCodePath(abs) && !isWorkbenchOwnFile(abs, scopeRoot) ? abs : '';
 }
 
 async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() + 20000) {
@@ -5876,10 +5887,12 @@ async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIV
       const filePath = path.join(dir, row.name);
       if (row.isSymbolicLink()) continue;
       if (row.isDirectory()) {
-        if (!WORKSPACE_BASELINE_SKIP_DIRS.has(row.name.toLowerCase())) queue.push(filePath);
+        // The app's own data can lie inside the folder (the steward works next to it). It is nobody's work result, and an
+        // undo would write old session files over other conversations.
+        if (!WORKSPACE_BASELINE_SKIP_DIRS.has(row.name.toLowerCase()) && !isWorkbenchOwnFile(filePath, scopeRoot)) queue.push(filePath);
         continue;
       }
-      if (!row.isFile() || !workspaceBaselineIsCodePath(filePath)) continue;
+      if (!row.isFile() || !workspaceBaselineIsCodePath(filePath) || isWorkbenchOwnFile(filePath, scopeRoot)) continue;
       visited += 1;
       files.set(workspaceBaselinePathKey(filePath), { path: filePath, snapshot: await workspaceBaselineFileSnapshot(filePath, memoryState) });
     }
@@ -5997,6 +6010,10 @@ function workspaceBaselineSnapshotsEqual(before, after) {
 }
 
 async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq) {
+  try { return await reconcileWorkspaceBaseline(baseline, sessionId, turnSeq); }
+  finally { await recordTurnFiles(sessionId, turnSeq).catch(() => {}); }
+}
+async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
   if (!baseline || !sessionId || !Number.isFinite(Number(turnSeq))) return { recorded: 0, skipped: true };
   const shared = () => [...workspaceAttributionOwners].some(owner => owner.sessionId === sessionId && owner.shared);
   if (shared()) return { recorded: 0, skipped: true, reason: 'concurrent_workspace' };
@@ -6073,6 +6090,144 @@ async function reconcileWorkspaceTurnBaseline(baseline, sessionId, turnSeq) {
     }
     return { recorded, skipped: false, truncated: reconcileTruncated, truncatedReason };
   } catch { return { recorded: 0, skipped: true }; }
+}
+
+// ── Files that commands and connector tools leave behind ─────────────────────────────────────────────
+// powershell_run, script_run, a shell session or an MCP tool can write a document without any of our file tools: the
+// turn's change list then showed only the helper script. A bounded listing (names, sizes, times; no contents) of the
+// conversation's folder before and after such a call tells what is new and what changed. A command holds the folder's
+// lease meanwhile, so no other tool of the app writes there; without that hold the result counts only when no other
+// conversation works in the folder. Large folders are skipped without a word. What the baseline above or a file tool
+// recorded with its former content is never replaced by this.
+const TURN_FILE_COMMAND_TOOLS = new Set(['powershell_run', 'script_run', 'shell_start', 'shell_send']);
+const TURN_FILE_BACKGROUND_TOOLS = new Set(['shell_start', 'shell_send']);
+const TURN_FILE_DOCUMENT_EXTS = new Set(('doc docx docm rtf odt xls xlsx xlsm xlsb ods ppt pptx pptm odp pdf epub vsdx csv tsv zip 7z rar tar gz '
+  + 'mp4 mov webm mkv avi mp3 wav m4a flac ogg').split(' '));
+const TURN_FILE_OTHER_EXTS = new Set('png jpg jpeg gif bmp webp svg ico tif tiff psd srt vtt fbx glb gltf blend bvh usd obj stl ipynb drawio eml ics sqlite db parquet'.split(' '));
+const TURN_FILE_SKIP_DIRS = new Set(['.git', '.hg', '.svn', 'node_modules', '.venv', 'venv', 'env', 'site-packages', '__pycache__', '.cache', '.turbo', '.next', '.nuxt',
+  '.idea', '.vs', '.gradle', '.tox', '.mypy_cache', '.pytest_cache', '.ruff_cache']);
+const TURN_FILE_BUILD_DIRS = new Set(['dist', 'build', 'out', 'target', 'vendor', 'coverage']);   // documents only, no build output
+const TURN_FILE_MAX_FOLDERS = 800, TURN_FILE_MAX_FILES = 4000, TURN_FILE_MAX_ENTRIES = 20000, TURN_FILE_MAX_DEPTH = 10;
+const TURN_FILE_BUDGET_MS = 250;            // before the call: nobody should notice it
+const TURN_FILE_AFTER_BUDGET_MS = 1500;
+const TURN_FILE_PAUSE_MS = 10 * 60 * 1000;  // a folder that was too large is not tried again for a while
+const TURN_FILE_MAX_CHANGES = 200;
+const turnFilePauses = new Map();           // folder key -> time
+const turnFileLedgers = new Map();          // session and turn -> { sessionId, turnSeq, changes: Map(key -> { path, op, size }), open }
+
+// Left over by the work itself: a helper script the model wrote for one step, an Office lock file. Never a result.
+function isTemporaryWorkFile(file, workingDir) {
+  const base = path.win32.basename(String(file || ''));
+  if (/^(?:\.tmp|_tmp|~\$|\.~lock\.)/i.test(base) || /\.(?:tmp|temp|part|crdownload)$/i.test(base)) return true;
+  if (!workingDir || !/\.(?:py|ps1|psm1|js|mjs|cjs|ts|sh|bat|cmd|vbs|txt|json|sql)$/i.test(base)) return false;
+  const temp = os.tmpdir();
+  return pathWithinRoot(path.resolve(workingDir, String(file)), temp) && !pathWithinRoot(path.resolve(workingDir), temp);
+}
+// null: too large, too slow or not readable. Then nothing is claimed about this folder.
+async function listTurnFiles(root, budgetMs) {
+  const files = new Map(), queue = [{ dir: root, depth: 0, documentsOnly: false }], deadline = Date.now() + budgetMs;
+  let folders = 0, entries = 0, listed = 0;
+  while (queue.length) {
+    const folderChunk = queue.splice(0, 16);
+    folders += folderChunk.length;
+    if (folders > TURN_FILE_MAX_FOLDERS || Date.now() >= deadline) return null;
+    let failed = false;
+    await Promise.all(folderChunk.map(async ({ dir, depth, documentsOnly }) => {
+      const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(error => { if (error.code !== 'ENOENT') failed = failed || dir === root || error.code; return []; });
+      entries += rows.length;
+      if (entries > TURN_FILE_MAX_ENTRIES) return;
+      const wanted = [];
+      for (const row of rows) {
+        const file = path.join(dir, row.name), name = row.name.toLowerCase();
+        if (row.isSymbolicLink()) continue;
+        if (row.isDirectory()) {
+          if (depth < TURN_FILE_MAX_DEPTH && !TURN_FILE_SKIP_DIRS.has(name) && !isWorkbenchOwnFile(file, root)) queue.push({ dir: file, depth: depth + 1, documentsOnly: documentsOnly || TURN_FILE_BUILD_DIRS.has(name) });
+          continue;
+        }
+        const ext = path.extname(name).slice(1);
+        if (!row.isFile() || ext === 'log' || !(TURN_FILE_DOCUMENT_EXTS.has(ext) || !documentsOnly && (TURN_FILE_OTHER_EXTS.has(ext) || workspaceBaselineIsCodePath(name)))) continue;
+        if (!isTemporaryWorkFile(file)) wanted.push(file);
+      }
+      listed += wanted.length;
+      if (listed > TURN_FILE_MAX_FILES) return;
+      await Promise.all(wanted.map(async file => {
+        const stat = await fsp.lstat(file).catch(() => null);
+        if (stat?.isFile()) files.set(workspaceBaselinePathKey(file), { path: file, size: stat.size, mtimeMs: stat.mtimeMs });
+      }));
+    }));
+    if (failed || entries > TURN_FILE_MAX_ENTRIES || listed > TURN_FILE_MAX_FILES) return null;
+  }
+  return files;
+}
+function turnFileLedger(sessionId, turnSeq) {
+  // A helper of an earlier turn may still run: each turn has its own.
+  const key = sessionId + '\n' + Number(turnSeq);
+  if (!turnFileLedgers.has(key)) turnFileLedgers.set(key, { sessionId, turnSeq: Number(turnSeq), changes: new Map(), open: null });
+  return turnFileLedgers.get(key);
+}
+// Another live conversation works in this folder. unseen: it runs something that we cannot tell apart (a CLI agent, a background shell).
+function otherWorkInFolder(sessionId, root, unseen) {
+  const own = workspaceBaselinePathKey(root);
+  return [...workspaceAttributionOwners].some(other => other.sessionId !== sessionId
+    && (pathWithinRoot(own, other.root) || pathWithinRoot(other.root, own)) && (!unseen || [...turnFileLedgers.values()].some(ledger => ledger.sessionId === other.sessionId && ledger.open)));
+}
+async function collectTurnFiles(ledger, sessionId, root, before, holdsFolder) {
+  if (otherWorkInFolder(sessionId, root, holdsFolder)) return [];
+  const after = await listTurnFiles(root, TURN_FILE_AFTER_BUDGET_MS);
+  if (!after || otherWorkInFolder(sessionId, root, holdsFolder)) return [];
+  const found = [];
+  for (const [key, file] of after) {
+    const old = before.get(key);
+    if (old && old.size === file.size && old.mtimeMs === file.mtimeMs) continue;
+    const known = ledger.changes.get(key);
+    if (!known && ledger.changes.size >= TURN_FILE_MAX_CHANGES) continue;
+    const change = known || { path: file.path, op: old ? 'modify' : 'create', size: old ? old.size : 0 };   // created and then changed is still new
+    ledger.changes.set(key, change);
+    found.push({ path: file.path, op: old ? 'modify' : 'create' });
+  }
+  return found;
+}
+// Lists the folder now. Returns a function that lists it again and says what changed, or null.
+// background: what was started may still write after the call; the end of the turn looks once more.
+async function watchTurnFiles(sessionId, turnSeq, cwd, { holdsFolder = false, background = false } = {}) {
+  if (!sessionId || !Number.isFinite(Number(turnSeq)) || turnSeq === null || !cwd) return null;
+  try {
+    const root = path.resolve(String(cwd)), key = workspaceBaselinePathKey(root);
+    if (root === path.parse(root).root || root.startsWith('\\\\') || key === workspaceBaselinePathKey(os.homedir()) || isWorkbenchOwnFile(root, root)) return null;
+    if (Date.now() < (turnFilePauses.get(key) || 0)) return null;
+    const before = await listTurnFiles(root, TURN_FILE_BUDGET_MS);
+    if (!before) {
+      if (turnFilePauses.size > 200) turnFilePauses.clear();
+      turnFilePauses.set(key, Date.now() + TURN_FILE_PAUSE_MS);
+      return null;
+    }
+    const ledger = turnFileLedger(sessionId, turnSeq);
+    if (background && !ledger.open) ledger.open = { root, before };
+    return () => collectTurnFiles(ledger, sessionId, root, before, holdsFolder).catch(() => []);
+  } catch { return null; }
+}
+// At the end of a turn: what nothing else recorded goes into the journal, never with anything to restore. A name that is
+// new in the folder can be a file that was moved here, or one that the user or another conversation wrote.
+async function recordTurnFiles(sessionId, turnSeq) {
+  const ledger = turnFileLedgers.get(sessionId + '\n' + Number(turnSeq));
+  if (!ledger) return;
+  if (ledger.open) { await collectTurnFiles(ledger, sessionId, ledger.open.root, ledger.open.before, false).catch(() => {}); ledger.open = null; }
+  if (!ledger.changes.size) return;
+  const known = new Set((await journalReadIndex(sessionId)).filter(row => row && Number(row.turnSeq) === ledger.turnSeq && row.path).map(row => workspaceBaselinePathKey(row.path)));
+  const rows = [];
+  for (const [key, change] of ledger.changes) {
+    const stat = known.has(key) ? null : await fsp.lstat(change.path).catch(() => null);
+    if (!stat?.isFile()) continue;   // recorded with its former content already, or removed again
+    rows.push({ tool: 'turn_files', filePath: change.path, op: change.op, beforeContent: { skippedBytes: change.size } });
+  }
+  if (rows.length) await journalRecordMany(sessionId, ledger.turnSeq, rows);
+}
+// The journal rows of a turn for its summary. A file that a command made and a file tool then edited is a new one.
+async function turnJournalEntries(sessionId, turnSeq) {
+  const mine = turnFileLedgers.get(sessionId + '\n' + Number(turnSeq));
+  for (const [key, ledger] of turnFileLedgers) if (ledger.sessionId === sessionId && ledger.turnSeq <= Number(turnSeq)) turnFileLedgers.delete(key);
+  return (await journalReadIndex(sessionId)).filter(row => row && Number(row.turnSeq) === Number(turnSeq))
+    .map(row => row.path && mine?.changes.get(workspaceBaselinePathKey(row.path))?.op === 'create' ? { ...row, newInTurn: true } : row);
 }
 
 // b3-P2: Drop the journal entries recorded for (turnSeq, tool, path∈paths) — used to roll back
@@ -6565,6 +6720,9 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
     effectivePermissionMode: resolvePermissionMode({ session: guardSession, config: guardConfig }),
   };
   const reverted = [], failed = [], revertedKeys = new Set();
+  // A network name can point at a local folder, past every check by path. Only a conversation that works on a share has such files.
+  const isShare = p => /^[\\/]{2}/.test(String(p || ''));
+  const ownCwd = guardSession?.cwd, worksOnShare = isShare(ownCwd) || !!ownCwd && isShare(await realpathForContainment(ownCwd));
   for (const e of targets) {
     const key = `${e.turnSeq}-${e.entrySeq}`;
     let releaseMutation, pathKey;
@@ -6577,6 +6735,15 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         failed.push({ path: typeof e.path === 'string' ? e.path : '', reason: 'path-denied: checkpoint path is not absolute' });
         continue;
       }
+      // Records from before 3.1.0-rc.14 can name the app's own data (see captureTreeWorkspaceBaseline).
+      if (isWorkbenchOwnFile(e.path, guardSession?.cwd) || isWorkbenchOwnFile(await realpathForContainment(e.path), guardSession?.cwd)) {
+        failed.push({ path: e.path, reason: 'path-denied: this file belongs to Ruyi itself, not to the work of this turn' });
+        continue;
+      }
+      if (!worksOnShare && (isShare(e.path) || isShare(await realpathForContainment(e.path)))) {
+        failed.push({ path: e.path, reason: 'path-denied: network path outside the folder of this conversation' });
+        continue;
+      }
       const g = await guardFileToolPath(e.path, guardCtx, { tool: 'checkpoint_rollback', write: true, rootSet: 'read' });
       if (!g || !g.ok) {
         logEvent({ kind: 'checkpoint_rollback_denied', sessionId: String(sessionId || ''), turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), code: (g && g.code) || '' });
@@ -6585,7 +6752,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       }
       const physical = await realpathForContainment(e.path);
       pathKey = workspaceBaselinePathKey(physical);
-      if (e.skipped) { blockedPaths.add(pathKey); failed.push({ path: e.path, reason: 'before content was not stored (too large)' }); continue; }
+      if (e.skipped || e.tool === 'turn_files') { blockedPaths.add(pathKey); failed.push({ path: e.path, reason: 'before content was not stored (too large, or changed by a command)' }); continue; }
       releaseMutation = reserveWorkspaceJournalFiles([physical]);
       const snapshot = reviewedCurrent?.checkpoint;
       const reviewed = targets.length === 1 && entrySeq != null && snapshot &&

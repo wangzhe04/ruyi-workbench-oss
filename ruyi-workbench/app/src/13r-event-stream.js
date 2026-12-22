@@ -131,7 +131,7 @@ async function eventStreamEmitThreadState(sessionId, opts = {}) {
     const derived = stewardThreadStateFromHead(head, {
       kind: 'mission',
       pending,
-      activeTurn: activeChildren.has(sid),
+      activeTurn: activeChildren.has(sid) || !!sessionExecutionSnapshot(sid),
       runCount: 0,
       // 3.1 复审:与卡片 lastRun 同一个选法与判据(08)。运行换了状态时 08 saveAgentRun 会派 thread.state,这一帧随之重算。
       lastRunIncomplete: await stewardThreadLastRunIncomplete(sid, head),

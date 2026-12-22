@@ -180,6 +180,12 @@ top bar and the left rail are shared by both views, while the middle and the rig
 
 ### The steward view
 
+Describe the result, inputs and acceptance criteria in one message. The steward uses conversation context to decide whether to start a task or continue one. Typing no longer triggers keyword-based target suggestions. Pick a thread manually for direct delivery, or mention its name and workspace to distinguish tasks with similar titles.
+
+- Ask what this installation can do. The steward can check its own tools and those offered to provider threads. Execution still depends on permissions, connectivity and the target engine.
+- The steward can pass selected uploads from this turn to a new thread, a quick check or a follow-up. Confirm protected images in the destination thread. Ordinary images exceeding 8,192 pixels on either side are scaled locally with their aspect ratio preserved. Originals remain unchanged. Unsupported or excessively large images produce a text notice if conversion fails.
+- Ask the steward to monitor a task or stop monitoring it, then confirm the target. Stopping monitoring leaves the task intact. A checked-off task stays active while a turn, queue entry or team is live. Pending decisions take priority. A dispatch receipt confirms acceptance. Ask for results and verification separately.
+
 If a direct delivery loses its response or the page reloads while sending, this tab recovers the text, attachments, target and receipt check. Check whether it arrived first; recovered records never resend automatically. A missing receipt, service restart or expired window does not prove non-execution. Restore the draft and inspect the target task before deciding to send separately; a newer draft is kept. If recovery storage is unavailable or full, sending stops before clearing the draft. Remove a recovery record only when you no longer need it.
 
 After accepting a task result, click **Save as playbook** below that answer in the Workbench. Select the result, key corrections (including later feedback), inputs for next time and acceptance criteria, then draft. Review and edit before saving; **Restore opening values** or Cancel discards unsaved edits. From the Skill Library, **Copy and edit rules** preserves the original. Fill in new materials and output paths, choose **Verify on new materials**, and check the actual artifacts against the listed criteria. Saving or a model claiming completion does not imply machine verification. Drafting requires a configured model provider; CLI engines do not yet offer equivalent drafting.
@@ -354,11 +360,9 @@ evidence pop-over), and the thread drawer on the right only once they are all cl
 
 ## 6. Skills, memories, usage, and workflows
 
-**Enable for chat** includes each selected skill’s instructions as reference material for the current model. Sending waits for pending selections to save. Short guides fit first and longer guides share the remaining space. A `PARTIAL` label tells the model to read the rest. Scripts and supporting files are loaded on demand. Check custom skills for private material before sharing them with a provider.
+**Enable for chat** sends the selected guides to the current model as reference material. The model can combine relevant guidance across skills. If your task requires a particular order, say so in the message.
 
-**Execution order** follows the order you selected skills for the chat. Use ↑ and ↓ on the skill cards to reorder them before sending. The main provider chat processes the selection in sequence. Resident skills stay outside the queue. Native CLIs handle their own scheduling.
-
-**Skills progress** shows how the guide was delivered, whether paged reading finished, resource reads, successful tool calls, and the model’s completion report. Unrelated steps can be skipped and obstacles reported as blocked. Missing reports stay unconfirmed. Check the actual output when correctness matters. Missing reports alone never cause automatic re-execution.
+Short guides fit first. Longer guides may appear as excerpts (`PARTIAL`). The model can read missing details, scripts and supporting files as needed. File writes still follow the usual permissions and can proceed without reading every guide. Check custom skills for private material before sharing them with a provider.
 
 **Keep resident** makes a skill available across chats through a short index. The model can open the guide when relevant. If both switches are on, **Enable for chat** takes precedence.
 

@@ -102,7 +102,7 @@ function toolInvokeEnvelopeRepair(args) {
   let out = args;
   let repair = null;
   // 最多剥两层(真机只见过一层)。上限不能再放:Claude CLI 路径上权限桥看到的是【还原前】的原始入参,06i 高风险扫描只摊平
-  // 4 层(STEWARD_EXEMPT_INPUT_DEPTH);剥两层时能被执行的形状里,命令串最深在第 4 层,全在扫描范围内。剥不开的照旧被拒。
+  // 8 层(STEWARD_EXEMPT_INPUT_DEPTH);剥两层时能被执行的形状里,命令串最深在第 4 层,全在扫描范围内。剥不开的照旧被拒。
   for (let depth = 0; depth < 2; depth += 1) {
     if (!out || typeof out !== 'object' || Array.isArray(out)) break;
     const inner = toolInvokeInnerEnvelope(out.arguments);
@@ -148,3 +148,33 @@ function irreversibleDetail(input) {
   }
   return '';
 }
+// A tool of a connector says nothing about what it touches, so it reserves the folder. Only a call that is clearly a
+// lookup, by its verb and without any argument that could be a path, does not: finding a customer must not wait for a test run.
+const FOLDER_TOOL_WORDS = new Set(('run exec execute shell bash cmd command commands script terminal process file files dir directory folder path workspace project '
+  + 'repo repository git commit branch checkout build test tests lint format compile install deploy code write save export import upload download generate render convert '
+  + 'archive zip unzip patch apply edit document documents doc docx word excel sheet workbook xls xlsx csv ppt pptx pdf image picture photo video audio media screenshot').split(' '));
+const LOOKUP_TOOL_WORDS = new Set('search find get list lookup query read describe status'.split(' '));
+const CHANGE_TOOL_WORDS = new Set(('add append approve assign cancel change clear close copy create delete disable drop duplicate enable fix insert mark merge move new open post publish push put '
+  + 'refresh remove rename replace reset restore send set start stop submit sync toggle update upsert').split(' '));
+// Names in Chinese have no word breaks.
+const LOOKUP_TOOL_NAME_ZH = /^(?:查询|查找|查看|搜索|检索|获取|读取|列出|描述)|(?:查询|查找|搜索|检索)$/;
+const CHANGE_TOOL_NAME_ZH = /[删改写]|新增|增加|添加|[新创]建|保存|移动|[上下][传载]|发[送布]|更新|编辑|替换|设置|生成|导[入出]|执行|运行|提交|复制|文[件档]|目录|表格|幻灯片|图片|代码|项目/;
+function bridgedCallOutsideFolder(toolName, input) {
+  const words = String(toolName || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const zh = String(toolName || '').replace(/[^\p{Script=Han}]+/gu, '');
+  if (words.some(word => FOLDER_TOOL_WORDS.has(word) || CHANGE_TOOL_WORDS.has(word)) || CHANGE_TOOL_NAME_ZH.test(zh)) return false;
+  // customer_search is a lookup as well; set_status or mark_read are not.
+  if (!LOOKUP_TOOL_WORDS.has(words[0]) && !['search', 'lookup', 'query'].includes(words.at(-1)) && !LOOKUP_TOOL_NAME_ZH.test(zh)) return false;
+  let left = 200;
+  const mentionsFile = (value, key, depth) => {
+    if (--left < 0 || depth > 4) return true;
+    if (value && typeof value === 'object') return Object.entries(value).some(([name, row]) => mentionsFile(row, Array.isArray(value) ? key : name, depth + 1));
+    if (typeof value !== 'string' || !value.trim()) return false;
+    if (/path|file|dir|folder|cwd|root|workspace|output|dest|target|command|script|^code$/i.test(key)) return true;
+    return !/^https?:/i.test(value) && (/\\|(?:^|\s)(?:~|\.{0,2}\/)|\w\/\w*[a-z_]\w*/i.test(value) || /\.[a-z][a-z0-9]{0,4}(?:$|[\s"'),;])/i.test(value));
+  };
+  return !mentionsFile(input, '', 0);
+}
+// Worth a look at the folder afterwards (02 watchTurnFiles): not a lookup, nothing that only drives the desktop.
+const bridgedToolMayLeaveFiles = (toolName, args) => !/click|mouse|scroll|hotkey|press_key|type_text|key_(?:down|up)|window|clipboard|monitor|observe|ocr|memory|beep|notif|wait|browser|get_/i.test(String(toolName || ''))
+  && !LOOKUP_TOOL_WORDS.has(String(toolName || '').toLowerCase().split(/[^a-z0-9]+/)[0]) && !bridgedCallOutsideFolder(toolName, args && typeof args === 'object' ? args : {});

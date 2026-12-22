@@ -362,20 +362,13 @@ function buildOpenAiTools(config, caps, opts) {
   if (opts && opts.skillsEnabled) {
     out.push({ type: 'function', function: {
       name: 'skill_read',
-      description: '读取一个已启用技能的说明与目录。默认传 id 返回 SKILL.md 和目录清单。若 truncated=true，用同一 id 和 offset=nextOffset 续读至结束;需要读取清单中的某个文件时,再次调用本工具并额外传 file(相对该技能目录的路径),返回该文件内容。仅能读取当前会话已启用的技能;id 为系统提示技能索引里方括号内的技能 id。',
+      description: '按需补读已启用技能。已有说明足够时无需调用。只传 id 读取 SKILL.md 和目录，缺少后文时用 offset=nextOffset 续读。已知资源路径可直接传 file，只查目录用 filesOnly。',
       parameters: { type: 'object', properties: {
         id: { type: 'string', description: '技能 id(见系统提示的技能索引)' },
         offset: { type: 'integer', minimum: 0, description: '续读 SKILL.md 时传上页的 nextOffset，不与 file 同用' },
+        filesOnly: { type: 'boolean', description: '只列目录，不返回正文。不能与 file 或 offset 同用。' },
         file: { type: 'string', description: '可选。技能目录内的相对路径(见清单)。提供后返回该文件内容而非清单;仅限该技能目录内。' },
       }, required: ['id'] },
-    } });
-    if (opts.skillSequence) out.push({ type: 'function', function: {
-      name: 'skill_step',
-      description: 'Report the current selected skill only after checking its work. Wait for the returned next id before starting the next skill.',
-      parameters: { type: 'object', properties: {
-        id: { type: 'string' },
-        status: { type: 'string', enum: ['completed', 'skipped', 'blocked'] },
-      }, required: ['id', 'status'] },
     } });
   }
   // 团队模式 v2 (A1): propose_task —— 子代理提案追加节点(元工具,provider 引擎,read tier)。仅在工作流子回合且池
@@ -410,7 +403,7 @@ function buildOpenAiTools(config, caps, opts) {
         targetNodeKey: { type: 'string', description: '同组收件节点。填 list 返回的 nodeId，子节点也可填 parent。' },
         runId: { type: 'string', description: '主会话send/broadcast/status操作节点必填；list省略列本会话活run，指定可读历史。子节点绑定本run+parent。' },
         targetSessionId: { type: 'string', description: '主会话发给另一会话时只填此收件地址。发给组内节点时请省略。' },
-        message: { type: 'string', description: 'send/broadcast必填，最多2000字符。' },
+        message: { type: 'string', description: 'send/broadcast必填，最多8000字符，超长请引用文件。' },
       } },
     } });
   }
@@ -418,7 +411,9 @@ function buildOpenAiTools(config, caps, opts) {
     // O1 (hb360): 注入含 tool_invoke_* 的完整 adaptive 元工具集 -- bridged 工具不自动注入 schema 后,
     // 模型需 tool_invoke_read/edit/exec 代理调用(按 tool_search 返回的 tier 选),否则 onDemand 引导的
     // 代理路径无工具可用。原 false 仅注入 list/search/load,OpenAI 引擎主回合缺 tool_invoke_*。
-    for (const t of adaptiveMetaToolSchemas(true)) out.push({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } });
+    // A provider turn gets tool_open and tool_call plus the directory in its prompt (06y). The MCP list of the CLI
+    // engines keeps the tiered proxies, because their permission rules go by the name of the proxy.
+    for (const t of toolDirectoryMetaSchemas()) out.push({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } });
   }
   // 116f(27 号文 §3.5 硬边界「管家动如意,线程动世界」):管家会话的工具面【只有】steward_*。
   // 116c 的 isStewardToolName 门只解决了「普通会话拿不到管家工具」这半边;另半边同样是红线 ——
@@ -437,7 +432,7 @@ const NATIVE_TOOL_TIER = {
   workbench_memory_relation_propose: 'read', workbench_memory_revise: 'read', workbench_memory_relation_revoke: 'read',
   observation_recall: 'read', // 105a: 只读当前会话快照,授权来自 ctx 会话归属 → auto-allow
   checkpoint_list: 'read', // C4: 只读当前会话的检查点索引与撤销记录(会话取自 ctx,不触文件路径、不回滚;撤销只能由用户在界面做)→ auto-allow
-  list_tools: 'read', tool_search: 'read', tool_load: 'read', tool_invoke_read: 'read', tool_invoke_edit: 'edit', tool_invoke_exec: 'exec',
+  list_tools: 'read', tool_search: 'read', tool_load: 'read', tool_open: 'read', tool_call: 'exec', tool_invoke_read: 'read', tool_invoke_edit: 'edit', tool_invoke_exec: 'exec',
   propose_task: 'read', send_to_agent: 'read', // 本地协作元工具：提案/消息入队及账本记账，不改变外部文件或用户授权。
   request_user_input: 'read', // waits for an explicit UI answer; no filesystem/exec side effect
   file_read: 'read', file_list: 'read', file_search: 'read', glob: 'read', project_snapshot: 'read', git_status: 'read',
@@ -499,7 +494,7 @@ const NATIVE_TOOL_TIER = {
   steward_schedule_list: 'read',
   steward_schedule_create: 'edit', steward_schedule_pause: 'edit', steward_schedule_resume: 'edit',
   steward_schedule_run_now: 'edit', steward_schedule_delete: 'edit',
-  skill_step: 'read', skill_read: 'read', // v1 技能体系: 只读已启用技能的 SKILL.md + 目录清单(路径受限该技能目录内)→ auto-allow
+  skill_read: 'read', // v1 技能体系: 只读已启用技能的 SKILL.md + 目录清单(路径受限该技能目录内)→ auto-allow
   // 61 号文 C1:Playbook / 技能清单与 Playbook 步骤文本 —— 只读如意自己的注册表与模板目录,零副作用 → auto-allow。
   // 「读到模板」不等于「被授权照做」:照做须用户点名或明确同意,由结果 note + 系统提示尾行讲明,不靠把它们归成 edit。
   playbook_list: 'read', playbook_read: 'read', skill_list: 'read',
@@ -683,7 +678,7 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   // (≈200 token),每发基本命中缓存。core 同时决定 Claude CLI 的 MCP 工具清单,但它不在 MCP_TOOLS 里(13f 头注),CLI 那边不受影响。
   scratchpad_write: 'core',
   thread_title_update: 'core',
-  list_tools: 'core', tool_search: 'core', tool_load: 'core', tool_invoke_read: 'core', tool_invoke_edit: 'core', tool_invoke_exec: 'core',
+  list_tools: 'core', tool_search: 'core', tool_load: 'core', tool_open: 'core', tool_call: 'core', tool_invoke_read: 'core', tool_invoke_edit: 'core', tool_invoke_exec: 'core',
   file_read: 'files_read', file_list: 'files_read', file_search: 'files_read', glob: 'files_read', project_snapshot: 'files_read',
   // 3.1 Ruyi HyperLink:两件合计约 3.5K 字符,归按需的 hyperlink 包而不是文件包 —— 修前它们跟着每个读/改文件的回合走。
   // 装载条件见 classifyToolPacks;没装时 tool_search / tool_load / tool_invoke_* 照常可达(file_read hyperlinkAsset 的后续)。
@@ -700,7 +695,7 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   powershell_run: 'shell', script_run: 'shell', shell_start: 'shell', shell_send: 'shell', shell_poll: 'shell', shell_kill: 'shell', shell_list: 'shell',
   web_search: 'web', web_fetch: 'web', http_request: 'web', http_download: 'web', browser_open: 'web',
   desktop_screenshot: 'desktop', keyboard_send_keys: 'desktop', office_open: 'office',
-  archive_zip: 'archive', archive_unzip: 'archive', spawn_agent: 'agents', orchestrate_agents: 'agents', wait_agents: 'agents', agent_result: 'agents', send_to_agent: 'agents', skill_read: 'skills', skill_step: 'skills',
+  archive_zip: 'archive', archive_unzip: 'archive', spawn_agent: 'agents', orchestrate_agents: 'agents', wait_agents: 'agents', agent_result: 'agents', send_to_agent: 'agents', skill_read: 'skills',
   playbook_list: 'skills', playbook_read: 'skills', skill_list: 'skills', // 61 号文 C1:不进 PROVIDER_STARTER_TOOLS(起手工具影响前缀缓存),说到 Playbook/技能时 classifyToolPacks 带出
   mcp_list: 'integrations', mcp_resource: 'integrations', mcp_configure: 'integrations',
   // 116c: 管家工具族全部归 steward 包 —— 普通会话的 classifyToolPacks 永远不会路由到这个包
@@ -749,7 +744,7 @@ function toolPackForName(name, bridgedRoute) {
 const TOOL_RETRIEVAL_HINTS = Object.freeze({
   file_read: { capabilities: ['workspace.file.read', 'image.view', 'document.read', 'video.sample'], aliases: ['读取文件', '查看文件', '读文件', '读取图片', '查看图像', '看图', '视觉输入', '读取文档', '读取PDF', '视频抽帧', '看视频', '听音频', 'read workspace file', 'read image', 'view image', 'view image vision', 'vision', 'video frames', 'sample video', 'watch video', 'listen to audio'] },
   motion_build: { capabilities: ['motion.retarget', 'workspace.file.write'], aliases: ['视频姿态', '重定向', '骨骼动画', 'K动画', '参考动作', 'Blender', 'motion capture', 'Kimodo'] },
-  hyperlink: { capabilities: ['toolbox.inspect'], aliases: ['HyperLink', 'rlink', '素材版本', '动作比较', '转写记录', '动作预检', 'Kimodo', 'motion audition', '动作预算'] },
+  hyperlink: { capabilities: ['toolbox.inspect'], aliases: ['HyperLink', 'rlink', '素材版本', '动作比较', '转写记录', '动作预检', 'Kimodo', 'motion audition', '动作预算', 'FBX', 'BVH', '动捕', 'UE Animation Sequence'] },
   hyperlink_select: { capabilities: ['toolbox.select'], aliases: ['选择版本', '选择候选', 'select candidate'] },
   motion_search: { capabilities: ['motion.search', 'workspace.file.read'], aliases: ['动作库', '动作检索', '复用动作', 'motion library'] },
   media_generate: { capabilities: ['video.generate', 'audio.generate', 'speech.synthesize', 'workspace.file.write'], aliases: ['生成视频', '文生视频', '参考视频', '建模参考', 'K动画', '生成音频', '语音合成', '音效', 'generate video', 'sound effects', 'text to speech'] },
@@ -1514,15 +1509,26 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   // 都看不见它;冻结表里早先记下的名字按「目录里已经没有」处理(下方 current() 只输出仍在目录里的,与原生工具被关时同一条路)。
   // opts.desktopOverride 语义同 buildOpenAiTools(null = 跟随全局;09 传会话头上的 desktopTools)。
   const desktopOverride = (opts && opts.desktopOverride != null) ? opts.desktopOverride : null;
-  const catalog = buildToolCatalog(dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOverride), bridgedRoute, config);
+  const kept = dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOverride);
+  const catalog = buildToolCatalog(kept, bridgedRoute, config);
+  // Names the settings switched off: a call to one must reach the gate ("disabled by settings"), not be answered as unknown.
+  const policyOff = name => { const bridge = name ? resolveBridge(bridgedRoute || {}, name) : null; return !!bridge && bridgedToolDisabledByPolicy(bridge, config, desktopOverride); };
   const full = config && config.toolLoadingMode === 'full';
-  const activePacks = new Set(full ? Object.keys(TOOL_PACK_DESCRIPTIONS) : classifyToolPacks(message, attachments, config));
+  // The words of a later message do not change the tools of a longer conversation: the provider would have to read all
+  // of it again. The directory covers what is missing.
+  const settled = !full && !!freezeKey && appendOnlyToolSchemasEnabled(config) && Number(opts && opts.historyTokens) >= TOOL_LOAD_CHEAP_TOKENS
+    && (toolSchemaFreezeFor(opts.freezeRoute ? JSON.stringify([freezeKey, opts.freezeRoute]) : freezeKey).names.length > 0 || sanitizeToolSchemaNames(opts.restoredNames).length > 0);
+  const activePacks = new Set(full ? Object.keys(TOOL_PACK_DESCRIPTIONS) : settled ? ['core'] : classifyToolPacks(message, attachments, config));
   // 116f: 目录里出现 steward 包 = 这是管家会话(四个 offer 面已经保证普通会话的目录里永远没有它们)。
   // 管家的工具面就是固定的 17 个,意图分类对它没有意义,而 classifyToolPacks 永远不会路由到 steward 包
   // —— 不置活跃的话管家在多数回合会一个工具都拿不到。auto 模式下这条就是管家的「按需装载豁免」。
   if (catalog.some(x => x && x.pack === 'steward')) activePacks.add('steward');
-  const activeNames = new Set();
-  const metaNames = new Set(['list_tools', 'tool_search', 'tool_load']);
+  const activeNames = new Set(opts && opts.always || []);
+  if (!full) for (const p of opts && opts.packs || []) activePacks.add(p);
+  const metaNames = new Set(['list_tools', 'tool_search', 'tool_load', TOOL_OPEN_NAME, TOOL_CALL_NAME]);
+  // Packs somebody asked for by name come whole. A pack guessed from the words brings its front tools only (06y).
+  const wholePacks = new Set();
+  const brings = x => full || wholePacks.has(x.pack) || !TOOL_PACK_FRONT[x.pack] || !NATIVE_TOOL_PACKS[x.name] || TOOL_PACK_FRONT[x.pack].includes(x.name);
   // 名字 → 它为什么进了工具表(starter / tool_load / proxy_promote;缺省 = 分包)。只给冻结表的追加日志分桶,不影响装载。
   const reasonOf = new Map();
   // 起手工具:目录里有、且不是桥接的才装(管家会话的目录里没有它们;被设置关掉的命令工具本来就不在目录里)。
@@ -1530,17 +1536,27 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     const item = catalog.find(x => x && x.name === n);
     if (item && !item.bridged) { activeNames.add(n); reasonOf.set(n, 'starter'); }
   }
-  if (!full && /motion_|动作|姿态|骨骼|重定向|建模|动画|关键帧|blender|kimodo|retarget|keyfram|motion capture|animate/i.test(String(message || ''))) {
-    for (const item of catalog) if (item.bridged && /^toolbox_kimodo__(kimodo_info|motion_(?:compose|plan|guide))$/.test(item.name)) activeNames.add(item.name);
+  // The same tools in the same order at the start of every session, so that a new session reuses what the provider
+  // already cached for the last one. A small context window keeps to what the message needs.
+  if (!full && opts && opts.wide) for (const n of [...TOOL_PACK_FRONT.files_read, ...TOOL_PACK_FRONT.files_write])
+    if (catalog.some(x => !x.bridged && x.name === n)) { activeNames.add(n); reasonOf.set(n, 'starter'); }
+  const base = new Set(full ? [] : catalog.filter(x => !x.bridged && (metaNames.has(x.name) || x.pack === 'core' || activeNames.has(x.name) || (opts && opts.packs || []).includes(x.pack) && brings(x))).map(x => x.name));
+  if (!full && !settled) for (const n of toolsNamedByWords(message)) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
+  const motionFile = /\b(?:fbx|glb|gltf|bvh|mixamo|mocap)\b|\.blend\b|动捕|animation[ _-]?sequence|blender action/i.test(String(message || ''));
+  if (!full && !settled && (motionFile || /motion_|动作|姿态|骨骼|重定向|建模|动画|关键帧|blender|kimodo|retarget|keyfram|motion capture|animate/i.test(String(message || '')))) {
+    // A file that already holds animation starts with reading it. An engine without the import keeps the usual start.
+    const reads = motionFile && catalog.some(x => x.bridged && x.name === 'toolbox_kimodo__motion_asset_inspect');
+    const first = reads ? /^toolbox_kimodo__(kimodo_(?:info|status)|motion_(?:guide|asset_inspect))$/ : /^toolbox_kimodo__(kimodo_info|motion_(?:compose|plan|guide))$/;
+    for (const item of catalog) if (item.bridged && first.test(item.name)) activeNames.add(item.name);
     for (const n of ['motion_build', 'motion_search', 'file_read', 'hyperlink']) if (catalog.some(x => !x.bridged && x.name === n)) activeNames.add(n);
   }
   // Load generation and inspection together for reference work, without adding the whole web pack.
-  if (!full && catalog.some(x => !x.bridged && x.name === 'media_generate')
+  if (!full && !settled && catalog.some(x => !x.bridged && x.name === 'media_generate')
       && /参考图|生图|生成.{0,8}图|画一|banana|veo|generate.{0,18}image|reference image|视频|音频|台词|配音|音效|文生|转台|建模参考|动作参考|K\s*动画|关键帧|media_generate|video|audio|voiceover|sound effect|text.to.speech|turntable|keyfram/i.test(String(message || ''))) {
     for (const n of ['media_generate', 'file_read', 'audio_inspect']) activeNames.add(n);
   }
   // 显式交办的小工具集首轮可用。大型连接器仍走搜索与按名加载，避免一次塞进上百份 schema。
-  if (!full && opts?.selectedSkills) { activeNames.add('skill_read'); activeNames.add('skill_step'); }
+  if (!full && opts?.selectedSkills) activeNames.add('skill_read');
   if (!full && (opts?.selectedMcp || opts?.priorityMcp?.length)) {
     const selected = catalog.filter(x => x.bridged && (opts.selectedMcp || opts.priorityMcp.includes(bridgedRoute?.[x.name]?.serverId)));
     if (selected.length <= 8) for (const item of selected) activeNames.add(item.name);
@@ -1570,13 +1586,14 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   const generator = 'toolbox_kimodo__kimodo_generate';
   const planned = x => x.bridged && /^toolbox_kimodo__motion_(?:plan|guide)$/.test(x.name) && catalog.some(g => g.name === generator)
     && (activeNames.has(generator) || !!freeze && freeze.nameSet.has(generator));
-  const liveList = () => catalog.filter(x => full || metaNames.has(x.name) || activeNames.has(x.name) || (!x.bridged && activePacks.has(x.pack)) || planned(x));
+  const liveList = () => catalog.filter(x => full || metaNames.has(x.name) || activeNames.has(x.name) || (!x.bridged && activePacks.has(x.pack) && brings(x)) || planned(x));
   const current = () => {
     const live = liveList();
     if (!freeze) return live.map(x => x.tool);
     // 冻结布局:输出 = 冻结序(仍在 catalog 的条目保位) + 本次新激活按 catalog 序追加尾部。
     const byName = new Map(catalog.map(x => [x.name, x]));
     const added = [];
+    if (!freeze.names.length) live.sort((a, b) => (base.has(b.name) ? 1 : 0) - (base.has(a.name) ? 1 : 0));
     for (const x of live) {
       if (!freeze.nameSet.has(x.name)) { freeze.nameSet.add(x.name); freeze.names.push(x.name); added.push(x.name); }
     }
@@ -1623,7 +1640,7 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
     // packs/tools 收单个字符串也认;认不出的名字记下来如实交回(修前静默忽略,回 loaded:[] 的 ok:true)。
     const asList = v => (Array.isArray(v) ? v : (typeof v === 'string' && v.trim() ? [v.trim()] : []));
     const unknown = [];
-    for (const p of asList(args && args.packs)) { if (TOOL_PACK_DESCRIPTIONS[p]) activePacks.add(p); else unknown.push(String(p)); }
+    for (const p of asList(args && args.packs)) { if (TOOL_PACK_DESCRIPTIONS[p]) { activePacks.add(p); wholePacks.add(p); } else unknown.push(String(p)); }
     for (const n of asList(args && args.tools)) { if (catalog.some(x => x.name === n)) activeNames.add(n); else unknown.push(String(n)); }
     for (const x of liveList()) if (!before.has(x.name) && !reasonOf.has(x.name)) reasonOf.set(x.name, reason || 'tool_load');
     const after = current().map(t => t.function.name);
@@ -1650,7 +1667,95 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   const list = args => listCompactTools(catalog, args);
   // 冻结表的当前内容(按序),09 写回 session.toolSchemaNames 供重启后恢复;没开冻结时为 null。
   const frozenNames = () => (freeze ? freeze.names.slice(0, TOOL_SCHEMA_NAMES_MAX) : null);
-  return { catalog, activePacks, current, list, search, shadowSearch, load, frozenNames, fullCount: catalog.length };
+  // Directory side (06y). cheap: the request is still short, so adding a schema costs little.
+  const has = name => current().some(t => t.function && t.function.name === name);
+  const isMeta = name => metaNames.has(name) && catalog.some(x => x.name === name);
+  // refused: tools a helper was not given, with the reason. Saying that they do not exist sends it searching.
+  const refused = opts && opts.refused || [];
+  const resolve = name => {
+    const found = resolveToolName(catalog, bridgedRoute, name);
+    const row = !found.item && refused.length ? resolveToolName(refused, bridgedRoute, name).item : null;
+    return row ? { near: [], refused: row.reason } : found;
+  };
+  const pending = new Set(); // opened or used through tool_call, without a schema of their own
+  const uses = new Map();
+  const shown = new Set(); // parameters are already in the conversation
+  const add = (names, reason) => {
+    const wanted = names.filter(n => !has(n));
+    return wanted.length ? load({ tools: wanted }, reason).loaded : [];
+  };
+  const open = (args, { cheap = false } = {}) => {
+    const input = args && typeof args === 'object' ? args : {};
+    const raw = input.names ?? input.name ?? input.tools;
+    const names = (Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[,\s]+/) : []).map(v => String(v).trim()).filter(Boolean);
+    const server = String(input.server || '').trim(), need = String(input.need || input.query || '').trim();
+    const usage = 'Run a tool with tool_call {name, arguments}.';
+    if (names.length) {
+      const items = [], unknown = [];
+      for (const name of [...new Set(names)].slice(0, TOOL_OPEN_MAX)) {
+        const { item, near, refused: reason } = resolve(name);
+        if (item) { if (!items.includes(item) && !isMeta(item.name)) items.push(item); }
+        else if (reason) unknown.push({ name, refused: reason });
+        else unknown.push({ name, closest: near.map((x, i) => toolOpenEntry(x, bridgedRoute, i ? 'line' : 'brief')) });
+      }
+      const listed = items.filter(x => has(x.name));
+      let fresh = items.filter(x => !listed.includes(x));
+      const loaded = cheap && fresh.length ? add(fresh.map(x => x.name), 'tool_open') : [];
+      fresh = fresh.filter(x => !loaded.includes(x.name));
+      for (const x of fresh) { pending.add(x.name); shown.add(x.name); }
+      const direct = listed.map(x => x.name).concat(loaded);
+      return { ok: items.length > 0,
+        ...(direct.length ? { direct, note: 'direct: these are among your own tools from now on, with their parameters. Call them by name.' } : {}),
+        ...(fresh.length ? { tools: fresh.map(x => toolOpenEntry(x, bridgedRoute, 'full')), next: usage } : {}),
+        ...(unknown.length ? { unknown } : {}),
+        ...(names.length > TOOL_OPEN_MAX ? { skipped: names.slice(TOOL_OPEN_MAX) } : {}) };
+    }
+    if (server) {
+      const id = v => String(v || '').replace(/[^\w.-]+/g, '_').slice(0, 64);
+      const rows = catalog.filter(x => x.bridged && id(resolveBridge(bridgedRoute || {}, x.name)?.serverId) === id(server));
+      const tools = rows.slice(0, 150).map(x => ({ ...toolOpenEntry(x, bridgedRoute, 'line'), name: toolShortName(x, bridgedRoute) }));
+      if (rows.length) return { ok: true, server, tools, ...(rows.length > 150 ? { more: rows.length - 150 } : {}), next: usage };
+      const held = refused.find(x => x.bridged && id(resolveBridge(bridgedRoute || {}, x.name)?.serverId) === id(server));
+      if (held) return { ok: false, code: 'tool_not_given', error: held.reason };
+      return { ok: false, error: 'No enabled MCP server with this id.', servers: [...new Set(Object.values(bridgedRoute || {}).map(r => r && r.serverId).filter(Boolean))] };
+    }
+    if (need) {
+      const found = searchToolCatalog(catalog.filter(x => !isMeta(x.name)), { query: need, limit: 6 }, config, { legacyNameBoost: 3 });
+      const rows = (found.matches || []).map(m => catalog.find(x => x.name === m.name)).filter(Boolean);
+      if (!rows.length) return { ok: true, tools: [], note: 'Nothing in the directory fits. Use the general tools you have, or say what is missing.' };
+      const direct = rows.filter(x => has(x.name)).map(x => x.name);
+      return { ok: true, ...(direct.length ? { direct } : {}),
+        tools: rows.filter(x => !has(x.name)).map((x, i) => toolOpenEntry(x, bridgedRoute, i < 3 ? 'brief' : 'line')), next: usage,
+        note: 'Matched by words only. Not it? Take a name from the tool directory.' };
+    }
+    return { ok: false, error: 'Give names from the tool directory, or need.' };
+  };
+  // After a tool ran through tool_call. Returns what became a tool of its own.
+  const used = (name, { cheap = false } = {}) => {
+    const item = catalog.find(x => x.name === name);
+    if (!item || has(name)) return [];
+    const count = (uses.get(name) || 0) + 1;
+    uses.set(name, count);
+    pending.add(name);
+    if (cheap) return add([name], 'tool_call');
+    return !item.bridged && count >= TOOL_CALL_SETTLE_USES ? add([...pending], 'tool_call') : [];
+  };
+  // The conversation was just rewritten, so the request is read again in any case.
+  const settle = () => { const names = [...uses.keys()]; pending.clear(); return add(names, 'compaction'); };
+  let fixed = null;
+  const directory = () => {
+    if (fixed !== null) return fixed;
+    if (full || !catalog.some(x => x.name === TOOL_CALL_NAME)) return fixed = '';
+    const names = catalog.map(x => x.name);
+    const own = [config && config.locale, ...catalog.filter(x => !x.bridged).map(x => x.name)].join();
+    // A server that drops out for a moment must not change the start of the prompt.
+    if (freeze && freeze.directory && freeze.directoryOwn === own && names.every(n => freeze.directoryNames.has(n))) return fixed = freeze.directory;
+    // Every session carries the base tools, so naming them again only makes the model look them up.
+    const text = toolDirectoryText(catalog.filter(x => !base.has(x.name)), bridgedRoute, config && config.locale) + refusedServersText(refused, bridgedRoute, config && config.locale);
+    if (freeze) { freeze.directory = text; freeze.directoryOwn = own; freeze.directoryNames = new Set(names); }
+    return fixed = text;
+  };
+  return { catalog, activePacks, current, list, search, shadowSearch, load, frozenNames, has, isMeta, isOldMeta: name => metaNames.has(name), shown, resolve, policyOff, open, used, settle, directory, fullCount: catalog.length };
 }
 
 function estimateToolSchemaTokens(tools, breakdown) {
@@ -2210,7 +2315,14 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');
   let buf = '', done = false;
-  const wireDecoder = wire.createStreamDecoder({ onEvent, markUsage, requestModel: body.model });
+  // A queue may send only heartbeats for a long time before the first token. They keep
+  // the turn alive up to this limit. After the first output only output counts.
+  const heartbeatUntil = Date.now() + (Number(process.env.WCW_STREAM_HEARTBEAT_MS) || 20 * 60 * 1000); // env is a test seam
+  let started = false;
+  const progress = () => { started = true; touch(); };
+  const wireDecoder = wire.createStreamDecoder({
+    onEvent: event => { progress(); onEvent(event); }, onProgress: progress, markUsage, requestModel: body.model,
+  });
   // Process ONE decoded SSE event object (already JSON-parsed): raw_line first, then the protocol's event grammar.
   // Returns true when this event terminates the stream (responses' completed/incomplete/failed; chat keeps
   // relying on the `[DONE]` sentinel inside handleEventBlock).
@@ -2265,7 +2377,8 @@ async function openAiStreamOnce({ chatUrl, headers, body, ctrl, onEvent, markUsa
       throw e;
     }
     if (r.done) break;
-    touch();
+    // SSE comments, pings and empty deltas are not model progress. Decoders signal actual text, thinking and tool work.
+    if (!started && Date.now() < heartbeatUntil) touch();
     buf += decoder.decode(r.value, { stream: true });
     let m;
     // Consume every COMPLETE event (terminated by a blank line); leave any trailing partial in buf.
@@ -2415,12 +2528,18 @@ const AGENT_RUN_TERMINAL = new Set(['succeeded', 'failed', 'partial', 'stopped',
 const resumeInFlight = new Set();
 // v1 定向插话（steer 到指定运行中子代理节点）: per-node steer queue cap. Reused BOTH by the workflow node
 // steer action and by /api/steer's per-turn cap so the two steering surfaces stay symmetric.
-const STEER_QUEUE_MAX = 3;
+const STEER_QUEUE_MAX = 12;
+const STEER_TEXT_MAX = 32000;
+// Let short corrections through without multiplying the text budget of a full queue.
+function steerQueueFull(queue, text) {
+  return queue.length >= STEER_QUEUE_MAX || queue.reduce((n, item) =>
+    n + (typeof item === 'string' ? item : String(item?.text || '')).length, text.length) > 3 * STEER_TEXT_MAX;
+}
 // 团队模式 v2 (A/B): 任务池与 Agent 邮箱的硬上限。全部防御式——任何越限只拒绝该次调用,绝不 crash 调度循环。
 const POOL_MAX_TOTAL = AGENT_LIMITS.proposals;      // 每 run 提案总数上限(防提案洪水)
 const POOL_CHAIN_MAX = 2;      // proposedBy 链深上限(池生池只允许一层)
 const MAIL_QUEUE_MAX = 12;     // 与用户插话分池
-const MAIL_TEXT_MAX = 2000;    // 单条消息截断
+const MAIL_TEXT_MAX = 8000;    // 单条消息上限，超出不入队
 const MAIL_PER_SENDER_MAX = 32; // 大组至少能完整群发一次，按实际收件人数计费
 const MAIL_GLOBAL_MAX = 1024;
 const CROSS_SESSION_MAIL_MAX = 8;

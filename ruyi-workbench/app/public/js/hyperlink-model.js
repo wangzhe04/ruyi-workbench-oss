@@ -28,6 +28,14 @@ export function validClip(item) {
     && (item.candidate == null || positive(item.candidate));
 }
 
+// The clip a fresh library view opens on. The list is newest first; a take whose quality gate or analysis failed,
+// or that is not finished, is a rejected candidate and must not be what the user sees first. Falls back to the
+// first row when every clip is like that.
+export function preferredClip(clips) {
+  const list = Array.isArray(clips) ? clips : [];
+  return list.find(item => item?.state === 'done' && item.quality_gate !== 'fail' && item.analysis?.status !== 'failed') || list[0];
+}
+
 // A partial delivery can still have met every requested motion-quality target.
 export function reviewFailure(item) {
   if (item?.state!=='partial') return null;

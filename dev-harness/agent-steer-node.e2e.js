@@ -12,7 +12,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
  *   (b) the persisted run's `work` node grows a 「插话 · STEER_MARK」 progressLog milestone (survives refresh/restart);
  *   (c) steer on the queued Claude-engine node is accepted into its live stream-json input queue;
  *   (d) steer on the already-succeeded `work` node while the run is STILL live -> 409「节点已结束」;
- *   (e) per-node queue cap: 3 steers on the queued `later` node succeed (queued 1/2/3), the 4th -> 409「插话队列已满」;
+ *   (e) per-node queue cap: 12 short steers on the queued node succeed, the 13th -> 409「插话队列已满」;
  *   (bonus) those 3 queued pre-steers are delivered to `later`, IN ORDER, in a single fake request body once it starts;
  *   (f) steer on the (queued) `gate` vote-gate node -> 409「确定性质量门…」 (aggregateAgentVote short-circuits it,
  *       never calling the model, so no iteration boundary would ever drain a queued steer);
@@ -219,12 +219,16 @@ const steer = (runId, sid, nodeId, text, hdr) => post(WP, `/api/agent-runs/${enc
     const cap1 = await steer(runId, sid, 'later', 'CAP1', hdr);
     const cap2 = await steer(runId, sid, 'later', 'CAP2', hdr);
     const cap3 = await steer(runId, sid, 'later', 'CAP3', hdr);
-    const cap4 = await steer(runId, sid, 'later', 'CAP4', hdr);
+    for (let n = 4; n <= 12; n++) {
+      const extra = await steer(runId, sid, 'later', 'CAP' + n, hdr);
+      ok(extra.body?.queued === n, '(e) queued ' + n);
+    }
+    const capOver = await steer(runId, sid, 'later', 'TOO_MANY', hdr);
     ok(cap1.status === 200 && cap1.body && cap1.body.ok === true && cap1.body.queued === 1, '(e) 1st steer on queued node accepted (queued=1)');
     ok(cap2.body && cap2.body.queued === 2, '(e) 2nd steer accepted (queued=2)');
     ok(cap3.body && cap3.body.queued === 3, '(e) 3rd steer accepted (queued=3)');
-    ok(cap4.status === 409 && cap4.body && cap4.body.ok === false && /插话队列已满/.test(apiErrorMessage(cap4.body)),
-      '(e) 4th steer over cap → 409「插话队列已满」(got ' + cap4.status + ' / ' + apiErrorMessage(cap4.body) + ')');
+    ok(capOver.status === 409 && capOver.body && capOver.body.ok === false && /插话队列已满/.test(apiErrorMessage(capOver.body)),
+      '(e) 13th steer over cap → 409「插话队列已满」(got ' + capOver.status + ' / ' + apiErrorMessage(capOver.body) + ')');
 
     // (a) steer the RUNNING `work` node — must land in a LATER fake request body.
     const aRes = await steer(runId, sid, 'work', 'STEER_MARK', hdr);

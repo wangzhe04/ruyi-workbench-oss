@@ -390,12 +390,12 @@ try {
   }
   ok(Boolean(token), 'A2 runtime token 可读');
 
-  // 造一条真线程：递话的目标与预判的命中源都是它（POST /api/sessions 是既有路由，后端零改动）。
+  const createdLong = await request(appPort, 'POST', '/api/sessions', { title: LONG_TITLE }, token);
+  const longThreadId = createdLong && createdLong.json && createdLong.json.session && createdLong.json.session.id;
+  ok(Boolean(longThreadId), `D3-0 长标题线程（${[...LONG_TITLE].length} 字）已建（${longThreadId || '失败'}）`);
   const created = await request(appPort, 'POST', '/api/sessions', { title: THREAD_TITLE }, token);
   const threadId = created && created.json && created.json.session && created.json.session.id;
   ok(Boolean(threadId), `A3 线程「${THREAD_TITLE}」已建（${threadId || '失败'}）`);
-  // 117r-D3 的长标题线程留到 D3 用例前面才建（见下方 D3-0）——到访（B3）按「最近更新」挑焦点线程，
-  // 这里早建的话，B3 原来钉的「焦点线程是 THREAD_TITLE」这条断言会被新线程顶掉，平白炸掉一条老用例。
 
   const executable = browserPath();
   ok(Boolean(executable), 'A4 Edge/Chrome found');
@@ -575,19 +575,8 @@ try {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   })()`);
-  const chipNew = await waitForEval(cdp, `(() => {
-    const snapshot = ${FEED};
-    return snapshot.chip.indexOf(${JSON.stringify(zh['stewardShell.compose.targetNew'])}) >= 0 ? snapshot : null;
-  })()`);
-  ok(Boolean(chipNew), `E1 什么都不像时 chip 显示「${zh['stewardShell.compose.targetNew']}」`);
-
-  // ─── ④-1 117l D1（用户第四轮走查②）：输入含线程标题 → chip 只【提示】，Enter 仍发给管家 ──
-  // 117l 重钉（语义收紧，不是放宽）：F1 此前钉的是「chip 变成 → 周报-W36」（= 预判即目标），
-  // F2/F3 钉的是「Enter 直接递、请求打 /api/steward/act」。那是 117c 的世界。用户第四轮走查②
-  // 原话「无论关键词匹配到什么，都要发给管家让它决定是哪个线程，是否是新线程」推翻了它 ——
-  // 真机上「大A这周走势会怎么样」被「走势」命中美股那条线程，一句新话直递进去，把那条线程正在
-  // 等的提问 supersede 掉（§11.9.2 ①⑥ 是同一起事故）。所以三条一起重钉成「预判只进 hint」，
-  // companion 是下面 P 组的「手选仍直递」—— 直递这条路没有被删掉，只是必须由用户明示。
+  const ordinary = zh['stewardShell.compose.targetSteward'];
+  ok((await cdp.evaluate(FEED)).chip === ordinary, '普通输入不猜测任务');
   await cdp.evaluate(`(() => {
     const input = document.getElementById('stewardComposerInput');
     input.focus();
@@ -595,13 +584,9 @@ try {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   })()`);
-  const chipHint = await waitForEval(cdp, `(() => {
-    const snapshot = ${FEED};
-    return snapshot.chip.indexOf(${JSON.stringify(THREAD_TITLE)}) >= 0 ? snapshot : null;
-  })()`);
-  const hintCopy = zh['stewardShell.compose.targetSteward.hint'].replace('{{title}}', THREAD_TITLE);
-  ok(Boolean(chipHint) && chipHint.chip === hintCopy,
-    `F1 预判命中时 chip 是【提示】而不是目标：「${hintCopy}」（实测「${chipHint && chipHint.chip}」）`);
+  await sleep(350);
+  const chipHint = await cdp.evaluate(FEED);
+  ok(chipHint.chip === ordinary && !JSON.stringify(chipHint.fetches).includes('/api/steward/preroute'), '输入标题不查话题、不改目标');
 
   const beforeHint = await cdp.evaluate('(window.__ruyiFetchLog || []).length');
   await cdp.evaluate(`(() => {
@@ -620,12 +605,7 @@ try {
   const hintBody = (hinted ? hinted.stewardBodies : []).filter(row => row.route === '/api/steward/message').pop();
   let hintJson = null;
   try { hintJson = JSON.parse((hintBody && hintBody.body) || 'null'); } catch { hintJson = null; }
-  ok(Boolean(hintJson) && hintJson.routeHint && hintJson.routeHint.kind === 'thread'
-    && Array.isArray(hintJson.routeHint.hits) && hintJson.routeHint.hits.some(hit => hit.sessionId === threadId),
-    `F3b 请求体带 routeHint，命中里有那条线程的 sessionId（实测 ${JSON.stringify(hintJson && hintJson.routeHint)}）`);
-  ok(Boolean(hintJson) && hintJson.message === THREAD_TITLE + ' 接着做，把华南的表补上'
-    && JSON.stringify(hintJson.routeHint).indexOf(THREAD_TITLE) < 0,
-    'F3c 用户那句话逐字不动，且 routeHint 里【没有】标题（服务端只信 sessionId，标题自己重查）');
+  ok(hintJson && !('routeHint' in hintJson) && hintJson.message === THREAD_TITLE + ' 接着做，把华南的表补上', '只把原话交给管家');
 
   // ─── ④-2 117l D3（用户第四轮走查⑥）：连着说两句 ────────────────────────────────
   // 修前 sendToSteward 第一行是 `if (!message || streaming) return null;` —— 第二句不上屏、
@@ -673,7 +653,6 @@ try {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   })()`);
-  await waitForEval(cdp, `(() => (${FEED}).chip.indexOf(${JSON.stringify(THREAD_TITLE)}) >= 0 || null)()`);
   await cdp.evaluate(`document.getElementById('stewardTarget').click(), true`);
   const pickedOne = await cdp.evaluate(`(() => {
     const option = [...document.querySelectorAll('#stewardTargetPicker .steward-target-option')]
@@ -710,17 +689,7 @@ try {
   // Z 段逐秒采样真机实测（这里只花一次快照的钱，不占用那 10 秒窄窗）。
   ok(undoLabel === zh['stewardShell.chat.undo'] && !/\d/.test(String(undoLabel)),
     `F4 回执按钮的文字恒是「撤回」，秒数不写进文字（实测 ${JSON.stringify(undoLabel)}）`);
-  // 117l D5（用户第四轮走查④）：※ 浮层里两段各有小标题。递话那一条的 ※ 里有「依据」（命中理由）。
-  const whyOpened = await cdp.evaluate(`(() => {
-    const buttons = [...document.querySelectorAll('#stewardFeed .steward-why-btn')];
-    const last = buttons[buttons.length - 1];
-    if (last) last.click();
-    return Boolean(last);
-  })()`);
-  const whySnapshot = whyOpened ? await cdp.evaluate(FEED) : null;
-  ok(Boolean(whySnapshot) && whySnapshot.whyHeads.includes(zh['stewardShell.chat.whyHeading']),
-    `F4b ※ 浮层里有「依据」小标题（实测 ${JSON.stringify(whySnapshot && whySnapshot.whyHeads)}）`);
-  await cdp.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); true");
+  ok(!JSON.stringify(await cdp.evaluate(FEED)).includes('同任务的其它线程：'), '回执不再带自动匹配依据');
 
   const clicked = await cdp.evaluate(`(() => {
     const buttons = [...document.querySelectorAll('#stewardFeed .steward-act')];
@@ -769,9 +738,6 @@ try {
   //
   // 这条长标题线程放到现在才建（不是跟 A3 那条一起）：GET /api/steward/visit 按「最近更新」挑
   // 焦点线程，早建的话会把 B3 原来钉的「焦点线程是 THREAD_TITLE」顶掉，平白炸掉一条无关的老用例。
-  const createdLong = await request(appPort, 'POST', '/api/sessions', { title: LONG_TITLE }, token);
-  const longThreadId = createdLong && createdLong.json && createdLong.json.session && createdLong.json.session.id;
-  ok(Boolean(longThreadId), `D3-0 长标题线程（${[...LONG_TITLE].length} 字）已建（${longThreadId || '失败'}）`);
 
   await cdp.evaluate(`(() => {
     const input = document.getElementById('stewardComposerInput');
@@ -780,13 +746,9 @@ try {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   })()`);
-  const longHintCopy = zh['stewardShell.compose.targetSteward.hint'].replace('{{title}}', LONG_TITLE_SHORT);
-  const longHint = await waitForEval(cdp, `(() => {
-    const snapshot = ${FEED};
-    return snapshot.chip === ${JSON.stringify(longHintCopy)} ? snapshot : null;
-  })()`);
-  ok(Boolean(longHint),
-    `D3-1 长标题线程命中之后 chip 走 stewardShortTitle 截短：「${longHintCopy}」（实测「${longHint && longHint.chip}」，原标题 ${[...LONG_TITLE].length} 字）`);
+  await cdp.evaluate("document.getElementById('stewardTarget').click(), true");
+  const longPicked = await cdp.evaluate("(() => {const o = [...document.querySelectorAll('#stewardTargetPicker .steward-target-option')].find(n=>n.textContent.includes("+JSON.stringify(LONG_TITLE.slice(0,10))+")); if(o)o.click(); return !!o;})()");
+  ok(longPicked && (await cdp.evaluate(FEED)).chip.includes(LONG_TITLE_SHORT), '长标题手选后正确缩短');
 
   // 下限怎么定的：.steward-composer 顶多 800px（steward-shell.css .steward-composer{max-width:800px}），
   // 除输入框外只有两枚 32px 圆键 + 两道 --sp-1 间隙 + 左右内边距，加起来远不到「行宽的 4 成」。chip
@@ -807,7 +769,7 @@ try {
     const clear = document.querySelector('#stewardTarget .steward-target-clear');
     return Boolean(clear) && clear.hidden === false;
   })()`);
-  ok(clearVisible === true, 'D3-2c 自动命中时 × 是可见的（显隐判据不再只看有没有手选）');
+  ok(clearVisible === true, '手选目标可撤销');
 
   // 截图为证（验收②）：宽屏（真实窗口本来就是 1440×1000，≥1000px 达标，不用再 override）与窄屏
   // （390px，既有断点）各一张，长标题线程命中时的输入区。宽屏先拍，narrow 拍完立刻把 override 清掉——
@@ -842,34 +804,11 @@ try {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     return true;
   })()`);
-  await sleep(600);   // 150ms 去抖 + 一次同机 /api/steward/preroute 往返，600ms 给足冗余
+  await sleep(350);
   const stillDismissed = await cdp.evaluate(FEED);
   ok(stillDismissed.chip === zh['stewardShell.compose.targetSteward'],
     `D3-4 撤掉之后追加输入，预判不会自己回来（实测「${stillDismissed.chip}」）`);
 
-  // 清空输入框 = 用户在打一句新的话——这次否掉的状态该复位，预判正常回来。注意：这里【不能】用
-  // 「等 chip 变回『如意』」来判定复位是否完了——chip 因为 D3-3 已经是「如意」了，那个 waitForEval
-  // 会在第一次检查就通过、完全没等到清空这一路的去抖（150ms）真的跑完；真要复位的是 hintDismissed
-  // 这个状态位（不反映在 chip 文案上），所以老老实实睡够一个去抖窗口 + 余量，再打下一句话。
-  await cdp.evaluate(`(() => {
-    const input = document.getElementById('stewardComposerInput');
-    input.value = '';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  })()`);
-  await sleep(400);
-  await cdp.evaluate(`(() => {
-    const input = document.getElementById('stewardComposerInput');
-    input.focus();
-    input.value = ${JSON.stringify(LONG_TITLE + '，再帮我瞧一瞧这条')};
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  })()`);
-  const revived = await waitForEval(cdp, `(() => {
-    const snapshot = ${FEED};
-    return snapshot.chip === ${JSON.stringify(longHintCopy)} ? snapshot : null;
-  })()`);
-  ok(Boolean(revived), `D3-5 清空输入框、重打一句新的话之后，预判正常回来（实测「${revived && revived.chip}」）`);
 
   // 收尾：清空输入框，不给后面的分组断言留任何残留文本。
   await cdp.evaluate(`(() => {
@@ -2447,7 +2386,6 @@ try {
       input.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     })()`);
-    await waitForEval(cdp, `(() => (${FEED}).chip.indexOf(${JSON.stringify(THREAD_TITLE)}) >= 0 || null)()`);
     await cdp.evaluate(`document.getElementById('stewardTarget').click(), true`);
     await sleep(120);
     await cdp.evaluate(`(() => {

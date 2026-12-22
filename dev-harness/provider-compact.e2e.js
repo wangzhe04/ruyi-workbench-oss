@@ -92,7 +92,8 @@ function postStream(port, payload) {
     ok(h && h.version === PKG_VERSION, 'version === package.json "' + PKG_VERSION + '" (got ' + (h && h.version) + ')');
 
     // Turn 1: chat so providerHistory grows past the two-entry compacted shape.
-    const events = await postStream(WB_PORT, { message: 'hi there, remember this fact: sky is blue' });
+    const inline='data:image/png;base64,'+'A'.repeat(256);
+    const events = await postStream(WB_PORT, { message: 'hi there, remember this fact: sky is blue '+inline });
     const sid = (events.find(e => e.type === 'session') || {}).session?.id;
     ok(!!sid, 'session id captured');
     const before = await getJson(WB_PORT, '/api/sessions/' + encodeURIComponent(sid));
@@ -116,6 +117,8 @@ function postStream(port, payload) {
         && JSON.stringify(b.messages || []).includes('压缩为结构化摘要'));
       ok(summaryCalls.length >= 1, `128h-J12 捕到了那一发摘要请求(非流式;got ${summaryCalls.length}/${bodies.length})`);
       const text = JSON.stringify(summaryCalls[0] || {});
+      ok(text.includes('sky is blue') && !text.includes('data:image/png;base64,'),
+        'manual summary preserves adjacent text and omits pasted media bytes');
       ok(/偏好与决定只保留【最后一次】那个版本/.test(text),
         '128h-J12 摘要请求体里带「偏好只保留最后一次那个版本」(压缩回注不会把被推翻的旧偏好当成现行约束)');
       ok(/不得写进【已确认的决定】/.test(text),

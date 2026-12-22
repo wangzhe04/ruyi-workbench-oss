@@ -109,7 +109,12 @@ const MediaImageHost = (() => {
       const current = fs.lstatSync(file, { bigint: true });
       if (!current.isFile() || current.isSymbolicLink() || !same(original, current)) fail('source_changed');
     };
-    if (localSourceReads >= 2) fail('worker_busy');
+    // Two whole files in memory at most. A third reader waits for its turn.
+    for (const until = Date.now() + 15000; localSourceReads >= 2;) {
+      if (Date.now() > until) fail('worker_busy');
+      await new Promise(done => setTimeout(done, 25));
+      assertSignal();
+    }
     localSourceReads++;
     let bytes;
     try {
@@ -558,7 +563,9 @@ const MediaImageHost = (() => {
   }
   PrivacyGateway.setHost({ projectMediaPart: projectPart, invalidateMedia: () => { void service.invalidate().catch(() => {}); } });
   Object.assign(ProviderMediaHooks, { beforeModelPost });
-  Object.assign(VisualMediaHooks, { buildUserContentParts, hasPreparedAttachment });
+  Object.assign(VisualMediaHooks, { buildUserContentParts, hasPreparedAttachment,
+    runtimeRoot: () => path.resolve(process.env.RUYI_MEDIA_RUNTIME_ROOT || path.join(externalRoot(), 'mcp', 'ai-computer-control')),
+  });
   // Reopen by trusted upload identity only. Never follow an attachment's client-supplied path.
   async function readRecording(input, sessionId, config, signal, limit, consume) {
     if (!/^file_[a-f0-9]{16}$/.test(input.id)) fail('source_invalid');

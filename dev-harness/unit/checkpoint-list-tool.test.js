@@ -31,7 +31,7 @@ test('[C1] 注册元数据:read 档、files_write 包,闲聊不带', () => {
   const offered = srv.buildOpenAiTools(cfg, null, { skillsEnabled: true });
   const names = msg => srv.createToolLoadingState(cfg, msg, null, offered, null, null).current().map(t => t.function.name);
   assert.ok(!names('你好').includes('checkpoint_list'), '闲聊回合不带');
-  assert.ok(names('请修改 src/a.js').includes('checkpoint_list'), '改文件意图带(随写包)');
+  assert.ok(srv.createToolLoadingState(cfg, '请修改 src/a.js', null, offered, null, null).directory().includes('checkpoint_list'), '名录里有,按名打开');
   for (const msg of ['我在界面撤销了刚才的修改', 'please undo that change', 'roll back the checkpoint']) {
     assert.ok(srv.classifyToolPacks(msg).includes('files_write'), `${msg} → files_write 包`);
   }

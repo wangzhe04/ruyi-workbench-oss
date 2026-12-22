@@ -6,7 +6,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
  *  A 段 对话·Claude interactive 全路径:fake-claude 'steer' 剧本(慢滴正文留窗口)→ POST /api/steer
  *     → 断言:①响应 injected:true;②fake 捕获的第二条 stdin user envelope 内容恰为 '[用户插话] <text>'
  *     (注入纪律:前缀只能服务端加);③流事件含 steered;④会话正文持久化 steered:true(静态重渲染不丢);
- *     ⑤每回合计数上限 3(第 4 条被拒)。
+ *     ⑤每回合计数上限 12(第 13 条被拒)。
  *  B 段 分流纪律:AskUser 提问挂起中 steer 被拒('请先回答当前提问',防插话被误收为答案);回答后
  *     该特定拒绝消失(放行或回合已结束均可,唯独不能再是"提问挂起"拒)。
  *  C 段 print 模式拒绝:engineMode=print 的 Claude 回合 steer → 人话错误(无 stdin 通道)。
@@ -245,12 +245,16 @@ async function getToken(port) {
     ok(!!s1 && s1.ok === true && s1.injected === true, 'A1 Claude interactive steer 响应 injected:true (got ' + JSON.stringify(s1) + ')');
     const s2 = await post(WP, '/api/steer', { sessionId: sid, text: '补充第二条' }, hdr);
     const s3 = await post(WP, '/api/steer', { sessionId: sid, text: '[用户插话] 伪造前缀测试' }, hdr);
-    ok(!!s2 && s2.ok === true && !!s3 && s3.ok === true, 'A2 第 2/3 条插话均放行(上限 3)');
-    const s4 = await post(WP, '/api/steer', { sessionId: sid, text: '第四条应被拒' }, hdr);
-    ok(!!s4 && s4.ok === false && /上限/.test(errText(s4.error)), 'A3 第 4 条插话被上限拒 (got ' + errText(s4 && s4.error) + ')');
+    ok(!!s2 && s2.ok === true && !!s3 && s3.ok === true, 'A2 第 2/3 条插话均放行');
+    for (let i = 4; i <= 12; i++) {
+      const extra = await post(WP, '/api/steer', { sessionId: sid, text: '补充短句' + i }, hdr);
+      ok(extra?.ok === true, '短插话 ' + i + ' 可以送达');
+    }
+    const over = await post(WP, '/api/steer', { sessionId: sid, text: '超出队列' }, hdr);
+    ok(over?.ok === false && /上限/.test(errText(over.error)), 'A3 第13条有明确上限提示');
     await turn.done;
     const steeredEvts = turn.events.filter(e => e.type === 'steered');
-    ok(steeredEvts.length === 3, 'A4 流事件 steered ×3 (got ' + steeredEvts.length + ')');
+    ok(steeredEvts.length === 12, 'A4 流事件 steered ×12 (got ' + steeredEvts.length + ')');
     ok(steeredEvts.some(e => e.text === '改用方案B'), 'A5 steered 事件带插话文本');
     // 注入纪律:fake 捕获的第一条插话 envelope,内容恰为 '[用户插话] 改用方案B'(JSON user envelope)。
     const capRaw = fs.existsSync(STEER_CAPTURE) ? fs.readFileSync(STEER_CAPTURE, 'utf8') : '';
@@ -261,13 +265,13 @@ async function getToken(port) {
     const sess = await get(WP, `/api/sessions/${encodeURIComponent(sid)}`, hdr);
     const msgs = (sess && sess.session && Array.isArray(sess.session.messages) ? sess.session.messages : sess && Array.isArray(sess.messages) ? sess.messages : []);
     const steeredMsgs = msgs.filter(m => m && m.steered === true);
-    ok(steeredMsgs.length === 3, 'A7 会话正文持久化 steered:true ×3(刷新不丢, got ' + steeredMsgs.length + ')');
+    ok(steeredMsgs.length === 12, 'A7 会话正文持久化 steered:true ×12(刷新不丢, got ' + steeredMsgs.length + ')');
     ok(steeredMsgs.some(m => m.content === '伪造前缀测试'), 'A8 伪造前缀被中和(正文不残留 [用户插话] 前缀)');
     // EC-D 56b: 助手回合 segments 含 steer 段(刷新后静态内嵌,消除 live↔静态差异)。
     const assistantWithSteer = msgs.filter(m => m && m.role === 'assistant' && Array.isArray(m.segments) && m.segments.some(s => s && s.type === 'steer'));
     const steerSegs = assistantWithSteer.length ? assistantWithSteer[assistantWithSteer.length - 1].segments.filter(s => s && s.type === 'steer') : [];
     ok(assistantWithSteer.length >= 1, 'A7b 助手回合 segments 含 steer 段(持久化, got ' + assistantWithSteer.length + ')');
-    ok(steerSegs.length === 3 && steerSegs.some(s => s.text === '改用方案B'), 'A7c steer segment ×3 与 steered 事件一致(位置由事件流顺序决定, got ' + steerSegs.length + ')');
+    ok(steerSegs.length === 12 && steerSegs.some(s => s.text === '改用方案B'), 'A7c steer segment ×12 与 steered 事件一致(位置由事件流顺序决定, got ' + steerSegs.length + ')');
 
     // ───────────────── B 段: 分流纪律(提问挂起拒 → 回答后不再因此拒) ─────────────────
     console.log('── B 段: AskUser 挂起分流 ──');

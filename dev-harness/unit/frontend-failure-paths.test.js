@@ -377,7 +377,7 @@ test('发送等待连续选择的全部技能落盘，写失败时不交给模�
   const domain = createSkillsMemoryDomain({ currentWorkspace: () => state.currentSession.cwd });
   const search = document.mount('input', 'skillSearch'), list = document.mount('div', 'skillList');
   const oldSession = state.currentSession;
-  const gates = [deferred(), deferred(), deferred(), deferred()], posts = [];
+  const gates = [deferred(), deferred(), deferred()], posts = [];
   ctx.after(() => { for (const g of gates) g.resolve({ ok: true }); search.remove(); list.remove(); state.currentSession = oldSession; });
   const rows = ['one', 'two'].map(id => ({ id, name: id, kind: 'skill', source: 'project' }));
   state.currentSession = { id: 'queued', cwd: 'project-a' };
@@ -398,17 +398,11 @@ test('发送等待连续选择的全部技能落盘，写失败时不交给模�
   gates[1].resolve({ ok: true, skills: rows });
   await ready;
   assert.equal(sent, true);
-  list.querySelectorAll('.skill-order')[1].querySelector('button').click();
-  const reordered = domain.waitForSkillSelection();
-  await flush();
-  assert.deepEqual(posts[2], ['two', 'one']);
-  gates[2].resolve({ ok: true, skills: rows.slice().reverse() });
-  assert.equal(await reordered, true);
-  assert.deepEqual(state.currentSession.skills.map(s => s.id), ['two', 'one']);
+  assert.equal(list.querySelectorAll('.skill-order').length, 0);
   pick(0);
   const failed = domain.waitForSkillSelection();
   await flush();
-  gates[3].reject(new Error('update failed'));
+  gates[2].reject(new Error('update failed'));
   assert.equal(await failed, false);
 });
 

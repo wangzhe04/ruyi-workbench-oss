@@ -20,7 +20,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-wire-anthropic-'));
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 process.env.RUYI_HOME = root;
 after(() => fs.rmSync(root, { recursive: true, force: true }));
-const srv = require('../lib/server-internals').loadServerInternals(['PROVIDER_WIRE_PROTOCOLS', 'providerCallIsTransient', 'normalizeConfig', 'extractContextLength', 'buildVolatileParts', 'effectiveSkillSelection', 'applyMissionUpdate']);
+const srv = require('../lib/server-internals').loadServerInternals(['VisualPipeline', 'PROVIDER_WIRE_PROTOCOLS', 'providerCallIsTransient', 'normalizeConfig', 'extractContextLength', 'buildVolatileParts', 'effectiveSkillSelection', 'applyMissionUpdate']);
 const wire = srv.PROVIDER_WIRE_PROTOCOLS.anthropic;
 
 const OFFICIAL = { id: 'a', apiKey: ' sk-ant-test ', baseUrl: 'https://api.anthropic.com', apiStyle: 'anthropic' };
@@ -153,10 +153,10 @@ test('[cache layers] async capture revalidates skill revocation, current provide
   let project = 'SMALL', revoke = false;
   const context = { session: { skills: ['chosen'] }, config: {}, provider, currentProjectMemory: null, currentSkillEntries: [], currentPlaybookEntries: [],
     promptMemoryEntries: [], promptMemoryConflicts: null, promptMemoryStatus: {}, initialTools: [{ function: { name: 'orchestrate_agents' } }],
-    caps: {}, workingDir: root, useCachePromptLayers: true, stewardVolatile: false, stewardPrompt: null,
+    caps: {}, workingDir: root, useCachePromptLayers: true, stewardVolatile: false, keepsNotes: false, stateNotes: [], stewardPrompt: null,
     sys: 'BASE', cachePrompt: null, catalogReferences: '', parallelRules: 'HOST', volatileExtras: '', turnPolicyExtras: 'TURN POLICY',
     memoryTurnTail: 'MEMORY TAIL', cacheSkillConfig: {}, cacheSkillSelection: '',
-    partialSkills: [], skillChars: 24000, skillSequence: null,
+    skillChars: 24000,
     buildVolatileParts: (_p, _t, _c, _cfg, pm, skills) => ({ full: 'legacy', rules: 'RULE', references: pm.text + skills.map(s => s.description).join(''), turn: 'STATE' }),
     effectiveSkillSelection: srv.effectiveSkillSelection, readConfig: async () => current,
     readProjectMemory: async () => ({ text: project }), resolveEnabledSkillEntries: async () => [{ description: 'SECRET SKILL' }],
@@ -813,13 +813,13 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
   const tool = { id: 'call_mission', type: 'function', function: { name: 'mission_update', arguments: '{}' } };
   const fixture = async () => {
     const tools = [{ type: 'function', function: { name: 'mission_update', parameters: { type: 'object', properties: {} } } }];
-    const context = { crypto, Map, model, provider: GATEWAY, wire, config: { locale: 'en-US' },
+    const context = { crypto, Map, model, provider: GATEWAY, visionOn:true, VisualPipeline:srv.VisualPipeline, wire, config: { locale: 'en-US' },
       session: { id: 'cache-layer-fixture', skills: [], providerHistory: [{ role: 'user', content: 'Complete the milestone' }],
         mission: { goal: 'Deliver', milestones: [{ id: 'one', desc: 'Do work', status: 'pending' }] } },
       currentProjectMemory: null, currentSkillEntries: [], currentPlaybookEntries: [], promptMemoryEntries: [],
-      partialSkills: [], skillChars: 24000, skillSequence: null,
+      skillChars: 24000,
       promptMemoryConflicts: null, promptMemoryStatus: null, initialTools: tools, caps: {}, workingDir: root,
-      useCachePromptLayers: true, stewardVolatile: false, useVolatileTail: true, sys: 'BASE',
+      useCachePromptLayers: true, stewardVolatile: false, keepsNotes: false, stateNotes: [], useVolatileTail: true, sys: 'BASE',
       cachePrompt: null, cachePromptPrefix: null, cacheSkillConfig: {}, cacheSkillSelection: '[]',
       catalogReferences: '', parallelRules: '', volatileExtras: '', turnPolicyExtras: '', memoryTurnTail: 'MEMORY',
       buildVolatileParts: srv.buildVolatileParts, effectiveSkillSelection: srv.effectiveSkillSelection,
@@ -848,6 +848,10 @@ test('[cache layers] actual user-tail and tool changes drop signatures while unc
   assert.ok(signature(await stable.context.build(true)), 'an alternate shadow layout cannot poison the actual prefix baseline');
   stable.context.render();
   assert.ok(signature(await stable.context.build(true)), 'repeated captures with identical rendered state retain signatures');
+  // The ids of turn notes are stored with the user row after the first request. They are not sent.
+  const kept = await fixture(); await kept.context.build(true);
+  kept.context.session.providerHistory[0].meta = { turnNotes: ['0123456789abcdef'] };
+  assert.ok(signature(await kept.context.build(true)), 'metadata that is not sent does not count as a changed prefix');
   const mission = await fixture();
   mission.context.session.mission = srv.applyMissionUpdate(mission.context.session.mission,
     { milestones: [{ id: 'one', desc: 'Do work', status: 'done' }] }, false);

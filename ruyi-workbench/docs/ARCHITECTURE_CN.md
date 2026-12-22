@@ -96,7 +96,7 @@ flowchart LR
 
 | 族 | 鉴权档 | 做什么 |
 |---|---|---|
-| `/api/steward/*`(约 20 条) | **token**(不给 token-browser) | 管家:起停、状态、收件箱、到访摘要、递话与消息、`act` 动作按钮、递话预判、仲裁器与插队、记忆面板(读/编辑/否决/恢复/清空/导出)、决策流水 |
+| `/api/steward/*`(约 20 条) | **token**(不给 token-browser) | 管家:起停、状态、收件箱、到访摘要、递话与消息、`act` 动作按钮、仲裁器与插队、记忆面板(读/编辑/否决/恢复/清空/导出)、决策流水 |
 | `/api/scheduler/tasks*`(GET/POST/PATCH/DELETE ＋前缀) | **token** | 定时任务 CRUD、`/:id/runs` 执行记录、`/:id/run-now` 立即运行 |
 | `GET /api/events/stream` | **token-browser** | 一条 SSE 事件流,替掉原来的 5／15 秒轮询(线程状态、收件箱、任务进度) |
 | `POST /api/audio/transcribe` | **token** | 语音转写。**语音转写出网面**:25 MB 专用闸(Content-Length 预检 ＋ 流式累计双道)、120 s 超时、按 `providers[].asrProtocol` 选的协议打 `audioBaseUrl \|\| baseUrl` —— 缺省 `transcriptions`(OpenAI 形 multipart 打 `/audio/transcriptions`),或 `chat-audio`(`/chat/completions` ＋ `input_audio` data URI,MiMo/百炼的文档协议);记账 `kind:'aux', note:'asr'`,上游不报 usage 时保守估算并标 `estimated:true` |

@@ -71,7 +71,8 @@ console.log('\n── 对抗验证 ──');
 // A3: responses 路径透传 —— 投影后的 arguments 经 buildResponsesInputItems 原样透传为 function_call.arguments
 ok(src.includes("const privacyHistory = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.projectHostHistory(session, session.providerHistory) : session.providerHistory;")
   && src.includes("const referenceHistory = await sealObservationHistoryReferences(session.id, privacyHistory, observationReferenceCache);")
-  && src.includes("const viewHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;")
+  && src.includes("const actionHistory = actionAuditMap.size ? projectActionModelView(referenceHistory, actionAuditMap).history : referenceHistory;")
+  && src.includes("const viewHistory = visionOn ? actionHistory : VisualPipeline.textOnlyHistory(actionHistory);")
   && src.includes("const limit = anchorIndex < 0 ? viewHistory.length : anchorIndex + 1;")
   && src.includes("const msgs = [{ role: 'system', content: sys }, ...viewHistory.slice(0,limit)];")
   && /for \(let i = limit; i < viewHistory\.length; i\+\+\) \{[^{}]*msgs\.push\(viewHistory\[i\]\);/.test(src), 'A3 responses+chat buildBody both consume the projected view');

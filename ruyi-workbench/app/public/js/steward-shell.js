@@ -439,7 +439,6 @@ export function createStewardShellDomain({
   // ── 117c：对话区与递话 ────────────────────────────────────────────────────────
   // 两个子域在本文件内组装并注入依赖(api/t/state/presence/isStewardMode)，组合根 app.js 一行不加。
   // 计时器分工(与 C2a「本文件恰好一处 setInterval」互不干扰)：撤回倒计时住 steward-conversation.js，
-  // 预判去抖住 steward-composer.js，本文件仍然只有 avatar 状态轮询这一个 setInterval。
   const presenceApi = Object.freeze({ derive: derivePresence, set: setPresenceInputs, current: () => presenceState });
   const conversation = createStewardConversation({
     api, state, t, presence: presenceApi, isStewardMode,
@@ -463,8 +462,7 @@ export function createStewardShellDomain({
   });
   // 128h-J03:焦点＝右栏抽屉此刻那一条。drawer 在下面才建 —— 这里是个闭包,输入时才调(那时早已就位;
   // 真在建好之前被调到会抛 TDZ,composer 那一侧 try/catch 当「没有焦点」)。
-  const composer = createStewardComposer({ api, state, t, isStewardMode, conversation, isProtectedImage,
-    focusThreadId: () => (drawer && typeof drawer.currentSessionId === 'function' ? drawer.currentSessionId() : '') });
+  const composer = createStewardComposer({ api, state, t, isStewardMode, conversation, isProtectedImage });
   // 117d：线程抽屉。它自己持有轮询与模式观察者（本文件的 C2a「恰好一处 setInterval」不受影响 ——
   // 抽屉那一处住在 steward-drawer.js 里，与 avatar 轮询各自独立门控）。
   const drawer = createStewardDrawer({ api, state, t, isStewardMode, applyShellMode, openSession });

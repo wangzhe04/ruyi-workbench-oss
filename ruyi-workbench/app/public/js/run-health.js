@@ -107,6 +107,7 @@ export function appendResourceReadHealth(host, resources, { el, t, locale }) {
     if (row.lastSuccessAt) line.appendChild(el('span', 'workflow-health-time', t('workflow.health.lastRead', { time: new Date(row.lastSuccessAt).toLocaleString(locale) })));
     box.appendChild(line);
   }
+  box.title = box.textContent;   // 图标栏里这块收成一颗点,悬停仍说得出在读什么
   host.appendChild(box);
 }
 

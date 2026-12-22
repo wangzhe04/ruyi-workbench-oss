@@ -292,7 +292,7 @@ async function runClaudeTurn({
       onEvent({ type: 'resume_recovery', reason: resumeResetReason, automatic: true });
     }
   }
-  const basePrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}`;
+  const basePrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // Seed a bounded continuity copy on every normal Claude turn. `--resume` can silently select a fresh
   // native transcript (missing/moved CLI state, upgrades, endpoint/model changes), and that fact is only
   // observable after the prompt has already been sent. A proactive bounded copy is the only side-effect-free
@@ -380,6 +380,7 @@ async function runClaudeTurn({
   if (!workspaceTurnBaseline && softwareEngineeringTaskProfile(promptTaskContext).relevant) {
     workspaceTurnBaseline = await captureWorkspaceTurnBaseline(workingDir).catch(() => null);
   }
+  await watchTurnFiles(session.id, session.turnSeq, workingDir, { background: true });   // the CLI writes files on its own
 
   // Serialize per session: if a turn for this session is already live, kill it first so we never
   // orphan a child (unkillable pid) or last-write-wins clobber the session file with a concurrent turn.
@@ -1178,7 +1179,7 @@ async function runClaudeTurn({
   // reach toolCall (no journal entry) → they stay revertible:false and count as commands. todo_write in the
   // child looped back to /api/todo, which already persisted session.todos + emitted the `todo` event.
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = (await journalReadIndex(session.id)).filter(e => e && Number(e.turnSeq) === Number(session.turnSeq));
+  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
   const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'claude', turnJournal, workingDir);
   if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   if (agentRecoverySummary && exit.code === 0 && !wasStopped) {

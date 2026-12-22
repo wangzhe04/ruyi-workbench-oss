@@ -276,15 +276,8 @@ const TITLES = { B: '后发先至那一条', C: '后来点的那一条' };
       input.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     })()`);
-    const prerouteUrl = await fx.waitForEval(`(() => {
-      const hit = performance.getEntriesByType('resource').map(e => e.name).filter(n => n.includes('/api/steward/preroute?q=')).pop();
-      return hit && hit.includes(encodeURIComponent('继续那个')) && hit.responseEnd !== 0 ? hit : null;
-    })()`, 150);
-    ok(Boolean(prerouteUrl) && prerouteUrl.includes('focus=' + encodeURIComponent(ids.B)),
-      `P1 预判请求带着右栏那条的 focus（实测 ${String(prerouteUrl || '').replace(/^https?:\/\/[^/]+/, '')}）`);
-    const chipText = await fx.waitForEval(`(() => { const n = document.querySelector('#stewardTarget .steward-target-label');
-      const t = n ? String(n.textContent || '') : ''; return t.includes(${JSON.stringify(TITLES.B)}) ? t : null; })()`, 150);
-    ok(Boolean(chipText), `P1c 输入区 chip 说接着 B（实测「${chipText || ''}」）—— 只是提示，递给谁仍由如意定`);
+    await fx.evaluate("new Promise(resolve => setTimeout(() => resolve(true), 350))");
+    ok(await fx.evaluate("!performance.getEntriesByType('resource').some(e=>e.name.includes('/api/steward/preroute')) && !document.getElementById('stewardTarget').classList.contains('is-thread')"), '切换任务后打字不触发猜测');
     ok(fx.exceptions.length === 0, `T9 页面没有未捕获异常（${fx.exceptions.slice(0, 3).join(' | ') || '无'}）`);
   } catch (error) {
     fail += 1;

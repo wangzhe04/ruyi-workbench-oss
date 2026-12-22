@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vm = require('vm');
+const { functionBlock } = require('../lib/source-slice');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-session-route-'));
 process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
@@ -119,12 +120,13 @@ test('thread state updates the streaming title without replacing conversation me
   let titleWrites = 0, titleText = '';
   const node = { get textContent() { return titleText; }, set textContent(value) { titleText = value; titleWrites++; } };
   const listeners = new Map(), messages = [{ role: 'assistant', content: 'live text' }];
-  const state = { streaming: true, currentSession: { id: 'sess_live', title: 'Untitled', messages } };
-  const ctx = { state, $: () => node, eventStream: { on: (name, fn) => listeners.set(name, fn), isConnected: () => true }, EVENT_STREAM_INSTANCE_EVENT: 'server.instance', sessionExecutionReadSeq: 0, sessionExecutionNeedsRefresh: false, EVENT_STREAM_LIVE_EVENT: 'thread.live', EVENT_STREAM_ROW_EVENTS: ['thread.state'], syncLivePolling() {}, pushLiveTurn() {}, liveStreamConnected: false };
-  vm.runInNewContext(code + '\nbindLiveEventStream();', ctx);
+  const state = { streaming: true, displayTitles: new Map(), currentSession: { id: 'sess_live', title: 'Untitled', messages } };
+  const facts = fs.readFileSync(path.join(publicDir, 'js', 'thread-facts.js'), 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  const ctx = { Map, t: key => key, state, $: () => node, eventStream: { on: (name, fn) => listeners.set(name, fn), isConnected: () => true }, EVENT_STREAM_INSTANCE_EVENT: 'server.instance', sessionExecutionReadSeq: 0, sessionExecutionNeedsRefresh: false, EVENT_STREAM_LIVE_EVENT: 'thread.live', EVENT_STREAM_ROW_EVENTS: ['thread.state'], syncLivePolling() {}, pushLiveTurn() {}, liveStreamConnected: false };
+  vm.runInNewContext(facts + '\n' + functionBlock(source, 'paintSessionTitle') + '\n' + code + '\nbindLiveEventStream();', ctx);
   listeners.get('thread.state')({ sessionId: 'sess_live', title: 'Generated title' });
   assert.equal(node.textContent, 'Generated title');
-  assert.equal(state.currentSession.title, 'Generated title');
+  assert.equal(state.currentSession.title, 'Untitled', 'the stored title is not overwritten by the display title');
   assert.equal(state.currentSession.messages, messages);
   listeners.get('thread.state')({ sessionId: 'sess_live', title: 'Generated title' });
   assert.equal(titleWrites, 1, 'unchanged title must not trigger the thread-head MutationObserver');

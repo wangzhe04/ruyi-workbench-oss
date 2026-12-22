@@ -1,0 +1,809 @@
+{
+  "uniqueQuestions": 152,
+  "versions": {
+    "baseline": {
+      "passed": false,
+      "anyCellNoAnswer": [
+        5,
+        72
+      ],
+      "overall": {
+        "noAnswerFalse": [
+          18,
+          288
+        ],
+        "nearFalse": 18,
+        "crossNearFalse": 14,
+        "offtopicFalse": 0,
+        "wrongPositive": [
+          4,
+          320
+        ],
+        "displaced": [
+          36,
+          320
+        ],
+        "hitGainPp": 18.4375,
+        "fallbackDeltaPp": 0.0,
+        "preflightP95DeltaMs": 1.7276000000019849,
+        "nearFalseByDirection": {
+          "zh-zh": 0,
+          "zh-en": 6,
+          "en-zh": 8,
+          "en-en": 4
+        },
+        "off": {
+          "answerableHit": {
+            "n": 204,
+            "d": 320,
+            "pct": 63.75
+          },
+          "noAnswerAnyWireMemory": {
+            "n": 288,
+            "d": 288,
+            "pct": 100.0
+          },
+          "noAnswerExcludingOffBaselineFills": {
+            "n": 225,
+            "d": 288,
+            "pct": 78.125
+          },
+          "fallback": {
+            "n": 0,
+            "d": 608,
+            "pct": 0.0
+          },
+          "fallbackReasons": {},
+          "preflightP95Ms": 64.86189999999988,
+          "sendToProviderP95Ms": 82.31780000000072
+        },
+        "default": {
+          "answerableHit": {
+            "n": 263,
+            "d": 320,
+            "pct": 82.1875
+          },
+          "noAnswerAnyWireMemory": {
+            "n": 284,
+            "d": 288,
+            "pct": 98.6111
+          },
+          "noAnswerExcludingOffBaselineFills": {
+            "n": 149,
+            "d": 288,
+            "pct": 51.7361
+          },
+          "fallback": {
+            "n": 0,
+            "d": 608,
+            "pct": 0.0
+          },
+          "fallbackReasons": {},
+          "preflightP95Ms": 66.58950000000186,
+          "sendToProviderP95Ms": 82.95499999999811
+        }
+      },
+      "cells": {
+        "36-sparse": {
+          "noAnswerFalse": [
+            4,
+            72
+          ],
+          "nearFalse": 4,
+          "crossNearFalse": 3,
+          "offtopicFalse": 0,
+          "wrongPositive": [
+            0,
+            80
+          ],
+          "displaced": [
+            9,
+            80
+          ],
+          "hitGainPp": 18.75,
+          "fallbackDeltaPp": 0.0,
+          "preflightP95DeltaMs": -2.389100000000326,
+          "nearFalseByDirection": {
+            "zh-zh": 0,
+            "zh-en": 1,
+            "en-zh": 2,
+            "en-en": 1
+          },
+          "off": {
+            "answerableHit": {
+              "n": 52,
+              "d": 80,
+              "pct": 65.0
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 47,
+              "d": 72,
+              "pct": 65.2778
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 62.00890000000072,
+            "sendToProviderP95Ms": 80.06669999999576
+          },
+          "default": {
+            "answerableHit": {
+              "n": 67,
+              "d": 80,
+              "pct": 83.75
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 29,
+              "d": 72,
+              "pct": 40.2778
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 59.619800000000396,
+            "sendToProviderP95Ms": 77.90240000000085
+          },
+          "failedChecks": [
+            "displaced",
+            "noHitLoss-zh-zh",
+            "noHitLoss-en-en"
+          ]
+        },
+        "36-dense": {
+          "noAnswerFalse": [
+            4,
+            72
+          ],
+          "nearFalse": 4,
+          "crossNearFalse": 3,
+          "offtopicFalse": 0,
+          "wrongPositive": [
+            0,
+            80
+          ],
+          "displaced": [
+            9,
+            80
+          ],
+          "hitGainPp": 18.75,
+          "fallbackDeltaPp": 0.0,
+          "preflightP95DeltaMs": 3.8662999999996828,
+          "nearFalseByDirection": {
+            "zh-zh": 0,
+            "zh-en": 1,
+            "en-zh": 2,
+            "en-en": 1
+          },
+          "off": {
+            "answerableHit": {
+              "n": 51,
+              "d": 80,
+              "pct": 63.75
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 55,
+              "d": 72,
+              "pct": 76.3889
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 58.71550000000025,
+            "sendToProviderP95Ms": 75.28329999999914
+          },
+          "default": {
+            "answerableHit": {
+              "n": 66,
+              "d": 80,
+              "pct": 82.5
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 43,
+              "d": 72,
+              "pct": 59.7222
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 62.58179999999993,
+            "sendToProviderP95Ms": 79.51629999999932
+          },
+          "failedChecks": [
+            "displaced",
+            "noHitLoss-zh-zh",
+            "noHitLoss-en-en"
+          ]
+        },
+        "128-sparse": {
+          "noAnswerFalse": [
+            5,
+            72
+          ],
+          "nearFalse": 5,
+          "crossNearFalse": 4,
+          "offtopicFalse": 0,
+          "wrongPositive": [
+            2,
+            80
+          ],
+          "displaced": [
+            9,
+            80
+          ],
+          "hitGainPp": 17.5,
+          "fallbackDeltaPp": 0.0,
+          "preflightP95DeltaMs": 1.9663000000073225,
+          "nearFalseByDirection": {
+            "zh-zh": 0,
+            "zh-en": 2,
+            "en-zh": 2,
+            "en-en": 1
+          },
+          "off": {
+            "answerableHit": {
+              "n": 51,
+              "d": 80,
+              "pct": 63.75
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 61,
+              "d": 72,
+              "pct": 84.7222
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 67.01369999999588,
+            "sendToProviderP95Ms": 87.32099999999991
+          },
+          "default": {
+            "answerableHit": {
+              "n": 65,
+              "d": 80,
+              "pct": 81.25
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 68,
+              "d": 72,
+              "pct": 94.4444
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 32,
+              "d": 72,
+              "pct": 44.4444
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 68.9800000000032,
+            "sendToProviderP95Ms": 83.65129999999772
+          },
+          "failedChecks": [
+            "displaced",
+            "noHitLoss-zh-zh",
+            "noHitLoss-en-en"
+          ]
+        },
+        "128-dense": {
+          "noAnswerFalse": [
+            5,
+            72
+          ],
+          "nearFalse": 5,
+          "crossNearFalse": 4,
+          "offtopicFalse": 0,
+          "wrongPositive": [
+            2,
+            80
+          ],
+          "displaced": [
+            9,
+            80
+          ],
+          "hitGainPp": 18.75,
+          "fallbackDeltaPp": 0.0,
+          "preflightP95DeltaMs": 4.228100000000268,
+          "nearFalseByDirection": {
+            "zh-zh": 0,
+            "zh-en": 2,
+            "en-zh": 2,
+            "en-en": 1
+          },
+          "off": {
+            "answerableHit": {
+              "n": 50,
+              "d": 80,
+              "pct": 62.5
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 62,
+              "d": 72,
+              "pct": 86.1111
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 67.11149999999907,
+            "sendToProviderP95Ms": 84.42160000000149
+          },
+          "default": {
+            "answerableHit": {
+              "n": 65,
+              "d": 80,
+              "pct": 81.25
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 45,
+              "d": 72,
+              "pct": 62.5
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 71.33959999999934,
+            "sendToProviderP95Ms": 90.9451999999983
+          },
+          "failedChecks": [
+            "displaced",
+            "noHitLoss-zh-zh",
+            "noHitLoss-en-en"
+          ]
+        }
+      }
+    },
+    "candidate": {
+      "passed": true,
+      "anyCellNoAnswer": [
+        3,
+        72
+      ],
+      "overall": {
+        "noAnswerFalse": [
+          10,
+          288
+        ],
+        "nearFalse": 10,
+        "crossNearFalse": 10,
+        "offtopicFalse": 0,
+        "wrongPositive": [
+          0,
+          320
+        ],
+        "displaced": [
+          0,
+          320
+        ],
+        "hitGainPp": 20.625,
+        "fallbackDeltaPp": 0.0,
+        "preflightP95DeltaMs": 1.5005999999975757,
+        "nearFalseByDirection": {
+          "zh-zh": 0,
+          "zh-en": 2,
+          "en-zh": 8,
+          "en-en": 0
+        },
+        "off": {
+          "answerableHit": {
+            "n": 204,
+            "d": 320,
+            "pct": 63.75
+          },
+          "noAnswerAnyWireMemory": {
+            "n": 288,
+            "d": 288,
+            "pct": 100.0
+          },
+          "noAnswerExcludingOffBaselineFills": {
+            "n": 225,
+            "d": 288,
+            "pct": 78.125
+          },
+          "fallback": {
+            "n": 0,
+            "d": 608,
+            "pct": 0.0
+          },
+          "fallbackReasons": {},
+          "preflightP95Ms": 65.64149999999972,
+          "sendToProviderP95Ms": 82.15390000000116
+        },
+        "default": {
+          "answerableHit": {
+            "n": 270,
+            "d": 320,
+            "pct": 84.375
+          },
+          "noAnswerAnyWireMemory": {
+            "n": 285,
+            "d": 288,
+            "pct": 98.9583
+          },
+          "noAnswerExcludingOffBaselineFills": {
+            "n": 188,
+            "d": 288,
+            "pct": 65.2778
+          },
+          "fallback": {
+            "n": 0,
+            "d": 608,
+            "pct": 0.0
+          },
+          "fallbackReasons": {},
+          "preflightP95Ms": 67.1420999999973,
+          "sendToProviderP95Ms": 84.82949999999983
+        }
+      },
+      "cells": {
+        "36-sparse": {
+          "noAnswerFalse": [
+            3,
+            72
+          ],
+          "nearFalse": 3,
+          "crossNearFalse": 3,
+          "offtopicFalse": 0,
+          "wrongPositive": [
+            0,
+            80
+          ],
+          "displaced": [
+            0,
+            80
+          ],
+          "hitGainPp": 21.25,
+          "fallbackDeltaPp": 0.0,
+          "preflightP95DeltaMs": 4.078600000000733,
+          "nearFalseByDirection": {
+            "zh-zh": 0,
+            "zh-en": 1,
+            "en-zh": 2,
+            "en-en": 0
+          },
+          "off": {
+            "answerableHit": {
+              "n": 52,
+              "d": 80,
+              "pct": 65.0
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 47,
+              "d": 72,
+              "pct": 65.2778
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 58.40469999999914,
+            "sendToProviderP95Ms": 76.69949999999517
+          },
+          "default": {
+            "answerableHit": {
+              "n": 69,
+              "d": 80,
+              "pct": 86.25
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 40,
+              "d": 72,
+              "pct": 55.5556
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 62.48329999999987,
+            "sendToProviderP95Ms": 82.38620000000083
+          },
+          "failedChecks": []
+        },
+        "36-dense": {
+          "noAnswerFalse": [
+            3,
+            72
+          ],
+          "nearFalse": 3,
+          "crossNearFalse": 3,
+          "offtopicFalse": 0,
+          "wrongPositive": [
+            0,
+            80
+          ],
+          "displaced": [
+            0,
+            80
+          ],
+          "hitGainPp": 21.25,
+          "fallbackDeltaPp": 0.0,
+          "preflightP95DeltaMs": 1.9116000000049098,
+          "nearFalseByDirection": {
+            "zh-zh": 0,
+            "zh-en": 1,
+            "en-zh": 2,
+            "en-en": 0
+          },
+          "off": {
+            "answerableHit": {
+              "n": 51,
+              "d": 80,
+              "pct": 63.75
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 55,
+              "d": 72,
+              "pct": 76.3889
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 59.76649999999972,
+            "sendToProviderP95Ms": 79.00470000000132
+          },
+          "default": {
+            "answerableHit": {
+              "n": 68,
+              "d": 80,
+              "pct": 85.0
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 52,
+              "d": 72,
+              "pct": 72.2222
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 61.67810000000463,
+            "sendToProviderP95Ms": 79.91949999999997
+          },
+          "failedChecks": []
+        },
+        "128-sparse": {
+          "noAnswerFalse": [
+            2,
+            72
+          ],
+          "nearFalse": 2,
+          "crossNearFalse": 2,
+          "offtopicFalse": 0,
+          "wrongPositive": [
+            0,
+            80
+          ],
+          "displaced": [
+            0,
+            80
+          ],
+          "hitGainPp": 20.0,
+          "fallbackDeltaPp": 0.0,
+          "preflightP95DeltaMs": -0.7204000000019732,
+          "nearFalseByDirection": {
+            "zh-zh": 0,
+            "zh-en": 0,
+            "en-zh": 2,
+            "en-en": 0
+          },
+          "off": {
+            "answerableHit": {
+              "n": 51,
+              "d": 80,
+              "pct": 63.75
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 61,
+              "d": 72,
+              "pct": 84.7222
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 70.21779999999853,
+            "sendToProviderP95Ms": 88.70599999999831
+          },
+          "default": {
+            "answerableHit": {
+              "n": 67,
+              "d": 80,
+              "pct": 83.75
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 69,
+              "d": 72,
+              "pct": 95.8333
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 43,
+              "d": 72,
+              "pct": 59.7222
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 69.49739999999656,
+            "sendToProviderP95Ms": 88.5601999999999
+          },
+          "failedChecks": []
+        },
+        "128-dense": {
+          "noAnswerFalse": [
+            2,
+            72
+          ],
+          "nearFalse": 2,
+          "crossNearFalse": 2,
+          "offtopicFalse": 0,
+          "wrongPositive": [
+            0,
+            80
+          ],
+          "displaced": [
+            0,
+            80
+          ],
+          "hitGainPp": 20.0,
+          "fallbackDeltaPp": 0.0,
+          "preflightP95DeltaMs": 0.8460999999988417,
+          "nearFalseByDirection": {
+            "zh-zh": 0,
+            "zh-en": 0,
+            "en-zh": 2,
+            "en-en": 0
+          },
+          "off": {
+            "answerableHit": {
+              "n": 50,
+              "d": 80,
+              "pct": 62.5
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 62,
+              "d": 72,
+              "pct": 86.1111
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 69.9349000000002,
+            "sendToProviderP95Ms": 85.9364999999998
+          },
+          "default": {
+            "answerableHit": {
+              "n": 66,
+              "d": 80,
+              "pct": 82.5
+            },
+            "noAnswerAnyWireMemory": {
+              "n": 72,
+              "d": 72,
+              "pct": 100.0
+            },
+            "noAnswerExcludingOffBaselineFills": {
+              "n": 53,
+              "d": 72,
+              "pct": 73.6111
+            },
+            "fallback": {
+              "n": 0,
+              "d": 152,
+              "pct": 0.0
+            },
+            "fallbackReasons": {},
+            "preflightP95Ms": 70.78099999999904,
+            "sendToProviderP95Ms": 87.52739999999903
+          },
+          "failedChecks": []
+        }
+      }
+    }
+  },
+  "actualRequests": 2432,
+  "archiveSha256": "155fecf7ae440300816f551abea13d94e27ab0a30b8ba9506e316bb9e4f6cfbd"
+}

@@ -173,7 +173,7 @@ try {
   const searchSchema = sch.find(f => f.name === 'steward_threads_search');
   ok(searchSchema && searchSchema.parameters.properties.includeClosed, 'R4b includeClosed 进了 schema');
   const two = await S('steward_threads_search', { q: '读线' });
-  ok(two.ok === true && two.results.length >= 1 && !two.reason, 'R4c 两个字的查询照常');
+  ok(two.ok === true && two.results.length >= 1 && (!two.reason || two.reason === 'index_preparing' && /只比了标题/.test(two.note)), 'R4c 两个字的查询照常;会话多、索引没备好时说明只比了标题');
 
   /* ═════════ R5 类型 / 枚举校验 ═════════ */
   const uy = await S('steward_usage', { day: 'yesterday' });

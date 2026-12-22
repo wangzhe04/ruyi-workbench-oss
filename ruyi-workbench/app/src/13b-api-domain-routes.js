@@ -52,7 +52,7 @@ async function handleHyperLinkProject(req,res,media) {
   const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);
   if (!id) return send(res,apiSessionIdInvalid());
   const select=!media && body.action==='select';
-  if (!media && !['capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
+  if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
       'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind'].includes(body.action))
     return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
   if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
@@ -403,7 +403,7 @@ const STEER_REFUSAL = Object.freeze({
   noLiveTurn: { code: 'steer.no_live_turn', message: '当前没有进行中的回合' },
   kimiSettling: { code: 'steer.kimi_settling', message: '当前 Kimi 回合正在收尾，请作为下一条消息发送' },
   queueFull: { code: 'steer.queue_full', message: '插话队列已满' },
-  turnLimit: { code: 'steer.queue_full', message: '本回合插话已达上限(3 条)' },
+  turnLimit: { code: 'steer.queue_full', message: '本回合插话已达上限（' + STEER_QUEUE_MAX + ' 条或累计 ' + (3 * STEER_TEXT_MAX) + ' 字符），请在下一回合继续' },
   answerPending: { code: 'steer.answer_pending', message: '请先回答当前提问,再插话(避免插话被误收为答案)' },
   engineUnsupported: { code: 'steer.engine_unsupported', message: '当前引擎不支持插话' },
   injectFailed: { code: 'steer.inject_failed', message: '注入失败:子进程输入通道已关闭' },
@@ -448,17 +448,21 @@ async function steerAttachments(raw, sessionId, live) {
   }
   return out;
 }
+function normalizeSteerText(value) {
+  return String(value || '').trim().replace(/^(?:\[用户插话\]\s*)+/, '').trim();
+}
 async function steerSessionCore(input) {
   const o = (input && typeof input === 'object') ? input : {};
   const sessionId = safeSessionId(o.sessionId); // F4
-  let text = String(o.text || '').trim().slice(0, 2000).replace(/^(\s*\[用户插话\]\s*)+/, '').trim(); // 与 steer_node 上限对齐 + 前缀中和
+  let text = normalizeSteerText(o.text);
+  if (text.length > STEER_TEXT_MAX) return { kind: 'failure', code: 'request.invalid', detail: { field: 'text', maxChars: STEER_TEXT_MAX }, message: '插话超过 ' + STEER_TEXT_MAX + ' 字符，未发送。请改用文件或分开发送。', status: 400 };
   if (!sessionId) return { kind: 'failure', code: 'session.id_invalid', detail: {}, message: 'invalid sessionId', status: 400 };
   const live = activeChildren.get(sessionId);
   let attachments;
   try { attachments = await steerAttachments(o.attachments, sessionId, live); }
   catch { return { kind: 'failure', code: 'request.invalid', detail: {}, message: '附件无效或已不可用,请重新上传', status: 400 }; }
   if (!text && !attachments.length) return { kind: 'failure', code: 'request.field_required', detail: { field: 'text' }, message: 'text or attachments is required', status: 400 };
-  if (!text) text = ('[附件] ' + attachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', ')).slice(0, 2000);
+  if (!text) text = ('[附件] ' + attachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '));
   const mode = o.mode == null ? 'queue' : o.mode;
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
@@ -469,7 +473,7 @@ async function steerSessionCore(input) {
     // session continuity and is explicitly reported as queued (and therefore remains retractable).
     if (reg.acceptingSteer === false) return steerRefusal('kimiSettling');
     if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
-    if (reg.steerQueue.length >= STEER_QUEUE_MAX) return steerRefusal('queueFull');
+    if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
     reg.steerQueue.push(attachments.length ? { text, attachments } : text);
     logEvent({ kind: 'intervention', source: 'steer', protocol: 'kimi-acp-followup', sessionId });
     return { kind: 'json', body: { ok: true, queued: reg.steerQueue.length, immediate: false, protocol: 'kimi-acp-followup' } };
@@ -487,7 +491,7 @@ async function steerSessionCore(input) {
     }
     if (hasPendingQuestionForSession(sessionId)) return steerRefusal('answerPending');
     reg.claudeSteerCount = Number(reg.claudeSteerCount) || 0;
-    if (reg.claudeSteerCount >= STEER_QUEUE_MAX) return steerRefusal('turnLimit');
+    if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
     // 81-P0: engine-owned adapter avoids importing bridge helpers into the route dependency cycle.
     if (attachments.length && typeof reg.buildSteerAttachmentPrompt !== 'function') return steerRefusal('injectFailed');
     const envelope = buildUserEnvelope('[用户插话] ' + text + (attachments.length ? reg.buildSteerAttachmentPrompt(attachments) : ''));
@@ -499,10 +503,11 @@ async function steerSessionCore(input) {
     }
     if (activeChildren.get(sessionId) !== reg || reg.state !== 'running') return steerRefusal('noLiveTurn');
     if (hasPendingQuestionForSession(sessionId)) return steerRefusal('answerPending');
-    if (reg.claudeSteerCount >= STEER_QUEUE_MAX) return steerRefusal('turnLimit');
+    if (reg.claudeSteerCount >= STEER_QUEUE_MAX || (reg.claudeSteerChars || 0) + text.length > 3 * STEER_TEXT_MAX) return steerRefusal('turnLimit');
     const injected = writeToChild(sessionId, envelope);
     if (!injected) return steerRefusal('injectFailed');
     reg.claudeSteerCount += 1;
+    reg.claudeSteerChars = (reg.claudeSteerChars || 0) + text.length;
     // 持久呈现(与 provider drain 同形):插话入会话正文 + steered 事件,静态重渲染可见、刷新不丢。
     if (reg.session) {
       reg.session.messages.push({ role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: reg.session.turnSeq, steered: true, createdAt: nowIso() });
@@ -514,7 +519,7 @@ async function steerSessionCore(input) {
   }
   if (reg.kind !== 'openai') return steerRefusal('engineUnsupported');
   if (!Array.isArray(reg.steerQueue)) reg.steerQueue = [];
-  if (reg.steerQueue.length >= STEER_QUEUE_MAX) return steerRefusal('queueFull');
+  if (steerQueueFull(reg.steerQueue, text)) return steerRefusal('queueFull');
   reg.steerQueue.push({ text, mode, ...(attachments.length ? { attachments } : {}) });
   // Ordinary additions preserve in-flight work. Only an explicit interrupt cancels a runner.
   try { if (mode === 'interrupt' && typeof reg.interruptToolWait === 'function') reg.interruptToolWait(); } catch { /* best-effort */ }
@@ -542,7 +547,7 @@ async function handleSteerApiRoute(req, res, pathname) {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body.sessionId);
     // Mirror POST normalization: callers can cancel text that POST accepted after stripping a spoofed prefix.
-    const text = String(body.text || '').trim().slice(0, 2000).replace(/^(\s*\[用户插话\]\s*)+/, '').trim();
+    const text = normalizeSteerText(body.text);
     if (!sessionId) return send(res, apiSessionIdInvalid());
     if (!text) return send(res, apiFailure('request.field_required', { field: 'text' }, 'text is required', 400));
     const reg = activeChildren.get(sessionId);

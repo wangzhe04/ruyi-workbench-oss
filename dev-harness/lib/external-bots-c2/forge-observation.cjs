@@ -4,6 +4,9 @@
 const crypto = require('node:crypto');
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const START = 'C2_MODEL_FORGE ', END = '\nC2_MODEL_FORGE_END ';
+// The state notes a turn sends next to the user's message. Since rc.13 the working folder is one of them and comes
+// first, ahead of the capability line (09 stateNotes, 06z turn notes); before that it was in the system prompt.
+const NOTES_START = /^(?:当前能力：|Current capabilities: |工作目录：|Current working directory: )/;
 function createExpectation({ sessionId, cwd, forged, firstRequest, nonce = crypto.randomBytes(16).toString('hex') }) {
   if (!/^[a-zA-Z0-9_-]+$/.test(sessionId) || typeof cwd !== 'string' || !cwd
     || !Number.isSafeInteger(firstRequest) || firstRequest < 0 || !/^[a-f0-9]{32}$/.test(nonce)) throw Error('invalid forge expectation');
@@ -25,7 +28,7 @@ function locateCurrentUser(body, expected) {
   // Capability prose can mention fence names literally, so it is not XML.
   // The single-use whole message, current role, time receipt and suffix boundary
   // locate this turn; a fence-looking substring cannot redefine that boundary.
-  if (prefix && (!/^(?:当前能力：|Current capabilities: )/.test(prefix) || !prefix.endsWith('\n\n')
+  if (prefix && (!NOTES_START.test(prefix) || !prefix.endsWith('\n\n')
     || /C2_MODEL_FORGE/.test(prefix))) return null;
   // The original provider history appends its time receipt immediately after the
   // logical message. Remaining blocks must be original closed workbench fences,
@@ -36,7 +39,7 @@ function locateCurrentUser(body, expected) {
   if (tail) {
     if (!tail.startsWith('\n\n')) return null;
     tail = tail.slice(2);
-    if (/^(?:当前能力：|Current capabilities: )/.test(tail)) {
+    if (NOTES_START.test(tail)) {
       if (/C2_MODEL_FORGE/.test(tail)) return null;
     } else {
       while (tail) {

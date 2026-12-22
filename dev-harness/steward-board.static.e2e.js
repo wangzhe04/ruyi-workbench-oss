@@ -978,7 +978,7 @@ ok(/\.steward-board-pill\.has-icon \{ display: inline-flex;/.test(cssCode)
   // T2 左栏行右侧的时间：60 秒内说「刚刚」，其余走全仓唯一那份 stewardAgoLabel（单独一条 import 行）。
   ok(/^import \{ stewardAgoLabel \} from '\.\/steward-conversation\.js';$/m.test(board)
     && /function railAgoLabel\(iso\) \{[\s\S]{0,400}if \(Date\.now\(\) - at < 60000\) return t\('rail\.justNow'\);[\s\S]{0,200}return stewardAgoLabel\(iso,/.test(board)
-    && /const ago = railAgoLabel\(row\.updatedAt\);/.test(board)
+    && /const ago = railRowAgo\(row\);/.test(board) && /function railRowAgo\(row\) \{\s*return threadStateOf\(row\) === 'running' \? '' : railAgoLabel\(row\.updatedAt\);/.test(board)   // 在跑的不印时间
     && /meta\.title = t\('stewardShell\.board\.updated', \{ elapsed: ago \}\);/.test(board),
     'T2 行右侧只印相对时间（「刚刚」60 秒界线 ＋ stewardAgoLabel），整话「最后动静：…」退到 title');
   // T3 紧凑密度收掉与组头重复的药丸与「我开的」人形 —— 只在 :not(.rail-board) 生效，且【不收】「已停工」。

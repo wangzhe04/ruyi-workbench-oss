@@ -116,7 +116,15 @@ export function scheduleWhenLabel(atMs, lang, nowMs = Date.now()) {
 
 // 定时任务的读口。**一处实现、两个消费者**（口袋的计数与焦点栏的「接下来」），所以它导出。
 // 读不到（404／断网／坏 JSON）一律回空数组 —— 定时任务是旁路，读不到不该让左栏或右栏出错。
-export async function readScheduleTasks(api) {
+// 开关关着的功能服务端回 409(scheduler.disabled / steward.disabled),轮询它只会在控制台刷红。
+// config 还没到(null)时也不问:开机时 bindEvents 先于 bootData,那一拍问了必是白问;配置到了之后由
+// i18n:change(开机读到配置后的那一发)补刷一次。设置目录里调度器缺省为开,管家缺省为关。
+// (开机时 state.config 是空对象 {},所以「到了」要看开关键真的在里面:服务端的配置恒带这两个布尔。)
+export const schedulerIsOn = config => Boolean(config) && config.schedulerEnabledV1 === true;
+export const stewardIsOn = config => Boolean(config) && config.stewardEnabledV1 === true;
+const configLoaded = config => Boolean(config) && typeof config.schedulerEnabledV1 === 'boolean';
+export async function readScheduleTasks(api, config = null) {
+  if (!schedulerIsOn(config)) return [];
   try { return normalizeScheduleTasks(await api(SCHEDULE_TASKS_PATH)); }
   catch { return []; }
 }
@@ -264,17 +272,19 @@ export function createRailPocket({
   // 也只补一次（收敛，不成风暴），仍然一个计时器都不加。
   let inflight = null;
   let missedWhileInflight = false;
+  let configSeen = false;   // 开机第一拍 config 还没到时两条读都跳过;到了之后补刷一次(见 bind 里的 i18n:change)
   function refresh() {
     if (inflight) missedWhileInflight = true;
     if (inflight) return inflight;
     inflight = (async () => {
+      if (state && configLoaded(state.config)) configSeen = true;
       build();
       paintHealth();
-      const tasks = await readScheduleTasks(api);
+      const tasks = await readScheduleTasks(api, state && state.config);
       scheduleCount = tasks.length;
       paintSchedule();
       let memory = null;
-      try { memory = await api(STEWARD_MEMORY_PATH); } catch { memory = null; }
+      if (stewardIsOn(state && state.config)) { try { memory = await api(STEWARD_MEMORY_PATH); } catch { memory = null; } }
       paintMemory(memoryIsNewCount(memory));
       return { schedule: scheduleCount, memoryNew: memoryIsNewCount(memory) };
     })().finally(() => {
@@ -302,7 +312,7 @@ export function createRailPocket({
     }
     // 语言切换：本模块的节点是 JS 建的，applyTranslations 走的是 [data-i18n]，够不着它们 ——
     // 所以听 i18n.js setLocale 末尾派的那一发 `i18n:change`（window 上，全仓唯一一处）自己重写。
-    try { globalThis.addEventListener('i18n:change', () => { retitle(); }); } catch { /* ignore */ }
+    try { globalThis.addEventListener('i18n:change', () => { retitle(); if (!configSeen && state && configLoaded(state.config)) { configSeen = true; void refresh(); } }); } catch { /* ignore */ }
     return buttons.size;
   }
 

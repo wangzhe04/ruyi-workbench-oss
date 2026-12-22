@@ -61,19 +61,19 @@ test('N8-B 记忆维护三件套不在 core 包,在 memory 包', () => {
   for (const n of rare) assert.ok(!chit.includes(n), `${n} 不应在闲聊回合出现`);
   assert.ok(chit.includes('workbench_memory_propose'), '常用的 propose 仍常驻');
   for (const msg of ['记住我喜欢用 tabs', '帮我修订记忆里那条过时的约定', 'remember this preference', 'which memory is outdated?']) {
-    const names = loaded(msg).current().map(t => t.function.name);
-    for (const n of rare) assert.ok(names.includes(n), `${JSON.stringify(msg)} 应装载 ${n}`);
+    const st = loaded(msg), text = st.directory();
+    for (const n of rare) assert.ok(text.includes(n), `${JSON.stringify(msg)}:名录里有 ${n}`);
   }
-  const st = loaded('你好');                 // 没自动装上时,模型可手动 tool_load memory 包
-  const r = st.load({ packs: ['memory'] });
-  assert.ok(r.ok && rare.every(n => r.loaded.includes(n)));
+  const st = loaded('你好');                 // 按名打开就能用
+  const r = st.open({ names: rare }, { cheap: true });
+  assert.ok(r.ok && rare.every(n => r.direct.includes(n)));
 });
 
 test('N8-B 系统提示里的记忆指引:provider 回合说明维护工具按需装载(full 模式不说)', () => {
   const lazy = srv.getPromptPack('zh-CN').memoryCoreGuide({ list: 'L', read: 'R', propose: 'P', relationPropose: 'RP', revise: 'RV', relationRevoke: 'RR', lazyMaintenance: true });
   const eager = srv.getPromptPack('zh-CN').memoryCoreGuide({ list: 'L', read: 'R', propose: 'P', relationPropose: 'RP', revise: 'RV', relationRevoke: 'RR' });
   assert.match(lazy, /按需装载/);
-  assert.match(lazy, /tool_load/);
+  assert.match(lazy, /tool_open/);
   assert.doesNotMatch(eager, /按需装载/);                 // Claude 引擎那条路的文字不变
   assert.ok(lazy.startsWith(eager.slice(0, 200)));
   const enLazy = srv.getPromptPack('en-US').memoryCoreGuide({ list: 'L', read: 'R', propose: 'P', relationPropose: 'RP', revise: 'RV', relationRevoke: 'RR', lazyMaintenance: true });
@@ -129,10 +129,14 @@ test('N8-C 字符预算棘轮(只减不增)', () => {
   // schema the runtime also enforces. Later description trims had left 408 / 205 chars of headroom under the old pins, so
   // the measured sizes are code 36694 / offered 67215 (base bfde437e: 35742 / 62755; feature tip 66cd6592: 40870 / 67883).
   // Only these two budgets grow; idle turns stay 12991.
-  const BUDGET = { chitchat: 13550, codeEdit: 36700, fullAll: 46500, offeredDefault: 67220 };   // 修前:13650 / 26526 / 48573(默认 63 工具) — 实数见各断言消息
+  // 3.1.0-rc.13: a turn starts with the few most used tools of each pack, the directory names the rest.
+  // Measured idle 11087 / code 20500 / offered 65629 / directory about 1900.
+  const BUDGET = { chitchat: 11300, codeEdit: 21000, fullAll: 46500, offeredDefault: 66000, directory: 2300 };   // 修前:13650 / 26526 / 48573(默认 63 工具) — 实数见各断言消息
   const chit = chars(loaded('你好').current());
   const edit = chars(loaded('请修改 src/a.js 修复 bug').current());
   assert.ok(chit <= BUDGET.chitchat, `闲聊回合 ${chit} > ${BUDGET.chitchat}`);
+  const directory = loaded('你好').directory().length;
+  assert.ok(directory > 500 && directory <= BUDGET.directory, `工具名录 ${directory} > ${BUDGET.directory}`);
   assert.ok(edit <= BUDGET.codeEdit, `改代码回合 ${edit} > ${BUDGET.codeEdit}`);
   assert.ok(chars(offered) <= BUDGET.offeredDefault, `默认 offered ${chars(offered)} > ${BUDGET.offeredDefault}`);
   assert.ok(chars(byName('orchestrate_agents')) <= 9500, `orchestrate_agents ${chars(byName('orchestrate_agents'))} > 9500(修前 10706)`);

@@ -80,6 +80,9 @@ export function createChatStreamRuntime(deps = {}) {
     iconTextBtn,
     isProviderMode,
     isUntitledTitle,
+    // 线程头的展示名（session-experience.js 注入）：信封里的 displayTitle 记进表、线程头按表重画。缺省空实现。
+    noteDisplayTitle = () => false,
+    paintSessionTitle = () => {},
     latestUsage,
     loadAutonomyGrants,
     maybeScrollToBottom,
@@ -112,7 +115,7 @@ export function createChatStreamRuntime(deps = {}) {
     renderStaleBadgeInto = () => {},
     renderResumeBanner,
     renderSessions,
-    renderSkillProgress, renderStaticMessage,
+    renderStaticMessage,
     renderStepBar, paintSessionMeta = () => {},   // 走查 #12:线程头下那一行(util.js 注入)
     safeStringify,
     scrollMessagesToBottom,
@@ -518,6 +521,8 @@ export function createChatStreamRuntime(deps = {}) {
     if (!on) { const h = $('composerHint'); if (h) { h.innerHTML = ''; h.style.display = 'none'; } steerPendingList.length = 0; steeredSeen.length = 0; }
     // v1.0.2 (F3): Claude 模式的 /compact 是流式回合 —— 回合结束(setStreaming(false))即压缩完成,收指示条。
     if (!on && compactState.active) endCompactIndicator();
+    // 回合结束:任务条按「没有回合在跑」重画(清单没写完的显示为停更,而不是还在做)。
+    if (!on) { try { renderStepBar(state.currentSession && state.currentSession.todos); } catch { /* ignore */ } }
     updateSendBtn(); // 50-fix:发送/插话/停止 三态(原:流式恒停止)
     updateAgentTeamButton();
     updateJumpLatest();
@@ -683,7 +688,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (state.currentSession?.id === sid) {
         const s = await api(`/api/sessions/${sid}`);
         // await 期间可能已切走:再判一次,别用被压缩那条覆盖当前打开的会话。
-        if (state.currentSession?.id === sid) { state.currentSession = s.session; renderCurrentSession(); }
+        if (state.currentSession?.id === sid) { state.currentSession = s.session; noteDisplayTitle(sid, s.displayTitle); renderCurrentSession(); }
       }
       await refreshSessions();
       toast(r.level === 0 ? t("toast.compactNothingSince", { p1: fmtTokens(r.freshTokens || 0), p2: fmtTokens(r.beforeTokens || 0) }) : t(r.level === 1 ? "toast.compactL1Done" : "toast.compactDone", { p1: fmtTokens(r.beforeTokens || 0), p2: fmtTokens(r.afterTokens || 0) }), r.level === 0 ? '' : 'ok'); // level 1 = 只做了免费的 L1(没调摘要);level 0 = 已摘要过、之后新增太少,没压也没调模型
@@ -867,10 +872,11 @@ export function createChatStreamRuntime(deps = {}) {
         // await 期间用户可能已切到别的会话:再判一次,别拿本回合会话覆盖掉刚打开的那条。
         if (state.currentSession?.id === turnSessionId) {
           state.currentSession = r.session; state.resumable = r.resumable || null;
+          noteDisplayTitle(turnSessionId, r.displayTitle);
           rebindOptimisticUserRow(r.session); // 第69波:乐观行的「回溯到此处」重绑到持久化真身
           // The live DOM already contains this complete turn. Rebuilding it here parses/highlights the same long
           // answer a second time and causes the characteristic end-of-stream stall.
-          $('sessionTitle').textContent = isUntitledTitle(r.session?.title) ? t('session.untitled') : r.session.title.trim();
+          paintSessionTitle(r.session);   // 线程头与左栏／抽屉同一个名字（session-experience.js paintSessionTitle → thread-facts.js）
           paintSessionMeta($('sessionMeta'), r.session);
           renderStepBar(r.session && r.session.todos);
           renderMissionBar(r.session && r.session.mission);
@@ -901,6 +907,7 @@ export function createChatStreamRuntime(deps = {}) {
         .then(s => {
           if (s && s.session && state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) {
             state.currentSession = s.session; state.resumable = s.resumable || null;
+            noteDisplayTitle(turnSessionId, s.displayTitle);
           }
           rebindOptimisticUserRow(s && s.session);
         }).catch(() => {});
@@ -1432,16 +1439,6 @@ export function createChatStreamRuntime(deps = {}) {
         handleAgentWorkflowEvent(evt, live);
         maybeScrollToBottom(); // EC-D 56: 工作流卡入列也走粘性跟随
         break;
-      case 'skill_progress': {
-        if (!live || evt.subagentId) break;
-        const box = renderSkillProgress(evt.items, live.skillProgress);
-        if (box && !live.skillProgress) {
-          live.skillProgress = box;
-          live.main.insertBefore(box, live.narrative);
-        }
-        maybeScrollToBottom();
-        break;
-      }
       case 'tool_use': {
         if (!evt.subagentId) live.thinkingActive = false; // 子代理的 tool_use 不收口父回合的思考块(见 isThinkingNarrativeBoundary)
         const card = toolCard({ name: evt.name, input: evt.input });
@@ -1510,10 +1507,11 @@ export function createChatStreamRuntime(deps = {}) {
           // 125-P2(42 号文 §1 ③):这次到底是现抓的还是回落了缓存,只有结果里那两个字段知道。
           // 不判 isError:web_fetch 回落缓存时【回的是 ok:true】—— 那正是这一刀要说破的事。
           renderStaleBadgeInto(card.staleHost, card.name, evt.content);
-          card.status.textContent = evt.isError ? t('status.error') : t('status.done');
-          card.status.classList.remove('ok', 'err'); card.status.classList.add(evt.isError ? 'err' : 'ok');
+          const qualityFailed = evt.content?.quality_gate==='fail';
+          card.status.textContent = qualityFailed ? t('hl.qualityFail') : evt.isError ? t('status.error') : t('status.done');
+          card.status.classList.remove('ok', 'err'); card.status.classList.add(evt.isError || qualityFailed ? 'err' : 'ok');
           // Status bar: running → ok/err.
-          if (card.statusbar) { card.statusbar.classList.remove('running', 'ok', 'err'); card.statusbar.classList.add(evt.isError ? 'err' : 'ok'); }
+          if (card.statusbar) { card.statusbar.classList.remove('running', 'ok', 'err'); card.statusbar.classList.add(evt.isError || qualityFailed ? 'err' : 'ok'); }
           // Duration: performance.now() delta since tool_use, shown as "· 1.2s".
           // 重放:用两条事件各自的到达时刻取差;没有时间戳(老形状)就不写,宁可空也不写一个恒为 0.0s 的假耗时。
           if (card.dur && card.t0 != null) {

@@ -316,18 +316,23 @@ async function walk(fx, label) {
     ok(k7.focus === 'stewardComposerInput' && k7.visible, `K7 Esc 之后焦点落进管家输入框(${JSON.stringify(k7)})`);
 
     /* ═════════ K8 管家输入框的 Tab 契约 ═════════ */
-    // 候选线程来自输入即预判(/api/steward/preroute 命中)与「见过的线程」回忆池。先打一句带线程标题的话,
-    // 等预判落定(去抖 150 ms ＋ 一次往返),chip 上出现「像是接着『…』」再按 Tab。
+    // 手选列表来自本次到访。
     const label = () => ev(`((document.querySelector('#stewardTarget .steward-target-label') || {}).textContent || '').trim()`);
     await ev(`(() => { const i = document.getElementById('stewardComposerInput'); i.value = ''; i.focus(); return true; })()`);
     await fx.cdp.send('Input.insertText', { text: '键盘走查甲 接着做' });
-    const hinted = await fx.waitForEval(`(() => { const c = document.getElementById('stewardTarget'); return c && c.classList.contains('is-thread') ? 1 : null; })()`, 100);
     const chip0 = await label();
-    ok(Boolean(hinted), `K8a 打一句带线程标题的话,预判出候选(chip「${chip0}」)`);
+    ok(!chip0.includes('键盘走查甲'), '输入标题不影响递送目标');
+    await fx.tab();
+    const away = await active();
+    ok(away !== 'stewardComposerInput' && await label() === chip0, `K8a 没选目标时 Tab 离开输入框、目标不变(焦点 ${away},chip「${await label()}」)`);
+    // 输入 @ 打开列表之后 Tab 才换目标;已经手选时继续换。
+    await ev(`(() => { document.getElementById('stewardComposerInput').focus(); return true; })()`);
+    await fx.cdp.send('Input.insertText', { text: '@' });
+    ok(Boolean(await fx.waitForEval(`document.getElementById('stewardTarget').getAttribute('aria-expanded') === 'true' ? 1 : null`, 50)), 'K8 输入 @ 打开候选列表');
     await fx.tab();
     const chip1 = await label();
     const stay = await active();
-    ok(stay === 'stewardComposerInput' && chip1 !== chip0, `K8b 有候选时 Tab 换目标、焦点不走(「${chip0}」→「${chip1}」,焦点 ${stay})`);
+    ok(stay === 'stewardComposerInput' && chip1 !== chip0, `K8b 列表开着时 Tab 换目标、焦点不走(「${chip0}」→「${chip1}」,焦点 ${stay})`);
     await fx.tab(true);
     const left = await active();
     ok(left !== 'stewardComposerInput', `K8 Shift+Tab 一定离开输入框(实 ${left})—— 键盘用户永远出得去`);

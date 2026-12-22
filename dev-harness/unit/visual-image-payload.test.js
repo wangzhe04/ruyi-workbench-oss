@@ -19,6 +19,7 @@ const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'
 const { VisualPipeline } = srv.dispatchTestHooks;
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
+PNG.writeUInt32BE(1, 16); PNG.writeUInt32BE(1, 20);
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from('JFIF'), Buffer.alloc(40, 2)]);
 const GIF = Buffer.concat([Buffer.from('GIF89a'), Buffer.alloc(40, 3)]);
 const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x20, 0, 0, 0]), Buffer.from('WEBP'), Buffer.alloc(40, 4)]);
@@ -143,3 +144,122 @@ test('visual history provider budgets expand direct routes and honor overrides a
 });
 
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
+
+test('cache: repeated screenshot batches retire in groups and preserve every fresh image',()=>{
+  for (const apiStyle of ['chat','responses']) {
+    const wire=srv.providerWireProtocol({apiStyle}), history=[];
+    let previous=[],stable=0,images=0;
+    for (let i=0;i<36;i++) {
+      const url='data:image/png;base64,iVBOR'+String(i);
+      history.push({role:'user',content:[{type:'text',text:'frame '+i},{type:'image_url',image_url:{url}}]});
+      VisualPipeline.pruneOldImages(history,history.length-1);
+      const body=wire.encodeMessages({model:'fixture',messages:history,stream:true});
+      const rows=(body.messages||body.input).map(m=>JSON.stringify(m));
+      if (i && previous.every((m,index)=>rows[index]===m)) stable++;
+      images+=rows.filter(m=>m.includes('data:image/')).length;
+      assert.ok(rows.at(-1).includes(url));
+      previous=rows;
+      history.push({role:'assistant',content:'ok'});
+    }
+    assert.equal(stable,32);
+    assert.equal(images,261);
+  }
+});
+test('a large unconsumed image batch is never replaced by a text-only summary',()=>{
+  const history=[{role:'user',content:'prior'},{role:'assistant',content:'done'}];
+  const pictures=Array.from({length:18},(_,i)=>({role:'user',content:[{type:'text',text:'frame '+i},{type:'image_url',image_url:{url:'data:image/png;base64,live'}}]}));
+  history.push(...pictures);
+  for (const trigger of ['auto','forced_400']) {
+    const plan=srv.CompactionPlan.create({trigger,pendingInput:true,history,budgetOverride:9000,config:srv.defaultConfig()});
+    assert.deepEqual(plan.kept,pictures);
+    assert.equal(srv.CompactionPlan.reseed(plan,'summary').at(-1),pictures.at(-1));
+  }
+});
+test('text-only replay omits media without changing saved messages or tool pairs',()=>{
+  const original=[{role:'user',content:[{type:'text',text:'task'},{type:'input_image',image_url:'data:image/png;base64,raw'},
+    {type:'video_url',video_url:{url:'data:video/mp4;base64,raw'}}]},{role:'assistant',content:'answer'}];
+  const view=VisualPipeline.textOnlyHistory(original);
+  assert.ok(view[0].content.includes('task'));
+  assert.ok(!JSON.stringify(view).includes('base64'));
+  assert.equal(view[1],original[1]);
+  assert.equal(original[0].content.length,3);
+});
+
+test('8000 pixel bound uses actual bytes, preserves original and reuses model copies', async t => {
+  const { deflateSync, crc32 } = require('node:zlib');
+  const word = n => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b; };
+  const chunk = (kind,data) => {
+    const body = Buffer.concat([Buffer.from(kind),data]);
+    return Buffer.concat([word(data.length),body,word(crc32(body))]);
+  };
+  const png = (w,h) => Buffer.concat([PNG.subarray(0,8),
+    chunk('IHDR', Buffer.concat([word(w),word(h),Buffer.from([8,2,0,0,0])])), chunk('IDAT',deflateSync(Buffer.alloc((3*w+1)*h))), chunk('IEND',Buffer.alloc(0))]);
+  const uri = b => 'data:image/png;base64,' + b.toString('base64');
+  const dimensions = p => VisualPipeline.imageSizeFromBuffer(Buffer.from(p.image_url.url.split(',')[1], 'base64'));
+  const same = uri(png(8000, 8));
+  assert.equal((await VisualPipeline.modelImageParts([same]))[0].image_url.url, same);
+  const src = png(16,16000);
+  const name = path.join(root,'long.png');
+  fs.writeFileSync(name,src);
+  t.after(() => fs.unlinkSync(name));
+  const parts = await VisualPipeline.buildUserContentParts('inspect', [{ path: name, name: 'long.png' }]);
+  assert.deepEqual(fs.readFileSync(name),src);
+  const history = [{role:'user',content:[{type:'image_url',image_url:{url:uri(png(16000,16))}}]}];
+  await VisualPipeline.fitRetainedImages(history);
+  if (process.platform === 'win32' || parts[1].type === 'image_url') {
+    assert.deepEqual(dimensions(parts[1]),{ width:8,height:8000 });
+    assert.deepEqual(dimensions(history[0].content[0]),{ width:8000,height:8 });
+  } else {
+    assert.match(parts[1].text, /未发送/);
+    assert.match(history[0].content[0].text, /未发送/);
+  }
+  const responses = [{ role: 'user', content: [{ type: 'input_image', image_url: uri(src), detail: 'low' }] }];
+  await VisualPipeline.fitRetainedImages(responses);
+  const img = responses[0].content[0];
+  if (parts[1].type === 'image_url') {
+    assert.equal(img.type, 'input_image');
+    assert.equal(img.detail, 'low');
+    assert.deepEqual(dimensions({ image_url: { url: img.image_url } }), { width: 8, height: 8000 });
+  } else assert.match(img.text, /未发送/);
+  const prior = history[0].content[0];
+  await VisualPipeline.fitRetainedImages(history);
+  assert.equal(history[0].content[0],prior);
+});
+// The rows as 09 / 08 / 07 write them: the turn prompt carries the send-time line.
+const shot = (text, n = 1) => ({ role: 'user', content: [{ type: 'text', text },
+  ...Array.from({ length: n }, () => ({ type: 'image_url', image_url: { url: 'data:image/png;base64,' + 'A'.repeat(64) } }))] });
+const opening = (text, n, locale) => shot(text + '\n\n' + getPromptPack(locale).turnTime(localTurnTimeParts(Date.now())), n);
+const images = history => history.map(row => Array.isArray(row.content) ? row.content.filter(p => p.type === 'image_url').length : 0);
+const { getPromptPack, localTurnTimeParts, evaporateHistory } = require('../lib/server-internals').loadServerInternals(
+  ['getPromptPack', 'localTurnTimeParts', 'evaporateHistory']);
+for (const locale of ['zh-CN', 'en-US']) {
+  test('image count pressure retires tool screenshots and keeps the uploads of the current turn ' + locale, () => {
+    const history = [shot('[以下是工具 screenshot 返回的图像（来源与页码见工具结果）]', 3), opening('older', 2, locale), { role: 'assistant', content: 'ok' },
+      opening('compare these', 14, locale)];
+    assert.equal(VisualPipeline.pruneOldImages(history, null), 0);
+    history.push({ role: 'assistant', content: 'done' }, opening('and in plain words?', 0, locale));
+    assert.equal(VisualPipeline.pruneOldImages(history, null), 0, 'a text follow-up keeps the uploads');
+    history.push(shot('[用户插话] this one too'));
+    let retired = 0;
+    for (let i = 0; i < 9; i++) {
+      history.push(shot(i % 2 ? '[工具 file_read 返回的图像，来源与页码见工具结果]' : '[以下是工具 screenshot 返回的图像（来源与页码见工具结果）]'));
+      retired += VisualPipeline.pruneOldImages(history, history.length - 1);
+    }
+    assert.ok(retired > 0);
+    const left = images(history);
+    assert.deepEqual([left[0], left[3], left[6], left.at(-1)], [0, 14, 1, 1]);
+  });
+  test('automatic compaction leaves the images of the current turn and the protected tail ' + locale, () => {
+    const call = id => ({ role: 'assistant', content: '', tool_calls: [{ id }] });
+    const rows = () => [opening('old', 1, locale), { role: 'assistant', content: 'seen' }, opening('older still', 0, locale), { role: 'assistant', content: 'yes' },
+      opening('look', 2, locale), call('a'), { role: 'tool', tool_call_id: 'a', content: 'a' }, shot('[以下是工具 a 返回的图像（来源与页码见工具结果）]'),
+      call('b'), { role: 'tool', tool_call_id: 'b', content: 'b' }, shot('[以下是工具 b 返回的图像（来源与页码见工具结果）]'), call('c'), { role: 'tool', tool_call_id: 'c', content: 'c' }];
+    const auto = rows(), overflow = rows(), tail = rows().slice(0, 3);
+    evaporateHistory(auto, { media: 'auto' });
+    assert.deepEqual(images(auto).filter(Boolean), [2, 1, 1]);
+    evaporateHistory(overflow, { media: 'overflow' });
+    assert.deepEqual(images(overflow).filter(Boolean), []);
+    evaporateHistory(tail, { media: 'auto' });
+    assert.equal(images(tail)[0], 1, 'the last exchange is protected');
+  });
+}

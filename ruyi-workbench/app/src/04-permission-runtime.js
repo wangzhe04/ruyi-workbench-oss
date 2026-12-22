@@ -3186,7 +3186,7 @@ function threadResourceInstruction(session) {
   const plan = session.stewardQuick || session.brief;
   const missing = pendingThreadResources(session.resourceUsage);
   const preferred = plan?.preferredMcpServers;
-  return [missing && '用户指定必用：' + missing + '。先用 skill_read 读取并遵循指定技能，通过指定 MCP 的相关工具完成任务。可用 tool_search 查找。仅展示目录不算使用。不得为凑数调用、绕过权限或改用其他工具冒充完成。受阻时说明原因。',
+  return [missing && '用户指定必用：' + missing + '。先用 skill_read 读取并遵循指定技能，通过指定 MCP 的相关工具完成任务。名字见工具名录，或用 tool_search 查找。仅展示目录不算使用。不得为凑数调用、绕过权限或改用其他工具冒充完成。受阻时说明原因。',
     preferred?.length && '按任务匹配的 MCP 候选：' + JSON.stringify(preferred) + '，仅在相关时选用。'].filter(Boolean).join('\n');
 }
 
@@ -3199,11 +3199,15 @@ function sessionBridgedCatalog(bridged, session) {
   return { route, tools: bridged.tools.filter(t => Object.hasOwn(route, t.function.name)) };
 }
 
-// 只读同一配置下已连接的工具名，不为盘点发 tools/list 或返回外部描述、参数、连接细节。
-function cachedMcpToolNames(entry) {
+// 只读同一配置下已连接的工具，不为盘点发 tools/list。外部描述只许拿来排序，不进给模型的结果。
+function cachedMcpTools(entry) {
   const client = mcpClients.get(entry.id);
   if (!client || client.dead || client._toolsStale || mcpClientFingerprints.get(entry.id) !== mcpEntryFingerprint(entry)) return null;
-  return client.tools.map(t => t?.name).filter(name => typeof name === 'string' && mcpToolAllowed(entry, name));
+  return client.tools.filter(t => typeof t?.name === 'string' && mcpToolAllowed(entry, t.name));
+}
+function cachedMcpToolNames(entry) {
+  const known = cachedMcpTools(entry);
+  return known && known.map(t => t.name);
 }
 
 // 把各条目收集到的工具清单按条目顺序拼成 { tools, route }。完整扫描与回合入口的「已起来的部分」用同一个拼法。
@@ -3239,17 +3243,29 @@ function buildBridgedCatalog(entries, collected, { partial = false } = {}) {
       // _toolbox 只由登记发现写入,显式配置的条目带不进来。权限分档按它认组件,不按工具名。
       route[bridgedName] = { serverId: entry.id, toolName: t.name, ...(entry._toolbox ? { toolbox: entry._toolbox } : {}) };
       const tracked = entry._toolbox === 'kimodo' && process.env.RUYI_HYPERLINK !== '0' &&
-        ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop','motion_keyframe','kimodo_status'].includes(t.name);
-      const parameters = (t.inputSchema && typeof t.inputSchema === 'object') ? t.inputSchema : { type: 'object', properties: {} };
+        ['kimodo_generate','kimodo_convert','kimodo_review','kimodo_score','motion_compose','motion_editor_import','motion_editor_playback','motion_analyze','motion_audition','motion_loop','motion_keyframe','motion_follow',
+          'motion_asset_inspect','motion_asset_import','motion_asset_ue','kimodo_status'].includes(t.name);
+      let parameters = (t.inputSchema && typeof t.inputSchema === 'object') ? t.inputSchema : { type: 'object', properties: {} };
+      // Keep JSON Schema constraints. The engine's full prose is available on demand.
+      const compactMotion=tracked && ['motion_keyframe','motion_follow','motion_asset_import'].includes(t.name);
+      if (compactMotion) {
+        parameters=JSON.parse(JSON.stringify(parameters,(k,v)=>
+          k==='description' && typeof v==='string' && v.length>150 ? v.slice(0,147)+'…' : v));
+      }
+      const info=entry._toolbox==='kimodo' && t.name==='kimodo_info';
       const guided=tracked && ['kimodo_generate','motion_audition','motion_compose','kimodo_review','kimodo_status'].includes(t.name);
       tools.push({
         type: 'function',
         function: {
           name: bridgedName,
-          description: (t.description || t.name) + (tracked ? ' HyperLink waits on submit. Resume pending IDs via kimodo_status with rlinkWait. Never resubmit.' : '') +
+          description: (info ? 'Motion summary and active reference worker. Request sections for details, all for full output. schemaTool returns one enabled tool schema.' : t.description || t.name) + (compactMotion?' Full schema via kimodo_info schemaTool.':'') + (tracked ? ' HyperLink waits on submit. Resume pending IDs via kimodo_status with rlinkWait. Never resubmit.' : '') +
             (t.name==='kimodo_generate' && guided?' First use hyperlink action=brief. Check constraints, reuse and budget. Call only its next step.'+
               (list.some(x=>x?.name==='motion_keyframe')?' Only pins returned by motion_keyframe go here directly.':''):''),
-          parameters: tracked ? { ...parameters, properties: { ...parameters.properties,
+          parameters: info ? { ...parameters, properties: { ...parameters.properties,
+            schemaTool:{type:'string',description:'Original Motion tool name, e.g. motion_keyframe.'},
+            sections:{type:'array',items:{type:'string',enum:['identity','compute','models','inbox','recent','workflow','capabilities','all']}},
+            offset:{type:'integer',minimum:0,description:'Start of the next 10 inbox or recent items.'}
+          } } : tracked ? { ...parameters, properties: { ...parameters.properties,
             ...(guided?{rlinkBrief:{type:'object',description:'Exact ticket from hyperlink brief. Keep its arguments unchanged.'}}:{}),
             rlinkWait: { type:'integer', minimum:0, maximum:300, description:'Host wait seconds, 0 returns immediately. Defaults to 120 for submit, 0 for status.' } } } : parameters,
         },

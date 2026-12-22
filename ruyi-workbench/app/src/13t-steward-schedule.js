@@ -35,7 +35,7 @@
 function schedulerToolGate(schedConfig) {
   if (!schedulerEnabled(schedConfig)) {
     return stewardFail('scheduler.disabled',
-      '定时任务功能没有打开(schedulerEnabledV1);这件事要用户在设置里先打开,不要重试');
+      '定时任务功能关着，什么都没有建。放一个 steward_config_set 按钮 {"patch":{"schedulerEnabledV1":true}} 给用户，打开之后才能建，不要重试');
   }
   return null;
 }

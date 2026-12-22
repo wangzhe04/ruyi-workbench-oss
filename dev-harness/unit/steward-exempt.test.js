@@ -135,8 +135,8 @@ for (const [group, commands] of Object.entries(HIT)) {
   ok(stewardToolPermanentlyExempt('run_command', { args: ['powershell', '-Command', 'shutdown /s /t 0'] }) === true,
     '③ 命令藏在数组里照样命中(不按键名白名单取值)');
   ok(stewardToolPermanentlyExempt('acc_tool', { payload: { step: { exec: { cmd: 'winget uninstall Foo' } } } }) === true,
-    '③ 深嵌套(4 层内)照样命中');
-  ok(stewardToolPermanentlyExempt('acc_tool', { a: { b: { c: { d: { e: { f: 'git push' } } } } } }) === false,
+    '③ 深嵌套照样命中');
+  ok(stewardToolPermanentlyExempt('acc_tool', { a: { b: { c: { d: { e: { f: { g: { h: { i: { j: 'git push' } } } } } } } } } }) === false,
     '③ 超过深度上限不再往下扫(有界扫描,不为一个判据把整棵树遍历完)');
   ok(stewardToolPermanentlyExempt('Bash', { note: 'x'.repeat(5000) + ' git push' }) === false,
     '③ 超长文本按 4000 字硬顶截断(判据不该随 input 大小变慢)');
@@ -317,8 +317,8 @@ for (const [group, commands] of Object.entries(HIT)) {
   ok(long.scannedFully === false && long.textLength === 4001, `⑦ ② 超过 4000 字 -> scannedFully:false（实得 ${brief({ s: long.scannedFully, n: long.textLength })}）`);
   const edge = stewardExemptHits('Bash', { command: 'x'.repeat(4000) });
   ok(edge.scannedFully === true && edge.textLength === 4000, '⑦ 恰好 4000 字 -> scannedFully:true（切片没切掉任何字）');
-  const deep = stewardExemptHits('acc_tool', { a: { b: { c: { d: { e: 'git push' } } } } });
-  ok(deep.scannedFully === false && deep.hits.length === 0, `⑦ 超过 4 层的非空值被跳过 -> scannedFully:false（实得 ${brief(deep)}）`);
+  const deep = stewardExemptHits('acc_tool', { a: { b: { c: { d: { e: { f: { g: { h: { i: 'git push' } } } } } } } } });
+  ok(deep.scannedFully === false && deep.hits.length === 0, `⑦ 超过 8 层的非空值被跳过 -> scannedFully:false（实得 ${brief(deep)}）`);
   const arr = stewardExemptHits('Bash', { args: ['a'.repeat(3000), 'b'.repeat(3000), 'git push'] });
   ok(arr.scannedFully === false, '⑦ 数组摊平触发字数 break -> scannedFully:false');
   ok(stewardExemptHits('Bash', { command: 'npm test' }).scannedFully === true && stewardExemptHits('Bash', null).scannedFully === true,
@@ -560,7 +560,7 @@ for (const [group, commands] of Object.entries(HIT)) {
     const overMax = atMax + 'x';
     ok(scanOf(atMax).textLength === 300 && verdictOf(facts(atMax)).delegable === true, '⑧ 闸 5：恰 300 字（＝摘录长度）→ 过');
     ok(scanOf(overMax).textLength === 301 && verdictOf(facts(overMax)).blockedBy === 'scan_limit', '⑧ 闸 5：301 字 → scan_limit');
-    const deep = stewardExemptHits('run', { a: { b: { c: { d: { e: { f: DEL } } } } }, g: DEL });
+    const deep = stewardExemptHits('run', { a: { b: { c: { d: { e: { f: { g: { h: { i: DEL } } } } } } } }, z: DEL });
     ok(deep.scannedFully === false && verdictOf(facts(DEL, { scan: deep })).blockedBy === 'scan_limit', '⑧ 闸 5：深度截断（没扫全）→ scan_limit');
     // 107-S1 ①：摘录长度这一个合取。脱敏会把短值撑长（`PGPASSWORD=pgsecret` 19→21），所以
     // 300 字以内的原文照样可能在摘录里被截；摘录触到上限即视为「截过了」（保守方向）。

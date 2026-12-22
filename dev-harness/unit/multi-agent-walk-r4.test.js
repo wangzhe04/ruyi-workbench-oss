@@ -77,6 +77,18 @@ test('a helper told to write a file without toolTier is refused before it runs',
     assert.match(String(I.orchestrateTierProblem({ task })), /toolTier/, task);
 });
 
+test('a helper told to run commands or use a connector without toolTier is refused before it runs', () => {
+  const connectors = ['crm', '公司系统'];
+  for (const task of ['跑一下测试，报告哪些没过', '运行 npm test 并总结', 'Run the tests and report failures', '执行脚本 build.ps1', '在公司系统里查 C-1007 的欠款', '用 crm 查库存',
+    '把结果保存到 D:\\work\\报告 下（文件名：a.md）', 'node check.js 看输出', '执行 build.ps1', '运行 D:\\x\\build.ps1', 'run npm start', 'pnpm test', '用 dotnet build 编译', '改完后把测试跑一遍', 'Read a.txt, then run solve.py',
+    '通过公司系统核对客户', 'Use the crm to list customers', 'crm MCP 里有多少客户']) assert.match(String(I.orchestrateTierProblem({ task }, connectors)), /toolTier/, task);
+  for (const task of ['说说测试覆盖了哪些情况，不要运行测试', '读 test.js 并总结', '这个脚本运行时会读哪些文件', 'Explain how the tests are run', '哪些命令会写日志',
+    '总结最近 10 个 git commit 改了什么', 'Summarize the last git commit', '看看 git merge 冲突的文件有哪些', 'Read package.json and tell me what npm test does', '说明 node server.js 的启动过程', '查一下 CI 跑测试用了多久',
+    '审查运行脚本的安全问题', 'List the npm run scripts in package.json', '读保存到 D:\\logs 的日志并总结', '检查写入 D:\\out 的文件是否齐全', '解释 src/crm.js', 'Explain crmUser', '读 docs 里关于 crm 的说明', '不要用 crm，只读本地文件'])
+    assert.equal(I.orchestrateTierProblem({ task }, connectors), null, task);
+  assert.equal(I.orchestrateTierProblem({ task: '在公司系统里查欠款', toolTier: 'read' }, connectors), null);
+});
+
 test('"from now on" is for every folder, unless the sentence keeps it to this project', () => {
   for (const text of ['会议纪要先写待办,以后都这样', '以后每次周报都先给结论', '我的习惯是金额保留两位', 'From now on answer in English']) assert.equal(I.memoryGlobalScopeAllowed('preference', text), true, text);
   for (const text of ['这个项目以后都用 tab 缩进', '以后再说吧', '先写待办']) assert.equal(I.memoryGlobalScopeAllowed('preference', text), false, text);

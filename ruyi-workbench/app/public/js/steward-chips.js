@@ -1115,6 +1115,9 @@ export function createQuickSwitchChips({
       // U14 走查：kind 标签跟着一起刷新（见 buildChip 头注）——render() 本来就在换会话／改档位／
       // rerenderAllQuickSwitchChips() 时被调用，不必为它另起一条监听。
       if (chip.keyLabel && chip.labelKey && chip.keyLabel.textContent !== t(chip.labelKey)) chip.keyLabel.textContent = t(chip.labelKey);
+      // 整枚芯片(「权限 跟随全局默认」)在窄栏里会被截成「…」:title 放在按钮上,悬停在名称或值上都看得到全文。
+      const chipTitle = chip.keyLabel ? `${chip.keyLabel.textContent} ${value}` : value;
+      if (chip.button.title !== chipTitle) chip.button.title = chipTitle;
       chip.button.disabled = !sessionId;
       chip.button.classList.toggle('is-pinned', kind === 'permission' && Boolean(session && session.permissionMode));
     }

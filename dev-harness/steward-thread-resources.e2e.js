@@ -204,7 +204,8 @@ const { ok } = t;
     const nodeCalls = fake.requests.slice(beforeSteps).filter(r => r.tools?.some(t => t.function.name === 'send_to_agent')
       && !r.tools.some(t => t.function.name === 'orchestrate_agents'));
     ok(nodeCalls.length >= 2 && nodeCalls.every(r => r.tools.some(t => t.function.name === 'skill_read')
-      && r.tools.some(t => t.function.name === 'ledger__screenshot_full') && !r.tools.some(t => t.function.name.startsWith('other__'))),
+      && r.messages.some(m => /- MCP ledger: screenshot_full/.test(String(m.content))) && !r.messages.some(m => /MCP other:/.test(String(m.content)))
+      && !r.tools.some(t => t.function.name.startsWith('other__'))),
       'Ordered steps inherit approved skills and selected bridge within read tier');
     const ordered = await waitThread(await open({ brief: { userText: 'NODE_USE' }, requiredMcpServers: ['ledger'], requiredSkills: [skill],
       steps: [{ task: 'NODE_USE' }, { task: 'Summarize findings' }] }, true));

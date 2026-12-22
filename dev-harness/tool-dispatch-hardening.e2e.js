@@ -104,7 +104,7 @@ try {
     ok(/tool-disabled/.test(b.toolText), `N4 经 tool_invoke_exec 代理同样被拒(got ${b.toolText.slice(0, 160)})`);
     ok(!fs.existsSync(proof), 'N4 代理路径也没有执行');
     const u = await run('UNK');
-    ok(/unknown-tool/.test(u.toolText) && /file_list/.test(u.toolText) && /tool_search/.test(u.toolText), `N5 未知工具 list_directory → did-you-mean file_list + tool_search 指引(got ${u.toolText.slice(0, 260)})`);
+    ok(/unknown-tool/.test(u.toolText) && /file_list/.test(u.toolText) && /"closest"/.test(u.toolText), `N5 未知工具 list_directory → 给出最接近的 file_list 及用法(got ${u.toolText.slice(0, 260)})`);
     const g = await run('BADARG');
     ok(/invalid-arguments/.test(g.toolText) && /'path'/.test(g.toolText) && !/EISDIR/.test(g.toolText), `N5 file_read {} → invalid-arguments 点名 path(got ${g.toolText.slice(0, 200)})`);
     const i = await run('INV');

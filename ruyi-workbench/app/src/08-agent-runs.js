@@ -882,9 +882,15 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 2026-10 能力总闸补桥接面:被 allowCommandTools / allowDesktopTools 关掉的内置桌面 MCP 工具不 offer —— 与上面 ownTools
   // 同一个 desktopOverride:null(子代理的 offer 面跟随全局)。换新对象,不就地改 collectBridgedTools 的缓存值。
   bridged = { tools: dropPolicyDisabledBridgedTools(bridged.tools, bridged.route, config, null), route: bridged.route };
+  const refusedTools = [];
   if (tier !== 'exec') {
     const rank = TOOL_TIER_RANK; // P2-9: 单一事实源见 00-boot.js(117q-B7 从 07-autonomy.js 移出)
-    bridged.tools = bridged.tools.filter(t => { const n = t.function && t.function.name; const r = bridged.route[n]; return (rank[bridgedToolTier(r || n, config)] ?? 2) <= rank[tier]; });
+    bridged.tools = bridged.tools.filter(t => {
+      const n = t.function && t.function.name, need = bridgedToolTier(bridged.route[n] || n, config);
+      if ((rank[need] ?? 2) <= rank[tier]) return true;
+      refusedTools.push({ name: n, bridged: true, reason: `${n} needs toolTier '${need}', this helper was started with '${tier}'. Do not look for another way. Finish what you can without it, then end and say that the task needs toolTier '${need}'.` });
+      return false;
+    });
   }
   const allows = (name, bridge) => {
     if (bridge && role?.mcpServers?.length && !role.mcpServers.includes(bridge.serverId)) return false;
@@ -907,12 +913,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
     const route = bridgedRoute[t.function?.name];
     return route?.serverId === 'toolbox-kimodo' && route.toolName === 'kimodo_status';
   });
-  // O6 (hb360): 子代理 bridged 按 classifyToolPacks(task) 激活包过滤,减少注入(full 模式不过滤)。
-  // 子代理无 adaptive 元工具(noAdaptiveMeta),bridged 仍直接注入让模型直接调,仅按任务相关性裁剪 --
-  // 避免 read 级研究子代理带上一堆与任务无关的桥接 schema。
-  const subActivePacks = (config && config.toolLoadingMode === 'full') || Array.isArray(parentSession.mcpServers) ? null : new Set(classifyToolPacks(String(task || ''), null));
-  const filteredBridged = subActivePacks ? bridged.tools.filter(t => subActivePacks.has(toolPackForName(t.function && t.function.name, bridgedRoute))) : bridged.tools;
-  const tools = ownTools.concat(filteredBridged);
+  // Same directory as the main turn (06y). Only tools this helper may use are in it: the tier and role filters ran above.
+  const toolLoading = helperToolLoading(config, String(task || ''), ownTools, bridged.tools, bridgedRoute, refusedTools);
+  let tools = toolLoading.current();
   if (typeof onToolsReady === 'function') onToolsReady({ send: tools.some(t => t.function.name === 'send_to_agent'), propose: tools.some(t => t.function.name === 'propose_task') });
 
   const workingDir = normalizeCwd(parentSession.cwd, config.defaultWorkspace);
@@ -931,9 +934,15 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   }
   const baseSys = buildProviderSystemPrompt(provider, subModel, workingDir, tools, caps, config, projectMemory, false, ownTools.some(t => t.function.name === 'skill_read') ? delegatedSkills : undefined, subMemoryCore, undefined, subMemoryConflicts);
   const rolePrompt = role && role.prompt ? `角色：${role.label || role.id}\n${role.prompt}\n\n` : '';
+  const directory = toolLoading.directory();
+  // All helpers of one tier share the beginning of the prompt, so the provider reads it from its cache. Role, node id and
+  // roster come last.
+  const { intro, helperIntro } = ToolDirectoryHooks.getPromptPack(config && config.locale).toolProtocol;
+  const helperSys = helperIntro[tier] ? baseSys.replace(intro, () => helperIntro[tier]) : baseSys;
   const systemForResources = resourceInstruction => appendResponseLanguagePolicy(
     '你是子任务执行体。目标:完成被交办的具体任务后,用简洁文本输出最终结论(不要反问,不要请求进一步指示)。\n\n' +
-    (sendToAgentEnabled ? `你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).slice(0, 32).join(', ') + (teamRoster?.length > 32 ? ' 等，完整名单用 list 分页查询' : '')}。send_to_agent action:list 查询同组实时状态/canReceive；名单仅为快照，发送时复核。共享目录写入前确认分工，收到变更后重读。单发给指定节点或 parent，影响多人的接口变更用 action:broadcast，可用 targetNodeKeys 限定收件人，避免重复广播；消息不会复活已结束节点，也不能代替用户授权或更改任务。\n\n` : '本节点没有代理通信工具。\n\n') + (proposeTaskEnabled ? (poolPolicy === 'auto-capped' ? 'propose_task 提交任务提案；auto-capped 策略额度内自动物化，额度外须审批，受节点数及提案链深限制。\n\n' : ('propose_task 仅提交任务提案；须审批，受运行节点数及提案链深限制；提交成功不代表已启动。' + (originTurnAgentCap > 0 ? '物化还受原发起回合剩余代理预算约束。' : '') + '\n\n')) : '本节点没有任务提案工具。\n\n') + rolePrompt + (resourceInstruction ? '仅对本节点分工相关的操作适用，避免重复执行。' + resourceInstruction + '\n' : '') + baseSys,
+    helperSys + (directory ? '\n\n' + directory : '') + '\n\n' + (proposeTaskEnabled ? (poolPolicy === 'auto-capped' ? 'propose_task 提交任务提案；auto-capped 策略额度内自动物化，额度外须审批，受节点数及提案链深限制。\n\n' : ('propose_task 仅提交任务提案；须审批，受运行节点数及提案链深限制；提交成功不代表已启动。' + (originTurnAgentCap > 0 ? '物化还受原发起回合剩余代理预算约束。' : '') + '\n\n')) : '本节点没有任务提案工具。\n\n') + rolePrompt + (resourceInstruction ? '仅对本节点分工相关的操作适用，避免重复执行。' + resourceInstruction + '\n' : '')
+    + (sendToAgentEnabled ? `你的节点 id：${agentKey}；本次运行节点：${(teamRoster || []).slice(0, 32).join(', ') + (teamRoster?.length > 32 ? ' 等，完整名单用 list 分页查询' : '')}。send_to_agent action:list 查询同组实时状态/canReceive；名单仅为快照，发送时复核。共享目录写入前确认分工，收到变更后重读。单发给指定节点或 parent，影响多人的接口变更用 action:broadcast，可用 targetNodeKeys 限定收件人，避免重复广播；消息不会复活已结束节点，也不能代替用户授权或更改任务。\n\n` : '本节点没有代理通信工具。\n\n'),
     config,
     0,
     task,
@@ -1178,7 +1187,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       // 「最近回合」保留;transient-retry 之前 → 本轮请求发的是压缩后的 subHistory。循环顶端 subHistory 恒完全配对,故安全。
       await refreshLocalContextProbe(provider, subModel);   // 本机端点:判预算之前按需重探运行时窗口(同主回合;远端不探)
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:强压只靠 L1 的重试之后,下一迭代不再白跑一次 L2
-      else await maybeCompactSubHistory({ subHistory, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered });
+      else if (await maybeCompactSubHistory({ subHistory, recordings:preparedToolMedia.recordings, privacyHistoryOwner, sys, provider, subModel, config, onEvent, subagentId, parentSession, tools, runId, state: subCompactState, signal: ctrl && ctrl.signal, canRecall: useTools && recallOffered })) { toolLoading.settle(); tools = toolLoading.current(); }
       // 压缩期间被中止(Stop 取消了在飞的 L2 摘要):当场收住,不再发这一迭代的模型请求。
       if (ctrl && ctrl.signal && ctrl.signal.aborted) { subOk = false; subErr = '已中止'; break; }
       // v1.4.5: transient-error resilience parity with the parent turn. runOpenAiTurn has streamWithFailover
@@ -1196,6 +1205,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       const mediaEndpoint = preparedToolMedia.endpoint();
       const requestHistory = () => [{ role: 'system', content: String(sys || '') }, ...subHistory];
       const estimateRequest = () => estimateHistoryTokens(requestHistory(), '', tools);
+      const requestTokens = estimateRequest();
       const calibratedRequest = () => calibratedEstimate(provider, subModel, requestHistory(), tools);
       const sent = await withTransientRetry({
         maxRetries: mediaEndpoint ? 0 : 3,
@@ -1267,6 +1277,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             signal: ctrl && ctrl.signal,   // 子回合被中止时当场取消强压的摘要调用
           });
           if (forced.aborted) { subOk = false; subErr = '已中止'; break; }
+          if (forced.level>0) { preparedToolMedia.recordings?.compact(); toolLoading.settle(); tools = toolLoading.current(); }
           if (forced.level === 2) {
             // 原地 splice(const 绑定闭包安全)+ 钉住原始 task(与 maybeCompactSubHistory 同款纪律)
             subHistory.splice(0, subHistory.length, ...forced.reseeded);
@@ -1309,9 +1320,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         // v1.8: server-side tool calls (web_search_call) — DeepSeek already executed them; echo back verbatim
         // into the next request via subServerToolItems (buildBody appends). Never paired as function_call_output.
         const serverToolCalls = call.toolCalls.filter(tc => tc && tc.serverSide);
-        let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide);
+        let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide).map(tc => routeToolCall(tc, toolLoading));
         for (const stc of serverToolCalls) subSurfaceServerSearch(stc, call.serverSearchInline !== true);
-        if (localToolCalls.length) subHistory.push({ role: 'assistant', content: call.text || '', ...wire.assistantHistoryFields(call), tool_calls: providerHistoryToolCalls(localToolCalls, { ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}) }) });
+        if (localToolCalls.length) subHistory.push({ role: 'assistant', content: call.text || '', ...wire.assistantHistoryFields(call), tool_calls: providerHistoryToolCalls(localToolCalls.map(wireToolCall), { ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}) }) });
         // 本批的配对去重只看本批之后的 role:'tool'(与主回合同):服务商跨迭代复用 id 时,上一轮答过的 call_1
         // 不能让本批还没答的 call_1 漏补配对。
         if (typeof PrivacyGateway !== 'undefined') localToolCalls = await privacyMapBounded(localToolCalls, tc => PrivacyGateway.prepareExecution(tc, { sessionId: parentSession.id, session: parentSession, config, workingDir, signal: ctrl && ctrl.signal , resolveBridge: name => resolveBridge(bridgedRoute, name) }));
@@ -1381,7 +1392,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             continue;
           }
           // 压缩后重取守卫(与主回合同):同一调用本回合被压缩省略后反复重取,第 2 次提醒、第 3 次起不执行。
-          const refetch = loopAbortExempt(loopBare, args) || loopResume ? null : subCompactionRefetch(subHistory, tc.name, tc.rawArgs);
+          const refetch = loopAbortExempt(loopBare, args) || loopResume ? null : subCompactionRefetch(subHistory, tc.name, tc.rawArgs, tc.wire);
           if (refetch && refetch.action) logEvent({ kind: 'compaction_refetch', action: refetch.action, scope: 'subagent', ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}), tool: loopBare, count: refetch.count });
           if (refetch && refetch.action === 'refuse') {
             resultObj = compactionRefetchRefusal(refetch.count);
@@ -1392,7 +1403,13 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           // 团队模式 v2 (A1/B1): propose_task/send_to_agent 是编排元工具,经 runSubAgent 注入的闭包分发(不走全局
           // toolCall,那里拿不到 runtime/run),且已在上方豁免 role.openaiTools 白名单、此处不过 bridge/tier 判定(它们
           // 本就是 read tier、非业务能力)。放在禁嵌套守卫之前,故永不会被误判为代理工具(回归见 e2e 白名单豁免断言)。
-          if (tc.name === 'propose_task') {
+          if (tc.problem) resultObj = tc.problem;
+          else if (tc.name === TOOL_OPEN_NAME) resultObj = toolLoading.open(args, { cheap: estimateHistoryTokens(subHistory, '') < TOOL_LOAD_CHEAP_TOKENS });
+          else if (tc.name === TOOL_CALL_NAME) {
+            resultObj = unresolvedToolCall(args, toolLoading, bridgedRoute);
+            if (resultObj.code === 'tool_not_given') recordToolBlock({ ...tc, name: toolCallEnvelope(args).name }, args, resultObj, true);
+          }
+          else if (tc.name === 'propose_task') {
             try { resultObj = (typeof proposeTask === 'function') ? await proposeTask(args) : { ok: false, error: '任务池在当前上下文不可用' }; }
             catch (e) { resultObj = { ok: false, error: (e && e.message) || String(e) }; }
             if (resultObj && resultObj.ok) onEvent({ type: 'subagent_pool_proposed', subagentId, poolId: resultObj.poolId || '', status: resultObj.status || 'proposed', task: String(args && args.task || '') });
@@ -1533,7 +1550,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                 toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
                 recheckDelegationPermission();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ rlinkMotionDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
+                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkMotionDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: parentSession, config, provider, execution, workingDir, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
               }
               catch (e) { resultObj = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
               finally { stopToolBeat(); releaseResourceLease(toolLease); }
@@ -1542,24 +1559,25 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           // v1.x (B3): soft warning at the parent-parity threshold so the sub-agent can self-correct before the
           // hard abort. Injected into the (successful-but-repeating) tool result the model reads next turn.
           if (loopResume && loopRlinkWaited(resultObj)) { subLoopSig = loopResume[0]; subLoopCount = loopResume[1]; }
-          if (subLoopCount >= SUB_LOOP_WARN_AT && !loopAbortExempt(String(tc.name || '').replace(/^.+?__/, ''), args) && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) {
-            try { resultObj.loopWarning = `第 ${subLoopCount} 次连续相同调用；再重复将停止子任务`; } catch { /* frozen result — skip */ }
+          const polling = loopAbortExempt(loopBare, args) || (loopResume && loopRlinkWaited(resultObj));
+          const fp = polling ? null : resultObj?.ok === false
+            ? tc.name + '|error|' + String(resultObj.error || '') : resultFingerprint(resultObj, tc.name);
+          if (!polling && subLoopCount === SUB_LOOP_WARN_AT && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)
+              && (!loopWarnOnly(loopBare) || !fp || fp === subFingerprint)) {
+            try { resultObj.loopWarning = '第 3 次连续相同调用；若没有新信息，请换一种方法。'; } catch { /* frozen */ }
           }
           if (refetch && refetch.action === 'warn' && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) {
             try { resultObj.compactionWarning = compactionRefetchWarning(refetch.count); } catch { /* frozen result — skip */ }
           }
-          // A1:子回合语义指纹 -- 换参数但结果内容摘要不变(语义死循环),warn nudge(不 abort);同签名已 warn 时跳过避免双 warn
-          if (resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj) && subLoopCount < SUB_LOOP_WARN_AT) {
-            const fp = resultObj.ok === false
-              ? tc.name + '|error|' + String(resultObj.error || '').slice(0, 200)
-              : resultFingerprint(resultObj, tc.name);
+          // 报警不应冻结计数。新结果、等待与轮询均清除旧的停滞状态。
+          {
             if (fp !== null && fp === subFingerprint) subNoProgressCount += 1;
             else {
               if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT) onEvent({ type: 'subagent_no_progress', subagentId, count: 0 });
               subFingerprint = fp;
               subNoProgressCount = 0;
             }
-            if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT) {
+            if (subNoProgressCount >= SUB_SEMANTIC_WARN_AT && subNoProgressCount % SUB_SEMANTIC_WARN_AT === 0 && !resultObj.loopWarning) {
               try { resultObj.loopWarning = `连续 ${subNoProgressCount} 次工具结果无新进展(语义死循环嫌疑);请换思路或缩小范围`; } catch { /* frozen */ }
             }
             // G2: 语义死循环计数上报节点级看门狗 —— warn 只注入 tool_result 让模型自救,若模型忽略、继续
@@ -1569,6 +1587,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               onEvent({ type: 'subagent_no_progress', subagentId, count: subNoProgressCount });
             }
           }
+          if (tc.wire && !delegationBlocked) resultObj = preparedToolMedia.transfer(resultObj, finishToolCall(tc.name, resultObj, toolLoading, estimateHistoryTokens(subHistory, '') < TOOL_LOAD_CHEAP_TOKENS).result);
+          tools = toolLoading.current();
           const isErr = !!(resultObj && resultObj.ok === false);
           if (resultObj) recordToolBlock(tc, args, resultObj, delegationBlocked);
           if (!delegationBlocked) iterations.record(tc, resultObj, iter);
@@ -1579,7 +1599,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           const modelResult = imgs.length ? VisualPipeline.stripToolImageFields(resultObj, provider.vision === true ? undefined : 'no-vision') : resultObj;
           if (imgs.length && provider.vision === true) {
             subToolImages.push({ role: 'user', content: [{ type: 'text', text: `[工具 ${tc.name} 返回的图像，来源与页码见工具结果]` },
-              ...imgs.map(uri => ({ type: 'image_url', image_url: { url: uri } }))] });
+              ...await VisualPipeline.modelImageParts(imgs)] });
           }
           const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, modelResult, textReadMax, contextWindow) };
           subHistory.push(toolReply);
@@ -2485,28 +2505,57 @@ const TASK_FILE = (() => {
   return '(?:["\'`「『][^"\'`「」『』\\n]{1,80}' + ext + '|[^\\s，。；,;"\'`「」『』]{1,80}' + ext + ')';
 })();
 const TASK_WRITES_RE = new RegExp([
+  // A folder as the target. 「读保存到 D:\logs 的日志」 only says which files are meant.
+  '(?:写入|写到|写进|保存(?:到|在|进)|存(?:到|进)|输出到)\\s*["\'`「]?[A-Za-z]:[\\\\/][^\\s，。；,;的]*(?![^\\s，。；,;]|\\s*的)',
   '(?:写入|写到|写进|写成|写出|保存[^，。；,;]{0,12}?(?:到|为|成|在|进)|存(?:为|到|成|进)|另存(?:为|到)?|输出(?:到|为|成)|汇总(?:到|成)|追加到)[^，。；,;]{0,20}?' + TASK_FILE,
   '(?:^|[，。；、,;:：]|请|再|然后|接着|最后|并|把)\\s*(?:创建|新建|生成|更新|修改|改写|编辑|写)(?!记录|历史|日志)(?:一?[个份])?[^，。；,;的\\s]{0,12}\\s*' + TASK_FILE,
   '(?:^|[,;:.]\\s*|\\b(?:and|then|please)\\s+)(?:write|save|export|append|create|generate)\\b[^;\\n]{0,80}?\\b(?:to|into|as|named|called)\\s+' + TASK_FILE,
   '(?:^|[,;:.]\\s*|\\b(?:and|then|please)\\s+)(?:create|write|edit|update|modify|fix)\\s+(?:(?!(?:about|of|on|for|from|in|with|to|how|why|what)\\b)[\\w-]+\\s+){0,5}' + TASK_FILE,
   '(?:^|[,;:.]\\s*|\\b(?:and|then|please)\\s+)(?:edit|update|change|modify|fix)\\s[^;,.\\n]{0,40}?\\bin\\s+' + TASK_FILE,
 ].join('|'), 'ig');
+// The same for commands. Only an order counts, at the start of a clause: 「审查运行脚本」 or "what npm test does" just mention one.
+const TASK_RUNS_RE = (() => {
+  const start = '(?:^|[，、,:：（(]|请|再|然后|接着|最后|并|先|后|\\b(?:and|then|please)\\s+)\\s*', script = '[^\\s，。；,;"\'`]{1,120}\\.(?:ps1|bat|cmd|sh|py|[cm]?js)(?![\\w])';
+  const tool = '(?:npm\\s+(?:run|test|start|ci|install)|pnpm|yarn|npx|pytest|dotnet|cargo|(?:node|python|py|pwsh|powershell)\\s+' + script + ')(?![\\w])';
+  return new RegExp([
+    start + '(?:运行|执行|跑)(?:一下|一遍|通|完|这个|项目的?|全部|所有|单元|\\s|["\'`「])*(?:测试|脚本|命令|' + tool + '|' + script + ')',
+    start + '把[^，。；,;]{0,12}(?:测试|脚本)[^，。；,;]{0,4}(?:运行|执行|跑)', start + '(?:用\\s*)?["\'`]?' + tool,
+    start + '(?:run|execute)\\s+["\'`]?(?:(?:the|all|its|our|unit|full)\\s+)*(?:tests?|scripts?|commands?|test suite|build|' + tool + '|' + script + ')(?![\\w])',
+  ].join('|'), 'ig');
+})();
+// 「用 crm 查」「在公司系统里」 use a connector. A name that only occurs in the text (src/time.js, about github) does not.
+function taskUsesConnector(name) {
+  const word = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w./-])';
+  return new RegExp('(?:用|通过|调用|借助|在|去|到|从)\\s*["\'`「]?' + word + '|\\b(?:use|using|via|through|query|ask)\\s+(?:the\\s+)?["\'`]?' + word
+    + '|(?<![\\w./-])' + word + '["\'`」]?\\s*(?:MCP|connector|连接器)', 'ig');
+}
 const TASK_NOT_WRITING_RE = /不要|不得|不用|不能|禁止|无需|(?<![分识区特个])别(?:再|去|动|改|写)|勿|哪|谁|是否|怎么|如何|有没有|为什么|什么|\bdo not\b|\bdon't\b|\bnever\b|\bwithout\b|\bwhether\b|\bwhich\b|\bhow\b/i;
 const TASK_ONLY_ABOUT_RE = /^["'`」』]?\s*(?:的(?:逻辑|代码|函数|方法|过程|流程|原因|时机|地方|影响|行为|实现|脚本|步骤)|前后|带来|会|时会)/;
 // 一句里找到写法之后,只看它所在的那个分句有没有「不要 / 哪些 / 是否」:别的分句里有这些字不影响它。
-function taskWritesFile(text) {
+function taskWritesFile(text) { return taskAsksFor(TASK_WRITES_RE, text); }
+function taskAsksFor(pattern, text) {
   return String(text || '').slice(0, 20000).split(/[。；;!！?？\n]/).some(raw => {
     const line = raw.trim();
-    return [...line.matchAll(TASK_WRITES_RE)].some(hit => {
+    return [...line.matchAll(pattern)].some(hit => {
       const end = hit.index + hit[0].length, from = Math.max(...['，', ',', '、'].map(mark => line.lastIndexOf(mark, hit.index - 1))) + 1;
       return !TASK_NOT_WRITING_RE.test(line.slice(from, end)) && !TASK_ONLY_ABOUT_RE.test(line.slice(end));
     });
   });
 }
-function orchestrateTierProblem(args) {
+function connectorsBeyondRead(route, config) {
+  const rows = Object.values(route || {}).filter(r => r && r.serverId), readable = new Set(rows.filter(r => bridgedToolTier(r, config) === 'read').map(r => r.serverId));
+  const ids = new Set(rows.map(r => r.serverId).filter(id => !readable.has(id)));
+  const names = [...ids].flatMap(id => [id, (config && config.externalMcpServers || []).find(s => s && s.id === id)?.label]);
+  return [...new Set(names.map(x => String(x || '').trim()).filter(x => /[\u4e00-\u9fff]{2}/.test(x) || x.length > 2))];
+}
+// connectors: ids and labels of MCP servers that leave a read-only helper without a single tool.
+function orchestrateTierProblem(args, connectors = []) {
   const a = (args && typeof args === 'object') ? args : {};
   const nodes = Array.isArray(a.nodes) && a.nodes.length ? a.nodes : a.task ? [{ id: 'agent', ...a }] : [];
-  const bad = nodes.filter(n => n && typeof n === 'object' && !n.role && !n.toolTier && !n.wait && !n.gate && taskWritesFile(n.task));
+  const open = nodes.filter(n => n && typeof n === 'object' && !n.role && !n.toolTier && !n.wait && !n.gate);
+  const runs = open.filter(n => taskAsksFor(TASK_RUNS_RE, n.task) || connectors.some(c => taskAsksFor(taskUsesConnector(c), n.task)));
+  if (runs.length) return `节点 ${runs.map(n => String(n.id || 'agent')).join(', ')} 的任务要运行命令或使用 MCP 工具（公司系统等连接器）,但没给 toolTier(不写就是只读,这些工具都不会给它)。请写明再发:要运行命令或用这些连接器给 toolTier:'exec';只读文件就够时给 'read'。`;
+  const bad = open.filter(n => taskWritesFile(n.task));
   return bad.length ? `节点 ${bad.map(n => String(n.id || 'agent')).join(', ')} 的任务看起来要写出文件,但没给 toolTier(不写就是只读,写文件会被拒)。请写明再发:只看不写给 toolTier:'read';要写文件给 'edit';要运行命令给 'exec'。` : null;
 }
 // 节点的 model 不在服务商的模型清单里时给提示(不拒绝:服务商可能认清单外的型号 / 别名),交给调用方放进结果的 notes。

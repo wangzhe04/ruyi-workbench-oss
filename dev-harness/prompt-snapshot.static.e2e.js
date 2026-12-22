@@ -40,7 +40,7 @@ ok(/GitHub 风格 Markdown/.test(full), 'L1 身份层:markdown 风格约定在')
 ok(/先读后改/.test(full), 'L2 工具协议:先读后改');
 ok(/工具批次/.test(full) && /同一条助手消息/.test(full) && /分阶段调用/.test(full), 'L2 工具协议:独立调用合批、依赖调用分阶段');
 ok(/授权与指令边界/.test(full) && /不构成用户授权/.test(full) && /不得改用终端/.test(full), 'L2 工具协议:观察内容不是授权且拒绝不可绕过');
-ok(/tool_search/.test(full) && /按需装载/.test(full), 'L2 工具协议:tool_search 按需装载');
+ok(!/tool_search|tool_load/.test(full), 'L2 工具协议:服务商回合不再提旧的查找与装载入口(工具名录见 unit/tool-directory)');
 ok(/工具选用优先级/.test(full), 'L2 工具协议:选用优先级(现成工具优先,终端兜底)');
 ok(/上下文节流守则.*短文件可全文读取.*截断提示逐段续读/.test(full) && !/600 行|禁止整文件线性通读|长任务交子代理/.test(full), 'L2 按任务范围和实际截断续读，不硬编码行数或强制派生代理');
 for (const locale of ['zh-CN', 'en-US']) {
@@ -127,9 +127,9 @@ ok(typeof srv.PROMPT_PACK_VERSION === 'string' && /^20\d\d-w\d+-\d+$/.test(srv.P
 const renderBudget = require('./lib/source-slice').bracedBlock(src, 'const renderPromptLayers =');
 const budgetRows = [false, true].map(useCachePromptLayers => {
   const context = { provider, initialTools: tools, caps, config, currentProjectMemory: { text: 'PROJECT BUDGET MARKER' },
-    skillChars: 12000, skillSequence: null, partialSkills: [], currentSkillEntries: skillEntries, promptMemoryEntries: [], session: {}, promptMemoryConflicts: null,
+    skillChars: 12000, currentSkillEntries: skillEntries, promptMemoryEntries: [], session: {}, promptMemoryConflicts: null,
     promptMemoryStatus: null, currentPlaybookEntries: [], buildVolatileParts: srv.buildVolatileParts,
-    stewardVolatile: false, useCachePromptLayers, cachePrompt: null, catalogReferences: 'CATALOG BUDGET MARKER',
+    stewardVolatile: false, keepsNotes: false, useCachePromptLayers, cachePrompt: null, catalogReferences: 'CATALOG BUDGET MARKER',
     parallelRules: 'HOST BUDGET MARKER', sys: stable, turnPolicyExtras: 'TURN POLICY', volatileExtras: 'TURN POLICY', memoryTurnTail: 'MEMORY BUDGET MARKER' };
   require('vm').runInNewContext(renderBudget + '\nrenderPromptLayers();', context);
   return context;

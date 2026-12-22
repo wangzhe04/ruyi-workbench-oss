@@ -232,6 +232,7 @@ export function stewardTriggerInfo(stamp) {
 //     一条都找不到时调用方画那句「这一次没取到原文」＋「到 2.0 视窗看全文」。这一档【不】回落到
 //     content：回落等于把用户刚说「不要有」的那几句过程叙述原样端回去。
 // 纯函数、零 DOM、零请求。
+const STEWARD_ANSWER_MIN_CHARS = 120;
 export function stewardDeliverableText(message) {
   const content = String((message && message.content) == null ? '' : message.content);
   const segments = (message && Array.isArray(message.segments)) ? message.segments : null;
@@ -253,7 +254,11 @@ export function stewardDeliverableText(message) {
     const segment = segments[i];
     if (segment && segment.type === 'text') text += String(segment.text == null ? '' : segment.text);
   }
-  return text;
+  if (text.trim()) return text;
+  // 写完答案又跑了一次检查才收尾的回合:最后那段正文够长,就是答案本身,不是「我去查一下」这类过程叙述。
+  // 修前整条被跳过,侧栏退回上一回合的话,把旧答案当成最新的。
+  const said = segments.filter(segment => segment && segment.type === 'text' && String(segment.text || '').trim()).at(-1);
+  return said && [...String(said.text).trim()].length >= STEWARD_ANSWER_MIN_CHARS ? String(said.text) : text;
 }
 
 // 117s-H2：从 `GET /api/sessions/<id>` 的信封里挑出「这一回合交付的原文」。
@@ -1660,13 +1665,10 @@ export function createStewardConversation({
       if (feed) feed.scrollTop = feed.scrollHeight;
     };
     try {
-      // 117l D1：routeHint 是【提示】，与用户那句话分开走（用户消息逐字不动的纪律，见 §11.9 D1
-      // 与 06b 的 routeHintBlock —— 服务端只信 sessionId，标题它自己重查）。没有 hint 时不带这个键。
-      const hint = (opts && opts.routeHint && typeof opts.routeHint === 'object') ? opts.routeHint : null;
       // 133e：附件（/api/upload 的记录）随这句话一起走，服务端交给管家回合（与工作台 /api/chat/stream 的 attachments 同一条管线）。
       const atts = (opts && Array.isArray(opts.attachments) && opts.attachments.length) ? opts.attachments : null;
       const res = await fetch('/api/steward/message', {
-        signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(hint ? { routeHint: hint } : {}), ...(atts ? { attachments: atts } : {}) }),
+        signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(atts ? { attachments: atts } : {}) }),
       });
       if (!res.ok || !res.body) throw new Error(await res.text());
       const takeLine = line => {
@@ -1936,8 +1938,8 @@ export function createStewardConversation({
   let restoreHandoffDraft = () => ({ ok: false });
   function setHandOffDraftHandler(handler) { if (typeof handler === 'function') restoreHandoffDraft = handler; }
   function forgetHandOff(attempt) { try { handoffRecovery.remove(attempt.attemptId); } catch { /* A retained row can still be checked, never automatically replayed. */ } }
-  function prepareHandOff({ sessionId, title, message, reason, hits, attachments, deliverySource }) {
-    const attempt = { attemptId: handOffAttemptId(), sessionId: String(sessionId || ''), title, text: String(message || '').trim(), reason, hits, attachments: (attachments || []).map(file => ({ ...file })), deliverySource, createdAt: Date.now() };
+  function prepareHandOff({ sessionId, title, message, attachments, deliverySource }) {
+    const attempt = { attemptId: handOffAttemptId(), sessionId: String(sessionId || ''), title, text: String(message || '').trim(), attachments: (attachments || []).map(file => ({ ...file })), deliverySource, createdAt: Date.now() };
     try { handoffRecovery.put(attempt); return attempt; }
     catch { return { error: t('stewardShell.chat.handOffCacheFailed') }; }
   }
@@ -1991,13 +1993,13 @@ export function createStewardConversation({
     return String(Date.now()) + Math.random().toString(36).slice(2, 10);
   }
 
-  async function handOff({ sessionId, title, message, reason, hits, attachments, deliverySource, prepared }) {
+  async function handOff({ sessionId, title, message, attachments, deliverySource, prepared }) {
     const sid = String(sessionId || '');
     const text = String(message || '').trim();
     if (!sid || !text) return null;
     const files = Array.isArray(attachments) ? attachments.map(file => ({ ...file })) : [];
     appendAttachLine(appendUser(text), files);
-    const attempt = prepared || prepareHandOff({ sessionId: sid, title, message: text, reason, hits, attachments: files, deliverySource });
+    const attempt = prepared || prepareHandOff({ sessionId: sid, title, message: text, attachments: files, deliverySource });
     if (attempt.error) { appendSteward(attempt.error, ''); return null; }
     return deliverHandOff(attempt);
   }
@@ -2054,17 +2056,8 @@ export function createStewardConversation({
     if (result && result.ok === true) invalidateStewardDeliveryPanels(feedEl(), sid, t);
     if (response.replayed === true || result.replayed === true) return { sessionId: sid, replayed: true, row: null, actsRow: null };
     const title = attempt.title;
-    const hits = attempt.hits;
-    const reason = attempt.reason;
     const label = stewardShortTitle(title || sid);
-    const others = (Array.isArray(hits) ? hits : []).filter(hit => hit && hit.sessionId !== sid)
-      // 116-5b:与输入区候选列表同一份数据、同一个显示名(hit.displayTitle,服务端算好)。
-      .map(hit => stewardShortTitle(hit.displayTitle || hit.title || hit.sessionId));
-    // 117j copy-P3-1：列表分隔符走 i18n —— 中文用「、」，英文得用「, 」，写死一个必然在另一种语言下别扭。
-    // 「其它候选」是【依据】而不是【已办】：它说明「为什么递给了这一条」，所以走第 4 个参数
-    // （117l D5 把 ※ 分成「依据／已办」两段之后，这一行如果留在第 3 个参数上会被扣上「已办」的帽子）。
-    const row = appendSteward(t('stewardShell.chat.handedOff', { title: label }), String(reason || ''), [],
-      others.length ? [t('stewardShell.chat.otherCandidates', { list: others.join(t('stewardShell.chat.listSeparator')) })] : []);
+    const row = appendSteward(t('stewardShell.chat.handedOff', { title: label }), '', [], []);
     focusThread(sid);
     const undoRef = (result && result.undoRef) || null;
     // 只有带着显式回退锚点(新开的那一回合)的递话才给「撤回」:答提问 / 插话落在已有回合里,回退会删错东西。
@@ -2080,7 +2073,7 @@ export function createStewardConversation({
     if (row) row.appendChild(actsRow);
     // 10 秒到点：同一个按钮改称「换一条」。行为仍是「先回退再递」——点它 = 撤回 + 追问
     // 「那递给谁？」+ 就地打开候选列表（§8.12 第 3 条）。候选列表就是输入区 chip 的那一份
-    // （预判 hits ＋ 本次见过的线程 ＋「→ 如意」），「在事项下新开／另起一件」两项随 117d 的
+    // 手选列表沿用到访时已有的线程，输入内容不参与排序。
     // 事项视图一起到位。
     startUndoCountdown(undoBtn, () => {
       // 窄窗到点：整枚按钮换成「换一条」——文字与 aria-label 一起换（倒计时那个 span 随之被丢掉）。
@@ -2208,7 +2201,7 @@ export function createStewardConversation({
 
   // ── §8.9 每次打开只汇报本次 ─────────────────────────────────────────────────
   let visitBusy = false;
-  let visitStartedAt = '';
+  let visitStartedAt = '', pickerThreads = [];
   // 117j W2-4：对话流已经画到哪一条（createdAt 水位）。进壳渲染历史时一路推高，收件箱增量以它为界。
   let lastRenderedAt = '';
 
@@ -2234,6 +2227,7 @@ export function createStewardConversation({
     // 两句各自一段：中英的句间分隔规矩不同（中文句号后不空格、英文要空一格），拼字符串必然在
     // 某一种语言下出错，交给排版而不是交给 i18n 值里的空白。
     const row = appendSteward(t('stewardShell.chat.greeting'), '');
+    if (row) { digestRow = row; digestVisit = visit; }
     if (row) {
       row.appendChild(el('p', 'steward-say', items.length
         ? t('stewardShell.chat.digest', { count: items.length })
@@ -2298,15 +2292,28 @@ export function createStewardConversation({
   // 走查 U14：到访可能早于 setLocale(config.locale) 落定（Windows 上实测），这一段就停在默认语言。
   // 它还是对话里最后一行时，语言一变就原样重画一遍；对话已经往下走了就不动（不改历史）。
   let firstRunRow = null;
+  // 到访问候(「Welcome back.」＋摘要)同理:它还是最后一行时,语言一变就用同一份到访数据原样重画。
+  let digestRow = null;
+  let digestVisit = null;
   try {
     globalThis.addEventListener('i18n:change', () => {
-      if (!firstRunRow || !firstRunRow.isConnected || firstRunRow.parentNode.lastElementChild !== firstRunRow) return;
-      parkAvatar();   // W2-3 陷阱：头像此刻就住在这一行里，不先送回头部会跟着被删(第四个销毁点)
-      firstRunRow.remove();
-      firstRunRow = null;
-      // Translating the same welcome row is not new conversation activity.
-      const before = feedRowRevision;
-      try { renderFirstRun(); } finally { feedRowRevision = before; }
+      const lastRow = row => row && row.isConnected && row.parentNode.lastElementChild === row;
+      const redraw = (row, draw) => {
+        parkAvatar();   // W2-3 陷阱：头像此刻就住在这一行里，不先送回头部会跟着被删(第四个销毁点)
+        row.remove();
+        // Translating the same welcome row is not new conversation activity.
+        const before = feedRowRevision;
+        try { draw(); } finally { feedRowRevision = before; }
+      };
+      if (lastRow(firstRunRow)) {
+        const row = firstRunRow;
+        firstRunRow = null;
+        redraw(row, () => renderFirstRun());
+      } else if (lastRow(digestRow) && digestVisit) {
+        const row = digestRow;
+        digestRow = null;
+        redraw(row, () => renderDigest(digestVisit));
+      }
     });
   } catch { /* 无 window（单测）时不挂 */ }
   function renderFirstRun() {
@@ -2517,6 +2524,7 @@ export function createStewardConversation({
       // A late arrival must not detach user rows or replies added while it was loading.
       // New replies and in-place hand-off settlements also count as conversation activity.
       if (preserveFeed()) { restoreHandOffs(); return visit; }
+      pickerThreads = Array.isArray(visit.threads) ? visit.threads : [];
       visitStartedAt = String((visit.visit && visit.visit.startedAt) || '');
       const pending = Array.isArray(visit.pending) ? visit.pending : [];
       setPresence({ pendingCount: pending.length });
@@ -2804,5 +2812,6 @@ export function createStewardConversation({
     resetInProgress: () => resetBusy,
     detailsEnabled: () => detailsOn,
     visitStartedAt: () => visitStartedAt,
+    pickerThreads: () => pickerThreads,
   });
 }

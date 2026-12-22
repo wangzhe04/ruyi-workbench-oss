@@ -4,7 +4,13 @@
 Object.assign(RuyiHyperLink, (() => {
   const schema = 'ruyi.hyperlink.v1';
   const server = 'toolbox-kimodo';
-  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import', 'motion_editor_playback', 'motion_analyze', 'motion_audition', 'motion_loop', 'motion_keyframe']);
+  const jobs = new Set(['kimodo_generate', 'kimodo_convert', 'kimodo_review', 'kimodo_score', 'motion_compose', 'motion_editor_import', 'motion_editor_playback', 'motion_analyze', 'motion_audition', 'motion_loop', 'motion_keyframe', 'motion_follow',
+    'motion_asset_inspect', 'motion_asset_import', 'motion_asset_ue']);
+  // Existing animation: shown only while the connected engine offers the import.
+  const assetGuide = "Check kimodo_info for inbox, paths and actual tools. Read motion_guide topics=['engine'] to choose a workflow and topics=['assets'] for animation files. "
+    + 'Sample a granted UE sequence with motion_asset_ue. Read any other file with motion_asset_inspect. Then motion_asset_import with its next.arguments, or next.common plus your action and mapping, including expectedSources. '
+    + 'Open a missing tool by name first (tool_open, or tool_search in a CLI engine). Edit and export the returned master motion.npz with motion_compose. Check it with motion_analyze and kimodo_review, and read exportReadback. '
+    + "Read topics=['delivery'] before writing to a project, which needs separate authorization.";
   // CPU editors that deliver one finished master with their settings.
   const editing = new Set(['motion_compose', 'motion_loop', 'motion_keyframe']);
   const idPattern = /^[a-f0-9]{32}$/;
@@ -142,7 +148,9 @@ Object.assign(RuyiHyperLink, (() => {
           const learned=old.settings?.incomplete && item.settings && !item.settings.incomplete;
           if (fresh) old.verifiedAt=item.verifiedAt;
           if (learned) old.settings=item.settings;
-          if (fresh || learned) await saveReceipt(file,old);
+          const assessed = item.quality_gate && (!old.quality_gate || old.quality_gate!=='fail' && item.quality_gate==='fail');
+          if (assessed) Object.assign(old,{execution_state:item.state,quality_gate:item.quality_gate,conflicts:item.conflicts,warnings:item.warnings});
+          if (fresh || learned || assessed) await saveReceipt(file,old);
         }
         return old;
       }
@@ -277,6 +285,74 @@ Object.assign(RuyiHyperLink, (() => {
         !(editing.has(link.operation) && c.name==='effector_targets') &&
         !(link.operation==='motion_keyframe' && ['limb_reach','body_clearance'].includes(c.name)))) item.state = 'invalid';
     return item;
+  }
+  // Execution, file integrity and artistic/functional checks are independent.
+  // Persist only bounded codes, never free-form notes from the engine.
+  function verdict(row, report = {}) {
+    const candidates = Array.isArray(row.audition?.candidates) ? row.audition.candidates.slice(0,64) : [];
+    const conflicts = [];
+    const warnings = [];
+    const conflict = v => (v?.status ?? v) === 'conflict';
+    for (const c of candidates) {
+      if (!c) continue;
+      if (conflict(c.intent)) conflicts.push({ candidate:c.index, kind:'intent' });
+      const start=conflicts.length;
+      for (const p of Array.isArray(c.phases)?c.phases.slice(0,64):[]) {
+        if (!p) continue;
+        for (const kind of ['gesture','intent']) if (conflict(p[kind]))
+          conflicts.push({ candidate:c.index, phase:p.index, kind });
+      }
+      if (start===conflicts.length && (conflict(c.phaseIntentStatus)||conflict(c.phaseGestureStatus)))
+        conflicts.push({candidate:c.index,kind:'phase'});
+    }
+    const keys = report?.keys;
+    const warningCount = [keys?.warnings, report?.warnings].reduce((n,v)=>Math.max(n,Array.isArray(v)?v.length:0),0);
+    if (warningCount) warnings.push({ kind:'engine', count:warningCount });
+    if (row.artifacts?.some(a=>a.type==='motion.proxy' && (a.joints===15 || !a.joints && row.operation==='kimodo_review')))
+      warnings.push({kind:'proxy_15_joints_no_fingers'});
+    for (const check of row.checks || []) {
+      if (check.status==='failed') conflicts.push({kind:check.name});
+      else if (['inconclusive','not_verified'].includes(check.status)) warnings.push({kind:check.name});
+    }
+    if (keys?.passed===false) conflicts.push({kind:'keyframe_targets'});
+    const failed = conflicts.length || row.quality?.passed===false || row.audition?.status==='failed';
+    const evaluated = keys?.passed===true || row.quality?.passed===true || row.audition?.status==='passed';
+    const gate = failed ? 'fail' : row.state==='done' && evaluated &&
+      !row.checks?.some(c=>c.status==='inconclusive') ? 'pass' : 'not_evaluated';
+    return { execution_state:row.state, quality_gate:gate, conflicts:conflicts.slice(0,32), warnings:warnings.slice(0,24) };
+  }
+  function outcome(answer,row) {
+    if (!row || row.profile!=='motion') return answer;
+    const fields = row.quality_gate ? {execution_state:row.state,quality_gate:row.quality_gate,
+      conflicts:row.conflicts||[],warnings:row.warnings||[]} : verdict(row);
+    const result={...answer,...fields};
+    const look=answer.result?.look;
+    if (Array.isArray(look)) {
+      const groups=new Map();
+      for (const item of look.slice(0,200)) {
+        if (!Number.isInteger(item?.frame) || !['depth','hidden-hand'].includes(item.kind)) continue;
+        const side=item.side || (typeof item.limb==='string'?item.limb.split('-')[0]:undefined);
+        const key=[item.frame,side].join('/');
+        if (!groups.has(key)) groups.set(key,{frame:item.frame,side,signals:[],options:[]});
+        const group=groups.get(key);
+        group.signals.push(item.kind);
+        if (Array.isArray(item.notes)) group.options.push(...item.notes.slice(0,4));
+      }
+      result.occlusions=[...groups.values()].filter(g=>new Set(g.signals).size>1);
+    }
+    if (fields.quality_gate==='fail') {
+      if (answer.eligibility) {
+        const affected = new Set(fields.conflicts.map(c=>c.candidate).filter(Boolean));
+        const usable=row.audition?.candidates?.filter(c=>c.eligible && !affected.has(c.index))||[];
+        const eligible=usable.length;
+        result.eligibility={...answer.eligibility,numericalStatus:answer.eligibility.status,
+          status:eligible?'passed_with_conflicts':'failed',eligible,...(eligible && !affected.has(answer.eligibility.recommendedIndex)?{}:{recommendedIndex:null})};
+      }
+      result.nextActions=['Inspect conflicts before use. Correct the failed phase or key poses and reassess. A preview is not approval.'];
+    }
+    if (answer.reasons?.includes('insufficient_budget') && answer.reasons.includes('review_required'))
+      result.nextActions=[...(result.nextActions||[]),'Review budget exhausted. Preview existing files locally or ask before increasing budget.reviews. Do not regenerate.'];
+    return result;
   }
   function view({ identity, invalidated, ...row }) { return row; }
   async function capture(link, ctx, config) {
@@ -418,6 +494,131 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // The original, permission-checked bridge owns every submission. The host can
   // only query that exact job on the same connection, never resubmit or cancel.
+  // Local status is advisory only. It can retire a spinner but cannot create
+  // a verified master or publish a selection. Only kimodo_status can do that.
+  async function studioJson(root,parts) {
+    try {
+      let dir=await fsp.realpath(root);
+      for (const part of parts.slice(0,-1)) {
+        dir=path.join(dir,part);
+        const st=await fsp.lstat(dir);
+        if (!st.isDirectory() || st.isSymbolicLink()) return;
+      }
+      const file=path.join(dir,parts.at(-1)), before=await fsp.lstat(file);
+      if (!before.isFile() || before.nlink!==1 || before.size>4*1024*1024 || before.size<2) return;
+      const handle=await fsp.open(file,'r');
+      try {
+        const after=await handle.stat();
+        if (before.dev!==after.dev || before.ino!==after.ino || before.size!==after.size) return;
+        const data=Buffer.alloc(after.size);
+        if ((await handle.read(data,0,data.length,0)).bytesRead!==data.length) return;
+        return JSON.parse(data.toString('utf8').replace(/^\uFEFF/,''));
+      } finally { await handle.close(); }
+    } catch { return undefined; }
+  }
+  async function legacyDigest(root,relative,budget) {
+    if (!/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(relative)) return;
+    try {
+      let dir=await fsp.realpath(root);
+      for (const part of relative.split('/').slice(0,-1)) {
+        dir=path.join(dir,part);
+        if (!(await fsp.lstat(dir)).isDirectory()) return;
+      }
+      const file=path.join(dir,'motion.npz'), before=await fsp.lstat(file);
+      if (!before.isFile() || before.nlink!==1 || !before.size || before.size>Math.min(budget.bytes,32*1024*1024)) return;
+      const handle=await fsp.open(file,'r');
+      try {
+        const st=await handle.stat();
+        if (st.dev!==before.dev || st.ino!==before.ino || st.size!==before.size) return;
+        budget.bytes-=st.size;
+        const bytes=Buffer.alloc(st.size);
+        if ((await handle.read(bytes,0,bytes.length,0)).bytesRead===st.size)
+          return crypto.createHash('sha256').update(bytes).digest('hex');
+      } finally {await handle.close();}
+    } catch { return undefined; }
+  }
+  async function localTerminal(entry,row) {
+    if (!entry?.cwd || !idPattern.test(row?.jobId) || !['submitting','running','cancelling'].includes(row.state)) return;
+    const status=await studioJson(path.join(entry.cwd,'studio'),['jobs',row.jobId,'status.json']);
+    if (status?.id===row.jobId && ['failed','cancelled','done','partial'].includes(status.state)) return status.state;
+  }
+  async function studioReport(args,ctx,config) {
+    const entry=entryFor(config,ctx);
+    if (!entry?.cwd || !mcpToolAllowed(entry,'kimodo_status') || !mcpToolAllowed(entry,'kimodo_info'))
+      return problem('disabled','Motion Engine is unavailable for this project.');
+    const root=path.join(entry.cwd,'studio');
+    const referenceWorker=workerState(config,entry);
+    const grants=[];
+    if (mcpToolAllowed(entry,'motion_editor_inspect')) {
+      const dir=path.join(entry.cwd,'editor-projects');
+      const st=await fsp.lstat(dir).catch(()=>null);
+      if (st?.isDirectory() && !st.isSymbolicLink()) {
+        for (const name of (await fsp.readdir(dir)).filter(n=>/^project-[a-z][a-z0-9_-]{0,31}\.json$/.test(n)).slice(0,128)) {
+          const g=await studioJson(entry.cwd,['editor-projects',name]);
+          if (['ue','godot','blender'].includes(g?.engine))
+            grants.push({alias:name.slice(8,-5),engine:g.engine,writable:g.write===true});
+        }
+      }
+    }
+    const info={ok:true,referenceWorker,grants,studio:root,items:[]};
+    if (!args.scan) return info;
+    const dir=path.join(root,'jobs'), st=await fsp.lstat(dir).catch(()=>null);
+    if (!st?.isDirectory() || st.isSymbolicLink()) return info;
+    const ids=(await fsp.readdir(dir)).filter(id=>idPattern.test(id)).sort();
+    const offset=bounded(args.offset,1e6)?args.offset:0;
+    info.jobCount=ids.length;
+    if (offset+120<ids.length) info.nextOffset=offset+120;
+    const budget={bytes:256*1024*1024};
+    for (const id of ids.slice(offset,offset+120)) {
+      ctx.signal?.throwIfAborted();
+      const status=await studioJson(root,['jobs',id,'status.json']);
+      if (status?.id!==id || !['done','partial'].includes(status.state)) continue;
+      const link=manifestFor(status);
+      if (!link) continue;
+      const gate=verdict({...link,state:status.state},status.result);
+      for (const a of link.artifacts) {
+        if (a.type!=='motion.clip' || !a.path.endsWith('/motion.npz')) continue;
+        if (link.legacy) a.sha256=await legacyDigest(root,a.path,budget);
+        if ((!link.legacy && a.role!=='master') || !digestPattern.test(a.sha256)) continue;
+        info.items.push({id,path:a.path,sha256:a.sha256,legacy:!!link.legacy,operation:jobs.has(link.operation)?link.operation:undefined,
+          seconds:bounded(a.frames,1000000) && bounded(a.fps,240) && a.fps ? a.frames/a.fps : undefined,
+          quality_gate:gate.quality_gate});
+      }
+    }
+    return info;
+  }
+  function workerState(config, entry) {
+    const enabled = enabledToolboxComponents(config);
+    const engine = enabled.find(c=>c.id==='kimodo' && c.kind==='mcp');
+    const worker = enabled.find(c=>c.id==='motion-reference' && c.kind==='worker');
+    const same = worker && worker.run.command===entry.command && worker.run.cwd===entry.cwd &&
+      worker.run.args.includes('ruyi_motion_reference');
+    const modern = /^2\./.test(engine?.version);
+    return { engine:engine?.version, registered:worker?.version, command:worker?.run.command,
+      bundled:modern ? entry.command : undefined,
+      status:!worker?'unavailable':!modern?'standalone':same?'bundled':'separate_registration',
+      recommended:!!(modern && same && config.allowCommandTools!==false),
+      nextActions:modern && !same?['Check the bundled worker in Motion Studio before switching. No registration was changed.']:[] };
+  }
+  function infoView(data, sections, offset, config, entry) {
+    if (!data?.ok) return data;
+    const referenceWorker=workerState(config,entry);
+    if (sections.includes('all')) return {...data,referenceWorker};
+    const out={ok:true,engine:data.engine,version:data.version,default:data.default,referenceWorker,
+      counts:{models:Object.keys(data.models||{}).length,inbox:data.inbox?.length,recent:data.recent?.length},
+      availableSections:['identity','compute','models','inbox','recent','workflow','capabilities','all']};
+    if (sections.includes('identity')) Object.assign(out,{root:data.root,editor:data.editor,ruyiLibrary:data.ruyiLibrary});
+    for (const key of ['models','compute']) if (sections.includes(key)) out[key]=data[key];
+    for (const key of ['recent','inbox']) if (sections.includes(key)) {
+      out[key]=(data[key]||[]).slice(offset,offset+10);
+      if (out.counts[key]>offset+10) out.nextOffset=offset+10;
+    }
+    if (sections.includes('capabilities')) out.rlink=data.rlink;
+    if (sections.includes('workflow')) Object.assign(out,{workflow:data.workflow,example:data.example,constraints:data.constraints,
+      video:'Use the bundled Python with -I -m ruyi_motion_reference read <video> <studio>/inbox/<name>.npz, then motion_follow with source inbox/<name>.npz. A 15-joint proxy cannot verify fingers.'});
+    if (data.smplxUse) out.smplxUse=data.smplxUse;
+    return out;
+  }
   async function call(client, bridge, input, ctx) {
     const name = bridge.toolName;
     const signal = ctx?.signal;
@@ -508,6 +709,26 @@ Object.assign(RuyiHyperLink, (() => {
     if (rlinkBrief!==undefined && (!enabled(ctx.config) || !ctx.session || ctx.restricted ||
         !['motion_audition','kimodo_generate','motion_compose','kimodo_review','kimodo_status'].includes(name)))
       return problem('brief','Controlled work needs the original visible project, session and tool.');
+    if (name==='kimodo_info') {
+      const {sections=['identity','compute'],offset=0,schemaTool,...native}=requested;
+      if (schemaTool!==undefined) {
+        const tool=client.tools.find(t=>t.name===schemaTool);
+        if (!tool || !mcpToolAllowed(entry,schemaTool)) return problem('disabled','Unknown or unavailable Motion tool.');
+        return {ok:true,name:tool.name,description:tool.description,inputSchema:tool.inputSchema};
+      }
+      if (!Array.isArray(sections) || !sections.every(x=>['identity','compute','models','inbox','recent','workflow','capabilities','all'].includes(x)) ||
+          !bounded(offset,1000000)) return problem('arguments','Use named sections and a nonnegative offset.');
+      return infoView(await direct(native),sections,offset,ctx.config,entry);
+    }
+    if (name==='motion_editor_inspect') {
+      const result=await direct(input);
+      if (result?.ok===false) {
+        const grants=input?.project && await direct({});
+        return {...result,...(grants?.ok?{availableProjects:grants.projects}:{}),nextActions:['Call motion_editor_inspect without project to list local grants.',
+        'Check the project alias, editor and version in Motion Studio. A local grant is required before writing.']};
+      }
+      return result;
+    }
     if (!jobs.has(name) && !['kimodo_status', 'kimodo_cancel'].includes(name)) return direct(input);
     if (!enabled(ctx.config) || !ctx.session || ctx.restricted) return direct(args);
     const active = config => {
@@ -849,6 +1070,7 @@ Object.assign(RuyiHyperLink, (() => {
       catch { return problem('unavailable','Could not invalidate the master delivery.'); }
     }
     if (delivered(row) && !row.legacy && (name==='kimodo_status' || polled)) row.verifiedAt=Date.now();
+    if (done && delivered(row)) Object.assign(row,verdict(row,result.result));
     const received = row.state;
     row = await save(row);
     if (row.state !== received && row.state !== 'invalid') return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
@@ -857,13 +1079,13 @@ Object.assign(RuyiHyperLink, (() => {
     if (row.state === 'invalid' || row.state === 'unknown') return problem(row.state, 'Receipt is incomplete or changed. Recheck the engine job.', { id, state: row.state, rlink });
     if (managed) {
       const receipt=RuyiMotionBrief.compact(rlinkBrief,row,pending?{reason,resume:rlink.resume}:{},pending);
-      if (!managed.advance || row.recorded===false) return receipt;
+      if (!managed.advance || row.recorded===false) return outcome(receipt,row);
       let next;
       try { next=await managed.advance(receipt); } catch { next=receipt; }
-      return await authorize(false)?next:revoked();
+      return await authorize(false)?outcome(next,row):revoked();
     }
-    return { ...result, ok: row.state === 'done' || pending, rlink,
-      ...(pending ? { pending: true, hint: 'Job accepted, not delivered. Resume by ID. Do not resubmit.' } : {}) };
+    return outcome({ ...result, ok: row.state === 'done' || pending, rlink,
+      ...(pending ? { pending: true, hint: 'Job accepted, not delivered. Resume by ID. Do not resubmit.' } : {}) },row);
   }
   const bodyParts = new Set(['fullbody','upper-body','lower-body','left-arm','right-arm','left-hand','right-hand','left-leg','right-leg','head']);
   const metricKeys = ['maxRootStepMetres','peakRotationDegrees','maxContactStepMetres','contactPairs','contactChannelPairs',
@@ -1125,7 +1347,7 @@ Object.assign(RuyiHyperLink, (() => {
       unchanged:[[0,startFrame],[endFrame,a.frames]],note:'Preview and recheck the new output before selecting. No track will be replaced.'};
   }
   function reuseCandidate(row) {
-    return row?.state==='done' && !row.scope && !row.legacy && !row.settings?.incomplete &&
+    return row?.state==='done' && row.quality_gate!=='fail' && !row.scope && !row.legacy && !row.settings?.incomplete &&
       row.delivery!=='time_map_reverted' && !RuyiMotionEvidence.missed(row).length && row.artifacts?.length>0 &&
       row.artifacts.every(a=>digestPattern.test(a.sha256)) &&
       row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed');
@@ -1238,7 +1460,7 @@ Object.assign(RuyiHyperLink, (() => {
     const found=new Set([focus.run,...descendants,...ancestors]);
     const nodes=[...found].map(run=>{
       const r=rows.get(run);
-      return r?{run,profile:r.profile,operation:r.operation,state:r.state,editor:r.editor?.engine}:{run,profile:'selection'};
+      return r?{run,profile:r.profile,operation:r.operation,state:r.awaitingVerification?r.execution_state:r.state,awaitingVerification:r.awaitingVerification,jobId:r.jobId,quality_gate:r.quality_gate,editor:r.editor?.engine}:{run,profile:'selection'};
     });
     if (args.action==='rebuild') {
       const replacement=await resolveRef(lookup,args.replacement);
@@ -1293,7 +1515,7 @@ Object.assign(RuyiHyperLink, (() => {
     }
     const offset=bounded(args.offset,1e6)?args.offset:0;
     const reusable=[...skipped].filter(x=>!found.has(x));
-    return {ok:true,schema,cached:true,focus:focus.run,nodes:nodes.slice(offset,offset+80),edges:[...linked].slice(offset,offset+80),
+    return {ok:true,schema,cached:!nodes.some(n=>n.awaitingVerification),focus:focus.run,nodes:nodes.slice(offset,offset+80),edges:[...linked].slice(offset,offset+80),
       nodeCount:nodes.length,edgeCount:linked.size,offset,partial:Math.max(nodes.length,linked.size,reusable.length,repairs.size)>offset+80,
       downstream:descendants.slice(offset,offset+80),upstream:ancestors.slice(offset,offset+80),reusable:reusable.slice(offset,offset+80),
       needsRepair:[...repairs].slice(offset,offset+80),
@@ -1384,7 +1606,7 @@ Object.assign(RuyiHyperLink, (() => {
       if (patch) delete patch.source;
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
         ...(patch?{patch}:{}),
-        scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
+        quality_gate:row.quality_gate,conflicts:row.conflicts,warnings:row.warnings,scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
         updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),
         ...(row.operation==='kimodo_generate' && row.ranking?{ranking:row.ranking.find(r=>r.candidate===a.candidate)}:{}),
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
@@ -1395,7 +1617,8 @@ Object.assign(RuyiHyperLink, (() => {
       if (compared.some(x=>!x) || compared[0].path===compared[1].path) return problem('candidate','Use two distinct visible master references.');
       return {ok:true,schema,cached:true,candidates:compared};
     }
-    return {ok:true,schema,cached:true,items,total:hits.length,offset};
+    return {ok:true,schema,cached:true,items,total:hits.length,offset,...(!hits.length?{nextActions:[
+      'Clear filters or use Motion Studio to scan earlier jobs. Recheck selected job IDs with kimodo_status before reusing.']}: {})};
   }
   function observation(seam) {
     const {startFrame:firstFrame,endExclusive:end}=seam;
@@ -1418,11 +1641,25 @@ Object.assign(RuyiHyperLink, (() => {
     ctx?.signal?.throwIfAborted();
     const identities = new Map(['motion','reference','asr','asset'].map(p => [p, scopeFor(p, config, ctx)]));
     // Documented only while the connected engine offers the tools.
-    const planning=()=>{
+    const offered=()=>{
       const entry=identities.get('motion') && entryFor(config,ctx);
-      const tools=entry?(mcpClients.get(server)?.tools||[]).map(t=>t.name).filter(name=>mcpToolAllowed(entry,name)):[];
-      return RuyiMotionBrief.planning(tools);
+      return entry?(mcpClients.get(server)?.tools||[]).map(t=>t.name).filter(name=>mcpToolAllowed(entry,name)):[];
     };
+    const planning=()=>RuyiMotionBrief.planning(offered());
+    const imports=()=>offered().includes('motion_asset_import')?{motionGuide:assetGuide}:{};
+    // Files that already hold animation need neither the generation brief nor its pose rules.
+    if (!select && args.action==='capabilities' && args.query==='assets') {
+      const guide=imports();
+      return {ok:true,schema,version:'2.0.0',available:!!guide.motionGuide,...guide};
+    }
+    if (!select && args.action==='capabilities' && args.query==='summary') {
+      const profiles=[...identities].filter(([,value])=>value).map(([name])=>name);
+      const tools=identities.get('motion')?(mcpClients.get(server)?.tools||[]).map(t=>t.name)
+        .filter(name=>mcpToolAllowed(entryFor(config,ctx),name)).sort():[];
+      return {ok:true,schema,version:'2.0.0',profiles,persistence:!config.workDataEncryptionV1,
+        etag:short(JSON.stringify([profiles,tools,!!config.workDataEncryptionV1])),queries:['motion','actions','edits','sequence',...(tools.includes('motion_asset_import')?['assets']:[])],
+        tools,guide:'Omit query for the full guide. Use kimodo_info sections to expand engine details.'};
+    }
     if (!select && args.action==='capabilities' && args.query==='edits')
       return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
         brief:RuyiMotionRevision.capabilities};
@@ -1434,10 +1671,10 @@ Object.assign(RuyiHyperLink, (() => {
         brief:RuyiMotionSet.capabilities};
     if (!select && args.action==='capabilities' && args.query==='motion')
       return {ok:true,schema,version:'2.0.0',available:!!identities.get('motion') && !config.workDataEncryptionV1,
-        brief:{...RuyiMotionBrief.capabilities,...planning()},measurements:RuyiMotionCoach.guide};
+        brief:{...RuyiMotionBrief.capabilities,...planning()},...imports(),measurements:RuyiMotionCoach.guide};
     if (!select && args.action === 'capabilities') return { ok: true, schema, version:'2.0.0', persistence: !config.workDataEncryptionV1,
       projectActions:['graph','impact','timeline','patch','rebuild','library','tracks','plans','plan','media','align','suggest','brief'],
-      brief:{...RuyiMotionBrief.capabilities,...planning()},
+      brief:{...RuyiMotionBrief.capabilities,...planning()},...imports(),
       suggestions:'Use action suggest with suggestion {cueLayer, pauseMs, mode:events|motion, motionIndex?, sourceFrame?, startMs?, endMs?}. Gesture times estimate cue midpoints. Save with preserveLayers and suggestion including proposalId. Use restoreRevision to copy an older revision.',
       sync:'For 2–24 explicit points use suggest with suggestion {mode:anchors,cueLayer,anchors:[{motionIndex,sourceFrame,cueIndex,edge:start|end,offsetMs?}],toleranceMs?}. Preview one time shift per clip and the worst residual. Save only by proposalId on that revision. For 16-bit PCM WAV up to 120s, file_read hyperlinkAsset can estimate sound activity (energy). Neither activity nor decoder chunks identify words or speakers.',
       selectionTransfer:{via:'project panel',schema:'ruyi.hyperlink.selection.v1',maxAssets:48,mediaIncluded:false},
@@ -1448,6 +1685,7 @@ Object.assign(RuyiHyperLink, (() => {
       patch:{bodyPart:[...bodyParts],strength:[.01,1],qualityLimits},
       motion: { waitSeconds: [0,300], resume: 'kimodo_status', cancel: 'kimodo_cancel', delivery: 'UE packages are not imports. Explicitly grant an editor project, inspect and import, then verify editor_asset_reload.' } };
     if (config.workDataEncryptionV1) return problem('protected', 'HyperLink receipt history is disabled for encrypted work data.');
+    if (!select && args.action==='studio' && ctx.recheckProject) return studioReport(args,ctx,config);
     try {
       const dir = await project(ctx);
       const visible = row => !!row?.identity && identities.get(row.profile) === row.identity;
@@ -1457,11 +1695,17 @@ Object.assign(RuyiHyperLink, (() => {
         args.action==='compare' && (args.ref || args.otherRef));
       const names=summary?await fsp.readdir(dir):null;
       const index=summary?await HyperLinkIndex.scan(dir,names,read,damaged,ctx):null;
+      const localMotion=identities.get('motion') && entryFor(config,ctx);
       const lookup = async id => {
         if (typeof id !== 'string' || !idPattern.test(id)) return null;
         const row = index?index.get(id):await read(dir, id + '.json');
         if (row === damaged) { unreadable.add(id); return null; }
-        return row?.run === id && visible(row) ? row : null;
+        if (row?.run!==id || !visible(row)) return null;
+        if (row.profile==='motion' && ['inspect','graph','list'].includes(args.action)) {
+          const terminal=await localTerminal(localMotion,row);
+          if (terminal) return {...row,execution_state:terminal,awaitingVerification:true};
+        }
+        return row;
       };
       // Skipped damaged receipts and selection heads are counted, never named
       // or parsed further.
@@ -1485,7 +1729,16 @@ Object.assign(RuyiHyperLink, (() => {
         const flow=RuyiMotionBrief.create({dir,ctx,schema,identity:identities.get('motion'),read,damaged,sha,short,
           qualityLimits,resolveRef,delivered,problem,
           search:(options,refs,sizes)=>candidates(dir,lookup,options,ctx,names,catalog(),refs,sizes)});
-        return counted(await flow.inspect(args.brief,args.prompt));
+        const reply=await flow.inspect(args.brief,args.prompt);
+        if (reply?.reasons?.includes('insufficient_budget') && reply.reasons.includes('review_required'))
+          reply.nextActions=['Existing takes remain available. Preview locally or ask before increasing budget.reviews. Do not regenerate.'];
+        if (reply?.reasons?.includes('intent_conflict')) {
+          if (reply.eligibility?.status==='passed') reply.eligibility={...reply.eligibility,numericalStatus:'passed',
+            status:'failed',eligible:0,recommendedIndex:null};
+          reply.quality_gate='fail';
+          reply.conflicts=reply.audition?.phases?.filter(p=>p.intent==='conflict'||p.gesture==='conflict')||[];
+        }
+        return counted(reply);
       }
       if (!select && args.action==='rebind') return counted(await transfer().rebind(args));
       const planner=()=>createHyperLinkPlanner({schema,dir,read,sha,short,problem,visible,lookup,ctx,resolveRef,
@@ -1535,13 +1788,15 @@ Object.assign(RuyiHyperLink, (() => {
           const item = await lookup(id.slice(0,32));
           if (!item || args.profile && args.profile !== item.profile) continue;
           const { run, jobId, operation, profile, state, updated, stage, delivery } = item;
-          latest.push({ run, jobId, operation, profile, state, updated, stage, delivery, scope:item.scope, artifacts: item.artifacts?.length || 0 });
+          latest.push({ run, jobId, operation, profile, state:item.awaitingVerification?item.execution_state:state, awaitingVerification:item.awaitingVerification, updated, stage:item.awaitingVerification?undefined:stage, delivery, quality_gate:item.quality_gate, scope:item.scope, artifacts: item.artifacts?.length || 0 });
         }
         latest.sort((a,b) => b.updated-a.updated);
         const offset = bounded(args.offset, 1e6) ? args.offset : 0;
         return counted({ ok: true, schema, total:latest.length, items: latest.slice(offset,offset+20) });
       }
-      const missing = () => problem('not_found', 'No visible receipt in this project.');
+      const missing = () => problem('not_found', 'No visible receipt in this project.', {
+        nextActions:['Check the current workspace and enabled studio. Use hyperlink action=list or kimodo_status with the engine job ID.']
+      });
       if (!select && args.action === 'compose') {
         const selected = new Map();
         if (!Array.isArray(args.clips) || args.clips.length > 24) return problem('clips', 'Use at most 24 clips.');
@@ -1735,10 +1990,20 @@ Object.assign(RuyiHyperLink, (() => {
         }
         return { ok: true, schema, revision:revision+1, run, ref, digest, ...(anchor?{anchor}:{}), suggestion,restoredFrom,scope:'selection_only' };
       }
-      const row = await lookup(args.run);
+      const reference = args.action==='inspect' && args.ref !== undefined ? parseRef(args.ref) : null;
+      if (args.action==='inspect' && args.ref !== undefined && (!reference || args.run && reference[1]!==args.run))
+        return problem('ref','Use the full rlink:<32 hex run>:<index> and the same run.',{nextActions:['hyperlink action=list']});
+      const row = await lookup(reference?.[1] || args.run);
       if (!row) return missing();
       if (args.action === 'inspect') {
+        if (reference && !row.awaitingVerification && row.artifacts?.[Number(reference[2])]?.ref!==args.ref)
+          return problem('not_found','No such artifact in this visible receipt.',{run:row.run,state:row.state,jobId:row.jobId,
+            nextActions:[row.jobId?'Call kimodo_status with this jobId, then inspect by run.':'Inspect by run to list current refs.']});
         const receipt=view(row);
+        if (row.profile==='motion' && !receipt.quality_gate) Object.assign(receipt,verdict(row));
+        if (row.awaitingVerification) return {ok:true,cached:false,execution_state:row.execution_state,
+          quality_gate:'not_evaluated',receipt:{...receipt,state:row.execution_state,stage:undefined},recheck:'kimodo_status',
+          nextActions:[{tool:'kimodo_status',arguments:{id:row.jobId,rlinkWait:0}}]};
         const localMaster=async (p,digest)=>{
           if (!p || !digest || row.sourceHashes?.[p]!==digest) return;
           for (const suffix of ['','/masters']) {
@@ -1770,9 +2035,9 @@ Object.assign(RuyiHyperLink, (() => {
             return problem('unavailable','Only delivered motion evidence has a summary.');
           const summary=RuyiMotionCoach.describe(receipt,args.query,problem);
           if (summary?.ok===false) return summary;
-          return {ok:true,receipt:summary,cached:true,recheck:'kimodo_status'};
+          return outcome({ok:true,receipt:summary,cached:true,recheck:'kimodo_status'},row);
         }
-        return { ok:true,receipt,cached:true,recheck:row.jobId?'kimodo_status':undefined };
+        return outcome({ ok:true,receipt,cached:true,recheck:row.jobId?'kimodo_status':undefined },row);
       }
       if (args.action === 'compare') {
         const other = await lookup(args.other);
@@ -1816,7 +2081,7 @@ Object.assign(RuyiHyperLink, (() => {
         a.path.split('/')[1]!==row.jobId || !row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed')) return null;
     let parent=row;
     if (master) {
-      if (!['kimodo_generate','kimodo_convert',...editing].includes(row.operation) ||
+      if (!['kimodo_generate','kimodo_convert','motion_follow','motion_asset_import',...editing].includes(row.operation) ||
           a.role!=='master' || a.type!=='motion.clip' || !/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(a.path)) return null;
     } else {
       if (row.operation==='kimodo_review' && row.sources?.length===1 && safePath(row.sources[0]) &&
@@ -1857,11 +2122,23 @@ Object.assign(RuyiHyperLink, (() => {
       return master?{bytes,name:'Ruyi-'+row.jobId.slice(0,8)+'-'+(bounded(a.candidate,8)&&a.candidate||'clip')+'.npz'}:bytes;
     } finally { await handle.close(); }
   }
+  // Pictures and films of the enabled motion engine, for the ordinary file preview (chat, Artifacts tab). The engine
+  // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
+  async function studioMedia(real, config, session) {
+    const entry = entryFor(config, {session});
+    if (!entry?.cwd || !path.isAbsolute(entry.cwd) || config.workDataEncryptionV1 || !/\.(?:png|jpe?g|webp|gif|mp4|webm)$/i.test(real)) return false;
+    try {
+      const parts = path.relative(await fsp.realpath(path.join(entry.cwd,'studio')), real).split(path.sep);
+      if (parts.length < 3 || parts.length > 4 || !/^(?:jobs|motions)$/.test(parts[0]) || !idPattern.test(parts[1])) return false;
+      const st = await fsp.lstat(real);
+      return st.isFile() && st.nlink === 1;
+    } catch { return false; }
+  }
   const preview=(args,ctx,config)=>artifactBytes(args,ctx,config,false);
   const master=(args,ctx,config)=>artifactBytes(args,ctx,config,true);
   function scopeStamp(config,ctx) {
     return enabled(config) && !config.workDataEncryptionV1 ? sha(JSON.stringify([ctx.session.cwd,
       ...['asset','motion','asr','reference'].map(p=>scopeFor(p,config,ctx))])) : '';
   }
-  return { call, inspect, capture, reference, asset, admit, computeSnapshot, preview, master, scopeStamp };
+  return { call, inspect, capture, reference, asset, admit, computeSnapshot, preview, master, studioMedia, scopeStamp };
 })());

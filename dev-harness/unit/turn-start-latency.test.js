@@ -163,7 +163,7 @@ test('[G] 按会话冻结能力快照:冷启动的临时矩阵在完整矩阵落
   const t2 = await turn(sid);
   assert.ok(capLine(t2.lastUser).includes('离线'), `临时矩阵在下一回合升级为完整矩阵:${capLine(t2.lastUser)}`);
   const t3 = await turn(sid);
-  assert.equal(capLine(t2.firstUser), '', '默认布局不把能力状态写入已完成的回合');
+  assert.equal(capLine(t2.firstUser), capLine(t1.lastUser), '已发出的能力说明留在原处(前缀缓存不断),新的一条跟在最新消息上');
   assert.equal(t2.firstUser, t3.firstUser, '升级之后第二、第三回合的首条 user 逐字节相同');
   // 工具可用性与能力行出自同一份快照。
   assert.deepEqual(t2.tools, t3.tools);
@@ -201,9 +201,9 @@ test('[G4] 旧布局冷启动会话 ≥4 回合、完整矩阵在中途任一点
       ev('probeAny = globalThis.__tslProbe');
       srv.invalidateCapabilityCache();
       const sid = await newSession();
-      const firsts = [];
+      const firsts = [], lasts = [];
       for (let i = 1; i <= 7; i++) {
-        firsts.push((await turn(sid)).firstUser);
+        const sent = await turn(sid); firsts.push(sent.firstUser); lasts.push(sent.lastUser);
         if (i === landAfter) {
           land();
           for (let k = 0; k < 50 && !srv.peekCapabilities(); k++) await sleep(50);
@@ -230,7 +230,8 @@ test('[G4] 旧布局冷启动会话 ≥4 回合、完整矩阵在中途任一点
         assert.equal(changes[0], capChanges[0], '首条 user 只在能力行升级那一回合变');
         for (let i = changes[0] + 1; i < firsts.length; i++) assert.equal(firsts[i], firsts[i - 1], `变化之后第 ${i} 与第 ${i + 1} 回合逐字节相同`);
       }
-      assert.ok(!firsts.slice(-1)[0].includes('联网状态未知'), '最终用上了完整矩阵(不会一直停在临时矩阵)');
+      // 旧说明留在原处(前缀不断),完整矩阵的说明随落定之后的那条消息送达。
+      assert.ok([firsts.at(-1), ...lasts.slice(landAfter)].some(text => capLine(text).includes('离线')), '最终用上了完整矩阵(不会一直停在临时矩阵)');
     }
   } finally {
     landAll();

@@ -1,0 +1,70 @@
+{
+  "serverSha256": "575ccb434acda8c73f9b6a1c0666450661c6f7a6857c8f955eea5b5020ce24c1",
+  "nodeSha256": "63c259c81e5d472b5f11c8d506070130cb04a1ecf84b80377a34ed6ec9048088",
+  "portableLockSha256": "c7ab57218a00fec9696f7bdfddfac127ae8c0ee384db01a67945e671458465f5",
+  "workerSha256": "02fc57603f9211bf4641e9126dd2f3796720f1ea4459c835e9c62bb9b6e01ca7",
+  "distinctModelFingerprints": [
+    "sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73"
+  ],
+  "workerStarts": [
+    {
+      "at": "2026-12-22T02:40:47.891Z",
+      "monoNs": "743249677883800",
+      "event": "start",
+      "pid": 21424,
+      "home": "8049fccf5ce8d4c37d753443"
+    }
+  ],
+  "workerCloses": [
+    {
+      "at": "2026-12-22T02:40:55.224Z",
+      "monoNs": "743257011142700",
+      "event": "close",
+      "pid": 21424,
+      "code": 0,
+      "signal": null
+    }
+  ],
+  "stats": [
+    {
+      "name": "serial",
+      "lanes": 1,
+      "durationMs": 5000,
+      "begin": "2026-12-22T02:40:50.160Z",
+      "end": "2026-12-22T02:40:55.169Z",
+      "beginMonoNs": "743251950941000",
+      "endMonoNs": "743256959423000",
+      "samples": 1,
+      "service": {
+        "samples": 1,
+        "workingSetPeak": 109015040,
+        "workingSetFirst": 109015040,
+        "workingSetLast": 109015040,
+        "privatePeak": 118325248,
+        "cpuMs": 0
+      },
+      "model": {
+        "samples": 1,
+        "workingSetPeak": 567832576,
+        "workingSetFirst": 567832576,
+        "workingSetLast": 567832576,
+        "privatePeak": 577961984,
+        "cpuMs": 0
+      },
+      "queryBatches": 92,
+      "documentBatches": 8,
+      "requests": 92,
+      "states": {
+        "200/ready/complete": 92
+      },
+      "completeWithPhysicalQuery": 92,
+      "latencyP95Ms": 102.76189999999951
+    }
+  ],
+  "serviceExit": {
+    "code": 0,
+    "signal": null
+  },
+  "remainingOriginalIdentities": [],
+  "remainingResidentHomes": []
+}

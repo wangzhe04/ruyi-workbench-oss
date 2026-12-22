@@ -476,3 +476,8 @@
 .prov-status.bad { color: var(--danger-fg); }
 .prov-add { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
 .prov-add select { flex: 0 1 240px; }
+/* 回合已结束但清单没写完:停更,不像还在做 */
+.step-bar.stale .step-bar-summary .sb-count { color: var(--warn-fg, var(--muted)); }
+.step-bar.stale .step-bar-icon { color: var(--muted); }
+/* 带按钮的提示条(托盘本身不接收指针) */
+.toast.has-action { pointer-events: auto; display: flex; gap: 10px; align-items: center; }

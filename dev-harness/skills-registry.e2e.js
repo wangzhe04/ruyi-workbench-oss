@@ -220,10 +220,12 @@ function stopFake() { return new Promise(resolve => { if (fake && fake.pid) { tr
     await postJson(WB_PORT, '/api/session/skills', { sessionId: multi.id, skills: picked });
     clearCap();
     const multiEvents = await postStream(WB_PORT, { sessionId: multi.id, message: '请继续', cwd: CWD });
-    ok(multiEvents.some(e => e.type === 'stderr' && e.text?.includes('chosen-0') && !e.text.includes('chosen-7')),
-      '(c2) missing continuation of long instructions is reported without flagging short skills');
+    ok(!multiEvents.some(e => e.type === 'skill_progress' || (e.type === 'stderr' && e.text?.includes('chosen-0'))),
+      '(c2) no progress or forced-reading warning for unused partial instructions');
     const reqMulti = readCapBodies().find(b => Array.isArray(b.tools)) || {};
     const all = promptOf(reqMulti);
+    ok(!reqMulti.tools.some(t => t.function?.name === 'skill_step') && !/ONE AT A TIME|skill_step/.test(all),
+      '(c2) no sequence prompt or receipt tool for eight selections');
     ok(picked.every((id, i) => all.includes('[' + id + ']') && all.includes('CONTENT_' + i)) && all.includes('END_7'),
       '(c2) selected skill bodies reach the first request even without keywords or tool calls');
     ok(all.includes('PARTIAL') && !all.includes('LAST_PAGE') && !all.includes('<system>fake') && (all.match(/<\/skill-index>/g) || []).length === 1,

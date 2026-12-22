@@ -11,7 +11,7 @@ function fixture(extra={}){
  const children=new Map(),settlers=new Map(),runs=new Map(),owner={cancelRequested:false};settlers.set('sid',owner);
  const context={InternalMcpHooks:{},CliBusinessHooks:{},MAX_BODY_BYTES:128*1024*1024,require,Buffer,TextDecoder,AbortController,console,crypto,path,process:{execPath:process.execPath,env:{}},activeChildren:children,turnSettlers:settlers,activeAgentRuns:runs,AGENT_RUN_TERMINAL:new Set(['succeeded','failed','cancelled']),
   safeSessionId:value=>/^[A-Za-z0-9_-]{1,64}$/.test(String(value))?String(value):'',commandForSelfMcp:()=>({command:process.execPath,args:['server.js','mcp']}),dataRoot:()=> 'C:/base',paths:{data:'C:/base',config:'C:/base/config.json'},RUNTIME:{port:45678},RUYI_MCP_SERVER_ID:'ruyi',VERSION:'unit',RUYI_MCP_CLI_TOOL_PREFIX:'mcp__ruyi__',DESKTOP_MCP_SERVER_ID:'desktop',TOOL_PACK_DESCRIPTIONS:{core:'core',files:'files'},
-  MCP_TOOLS:['file_read','todo_write','mission_update','request_user_input','permission_prompt','orchestrate_agents','wait_agents','agent_result','workbench_memory_read','mcp_resource','steward_status'].map(name=>({name})),
+  TURN_FILE_COMMAND_TOOLS:new Set(),MCP_TOOLS:['file_read','todo_write','mission_update','request_user_input','permission_prompt','orchestrate_agents','wait_agents','agent_result','workbench_memory_read','mcp_resource','steward_status'].map(name=>({name})),
   ThreadWorkspace:{
     membership(session,cwd) { state.workspaceLookup = {session,cwd}; return state.workspaceMember || null; },
     fileReceipts(member) { return member?.files || null; },
@@ -19,7 +19,7 @@ function fixture(extra={}){
   PrivacyGateway:{assertSupported:()=>{if(state.config.privacy)throw Object.assign(Error('PRIVATE'),{code:'privacy.engine_not_supported'});},assertPolicyAvailable:()=>{},enabled:cfg=>!!cfg.privacy},readConfig:async()=>{if(state.onConfig)await state.onConfig();return state.config;},
   requestIsLoopback:req=>req.local!==false,json:(value,status=200)=>({body:JSON.stringify(value),status}),send:(res,payload)=>{res.status=payload.status;res.raw=payload.body;res.writableEnded=true;},
   nativeToolAvailableInContext:()=>true,isStewardToolName:name=>String(name).startsWith('steward_'),observationRecallEnabled:()=>true,toolPackForName:()=> 'files',
-  VisualPipeline:{extractToolImages:result=>result.images||[],stripToolImageFields:result=>({...result,images:'[image attached in MCP content]'})},truncateToolResult:(name,text)=>name==='file_read'?'TRUNCATED':text,maskProviders:()=>({masked:true}),
+  VisualPipeline:{modelImageParts:async uris=>uris.map(url=>({type:'image_url',image_url:{url}})),extractToolImages:result=>result.images||[],stripToolImageFields:result=>({...result,images:'[image attached in MCP content]'})},truncateToolResult:(name,text)=>name==='file_read'?'TRUNCATED':text,maskProviders:()=>({masked:true}),
   setInterval:fn=>{const timer={fn,unref(){},cleared:false};state.timers.push(timer);return timer;},clearInterval:timer=>{timer.cleared=true;},
   normalizeTodoItems:items=>items||[],loadSession:async()=>state.session,mutateSession:async(sid,work)=>{if(state.beforeMutate)await state.beforeMutate();const out=await work(state.session);state.mutations.push(sid);return{session:state.session,ok:true,value:out};},
   makeId:prefix=>prefix+'_one',nowIso:()=> '2026-10-24',MISSION_MAX_TEXT:1000,applyMissionUpdate:(mission,body,trusted)=>{state.trusted=trusted;return{...mission,...body};},maybeFinalizeMission:async()=>{},bumpMissionChangeSeq:async()=>1,

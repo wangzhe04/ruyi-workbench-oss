@@ -18,7 +18,7 @@
 
 **如意（Ruyi）** 是一个 clean-room 实现的 Windows 本地 AI 工作台。给它一个能用的模型：Anthropic Messages 或 OpenAI 兼容端点（云端 API、内网 vLLM、本机 Ollama / LM Studio 都行），或者本机装好的 Claude Code / Kimi Code 命令行。它就能在你的电脑上**真正动手**：读写文件、跑脚本、操作 Office 和桌面、派一队子代理去调研；还有一位「管家」替你盯着所有在办的事。
 
-> **如意 Ruyi 3.1 RC12 · Windows x64**　[下载候选版](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.12) · [升级说明与已知限制](docs/release-notes/v3.1.0-rc.12.md) · [下载稳定版](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [变更记录](CHANGELOG.md)
+> **如意 Ruyi 3.1 RC13 · Windows x64**　[下载候选版](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.13) · [升级说明与已知限制](docs/release-notes/v3.1.0-rc.13.md) · [下载稳定版](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [变更记录](CHANGELOG.md)
 
 > **工程实测：如意 + DeepSeek V4.1 Flash，在 SWE-bench Pro V2 HARD-51（51 题困难子集）通过 44/51（86.27%），整套模型 API 费用估算 ¥42.15。** 与官方 Astra + Codex 的 90.20% 相差 3.93 个百分点，与 Sonnet 5 + Claude Code 的 88.20% 相差 1.93 个百分点。[查看对比、协议与 51 题数据](docs/benchmarks/hard51-2026-10-15/README.md)。这是如意 3.0.0 运行构建的本地单次结果，3.0.1 随附发布。
 
@@ -91,7 +91,7 @@
 |---|---|
 | **单文件、零依赖** | 后端运行产物是一个 `app/server.js`（由 `app/src/` 的 150 个有序模块拼接，字节级可复现），**零 npm 运行时依赖**，只用 Node 内建模块；前端采用原生 ES 模块，无框架、无构建。 |
 | **128 个原生工具 · 108 个 ACC 工具** | 包含文件、终端、搜索、Git、联网、Office 交接、跨线程回读、子代理编排及管家工具；可选的桌面控制组件 ACC 再提供截图 / OCR / UIA / 键鼠 / 窗口 / 浏览器 / Office / PDF 等 108 个工具。 |
-| **8 套模板 · 10 种角色 · 692 项 e2e** | 内置 8 套多 Agent 工作流与 10 种节点角色。仓库里有 692 项 e2e（默认回归收录 685 项，另有 7 项需要真实 API / 桌面环境的 live probe 按需启用），另含 612 组 unit suite 与 25 组 ACC smoke。Windows CI 运行离线回归、单测及无需真实桌面的 ACC 子集。 |
+| **8 套模板 · 10 种角色 · 692 项 e2e** | 内置 8 套多 Agent 工作流与 10 种节点角色。仓库里有 692 项 e2e（默认回归收录 685 项，另有 7 项需要真实 API / 桌面环境的 live probe 按需启用），另含 618 组 unit suite 与 25 组 ACC smoke。Windows CI 运行离线回归、单测及无需真实桌面的 ACC 子集。 |
 
 > 原名 **Win Claude Workbench**，自 v0.8 起更名**如意 Ruyi**：项目名去掉 "Claude" 一是规避商标风险，二是旧提示词曾让 provider 模型自称「我是 Claude」。「如意」取「称心如意、如你所愿」之意，图标为青花如意云纹。
 
@@ -227,7 +227,7 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 | 子代理 | `orchestrate_agents`（单个代理也走它）· `wait_agents` · `agent_result`（按需取子代理全文）· `spawn_agent`（兼容旧会话） |
 | 规划与交互 | `request_user_input` · `todo_write`（驱动界面步骤条）· `mission_update`（任务账本）· `permission_prompt` · `workbench_self_status` |
 | 记忆 | `workbench_memory_list` / `_read` / `_propose` / `_revise` 及关系提议与撤销 · `observation_recall`（回读被缩减的工具结果原件） |
-| 工具目录 | `list_tools` · `tool_search` · `tool_load` · `tool_invoke_read` / `_edit` / `_exec`（按级别代理调用隐藏工具） |
+| 工具名录 | `tool_open`（看用法）· `tool_call`（按名字调用）；Claude Code 与 Kimi Code 使用 `tool_search` · `tool_invoke_read` / `_edit` / `_exec` |
 | 技能与集成 | `skill_read` · `mcp_list` · `mcp_configure`（经执行级确认改 MCP 配置） |
 
 文件搜索 `file_search` 可以查 Word、Excel、PowerPoint 和 PDF 的正文。表格按工作表名和 Excel 行号读取，并指出重复行和没有保存结果的公式。`powershell_run` 与 `script_run` 如实报告所运行程序的退出码，中文输出不会被弄乱。文件只读或找不到时，模型会先说明情况并问你，不会擅自改属性或另建文件。
@@ -471,7 +471,7 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 
 ## 部署：离线包、内网与源码运行
 
-**离线包（推荐）**：从 [稳定版下载页](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) 获取 Full 或 Slim，完整解压到短路径（如 `C:\Ruyi`），再运行 `Start-Workbench.cmd` 或 `RuyiDesktop.exe`。需要桌面控制和 OCR 选 Full，只用聊天、文件和脚本等能力可选 Slim。模型需另行配置。3.1 候选版在 [RC12 发布页](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.12)。两个包都带 Node 和本地语义检索模型；本地检索需要 [Microsoft Visual C++ v14 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。
+**离线包（推荐）**：从 [稳定版下载页](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) 获取 Full 或 Slim，完整解压到短路径（如 `C:\Ruyi`），再运行 `Start-Workbench.cmd` 或 `RuyiDesktop.exe`。需要桌面控制和 OCR 选 Full，只用聊天、文件和脚本等能力可选 Slim。模型需另行配置。3.1 候选版在 [RC13 发布页](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.13)。两个包都带 Node 和本地语义检索模型；本地检索需要 [Microsoft Visual C++ v14 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。
 
 也可以自行打包：
 
@@ -512,7 +512,7 @@ node .\app\server.js serve --open        # 只监听 127.0.0.1（`--host` 绑非
 - **大版本升级**：下载新版完整包，**解压到一个新目录**，关掉旧版后从新目录启动。数据目录不在安装目录里，首次启动会自动迁移；升级前备份数据目录，并保留旧安装；回退时同时恢复升级前的数据备份。迁移中心也能认出老安装并帮你把各处配置改到新版。
 - **增量 overlay 升级包**：只给同一版本打补丁，预检会按版本拒绝不匹配的包。见 [`ruyi-workbench/tools/APPLY-OVERLAY.md`](ruyi-workbench/tools/APPLY-OVERLAY.md)。
 - **升级到 3.1**：退出旧版，备份数据目录（默认 `%USERPROFILE%\.ruyi-workbench`），用附件里的 SHA256SUMS 核对 ZIP，解压到新的短路径（如 `C:\Ruyi31`），双击 `Start-Workbench.cmd`。如需回退，先退出新版，另存升级后的数据，再恢复一份升级前的备份给旧程序用。不要让旧程序直接打开升级后的数据。
-- **3.1 候选版的已知限制**：会话搜索可能漏掉正确片段；自动记忆比以前更谨慎，跨语言时更容易不带；整份工作数据加密仍是实验功能，默认隐藏；HyperLink 的动作生成和语音识别依赖另行安装和授权的组件，第三方媒体服务可能收费。完整说明见[发行说明](docs/release-notes/v3.1.0-rc.12.md)。
+- **3.1 候选版的已知限制**：会话搜索可能漏掉正确片段；自动记忆比以前更谨慎，跨语言时更容易不带；整份工作数据加密仍是实验功能，默认隐藏；HyperLink 的动作生成和语音识别依赖另行安装和授权的组件，第三方媒体服务可能收费。完整说明见[发行说明](docs/release-notes/v3.1.0-rc.13.md)。
 
 ### 数据目录与配置
 
@@ -638,14 +638,14 @@ node dev-harness/<改动相关>.e2e.js             # 单件：末行 ... E2E: AL
 | 部署、引擎、安全与回归 | [管理员手册](ruyi-workbench/docs/manuals/ADMIN-GUIDE_CN.md) | [Administrator Guide](ruyi-workbench/docs/manuals/ADMIN-GUIDE_EN.md) |
 | 离线部署 | [离线部署说明](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_CN.md) | [Offline Deployment](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md) |
 | 运行时架构 | [架构说明](ruyi-workbench/docs/ARCHITECTURE_CN.md) | [Architecture](ruyi-workbench/docs/ARCHITECTURE_EN.md) |
-| 工具装载设计 | [按需装载与 A/B](ruyi-workbench/docs/TOOL-LOADING_CN.md) | — |
+| 工具装载设计 | [工具按需装载](ruyi-workbench/docs/TOOL-LOADING_CN.md) | [Loading tools on demand](ruyi-workbench/docs/TOOL-LOADING_EN.md) |
 | 内置技能与一键任务 | [技能与一键任务目录](ruyi-workbench/docs/SKILLS-CATALOG_CN.md) | — |
 | MCP 连接器 | [MCP 连接器](mcp/README.md) | [MCP Connectors](mcp/README_EN.md) |
 | Clean-room 依据 | [源码审阅结论](docs/archive/SOURCE_REVIEW_CN.md) | [Source Review](docs/archive/SOURCE_REVIEW_EN.md) |
 | 界面多语言契约 | [多语言兼容方案](docs/i18n/README.md) | [Localization Guide](docs/i18n/README_EN.md) |
 | 发布线与路线图 | [优化路线图](docs/OPTIMIZATION-ROADMAP.md) | — |
 | 3.1 补完与隐私路线（预览） | [当前范围与发布门](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) | — |
-| 3.1 发行说明 | [RC12 发行说明](docs/release-notes/v3.1.0-rc.12.md) | [RC12 发行说明（含英文摘要）](docs/release-notes/v3.1.0-rc.12.md) |
+| 3.1 发行说明 | [RC13 发行说明](docs/release-notes/v3.1.0-rc.13.md) | [RC13 release notes](docs/release-notes/v3.1.0-rc.13_EN.md) |
 | Ruyi HyperLink | [接入说明](docs/architecture/ruyi-hyperlink.md) · [动作项目面板指南](docs/architecture/ruyi-hyperlink-project.md) | [Integration](docs/architecture/ruyi-hyperlink_EN.md) · [Motion project panel](docs/architecture/ruyi-hyperlink-project_EN.md) |
 | 参考视频、配音与音效 | [在如意里用视频做建模和动画参考](docs/media-reference.md) | [Reference media](docs/media-reference_EN.md) |
 
