@@ -57,6 +57,7 @@ async function waiting(fx) {
       ok(!!modal && modal.preview === '小雨: 请把车门关上。\n老康: 好的。', locale + ': and shows the lines: ' + JSON.stringify(modal && modal.preview));
       ok(!!modal && modal.undo === '' && modal.badge === '' && !/toolbox_|voice_generate/.test(modal.outside) && /voice_generate/.test(modal.tech), locale + ': no undo warning, no badge "Edit", the machine name only in the details');
       if (process.env.RUYI_SHOT_DIR) fs.writeFileSync(path.join(process.env.RUYI_SHOT_DIR, 'voice-permission-' + locale + '.png'), Buffer.from((await fx.cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+      await new Promise(resolve => setTimeout(resolve, 700));   // a press in the first 600 ms does not count (prompt-press.js)
       await fx.evaluate(`[...document.querySelectorAll('.modal-backdrop.permission-modal button')].find(b => b.textContent.trim() === ${JSON.stringify(expected.allow)}).click(), true`);
       const card = await fx.waitForEval(`(() => { const verb = [...document.querySelectorAll('.tc-verb')].map(n => n.textContent).find(x => ${expected.verb}.test(x)); return verb && !document.querySelector('.modal-backdrop.permission-modal') ? verb : null; })()`, 300);
       ok(!!card, locale + ': the tool card has the same name: ' + JSON.stringify(card));

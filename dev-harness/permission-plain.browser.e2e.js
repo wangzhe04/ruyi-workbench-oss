@@ -177,9 +177,10 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
       const m = document.querySelector('.modal-backdrop.permission-modal');
       if (!m) return null;
       const single = !m.querySelector('input[type=checkbox]') && m.querySelector('.perm-plain')?.textContent.includes('proxy.md');
-      [...m.querySelectorAll('button')].find(b => /拒绝/.test(b.textContent))?.click();
       return { single };
     })()`, 200);
+    await sleep(700);   // 弹窗刚出现的 600 毫秒里按了不算（prompt-press.js）
+    await fx.evaluate(`[...document.querySelectorAll('.modal-backdrop.permission-modal button')].find(b => /拒绝/.test(b.textContent))?.click(), true`);
     ok(proxy?.single && await fx.waitForEval("document.getElementById('messages').textContent.includes('代理请求已处理') ? 1 : null", 100), 'P10b 代理编辑显示具体文件，不能勾选整档自动授权');
     // 代码走查 C3：执行档（命令/脚本）不给「本次线程自动允许」—— 按工具名放行等于之后任何【不同】的命令都静默执行。
     // 代码走查 C9：弹窗等后端回话再关；申请已经不在等待（404）→ 说清楚再关，不假装成功。
@@ -198,6 +199,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
     ok(Boolean(execModal) && /exec/.test(execModal.tier) && execModal.sessionBox === false && execModal.persist === false,
       `P10 执行档的弹窗不给「本次线程自动允许」也不给「永久允许」（实测 ${JSON.stringify(execModal)}）`);
     ok(execModal?.why === '关程序', `P10c 命中高风险判据的命令，弹窗写明是哪一类（实测 ${JSON.stringify(execModal?.why)}）`);
+    await sleep(700);   // 弹窗刚出现的 600 毫秒里按了不算（prompt-press.js）
     await fx.evaluate(`(() => {
       const orig = window.fetch;
       window.fetch = (url, opts) => String(url).includes('/api/permission/decision')

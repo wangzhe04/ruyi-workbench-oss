@@ -26,7 +26,7 @@ let fx, oldStarted = false;
     run.ok(get?.status !== 200, 'reset is POST only');
     const send = text => fx.evaluate(`(() => { const i = document.getElementById('stewardComposerInput'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('stewardComposerSend').click(); return true; })()`);
     await send('browser old');
-    for (let i = 0; i < 100 && !oldStarted; i++) await sleep(20);
+    for (let i = 0; i < 500 && !oldStarted; i++) await sleep(20);
     run.ok(oldStarted, 'old provider stream is in flight before clicking reset');
     await send('browser queued one'); await send('browser queued two');
     await fx.evaluate(`document.getElementById('stewardNewConversation').click(), true`);

@@ -728,6 +728,11 @@ async function main() {
       }
       console.log(lines.slice(-25).join('\n'));
     }
+    // On GitHub the logs need a sign-in, annotations do not. One line per failed suite says where to look.
+    if (process.env.GITHUB_ACTIONS) {
+      const what = failed.map(r => r.file + (r.timedOut ? ' TIMEOUT' : ' exit=' + r.status) + String(r.out || '').split(/\r?\n/).filter(line => /^\s*FAIL\b/.test(line)).slice(0, 5).map(line => '\n    ' + line.trim().slice(0, 300)).join(''));
+      console.log('::error title=e2e::' + what.join('\n').replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A'));
+    }
   }
   // 紧凑日志(供 CI artifact 上传;失败 tail 见 step 输出)
   try {

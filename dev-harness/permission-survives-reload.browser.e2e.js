@@ -66,6 +66,7 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
     })()`, 200);
     ok(Boolean(again), `R3 页面回来后，待决的权限重新摆到面前（实测 ${JSON.stringify(again)}；会话 ${sessionId}；会话表 ${sessions && sessions.json ? (sessions.json.sessions || []).length : '?'} 条）`);
     if (again) {
+      await sleep(700);   // 弹窗刚出现的 600 毫秒里按了不算（prompt-press.js）
       await fx.evaluate(`(() => {
         const modal = document.querySelector('.modal-backdrop.permission-modal');
         const btn = modal ? [...modal.querySelectorAll('button')].find(b => b.classList.contains('primary'))
