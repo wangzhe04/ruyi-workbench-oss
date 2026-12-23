@@ -51,6 +51,8 @@ const DIFFERENCES = {
         c.stop();
       },
       async prepare(f) {
+        // 起手的工具表还看这台电脑上有什么。头一次探测没做完就开跑的那条线程会少几样(GitHub 上出现过),所以等它做完再开第一条。
+        await f.request('GET', '/api/capabilities', undefined, 60000);
         threads.user.id = (await f.request('POST', '/api/sessions', { title: threads.user.title, cwd: threads.user.cwd })).json?.session?.id;
         for (const message of ['第一步：写报告', '第二步：改一版并补充']) await f.request('POST', '/api/chat/stream', { sessionId: threads.user.id, message, cwd: threads.user.cwd }, 60000);
         const made = await f.request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_new', args: { title: threads.steward.title, cwd: threads.steward.cwd, brief: { userText: '第一步：写报告', goal: '写一份报告', acceptance: ['三句话以内'], constraints: ['语气平实'] } } } }, 60000);
