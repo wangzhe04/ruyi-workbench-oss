@@ -11,9 +11,9 @@ Object.assign(SubAgentMemoryHooks, {
 });
 
 // 节点时限(纯函数;unit/agent-time-limits 经 lib/server-internals 直调,不加 14-main 导出):
-//   wrapUpMs  自动收尾时限 —— config.agentNodeWrapUpMs,出厂 30 分钟,0 = 关闭自动收尾(也就没有下面的宽限与硬上限);
-//   graceMs   催收尾之后的宽限期 —— 出厂 = wrapUpMs/6,夹在 [2, 10] 分钟(30 分钟 → 5 分钟);
-//   hardCapMs 总时长硬上限 —— 出厂 = wrapUpMs × 2(30 分钟 → 60 分钟),且不低于 wrapUpMs + graceMs(所以设得很小时略高于 2 倍)。
+//   wrapUpMs  自动收尾时限 —— config.agentNodeWrapUpMs,出厂 0 = 关闭自动收尾(也就没有下面的宽限与硬上限);设置里以分钟填;
+//   graceMs   催收尾之后的宽限期 —— wrapUpMs/6,夹在 [2, 10] 分钟(设 30 分钟 → 5 分钟);
+//   hardCapMs 总时长硬上限 —— wrapUpMs × 2(设 30 分钟 → 60 分钟),且不低于 wrapUpMs + graceMs(所以设得很小时略高于 2 倍)。
 // env 缝(只读、缺省即生产;测试用来把分钟缩成秒):WCW_AGENT_NODE_WRAPUP_MS / _WRAPUP_GRACE_MS / _HARDCAP_MS。
 function agentNodeTimeLimits(config, env) {
   const source = env || {};
@@ -596,10 +596,10 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     || Math.min(15000, Math.max(1000, Math.floor(idleLimitMs / 4))));
   // 节点时限的三层(都只管【这一个节点】,run 里的兄弟节点不受牵连):
   //   ① 空闲(nodeIdleLimitMs,见上):没有任何进展(流式字节 / 工具心跳 / 事件)就中止 —— 判「有没有动静」,不看墙钟;
-  //   ② 自动收尾(wrapUpMs,config.agentNodeWrapUpMs,出厂 30 分钟):模型运行到这个时长,【只】注入一条「停止扩展、立即总结」的插话,不杀;
+  //   ② 自动收尾(wrapUpMs,config.agentNodeWrapUpMs,出厂 0 = 关;下面两层随它一起关):模型运行到这个时长,【只】注入一条「停止扩展、立即总结」的插话,不杀;
   //   ③ 收尾之后:节点在宽限期(wrapUpGraceMs)内【没有任何进展】才中止(它还在产出就让它写完);
-  //      总时长另有硬上限 hardCapMs(出厂 = 自动收尾时限的 2 倍 = 60 分钟),到点不论是否还在产出都中止 —— 兜住「一直在吐字、从不收尾」。
-  // 修前:到点注入后 2 分钟墙钟一到就杀(出厂 8+2 = 10 分钟的硬上限),正在持续产出的节点也被杀,结果只剩一半。
+  //      总时长另有硬上限 hardCapMs(自动收尾时限的 2 倍),到点不论是否还在产出都中止 —— 兜住「一直在吐字、从不收尾」。
+  // 修前:到点注入后 2 分钟墙钟一到就杀(当时出厂 8+2 = 10 分钟的硬上限),正在持续产出的节点也被杀,结果只剩一半。
   // env 缝(只读、缺省即生产):WCW_AGENT_NODE_WRAPUP_MS / _WRAPUP_GRACE_MS / _HARDCAP_MS。
   const nodeLimits = agentNodeTimeLimits(config, process.env);
   const { wrapUpMs, graceMs: wrapUpGraceMs, hardCapMs } = nodeLimits;

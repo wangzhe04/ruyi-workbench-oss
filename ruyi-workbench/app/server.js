@@ -4814,8 +4814,8 @@ function defaultConfig() {
     agentWorkflowMaxNodes: AGENT_LIMITS.defaultNodes,
     // Long-running model nodes receive one bounded "wrap up now" instruction after this duration. Separate
     // workflow heartbeats keep the parent turn informed while the node works. 0 disables automatic wrap-up.
-    // 出厂 30 分钟(修前 8 分钟:到点催收尾、再 2 分钟墙钟一到就杀,单个子代理实际只有 10 分钟)。催收尾之后节点只在
-    // 「宽限期内没有任何进展」或「总时长达到硬上限(= 本值的 2 倍)」时才被中止 —— 见 09 workflowControlTimer 的头注。
+    // 出厂 0 = 不按总时长催(更早的出厂值是 8 分钟、后来 30 分钟;没亲手设过的旧值在归一时迁成 0)。用户设了正数时,催收尾之后
+    // 节点只在「宽限期内没有任何进展」或「总时长达到硬上限(= 本值的 2 倍)」时才被中止 —— 见 09 workflowControlTimer 的头注。
     agentNodeWrapUpMs: 0,
     // 团队模式 v2 (A2): 共享任务池审批策略。manual=UI 运行卡逐条批准(默认);auto-capped=自动批准直到 poolAutoCap
     // 用尽后转 manual;off=不注册 propose_task 工具。物化仍受 agentWorkflowMaxNodes复检(见 materializePoolItem)。
@@ -62937,7 +62937,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['agentAutoWake', '后台任务跑完后自动唤醒对话', 'Wake the conversation when background tasks finish'],
   ['agentSubWorkspacesV1', '几个助手同时跑命令时各用一份项目文件夹', 'Give helpers that run commands at the same time their own copy of the project'],
   ['agentWorkflowMaxNodes', '工作流最多多少个节点', 'Max workflow nodes'],
-  ['agentNodeWrapUpMs', '节点自动收尾时限,毫秒(默认 30 分钟;到点只催收尾、不中止,之后无进展或达硬上限(约 2 倍)才中止;0 = 关)', 'Node auto wrap-up time, ms (default 30 min; only nudges at this mark, then stops the node on no progress or at the hard cap (about 2x); 0 = off)'],
+  ['agentNodeWrapUpMs', '节点自动收尾时限,毫秒(默认 0 = 关,不按总时长催;设了正数到点只催收尾、不中止,之后无进展或达硬上限(约 2 倍)才中止)', 'Node auto wrap-up time, ms (default 0 = off, no limit by elapsed time; a positive value only nudges at this mark, then stops the node on no progress or at the hard cap (about 2x))'],
   ['agentTaskPoolPolicy', '任务池策略:manual / auto', 'Task pool policy: manual / auto'],
   ['agentTaskPoolAutoCap', '自动任务池上限', 'Auto task pool cap'],
   ['agentAutoModelTiering', '按节点自动分档模型', 'Automatic model tiering per node'],
@@ -78309,9 +78309,9 @@ Object.assign(SubAgentMemoryHooks, {
 });
 
 // 节点时限(纯函数;unit/agent-time-limits 经 lib/server-internals 直调,不加 14-main 导出):
-//   wrapUpMs  自动收尾时限 —— config.agentNodeWrapUpMs,出厂 30 分钟,0 = 关闭自动收尾(也就没有下面的宽限与硬上限);
-//   graceMs   催收尾之后的宽限期 —— 出厂 = wrapUpMs/6,夹在 [2, 10] 分钟(30 分钟 → 5 分钟);
-//   hardCapMs 总时长硬上限 —— 出厂 = wrapUpMs × 2(30 分钟 → 60 分钟),且不低于 wrapUpMs + graceMs(所以设得很小时略高于 2 倍)。
+//   wrapUpMs  自动收尾时限 —— config.agentNodeWrapUpMs,出厂 0 = 关闭自动收尾(也就没有下面的宽限与硬上限);设置里以分钟填;
+//   graceMs   催收尾之后的宽限期 —— wrapUpMs/6,夹在 [2, 10] 分钟(设 30 分钟 → 5 分钟);
+//   hardCapMs 总时长硬上限 —— wrapUpMs × 2(设 30 分钟 → 60 分钟),且不低于 wrapUpMs + graceMs(所以设得很小时略高于 2 倍)。
 // env 缝(只读、缺省即生产;测试用来把分钟缩成秒):WCW_AGENT_NODE_WRAPUP_MS / _WRAPUP_GRACE_MS / _HARDCAP_MS。
 function agentNodeTimeLimits(config, env) {
   const source = env || {};
@@ -78894,10 +78894,10 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     || Math.min(15000, Math.max(1000, Math.floor(idleLimitMs / 4))));
   // 节点时限的三层(都只管【这一个节点】,run 里的兄弟节点不受牵连):
   //   ① 空闲(nodeIdleLimitMs,见上):没有任何进展(流式字节 / 工具心跳 / 事件)就中止 —— 判「有没有动静」,不看墙钟;
-  //   ② 自动收尾(wrapUpMs,config.agentNodeWrapUpMs,出厂 30 分钟):模型运行到这个时长,【只】注入一条「停止扩展、立即总结」的插话,不杀;
+  //   ② 自动收尾(wrapUpMs,config.agentNodeWrapUpMs,出厂 0 = 关;下面两层随它一起关):模型运行到这个时长,【只】注入一条「停止扩展、立即总结」的插话,不杀;
   //   ③ 收尾之后:节点在宽限期(wrapUpGraceMs)内【没有任何进展】才中止(它还在产出就让它写完);
-  //      总时长另有硬上限 hardCapMs(出厂 = 自动收尾时限的 2 倍 = 60 分钟),到点不论是否还在产出都中止 —— 兜住「一直在吐字、从不收尾」。
-  // 修前:到点注入后 2 分钟墙钟一到就杀(出厂 8+2 = 10 分钟的硬上限),正在持续产出的节点也被杀,结果只剩一半。
+  //      总时长另有硬上限 hardCapMs(自动收尾时限的 2 倍),到点不论是否还在产出都中止 —— 兜住「一直在吐字、从不收尾」。
+  // 修前:到点注入后 2 分钟墙钟一到就杀(当时出厂 8+2 = 10 分钟的硬上限),正在持续产出的节点也被杀,结果只剩一半。
   // env 缝(只读、缺省即生产):WCW_AGENT_NODE_WRAPUP_MS / _WRAPUP_GRACE_MS / _HARDCAP_MS。
   const nodeLimits = agentNodeTimeLimits(config, process.env);
   const { wrapUpMs, graceMs: wrapUpGraceMs, hardCapMs } = nodeLimits;
