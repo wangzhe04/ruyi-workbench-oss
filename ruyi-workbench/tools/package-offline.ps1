@@ -340,10 +340,10 @@ foreach ($componentFile in Get-ChildItem -LiteralPath $componentsRoot -Recurse -
   New-Item -ItemType Directory -Force -Path (Split-Path -Parent $componentTarget) | Out-Null
   Copy-Item -LiteralPath $componentFile.FullName -Destination $componentTarget -Force
 }
+Copy-Item (Join-Path $root "config") (Join-Path $stage "config") -Recurse
 # The way out of the withdrawn encryption. Every package has it, also later ones: offline users often skip versions.
 Copy-Item (Join-Path $root "converter") (Join-Path $stage "converter") -Recurse
 Copy-Item -LiteralPath (Join-Path $root "Convert-Encrypted-Data.cmd") -Destination (Join-Path $stage "Convert-Encrypted-Data.cmd") -Force
-Copy-Item (Join-Path $root "config") (Join-Path $stage "config") -Recurse
 Copy-Item (Join-Path $root "docs") (Join-Path $stage "docs") -Recurse
 Copy-Item (Join-Path $root "package.json") (Join-Path $stage "package.json")
 Copy-Item (Join-Path $root "README-START-HERE.txt") (Join-Path $stage "README-START-HERE.txt")
