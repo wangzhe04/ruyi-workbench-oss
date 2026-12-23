@@ -23,6 +23,7 @@ Convert-Encrypted-Data.cmd --yes --package 恢复包 --to 新文件夹 --passwor
 
 - 每个文件写完后都从磁盘重新读出来核对过，全部对上才会出现目标文件夹。中途关掉或断电只会留下 `目标.incomplete`，重新运行即可。
 - `conversion-report.txt` 写明转了多少、有没有解不开的内容。解不开的原件放在 `not-converted`。
+- 指向别处的文件夹链接会照样建好。模型密钥和机器人密钥锁在原来的 Windows 账户时：恢复包里有钥匙就改锁到当前账户，没有就放到 `locked-from-backup`，以后重新填写。
 - 搜索索引和网页缓存没有带过来，如意会自己重建。
 - 原来的文件夹还在。确认新数据没有问题以后，由你自己删除。里面除了密文，也可能有启用加密以前留下的明文旧文件。
 
@@ -35,6 +36,15 @@ This folder needs nothing from `app/`. 3.3 deletes the old machinery; this descr
 **Which data counts.** `<data>/.work-data/active-v1.json` = `{activeRoot, generation, id, mode, schema}`: the data is in
 `.work-data/generations/<id>`, `mode` is `plain` or `encrypted`. Without this file the data folder itself counts and
 `workDataEncryptionV1` in `config.json` says whether it is encrypted. `.work-data/maintenance-v1.json` is an unfinished job.
+The manifest is written in one step, so in every phase of a job exactly one folder counts. A program that hung while it handed
+over to its helper refuses to start (`handoff_pending`); its note about that lies outside the data folder, and the data is unchanged.
+
+**What is noticed.** Every change of a record, a record in another place, a missing piece. Not noticed: whole rows that were cut off
+at the end of a log-like file, and a record that was replaced by an older state of the same record.
+
+**Other locked keys.** `credential-vault-v1.json` (model keys, entropy `ruyi.credential-vault.v1:<instanceId>`) and
+`external-bot-credentials.json` (entropy `ruyi.external-bot-credentials.v1:<binding as JSON>`) are locked to the Windows account on
+their own. `lib/locks.cjs` locks them again with what the recovery package holds, or sets them aside in `locked-from-backup`.
 
 **Key.** 32 random bytes and an `instanceId` for each data folder. `work-data-key-v1.json` = `{schema:1, instanceId,
 protectedKey}`; `protectedKey` is Windows DPAPI (current user) with the additional entropy `ruyi.work-data.v1:<instanceId>`.

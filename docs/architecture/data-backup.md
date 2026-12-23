@@ -51,9 +51,13 @@ streams, access times. Names are refused only if they could leave the folder; `a
 4. `13ag`: begin → idle, at most 60 s; if work still does not end, open again and go back to 3.
 5. List again. Append every file that is new, differs, or was changed less than 3 s before it was first read (two
    writes can share one timestamp). Drop deleted paths from the index. → resume. Only 4–5 hold up the interface.
-   Components (voice) may still write works: a file that changes while it is read is read again, then named.
+   Components (voice) may still write works: a file that changes while it is read is named and never saved as a mixture.
+   Only the program's own log may grow meanwhile; its beginning counts.
 6. Index, end, flush, close. Read the whole file back: decrypt, unpack, compare every hash with the index.
-7. Rename `.partial` to the final name.
+7. Give `.partial` its final name, never over a file that another program finished meanwhile.
+
+The result also says: links that are not in the file, files whose name is no valid text, and keys (password backup)
+that could not be taken along.
 
 A file that cannot be read fails the job and is named; "skip these" is a separate, explicit choice and marks the
 backup as incomplete. Cancel or failure removes our `.partial`. **Kill at 2–7:** data untouched, a `.partial`
@@ -63,13 +67,15 @@ stays and can never be taken for a backup; the next backup into that folder remo
 
 1. Read header and manifest, show them. Target must not exist or be empty, not lie in the current data, and satisfy the
    rules of the start preference (real path, no link); enough space; checked before the long work.
-2. Unpack to `<target>.incomplete` and `<target>-components.incomplete`. Refuse any path that is absolute, has `..`,
-   a drive or a stream, or differs from another only in case.
+2. Read and check the whole file first; a damaged one is refused before anything is written. Then unpack to
+   `<target>.incomplete` and `<target>-components.incomplete`, only the entries that count: an older entry of a file that
+   was renamed since (`Readme.md`, `README.md`) would get in the way. Refuse any path that is absolute, has `..`, a drive
+   or a stream, differs from another only in case, or is a file and a folder at once.
 3. End entry present, index hash right, every file read back from disk with the right size and hash.
 4. Portable secrets are locked to this Windows account. Without them, if the vault cannot be opened here, everything
    sealed with it goes to `locked-from-backup/` (vault, import journal, privacy scopes, older config copies) and the
    references leave the settings, else the server would refuse to start. The result says what must be entered again.
-5. Scheduled tasks, robots and the steward are switched off in the restored settings (default, can be declined): else
+5. Scheduled tasks and robots are switched off in the restored settings (default, can be declined): else
    the first start would run missed tasks again, or run them on two computers.
 6. Rename works, then data. Nothing is switched yet; the program keeps running all the time.
 7. Separate button "switch": begin → idle; write the start preference (`13aw`, now with its own flush: `open(dir,'r+')`
@@ -86,18 +92,25 @@ Offered when active data is not directly in the usual place. Works, receipts, sk
 restore left behind go back too (the current one wins on equal names). All in the running process, all next to the real
 folder (a usual place that is a link is resolved first):
 
-1. begin → idle. Copy to `<usual>.incoming-<id>` and `<usual>-components.incoming-<id>` with the converter: sealed
-   leftovers are opened on the way, so the key file is not needed any more. Compare all; the source is unchanged.
-2. Write the journal `~/.ruyi/data-move-<hash of the usual place>.json` and point the start preference to `incoming`,
-   which is complete: whatever starts from now on, also an older version, finds the full data.
+1. begin → idle. Copy to `<usual>.incoming-<id>` and `<usual>.incoming-<id>-components` with the converter: sealed
+   leftovers are opened on the way, so the key file is not needed any more. Compare all; the source is unchanged. The
+   works are named like this because a program that runs from the copy looks for them there (works on another disk get a
+   link). Links to other folders are made again; those that cannot be are named.
+2. From here on the job cannot be cancelled: a cancel opens intake. Point the start preference to `incoming`, which is
+   complete: whatever starts from now on, also an older version, finds the full data. Then write the journal
+   `~/.ruyi/data-move-<hash of the usual place>.json`. If one of the two fails, both are taken back.
 3. Close the log file. Rename works aside, new works in, `<usual>` to `<usual>-old-<time>`, `incoming` to `<usual>`.
    If Windows refuses one, undo the earlier ones, preference and journal, open again, and say that a program has a file open.
 4. The process now uses the new place (`paths` and `dataRoot` together), removes the preference, records the old copies,
    removes the journal, and refuses work until restart.
 
 **Kill in 3:** the next start sees the journal and does the remaining renames before it reads data; a folder that is in
-the way by then is moved aside, never removed. The source cannot change between compare and rename, so there is no
-stale copy. Not offered on the desktop with `RUYI_HOME`: the window's browser profile lies in the folder.
+the way by then is moved aside, never removed. If a rename is still refused, all of this start are undone and the works go
+back next to the copy: the program runs from the complete copy, says so, tries again at the next start, and until then
+refuses another switch or move. With `RUYI_HOME` there is no start preference, so an unfinished move is undone completely.
+
+The data cannot change between compare and rename. Works can: a component that is still busy writes into the former folder
+until the restart. The next start takes such files along before anything else; until then the former folder cannot be removed. Not offered on the desktop with `RUYI_HOME`: the window's browser profile lies in the folder.
 
 **Closing the window during a job:** a job that has not switched is cancelled; after a switch or move the held pause is
 handed to the normal shutdown instead of asking for a second one.
@@ -106,7 +119,10 @@ handed to the normal shutdown instead of asking for a second one.
 
 `~/.ruyi/data-old-copies-v1.json` lists folders that a switch or move left behind, with their folder ids. The page
 shows path and size. Removing asks once, refuses anything whose id changed, the start root, the usual place, and
-folders that contain or lie in them; it renames to `*.removing` first and never follows links.
+folders that contain or lie in them. The list is shared by all programs of the user, so it also refuses what the start
+preference or any journal names, and what another running program has locked (`RUYI_HOME`); a folder that some program
+starts from leaves the list. It renames to `*.removing` first and never follows links. File tools of the model may not
+read these copies, nor a restored one: they hold the same chats and keys as the data in use.
 
 ## Converter (`ruyi-workbench/converter/`, bundled Node, no server, nothing from `app/`)
 
@@ -122,7 +138,13 @@ folders that contain or lie in them; it renames to `*.removing` first and never 
    attachments (back to `uploads/<id>/<name>`), skill capsules (back to folders).
 4. Search indexes and caches are left out always and rebuilt. `config.json` and its backups get the switch off; no key file and
    no manifest in the target.
-5. Read all targets back and compare; the source's sizes and times must be unchanged. Report, then rename as in restore.
+5. Model keys and robot keys are locked to the Windows account apart from the data's key. If they do not open here, they
+   are locked again with what the recovery package holds, or set aside as in restore; the program would not start otherwise.
+6. Read all targets back and compare; the source's sizes and times must be unchanged (except the program's own log).
+   Report, then rename as in restore.
+
+An attachment catalog that cannot be read makes its attachments a loss that is named, not a harmless rest. Not noticed are
+rows cut off at the end of a log-like file, and an older state of the same record in its place (README says so).
 
 Memory is bounded by the largest single record (256 MB by format), not by the total. Normal remains of a crash (last row
 without line end, attachments that were never finished, `.corrupt`, stage files) go to `<target>/not-converted` and into

@@ -158,7 +158,8 @@ function compare(to, plain, kind) {
 }
 async function check(out) {
   const { run } = require('../ruyi-workbench/converter/convert.cjs'), plain = census(path.join(out, 'plain')); let bad = 0;
-  for (const kind of ['enc', 'restored', 'left', 'package.ruyi-backup']) {
+  // stuck: a folder in which the old program hung in its own job (made by hand: a copy of live/).
+  for (const kind of ['enc', 'restored', 'left', 'stuck', 'package.ruyi-backup']) {
     const from = path.join(out, kind); if (!fs.existsSync(from)) { console.log(kind, 'not made'); continue; }
     const to = path.join(out, 'check ' + kind.split('.')[0]), folder = fs.statSync(from).isDirectory(), before = folder ? census(from) : fs.readFileSync(from), started = Date.now(); for (const dir of [to, to + '-components']) fs.rmSync(dir, { recursive: true, force: true });
     const report = await run({ ...(folder ? { from } : { package: from, password: PASSWORD }), to }), seconds = (Date.now() - started) / 1000, after = folder ? census(from) : fs.readFileSync(from), result = compare(to, plain, kind);
