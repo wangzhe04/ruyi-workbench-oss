@@ -319,11 +319,8 @@ function buildOpenAiTools(config, caps, opts) {
   // (subagentMaxPerTurn>0,语义已平移到 orchestrate:本回合累计启动的节点数上限)且未被显式压制(子回合传
   // noAgentTools → 禁嵌套)时 offer。0 = 功能关 → 三个工具都不注册。
   const agentToolsEnabled = !noAgentTools && Number(config.subagentMaxPerTurn) > 0;
-  // v0.8-S6: gate tools whose runtime requirements (TOOL_REQUIRES) are unmet by the capability matrix. The
-  // testOnly entry only fires when config.enableToolRequiresProbe is set (see TOOL_REQUIRES note), so this
-  // is inert in production until v0.9 populates the table. buildProviderSystemPrompt lists the filtered
+  // v0.8-S6: gate tools whose runtime requirements (TOOL_REQUIRES) are unmet by the capability matrix. buildProviderSystemPrompt lists the filtered
   // tools under 「当前不可用」 so the model is told why they're absent.
-  const toolRequiresEnabled = !!(config && config.enableToolRequiresProbe);
   for (const t of MCP_TOOLS) {
     if (!nativeToolAvailableInContext(t.name)) continue;
     if (t.name === 'list_tools' || t.name === 'tool_search' || t.name === 'tool_load' || t.name.startsWith('tool_invoke_')) continue;
@@ -341,7 +338,7 @@ function buildOpenAiTools(config, caps, opts) {
     // v0.9-S6: toolTier filter for sub-turns — drop any tool above the requested tier. orchestrate_agents (exec)
     // is already suppressed for sub-turns via noAgentTools, so it never survives an 'exec' sub-turn either.
     if (maxRank !== null && (tierRank[nativeToolTier(t.name)] ?? 2) > maxRank) continue;
-    if (caps && !toolRequirementsMet(t.name, caps, toolRequiresEnabled, config).met) continue; // requirement unmet → drop
+    if (caps && !toolRequirementsMet(t.name, caps, config).met) continue; // requirement unmet → drop
     out.push({ type: 'function', function: { name: t.name, description: t.description || t.name, parameters: t.inputSchema || { type: 'object', properties: {} } } });
   }
   // C2(61 号文)会话草稿本:只在调用方显式传 opts.scratchpadEnabled 时 offer —— 09 主回合对非管家会话传;08 子代理、

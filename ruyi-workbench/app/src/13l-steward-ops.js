@@ -48,7 +48,7 @@ async function stewardCapabilityDirectory(args, config) {
     const name = tool.name;
     if (offered.has(name)) continue;
     const reason = nativeToolDisabledByPolicy(name, config, desktopOverride)
-      || (caps && toolRequirementsMet(name, caps, !!config.enableToolRequiresProbe, config).reason);
+      || (caps && toolRequirementsMet(name, caps, config).reason);
     if (reason) blocked[name] = reason;
   }
   // 开关关着的族仍在工具面上(调了才被拒)。目录照列的话,用户问「能不能定时」管家会答能,按下去才说没打开。

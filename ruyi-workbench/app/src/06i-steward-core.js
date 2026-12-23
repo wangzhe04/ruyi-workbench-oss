@@ -2738,7 +2738,7 @@ const STEWARD_CONFIG_TIER_FREE = Object.freeze([
   'permissionTimeoutMs', 'questionTimeoutMs', 'turnIdleTimeoutMs', 'autonomyPauseOnTimeout', 'autonomyPauseTtlMs',
   // 132b:显示粒度、启停整洁度、本地开销 —— 都是「看一眼就发现、一键改回」那一类。
   'dismissedMcpIds', 'monitorIncremental', 'includePartialMessages', 'storagePolicy', 'killOnDisconnect',
-  'toolCatalogCacheTtlMs', 'enableToolRequiresProbe', 'sessionSearchIndexV1', 'runtimeFailureTelemetryV1',
+  'toolCatalogCacheTtlMs', 'sessionSearchIndexV1', 'runtimeFailureTelemetryV1',
 ]);
 
 // confirm:改动会花钱、换执行主体、改变「谁能不问就做什么」的边界,或决定用户多久看得见一件事 —— 用户亲手按一下才算数。
@@ -2842,7 +2842,6 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['storagePolicy', '本地数据保留策略:日志保留天数等', 'Local data retention policy (log keep days, etc.)'],
   ['killOnDisconnect', '浏览器断开时结束正在跑的引擎进程', 'Kill the running engine process when the browser disconnects'],
   ['toolCatalogCacheTtlMs', '工具目录缓存多久,毫秒', 'Tool catalog cache lifetime, ms'],
-  ['enableToolRequiresProbe', '启用工具前先探测依赖是否齐', 'Probe dependencies before enabling a tool'],
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
   ['runtimeFailureTelemetryV1', '本地失败遥测(只记本机,不出网)', 'Local failure telemetry (never leaves the machine)'],
   ['agentCliType', 'CLI 引擎:claude / kimi', 'CLI engine: claude / kimi'],

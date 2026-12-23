@@ -156,7 +156,6 @@
         "readBootRootPreferenceOnce",
         "readInstallRegistry",
         "readUsageRows",
-        "readline",
         "recordInstallLaunch",
         "refreshUsageLedgerCache",
         "refreshUsageLedgerCacheNow",
@@ -7708,6 +7707,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DeliveryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "externalRoot",
           "kinds": [
             "call"
@@ -13926,7 +13932,6 @@
       "file": "09d-token-estimation.js",
       "layer": "orchestration",
       "provides": [
-        "CJK_RE",
         "CONTEXT_WINDOW_FALLBACK",
         "ESTIMATE_CHAR_CLASS",
         "ESTIMATE_KEYWORD_RE",
@@ -21358,6 +21363,7 @@
         "subwsCommandRefusal",
         "subwsCommandTexts",
         "subwsCopyExact",
+        "subwsCopyIndex",
         "subwsCount",
         "subwsDatabaseHeld",
         "subwsDescribe",

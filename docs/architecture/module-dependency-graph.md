@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 182 | 5643 | 5352 | 1178 | 74 | 0 | 1 |
+| 182 | 5642 | 5353 | 1178 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -15,7 +15,7 @@
 
 | # | 模块 | 层 | provides | requires | 直接依赖 |
 |---:|---|---|---:|---:|---:|
-| 0 | `00-boot.js` | bootstrap | 194 | 7 | 4 |
+| 0 | `00-boot.js` | bootstrap | 193 | 7 | 4 |
 | 1 | `00b-ruyi-names.js` | bootstrap | 6 | 0 | 0 |
 | 2 | `01b-route-auth.js` | foundation | 1 | 0 | 0 |
 | 3 | `01c-runtime-flags.js` | foundation | 42 | 0 | 0 |
@@ -102,7 +102,7 @@
 | 84 | `04kb-motion-module.js` | unclassified | 1 | 17 | 12 |
 | 85 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
 | 86 | `05-claude-engine.js` | engine | 81 | 160 | 27 |
-| 87 | `05b-kimi-bridge.js` | engine | 130 | 86 | 14 |
+| 87 | `05b-kimi-bridge.js` | engine | 130 | 87 | 14 |
 | 88 | `05c-kimi-search-policy.js` | engine | 42 | 11 | 2 |
 | 89 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
 | 90 | `06-provider-engine.js` | engine | 171 | 79 | 18 |
@@ -126,7 +126,7 @@
 | 108 | `07-autonomy.js` | orchestration | 176 | 141 | 23 |
 | 109 | `08-agent-runs.js` | orchestration | 167 | 183 | 30 |
 | 110 | `09b-replan-ledger.js` | orchestration | 10 | 5 | 1 |
-| 111 | `09d-token-estimation.js` | orchestration | 27 | 2 | 2 |
+| 111 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
 | 112 | `09-workflow.js` | orchestration | 51 | 377 | 33 |
 | 113 | `09c-thread-relay.js` | orchestration | 1 | 50 | 13 |
 | 114 | `10-context-governance.js` | orchestration | 289 | 154 | 27 |
@@ -137,7 +137,7 @@
 | 119 | `11e-media-generation.js` | tools | 1 | 4 | 3 |
 | 120 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 121 | `12-tool-dispatch.js` | tools | 179 | 261 | 31 |
-| 122 | `12b-agent-sub-workspaces.js` | tools | 156 | 52 | 13 |
+| 122 | `12b-agent-sub-workspaces.js` | tools | 157 | 52 | 13 |
 | 123 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 124 | `13-http-router.js` | transport | 76 | 294 | 38 |
 | 125 | `13b-api-domain-routes.js` | transport | 43 | 78 | 13 |
@@ -469,7 +469,7 @@
 | `05-claude-engine.js` | `08-agent-runs.js` | forward | `buildOrchestrateHint`, `getAgentWorkflows` |
 | `05-claude-engine.js` | `12-tool-dispatch.js` | forward | `effectiveSkillSelection`, `resolveEnabledSkillEntries` |
 | `05-claude-engine.js` | `13-http-router.js` | forward | `buildModelHint`, `discoverKimiModels`, `discoverModels`, `kimiModelList`, `offlineModelList` |
-| `05b-kimi-bridge.js` | `00-boot.js` | backward | `InternalMcpHooks`, `MAX_BODY_BYTES`, `MemoryCliHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `StringDecoder`, `ThreadWorkspace`, `URL`, `WorkDataMaintenanceHooks`, `cp`, `createCappedDiagnosticText`, `createNdjsonLineFeeder`, `dataRoot`, `externalRoot`, `fs`, `fsp`, `http`, `makeId`, `nowIso`, `os`, `path`, `pathToFileURL`, `paths`, `safeJsonParse`, `spawnDetachedChecked`, `text` |
+| `05b-kimi-bridge.js` | `00-boot.js` | backward | `DeliveryHooks`, `InternalMcpHooks`, `MAX_BODY_BYTES`, `MemoryCliHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `StringDecoder`, `ThreadWorkspace`, `URL`, `WorkDataMaintenanceHooks`, `cp`, `createCappedDiagnosticText`, `createNdjsonLineFeeder`, `dataRoot`, `externalRoot`, `fs`, `fsp`, `http`, `makeId`, `nowIso`, `os`, `path`, `pathToFileURL`, `paths`, `safeJsonParse`, `spawnDetachedChecked`, `text` |
 | `05b-kimi-bridge.js` | `01-config.js` | backward | `RUNTIME`, `agentCliLauncherUsable`, `decodeClaudeCliText`, `prepareAgentCliSpawn`, `readConfig`, `selectedAgentCli`, `syncMcpServersToKimi` |
 | `05b-kimi-bridge.js` | `02-session-store.js` | backward | `buildTurnSummary`, `bumpMissionChangeSeq`, `captureWorkspaceTurnBaseline`, `finalizeMissionAfterTurn`, `isUntitledSessionTitle`, `loadSession`, `mergeMissionBeforeSave`, `mutateSession`, `normalizeTodoItems`, `reconcileWorkspaceTurnBaseline`, `saveSession`, `saveTurnFinalSession`, `sessionAutoSummary`, `sessionAutoTitle`, `turnJournalEntries`, `watchTurnFiles` |
 | `05b-kimi-bridge.js` | `03-bridge-guard.js` | backward | `buildOpenSpawn`, `cwdWarning`, `fileAllowedRoots`, `guardFileToolPath`, `guardWorkspaceExecute`, `normalizeCwd`, `pathWithinRoot`, `realpathForContainment`, `workspaceWriteRoots` |

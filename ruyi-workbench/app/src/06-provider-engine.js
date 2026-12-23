@@ -4,16 +4,8 @@
 // TOOL_REQUIRES: which runtime capabilities a native tool needs before it may be offered to the model.
 // { toolName: { requires:[capKey…], reason } }. capKey ∈ 'network' (caps.network.online===true).
 // buildOpenAiTools filters out any tool whose requirements are unmet AND buildProviderSystemPrompt lists it
-// under 「当前不可用」 with the reason, so a text model knows why it can't call it. THIS TABLE IS DELIBERATELY
-// (near-)EMPTY for S6: the real consumer (web_search) lands in v0.9-S9. The single entry below is a TEST
-// HOOK, gated by config.enableToolRequiresProbe (default false → zero production side-effect); it exists
-// only so the filter + prompt pipeline is exercisable by the capabilities e2e (§4.e). With the flag off the
-// table is effectively empty and every tool passes.
+// under 「当前不可用」 with the reason, so a text model knows why it can't call it.
 const TOOL_REQUIRES = {
-  // TEST-ONLY entry (see note above). Requires network; when the probe URL points at a dead port the
-  // capability matrix reports network.online===false → http_request is filtered + listed unavailable.
-  // Guarded so it never fires unless a test opts in.
-  http_request: { requires: ['network'], reason: '需要联网', testOnly: true },
   // v0.9-S9 (D6): web_search needs BOTH a live network AND a configured search backend. Either unmet → the
   // tool is filtered from the offered set (buildOpenAiTools) and listed under 「当前不可用」 with this reason.
   web_search: { requires: ['network', 'searchBackend'], reason: '需要联网并配置搜索后端' },
@@ -33,12 +25,11 @@ const TOOL_REQUIRES = {
   git_commit: { requires: ['gitCli'], reason: '需要安装 Git' },
 };
 // Is a tool's requirement met given the capability matrix? Unknown cap keys are treated as satisfied
-// (fail-open: a typo in the table must never silently strip a tool). `enabled` gates testOnly entries.
+// (fail-open: a typo in the table must never silently strip a tool).
 // `config` is consulted for capability keys that live in config rather than the probe matrix (searchBackend).
-function toolRequirementsMet(toolName, caps, toolRequiresEnabled, config) {
+function toolRequirementsMet(toolName, caps, config) {
   const spec = TOOL_REQUIRES[toolName];
   if (!spec) return { met: true };
-  if (spec.testOnly && !toolRequiresEnabled) return { met: true }; // test hook off → treat as no requirement
   const reqs = Array.isArray(spec.requires) ? spec.requires : [];
   for (const cap of reqs) {
     if (cap === 'network') { if (caps && caps.network && caps.network.online === true) continue; return { met: false, reason: spec.reason || '当前不可用' }; }
@@ -2245,7 +2236,7 @@ async function readProjectMemory(cwd) {
 //   cwd       : working directory (surfaced + used to locate project memory)
 //   tools     : the tool list actually offered this turn (drives the tool-protocol guard rails)
 //   caps      : the capability matrix (drives the capability layer + 「当前不可用」 list)
-//   config    : for TOOL_REQUIRES gating (enableToolRequiresProbe)
+//   config    : for TOOL_REQUIRES gating (searchBackend is a config fact)
 //   projectMemory : pre-read { text, name, truncated } or null
 //   skillEntries : v1 技能体系 — 本会话已启用且可用的技能条目(kind==='skill'),仅主回合传入;identityOnly/子代理不传。
 // 51d(04 Phase C)C1a:拆分稳定层/易变层(prefix-cache 稳定化分层基础)。buildProviderSystemPrompt 保留为
@@ -2446,7 +2437,6 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   const rgText = getPromptPack(config && config.locale).engineBrief.rgCapability;
   const rgStr = (caps && caps.binaries && caps.binaries.rg) ? (caps.binaries.rgShell ? rgText.shell : rgText.fast) : rgText.none;
   add('turn', getPromptPack(config && config.locale).capability.line({ netStr, deskN, gitStr, rgStr }));
-  const toolRequiresEnabled = !!(config && config.enableToolRequiresProbe);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
   if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' && !config?.workDataEncryptionV1 &&
       (!config?.privacyModeV1 || config.privacyModeV1==='off') &&
@@ -2476,10 +2466,9 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   // 108c: 提示模型有 workbench_self_status 可查自身版本/位置/端口/设置,别凭记忆回答。
   if (offeredNames.has('workbench_self_status')) add('rules', getPromptPack(config && config.locale).capability.selfStatus);
   const unavailable = [];
-  for (const [name, spec] of Object.entries(TOOL_REQUIRES)) {
-    if (spec.testOnly && !toolRequiresEnabled) continue;
+  for (const name of Object.keys(TOOL_REQUIRES)) {
     if (offeredNames.has(name)) continue;
-    const chk = toolRequirementsMet(name, caps, toolRequiresEnabled, config);
+    const chk = toolRequirementsMet(name, caps, config);
     if (!chk.met) unavailable.push(`${name}（${chk.reason || '当前不可用'}）`);
   }
   if (unavailable.length) add('turn', getPromptPack(config && config.locale).capability.unavailable({ list: unavailable.join('、') }));
@@ -2502,7 +2491,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   // [检索指引]
   const searchBackendOn = !!(config && config.searchBackend && config.searchBackend.type && config.searchBackend.type !== 'none');
   const hasWebSearch = offeredNames.has('web_search')
-    || (searchBackendOn && toolRequirementsMet('web_search', caps, false, config).met);
+    || (searchBackendOn && toolRequirementsMet('web_search', caps, config).met);
   const onlineNow = !!(caps && caps.network && caps.network.online === true);
   if (hasWebSearch && onlineNow) {
     add('turn', getPromptPack(config && config.locale).webSearch);

@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 182,
-    "providedSymbols": 5643,
-    "requiredSymbols": 5352,
+    "providedSymbols": 5642,
+    "requiredSymbols": 5353,
     "edges": 1178,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -168,7 +168,6 @@
         "readBootRootPreferenceOnce",
         "readInstallRegistry",
         "readUsageRows",
-        "readline",
         "recordInstallLaunch",
         "refreshUsageLedgerCache",
         "refreshUsageLedgerCacheNow",
@@ -7894,6 +7893,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DeliveryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "externalRoot",
           "kinds": [
             "call"
@@ -14160,7 +14166,6 @@
       "layer": "orchestration",
       "note": "110-4b: token 估算与分桶簇(自 09-workflow.js 纯搬家)",
       "provides": [
-        "CJK_RE",
         "CONTEXT_WINDOW_FALLBACK",
         "ESTIMATE_CHAR_CLASS",
         "ESTIMATE_KEYWORD_RE",
@@ -21614,6 +21619,7 @@
         "subwsCommandRefusal",
         "subwsCommandTexts",
         "subwsCopyExact",
+        "subwsCopyIndex",
         "subwsCount",
         "subwsDatabaseHeld",
         "subwsDescribe",
@@ -47561,6 +47567,7 @@
       "from": "05b-kimi-bridge.js",
       "to": "00-boot.js",
       "symbols": [
+        "DeliveryHooks",
         "InternalMcpHooks",
         "MAX_BODY_BYTES",
         "MemoryCliHooks",

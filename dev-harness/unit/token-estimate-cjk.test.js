@@ -6,12 +6,13 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('vm');
 const { readServerSource } = require('../src-reader');
-const { functionBlock, constBlock } = require('../lib/source-slice');
+const { functionBlock } = require('../lib/source-slice');
 const source = readServerSource();
 const ctx = vm.createContext({});
-vm.runInContext([constBlock(source, 'CJK_RE'), functionBlock(source, 'countCjkCodeUnits'),
-  'globalThis.api = { CJK_RE, countCjkCodeUnits };'].join('\n'), ctx);
-const { CJK_RE, countCjkCodeUnits } = ctx.api;
+vm.runInContext([functionBlock(source, 'countCjkCodeUnits'), 'globalThis.api = { countCjkCodeUnits };'].join('\n'), ctx);
+const { countCjkCodeUnits } = ctx.api;
+// 对照标准:产品以前就是用这条正则数的(09d 头注的那几个区间)。产品里已不再用它,只留在这里。
+const CJK_RE = /[\u2E80-\u9FFF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/g;
 const byRegex = s => (s.match(CJK_RE) || []).length;
 
 test('[T1] 每个码元单独比对', () => {

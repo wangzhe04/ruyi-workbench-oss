@@ -81,7 +81,7 @@ const EXPECTED = {
   permissionTimeoutMs: 'free', questionTimeoutMs: 'free', autonomyPauseOnTimeout: 'free',
   autonomyPauseTtlMs: 'free', monitorIncremental: 'free', storagePolicy: 'free', turnIdleTimeoutMs: 'free',
   dismissedMcpIds: 'free', toolCatalogCacheTtlMs: 'free', runtimeFailureTelemetryV1: 'free', sessionSearchIndexV1: 'free',
-  enableToolRequiresProbe: 'free', uiMode: 'free', outputStyle: 'free', stewardProviderId: 'free',
+  uiMode: 'free', outputStyle: 'free', stewardProviderId: 'free',
   stewardModel: 'free', stewardPollMs: 'free', stewardMaxTurnsPerHour: 'free', stewardMaxCostPerDay: 'free',
   stewardReadBudgetChars: 'free', stewardNotifyPerHour: 'free', stewardVisitIdleMinutes: 'free', stewardConversationRetention: 'free',
   stewardMaxParallelThreads: 'free', stewardGlobalMaxTurnsPerHour: 'free', stewardGlobalMaxCostPerDay: 'free',

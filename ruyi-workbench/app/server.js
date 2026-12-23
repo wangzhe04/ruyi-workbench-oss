@@ -22,7 +22,6 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const cp = require('child_process');
-const readline = require('readline');
 const { StringDecoder } = require('string_decoder');
 const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` content with the built-in zlib (gzipSync/gunzipSync) — NO npm.
 const { URL, pathToFileURL } = require('url');
@@ -4665,9 +4664,6 @@ function defaultConfig() {
     // baseUrl (HEAD, 3s, cached 60s). A non-empty value overrides it (useful when no provider is set, or
     // for an air-gapped intranet health endpoint). normalizeConfig trims + length-caps it.
     capabilityProbeUrl: '',
-    // v0.8-S6: TEST HOOK — enable the (otherwise inert) testOnly TOOL_REQUIRES entry so the capabilities
-    // e2e can exercise the requires→filter→「当前不可用」 pipeline. Default false → zero production effect.
-    enableToolRequiresProbe: false,
     // v0.9-S1 (C1): UI density mode. 'pro' = full three-pane developer surface; 'simple' = the 人人可用
     // surface (debug/mcp tabs + composer advanced buttons hidden via CSS, humanized tool cards, +1px font).
     // Front-end drives it via document.documentElement[data-ui-mode]; normalizeConfig cleanses to the enum.
@@ -5604,7 +5600,6 @@ function normalizeConfig(raw, opts = {}) {
     const raw0 = typeof config.capabilityProbeUrl === 'string' ? config.capabilityProbeUrl.trim().slice(0, 400) : '';
     if (raw0 !== config.capabilityProbeUrl) { config.capabilityProbeUrl = raw0; changed = true; }
   }
-  { const b = config.enableToolRequiresProbe === true; if (b !== config.enableToolRequiresProbe) { config.enableToolRequiresProbe = b; changed = true; } }
   // v0.9-S1 (C1): uiMode / outputStyle — cleanse to their enums. An unknown value falls back to the
   // default ('simple' / 'detailed') so a corrupt config can never leave the UI in an undefined density/style.
   // 第36波(v1.7): uiMode 回退值与 defaultConfig 对齐('simple' = 人人可用面是产品默认;此前回退 'pro' 与
@@ -54515,16 +54510,8 @@ async function buildKimiAcpPromptParts(prompt, attachments, capabilities, contex
 // TOOL_REQUIRES: which runtime capabilities a native tool needs before it may be offered to the model.
 // { toolName: { requires:[capKey…], reason } }. capKey ∈ 'network' (caps.network.online===true).
 // buildOpenAiTools filters out any tool whose requirements are unmet AND buildProviderSystemPrompt lists it
-// under 「当前不可用」 with the reason, so a text model knows why it can't call it. THIS TABLE IS DELIBERATELY
-// (near-)EMPTY for S6: the real consumer (web_search) lands in v0.9-S9. The single entry below is a TEST
-// HOOK, gated by config.enableToolRequiresProbe (default false → zero production side-effect); it exists
-// only so the filter + prompt pipeline is exercisable by the capabilities e2e (§4.e). With the flag off the
-// table is effectively empty and every tool passes.
+// under 「当前不可用」 with the reason, so a text model knows why it can't call it.
 const TOOL_REQUIRES = {
-  // TEST-ONLY entry (see note above). Requires network; when the probe URL points at a dead port the
-  // capability matrix reports network.online===false → http_request is filtered + listed unavailable.
-  // Guarded so it never fires unless a test opts in.
-  http_request: { requires: ['network'], reason: '需要联网', testOnly: true },
   // v0.9-S9 (D6): web_search needs BOTH a live network AND a configured search backend. Either unmet → the
   // tool is filtered from the offered set (buildOpenAiTools) and listed under 「当前不可用」 with this reason.
   web_search: { requires: ['network', 'searchBackend'], reason: '需要联网并配置搜索后端' },
@@ -54544,12 +54531,11 @@ const TOOL_REQUIRES = {
   git_commit: { requires: ['gitCli'], reason: '需要安装 Git' },
 };
 // Is a tool's requirement met given the capability matrix? Unknown cap keys are treated as satisfied
-// (fail-open: a typo in the table must never silently strip a tool). `enabled` gates testOnly entries.
+// (fail-open: a typo in the table must never silently strip a tool).
 // `config` is consulted for capability keys that live in config rather than the probe matrix (searchBackend).
-function toolRequirementsMet(toolName, caps, toolRequiresEnabled, config) {
+function toolRequirementsMet(toolName, caps, config) {
   const spec = TOOL_REQUIRES[toolName];
   if (!spec) return { met: true };
-  if (spec.testOnly && !toolRequiresEnabled) return { met: true }; // test hook off → treat as no requirement
   const reqs = Array.isArray(spec.requires) ? spec.requires : [];
   for (const cap of reqs) {
     if (cap === 'network') { if (caps && caps.network && caps.network.online === true) continue; return { met: false, reason: spec.reason || '当前不可用' }; }
@@ -56756,7 +56742,7 @@ async function readProjectMemory(cwd) {
 //   cwd       : working directory (surfaced + used to locate project memory)
 //   tools     : the tool list actually offered this turn (drives the tool-protocol guard rails)
 //   caps      : the capability matrix (drives the capability layer + 「当前不可用」 list)
-//   config    : for TOOL_REQUIRES gating (enableToolRequiresProbe)
+//   config    : for TOOL_REQUIRES gating (searchBackend is a config fact)
 //   projectMemory : pre-read { text, name, truncated } or null
 //   skillEntries : v1 技能体系 — 本会话已启用且可用的技能条目(kind==='skill'),仅主回合传入;identityOnly/子代理不传。
 // 51d(04 Phase C)C1a:拆分稳定层/易变层(prefix-cache 稳定化分层基础)。buildProviderSystemPrompt 保留为
@@ -56957,7 +56943,6 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   const rgText = getPromptPack(config && config.locale).engineBrief.rgCapability;
   const rgStr = (caps && caps.binaries && caps.binaries.rg) ? (caps.binaries.rgShell ? rgText.shell : rgText.fast) : rgText.none;
   add('turn', getPromptPack(config && config.locale).capability.line({ netStr, deskN, gitStr, rgStr }));
-  const toolRequiresEnabled = !!(config && config.enableToolRequiresProbe);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
   if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' && !config?.workDataEncryptionV1 &&
       (!config?.privacyModeV1 || config.privacyModeV1==='off') &&
@@ -56987,10 +56972,9 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   // 108c: 提示模型有 workbench_self_status 可查自身版本/位置/端口/设置,别凭记忆回答。
   if (offeredNames.has('workbench_self_status')) add('rules', getPromptPack(config && config.locale).capability.selfStatus);
   const unavailable = [];
-  for (const [name, spec] of Object.entries(TOOL_REQUIRES)) {
-    if (spec.testOnly && !toolRequiresEnabled) continue;
+  for (const name of Object.keys(TOOL_REQUIRES)) {
     if (offeredNames.has(name)) continue;
-    const chk = toolRequirementsMet(name, caps, toolRequiresEnabled, config);
+    const chk = toolRequirementsMet(name, caps, config);
     if (!chk.met) unavailable.push(`${name}（${chk.reason || '当前不可用'}）`);
   }
   if (unavailable.length) add('turn', getPromptPack(config && config.locale).capability.unavailable({ list: unavailable.join('、') }));
@@ -57013,7 +56997,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   // [检索指引]
   const searchBackendOn = !!(config && config.searchBackend && config.searchBackend.type && config.searchBackend.type !== 'none');
   const hasWebSearch = offeredNames.has('web_search')
-    || (searchBackendOn && toolRequirementsMet('web_search', caps, false, config).met);
+    || (searchBackendOn && toolRequirementsMet('web_search', caps, config).met);
   const onlineNow = !!(caps && caps.network && caps.network.online === true);
   if (hasWebSearch && onlineNow) {
     add('turn', getPromptPack(config && config.locale).webSearch);
@@ -62749,7 +62733,7 @@ const STEWARD_CONFIG_TIER_FREE = Object.freeze([
   'permissionTimeoutMs', 'questionTimeoutMs', 'turnIdleTimeoutMs', 'autonomyPauseOnTimeout', 'autonomyPauseTtlMs',
   // 132b:显示粒度、启停整洁度、本地开销 —— 都是「看一眼就发现、一键改回」那一类。
   'dismissedMcpIds', 'monitorIncremental', 'includePartialMessages', 'storagePolicy', 'killOnDisconnect',
-  'toolCatalogCacheTtlMs', 'enableToolRequiresProbe', 'sessionSearchIndexV1', 'runtimeFailureTelemetryV1',
+  'toolCatalogCacheTtlMs', 'sessionSearchIndexV1', 'runtimeFailureTelemetryV1',
 ]);
 
 // confirm:改动会花钱、换执行主体、改变「谁能不问就做什么」的边界,或决定用户多久看得见一件事 —— 用户亲手按一下才算数。
@@ -62853,7 +62837,6 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['storagePolicy', '本地数据保留策略:日志保留天数等', 'Local data retention policy (log keep days, etc.)'],
   ['killOnDisconnect', '浏览器断开时结束正在跑的引擎进程', 'Kill the running engine process when the browser disconnects'],
   ['toolCatalogCacheTtlMs', '工具目录缓存多久,毫秒', 'Tool catalog cache lifetime, ms'],
-  ['enableToolRequiresProbe', '启用工具前先探测依赖是否齐', 'Probe dependencies before enabling a tool'],
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
   ['runtimeFailureTelemetryV1', '本地失败遥测(只记本机,不出网)', 'Local failure telemetry (never leaves the machine)'],
   ['agentCliType', 'CLI 引擎:claude / kimi', 'CLI engine: claude / kimi'],
@@ -71051,11 +71034,8 @@ function buildOpenAiTools(config, caps, opts) {
   // (subagentMaxPerTurn>0,语义已平移到 orchestrate:本回合累计启动的节点数上限)且未被显式压制(子回合传
   // noAgentTools → 禁嵌套)时 offer。0 = 功能关 → 三个工具都不注册。
   const agentToolsEnabled = !noAgentTools && Number(config.subagentMaxPerTurn) > 0;
-  // v0.8-S6: gate tools whose runtime requirements (TOOL_REQUIRES) are unmet by the capability matrix. The
-  // testOnly entry only fires when config.enableToolRequiresProbe is set (see TOOL_REQUIRES note), so this
-  // is inert in production until v0.9 populates the table. buildProviderSystemPrompt lists the filtered
+  // v0.8-S6: gate tools whose runtime requirements (TOOL_REQUIRES) are unmet by the capability matrix. buildProviderSystemPrompt lists the filtered
   // tools under 「当前不可用」 so the model is told why they're absent.
-  const toolRequiresEnabled = !!(config && config.enableToolRequiresProbe);
   for (const t of MCP_TOOLS) {
     if (!nativeToolAvailableInContext(t.name)) continue;
     if (t.name === 'list_tools' || t.name === 'tool_search' || t.name === 'tool_load' || t.name.startsWith('tool_invoke_')) continue;
@@ -71073,7 +71053,7 @@ function buildOpenAiTools(config, caps, opts) {
     // v0.9-S6: toolTier filter for sub-turns — drop any tool above the requested tier. orchestrate_agents (exec)
     // is already suppressed for sub-turns via noAgentTools, so it never survives an 'exec' sub-turn either.
     if (maxRank !== null && (tierRank[nativeToolTier(t.name)] ?? 2) > maxRank) continue;
-    if (caps && !toolRequirementsMet(t.name, caps, toolRequiresEnabled, config).met) continue; // requirement unmet → drop
+    if (caps && !toolRequirementsMet(t.name, caps, config).met) continue; // requirement unmet → drop
     out.push({ type: 'function', function: { name: t.name, description: t.description || t.name, parameters: t.inputSchema || { type: 'object', properties: {} } } });
   }
   // C2(61 号文)会话草稿本:只在调用方显式传 opts.scratchpadEnabled 时 offer —— 09 主回合对非管家会话传;08 子代理、
@@ -77900,8 +77880,8 @@ function proposeReplanPatch(run, trigger, changes) {
 // R5(16-r5-replan-ledger.md §3.3): 应用/回滚引擎 —— 纯确定性图操作,不含审批(审批路由接 UI 是后续切片)。
 // 本切片支持两个安全 op:change_tier(仅降级)与 add_node(补节点)。remove_node/rewire/change_engine/
 // change_role/inherit_evidence/drop_evidence 涉及下游一致性/角色引擎解析/证据图变更,留后续切片。
-// 应用前 snapshot run.nodes 到 replanBaseline(仅首次)。机器校验复用 validateReplanPatch。
-// 3.1 精简:回滚入口 rollbackReplanPatch 从未接线(零调用点)已删;replanBaseline 是落盘字段,暂留。
+// 机器校验复用 validateReplanPatch。没有回滚入口(从未接线,3.1 已删);它用的应用前整图快照 replanBaseline 也不再写,
+// 旧 run 文件里已有的这个字段没有读者,原样留着不管。
 function applyReplanPatch(run, patchId) {
   try {
     if (!run || typeof run !== 'object') return { ok: false, error: 'run 无效' };
@@ -77912,10 +77892,6 @@ function applyReplanPatch(run, patchId) {
     const v = validateReplanPatch(run, patch);
     if (!v.ok) return { ok: false, error: v.error };
     const nodes = Array.isArray(run.nodes) ? run.nodes : [];
-    // 应用前基线快照:仅首次(多次 patch 共用同一 baseline,回滚回到最初图)。
-    if (run.replanBaseline === null || run.replanBaseline === undefined) {
-      run.replanBaseline = JSON.parse(JSON.stringify(nodes));
-    }
     let applied = 0;
     for (const c of patch.changes) {
       if (c.op === 'change_tier') {
@@ -77997,16 +77973,16 @@ function fmtTokensServer(n) {
 // U+3040-U+30FF), U+AC00-U+D7A3 (Hangul syllables), U+F900-U+FAFF (CJK compat ideographs), U+FE30-U+FE4F
 // (CJK compat forms), U+FF00-U+FFEF (halfwidth/fullwidth forms). Covers the cjk set the spec means
 // (>0x2E80) across the common BMP; astral ideographs (rare in chat) fall through and count as ascii.
-const CJK_RE = /[\u2E80-\u9FFF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/g;
+// The count itself is countCjkCodeUnits below.
 // 105e: 分桶开关运行时镜像 —— estimate* 是纯同步热路径(每回合多次、fitHistoryForSummary 二分内层),
 // 不能 await readConfig;由持有 config 的入口(runOpenAiTurn / runSubAgentCore)调 setEstimateBucketsV1
 // 刷新(maybeAutoCompact 唯一调用点在 runOpenAiTurn 回合内,已在入口覆盖)。config.json 进程级唯一,
 // 镜像无多配置歧义;默认 false = 两桶逐字节不变。
 let estimateBucketsV1On = false;
 function setEstimateBucketsV1(on) { estimateBucketsV1On = on === true; }
-// 性能批 C2:CJK_RE 命中数的等价计数。修前 str.match(CJK_RE) 给每个汉字分配一个字符串,每回合至少估两次整段历史,
-// 400 万汉字要 230 ms。CJK_RE 不带 u 标志、按 UTF-16 码元匹配,几个区间都不含代理区(D800–DFFF),所以逐码元比区间
-// 与之逐个相同(unit/token-estimate-cjk 在全部 65536 个码元与随机串上比对)。
+// 性能批 C2:上面那组区间的计数。修前用正则 str.match,给每个汉字分配一个字符串,每回合至少估两次整段历史,400 万汉字要
+// 230 ms。区间都不含代理区(D800–DFFF),所以逐码元比区间与按 UTF-16 码元匹配的正则逐个相同;那条正则现在住在
+// unit/token-estimate-cjk 里当对照,在全部 65536 个码元与随机串上比对。
 function countCjkCodeUnits(str) {
   let n = 0;
   for (let i = 0; i < str.length; i++) {
@@ -78658,7 +78634,6 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (!Array.isArray(run.taskPool)) run.taskPool = [];
     if (!Array.isArray(run.messages)) run.messages = [];
     if (!Array.isArray(run.replanPatches)) run.replanPatches = [];
-    if (run.replanBaseline === undefined) run.replanBaseline = null;
     if (!['manual', 'auto-capped', 'off'].includes(run.poolPolicy)) run.poolPolicy = (['manual', 'auto-capped', 'off'].includes(config.agentTaskPoolPolicy) ? config.agentTaskPoolPolicy : 'manual');
     if (!Number.isFinite(Number(run.poolAutoCap))) run.poolAutoCap = Number.isFinite(Number(config.agentTaskPoolAutoCap)) ? Number(config.agentTaskPoolAutoCap) : 3;
     // 29c: 老 run JSON 无 metrics 字段,缺失才补(同上 taskPool/messages 惯例);干预计数跨 resume 累计不清零。
@@ -78767,7 +78742,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       launchedByModel: launchedByModel === true,
       // 29b/29c: 首跑权限面存档(boot 自动恢复分级用 —— 恢复时 config.permissionMode 若比首跑更宽,自动续跑
       // 等于权限静默升级,必须降人工)+ 运营指标(interventions 干预计数 / failuresByClass 收尾聚合)。
-      permissionModeAtLaunch: String(permModeOverride || config.permissionMode || ''), metrics: { interventions: {} }, replanPatches: [], replanBaseline: null, nodes };
+      permissionModeAtLaunch: String(permModeOverride || config.permissionMode || ''), metrics: { interventions: {} }, replanPatches: [], nodes };
   }
   if (activeAgentRuns.has(runId)) return { ok: false, error: '该工作流已在运行', startedCount: 0, runId };
   const localCtrl = typeof AbortController === 'function' ? new AbortController() : parentCtrl;
@@ -83381,7 +83356,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     ...(privacyFailureInfo || {}), ...(turnSuperseded ? { superseded: true } : {}) });
 }
 
-// 110-4b: token 估算与分桶簇(fmtTokensServer/CJK_RE/setEstimateBucketsV1/estimateTextTokens/classifyTextForEstimate/estimateContentTokens/estimateHistoryTokens/CONTEXT_WINDOW_FALLBACK/EVAPORATED_PREFIX)抽至 09d-token-estimation.js。
+// 110-4b: token 估算与分桶簇(fmtTokensServer/setEstimateBucketsV1/estimateTextTokens/classifyTextForEstimate/estimateContentTokens/estimateHistoryTokens/CONTEXT_WINDOW_FALLBACK/EVAPORATED_PREFIX)抽至 09d-token-estimation.js。
 
 // M5-W: bounded sequential continuation of explicitly selected existing threads.
 // Contract and execution receipts use the existing M3 agent-run snapshot owner. No
@@ -118659,7 +118634,7 @@ async function stewardCapabilityDirectory(args, config) {
     const name = tool.name;
     if (offered.has(name)) continue;
     const reason = nativeToolDisabledByPolicy(name, config, desktopOverride)
-      || (caps && toolRequirementsMet(name, caps, !!config.enableToolRequiresProbe, config).reason);
+      || (caps && toolRequirementsMet(name, caps, config).reason);
     if (reason) blocked[name] = reason;
   }
   // 开关关着的族仍在工具面上(调了才被拒)。目录照列的话,用户问「能不能定时」管家会答能,按下去才说没打开。
@@ -135807,19 +135782,6 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
     }
   }
 
-  // Portable source/live/stage evidence must not leave read-induced Basic time
-  // changes behind. Keep the older local migration platform unchanged.
-  // A supplied native model must explicitly implement the preserved capability.
-  // Production uses the same native command with a strict, opt-in time scope.
-  const portableFlush = async (roots,anchor) => {
-    if(native){
-      if(typeof native.flushPreservedRelative!=='function')migrationCapsuleFail('portable_preserved_flush_required');
-      return native.flushPreservedRelative(roots,anchor);
-    }
-    const broker=await migrationCapsuleBroker();
-    try{for(const root of roots)await broker.command({cmd:'store-flush',root,anchor,preserveMetadata:true});}
-    finally{await broker.close();}
-  };
   const portableCapture = (root, revision) => native
     ? (typeof native.capturePreserved === 'function' ? native.capturePreserved(root, revision) : native.capture(root, revision))
     : migrationCapsuleCapturePreserved(root, revision);
@@ -136496,141 +136458,7 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
     }catch(cause){throw Object.assign(new Error('work_data_backup.portable_install_uncertain',{cause}),{code:'work_data_backup.portable_install_uncertain',apiCode:'work_data_backup.portable_install_uncertain',statusCode:409,operationMayHaveExecuted:true,resultUnavailable:true,retry:false,targetRetained:owned.target,stageRetained:owned.stageRoot,...(cause?.helperMayStillRun===true?{helperMayStillRun:true}:{})});}
   }
 
-  // Narrow first-enable retirement. The authenticated original package proves
-  // that this control namespace did not predate the pending transition. Tokens
-  // remain private to this owner; a boolean recovery result grants no deletion.
-  const emptyCancellations = new WeakMap();
-  const emptyNames = ['relocation-v1.sealed', 'representation-v1.sealed'];
-  async function emptyPhysical(file) {
-    await directory(path.dirname(file)); const before = await fsp.lstat(file, { bigint: true });
-    if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1n || before.size < 1n || before.size > 128n * 1024n) migrationCapsuleFail('empty_cancel_changed');
-    const handle = await fsp.open(file, 'r'); let bytes;
-    try {
-      const opened = await handle.stat({ bigint: true }); bytes = Buffer.alloc(Number(before.size) + 1);let count = 0;
-      while (count < bytes.length) {const read = await handle.read(bytes, count, bytes.length - count, null);if (!read.bytesRead) break;count += read.bytesRead;}
-      const after = await handle.stat({ bigint: true }), current = await fsp.lstat(file, { bigint: true });
-      for (const value of [opened, after, current]) if (!value.isFile() || value.isSymbolicLink() || value.nlink !== 1n
-        || value.dev !== before.dev || value.ino !== before.ino || value.size !== before.size || value.mtimeNs !== before.mtimeNs || value.ctimeNs !== before.ctimeNs) migrationCapsuleFail('empty_cancel_changed');
-      if (count !== Number(before.size)) migrationCapsuleFail('empty_cancel_changed');
-      return { sha256: hash(bytes.subarray(0, count)), dev: String(before.dev), ino: String(before.ino) };
-    } finally { bytes?.fill(0); await handle.close(); }
-  }
-  const sameEmptyPhysical = (a, b) => a.sha256 === b.sha256 && a.dev === b.dev && a.ino === b.ino;
-  async function emptyNative(root) {
-    const snapshot = await platform.capture(root, crypto.randomBytes(32).toString('hex'));
-    if (!migrationCapsuleShape(snapshot) || snapshot.entries.some(row => row.attrs !== (row.dir ? 16 : 32) && !(row.dir === false && row.attrs === 128)
-      || row.streams.length !== (row.dir ? 0 : 1) || row.streams.some(stream => stream.name !== ''))) migrationCapsuleFail('empty_cancel_native');
-    return snapshot;
-  }
-  async function emptyAdmission(known, assertUnchanged) {
-    if (typeof assertUnchanged !== 'function' || await assertUnchanged() !== true) migrationCapsuleFail('empty_cancel_ownership');
-    const selected = await active();
-    if (selected.id !== null || selected.proof.raw !== null || selected.proof.sha256 !== null) migrationCapsuleFail('empty_cancel_authority');
-    await directory(path.join(base, '.work-data'));
-    const names = await fsp.readdir(path.join(base, '.work-data'));
-    if (names.some(name => !['generations', 'maintenance-v1.json', 'skill-backups'].includes(name))) migrationCapsuleFail('empty_cancel_external_reference');
-    await directory(path.join(base, '.work-data', 'generations'));
-    const generations = await fsp.readdir(path.join(base, '.work-data', 'generations'));
-    if (!(generations.length === 1 && generations[0] === known.candidateId || generations.length === 0 && (known.retired || known.allowMissing)) || await stat(path.join(base, 'work-data-key-v1.json'))) migrationCapsuleFail('empty_cancel_external_reference');
-  }
-  async function emptyLayout(known, allowStable) {
-    if (!await directory(control, true)) { if (known.controlIdentity && !known.retired) migrationCapsuleFail('empty_cancel_changed'); return []; }
-    if (known.controlIdentity) {const observed = await fsp.lstat(control, { bigint: true });if (String(observed.dev) !== known.controlIdentity.dev || String(observed.ino) !== known.controlIdentity.ino) migrationCapsuleFail('empty_cancel_changed');}
-    const names = (await fsp.readdir(control)).sort();
-    if (names.some(name => !emptyNames.includes(name) && !(allowStable && name === 'objects-v1'))) migrationCapsuleFail('empty_cancel_external_reference');
-    for (const root of [legacyRoot, stableRoot]) if (await stat(root)) {
-      await directory(root);
-      if (eq(root, legacyRoot) && known.legacyIdentity) {const observed = await fsp.lstat(root, { bigint: true });if (String(observed.dev) !== known.legacyIdentity.dev || String(observed.ino) !== known.legacyIdentity.ino) migrationCapsuleFail('empty_cancel_changed');}
-      if ((await fsp.readdir(root)).length) migrationCapsuleFail('empty_cancel_nonempty');
-      const captured = await emptyNative(root); if (captured.entries.length !== 1 || !captured.entries[0].dir) migrationCapsuleFail('empty_cancel_nonempty');
-    }
-    if (!allowStable && await stat(stableRoot)) migrationCapsuleFail('empty_cancel_unsettled');
-    for (const name of names.filter(value => emptyNames.includes(value))) await emptyPhysical(path.join(control, name));
-    const snapshot = await emptyNative(control);
-    if (snapshot.entries.length !== names.length + 1) migrationCapsuleFail('empty_cancel_changed');
-    for (const row of snapshot.entries) if (row.rel && (!names.includes(row.rel) || row.dir !== (row.rel === 'objects-v1'))) migrationCapsuleFail('empty_cancel_changed');
-    return names.filter(name => emptyNames.includes(name));
-  }
-  async function prepareEmptyCancellation({ serialized, password, state, assertUnchanged } = {}) {
-    let copied; try { copied = JSON.parse(JSON.stringify(state)); } catch { migrationCapsuleFail('empty_cancel_request'); }
-    if (typeof serialized !== 'string' || !hex(copied?.backup?.sha256) || hash(serialized) !== copied.backup.sha256
-      || copied.schema !== 2 || copied.operation !== 'enable' || !['candidate', 'key-ready', 'canceling'].includes(copied.phase)
-      || copied.expectedAuthority?.generation !== 0 || copied.expectedAuthority.id !== null || copied.expectedAuthority.sha256 !== null || copied.expectedAuthority.mode !== 'plain'
-      || !id48(copied.id) || !id48(copied.candidate?.id) || copied.candidate.mode !== 'encrypted') migrationCapsuleFail('empty_cancel_request');
-    const known = { candidateId: copied.candidate.id, backupSha256: copied.backup.sha256, records: null, retired: false, allowMissing: copied.phase === 'canceling' };
-    const opened = await WorkDataRecovery.open(serialized, password);
-    try {
-      const snapshot = opened.snapshot, lower = value => process.platform === 'win32' ? value.toLowerCase() : value;
-      if (snapshot.generation !== 0 || snapshot.keys.some(row => row.purpose === 'work-data')
-        || [...snapshot.files.map(row => row.path), ...snapshot.directories].some(relative => {
-          const name = lower(relative); return name === 'migrations/skill-backups' || name === '.work-data' || name.startsWith('.work-data/') || name === 'work-data-key-v1.json'
-            || name.startsWith('migrations/skill-backups/');
-        }) || snapshot.auxiliaries.some(row => row.type === 'skill-backup-portable')) migrationCapsuleFail('empty_cancel_preexisting');
-      const config = snapshot.files.find(row => lower(row.path) === 'config.json');
-      if (!config) migrationCapsuleFail('empty_cancel_source');
-      const text = config.data.toString('utf8'); let value;
-      try { if (!Buffer.from(text).equals(config.data)) migrationCapsuleFail('empty_cancel_source'); value = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { migrationCapsuleFail('empty_cancel_source'); }
-      if (!value || typeof value !== 'object' || Array.isArray(value) || value.workDataEncryptionV1 !== undefined && value.workDataEncryptionV1 !== false) migrationCapsuleFail('empty_cancel_source');
-    } finally { opened.release(); }
-    await emptyAdmission(known, assertUnchanged); await emptyLayout(known, true);
-    const before = new Map();
-    for (const name of emptyNames) if (await stat(path.join(control, name))) before.set(name, await emptyPhysical(path.join(control, name)));
-    const relocation = await journalStore().read(), representation = await representationStore().read();
-    if (relocation && (relocation.targetId !== known.candidateId || relocation.sourceProof !== null || !['prepared', 'moved', 'canceled'].includes(relocation.phase))
-      || representation && relocation && representation.storeId !== relocation.storeId
-      || representation && (representation.targetId !== known.candidateId || representation.sourceId !== null || representation.sourceProof !== null
-        || representation.mode !== 'encrypted' || representation.entries.length || !['prepared', 'converted', 'canceled'].includes(representation.phase))) migrationCapsuleFail('empty_cancel_unsettled');
-    for (const [name, proof] of before) if (!sameEmptyPhysical(proof, await emptyPhysical(path.join(control, name)))) migrationCapsuleFail('empty_cancel_changed');
-    // Only this authenticated empty transition may move its root back. Unknown
-    // operation journals, old controls, and nonempty objects never reach recover.
-    await emptyAdmission(known, assertUnchanged); await recoverRepresentation(); await recover();
-    const names = await emptyLayout(known, false), canceled = await journalStore().read(), represented = await representationStore().read();
-    if (canceled && (canceled.phase !== 'canceled' || canceled.targetId !== known.candidateId || canceled.sourceProof !== null)
-      || represented && (represented.phase !== 'canceled' || represented.entries.length || represented.targetId !== known.candidateId)) migrationCapsuleFail('empty_cancel_unsettled');
-    if (canceled) {
-      await directory(legacyRoot); const identity = await platform.info(legacyRoot);
-      if (identity.id !== canceled.rootId || identity.volume !== canceled.volume) migrationCapsuleFail('empty_cancel_changed');
-    }
-    if (canceled && represented && canceled.storeId !== represented.storeId) migrationCapsuleFail('empty_cancel_unsettled');
-    if (await stat(control)) {const observed = await fsp.lstat(control, { bigint: true });known.controlIdentity = {dev: String(observed.dev), ino: String(observed.ino)};}
-    if (await stat(legacyRoot)) {const observed = await fsp.lstat(legacyRoot, { bigint: true });known.legacyIdentity = {dev: String(observed.dev), ino: String(observed.ino)};}
-    known.records = new Map(); for (const name of names) known.records.set(name, await emptyPhysical(path.join(control, name)));
-    await emptyAdmission(known, assertUnchanged);
-    const proof = Object.freeze({ candidateId: known.candidateId, backupSha256: known.backupSha256, profile: 'first-enable-empty-canceled' });
-    emptyCancellations.set(proof, known); return proof;
-  }
-  async function retireEmptyCancellation(proof, { assertUnchanged, flush } = {}) {
-    const known = emptyCancellations.get(proof); if (!known || known.retired || typeof flush !== 'function') migrationCapsuleFail('empty_cancel_proof');
-    await emptyAdmission(known, assertUnchanged); const names = await emptyLayout(known, false);
-    if (names.length !== known.records.size || names.some(name => !known.records.has(name))) migrationCapsuleFail('empty_cancel_changed');
-    for (const [name, expected] of known.records) if (!sameEmptyPhysical(expected, await emptyPhysical(path.join(control, name)))) migrationCapsuleFail('empty_cancel_changed');
-    const remaining = new Set(names);
-    for (const [name, expected] of known.records) {
-      await emptyAdmission(known, assertUnchanged); const actualNames = await emptyLayout(known, false);
-      if (actualNames.length !== remaining.size || actualNames.some(value => !remaining.has(value)) || !sameEmptyPhysical(expected, await emptyPhysical(path.join(control, name)))) migrationCapsuleFail('empty_cancel_changed');
-      await fsp.unlink(path.join(control, name)); remaining.delete(name); await flush([control, path.dirname(control), base]);
-    }
-    if (await stat(control)) {
-      await emptyAdmission(known, assertUnchanged); if ((await emptyLayout(known, false)).length || (await fsp.readdir(control)).length) migrationCapsuleFail('empty_cancel_changed');
-      await fsp.rmdir(control); await flush([path.dirname(control), base]);
-    } else if (known.controlIdentity) migrationCapsuleFail('empty_cancel_changed');
-    known.retired = true; return await verifyEmptyCancellation(proof, { assertUnchanged });
-  }
-  async function verifyEmptyCancellation(proof, { assertUnchanged } = {}) {
-    const known = emptyCancellations.get(proof); if (!known || !known.retired) migrationCapsuleFail('empty_cancel_proof');
-    await emptyAdmission(known, assertUnchanged);
-    if (await stat(control)) migrationCapsuleFail('empty_cancel_external_reference');
-    if (await directory(legacyRoot, true)) {
-      const observed = await fsp.lstat(legacyRoot, { bigint: true });
-      if (known.legacyIdentity && (String(observed.dev) !== known.legacyIdentity.dev || String(observed.ino) !== known.legacyIdentity.ino)) migrationCapsuleFail('empty_cancel_changed');
-      if ((await fsp.readdir(legacyRoot)).length) migrationCapsuleFail('empty_cancel_nonempty');
-      const snapshot = await emptyNative(legacyRoot); if (snapshot.entries.length !== 1) migrationCapsuleFail('empty_cancel_nonempty');
-    }
-    if (known.legacyIdentity && !await stat(legacyRoot)) migrationCapsuleFail('empty_cancel_changed');
-    await emptyAdmission(known, assertUnchanged); return true;
-  }
-
-  return Object.freeze({ prepare, prepareBindings, recover, activate, resolve, ref, prepareRepresentation, preparedDelta, recoverRepresentation, recoverPreparedTransition, prepareEmptyCancellation, retireEmptyCancellation, verifyEmptyCancellation, verifyPublished, capturePortable, readInlineProvenance, validatePortable, stagePortable, installPortable, verifyPortableInstalled, retirePortable });
+  return Object.freeze({ prepare, prepareBindings, recover, activate, resolve, ref, prepareRepresentation, preparedDelta, recoverRepresentation, recoverPreparedTransition, verifyPublished, capturePortable, readInlineProvenance, validatePortable, stagePortable, installPortable, verifyPortableInstalled, retirePortable });
 }
 
 async function readMigrationControlPreserved(file,base,limit) {
@@ -145974,24 +145802,6 @@ const SessionFullTextIndex = ((io,p,c) => {
   // Default uppercase has no word-final lowercase context. Normalize after
   // expansion as well, so composed/decomposed case-equivalent inputs agree.
   const canonicalText=text=>text.normalize('NFKC').toUpperCase().normalize('NFKC');
-  function folded(text){
-    let value='';const from=[],to=[];
-    // ASCII has no compatibility expansion or grapheme joins except CRLF.
-    // Compute its complete canonical string once, then only map raw ranges.
-    if(/^[\x00-\x7f]*$/.test(text)){
-      value=text.toUpperCase().replace(/\s+/g,' ');from.length=value.length;to.length=value.length;
-      if(!/[\t\n\v\f\r ]/.test(text)){for(let index=0;index<text.length;index++){from[index]=index;to[index]=index+1;}return {value,from,to};}
-      let output=0,space=false;for(let index=0;index<text.length;){const start=index,code=text.charCodeAt(index),width=code===13&&text.charCodeAt(index+1)===10?2:1;index+=width;
-        const whitespace=code===32||code>=9&&code<=13;if(whitespace&&space)continue;space=whitespace;from[output]=start;to[output++]=index;
-      }
-      return {value,from,to};
-    }
-    for(const part of segmenter.segment(text))for(const letter of canonicalText(part.segment)){
-      const normalized=/\s/.test(letter)?' ':letter;if(normalized===' '&&value.endsWith(' '))continue;
-      value+=normalized;for(let n=0;n<normalized.length;n++){from.push(part.index);to.push(part.index+part.segment.length);}
-    }
-    return {value,from,to};
-  }
   const normalize=text=>canonicalText(text).replace(/\s+/g,' ');
   // 语义窗口:shard 行里每 96 码元一窗、相邻重叠 16(不切开代理对)。检索与后台编码共用这一个生成器,窗口坐标逐个相同。
   function* semanticWindows(text){for(let at=0;at<text.length;){let next=Math.min(text.length,at+96);if(next<text.length&&text.charCodeAt(next)>=0xdc00&&text.charCodeAt(next)<=0xdfff)next--;yield {at,next};
@@ -149327,18 +149137,6 @@ const MediaImageHost = (() => {
       if (!firstTransferred) firstScopeOwner.release();
     }
   }
-  async function prepareRenderedPages({ sessionId, pages, signal } = {}) {
-    const inputs = renderedInputs(pages), session = assertSessionIdForPath(sessionId);
-    return withPageBatch(session, signal, async (assertBatch, preparePages) => {
-      const config = await readConfig();
-      assertBatch(); PrivacyGateway.assertPolicyAvailable(config);
-      return PrivacyGateway.run(session, config, () => managed(async () => {
-        assertBatch();
-        const policy = PrivacyGateway.captureMediaPolicy(); if (!policy) fail('protection_disabled');
-        return preparePages(inputs, policy, currentRecipient(config));
-      }));
-    });
-  }
   async function prepareToolVisual(route, produce) {
     if (!route || route.scopeId !== PrivacyGateway.active()?.scopeId) fail('scope_changed');
     return withPageBatch(route.scopeId, route.signal, (assertBatch, preparePages) => managed(async () => {
@@ -149421,7 +149219,7 @@ const MediaImageHost = (() => {
       finally { owner.release(); }
     }
   }
-  Object.assign(MediaImageHooks, { readRecording, sampleVideo: MediaInspection.videoFrames, attachmentPrompt, prepareRenderedPages, prepareToolVisual, readLocalMediaFile, runLocalMediaHelper,
+  Object.assign(MediaImageHooks, { readRecording, sampleVideo: MediaInspection.videoFrames, attachmentPrompt, prepareToolVisual, readLocalMediaFile, runLocalMediaHelper,
     availability, handleApiRoutes, helperMayStillRun, assertSealedSteerReference,
     revokeScope: sessionId => service.revokeScope(sessionId) });
   return Object.freeze({ prepare });

@@ -360,7 +360,6 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (!Array.isArray(run.taskPool)) run.taskPool = [];
     if (!Array.isArray(run.messages)) run.messages = [];
     if (!Array.isArray(run.replanPatches)) run.replanPatches = [];
-    if (run.replanBaseline === undefined) run.replanBaseline = null;
     if (!['manual', 'auto-capped', 'off'].includes(run.poolPolicy)) run.poolPolicy = (['manual', 'auto-capped', 'off'].includes(config.agentTaskPoolPolicy) ? config.agentTaskPoolPolicy : 'manual');
     if (!Number.isFinite(Number(run.poolAutoCap))) run.poolAutoCap = Number.isFinite(Number(config.agentTaskPoolAutoCap)) ? Number(config.agentTaskPoolAutoCap) : 3;
     // 29c: 老 run JSON 无 metrics 字段,缺失才补(同上 taskPool/messages 惯例);干预计数跨 resume 累计不清零。
@@ -469,7 +468,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       launchedByModel: launchedByModel === true,
       // 29b/29c: 首跑权限面存档(boot 自动恢复分级用 —— 恢复时 config.permissionMode 若比首跑更宽,自动续跑
       // 等于权限静默升级,必须降人工)+ 运营指标(interventions 干预计数 / failuresByClass 收尾聚合)。
-      permissionModeAtLaunch: String(permModeOverride || config.permissionMode || ''), metrics: { interventions: {} }, replanPatches: [], replanBaseline: null, nodes };
+      permissionModeAtLaunch: String(permModeOverride || config.permissionMode || ''), metrics: { interventions: {} }, replanPatches: [], nodes };
   }
   if (activeAgentRuns.has(runId)) return { ok: false, error: '该工作流已在运行', startedCount: 0, runId };
   const localCtrl = typeof AbortController === 'function' ? new AbortController() : parentCtrl;
@@ -5083,4 +5082,4 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     ...(privacyFailureInfo || {}), ...(turnSuperseded ? { superseded: true } : {}) });
 }
 
-// 110-4b: token 估算与分桶簇(fmtTokensServer/CJK_RE/setEstimateBucketsV1/estimateTextTokens/classifyTextForEstimate/estimateContentTokens/estimateHistoryTokens/CONTEXT_WINDOW_FALLBACK/EVAPORATED_PREFIX)抽至 09d-token-estimation.js。
+// 110-4b: token 估算与分桶簇(fmtTokensServer/setEstimateBucketsV1/estimateTextTokens/classifyTextForEstimate/estimateContentTokens/estimateHistoryTokens/CONTEXT_WINDOW_FALLBACK/EVAPORATED_PREFIX)抽至 09d-token-estimation.js。
