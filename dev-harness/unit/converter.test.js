@@ -129,6 +129,13 @@ test('nothing is overwritten, nothing is written into the source, and a full or 
   await assert.rejects(w.convert({}, { onProgress: row => { if (row.phase === 'checking' && !row.files) fs.writeFileSync(path.join(w.to + '.incomplete', 'skills', 'one', 'SKILL.md'), 'other'); } }), code('written_differs')); assert.deepEqual(fs.readdirSync(w.dir), ['data 数据']);
 });
 
+test('a list of chats that the program makes anew meanwhile is left out; a chat that changes stops the job', async t => {
+  // The program makes sessions/index.json from the chats whenever it is missing or does not fit.
+  const w = world(t), at = name => path.join(w.root, 'sessions', name); let once = true; const during = name => ({ onProgress: row => { if (row.phase === 'checking' && once) { once = false; fs.writeFileSync(at(name), '[{"id":"another"}]'); } } });
+  const report = await w.convert({}, during('index.json')); assert.equal(report.complete, true); assert.ok(!fs.existsSync(path.join(w.to, 'sessions', 'index.json'))); same(w, w.to, { except: ['sessions/index.json'] });
+  once = true; const v = world(t); await assert.rejects(run({ from: v.base, to: v.to }, { unprotect: M.unprotect, onProgress: row => { if (row.phase === 'checking' && once) { once = false; fs.writeFileSync(path.join(v.root, 'sessions', 'sess_one.json'), '{}'); } } }), code('source_changed'));
+});
+
 test('killed or cancelled at any time, the source is whole, nothing has the final name, and the next run works', async t => {
   const w = world(t, { big: 60 * 1024 * 1024 }), lock = path.join(w.root, 'work-data-key-v1.json'); fs.rmSync(lock); w.mark(); const file = path.join(w.dir, 'p'); fs.writeFileSync(file, M.packageOf(w.base)); let killed = 0;
   for (const wait of [0, 60, 150, 300, 500]) {
@@ -162,6 +169,14 @@ function nextStart(home) {
   const boot = path.join(__dirname, '..', '..', 'ruyi-workbench', 'app', 'src', '00-boot.js'), env = { ...process.env, USERPROFILE: home, HOME: home }; for (const name of Object.keys(env)) if (/^(?:RUYI_HOME|WIN_CLAUDE_WORKBENCH_HOME)$/i.test(name)) delete env[name];
   const done = cp.spawnSync(process.execPath, ['-e', `const fs=require('fs');new Function('require','process','__dirname','module','exports',fs.readFileSync(${JSON.stringify(boot)},'utf8').replace(/^#!.*/,'')+';console.log(JSON.stringify(resolveDataRootUncached()))')(require,process,${JSON.stringify(path.dirname(path.dirname(boot)))},{exports:{}},{})`], { env, encoding: 'utf8', windowsHide: true }); assert.equal(done.status, 0, done.stderr); return JSON.parse(done.stdout.trim().split('\n').at(-1));
 }
+
+test('after a double click an old recovery package can be named instead of a folder', async t => {
+  // The page sends everybody who has only such a package to this program.
+  const w = world(t), file = path.join(w.dir, 'alt es paket.ruyi-backup'), to = path.join(w.dir, 'aus dem paket'), home = path.join(w.dir, 'heim'); fs.mkdirSync(home); fs.writeFileSync(file, M.packageOf(w.base));
+  const child = cp.spawn(process.execPath, [CONVERT], { env: { ...process.env, USERPROFILE: home, HOME: home, RUYI_HOME: '', WIN_CLAUDE_WORKBENCH_HOME: '' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), closed = new Promise(resolve => child.once('close', resolve)); let out = '', asked = 0; const answers = [[/数据文件夹，或者旧的恢复包文件/, '"' + file + '"'], [/转换到哪个新文件夹/, to], [/恢复包口令/, M.PASSWORD], [/下次打开如意时就用新的数据/, 'n']];
+  child.stdout.setEncoding('utf8'); child.stdout.on('data', part => { out += part; while (asked < answers.length && answers[asked][0].test(out)) child.stdin.write(answers[asked++][1] + '\n'); });
+  assert.equal(await closed, 0, out); assert.equal(asked, 4); same(w, to); assert.ok(!fs.existsSync(path.join(home, '.ruyi')), 'not switched');
+});
 
 test('the .cmd converts with options only, and the next start uses the new folder', { skip: process.platform !== 'win32' }, async t => {
   const w = world(t), file = path.join(w.dir, 'paket 1.ruyi-backup'), secret = path.join(w.dir, 'pw.txt'); fs.writeFileSync(file, M.packageOf(w.base)); fs.writeFileSync(secret, M.PASSWORD + '\r\n'); fs.writeFileSync(path.join(w.root, 'work-data-key-v1.json'), '{"schema":1'); w.mark();
