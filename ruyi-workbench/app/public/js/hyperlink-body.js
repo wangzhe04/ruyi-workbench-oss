@@ -295,6 +295,8 @@ export function constraintWarnings(item) {
     if (item?.delivery===delivery || problem(status) || problem(item?.[name]?.status) ||
         problem(item?.[name+'Summary']?.status)) labels.push(text(unmet));
   }
+  const other=rows(item?.warnings).find(w=>w?.kind==='assessment_differs');
+  if (other) labels.push(text(rows(other.parts,8).includes('report')?'assessmentUnread':'assessmentDiffers'));
   return [...labels,...failedChecks(item).map(name=>text('checkFailed',{name}))];
 }
 
@@ -682,8 +684,8 @@ function phaseDetails(panel,c,openClip) {
   }
 }
 
-export function auditionDetails(host,a,openClip) {
-  if (!auditionEvidence(a)) { host.append(note(text('noSignal'))); return; }
+export function auditionDetails(host,a,openClip,differs=[]) {
+  if (!auditionEvidence(a,differs)) { host.append(note(text('noSignal'))); return; }
   const reference=referenceEvidence(a);
   const list=el('ol','hl-jobs hl-audition');
   host.append(heading(text('trialCount',{hits:a.eligibleCount,total:a.count})),note(text('trialScope')));

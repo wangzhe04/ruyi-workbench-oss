@@ -4,6 +4,10 @@
 
 On the Steward home page, first switch from the top bar to **Workbench**. Open the thread containing the project directory, then go to **Tool panel → Artifacts → HyperLink project**. On a small screen, click the toolbox icon to the right of the thread title to expand the panel. After receiving a HyperLink motion receipt, you can also enter the corresponding task directly from the conversation card.
 
+You can also open it without changing the view. The works of a turn are listed in the card at its end, in the steward's delivery card and in the steward's right column, one row each. **Open** shows the window of that thread. **More → Worksite → Works** in the right column opens the whole window. A wish from the window goes into the message box of that thread and is never sent by itself.
+
+When the works tab is empty but jobs are not finished, it says how many are still being made and how many are finished and not checked yet. **Open the records** shows how far each one is.
+
 When you open an empty project for the first time, you can select **Check that it works**, confirm the content, then send it. You can also switch directly to **New motion** to plan motions. The project view uses the components and project records that the current thread has been granted access to. Opening a list does not trigger generation, import, or preview decoding. For project scope and component integration, see [Workbench integration guide](./ruyi-hyperlink_EN.md).
 
 Use Tab or Shift+Tab to move within the window. Press Enter or Space to expand a group or activate a button. After a search, focus remains in the search box. After manually loading a review, press Space to play directly. Press Esc to close the window and return to the entry point.

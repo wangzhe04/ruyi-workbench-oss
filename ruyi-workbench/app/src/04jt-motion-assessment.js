@@ -246,12 +246,20 @@ const RuyiMotionAssessment=(()=>{
     unscored(x)-unscored(y) || cost(x)-cost(y) ||
     phase.strength(y)-phase.strength(x) ||
     (x.candidate??x.index)-(y.candidate??y.index);
-  function ranking(list,masters) {
+  // How takes are scored and ordered belongs to the engine, and a new engine may do it in another way than this build.
+  // `differs` collects where the two do not agree. The files are what they are, so the job stays done (04kb verdict warns).
+  function ranking(list,masters,differs=new Set()) {
     if (!Array.isArray(list) || list.length!==masters.length || !list.length || list.length>8 ||
         !masters.every((m,i)=>m.candidate===i+1 && m.biomechanics?.eligible)) return;
-    const rows=masters.map(m=>({candidate:m.candidate,...clean(m.biomechanics,['status','score','eligible'])}))
-      .sort(order).map((m,i)=>({...m,rank:i+1}));
-    if (rows.every((r,i)=>Object.entries(r).every(([k,v])=>list[i]?.[k]===v))) return rows;
+    const own=masters.map(m=>({candidate:m.candidate,...clean(m.biomechanics,['status','score','eligible'])})), rows=[];
+    for (const [i,r] of list.entries()) {
+      const take=own.find(m=>m.candidate===r?.candidate);
+      if (!take || rows.some(m=>m.candidate===take.candidate) || r.rank!==i+1) return;
+      if (Object.entries(take).some(([k,v])=>r[k]!==v)) differs.add('score');
+      rows.push({...take,rank:i+1});
+    }
+    if (rows.some((r,i,all)=>i && order(all[i-1],r)>0)) differs.add('order');
+    return rows;
   }
   const boxMetrics=['carriedBoxPenetrationMetres','carriedBoxPeakFrame','carriedBoxPeakFraction',
     'carriedBoxObstacle','carriedBoxMeasuredFrames'];
@@ -267,7 +275,7 @@ const RuyiMotionAssessment=(()=>{
   const reasons=['unsupported_skeleton','estimated_source','static_motion','insufficient_evidence'];
   const weights={pose:.24,dynamics:.26,tempo:.22,phase:.20,support:.08};
   function reference(v,digest) {
-    if (v?.schema!=='ruyi.motion.reference.v1' || v.advisoryOnly!==true || v.weight!==.35 ||
+    if (v?.schema!=='ruyi.motion.reference.v1' || v.advisoryOnly!==true || !finite(v.weight,0,1) ||
         v.sourceSha256!==digest || !integer(v.frames,3,9600) || !finite(v.fps,1,240) ||
         !integer(v.joints,22,77) || ({smplx22:22,somaskel30:30,somaskel77:77,g1skel34:34})[v.skeleton]!==v.joints ||
         !Array.isArray(v.angles) || v.angleCount!==v.angles.length || v.angleCount>angles.length ||
@@ -288,14 +296,15 @@ const RuyiMotionAssessment=(()=>{
     }
     return out;
   }
-  function comparison(c,ref) {
+  function comparison(c,ref,differs) {
     const v=c.reference, keys=Object.keys(weights);
     if (!v?.components || !keys.every(k=>Object.hasOwn(v.components,k))) return;
     const components=clean(v.components,keys);
     if (v.status==='inconclusive') {
       if (![...reasons,'skeleton_mismatch','reference_unavailable'].includes(v.reason) ||
           v.score!==null || v.phaseOffsetFraction!==null || keys.some(k=>components[k]!==null) ||
-          c.selectionScore!==c.score) return;
+          c.selectionScore!==null && !finite(c.selectionScore,0,100)) return;
+      if (c.selectionScore!==c.score) differs.add('score');
     } else {
       if (v.status!=='compared' || v.reason!==undefined || ref.status!=='ready' || c.joints!==ref.joints ||
           !finite(v.score,0,100) || !finite(c.selectionScore,0,100) || !finite(v.phaseOffsetFraction,-.125,.125) ||
@@ -303,7 +312,7 @@ const RuyiMotionAssessment=(()=>{
       const present=keys.filter(k=>components[k]!==null);
       const score=present.reduce((n,k)=>n+components[k]*weights[k],0)/present.reduce((n,k)=>n+weights[k],0);
       if (Math.abs(v.score-score)>.000501 ||
-          Math.abs(c.selectionScore-(c.score===null?v.score:.65*c.score+.35*v.score))>.000501) return;
+          Math.abs(c.selectionScore-(c.score===null?v.score:.65*c.score+.35*v.score))>.000501) differs.add('score');
     }
     return {...clean(v,['status','score','reason','phaseOffsetFraction']),components};
   }
@@ -403,7 +412,15 @@ const RuyiMotionAssessment=(()=>{
     }
     return rows;
   }
-  function audition(link,qualityLimits,same) {
+  // Whether the report speaks about the files of this job. Everything else in it is an opinion about them.
+  function bound(link) {
+    const v=link.audition, names=link.sources, digestOf=name=>link.sourceHashes?.[name];
+    if (!Array.isArray(names) || new Set(names).size!==names.length || !names.every(s=>typeof s==='string' && hash(digestOf(s)))) return false;
+    return (Array.isArray(v?.candidates)?v.candidates:[]).every(c=>typeof names[c?.index-1]==='string' && c.sha256===digestOf(names[c.index-1])) &&
+      (v?.reference===undefined || v.reference?.sourceSha256===digestOf(names.at(-1))) &&
+      (v?.pinTargets===undefined || names.some(s=>digestOf(s)===v.pinTargets?.sourceSha256));
+  }
+  function audition(link,qualityLimits,same,differs=new Set()) {
     const v=link.audition;
     if (v?.schema!=='ruyi.motion.audition.v1' || !integer(v.count,1,12) || !outcomes.includes(v.status) ||
         !Array.isArray(v.candidates) || v.candidates.length!==v.count || v.reviewRequired!==true ||
@@ -571,7 +588,7 @@ const RuyiMotionAssessment=(()=>{
       seen.add(c.index);
       const row=clean(c,['index','sha256','status','eligible','score','issueCount']);
       if (out.reference) {
-        row.reference=comparison(c,out.reference);
+        row.reference=comparison(c,out.reference,differs);
         if (!row.reference || c.sha256===out.reference.sourceSha256) return;
         row.selectionScore=c.selectionScore;
       } else if (c.reference!==undefined || c.selectionScore!==undefined) return;
@@ -623,11 +640,21 @@ const RuyiMotionAssessment=(()=>{
       }
       out.candidates.push(row);
     }
-    const hits=out.candidates.filter(c=>c.eligible), first=hits[0];
-    const expected=first?.status==='passed'?'passed':first || out.candidates.some(c=>c.status==='inconclusive')?'inconclusive':'failed';
-    const pick=hits.find(c=>phase.cueStatus(c)!=='conflict');
-    if (expected!==out.status || hits.length!==out.eligibleCount || (pick?.index??null)!==out.recommendedIndex ||
-        !same(out.candidates,[...out.candidates].sort(order))) return;
+    if (out.reference && out.reference.weight!==.35) differs.add('score');
+    // What follows from the candidates themselves. Their order and the pick stay as the engine gave them, but a take
+    // that did not pass is never the recommended one, and nothing passes because a report says so in one place only.
+    const own=[...out.candidates].sort(order), hits=own.filter(c=>c.eligible), first=hits[0];
+    const expected=first?.status==='passed'?'passed':first || own.some(c=>c.status==='inconclusive')?'inconclusive':'failed';
+    const suits=c=>c.eligible && phase.cueStatus(c)!=='conflict', pick=own.find(suits);
+    if (!same(out.candidates,own)) differs.add('order');
+    if (expected!==out.status || hits.length!==out.eligibleCount) {
+      differs.add('count');
+      Object.assign(out,{status:expected,eligibleCount:hits.length});
+    }
+    if ((pick?.index??null)!==out.recommendedIndex) {
+      differs.add('recommendation');
+      if (!own.some(c=>c.index===out.recommendedIndex && suits(c))) out.recommendedIndex=null;
+    }
     if (v.timeMapSuggestion!==undefined) {
       out.timeMapSuggestion=RuyiMotionTiming.suggestion(v.timeMapSuggestion,out,same);
       if (!out.timeMapSuggestion) return;
@@ -645,11 +672,16 @@ const RuyiMotionAssessment=(()=>{
       return status?found.length===1 && found[0].status===status:found.length===0;
     };
     if (!RuyiMotionTiming.reconcile(row,link,check)) return false;
+    const differs=new Set();
     if (row.operation==='motion_audition') {
-      row.audition=audition(link,limits,evidence.sameSettings);
       const a=row.artifacts[0];
-      if (!row.audition || row.artifacts.length!==1 || a.type!=='motion.audition' || a.role!=='metadata' ||
-          a.path!=='jobs/'+row.jobId+'/audition.json' || !check('audition_constraints',row.audition.status)) return false;
+      if (row.artifacts.length!==1 || a.type!=='motion.audition' || a.role!=='metadata' ||
+          a.path!=='jobs/'+row.jobId+'/audition.json' || !bound(link)) return false;
+      const read=audition(link,limits,evidence.sameSettings,differs);
+      if (read) row.audition=read;
+      // Words this build does not know, or a report that contradicts itself: no evidence, and no reason to lose the job.
+      else { differs.clear(); differs.add('report'); }
+      if (read && !check('audition_constraints',read.status)) differs.add('count');
     } else if (link.audition!==undefined || !check('audition_constraints')) return false;
     for (const [i,file] of link.artifacts.entries()) {
       for (const key of ['space','biomechanics','sceneSummary','spaceSummary']) {
@@ -676,8 +708,8 @@ const RuyiMotionAssessment=(()=>{
       if (!bio || masters.some(m=>!m.biomechanics?.eligible || m.biomechanics.status!==bio.status ||
         m.biomechanics.activity!==bio.activity || m.biomechanics.style!==bio.style)) return false;
       if (!row.promptBatch) {
-        row.ranking=ranking(link.ranking,masters);
-        if (!row.ranking) return false;
+        row.ranking=ranking(link.ranking,masters,differs);
+        if (!row.ranking) { delete row.ranking; differs.add('report'); }
       } else if (link.ranking!==undefined) return false;
     } else if (link.ranking!==undefined && row.operation!=='kimodo_score') return false;
     if (editing && (bio || link.settings?.biomechanics!==undefined || link.settings?.repairBiomechanics)) {
@@ -685,6 +717,7 @@ const RuyiMotionAssessment=(()=>{
       if (!bio || !policy || (policy.activity??'general')!==bio.activity || (policy.style??'neutral')!==bio.style ||
           !!policy.limits?.some(r=>r.kind==='hard')!==(bio.status!=='measured')) return false;
     }
+    if (differs.size) row.differs=['order','recommendation','score','count','report'].filter(k=>differs.has(k));
     return true;
   }
   // Editor reload proves the asset was stored correctly. Relative landmark

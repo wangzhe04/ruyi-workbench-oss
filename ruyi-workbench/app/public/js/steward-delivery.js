@@ -1,5 +1,6 @@
 'use strict';
 import { el, button } from './steward-chips.js';
+import { worksList } from './turn-works.js';
 
 // 一处语言监听，只遍历仍在页面上的节点；弱引用不保留已移除卡片或异步预览。
 const deliveryLabels = new WeakMap();
@@ -34,7 +35,7 @@ export function invalidateStewardDeliveryPanels(root, sessionId, t) {
 }
 
 // 交付卡的文件、检查与修订。每块只写自己的 DOM；刷新或异步预览不触碰其它卡片与草稿。
-export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePreviewInto, prepareRevision } = {}) {
+export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePreviewInto, prepareRevision, threadOf } = {}) {
   const panel = el('section', 'steward-delivery-panel');
   // 保留同一个工作台入口；与检查、刷新一起收进低频操作区，不再重复铺一排小按钮。
   const fullTextAction = block.querySelector('.steward-deliverable-full');
@@ -56,6 +57,14 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
   const revisionFeedback = el('p', 'steward-delivery-feedback steward-delivery-revision-feedback');
   revisionFeedback.setAttribute('role', 'status');
   block.insertBefore(revisionFeedback, panel);
+  // 作品（动作、配音……）：文件在组件自己的目录里，不在下面那张文件单里。长正文折着时 panel 整块收起，
+  // 作品行放在它外面，做出来的东西不用先展开全文才看得见。状态是服务端此刻照记录刷新的。
+  let worksShown = null;
+  function paintWorks(works) {
+    worksShown?.remove();
+    worksShown = worksList(works, { now: true, thread: () => (typeof threadOf === 'function' ? threadOf(source.sessionId) : { id: source.sessionId, cwd: '' }) });
+    if (worksShown) block.insertBefore(worksShown, revisionFeedback);
+  }
   let generation = 0;
   const endpoint = '/api/steward/delivery?sessionId=' + encodeURIComponent(source.sessionId) + '&turnSeq=' + encodeURIComponent(source.turnSeq);
   async function refresh() {
@@ -68,6 +77,7 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
       paint(data);
     } catch (error) {
       if (mine !== generation || !panel.isConnected) return;
+      paintWorks(null);
       panel.textContent = '';
       panel.append(copy('p', 'steward-delivery-note', error && error.status === 404 ? 'delivery.sourceMissing' : 'delivery.loadFailed'), control('steward-delivery-action', 'delivery.refresh', refresh));
       if (fullTextAction) panel.appendChild(fullTextAction);
@@ -153,6 +163,7 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
       if (check.checkedAt || check.checkDetail || check.evidence) row.appendChild(el('p', 'steward-delivery-check-detail', [check.checkedAt, check.checkDetail, check.evidence].filter(Boolean).join(' · ')));
       checkBox.appendChild(row);
     });
+    paintWorks(data.works);
     const revise = control('steward-delivery-action steward-delivery-revise', 'delivery.revise', async () => {
       const revisionGeneration = generation;
       revise.disabled = true;

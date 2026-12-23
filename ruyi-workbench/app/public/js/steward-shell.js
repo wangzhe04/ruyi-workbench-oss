@@ -574,6 +574,7 @@ export function createStewardShellDomain({
     if (String(state.currentSession?.id || '') === String(sessionId)) openChangesPage();
   });
   drawer.setOpenDelivery(source => conversation.openDelivery(source));
+  conversation.setWorksThread(sessionId => drawer.worksThread(sessionId));   // 交付卡与右栏的「作品」用同一条线程
   // 3.1 走查：「它最后说」与对话流交付卡走同一条 markdown＋净化路径（本文件只转注入，不 import 渲染器）。
   drawer.setMarkdownRenderer(renderMarkdownInto);
   drawer.setHighlighter(highlightIn);   // 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块

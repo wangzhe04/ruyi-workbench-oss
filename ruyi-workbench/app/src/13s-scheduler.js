@@ -1057,7 +1057,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       const askSpentMs = () => askClosedMs + (askOpenSince ? Math.min(Date.now() - askOpenSince, askCapMs) : 0);
       const onEvent = evt => {
         if (!evt || typeof evt !== 'object') return;
-        if (evt.type === 'turn_summary' && ((evt.filesChanged || []).length || (evt.artifacts || []).length)) meaningfulChange = true;
+        if (evt.type === 'turn_summary' && ((evt.filesChanged || []).length || (evt.artifacts || []).length || (evt.works || []).length)) meaningfulChange = true;
         if (evt.type === 'permission_request' && evt.requestId) {
           if (!pendingAsks.size) askOpenSince = Date.now();
           pendingAsks.add(String(evt.requestId));

@@ -5470,6 +5470,7 @@ async function runSessionTurn(input) {
 //   · 手动压缩进行中不唤醒(摘要要算几秒,期间起回合会让那份摘要作废),压缩结束再排一次;
 //   · 模型在主回合里自己起的后台命令(shell_start 带 command)跑完同样唤醒,连续只由命令引起的最多 COMMAND_WAKE_MAX 次;被停掉的、
 //     随服务退出收掉的不唤醒;
+//   · 交给组件的作业(动作、配音等)在回合结束后才做完,同样唤醒一次(11g),算进后台命令那道连续上限;
 //   · 管家会话不唤醒(它有自己的运行器);会话已删不唤醒;
 //   · 唤醒回合不是用户的意思表示:source 不是 'http',所以不改「上次用的引擎」、不清 stewardTaint(见 runSessionTurn)。
 const AGENT_WAKE_SOURCE = 'agent_wake';
@@ -5544,14 +5545,16 @@ function scheduleAgentWake(sessionId, reason) {
   return true;
 }
 function agentWakeMessage(jobs, last) {
-  const command = job => !!job.shellId && job.kind !== 'agent';
-  const lines = jobs.slice(0, 8).map(job => `- 「${String(job.name || job.runId || '').replace(/\s+/g, ' ').slice(0, 80)}」(${command(job) ? `后台命令 ${job.shellId},${job.status},退出码 ${job.exitCode == null ? '未知' : job.exitCode}` : `run ${job.runId},${job.status}`})`);
+  // 组件作业(11g:动作、配音这类交给组件做的活)和后台命令一样算「任务」,也走同一道连续唤醒上限。
+  const component = job => job.kind === 'component', command = job => component(job) || !!job.shellId && job.kind !== 'agent';
+  const lines = jobs.slice(0, 8).map(job => `- 「${String(job.name || job.runId || '').replace(/\s+/g, ' ').slice(0, 80)}」(${component(job) ? `作业 ${job.job},${job.status}` : command(job) ? `后台命令 ${job.shellId},${job.status},退出码 ${job.exitCode == null ? '未知' : job.exitCode}` : `run ${job.runId},${job.status}`})`);
   if (jobs.length > 8) lines.push(`- 另有 ${jobs.length - 8} 个`);
   // 只有账本行确是模型自己起的(wakeParent)才说「你先前用 orchestrate_agents 启动的」;别的(防御:判据在 pendingAgentWakeJobs 已滤过)不替模型认账。
   const byModel = jobs.every(job => job && job.wakeParent === true);
   if (jobs.some(command)) return [
     `[后台任务已完成 · 自动唤醒] 你先前启动的 ${jobs.length} 个后台任务已结束:`,
     ...lines,
+    ...(jobs.some(component) ? ['其中组件作业不要重新提交:它做成了没有、下一步怎么查,看送达内容里的 state 与 next。'] : []),
     '它们的输出随本条送达。你若答应过用户「跑完告诉你」,现在就把结果报给用户;还有后续工作就继续原来的任务,没有就一两句话说完。这是工作台的系统通知,不是用户的新指令。',
     // 到上限的那一次当面说清:修前下一条命令跑完无人被叫醒,模型还在回答里说「等唤醒」,用户也不知道要开口。
     ...(last ? [`这已是连续第 ${COMMAND_WAKE_MAX} 次由后台命令叫醒你,也是用户下次说话之前的最后一次:再起的后台命令跑完不会叫醒你。剩下的工作请在本回合内做完(短命令直接前台跑,长命令用 shell_poll 等);做不完就告诉用户已到自动继续的上限,回一句「继续」就接着做。`] : []),
@@ -5597,7 +5600,7 @@ async function runAgentWake(sessionId, reason) {
   agentWakeAttempted.set(sessionId, attempted);
   agentWakeChain.set(sessionId, chain + 1);
   if (commandsOnly) commandWakeChain.set(sessionId, commandChain + 1);
-  const runIds = pending.map(job => String(job.runId || job.shellId || '')).filter(Boolean);
+  const runIds = pending.map(job => String(job.runId || job.shellId || job.job || '')).filter(Boolean);
   logEvent({ kind: 'agent_wake', sessionId, reason: String(reason || ''), chain: chain + 1, runIds });
   const turn = runSessionTurn({
     sessionId, message: agentWakeMessage(pending, commandsOnly && commandChain + 1 >= COMMAND_WAKE_MAX), source: AGENT_WAKE_SOURCE,
@@ -5627,9 +5630,10 @@ EventStreamHooks.onAgentEnvelopePersisted = job => {
 // 撤回(02 rewindSession,存盘成功之后调):线程已被改写到更早的一句话 —— 记「叫停过」:此后到用户下一句话之前不自动唤醒。
 // 仍在跑的后台代理(与回合 abort 脱钩)跑完不该把一段被撤回的对话叫醒;它们的信封留在账本里,下一回合开头照常送达(与 Stop 同一条路)。
 // (被撤回回合里【模型自己起的】仍在跑的后台 run 由 02 cancelModelRunsOfDiscardedTurns 就地停掉 —— 停 run 的零件都在 02 / 08,不让 10 多一条回环边。)
-EventStreamHooks.onSessionRewound = ({ sessionId } = {}) => {
+EventStreamHooks.onSessionRewound = ({ sessionId, discardedTurnSeqs } = {}) => {
   const sid = safeSessionId(sessionId);
   if (!sid) return false;
+  HyperLinkThreads.forget(sid, discardedTurnSeqs);   // 被撤回的回合里交给组件的作业:做完了也不再叫醒这条线程(04jh)
   agentWakeSuppressed.add(sid);
   return true;
 };

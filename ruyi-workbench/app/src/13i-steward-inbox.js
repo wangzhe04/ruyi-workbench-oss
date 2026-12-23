@@ -1142,6 +1142,7 @@ function stewardThreadBackgroundBusy(sid) {
     const shells = EventStreamHooks.backgroundShells;
     if (shells && typeof shells.rows === 'function' && shells.rows(sid).length) return true;
   } catch { /* 读不到按没有:这道门管的是打扰纪律,fail-open 回到修前行为 */ }
+  try { if (RuyiHyperLink.openJobs(sid).length) return true; } catch { /* 同上 */ }   // 交给组件的作业还没做完(11g 做完会叫醒它)
   for (const [, live] of activeAgentRuns) {
     const run = live && live.run;
     if (run && run.sessionId === sid && !STEWARD_RUN_TERMINAL.has(String(run.status || ''))) return true;
