@@ -3156,8 +3156,8 @@ test('key pose guidance follows the connected engine and leaves an older one unc
     assert.deepEqual([(await about('assets')).brief,(await about('summary')).queries.includes('assets')],[undefined,true]);
     assert.equal((await link.inspect({action:'capabilities',query:'assets'},denied,config)).motionGuide,undefined);
     client.tools.pop();
-    // Planning never appears for a session that cannot use the engine.
-    assert.equal((await link.inspect({action:'capabilities'},denied,config)).brief.plan,undefined);
+    // The guide of the engine never appears for a session that cannot use it.
+    assert.equal((await link.inspect({action:'capabilities'},denied,config)).brief,undefined);
     assert.doesNotMatch(suffix(['kimodo_generate']).description,/motion_keyframe/);
     assert.match(suffix(['kimodo_generate','motion_keyframe']).description,/pins returned by motion_keyframe/);
     fs.writeFileSync(file,JSON.stringify({...JSON.parse(prior),version:'2.0.0'}));

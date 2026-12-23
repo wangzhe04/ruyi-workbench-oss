@@ -436,6 +436,7 @@ const RuyiMotionModule=core=>{
   }
   // Only the masters of a job, verified again without its previews and reports. That is a receipt of its own.
   const scoped=(name,args)=>name==='kimodo_status' && args.scope==='masters'?{name:'masters',suffix:'/masters',args:{scope:'masters'}}:null;
+  const asPart=suffix=>suffix==='/masters'?{scope:'masters'}:undefined;
   function wrongScope(result,link,part) {
   return !!part!==!!result.scope || !!part!==!!link?.scope || !!part &&
       (result.scope!=='masters' || link.scope!=='masters' || !digestPattern.test(link.originDigest) ||
@@ -762,7 +763,7 @@ const RuyiMotionModule=core=>{
     keyOf:(tool,properties)=>tool?.key && properties?.idempotencyKey && properties.expectedSources?tool.key:'',
     path:safePath,isMain,partial,agrees:RuyiMotionEvidence.agrees,artifact,digestBefore,receipt,broken:RuyiMotionEvidence.broken,manifest,finish,
     failed(row,result) { if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality); },
-    verdict,outcome,unrepeated,stage,queue,localState,scoped,wrongScope,
+    verdict,outcome,unrepeated,stage,queue,localState,scoped,asPart,wrongScope,
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },
     refused:result=>result?.ok===false && result.code==='motion.refused' && result.executed===false,
     recovery:part=>part?' and scope:"masters".':', or add scope:"masters" to deliver only the motion again, under a new ref.',
