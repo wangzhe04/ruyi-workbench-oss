@@ -58,7 +58,7 @@ export function createThreadComposer({ byId, id, note, fail, after }) {
     sending = true;
     drafts.write(sid, box().value);
     let sent = false;
-    try { await prepare(files, sid); sent = await say(text, files); } catch (error) { fail(error); } finally { sending = false; }
+    try { await prepare(files, sid, { isCurrent: () => sid === id() }); sent = await say(text, files); } catch (error) { fail(error); } finally { sending = false; }
     if (!sent) return;
     if (drafts.draftOf(sid).trim() === text) write(sid, '');   // words written meanwhile are a new draft
     tray?.sent(sid, files);

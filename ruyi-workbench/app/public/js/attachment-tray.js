@@ -32,6 +32,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   // 同一条线程的托盘可以摆在两处（工作台输入框上方、管家右栏输入框上方）：附件只有一份，两处一起画。
   const places = [];
   const NONE = { attachments: [], uploads: [] };
+  // 这条线程还摆在人面前没有：工作台开着它，或另一处托盘（管家右栏）正显示它。受保护的图片只在这时处理。
+  const inFront = id => () => !!id && (state.currentSession?.id === id || places.some(place => place.id() === id));
   const trayAtHand = id => (id && id !== owner ? kept.get(id) || NONE : { attachments: state.attachments, uploads: pendingUploads });
   function renderAttachments() {
     drawTray($('attachmentTray'), state.currentSession?.id, { attachments: state.attachments, uploads: pendingUploads });
@@ -58,8 +60,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         preview.dataset.imageAttachmentId = String(f.id);
         preview.disabled = !!f.imagePreparationController;
         preview.onclick = async () => {
-          if (f.imageBasePreview) { openImageRegionEditor(f,{onChange:renderAttachments}); return; }
-          try { await prepareProtectedImages([f],sessionId,{force:true,review:true,regions:null}); }
+          if (f.imageBasePreview) { openImageRegionEditor(f,{onChange:renderAttachments,sessionId,isCurrent:inFront(sessionId)}); return; }
+          try { await prepareProtectedImages([f],sessionId,{force:true,review:true,regions:null,isCurrent:inFront(sessionId)}); }
           catch(e) { toast(apiErrText(e),'err'); }
           renderAttachments();
         };
@@ -171,7 +173,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         }
         if (record) { slot.record = record; (trayOf(slot)?.attachments || state.attachments).push(record); }
         const thread = slot.owner || state.currentSession?.id;
-        if (record && thread) await prepareProtectedImages([record], thread, { signal:slot.controller.signal });
+        if (record && thread) await prepareProtectedImages([record], thread, { signal:slot.controller.signal, isCurrent:inFront(thread) });
       } catch (e) {
         if (slot.cancelled || (e && e.name === 'AbortError')) continue;   // 用户点了 ×：不是失败，不弹错
         toast(t('toast.uploadFail', { p1: apiErrText(e) }), 'err');

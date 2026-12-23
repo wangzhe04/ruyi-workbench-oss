@@ -32486,6 +32486,13 @@ function componentUpdateNote(id, config) {
   return update.first === 'component' ? name + ' is too old for this Ruyi. The component has to be updated first.'
     : name + ' is installed but needs ' + (update.needs ? 'Ruyi ' + update.needs + ' or later' : 'a later Ruyi') + ', and this is ' + update.have + '. Ruyi has to be updated first.';
 }
+// Installed, switched on, and waiting for an update of itself or of Ruyi: not started and not offered. What they made is
+// still there for the person (04k).
+const componentsWaiting = config => scanToolboxComponents().filter(c => componentUpdateNote(c.id, config));
+function toolboxMcpEntry(c) {
+  const cleaned = c.kind === 'mcp' ? sanitizeExternalMcpServer({ id: 'toolbox-' + c.id, label: c.name, command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env }) : null;
+  return cleaned && { id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id, ...(c.bundled ? { _bundled: true } : {}) };
+}
 function componentWithheld(component, config) {
   if (componentUpdate(component)) return 'version';
   if (!component.bundled || !component.rules.storesText || !config) return '';
@@ -32682,9 +32689,8 @@ function resolveExternalMcpServers(config) {
     if (c.kind !== 'mcp') continue;
     const id = 'toolbox-' + c.id;
     if (out.some(o => o.id === id)) { logEvent({ kind: 'toolbox_component_skip', file: c.id + '.json', reason: 'mcp-id-conflict' }); continue; }
-    const cleaned = sanitizeExternalMcpServer({ id, label: c.name, command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env });
-    if (!cleaned) continue;
-    out.push({ id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id, ...(c.bundled ? { _bundled: true } : {}) });
+    const entry = toolboxMcpEntry(c);
+    if (entry) out.push(entry);
   }
   return out;
 }
@@ -45979,23 +45985,25 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // The modules this caller can use now, each with the identity its receipts carry. An empty identity means no access.
   function access(config, ctx) {
-    const rows = new Map();
-    for (const found of RuyiHyperLinkModules.list(enabledToolboxComponents(config))) {
+    // A component that waits for an update is not called by anybody. The person still sees what it made, and can only look.
+    const rows = new Map(), waiting = ctx?.viewer ? componentsWaiting(config) : [];
+    for (const found of RuyiHyperLinkModules.list([...enabledToolboxComponents(config), ...waiting])) {
       const {module,component} = found;
       if (!module) continue;
       let entry = null, studio = null, identity = '';
+      const late = waiting.includes(component);
       if (module.server) {
         entry = component && entryFor(module, config, ctx);
         // The person at the page sees what a component made also when this thread may not use it (13bk). Without entry
         // nothing is asked, called or offered.
-        const known = entry || ctx?.viewer && component && entryFor(module, config, {...ctx, session:null});
+        const known = entry || ctx?.viewer && component && (late ? toolboxMcpEntry(component) : entryFor(module, config, {...ctx, session:null}));
         if (known && (!module.statusTool || mcpToolAllowed(known, module.statusTool))) {
           studio = studioOf(module, known);
           identity = studio.identity;
         }
       } else if (!module.component) identity = module.identity;
       else if (component && module.allowed?.(config) !== false) identity = short(JSON.stringify(component.run));
-      rows.set(module.id, {...found, entry, studio, identity, limited:!entry && !!studio});
+      rows.set(module.id, {...found, entry, studio, identity, limited:!entry && !!studio || late && !!identity});
     }
     const get = id => rows.get(id);
     const of = id => rows.get(id)?.module || general;
@@ -46321,7 +46329,14 @@ Object.assign(RuyiHyperLink, (() => {
   // the component tells, so there is an end without a checked record.
   async function lookAfter(job, config) {
     const found = enabled(config) && !config.workDataEncryptionV1 ? moduleFor(job.server, config) : null, entry = found && entryFor(found.module, config, job.ctx);
-    if (!entry) return {gone:true};
+    if (!entry) {
+      // Its component was replaced by a version that waits for an update: nobody can be asked now, but the job is not forgotten,
+      // and its own state file can still tell the end.
+      const late = enabled(config) && !config.workDataEncryptionV1 && componentsWaiting(config).find(c => c.id === job.module.component), known = late && toolboxMcpEntry(late);
+      if (!known) return {gone:true};
+      const {ended} = await filesSay(job.module, studioOf(job.module, known).root, job.id);
+      return {waits:componentUpdateNote(late.id, config), ...(ended ? {state:ended} : {})};
+    }
     const {module,component} = found, client = connection(module, entry), root = studioOf(module, entry).root, now = Date.now();
     const {told, at=0, ended, words} = await filesSay(module, root, job.id);
     // A question went unanswered. Until the component answers or writes its file again, silence is what there is.
@@ -47211,8 +47226,9 @@ Object.assign(RuyiHyperLink, (() => {
   // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
   async function studioMedia(real, config) {
     if (config.workDataEncryptionV1 || !HyperLinkFiles.playable(real)) return false;
-    for (const {module} of RuyiHyperLinkModules.list(enabledToolboxComponents(config))) {
-      const entry = module?.files && entryFor(module, config);   // whatever the thread may call: the file is there and belongs to the person
+    const waiting = componentsWaiting(config);
+    for (const {module,component} of RuyiHyperLinkModules.list([...enabledToolboxComponents(config), ...waiting])) {
+      const entry = module?.files && (waiting.includes(component) ? toolboxMcpEntry(component) : entryFor(module, config));   // whatever the thread may call: the file is there and belongs to the person
       try {
         const root = entry && module.studio?.(entry), relative = root && path.relative(await fsp.realpath(root), real);
         if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || !module.viewable(relative.split(path.sep))) continue;
@@ -98839,7 +98855,7 @@ const HyperLinkWake=(()=>{
     const work=HyperLinkThreads.work(caller,job.module,end);
     const report={component:job.module.id,job:job.id,state,...(row?{run:row.run,...(row.quality_gate?{quality_gate:row.quality_gate}:{}),...(row.reason?{reason:row.reason}:{})}:{}),
       ...(mains.length?{files:mains.length,main:{ref:mains[0].ref,type:mains[0].type}}:{}),
-      next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};
+      next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':said.waits?said.waits+' The job cannot be asked about before that. Do not submit it again.':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};
     const status={done:'succeeded',partial:'succeeded',cancelled:'cancelled',failed:'failed',invalid:'failed'}[state]||'unknown';
     // Each piece of news has an id of its own. After "no answer" the thread may ask and wait for the same job again, and
     // the real end must not count as already delivered.
