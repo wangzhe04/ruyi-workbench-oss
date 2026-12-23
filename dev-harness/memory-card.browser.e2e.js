@@ -12,7 +12,7 @@ const ANSWER = 'Reports are written as Markdown with a short summary first from 
 let judged = 0;
 function provider(ctx) {
   const all = ctx.messages.map(m => typeof m.content === 'string' ? m.content : JSON.stringify(m.content)).join('\n');
-  if (/记忆候选/.test(all)) { judged++; ctx.text(RULE(/second page/.test(all) ? 'From the second page' : 'From this page')); return ctx.stop(); }
+  if (/严格审稿人/.test(all)) { judged++; ctx.text(RULE(/second page/.test(all) ? 'From the second page' : 'From this page')); return ctx.stop(); }
   ctx.text(/second page/.test(String(ctx.messages.findLast(m => m.role === 'user')?.content)) ? ANSWER + ' As the second page asked.' : ANSWER); return ctx.stop();
 }
 // A turn that this page did not start: the same request as another page would send, read to its end.

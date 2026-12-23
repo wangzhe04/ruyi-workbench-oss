@@ -241,7 +241,7 @@ test('a woken turn goes on with the plan of the turn before it, and the next wor
 test('what is worth remembering is looked for once at the end of a turn, and only in what the user said', async () => {
   const judged = [], card = { decision: 'propose', confidence: 0.95, durability: 'durable', name: 'Reports as Markdown', description: 'When a report is written', type: 'preference', scope: 'project', body: 'Reports are written as Markdown files with a short summary first.', reason: 'The user said so.' };
   const { textFrames } = require('../lib/fake-openai-provider');
-  engines.state.judge = req => { if (!/记忆候选/.test(req.raw)) return textFrames('no'); judged.push(req.body.model); return textFrames(JSON.stringify(card)); };
+  engines.state.judge = req => { if (!/严格审稿人/.test(req.raw)) return textFrames('no'); judged.push(req.body.model); return textFrames(JSON.stringify(card)); };
   const cards = [], stop = app.RUYI_EVENTS.subscribe((name, data) => { if (name === 'memory.proposal') cards.push(data); });
   const message = 'From now on reports are always written as Markdown with a short summary first.', answer = 'Reports are written as Markdown files with a short summary first from now on. '.repeat(4).trim();
   const after = async turn => { await app.memoryProposalInFlight.get(turn.id); return app.waitingMemoryProposal(turn.id); };

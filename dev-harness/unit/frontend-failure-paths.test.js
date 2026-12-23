@@ -560,8 +560,9 @@ test('⑬ 批量记忆卡：一张卡逐条勾选；保存只送勾上的下标�
   const SID = 'sess_mem_batch';
   state.currentSession = { id: SID };
   const messages = document.getElementById('messages') || document.mount('div', 'messages');
-  const host = document.createElement('div');
-  messages.appendChild(host);
+  const row = document.createElement('article'), host = document.createElement('div');
+  row.className = 'message assistant'; host.className = 'msg-main';
+  row.appendChild(host); messages.appendChild(row);
   const items = [1, 2, 3].map(n => ({ name: `约定${n}`, description: `何时用 ${n}`, type: n === 2 ? 'lesson' : 'convention', scope: n === 3 ? 'global' : 'project',
     body: `正文 ${n}`, reason: `原因 ${n}`, status: 'pending' }));
   const proposal = { kind: 'memory_batch', items, sourceSessionId: SID, sourceTurnSeq: 1 };
@@ -569,13 +570,15 @@ test('⑬ 批量记忆卡：一张卡逐条勾选；保存只送勾上的下标�
   const decisions = [];
   let applyAnswer = () => ({ ok: false, error: 'disk full' });
   apiHandler = (url, options = {}) => {
-    if (url.endsWith('/api/memory/proposal')) return { ok: true, proposalId: 'prop_b', proposal, replayed: true, reason: 'tool_proposal' };
+    if (url.endsWith('/api/memory/proposal')) return offered ? { ok: true, proposalId: 'prop_b', proposal, replayed: true, reason: 'pending_replay' } : { ok: true, proposal: null };
     if (url.endsWith('/api/memory/proposal/apply')) { applyBodies.push(JSON.parse(options.body)); return applyAnswer(); }
     if (url.endsWith('/api/memory/proposal/decision')) { decisions.push(JSON.parse(options.body)); return { ok: true, status: 'dismissed' }; }
     return { ok: true, memories: [] };
   };
-  await domain.suggestMemoryFromTurn(SID, host);
+  let offered = true;
+  await domain.restoreMemoryProposalCard(SID);
   await flush();
+  offered = false;   // 存失败之后服务端没有更新的一份可画，留着的就是这一张
   const cards = messages.querySelectorAll('.memory-proposal-card');
   assert.equal(cards.length, 1, '三条候选是【一张】卡');
   const card = cards[0];
@@ -623,7 +626,8 @@ test('⑬ 批量记忆卡：一张卡逐条勾选；保存只送勾上的下标�
   assert.equal(card.isConnected, false, '成功才收卡');
 
   // 「全部忽略」：只记一次 dismissed，不走 apply
-  await domain.suggestMemoryFromTurn(SID, host);
+  offered = true;
+  await domain.restoreMemoryProposalCard(SID);
   await flush();
   const card2 = messages.querySelector('.memory-proposal-card');
   card2.querySelectorAll('.memory-proposal-actions button')[0].click();
@@ -632,7 +636,7 @@ test('⑬ 批量记忆卡：一张卡逐条勾选；保存只送勾上的下标�
   assert.equal(applyBodies.length, 2, '忽略不调 apply');
   await new Promise(r => setTimeout(r, 220));
   assert.equal(messages.querySelectorAll('.memory-proposal-card').length, 0);
-  host.remove();
+  row.remove();
 });
 
 // ── ② 会话改名 ／ ④ 删模型行（navigation-controls 域）────────────────────────────────────────────
