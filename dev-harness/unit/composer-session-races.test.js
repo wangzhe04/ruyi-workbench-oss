@@ -169,3 +169,26 @@ test('selection change during real image preparation prevents the steer request'
   assert.equal(fx.streams.length, 0);
   assert.equal(fx.nodes.promptInput.value, 'keep this draft');
 });
+
+// 3.2: a backup or a move of the data pauses the program for a moment. What it refuses then reached nobody.
+for (const code of ['work_data_setup.busy', 'work_data.maintenance_busy', 'desktop_lifetime.closing', 'thread.waits_permission', 'provider.failed']) {
+  test('a message with a picture that is refused with ' + code + (code === 'provider.failed' ? ' was said' : ' comes back whole'), async () => {
+    const picture = { id: 'file_1', name: 'bild.png', path: 'x' }, wait = () => new Promise(resolve => setTimeout(resolve, 30));
+    const fx = fixture(); fx.choose('A'); fx.state.attachments = [picture]; fx.refuse = Object.assign(new Error('refused'), { code }); await fx.send('look at this').catch(() => {}); await wait();
+    assert.equal(fx.streams[0].body.attachments.length, 1); const back = code !== 'provider.failed';
+    assert.deepEqual([...fx.state.attachments], back ? [picture] : []); if (back) assert.equal(fx.nodes.promptInput.value, 'look at this');
+    assert.equal(fx.paused.length, 1, 'the message box is told, so that it can close');
+    if (!back) return;
+    // The same when the words were first meant for a running turn that had just ended.
+    const late = fixture(); late.state.attachments = [picture]; late.refuse = fx.refuse; late.response.resolve({ ok: true, channel: 'turn', started: false }); await late.send('and this').catch(() => {}); await wait();
+    assert.equal(late.streams.length, 1); assert.deepEqual([...late.state.attachments], [picture]);
+    // "Retry" on an old message brings its files along.
+    const retry = fixture(); retry.choose('A'); retry.refuse = fx.refuse; await retry.runtime.sendPrompt('once more', { attachments: [picture] }).catch(() => {}); await wait();
+    assert.equal(retry.nodes.promptInput.value, 'once more'); assert.deepEqual([...retry.state.attachments], [picture]);
+    const draft = fixture(); draft.choose('A'); draft.refuse = fx.refuse; const old = draft.runtime.sendPrompt('once more', { attachments: [picture] }); draft.nodes.promptInput.value = 'a new draft'; await old.catch(() => {}); await wait();
+    assert.equal(draft.nodes.promptInput.value, 'a new draft'); assert.deepEqual([...draft.state.attachments], [], 'the old picture does not go into another draft');
+    // Something new is in the box already: it is left alone, and what was refused stays in the chat with the reason.
+    if (code.startsWith('thread.')) return; const typed = fixture(); typed.choose('A'); typed.state.attachments = [picture]; typed.refuse = fx.refuse; const sent = typed.send('first'); typed.nodes.promptInput.value = 'typed meanwhile'; await sent.catch(() => {}); await wait();
+    assert.equal(typed.nodes.promptInput.value, 'typed meanwhile'); assert.deepEqual([...typed.state.attachments], []); assert.deepEqual([fx.drawn[0].removed, typed.drawn[0].removed], [true, undefined], 'the row of what was refused');
+  });
+}

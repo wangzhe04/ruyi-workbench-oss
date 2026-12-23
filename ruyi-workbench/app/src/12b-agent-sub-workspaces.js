@@ -1474,6 +1474,7 @@ function subwsHelper(options) {
     while (subwsActing.has(run.id + '\n' + node.id)) { options.signal?.throwIfAborted(); await new Promise(resolve => setTimeout(resolve, 200)); }
     const old = subwsNow(node.isolation);
     if (!auto || old?.v !== 2 || !old.path || !old.head || !(await subwsExists(old.path))) return false;
+    await subwsKnown(old);
     delete old.withheld;
     old.status = 'running';
     for (const key of ['completedAt', 'conflicts', 'blocked', 'notMerged', 'repos']) delete old[key];   // repos：接着干可能又改了它，重新看
@@ -1677,7 +1678,15 @@ async function subwsLeftOver(iso, nodeId) {
     withheld: subwsAsks([...mine.held, ...extra.refused, ...large]) };
 }
 // 明说要 worktree 的，里面还有没处理的改动：重跑会重新开一份、这一份就没了，先请用户决定。
-const subwsWaiting = iso => iso?.v === 2 && iso.auto !== true && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
+// 3.2:数据恢复或搬动过之后,记录里还写着文件夹从前的位置;它跟着数据走了,用现在的这一份。
+function subwsHere(iso) {
+  const now = iso?.v === 2 && iso.path && DataBackupHooks.present?.(iso.path, 'agent-worktrees') || '';
+  if (now && subwsKey(now) !== subwsKey(iso.path) && fs.existsSync(now)) iso.path = now;
+  return iso;
+}
+// 数据换过位置的,项目的 git 还记着文件夹从前的地方:动它之前改过来。已经对的不变;老 git 不认这个写法,就照旧。
+const subwsKnown = async iso => { if (DataBackupHooks.former?.().roots.length) await subwsGit(iso.repoRoot, ['worktree', 'repair', iso.path]).catch(() => {}); };
+const subwsWaiting = iso => subwsHere(iso)?.v === 2 && iso.auto !== true && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
 // 工作台中途退出时停在半路的，状态说明不了什么，看过文件夹才知道；看不成就当有。
 async function subwsHoldsWork(iso) {
   if (!subwsWaiting(iso)) return false;
@@ -1734,7 +1743,7 @@ const SUBWS_WHY = { protected: 'protected place', link: 'link', nested_repo: 're
 // 运行中断时记录停在半路：文件夹还在，改动没合。
 const subwsState = node => SUBWS_SETTLED.has(node.status) && ['running', 'merging', 'resolving'].includes(node.isolation.status) ? 'stopped' : node.isolation.status;
 function subwsDescribe(node) {
-  const iso = node?.isolation;
+  const iso = subwsHere(node?.isolation);
   if (iso?.v !== 2) return null;
   const state = subwsState(node), list = subwsShort;
   const kept = iso.path ? ` They are in ${iso.path}.` : '';
@@ -1773,6 +1782,7 @@ function subwsDescribe(node) {
 // include：用户在卡片上看着名单又点了一次头的那几个文件(会冲掉他没提交的内容，或者会换掉数据库)。没点名的照样不合。
 // 记录里的这份可能已经被别处用旧的盖过：起点不一样，就用进程里记着的。
 function subwsNow(iso) {
+  subwsHere(iso);
   const latest = iso?.path ? subwsLatest.get(subwsKey(iso.path)) : null;
   return latest?.path && latest.base !== iso.base ? latest : iso;
 }
@@ -1794,6 +1804,7 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
   if (!SUBWS_SETTLED.has(node.status) || iso.path && subwsInUse.has(subwsKey(iso.path))) return { ok: false, code: 'running', error: 'The helper is still running.' };
   if (iso.v !== 2) return { ok: false, code: 'old_record', error: 'This run was made by an earlier version; the user can apply it on its card.' };
   if (!iso.path || !(await subwsExists(iso.path))) return { ok: false, code: 'gone', error: 'The folder of this helper no longer exists.', status: iso.status };
+  await subwsKnown(iso);
   if (action === 'open') return DesktopShell.revealInExplorer(path.join(iso.path, path.sep), 'open') ? { ok: true, path: iso.path } : { ok: false, code: 'open_failed' };
   if (!byUser && !iso.auto) return { ok: false, code: 'user_decides', error: 'This helper was started with isolation "worktree": the user decides on its card.' };
   const key = subwsKey(iso.path);
@@ -1834,7 +1845,7 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
 }
 
 Object.assign(SubWorkspaceHooks, {
-  helper: subwsHelper, describe: subwsDescribe, waiting: subwsWaiting, holdsWork: subwsHoldsWork, action: subwsAction, sweep: () => subwsSweep(true),
+  helper: subwsHelper, here: subwsHere, describe: subwsDescribe, waiting: subwsWaiting, holdsWork: subwsHoldsWork, action: subwsAction, sweep: () => subwsSweep(true),
   // 自动开的文件夹，重试接着用里面的内容；其余照旧清掉重来。
   keeps: iso => iso?.v === 2 && iso.auto === true && !!iso.path,
 });

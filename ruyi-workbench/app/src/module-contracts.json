@@ -5976,6 +5976,20 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -6054,6 +6068,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "componentUpdateNote",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentWorkRoot",
           "kinds": [
             "call"
           ]
@@ -17163,6 +17184,7 @@
         "pickSummaryFailure",
         "prefixSummaryCall",
         "prefixSummaryRefused",
+        "presentAttachments",
         "privacySummarySliceEnd",
         "protectedObservation",
         "providerCompactInFlight",
@@ -17282,6 +17304,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -19686,6 +19715,7 @@
         "resolveFileToolPath",
         "resolveFileToolRoot",
         "resolveGitToolCwd",
+        "resolveReadPath",
         "respellWalkPaths",
         "runPythonScript",
         "scratchpadWriteTool",
@@ -19731,6 +19761,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -21626,6 +21663,7 @@
         "subwsGitVersion",
         "subwsHash",
         "subwsHelper",
+        "subwsHere",
         "subwsHoldsWork",
         "subwsIgnored",
         "subwsImport",
@@ -21634,6 +21672,7 @@
         "subwsJoin",
         "subwsKeep",
         "subwsKey",
+        "subwsKnown",
         "subwsLanded",
         "subwsLatest",
         "subwsLeftOver",
@@ -21724,6 +21763,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -35372,6 +35418,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "externalRoot",
           "kinds": [
             "call"
@@ -38802,6 +38855,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "dataRoot",
           "kinds": [
             "call"
@@ -40384,6 +40444,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "dataRootAliases",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "dataRootSource",
           "kinds": [
             "call"
@@ -40464,6 +40531,13 @@
           "symbol": "paths",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
           ]
         },
         {

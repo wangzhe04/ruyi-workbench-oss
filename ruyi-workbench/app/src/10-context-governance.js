@@ -4863,6 +4863,12 @@ function lastAssistantTextOf(session) {
   return '';
 }
 
+// 3.2:旧对话的附件记着它当时的位置。数据恢复或搬动过之后换成现在的同一个文件:再次发送、命令行引擎和图片都从这里拿路径。
+async function presentAttachments(rows) {
+  if (!Array.isArray(rows)) return rows || [];
+  const now = async file => typeof file === 'string' && file && await DataBackupHooks.current?.(file) || file;
+  return Promise.all(rows.map(async row => row && typeof row === 'object' ? { ...row, ...(row.path ? { path: await now(row.path) } : {}), ...(row.sendPath ? { sendPath: await now(row.sendPath) } : {}) } : row));
+}
 async function runSessionTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('turn')) return WorkDataMaintenanceHooks.run('turn', () => runSessionTurn(...arguments));
   // 150 S17:开机首批 CLI 路径探测还在飞时(本机实测 0.8–4.7 s),回合在「CLI 路径暂按开机视图」的作用域里起步(01 readConfig 头注):
@@ -5011,7 +5017,7 @@ async function runSessionTurn(input) {
   // 「起后台代理 → 被唤醒 → 再起」这一个闭环,修前只认 'http',纯管家 / 定时驱动的线程唤醒满 6 次后进程内再也不唤醒。
   // 同一个起手点也清「用户叫停过」表:用户重新说话了(或系统起了别的回合),此后后台代理收尾才可以再唤醒这条线程。
   if (source !== AGENT_WAKE_SOURCE) { agentWakeChain.delete(session.id); commandWakeChain.delete(session.id); agentWakeSuppressed.delete(session.id); dropAgentWakeRetry(session.id); }
-  const attachments = body.attachments || [];
+  const attachments = await presentAttachments(body.attachments);
 
   let finished = false;
   // Kill only when the streaming RESPONSE is actually disconnected. IncomingMessage's `close`

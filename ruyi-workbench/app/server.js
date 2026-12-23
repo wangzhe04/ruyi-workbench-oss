@@ -25924,7 +25924,7 @@ async function isSensitiveHardlinkAlias(filePath, ids) {
 // 只拦【写】(guardFileToolPath write:true),读照旧 —— 不影响 file_read 检查点内容 / 工作流模板。uploads/、webcache/、
 // skills/、playbooks/、agent-worktrees/ 与会话自己放进数据根的普通文件不在此列(用户产物与写代理的隔离工作树)。
 const WRITE_PROTECTED_DATA_DIRS = Object.freeze(['mcp', 'agent-workflows', 'checkpoints', 'scheduler', 'steward', 'missions', 'migrations', 'overlay-tool', 'desktop']);
-const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'claude-settings-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
+const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
 function isWriteProtectedDataPath(p) {
   if (!p) return false;
   if (isSensitiveDataPath(p)) return true;
@@ -45923,7 +45923,13 @@ Object.assign(RuyiHyperLink, (() => {
   const adopted = new Set();
   function studioOf(module, entry) {
     const root = module.studio?.(entry) || '', identity = moduleIdentity(module, entry);
-    const known = module.adopts ? [identity, launchIdentity(entry)] : [identity];
+    // A bundled component works below <data folder>-components: after a restore or a move that is another studio, but the
+    // records and files are the same ones.
+    const places = root && DataBackupHooks.former?.().works || [], real = file => { try { return fs.realpathSync.native(file); } catch { return path.resolve(file); } };
+    const inside = (outer, inner) => { const rel = path.relative(outer, inner); return rel.startsWith('..') || path.isAbsolute(rel) ? '' : rel; };
+    const own = places.length ? inside(componentWorkRoot(), root) || inside(real(componentWorkRoot()), real(root)) : '';
+    const former = own ? places.map(place => short(JSON.stringify([module.component, (/^(?:[a-z]:|\\\\)/i.test(place) ? path.win32 : path).join(place, ...own.split(path.sep))]))) : [];
+    const known = [...new Set([identity, ...(module.adopts ? [launchIdentity(entry)] : []), ...former])];
     const names = new Set(known), key = row => [root,row.identity,row.run].join('|');
     const owns = row => typeof row?.identity === 'string' && (known.includes(row.identity) || adopted.has(key(row)));
     // A selection, a plan, a label and a step of a brief name their receipt and are judged by it.
@@ -45951,10 +45957,10 @@ Object.assign(RuyiHyperLink, (() => {
     }
     // A job stays filed under the identity of its first record. Refs, selections and labels name that run.
     async function identityOf(dir, id) {
-      if (!module.adopts) return identity;
-      for (const name of known) for (const suffix of ['',...module.suffixes])
+      if (known.length === 1) return identity;
+      for (const name of known) for (const suffix of ['',...(module.suffixes||[])])
         if (await fsp.lstat(path.join(dir, short(name+'/'+id+suffix)+'.json')).catch(() => null)) return name;
-      return (await records(dir, id))[0]?.identity || identity;
+      return module.adopts && (await records(dir, id))[0]?.identity || identity;
     }
     return { module, identity, root, names, owns, scan, settle, recognise, records, identityOf,
       runOf: async (dir, id, suffix = '') => short(await identityOf(dir, id)+'/'+id+suffix),
@@ -78050,7 +78056,7 @@ function agentEnvelopeArtifacts(node) {
   const seen = new Set();
   const push = v => { const x = String(v || '').trim().slice(0, 240); if (x && !seen.has(x)) { seen.add(x); out.push(x); } };
   if (Array.isArray(node && node.artifacts)) for (const a of node.artifacts) push(a && (a.ref || a.path || a));
-  if (node && node.isolation && node.isolation.path && !['merged', 'clean'].includes(node.isolation.status)) push(node.isolation.path);
+  if (node && node.isolation && node.isolation.path && !['merged', 'clean'].includes(node.isolation.status)) push((SubWorkspaceHooks.here?.(node.isolation) || node.isolation).path);
   return out.slice(0, 20);
 }
 // Delivered means injected into local context, not provider acceptance or agent action.
@@ -89396,6 +89402,12 @@ function lastAssistantTextOf(session) {
   return '';
 }
 
+// 3.2:旧对话的附件记着它当时的位置。数据恢复或搬动过之后换成现在的同一个文件:再次发送、命令行引擎和图片都从这里拿路径。
+async function presentAttachments(rows) {
+  if (!Array.isArray(rows)) return rows || [];
+  const now = async file => typeof file === 'string' && file && await DataBackupHooks.current?.(file) || file;
+  return Promise.all(rows.map(async row => row && typeof row === 'object' ? { ...row, ...(row.path ? { path: await now(row.path) } : {}), ...(row.sendPath ? { sendPath: await now(row.sendPath) } : {}) } : row));
+}
 async function runSessionTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('turn')) return WorkDataMaintenanceHooks.run('turn', () => runSessionTurn(...arguments));
   // 150 S17:开机首批 CLI 路径探测还在飞时(本机实测 0.8–4.7 s),回合在「CLI 路径暂按开机视图」的作用域里起步(01 readConfig 头注):
@@ -89544,7 +89556,7 @@ async function runSessionTurn(input) {
   // 「起后台代理 → 被唤醒 → 再起」这一个闭环,修前只认 'http',纯管家 / 定时驱动的线程唤醒满 6 次后进程内再也不唤醒。
   // 同一个起手点也清「用户叫停过」表:用户重新说话了(或系统起了别的回合),此后后台代理收尾才可以再唤醒这条线程。
   if (source !== AGENT_WAKE_SOURCE) { agentWakeChain.delete(session.id); commandWakeChain.delete(session.id); agentWakeSuppressed.delete(session.id); dropAgentWakeRetry(session.id); }
-  const attachments = body.attachments || [];
+  const attachments = await presentAttachments(body.attachments);
 
   let finished = false;
   // Kill only when the streaming RESPONSE is actually disconnected. IncomingMessage's `close`
@@ -100038,7 +100050,7 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
   const targets = [];
   const add = async (value, pointer, write) => {
     if (typeof value !== 'string' || !value) denied('recipient_denied');
-    const raw = restorePath(value, pointer), abs = await resolveFileToolPath(raw, ctx);
+    const raw = restorePath(value, pointer), abs = await (write ? resolveFileToolPath : resolveReadPath)(raw, ctx);
     targets.push({ abs, raw, write });
   };
   if (adapter.root) {
@@ -100057,7 +100069,7 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
     if (ctx.signal?.aborted) denied('execution_cancelled');
     const found = [];
     for (const target of targets) {
-      const latest = target.root ? await resolveFileToolRoot(target.rootRaw ? { root: target.rootRaw } : {}, currentExecution) : await resolveFileToolPath(target.raw, currentExecution);
+      const latest = target.root ? await resolveFileToolRoot(target.rootRaw ? { root: target.rootRaw } : {}, currentExecution) : await (target.write ? resolveFileToolPath : resolveReadPath)(target.raw, currentExecution);
       if (latest !== target.abs) denied('recipient_changed');
       // Independent local-medium proof comes before guardFileToolPath (which can allow authorized UNC).
       const local = await privacyInspectLocalPath(target.abs, ctx.signal);
@@ -100120,6 +100132,11 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
   };
 }
 
+// 只读的工具用这个:对话里记着的附件和作品,数据恢复或搬动过之后在现在的位置上(13bo current;不在从前的位置下面就原样)。
+async function resolveReadPath(raw, ctx) {
+  const asked = await resolveFileToolPath(raw, ctx);
+  return await DataBackupHooks.current?.(asked) || asked;
+}
 async function resolveFileToolPath(raw, ctx) {
   const s = expandFileToolPathVars(raw);
   if (path.isAbsolute(s)) return path.resolve(s);
@@ -100472,7 +100489,7 @@ async function fileToolBatch(operation, args, ctx) {
     if (!inputs.length || inputs.length > 100) fail('invalid_batch', 'Provide 1..100 paths/items.');
     for (const input of inputs) {
       if (!input || !input.from || (!deleting && !input.to)) fail('invalid_batch', 'Every item requires a source and, for copy/move, a destination.');
-      let from = await resolveFileToolPath(input.from, ctx); const to = deleting ? null : await resolveFileToolPath(input.to, ctx);
+      let from = await (operation === 'file_copy' ? resolveReadPath : resolveFileToolPath)(input.from, ctx); const to = deleting ? null : await resolveFileToolPath(input.to, ctx);
       const realFrom = await check(from, operation !== 'file_copy'), spelled = await privacyLocalIo(from, false, () => fsp.realpath(from)).catch(() => from);
       // 记账用盘上的真名:写成 LONGFO~1 或换了大小写的,撤销时照抄就会建出一个叫那个名字的文件夹。
       // 点名的那一项本身是链接时一个字不换:真名是链接背后的地方,换过去删的就是那里的真东西(下面 visit 见到链接就拒)。
@@ -100830,7 +100847,7 @@ const FILE_TOOL_HANDLERS = {
   } },
   media_probe: { paths: null, guardNote: 'Read-only executable/version discovery; no installation or browser launch', handler: async args => MediaInspection.dependencies(args.refresh === true) },
   audio_inspect: { paths: 'read', guardNote: '', handler: async (args, ctx) => {
-    const p = await resolveFileToolPath(args.path, ctx);
+    const p = await resolveReadPath(args.path, ctx);
     const guard = await guardFileToolPath(p, ctx, { tool: 'audio_inspect', write: false });
     if (!guard.ok) return { ok: false, code: guard.code, error: guard.error };
     const st = await privacyLocalIo(guard.path || p, false, () => fsp.stat(guard.path || p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
@@ -100859,7 +100876,7 @@ const FILE_TOOL_HANDLERS = {
   } },
   file_read: { paths: "read", guardNote: '', handler: async (args, ctx) => {
       const privacyTextRead = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
-      const p = await resolveFileToolPath(args.path, ctx);
+      const p = await resolveReadPath(args.path, ctx);
       { const g = await guardFileToolPath(p, ctx, { tool: 'file_read', write: false }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
       if (args.hyperlinkAsset === true) {
         try {
@@ -101464,7 +101481,7 @@ const FILE_TOOL_HANDLERS = {
     // v1.1-W2 (T1) file_copy(from, to, overwrite=false)。逆操作：仅 to 一条。
     //   to 已存在 → op:modify（回滚=写回原 to）；不存在 → op:create（回滚=删 to）。from 不动，无需检查点。
       if (!args.from || !args.to) return { ok: false, error: 'from 与 to 都不能为空' };
-      const from = await resolveFileToolPath(args.from, ctx);
+      const from = await resolveReadPath(args.from, ctx);
       const to = await resolveFileToolPath(args.to, ctx);
       // v1.4.6-S3: copy READS `from` (exfil vector if out of bounds) and WRITES `to` — guard each accordingly.
       // 2026-10 走查(R2):围栏先于 stat(同 file_move:不让区外路径的存在性经「拒绝 / not_found」的差别泄给模型)。
@@ -101684,7 +101701,7 @@ const ARCHIVE_TOOL_HANDLERS = {
     //   单文件 100MB / 总量 500MB 上限（zipCollectEntries 内卡，超限人话拒绝）。
       const rawInputs = Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim()) : [];
       const inputs = [];
-      for (const raw of rawInputs) inputs.push(await resolveFileToolPath(raw, ctx));   // F1:相对路径按工作区解析
+      for (const raw of rawInputs) inputs.push(await resolveReadPath(raw, ctx));   // F1:相对路径按工作区解析
       const dest = await resolveFileToolPath(args.dest, ctx);
       if (!inputs.length) return { ok: false, error: 'paths 不能为空', hint: '给出要打包的文件或文件夹路径数组' };
       if (!args.dest) return { ok: false, error: 'dest 不能为空' };
@@ -102507,7 +102524,7 @@ const CODE_TOOL_HANDLERS = {
   // 经 114b 同一支出站体(05 的事实源)转写。tier exec(用户文件出网),pack files_read;返回值标
   // untrusted:true(26 号文 §4:转写文本一律不可信)。扩展名白名单与 ④ 附件同一张,25 MB 与 ASR 闸同源。
   audio_transcribe: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const p = await resolveFileToolPath(args.path, ctx);   // 相对路径按工作区解析(同 file_read),不落到进程 cwd
+      const p = await resolveReadPath(args.path, ctx);   // 相对路径按工作区解析(同 file_read),不落到进程 cwd
       { const g = await guardFileToolPath(p, ctx, { tool: 'audio_transcribe', write: false }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
       if (!/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(p)) {
         return { ok: false, error: '不支持的音频扩展名(仅 wav/mp3/m4a/webm/ogg/flac)', path: p };
@@ -102537,7 +102554,7 @@ const CODE_TOOL_HANDLERS = {
       return { ok: true, text: result.text, ...(result.outLanguage ? { language: result.outLanguage } : {}), durationMs: result.durationMs, providerId: result.providerId, model: result.model, estimated: result.estimated, untrusted: true, ...(rlink ? { rlink } : {}) };
   } },
   data_profile: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const p = await resolveFileToolPath(args.path, ctx);
+      const p = await resolveReadPath(args.path, ctx);
       const g = await guardFileToolPath(p, ctx, { tool: 'data_profile', write: false });
       if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p };
       const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
@@ -105142,6 +105159,7 @@ function subwsHelper(options) {
     while (subwsActing.has(run.id + '\n' + node.id)) { options.signal?.throwIfAborted(); await new Promise(resolve => setTimeout(resolve, 200)); }
     const old = subwsNow(node.isolation);
     if (!auto || old?.v !== 2 || !old.path || !old.head || !(await subwsExists(old.path))) return false;
+    await subwsKnown(old);
     delete old.withheld;
     old.status = 'running';
     for (const key of ['completedAt', 'conflicts', 'blocked', 'notMerged', 'repos']) delete old[key];   // repos：接着干可能又改了它，重新看
@@ -105345,7 +105363,15 @@ async function subwsLeftOver(iso, nodeId) {
     withheld: subwsAsks([...mine.held, ...extra.refused, ...large]) };
 }
 // 明说要 worktree 的，里面还有没处理的改动：重跑会重新开一份、这一份就没了，先请用户决定。
-const subwsWaiting = iso => iso?.v === 2 && iso.auto !== true && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
+// 3.2:数据恢复或搬动过之后,记录里还写着文件夹从前的位置;它跟着数据走了,用现在的这一份。
+function subwsHere(iso) {
+  const now = iso?.v === 2 && iso.path && DataBackupHooks.present?.(iso.path, 'agent-worktrees') || '';
+  if (now && subwsKey(now) !== subwsKey(iso.path) && fs.existsSync(now)) iso.path = now;
+  return iso;
+}
+// 数据换过位置的,项目的 git 还记着文件夹从前的地方:动它之前改过来。已经对的不变;老 git 不认这个写法,就照旧。
+const subwsKnown = async iso => { if (DataBackupHooks.former?.().roots.length) await subwsGit(iso.repoRoot, ['worktree', 'repair', iso.path]).catch(() => {}); };
+const subwsWaiting = iso => subwsHere(iso)?.v === 2 && iso.auto !== true && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
 // 工作台中途退出时停在半路的，状态说明不了什么，看过文件夹才知道；看不成就当有。
 async function subwsHoldsWork(iso) {
   if (!subwsWaiting(iso)) return false;
@@ -105402,7 +105428,7 @@ const SUBWS_WHY = { protected: 'protected place', link: 'link', nested_repo: 're
 // 运行中断时记录停在半路：文件夹还在，改动没合。
 const subwsState = node => SUBWS_SETTLED.has(node.status) && ['running', 'merging', 'resolving'].includes(node.isolation.status) ? 'stopped' : node.isolation.status;
 function subwsDescribe(node) {
-  const iso = node?.isolation;
+  const iso = subwsHere(node?.isolation);
   if (iso?.v !== 2) return null;
   const state = subwsState(node), list = subwsShort;
   const kept = iso.path ? ` They are in ${iso.path}.` : '';
@@ -105441,6 +105467,7 @@ function subwsDescribe(node) {
 // include：用户在卡片上看着名单又点了一次头的那几个文件(会冲掉他没提交的内容，或者会换掉数据库)。没点名的照样不合。
 // 记录里的这份可能已经被别处用旧的盖过：起点不一样，就用进程里记着的。
 function subwsNow(iso) {
+  subwsHere(iso);
   const latest = iso?.path ? subwsLatest.get(subwsKey(iso.path)) : null;
   return latest?.path && latest.base !== iso.base ? latest : iso;
 }
@@ -105462,6 +105489,7 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
   if (!SUBWS_SETTLED.has(node.status) || iso.path && subwsInUse.has(subwsKey(iso.path))) return { ok: false, code: 'running', error: 'The helper is still running.' };
   if (iso.v !== 2) return { ok: false, code: 'old_record', error: 'This run was made by an earlier version; the user can apply it on its card.' };
   if (!iso.path || !(await subwsExists(iso.path))) return { ok: false, code: 'gone', error: 'The folder of this helper no longer exists.', status: iso.status };
+  await subwsKnown(iso);
   if (action === 'open') return DesktopShell.revealInExplorer(path.join(iso.path, path.sep), 'open') ? { ok: true, path: iso.path } : { ok: false, code: 'open_failed' };
   if (!byUser && !iso.auto) return { ok: false, code: 'user_decides', error: 'This helper was started with isolation "worktree": the user decides on its card.' };
   const key = subwsKey(iso.path);
@@ -105502,7 +105530,7 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
 }
 
 Object.assign(SubWorkspaceHooks, {
-  helper: subwsHelper, describe: subwsDescribe, waiting: subwsWaiting, holdsWork: subwsHoldsWork, action: subwsAction, sweep: () => subwsSweep(true),
+  helper: subwsHelper, here: subwsHere, describe: subwsDescribe, waiting: subwsWaiting, holdsWork: subwsHoldsWork, action: subwsAction, sweep: () => subwsSweep(true),
   // 自动开的文件夹，重试接着用里面的内容；其余照旧清掉重来。
   keeps: iso => iso?.v === 2 && iso.auto === true && !!iso.path,
 });
@@ -108822,7 +108850,7 @@ async function handleApi(req, res, pathname) {
       if (!cwd || !path.isAbsolute(cwd) || /^[a-z]:/i.test(rawPath)) return send(res, json({ ok: false, error: '无法确定此链接所属的工作目录' }, 400));
       targetPath = path.resolve(cwd, rawPath);
     }
-    const guard = await guardWorkspacePath(targetPath, session, config, { results: true });
+    const guard = await guardWorkspacePath(await DataBackupHooks.current?.(targetPath) || targetPath, session, config, { results: true });
     if (!guard.ok) return send(res, json({ ok: false, error: guard.error }, guard.code === 'bad-path' ? 400 : 403));
     // 文件必须存在(realpath 已解析符号链接;此处确认目标本身在盘上)。
     let stat = null;
@@ -134595,8 +134623,7 @@ async function migrationCopySkills(body) {
 // 换成现在数据文件夹里的同一处,后面的核对(位置、内容、留底)一项不少。
 async function migrationPresentPath(file) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || migrationPathInside(samePathKey(file), samePathKey(paths.data)) && !/[\\/]\.work-data[\\/]/i.test(file.slice(paths.data.length))) return file;
-  const origin = safeJsonParse(await fsp.readFile(path.join(paths.data, 'data-origin-v1.json'), 'utf8').catch(() => ''), null);
-  const roots = (Array.isArray(origin?.roots) ? origin.roots : []).filter(root => typeof root === 'string' && path.isAbsolute(root)).sort((a, b) => b.length - a.length);
+  const roots = [...(DataBackupHooks.former?.().roots || [])].sort((a, b) => b.length - a.length);
   const root = roots.find(item => migrationPathInside(samePathKey(file), samePathKey(item))); if (!root) return file;
   return path.join(paths.data, path.relative(root, path.resolve(file)).replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''));
 }
@@ -144020,7 +144047,7 @@ const WorkDataSetup = (() => {
       // budget. A restored plain root may have the same generation-zero authority
       // as its source, so authority alone cannot tell the browser which base serves.
       const maximum=canUpload&&typeof WorkDataRecovery!=='undefined'?WorkDataRecovery.LIMITS.serialized:null;
-      return {ok:true,authority:authority(observed.authority),configMirror:observed.configMirror,maintenance:host.maintenance.status(),job:active?view(active):null,
+      return {ok:true,authority:authority(observed.authority),configMirror:observed.configMirror,maintenance:host.maintenance.status(),...(host.restart?.()?{restart:host.restart()}:{}),job:active?view(active):null,
         selectedBase:observed.base,uploadMaxBytes:Number.isSafeInteger(maximum)&&maximum>0?maximum:null,
         lastResult,...(lastResultError?{lastResultError}:{}),capabilities:{worker:started,upload:canUpload,
           download:transfer()&&lastResult!==null&&!ownTransition()&&(lastResult.backupState===undefined||lastResult.backupState==='present')},processRestartRequired:true};
@@ -144286,7 +144313,7 @@ function workDataSetupReceiptOwner(pathname,body) {
   if(!entry||body.sessionId!==undefined&&entry.sessionId!==body.sessionId)return null;
   return turnSettlers.get(entry.sessionId)||null;
 }
-const workDataSetup = WorkDataSetup.create({maintenance:WorkDataMaintenanceHooks,infrastructure:WorkDataMaintenanceHooks,inspect:workDataSetupInspect,validateDirectories:workDataSetupDirectories,
+const workDataSetup = WorkDataSetup.create({restart:()=>DataBackupHooks.restart?.()||null,maintenance:WorkDataMaintenanceHooks,infrastructure:WorkDataMaintenanceHooks,inspect:workDataSetupInspect,validateDirectories:workDataSetupDirectories,
   workerReady:()=>{
     const hooks=typeof WorkDataMaintenanceRuntimeHooks==='undefined'?null:WorkDataMaintenanceRuntimeHooks;
     return !hooks||typeof hooks.workerReady!=='function'?true:hooks.workerReady()===true;
@@ -151999,7 +152026,25 @@ const DataFolders = ((io, p, cryptoApi) => {
     await each(entries.filter(entry => entry.name !== last), 16, remove); for (const entry of entries) if (entry.name === last) await remove(entry);
     await patiently(() => io.rmdir(dir));
   }
-  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
+  // ── former places (data-origin-v1.json: { roots, works }) ─────────────────────────────────────────────────────
+  // Chats, records and works name files by the path of their time. A path keeps the rules of the computer that wrote it: a
+  // drive letter means Windows, whatever this one is.
+  const rulesOf = value => /^(?:[a-z]:[\\/]|\\\\)/i.test(value) ? p.win32 : p;
+  function former(origin) {
+    const full = rows => (Array.isArray(rows) ? rows : []).filter(row => typeof row === 'string' && rulesOf(row).isAbsolute(row)), roots = new Set();
+    // Until 3.0 the usual folder had another name, and a link of that name was left behind: older chats still name it.
+    for (const root of full(origin?.roots)) { const rules = rulesOf(root); roots.add(root); if (rules.basename(root).toLowerCase() === '.ruyi-workbench') roots.add(rules.join(rules.dirname(root), '.win-claude-workbench')); }
+    return { roots: [...roots], works: [...new Set([...full(origin?.works), ...[...roots].map(root => root + '-components')])] };
+  }
+  // The parts of a path below any of these folders, one row for each folder that it lies in.
+  function below(file, roots) {
+    if (typeof file !== 'string' || !file) return []; const rules = rulesOf(file); if (!rules.isAbsolute(file)) return [];
+    return roots.filter(root => rulesOf(root) === rules).map(root => rules.relative(root, rules.resolve(file))).filter(rel => rel && rel !== '..' && !rel.startsWith('..' + rules.sep) && !rules.isAbsolute(rel))
+      .map(rel => rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, '').split(rules.sep));
+  }
+  // More names of one place are listed than places: as it was typed, as a link and as it really is.
+  const places = (rows, more) => [...new Set([...(Array.isArray(rows) ? rows : []), ...more].filter(row => typeof row === 'string' && row))].slice(-60);
+  return Object.freeze({ former, below, places, key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
 
 // Makes one backup file while the program keeps running (docs/architecture/data-backup.md, "Backup").
@@ -152022,11 +152067,11 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   const stampName = date => date.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const PARTIAL = /^Ruyi-\d{8}-\d{6}(?:-\d+)?\.(?:tar\.gz|ruyi-backup)\.(\d{1,10})\.partial$/;
 
-  const README = '\uFEFF' + ['这是如意工作台的数据备份。请在如意里打开：设置 → 备份与恢复 → 从备份恢复。',
+  const README = '\uFEFF' + ['这是如意工作台的数据备份。请在如意里打开：设置 → 通用 → 权限与安全 → 备份与恢复 → 从备份恢复。',
     '如果要手工解压：data 是数据文件夹，components 是组件作品。同一个文件可能出现两次，以后一份为准；',
     'index.ndjson 里列出的才是完整清单，每行有路径、大小和 SHA-256。', '在没有中文代码页的 Windows 上，系统自带的 tar 会漏掉中文名的文件；请用 7-Zip 之类的程序。', '',
-    'Backup of Ruyi workbench. Restore it in the program. When unpacking by hand, a later entry replaces an earlier one with',
-    'the same path, and only the files listed in index.ndjson (path, size, SHA-256) belong to the backup.',
+    'Backup of Ruyi workbench. Restore it in the program: Settings → General → Permissions & safety → Backup and restore.',
+    'When unpacking by hand, a later entry replaces an earlier one with the same path, and only the files listed in index.ndjson (path, size, SHA-256) belong to the backup.',
     'The tar that comes with Windows leaves out names that the code page of the computer cannot show; use 7-Zip or the like.', ''].join('\r\n');
 
   // Everything that belongs into a backup: name in the backup -> { file, size, mtimeMs, id }.
@@ -152127,7 +152172,9 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
     // for half a minute between the attempts, and the time limit still counts.
     async function settle(ctx, work, { keep = false } = {}) {
       const open = () => (host.maintenance.status().owners?.open || []).map(row => row.id); let held = new Set(open());
-      const waitsFor = () => { const busy = busyNow(), count = open().filter(id => held.has(id)).length; const rows = busy.length || !count ? busy : [{ kind: 'requests', count }], asks = rows.length && host.questions?.() || 0;
+      // Questions that the program itself asks a model after a turn are in no table either, and a slow one takes a minute.
+      const asking = () => (host.maintenance.status().owners?.open || []).filter(row => ['memory-proposal', 'thread-brief', 'hyperlink-wake'].includes(row.kind)).length;
+      const waitsFor = () => { const own = asking(), busy = [...busyNow(), ...(own ? [{ kind: 'other', count: own }] : [])], count = open().filter(id => held.has(id)).length; const rows = busy.length || !count ? busy : [{ kind: 'requests', count }], asks = rows.length && host.questions?.() || 0;
         return asks ? [{ kind: 'questions', count: asks }, ...rows] : rows; };
       const unnamed = () => { const now = host.maintenance.status(); return now.dirty ? [{ kind: 'pendingWrites', count: now.dirty }] : now.writers ? [{ kind: 'writes', count: now.writers }] : [{ kind: 'other', count: 1 }]; };
       const until = Date.now() + (host.quietLimitMs || QUIET_LIMIT_MS);
@@ -152184,7 +152231,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
       const options = { signal, progress: ctx.progress, done: (name, record) => { delete record.body; records.set(name, record); seen.add(name); lost.delete(name); }, lost: (name, error) => { records.delete(name); lost.set(name, error.code || 'EIO'); },
         inspect: (name, bytes, first) => { if (!name.startsWith('data/') || !Folders.managed(name.slice(5))) return; if (first) { sealed.delete(name); carry = ''; } const text = carry + bytes.toString('latin1'); if (Folders.looksSealed(name.slice(5), text)) sealed.add(name); carry = text.slice(-16); } };
       async function* body() {
-        yield Format.entry(Format.MANIFEST, JSON.stringify({ kind: Format.KIND, format: Format.FORMAT, createdAt: created.toISOString(), app: host.version, source: where.start,
+        yield Format.entry(Format.MANIFEST, JSON.stringify({ kind: Format.KIND, format: Format.FORMAT, createdAt: created.toISOString(), app: host.version, source: where.start, names: where.names, works: [...new Set([where.works, where.worksReal])],
           planned: { files: first.rows.size, bytes: first.bytes }, include, omitted: first.omitted }), created.getTime());
         yield Format.entry(Format.README, README, created.getTime());
         ctx.phase('copying'); yield* pack([...first.rows.keys()], first.rows, options);
@@ -152366,8 +152413,8 @@ const DataRestore = ((io, p, cryptoApi) => {
         ctx.phase('checking'); ctx.total(index.files.size, index.bytes); await checkOnDisk(index, out.locate, ctx);
         ctx.phase('finishing'); const hasWorks = [...index.files.keys(), ...index.directories].some(name => name.startsWith('components/')), locked = await locks(staging, secrets), paused = pauseAutomation ? await quiet(staging) : [];
         // Chats name pictures by their full path. The list of places the data lived in lets the program find them again.
-        const origin = await readJson(p.join(staging, ORIGIN)), roots = [...new Set([...(Array.isArray(origin?.roots) ? origin.roots : []), manifest.source].filter(root => typeof root === 'string' && root))].slice(-20);
-        await Folders.writeDurable(p.join(staging, ORIGIN), JSON.stringify({ schema: 1, roots }));
+        const origin = await readJson(p.join(staging, ORIGIN));
+        await Folders.writeDurable(p.join(staging, ORIGIN), JSON.stringify({ schema: 1, roots: Folders.places(origin?.roots, [...Folders.places(manifest.names, []), manifest.source]), works: Folders.places(origin?.works, Folders.places(manifest.works, [])) }));
         // The marks go after the renames: a folder that still has the unfinished name always has its mark.
         const settle = async (from, to) => { if (await Folders.exists(to)) await io.rmdir(to); await Folders.rename(from, to); };
         if (hasWorks) await settle(works, place_ + '-components'); else await Folders.removeTree(works, MARK);
@@ -152423,7 +152470,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     async function where() {
       const start = await real(host.dataRoot()), found = await Folders.encryptionSigns(start), usual = p.resolve(host.usual()), usualReal = await real(usual), works = p.resolve(host.works());
       const generations = found.generation ? (await io.readdir(p.join(start, '.work-data', 'generations')).catch(() => [])).filter(name => /^[a-f0-9]{48}$/.test(name) && name !== found.generation).map(name => p.join(start, '.work-data', 'generations', name)) : [];
-      const place = { start, active: found.active, generation: found.generation, works, worksReal: await real(works), usual, usualReal, explicit: host.explicit(), mode: found.written ? 'encrypted' : 'plain', leftovers: found.leftovers, signs: found.signs, unfinished: found.unfinished,
+      const place = { start, active: found.active, generation: found.generation, works, worksReal: await real(works), usual, usualReal, explicit: host.explicit(), names: Folders.places(host.names?.(), [start]), mode: found.written ? 'encrypted' : 'plain', leftovers: found.leftovers, signs: found.signs, unfinished: found.unfinished,
         receipts: found.generation ? [start, ...generations].map(root => p.join(root, 'hyperlink')) : [], atHome: Folders.same(start, usualReal) && !found.generation };
       return { ...place, obstacle: await obstacleOf(place) };
     }
@@ -152690,7 +152737,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
           try {
             await refuseLinks(place);      // once more: waiting for the pause can take minutes
             // Works and receipts that an earlier restore left in the usual place are taken along; the current ones win.
-            const seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: incoming, works: incoming + WORKS, worksFrom: place.works, extra: away ? [place.usualReal] : [], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: place.mode === 'encrypted' || place.leftovers ? 'convert' : 'move' }, ctx);
+            const seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: incoming, works: incoming + WORKS, worksFrom: place.works, extra: away ? [place.usualReal] : [], names: place.names, keyPackage, password, acceptUnreadable, lockHeld: true, purpose: place.mode === 'encrypted' || place.leftovers ? 'convert' : 'move' }, ctx);
             await unchanged(place, seen); pointOfNoReturn(ctx); plan = await draw(place, incoming, seen, report);
             await io.mkdir(control, { recursive: true }); await Folders.writeDurable(file, JSON.stringify(plan, null, 2)); await host.flushLogs();
             await forward(plan);
@@ -152711,7 +152758,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const place = await where(); if (restart) fail('restart_first'); await noMoveWaiting(place); const chosen = await host.place(target, place), release = await own([chosen], 'folder_in_use');
       try {
         return await host.settle(ctx, async lease => {
-          const reasonOf = made => made.complete === false ? 'gaps' : 'converted', formers = [place.start, place.worksReal], seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: chosen, works: chosen + WORKS, worksFrom: place.worksReal, extra: [], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: 'convert' }, ctx);
+          const reasonOf = made => made.complete === false ? 'gaps' : 'converted', formers = [place.start, place.worksReal], seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: chosen, works: chosen + WORKS, worksFrom: place.worksReal, extra: [], names: place.names, keyPackage, password, acceptUnreadable, lockHeld: true, purpose: 'convert' }, ctx);
           // The former folder is noted before the start record changes: a kill in between must not make it unknown.
           try { await unchanged(place, seen); pointOfNoReturn(ctx); await remember(formers, reasonOf(report)).catch(() => {}); if (!place.explicit) previous = { ...await setStart(chosen), dirs: [place.start, place.works], made: [chosen, chosen + WORKS] }; } catch (error) { await forget(formers).catch(() => {}); for (const dir of [chosen, chosen + WORKS]) await Folders.removeTree(dir).catch(() => {}); throw error; }
           await remember([place.start], reasonOf(report), { into: await idOf(chosen), seen }).catch(() => {}); closeUntilRestart(lease, place.explicit ? 'set-place' : 'switched', chosen, release); return { target: chosen, report };
@@ -152773,16 +152820,12 @@ const DataHome = ((io, p, cryptoApi, fs) => {
 
     // ── pictures and files that chats name by a former place ────────────────────────────────────────────────────
     let former = null;
-    // Chats keep the paths of the computer that wrote them: a drive letter means Windows rules, whatever this one is.
-    const rulesOf = path => /^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? p.win32 : p;
     async function current(file) {
-      if (typeof file !== 'string') return null; const rules = rulesOf(file); if (!rules.isAbsolute(file)) return null;
-      if (!former || former.root !== host.dataRoot()) { const active = (await where()).active, value = await readJson(p.join(active, 'data-origin-v1.json')); former = { root: host.dataRoot(), active, roots: Array.isArray(value?.roots) ? value.roots.filter(root => typeof root === 'string' && rulesOf(root).isAbsolute(root)) : [] }; }
-      for (const root of former.roots) {
-        if (rulesOf(root) !== rules) continue; let rel = rules.relative(root, rules.resolve(file)); if (!rel || rel === '..' || rel.startsWith('..' + rules.sep) || rules.isAbsolute(rel)) continue;
-        rel = rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''); if (!/^uploads[\\/]/i.test(rel)) continue;
-        const now = p.join(former.active, ...rel.split(rules.sep)); if (!Folders.same(now, file) && await Folders.exists(now)) return now;
-      }
+      if (typeof file !== 'string') return null;
+      if (!former || former.root !== host.dataRoot()) { const place = await where(); former = { root: host.dataRoot(), active: place.active, worksNow: place.works, ...Folders.former(await readJson(p.join(place.active, 'data-origin-v1.json'))) }; }
+      // What a component made lies beside the data and moved with it.
+      for (const [root, rows] of [[former.active, Folders.below(file, former.roots).filter(parts => parts.length > 1 && /^uploads$/i.test(parts[0]))], [former.worksNow, Folders.below(file, former.works)]])
+        for (const parts of rows) { const now = p.join(root, ...parts); if (!Folders.same(now, file) && await Folders.exists(now)) return now; }
       return null;
     }
     return Object.freeze({ where, oldCopies, removeOld, switchTo, undoSwitch, bringHome, convertTo, finishAtStart, takeLease, current, noteRestored: dirs => remember(dirs, 'restored'), known: () => known, restart: () => restart, notice: () => notice, setNotice: value => { notice = value; } });
@@ -152843,7 +152886,7 @@ const DataBackupHost = (() => {
   const preference = { inspect: () => startRecord().inspect(), write: (value, previous, options) => startRecord().write(value, previous, options), remove: receipt => startRecord().remove(receipt) };
   // Our own flush instead of the native helper of the old machinery (13au keeps an owner that is already there).
   try { if (!WorkDataMaintenanceRuntimeHooks.rootPreference) WorkDataMaintenanceRuntimeHooks.rootPreference = WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush }); } catch { /* asked again when it is needed */ }
-  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
+  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, names: () => [path.resolve(dataRoot()), ...dataRootAliases()], preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
     settle: (ctx, work, options) => backup.settle(ctx, work, options), converter, place: (target, place) => restore.place(target, place),
     async own(dirs) { try { const lease = await ServerOwnership.acquire(dirs); return () => lease.release(); } catch { return null; } } });
   const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets,
@@ -152912,7 +152955,16 @@ const DataBackupHost = (() => {
     }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;
   }
 
-  Object.assign(DataBackupHooks, { handle, current: file => home.current(file),
+  // Where this data was before, for everything that cannot wait for `current`. Read again when the file is another one.
+  let formerly = null;
+  function former() {
+    const file = path.join(paths.data, 'data-origin-v1.json'); let stamp = file;
+    try { const stat = fs.statSync(file, { throwIfNoEntry: false }); if (stat) stamp += '|' + stat.mtimeMs + '|' + stat.size; if (formerly?.stamp === stamp) return formerly;
+      return formerly = { stamp, ...DataFolders.former(stat && safeJsonParse(fs.readFileSync(file, 'utf8'), null)) }; } catch { return formerly || DataFolders.former(null); }
+  }
+  Object.assign(DataBackupHooks, { handle, current: file => home.current(file), former,
+    // The present place of a file or folder below `area` of a former place, '' for anything else. Whether it is there is not looked at.
+    present(file, area) { const parts = DataFolders.below(file, former().roots).find(row => row.length > 1 && row[0].toLowerCase() === area); return parts ? path.join(paths.data, ...parts) : ''; },
     // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).
     guardRoots: () => home.known().map(dir => dir.replace(/-components$/i, '')),
     // A works folder that was moved aside is private as a whole.
@@ -152920,6 +152972,8 @@ const DataBackupHost = (() => {
     // Closing the window: a running job is given up; a switch or move that is done keeps its pause, which 13ax takes over.
     async closeForDesktop() { if (job?.state === 'running') { if (job.phase !== 'exchanging') job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
     takeLease: () => home.takeLease(),
+    // After a switch or a move nothing is taken in until the program is opened again: the message box says so (13ah status).
+    restart() { const row = home.restart(); return row && { ...row, variable: explicitName(), desktop: desktopLifetimeBootstrap !== null }; },
     // The start was refused. For data of the withdrawn encryption the converter is the way that always remains.
     async failedStartHelp(error) {
       if (process.argv[2] !== 'serve' || !/^work_data/.test(String(error?.code || error?.message || ''))) return '';
@@ -152928,9 +152982,10 @@ const DataBackupHost = (() => {
         + `Ruyi did not change your data. The data in ${root} was saved with the withdrawn experimental encryption and cannot be opened now. Quit Ruyi completely and run Convert-Encrypted-Data.cmd in the program folder: it turns the data into normal data and only reads the original.`;
     },
     async finishAtStart() { const missed = missedDataRoot(), result = await home.finishAtStart().catch(error => { throw stopped(error); }); if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result; },
-    // Shown once in the bar at the top; the settings page keeps showing it.
+    // Shown once in the bar at the top; the settings page keeps showing it. The page has its own words for `notice` in both
+    // languages, `message` is for the console.
     startNotice() { const row = home.notice(); if (!row) return null; const message = { 'place-missing': `登记的数据位置现在打不开${row.path ? '：' + row.path : ''}。可能是移动硬盘没有接上。现在用的是普通位置的数据；如果不对，请先关闭如意，接好硬盘再打开。`,
-      'move-cancelled': `上次把数据搬回普通位置没有做完，已经取消，数据仍在原处：${row.path}`, 'move-waits': `上次把数据搬回普通位置没有做完，有程序正开着文件夹 ${row.path}，暂时收不了尾。你的数据完整可用；关掉那个程序后重新打开一次如意。`, 'move-unreadable': `上次搬动数据的记录损坏了：${row.path}。没有改动任何数据。相关的文件夹列在「设置 → 备份与恢复 → 旧的数据副本」里。` }[row.kind]; return message ? { kind: 'data-place', message } : null; } });
+      'move-cancelled': `上次把数据搬回普通位置没有做完，已经取消，数据仍在原处：${row.path}`, 'move-waits': `上次把数据搬回普通位置没有做完，有程序正开着文件夹 ${row.path}，暂时收不了尾。你的数据完整可用；关掉那个程序后重新打开一次如意。`, 'move-unreadable': `上次搬动数据的记录损坏了：${row.path}。没有改动任何数据。相关的文件夹列在「设置 → 通用 → 权限与安全 → 备份与恢复 → 旧的数据副本」里。` }[row.kind]; return message ? { kind: 'data-place', notice: row.kind, path: row.path || '', message } : null; } });
   return Object.freeze({ home, backup, restore, start, cancel, status, converter });
 })();
 

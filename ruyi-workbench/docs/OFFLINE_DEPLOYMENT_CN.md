@@ -95,7 +95,7 @@ claude plugin install offline-toolkit@ruyi-offline --scope user
 
 ## 运行实例与数据目录
 
-一个数据目录只运行一个 `serve` 实例。当前启动流程尚无同数据目录独占租约，第二实例即使换端口也可能改写待决交互和 runtime 握手。测试多实例时分别设置 `RUYI_HOME`，不要复用用户目录；独占保护仍是 [62 号方案](../../docs/optimization-plan/62-steward-3x-iterations.md) 的待办。正常 CLI 的 `mcp` 子进程可复用其父服务指定的数据目录。
+一个数据目录只运行一个 `serve` 实例。3.1 起，第二个实例在启动时就会被拒绝，换端口也一样；第一个实例的任务和待决不受影响。测试多实例时分别设置 `RUYI_HOME`，不要复用用户目录。正常 CLI 的 `mcp` 子进程可复用其父服务指定的数据目录。
 
 ## 验证
 

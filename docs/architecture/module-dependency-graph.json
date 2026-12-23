@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5697,
-    "requiredSymbols": 5476,
+    "providedSymbols": 5701,
+    "requiredSymbols": 5486,
     "edges": 1234,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -6156,6 +6156,20 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -6234,6 +6248,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "componentUpdateNote",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentWorkRoot",
           "kinds": [
             "call"
           ]
@@ -17407,6 +17428,7 @@
         "pickSummaryFailure",
         "prefixSummaryCall",
         "prefixSummaryRefused",
+        "presentAttachments",
         "privacySummarySliceEnd",
         "protectedObservation",
         "providerCompactInFlight",
@@ -17526,6 +17548,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -19948,6 +19977,7 @@
         "resolveFileToolPath",
         "resolveFileToolRoot",
         "resolveGitToolCwd",
+        "resolveReadPath",
         "respellWalkPaths",
         "runPythonScript",
         "scratchpadWriteTool",
@@ -19993,6 +20023,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -21890,6 +21927,7 @@
         "subwsGitVersion",
         "subwsHash",
         "subwsHelper",
+        "subwsHere",
         "subwsHoldsWork",
         "subwsIgnored",
         "subwsImport",
@@ -21898,6 +21936,7 @@
         "subwsJoin",
         "subwsKeep",
         "subwsKey",
+        "subwsKnown",
         "subwsLanded",
         "subwsLatest",
         "subwsLeftOver",
@@ -21988,6 +22027,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -35688,6 +35734,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "externalRoot",
           "kinds": [
             "call"
@@ -39148,6 +39201,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "dataRoot",
           "kinds": [
             "call"
@@ -40774,6 +40834,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "dataRootAliases",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "dataRootSource",
           "kinds": [
             "call"
@@ -40854,6 +40921,13 @@
           "symbol": "paths",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -47960,9 +48034,11 @@
       "from": "04k-hyperlink.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "RuyiHyperLink",
         "WorkDataMaintenanceHooks",
         "crypto",
+        "fs",
         "fsp",
         "path",
         "paths",
@@ -47994,6 +48070,7 @@
         "bridgedToolFunctionName",
         "bundledComponentOf",
         "componentUpdateNote",
+        "componentWorkRoot",
         "enabledToolboxComponents",
         "isNativeToolName",
         "mcpClientFingerprints",
@@ -51076,6 +51153,7 @@
       "from": "10-context-governance.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "EventStreamHooks",
         "InternalMcpHooks",
         "MediaImageHooks",
@@ -51759,6 +51837,7 @@
       "to": "00-boot.js",
       "symbols": [
         "ASR_MAX_BODY_BYTES",
+        "DataBackupHooks",
         "InternalMcpHooks",
         "MediaImageHooks",
         "MigrationHooks",
@@ -52236,6 +52315,7 @@
       "from": "12b-agent-sub-workspaces.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "SubWorkspaceHooks",
         "cp",
         "crypto",
@@ -53979,6 +54059,7 @@
       "from": "13ah-work-data-setup.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "DesktopLifetimeHooks",
         "URL",
         "WorkDataMaintenanceHooks",
@@ -55460,6 +55541,7 @@
         "cp",
         "crypto",
         "dataRoot",
+        "dataRootAliases",
         "dataRootSource",
         "defaultDataRoots",
         "desktopLifetimeBootstrap",
@@ -55471,7 +55553,8 @@
         "nowIso",
         "os",
         "path",
-        "paths"
+        "paths",
+        "safeJsonParse"
       ],
       "direction": "backward"
     },
@@ -58627,6 +58710,7 @@
       "from": "13u-migration-center.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "MigrationHooks",
         "SKILL_ID_RE",
         "VERSION",

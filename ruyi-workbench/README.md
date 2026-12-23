@@ -7,7 +7,7 @@
 
 | 路径 | 内容 |
 |---|---|
-| `app/src/` | 后端源码：72 个有序模块（2026-10-16 核对），顺序记在 `app/src/manifest.json` |
+| `app/src/` | 后端源码：有序模块，清单和顺序记在 `app/src/manifest.json` |
 | `app/server.js` | 后端运行产物：`node app/build.js` 把 `app/src/` 拼接成这一个文件，**零 npm 运行时依赖**；改代码只改 `app/src/`，再重建 |
 | `app/public/` | 前端：`index.html`、`app.js` 组合根、`js/` 下的原生 ES 模块、分层 CSS、`locales/` 中英语言包；无框架、无构建 |
 | `desktop/` | WinForms + WebView2 桌面壳 `RuyiDesktop.exe` 的源码与构建脚本 |
@@ -32,7 +32,7 @@ node .\app\server.js mcp              # 内部会话 stdio MCP；独立应用须
 需要 Windows 10/11 与 Node.js ≥ 20（开发与 CI 使用 Node.js 24，单体 exe 构建目标为 Node.js 24），不需要 `npm install`（`package.json` 里的 devDependencies 只给打包单体 exe 用）。
 数据目录默认 `~/.ruyi-workbench`（3.0 之前叫 `~/.win-claude-workbench`，满足迁移条件时首次启动迁移），可用 `RUYI_HOME` 覆盖。
 
-**当前运行边界（2026-10-16）：同一数据目录只运行一个服务实例。** 端口顺延不等于数据隔离；同目录、不同端口的第二个实例仍可能把第一个实例的待决标为重启取消，并覆盖握手文件。独占租约尚未实现；多实例测试必须给每个实例独立的 `RUYI_HOME`。
+**同一数据目录只运行一个服务。** 3.1 起，第二个服务在启动时就会被拒绝，换端口也一样；第一个服务的任务和待决不受影响。要同时开几个服务（例如测试），给每个服务单独的 `RUYI_HOME`。
 
 ## 打包
 
