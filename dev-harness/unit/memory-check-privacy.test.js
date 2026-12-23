@@ -47,6 +47,22 @@ test('the draft of the button "save as memory" has the words as well', async () 
   assert.deepEqual([ok, draft?.name], [true, WORD + ' 的文档用两级标题'], error); assert.equal(checks.at(-1).includes(WORD), false);
 });
 
+test('a word that stands twice in a title, or a code that the model made up: the card is whole, or there is none', async () => {
+  const long = code => ({ decision: 'propose', confidence: 0.95, durability: 'durable', name: `签${code}的合同时,一律按约定用三级编号;${code}`, description: '签 ' + code + ' 的合同时', type: 'convention', scope: 'project', body: code + ' 的合同一律用三级编号,末页附签字清单。', reason: code.repeat(5) });
+  const contract = '好的,以后的合同一律用三级编号,末页附签字清单。这是一条固定的约定,我每次都会照做,签之前再核对一遍编号和清单。'.repeat(2);
+  let answers = [];
+  engines.state.judge = req => { const code = (JSON.stringify(req.messages.at(-1).content).match(CODE) || ['(none)'])[0], next = answers.length > 1 ? answers.shift() : answers[0]; return textFrames(JSON.stringify(next(code))); };
+  answers = [long];
+  const turn = await engines.run('provider', { message: WORD + ' 的合同以后一律用三级编号,末页附签字清单。', answer: contract, script: { file: false } });
+  assert.equal((await card(turn)).proposal?.name, `签${WORD}的合同时,一律按约定用三级编号;${WORD}`);
+  assert.equal((await app.draftMemoryFromSession(turn.id)).draft?.name, `签${WORD}的合同时,一律按约定用三级编号;${WORD}`);
+  // Made up: no card, and the draft is asked for once more, as after an answer that is no JSON.
+  const made = () => long('[[RUYI_PVT:INTERNAL:' + 'ab'.repeat(16) + ']]');
+  answers = [made]; assert.equal((await card(await engines.run('provider', { message: WORD + ' 的合同以后一律用三级编号,末页附签字清单。', answer: contract, script: { file: false } }))).proposal, null);
+  answers = [made, long]; assert.equal((await app.draftMemoryFromSession(turn.id)).ok, true);
+  answers = [made]; assert.match((await app.draftMemoryFromSession(turn.id)).error, /合法的记忆 JSON/);
+});
+
 test('a private value across the cut leaves as a whole code or not at all', async () => {
   engines.state.judge = repeats;
   const start = '以后每次都按这个来。', at = (limit, before) => before + '甲'.repeat(limit - 10 - before.length) + ' ' + KEY + ' 完';

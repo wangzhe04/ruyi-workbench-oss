@@ -275,6 +275,19 @@ test('a woken turn goes on with the plan of the turn before it, and the next wor
   assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 4, todosStartSig: 'x' } }, true), app.sessionTodosSignature(plan));
 });
 
+test('and neither are they when one of them brings a recording, which the ended turn can no longer take in', async () => {
+  const clip = path.join(engines.work, 'clip.mp4'); fs.writeFileSync(clip, Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(64)]));
+  engines.state.config = { providers: engines.config.providers.map(row => ({ ...row, vision: true, model: 'qwen3-omni-flash', models: ['qwen3-omni-flash'] })) };
+  try {
+    for (const end of ['stop', 'fail']) {
+      const turn = await engines.run('provider', { end, script: { file: false }, atGate: id => {
+        app.activeChildren.get(id).steerQueue.push('Before.', { text: 'Look at this.', mode: 'queue', attachments: [{ name: 'clip.mp4', path: clip, kind: 'video', mime: 'video/mp4', size: 76 }] }, 'And use a table.');
+      } });
+      assert.deepEqual(turn.session.messages.filter(row => row.steered).map(row => row.content), ['Before.', 'Look at this.', 'And use a table.'], end);
+    }
+  } finally { engines.state.config = {}; }
+});
+
 test('taking a later turn back keeps the news that a job of an earlier turn has ended', async () => {
   for (const heardByModel of [false, true]) {
     const first = await engines.run('provider', { atGate: id => heard(id, job(RUN, 'running')) }), { session } = first;

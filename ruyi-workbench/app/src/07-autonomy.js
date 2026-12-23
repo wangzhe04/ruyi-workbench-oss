@@ -1833,7 +1833,7 @@ function estimateToolSchemaTokens(tools, breakdown) {
 const WEB_PAYLOAD_LIMITS = Object.freeze({ queryFragmentChars: 256, paramValueChars: 128, encodedRunChars: 64, hostLabelChars: 48, searchQueryChars: 300, pathChars: 300, hostChars: 100, urlChars: 1024 });
 // 第三波(复核 #3):browser_open(原生与 ACC 的同名工具)= 把网址交给浏览器去 GET,ACC 的 fetch 同理;裸名匹配,mcp__server__ 前缀已被 webPayloadReason 剥掉。
 // (ACC 的 browser_navigate 只有 back / forward / reload,没有网址入参,不在此列;管家的 steward_web_fetch / steward_web_search 不走本闸,见 13l。)
-const WEB_PAYLOAD_URL_TOOLS = Object.freeze(['web_fetch', 'WebFetch', 'http_request', 'http_download', 'browser_open', 'fetch']);
+const WEB_PAYLOAD_URL_TOOLS = Object.freeze(['web_fetch', 'WebFetch', 'FetchURL', 'http_request', 'http_download', 'browser_open', 'fetch']);
 const WEB_PAYLOAD_QUERY_TOOLS = Object.freeze(['web_search', 'WebSearch']);
 // 「像编码出来的」:≥ encodedRunChars 的 hex 连续串;或 [A-Za-z0-9+/_=-] 连续串(base64 / base64url),且同时有字母和数字、连字符 / 下划线占比 ≤ 1/8
 // (长文章 slug 如 how-to-install-…-2026 连字符多、词与词之间有分隔,不算;真 base64url 里 - _ 的期望占比约 3%)。
@@ -2546,7 +2546,7 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
   for (const text of items) {
     const t = String((typeof text === 'string' ? text : text.text) || '');
     const attachments = Array.isArray(text && text.attachments) ? text.attachments : [];
-    await reg.recordings?.attachments(attachments);
+    if (save) await reg.recordings?.attachments(attachments);   // 回合已经结束就不再读录音录像:它这时只会拒绝,连带丢掉这句话
     const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments);
     const content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
       ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
