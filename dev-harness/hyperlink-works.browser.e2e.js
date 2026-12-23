@@ -1,0 +1,92 @@
+'use strict';
+// Works of a component (motion, voice, video) where the user looks: in the card at the end of a turn, in the delivery card
+// and in the steward's column. Each row opens the window of the thread that made the work, whichever thread the workbench
+// has open, and a wish from that window lands in the message box of that thread.
+require('./lib/self-isolate-home.js');
+const fs = require('node:fs'), path = require('node:path');
+const { startBrowserFixture } = require('./lib/browser-fixture');
+const { createRunner } = require('./lib/harness');
+const { loadServerInternals } = require('./lib/server-internals');
+const { sampleWork, installPage } = require('./lib/hyperlink-page-fixture');
+const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
+
+(async () => {
+  const work = await sampleWork(), { library, motionRun, voiceRun } = work, later = 'c4'.repeat(16);
+  let fx, sid, other;
+  try {
+    fx = await startBrowserFixture({ ok, prefix: 'ruyi-hl-works-', width: 1440, config: { permissionMode: 'auto', uiMode: 'pro' }, prepare: async f => {
+      await f.request('POST', '/api/steward/visit', {});
+      process.env.RUYI_HOME = f.home; process.env.WIN_CLAUDE_WORKBENCH_HOME = f.home;
+      const s = loadServerInternals(['readConfig', 'createSession', 'saveSession', 'ensureStewardSession']);
+      const session = await s.createSession({ title: '做一段走路', cwd: f.work }); sid = session.id;
+      const said = (turnSeq, content, works) => session.messages.push({ role: 'user', content: '第 ' + turnSeq + ' 轮', turnSeq, createdAt: new Date(Date.now() - 9000 + turnSeq * 1000).toISOString() },
+        { role: 'assistant', content, turnSeq, createdAt: new Date(Date.now() - 8500 + turnSeq * 1000).toISOString(), turnSummary: { turnSeq, filesChanged: [], commands: 0, artifacts: [], irreversible: [], works } });
+      session.turnSeq = 2;
+      said(1, '动作交给引擎了，做好告诉你。', [{ run: motionRun, component: 'motion', title: 'kimodo_generate', state: 'running' }]);
+      said(2, '动作做好了，配音还在做。', [{ run: motionRun, component: 'motion', title: 'kimodo_generate', state: 'done', main: { ref: library[0].ref, type: 'motion.clip' }, files: 2, verdict: 'pass' },
+        { run: voiceRun, component: 'voice', title: 'voice_generate', state: 'done', main: { ref: 'rlink:' + voiceRun + ':0', type: 'audio.speech' }, verdict: 'fail' }, { run: later, component: 'my-own-tool', title: 'make_it', state: 'running' }]);
+      await s.saveSession(session);
+      other = (await s.createSession({ title: '另一条线程', cwd: f.work })).id;
+      const steward = (await s.ensureStewardSession(await s.readConfig())).session;
+      steward.messages.push({ role: 'assistant', content: '', createdAt: new Date(Date.now() + 10).toISOString(), steward: { trigger: { kind: 'inbox', sessionId: sid, title: session.title, turnSeq: 2 }, say: '动作和配音都好了。', why: '', acts: [], actions: [] } });
+      await s.saveSession(steward);
+    } });
+    const { evaluate } = fx, wait = (expression, tries = 300) => fx.waitForEval(expression, tries), q = JSON.stringify;
+    const click = selector => evaluate(`(()=>{const n=document.querySelector(${q(selector)});if(!n)throw Error('missing '+${q(selector)});n.click();return 1})()`);
+    const shot = async name => { const dir = process.env.RUYI_HYPERLINK_UI_EVIDENCE; if (dir && path.isAbsolute(dir)) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, name + '.png'), await fx.screenshot()); } };
+    const rows = scope => evaluate(`[...document.querySelectorAll(${q(scope + ' .turn-work')})].map(n=>[n.dataset.run,n.querySelector('.turn-work-name').textContent,n.querySelector('.turn-work-state').textContent])`);
+    const close = async () => { await click('.hl-dialog .modal-head button'); await wait("!document.querySelector('.hl-dialog')"); };
+    await installPage(evaluate, work);
+
+    // ---- the workbench ----------------------------------------------------------------------------------------------
+    await fx.setLens('classic');
+    await evaluate(`(async()=>{ const m=await import('/js/session-experience.js'); document.querySelector('[data-session-id=${q(sid)}]')?.click(); return 1; })()`);
+    if (!await wait(`state?.currentSession?.id===${q(sid)}`, 40)) { await evaluate(`location.hash='';window.openSession?.(${q(sid)});1`); await wait(`state?.currentSession?.id===${q(sid)}`); }
+    ok(await wait("document.querySelectorAll('.turn-summary .turn-work').length===4"), 'the card at the end of each turn names its works');
+    const shown = await rows('.turn-summary');
+    ok(shown[0][2] === '这一轮结束时还在做' && shown[1][1] === '动作 · 动作生成' && shown[1][2] === '做好了 · 2 个文件 · 检查通过', 'a row says what it is and how it stands: ' + q(shown));
+    ok(shown[2][1] === '本地配音' && shown[2][2] === '做好了 · 有检查没通过' && shown[3][1] === 'my own tool', 'other components go by their names, tool names are not shown');
+    ok(await evaluate("(()=>{const card=document.querySelectorAll('.turn-summary')[1];return card.querySelector('.turn-summary-head').textContent==='作品' && !card.querySelector('.turn-summary-body,.ts-toggle') && [...card.querySelectorAll('.turn-work-open')].every(b=>b.checkVisibility() && b.getBoundingClientRect().height>=28)})()"), 'a turn with nothing but works says so, and every row has its button');
+    await shot('works-turn-card');
+    await evaluate("(hl.calls.length=0,[...document.querySelectorAll('.turn-summary')][1].querySelector('.turn-work-open').click())");
+    ok(await wait(`hl.calls.some(c=>c.action==='library' && c.run===${q(motionRun)} && c.sessionId===${q(sid)}) && !!document.querySelector('.hl-dialog .hl-entry')`), 'the button opens this work in the window of the thread');
+    await close();
+
+    // ---- the steward's view, while the workbench has another thread open ----------------------------------------------
+    await evaluate(`(state.currentSession={...state.currentSession,id:${q(other)}},1)`);
+    await fx.setLens('steward');
+    const card = `.steward-deliverable[data-session-id="${sid}"]`;
+    ok(await wait(`document.querySelectorAll(${q(card + ' .steward-delivery-panel .turn-work')}).length===3`), 'the delivery card has a row for every work of its turn');
+    await evaluate(`document.querySelector(${q(card)}).querySelector('.steward-deliverable-more:not([hidden])')?.click()`);
+    const delivered = await rows(card);
+    ok(delivered.length === 3 && delivered[2][2] === '还在做', 'the delivery says how things stand now: ' + q(delivered));
+    await evaluate(`document.dispatchEvent(new CustomEvent('steward:open-thread',{detail:{sessionId:${q(sid)}}}))`);
+    ok(await wait("document.querySelectorAll('#stewardDrawerWorks .turn-work').length===3 && !document.querySelector('#stewardDrawerWorks').hidden && document.querySelector('#stewardDrawerWorks .turn-work').dataset.run===" + q(motionRun)), "the steward's column shows the works of the thread, each once");
+    ok(await evaluate("[...document.querySelectorAll('#stewardDrawerWorks .turn-work-open')].every(b=>b.checkVisibility())"), 'without opening anything first');
+    await shot('works-steward');
+    await evaluate("(hl.calls.length=0,document.querySelector('#stewardDrawerWorks .turn-work[data-run=\"" + voiceRun + "\"] .turn-work-open').click())");
+    ok(await wait(`!!document.querySelector('.hl-dialog .hl-entry') && hl.calls.length>0 && hl.calls.every(c=>c.sessionId===${q(sid)})`), 'the window asks for the thread of the row, not for the one open in the workbench');
+    ok(await evaluate("(()=>{const r=document.querySelector('.hl-dialog').getBoundingClientRect(),n=document.elementFromPoint(r.x+r.width/2,r.y+20);return !!n?.closest('.hl-dialog')})()"), 'and lies above the steward');
+    await shot('works-steward-window');
+    await close();
+    // A wish of the window goes into the box of that thread and is not sent.
+    await evaluate("(document.querySelector('#stewardDrawerInput').value='先等等',document.querySelector('#stewardDrawerMore').open=true,hl.none=true,hl.unfinished={running:1,waiting:2},document.querySelector('#stewardDrawerWorksBtn').click())");
+    ok(await wait("document.querySelector('.hl-empty')?.dataset.unfinished==='1/2'"), 'an empty shelf knows about works that are not here yet');
+    ok(await evaluate("(()=>{const n=document.querySelector('.hl-empty');return n.textContent.includes('还有 1 个在做') && n.textContent.includes('2 个做完了，还没核对') && !!n.querySelector('[data-go=history]')})()"), 'and says how many');
+    await shot('works-unfinished');
+    await evaluate("(hl.none=false,hl.unfinished=null,document.querySelector('.hl-empty [data-go=history]').click())");
+    ok(await wait("document.querySelector('.hl-nav [data-section=history]').getAttribute('aria-pressed')==='true' && document.querySelectorAll('.hl-entry').length>1"), 'its button leads to the records');
+    await evaluate("([...document.querySelectorAll('.hl-entry')].find(n=>/line-7|working|waiting/.test(n.textContent)||true).click())");
+    ok(await wait("!!document.querySelector('.hl-dialog [data-draft=run]')"), 'a running job offers a wish');
+    await click('.hl-dialog [data-draft=run]');
+    ok(await wait("!document.querySelector('.hl-dialog') && document.querySelector('#stewardDrawerInput').value.startsWith('先等等\\n') && document.activeElement.id==='stewardDrawerInput'"), 'the wish stands in the box of this thread, after what was there');
+    ok(await evaluate("!document.querySelector('#promptInput').value"), 'the message box of the workbench stays empty');
+
+    // ---- another language -------------------------------------------------------------------------------------------------
+    await evaluate("import('/js/i18n.js').then(m=>m.setLocale('en-US'))");
+    ok(await wait("document.querySelector('#stewardDrawerWorks .turn-work-open')?.textContent==='Open'"), 'the rows follow the language');
+    await fx.resize(390, 800);
+    ok(await evaluate("(()=>{const n=document.querySelector('#stewardDrawerWorks');return !n.checkVisibility() || n.scrollWidth<=n.clientWidth+1})()"), 'and fit a narrow window');
+  } catch (error) { suite.fail(error.stack || error.message); }
+  finally { await fx?.close?.(); suite.done(); }
+})();

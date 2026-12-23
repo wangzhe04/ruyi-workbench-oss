@@ -837,6 +837,8 @@
             <p id="stewardDrawerActing" class="steward-drawer-acting num" hidden></p>
             <button type="button" id="stewardDrawerFullTextBtn" class="steward-drawer-link"
                     data-icon="file" data-icon-size="13"><span data-i18n="stewardShell.drawer.fullText">看全文</span></button>
+            <!-- 作品（动作、配音……）：它们的文件在组件自己的目录里，不在「改动」里。没有就不出。 -->
+            <div id="stewardDrawerWorks" hidden></div>
           </section>
           <!-- ⑦ 你可以说：≤3 条快捷回复，来源是确定性优先级（quickRepliesFor 纯函数）。
                ④ 已经把同一批选项按钮摆出来时本区隐藏，避免一屏两排一样的按钮 -->
@@ -884,11 +886,13 @@
               <h3 class="steward-drawer-h" data-i18n="stewardShell.drawer.acceptanceSection">验收项</h3>
               <ol id="stewardDrawerAcceptanceList" class="steward-drawer-list"></ol>
             </section>
-            <!-- ⑧-4 现场：本波只放「看改动」→ 在工作台打开（changes 面板归工作台视角） -->
+            <!-- ⑧-4 现场：「看改动」→ 在工作台打开（changes 面板归工作台视角）；「作品」→ 就地打开这条线程自己的窗口 -->
             <section id="stewardDrawerScene" class="steward-drawer-block">
               <h3 class="steward-drawer-h" data-i18n="stewardShell.drawer.scene">现场</h3>
               <button type="button" id="stewardDrawerChangesBtn" class="steward-drawer-btn"
                       data-icon="diff" data-icon-size="13"><span data-i18n="stewardShell.drawer.viewChanges">看改动</span></button>
+              <button type="button" id="stewardDrawerWorksBtn" class="steward-drawer-btn" aria-haspopup="dialog"
+                      data-icon="open" data-icon-size="13"><span data-i18n="works.title">作品</span></button>
             </section>
           </details>
         </div>

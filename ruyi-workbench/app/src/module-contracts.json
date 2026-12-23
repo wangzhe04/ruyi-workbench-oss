@@ -2069,6 +2069,7 @@
         "TURN_FILE_OTHER_EXTS",
         "TURN_FILE_PAUSE_MS",
         "TURN_FILE_SKIP_DIRS",
+        "TURN_WORKS_MAX",
         "ThreadBatchProposals",
         "WORKSPACE_BASELINE_DEFAULT_BUDGET_MS",
         "WORKSPACE_BASELINE_EXTS",
@@ -2453,6 +2454,8 @@
         "turnFileLedgers",
         "turnFilePauses",
         "turnJournalEntries",
+        "turnSummaryWork",
+        "turnSummaryWorks",
         "updateSessionMeta",
         "updateSessionMetaAttempt",
         "updateSessionScratchpad",
@@ -5343,6 +5346,14 @@
       ]
     },
     {
+      "file": "04jh-hyperlink-threads.js",
+      "layer": "unclassified",
+      "provides": [
+        "HyperLinkThreads"
+      ],
+      "requires": []
+    },
+    {
       "file": "04js-motion-policy.js",
       "layer": "unclassified",
       "provides": [
@@ -6069,6 +6080,13 @@
         {
           "provider": "04jg-hyperlink-tickets.js",
           "symbol": "HyperLinkTickets",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jh-hyperlink-threads.js",
+          "symbol": "HyperLinkThreads",
           "kinds": [
             "read"
           ]
@@ -19287,6 +19305,113 @@
       "requires": []
     },
     {
+      "file": "11g-hyperlink-wake.js",
+      "layer": "tools",
+      "provides": [
+        "HyperLinkWake"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "RUNTIME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "sessionPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04jh-hyperlink-threads.js",
+          "symbol": "HyperLinkThreads",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "AGENT_RUN_TERMINAL",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "persistBackgroundJob",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "12-tool-dispatch.js",
       "layer": "tools",
       "provides": [
@@ -21358,6 +21483,7 @@
         "subwsCommandRefusal",
         "subwsCommandTexts",
         "subwsCopyExact",
+        "subwsCopyIndex",
         "subwsCount",
         "subwsDatabaseHeld",
         "subwsDescribe",
@@ -26351,6 +26477,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "safeJsonParse",
           "kinds": [
             "call"
@@ -27172,6 +27305,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "ThreadRelayHooks",
           "kinds": [
             "read"
@@ -27264,6 +27404,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionMissionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnSummaryWorks",
           "kinds": [
             "call"
           ]

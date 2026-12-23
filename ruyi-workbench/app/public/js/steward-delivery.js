@@ -1,5 +1,6 @@
 'use strict';
 import { el, button } from './steward-chips.js';
+import { worksList } from './turn-works.js';
 
 // 一处语言监听，只遍历仍在页面上的节点；弱引用不保留已移除卡片或异步预览。
 const deliveryLabels = new WeakMap();
@@ -34,7 +35,7 @@ export function invalidateStewardDeliveryPanels(root, sessionId, t) {
 }
 
 // 交付卡的文件、检查与修订。每块只写自己的 DOM；刷新或异步预览不触碰其它卡片与草稿。
-export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePreviewInto, prepareRevision } = {}) {
+export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePreviewInto, prepareRevision, threadOf } = {}) {
   const panel = el('section', 'steward-delivery-panel');
   // 保留同一个工作台入口；与检查、刷新一起收进低频操作区，不再重复铺一排小按钮。
   const fullTextAction = block.querySelector('.steward-deliverable-full');
@@ -153,6 +154,8 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
       if (check.checkedAt || check.checkDetail || check.evidence) row.appendChild(el('p', 'steward-delivery-check-detail', [check.checkedAt, check.checkDetail, check.evidence].filter(Boolean).join(' · ')));
       checkBox.appendChild(row);
     });
+    // 作品（动作、配音……）：文件在组件自己的目录里，不在上面那张文件单里。状态是服务端此刻照记录刷新的。
+    const works = worksList(data.works, { now: true, thread: () => (typeof threadOf === 'function' ? threadOf(source.sessionId) : { id: source.sessionId, cwd: '' }) });
     const revise = control('steward-delivery-action steward-delivery-revise', 'delivery.revise', async () => {
       const revisionGeneration = generation;
       revise.disabled = true;
@@ -178,7 +181,7 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
       primaryActions.appendChild(revise);
     } else actions.appendChild(revise);
     actions.appendChild(more);
-    panel.append(fileBox, preview, actions, checkBox, note);
+    panel.append(...(works ? [works] : []), fileBox, preview, actions, checkBox, note);
   }
   panel.appendChild(copy('p', 'muted', 'delivery.loading'));
   void refresh();

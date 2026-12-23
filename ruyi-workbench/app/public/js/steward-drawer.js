@@ -45,6 +45,8 @@ export { pausableRunOf };
 import { confirmDanger } from './confirm-panel.js';
 import { describePermission, stewardExemptCategoryLabel } from './permission-summary.js';
 import { createPressGuard } from './prompt-press.js';
+// 作品（动作、配音……）的那几行与它们的窗口：工作台的回合卡、交付卡、这里三处同一份。
+import { openWorks, warmWorks, worksList, worksOf } from './turn-works.js';
 // 121-K7（§2.6 末条「接下来：定时任务最近两条」）：读口与排序判据只有 js/rail-pocket.js 那一份
 // —— 口袋上的那个计数与这里的两行读同一发 GET /api/scheduler/tasks、按同一条规则排序。抽屉
 // 【不自己拼那条请求】，也不写第二份「哪两条才算接下来」（同一件事一处判据的老规矩）。
@@ -1051,6 +1053,37 @@ export function createStewardDrawer({
     paintQuote(quote, loading ? t('stewardShell.drawer.loading') : t('stewardShell.drawer.lastSayEmpty'), { plain: true });
   }
 
+  // 作品：这条线程交给组件做出来的东西，新的在前。只画最近几件，全部在「现场」那枚「作品」里。
+  // 只读抽屉手上已有的会话正文（回合摘要 turnSummary.works），不多发请求；没有就整块不出。
+  const WORKS_SHOWN = 4;
+  let worksPainted = '';
+  function renderWorks() {
+    const host = byId('stewardDrawerWorks');
+    if (!host) return;
+    const works = session ? worksOf(session.messages).slice(0, WORKS_SHOWN) : [];
+    const key = JSON.stringify([sessionId, works]);
+    if (key === worksPainted) return;   // 同样的内容不重画：正按着「打开」的那一下不会落空
+    worksPainted = key;
+    const id = sessionId, list = worksList(works, { thread: () => worksThread(id) });
+    clear(host);
+    if (list) host.appendChild(list);
+    host.hidden = !list;
+  }
+  // 「作品」窗口属于哪条线程：编号、文件夹，与「让它去做」那几枚钮把话写进哪个框 —— 这条线程自己的直连输入框，只写不发。
+  // 说的若不是此刻开着的这条（交付卡里点开的），先把话记在那条线程名下，再把它打开，换线程时照常放回来（见 stashDrafts）。
+  function worksThread(id) {
+    return { id, cwd: id === sessionId && session ? String(session.cwd || '') : '',
+      draft(text) {
+        const input = byId('stewardDrawerInput');
+        if (!input || input.disabled || input.readOnly) return null;
+        if (id === sessionId) { input.value += (input.value ? '\n' : '') + text; return input; }
+        const kept = draftsBySession[id] || { direct: '', ask: '' };
+        draftsBySession[id] = { ...kept, direct: kept.direct + (kept.direct ? '\n' : '') + text };
+        void openThread(id, { focus: false });
+        return input;
+      } };
+  }
+
   // 「它最后说」那一段是【模型写的交付原文】—— 与对话流交付卡同一条渲染口（注入的 renderMarkdownInto，
   // 内部做 marked 解析＋白名单净化），不在这里拼 HTML。界面自己的句子（读取中／还没说过话／见上面的问题）
   // 与活回合的尾窗（被从中间切断的半句，渲染成 markdown 只会抖）一律 textContent。`md` 类名复用经典壳那一族排版。
@@ -1561,6 +1594,7 @@ export function createStewardDrawer({
       if (!idle || focusAsk()) pendingAskFocus = '';
     }
     renderLastSay();
+    renderWorks();
     renderQuickReplies();
     const sections = renderStateSections();
     renderRelay();
@@ -1663,7 +1697,7 @@ export function createStewardDrawer({
       const seq = Number(message?.turnSeq);
       if (message?.role !== 'assistant' || !Number.isInteger(seq) || seq <= 0) continue;
       if (isLive() && seq >= Number(session?.turnSeq || 0)) continue;
-      if (!stewardLastDeliverable([message]).trim() && !message.turnSummary?.artifacts?.length && !message.turnSummary?.filesChanged?.length) continue;
+      if (!stewardLastDeliverable([message]).trim() && !message.turnSummary?.artifacts?.length && !message.turnSummary?.filesChanged?.length && !message.turnSummary?.works?.length) continue;
       return { sessionId, turnSeq: seq, title: displayTitle || session?.title || '' };
     }
     return null;
@@ -2142,6 +2176,8 @@ export function createStewardDrawer({
     on('stewardDrawerClassicBtn', () => { openClassicView(); });
     on('stewardDrawerFullTextBtn', () => { void openLatestDelivery(); });
     on('stewardDrawerChangesBtn', () => { openClassicView(); });
+    on('stewardDrawerWorksBtn', () => { if (sessionId) void openWorks({ thread: worksThread(sessionId) }); });
+    warmWorks(byId('stewardDrawerWorksBtn'));
     on('stewardDrawerSendBtn', () => { submitDirect(); });
     on('stewardDrawerAskSendBtn', () => { submitAsk(); });
     on('stewardDrawerPauseBtn', () => { runAction('pause'); });
@@ -2253,6 +2289,7 @@ export function createStewardDrawer({
     asksDecision: () => Boolean(sessionId && isOpen() && ['permission', 'question', 'plan', 'pool'].includes(String((pendingForThread && pendingForThread.type) || ''))),
     // 117g/117h：三条迟绑定接线 + 挂法开关（构造调用那一行被 steward-drawer.static I3 逐字钉住，
     // 新依赖一律走 setter，不加构造参数）。
+    worksThread,
     setClassicWindow: handler => { openClassicWindow = typeof handler === 'function' ? handler : null; },
     setOpenDelivery: handler => { openDelivery = typeof handler === 'function' ? handler : null; },
     // 3.1 走查：「它最后说」的 markdown 渲染器（同一条迟绑定纪律；注入后立刻按新渲染器重画那一段）。

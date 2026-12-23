@@ -54,6 +54,7 @@ const PAYLOAD_FILES = [
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',
   'app/public/js/hyperlink-open.js',
+  'app/public/js/turn-works.js',
   'app/public/js/hyperlink-core.js',
   'app/public/js/hyperlink-files.js',
   'app/public/js/hyperlink-cards.js',

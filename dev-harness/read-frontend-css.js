@@ -80,14 +80,14 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// 新用户走查界面修复：css/layout.css（≤980 图标栏：线程标题钮改为只读屏收起而非 display:none、折叠分组的色点照常列出、读数提示收成一颗点）
-// 与 css/views/chat-shell.css（任务条停更态、带按钮的提示条）。将这两层替回 HEAD 复现前值 eb27bf72…（算法自证已做）。D51 和 F3 均已按新值重钉。
 // 右栏抽屉档（≤1180）：css/layout.css 加一条 `.app-shell .tool-pane { bottom: var(--side-clear, 0px) }`，抽屉只盖到输入区上沿。
 // 前值 ff89dec0…（算法自证未单独做：只加了这一条规则，其余各层未动）。
 // rc.14：HyperLink 作品页的模块与 3D 播放器、右下角处理权限的小窗、管家按线程分组的按钮、步骤折叠、配音与确认面板。改了 17 层：
 // components/chat-composer.css、components/chat-primitives.css、components/onboarding.css、components/tool-pane.css、layout.css、states/chat-live.css、themes/ui-modes.css、views/background-tray.css、views/chat-narrative.css、views/chat-shell.css、views/hyperlink.css、views/prompt-dock.css、views/steward-board.css、views/steward-conversation.css、views/steward-shell.css、views/workbench.css、views/workspace.css。
 // 将这些层替回 HEAD 复现前值 746c61ed…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '9848e79b465ecfe2b2180a1f30a06dd99f993c5b2c4a1d64735143764dfbfc5f';
+// 3.1.0 作品行：css/views/hyperlink.css 末尾加 .turn-works / .turn-work 一族（回合卡、交付卡、管家右栏三处同一份行），其余规则未动。
+// 将这一层替回 28fe140fe 复现前值 9848e79b…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = '1426859ff88dfe183f902280c1af25c33c98b15d453104cd529fe36429b41960';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

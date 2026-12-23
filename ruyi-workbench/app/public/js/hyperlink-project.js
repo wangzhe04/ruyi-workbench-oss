@@ -1,8 +1,8 @@
 // The HyperLink panel: lists, tabs, comparison marks and guards that hold for every module. What a result looks like comes
 // from a panel: the general cards, or a rich one that is only loaded when such a result is opened (motion).
-import { $, el, autoGrow, fileBasename } from './util.js';
+import { $, el, fileBasename } from './util.js';
 import { api } from './net.js';
-import { t } from './i18n.js';
+import { t, tCount } from './i18n.js';
 import { state } from './state.js';
 import { icon } from './icons.js';
 import { count, positive, runId, refRun, rows } from './hyperlink-core.js';
@@ -21,9 +21,8 @@ const stale=()=>Object.assign(new Error('stale'),{detail:{code:'rlink.stale'}});
 const limit=20;
 
 export function mountProject(frame,{run,history=false}={}) {
-  const {sessionId,body,foot}=frame, root=frame.backdrop;
-  const workspace=()=>state.currentSession?.cwd || state.config?.defaultWorkspace || '';
-  const cwd=workspace(), toolbar=el('div','hl-tools hl-nav'), stage=el('div','hl-stage');
+  const {sessionId,thread,body,foot}=frame, root=frame.backdrop;
+  const cwd=thread.cwd || '', toolbar=el('div','hl-tools hl-nav'), stage=el('div','hl-stage');
   stage.setAttribute('aria-live','off');
   const folder=el('span','hl-folder',fileBasename(cwd) || t('tool.workspaceFolder')), message=el('span','hl-sub');
   folder.title=cwd;
@@ -31,9 +30,8 @@ export function mountProject(frame,{run,history=false}={}) {
   foot.append(folder,message);
   body.append(toolbar,stage);
   const lifetime=new AbortController();
-  const context=()=>JSON.stringify([state.currentSession?.id,workspace(),state.currentSession?.mcpServers,
-    state.currentSession?.permissionMode,state.config?.permissionMode,state.config?.privacyModeV1,
-    state.config?.privacyPolicyRecoveryRequiredV1,state.config?.workDataEncryptionV1,state.config?.toolbox?.autoDiscover]);
+  const context=()=>JSON.stringify([thread.stamp?.(),state.config?.privacyModeV1,state.config?.privacyPolicyRecoveryRequiredV1,
+    state.config?.workDataEncryptionV1,state.config?.toolbox?.autoDiscover]);
   const scope=context();
   let page=null, detail=null, poll=0;
   frame.onClose(()=>{
@@ -68,13 +66,9 @@ export function mountProject(frame,{run,history=false}={}) {
   // Every wish to the agent ends in the message box. Nothing is sent before the person sends it.
   function draft(value) {
     if (!current()) return;
-    const input=$('promptInput');
-    if (!input || input.disabled || input.readOnly) { message.textContent=text('draftBusy'); return; }
+    const input=thread.draft?.(value);
+    if (!input) { message.textContent=text('draftBusy'); return; }
     close();
-    if (state.currentSession?.id!==sessionId) return;
-    input.value+=(input.value?'\n':'')+value;
-    input.dispatchEvent(new Event('input',{bubbles:true}));
-    autoGrow(input);
     input.focus();
     input.setSelectionRange(input.value.length,input.value.length);
   }
@@ -263,9 +257,17 @@ export function mountProject(frame,{run,history=false}={}) {
     }
   }
 
-  function empty(section,search) {
+  // Works that are not here yet: still being made, or made and not checked. Their records tell how far they are.
+  const unfinishedOf=data=>count(data?.unfinished?.running) && count(data.unfinished.waiting) && data.unfinished.running+data.unfinished.waiting?data.unfinished:null;
+  function empty(section,search,data) {
     const box=el('div','hl-empty'), missing=noMotion() && view==='library' && shelf==='motion' && !filterRun;
-    if (missing) box.append(motionMissing());
+    const still=view==='library' && !Object.keys(filters).length && unfinishedOf(data);
+    if (still) {
+      const go=button(t('hl.unfinished.open'),()=>filterRun?record(filterRun):showTab('history'),'primary');
+      go.dataset.go='history';
+      box.dataset.unfinished=still.running+'/'+still.waiting;
+      box.append(heading(['running','waiting'].filter(k=>still[k]).map(k=>tCount('hl.unfinished.'+k,still[k])).join(' · ')),note(t('hl.unfinished.help')),go);
+    } else if (missing) box.append(motionMissing());
     else if (view==='library' && !filterRun && Object.keys(filters).length) {
       box.append(heading(text('noMatch')),button(text('clear'),()=>search({})));
     } else {
@@ -339,7 +341,11 @@ export function mountProject(frame,{run,history=false}={}) {
     message.textContent=text('cached')+(positive(data.unreadable)?' · '+text('unreadable',{n:data.unreadable}):'');
     const list=rows(data.items,limit).filter(row=>library?panel.valid(row):runId(row?.run));
     resultCount?.(total);
-    if (!list.length && !(view==='history' && focusRun)) { empty(section,search); return; }
+    if (!list.length && !(view==='history' && focusRun)) {
+      empty(section,search,data);
+      if (library && unfinishedOf(data)) awaitWorks(signal,{...(motion?{}:{profile:id}),limit:1,...(filterRun?{run:filterRun}:{})},data.unfinished);
+      return;
+    }
     const split=el('div','hl-split'), rail=el('div','hl-rail'), sidebar=el('div','hl-list'), pane=el('div','hl-pane');
     rail.append(sidebar);
     split.append(rail,pane);
@@ -429,6 +435,18 @@ export function mountProject(frame,{run,history=false}={}) {
     }
   }
 
+  // An empty shelf that waits for works looks again every few seconds, and shows them as soon as there is one.
+  function awaitWorks(signal,params,before) {
+    poll=setTimeout(async()=>{
+      if (signal.aborted || !current()) return;
+      if (document.hidden) { awaitWorks(signal,params,before); return; }
+      try {
+        const data=await query('library',params,signal);
+        if (positive(data.total) || JSON.stringify(data.unfinished)!==JSON.stringify(before)) refresh();
+        else awaitWorks(signal,params,before);
+      } catch { /* the next visit reads again */ }
+    },4000);
+  }
   // Jobs that still run are read again every few seconds, only while they can be seen.
   function watch(signal,list,sidebar) {
     if (!list.some(general.isPending)) return;
@@ -478,6 +496,7 @@ export function mountProject(frame,{run,history=false}={}) {
       }
       if (r.state==='invalid') pane.append(note(text('stale')));
       if (r.legacy) pane.append(note(t('hyperlink.legacy')));
+      if (positive(r.reduced)) pane.append(note(text('reduced')));
       if (r.profile==='asr') pane.append(note(text('asrLimit')));
       if (special && runId(r.jobId) && !pending) pane.append(button(text('askStatus'),()=>draft(text(scoped?'statusMasterDraft':'statusDraft',{job:r.jobId}))));
     } catch (e) {

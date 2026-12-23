@@ -1,7 +1,7 @@
 // The only HyperLink script the home page loads. It shows the panel frame at once and fetches the rest when the panel is
 // opened for the first time. Pointing at an entry already starts the fetch, so the content is there on the click.
 import { state } from './state.js';
-import { el, toast } from './util.js';
+import { $, autoGrow, el, toast } from './util.js';
 import { t } from './i18n.js';
 import { buildModal } from './modal.js';
 
@@ -17,10 +17,31 @@ export function warmHyperLink(entry) {
   entry.addEventListener('focus',early,{once:true});
 }
 
-// `run` opens the results of one job. `history` opens its record instead.
-export function openHyperLinkProject({run,history=false}={}) {
+// The window belongs to one thread: {id, cwd, draft, stamp?}. It asks the server with this id and never looks which thread
+// the workbench has open, so it also works from the steward's view.
+//   draft(text)  puts a wish into the message box of that thread and returns the box, or nothing when it cannot be used.
+//                Nothing is sent. The window closes and leaves the focus there.
+//   stamp()      what must not change while the window is open. Another value closes it.
+export function workbenchThread() {
+  const session=state.currentSession;
+  if (!session?.id) return null;
+  const now=()=>state.currentSession, folder=()=>now()?.cwd || state.config?.defaultWorkspace || '';
+  return {id:session.id,cwd:folder(),
+    stamp:()=>JSON.stringify([now()?.id,folder(),now()?.mcpServers,now()?.permissionMode,state.config?.permissionMode]),
+    draft(value) {
+      const input=$('promptInput');
+      if (!input || input.disabled || input.readOnly || now()?.id!==session.id) return null;
+      input.value+=(input.value?'\n':'')+value;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      autoGrow(input);
+      return input;
+    }};
+}
+
+// `run` opens the results of one job. `history` opens its record instead. Without a thread it is the one open in the workbench.
+export function openHyperLinkProject({run,history=false,thread=workbenchThread()}={}) {
   active?.close();
-  const sessionId=state.currentSession?.id;
+  const sessionId=thread?.id;
   if (!sessionId) { toast(t('hl.needSession'),'warn'); return null; }
   const body=el('div','hl-project'), foot=el('div','hl-tools hl-footer'), wait=el('div','hl-opening');
   body.setAttribute('aria-busy','true');
@@ -31,7 +52,7 @@ export function openHyperLinkProject({run,history=false}={}) {
   let done=false;
   const end=()=>{ if (done) return; done=true; if (active===frame) active=null; closers.splice(0).forEach(fn=>fn()); };
   const modal=buildModal({title:t('hl.title'),body,foot,size:'hl-dialog',extraClass:'dynamic hl-backdrop',onCancel:end});
-  const frame={sessionId,body,foot,backdrop:modal.backdrop,get closed() { return done; },onClose:fn=>{ if (done) fn(); else closers.push(fn); },
+  const frame={sessionId,thread,body,foot,backdrop:modal.backdrop,get closed() { return done; },onClose:fn=>{ if (done) fn(); else closers.push(fn); },
     close() { end(); modal.close(); }};
   active=frame;
   // The language can still be on its way when somebody is quick.
