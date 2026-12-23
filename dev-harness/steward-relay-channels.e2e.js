@@ -387,7 +387,7 @@ try {
     fireTurn(sid2, 'ASK 走哪条');
     const q = await waitPending(sid2, 'question');
     ok(!!q, 'E4 第二条线程挂上了待决');
-    const answered = await request('POST', '/api/chat/say', { sessionId: sid2, message: '走 B', whenIdle: 'run' }, hdr);
+    const answered = await request('POST', '/api/chat/say', { sessionId: sid2, message: '走 B', whenIdle: 'run', asked: [(q || {}).id] }, hdr);
     ok(answered.status === 200 && answered.json && answered.json.channel === 'answer' && answered.json.questionId === (q || {}).id,
       `E5 HTTP 面同样走 answer 通道(got ${answered.json && answered.json.channel})`);
     const kills = auditRows().filter(r => r && r.kind === 'turn_kill' && r.sessionId === sid2).length;

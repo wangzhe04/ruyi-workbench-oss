@@ -121,8 +121,9 @@ describe('D 每条线程自己的草稿', () => {
     const go = id => { page.id = id; doc.dispatchEvent(new Event('ruyi:thread-shown')); };
     const creating = () => doc.dispatchEvent(new Event('ruyi:thread-creating'));
     const created = id => { page.id = id; doc.dispatchEvent(Object.assign(new Event('ruyi:thread-shown'), { detail: { created: true } })); };
-    const taken = () => doc.dispatchEvent(new Event('ruyi:composer-taken'));
-    return { drafts, input, type, go, store, creating, created, taken };
+    const taken = () => doc.dispatchEvent(new Event('ruyi:composer-taken')), failed = () => doc.dispatchEvent(new Event('ruyi:thread-not-created'));
+    const compose = on => doc.dispatchEvent(new Event(on ? 'compositionstart' : 'compositionend'));
+    return { drafts, input, type, go, store, creating, created, taken, failed, compose };
   }
   it('换线程各归各；发出去就忘掉；新线程是空的，旧的那条不丢', async () => {
     const { createComposerDrafts } = await js('composer-drafts.js');
@@ -201,6 +202,29 @@ describe('D 每条线程自己的草稿', () => {
     f.go('A'); f.type(''); f.creating(); f.type('写给新线程的'); drafts.back('A', '又没递出去'); f.created('N2');
     assert.deepEqual([f.input.value, drafts.draftOf('A')], ['写给新线程的', '又没递出去']);
   });
+  it('新线程没建成、或人改去了别的线程：旧线程自己的话和框里的字都在', async () => {
+    const { createComposerDrafts } = await js('composer-drafts.js');
+    for (const leave of [f => f.failed(), f => f.go('B')]) {
+      const f = make(createComposerDrafts), { drafts } = f;
+      f.go('A'); f.type(''); f.creating(); f.type('写给新线程的'); drafts.back('A', '没递出去的');
+      assert.equal(drafts.draftOf('A'), '没递出去的', '新线程还在建：右栏里看甲，是甲自己的话');
+      leave(f); f.go('B'); assert.equal(drafts.draftOf('A'), '没递出去的\n写给新线程的');
+      f.go('A'); f.creating(); f.type('没递出去的\n写给新线程的，再写'); drafts.back('A', '又一句'); leave(f); f.go('B');
+      assert.equal(drafts.draftOf('A'), '又一句\n没递出去的\n写给新线程的，再写', '按下那一刻就在框里的字不重复');
+    }
+    const f = make(createComposerDrafts);
+    f.go('A'); f.type('开头'); f.creating(); f.failed(); f.drafts.write('A', '开头，在右栏接着写完');
+    assert.equal(f.input.value, '开头，在右栏接着写完', '没建成之后，右栏写的照样进工作台');
+  });
+  it('输入法组字时不动框里的字，组完再做；换成别的字之后，到了的那句不从新字里裁', async () => {
+    const { createComposerDrafts } = await js('composer-drafts.js');
+    const f = make(createComposerDrafts), { drafts } = f;
+    f.go('A'); f.compose(true); f.type('zai'); drafts.back('A', '没递出去的');
+    assert.equal(f.input.value, 'zai', '拼到一半，不动'); f.type('再说'); f.compose(false); await Promise.resolve();
+    assert.equal(f.input.value, '没递出去的\n再说');
+    f.type('好'); drafts.sending('A', '好'); f.type(''); f.type('好几处还要改'); drafts.gone('A', '好'); assert.equal(f.input.value, '好几处还要改');
+    f.type('好'); drafts.sending('A', '好'); f.type('好，再补半句'); drafts.gone('A', '好'); assert.equal(f.input.value, '，再补半句');
+  });
   it('另一处看着同一份草稿的会被告诉；另一个标签页写的不会被这边抹掉', async () => {
     const { createComposerDrafts } = await js('composer-drafts.js');
     const heard = []; let elsewhere = null; const add = globalThis.addEventListener;
@@ -212,6 +236,9 @@ describe('D 每条线程自己的草稿', () => {
     f.go('A'); f.type('这边的'); f.drafts.write('C', '右栏的'); assert.deepEqual([...new Set(heard)], ['A', 'C']);
     f.store.set('wcw.drafts', JSON.stringify({ A: '这边的', B: '另一页写的' })); elsewhere({ key: 'wcw.drafts', newValue: f.store.get('wcw.drafts') });
     f.type('这边接着写'); assert.deepEqual(JSON.parse(f.store.get('wcw.drafts')), { B: '另一页写的', A: '这边接着写' });
+    const other = value => { f.store.set('wcw.drafts', JSON.stringify(value)); elsewhere({ key: 'wcw.drafts', newValue: f.store.get('wcw.drafts') }); };
+    other({ B: '另一页写的' }); assert.equal(f.input.value, '', '同一条线程，另一页把它发出去了：这边不留着发过的话');
+    f.input.value = '这边没存的'; other({ A: '另一页的' }); assert.equal(f.input.value, '这边没存的', '这边手上有自己的字：不换');
   });
   it('还没有线程时写的，归第一条打开的线程；存在本机，坏数据当没有', async () => {
     const { createComposerDrafts } = await js('composer-drafts.js');

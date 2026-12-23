@@ -270,6 +270,10 @@
   "chat.steer": "插话",
   "chat.agentWake.one": "后台任务已完成（{{n}} 个），工作台已自动唤醒本对话，把结果交给模型继续处理",
   "chat.agentWake.other": "后台任务已完成（{{n}} 个），工作台已自动唤醒本对话，把结果交给模型继续处理",
+  "chat.notSent": "这句话没有发出去。",
+  "chat.sentUnknown": "连接断了，不知道这句话有没有发出去。先看看线程里有没有，再决定要不要重发。",
+  "chat.stopTooLate": "停得晚了一点，它已经开始做了。再按一次停止。",
+  "chat.buttonNotSentElsewhere": "给「{{title}}」的那句话没有发出去。{{reason}}",
   "chat.notSentElsewhere": "给「{{title}}」的那句话没有发出去，留在它的输入框里。{{reason}}",
   "chat.steerCancel": "撤回",
   "chat.steerCancelAria": "撤回此插话",
@@ -3364,7 +3368,7 @@
   "error.code.threadWaitsPermission": "它在等你批准一个动作，这句话还没发出去。先在那张卡片上允许或拒绝，再跟它说。",
   "error.code.threadQueued": "它还在排队等着开跑，这句话还没发出去。等它开跑后再发一次。",
   "error.code.threadAnswerTextOnly": "它在等你回答一个问题，回答里不能带附件，所以还没发出去。先去掉附件回答它，附件等它接着做时再发。",
-  "error.code.threadWaitsAnswer": "它在等你回答一个问题。这枚按钮的话不算回答，所以没有发出去。先回答它，再按一次。",
+  "error.code.threadWaitsAnswer": "它在等你回答一个问题，所以这句话没有发出去。先看一眼它问的是什么，再回答。",
   "error.code.threadAnswerMissed": "那个问题刚刚已经结束（超时了，或者在别处答过了），这句话没有发出去。再发一次，它会当成新的一句话。",
   "error.code.threadAnswerTooLong": "它在等你回答一个问题，但这段话太长（最多 {{maxChars}} 个字符），所以没有发出去。缩短一些，或者写进文件里再告诉它文件在哪儿。",
   "error.code.threadWordsTooLong": "它正在做事，中途插的话最多 {{maxChars}} 个字符，这段太长，所以没有发出去。等它做完再发，或者把内容放进附件。",
@@ -6204,6 +6208,7 @@
   ,"memory.proposal.coreOff": "不加入核心"
   ,"memory.proposal.batchBodyCount": "（{{count}} 字）"
   ,"memory.edit.scopeMoveHint": "改变范围会把这条记忆移到新的范围（另存并删除原来的）；它与其它记忆的关系边不能跨范围保留，会被移除。"
+  ,"error.api.memoryProposalGone": "这张候选卡已经处理过了（在别处保存或忽略过），所以没有再存。想留下这段内容，就在记忆里新建一条。"
   ,"error.api.memoryProposalStale": "「{{name}}」在这条修改建议提出之后又被改过了；为免覆盖你的改动，这张卡没有应用。请忽略它，需要的话让 AI 对着最新内容重新提议"
   ,"error.api.memoryMoveConflict": "目标作用域里已经有同 id 的记忆（{{id}}），没有移动"
   ,"migration.import.sensitiveSkipped.one": "{{count}} 段疑似含口令或密钥，已跳过不导入"

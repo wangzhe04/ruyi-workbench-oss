@@ -6,7 +6,8 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   K 右栏:甲那句还在路上,乙这句照发;甲没收下,话在甲的框里;收下时接着写的半句留着。
 //   B 按钮替他说的话(重试)不当成对问题的回答。
 //   V 受保护图片:工作台开着别的线程,右栏照样能带图;准备图片时换了线程,图和话不去别的线程。
-//   J 没人动手时右栏自己跟着事情走(对照);选着文件、写着字时不走。
+//   J 没人动手时右栏自己跟着事情走(对照);选着文件、写着字时不走,管家刚开了一条新线程也不走;按选项答完之后不再占着。
+//   S 话还在等的时候按停止、连不上服务、新线程没建成:话都回来,说的也是实情。
 // 判定行:`THREAD SAY IN FLIGHT E2E: ALL PASS`。
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const { createRunner } = require('./lib/harness');
@@ -24,8 +25,8 @@ function png(width, height) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 // 页面这头扣住 /api/chat/say 的回包:__hold 在的时候,服务端已经答了,页面还没收到。
-const HOLD = `(() => { const real = window.fetch; window.__says = []; window.__hold = null; window.__before = null;
-  window.fetch = async (u, o) => { const say = String(u).includes('/api/chat/say'); if (say && window.__before) await window.__before();
+const HOLD = `(() => { const real = window.fetch; window.__says = []; window.__hold = null; window.__before = null; window.__fake = null;
+  window.fetch = async (u, o) => { const say = String(u).includes('/api/chat/say'), fake = window.__fake && await window.__fake(String(u), o || {}); if (fake) return fake; if (say && window.__before) await window.__before();
     const r = await real(u, o); if (say) { window.__says.push({ body: JSON.parse(o.body), status: r.status }); if (window.__hold) await window.__hold; } return r; }; return true; })()`;
 // 没有装图片组件:准备图片的三个接口由页面这头如实演,其余都是真的。
 const IMAGES = b64 => `(async () => { const hex = async b => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map(n => n.toString(16).padStart(2, '0')).join(''), enc = s => new TextEncoder().encode(s);
@@ -42,9 +43,17 @@ const IMAGES = b64 => `(async () => { const hex = async b => [...new Uint8Array(
     return real(u, o); }; return true; })()`;
 
 (async () => {
-  let p = null;
+  let p = null, openNow = null, made = '';
   try {
-    p = await startTwoViews({ ok, prefix: 'ruyi-say-flight-', config: { stewardPollMs: 5000 }, beforeServe: f => { for (const name of ['图.png', '图2.png']) fs.writeFileSync(path.join(f.root, name), png(200, 120)); } });
+    p = await startTwoViews({ ok, prefix: 'ruyi-say-flight-', config: { stewardPollMs: 5000 }, beforeServe: f => { for (const name of ['图.png', '图2.png']) fs.writeFileSync(path.join(f.root, name), png(200, 120)); },
+      // 管家照吩咐开一条新线程:等 openNow 放行才开。
+      async provider(c) {
+        const at = c.messages.findLastIndex(m => m.role === 'user'), said = JSON.stringify(c.messages[at]?.content || ''), tools = c.messages.slice(at + 1).filter(m => m.role === 'tool');
+        if (!said.includes('OPEN_ONE')) return false;
+        if (!tools.length && !made) { await new Promise(go => { openNow = go; }); c.toolCall('steward_thread_new', { title: '新开的线程', brief: { userText: '问我一件事' } }); return true; }
+        if (tools.length) made = JSON.parse(tools[0].content).sessionId || made;
+        c.text(JSON.stringify({ say: '已交办。', why: '', actions: [], acts: [] })); c.stop(); return true;
+      } });
     const { fx, a, b, held, at, ev, until, eventually, channel, said, bench, column, type, pick, send, clear, holds, note, toasts, elsewhere, stale, sleep } = p, q = JSON.stringify;
     const zh = await ev(`fetch('/locales/zh-CN.json').then(r => r.json())`);
     // 扣住回包,做 act,等服务端答完;返回放行
@@ -115,10 +124,32 @@ const IMAGES = b64 => `(async () => { const hex = async b => [...new Uint8Array(
     await bench(a); await until(`document.querySelector('#messages .message.user [data-act="retry"]') ? 1 : null`);
     await elsewhere(a, '问我一件事'); await channel(a.id, 'answer'); await p.closeDialogs(); await ev(`(window.__says.length = 0, window.state.sessionRelay = null, document.querySelector('#messages .message.user [data-act="retry"]').click(), true)`);
     ok(await told(zh['error.code.threadWaitsAnswer']) && (await p.read(a.id)).relay?.channel === 'answer', `B1 「重试」不是对那道题的回答:没有发,题还等着(got ${q(await toasts())})`);
-    await fx.request('POST', '/api/chat/say', { sessionId: a.id, message: '走 A', whenIdle: 'tell' }); await channel(a.id, 'turn');
+    await p.answer(a);
+
+    /* ── S 停止、断线、没建成 ── */
+    const places = n => fx.request('POST', '/api/config', { stewardMaxParallelThreads: n }); await places(1);
+    await bench(b); await bench(a); done = await running(b, '慢-s'); await elsewhere(a, '排着的一句'); await channel(a.id, 'queued');   // 只许一条在跑:甲在排队,话要等
+    await ev(`(document.querySelectorAll('#toastTray .toast').forEach(n => n.remove()), true)`);
+    await type(at.bench, '按了停止的一句'); await stale(); await until(`window.state.streaming ? 1 : null`); await ev(`document.getElementById('sendBtn').click(), true`);
+    [good, now] = await holds(at.bench, '按了停止的一句');
+    ok(good && (await toasts()).includes(zh['chat.notSent']), `S1 话还在等就按了停止:话回到框里(got ${q([now, await toasts()])})`);
+    await done(); await channel(a.id, 'turn');
+    ok(!(await said(a.id, '按了停止的一句')).length && (await said(a.id, '排着的一句')).length === 1, 'S1b 轮到它之后,撤回的那句也没有进线程'); await clear(at.bench); await places(3);
+    await type(at.bench, '服务没开时说的'); await pick(at.bench, '说明.txt'); await holds(at.bench, '服务没开时说的', ['说明.txt']);
+    await ev(`(window.__fake = async u => { if (/\\/api\\/(chat|sessions)\\//.test(u)) throw new TypeError('Failed to fetch'); return null; }, true)`); await stale(); await told(zh['chat.sentUnknown']);
+    [good, now] = await holds(at.bench, '服务没开时说的', ['说明.txt']);
+    ok(good && (await toasts()).includes(zh['chat.sentUnknown']), `S2 连不上服务:话和附件都还在,说的是「不知道有没有发出去」(got ${q([now, await toasts()])})`);
+    await ev('(window.__fake = null, true)'); await clear(at.bench);
+    await ev(`(window.__fake = async (u, o) => u.endsWith('/api/sessions') && o.method === 'POST' ? Response.json({ ok: false, error: { code: 'api.request_failed', params: {}, message: 'x' } }, { status: 500 }) : null, document.getElementById('newSessionBtn').click(), true)`);
+    await sleep(500); await ev('(window.__fake = null, true)');
+    await elsewhere(a, '做一件要批准的事'); await channel(a.id, 'permission'); await p.closeDialogs();
+    await type(at.bench, '没建成之后说的'); go = await inFlight(stale); await type(at.bench, '接着写'); await go(); [good, now] = await holds(at.bench, '没建成之后说的\n接着写');
+    await type(at.bench, now.text + ','); await column(a); const there = (await holds(at.column, '没建成之后说的\n接着写,'))[0];
+    ok(good && there, `S3 新线程没建成,之后在旧线程里没收下的话:一句不少,右栏里也是同一份(got ${q(now)})`);
+    await clear(at.column); await p.deny(a);
 
     /* ── J 右栏自己换线程 ── */
-    const shown = () => ev(`document.getElementById('stewardDrawer').dataset.sessionId || ''`), answer = async thread => { await fx.request('POST', '/api/chat/say', { sessionId: thread.id, message: '走 A', whenIdle: 'tell' }); await channel(thread.id, 'turn'); };
+    const shown = () => ev(`document.getElementById('stewardDrawer').dataset.sessionId || ''`), answer = p.answer;
     // 没人点过哪条:右栏自己挑一条。另一条来问人时,它走不走?
     const fresh = async () => { await p.reload(); await fx.setLens('steward'); await until(`document.getElementById('stewardDrawer').dataset.sessionId ? 1 : null`, 400); const first = await shown(); return first === a.id ? [a, b] : [b, a]; };
     const asks = async thread => { await elsewhere(thread, '问我一件事'); await channel(thread.id, 'answer'); };
@@ -136,6 +167,18 @@ const IMAGES = b64 => `(async () => { const hex = async b => [...new Uint8Array(
     await asks(other); const still = await stays(); await fx.cdp.send('Input.insertText', { text: '后半句' }); [good, now] = await holds(at.column, '前半句后半句');
     ok(still && good && (await p.read(other.id)).relay?.channel === 'answer', `J2 正在写:右栏不走,后半句没有变成别的线程那道题的回答(got ${q([still, now])})`);
     await answer(other); await clear(at.column);
+    // 右栏的答题框里写了半个字,却按了选项:题答完了,那半个字不再占着右栏。
+    [mine, other] = await fresh(); await asks(mine); await column(mine); await until(`document.querySelector('#stewardDrawerAskOptions button') ? 1 : null`);
+    await ev(`document.getElementById('stewardDrawerAskInput').focus(), true`); await fx.cdp.send('Input.insertText', { text: '走' });
+    await ev(`(document.querySelector('#stewardDrawerAskOptions button').click(), document.activeElement.blur(), true)`); await channel(mine.id, 'turn'); await until(`document.getElementById('stewardDrawerAsk').hidden ? 1 : null`);
+    ok(await ev(`document.getElementById('stewardDrawerAskInput').value === ''`), 'J3 按选项答完:答题框里剩下的半个字清掉了,不会留给下一道题');
+    // 人正给甲写着字,管家这一轮开了一条新线程,新线程一上来就问话。
+    await fresh(); await ev(`(() => { const i = document.getElementById('stewardComposerInput'); i.value = 'OPEN_ONE 开一条线程'; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('stewardComposerSend').click(); return true; })()`);
+    await eventually(() => openNow, 600); await column(a); await ev(`document.getElementById('stewardDrawerInput').focus(), true`); await fx.cdp.send('Input.insertText', { text: '甲那份报告' });
+    openNow(); await eventually(() => made, 400); await channel(made, 'answer'); mine = a; const steady = await stays();
+    await fx.cdp.send('Input.insertText', { text: ',可以,继续' }); [good, now] = await holds(at.column, '甲那份报告,可以,继续');
+    ok(Boolean(made) && steady && good && (await p.read(made)).relay?.channel === 'answer', `J4 管家开了新线程:右栏不跟过去,后半句没有变成新线程那道题的回答(got ${q([Boolean(made), steady, now])})`);
+    ok(Boolean(await until(`document.querySelector('#stewardFeed')?.textContent.includes('已交办') || document.getElementById('stewardShell').textContent.includes('已交办') ? 1 : null`)), 'J4b 管家的话照样在,线程从卡片上打开'); await clear(at.column);
 
     /* ── V 受保护图片(接口由页面演,放在最后) ── */
     await bench(a); await ev(IMAGES(png(200, 120).toString('base64')));

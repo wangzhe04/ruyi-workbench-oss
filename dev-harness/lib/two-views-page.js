@@ -1,6 +1,6 @@
 'use strict';
 // 真浏览器里的两条线程(甲:你开的;乙:管家开的)和两个视角(工作台、管家右栏)。给「对一条线程说话」的几件测试用:
-//   const p = await startTwoViews({ ok, prefix, config?, beforeServe? });   … await p.close();
+//   const p = await startTwoViews({ ok, prefix, config?, beforeServe?, provider? });   provider(c) 先看一眼假模型的请求,自己答了就回 true。   … await p.close();
 // 假模型认这几句话:「慢-xxx」挂着,p.held.get('慢-xxx')() 放行;「问我…」提一道题;「要批准…」申请写文件;其余回「记下了。」
 const fs = require('fs'), path = require('path');
 const { startBrowserFixture, sleep } = require('./browser-fixture');
@@ -10,7 +10,7 @@ const AT = {
   column: { box: 'stewardDrawerInput', tray: 'stewardDrawerAttachTray', file: 'stewardDrawerFile', send: 'stewardDrawerSendBtn' },
 };
 
-async function startTwoViews({ ok, prefix, config = {}, beforeServe = () => {} }) {
+async function startTwoViews({ ok, prefix, config = {}, beforeServe = () => {}, provider = () => false }) {
   const a = { title: '你开的' }, b = { title: '管家开的' }, held = new Map(), freed = new Set();
   const fx = await startBrowserFixture({
     ok, prefix, width: 1500, height: 950, config: { permissionMode: 'default', stewardThreadBriefV1: false, uiMode: 'pro', questionTimeoutMs: 120000, permissionTimeoutMs: 120000, ...config },
@@ -23,6 +23,7 @@ async function startTwoViews({ ok, prefix, config = {}, beforeServe = () => {} }
       fs.writeFileSync(file, JSON.stringify(saved));
     },
     async provider(c) {
+      if (await provider(c)) return;
       const asked = [...c.messages].reverse().find(m => m.role === 'user'), last = q(asked?.content || ''), tools = c.messages.slice(c.messages.lastIndexOf(asked)).some(m => m.role === 'tool');
       const word = /慢-\w+/.exec(last)?.[0];
       // 同一个暗号可能有几发在等(管家读收件箱时也会引到这句话):放行就全放,之后再来的不等。
@@ -69,6 +70,10 @@ async function startTwoViews({ ok, prefix, config = {}, beforeServe = () => {} }
     toasts: () => ev(`[...document.querySelectorAll('#toastTray .toast')].map(n => n.textContent)`),
     // 从别处(另一个页面)对它说一句
     elsewhere: (thread, message) => fx.request('POST', '/api/chat/say', { sessionId: thread.id, message, whenIdle: 'run' }),
+    // 答它此刻问的那道题(从别处:带上题的编号,服务端才当成回答)
+    answer: async (thread, text = '走 A') => { const asked = ((await fx.request('GET', '/api/interventions?sessionId=' + thread.id)).json?.pending || []).map(item => item.id); await fx.request('POST', '/api/chat/say', { sessionId: thread.id, message: text, whenIdle: 'tell', asked }); await p.channel(thread.id, 'turn'); },
+    // 那道题摆在这一页上了(右下角的小窗或弹窗),而且不是刚刚才冒出来的
+    questionShown: async () => { const there = await until(`[...document.querySelectorAll('.modal-backdrop:not(.hidden), #promptDock, .prompt-dock')].some(n => n.textContent.includes('走 A 还是走 B')) ? 1 : null`); await sleep(1000); return Boolean(there); },
     // 工作台手上的快照是旧的:以为它空着,就发。
     stale: () => ev(`(window.state.sessionRelay = null, document.getElementById('promptInput').dispatchEvent(new Event('input', { bubbles: true })), document.getElementById('sendBtn').click(), true)`),
     closeDialogs: () => ev(`document.querySelectorAll('.modal-backdrop:not(.hidden) .modal-head button').forEach(b => b.click()), true`),

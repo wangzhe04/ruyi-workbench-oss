@@ -47,26 +47,26 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
     document: { activeElement: null, querySelector: () => null, createTextNode: () => new Element() }, window: win,
     CustomEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
     localStorage: { removeItem: key => store.delete(key) },
-    AbortController, setTimeout, clearTimeout, setInterval, clearInterval,
+    AbortController, TextDecoder, setTimeout, clearTimeout, setInterval, clearInterval,
     prepareProtectedImages: imageBindings(state, imageApi).prepareProtectedImages,
   };
   const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/chat-stream-runtime.js'), 'utf8');
   const importLine = "import { prepareProtectedImages } from './attachment-tray.js';";
   if (!source.includes(importLine)) throw Error('image preparation import changed');
   const create = vm.runInNewContext(source.replace(importLine, '').replace(/^export /gm, '') + '\ncreateChatStreamRuntime', context);
-  const fx = { state, nodes, calls, streams, toasts, rows, store, gone: [], back: [], stored: [], seq: 0, response: deferred(), preflight: null, creation: null, win };
+  const fx = { state, nodes, calls, streams, toasts, rows, store, sending: [], gone: [], back: [], stored: [], seq: 0, response: deferred(), preflight: null, creation: null, win };
   fx.choose = id => { fx.seq += 1; state.currentSession = id ? { id, messages: [] } : null; state.sessionRelay = null; fx.runtime.steerPendingList.length = 0; fx.runtime.steeredSeen.length = 0; };
   fx.runtime = create({
     state, $: id => nodes[id] || null, sessionSelectionSeq: () => fx.seq,
     t: key => key, toast: (...args) => toasts.push(args), apiErrText: error => String(error?.message || error),
     // 读线程(没有 body)立刻回盘上那份:fx.stored = messages
-    api: (url, options) => { if (!options?.body) return Promise.resolve({ session: { id: 'A', messages: fx.stored } }); calls.push({ url, body: JSON.parse(options.body) }); return fx.response.promise; },
+    api: (url, options) => { if (!options?.body) return fx.stored ? Promise.resolve({ session: { id: 'A', messages: fx.stored } }) : Promise.reject(new TypeError('Failed to fetch')); calls.push({ url, body: JSON.parse(options.body) }); return fx.response.promise; },
     // 唯一的发话入口(js/thread-say.js):开流的那种挂着不回,先问一声的那种由测试给回包。
-    sayToThread: words => {
-      if (words.whenIdle === 'stream') { const stream = { body: words, ...deferred() }; streams.push(stream); return stream.promise; }   // stream.reject(拒绝) = 服务端没收
+    sayToThread: (words, { signal } = {}) => {
+      if (words.whenIdle === 'stream') { const stream = { body: words, signal, ...deferred() }; streams.push(stream); return stream.promise; }   // stream.reject(拒绝) = 服务端没收
       calls.push({ say: true, body: words }); return fx.response.promise;
     },
-    wordsGone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, wordsBack: (...args) => fx.back.push(args),   // 按线程动草稿与附件:记下是哪一条的
+    words: { sending: (...args) => fx.sending.push(args), gone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, back: (...args) => fx.back.push(args) },   // 按线程动草稿与附件:记下是哪一条的
     waitForSkillSelection,
     syncContextWindowManual: () => fx.preflight ? fx.preflight.promise : Promise.resolve(),
     newSession: () => fx.creation.promise,

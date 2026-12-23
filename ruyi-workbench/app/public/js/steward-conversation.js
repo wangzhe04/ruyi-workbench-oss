@@ -1401,8 +1401,9 @@ export function createStewardConversation({
     try { doc().dispatchEvent(new CustomEvent(STEWARD_OPEN_THREAD_EVENT, { detail: { sessionId: id } })); } catch { /* 无 CustomEvent 的宿主 */ }
     return id;
   }
-  function focusThread(sessionId) {
-    const detail = { sessionId: String(sessionId || '') };
+  // auto：不是人点的，是管家这一轮开／续了它。人正在别的线程里写字或做决定时，右栏不跟过去（steward-drawer.js yields），卡头上有「打开」。
+  function focusThread(sessionId, auto = false) {
+    const detail = { sessionId: String(sessionId || ''), auto };
     try { doc().dispatchEvent(new CustomEvent(STEWARD_FOCUS_THREAD_EVENT, { detail })); } catch { /* 同上 */ }
   }
 
@@ -1967,7 +1968,7 @@ export function createStewardConversation({
       // 121-K4-3：频道条退役后，这一轮的可见回执是【左栏那一行】与对话流里这张卡。
       // 标题留空是诚实的：这一刻前端手上只有 id，线程的显示名由卡头自己去信封里取（fillThreadHead）。
       attachThreadCard(row, { sessionId: opened, title: '' });
-      focusThread(opened);
+      focusThread(opened, true);
       // 121-K6b（34 号文 §13.3 ①「里程碑不丢」）：`dispatchAcceptanceMilestones` 的接线点。
       // 它是【前端唯一】的验收里程碑生产者（thread-facts.js 的头注写着「真正的接线点是新任务」），
       // 121-K1 删交办台时把它唯一那个调用点（派单输入框）一起带走了，此后管家新开的线程账本恒空 ——
@@ -2694,7 +2695,7 @@ export function createStewardConversation({
       if (message && message.role === 'assistant' && message.steward && typeof message.steward === 'object') lastStamp = message.steward;
     }
     const opened = lastStamp ? executedThreadSessionId(lastStamp.actions) : '';
-    if (opened) focusThread(opened);
+    if (opened) focusThread(opened, true);
     return rendered;
   }
 

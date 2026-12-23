@@ -1,10 +1,11 @@
 // The one entry for the words of a person to a thread (155, 3.2), typed in the workbench or in the steward's column.
 //
-//   POST /api/chat/say  { sessionId, message, attachments?, mode?, typed?, whenIdle, ... }   (the rest: as /api/chat/stream)
+//   POST /api/chat/say  { sessionId, message, attachments?, mode?, asked?, whenIdle, ... }   (the rest: as /api/chat/stream)
 //
 // Where the words go is decided here by the state the thread is in at this moment. The page may be some seconds behind, so it
 // never chooses:
-//   the thread waits for an answer    the words are the answer (not those of a button: typed: false)
+//   the thread waits for an answer    the words are the answer, if `asked` names the question: the page showed it to the
+//                                     person. Without that they are refused, nobody agrees to something they have not read
 //   it waits for a yes to an action   refused: a yes is given on its card, a sentence is no yes
 //   it waits until it may start       refused, with what it waits for
 //   it works                          the words go into the running turn (mode: queue | interrupt). A turn that waits for
@@ -45,7 +46,7 @@ ThreadHooks.say = async function sayToThread(req, res) {
   }
   // The page can go while this waits (closed, reloaded, stopped). It still has the words, so nothing is delivered any more.
   const gone = () => res.destroyed === true || res.socket?.destroyed === true;
-  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, mode: body.mode, typed: body.typed !== false, gone, person: true, source: 'thread_say',
+  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, mode: body.mode, asked: body.asked, gone, person: true, source: 'thread_say',
     launch: { stream, run, tell: () => ({ started: false }) }[body.whenIdle] });
 
   // Between the decision and the act the turn can end, ask something, or another one can begin. Then nothing was delivered:

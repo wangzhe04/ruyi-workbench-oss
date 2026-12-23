@@ -23,9 +23,9 @@ const SAID = Object.freeze({
 
 export function createThreadComposer({ byId, id, title = () => '', note, fail, after }) {
   const own = new Map();
-  let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); }, gone: (sid, text) => { if ((own.get(sid) || '').trim() === text) own.delete(sid); }, onChange: () => {} };
+  let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); }, sending: () => {}, gone: (sid, text) => { if ((own.get(sid) || '').trim() === text) own.delete(sid); }, onChange: () => {} };
   let tray = null, prepare = async () => {}, filesGone = () => {}, explain = apiErrText;
-  let shown = '', touched = false, picking = '';   // what the box was last filled with, whether a key was pressed since; the thread a file dialog is open for
+  let shown = '', touched = false, lastKey = 0, picking = '';   // what the box was last filled with, whether a key was pressed since and when; the thread a file dialog is open for
   const sending = new Set();           // threads with a sentence on its way
   const box = () => byId('stewardDrawerInput');
   // What this box itself writes is not read back into it: that would move the caret and eat a space at the start.
@@ -59,7 +59,7 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
       if (here()) note(t(SAID[said.channel] || SAID.turn));
       return true;
     } catch (error) {
-      if (here()) fail(error); else toast(t('chat.notSentElsewhere', { title: name, reason: explain(error) }), 'err');
+      if (here()) fail(error); else toast(t(typed ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title: name, reason: explain(error) }), 'err');
       return false;
     }
   }
@@ -68,6 +68,7 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     if (!sid || sending.has(sid) || !text && !files.length) return;
     if (tray?.uploading(sid)) { note(t('toast.uploadInProgress')); return; }
     keep(sid, box().value);
+    drafts.sending(sid, text);
     sending.add(sid);
     let sent = false;
     try {
@@ -86,6 +87,7 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
   function bind(row) {
     const input = box();
     if (!input || !row || byId('stewardDrawerAttachBtn')) return;
+    for (const field of [input, byId('stewardDrawerAskInput')]) for (const name of ['focus', 'input']) field?.addEventListener(name, () => { lastKey = Date.now(); });
     input.addEventListener('input', () => { touched = true; shown = input.value; keep(id(), input.value); });
     const pick = el('input'), button = el('button', 'steward-drawer-btn'), files = el('div', 'attachment-tray steward-attach-tray');
     pick.type = 'file'; pick.multiple = true; pick.hidden = true; pick.id = 'stewardDrawerFile';
@@ -116,9 +118,14 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     filesGone = gone || filesGone; prepare = prepareImages || prepare; explain = errText || explain;
     show(id());
   }
-  // `holds`: there is something for this thread, also an old draft. `writes`: somebody is at it right now, with the cursor in a
-  // box of the column, words typed since it came here, or a file. An old draft is no reason to hold the column for ever.
+  // `holds`: there is something for this thread, also an old draft. `writes`: somebody is at it right now: words typed since the
+  // column came here, a file, or the cursor in a box where something stands or was pressed a moment ago. Neither an old draft
+  // nor the cursor that is left in an empty box after a sentence holds the column for ever.
   const holds = () => Boolean(box()?.value || tray?.list(id()).length || writes());
-  const writes = () => Boolean([box(), byId('stewardDrawerAskInput')].some(input => input && input === document.activeElement) || byId('stewardDrawerAskInput')?.value || box()?.value && (touched || box().value !== shown) || picking && picking === id() || tray?.uploading(id()));
+  const writes = () => {
+    const ask = byId('stewardDrawerAskInput'), open = ask && !ask.closest('[hidden]') ? ask : null;   // hidden once the question is settled
+    if ([box(), open].some(input => input && input === document.activeElement && (input.value || Date.now() - lastKey < 60000))) return true;
+    return Boolean(open?.value || box()?.value && (touched || box().value !== shown) || picking && picking === id() || tray?.uploading(id()));
+  };
   return Object.freeze({ bind, connect, show, leave, add, say, submit, addFiles, holds, writes });
 }

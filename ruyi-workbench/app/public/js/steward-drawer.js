@@ -463,6 +463,13 @@ export function stewardAcceptanceText(group, translate, keys) {
   return say(table.count, { done: Math.max(0, Number(acceptance && acceptance.done) || 0), total });
 }
 
+// 右栏此刻该不该留在这条线程上：正摆着一件要你决定的事，或你正在它的框里写、正在它的卡片上选。看板不替你换（staysPut）；
+// 管家自己换的（事件带 auto）也不换（yields）。同一个事件有两处监听，问到的要是同一个答案：先问到的那一处记在事件上。
+function stayRule(open, pendingType, busy) {
+  const staysPut = () => Boolean(open() && (['permission', 'question', 'plan', 'pool'].includes(String(pendingType() || '')) || busy()));
+  return { staysPut, yields: detail => Boolean(detail?.auto && (detail.stays ??= staysPut())) };
+}
+
 export function createStewardDrawer({
   api = async () => null,
   state = null,
@@ -1649,7 +1656,7 @@ export function createStewardDrawer({
           }),
         });
         if (!answered || answered.ok !== true) { failNote((answered && answered.error) || 'answer_failed'); return; }
-        note(t('stewardShell.drawer.answered'));
+        note(t('stewardShell.drawer.answered')); if (pendingForThread?.id === reply.interventionId) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
       } else if (reply.kind === 'plan' || reply.kind === 'pool') {
         // 117m-A2：这两类走【既有】的统一决策契约端点（75b 立的那一条，交办台的收件箱抽屉走的
         // 就是它）。不新起路径，也不各自去找 /api/plan/decision 与 /api/agent-runs/:id 那两个
@@ -1696,7 +1703,7 @@ export function createStewardDrawer({
   // 3.2：产物与改动就在本栏打开（steward-thread-pages.js），与工作台右栏同一份面板。
   const pageThread = { id: () => sessionId, session: () => session, live: () => isLive(), reload: () => refreshOnce(),
     failed: () => drawerReadQuality.session.state === 'failed', compose: () => worksThread(sessionId) };
-  const memory = createThreadMemory({ byId, thread: pageThread }), pages = createThreadPages({ byId, thread: pageThread, moved: memory.place });
+  const memory = createThreadMemory({ byId, thread: pageThread }), pages = createThreadPages({ byId, thread: pageThread, moved: memory.place }), { staysPut, yields } = stayRule(() => sessionId && isOpen(), () => pendingForThread?.type, () => composer.writes() || memory.busy());
   const openThreadWorks = () => { if (sessionId) void openWorks({ thread: worksThread(sessionId) }); };
 
   // 已完成回合来自会话消息；不依赖管家到访历史是否仍保留。
@@ -2249,7 +2256,7 @@ export function createStewardDrawer({
     if (document_) {
       // 2026-09-24：两条事件路先过 openGate —— 右栏收着时不开（看板那一侧只让窄条亮一颗点）。
       document_.addEventListener('steward:open-thread', event => { if (openGate()) openThread(event && event.detail && event.detail.sessionId); });
-      document_.addEventListener('steward:focus-thread', event => { if (openGate()) openThread(event && event.detail && event.detail.sessionId); });
+      document_.addEventListener('steward:focus-thread', event => { if (openGate() && !yields(event?.detail)) openThread(event && event.detail && event.detail.sessionId); });
       document_.addEventListener('keydown', event => {
         // 第三波 M3：弹窗（快捷键／权限／设置…）叠在抽屉上时，这一下 Esc 是给弹窗的 —— 先前无条件收抽屉并 stopPropagation，
         // window 上关弹窗的那一处收不到，焦点还被抢回弹窗背后的输入框；要按第二下才关得掉弹窗。
@@ -2323,8 +2330,7 @@ export function createStewardDrawer({
     isOpen,
     // 117h「现在这一件」与 117g 顶栏复用：当前线程与 chip 控件本体（同一份数据，不复制状态）。
     currentSessionId: () => sessionId,
-    // 正摆着一件要你决定的事，或你正在这条线程的框里写：看板不替你换线程。
-    staysPut: () => Boolean(sessionId && isOpen() && (['permission', 'question', 'plan', 'pool'].includes(String((pendingForThread && pendingForThread.type) || '')) || composer.writes())),
+    staysPut, yields,   // stayRule，在文件上方
     // 117g/117h：三条迟绑定接线 + 挂法开关（构造调用那一行被 steward-drawer.static I3 逐字钉住，
     // 新依赖一律走 setter，不加构造参数）。
     worksThread,

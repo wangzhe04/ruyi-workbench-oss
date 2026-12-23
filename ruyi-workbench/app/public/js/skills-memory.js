@@ -31,6 +31,10 @@ export function memoryToolboxSearchText(m, labels = {}) {
   const summary = item.core && item.coreSummary ? item.coreSummary : item.description;
   return memoryToolboxFold([title, summary, labels.type, labels.scope].filter(Boolean).join(' '));
 }
+// 一张候选卡处理完了：页面上摆着它的每一处都撤（工作台的消息里、管家右栏里）。
+function dropMemoryCards(proposalId) {
+  for (const card of document.querySelectorAll('.memory-proposal-card')) if (card.dataset.proposalId === String(proposalId)) { card.classList.add('settled'); setTimeout(() => card.remove(), 160); }
+}
 export function createSkillsMemoryDomain({
   apiErrText = error => String(error && error.message || error || ''),
   currentWorkspace = () => '',
@@ -1095,10 +1099,9 @@ async function restoreMemoryProposalCard(sessionId, refresh = false) {
   let result;
   try { result = await api('/api/memory/proposal', { method: 'POST', body: JSON.stringify({ sessionId }) }); }
   catch { return; }
-  if (!result || !result.ok || !result.proposal || !result.proposalId) return;
-  if (state.currentSession?.id !== sessionId) return;
   const box = $('messages');
-  if (!box) return;
+  if (!result?.ok || !box || state.currentSession?.id !== sessionId) return;
+  if (!result.proposal || !result.proposalId) { for (const card of box.querySelectorAll('.memory-proposal-card')) dropMemoryCards(card.dataset.proposalId); return; }   // 在别处处理过了
   const hosts = box.querySelectorAll('article.message.assistant .msg-main');
   const host = hosts[hosts.length - 1];
   if (!host || !host.isConnected) return;
@@ -1206,7 +1209,7 @@ function renderMemoryProposalResult(sessionId, host, result, place = {}) {
   const dismiss = el('button', 'mini', t('memory.proposal.dismiss'));
   const review = el('button', 'mini primary', kind === 'memory' ? t('memory.proposal.review') : t('memory.proposal.apply'));
   actions.append(dismiss, review); card.appendChild(actions);
-  const removeCard = () => { card.classList.add('settled'); setTimeout(() => card.remove(), 160); };
+  const removeCard = () => dropMemoryCards(result.proposalId);
   dismiss.onclick = () => {
     dismiss.disabled = true; review.disabled = true;
     settleMemoryProposal(sessionId, result.proposalId, 'dismissed');
@@ -1316,7 +1319,7 @@ function buildMemoryBatchProposalCard(sessionId, result, place = {}) {
   };
   for (const r of rows) r.box.onchange = sync;
   sync();
-  const removeCard = () => { card.classList.add('settled'); setTimeout(() => card.remove(), 160); };
+  const removeCard = () => dropMemoryCards(result.proposalId);
   dismiss.onclick = () => {
     if (busy) return;
     busy = true; sync();

@@ -1086,7 +1086,7 @@ function threadBeingCreated() { return threadInMaking?.seq === sessionOpenSeq ? 
 function newSession(options = {}) {
   const making = { seq: 0, done: null }, work = createThread(options, making);
   // 等输入框换了手（announceThreadShown 排的那一拍）才算好：在那之前框里的字还记在旧线程名下。
-  making.done = work.catch(() => null).then(made => new Promise(resolve => { setTimeout(() => resolve(made), 0); })).finally(() => { if (threadInMaking === making) threadInMaking = null; });
+  making.done = work.catch(() => null).then(made => new Promise(resolve => { setTimeout(() => { if (!made && threadInMaking === making) document.dispatchEvent(new CustomEvent('ruyi:thread-not-created')); resolve(made); }, 0); })).finally(() => { if (threadInMaking === making) threadInMaking = null; });
   threadInMaking = making;
   return work;
 }

@@ -335,7 +335,7 @@ const {
   agentCliMeta,
   activeTurnUserIsPersisted,
   appendToolOutput: (...args) => appendToolOutput(...args),
-  sayToThread, wordsGone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, wordsBack: (id, text, files) => { drafts.back(id, text); filesBack(id, files); },
+  sayToThread, words: { sending: drafts.sending, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files) => { drafts.back(id, text); filesBack(id, files); } },
   autoGrow,
   cliMissingCard: (...args) => cliMissingCard(...args),
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),

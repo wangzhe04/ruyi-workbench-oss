@@ -2301,7 +2301,7 @@ export function createStewardBoard({
       // 改成调那一份，并把派进来的这一钉先记成【未核实】，随即补上「焦点事件」这一刷。
       const focusFrom = event => {
         const id = event && event.detail && event.detail.sessionId;
-        if (!id) return;
+        if (!id || drawer?.yields?.(event.detail)) return;
         pinnedUnverified = true;
         focusThread(id);
         void verifyPinnedRow();

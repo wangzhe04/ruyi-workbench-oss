@@ -8,7 +8,7 @@
     "public/js/steward-conversation.js#createStewardConversation": 1666,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1499,
     "public/js/steward-board.js#createStewardBoard": 1484,
-    "public/js/skills-memory.js#createSkillsMemoryDomain": 1392,
+    "public/js/skills-memory.js#createSkillsMemoryDomain": 1391,
     "public/js/steward-drawer.js#createStewardDrawer": 1322,
     "public/js/steward-settings.js#createStewardSettingsDomain": 1301,
     "public/js/chat-render-primitives.js#createChatRenderPrimitives": 1207,

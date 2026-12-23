@@ -144,7 +144,7 @@
 | 126 | `12b-agent-sub-workspaces.js` | tools | 157 | 52 | 13 |
 | 127 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 128 | `13-http-router.js` | transport | 78 | 296 | 38 |
-| 129 | `13bk-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
+| 129 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
 | 130 | `13b-api-domain-routes.js` | transport | 44 | 74 | 13 |
 | 131 | `13c-overlay-routes.js` | transport | 11 | 13 | 3 |
 | 132 | `13d-core-domain-routes.js` | transport | 43 | 152 | 15 |
@@ -162,7 +162,7 @@
 | 144 | `13p1-steward-checks.js` | unclassified | 25 | 28 | 13 |
 | 145 | `13q-steward-runner-turn.js` | transport | 48 | 97 | 21 |
 | 146 | `13h-steward-runner.js` | transport | 7 | 49 | 13 |
-| 147 | `13bl-thread-say.js` | unclassified | 4 | 18 | 8 |
+| 147 | `13br-thread-say.js` | unclassified | 4 | 18 | 8 |
 | 148 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 149 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 150 | `13s-scheduler.js` | transport | 79 | 51 | 11 |
@@ -1058,21 +1058,7 @@
 | `13be-media-image-host.js` | `13bb-media-derived-store.js` | backward | `MediaDerivedStore` |
 | `13be-media-image-host.js` | `13bc-media-image-processor.js` | backward | `MediaImageProcessor` |
 | `13be-media-image-host.js` | `13bd-media-image-service.js` | backward | `MediaImageService` |
-| `13bk-hyperlink-page.js` | `00-boot.js` | backward | `RuyiHyperLink`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `fsp`, `json`, `path` |
-| `13bk-hyperlink-page.js` | `01-config.js` | backward | `readConfig`, `readJsonBody`, `safeSessionId`, `send` |
-| `13bk-hyperlink-page.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
-| `13bk-hyperlink-page.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `loadSession` |
-| `13bk-hyperlink-page.js` | `03-bridge-guard.js` | backward | `remoteUncDenialResolved` |
-| `13bk-hyperlink-page.js` | `07-autonomy.js` | backward | `nativeToolGate` |
 | `13bl-data-folders.js` | `13bk-data-backup-format.js` | backward | `DataBackupFormat` |
-| `13bl-thread-say.js` | `00-boot.js` | backward | `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `json` |
-| `13bl-thread-say.js` | `01-config.js` | backward | `keepJsonBody`, `readJsonBody`, `safeSessionId`, `send` |
-| `13bl-thread-say.js` | `02-session-store.js` | backward | `ThreadHooks` |
-| `13bl-thread-say.js` | `04-permission-runtime.js` | backward | `redact` |
-| `13bl-thread-say.js` | `06i-steward-core.js` | backward | `StewardHooks`, `stewardSanitizeText` |
-| `13bl-thread-say.js` | `10-context-governance.js` | backward | `streamChat` |
-| `13bl-thread-say.js` | `13j-steward-tool-base.js` | backward | `stewardFail`, `stewardRawKind`, `stewardReadSessionHead` |
-| `13bl-thread-say.js` | `13k-steward-threads.js` | backward | `stewardLaunchTurn`, `stewardLaunchingTurns` |
 | `13bm-data-backup.js` | `13bk-data-backup-format.js` | backward | `DataBackupFormat` |
 | `13bm-data-backup.js` | `13bl-data-folders.js` | backward | `DataFolders` |
 | `13bn-data-restore.js` | `13bk-data-backup-format.js` | backward | `DataBackupFormat` |
@@ -1093,6 +1079,20 @@
 | `13bp-data-backup-host.js` | `13bn-data-restore.js` | backward | `DataRestore` |
 | `13bp-data-backup-host.js` | `13bo-data-home.js` | backward | `DataHome` |
 | `13bp-data-backup-host.js` | `13y-external-bot-credentials.js` | backward | `ExternalBotCredentials` |
+| `13bq-hyperlink-page.js` | `00-boot.js` | backward | `RuyiHyperLink`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `fsp`, `json`, `path` |
+| `13bq-hyperlink-page.js` | `01-config.js` | backward | `readConfig`, `readJsonBody`, `safeSessionId`, `send` |
+| `13bq-hyperlink-page.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
+| `13bq-hyperlink-page.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `loadSession` |
+| `13bq-hyperlink-page.js` | `03-bridge-guard.js` | backward | `remoteUncDenialResolved` |
+| `13bq-hyperlink-page.js` | `07-autonomy.js` | backward | `nativeToolGate` |
+| `13br-thread-say.js` | `00-boot.js` | backward | `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `json` |
+| `13br-thread-say.js` | `01-config.js` | backward | `keepJsonBody`, `readJsonBody`, `safeSessionId`, `send` |
+| `13br-thread-say.js` | `02-session-store.js` | backward | `ThreadHooks` |
+| `13br-thread-say.js` | `04-permission-runtime.js` | backward | `redact` |
+| `13br-thread-say.js` | `06i-steward-core.js` | backward | `StewardHooks`, `stewardSanitizeText` |
+| `13br-thread-say.js` | `10-context-governance.js` | backward | `streamChat` |
+| `13br-thread-say.js` | `13j-steward-tool-base.js` | backward | `stewardFail`, `stewardRawKind`, `stewardReadSessionHead` |
+| `13br-thread-say.js` | `13k-steward-threads.js` | backward | `stewardLaunchTurn`, `stewardLaunchingTurns` |
 | `13c-overlay-routes.js` | `00-boot.js` | backward | `cp`, `crypto`, `dataRoot`, `decodeConsoleText`, `externalRoot`, `fs`, `fsp`, `json`, `path` |
 | `13c-overlay-routes.js` | `01-config.js` | backward | `readJsonBody`, `send`, `tokenOk` |
 | `13c-overlay-routes.js` | `04-permission-runtime.js` | backward | `logEvent` |

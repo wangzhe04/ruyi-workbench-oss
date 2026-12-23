@@ -4,7 +4,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 // 对一条线程说话,两个视角同一个入口、同一份草稿(155 §3.2 第 4 条)。真浏览器;服务端那一半在 thread-say.e2e.js。
 //   D 草稿:工作台里写了一半、带了附件,管家右栏打开同一条线程就接着写;反过来也一样;别的线程各是各的;刷新还在。
 //   C 右栏发话:空闲、在跑都能带附件;没有递进去时说清原因,话和附件都还在框里。
-//   W 工作台的快照旧了也不会错:它其实在跑 → 话变成插话,没有回合被顶掉;它在等批准 → 话和附件回到框里;它在等回答 → 就是回答。
+//   W 工作台的快照旧了也不会错:它其实在跑 → 话变成插话,没有回合被顶掉;它在等批准 → 话和附件回到框里;它在等回答 → 题摆在这一页上了才是回答,没摆出来的不算。
 // 判定行:`THREAD SAY BROWSER E2E: ALL PASS`。
 const fs = require('fs'), path = require('path');
 const { createRunner } = require('./lib/harness');
@@ -109,12 +109,18 @@ const { ok } = runner;
     await p.deny(a);
     await ev(`document.querySelector('#attachmentTray .attach-x').click(), true`); await type(at.bench, '');
 
-    await elsewhere(a, '问我一件事'); await channel(a.id, 'answer'); await sleep(300);
+    // 题刚冒出来(或这一页还没收到):手里那句「好,继续」不是它的回答。
+    await ev(`(window.__quiet = window.fetch, window.fetch = (u, o) => String(u).includes('/api/interventions') ? new Promise(() => {}) : window.__quiet(u, o), true)`);
+    await elsewhere(a, '问我一件事'); await channel(a.id, 'answer'); await stale('好,继续');
+    await eventually(async () => (await toasts()).some(text => text.includes(zh['error.code.threadWaitsAnswer'])), 100);
+    [good, now] = await holds(at.bench, '好,继续');
+    ok(good && (await toasts()).some(text => text.includes(zh['error.code.threadWaitsAnswer'])) && (await read(a.id)).relay?.channel === 'answer', `W3 那道题这一页还没摆出来:话不当回答,回到框里,题还等着(got ${q([now, await toasts()])})`);
+    await type(at.bench, ''); await ev('(window.fetch = window.__quiet, true)'); await p.reload(); await bench(a); ok(await p.questionShown(), 'W4 题摆出来了'); await p.closeDialogs();
     const asked = (await read(a.id)).session.messages.filter(m => m.role === 'user').length;
     await stale('走 A'); await channel(a.id, 'turn');
     [good, now] = await holds(at.bench, '');
     const after = (await read(a.id)).session.messages;
-    ok(good && after.filter(m => m.role === 'user').length === asked && JSON.stringify(after.at(-1)).includes('走 A'), `W3 它在等回答:工作台里打的字就是回答(got ${q([now, JSON.stringify(after.at(-1)).slice(0, 200)])})`);
+    ok(good && after.filter(m => m.role === 'user').length === asked && JSON.stringify(after.at(-1)).includes('走 A'), `W4b 它在等回答:工作台里打的字就是回答(got ${q([now, JSON.stringify(after.at(-1)).slice(0, 200)])})`);
     ok(fx.exceptions.length === 0, `T9 页面没有报错(got ${JSON.stringify(fx.exceptions).slice(0, 300)})`);
   } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); }
   finally { if (p) await p.close(); }
