@@ -12,7 +12,7 @@ function world(t, options = {}) {
   const seeded = seed(base, { lookalike: true, ...options.seed }), out = path.join(dir, 'out put');
   const log = []; let phase = 'open', busy = {}, requests = [];
   // The rules of 13ag that matter here: one lease, idle() may wait, abort resumes.
-  const maintenance = { status: () => ({ phase, busy, owners: { open: requests.map(id => ({ id, kind: 'http' })) } }), accepting: () => phase === 'open', begin({ signal }) {
+  const maintenance = { status: () => ({ phase, busy, owners: { open: requests.map(row => row.kind ? row : { id: row, kind: 'http' }) } }), accepting: () => phase === 'open', begin({ signal }) {
     assert.equal(phase, 'open'); signal.throwIfAborted(); phase = 'waiting'; log.push('closed'); let done = false; const resume = () => { assert.ok(!done, 'resumed twice'); done = true; phase = 'open'; log.push('open'); };
     signal.addEventListener('abort', () => { if (!done) resume(); }, { once: true });
     return { async idle() { await options.idle?.(base); signal.throwIfAborted(); phase = 'idle'; }, assertIdle() { assert.equal(phase, 'idle'); }, resume };
@@ -111,6 +111,14 @@ test('a request that waits for an answer is waited for with the interface open; 
   // It came while intake was closing: after the limit intake opens and stays open until exactly this request is done.
   const answered = [], v = world(t, { host: { closeLimitMs: 100 }, idle: () => { if (answered.length) return null; v.setRequests([8]); setTimeout(() => { answered.push(v.log.join()); v.setRequests([9]); }, 1200); return new Promise(resolve => setTimeout(resolve, 200)); } });
   await v.run({}); assert.deepEqual(answered, ['closed,open'], 'open while the question waits'); assert.deepEqual(v.log, ['closed', 'open', 'closed', 'open'], 'request 9 came later and does not count');
+});
+
+test('a small question to a model beside the turns is waited for with the interface open, also one that comes later', async t => {
+  for (const kind of ['memory-proposal', 'thread-brief', 'hyperlink-wake']) {
+    const seen = [], w = world(t, { phase: (name, base) => { if (name === 'waiting') seen.push(name); } });
+    w.setRequests([7]); setTimeout(() => w.setRequests([{ id: 8, kind }]), 300); setTimeout(() => { seen.push(w.log.join()); w.setRequests([]); }, 1600);
+    await w.run({}); assert.ok(seen.filter(name => name === 'waiting').length >= 2, kind); assert.ok(seen.includes(''), kind + ': still open when the question had its answer'); assert.deepEqual(w.log, ['closed', 'open'], kind);
+  }
 });
 
 test('something without a name that never ends: the interface is open in between, the time limit counts, and it is said', async t => {

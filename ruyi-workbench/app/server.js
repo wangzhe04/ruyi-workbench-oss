@@ -24573,8 +24573,9 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // leaves the persisted chat intact; never publish a successful rewind or replay file effects.
   // Match ordinary checkpoint rollback's lock order J → ledger. Never take J while
   // holding the ledger: its guard-session read also merges receipts.
+  let untold = [];   // 更早回合的作业在后面才结束的消息:那条作业还在,它的结束不能跟着撤掉
   await withJournalWriteLock(sessionId, async () => {
-    if (EventStreamHooks.rewindBackgroundJobs) await EventStreamHooks.rewindBackgroundJobs(sessionId, removedJobIds, rollbackDiscardedFiles);
+    if (EventStreamHooks.rewindBackgroundJobs) untold = await EventStreamHooks.rewindBackgroundJobs(sessionId, removedJobIds, rollbackDiscardedFiles, discarded) || [];
     else {
       await rollbackDiscardedFiles();
       if (removedJobIds.length && EventStreamHooks.forgetBackgroundJobs) await EventStreamHooks.forgetBackgroundJobs(sessionId, removedJobIds);
@@ -24582,6 +24583,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   });
 
   session.messages = messages.slice(0, cutIndex);
+  if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];
   session.providerHistoryCursor = 0;
@@ -65701,7 +65703,10 @@ function clipRecentMemoryDraftContext(text, max) {
 
 // draftMemoryFromSession(sessionId): 镜像 draftPlaybookFromSession —— 仅 provider 引擎,取会话近况让模型起草
 // {name, description, type, body};providerRawCompletion + aux 台账 note:'memory-draft'。解析容错仿 parsePlaybookDraft。
-async function draftMemoryFromSession(sessionId) {
+async function draftMemoryFromSession(sessionId) {   // 代号按这条线程的认,写回来才换得回原话
+  return PrivacyGateway.withPolicy(String(sessionId || ''), () => draftMemoryFromSessionBound(sessionId));
+}
+async function draftMemoryFromSessionBound(sessionId) {
   const config = await readConfig();
   const provider = activeOpenAiProvider(config);
   if (!provider) return { ok: false, error: '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)' };
@@ -65709,11 +65714,11 @@ async function draftMemoryFromSession(sessionId) {
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, error: 'session not found' }; }
   if (!session) return { ok: false, error: 'session not found' };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
-  const recent = msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(m => {   // 后台代理唤醒通知不是用户的话
+  const recent = (await Promise.all(msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(async m => {   // 后台代理唤醒通知不是用户的话
     const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered || memoryUsersWords(m) ? '用户' : '管家') : '');
     if (!role) return '';
-    return role + ': ' + String((m && m.content) || '').replace(/\s+/g, ' ').trim().slice(0, 800);
-  }).filter(Boolean).join('\n');
+    return role + ': ' + await memoryExcerpt(String((m && m.content) || '').replace(/\s+/g, ' ').trim(), 800);
+  }))).filter(Boolean).join('\n');
   if (!recent.trim()) return { ok: false, error: '本会话没有可参考的对话内容' };
   const instruction = [
     '你是一个把「一次会话里沉淀出来的、值得长期记住的经验/项目惯例/教训」抽象成一条可复用记忆的助手。',
@@ -65743,7 +65748,7 @@ async function draftMemoryFromSession(sessionId) {
       }
     } catch { /* 记账绝不可影响起草 */ }
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
-    const draft = parseMemoryDraft(sc.content);
+    const drafted = parseMemoryDraft(sc.content), draft = drafted && await PrivacyGateway.restoreHistory(session.id, drafted, false);
     if (draft) return { ok: true, draft: { ...draft, sourceSessionId: session.id } };
   }
   return { ok: false, error: '模型未能产出合法的记忆 JSON,请稍后再试或手动编辑' };
@@ -65965,6 +65970,12 @@ async function readMemoryReviewSession(sid) {
   return loadSession(sid, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
 }
 
+// 给审稿 / 起草看的一段原文。隐私保护开着时先认出要保护的内容再裁(与起名 threadBriefOnce 同一做法):先裁的话,切口上的半个密钥、
+// 半个号码谁也认不出来,就原样发出去了。
+async function memoryExcerpt(text, limit) {
+  if (!text || !PrivacyGateway.active()) return text.slice(0, limit);
+  return PrivacyGateway.sliceSource(await PrivacyGateway.projectSource(text, true), 0, Math.min(text.length, limit)).text;
+}
 async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   if (activeChildren.has(String(sessionId || ''))) return { ok: true, proposal: null, reason: 'turn_active' };
   let session;
@@ -66023,7 +66034,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
     'scope 默认 project；只有明确跨项目都成立的个人长期偏好才用 global。禁止输出 Markdown 围栏或其它文字。',
   ].join('\n');
   // 不把无关记忆索引发给模型：重复检查在本地完成。JSON 封装避免候选文本伪造围栏/角色边界。
-  const judgeInput = JSON.stringify({ user: gate.userText.slice(0, 2200), assistant: gate.assistantText.slice(0, 2600) });
+  const judgeInput = JSON.stringify({ user: await memoryExcerpt(gate.userText, 2200), assistant: await memoryExcerpt(gate.assistantText, 2600) });
   // A new user turn can start while the auxiliary check is being prepared. Never
   // surface a proposal against a conversation that has already moved on.
   if (activeChildren.has(session.id)) return { ok: true, proposal: null, reason: 'turn_active' };
@@ -66042,7 +66053,8 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   }
   // 没问成(断网、超时、隐私拦下)不算「模型看过了说不要」:这一回合不记账,等着的卡也不动。
   if (!sc || !sc.ok) return { ok: true, proposal: null, reason: 'judge_unavailable' };
-  const proposal = parseMemoryProposalDecision(sc.content);
+  // 隐私保护开着时模型看到的、写回来的都是代号。代号只在这条线程里认得:原样存成记忆,同一个文件夹的其它线程就每一句话都发不出去。
+  const decided = parseMemoryProposalDecision(sc.content), proposal = decided && await PrivacyGateway.restoreHistory(session.id, decided, false);
   state.lastEvaluatedTurn = gate.turnSeq;
   state.current = null;
   const sourceText = gate.userText + ' ' + gate.assistantText;
@@ -73519,9 +73531,11 @@ function permissionExemptCategories(name, tier, input) {
 function permissionOwnFolder(bridge) {
   return !!bridge && bridge.bundled === true && TOOLBOX_TOOL_TIERS['bundled/' + bridge.toolbox]?.get(bridge.toolName) === 'edit';
 }
-// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder。
+// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder 与 carriesData。
+// carriesData:这一次的网址 / 查询带着大段数据。这一问不能用「这条线程里都允许」短路 —— 点过一次,之后每一条带数据的请求就都不问了
+// (落盘的规则同理,见 09 主 gate 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
-  return { ...permissionExemptCategories(name, tier, input), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}) };
+  return { ...permissionExemptCategories(name, tier, input), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
 }
 // 用户把线程改成更宽的一档时,已经停在那儿等人的请求按新档位重判:这一档本来就不会问的,当场放行。修前新档位只管下一次调用 —— 用户说了
 // 「改成智能自动」,线程还停在旧请求上等他再点一次(2026-12-22 真模型走查)。只会放行「新档位本来就放行」的,别的原样等着。
@@ -73570,7 +73584,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09／05b);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: permissionOwnFolder(bridge),
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: permissionOwnFolder(bridge), carriesData: !!webPayloadReason(toolName, input),
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
     registerInterventionConsumer(entry, sessionId, { ...origin, input });
@@ -74011,7 +74025,8 @@ function hasInterruptingSteer(reg) {
   return !!(reg && Array.isArray(reg.steerQueue) && reg.steerQueue.some(item => typeof item === 'string' || item.mode === 'interrupt'));
 }
 
-async function drainSteerQueue(reg, session, onEvent) {
+// save: false = the end of the turn saves right after this, and it knows whether a newer turn owns the conversation by now.
+async function drainSteerQueue(reg, session, onEvent, save = true) {
   if (!reg || !Array.isArray(reg.steerQueue) || reg.steerQueue.length === 0) return 0;
   const items = reg.steerQueue.splice(0, reg.steerQueue.length);
   const imageBatchStart = session.providerHistory.length;
@@ -74027,7 +74042,7 @@ async function drainSteerQueue(reg, session, onEvent) {
     try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
-  await saveSession(session);
+  if (save) await saveSession(session);
   return items.length;
 }
 
@@ -82671,12 +82686,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     return lastCall || { httpError: 'no endpoint available', text: '', reasoning: '', toolCalls: [] };
   };
 
-  // 硬停(工具轮次上限 / 预算保护)时队列里还有插话:这一回合不能再发模型调用了,但也不许把已接受的插话静默丢掉 ——
+  // 回合不再发模型调用了(工具轮次上限 / 预算保护 / 用户停止 / 出错),队列里还有插话:已经接受的话不许静默丢掉 ——
   // 在边界把它记进会话(providerHistory + 带 steered 标记的正文,与平常的注入同一条路),下一条消息时模型就能看到。
-  const recordSteersAtHardStop = async () => {
-    if (!Array.isArray(reg.steerQueue) || !reg.steerQueue.length) return;
-    const n = await drainSteerQueue(reg, session, onEvent);
-    if (n) onEvent({ type: 'stderr', text: `[插话] 本回合已停止新增模型调用,${n} 条插话已记入会话,下一条消息时模型会看到` });
+  const recordSteersAtHardStop = async save => {
+    const n = await drainSteerQueue(reg, session, onEvent, save);
+    if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
 
   try {
@@ -83959,10 +83973,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // The loop already pushed assistant/tool messages into providerHistory. Close a dangling user turn when we
   // stopped before any assistant reply (keeps the next request valid for endpoints that insist on alternation).
   // 用户的话留着:修前是把它弹掉,「先停一下」之后再说「继续」,模型根本不知道刚才问了什么。产物自检那条提示是程序加的,仍然去掉。
-  if (wasStopped && session.providerHistory.at(-1)?.role === 'user') {
-    if (selfCheckRound) session.providerHistory.pop();
-    else session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
-  }
+  if (wasStopped && selfCheckRound && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.pop();
   // 停止(或异常)落在一批工具中途:批里后面的调用既没执行也没回复,落盘的历史留下孤儿 tool_call。下一回合开头的
   // 配对自愈会补上,但措辞是「上次回会在执行该工具时中断,结果未保存」并发一条 🛠 系统消息 —— 对一次正常的停止是误导。
   // 这里在收尾时就把末尾那批补齐,说清楚是回合停了、调用没执行(与批内 loop/steer 跳过的逐条配对同形)。
@@ -83980,6 +83991,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }
     }
   }
+  // 停止或出错前已经收下的插话(页面说过「已递到」):排在上面那批的回应之后,不能插进工具调用与它的回应之间。
+  await recordSteersAtHardStop(false).catch(() => {});
+  if (wasStopped && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
   // v1.4-OSS 用量看板: this turn's row of the monthly cost ledger (zero-token turns have none).
   // Cost comes from the provider's optional pricing (null when unpriced); estimated turns are flagged.
   const ledger = [];
@@ -89526,7 +89540,9 @@ async function runSessionTurn(input) {
   // 位置在两道 4xx 闸门(STEWARD_SESSION_FORBIDDEN / SESSION_TURN_BUSY_ELSEWHERE)之后:被挡回去的
   // 那一发没有跑成任何回合,不该留下「上次用的」。旁路记账,不 await、失败静默。
   const engineRouteScope = sessionEngineRouteScopeOverrides.has(session.id) ? sessionEngineRouteScopeOverrides.get(session.id) : session.engineRouteScope;
-  if (source === 'http' && engineRouteScope !== 'thread') {
+  // 同一个道理:引擎是管家挑的,用户只是在里面说了一句话 —— 管家右栏里打的字(13bl,byUser)和管家开的线程(createdBy)都不记。
+  // 用户自己在那条线程上换引擎,走的是线程头那条 PATCH(写入点①),照旧记。
+  if (source === 'http' && body.byUser !== true && session.createdBy !== 'steward' && engineRouteScope !== 'thread') {
     void rememberLastUsedEngineRoute(inferSessionEngineRoute(routeSource) || sessionEngineRouteFromConfig(config), storedConfig);
   }
   // 127 波 2-quater B2(45 号文 §2-quater.2 闸 6(b)「会话级粘性污染位」)清除点:用户【亲发】的下一条消息。
@@ -89536,8 +89552,7 @@ async function runSessionTurn(input) {
   // 位置:两道 4xx 闸门之后(被挡回去的那一发没有跑成任何回合),引擎分派之前 —— 清的是内存里这一份会话,
   // 随回合起手那一次 saveSession 落盘(09 runOpenAiTurn 推入用户消息之后、第一次调模型之前),所以这一回合里任何一条权限待决
   // 出现时,盘上与活回合里读到的都已经是清过的。插话(/api/steer)不清:它进的是正在跑的那一回合。
-  // 用户在管家右栏亲手打给这条线程的话(13k 的 ctx.verbatim → body.byUser)也是他亲口说的,同样清。来源仍是 'steward':撞上别处正跑的回合
-  // 照旧 409,不顶替。body.byUser 只由进程内的 13k 给,HTTP 壳不转这个字段。
+  // 用户在管家右栏亲手打给这条线程的话(13bl → body.byUser)也是他亲口说的,同样清;它的来源也是 'http'。body.byUser 只由进程内给,HTTP 壳不转。
   if ((source === 'http' || source === 'steward' && body.byUser === true) && session.stewardTaint) delete session.stewardTaint;
   if (source === 'steward' && input.carriedTaint && !session.stewardTaint) session.stewardTaint = input.carriedTaint;   // 13j stewardCarryTaint
   // 后台代理唤醒的连续计数(见 scheduleAgentWake):不是唤醒自己起的回合(用户亲发、管家派、定时任务)都清零 —— 上限防的是
@@ -90590,13 +90605,17 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
 });
 // Caller owns the journal write lock first (J → ledger). Keep ledger admission/credential
 // through file rollback; callback borrows J and its loaded guard session, never load/save here.
-EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback) => withBackgroundJobOperation(sessionId, async operation => {
-  const rows = await operation.read(), drop = new Set(jobIds);
+// discarded: the turns that are taken back. The news of a component job belongs to the turn that started it (row.work.turn), wherever it
+// stands in the conversation. When that turn stays, the row stays: the next save puts it back and the next turn tells it (again), so its id
+// comes back to be taken out of the ones already told.
+EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded = null) => withBackgroundJobOperation(sessionId, async operation => {
+  const rows = await operation.read(), drop = new Set(jobIds), stays = [];
+  if (discarded) for (const row of rows) if (drop.has(row.id) && row.kind === 'component' && Number(row.work?.turn) > 0 && !discarded.has(Number(row.work.turn))) { drop.delete(row.id); stays.push(row.id); }
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length !== rows.length) await operation.assertWritable();
-  const result = await rollback();
+  await rollback();
   if (kept.length !== rows.length) await operation.write(kept);
-  return result;
+  return stays;
 });
 EventStreamHooks.deleteBackgroundJobs = sessionId => runKeyedChain(backgroundJobChains, sessionId, async () => {
   const file = backgroundJobFile(sessionId);
@@ -113356,7 +113375,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -152116,7 +152135,13 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   }
 
   function create(host) {
-    const busyNow = () => Object.entries(host.maintenance.status().busy || {}).filter(([, count]) => count > 0).map(([kind, count]) => ({ kind, count }));
+    // Small questions to a model beside the turns (worth remembering? a name for the thread; has a job ended?). With a slow model one takes
+    // up to a minute, so it is waited for while everything still works, also when it comes later.
+    const ASIDE = new Set(['memory-proposal', 'thread-brief', 'hyperlink-wake', 'hyperlink-ask']);
+    const busyNow = () => {
+      const { busy, owners } = host.maintenance.status(), aside = (owners?.open || []).filter(row => ASIDE.has(row.kind)).length;
+      return Object.entries(busy || {}).filter(([, count]) => count > 0).map(([kind, count]) => ({ kind, count })).concat(aside ? [{ kind: 'other', count: aside }] : []);
+    };
     // Waits while everything still works, then closes intake. If running work does not end within a minute after that,
     // intake opens again and the waiting goes on: the interface is never closed for long. With `keep` a successful
     // `work` leaves intake closed; it has taken over the lease then.

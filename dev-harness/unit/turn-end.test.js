@@ -9,7 +9,7 @@ const { ENGINES, ANSWER, startEngines } = require('../lib/turn-end-fixture');
 
 let engines, app;
 before(async () => {
-  engines = await startEngines(['HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
+  engines = await startEngines(['rewindSession', 'HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'PrivacyCore', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
   app = engines.app;
 });
 after(() => engines.close());
@@ -171,8 +171,8 @@ const MOTION = { id: 'motion', makes: () => true }, RUN = 'ab'.repeat(16), OTHER
 const job = (run, state, more) => ({ run, profile: 'motion', jobId: 'job-' + run, operation: 'motion_compose', state, ...(state === 'done' ? { artifacts: [{ ref: `rlink:${run}:0`, role: 'master', type: 'motion.clip' }] } : {}), ...more });
 const heard = (id, row, turnSeq = 1) => app.HyperLinkThreads.result({ session: { id }, turnSeq }, MOTION, row);
 // The news of an end that came after its turn, as 11g writes it into the ledger.
-const news = (id, row) => app.persistBackgroundJob({ id: `component:${row.run}@1`, kind: 'component', sessionId: id, name: 'Kimodo', job: row.jobId, status: 'succeeded', output: '{}', completedAt: new Date().toISOString(), wakeParent: true,
-  work: app.HyperLinkThreads.work({ session: { id }, turnSeq: 1 }, MOTION, row) });
+const news = (id, row, turnSeq = 1) => app.persistBackgroundJob({ id: `component:${row.run}@1`, kind: 'component', sessionId: id, name: 'Kimodo', job: row.jobId, status: 'succeeded', output: '{}', completedAt: new Date().toISOString(), wakeParent: true,
+  work: app.HyperLinkThreads.work({ session: { id }, turnSeq }, MOTION, row) });
 const works = turn => (reply(turn)?.turnSummary.works || []).map(work => [work.run, work.state]);
 
 test('the works that the thread heard of stand in the summary, once', async () => {
@@ -275,6 +275,33 @@ test('a woken turn goes on with the plan of the turn before it, and the next wor
   assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 4, todosStartSig: 'x' } }, true), app.sessionTodosSignature(plan));
 });
 
+test('taking a later turn back keeps the news that a job of an earlier turn has ended', async () => {
+  for (const heardByModel of [false, true]) {
+    const first = await engines.run('provider', { atGate: id => heard(id, job(RUN, 'running')) }), { session } = first;
+    await engines.run('provider', { session, message: 'Something else.', script: { file: false } });
+    await news(session.id, job(RUN, 'done')); await news(session.id, job(OTHER, 'done'), 2);
+    // Woken by the news, or not. The turn that heard it goes as well.
+    if (heardByModel) await engines.run('provider', { session, script: { file: false }, input: { source: 'agent_wake', messageMeta: { origin: 'agent_wake' } } });
+    const back = await app.rewindSession(session.id, 2, false); assert.equal(back.ok, true, JSON.stringify(back));
+    const next = await engines.run('provider', { session, message: 'And now?', script: { file: false } });
+    assert.deepEqual(works(next), [[RUN, 'done']], 'the card names the job of turn 1, and not the one of the turn that is gone');
+    const sent = JSON.stringify(engines.state.requests[0].messages);
+    assert.equal(sent.split('job-' + RUN).length > 1, true, 'the model hears it (again)'); assert.equal(sent.includes('job-' + OTHER), false);
+  }
+});
+
+test('words that a running turn has taken in are not lost when it is stopped or fails', async () => {
+  for (const end of ['stop', 'fail']) {
+    const turn = await engines.run('provider', { end, atGate: async id => { app.activeChildren.get(id).steerQueue.push({ text: 'Also add a table.', mode: 'queue' }, 'And a title.'); } });
+    const said = turn.session.messages.filter(row => row.role === 'user').map(row => [row.content, row.steered === true]);
+    assert.deepEqual(said, [['Write the report.', false], ['Also add a table.', true], ['And a title.', true]], end);
+    assert.deepEqual(turn.events.filter(event => event.type === 'steered').map(event => event.text), ['Also add a table.', 'And a title.'], end);
+    const next = await engines.run('provider', { session: turn.session, message: 'Go on.', script: { file: false } });
+    const sent = engines.state.requests[0].messages.filter(row => row.role !== 'system').map(row => row.role + ':' + JSON.stringify(row.content));
+    assert.ok(next.result, end); assert.ok(sent.some(row => row.includes('Also add a table.')) && sent.some(row => row.includes('And a title.')), end + ': the next answer knows them ' + sent.join(' | '));
+  }
+});
+
 test('what is worth remembering is looked for once at the end of a turn, and only in what the user said', async () => {
   const judged = [], card = { decision: 'propose', confidence: 0.95, durability: 'durable', name: 'Reports as Markdown', description: 'When a report is written', type: 'preference', scope: 'project', body: 'Reports are written as Markdown files with a short summary first.', reason: 'The user said so.' };
   const { textFrames } = require('../lib/fake-openai-provider');
@@ -294,11 +321,14 @@ test('what is worth remembering is looked for once at the end of a turn, and onl
     }
     // With the privacy mode on as well, and as over HTTP: the admission of the request is used up when the turn is over.
     const hooks = app.WorkDataMaintenanceHooks;
-    engines.state.config = { privacyModeV1: 'enhanced', credentialEncryptionV1: true };
+    // The keys of its codes lie in the vault of Windows. This one does the same everywhere, and the provider has no stored key.
+    const { vault } = require('../lib/privacy-test-fixture').fixture(), local = app.PrivacyCore.configHooks, kept = { sealLocal: local.sealLocal, openLocal: local.openLocal };
+    Object.assign(local, { sealLocal: vault.sealLocal, openLocal: vault.openLocal });
+    engines.state.config = { privacyModeV1: 'enhanced', credentialEncryptionV1: true, providers: engines.config.providers.map(row => ({ ...row, apiKey: '' })) };
     judged.length = 0;
     const guarded = await hooks.fresh('http', () => engines.run('provider', { message, answer, script: { file: false } }));
     assert.deepEqual([(await after(guarded)).proposal?.name, judged.length], [card.name, 1], 'privacy mode');
-    engines.state.config = {};
+    engines.state.config = {}; Object.assign(local, kept);
     // A backup or a move waits until the look is over, and none begins meanwhile. A provider that does not answer has not said no.
     let answers; const slow = new Promise(resolve => { answers = resolve; }), quick = engines.state.judge;
     engines.state.judge = async req => { if (/严格审稿人/.test(req.raw)) await slow; return quick(req); };
