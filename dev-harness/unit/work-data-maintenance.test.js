@@ -72,19 +72,41 @@ test('actual agent launch service and workflow close admission before owner IO',
  await assert.rejects(workflow({parentSession:{id:'sid'}}),/maintenance_busy/);await assert.rejects(launch({sessionId:'sid'},{ownerCheck:()=>{effects++;}}),/maintenance_busy/);assert.equal(effects,0);lease.resume();
 });
 
+const inboxDrain=[constBlock(source('13q-steward-runner-turn.js'),'stewardInboxRetryCounts'),...['stewardRequeueFailedInboxBatch','stewardQueuedWork','stewardInboxRetryDelay','stewardOnInboxBatch','stewardScheduleInboxDrain'].map(name=>functionBlock(source('13q-steward-runner-turn.js'),name)),'stewardScheduleInboxDrain'].join(';\n');
+test('events that the steward cannot handle now do not hold up a pause; they are tried again after it',async()=>{
+ const runtime={queue:[],stopped:false,inboxStuck:false,inflight:null,debounceTimer:null,debounceMs:-1},timers=[],delays=[],work={};let answer='failed',started=0;
+ const f=fixture();f.owners.add(runtime);f.host.snapshot=()=>({pending:[],busy:{steward:work.count()},dirty:0});
+ const context={WorkDataMaintenanceHooks:f.m,stewardRunnerRuntime:runtime,Math,Number,WeakMap,STEWARD_INBOX_EVENTS_PER_TURN:30,stewardInboxDebounceMs:()=>5,stewardHoldViewedEvents:rows=>rows,logEvent(){},work,
+  setTimeout:(fn,ms)=>{timers.push(fn);delays.push(ms);return{unref(){}};},clearTimeout:()=>{},runStewardTurn:async({events})=>{started++;if(answer==='failed'){work.requeue(events);return{ok:false};}return{ok:true};}};
+ const schedule=vm.runInNewContext(inboxDrain.replace(/stewardScheduleInboxDrain$/,'work.count=stewardQueuedWork;work.arrive=stewardOnInboxBatch;work.requeue=events=>stewardRequeueFailedInboxBatch(events,"turn_failed");stewardScheduleInboxDrain'),context);
+ const fire=async()=>{timers.pop()();await turns();};
+ // More than one attempt takes: the ones behind have never been tried and must not count either.
+ runtime.queue=Array.from({length:45},(_,id)=>({id}));schedule();assert.equal(work.count(),45,'events that were not tried yet are work');await fire();assert.equal(runtime.queue.length,45,'all are kept');assert.equal(work.count(),0);assert.equal(timers.length,1,'another attempt is planned');
+ // The planned attempt comes while the program is getting quiet, and again when it is quiet.
+ for(const when of ['waiting','idle']){const lease=f.m.begin(),before=started,quiet=lease.idle();if(when==='idle')await quiet;assert.equal(f.m.status().phase,when);await fire();assert.equal(started,before,'no attempt while '+when);await quiet;lease.resume();assert.equal(runtime.debounceTimer,null,'the drain can start again');schedule();assert.equal(timers.length,1);}
+ // The model answers again: from then on the rest counts as work and is done.
+ answer='ok';await fire();assert.equal(runtime.queue.length,15);assert.equal(work.count(),15);assert.equal(delays.at(-1),5,'without the pause between failed attempts');await fire();assert.equal(runtime.queue.length,0);// A failed attempt whose event was taken back leaves nothing that waits: the next event is work again.
+ runtime.inboxStuck=true;work.arrive([{id:'new'}]);assert.equal(work.count(),1);runtime.queue=[{id:'late'}];runtime.stopped=true;assert.equal(work.count(),0,'a stopped steward has no work');
+});
+test('a used-up budget keeps the events of the steward without counting them as work',()=>{
+ // The branch is in the middle of a long function; the drain above shows what the mark does.
+ const block=functionBlock(source('13q-steward-runner-turn.js'),'runStewardTurn'),at=block.indexOf('if (circuit) {');assert.ok(at>0);
+ const runtime={queue:[]},events=[{id:1}];vm.runInNewContext('(()=>{'+block.slice(at+'if (circuit) {'.length,block.indexOf('stewardRunnerRuntime.circuit =',at))+'})()',{trigger:'inbox',events,stewardRunnerRuntime:runtime});assert.deepEqual([...runtime.queue],events);assert.equal(runtime.inboxStuck,true);
+});
+
 test('accepted inbox queue drains through its exact intrinsic owner while intake is closed',async()=>{
  const f=fixture(),hold=deferred(),runtime={queue:[{id:'one'}],stopped:false,inflight:null,debounceTimer:null,debounceMs:-1};let callback,started=0;
  f.owners.add(runtime);f.host.snapshot=()=>({pending:[],busy:{queue:runtime.queue.length},dirty:0});
  const context={WorkDataMaintenanceHooks:f.m,stewardRunnerRuntime:runtime,Math,STEWARD_INBOX_EVENTS_PER_TURN:30,stewardInboxDebounceMs:()=>5,stewardHoldViewedEvents:rows=>rows,stewardInboxRetryDelay:()=>0,
   setTimeout:fn=>{callback=fn;return{unref(){}};},clearTimeout:()=>{},runStewardTurn:input=>f.m.run('steward-turn',async()=>{started++;assert.equal(input.events.length,1);await hold.promise;return{ok:true};})};
- const schedule=vm.runInNewContext(functionBlock(source('13q-steward-runner-turn.js'),'stewardScheduleInboxDrain')+'\nstewardScheduleInboxDrain',context);
+ const schedule=vm.runInNewContext(inboxDrain,context);
  schedule();const lease=f.m.begin();let idle=false;const wait=lease.idle().then(()=>{idle=true;});assert.equal(runtime.queue.length,1);callback();await turns();assert.equal(started,1);assert.equal(idle,false);hold.resolve();await wait;lease.resume();
 });
 
 test('an already emptied inbox queue clears its timer without inventing an owner',async()=>{
  const f=fixture(),runtime={queue:[{}],stopped:false,inflight:null,debounceTimer:null,debounceMs:-1};let callback;
  const context={WorkDataMaintenanceHooks:f.m,stewardRunnerRuntime:runtime,Math,stewardInboxDebounceMs:()=>5,setTimeout:fn=>{callback=fn;return{unref(){}};},clearTimeout:()=>{}};
- const schedule=vm.runInNewContext(functionBlock(source('13q-steward-runner-turn.js'),'stewardScheduleInboxDrain')+'\nstewardScheduleInboxDrain',context);schedule();runtime.queue=[];const lease=f.m.begin();callback();assert.equal(runtime.debounceTimer,null);assert.equal(runtime.debounceMs,-1);lease.resume();
+ const schedule=vm.runInNewContext(inboxDrain,context);schedule();runtime.queue=[];const lease=f.m.begin();callback();assert.equal(runtime.debounceTimer,null);assert.equal(runtime.debounceMs,-1);lease.resume();
 });
 
 test('actual bot worker completes an already acquired job but never dequeues the next one',async()=>{

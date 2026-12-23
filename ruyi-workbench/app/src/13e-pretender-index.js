@@ -63,6 +63,7 @@ const pretenderIndexRuntime = {
   ownMarksAtScan: 0,
   persistTimer: null,
   writers: 0,
+  writeFailed: false,   // 上一次没写成。它是可重建的缓存:写不进去(磁盘满、被占着)不能让备份一直等(13ag)
   writeChain: Promise.resolve(),
   sliceBytes: new WeakMap(),
   counters: { fullSourceScans: 0, nameDiffScans: 0, sliceBuilds: 0, persists: 0 },
@@ -455,9 +456,11 @@ async function writePretenderIndexFileNow(value) {
     pretenderIndexRuntime.workDataAuthRequired = sealedWrite;
     pretenderIndexRuntime.workDataAuthStamp = sealedWrite ? authStamp : '';
     pretenderIndexRuntime.counters.persists += 1;
+    pretenderIndexRuntime.writeFailed = false;
     pretenderIndexRuntime.diskStamp = await pretenderFileStamp(file);
     return true;
   } catch {
+    pretenderIndexRuntime.writeFailed = true;
     // A custom cleanup may fail after publication. Drop the warm projection on
     // any failed sealed write: the next request must inspect/authenticate disk.
     if (sealedWrite) { pretenderIndexRuntime.value = null; pretenderIndexRuntime.workDataAuthStamp = ''; }
