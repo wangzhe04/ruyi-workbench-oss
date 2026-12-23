@@ -82,12 +82,12 @@ function sr8WaiverAccepted(receipt, version, serverSha256, candidate, readReceip
       && row.file === receipt.skipped.unit[i]?.file && row.name === receipt.skipped.unit[i]?.name);
 }
 // Each preview, and each final version, qualifies both archives independently of the RC1 waiver.
-const ownPackageKinds = ['semantic-preview-release-exception', 'semantic-final-release-exception'];
-function packagesQualified(decision, candidate, readReceipt) {
+function packagesQualified(decision, candidate, readReceipt, kind) {
   const packages = readReceipt(candidate?.packageQualification);
   const regression = readReceipt(candidate?.regression);
+  if (!decision || !candidate || !packages || !regression) return false;
   const digest = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
-  return ownPackageKinds.includes(decision?.kind)
+  return decision.kind === kind
     && packages?.applicationVersion === decision.version && packages.complete === true
     && packages.failures === 0 && packages.fullInstall?.mcpStdioPassed === true
     && packages.fullInstall.idempotent === true
@@ -101,6 +101,10 @@ function packagesQualified(decision, candidate, readReceipt) {
       return row?.version === decision.version && digest(row.zipSha256)
         && row.zipSha256 === decision.packages?.[variant];
     }) && decision.packages.slim !== decision.packages.full;
+}
+function cleanRun(candidate, version, readReceipt) {
+  const packages = readReceipt(candidate?.packageQualification), regression = readReceipt(candidate?.regression);
+  return packages?.sourceDirty === false && regression?.version === version && regression.unit?.cancelled === 0;
 }
 function check(root, { force = false } = {}) {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'ruyi-workbench/package.json'), 'utf8')).version;
@@ -125,6 +129,8 @@ function check(root, { force = false } = {}) {
     }
     return null;
   }
+  const notesNameTheLimit = item => item?.path === `docs/release-notes/v${version}.md` && verify(item)
+    && /SR2/.test(fs.readFileSync(path.join(root, item.path), 'utf8'));
   if (data.schema !== 1 || data.release !== '3.1' || data.status !== 'pass') errors.push('semantic release scope is not accepted');
   const serverPath = 'ruyi-workbench/app/server.js';
   const bindings = data.bindings;
@@ -133,9 +139,10 @@ function check(root, { force = false } = {}) {
   // Every preview requires its own versioned decision, regression and both ZIPs.
   // Preview 3 already identifies internal installations and cannot use this exception.
   const preview = version === '3.1.0-preview.1' || version === '3.1.0-preview.2' || version === '3.1.0-preview.4';
-  // A final version reaches everybody at once. It needs a decision of its own that names the limits and both ZIPs.
-  // The decision of a candidate never carries over.
-  const final = /^3\.1\.(?:0|[1-9]\d*)$/.test(version);
+  // The maintainer agreed on 2026-12-23 that 3.1.0 itself may ship although the session search misses its target (SR2),
+  // if the release notes say so. Nothing else: no other final version, no other failed gate. It needs a decision of its
+  // own with both ZIPs and the notes; the decision of a candidate never carries over.
+  const final = version === '3.1.0';
   if (data.releaseException) {
     const receipt = readReceipt(data.releaseException);
     const scopeMatches = preview ? receipt?.kind === 'semantic-preview-release-exception'
@@ -146,9 +153,11 @@ function check(root, { force = false } = {}) {
       && receipt.decision === 'maintainer-accepted-known-limitations'
       && Array.isArray(receipt.gates) && receipt.gates.length === 2 && receipt.gates.includes('SR2') && receipt.gates.includes('SR5')
       && verify(source) && receipt.serverSha256 === source.sha256) {
-      acceptedExceptions = receipt.gates;
+      acceptedExceptions = final ? ['SR2'] : receipt.gates;
     } else errors.push('semantic release exception is invalid for this candidate');
-    if ((preview || final) && !packagesQualified(receipt, data.currentWork?.finalWindowsCandidate, readReceipt))
+    if (final && !notesNameTheLimit(receipt?.releaseNotes)) errors.push('release notes that name the known limit are missing or changed');
+    if (final && !cleanRun(data.currentWork?.finalWindowsCandidate, version, readReceipt)) errors.push('final package or regression run is dirty, cancelled or of another version');
+    if ((preview || final) && !packagesQualified(receipt, data.currentWork?.finalWindowsCandidate, readReceipt, preview ? 'semantic-preview-release-exception' : 'semantic-final-release-exception'))
       errors.push('SR8 preview or final package or regression evidence is missing or changed');
   }
   const waivedGates = [];
