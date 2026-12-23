@@ -82,7 +82,8 @@ function toolboxLocalRecipient(address) {
   const there = [...toolboxServices.values()].filter(entry => String(entry.port) === url.port && (entry.state === 'running' || toolboxChildAlive(entry)));
   const states = entry => {
     const now = registered.find(c => c.id === entry.component.id);
-    return entry.state === 'running' && (!entry.owned || toolboxChildAlive(entry)) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now, !entry.owned)
+    // Known by its files (03c): that says something about the program we start from them, nothing about one we found running.
+    return entry.state === 'running' && (entry.owned ? toolboxChildAlive(entry) : !now?.rules.known) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now, !entry.owned)
       && !registered.some(c => c.rules.sendsOut && c.service.component === now.service.component && String(c.service.port) === url.port);
   };
   if (!there.length || !there.every(states)) return null;
@@ -149,10 +150,12 @@ function startToolboxService(component) {
     const svc = component.service;
     const t0 = Date.now();
     // 还活着就不动:自己起的看子进程,接管来的再探一次。
+    // 只凭文件认得的组件(03c PublishedComponents),保护开着时不接管别人起的那个:没和文件核对过。自己另起一个。
+    const ourOwn = component.rules.known === true && typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow();
     let moved = false;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
     const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component, true) : '';
     if (entry.state === 'running') {
-      if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') {
+      if (!entry.owned && !ourOwn && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') {
         // 接管来的只认得出版本:版本没变就当还是那个程序,接管时它没声明过的,事后改登记不算它说的。
         if (!entry.program || seen.version !== entry.adoptedVersion) Object.assign(entry, { program: adopted(), adoptedVersion: seen.version });
         return entry;
@@ -177,7 +180,7 @@ function startToolboxService(component) {
     }
     entry.error = ''; entry.stderrTail = ''; entry.stopping = false; entry.program = '';
     const first = moved ? 'other' : await toolboxProbe(svc.port, svc.health, svc.component, seen);
-    if (first === 'ours') {
+    if (first === 'ours' && !ourOwn) {
       Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), program: adopted(), adoptedVersion: seen.version });
       logEvent({ kind: 'toolbox_service', action: 'adopt', id: component.id, port: svc.port });
       return entry;

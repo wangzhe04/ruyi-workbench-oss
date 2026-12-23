@@ -25,7 +25,7 @@ test('a picture in the column belongs to the thread of the column, not to the on
 test('the column answers for its own thread wherever a picture is prepared',async()=>{
   // The real tray and the real composer of the column, with the page around them made up.
   const {pathToFileURL}=require('node:url'),path=require('node:path'),js=name=>import(pathToFileURL(path.join(__dirname,'../../ruyi-workbench/app/public/js',name)).href);
-  const node=()=>({children:[],classList:{add(){},remove(){},toggle(){}},dataset:{},style:{},append(...x){this.children.push(...x);},appendChild(x){this.children.push(x);return x;},setAttribute(){},addEventListener(){},set innerHTML(v){this.children=[];}});
+  const node=()=>({remove(){},children:[],classList:{add(){},remove(){},toggle(){}},dataset:{},style:{},append(...x){this.children.push(...x);},appendChild(x){this.children.push(x);return x;},setAttribute(){},addEventListener(){},set innerHTML(v){this.children=[];}});
   const trays={column:node()},had={window:globalThis.window,localStorage:globalThis.localStorage,document:globalThis.document,fetch:globalThis.fetch,FileReader:globalThis.FileReader};
   globalThis.window=globalThis;globalThis.localStorage={getItem:()=>null,setItem(){},removeItem(){}};globalThis.document={createElement:node,createElementNS:node,getElementById:()=>node(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}};
   const asked=[];globalThis.fetch=async(url,o={})=>{asked.push([String(url),o.body?JSON.parse(o.body):null]);return new Response(JSON.stringify(String(url).includes('/api/upload')?{ok:true,file:{id:'p1',name:'photo.png',kind:'image',size:3}}:{ok:false,error:'stop here'}),{status:String(url).includes('/api/upload')?200:409,headers:{'content-type':'application/json'}});};

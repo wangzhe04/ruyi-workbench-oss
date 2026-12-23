@@ -29653,8 +29653,8 @@ const ComponentRules = (() => {
     };
     const storesText = flag('storesText');
     let sendsOut = flag('sendsOut');
-    // A tool that goes online and a component from which nothing leaves cannot both be true.
-    if (!sendsOut && plain(said.hyperlink?.tools) && Object.values(said.hyperlink.tools).some(tool => plain(tool) && tool.network === true)) { sendsOut = true; faults.push('sendsOut'); }
+    // A tool that goes online says that something may leave. Together with "nothing leaves" one of the two is wrong.
+    if (plain(said.hyperlink?.tools) && Object.values(said.hyperlink.tools).some(tool => plain(tool) && tool.network === true)) { if (!sendsOut) faults.push('sendsOut'); sendsOut = stated.sendsOut = true; }
     const needs = { workbench: '', contract: null };
     if (said.needs !== undefined && !plain(said.needs)) faults.push('needs');
     if (plain(said.needs)) {
@@ -29690,26 +29690,33 @@ const ComponentRules = (() => {
 // Two recognizers of our own toolbox were published (component-manager-v0.1.0) before the statement existed. They answer on
 // this computer only and pass nothing on; that was checked in their code. So these two builds are known by their files:
 // the list that every installed package carries (files.json: name, bytes and SHA-256 of each file) has the published digest,
-// the program files on the disk are the listed ones with nothing beside them, and the registration starts that program with
-// no way to load other code. Libraries are known by the list only. Everything else, later versions too, has to state it.
+// start.py and app/ on the disk are the listed ones with no other file beside them, and the registration starts exactly that.
+// NOT compared: the Python and the libraries of the installation (asr-shim takes torch over from an older one, so the list
+// cannot name it) and what Python keeps in __pycache__. This tells the published program from another one and from a changed
+// one. It is no protection against somebody who can write into the folders of the user: they could write the statement itself.
+// Everything else, later versions too, has to state it.
 const PublishedComponents = ((io, p, cryptoApi) => {
   const STAY = Object.freeze({
     'asr-shim': Object.freeze({ '0.2.1': '4e81b4b787a54d46ee5cd2eb9d73d0249e196d51fac827359dfae6355c448cd4' }),
     'asr-stream': Object.freeze({ '0.2.0': 'e4f9bc85b9d7f42e6496c8bf58c4006052aa6a7295aa5f7d91113ad84c01d3a2' }),
   });
   const sha = bytes => cryptoApi.createHash('sha256').update(bytes).digest('hex');
-  const same = (a, b) => process.platform === 'win32' ? p.resolve(a).toLowerCase() === p.resolve(b).toLowerCase() : p.resolve(a) === p.resolve(b);
+  const path = (a, b) => process.platform === 'win32' ? p.resolve(a).toLowerCase() === p.resolve(b).toLowerCase() : p.resolve(a) === p.resolve(b);
+  // Asked at every look at the components, every few seconds. The files are read again only if one of them has changed.
+  const seen = new Map();
   function staysHere({ id, version, run }, table) {
     const digest = Object.hasOwn(table, id) && Object.hasOwn(table[id], version) ? table[id][version] : '', { command, args, cwd, env } = run;
     if (!digest) return false;
     try {
-      if (!same(command, p.join(cwd, 'python', 'python.exe')) || args.length !== 1 || !same(args[0], p.join(cwd, 'start.py'))
+      if (!path(command, p.join(cwd, 'python', 'python.exe')) || args.length !== 1 || !path(args[0], p.join(cwd, 'start.py'))
         || Object.keys(env || {}).some(name => !/^RUYI_ASR_[A-Z_]+$/.test(name))) return false;
-      const files = JSON.parse(io.readFileSync(p.join(cwd, 'files.json'), 'utf8'));
-      if (sha(Object.keys(files).sort().map(name => name + ' ' + files[name][0] + ' ' + files[name][1] + '\n').join('')) !== digest) return false;
       const there = (function walk(dir) { return io.readdirSync(p.join(cwd, dir), { withFileTypes: true }).flatMap(row => row.name === '__pycache__' ? [] : row.isDirectory() ? walk(dir + '/' + row.name) : [dir + '/' + row.name]); })('app');
-      const own = Object.keys(files).filter(name => name === 'start.py' || name.startsWith('app/'));
-      return there.length === own.length - 1 && there.every(name => Object.hasOwn(files, name)) && own.every(name => { const bytes = io.readFileSync(p.join(cwd, name)); return bytes.length === files[name][0] && sha(bytes) === files[name][1]; });
+      const stamp = digest + JSON.stringify(['files.json', 'start.py', ...there].map(name => { const st = io.statSync(p.join(cwd, name)); return [name, st.size, st.mtimeMs, st.ctimeMs]; }));
+      if (seen.get(cwd)?.stamp === stamp) return seen.get(cwd).same;
+      const files = JSON.parse(io.readFileSync(p.join(cwd, 'files.json'), 'utf8')), own = Object.keys(files).filter(name => name === 'start.py' || name.startsWith('app/'));
+      const listed = sha(Object.keys(files).sort().map(name => name + ' ' + files[name][0] + ' ' + files[name][1] + '\n').join('')) === digest;
+      const same = listed && there.length === own.length - 1 && there.every(name => Object.hasOwn(files, name)) && own.every(name => { const bytes = io.readFileSync(p.join(cwd, name)); return bytes.length === files[name][0] && sha(bytes) === files[name][1]; });
+      seen.set(cwd, { stamp, same }); return same;
     } catch { return false; }
   }
   // Only where a component says nothing. Its own word, also an unclear one, counts more.
@@ -35067,7 +35074,8 @@ function toolboxLocalRecipient(address) {
   const there = [...toolboxServices.values()].filter(entry => String(entry.port) === url.port && (entry.state === 'running' || toolboxChildAlive(entry)));
   const states = entry => {
     const now = registered.find(c => c.id === entry.component.id);
-    return entry.state === 'running' && (!entry.owned || toolboxChildAlive(entry)) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now, !entry.owned)
+    // Known by its files (03c): that says something about the program we start from them, nothing about one we found running.
+    return entry.state === 'running' && (entry.owned ? toolboxChildAlive(entry) : !now?.rules.known) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now, !entry.owned)
       && !registered.some(c => c.rules.sendsOut && c.service.component === now.service.component && String(c.service.port) === url.port);
   };
   if (!there.length || !there.every(states)) return null;
@@ -35134,10 +35142,12 @@ function startToolboxService(component) {
     const svc = component.service;
     const t0 = Date.now();
     // 还活着就不动:自己起的看子进程,接管来的再探一次。
+    // 只凭文件认得的组件(03c PublishedComponents),保护开着时不接管别人起的那个:没和文件核对过。自己另起一个。
+    const ourOwn = component.rules.known === true && typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow();
     let moved = false;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
     const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component, true) : '';
     if (entry.state === 'running') {
-      if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') {
+      if (!entry.owned && !ourOwn && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') {
         // 接管来的只认得出版本:版本没变就当还是那个程序,接管时它没声明过的,事后改登记不算它说的。
         if (!entry.program || seen.version !== entry.adoptedVersion) Object.assign(entry, { program: adopted(), adoptedVersion: seen.version });
         return entry;
@@ -35162,7 +35172,7 @@ function startToolboxService(component) {
     }
     entry.error = ''; entry.stderrTail = ''; entry.stopping = false; entry.program = '';
     const first = moved ? 'other' : await toolboxProbe(svc.port, svc.health, svc.component, seen);
-    if (first === 'ours') {
+    if (first === 'ours' && !ourOwn) {
       Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), program: adopted(), adoptedVersion: seen.version });
       logEvent({ kind: 'toolbox_service', action: 'adopt', id: component.id, port: svc.port });
       return entry;
