@@ -3,7 +3,7 @@
 // 同一组判据对「你开的」和「管家开的」线程各跑一遍,结果必须一样:
 //   S1 空闲:stream 回这一回合的流;run 自己跑、回「开跑了」;tell 只回「它空着」,什么都不启动。
 //   S2 在跑:三种写法都是插话,附件跟着进去;正在跑的回合不被顶掉。
-//   S3 在等回答:这句话就是答案;带着附件的不收,那道题还等着。
+//   S3 在等回答:这句话就是答案;带着附件的不收,一枚按钮替他说的话也不收,那道题还等着。
 //   S4 在等批准:不收 —— 一句话不是一次点头。
 //   S5 同一刻两句:一句开回合、一句进那一回合,谁也没丢。
 //   S6 话是用户自己的:不带管家的出身标,也不把你开的线程记成管家的。
@@ -89,6 +89,9 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       do full = await say(id, '再插' + more, 'run'); while (full.status === 200 && ++more < 60);
       const refusedText = '再插' + more;
       ok(q(note('busy full', shape(full))) === q([409, 'steer.queue_full']), `S2 ${who} 插不进去时是引擎给的那个码(got ${q(shape(full))})`);
+      // 带不过去的,各说各的原因:太长、附件太多。
+      const long = await say(id, '长'.repeat(33000), 'run'), many = await say(id, '看这些', 'run', { attachments: Array.from({ length: 13 }, () => file) });
+      ok(q(note('busy long', shape(long))) === q([400, 'thread.words_too_long']) && long.json.error.params.maxChars === 32000 && q(note('busy many', shape(many))) === q([400, 'thread.files_unusable']), `S2 ${who} 太长、附件太多:各有各的话(got ${q([long.json, many.json])})`);
       held.get(slow)(); await running;
       const worked = await idle(id), steeredRows = worked.messages.filter(m => m.steered);
       ok(kills() === quiet && steeredRows.length === more && steeredRows.some(m => (m.attachments || []).some(a => a.name === '说明.txt')) && !texts(worked).includes(refusedText), `S2 ${who} 回合没被顶掉,收下的每一句都在、附件跟着,没收的那句不在(got ${q(steeredRows.map(m => [m.content, (m.attachments || []).length]))})`);
@@ -100,11 +103,13 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
         await waits(id, 'answer');
         const files = await say(id, '看附件', door, { attachments: [file] });
         ok(q(note('answer+files ' + door, shape(files))) === q([409, 'thread.answer_text_only']) && (await read(id)).relay.channel === 'answer', `S3 ${who} ${door}:带附件的不当答案,那道题还等着(got ${q(shape(files))})`);
+        const button = await say(id, '请接着做', door, { typed: false });
+        ok(q(note('answer+button ' + door, shape(button))) === q([409, 'thread.waits_answer']) && (await read(id)).relay.channel === 'answer', `S3 ${who} ${door}:一枚按钮的话不当答案,那道题还等着(got ${q(shape(button))})`);
         const answered = await say(id, '走 A', door), done = await asking;
         const told = JSON.stringify(done.events.filter(e => e.type === 'tool_result'));
         ok(q(note('answer ' + door, shape(answered))) === q([200, 'answer']) && told.includes('走 A'), `S3 ${who} ${door}:这句话就是答案(got ${q(answered.json)})`);
         const s = await idle(id);
-        ok(!texts(s).includes('走 A') && !texts(s).includes('看附件') && kills() === quiet, `S3 ${who} ${door}:没有另起一句话,也没有停掉谁`);
+        ok(!texts(s).includes('走 A') && !texts(s).includes('看附件') && !texts(s).includes('请接着做') && kills() === quiet, `S3 ${who} ${door}:没有另起一句话,也没有停掉谁`);
       }
 
       // S4 在等批准

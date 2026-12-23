@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 186,
-    "providedSymbols": 5665,
+    "providedSymbols": 5667,
     "requiredSymbols": 5417,
     "edges": 1203,
     "forwardEdges": 74,
@@ -34050,7 +34050,9 @@
       "layer": "unclassified",
       "note": "The one entry for the words of a person to a thread, from both views: decides between answer, running turn and new turn (155, 3.2; called only through ThreadHooks)",
       "provides": [
+        "DECIDE_AGAIN",
         "SAY_REFUSED",
+        "sayRefusedAs",
         "sayToThread"
       ],
       "requires": [

@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 206(精确 179 / 前缀 15 / 正则 12),ROUTE_AUTH 192 条,生成于 2026-12-23T19:55:26.733Z。
+> 判定点 206(精确 179 / 前缀 15 / 正则 12),ROUTE_AUTH 192 条,生成于 2026-12-23T21:07:02.733Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -24,9 +24,9 @@
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
-| POST | `/api/media/images/prepare` | exact | token-browser | 13be-media-image-host.js · `MediaImageHost` | media-image-http-lifecycle.e2e.js, media-resource-profile.e2e.js, privacy-failure.browser.e2e.js 等 6 件 |
-| DELETE | `/api/media/images/` | prefix | token-browser | 13be-media-image-host.js · `MediaImageHost` | media-image-http-lifecycle.e2e.js, media-resource-profile.e2e.js, privacy-failure.browser.e2e.js 等 6 件 |
-| GET | `/api/media/images/` | prefix | token | 13be-media-image-host.js · `MediaImageHost` | media-image-http-lifecycle.e2e.js, media-resource-profile.e2e.js, privacy-failure.browser.e2e.js 等 6 件 |
+| POST | `/api/media/images/prepare` | exact | token-browser | 13be-media-image-host.js · `MediaImageHost` | media-image-http-lifecycle.e2e.js, media-resource-profile.e2e.js, privacy-failure.browser.e2e.js 等 7 件 |
+| DELETE | `/api/media/images/` | prefix | token-browser | 13be-media-image-host.js · `MediaImageHost` | media-image-http-lifecycle.e2e.js, media-resource-profile.e2e.js, privacy-failure.browser.e2e.js 等 7 件 |
+| GET | `/api/media/images/` | prefix | token | 13be-media-image-host.js · `MediaImageHost` | media-image-http-lifecycle.e2e.js, media-resource-profile.e2e.js, privacy-failure.browser.e2e.js 等 7 件 |
 
 ## agent-run(5)
 
@@ -121,7 +121,7 @@
 | GET | `/api/metrics` | exact | token self | 13-http-router.js · `handleApi` | frontend-domains.static.e2e.js, metrics-panel.e2e.js |
 | POST | `/api/upload` | exact | token-browser | 13-http-router.js · `handleApi` | attachment-http-roundtrip.e2e.js, chat-ux-wave1.browser.e2e.js, external-bots.browser.e2e.js 等 20 件 |
 | GET | `/api/upload/content` | exact | token self | 13-http-router.js · `handleApi` | attachment-http-roundtrip.e2e.js, media-image-http-lifecycle.e2e.js, media-resource-profile.e2e.js 等 9 件 |
-| POST | `/api/chat/stream` | exact | token-browser | 13-http-router.js · `handleApi` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 232 件 |
+| POST | `/api/chat/stream` | exact | token-browser | 13-http-router.js · `handleApi` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 231 件 |
 | POST | `/api/chat/say` | exact | token | 13-http-router.js · `handleApi` | composer-session-races.browser.e2e.js, navigation-integrity.browser.e2e.js, steward-drawer.e2e.js 等 11 件 |
 | POST | `/api/tools/` | prefix | token | 13-http-router.js · `handleApi` | audit-w23.e2e.js, autonomy-shell-sandbox.e2e.js, background-completion.e2e.js 等 23 件 |
 | * | `/health` | exact | host-gate | 13-http-router.js · `startServerInner` | — |
@@ -165,7 +165,7 @@
 | POST | `/api/question/heartbeat` | exact | token-browser | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | — |
 | POST | `/api/question/request` | exact | body-token | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | internal-mcp-relay.test.js |
 | POST | `/api/permission/request` | exact | body-token | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | claude-permission-bridge-mode.e2e.js, internal-mcp-relay.test.js, release-audit-w4-gates.test.js 等 4 件 |
-| POST | `/api/permission/decision` | exact | token-browser | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | acc-capability-gates.e2e.js, agent-failed-node-retry.e2e.js, autonomy-pause.e2e.js 等 24 件 |
+| POST | `/api/permission/decision` | exact | token-browser | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | acc-capability-gates.e2e.js, agent-failed-node-retry.e2e.js, autonomy-pause.e2e.js 等 23 件 |
 | POST | `/api/plan/decision` | exact | token | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | intervention-mission-gate.e2e.js, interventions-snapshot.e2e.js, plan-mode.e2e.js 等 7 件 |
 | POST | `/api/_test/intervention-cas` | exact | token self | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | interventions-cas.e2e.js, interventions-changeseq.e2e.js |
 
@@ -284,7 +284,7 @@
 | POST | `/api/steward/arbiter/prioritize` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | steward-board.static.e2e.js, steward-drawer.static.e2e.js, thread-arbiter.e2e.js 等 4 件 |
 | POST | `/api/steward/reset` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | steward-conversation.static.e2e.js, steward-new-conversation.browser.e2e.js |
 | POST | `/api/steward/visit` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | external-bot-setup.browser.e2e.js, first-screen-cls.browser.e2e.js, hyperlink-works.browser.e2e.js 等 11 件 |
-| POST | `/api/steward/act` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | artifacts.e2e.js, classic-window-live-steer.e2e.js, event-stream-client.browser.e2e.js 等 41 件 |
+| POST | `/api/steward/act` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | artifacts.e2e.js, classic-window-live-steer.e2e.js, event-stream-client.browser.e2e.js 等 40 件 |
 | POST | `/api/steward/message` | exact | token self | 13h-steward-runner.js · `handleStewardRunnerApiRoutes` | classic-window-live-steer.e2e.js, event-stream.e2e.js, external-bot-setup.e2e.js 等 24 件 |
 
 ## work-data(9)

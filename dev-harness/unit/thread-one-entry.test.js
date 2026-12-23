@@ -3,12 +3,13 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { loadServerInternals } = require('../lib/server-internals');
 const { startFakeProvider, textFrames } = require('../lib/fake-openai-provider');
+const { sayTo } = require('../lib/say-in-process');
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-one-entry-'));
 for (const key of ['WIN_CLAUDE_WORKBENCH_HOME', 'RUYI_HOME', 'HOME', 'USERPROFILE']) process.env[key] = HOME;
 const WORK = path.join(HOME, 'work'); fs.mkdirSync(WORK);
-fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ configSchema: 7, defaultWorkspace: WORK, workspaces: [{ path: WORK, read: true, write: true, execute: true }], stewardEnabledV1: true, schedulerEnabledV1: false, includeWorkbenchMcp: false }));
+fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ configSchema: 7, defaultWorkspace: WORK, workspaces: [{ path: WORK, read: true, write: true, execute: true }], stewardEnabledV1: true, schedulerEnabledV1: false, includeWorkbenchMcp: false, desktopMcp: { enabled: false, autodetect: false } }));
 const s = loadServerInternals(['openThread', 'createSession', 'loadSession', 'handleApi', 'RUNTIME', 'RUYI_EVENTS', 'StewardHooks', 'readConfig', 'flushWorkbenchLogs', 'THREAD_OPENERS', 'MemorySemanticHooks',
-  'ensureStewardSession', 'writeConfig', 'runSessionTurn', 'turnSettlers', 'turnOutcomePending', 'stewardLaunchingTurns', 'classifyToolPacks', 'toolsNamedByWords', 'stewardAssignmentReceipt']);
+  'ensureStewardSession', 'writeConfig', 'runSessionTurn', 'turnSettlers', 'turnOutcomePending', 'stewardLaunchingTurns', 'classifyToolPacks', 'toolsNamedByWords', 'stewardAssignmentReceipt', 'ThreadHooks']);
 const src = name => fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src', name), 'utf8');
 const onDisk = id => JSON.parse(fs.readFileSync(path.join(HOME, 'sessions', id + '.json'), 'utf8'));
 test.after(async () => { await s.flushWorkbenchLogs(); fs.rmSync(HOME, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
@@ -85,5 +86,28 @@ test('the same first words bring the same tools, whoever opened the thread', asy
     const mine = await quiet(own.id);
     assert.ok(mine.toolSchemaNames.length > 5);
     assert.deepEqual(theirs.toolSchemaNames, mine.toolSchemaNames);
+  } finally { await fake.close(); }
+});
+
+// 话要等一等才有去处(上一回合正在收尾、另一句刚开了头)。等的时候页面走了,它手里还留着这句话:这边再递,就成了两份。
+test('while words wait for their place, a page that goes takes them along', async () => {
+  const fake = await startFakeProvider({ handler: () => textFrames('好') });
+  try {
+    await s.writeConfig({ ...(await s.readConfig()), activeProvider: 'f', providers: [{ id: 'f', label: 'F', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', models: [{ id: 'm', label: 'M' }] }] });
+    const { id } = await s.openThread({ by: 'user', title: '等一等', cwd: WORK });
+    const wait = ms => new Promise(go => setTimeout(go, ms)), said = async () => (await s.loadSession(id)).messages.filter(m => m.role === 'user').map(m => m.content);
+    const waiting = async (text, gone) => {
+      const page = { destroyed: false };
+      s.stewardLaunchingTurns.add(id);
+      const answer = sayTo(s, id, text, {}, page);
+      await wait(200); page.destroyed = gone; s.stewardLaunchingTurns.delete(id);
+      return answer;
+    };
+    assert.equal((await waiting('走掉的那句', true)).error, 'thread.page_gone');
+    assert.deepEqual(await said(), []);
+    const kept = await waiting('留下的那句', false);
+    assert.deepEqual([kept.ok, kept.channel], [true, 'turn']);
+    for (let i = 0; i < 1200 && (s.turnSettlers.has(id) || s.turnOutcomePending.has(id) || s.stewardLaunchingTurns.has(id)); i++) await wait(25);
+    assert.deepEqual(await said(), ['留下的那句']);
   } finally { await fake.close(); }
 });

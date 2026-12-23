@@ -22,12 +22,19 @@ export function createComposerDrafts({
   later = run => setTimeout(run, 0),
 } = {}) {
   let drafts = {};
-  try {
-    const saved = JSON.parse(storage?.getItem(KEY) || '{}');
-    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-      for (const [id, text] of Object.entries(saved)) if (typeof text === 'string' && text) drafts[id] = text;
-    }
-  } catch { drafts = {}; }
+  const watchers = new Set();
+  function load(raw) {
+    drafts = {};
+    try {
+      const saved = JSON.parse(raw || '{}');
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+        for (const [id, text] of Object.entries(saved)) if (typeof text === 'string' && text) drafts[id] = text;
+      }
+    } catch { drafts = {}; }
+  }
+  try { load(storage?.getItem(KEY)); } catch { /* 本机存储不可用：只在这一页里记着 */ }
+  // 另一个标签页存了草稿：整份是一起写的，先换成它那一份，这边再写就不会把它的抹掉。
+  try { globalThis.addEventListener?.('storage', event => { if (event.key === KEY) load(event.newValue); }); } catch { /* 没有窗口的宿主 */ }
   let owner = '';
   let creating = null;   // 按下「新建」那一刻：在哪条线程、手上是什么、之后又打过字没有
 
@@ -39,6 +46,7 @@ export function createComposerDrafts({
     const ids = Object.keys(drafts);
     for (const old of ids.slice(0, Math.max(0, ids.length - MAX_THREADS))) delete drafts[old];
     try { if (Object.keys(drafts).length) storage?.setItem(KEY, JSON.stringify(drafts)); else storage?.removeItem(KEY); } catch { /* 本机存不下就只在这一页里记着 */ }
+    for (const tell of watchers) tell(id);
   }
 
   function show(event) {
@@ -67,13 +75,32 @@ export function createComposerDrafts({
   documentRef.addEventListener('ruyi:composer-taken', () => { if (creating) mark(); });
   documentRef.addEventListener('ruyi:thread-shown', show);
 
+  // 此刻正摆在这个输入框里的那条，以框里的字为准：模板、引用直接写进框里，没有 input 事件。
+  const draftOf = id => String((id && id === owner ? input.value : drafts[String(id || '')]) || '');
   // 别处写了这条线程的草稿；它此刻正摆在这个输入框里，就跟着换（input 事件把高度、发送钮、开机恢复的那一份一起对上）。
+  // 正在新建线程时这不是「接着打的字」：它仍归这条，不跟去新线程。
   function write(id, text) {
-    keep(String(id || ''), text);
-    if (!id || id !== owner || input.value === text) return;
-    input.value = text;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
+    if (!id || id !== owner || input.value === text) { keep(String(id || ''), text); return; }
+    if (creating?.typed) { creating.text = text; return; }   // 框里已经是写给新线程的字了
+    input.value = text;   // 先换框里的：看着这份草稿的人（onChange）问 draftOf 时，读到的就是新的
+    input.dispatchEvent(new Event('input', { bubbles: true }));   // 连草稿一起记下
+    if (creating) { creating.text = text; creating.typed = false; }
+  }
+  // 发给一条线程的话有两种下场，都按线程记，不看屏幕上此刻是谁：
+  //   gone  到了：从那条线程的草稿里拿掉；它后面接着写的字留着。
+  //   back  没有递给任何人：放回那条线程的草稿，排在后来写的字前面。
+  const held = id => (creating?.typed && creating.owner === id ? creating.text : draftOf(id));
+  function gone(id, text) {
+    const sent = String(text || '').trim(), rest = held(id).trimStart();
+    if (!id || !sent || !rest) return;
+    if (rest.startsWith(sent)) write(id, rest.slice(sent.length).trimStart());
+    else if (rest.length >= MAX_CHARS && sent.startsWith(rest)) write(id, '');   // 草稿只存得下前一段
+  }
+  function back(id, text) {
+    const words = String(text || '').trim(), now = held(id);
+    if (!id || !words) return;
+    write(id, words + (now.trim() ? '\n' + now : ''));
   }
 
-  return Object.freeze({ show, write, draftOf: id => String(drafts[String(id || '')] || '') });
+  return Object.freeze({ show, write, gone, back, draftOf, onChange: tell => { watchers.add(tell); } });
 }

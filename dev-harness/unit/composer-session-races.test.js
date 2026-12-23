@@ -169,3 +169,79 @@ test('selection change during real image preparation prevents the steer request'
   assert.equal(fx.streams.length, 0);
   assert.equal(fx.nodes.promptInput.value, 'keep this draft');
 });
+
+// 155 §3.2 第 4 条:话与附件跟着它们写给的那条线程,不看屏幕上此刻是谁。
+const refused = (status, code) => Object.assign(new Error(code), { status, code });
+const same = (got, want) => assert.deepEqual(JSON.parse(JSON.stringify(got)), want);
+const file = { id: 'f1', name: '说明.txt' };
+
+for (const moved of [false, true]) {
+  test(`an accepted steer leaves the draft and the tray of its own thread, ${moved ? 'also when another one is open by then' : 'with the box cleared'}`, async () => {
+    const fx = fixture(); fx.state.attachments = [file];
+    const pending = fx.send('给 A 的'); await tick();
+    if (moved) { fx.choose('B'); fx.nodes.promptInput.value = 'B 的草稿'; }
+    fx.response.resolve({ ok: true, channel: 'steer', queued: 1 }); await pending;
+    same(fx.gone, [['A', '给 A 的', [file]]]);
+    assert.equal(fx.nodes.promptInput.value, moved ? 'B 的草稿' : '');
+    assert.equal(fx.rows.length, moved ? 0 : 1);
+  });
+
+  test(`a refused turn gives words, files and the team toggle back to its own thread${moved ? ', and says which one' : ''}`, async () => {
+    for (const [status, code] of [[409, 'thread.queued'], [409, 'session.turn_busy_elsewhere'], [400, 'request.invalid'], [500, 'whatever'], [403, 'auth.token_invalid']]) {
+      const fx = fixture(); fx.choose('A'); fx.state.currentSession.title = '甲线程'; fx.state.attachments = [file];
+      fx.state.config.subagentMaxPerTurn = 1; fx.runtime.toggleAgentTeamTurn();
+      const pending = fx.send('给 A 的'); await tick();
+      assert.equal(fx.streams[0].body.agentTeam, true); same(fx.streams[0].body.typed, true);
+      if (moved) { fx.choose('B'); fx.nodes.promptInput.value = 'B 的草稿'; }
+      fx.streams[0].reject(refused(status, code)); await pending;
+      same(fx.back, [['A', '给 A 的', [file]]]);
+      assert.equal(fx.nodes.promptInput.value, moved ? 'B 的草稿' : '', code);
+      same(fx.toasts.map(toast => toast[0]), [moved ? 'chat.notSentElsewhere' : code]);
+      assert.equal(fx.runtime.activeTurns.size, 0);
+      fx.choose('A'); void fx.send('再来一次'); await tick();
+      assert.equal(fx.streams[1].body.agentTeam, true, code + ': 「这一回合派小队」还开着');
+    }
+  });
+
+  test(`the thread was busy after all: the words went in, and are drawn ${moved ? 'only where they belong' : 'once'}`, async () => {
+    const fx = fixture(); fx.choose('A');
+    const pending = fx.send('给 A 的'); await tick();
+    if (moved) fx.choose('B');
+    fx.streams[0].resolve({ ok: true, channel: 'steer', queued: 1 }); await pending;
+    same(fx.back, []); same(fx.toasts.map(toast => toast[0]), moved ? [] : ['toast.steerQueued']);
+  });
+}
+
+test('the words of a button say that nobody typed them, and are not put into a draft', async () => {
+  const fx = fixture(); void fx.runtime.sendPrompt('请接着做');
+  await tick(); assert.equal(fx.calls[0].body.typed, false);
+  fx.response.resolve({ ok: true, channel: 'turn', started: false }); await tick();
+  assert.equal(fx.streams[0].body.typed, false);
+  fx.streams[0].reject(refused(409, 'thread.waits_answer')); await tick(); await tick();
+  same([fx.gone, fx.back], [[], []]);
+  same(fx.toasts.map(toast => toast[0]), ['thread.waits_answer']);
+});
+
+test('no answer at all: nobody knows whether the words arrived, so they are not offered again as unsent', async () => {
+  const fx = fixture(); fx.choose('A');
+  const pending = fx.send('给 A 的'); await tick();
+  fx.streams[0].reject(new TypeError('Failed to fetch')); await pending;
+  same(fx.back, []);
+});
+
+test('stopped before the turn began: the words come back unless they had arrived', async () => {
+  for (const arrived of [false, true]) {
+    const fx = fixture(); fx.choose('A'); Object.assign(fx.state.currentSession, { turnSeq: 3, messages: [{ role: 'user', content: '早先的', turnSeq: 3 }] });
+    const pending = fx.send('给 A 的'); await tick();
+    fx.stored = [{ role: 'user', content: '早先的', turnSeq: 3 }, { role: 'user', content: '别处来的一句', turnSeq: 4 }, ...(arrived ? [{ role: 'user', content: '给 A 的', turnSeq: 5 }] : [])];
+    fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); await pending; for (let i = 0; i < 5; i++) await tick();
+    same(fx.back, arrived ? [] : [['A', '给 A 的', []]]);
+  }
+});
+
+test('the turn ran and a read after it failed: that is no refusal, the words are not offered again', async () => {
+  const fx = fixture({ refreshSessions: async () => { throw refused(503, 'work_data.busy'); } }); fx.choose('A');
+  const pending = fx.send('给 A 的'); await tick();
+  fx.streams[0].resolve({ stream: { body: { getReader: () => ({ read: async () => ({ done: true }) }) } } }); await pending;
+  same(fx.back, []); same(fx.toasts.map(toast => toast[0]), ['toast.error']);
+});

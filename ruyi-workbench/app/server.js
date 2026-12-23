@@ -125995,7 +125995,8 @@ function stewardRelayChannelFor(sessionId) {
   // 入队到 drain 首次判定之间有一个极短的窗口(条目已在队列、但马上会被放行),那一刻的递话也会被
   // 判成 queued —— 保守方向:让用户再说一遍,远好过丢掉一整个回合。
   const queuedWait = stewardArbiterWait(sid);
-  if (queuedWait) return { channel: 'queued', wait: waitReasonFor({ pending: 0 }, queuedWait) };
+  // 前面一个都没有的「等并发位」多半只是刚入队、下一拍就放行:先当「正在起步」等一等,不急着说「还在排队」。
+  if (queuedWait) return { channel: 'queued', wait: waitReasonFor({ pending: 0 }, queuedWait), ...(queuedWait.slot && !(Number(queuedWait.slot.ahead) > 0) ? { settling: true } : {}) };
   if (activeChildren.has(sid)) return { channel: 'steer' };
   // hunt2-steward ②:回合已经进了 10 runSessionTurn(turnSettlers 已登记)、但引擎还没把它登记进
   // activeChildren —— 起步那几个 await 的窗口,或 until-done 驱动器两回合之间的空档。此刻判成 turn 会
@@ -126012,6 +126013,8 @@ function stewardRelayChannelFor(sessionId) {
 // 执行单点。返回值就是工具/路由的稳定信封({ok:true,channel,…} 或 stewardFail(...))。
 // person(3.2,只有 13bl 给):这句话是用户亲手打的(工作台或管家右栏)。通道判定逐字相同;不同的只有三处 —— 附件也能进正在跑的
 // 回合、可以带插话方式(queue | interrupt)、插不进去时原样交回引擎给的那个码(页面各有一句话)。
+// typed:false  = 这句话来自一枚按钮(重试、接着做、模板),不是他打的字:线程在等回答时不收,一枚按钮不是对那道题的回答。
+// gone()       = 等的这一会儿里,说话的那个页面已经不在了(或他按了停止):什么都不递,话还在他的框里。
 // launch 由调用方传进来(13g 的 stewardLaunchTurn 带着它自己的决策日志锚点与 requestMeta),
 // 本函数不替它决定「新回合该带什么」—— 那是 13g 的既有语义,一个字都不动。
 async function stewardRelayDeliver(input) {
@@ -126035,6 +126038,8 @@ async function stewardRelayDeliver(input) {
     await (settler && settler.promise ? Promise.race([settler.promise.catch(() => {}), pause]) : pause);
     decided = stewardRelayChannelFor(sid);
   }
+  if (o.person && o.gone?.()) return stewardFail('thread.page_gone', 'the page has gone');
+  if (o.person && o.typed === false && decided.channel === 'answer') return stewardFail('thread.waits_answer', 'it waits for an answer, and a button is none', { channel: 'answer' });
 
   if (files.length && decided.channel !== 'turn' && !(o.person && decided.channel !== 'answer')) {
     return stewardFail('attachment_channel_unsupported', '这条任务正在执行、排队或等你处理待决,附件还没递进去;请等它空闲后重试,或在线程里处理当前事项', { channel: decided.channel, sessionId: sid });
@@ -126689,14 +126694,15 @@ SessionExecutionHooks.revokeGrants = sessionId => revokeAllGrants(sessionId, 'ex
 
 // The one entry for the words of a person to a thread (155, 3.2), typed in the workbench or in the steward's column.
 //
-//   POST /api/chat/say  { sessionId, message, attachments?, mode?, whenIdle, ... }   (the rest: as /api/chat/stream)
+//   POST /api/chat/say  { sessionId, message, attachments?, mode?, typed?, whenIdle, ... }   (the rest: as /api/chat/stream)
 //
 // Where the words go is decided here by the state the thread is in at this moment. The page may be some seconds behind, so it
 // never chooses:
-//   the thread waits for an answer    the words are the answer
+//   the thread waits for an answer    the words are the answer (not those of a button: typed: false)
 //   it waits for a yes to an action   refused: a yes is given on its card, a sentence is no yes
 //   it waits until it may start       refused, with what it waits for
-//   it works                          the words go into the running turn (mode: queue | interrupt)
+//   it works                          the words go into the running turn (mode: queue | interrupt). A turn that waits for
+//                                     a yes to its plan works in this sense: it reads them once the plan is decided
 //   it is idle                        a new turn, and whenIdle says how:
 //       stream   this response is the stream of the turn (the workbench)
 //       run      the turn runs by itself, the answer says that it began (the column, which reads the thread)
@@ -126731,25 +126737,36 @@ ThreadHooks.say = async function sayToThread(req, res) {
     const failed = await launched;
     return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : 'the turn did not begin');
   }
-  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, mode: body.mode, person: true, source: 'thread_say',
+  // The page can go while this waits (closed, reloaded, stopped). It still has the words, so nothing is delivered any more.
+  const gone = () => res.destroyed === true || res.socket?.destroyed === true;
+  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, mode: body.mode, typed: body.typed !== false, gone, person: true, source: 'thread_say',
     launch: { stream, run, tell: () => ({ started: false }) }[body.whenIdle] });
 
-  // Between the decision and the act the turn can end, or another one can begin. Then nothing was delivered: decide again.
-  for (let left = 3; ; left -= 1) {
+  // Between the decision and the act the turn can end, ask something, or another one can begin. Then nothing was delivered:
+  // decide again, for a few seconds at most.
+  const until = Date.now() + 5000, another = async () => { if (gone() || Date.now() >= until) return false; await new Promise(go => setTimeout(go, 100)); return true; };
+  for (;;) {
     try {
       const said = await deliver();
-      if (said.ok === false && said.error === 'steer.no_live_turn' && left > 1) continue;
+      if (said.ok === false && DECIDE_AGAIN.has(said.error) && await another()) continue;
       if (res.headersSent) return undefined;
       if (said.ok !== false) return send(res, json(said));
-      const { error, message: why, status, params, wait } = said;
-      return send(res, apiFailure(SAY_REFUSED[error] || error, { ...params, ...(wait ? { wait } : {}), ...(said.channel ? { channel: said.channel } : {}) }, why, status || 409));
+      const { message: why, status, params, wait } = said;
+      return send(res, apiFailure(sayRefusedAs(said), { ...params, ...(wait ? { wait } : {}), ...(said.channel ? { channel: said.channel } : {}), ...(said.maxChars ? { maxChars: said.maxChars } : {}) }, why, status || 409));
     } catch (error) {
-      if (res.headersSent || error?.code !== 'SESSION_TURN_BUSY_ELSEWHERE' || left <= 1) throw error;
+      if (res.headersSent || error?.code !== 'SESSION_TURN_BUSY_ELSEWHERE' || !await another()) throw error;
     }
   }
 };
-// The refusals of the steward's tool speak to a model. A person gets the same facts under codes that have a sentence each.
-const SAY_REFUSED = Object.freeze({ propose_required: 'thread.waits_permission', 'steward.queued': 'thread.queued', attachment_channel_unsupported: 'thread.answer_text_only' });
+const DECIDE_AGAIN = new Set(['steer.no_live_turn', 'steer.answer_pending', 'steer.kimi_settling']);
+// The refusals of the steward's tool speak to a model. A person gets the same facts under codes that have a sentence each
+// (public/js/api-error-i18n.js), and every sentence says that the words were not sent and what to do.
+const SAY_REFUSED = Object.freeze({ propose_required: 'thread.waits_permission', 'steward.queued': 'thread.queued', attachment_channel_unsupported: 'thread.answer_text_only', relay_failed: 'thread.answer_missed' });
+function sayRefusedAs({ error, reason, params }) {
+  if (reason === 'answer_too_long') return 'thread.answer_too_long';
+  if (error === 'request.invalid') return params?.maxChars ? 'thread.words_too_long' : 'thread.files_unusable';
+  return SAY_REFUSED[error] || error;
+}
 
 // ============================================================================
 // 交办资源的文字推断(管家 thread_new 的资源范围):stewardResourceMatch 与 StewardHooks.planResources。

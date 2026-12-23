@@ -31,14 +31,15 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
 
   // 同一条线程的托盘可以摆在两处（工作台输入框上方、管家右栏输入框上方）：附件只有一份，两处一起画。
   const places = [];
+  const stillAt = place => { const id = place.id(); return () => place.id() === id; };
   const NONE = { attachments: [], uploads: [] };
   const trayAtHand = id => (id && id !== owner ? kept.get(id) || NONE : { attachments: state.attachments, uploads: pendingUploads });
   function renderAttachments() {
     drawTray($('attachmentTray'), state.currentSession?.id, { attachments: state.attachments, uploads: pendingUploads });
-    for (const place of places) drawTray(place.host(), place.id(), place.id() ? trayAtHand(place.id()) : NONE);
+    for (const place of places) drawTray(place.host(), place.id(), place.id() ? trayAtHand(place.id()) : NONE, stillAt(place));
     onChange();
   }
-  function drawTray(tray, sessionId, { attachments, uploads }) {
+  function drawTray(tray, sessionId, { attachments, uploads }, still = undefined) {
     if (!tray) return;
     tray.innerHTML = '';
     attachments.forEach((f, i) => {
@@ -58,8 +59,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         preview.dataset.imageAttachmentId = String(f.id);
         preview.disabled = !!f.imagePreparationController;
         preview.onclick = async () => {
-          if (f.imageBasePreview) { openImageRegionEditor(f,{onChange:renderAttachments}); return; }
-          try { await prepareProtectedImages([f],sessionId,{force:true,review:true,regions:null}); }
+          if (f.imageBasePreview) { openImageRegionEditor(f,{onChange:renderAttachments,sessionId,...(still?{still}:{})}); return; }
+          try { await prepareProtectedImages([f],sessionId,{force:true,review:true,regions:null,still}); }
           catch(e) { toast(apiErrText(e),'err'); }
           renderAttachments();
         };
@@ -125,9 +126,12 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   }
   // 「＋ 新线程」可能失败或被后一次取代：先记下此刻手上的是哪几个，等那条线程真的成了当前线程，这几个留给原来那条，
   // 这中间新加的归新线程。
+  const captures = new Set();
   function captureAttachmentCleanup() {
-    const uploads = new Set(pendingUploads), records = new Set(state.attachments);
+    const uploads = new Set(pendingUploads), records = new Set(state.attachments), mine = { id: owner, records };
+    captures.add(mine);
     return () => {
+      captures.delete(mine);
       for (const slot of uploads) if (slot.record) records.add(slot.record);
       const newer = { attachments: state.attachments.filter(record => !records.has(record)), uploads: pendingUploads.filter(slot => !uploads.has(slot)) };
       state.attachments = state.attachments.filter(record => records.has(record));
@@ -145,13 +149,13 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   }
 
   // id：这几个文件是给哪条线程的；缺省是工作台开着的那条。
-  async function uploadFiles(files, id = '') {
+  // still：准备受保护图片期间，它们要去的那条线程还在不在眼前（缺省问工作台）。
+  async function uploadFiles(files, id = '', still = undefined) {
     const to = String(id || state.currentSession?.id || '');
     const list = [...files].filter(Boolean);
     const slots = list.map(file => ({ name: file.name, size: file.size, cancelled: false, owner: to, controller: typeof AbortController === 'function' ? new AbortController() : { abort() {} } }));
     if (to && to !== owner && id) {
-      if (!kept.has(to)) kept.set(to, { attachments: [], uploads: [] });
-      kept.get(to).uploads.push(...slots);
+      keptFor(to).uploads.push(...slots);
     } else pendingUploads.push(...slots);
     state.uploading = pendingUploads.length;
     renderAttachments();
@@ -171,7 +175,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         }
         if (record) { slot.record = record; (trayOf(slot)?.attachments || state.attachments).push(record); }
         const thread = slot.owner || state.currentSession?.id;
-        if (record && thread) await prepareProtectedImages([record], thread, { signal:slot.controller.signal });
+        if (record && thread) await prepareProtectedImages([record], thread, { signal:slot.controller.signal, still });
       } catch (e) {
         if (slot.cancelled || (e && e.name === 'AbortError')) continue;   // 用户点了 ×：不是失败，不弹错
         toast(t('toast.uploadFail', { p1: apiErrText(e) }), 'err');
@@ -179,18 +183,27 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     }
   }
 
-  // 第二处托盘：{ host(), id() }。发出去之后由那一处说哪几个走了。
+  const keptFor = id => { if (!kept.has(id)) kept.set(id, { attachments: [], uploads: [] }); return kept.get(id); };
+  // 附件跟着它们那句话走，与 composer-drafts.js 的 gone / back 同一条规矩：按线程记，不看屏幕上此刻是谁。
+  function filesGone(id, files) {
+    const { attachments } = trayAtHand(id);
+    for (const file of files) { const at = attachments.indexOf(file); if (at >= 0) attachments.splice(at, 1); revokeAttachmentPreview(file); }
+    renderAttachments();
+  }
+  function filesBack(id, files) {
+    if (!id || !files.length) return;
+    const attachments = id === owner ? state.attachments : keptFor(id).attachments;
+    attachments.unshift(...files.filter(file => !attachments.includes(file)));
+    for (const capture of captures) if (capture.id === id) for (const file of files) capture.records.add(file);   // 正在新建线程：它们不是写给新线程的
+    renderAttachments();
+  }
+  // 第二处托盘：{ host(), id() }。
   function trayAt(place) {
     places.push(place);
     return Object.freeze({
-      render: renderAttachments, add: uploadFiles, list: id => trayAtHand(id).attachments.slice(), uploading: id => trayAtHand(id).uploads.length,
-      sent(id, files) {
-        const { attachments } = trayAtHand(id);
-        for (const file of files) { const at = attachments.indexOf(file); if (at >= 0) attachments.splice(at, 1); revokeAttachmentPreview(file); }
-        renderAttachments();
-      },
+      render: renderAttachments, add: (files, id) => uploadFiles(files, id, () => place.id() === id), list: id => trayAtHand(id).attachments.slice(), uploading: id => trayAtHand(id).uploads.length,
     });
   }
 
-  return Object.freeze({ trayAt, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup });
+  return Object.freeze({ trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup });
 }

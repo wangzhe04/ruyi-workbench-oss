@@ -119,7 +119,7 @@ export function createChatStreamRuntime(deps = {}) {
     renderStaticMessage,
     renderStepBar, paintSessionMeta = () => {},   // 走查 #12:线程头下那一行(util.js 注入)
     safeStringify,
-    sayToThread, saidToNobody,   // 对线程说话的唯一入口（js/thread-say.js）
+    sayToThread, wordsGone, wordsBack,   // 对线程说话的唯一入口（js/thread-say.js）；话到了／没递给任何人时，按线程动它的草稿与附件
     scrollMessagesToBottom,
     settleLiveThinking,
     showAskUserModal,
@@ -776,11 +776,11 @@ export function createChatStreamRuntime(deps = {}) {
       if (state.currentSession?.id !== imageSessionId || sessionSelectionSeq() !== imageSelection) return;
     } finally { sendPreflight = false; }
 
-    const turnSessionId = state.currentSession.id;
+    const turnSessionId = state.currentSession.id, turnTitle = state.currentSession.displayTitle || state.currentSession.title || '';
     // Slash-command/override turns (for example /compact) must neither consume nor inherit the visible toggle.
     const agentTeam = composerDraft != null && agentTeamTurnEnabled && agentTeamAvailable();
     if (agentTeam) { agentTeamTurnEnabled = false; updateAgentTeamButton(); }
-    if (composerDraft != null) clearSentComposerDraft(composerDraft, message);
+    if (composerDraft != null) { clearSentComposerDraft(composerDraft, message); wordsGone(turnSessionId, message, []); }   // 接着写的字留着，在飞的这句不再是草稿
 
     const box = $('messages');
     box.querySelector('.empty-state')?.remove();
@@ -838,24 +838,27 @@ export function createChatStreamRuntime(deps = {}) {
     notifySessionStream({ type: 'start', sessionId: turnSessionId, message, createdAt: new Date().toISOString() });
     syncStreamingUi();
     renderSessions();
-    // 为这句话画的回合不作数:服务端把话递进了在跑的回合或答了它的问题(err.said),或者没有收下 —— 那就还给输入框。
+    // 为这句话画的回合不作数：服务端把话递进了在跑的回合或答了它的问题（err.said），或者没有递给任何人 —— 那就连同附件还给【那条线程】的
+    // 草稿，不看屏幕上此刻是谁。按钮替他说的话没有草稿可还。
+    const mine = composerDraft != null ? [message, options.composerAttachments || (Array.isArray(options.attachments) ? [] : sentAttachments)] : null;
     const unsay = err => {
-      optimisticUserRow.remove(); turnState.main.closest('.message')?.remove();
-      if (err.said) { showSaid(err.said, message, sentAttachments); return; }
-      const box = $('promptInput'), here = state.currentSession?.id === turnSessionId;
-      if (here && box && !box.value.trim()) { box.value = message; box.dispatchEvent(new Event('input', { bubbles: true })); }
-      if (here && !Array.isArray(options.attachments)) { state.attachments = [...sentAttachments, ...state.attachments]; renderAttachments(); }
-      toast(apiErrText(err), 'err');
+      const here = state.currentSession?.id === turnSessionId, card = !err.said && privacyFailure(err);
+      optimisticUserRow.remove(); if (card) turnState.main.appendChild(errorCard('', err, false)); else turnState.main.closest('.message')?.remove();
+      if (agentTeam) { agentTeamTurnEnabled = true; updateAgentTeamButton(); }
+      if (err.said) { if (here) showSaid(err.said, message, sentAttachments); return; }
+      if (mine) wordsBack(turnSessionId, ...mine);
+      toast(here ? apiErrText(err) : t('chat.notSentElsewhere', { title: turnTitle, reason: apiErrText(err) }), 'err');
+      noteMaintenanceFailure(err, '');
     };
-    let turnEndedBadly = false;   // 走了 catch(停止 / 断流 / 出错):服务端那头的计划等待已随回合作废,收尾时据此清计划态
+    let began = false, turnEndedBadly = false;   // began：这一回合的流开始了 —— 之后的失败是回合的失败，不是话没递出去。
+    // 走了 catch(停止 / 断流 / 出错):服务端那头的计划等待已随回合作废,收尾时据此清计划态
     try {
-      const said = await sayToThread({ sessionId: turnSessionId, message, whenIdle: 'stream', cwd: currentWorkspace(), attachments: sentAttachments, agentTeam,
+      const said = await sayToThread({ sessionId: turnSessionId, message, typed: composerDraft != null, whenIdle: 'stream', cwd: currentWorkspace(), attachments: sentAttachments, agentTeam,
         ...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
         ...(turnState.knownMessages ? { knownMessages: turnState.knownMessages } : {}),
       }, { signal: turnAbort.signal });
       if (!said.stream) throw Object.assign(new Error('said'), { said });   // 手上的快照旧了:它在跑或在等回答,话已经递进去了
-      const reader = said.stream.body.getReader();
-      const decoder = new TextDecoder();
+      const reader = said.stream.body.getReader(), decoder = new TextDecoder(); began = true;
       let buf = '';
       while (true) {
         const { done, value } = await reader.read();
@@ -913,7 +916,7 @@ export function createChatStreamRuntime(deps = {}) {
       live = turnState.live; main = turnState.main;
       turnEndedBadly = true;
       if (err.name === 'AbortError') { appendStoppedNote(main, live); toast(t("toast.turnStopped")); }
-      else if (err.said || saidToNobody(err)) { unsay(err); } else { if (privacyFailure(err)) main.appendChild(errorCard('', err, false)); else appendMsgError(main, live, apiErrText(err)); toast(t("toast.error", { p1: apiErrText(err) }), 'err'); noteMaintenanceFailure(err, message); }
+      else if (err.said || err.status && !began) { unsay(err); } else { if (privacyFailure(err)) main.appendChild(errorCard('', err, false)); else appendMsgError(main, live, apiErrText(err)); toast(t("toast.error", { p1: apiErrText(err) }), 'err'); noteMaintenanceFailure(err, message); }
       finalizeLive(live);
       // 失败/中止路径没有成功路径的回合末重取 —— 单独拉一次,把乐观行的操作条重绑到持久化真身。
       // 也把重取回来的会话装回 state(与成功路径同口径,不重画):中止/断流时服务端已经落了半截回答,修前 state 里没有它,
@@ -926,6 +929,8 @@ export function createChatStreamRuntime(deps = {}) {
             noteDisplayTitle(turnSessionId, s.displayTitle);
           }
           rebindOptimisticUserRow(s && s.session);
+          // 还没开始流就按了停止：话没有递出去的话，还给那条线程的草稿。
+          if (mine && err.name === 'AbortError' && !began && s?.session && !(s.session.messages || []).some(m => m.role === 'user' && Number(m.turnSeq) > turnState.initialTurnSeq && String(m.content).includes(message))) wordsBack(turnSessionId, ...mine);
         }).catch(() => {});
     } finally {
       // 只收拾【自己这一回合】:回合末 await(重取会话、刷新列表)期间用户可能已经发出下一句 —— 插话被服务端回
@@ -1082,8 +1087,9 @@ export function createChatStreamRuntime(deps = {}) {
       const text = rawText || t('chat.attachmentOnly', {
         names: sentAttachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '),
       }).slice(0, 2000);
-      const r = await sayToThread({ sessionId, message: text, mode, attachments: sentAttachments, whenIdle: 'tell' });
-      if (!sameSelection()) return; // 包括 A→B→A；旧现场的回包不更新输入框、队列或触发重发。
+      const r = await sayToThread({ sessionId, message: text, mode, typed: composerDraft != null, attachments: sentAttachments, whenIdle: 'tell' });
+      // 旧现场的回包（包括 A→B→A）不画、不重发；但话到了就是到了，那条线程的草稿里不能还留着它。
+      if (!sameSelection()) { if (r.channel !== 'turn') wordsGone(sessionId, composerDraft != null ? rawText : '', Array.isArray(options.attachments) ? [] : sentAttachments); return; }
       // 124 真机 bug（用户 2026-09-15：「回合结束后新发送东西，却显示插话且插话失败」）：
       // **服务端才是权威。** 它说这条线程此刻没有在途回合，就说明我们手上那份「可以插话」的信念
       // 已经过期（它唯一的来源是一次 GET 带回的 relay 快照）。这时把用户的话卡在框里、只弹一句
@@ -1096,14 +1102,11 @@ export function createChatStreamRuntime(deps = {}) {
         return sendPrompt(rawText, { ...options, attachments: sentAttachments,
           ...(!Array.isArray(options.attachments) ? { composerAttachments: sentAttachments } : {}), skipSteer: true, composerDraft });
       }
-      if (!Array.isArray(options.attachments)) {
-        for (const a of sentAttachments) revokeAttachmentPreview(a);
-        state.attachments = state.attachments.filter(a => !sentAttachments.includes(a));
-        renderAttachments();
-      }
-      if (composerDraft != null) { clearSentComposerDraft(composerDraft, text); updateSendBtn(); }
+      if (composerDraft != null) clearSentComposerDraft(composerDraft, text);
+      wordsGone(sessionId, composerDraft != null ? rawText : '', Array.isArray(options.attachments) ? [] : sentAttachments);
+      updateSendBtn();
       showSaid(r, text, sentAttachments);
-    } catch (e) { if (sameSelection()) toast(saidToNobody(e) ? apiErrText(e) : t("toast.steerFail", { p1: apiErrText(e) }), 'err'); }
+    } catch (e) { if (sameSelection()) toast(e?.status ? apiErrText(e) : t("toast.steerFail", { p1: apiErrText(e) }), 'err'); }
     finally { pendingSteers.delete(pendingKey); }
   }
   // 话已经递进去了:在跑的回合里多一句,或者答了它的问题。

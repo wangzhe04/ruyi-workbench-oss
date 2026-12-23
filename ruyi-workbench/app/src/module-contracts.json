@@ -33748,7 +33748,9 @@
       "file": "13bl-thread-say.js",
       "layer": "unclassified",
       "provides": [
+        "DECIDE_AGAIN",
         "SAY_REFUSED",
+        "sayRefusedAs",
         "sayToThread"
       ],
       "requires": [

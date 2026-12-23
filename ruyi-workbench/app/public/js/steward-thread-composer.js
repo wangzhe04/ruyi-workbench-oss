@@ -1,14 +1,18 @@
 // The message box of the steward's column (155, 3.2): words of the person to the thread it shows. They go the same way as
 // those of the workbench (thread-say.js), and the draft is the same one: what was begun here goes on there, with its files.
 //
-//   id()      the thread in the column, asked anew every time
+//   id()      the thread in the column, asked anew every time        title()  its name, for a message about it later
 //   note()    a line for the person        fail(error)  the line for what went wrong
 //   after()   the thread is read again once something was said
 //
+// The column can go to another thread at any moment. So a sentence, its files and a file dialog keep the thread they were
+// begun for: after a wait nothing here asks which thread is on the screen, except to decide whether a line may be shown.
+//
 // The workbench hands in its own drafts and its own attachment tray (app.js, `connect`). Until then the words are kept here.
 import { t } from './i18n.js';
-import { el } from './util.js';
+import { el, toast } from './util.js';
 import { icon } from './icons.js';
+import { apiErrText } from './net.js';
 import { sayToThread } from './thread-say.js';
 
 const SAID = Object.freeze({
@@ -17,51 +21,64 @@ const SAID = Object.freeze({
   turn: 'stewardShell.drawer.sent',
 });
 
-export function createThreadComposer({ byId, id, note, fail, after }) {
+export function createThreadComposer({ byId, id, title = () => '', note, fail, after }) {
   const own = new Map();
-  let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); } };
-  let tray = null, prepare = async () => {}, sending = false;
+  let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); }, gone: (sid, text) => { if ((own.get(sid) || '').trim() === text) own.delete(sid); }, onChange: () => {} };
+  let tray = null, prepare = async () => {}, filesGone = () => {}, explain = apiErrText;
+  let shown = '', touched = false, picking = '';   // what the box was last filled with, whether a key was pressed since; the thread a file dialog is open for
+  const sending = new Set();           // threads with a sentence on its way
   const box = () => byId('stewardDrawerInput');
+  // What this box itself writes is not read back into it: that would move the caret and eat a space at the start.
+  let writing = false;
+  function keep(sid, text) { writing = true; try { drafts.write(sid, text); } finally { writing = false; } }
+  function fill(text) { const input = box(); if (input && input.value !== text) input.value = text; shown = input ? input.value : ''; }
 
   // The box shows the draft of the thread the column shows, none without one.
   function show(sid) {
-    const input = box();
-    if (input) input.value = sid ? drafts.draftOf(sid) : '';
+    touched = false;
+    fill(sid ? drafts.draftOf(sid) : '');
     tray?.render();
   }
-  // The column goes to another thread: what stands in the box stays with this one.
+  // The column goes to another thread. Typed words are in the draft already; only what was put into the box without a key is not.
   function leave(sid) {
-    if (sid && box()) drafts.write(sid, box().value);
+    if (sid && box() && box().value !== shown) keep(sid, box().value);
     show('');
   }
-  function write(sid, text) {
-    if (!sid) return;
-    drafts.write(sid, text);
-    if (sid === id() && box() && box().value !== text) box().value = text;
-  }
-  const add = (sid, text) => { const had = sid === id() && box() ? box().value : drafts.draftOf(sid); write(sid, had + (had ? '\n' : '') + text); };
+  const add = (sid, text) => {
+    const had = sid === id() && box() ? box().value : drafts.draftOf(sid);
+    drafts.write(sid, had + (had ? '\n' : '') + text);
+    if (sid === id()) fill(drafts.draftOf(sid));
+  };
 
-  // True when the words have arrived. Refused words stay where they are.
-  async function say(text, files = []) {
-    const sid = id(), message = String(text || '').trim();
+  // True when the words have arrived. Refused words stay where they are. `typed` is false for the words of a button.
+  async function say(text, { files = [], sid = id(), name = title(), typed = true } = {}) {
+    const message = String(text || '').trim(), here = () => sid === id();
     if (!sid || !message && !files.length) return false;
     try {
-      const said = await sayToThread({ sessionId: sid, message, attachments: files, whenIdle: 'run' });
-      note(t(SAID[said.channel] || SAID.turn));
+      const said = await sayToThread({ sessionId: sid, message, attachments: files, typed, whenIdle: 'run' });
+      if (here()) note(t(SAID[said.channel] || SAID.turn));
       return true;
-    } catch (error) { fail(error); return false; }
+    } catch (error) {
+      if (here()) fail(error); else toast(t('chat.notSentElsewhere', { title: name, reason: explain(error) }), 'err');
+      return false;
+    }
   }
   async function submit() {
-    const sid = id(), text = String(box()?.value || '').trim(), files = tray ? tray.list(sid) : [];
-    if (sending || !sid || !text && !files.length) return;
+    const sid = id(), name = title(), text = String(box()?.value || '').trim(), files = tray ? tray.list(sid) : [];
+    if (!sid || sending.has(sid) || !text && !files.length) return;
     if (tray?.uploading(sid)) { note(t('toast.uploadInProgress')); return; }
-    sending = true;
-    drafts.write(sid, box().value);
+    keep(sid, box().value);
+    sending.add(sid);
     let sent = false;
-    try { await prepare(files, sid); sent = await say(text, files); } catch (error) { fail(error); } finally { sending = false; }
+    try {
+      await prepare(files, sid, { still: () => sid === id() });
+      sent = await say(text, { files, sid, name });
+    } catch (error) { if (sid === id()) fail(error); else toast(t('chat.notSentElsewhere', { title: name, reason: explain(error) }), 'err'); } finally { sending.delete(sid); }
     if (!sent) return;
-    if (drafts.draftOf(sid).trim() === text) write(sid, '');   // words written meanwhile are a new draft
-    tray?.sent(sid, files);
+    drafts.gone(sid, text);   // words written meanwhile are a new draft
+    filesGone(sid, files);
+    if (sid !== id()) return;
+    fill(drafts.draftOf(sid));
     await after();
   }
 
@@ -69,16 +86,17 @@ export function createThreadComposer({ byId, id, note, fail, after }) {
   function bind(row) {
     const input = box();
     if (!input || !row || byId('stewardDrawerAttachBtn')) return;
-    input.addEventListener('input', () => { drafts.write(id(), input.value); });
+    input.addEventListener('input', () => { touched = true; shown = input.value; keep(id(), input.value); });
     const pick = el('input'), button = el('button', 'steward-drawer-btn'), files = el('div', 'attachment-tray steward-attach-tray');
     pick.type = 'file'; pick.multiple = true; pick.hidden = true; pick.id = 'stewardDrawerFile';
-    pick.onchange = () => { const chosen = [...(pick.files || [])]; pick.value = ''; void addFiles(chosen); };
+    pick.onchange = () => { const chosen = [...(pick.files || [])], sid = picking || id(); pick.value = ''; picking = ''; void addFiles(chosen, sid); };
+    pick.addEventListener('cancel', () => { picking = ''; });
     button.type = 'button'; button.id = 'stewardDrawerAttachBtn';
     button.dataset.i18nAttr = 'title:composer.attachFile'; button.title = t('composer.attachFile');
     const label = el('span', '', button.title);   // read by a screen reader, like the word of the send button (steward-drawer.css)
     label.dataset.i18n = 'composer.attachFile';
     button.append(icon('paperclip', 13), label);
-    button.onclick = () => pick.click();
+    button.onclick = () => { picking = id(); pick.click(); };
     files.id = 'stewardDrawerAttachTray';
     row.parentNode.insertBefore(files, row);
     row.prepend(button);
@@ -87,12 +105,20 @@ export function createThreadComposer({ byId, id, note, fail, after }) {
   const addFiles = async (files, sid = id()) => { if (tray && sid && files.length) await tray.add(files, sid); };
 
   // `trayAt` draws the workbench's tray a second time, for the thread of this box (attachment-tray.js).
-  function connect({ drafts: shared, trayAt, prepareImages }) {
-    if (shared) { for (const [sid, text] of own) shared.write(sid, text); drafts = shared; }
+  function connect({ drafts: shared, trayAt, filesGone: gone, prepareImages, errText }) {
+    if (shared) {
+      for (const [sid, text] of own) shared.write(sid, text);
+      drafts = shared;
+      // Written elsewhere for the thread in this box: words that came back, a wish of the HyperLink window.
+      shared.onChange(sid => { if (!writing && sid === id()) fill(drafts.draftOf(sid)); });
+    }
     if (trayAt) tray = trayAt({ host: () => byId('stewardDrawerAttachTray'), id });
-    if (prepareImages) prepare = prepareImages;
+    filesGone = gone || filesGone; prepare = prepareImages || prepare; explain = errText || explain;
     show(id());
   }
-  const holds = () => Boolean(box()?.value || tray?.list(id()).length);
-  return Object.freeze({ bind, connect, show, leave, add, say, submit, addFiles, holds });
+  // `holds`: there is something for this thread, also an old draft. `writes`: somebody is at it right now, with the cursor in a
+  // box of the column, words typed since it came here, or a file. An old draft is no reason to hold the column for ever.
+  const holds = () => Boolean(box()?.value || tray?.list(id()).length || writes());
+  const writes = () => Boolean([box(), byId('stewardDrawerAskInput')].some(input => input && input === document.activeElement) || byId('stewardDrawerAskInput')?.value || box()?.value && (touched || box().value !== shown) || picking && picking === id() || tray?.uploading(id()));
+  return Object.freeze({ bind, connect, show, leave, add, say, submit, addFiles, holds, writes });
 }

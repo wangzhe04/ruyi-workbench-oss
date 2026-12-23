@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-23T19:55:26.733Z",
+  "generatedAt": "2026-12-23T21:07:02.733Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -3185,7 +3185,6 @@
         "dev-harness\\thread-relay-nested.e2e.js",
         "dev-harness\\thread-relay.browser.e2e.js",
         "dev-harness\\thread-relay.e2e.js",
-        "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-two-views.browser.e2e.js",
         "dev-harness\\thread-workspace-concurrency.e2e.js",
         "dev-harness\\thread-workspace-group.browser.e2e.js",
@@ -3239,7 +3238,7 @@
         "dev-harness\\steward-shell-wave1.browser.e2e.js",
         "dev-harness\\steward-walkthrough.static.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
-        "dev-harness\\thread-say.browser.e2e.js",
+        "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\tool-audit-r2-steward.e2e.js"
       ]
@@ -4360,6 +4359,7 @@
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
+        "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\unit\\media-image-timing.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\work-data-root-authority.e2e.js"
@@ -4381,6 +4381,7 @@
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
+        "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\unit\\media-image-timing.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\work-data-root-authority.e2e.js"
@@ -4402,6 +4403,7 @@
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
+        "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\unit\\media-image-timing.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\work-data-root-authority.e2e.js"
@@ -6078,7 +6080,6 @@
         "dev-harness\\steward-exempt-no-swap.e2e.js",
         "dev-harness\\steward-exempt-shell-send.e2e.js",
         "dev-harness\\steward-inbox.e2e.js",
-        "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
         "dev-harness\\unit\\work-data-setup.test.js"
@@ -6774,7 +6775,6 @@
         "dev-harness\\thread-commission.browser.e2e.js",
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
-        "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\thread-two-views.browser.e2e.js",
         "dev-harness\\unit\\steward-act-buttons.test.js"

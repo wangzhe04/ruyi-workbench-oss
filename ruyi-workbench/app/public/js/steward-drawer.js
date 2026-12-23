@@ -1626,7 +1626,7 @@ export function createStewardDrawer({
   }
 
   // ── 直连发话（§8.13「不经管家」）：steward-thread-composer.js。话往哪儿走由服务端一处定（13bl），本栏与工作台同一个入口。
-  const composer = createThreadComposer({ byId, id: () => sessionId, note, fail: failNote, after: refreshOnce });
+  const composer = createThreadComposer({ byId, id: () => sessionId, title: () => displayTitle, note, fail: failNote, after: refreshOnce });
 
   async function runQuickReply(reply) {
     if (!reply) return;
@@ -1666,7 +1666,7 @@ export function createStewardDrawer({
         });
         if (!decided || decided.ok !== true) { failNote((decided && decided.error) || 'decision_failed'); return; }
         note(t('stewardShell.drawer.answered'));
-      } else if (!(await composer.say(reply.text))) return;
+      } else if (!(await composer.say(reply.text, { typed: false }))) return;
     } catch (error) { failNote(error); return; }
     await refreshOnce();
     // 117k（用户走查⑥）：答完的那一瞬服务端往往还没把待决清掉（回合要先接住答案），于是
@@ -2323,8 +2323,8 @@ export function createStewardDrawer({
     isOpen,
     // 117h「现在这一件」与 117g 顶栏复用：当前线程与 chip 控件本体（同一份数据，不复制状态）。
     currentSessionId: () => sessionId,
-    // 正摆着一件要你决定的事：看板不替你换线程。
-    asksDecision: () => Boolean(sessionId && isOpen() && ['permission', 'question', 'plan', 'pool'].includes(String((pendingForThread && pendingForThread.type) || ''))),
+    // 正摆着一件要你决定的事，或你正在这条线程的框里写：看板不替你换线程。
+    staysPut: () => Boolean(sessionId && isOpen() && (['permission', 'question', 'plan', 'pool'].includes(String((pendingForThread && pendingForThread.type) || '')) || composer.writes())),
     // 117g/117h：三条迟绑定接线 + 挂法开关（构造调用那一行被 steward-drawer.static I3 逐字钉住，
     // 新依赖一律走 setter，不加构造参数）。
     worksThread,
