@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 190,
-    "providedSymbols": 5666,
+    "providedSymbols": 5667,
     "requiredSymbols": 5438,
     "edges": 1211,
     "forwardEdges": 74,
@@ -11684,6 +11684,7 @@
         "toolSchemaFreezeBySessionMap",
         "toolSchemaFreezeFor",
         "toolSchemaSearchText",
+        "webArgText",
         "webLooksEncoded",
         "webPayloadReason",
         "webSafeDecode",

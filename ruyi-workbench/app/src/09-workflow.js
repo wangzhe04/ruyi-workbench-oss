@@ -4149,7 +4149,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             let poolNext = 0;
             await Promise.all(Array.from({ length: parallelWorkers }, async () => {
               while (poolNext < width) {
-                const tc = islandCalls[poolNext++];
+                const tc = islandCalls[poolNext++]; if (!isSafeRead(tc)) { poolNext = width; break; }   // 排队时用户收紧了档位:剩下的不再提前跑,交给下面照常问
                 let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
                 let res, tWait0 = Date.now();
                 if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
