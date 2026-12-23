@@ -105,7 +105,7 @@ test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread ac
     document: { documentElement: { getAttribute: () => mode }, dispatchEvent: () => { fresh++; } },
     CustomEvent: Event, STEWARD_NEW_THREAD_EVENT: 'steward:new-thread',
     newSession: async options => { created++; options?.onSelected?.(); },
-    captureAttachmentCleanup: () => () => { cleared++; }, autoGrow() {},
+    drafts: { forNew: () => false }, captureAttachmentCleanup: () => () => { cleared++; }, autoGrow() {},
   };
   vm.runInNewContext(newThread + keyboard.slice(0, keyboard.lastIndexOf('});') + 3), ctx);
   handle({ key: 'n', ctrlKey: true, preventDefault() {} });
