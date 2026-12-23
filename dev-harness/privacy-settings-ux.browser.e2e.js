@@ -58,9 +58,9 @@ const PROBE = `window.__privacyFooter = () => {
     /* ── ① 页脚随滚动换人 ── */
     let state = await footer(`s.inView && s.privacy && s.active && s.save && !s.close && !s.status && s.context === 'section'`);
     ok(!state.missed, 'F1 with the privacy section in view the footer is the privacy save bar (no Close) ' + JSON.stringify(state));
-    const workDataAt = await scrollToSection('workDataSettings');
+    const workDataAt = await scrollToSection('dataBackupSettings');
     state = await footer(`!s.inView && !s.privacy && !s.active && !s.save && s.close && s.status`);
-    ok(workDataAt > 0 && !state.missed, `F2 scrolled to work data (scrollTop ${workDataAt}) the normal footer returns: status, hint and Close, no privacy save ` + JSON.stringify(state));
+    ok(workDataAt > 0 && !state.missed, `F2 scrolled to backup and restore (scrollTop ${workDataAt}) the normal footer returns: status, hint and Close, no privacy save ` + JSON.stringify(state));
     const permissionAt = await scrollToSection('cfgStewardGroupPermission');
     state = await footer(`!s.inView && !s.privacy && !s.active && s.close && s.status`);
     ok(permissionAt > workDataAt && !state.missed, `F3 scrolled to the permission sections (scrollTop ${permissionAt}) the footer stays normal ` + JSON.stringify(state));
@@ -155,7 +155,7 @@ const PROBE = `window.__privacyFooter = () => {
     ok(!state.missed, 'R1 saving from elsewhere keeps the receipt visible in the save bar ' + JSON.stringify(state));
     const saved = JSON.parse(fs.readFileSync(path.join(fx.home, 'config.json'), 'utf8'));
     ok(saved.privacyTechnicalV1 === true && (saved.privacyModeV1 || 'off') === 'off', 'R2 the save went through the privacy route and changed only technical information');
-    const leaveAt = await scrollToSection('workDataSettings');
+    const leaveAt = await scrollToSection('dataBackupSettings');
     state = await footer(`!s.inView && !s.privacy && !s.active && s.close && s.status`);
     ok(Math.abs(leaveAt - saveAt) > 64 && !state.missed, `R3 scrolling away from the receipt (${saveAt} → ${leaveAt}) returns the normal footer ` + JSON.stringify(state));
 

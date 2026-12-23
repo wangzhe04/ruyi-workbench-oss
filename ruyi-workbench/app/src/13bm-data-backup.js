@@ -158,7 +158,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
       // Whatever ends the writing (cancel, full disk) must also end the quiet pass, or intake would stay closed.
       const broken = new AbortController(), signal = AbortSignal.any([ctx.signal, broken.signal]);
       const options = { signal, progress: ctx.progress, done: (name, record) => { delete record.body; records.set(name, record); seen.add(name); lost.delete(name); }, lost: (name, error) => { records.delete(name); lost.set(name, error.code || 'EIO'); },
-        inspect: (name, bytes, first) => { if (first) { sealed.delete(name); carry = ''; } const text = carry + bytes.toString('latin1'); if (name.startsWith('data/') && Folders.looksSealed(name.slice(5), text)) sealed.add(name); carry = text.slice(-16); } };
+        inspect: (name, bytes, first) => { if (!name.startsWith('data/') || !Folders.managed(name.slice(5))) return; if (first) { sealed.delete(name); carry = ''; } const text = carry + bytes.toString('latin1'); if (Folders.looksSealed(name.slice(5), text)) sealed.add(name); carry = text.slice(-16); } };
       async function* body() {
         yield Format.entry(Format.MANIFEST, JSON.stringify({ kind: Format.KIND, format: Format.FORMAT, createdAt: created.toISOString(), app: host.version, source: where.start,
           planned: { files: first.rows.size, bytes: first.bytes }, include, omitted: first.omitted }), created.getTime());

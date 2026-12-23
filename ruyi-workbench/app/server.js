@@ -150782,7 +150782,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   const MANAGED = /^(?:sessions|checkpoints|missions|memory|steward|scheduler|external-bots|agent-workflows|playbooks|agent-runs|migrations|logs|media-derived-v1)\/|^uploads\/_catalog-|^skills\/[^/]+\/\.ruyi-import\.json$|^(?:engine-transcripts|voice-lexicon)\.json$/i;
   const SEALED = /^\s*\{\s*(?:"workData"\s*:\s*[23]\b|"w"\s*:\s*[23]\s*,\s*")/;
   // `text` is a file's content (latin1 is enough). Rows can be mixed, so every row start is looked at.
-  const looksSealed = (rel, text) => MANAGED.test(rel) && (SEALED.test(text.slice(0, 400)) || /\.ndjson(?:\.prevbody)?$/i.test(rel) && /\n\{"w":[23],"/.test(text));
+  const managed = rel => MANAGED.test(rel), looksSealed = (rel, text) => managed(rel) && (SEALED.test(text.slice(0, 400)) || /\.ndjson(?:\.prevbody)?$/i.test(rel) && /\n\{"w":[23],"/.test(text));
   // The four signs of encrypted data (3.3 refuses to start on them and offers the converter). `written`: records are
   // written sealed now. `leftovers`: it was encrypted once; there may be sealed records or only an unused key file.
   async function encryptionSigns(start) {
@@ -150835,7 +150835,7 @@ const DataFolders = ((io, p, cryptoApi) => {
     await each(entries.filter(entry => entry.name !== last), 16, remove); for (const entry of entries) if (entry.name === last) await remove(entry);
     await patiently(() => io.rmdir(dir));
   }
-  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, omitReason, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree });
+  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
 
 // Makes one backup file while the program keeps running (docs/architecture/data-backup.md, "Backup").
@@ -150998,7 +150998,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
       // Whatever ends the writing (cancel, full disk) must also end the quiet pass, or intake would stay closed.
       const broken = new AbortController(), signal = AbortSignal.any([ctx.signal, broken.signal]);
       const options = { signal, progress: ctx.progress, done: (name, record) => { delete record.body; records.set(name, record); seen.add(name); lost.delete(name); }, lost: (name, error) => { records.delete(name); lost.set(name, error.code || 'EIO'); },
-        inspect: (name, bytes, first) => { if (first) { sealed.delete(name); carry = ''; } const text = carry + bytes.toString('latin1'); if (name.startsWith('data/') && Folders.looksSealed(name.slice(5), text)) sealed.add(name); carry = text.slice(-16); } };
+        inspect: (name, bytes, first) => { if (!name.startsWith('data/') || !Folders.managed(name.slice(5))) return; if (first) { sealed.delete(name); carry = ''; } const text = carry + bytes.toString('latin1'); if (Folders.looksSealed(name.slice(5), text)) sealed.add(name); carry = text.slice(-16); } };
       async function* body() {
         yield Format.entry(Format.MANIFEST, JSON.stringify({ kind: Format.KIND, format: Format.FORMAT, createdAt: created.toISOString(), app: host.version, source: where.start,
           planned: { files: first.rows.size, bytes: first.bytes }, include, omitted: first.omitted }), created.getTime());
@@ -151347,9 +151347,9 @@ const DataHome = ((io, p, cryptoApi) => {
       } catch (error) {
         // Nothing may stay half way: back in reverse order. If even that is refused, the copy stays where the start
         // record or the journal finds it, and until the restart nothing is written any more.
-        try { for (const [from, to] of undo.reverse()) await Folders.rename(from, to); if (before) await startBack(incoming, before); await io.unlink(file).catch(gone => { if (!Folders.missing(gone)) throw gone; }); await forget(plan.others); }
+        try { for (const [from, to] of undo.reverse()) await Folders.rename(from, to); if (before) await startBack(incoming, before); await io.unlink(file).catch(gone => { if (!Folders.missing(gone)) throw gone; }); }
         catch { closeUntilRestart(lease, 'moving', place.usual); return { target: place.usual, finishAtStart: true }; }
-        if (error?.code === 'ENOSPC') fail('disk_full', {}, error); if (renaming) fail('folder_busy', { path: error?.path ? String(error.path) : place.usualReal }, error); throw error;
+        await forget(plan.others).catch(() => {}); if (error?.code === 'ENOSPC') fail('disk_full', {}, error); if (renaming) fail('folder_busy', { path: error?.path ? String(error.path) : place.usualReal }, error); throw error;
       }
       // The data is in its place now. What is left is tidying up, which the next start repeats if it fails here.
       host.adopt(place.usual); closeUntilRestart(lease, 'moved', place.usual); await finish(plan, file).catch(() => {}); return { target: place.usual };

@@ -7591,6 +7591,7 @@
   ,"dataBackup.copiesTitle": "Old copies of the data"
   ,"dataBackup.copiesHelp": "Data that was left behind by a switch or a move. Remove it when you are sure that the present data is fine."
   ,"dataBackup.copyRow": "{{path}} ({{files}} files, {{bytes}}, left on {{time}})"
+  ,"dataBackup.copyHeld": "Cannot be removed now: another Ruyi uses it, or Ruyi has to be opened again first."
   ,"dataBackup.copyUnfinished": "{{path}} (unfinished copy, {{bytes}})"
   ,"dataBackup.copyChanged": "{{path}} (no longer the same folder; it cannot be removed here)"
   ,"dataBackup.remove": "Remove selected…"

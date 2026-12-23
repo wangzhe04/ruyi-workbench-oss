@@ -7591,6 +7591,7 @@
   ,"dataBackup.copiesTitle": "旧的数据副本"
   ,"dataBackup.copiesHelp": "切换或搬动后留下的旧数据。确认现在的数据没有问题，再删除它们。"
   ,"dataBackup.copyRow": "{{path}}（{{files}} 个文件，{{bytes}}，{{time}} 留下）"
+  ,"dataBackup.copyHeld": "现在不能删除：另一个如意在用它，或者要先重新打开一次如意。"
   ,"dataBackup.copyUnfinished": "{{path}}（没做完的副本，{{bytes}}）"
   ,"dataBackup.copyChanged": "{{path}}（已经不是当时的文件夹，不能在这里删除）"
   ,"dataBackup.remove": "删除选中的…"

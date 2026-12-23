@@ -148,9 +148,9 @@ const DataHome = ((io, p, cryptoApi) => {
       } catch (error) {
         // Nothing may stay half way: back in reverse order. If even that is refused, the copy stays where the start
         // record or the journal finds it, and until the restart nothing is written any more.
-        try { for (const [from, to] of undo.reverse()) await Folders.rename(from, to); if (before) await startBack(incoming, before); await io.unlink(file).catch(gone => { if (!Folders.missing(gone)) throw gone; }); await forget(plan.others); }
+        try { for (const [from, to] of undo.reverse()) await Folders.rename(from, to); if (before) await startBack(incoming, before); await io.unlink(file).catch(gone => { if (!Folders.missing(gone)) throw gone; }); }
         catch { closeUntilRestart(lease, 'moving', place.usual); return { target: place.usual, finishAtStart: true }; }
-        if (error?.code === 'ENOSPC') fail('disk_full', {}, error); if (renaming) fail('folder_busy', { path: error?.path ? String(error.path) : place.usualReal }, error); throw error;
+        await forget(plan.others).catch(() => {}); if (error?.code === 'ENOSPC') fail('disk_full', {}, error); if (renaming) fail('folder_busy', { path: error?.path ? String(error.path) : place.usualReal }, error); throw error;
       }
       // The data is in its place now. What is left is tidying up, which the next start repeats if it fails here.
       host.adopt(place.usual); closeUntilRestart(lease, 'moved', place.usual); await finish(plan, file).catch(() => {}); return { target: place.usual };
