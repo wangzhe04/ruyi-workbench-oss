@@ -43,8 +43,12 @@ export { pausableRunOf };
 // （不跟主题、不跟语言、焦点不归壳管），现在走 js/confirm-panel.js 那一套（建在 js/modal.js 上，
 // 与本文件底部的抽屉浮层共用同一份焦点陷阱/焦点归还语义）。
 import { confirmDanger } from './confirm-panel.js';
+import { toast, fmtTokens } from './util.js';
+import { agentCliMeta } from './agent-cli-registry.js';
 import { describePermission, stewardExemptCategoryLabel } from './permission-summary.js';
 import { createPressGuard } from './prompt-press.js';
+// 作品（动作、配音……）的那几行与它们的窗口：工作台的回合卡、交付卡、这里三处同一份。
+import { openWorks, warmWorks, worksList, worksOf } from './turn-works.js';
 // 121-K7（§2.6 末条「接下来：定时任务最近两条」）：读口与排序判据只有 js/rail-pocket.js 那一份
 // —— 口袋上的那个计数与这里的两行读同一发 GET /api/scheduler/tasks、按同一条规则排序。抽屉
 // 【不自己拼那条请求】，也不写第二份「哪两条才算接下来」（同一件事一处判据的老规矩）。
@@ -119,7 +123,8 @@ export const STEWARD_DRAWER_MORE_BLOCK_IDS = Object.freeze([
 ]);
 
 // 文件名、网址和小数里的点不是句号:点后面紧跟着字就不断句。
-const splitSentences = text => text.match(/(?:[^。！？.!?]|\.(?=[\p{L}\p{N}_]))+[。！？.!?]*/gu);
+// 155 F19：一张图（![说明](文件)）整块算进它所在的那句。它开头的感叹号不是句末：修前回答以图开头时那个感叹号被切掉，图成了一条链接。
+const splitSentences = text => text.match(/(?:!\[[^\]\n]*\]\([^)\n]*\)|[^。！？.!?]|\.(?=[\p{L}\p{N}_]))+[。！？.!?]*/gu);
 
 // 「它刚说」= 最后一条助手消息的【原话】前 ≤3 句（§8.13：不是模型另写的摘要）。中英句末标点同表。
 export function lastSaySentences(text, max = STEWARD_LAST_SAY_SENTENCES) {
@@ -466,6 +471,7 @@ export function createStewardDrawer({
 } = {}) {
   let sessionId = '';
   let pendingAskFocus = '';
+  let askBoxOnly = false;   // 这一次等着的焦点只还给回答框:卡片回来时若换成了「允许／拒绝」,就不给
   let session = null;             // GET /api/sessions/:id 的 session
   let sessionExecution;           // undefined = unknown, null = explicitly observed idle, object = execution owner.
   let sessionExecutionObservation;
@@ -491,7 +497,7 @@ export function createStewardDrawer({
   // 不许把抽屉以覆盖式开出来。缺省恒开；判据只住看板一处（sideCollapsedActive），这里只问。
   let openGate = () => true;
   let openClassicWindow = null;   // 117g/121-K5：统一的「在工作台打开」入口（切视角＋选中会话；返回带已退役）
-  let openDelivery = null;
+  let openDelivery = null, openChangesPage = null, highlightIn = null;
   // 3.1 走查（「它最后说」把 `- 要点一` 原样印出来）：全仓唯一那条 markdown＋净化路径（chat-render-primitives.js 的
   // renderMarkdownInto，经典壳与管家对话流拿的是同一份），由组合根迟绑定注入（构造那一行被 I3 逐字钉着）。
   // 本文件因此仍然零 innerHTML；缺席时（Node 里 import、注入前那一帧）回落 textContent。
@@ -618,7 +624,7 @@ export function createStewardDrawer({
     const [sessionRes, interventionsRes] = await Promise.all([
       // 条件 GET(perf):抽屉每 5 s(活)/15 s(闲)/30 s(推送连着)+ 每条 thread.state 推送来一发,服务端每次装载整份会话。
       // 带 If-None-Match 走:没变就 304,回上一次那份(带 notModified:true),下面的赋值照旧、只是不再付整份传输与解析。
-      (typeof api.conditional === 'function' ? api.conditional : api)(`/api/sessions/${encodeURIComponent(id)}`).catch(() => null),
+      (typeof api.conditional === 'function' ? api.conditional : api)(`/api/sessions/${encodeURIComponent(id)}?view=transcript`).catch(() => null),   // 155 F17：同一份会话，只少发给模型的那份历史（本栏从不读它）
       // hunt2-steward ⑨:只要这一条线程的待决(服务端按 sessionId 筛)—— 全局前 100 条里不一定有它。
       api('/api/interventions?limit=100&sessionId=' + encodeURIComponent(id)).catch(() => null),
     ]);
@@ -1051,17 +1057,64 @@ export function createStewardDrawer({
     paintQuote(quote, loading ? t('stewardShell.drawer.loading') : t('stewardShell.drawer.lastSayEmpty'), { plain: true });
   }
 
+  // 作品：这条线程交给组件做出来的东西，新的在前。只画最近几件，全部在「现场」那枚「作品」里。
+  // 只读抽屉手上已有的会话正文（回合摘要 turnSummary.works），不多发请求；没有就整块不出。
+  const WORKS_SHOWN = 4;
+  let worksPainted = '';
+  function renderWorks() {
+    const host = byId('stewardDrawerWorks');
+    if (!host) return;
+    const works = session ? worksOf(session.messages).slice(0, WORKS_SHOWN) : [];
+    const key = JSON.stringify([sessionId, works]);
+    if (key === worksPainted) return;   // 同样的内容不重画：正按着「打开」的那一下不会落空
+    worksPainted = key;
+    const id = sessionId, list = worksList(works, { thread: () => worksThread(id) });
+    clear(host);
+    if (list) host.appendChild(list);
+    host.hidden = !list;
+  }
+  // 「作品」窗口属于哪条线程：编号、文件夹，与「让它去做」那几枚钮把话写进哪个框 —— 这条线程自己的直连输入框，只写不发。
+  // 说的若不是此刻开着的这条（交付卡里点开的），先把话记在那条线程名下，再把它打开，换线程时照常放回来（见 stashDrafts）。
+  // 两种情形都走 switchToThread：看板要把这一条钉住，否则它下一拍就把右栏换回自己认的那条 —— 输入框换了主人、光标还在，
+  // 用户接着写的话会发给别的线程。右栏被用户收着时事件路不开抽屉（openGate），那就照旧由这里打开。
+  function worksThread(id) {
+    return { id, cwd: id === sessionId && session ? String(session.cwd || '') : '',
+      draft(text) {
+        const input = byId('stewardDrawerInput');
+        if (!input || input.disabled || input.readOnly) return null;
+        if (id === sessionId) input.value += (input.value ? '\n' : '') + text;
+        else {
+          const kept = draftsBySession[id] || { direct: '', ask: '' };
+          draftsBySession[id] = { ...kept, direct: kept.direct + (kept.direct ? '\n' : '') + text };
+        }
+        switchToThread(id);
+        if (sessionId !== id) void openThread(id, { focus: false });
+        return input;
+      } };
+  }
+
   // 「它最后说」那一段是【模型写的交付原文】—— 与对话流交付卡同一条渲染口（注入的 renderMarkdownInto，
   // 内部做 marked 解析＋白名单净化），不在这里拼 HTML。界面自己的句子（读取中／还没说过话／见上面的问题）
   // 与活回合的尾窗（被从中间切断的半句，渲染成 markdown 只会抖）一律 textContent。`md` 类名复用经典壳那一族排版。
+  // 155 F19：highlightIn 去把图取回来（markdown 里的图先是一个空按钮）。同一条线程的同一段话不重画 —— 本栏每几秒重画一次，
+  // 重画就把已经摆好的图拆掉再取一遍。
+  // 图没画出来的那种例外：隔半分钟、或再点开这条线程时重画一次，网络好了、文件有了就补上。
+  let quoteShown = '', quoteShownAt = 0;
+  const QUOTE_RETRY_MS = 30000;
   function paintQuote(node, text, { plain = false } = {}) {
     const value = String(text == null ? '' : text);
+    if (plain || typeof renderMarkdownInto !== 'function') { quoteShown = ''; node.classList.remove('md'); node.textContent = value; return node; }
+    const key = JSON.stringify([sessionId, getLocale(), value]);
+    // 只为本机取不到、找不到的图重画；网络地址的图本来就不在这里画，它那句说明不用重试。
+    const retry = Date.now() - quoteShownAt > QUOTE_RETRY_MS && node.querySelector('[data-i18n-key="chat.image.failed"], [data-i18n-key="chat.image.missing"]');
+    if (quoteShown === key && !retry && node.classList.contains('md')) return node;
     node.classList.remove('md');
-    if (plain || typeof renderMarkdownInto !== 'function') { node.textContent = value; return node; }
     try {
       renderMarkdownInto(node, value, { conversation: true });
       node.classList.add('md');
-    } catch { node.textContent = value; }   // 渲染器抛了也得把话说出来
+      quoteShown = key; quoteShownAt = Date.now();
+      if (typeof highlightIn === 'function') highlightIn(node);
+    } catch { quoteShown = ''; node.textContent = value; }   // 渲染器抛了也得把话说出来
     return node;
   }
 
@@ -1544,6 +1597,29 @@ export function createStewardDrawer({
     host.classList.toggle('is-default', !chipsWorthPrinting(session, (state && state.config) || {}, host));
   }
 
+  // A newer live refresh can supersede openThread's first read. Deliver
+  // focus when current data paints, only while the opener still owns it.
+  function deliverAskFocus() {
+    if (!sessionId || pendingAskFocus !== sessionId || drawerReadQuality.session.state !== 'ok' || drawerReadQuality.pending.state !== 'ok') return;
+    if (askBoxOnly && !answerBoxShown()) { pendingAskFocus = ''; return; }
+    const active = doc().activeElement;
+    // The frame takes the focus when the view changes (shell-mode focusAnchors); nobody is typing in it.
+    const idle = [byId('stewardDrawerTitle'), byId('stewardShell'), doc().body].includes(active);
+    if (!idle || focusAsk()) pendingAskFocus = '';
+  }
+
+  // At startup this column stays invisible until the first screen has settled (steward-shell.js armStewardBoot), and an
+  // invisible box takes no focus. When the data was there first, the focus waited for the next poll, about five seconds.
+  // The shell calls this when the column appears. Only the answer box gets the focus here, never a button: 「允许」 that
+  // appears and has the focus in the same moment would take an Enter meant for something else.
+  function columnShown() {
+    if (answerBoxShown()) deliverAskFocus();
+  }
+  function answerBoxShown() {
+    const section = byId('stewardDrawerAsk'), answer = byId('stewardDrawerAskAnswer');
+    return Boolean(section && !section.hidden && answer && !answer.hidden);
+  }
+
   function renderAll() {
     renderHealth();
     renderChips();
@@ -1551,16 +1627,9 @@ export function createStewardDrawer({
     renderMeta();
     renderTabs();
     renderAsk();
-    // A newer live refresh can supersede openThread's first read. Deliver
-    // focus when current data paints, only while the opener still owns it.
-    if (pendingAskFocus === sessionId && sessionId && drawerReadQuality.session.state === 'ok'
-      && drawerReadQuality.pending.state === 'ok') {
-      const active = doc().activeElement;
-      // The frame takes the focus when the view changes (shell-mode focusAnchors); nobody is typing in it.
-      const idle = [byId('stewardDrawerTitle'), byId('stewardShell'), doc().body].includes(active);
-      if (!idle || focusAsk()) pendingAskFocus = '';
-    }
+    deliverAskFocus();
     renderLastSay();
+    renderWorks();
     renderQuickReplies();
     const sections = renderStateSections();
     renderRelay();
@@ -1646,12 +1715,23 @@ export function createStewardDrawer({
   // 117g 起，「在工作台打开」「看全文」「看改动」三处统一调 openClassicWindow(sessionId)。
   // 121-K5：它现在就是 js/shell-mode.js 的 openInWorkbench —— 切视角 ＋ 选中该会话，返回带与那个
   // sessionStorage 返回标记整段退役。注入缺席时的回落（切视角 ＋ 选中）与它逐字同义，留着不动。
+  // 常驻的右栏不在这里收：在管家视角里收起它＝用户按了「收起」，会记成本机偏好，回来右栏就没了（停止、压缩也跟着说没有线程）。
+  // 切过去那一下本模块的视角观察者自己会收摊。只有盖在上面的抽屉要先让开。
+  const leaveForWorkbench = () => { if (mountMode !== 'docked') closeDrawer(); };
   async function openClassicView() {
     const id = sessionId;
-    closeDrawer();
+    leaveForWorkbench();
     if (typeof openClassicWindow === 'function') { try { await openClassicWindow(id); } catch (error) { failNote(error); } return; }
     if (typeof applyShellMode === 'function') applyShellMode('classic');
     if (id) { try { await openSession(id); } catch (error) { failNote(error); } }
+  }
+
+  // 155 F10：「看改动」＝在工作台打开这条线程，并停在右侧「改动」页。修前与「在工作台打开」做同一件事，改动还得自己去找。
+  async function openChanges() {
+    const id = sessionId;
+    if (!id || !openChangesPage) return openClassicView();
+    leaveForWorkbench();
+    try { await openChangesPage(id); } catch (error) { failNote(error); }
   }
 
   // 已完成回合来自会话消息；不依赖管家到访历史是否仍保留。
@@ -1663,7 +1743,7 @@ export function createStewardDrawer({
       const seq = Number(message?.turnSeq);
       if (message?.role !== 'assistant' || !Number.isInteger(seq) || seq <= 0) continue;
       if (isLive() && seq >= Number(session?.turnSeq || 0)) continue;
-      if (!stewardLastDeliverable([message]).trim() && !message.turnSummary?.artifacts?.length && !message.turnSummary?.filesChanged?.length) continue;
+      if (!stewardLastDeliverable([message]).trim() && !message.turnSummary?.artifacts?.length && !message.turnSummary?.filesChanged?.length && !message.turnSummary?.works?.length) continue;
       return { sessionId, turnSeq: seq, title: displayTitle || session?.title || '' };
     }
     return null;
@@ -1766,6 +1846,38 @@ export function createStewardDrawer({
     // 128f-⑫（审计 F）：停掉的若是一条还在排队的，左栏头上的「排队 N」要当场少一 —— 那个数读仲裁面，而排队中的回合
     // 被停一帧线程推送都没有（它根本没起跑）。页内广播给左栏（steward-board 订了它，只重读仲裁面这一发）。
     if (stopped.outcome === 'accepted' && drawerEventStream && typeof drawerEventStream.publishLocal === 'function') drawerEventStream.publishLocal('steward.arbiter.changed', {});
+  }
+
+  // 压缩这条线程的上下文（命令面板在管家视角里落到这里）。判据与说法同工作台那一份（chat-stream-runtime compactContext），
+  // 走哪个端点按【这条线程】的引擎定。结果用全局提示说：压缩要几秒到几十秒，这期间右栏可能已经换了线程。
+  const compactingThreads = new Set();
+  async function compactThread() {
+    const id = sessionId;
+    if (!id || compactingThreads.has(id)) return false;
+    if (!session || !(Array.isArray(session.messages) && session.messages.length)) { toast(t('toast.compactEmpty')); return false; }
+    if (isLive()) { toast(t('toast.compactWaitTurn')); return false; }
+    const route = chips.currentRoute() || {};
+    // Claude Code 的压缩是在对话里发 /compact，本栏没有那条流：说清去哪儿压，不发一个注定被拒的请求。
+    if (route.engine !== 'openai' && !state?.config?.compactProviderId && agentCliMeta(route.agentCliType).nativeCompact === 'slash-command') {
+      toast(t('stewardShell.drawer.compactInWorkbench')); return false;
+    }
+    compactingThreads.add(id);
+    note(t('stewardShell.drawer.compacting'));
+    try {
+      const endpoint = route.engine === 'openai' ? '/api/provider/compact' : '/api/agent/compact';
+      const result = await api(endpoint, { method: 'POST', body: JSON.stringify({ sessionId: id }) });
+      if (!result || result.ok !== true) throw (result && result.error) || 'compact_failed';
+      const words = result.level === 0 ? { p1: fmtTokens(result.freshTokens || 0), p2: fmtTokens(result.beforeTokens || 0) } : { p1: fmtTokens(result.beforeTokens || 0), p2: fmtTokens(result.afterTokens || 0) };
+      toast(t(result.level === 0 ? 'toast.compactNothingSince' : result.level === 1 ? 'toast.compactL1Done' : 'toast.compactDone', words), result.level === 0 ? '' : 'ok');
+    } catch (error) {
+      toast(t('toast.compactFail', { p1: stewardErrorText(error instanceof Error ? apiErrorInfo(error) : error) || t('common.unknownError') }), 'err');
+      return false;
+    } finally {
+      compactingThreads.delete(id);
+      if (sessionId === id) note('');
+    }
+    if (sessionId === id) await refreshOnce();
+    return true;
   }
 
   // ── 刷新与轮询 ──────────────────────────────────────────────────────────────
@@ -2013,11 +2125,14 @@ export function createStewardDrawer({
     const drawer = byId('stewardDrawer');
     const shell = byId('stewardShell');
     if (!drawer) return;
-    pendingAskFocus = '';
+    pendingAskFocus = ''; quoteShownAt = 0;
     const sameOpen = sessionId === id && !loading && Boolean(session);
     const keep = sameOpen ? captureFrame()
       : (lastFrame && lastFrame.sessionId === id && (Date.now() - lastFrame.at) < STEWARD_DRAWER_FRAME_KEEP_MS ? lastFrame : null);
     lastFrame = null;
+    // 同一条线程还没读完又被打开一次（没有旧帧可留），卡片会先清空：光标若正在它的回答框里，就此掉回 body。
+    // 那不是「用户在别处打字」，读完要还回去 —— 修前 wantFocus 按「正在输入」算成否，光标再也回不来。
+    const emptiesAskBox = !keep && sessionId === id && doc().activeElement === byId('stewardDrawerAskInput');
     // 走查 S-06：换线程（或关着抽屉重开）时，旧线程的两个草稿按它的 id 暂存、新线程的放回来。同一条线程重复打开不动。
     if (sessionId !== id) { stashDrafts(sessionId); restoreDrafts(id); }
     drawerReadGeneration += 1; threadReadSeq += 1; missionReadSeq += 1;
@@ -2055,7 +2170,8 @@ export function createStewardDrawer({
     // 117l D4（用户第四轮走查①）：数据到齐、「读取中」闸落下的【那一帧】，如果「它在问你」真的
     // 在，焦点就落进那个回答框 —— 这才是「打开线程回答」按下去该发生的事（open_thread act →
     // steward:focus-thread → 抽屉）。闸落之前不抢焦点：那时候还不知道它到底有没有在问你。
-    pendingAskFocus = wantFocus ? id : '';
+    pendingAskFocus = wantFocus || emptiesAskBox ? id : '';
+    askBoxOnly = !wantFocus;
     try { await refreshOnce(); } finally {
       if (sessionId === id && drawerReadGeneration === openGeneration) { loading = false; renderAll(); }
     }
@@ -2141,7 +2257,9 @@ export function createStewardDrawer({
     on('stewardDrawerHandBackBtn', () => closeDrawer({ focusComposer: true }));
     on('stewardDrawerClassicBtn', () => { openClassicView(); });
     on('stewardDrawerFullTextBtn', () => { void openLatestDelivery(); });
-    on('stewardDrawerChangesBtn', () => { openClassicView(); });
+    on('stewardDrawerChangesBtn', () => { void openChanges(); });
+    on('stewardDrawerWorksBtn', () => { if (sessionId) void openWorks({ thread: worksThread(sessionId) }); });
+    warmWorks(byId('stewardDrawerWorksBtn'));
     on('stewardDrawerSendBtn', () => { submitDirect(); });
     on('stewardDrawerAskSendBtn', () => { submitAsk(); });
     on('stewardDrawerPauseBtn', () => { runAction('pause'); });
@@ -2253,7 +2371,14 @@ export function createStewardDrawer({
     asksDecision: () => Boolean(sessionId && isOpen() && ['permission', 'question', 'plan', 'pool'].includes(String((pendingForThread && pendingForThread.type) || ''))),
     // 117g/117h：三条迟绑定接线 + 挂法开关（构造调用那一行被 steward-drawer.static I3 逐字钉住，
     // 新依赖一律走 setter，不加构造参数）。
+    worksThread,
+    // 用户正在这条线程的框里写（有字，或光标在里面）—— 看板据此不把它换走（steward-board.js currentFocusId）。
+    holdsWords: id => id === sessionId && isOpen() && ['stewardDrawerInput', 'stewardDrawerAskInput'].some(name => { const box = byId(name); return Boolean(box && (box.value || doc()?.activeElement === box)); }),
     setClassicWindow: handler => { openClassicWindow = typeof handler === 'function' ? handler : null; },
+    // 155 F20：全局命令在管家视角里作用于本栏这条线程（steward-shell.js threadCommands）。
+    stopThread, compactThread,
+    setChangesPage: handler => { openChangesPage = typeof handler === 'function' ? handler : null; },
+    setHighlighter: handler => { highlightIn = typeof handler === 'function' ? handler : null; quoteShown = ''; if (sessionId) renderLastSay(); },
     setOpenDelivery: handler => { openDelivery = typeof handler === 'function' ? handler : null; },
     // 3.1 走查：「它最后说」的 markdown 渲染器（同一条迟绑定纪律；注入后立刻按新渲染器重画那一段）。
     setMarkdownRenderer: renderer => { renderMarkdownInto = typeof renderer === 'function' ? renderer : null; if (sessionId) renderLastSay(); },
@@ -2271,7 +2396,7 @@ export function createStewardDrawer({
     mountMode: () => mountMode,
     // 117m-A2：「N 条等你」恰好 1 条时的直达。抽屉自己在数据到齐那一帧已经聚过一次焦
     // （openThread 末尾），这个句柄补的是「右栏已经开着同一条线程」那种不重走加载的情况。
-    focusAsk,
+    focusAsk, columnShown,
     // F3「就地回答」：没有问答卡时的落点（底部「直接对这条线程说」）。看板拿到的是这个句柄，
     // 而不是输入框本身 —— 输入框与发送逻辑都只在抽屉里有一份。
     focusComposer,

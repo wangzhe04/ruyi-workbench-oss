@@ -325,9 +325,11 @@ const routes = [...new Set([
 // 语义也刻意仍然做窄（只有还在排队的那一条能被提到队首，不在队列里如实说一句）。
 // 「并发上限」那一枚【不在这张名单里】，因为它一个请求都不发：它把光标送到左栏栏头那个既有
 // 输入框（全仓唯一一处并发上限控件），写值仍然只有看板那一条 saveConfigPartial。
+// 155 F20 再重钉：多两条既有的压缩端点。命令面板「压缩上下文」在管家视角里压的是本栏这条线程（修前压的是工作台里看不见的那条），
+// 走哪一条按这条线程的引擎定，与工作台那一份（chat-stream-runtime compactContext）同一对端点，后端零新增面。
 const ALLOWED = [
-  '/api/agent-runs/', '/api/chat/answer', '/api/config', '/api/interventions',
-  '/api/missions/', '/api/permission/decision', '/api/session/rewind',
+  '/api/agent-runs/', '/api/agent/compact', '/api/chat/answer', '/api/config', '/api/interventions',
+  '/api/missions/', '/api/permission/decision', '/api/provider/compact', '/api/session/rewind',
   '/api/sessions/', '/api/steward/arbiter/prioritize', '/api/steward/relay',
   '/api/stop', '/api/usage/summary',
 ].sort();
@@ -541,8 +543,13 @@ ok(/function askOptionReplies\(\) \{[\s\S]{0,320}return quickRepliesFor\(\{ pend
 // 首次读取被更新的刷新取代时，当前会话和待决都就绪的那次绘制可以交付焦点。
 const openForFocus = functionBlock(drawerCode, 'openThread');
 const paintForFocus = functionBlock(drawerCode, 'renderAll');
-ok(openForFocus.includes("pendingAskFocus = wantFocus ? id : '';")
-  && /renderAsk\(\);\s*if \(pendingAskFocus === sessionId && sessionId && drawerReadQuality\.session\.state === 'ok'\s*&& drawerReadQuality\.pending\.state === 'ok'\) \{\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(paintForFocus)
+const deliverForFocus = functionBlock(drawerCode, 'deliverAskFocus');
+ok(openForFocus.includes("pendingAskFocus = wantFocus || emptiesAskBox ? id : '';")
+  && openForFocus.includes("askBoxOnly = !wantFocus;")
+  && /if \(answerBoxShown\(\)\) deliverAskFocus\(\);/.test(functionBlock(drawerCode, 'columnShown'))
+  && openForFocus.includes("const emptiesAskBox = !keep && sessionId === id && doc().activeElement === byId('stewardDrawerAskInput');")
+  && /renderAsk\(\);\s*deliverAskFocus\(\);/.test(paintForFocus)
+  && /if \(!sessionId \|\| pendingAskFocus !== sessionId \|\| drawerReadQuality\.session\.state !== 'ok' \|\| drawerReadQuality\.pending\.state !== 'ok'\) return;\s*if \(askBoxOnly && !answerBoxShown\(\)\) \{ pendingAskFocus = ''; return; \}\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(deliverForFocus)
   && /function userIsTyping\(\)/.test(drawer)
   && /return active\.isContentEditable === true;/.test(drawer)
   && /const wantFocus = opts && opts\.focus === true \? true : \(opts && opts\.focus === false \? false : !userIsTyping\(\) && !focusInOtherDialog\(\)\);/.test(drawer),

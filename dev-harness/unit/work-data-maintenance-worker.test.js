@@ -151,6 +151,37 @@ test('a live or uncertain parent refuses even if its ownership handle was releas
  await assert.rejects(f.worker.runCold(f.channel),e=>e.operationMayHaveExecuted===true&&e.retry===false);
  assert.deepEqual(f.calls,['ready','armed']);
 });
+// Windows reports a process as ended before it has closed its handles. On a busy machine the old server's
+// lock on the data folder therefore outlives its process id for a moment (seen in the real restore journey).
+test('the owner lock of a parent that has just died is waited for, not taken as a second instance',async()=>{
+ const f=fixture(),acquire=f.host.acquire;let refused=0;
+ f.host.acquire=async roots=>{if(refused<3){refused++;throw Object.freeze(Object.assign(Error('still closing'),{code:'DATA_ROOT_IN_USE'}));}return acquire(roots);};
+ assert.equal((await f.worker.runCold(f.channel)).phase,'done');assert.equal(refused,3);
+ assert.deepEqual(f.calls,['ready','armed','parent-dead','acquire','authority','execute','release']);
+});
+test('with the real OS lock: it is taken as soon as the previous holder lets go',async()=>{
+ const Ownership=vm.runInNewContext(constBlock(fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/01g-server-ownership.js'),'utf8'),'ServerOwnership')+'\nServerOwnership',{require,Buffer,process,setTimeout,clearTimeout});
+ const old=await Ownership.acquire([base]),f=fixture();let releasedAt=0,takenAt=0;
+ f.host.acquire=async roots=>{const lease=await Ownership.acquire(roots);takenAt=Date.now();
+  return {roots,release:()=>lease.release()};};
+ const timer=setTimeout(()=>{releasedAt=Date.now();void old.release();},400);
+ try{assert.equal((await f.worker.runCold(f.channel)).phase,'done');}finally{clearTimeout(timer);await old.release();}
+ assert.ok(releasedAt>0&&takenAt>=releasedAt,'the worker never held the folder together with its predecessor');
+});
+test('a data folder that stays in use is refused after a bounded wait, and nothing is executed',async()=>{
+ const f=fixture();let tries=0;f.host.ownerReleaseTimeoutMs=300;
+ f.host.acquire=async()=>{tries++;throw Object.assign(Error('another instance'),{code:'DATA_ROOT_IN_USE'});};
+ const started=Date.now();
+ await assert.rejects(f.worker.runCold(f.channel),e=>e.operationMayHaveExecuted===true&&e.retry===false&&e.cause.code==='DATA_ROOT_IN_USE');
+ assert.ok(tries>1);assert.ok(Date.now()-started<5000);assert.deepEqual(f.calls,['ready','armed','parent-dead']);
+});
+test('any other refusal of the owner lock is final at once',async()=>{
+ for(const error of [{code:'DATA_ROOT_OWNER_UNKNOWN'},{code:'DATA_ROOT_OWNER_UNCERTAIN',ownershipRetained:true},{code:'DATA_ROOT_IN_USE',helperMayStillRun:true},{code:'DATA_ROOT_IN_USE',ownershipRetained:true}]){
+  const f=fixture();let tries=0;f.host.acquire=async()=>{tries++;throw Object.assign(Error('refused'),error);};
+  await assert.rejects(f.worker.runCold(f.channel),e=>e.operationMayHaveExecuted===true&&e.cause.code===error.code);
+  assert.equal(tries,1);assert.equal(f.calls.includes('execute'),false);
+ }
+});
 test('fresh authority mismatch leaves business source untouched',async()=>{
  const f=fixture();f.host.readAuthority=async()=>({generation:1,proof:{sha256:'e'.repeat(64)}});
  await assert.rejects(f.worker.runCold(f.channel),e=>e.cause.code==='work_data_setup.authority_changed');

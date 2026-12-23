@@ -265,6 +265,17 @@ test('current source is reauthenticated after archive verification despite compl
     assert.equal(await fsp.readFile(file, 'utf8'), changed); assert.equal(changedOnce, true);
   }
 });
+test('archiving a plain event log checks every byte again, also when each stat field and both ends are unchanged', async t => {
+  const f = fixture(t), run = { id: 'run_plain', sessionId: 'sess_x', eventSeq: 0 }; f.state.enabled = false;
+  // 五行、每行 6 KB:中间那行离首尾都超过 4 KiB。
+  for (let index = 0; index < 5; index++) f.api.appendAgentRunEvent(run, { type: 'note', data: { pad: 'x'.repeat(6000) } });
+  await f.api.flushAgentRunEvents(run.id); const file = f.api.agentRunEventsFile(run.sessionId, run.id), rows = (await fsp.readFile(file, 'utf8')).split('\n');
+  assert.equal(rows.length, 6); f.state.frozenFile = file; f.state.frozenStat = await fsp.stat(file, { bigint: true });
+  rows[2] = '{"w":2,"e":"' + 'c'.repeat(Buffer.byteLength(rows[2]) - 14) + '"}'; const swapped = rows.join('\n'); await fsp.writeFile(file, swapped);
+  assert.equal(BigInt(Buffer.byteLength(swapped)), f.state.frozenStat.size);
+  await assert.rejects(f.context.EventStreamHooks.archiveAgentRunEvents(run.sessionId, run.id), { code: 'work_data_journal.downgrade_refused' });
+  assert.equal(await fsp.readFile(file, 'utf8'), swapped); assert.equal(fs.existsSync(file + '.gz'), false);
+});
 test('boot interruption and auto-resume stop before mailbox, node, pool, sequence or launch effects', async t => {
   const f = fixture(t), e = source('08-agent-runs.js'); await fsp.mkdir(path.join(f.dir, 'sess_boot'));
   const run = { id: 'run_boot', sessionId: 'sess_boot', status: 'running', eventSeq: 4,

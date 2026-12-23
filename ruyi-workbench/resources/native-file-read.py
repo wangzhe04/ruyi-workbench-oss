@@ -118,6 +118,7 @@ def ooxml_structure_layers(root, ext):
 
 LAYER_REMEDIES = {
     'tracked-changes': 'accept or reject the tracked changes',
+    'tracked-changes-unchecked': 'check the document for tracked changes and accept or reject them',
     'comments': 'delete the comments',
     'embedded-objects': 'remove the embedded objects',
     'macros': 'remove the macros',
@@ -309,9 +310,6 @@ def read_zip(filename, opts):
             xmls, required, media_prefix = ['content.xml'], 'content.xml', 'Pictures/'
         if required not in names:
             raise ValueError('not a valid document container')
-        hidden = ooxml_hidden_parts(names)
-        if hidden:
-            return hidden_refusal(hidden)
         budget = MAX_XML
 
         def tree(name):
@@ -325,6 +323,17 @@ def read_zip(filename, opts):
             if b'<!DOCTYPE' in declaration_probe or b'<!ENTITY' in declaration_probe:
                 raise ValueError('XML entities are not supported')
             return ET.fromstring(data)
+
+        hidden = ooxml_hidden_parts(names)
+        if hidden and required == 'word/document.xml':
+            # 修订只有解析正文才看得出来。部件名已经够拒绝时也要查:只报「有批注」,读的人会换一个漏掉修订里新增文字的工具
+            # 接着读,还以为只少了批注。正文解析不了就明说没查成,不当作没有。
+            try:
+                hidden = sorted({*hidden, *(layer for part in xmls for layer in ooxml_structure_layers(tree(part), ext))})
+            except Exception:
+                hidden = sorted({*hidden, 'tracked-changes-unchecked'})
+        if hidden:
+            return hidden_refusal(hidden)
 
         def local(node):
             return node.tag.rsplit('}', 1)[-1]

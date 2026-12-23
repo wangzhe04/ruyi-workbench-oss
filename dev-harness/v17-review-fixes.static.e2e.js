@@ -63,7 +63,7 @@ const offeredCap = require(SERVER).nativeToolSchema('orchestrate_agents').proper
 ok(offeredCap !== 32 && offeredCap === Number(runtimeCap?.[1]), 'S6: 运行时 DAG schema 沿用共享上限，未回退到 32 个节点');
 
 // ── S7: D6 目录可用口径 ─────────────────────────────────────────────────────
-ok(/toolRequirementsMet\('web_search', caps, false, config\)/.test(server), 'S7: D6 按 TOOL_REQUIRES 目录可用判定');
+ok(/toolRequirementsMet\('web_search', caps, config\)/.test(server), 'S7: D6 按 TOOL_REQUIRES 目录可用判定');
 
 // ── S8: ACC 侧修复(静态)─────────────────────────────────────────────────────
 const accCapture = fs.readFileSync(path.join(ACC, 'src', 'ai_computer_control', 'tools', 'capture.py'), 'utf8');

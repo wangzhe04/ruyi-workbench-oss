@@ -128,7 +128,7 @@ for (const outcome of ['success', 'failure']) for (const owned of [false, true])
   const state = { currentSession: { id: 's' }, sessionExecution: { sessionId: 's', execution: a } };
   const activeTurns = new Map(); let writes = 0;
   if (owned) activeTurns.set('s', { execution: a, abort: { abort() { writes++; } } });
-  const c = vm.createContext({ state, activeTurns, api: () => pending, setProc() { writes++; }, toast() { writes++; }, t: key => key });
+  const c = vm.createContext({ state, activeTurns, api: () => pending, setProc() { writes++; }, toast() { writes++; }, t: key => key, threadCommands: () => null });
   vm.runInContext(functionBlock(runtimeSource, 'stopTurn'), c);
   const stopping = c.stopTurn();
   state.sessionExecution.execution = b;
@@ -142,7 +142,7 @@ test('same driver phase changes preserve receipt ownership; epoch invalidation r
   for (const invalidate of [false, true]) {
     let resolve; const pending = new Promise(r => { resolve = r; }); let writes = 0;
     const state = { currentSession: { id: 's' }, sessionExecution: { sessionId: 's', execution: { serverInstanceId: 'epoch', driverRunId: 'A', phase: 'queued' } } };
-    const c = vm.createContext({ state, activeTurns: new Map(), api: () => pending, setProc() { writes++; }, toast() { writes++; }, t: key => key });
+    const c = vm.createContext({ state, activeTurns: new Map(), api: () => pending, setProc() { writes++; }, toast() { writes++; }, t: key => key, threadCommands: () => null });
     vm.runInContext(functionBlock(runtimeSource, 'stopTurn'), c);
     const stopping = c.stopTurn();
     if (invalidate) state.sessionExecution = undefined;

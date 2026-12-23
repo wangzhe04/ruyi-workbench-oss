@@ -128,8 +128,8 @@ function proposeReplanPatch(run, trigger, changes) {
 // R5(16-r5-replan-ledger.md §3.3): 应用/回滚引擎 —— 纯确定性图操作,不含审批(审批路由接 UI 是后续切片)。
 // 本切片支持两个安全 op:change_tier(仅降级)与 add_node(补节点)。remove_node/rewire/change_engine/
 // change_role/inherit_evidence/drop_evidence 涉及下游一致性/角色引擎解析/证据图变更,留后续切片。
-// 应用前 snapshot run.nodes 到 replanBaseline(仅首次)。机器校验复用 validateReplanPatch。
-// 3.1 精简:回滚入口 rollbackReplanPatch 从未接线(零调用点)已删;replanBaseline 是落盘字段,暂留。
+// 机器校验复用 validateReplanPatch。没有回滚入口(从未接线,3.1 已删);它用的应用前整图快照 replanBaseline 也不再写,
+// 旧 run 文件里已有的这个字段没有读者,原样留着不管。
 function applyReplanPatch(run, patchId) {
   try {
     if (!run || typeof run !== 'object') return { ok: false, error: 'run 无效' };
@@ -140,10 +140,6 @@ function applyReplanPatch(run, patchId) {
     const v = validateReplanPatch(run, patch);
     if (!v.ok) return { ok: false, error: v.error };
     const nodes = Array.isArray(run.nodes) ? run.nodes : [];
-    // 应用前基线快照:仅首次(多次 patch 共用同一 baseline,回滚回到最初图)。
-    if (run.replanBaseline === null || run.replanBaseline === undefined) {
-      run.replanBaseline = JSON.parse(JSON.stringify(nodes));
-    }
     let applied = 0;
     for (const c of patch.changes) {
       if (c.op === 'change_tier') {

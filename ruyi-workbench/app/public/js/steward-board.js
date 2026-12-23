@@ -237,6 +237,7 @@ export function createStewardBoard({
     host.dataset.builtAt = boardReadQuality.missions.builtAt || '';
   }
   let pinnedId = '';                // 用户显式选过的线程（steward:open-thread / focus-thread / 看板行）
+  let pinnedListed = '';            // 钉着的这一条在行里出现过（currentFocusId 用它分清「较早的」与「删掉的」）
   // 117r-D2（用户第八轮走查①）：这一钉还没被【行】核实过。派进来一个焦点／打开事件时置位，
   // 焦点事件那一刷跑完就清（verifyPinnedRow 的 finally）—— 见 currentFocusId 的头注。
   let pinnedUnverified = false;
@@ -1926,10 +1927,14 @@ export function createStewardBoard({
     // 会把刚钉上的新线程否掉、回落去自动挑【别的】那条，挑不出来还会把 #stewardNow 整块收起并
     // closeDrawer()，恰好把抽屉刚打开的那一份关掉。所以「还没被行核实」的那一小段无条件认这一钉；
     // 核实完（verifyPinnedRow 的 finally）立刻交回下面这道原判据，一个字不改。
+    if (pinnedId && (rows.some(row => String(row.sessionId) === pinnedId) || searchExtraHas(pinnedId))) pinnedListed = pinnedId;
     if (pinnedId && (pinnedUnverified || rows.some(row => String(row.sessionId) === pinnedId))) return pinnedId;
     // 150 号文 U1:搜索时按 id 补取进左栏的那几行(searchExtraRows,不在 rows 那一页里)同样是「行核实过」的线程 ——
     // 修前点了它,钉子立刻被上面那道门否掉、焦点回落到别的线程,管家视角下搜到的较早线程点不开。上面那条原判据一字不动。
     if (pinnedId && searchExtraHas(pinnedId)) return pinnedId;
+    // 较早的线程不在这一页行里（只取最近 200 条），交付卡却还能把它钉上来写一句话。它开着、框里有字或光标在框里时不换走：
+    // 换了，框里的光标还在，接着写的话就发给了别的线程。行里有过、后来没了的（删掉的）不算，照旧放手。
+    if (pinnedId && pinnedListed !== pinnedId && drawer && drawer.holdsWords?.(pinnedId)) return pinnedId;
     // 右栏正摆着一件要你决定的事：没人点别处就不自己换线程 —— 换了，「允许」就在手底下变成别人的。
     const shown = drawer && drawer.asksDecision?.() ? drawer.currentSessionId() : '';
     if (shown && rows.some(row => String(row.sessionId) === shown)) return shown;

@@ -161,13 +161,15 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
       if(typeof keeper.releaseChecked!=='function'||typeof keeper.releaseOwner!=='function')throw retain(fail('checked_keeper_required'));
       ensure(ctx);return ctx;
     }
-    const cleanUploadError=error=>{try{if(!error||util.types.isProxy(error))return false;const d=Object.getOwnPropertyDescriptor(error,'code');return!!d&&Object.hasOwn(d,'value')&&/^(?:work_data_upload\.(?:sealed_required|capacity|grant_unavailable|grant_consumed)|work_data_recovery\.invalid)$/.test(d.value);}catch{return false;}};
-    async function scoped(ctx,work,{newAdmission=false,cleanFailure=false}={}){
+    const cleanUploadError=error=>{try{if(!error||util.types.isProxy(error))return false;const d=Object.getOwnPropertyDescriptor(error,'code');return!!d&&Object.hasOwn(d,'value')&&/^(?:work_data_upload\.(?:sealed_required|capacity|grant_unavailable|grant_consumed|root_unavailable)|work_data_recovery\.invalid)$/.test(d.value);}catch{return false;}};
+    // The flush helper has ended normally and said no: nothing is still running and nothing was half done.
+    const settledFlushRefusal=error=>{try{return typeof WorkDataNativePublish!=='undefined'&&WorkDataNativePublish.classifyFlushFailure(error)!=='uncertain';}catch{return false;}};
+    async function scoped(ctx,work,{newAdmission=false,cleanFailure=false,cleanFlushRefusal=false}={}){
       ensure(ctx);if(!ctx.accepting&&newAdmission)throw fail('source_closing');let pin=null;
       if(newAdmission){pin=N.sourceKeeper({base:ctx.base,ownership:ctx.ownership});if(!O.isSourceKeeper(pin,ctx.ownership,ctx.base))throw retain(fail('keeper_invalid'));}
       let primary,failed=false;
       try{const value=await work();ensure(ctx);return value;}
-      catch(error){failed=true;primary=error;if(helperUnknown()||!cleanFailure||!cleanUploadError(error))throw retain(error);throw error;}
+      catch(error){failed=true;primary=error;if(helperUnknown()||!(cleanFailure&&cleanUploadError(error)||cleanFlushRefusal&&settledFlushRefusal(error)))throw retain(error);throw error;}
       finally{if(pin){if(unknown){try{pin.retainUnknown(failed?primary:undefined);}catch{}}else{try{await pin.releaseChecked(assertFinishSafe);ensure(ctx);}catch(error){throw retain(failed?new AggregateError([primary,error],'Source scope cleanup failed.',{cause:primary}):error);}}}}
     }
     function operation(ctx,work,options){let pending;pending=scoped(ctx,work,options);ctx.inflight.add(pending);pending.then(()=>ctx.inflight.delete(pending),()=>ctx.inflight.delete(pending));return pending;}
@@ -324,11 +326,11 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
       retain(returned);
       throw Object.assign(returned,{ownershipRetained:true,helperMayStillRun:true});
     }
-    async function openWarm({base,uploadRoot,ownership}){
+    async function openWarm({base,uploadRoot,ownership,prepareUploadRoot=null}){
       if(warm||cold||installed||warmOpening||coldOpening||configuredRole==='cold')throw fail('warm_already_bound');warmOpening=true;
       try{base=fold(await canonical(base));uploadRoot=fold(await canonical(uploadRoot));
       if(inside(base,uploadRoot)||inside(uploadRoot,base))throw fail('upload_root_invalid');const ctx=openContext(ownership,base,[base,uploadRoot],'warm');warm=ctx;
-      try{ctx.broker=await scoped(ctx,()=>bindings.uploads.create({base,root:uploadRoot,ownership,assertExclusive:value=>assertOwnership(value,base)&&O.owns(value,uploadRoot),flush:directories=>operation(ctx,()=>N.flush(directories))}));if(!bindings.uploads.isBroker(ctx.broker))throw retain(fail('broker_invalid'));ensure(ctx);}
+      try{ctx.broker=await scoped(ctx,()=>bindings.uploads.create({base,root:uploadRoot,ownership,prepare:prepareUploadRoot,assertExclusive:value=>assertOwnership(value,base)&&O.owns(value,uploadRoot),flush:(directories,{preparing=false}={})=>operation(ctx,()=>N.flush(directories),{cleanFlushRefusal:preparing})}));if(!bindings.uploads.isBroker(ctx.broker))throw retain(fail('broker_invalid'));ensure(ctx);}
       catch(error){throw unknown?error:retain(error);}
       const putUpload=bytes=>operation(ctx,()=>ctx.broker.put(bytes),{newAdmission:true,cleanFailure:true});
       const resolveUpload=(id,options)=>operation(ctx,()=>ctx.broker.resolveUpload(id,options),{newAdmission:true,cleanFailure:true});
@@ -979,12 +981,13 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
 })(require('node:path'),require('node:util'),require('node:timers'),require('node:fs/promises'),require('node:crypto'));
 
 // Actual normal-serve wiring. Definition/configuration alone performs no IO.
-// Only acquireServe allocates its own empty custody root and acquires the joint
-// genuine owner before broker/configuration writes. Installing the warm snapshot
+// Only acquireServe reserves its own custody root name and acquires the joint
+// genuine owner before broker/configuration writes; the folder is made later. Installing the warm snapshot
 // descriptor does not install a worker capability: the install-time descriptor
 // still declares worker:false, and live readiness reports worker availability
 // separately.
-const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
+const WorkDataServeUploadBootstrap = ((io,p,osApi,clock,c) => {
+  const PREFIX='ruyi-work-data-upload-',SWEEP_LIMIT=200;
   const retained=new Set(),fold=value=>process.platform==='win32'?value.toLowerCase():value;
   const fail=(name,cause)=>Object.assign(Error('work_data_bootstrap.'+name),{code:'work_data_bootstrap.'+name,retry:false,...(cause===undefined?{}:{cause})});
   const inside=(root,file)=>{const rel=p.relative(fold(root),fold(file));return rel===''||rel!=='..'&&!rel.startsWith('..'+p.sep)&&!p.isAbsolute(rel);};
@@ -997,6 +1000,7 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
       rows.push({file:cursor,...identity(st)});
     }return rows;
   }
+  async function absent(file){try{await io.lstat(file);return false;}catch(error){if(error?.code==='ENOENT')return true;throw error;}}
   function nativeHelperMayStillRun(){
     try{
       if(typeof LocalSecretCrypto!=='undefined'){const inspect=LocalSecretCrypto.helperMayStillRun;if(inspect!==undefined&&(typeof inspect!=='function'||inspect.call(LocalSecretCrypto)!==false))return true;}
@@ -1057,18 +1061,20 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
         const parent=await ownership.canonicalRoot(p.resolve(temp));
         // Two spellings of one folder must not look like two folders, so the disjointness below compares long names.
         const spelled=originalRoots.map(x=>longTemp(x)),plainParent=longTemp(parent);
-        row={base:canonicalBase,originalRoots,uploadRoot:null,parent,parentChain:null,rootChain:null,ownership:null,bootPin:null,phase:'allocating',factory:null,session:null,installed:false,uncertain:false,reason:null};records.add(row);
+        row={base:canonicalBase,originalRoots,uploadRoot:null,parent,parentChain:null,ownership:null,bootPin:null,phase:'allocating',factory:null,session:null,installed:false,uncertain:false,reason:null};records.add(row);
         // The current durable native flush adapter is Windows-only. An unusual
         // base containing the entire tool temp namespace cannot have disjoint
         // custody there. Both cases retain the existing unavailable capability.
         if(proc.platform!=='win32')row.reason='native_upload_adapter_unavailable';
         else if(spelled.some(root=>inside(root,plainParent)||inside(plainParent,root)&&fold(root)===fold(plainParent)))row.reason='disjoint_upload_root_unavailable';
         else{
-          row.parentChain=await directory(parent);const root=await io.mkdtemp(p.join(parent,'ruyi-work-data-upload-'));
-          if(JSON.stringify(await directory(parent))!==JSON.stringify(row.parentChain))throw fail('upload_parent_changed');
-          row.uploadRoot=await ownership.canonicalRoot(root);row.rootChain=await directory(row.uploadRoot);
-          if(p.dirname(row.uploadRoot)!==parent||!p.basename(row.uploadRoot).startsWith('ruyi-work-data-upload-')
-            ||spelled.some(value=>inside(value,longTemp(row.uploadRoot))||inside(longTemp(row.uploadRoot),value))||(await io.readdir(row.uploadRoot)).length)throw fail('upload_root_not_fresh');
+          // Only the name is taken here, and with the lease below its exclusive OS lock. The folder
+          // itself waits for the first accepted package (155 BS-03): most starts never need one.
+          row.parentChain=await directory(parent);
+          row.uploadRoot=await ownership.canonicalRoot(p.join(parent,PREFIX+c.randomBytes(12).toString('hex')));
+          const plainRoot=p.join(plainParent,p.basename(row.uploadRoot));
+          if(p.dirname(row.uploadRoot)!==parent||!p.basename(row.uploadRoot).startsWith(PREFIX)
+            ||spelled.some(value=>inside(value,plainRoot)||inside(plainRoot,value))||!await absent(row.uploadRoot))throw fail('upload_root_not_fresh');
         }
         row.ownership=await ownership.acquire(row.uploadRoot?[...originalRoots,row.uploadRoot]:originalRoots);
         if(!ownership.isLease(row.ownership)||!originalRoots.every(root=>ownership.owns(row.ownership,root))||row.uploadRoot&&!ownership.owns(row.ownership,row.uploadRoot))throw retain(row,fail('genuine_owner_required'));
@@ -1082,18 +1088,48 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
         throw error;
       }finally{opening=false;}
     }
+    // First accepted package. mkdir is exclusive: a folder somebody else put at the reserved name is
+    // never adopted. The exit hook removes the folder again when only our own marker is left in it.
+    async function prepareUploadRoot(row){
+      const parentSame=async()=>JSON.stringify(await directory(row.parent))===JSON.stringify(row.parentChain);
+      if(!ownership.owns(row.ownership,row.uploadRoot)||!await parentSame())throw fail('upload_parent_changed');
+      await io.mkdir(row.uploadRoot,{mode:0o700});
+      if(!await parentSame())throw fail('upload_parent_changed');
+      if(!row.exitHook){row.exitHook=true;proc.once('exit',()=>{try{WorkDataRestoreUploads.retireEmptySync(row.uploadRoot,require('node:fs'));}catch{ /* the next start sweeps it */ }});}
+    }
+    // Folders left by earlier starts or by a killed process. A live owner, of any version, holds the
+    // folder's OS lock for as long as it runs, and writes its marker only under that lock: our marker
+    // plus a free lock therefore means the owner is gone. No process id is compared and no name alone
+    // is trusted; retire() keeps every folder that holds anything we did not write.
+    async function sweepAbandoned({limit=SWEEP_LIMIT}={}){
+      if(proc.platform!=='win32')return 0;
+      const parent=await ownership.canonicalRoot(p.resolve(temp));let removed=0;
+      for(const name of await io.readdir(parent)){
+        if(removed>=limit)break;
+        if(!name.toLowerCase().startsWith(PREFIX))continue;
+        let lease=null;
+        try{
+          const root=p.join(parent,name),names=await io.readdir(root);
+          if(!names.includes('restore-upload-owner.json')||names.some(entry=>entry.startsWith('handoff-')))continue;
+          lease=await ownership.acquire([root]);
+          if(await WorkDataRestoreUploads.retire(root,{packages:true}))removed++;
+        }catch{ /* in use, changed or unreadable: leave it */ }
+        finally{if(lease)await lease.release().catch(()=>{});}
+      }
+      return removed;
+    }
     async function configureServe({base,ownership:owner}={}){
       const row=issued.get(owner);if(!row||row.ownership!==owner||row.phase!=='acquired'||row.installed||row.factory)throw fail('serve_owner_unavailable');
       const canonical=await ownership.canonicalRoot(base);
       if(!row.originalRoots.some(value=>fold(value)===fold(canonical))||!ownership.isLease(owner)||!row.originalRoots.every(root=>ownership.owns(owner,root)))throw fail('serve_owner_changed');
       if(helperMayStillRun())throw retain(row,undefined);
       if(!row.uploadRoot){row.phase='unavailable';await row.bootPin.releaseChecked(()=>{if(helperMayStillRun())throw retain(row,undefined);return true;});row.bootPin=null;return false;}
-      if(!ownership.owns(owner,row.uploadRoot)||JSON.stringify(await directory(row.uploadRoot))!==JSON.stringify(row.rootChain)||(await io.readdir(row.uploadRoot)).length)throw fail('upload_root_changed');
+      if(!ownership.owns(owner,row.uploadRoot)||JSON.stringify(await directory(row.parent))!==JSON.stringify(row.parentChain)||!await absent(row.uploadRoot))throw fail('upload_root_changed');
       row.factory=hostApi.create({proc});
       try{
-        row.session=await row.factory.openWarm({base:canonical,uploadRoot:row.uploadRoot,ownership:owner});
+        row.session=await row.factory.openWarm({base:canonical,uploadRoot:row.uploadRoot,ownership:owner,prepareUploadRoot:()=>prepareUploadRoot(row)});
         if(helperMayStillRun())throw retain(row,undefined);
-        if(JSON.stringify(await directory(row.uploadRoot))!==JSON.stringify(row.rootChain))throw fail('upload_root_changed');
+        if(!await absent(row.uploadRoot))throw fail('upload_root_changed');
         const installed=row.factory.installWarm();
         if(!installed||installed.capabilities?.upload!==true||installed.capabilities.worker!==false||installed.capabilities.download!==true||installed.capabilities.crashClaim!==false||installed.capabilities.activation!==false)throw fail('installed_capabilities_invalid');
         if(helperMayStillRun())throw retain(row,undefined);
@@ -1113,10 +1149,10 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
       }catch(error){throw retain(row,error);}
     }
     function inspect(owner){const row=issued.get(owner);return row?Object.freeze({installed:row.installed,uploadRoot:row.uploadRoot,sourceHeld:ownership.owns(owner,row.base),uploadOwnerHeld:row.uploadRoot!==null&&ownership.owns(owner,row.uploadRoot),reason:row.reason,phase:row.phase,uncertain:unknown||row.uncertain,worker:false,crashClaim:false,activation:false}):null;}
-    return Object.freeze({acquireServe,configureServe,abortUnconfigured,helperMayStillRun,inspect});
+    return Object.freeze({acquireServe,configureServe,abortUnconfigured,helperMayStillRun,inspect,sweepAbandoned});
   }
   return Object.freeze({create,longTemp});
-})(require('node:fs/promises'),require('node:path'),require('node:os'),require('node:timers'));
+})(require('node:fs/promises'),require('node:path'),require('node:os'),require('node:timers'),require('node:crypto'));
 
 if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
   // Windows accepts either separator in TEMP. Keep the canonical path checks of the claim and the upload
@@ -1125,7 +1161,7 @@ if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
   const osTemp=require('node:os').tmpdir();
   const ownTemp=require('node:path').sep==='\\'?WorkDataServeUploadBootstrap.longTemp(osTemp.replaceAll('/','\\')):osTemp;
   const serveUploads=WorkDataServeUploadBootstrap.create({temp:ownTemp});
-  Object.assign(WorkDataMaintenanceRuntimeHooks,{acquireServe:serveUploads.acquireServe,configureServe:serveUploads.configureServe,abortUnconfiguredServe:serveUploads.abortUnconfigured,helperMayStillRun:serveUploads.helperMayStillRun});
+  Object.assign(WorkDataMaintenanceRuntimeHooks,{acquireServe:serveUploads.acquireServe,configureServe:serveUploads.configureServe,abortUnconfiguredServe:serveUploads.abortUnconfigured,helperMayStillRun:serveUploads.helperMayStillRun,sweepServeUploads:serveUploads.sweepAbandoned});
   // One handoff claim instance for the whole process: the host, 13ai and 13am all
   // read and remove the same TEMP record, and the readonly boot gate classifies it
   // before configure. Installing it only looks up a short TEMP name and starts no process; an existing

@@ -543,6 +543,32 @@ try {
       };
       window.clearInterval = function (id) { live.delete(id); return nativeClear.call(window, id); };
       window.__ruyiLiveIntervals = () => [...live.values()];
+      // B18b–f:按 window.name 扣住一类请求,到 window.__go() 才放;别的请求不动。permission = 顺手把这条线程的待决换成一张权限卡。
+      const mode = /^hold:(visit|mission)( permission)?$/.exec(window.name || '');
+      if (mode) {
+        const gate = new Promise(go => { window.__go = go; });
+        window.__permission = Boolean(mode[2]);
+        const nativeFetch = window.fetch;
+        window.fetch = async (input, ...rest) => {
+          const url = String((input && input.url) || input);
+          if (url.includes(mode[1] === 'visit' ? '/api/steward/visit' : '/api/missions/sess_')) await gate;
+          const res = await nativeFetch(input, ...rest);
+          if (!window.__permission || !url.includes('/api/interventions?')) return res;
+          const sid = new URL(url, location.href).searchParams.get('sessionId') || '';
+          return new Response(JSON.stringify({ ok: true, pending: sid ? [{ id: 'perm_reveal', type: 'permission', sessionId: sid, toolName: 'Bash', input: { command: 'dir' }, tier: 'exec', requestedAt: new Date().toISOString() }] : [] }),
+            { status: 200, headers: { 'content-type': 'application/json' } });
+        };
+        // 右栏露出来的那一刻与光标落进回答框的那一刻(都在页内量,不受宿主快慢影响);光标【曾经】落到待决按钮上几次
+        // (下一次重画会把按钮换掉、光标掉回 body,只看最后停在哪儿会漏)。
+        const askInput = () => document.activeElement && document.activeElement.id === 'stewardDrawerAskInput';
+        const nativeFocus = HTMLElement.prototype.focus;
+        HTMLElement.prototype.focus = function (...args) { const r = nativeFocus.apply(this, args); if (!window.__asked && askInput()) window.__asked = performance.now();
+          if (document.activeElement && document.activeElement.classList.contains('steward-drawer-reply')) window.__onButton = (window.__onButton || 0) + 1; return r; };
+        const shown = () => { if (!window.__shown && document.documentElement.getAttribute('data-shell-mode') === 'steward') window.__shown = performance.now(); };
+        // 头部、对话流与右栏各有一条兜底动画,右栏那条最晚:量的是右栏自己那一条。
+        document.addEventListener('animationend', event => { if (event.animationName === 'steward-boot-reveal' && event.target.id === 'stewardSide') shown(); }, true);
+        new MutationObserver(shown).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-boot'] });
+      }
     })();`,
   });
   // addScriptToEvaluateOnNewDocument 只作用于【新文档】：连上 CDP 时页面已经加载完了，必须刷一次
@@ -636,6 +662,66 @@ try {
     `B17 ⑧「更多」默认收起（走查③「线程页内容还是太多太杂」；实测 open=${openedA.moreOpen}）`);
   const focusedA = await waitForEval(cdp, `(() => (${DRAWER}).askFocused ? { ok: 1 } : null)()`);
   ok(Boolean(focusedA), 'B18 打开线程、数据到齐之后焦点落进问答框（走查①「打开线程回答」按下去该发生的事）');
+  const reopen = async name => {
+    await cdp.evaluate(`window.__old = 1; window.name = ${JSON.stringify(name)}; location.reload(); true`);
+    await waitForEval(cdp, `window.__old ? null : (${READY})`);
+    await cdp.evaluate(`document.dispatchEvent(new CustomEvent('steward:open-thread', { detail: { sessionId: '${idA}' } })), true`);
+  };
+  // 这条线程的数据都到了(提问卡已画出来),右栏还藏着。
+  const arrivedHidden = () => waitForEval(cdp, `(() => { const s = ${DRAWER}; const card = document.getElementById('stewardDrawerAsk');
+    return s.title === ${JSON.stringify(THREAD_A)} && s.askHidden === false && s.tabs.length >= 3 ? { hidden: getComputedStyle(card).visibility === 'hidden', focused: s.askFocused } : null; })()`);
+  // 开机就打开线程:右栏在首屏定形之前是藏着的(steward-shell.js armStewardBoot),藏着的输入框接不住焦点。
+  // 数据先到、右栏后露出来时,露出来那一刻就要把光标给它 —— 修前要等抽屉的下一拍轮询,约 5 秒。
+  // b = 到访回来、闸摘掉那一刻;c = 到访一直没回来、样式层 1.5 s 的兜底动画先把它露出来。
+  for (const [name, release] of [['b 首屏定形闸摘掉时', true], ['c 兜底动画露出右栏时', false]]) {
+    await reopen('hold:visit');
+    const early = await arrivedHidden();
+    if (release) await cdp.evaluate('window.__go(); true');
+    const late = await waitForEval(cdp, 'window.__asked && window.__shown ? { gap: Math.round(window.__asked - window.__shown) } : null');
+    ok(Boolean(early && !early.focused), `B18${name}:前提,数据到齐时光标还没进回答框(实测 ${JSON.stringify(early)})`);
+    ok(Boolean(late) && late.gap < 1000, `B18${name},光标当场落进回答框(露出来之后 ${late && late.gap} ms;修前约 3–5 秒)`);
+  }
+  // 同样的时刻摆着一张权限卡:光标不许落在「允许」上 —— 卡片刚露出来,那一下回车多半是冲着别的去的。
+  await reopen('hold:visit permission');
+  const cardEarly = await arrivedHidden();
+  const revealedAt = await waitForEval(cdp, 'window.__shown || null');
+  const onReveal = await cdp.evaluate(`({ active: (document.activeElement && (document.activeElement.id || document.activeElement.className)) || '', buttons: document.querySelectorAll('#stewardDrawerAskOptions .steward-drawer-reply').length, onButton: window.__onButton || 0, after: Math.round(performance.now() - window.__shown) })`);
+  ok(Boolean(cardEarly && revealedAt) && onReveal.buttons >= 1 && onReveal.onButton === 0,
+    `B18e 露出来的是权限卡:光标不落在它的按钮上(实测 ${JSON.stringify(onReveal)})`);
+  // 1000–1180 宽:右栏是关着的滑出层。兜底动画不许把屏外那一份翻成可见(翻了,里面的按钮就能拿到焦点)。
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
+  await reopen('hold:visit permission');
+  // 右栏那条兜底动画(修前有,修后没有)要么已经走完、要么根本不在。
+  await waitForEval(cdp, `document.getElementById('stewardSide').hidden ? null : 1`);
+  await sleep(300);
+  await waitForEval(cdp, `document.getAnimations().every(a => a.animationName !== 'steward-boot-reveal' || a.playState === 'finished') ? 1 : null`);
+  const slideOut = await cdp.evaluate(`(() => { const side = document.getElementById('stewardSide'); const box = side.getBoundingClientRect();
+    return { open: Boolean(document.querySelector('.app-frame.side-open')), visibility: getComputedStyle(side).visibility, offscreen: box.left >= innerWidth - 1 }; })()`);
+  ok(!slideOut.open && slideOut.visibility === 'hidden', `B18f 关着的滑出层在兜底动画之后仍然藏着(实测 ${JSON.stringify(slideOut)})`);
+  await cdp.send('Emulation.clearDeviceMetricsOverride');
+  // 同一条线程还没读完又被打开一次:光标已经在回答框里,卡片先清空、再画回来,光标也要回来(修前再也回不来)。
+  for (const becomesPermission of [false, true]) {
+  await reopen('hold:mission');
+  const askLanded = await waitForEval(cdp, `(() => { if (document.getElementById('stewardShell').hasAttribute('data-boot')) return null;
+    window.dispatchEvent(new CustomEvent('i18n:change')); return (${DRAWER}).askFocused ? 1 : null; })()`);
+  if (becomesPermission) await cdp.evaluate('window.__permission = true; true');   // 第二次打开那一趟读到的就是权限卡
+  await cdp.evaluate(`document.dispatchEvent(new CustomEvent('steward:open-thread', { detail: { sessionId: '${idA}' } })), true`);
+  const askEmptied = await cdp.evaluate("document.getElementById('stewardDrawerAsk').hidden");
+  await sleep(120);
+  await cdp.evaluate('window.__go(); true');
+  ok(Boolean(askLanded) && askEmptied === true, `B18g 前提:光标已在回答框里、再打开一次时卡片先清空(实测 ${Boolean(askLanded)}/${askEmptied})`);
+  if (!becomesPermission) ok(Boolean(await waitForEval(cdp, `(() => (${DRAWER}).askFocused ? 1 : null)()`, 150)), 'B18g 同一条线程重复打开,读完之后光标回到回答框');
+  else {
+    // 画回来的是权限卡:光标原来在回答框里,不能顺势落到「允许」上。
+    const painted = await waitForEval(cdp, `document.querySelectorAll('#stewardDrawerAskOptions .steward-drawer-reply').length || null`);
+    await sleep(300);
+    const onButton = await cdp.evaluate('window.__onButton || 0');
+    ok(Boolean(painted) && onButton === 0, `B18g2 重复打开后画回来的是权限卡:光标一次都没有落到它的按钮上(实测 ${onButton} 次)`);
+  }
+  }
+  await reopen('');
+  ok(Boolean(await waitForEval(cdp, `(() => { const s = ${DRAWER}; return s.title === ${JSON.stringify(THREAD_A)} && s.tabs.length >= 3 && s.lastSay ? 1 : null; })()`)),
+    'B18h 照常重新打开线程 A,后面接着测');
   // The real pending question opens a modal and owns focus. Seed it only
   // after measuring the drawer in the no-competing-dialog scenario.
   // C 跑一个回合并停在 question 待决（不 await：这条回合要一直挂着等答案）。
@@ -1027,7 +1113,8 @@ try {
   })()`);
   const onB = await waitForEval(cdp, `(() => {
     const snapshot = ${DRAWER};
-    return snapshot.title === ${JSON.stringify(THREAD_B)} ? snapshot : null;
+    // 两趟刷新叠着时,先画完的那一趟只有会话、还没有任务行(页签与五态空着约 10 ms)。要量页签,就等页签在了再拍。
+    return snapshot.title === ${JSON.stringify(THREAD_B)} && snapshot.tabRoles > 0 ? snapshot : null;
   })()`);
   ok(Boolean(onB), 'E1 点兄弟页签切到线程 B（抽屉换线程，不重开）');
   if (!onB) {
@@ -1060,7 +1147,7 @@ try {
   await cdp.evaluate(`document.dispatchEvent(new CustomEvent('steward:focus-thread', { detail: { sessionId: '${idC}' } })), true`);
   const onC = await waitForEval(cdp, `(() => {
     const snapshot = ${DRAWER};
-    return snapshot.title === ${JSON.stringify(THREAD_C)} && snapshot.replies.length ? snapshot : null;
+    return snapshot.title === ${JSON.stringify(THREAD_C)} && snapshot.replies.length && snapshot.state ? snapshot : null;   // 五态同上:任务行到了才有
   })()`);
   ok(Boolean(onC), 'E2 steward:focus-thread 也能打开抽屉（117h「现在这一件」接同一个口）');
   // 117l D4 重钉 E3/E3b（用户第四轮走查①）：候选答案【搬进了④「它在问你」卡】。旧断言钉的是

@@ -47,6 +47,9 @@
 const fs=require('node:fs'),p=require('node:path'),os=require('node:os'),cp=require('node:child_process'),c=require('node:crypto'),a=require('node:assert/strict');
 const core=require('./lib/work-data-production-upload-core'),{createProcesses,createStrictStop}=require('./lib/work-data-production-upload-process');
 const upload=require('./work-data-production-upload.e2e');
+// 155 号文拍板 1:产品不再接受新的启用。已加密的数据仍要在真实进程里证明能读写、导出、恢复、转回明文,而密文绑着本机密钥,
+// 只能当场造 —— 所以这些夹具用 13ah 的测试放行(两个变量必须同时给,界面与接口都碰不到)。
+const ENABLE_FIXTURE=Object.freeze({RUYI_TEST_HOOKS:'1',RUYI_TEST_WORK_DATA_ENABLE:'1'});
 const PACKAGE_PASSWORD='SYNTHETIC production restore package 2026';
 const SOURCE_PASSWORD='SYNTHETIC production restore source enable 2026';
 const EXPORT_PASSWORD='SYNTHETIC production restore export only 2026';
@@ -137,9 +140,9 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
   return manager.start(process.execPath,[target.server,...args],{cwd:p.dirname(target.server),env,windowsHide:true,stdio:['ignore','pipe','pipe']},label);
  }
  // 151 阶段 3H:新的「启用加密」只在实验开关打开时才被 13ah 接受,本件要真走启用,所以夹具配置里显式打开它。
- const config=workspace=>({configSchema:14,locale:'en-US',workDataEncryptionV1:false,workDataEncryptionExperimentalV1:true,permissionMode:'ask',stewardEnabledV1:false,schedulerEnabledV1:false,autoImportClaudeCodeMcp:false,importAgentInstructions:false,includeWorkbenchMcp:false,enableMcpDropIn:false,desktopMcp:{enabled:false,autodetect:false},externalMcpServers:[],providers:[],defaultWorkspace:workspace});
+ const config=workspace=>({configSchema:14,locale:'en-US',workDataEncryptionV1:false,permissionMode:'ask',stewardEnabledV1:false,schedulerEnabledV1:false,autoImportClaudeCodeMcp:false,importAgentInstructions:false,includeWorkbenchMcp:false,enableMcpDropIn:false,desktopMcp:{enabled:false,autodetect:false},externalMcpServers:[],providers:[],defaultWorkspace:workspace});
  function fixture(label){
-  healthy();const base=p.join(root,label+'-data'),home=p.join(root,label+'-home'),backups=p.join(root,label+'-backups'),targets=p.join(root,label+'-targets'),env=releaseEnvironment(home,base);
+  healthy();const base=p.join(root,label+'-data'),home=p.join(root,label+'-home'),backups=p.join(root,label+'-backups'),targets=p.join(root,label+'-targets'),env={...releaseEnvironment(home,base),...ENABLE_FIXTURE};
   fs.mkdirSync(base);fs.mkdirSync(p.join(base,'sessions'));fs.mkdirSync(backups);fs.mkdirSync(targets);
   fs.writeFileSync(p.join(base,'config.json'),JSON.stringify(config(root)),{flag:'wx'});
   fs.writeFileSync(p.join(base,'sessions',SESSION_ID+'.json'),SESSION_BYTES,{flag:'wx'});
@@ -512,7 +515,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
   for(const id of expectAbsent)a.equal(ids.includes(id),false,label+': the source-only session is absent from the target boot ('+id+')');
   core.samePinned(core.read(preference.file).row,preferenceBefore);
   a.ok(!status.lastResult||status.lastResult.id!==jobId,label+': the target lastResult is not this restore job');
-  a.equal(custodyDirs(f).length,custodyBefore+1,label+': one fresh custody root for the ordinary serve');
+  a.equal(custodyDirs(f).length,custodyBefore,label+': an ordinary serve start creates no custody folder');
   await assertActivationAbsent(f,target,label+'-post-ready');
   await manager.cleanupKnown(handle,async()=>{healthy();});
   healthy();
@@ -680,7 +683,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
   a.equal(status.lastResult?.state,'verified');
   a.deepEqual(status.lastResult?.sourceAuthority,status.authority);
   a.deepEqual(status.lastResult?.authority,status.authority);
-  a.equal(custodyDirs(f).length,custodyBefore+1,label+': the source serve allocates one custody root');
+  a.equal(custodyDirs(f).length,custodyBefore,label+': the source serve creates no custody folder');
   // The target stays the same started process and the same package bytes.
   const targetStatusAfter=await statusOf(targetRef);
   a.equal(targetStatusAfter.job,null);
@@ -1046,10 +1049,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
     a.equal(targetSessions.includes(SESSION_ID),false,'the target is not serving the source session set');
     a.equal(status.lastResult,null,'the plain target carries no job result of its own');
     a.equal(fs.existsSync(result.backupPath),true);
-    a.equal(custodyDirs(f).length,count+1,'one fresh custody root per normal serve start');
-    const restoredCustody=custodyDirs(f).find(name=>name!==custody.name&&fs.existsSync(p.join(f.temp,name,'restore-upload-owner.json')));
-    a.ok(restoredCustody,'the successor allocates its own custody root');
-    a.deepEqual(fs.readdirSync(p.join(f.temp,restoredCustody)),['restore-upload-owner.json'],'the successor custody holds only the broker owner marker');
+    a.equal(custodyDirs(f).length,count,'the successor serve creates no custody folder of its own');
     // The consumed grant's custody is intact: marker, exact upload bytes, one
     // handoff record bound to this job and package. Nothing is rewritten.
     const names=fs.readdirSync(custody.dir).sort();
@@ -1166,7 +1166,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
     a.equal(active.mode,'encrypted');a.equal(active.id,saved.authority.id);a.equal(active.generation,saved.authority.generation);
     a.equal(fs.existsSync(p.join(f.base,'.work-data','generations',saved.authority.id,'work-data-key-v1.json')),true,'the encrypted source has a real generation key header');
     assertNoIntent(f,'enable');
-    a.equal(custodyDirs(f).length,count+1);
+    a.equal(custodyDirs(f).length,count);
     // The encrypted config mirror lives in the active generation; the top-level
     // source config is the pre-enable plain mirror and is not rewritten.
     const generationConfig=core.json(p.join(f.base,'.work-data','generations',saved.authority.id,'config.json'));
@@ -1192,7 +1192,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
     a.deepEqual(saved.sourceAuthority,source);a.deepEqual(saved.authority,source,'export never changes the source authority');
     a.equal(saved.authority.mode,'encrypted');
     assertNoIntent(f,'export');
-    a.equal(custodyDirs(f).length,count+1);
+    a.equal(custodyDirs(f).length,count);
     const backup=core.read(saved.backup.path);
     a.equal(backup.row.sha256,saved.backup.sha256);
     a.equal(getRecovery().inspectSealed(backup.bytes.toString('utf8')),true);
@@ -1289,7 +1289,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
     a.ok(!status.lastResult||status.lastResult.id!==jobId,'the target lastResult is not this restore job');
     if(status.lastResult)a.notEqual(status.lastResult.operation,'restore','the target historical result is not a restore record');
     record({kind:'target-historical-result',id:status.lastResult?.id||null,operation:status.lastResult?.operation||null,jobId});
-    a.equal(custodyDirs(f).length,count+1);
+    a.equal(custodyDirs(f).length,count);
     const handoffs=fs.readdirSync(custody.dir).filter(name=>/^handoff-[a-f0-9]{48}-[a-f0-9]{64}\.json$/.test(name));
     a.equal(handoffs.length,1);
     const handoff=JSON.parse(core.read(p.join(custody.dir,handoffs[0])).bytes);

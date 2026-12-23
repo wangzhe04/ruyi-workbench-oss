@@ -137,3 +137,16 @@ test('[C1] Claude CLI 节点的空闲上限跟 turnIdleTimeoutMs 走,不再封�
   assert.match(body, /const idleLimitMs = Math\.max\(1000, Number\(process\.env\.WCW_TURN_IDLE_MS\) \|\| Number\(config\.turnIdleTimeoutMs\) \|\| 600000\);/);
   assert.doesNotMatch(body, /Math\.min\(Number\(config\.turnIdleTimeoutMs\) \|\| 600000, 600000\)/);
 });
+
+test('[L6] 管家说的出厂值就是真的出厂值(155 号文 RH-07:修前写着「默认 30 分钟」,实际是 0 = 关)', () => {
+  const { STEWARD_CONFIG_TIERS } = loadServerInternals(['STEWARD_CONFIG_TIERS']);
+  const [zh, en] = STEWARD_CONFIG_TIERS.help.agentNodeWrapUpMs;
+  assert.equal(defaultConfig().agentNodeWrapUpMs, 0);
+  assert.match(zh, /默认 0 = 关/); assert.match(en, /default 0 = off/);
+  for (const text of [zh, en]) assert.doesNotMatch(text, /30 分钟|30 min/);
+  // 两处源码注释也说过同一句错话;设置页的说明从一开始就是对的,三处从此一致。
+  for (const file of ['01-config.js', '09-workflow.js']) {
+    const source = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', file), 'utf8');
+    for (const line of source.split('\n').filter(row => /wrapUpMs|agentNodeWrapUpMs|自动收尾/.test(row))) assert.doesNotMatch(line, /出厂 30 分钟/, file + ': ' + line.trim());
+  }
+});

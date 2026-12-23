@@ -67,6 +67,11 @@
   animation: steward-boot-reveal 0s linear 1.5s forwards;
 }
 @keyframes steward-boot-reveal { to { visibility: visible; } }
+/* 右栏在 ≤1180 是滑出层，关着时靠 visibility:hidden 出 Tab 序（layout.css 第三波 H4）。兜底动画会把屏外那一份翻成
+   visible，里面的「允许」就能拿到焦点、一下回车就批了 —— 关着的不归它露。 */
+@container frame (max-width: 1180px) {
+  .app-frame:not(.side-open) .steward-shell[data-boot] > .steward-side:not([hidden]) { animation: none; }
+}
 :root[data-shell-mode="steward"] .app-views > .steward-shell[data-boot] { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .steward-shell[data-boot] #stewardHeader,

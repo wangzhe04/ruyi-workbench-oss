@@ -125,26 +125,6 @@ function stewardTurnAssistantText(session, turnSeq) {
   return matched || last;
 }
 
-// 117s-H1:这一回合写过的文件。事实源是【既有的】改动账 —— 02-session-store.js:1513 foldTurnSummaries,
-// 也就是 13d:986 给 /api/missions 详情(「看改动」面板)算 filesChanged 的那一份,不新造任何跟踪器。
-// fold 按 path 后写胜去重,故同一路径被后面的回合又改过时它归属那个更新的回合 —— 本函数只在
-// 【刚跑完的那一回合】上调用,是 fold 里最新的那一层,不受这条影响。
-const STEWARD_DELIVERABLE_FILES_MAX = 20;
-function stewardTurnFiles(session, turnSeq) {
-  const want = Math.max(0, Number(turnSeq) || 0);
-  if (!want) return [];
-  let folded = null;
-  try { folded = foldTurnSummaries(session); } catch { return []; }
-  const files = [];
-  for (const f of ((folded && folded.filesChanged) || [])) {
-    if (!f || !f.path || Number(f.turnSeq) !== want) continue;
-    const p = stewardSanitizeText(f.path);
-    if (p && !files.includes(p)) files.push(p);
-    if (files.length >= STEWARD_DELIVERABLE_FILES_MAX) break;
-  }
-  return files;
-}
-
 function stewardEngineOf(head) {
   const route = (head && head.engineRoute && typeof head.engineRoute === 'object') ? head.engineRoute : null;
   if (!route) return { engine: '', model: '' };
@@ -972,3 +952,108 @@ async function stewardRepeatedMessage(sessionId, message, channel, ctx) {
 }
 
 // 11) steward_thread_continue —— 原话直递。undoRef 锚在递话【前】的 turnSeq(rewindSession 的主键)。
+
+// ── 给管家开的线程挑一个文件夹 ──────────────────────────────────────────────────────────────
+// 把一个工作区路径字符串折成可逐字比较的规范形;非绝对路径一律折成 ''(相对路径会被 path.resolve
+// 按【服务进程的 cwd】补全,那是一条无声的越权路,所以在这里就掐掉)。
+function stewardCanonWorkspacePath(stewardWsPathRaw) {
+  const cleaned = normalizeWorkspacePathString(stewardWsPathRaw);
+  if (!cleaned || !path.isAbsolute(cleaned)) return '';
+  return path.resolve(cleaned);
+}
+
+// win32 忽略大小写比较,其余平台逐字比较。理由两条:(1) NTFS/ReFS 默认不区分大小写,`C:\Work` 与
+// `c:\work` 就是同一个目录,放行一个拒掉另一个是任意的;(2) 01-config 自己的 workspaces 去重键就是
+// `p.toLowerCase()`,配置层已经把两种写法当成【同一行】—— 这里再做区分大小写就比表本身还严,会出现
+// 「表里加不进第二份、传进来又被拒」的死角。非 win32 上文件系统真区分大小写,所以不折。
+function stewardFoldWorkspacePath(stewardWsPathCanon) {
+  return process.platform === 'win32' ? String(stewardWsPathCanon).toLowerCase() : String(stewardWsPathCanon);
+}
+
+const STEWARD_WORKSPACE_SLUG_MAX = 64;          // 目录名截到 64 字符(保留中文,只做文件系统安全处理)
+const STEWARD_WORKSPACE_DERIVE_TRIES = 50;      // 撞名后缀上限:slug、slug-2 … slug-50
+
+// 标题 → 目录名。非法字符表【复用 04 的 sanitizeFsSegmentName】(提交② 把 makeAttachmentRecord 里
+// 那条内联正则抽成了函数),这里不另写第二份 —— 两处分叉的后果是「附件名安全、目录名不安全」。
+function stewardWorkspaceSlug(stewardSlugTitle, stewardSlugSessionId) {
+  const safe = sanitizeFsSegmentName(stewardSlugTitle)
+    .replace(/\s+/g, ' ')                        // 制表/换行已被上面的控制字符档换成 '_',这里只并空格
+    .replace(/_+/g, '_')                         // 连续替身并成一个:`<>:"` 不该变成四道下划线
+    .slice(0, STEWARD_WORKSPACE_SLUG_MAX)
+    // 首尾的替身/点/空格全剥掉。两个理由:Windows 目录名不许以点或空格【结尾】;而「"报告"」这种
+    // 带引号的标题被替换后是 `_报告_`,首尾那两道下划线只是噪声。剥完为空 = 这条标题里没有任何
+    // 可用作目录名的字符(整条都是非法字符),走下面的 id 回落。
+    .replace(/^[_.\s]+/, '')
+    .replace(/[_.\s]+$/, '');
+  if (safe) return safe;
+  // 标题为空,或整条被非法字符替换后只剩替身/点/空格 → 回落到线程 id。
+  // 【与设计页的一处出入,如实记】§11.19.2 写「thread-<id 前 8 位>」,而 id 形如 sess_+16 位十六进制,
+  // 直接切前 8 位得到的是 'sess_' + 3 位,几乎必然撞名;这里按【去掉 sess_ 前缀之后】的 8 位取。
+  const short = String(stewardSlugSessionId || '').replace(/^sess_/, '').slice(0, 8);
+  return 'thread-' + (short || 'unnamed');
+}
+
+// 这个文件夹归不归另一条线程。看两处:会话头上登记的 cwd(线程还在),和本进程刚分出去、还没落到会话头上的那几个
+// (两条同名线程一前一后开,前一条的 cwd 要到它自己存盘那一刻才看得见)。线程删掉之后不再占着。
+const stewardFolderClaims = new Map();   // 折叠后的路径 -> 分到它的线程 id
+// 定时任务记着的文件夹也占着(13t taskWorkdirs):它的线程都删了,下一次触发还要回到那里。
+async function stewardFolderTaken(dir, stewardOwnId, metas) {
+  const key = stewardFoldWorkspacePath(stewardCanonWorkspacePath(dir));
+  if (typeof SchedulerHooks.taskWorkdirs === 'function' && SchedulerHooks.taskWorkdirs().some(kept => stewardFoldWorkspacePath(stewardCanonWorkspacePath(kept)) === key)) return true;
+  if (metas.some(meta => meta && meta.id !== stewardOwnId && !sessionMetaIsSteward(meta) && stewardFoldWorkspacePath(stewardCanonWorkspacePath(meta.cwd)) === key)) return true;
+  const owner = stewardFolderClaims.get(key);
+  return Boolean(owner && owner !== stewardOwnId && await stewardReadSessionHead(owner));
+}
+// 这个文件夹有没有 HyperLink 的账(作品、选用、还在做的)。账按文件夹的真实路径记在数据目录里(04jc project),组件的作品也不写进
+// 工作文件夹,所以光看文件夹看不出来。只读,不替它建账本目录;文件夹没了按没有算,别的查不清按有算。
+const hyperlinkRecordsIn = async dir => (await fsp.readdir(path.join(paths.data, 'hyperlink', HyperLinkReceipts.sha(await fsp.realpath(dir))))).length;
+async function folderHasHyperLinkRecords(dir) {
+  try { return await hyperlinkRecordsIn(dir) > 0; }
+  catch (error) { return !(error && error.code === 'ENOENT'); }
+}
+// 线程从 from 换到 to:旧文件夹那本账里有东西就回旧文件夹,调用方(13d 改会话头、13k 管家改目录)据此说「旧文件夹里的作品留在那边」。
+// 没有、查不清、或者查得太久(旧文件夹在断开的网络盘上)都回空串:不为一句提醒拖住换文件夹,也不说没把握的话。
+async function hyperlinkWorksStayedIn(from, to) {
+  if (!from || stewardSamePath(from, to)) return '';
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(() => resolve(0), 1500); });
+  try { return await Promise.race([hyperlinkRecordsIn(from).catch(() => 0), late]) > 0 ? String(from) : ''; } finally { clearTimeout(timer); }
+}
+StewardHooks.worksStayedIn = hyperlinkWorksStayedIn;
+// 撞名规则(§11.19.2):不存在 → 建它;已存在且【没人用过】(空的、没有别的线程登记、没有 HyperLink 的账)→ 直接复用
+// (同一件事重开线程不该长出第二个空壳);否则试 -2、-3…。同名的是文件、或读不动 → 换下一个后缀(开线程不该因为
+// 用户在 Ruyi 根下放了个同名文件就失败)。数字用完了用线程 id 兜底;还不行返回 dir:'' = 「没派生成」,调用方保持修前的回落链。
+// 定时任务不走这里认回自己的文件夹:它记着 task.workdir(13t),每次触发都用同一个。
+// 返回值带 created(117w-W1④ 小刀):建目录在 mutateConfig 的串行段里,失败回滚时只许删【本次新建】
+// 的那个目录 —— 复用来的空目录可能是用户自己建的,删它就是删用户的东西。
+// keptDir:调用方(定时任务)自己记着的那个文件夹。登记它的那一行没了、它又是空的,就还给它,不当成被别人占着。
+async function stewardDeriveWorkspaceDir(stewardDeriveRoot, stewardDeriveSlug, stewardOwnId, metas, keptDir) {
+  const names = Array.from({ length: STEWARD_WORKSPACE_DERIVE_TRIES }, (_, i) => i ? `${stewardDeriveSlug}-${i + 1}` : stewardDeriveSlug);
+  names.push(stewardDeriveSlug + '-' + String(stewardOwnId || '').replace(/^sess_/, '').slice(0, 8));
+  for (const name of names) {
+    const dir = path.join(stewardDeriveRoot, name);
+    const mine = stewardSamePath(dir, keptDir);
+    if (!mine && await stewardFolderTaken(dir, stewardOwnId, metas)) continue;
+    let entries = null;
+    try {
+      entries = await fsp.readdir(dir);
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        try { await fsp.mkdir(dir, { recursive: true }); } catch { continue; }
+        if (mine || !await folderHasHyperLinkRecords(dir)) return { dir, created: true };
+        await stewardDiscardDerivedWorkspaceDir(dir);   // 文件夹被人删过,账还在
+      }
+      continue;
+    }
+    if (entries.length === 0 && (mine || !await folderHasHyperLinkRecords(dir))) return { dir, created: false };
+  }
+  return { dir: '', created: false };
+}
+
+// 回滚:只删【本次新建】的空目录(stewardDeriveWorkspaceDir 的 created 那一支)。非空就留着 ——
+// 说明已经有别的东西写进去了,强删会毁用户数据。失败吞掉:回滚是尽力而为,它自己再抛出去会把
+// 「派生没成」这件正事盖掉。
+async function stewardDiscardDerivedWorkspaceDir(stewardDiscardDir) {
+  if (!stewardDiscardDir) return;
+  try { await fsp.rmdir(stewardDiscardDir); } catch { /* 非空,或已经被别人删了 */ }
+}

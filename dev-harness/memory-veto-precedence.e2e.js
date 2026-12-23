@@ -184,7 +184,7 @@ const PRECEDENCE_MARK = '用户在本次对话里明确提出的要求，优先�
     { id: 'fake', label: 'Fake', model: 'fake-model' }, 'fake-model', HOME,
     [{ function: { name: 'file_read', description: 'read', parameters: { type: 'object', properties: {} } } }],
     { network: { online: true }, desktopMcp: { present: false, toolCount: 0 }, binaries: {}, provider: {} },
-    { enableToolRequiresProbe: false }, '', false, [], entries, null);
+    {}, '', false, [], entries, null);
   ok(full.includes(PRECEDENCE_MARK), 'B5 工作台侧:记忆索引抬头带同一句(两引擎共用这一处装配)');
 }
 {
@@ -192,7 +192,7 @@ const PRECEDENCE_MARK = '用户在本次对话里明确提出的要求，优先�
     { id: 'fake', label: 'Fake', model: 'fake-model' }, 'fake-model', HOME,
     [{ function: { name: 'file_read', description: 'read', parameters: { type: 'object', properties: {} } } }],
     { network: { online: true }, desktopMcp: { present: false, toolCount: 0 }, binaries: {}, provider: {} },
-    { enableToolRequiresProbe: false, locale: 'en-US' }, '', false, [],
+    { locale: 'en-US' }, '', false, [],
     [{ id: 'mem1', name: 'sample', description: 'a preference', file: path.join(HOME, 'm1.md') }], null);
   ok(/outranks every preference recorded above/.test(en), 'B6 英文包也接了同一句(不是只改了中文那一份)');
 }
