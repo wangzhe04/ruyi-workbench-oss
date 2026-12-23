@@ -35,7 +35,9 @@ try {
     && /fsp\.open\(tmpRestore,\s*'wx'\)/.test(server), 'checkpoint restore stages exclusively under a random sibling name');
   const declared = [randomFinal, randomFinal, "const gzTmp = gzFile + '.tmp'",
     "const tmp = nodePath.join(dir, (replaceOnly ? '.ruyi' : '.' + nodePath.basename(target)) + '.' + process.pid + '.' + nodeCrypto.randomBytes(4).toString('hex') + '.tmp')",
-    "const staging = path.join(profile, crypto.randomUUID() + '.tmp')"].sort();
+    "const staging = path.join(profile, crypto.randomUUID() + '.tmp')",
+    // 3.2: the one durable small-file writer of backup and moving (13bl), random name, exclusive, renamed after fsync.
+    "const stage = file + '.' + process.pid + '.' + cryptoApi.randomBytes(4).toString('hex') + '.tmp', handle = await io.open(stage, 'wx', 0o600)"].sort();
   ok(JSON.stringify(stages) === JSON.stringify(declared), 'no undeclared fixed-tmp JSON writer remains');
 } catch (error) { console.error(error.stack || error); failures++; }
 

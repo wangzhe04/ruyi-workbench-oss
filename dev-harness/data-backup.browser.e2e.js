@@ -35,6 +35,6 @@ const t = createRunner('DATA BACKUP BROWSER'), { ok } = t, PASSWORD = '合成口
     // Every code has words of its own in both languages, and none leaves a gap where a value belongs.
     const gaps = await fx.evaluate(`(async()=>{const s=await fetch('/js/api-error-i18n.js').then(r=>r.text()),codes=[...new Set(s.match(/'(?:data_backup|converter)\\.[a-z_]+'/g))].map(c=>c.slice(1,-1)),m=await import('/js/data-backup-settings.js');return {n:codes.length,bad:codes.filter(c=>{const x=m.dataBackupErrorText({code:c,params:{files:['a'],blockers:[{kind:'turns',count:1}],count:1,path:'p',name:'n',required:1,available:1}});return !x||/[{}]|\\[|undefined/.test(x);})};})()`); ok(gaps.n > 60 && !gaps.bad.length, 'D2 every failure has its words: ' + JSON.stringify(gaps));
     await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width: 420, height: 900, deviceScaleFactor: 1, mobile: false }); ok(await fx.evaluate(`(()=>{const p=document.getElementById('dataBackupSettings');return p.scrollWidth<=p.clientWidth+1;})()`), 'D3 nothing is cut off in a narrow window'); await shot('6-narrow');
-  } catch (error) { t.fail('fatal: ' + (error?.stack || error)); } finally { await fx?.close?.(); }
+  } catch (error) { t.fail('fatal: ' + (error?.stack || error)); } finally { if (fx) await fx.close(); }
   t.done({ exit: true });
 })();

@@ -7554,7 +7554,7 @@
   ,"dataBackup.keyPassword": "Password of the package"
   ,"dataBackup.skipBad": "Go on without what cannot be opened (the originals go into the folder not-converted)"
   ,"dataBackup.makeTitle": "Backup"
-  ,"dataBackup.makeHelp": "Saves all your data (chats, memory, attachments, settings, works) into one file. You can go on working; only at the end there is a pause of a few seconds."
+  ,"dataBackup.makeHelp": "Saves all your data (threads, memory, attachments, settings, works) into one file. You can go on working; only at the end there is a pause of a few seconds."
   ,"dataBackup.directory": "Save into this folder"
   ,"dataBackup.password": "Password (optional, at least 8 characters)"
   ,"dataBackup.passwordAgain": "Password again"

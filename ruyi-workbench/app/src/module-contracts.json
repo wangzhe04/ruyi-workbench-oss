@@ -24,6 +24,7 @@
         "CliBusinessHooks",
         "DATA_ROOT_MIGRATION",
         "DEFAULT_PORT",
+        "DataBackupHooks",
         "DeliveryHooks",
         "DesktopLifetimeHooks",
         "EventStreamHooks",
@@ -85,6 +86,7 @@
         "_dataRootSource",
         "_workDataStableAliases",
         "_workDataStableBase",
+        "adoptDataRoot",
         "agentCliHomes",
         "apiFailure",
         "apiSessionIdInvalid",
@@ -144,6 +146,7 @@
         "lstatOrNull",
         "makeId",
         "migrateLegacyDataRoot",
+        "missedDataRoot",
         "neutralizeFenceTag",
         "normalizeApiErrorPayload",
         "normalizePricing",
@@ -21358,6 +21361,7 @@
         "subwsCommandRefusal",
         "subwsCommandTexts",
         "subwsCopyExact",
+        "subwsCopyIndex",
         "subwsCount",
         "subwsDatabaseHeld",
         "subwsDescribe",
@@ -22018,6 +22022,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DATA_ROOT_MIGRATION",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -39635,6 +39646,368 @@
       ]
     },
     {
+      "file": "13bk-data-backup-format.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataBackupFormat"
+      ],
+      "requires": []
+    },
+    {
+      "file": "13bl-data-folders.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataFolders"
+      ],
+      "requires": [
+        {
+          "provider": "13bk-data-backup-format.js",
+          "symbol": "DataBackupFormat",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bm-data-backup.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataBackup"
+      ],
+      "requires": [
+        {
+          "provider": "13bk-data-backup-format.js",
+          "symbol": "DataBackupFormat",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bl-data-folders.js",
+          "symbol": "DataFolders",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bn-data-restore.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataRestore"
+      ],
+      "requires": [
+        {
+          "provider": "13bk-data-backup-format.js",
+          "symbol": "DataBackupFormat",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bl-data-folders.js",
+          "symbol": "DataFolders",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bo-data-home.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataHome"
+      ],
+      "requires": [
+        {
+          "provider": "13bk-data-backup-format.js",
+          "symbol": "DataBackupFormat",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bl-data-folders.js",
+          "symbol": "DataFolders",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bp-data-backup-host.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataBackupHost"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "adoptDataRoot",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "cp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRoot",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRootSource",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "defaultDataRoots",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "desktopLifetimeBootstrap",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "missedDataRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "os",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "VERSION",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceRuntimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "bundledNodeExe",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01g-server-ownership.js",
+          "symbol": "ServerOwnership",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01h-privacy-core.js",
+          "symbol": "PrivacyCore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01j-local-crypto.js",
+          "symbol": "LocalSecretCrypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01k-credential-vault.js",
+          "symbol": "CredentialVault",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentWorkRoot",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "flushWorkbenchLogs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13aw-work-data-root-preference.js",
+          "symbol": "WorkDataRootPreference",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bk-data-backup-format.js",
+          "symbol": "DataBackupFormat",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bl-data-folders.js",
+          "symbol": "DataFolders",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bm-data-backup.js",
+          "symbol": "DataBackup",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bn-data-restore.js",
+          "symbol": "DataRestore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bo-data-home.js",
+          "symbol": "DataHome",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13y-external-bot-credentials.js",
+          "symbol": "ExternalBotCredentials",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13ax-desktop-lifetime.js",
       "layer": "unclassified",
       "provides": [
@@ -39652,6 +40025,13 @@
         "desktopLifetimeStopping"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "desktopLifetimeBootstrap",
@@ -40056,6 +40436,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]

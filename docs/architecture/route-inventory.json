@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-23T06:44:12.452Z",
+  "generatedAt": "2026-12-23T10:36:21.309Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -18,14 +18,15 @@
       "ruyi-workbench/app/src/13ab-privacy-api.js",
       "ruyi-workbench/app/src/13ac-mcp-consumer.js",
       "ruyi-workbench/app/src/13ah-work-data-setup.js",
-      "ruyi-workbench/app/src/13be-media-image-host.js"
+      "ruyi-workbench/app/src/13be-media-image-host.js",
+      "ruyi-workbench/app/src/13bp-data-backup-host.js"
     ]
   },
   "summary": {
-    "routeAuthEntries": 192,
-    "decisionPoints": 206,
+    "routeAuthEntries": 199,
+    "decisionPoints": 213,
     "byKind": {
-      "exact": 179,
+      "exact": 186,
       "prefix": 15,
       "regex": 12
     },
@@ -40,11 +41,53 @@
       "token",
       "token-browser"
     ],
-    "uncoveredPoints": 4,
+    "uncoveredPoints": 6,
     "problems": 0,
     "warnings": 0
   },
   "routeAuth": [
+    {
+      "m": "GET",
+      "p": "/api/data-backup/status",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/data-backup/scan",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/data-backup/inspect",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/data-backup/jobs",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/data-backup/cancel",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/data-backup/undo-switch",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/data-backup/exit",
+      "auth": "token",
+      "prefix": false
+    },
     {
       "m": "GET",
       "p": "/api/work-data/status",
@@ -3082,6 +3125,7 @@
         "dev-harness\\mission-start-race.e2e.js",
         "dev-harness\\missions-readmodel.e2e.js",
         "dev-harness\\multi-session-parallel.e2e.js",
+        "dev-harness\\navigation-integrity.browser.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\observation-recall-replay.e2e.js",
         "dev-harness\\observation-recall-snapshot-cap.e2e.js",
@@ -4369,6 +4413,114 @@
     },
     {
       "kind": "exact",
+      "path": "/api/data-backup/status",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\data-backup.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/scan",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\data-backup.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/inspect",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\data-backup.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/jobs",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": []
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/cancel",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": []
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/undo-switch",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\data-backup.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/exit",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\data-backup.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
       "path": "/api/overlay/precheck",
       "file": "13c-overlay-routes.js",
       "handler": "handleOverlayApiRoutes",
@@ -4521,6 +4673,7 @@
         "dev-harness\\compaction-refetch-guard.e2e.js",
         "dev-harness\\composer-session-races.browser.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",
+        "dev-harness\\data-backup.e2e.js",
         "dev-harness\\data-root-migration.e2e.js",
         "dev-harness\\dns-rebind.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
@@ -4878,6 +5031,7 @@
         "dev-harness\\compaction-refetch-guard.e2e.js",
         "dev-harness\\composer-session-races.browser.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",
+        "dev-harness\\data-backup.e2e.js",
         "dev-harness\\data-root-migration.e2e.js",
         "dev-harness\\dns-rebind.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
