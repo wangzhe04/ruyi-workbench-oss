@@ -630,6 +630,8 @@ if (require.main === module) {
     }
     const recoveryHelp = (typeof workDataKeyGuidance === 'function' ? workDataKeyGuidance(err) : '') || PrivacyCore.configHooks.startupGuidance?.(err);
     console.error(recoveryHelp || err.stack || err.message || String(err));
+    // 3.2: encrypted data that does not open names the program that can turn it into normal data.
+    try { const help = await DataBackupHooks.failedStartHelp?.(err); if (help) console.error(help); } catch { /* the reason above stays */ }
     if (err?.code === 'credential_vault.reference_collision') {
       // Acknowledge this pre-listen refusal on the private desktop channel before exiting.
       // Any other failure stays on the existing unexpected-exit path.

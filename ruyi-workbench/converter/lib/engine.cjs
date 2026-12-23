@@ -146,7 +146,9 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
 
     onProgress({ phase: 'checking', files: 0, bytes: 0, totalFiles: expect.length + worksExpect.length }); let checked = 0;
     for (const [root, rows] of [[staging, expect], [worksStaging, worksExpect]]) await D.each(rows, 8, async ([rel, row]) => { check(); const got = await D.hashFile(D.at(root, rel)); if (got.size !== row.size || got.sha256 !== row.sha256) fail('written_differs', { path: rel }); onProgress({ phase: 'checking', files: ++checked, totalFiles: expect.length + worksExpect.length }); });
-    for (const { root, options, value } of sources) { const now = (await D.list(root, options)).files; if (now.size !== value.files.size) fail('source_changed', { path: root }); for (const [rel, row] of value.files) if (now.get(rel)?.id !== row.id) fail('source_changed', { path: rel }); }
+    // Started from the settings page, the paused program still writes its own log; nothing else may have moved.
+    const isLog = rel => /^logs\/[^/]+\.ndjson$/i.test(rel);
+    for (const { root, options, value } of sources) { const now = (await D.list(root, options)).files; for (const rel of now.keys()) if (!value.files.has(rel) && !isLog(rel)) fail('source_changed', { path: rel }); for (const [rel, row] of value.files) if (now.get(rel)?.id !== row.id && !isLog(rel)) fail('source_changed', { path: rel }); }
     // Chats name pictures by their full path; the program looks below the present folder when the old one is meant.
     const former = JSON.parse(await fs.readFile(path.join(staging, 'data-origin-v1.json'), 'utf8').catch(() => '{}')), origin = [...new Set([...(Array.isArray(former.roots) ? former.roots : []), ...(found.package ? [] : [found.start, found.active]), ...extra])].slice(-20);
     await fs.rm(path.join(staging, 'data-origin-v1.json'), { force: true }); await D.writeNew(path.join(staging, 'data-origin-v1.json'), [Buffer.from(JSON.stringify({ schema: 1, roots: origin }))]);

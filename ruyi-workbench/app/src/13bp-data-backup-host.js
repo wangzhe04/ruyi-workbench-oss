@@ -3,7 +3,7 @@
 const DataBackupHost = (() => {
   const fail = DataBackupFormat.fail, KINDS = Object.freeze(['backup', 'restore', 'switch', 'home', 'convert', 'remove']);
   const explicitName = () => ['RUYI_HOME', 'WIN_CLAUDE_WORKBENCH_HOME'].find(name => process.env[name]) || '';
-  const usualRoot = () => explicitName() || dataRootSource() === 'legacy' ? (dataRootSource() === 'legacy' ? dataRoot() : path.resolve(process.env[explicitName()])) : defaultDataRoots().next;
+  const usualRoot = () => dataRootSource() === 'legacy' ? dataRoot() : explicitName() ? path.resolve(process.env[explicitName()]) : defaultDataRoots().next;
   const converterFile = () => path.join(externalRoot(), 'converter', 'convert.cjs');
   const processAlive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error?.code === 'EPERM'; } };
 
@@ -89,7 +89,6 @@ const DataBackupHost = (() => {
     restore: { file: text(body.file), password: text(body.password), target: text(body.target), pauseAutomation: body.pauseAutomation !== false }, switch: { target: text(body.target) }, remove: { paths: Array.isArray(body.paths) ? body.paths.slice(0, 50) : [] },
     home: { keyPackage: text(body.keyPackage), password: text(body.password), acceptUnreadable: body.acceptUnreadable === true }, convert: { target: text(body.target), keyPackage: text(body.keyPackage), password: text(body.password), acceptUnreadable: body.acceptUnreadable === true } })[body.kind];
   async function handle(req, res, pathname) {
-    if (!pathname.startsWith('/api/data-backup/')) return false;
     try {
       if (req.method === 'GET' && pathname === '/api/data-backup/status') { send(res, json(await status({ measure: /[?&]measure=1\b/.test(req.url) }))); return true; }
       if (req.method === 'POST' && pathname === '/api/data-backup/scan') { const body = await readJsonBody(req) || {}; send(res, json({ ok: true, ...await backup.scan({ include: argsFor({ kind: 'backup', include: body.include }).include }) })); return true; }
@@ -107,6 +106,13 @@ const DataBackupHost = (() => {
     // Closing the window: a running job is given up; a switch or move that is done keeps its pause, which 13ax takes over.
     async closeForDesktop() { if (job?.state === 'running') { job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
     takeLease: () => home.takeLease(),
+    // The start was refused. For data of the withdrawn encryption the converter is the way that always remains.
+    async failedStartHelp(error) {
+      if (process.argv[2] !== 'serve' || !/^work_data/.test(String(error?.code || error?.message || ''))) return '';
+      const root = dataRoot(), found = await DataFolders.encryptionSigns(root); if (!found.written && !found.leftovers && !found.unfinished && !found.pointerDamaged) return '';
+      return `\n如意没有改动数据。${root} 里的数据用已经停止的实验功能「工作数据加密」保存过，现在打不开。请完全退出如意，然后双击 ${path.join(externalRoot(), 'Convert-Encrypted-Data.cmd')}，按提示把它转成普通数据；原来的数据只读取，不改动。\n`
+        + `Ruyi did not change your data. The data in ${root} was saved with the withdrawn experimental encryption and cannot be opened now. Quit Ruyi completely and run Convert-Encrypted-Data.cmd in the program folder: it turns the data into normal data and only reads the original.`;
+    },
     async finishAtStart() { const missed = missedDataRoot(), result = await home.finishAtStart(); if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result; },
     // Shown once in the bar at the top; the settings page keeps showing it.
     startNotice() { const row = home.notice(); if (!row) return null; const message = { 'place-missing': `登记的数据位置现在打不开${row.path ? '：' + row.path : ''}。可能是移动硬盘没有接上。现在用的是普通位置的数据；如果不对，请先关闭如意，接好硬盘再打开。`,
