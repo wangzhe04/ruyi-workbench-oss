@@ -108,6 +108,8 @@ The former data is the current data until the exchange is complete, and nobody e
    everything is taken back. begin → idle; look for links once more.
 2. Copy to `incoming` and `incoming-components` with the converter (sealed leftovers are opened on the way) and compare all.
    Works and receipts that an earlier restore left in the usual place are taken along; the current one wins on equal names.
+   The fingerprint of the former data is taken before the copy begins and looked at again after it: whatever another program
+   wrote meanwhile stops the move, and what it writes even later keeps the former folder from being offered for removal.
 3. From here on the job cannot be cancelled: a cancel opens intake. Write the plan into the journal
    `~/.ruyi/data-move-<hash of the usual place>.json`: for works and data the usual folder, the copy and the name it is put
    aside under, each with its folder id; and a fingerprint (names, sizes, times) of the former data and of the copies, so that a later
@@ -149,8 +151,13 @@ had everything when it was switched to. Then a file that is missing now was dele
 the copy still has the fingerprint of that moment.
 
 Everything else is only shown, with the reason: something that only it has, or that cannot be read now (both with a name);
-restored and not in use (with a button to switch to it); unfinished; written into while a move was open; another folder by now;
-needed until the restart; or left by a conversion with gaps (it has what is missing, and the only key).
+restored and not in use; unfinished; written into while a move was open; another folder by now;
+needed until the restart; its disk answers with an error; or left by a conversion with gaps (it has what is missing, and the
+only key; this reason stays with the folder).
+
+**The way back.** Every folder of plain data that is not in use has a button to switch to it, and so has the usual place while
+the data is elsewhere (then the start record is just removed). A switch notes the former folder before it changes the start
+record, so a kill in between cannot make it unknown.
 
 Removing asks once and checks all of this again, also for links that lead into the copy, and takes the folder's lock. The
 list is shared by all programs of the user, so it also refuses what the start record or any journal names; a folder that some
