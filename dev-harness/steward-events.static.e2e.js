@@ -302,7 +302,7 @@ function typeExpressionLiterals(text) {
   const famCount = re => (stewardFamilySrc.match(re) || []).length;
   // 155 §3:回合成败账统一由回合核心(10 runSessionTurn 收尾)写,每种来源同一笔。管家族里只剩一处补记 ——
   // 没跑成回合的派活(turnSeq 没前进,核心不写);跑成了的不许再写第二份(修前那一份不带计划指纹)。
-  ok(famCount(/function stewardRecordFailedLaunch\(/g) === 1 && famCount(/if \(!result \|\| result\.ran !== true\) await stewardRecordFailedLaunch\(/g) === 1,
+  ok(famCount(/function stewardRecordFailedLaunch\(/g) === 1 && famCount(/if \(\(!result \|\| result\.ran !== true\) && input\.byUser !== true\) await stewardRecordFailedLaunch\(/g) === 1,
     'D7 管家族里恰好一处成败的落盘写入端,且只补记没跑成回合的派活(stewardRecordFailedLaunch)');
   {
     const src10 = read('10-context-governance.js');
