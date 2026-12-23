@@ -99,6 +99,12 @@ test('Claude Code gives the reason in its result frame or on its output: it is s
   const framed = await engines.run('claude', { script: { file: false }, end: 'fail', reason: { result: 'Credit balance is too low' } });
   assert.equal(of(framed, 'event result')[0].error, 'Credit balance is too low');
   assert.equal(reply(framed).content, 'Credit balance is too low\n\n[Claude Code 请求失败] 程序没有正常结束,它说的原因就在上面');
+  assert.equal(reply(framed).segments.at(-1).text, '[Claude Code 请求失败] Credit balance is too low', 'the card after a reload has the reason, as the live one');
+  // Without any reason the half answer is no reason, and a word of the error that also occurs in the answer hides nothing.
+  const broken = await engines.run('claude', { script: { says: 'Two tests were Killed.', file: false }, end: 'fail', reason: { silent: true } });
+  assert.deepEqual([of(broken, 'event result')[0].error, reply(broken).content], ['Claude Code CLI failed', 'Two tests were Killed.\n\n[Claude Code 请求失败] Claude Code CLI failed']);
+  const killed = await engines.run('claude', { script: { says: 'Two tests were Killed.', file: false }, end: 'fail', reason: { stderr: 'Killed' } });
+  assert.equal(reply(killed).content, 'Two tests were Killed.\n\n[Claude Code 请求失败] Killed');
   const printed = await engines.run('claude', { script: { file: false }, end: 'fail', reason: { print: 'Please run /login first.' } });
   assert.equal(reply(printed).content, 'Please run /login first.\n\n[Claude Code 请求失败] The account has no access.');
   assert.deepEqual(reply(printed).segments.map(row => [row.type, row.text]), [['text', 'Please run /login first.'], ['error', '[Claude Code 请求失败] The account has no access.']], 'a reload draws the segments');
@@ -182,10 +188,14 @@ test('the works that the thread heard of stand in the summary, once', async () =
 
 test('a summary has room for twelve works, and the rest is named by the next turn', async () => {
   const session = await thread('provider'), runs = [...Array(14).keys()].map(i => i.toString(16).padStart(32, '0'));
-  for (const run of runs.slice(0, 10)) await news(session.id, job(run, 'done'));
-  const first = await engines.run('provider', { session, atGate: id => { for (const run of runs.slice(10)) heard(id, job(run, 'done')); } });
+  for (const run of runs.slice(0, 13)) await news(session.id, job(run, 'done'));
+  const first = await engines.run('provider', { session, atGate: id => heard(id, job(runs[13], 'done')) });
   const second = await engines.run('provider', { session: first.session });
+  assert.equal(first.session.messages.findLast(m => m.turnSummary).turnSummary.news.length, 12, 'only what it named is told');
   assert.deepEqual([works(first).length, works(second).length, [...works(first), ...works(second)].map(([run]) => run).sort()], [12, 2, runs]);
+  // A full summary leaves nothing over that it has said in another way: the record of a job, and that of its main files.
+  const same = { jobId: 'job-same' }, full = await engines.run('provider', { atGate: id => { heard(id, job(RUN, 'running', same)); for (const run of runs.slice(0, 11)) heard(id, job(run, 'done')); heard(id, job(OTHER, 'done', { ...same, scope: 'masters' })); } });
+  assert.deepEqual([works(full).length, works(full).some(([run]) => run === RUN), works(await engines.run('provider', { session: full.session }))], [12, false, []]);
 });
 
 test('works are taken by the turn whose last save succeeds', async () => {
@@ -244,13 +254,13 @@ test('so does the answer of a component that the command-line engine runs itself
 
 test('a woken turn goes on with the plan of the turn before it, and the next word of the user starts afresh', async () => {
   const plan = [{ content: 'First', status: 'pending' }, { content: 'Second', status: 'pending' }], woken = { source: 'agent_wake', messageMeta: { origin: 'agent_wake' } };
-  for (const engine of ENGINES) {
+  for (const engine of ['provider']) {   // the record is written by 10 and 10b, whatever the engine
     const facts = async id => { const { todos, todosTouched } = await app.stewardUnfinishedFacts(id); return [todos.open, todosTouched]; };
     const session = await thread(engine), before = app.sessionTodosSignature([]);
     const writes = async (id, live) => { live.todos = plan; await app.mutateSession(id, row => { row.todos = plan; }); };
     const first = await engines.run(engine, { session, atGate: writes });
     assert.deepEqual([first.session.stewardLastTurn.todosStartSig, await facts(session.id)], [before, [2, true]], engine);
-    for (let i = 0; i < 2; i++) {
+    for (const i of [0, 1]) {
       const next = await engines.run(engine, { session, input: woken });
       assert.deepEqual([next.session.stewardLastTurn.seq, next.session.stewardLastTurn.todosStartSig, await facts(session.id)], [i + 2, before, [2, true]], engine + ': woken for the news of a job, it left the plan alone');
     }

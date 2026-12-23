@@ -777,7 +777,7 @@ async function runClaudeTurn({
   let assistantText = '';
   let thinkingText = '';
   const toolCalls = [];
-  let stderrText = '';   // 子进程关闭后由 stderrCapture 定稿(hunt2-engines#17:头尾截断,不无限累积)
+  let frameError = '', stderrText = '';   // 子进程关闭后由 stderrCapture 定稿(hunt2-engines#17:头尾截断,不无限累积)
   const stderrCapture = createCappedDiagnosticText();
   let rawSeq = 0;
   // Per-MESSAGE delta dedup: partials for a message set these; the following whole `assistant`
@@ -1084,6 +1084,7 @@ async function runClaudeTurn({
       return;
     }
     reg.lastEventAt = Date.now();
+    if (evt.type === 'result' && evt.is_error === true) frameError = String(evt.result || '').trim();   // the CLI may give its reason here and nowhere else
     for (const ev of adapter.parseEvent(evt)) handleNormalized(ev);
     // Reset per-message delta dedup after each whole assistant message so a later whole-only
     // message isn't suppressed by an earlier message's partials.
@@ -1105,7 +1106,6 @@ async function runClaudeTurn({
   stdoutFeeder.flush();
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));   // hunt2-engines#8:冲出流尾的残字节
   stderrText = stderrCapture.toString();
-  const stdoutNoise = stdoutNoiseCapture.toString();
   // Never leave a native child card permanently "running" after its owning CLI process has exited.
   // A clean exit here still means Ruyi can no longer observe that background process, so surface the
   // interruption honestly instead of inventing a completion.
@@ -1167,8 +1167,8 @@ async function runClaudeTurn({
   // A CLI can exit non-zero normally (auth/quota/invalid model), in which case `exit.error` is empty and the
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
   // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
-  const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoise.trim(), said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
-    : String(exit.error && exit.error.message || stderrTrimmed || noise || assistantText.trim() || `${agentCliLabel} CLI failed`)).slice(0, 2000);
+  const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoiseCapture.toString().trim(), said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
+    : String(exit.error && exit.error.message || stderrTrimmed || noise || frameError || `${agentCliLabel} CLI failed`)).slice(0, 2000);
   // Without a word of the model there may still be one of the program. What stands in the error of a failed turn is not said twice.
   const finalText = assistantText.trim() || (failed && !exit.error && !stderrTrimmed ? '' : noise) || (stderrTrimmed && !failed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : '');
   // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
@@ -1181,7 +1181,7 @@ async function runClaudeTurn({
     who: { engine: 'claude', agentCliType, agentCliLabel, model: currentClaudeModel }, source: `${agentCliType}-cli`,
     text: finalText, unheard: !assistantText.trim(), thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
     ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
-    error: failed ? said : undefined, idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
+    error: failed ? said : undefined, reasonInText: Boolean(frameError) && said === redact(frameError).slice(0, 2000) && assistantText.includes(frameError), idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
     ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
   });
 }

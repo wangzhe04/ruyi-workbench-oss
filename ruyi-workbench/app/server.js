@@ -20932,7 +20932,9 @@ function turnSummaryWorks(toolCalls, links) {
     if (work.main || work.state === 'running' || link.late) works.set(key, work);
   }
   const rows = [...works.values()];
-  return [...rows.filter(w => w.main), ...rows.filter(w => !w.main)].slice(0, TURN_WORKS_MAX);
+  const all = [...rows.filter(w => w.main), ...rows.filter(w => !w.main)], shown = all.slice(0, TURN_WORKS_MAX);
+  // 放不下的不算说过,留给下一回合(04k takeResults 读 cut;不落盘)。
+  return all.length > shown.length ? Object.defineProperty(shown, 'cut', { value: all.slice(shown.length).map(w => w.run) }) : shown;
 }
 function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links) {
   const byPath = new Map(); // path → {path, op, revertible} — journal entries take precedence over records
@@ -46975,7 +46977,7 @@ Object.assign(RuyiHyperLink, (() => {
   // that it goes on. Then its end is told whatever it was, or that word stays for ever. The conversation says so and not the
   // memory of this process, which knows nothing of the time before a restart. In the same way `news`, kept with the summary,
   // says which news it has named. Nothing is taken away before `told()`: only a turn that was saved has told anybody. Both get
-  // the works that the summary really names: it has room for twelve, and the rest waits for the next turn.
+  // the works of the summary: it has room for twelve, and what it had to cut (02 turnSummaryWorks) waits for the next turn.
   // `hurry`: the user has pressed Stop.
   async function takeResults(session,{hurry=false}={}) {
     await HyperLinkThreads.quiet(session.id,hurry?500:5000);
@@ -46994,7 +46996,7 @@ Object.assign(RuyiHyperLink, (() => {
       const named=runs.find(run=>said.get(run)==='running');
       return {...row,late:!!named,...(named && !row.artifacts.length?{run:named}:{})};
     });
-    const fits=(works=[])=>row=>works.length<TURN_WORKS_MAX || works.some(work=>work.run===row.run);
+    const fits=works=>row=>!works?.cut?.includes(row.run);
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
   return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
@@ -49310,7 +49312,7 @@ async function runClaudeTurn({
   let assistantText = '';
   let thinkingText = '';
   const toolCalls = [];
-  let stderrText = '';   // 子进程关闭后由 stderrCapture 定稿(hunt2-engines#17:头尾截断,不无限累积)
+  let frameError = '', stderrText = '';   // 子进程关闭后由 stderrCapture 定稿(hunt2-engines#17:头尾截断,不无限累积)
   const stderrCapture = createCappedDiagnosticText();
   let rawSeq = 0;
   // Per-MESSAGE delta dedup: partials for a message set these; the following whole `assistant`
@@ -49617,6 +49619,7 @@ async function runClaudeTurn({
       return;
     }
     reg.lastEventAt = Date.now();
+    if (evt.type === 'result' && evt.is_error === true) frameError = String(evt.result || '').trim();   // the CLI may give its reason here and nowhere else
     for (const ev of adapter.parseEvent(evt)) handleNormalized(ev);
     // Reset per-message delta dedup after each whole assistant message so a later whole-only
     // message isn't suppressed by an earlier message's partials.
@@ -49638,7 +49641,6 @@ async function runClaudeTurn({
   stdoutFeeder.flush();
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));   // hunt2-engines#8:冲出流尾的残字节
   stderrText = stderrCapture.toString();
-  const stdoutNoise = stdoutNoiseCapture.toString();
   // Never leave a native child card permanently "running" after its owning CLI process has exited.
   // A clean exit here still means Ruyi can no longer observe that background process, so surface the
   // interruption honestly instead of inventing a completion.
@@ -49700,8 +49702,8 @@ async function runClaudeTurn({
   // A CLI can exit non-zero normally (auth/quota/invalid model), in which case `exit.error` is empty and the
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
   // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
-  const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoise.trim(), said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
-    : String(exit.error && exit.error.message || stderrTrimmed || noise || assistantText.trim() || `${agentCliLabel} CLI failed`)).slice(0, 2000);
+  const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoiseCapture.toString().trim(), said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
+    : String(exit.error && exit.error.message || stderrTrimmed || noise || frameError || `${agentCliLabel} CLI failed`)).slice(0, 2000);
   // Without a word of the model there may still be one of the program. What stands in the error of a failed turn is not said twice.
   const finalText = assistantText.trim() || (failed && !exit.error && !stderrTrimmed ? '' : noise) || (stderrTrimmed && !failed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : '');
   // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
@@ -49714,7 +49716,7 @@ async function runClaudeTurn({
     who: { engine: 'claude', agentCliType, agentCliLabel, model: currentClaudeModel }, source: `${agentCliType}-cli`,
     text: finalText, unheard: !assistantText.trim(), thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
     ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
-    error: failed ? said : undefined, idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
+    error: failed ? said : undefined, reasonInText: Boolean(frameError) && said === redact(frameError).slice(0, 2000) && assistantText.includes(frameError), idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
     ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
   });
 }
@@ -89845,18 +89847,17 @@ const TurnEnd = (() => {
 
   // A turn that failed or went silent says so in its own message too, or it would look finished after a reload. The page
   // takes this sentence out of the live text again and shows it once, on the card (chat-stream-runtime takeFailureNote).
-  function failureNote({ who, idleMs, ok, stopped, error, text }) {
+  function failureNote({ who, idleMs, ok, stopped, error, reasonInText }) {
     const label = who.providerLabel || who.agentCliLabel;
     if (idleMs) return `[${label} 空闲超时] 本回合超过 ${Math.round(idleMs / 1000)} 秒没有任何进展(没有流式输出、工具心跳或子代理事件),已自动中止;可以重新发送。时长可在「设置 → 工作流与时限 → 一个回合多久没动静算卡住」调大`;
-    // Claude Code may give the reason as its answer. Then it stands there already.
-    return !ok && !stopped && error ? `[${label} 请求失败] ${text.includes(error) ? '程序没有正常结束,它说的原因就在上面' : error}` : '';
+    return !ok && !stopped && error ? `[${label} 请求失败] ${reasonInText ? '程序没有正常结束,它说的原因就在上面' : error}` : '';
   }
 
   // session, message, executionOwner, onEvent, segments, workingDir, baseline, startedAt, traceId: the turn as it was started.
   // toPage: like onEvent, but what it says does not become part of the segments.
   // who: { engine, model, … } as it stands on the message; source: where the message came from; writer: name of the save in the log.
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
-  // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
+  // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. reasonInText: error stands in text already. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
   // ownTodos, ownHistory (provider history kept here), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
@@ -89866,7 +89867,8 @@ const TurnEnd = (() => {
     if (turn.unheard && turn.text) turn.segments.consume({ type: 'assistant_delta', text: turn.text });   // a reload draws the segments
     if (note) {
       turn.toPage({ type: 'assistant_delta', text: gap + note, traceId: turn.traceId });
-      turn.segments.consume({ type: 'result', ok: false, error: note, errorClass, ...(turn.failure || {}) });
+      // Claude Code may give the reason as its answer. The message does not say it twice, the card after a reload does.
+      turn.segments.consume({ type: 'result', ok: false, error: failureNote({ ...turn, reasonInText: false }), errorClass, ...(turn.failure || {}) });
     }
     await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
     const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });

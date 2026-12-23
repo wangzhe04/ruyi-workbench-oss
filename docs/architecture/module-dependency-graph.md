@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 185 | 5656 | 5385 | 1198 | 74 | 0 | 1 |
+| 185 | 5656 | 5384 | 1197 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -98,7 +98,7 @@
 | 80 | `04jyf-motion-costs.js` | unclassified | 1 | 1 | 1 |
 | 81 | `04jyz-motion-brief.js` | unclassified | 1 | 14 | 13 |
 | 82 | `04jz-hyperlink-plans.js` | unclassified | 2 | 5 | 4 |
-| 83 | `04k-hyperlink.js` | foundation | 0 | 37 | 17 |
+| 83 | `04k-hyperlink.js` | foundation | 0 | 36 | 16 |
 | 84 | `04ka-motion-library.js` | unclassified | 1 | 6 | 5 |
 | 85 | `04kb-motion-module.js` | unclassified | 1 | 17 | 12 |
 | 86 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
@@ -411,7 +411,6 @@
 | `04jz-hyperlink-plans.js` | `04jf-hyperlink-timeline.js` | backward | `HyperLinkTimeline` |
 | `04k-hyperlink.js` | `00-boot.js` | backward | `RuyiHyperLink`, `WorkDataMaintenanceHooks`, `crypto`, `fsp`, `path`, `paths`, `runKeyedChain` |
 | `04k-hyperlink.js` | `01-config.js` | backward | `atomicWriteJson`, `readConfig` |
-| `04k-hyperlink.js` | `02-session-store.js` | backward | `TURN_WORKS_MAX` |
 | `04k-hyperlink.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `04k-hyperlink.js` | `04-permission-runtime.js` | backward | `bridgedToolFunctionName`, `bundledComponentOf`, `enabledToolboxComponents`, `isNativeToolName`, `mcpClientFingerprints`, `mcpClients`, `mcpEntryFingerprint`, `mcpShortHash`, `mcpToolAllowed`, `normalizeMcpToolResult`, `resolveExternalMcpServers`, `sanitizeServerId`, `scanToolboxComponents` |
 | `04k-hyperlink.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |

@@ -5,8 +5,8 @@
   "summary": {
     "modules": 185,
     "providedSymbols": 5656,
-    "requiredSymbols": 5385,
-    "edges": 1198,
+    "requiredSymbols": 5384,
+    "edges": 1197,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -6119,13 +6119,6 @@
           "symbol": "readConfig",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "TURN_WORKS_MAX",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -47187,14 +47180,6 @@
       "symbols": [
         "atomicWriteJson",
         "readConfig"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "04k-hyperlink.js",
-      "to": "02-session-store.js",
-      "symbols": [
-        "TURN_WORKS_MAX"
       ],
       "direction": "backward"
     },

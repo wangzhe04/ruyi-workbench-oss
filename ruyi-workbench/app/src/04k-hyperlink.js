@@ -1435,7 +1435,7 @@ Object.assign(RuyiHyperLink, (() => {
   // that it goes on. Then its end is told whatever it was, or that word stays for ever. The conversation says so and not the
   // memory of this process, which knows nothing of the time before a restart. In the same way `news`, kept with the summary,
   // says which news it has named. Nothing is taken away before `told()`: only a turn that was saved has told anybody. Both get
-  // the works that the summary really names: it has room for twelve, and the rest waits for the next turn.
+  // the works of the summary: it has room for twelve, and what it had to cut (02 turnSummaryWorks) waits for the next turn.
   // `hurry`: the user has pressed Stop.
   async function takeResults(session,{hurry=false}={}) {
     await HyperLinkThreads.quiet(session.id,hurry?500:5000);
@@ -1454,7 +1454,7 @@ Object.assign(RuyiHyperLink, (() => {
       const named=runs.find(run=>said.get(run)==='running');
       return {...row,late:!!named,...(named && !row.artifacts.length?{run:named}:{})};
     });
-    const fits=(works=[])=>row=>works.length<TURN_WORKS_MAX || works.some(work=>work.run===row.run);
+    const fits=works=>row=>!works?.cut?.includes(row.run);
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
   return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,

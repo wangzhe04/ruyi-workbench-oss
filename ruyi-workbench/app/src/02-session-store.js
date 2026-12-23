@@ -3849,7 +3849,9 @@ function turnSummaryWorks(toolCalls, links) {
     if (work.main || work.state === 'running' || link.late) works.set(key, work);
   }
   const rows = [...works.values()];
-  return [...rows.filter(w => w.main), ...rows.filter(w => !w.main)].slice(0, TURN_WORKS_MAX);
+  const all = [...rows.filter(w => w.main), ...rows.filter(w => !w.main)], shown = all.slice(0, TURN_WORKS_MAX);
+  // 放不下的不算说过,留给下一回合(04k takeResults 读 cut;不落盘)。
+  return all.length > shown.length ? Object.defineProperty(shown, 'cut', { value: all.slice(shown.length).map(w => w.run) }) : shown;
 }
 function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links) {
   const byPath = new Map(); // path → {path, op, revertible} — journal entries take precedence over records

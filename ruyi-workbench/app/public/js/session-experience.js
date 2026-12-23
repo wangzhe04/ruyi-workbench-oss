@@ -1409,7 +1409,7 @@ function bindLiveEventStream() {
     if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
   });
   // 别处起的回合（管家、另一个页面）收尾后有了待确认的记忆候选：开着这条线程就画出来。自己的回合还没收完时不抢，流收完会取。
-  eventStream.on('memory.proposal', data => { if (data && !activeTurns.has(data.sessionId) && !liveTurnVisible()) void restoreMemoryProposalCard(data.sessionId); });
+  eventStream.on('memory.proposal', data => { if (data && !activeTurns.has(data.sessionId)) void restoreMemoryProposalCard(data.sessionId); });
   eventStream.on('background.completed', data => {
     if (!data || !data.sessionId) return;
     const outcome = backgroundToastOutcome(data.status);

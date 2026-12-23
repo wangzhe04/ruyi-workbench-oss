@@ -5944,13 +5944,6 @@
           ]
         },
         {
-          "provider": "02-session-store.js",
-          "symbol": "TURN_WORKS_MAX",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
