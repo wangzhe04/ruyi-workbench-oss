@@ -373,8 +373,7 @@ const {
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
   narrativeToolAnchor: (...args) => narrativeToolAnchor(...args),
   newSession: (...args) => newSession(...args),
-  sessionSelectionSeq: () => sessionSelectionSeq(),
-  threadBeingCreated: () => threadBeingCreated(),
+  sessionSelectionSeq: () => sessionSelectionSeq(), threadBeingCreated: () => threadBeingCreated(),
   openModal: (...args) => openModal(...args),
   pushRawEvent: (...args) => pushRawEvent(...args),
   refreshSessions: (...args) => refreshSessions(...args),
@@ -843,8 +842,7 @@ const {
   paintSessionTitle,
   loadAutonomyGrants,
   newSession,
-  threadBeingCreated,
-  sessionSelectionSeq,
+  sessionSelectionSeq, threadBeingCreated,
   openBulkCleanupModal,
   openThreadBatchModal,
   openOnboardingWizard,
@@ -1007,13 +1005,11 @@ function startFromRail() {
     catch { /* 无 CustomEvent 的宿主 */ }
     return null;
   }
-  // 还没有线程时写的话归第一条打开的线程（composer-drafts.js）：没有旧现场要清，清了就把它弄丢了。
-  if (!state.currentSession) return newSession().catch(error => { toast(apiErrText(error), 'err'); return null; });
   const input = $('promptInput');
   const draft = input?.value;
   const editSequence = composerEditSequence;
   const clearOldAttachments = captureAttachmentCleanup();
-  return newSession({ onSelected: () => clearThreadStage(input, draft, editSequence, clearOldAttachments) })
+  return newSession({ onSelected: state.currentSession ? () => clearThreadStage(input, draft, editSequence, clearOldAttachments) : null })   // 没有线程时写的话归第一条打开的线程，没有旧现场要清
     .catch(error => { toast(apiErrText(error), 'err'); return null; });
 }
 function clearThreadStage(input, draft, editSequence, clearOldAttachments) {
