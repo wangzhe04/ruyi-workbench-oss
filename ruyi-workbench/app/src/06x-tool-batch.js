@@ -3,6 +3,7 @@
 //   ids     every call of a conversation has an id of its own,
 //   ledger  every call gets exactly one answer, right behind the request. A strict provider refuses a conversation for good otherwise,
 //   checks  arguments that cannot be read, and a result that is fetched again because a compaction dropped it,
+//   reads   those in front of the first call that changes something run at the same time,
 //   loops   the same call again and again, and results that bring nothing new.
 // Whatever can be seen from outside (events, cards, hooks, logs) stays with the two loops.
 // Filled by 07 and 10, so that this module stays outside the ring of modules that need each other.
@@ -163,4 +164,42 @@ function createLoopGuard(kind) {
 function remindInResult(result, reminders) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return;
   for (const [key, words] of Object.entries(reminders)) if (words) try { result[key] = words; } catch { /* frozen */ }
+}
+
+// N9: 并行只读「岛」规划(纯函数)。修前「整批全是安全只读」才并发,批里混进一个 todo_write / tool_search
+// (模型几乎总这么发)或一次编辑,整批就退回串行 —— [web_search ×3, todo_write] 耗时是 4 倍。
+// 现在:岛 = 批里【排在第一个有副作用/阻塞调用之前】的安全只读调用,它们并发预执行;之后的调用照旧按原顺序串行,
+// 结果仍按原顺序消费(预执行结果按 id 存表,串行循环取用 —— 配对/历史/hook/事件顺序不变)。
+// 为什么只取「第一个阻塞调用之前」:串行语义里排在编辑之后的读要看见编辑的结果([file_read A, file_edit A, file_read A]
+// 的第二次读必须读到改后内容),把它提前并发执行就读到旧内容 —— 所以阻塞调用一出现岛就关门,其后的读不入岛。
+// 中性调用(不影响后面的读、也不被读影响:todo_write / tool_search / list_tools / tool_load,以及参数坏了、串行路径会直接拒绝
+// 的调用)不关门。岛不足 2 个时返回 []:单个只读没有并发收益,保持原串行路径(hook/事件时序逐字节不变)。
+// isSafeRead(tc):原生、read 档、非控制面/非桥接、参数有效;isRefused(tc):串行路径会按参数错误直接拒绝它。
+// C2 scratchpad_write 也是中性的(只动会话草稿,与文件读互不影响);它本身不预执行(PARALLEL_UNSAFE),同批多次写按原顺序串行。
+const PARALLEL_READ_NEUTRAL = new Set(['todo_write', 'tool_search', 'list_tools', 'tool_load', 'tool_open', 'scratchpad_write']);
+function planParallelReadIsland(calls, isSafeRead, isRefused) {
+  const island = [];
+  for (const tc of (Array.isArray(calls) ? calls : [])) {
+    if (isSafeRead(tc)) { island.push(tc); continue; }
+    if (tc && tc.name && (PARALLEL_READ_NEUTRAL.has(tc.name) || isRefused(tc))) continue;   // 中性:不关门
+    break;                                                                                   // 阻塞:岛到此为止
+  }
+  return island.length >= 2 ? island : [];
+}
+
+// Runs the reads of that island at the same time and keeps their results; the loop takes them later in the old order, so events, rows
+// and hooks look as if the calls had run one after the other. Nothing runs ahead when the batch would run into the loop guard: a call
+// that is refused later must not have run.
+//   wontRun(tc)  the loop will refuse it anyway     safe(tc)  a read that needs no question and touches nothing     read(tc)  runs it
+async function readAhead(calls, { config, guard, wontRun, safe, read }) {
+  const early = { results: new Map(), workers: 1, strategy: 'serial' }, pooled = config.boundedReadSchedulerV1 === true;
+  const island = calls.length > 1 ? planParallelReadIsland(calls, tc => !wontRun(tc) && safe(tc), wontRun) : [];
+  const workers = Math.min(island.length, pooled ? config.boundedReadConcurrencyV1 : 8);
+  if (workers < 2 || !pooled && island.length > workers || guard.foresees(calls)) return early;
+  Object.assign(early, { workers, strategy: island.length > workers ? 'pool_read' : 'parallel' });
+  let next = 0;
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < island.length) { const tc = island[next++]; early.results.set(tc, await read(tc)); }
+  }));
+  return early;
 }

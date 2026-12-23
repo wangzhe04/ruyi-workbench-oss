@@ -2026,7 +2026,6 @@ function compactionRefetchRefusal(count) {
 function compactionRefetchWarning(count) {
   return `这份结果本回合已第 ${count} 次在被上下文压缩省略后重新获取。若还要同时参考多份大结果,请先把要点记下来或缩小读取范围;再整份重取将被拒绝。`;
 }
-Object.assign(ToolBatchHooks, { createCompactionRefetchGuard, compactionRefetchRefusal, compactionRefetchWarning });
 // 每回合配额的回合键(observation_recall 与管家深读预算共用):优先 turnSeq(09 在回合开始时定好,回合内稳定,
 // 压缩不动它)。修前用「providerHistory 里 user 消息条数」—— L2 重播种把历史换成「摘要 user + 尾部」,条数一变
 // 配额桶就换了一个,回合内的配额随每次压缩清零,恰好让「recall → 压掉 → 再 recall」绕过配额。
@@ -2316,6 +2315,7 @@ function summaryEscalatedBody(body, policy, ctx) {
   out.tierIndex += 1;
   return next;
 }
+Object.assign(ToolBatchHooks, { createCompactionRefetchGuard, compactionRefetchRefusal, compactionRefetchWarning });
 Object.assign(ProviderCallPolicyHooks, {
   resolveAux: (provider, model, apiStyle) => resolveSummaryCallPolicy(provider, model, apiStyle, 'aux'),
   apply: applySummaryCallPolicy,

@@ -70709,6 +70709,7 @@ ConfigPatchHooks.applyConfigPatch = applyConfigPatch;
 //   ids     every call of a conversation has an id of its own,
 //   ledger  every call gets exactly one answer, right behind the request. A strict provider refuses a conversation for good otherwise,
 //   checks  arguments that cannot be read, and a result that is fetched again because a compaction dropped it,
+//   reads   those in front of the first call that changes something run at the same time,
 //   loops   the same call again and again, and results that bring nothing new.
 // Whatever can be seen from outside (events, cards, hooks, logs) stays with the two loops.
 // Filled by 07 and 10, so that this module stays outside the ring of modules that need each other.
@@ -70869,6 +70870,44 @@ function createLoopGuard(kind) {
 function remindInResult(result, reminders) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return;
   for (const [key, words] of Object.entries(reminders)) if (words) try { result[key] = words; } catch { /* frozen */ }
+}
+
+// N9: 并行只读「岛」规划(纯函数)。修前「整批全是安全只读」才并发,批里混进一个 todo_write / tool_search
+// (模型几乎总这么发)或一次编辑,整批就退回串行 —— [web_search ×3, todo_write] 耗时是 4 倍。
+// 现在:岛 = 批里【排在第一个有副作用/阻塞调用之前】的安全只读调用,它们并发预执行;之后的调用照旧按原顺序串行,
+// 结果仍按原顺序消费(预执行结果按 id 存表,串行循环取用 —— 配对/历史/hook/事件顺序不变)。
+// 为什么只取「第一个阻塞调用之前」:串行语义里排在编辑之后的读要看见编辑的结果([file_read A, file_edit A, file_read A]
+// 的第二次读必须读到改后内容),把它提前并发执行就读到旧内容 —— 所以阻塞调用一出现岛就关门,其后的读不入岛。
+// 中性调用(不影响后面的读、也不被读影响:todo_write / tool_search / list_tools / tool_load,以及参数坏了、串行路径会直接拒绝
+// 的调用)不关门。岛不足 2 个时返回 []:单个只读没有并发收益,保持原串行路径(hook/事件时序逐字节不变)。
+// isSafeRead(tc):原生、read 档、非控制面/非桥接、参数有效;isRefused(tc):串行路径会按参数错误直接拒绝它。
+// C2 scratchpad_write 也是中性的(只动会话草稿,与文件读互不影响);它本身不预执行(PARALLEL_UNSAFE),同批多次写按原顺序串行。
+const PARALLEL_READ_NEUTRAL = new Set(['todo_write', 'tool_search', 'list_tools', 'tool_load', 'tool_open', 'scratchpad_write']);
+function planParallelReadIsland(calls, isSafeRead, isRefused) {
+  const island = [];
+  for (const tc of (Array.isArray(calls) ? calls : [])) {
+    if (isSafeRead(tc)) { island.push(tc); continue; }
+    if (tc && tc.name && (PARALLEL_READ_NEUTRAL.has(tc.name) || isRefused(tc))) continue;   // 中性:不关门
+    break;                                                                                   // 阻塞:岛到此为止
+  }
+  return island.length >= 2 ? island : [];
+}
+
+// Runs the reads of that island at the same time and keeps their results; the loop takes them later in the old order, so events, rows
+// and hooks look as if the calls had run one after the other. Nothing runs ahead when the batch would run into the loop guard: a call
+// that is refused later must not have run.
+//   wontRun(tc)  the loop will refuse it anyway     safe(tc)  a read that needs no question and touches nothing     read(tc)  runs it
+async function readAhead(calls, { config, guard, wontRun, safe, read }) {
+  const early = { results: new Map(), workers: 1, strategy: 'serial' }, pooled = config.boundedReadSchedulerV1 === true;
+  const island = calls.length > 1 ? planParallelReadIsland(calls, tc => !wontRun(tc) && safe(tc), wontRun) : [];
+  const workers = Math.min(island.length, pooled ? config.boundedReadConcurrencyV1 : 8);
+  if (workers < 2 || !pooled && island.length > workers || guard.foresees(calls)) return early;
+  Object.assign(early, { workers, strategy: island.length > workers ? 'pool_read' : 'parallel' });
+  let next = 0;
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < island.length) { const tc = island[next++]; early.results.set(tc, await read(tc)); }
+  }));
+  return early;
 }
 
 // Tool directory. A provider turn starts with a short list of every enabled tool name (built-in, MCP and
@@ -80663,26 +80702,6 @@ function isParallelNativeRead(tc, bridgedRoute) {
     && nativeToolTier(target.name) === 'read';
 }
 
-// N9: 并行只读「岛」规划(纯函数,可独立测试)。修前「整批全是安全只读」才并发,批里混进一个 todo_write / tool_search
-// (模型几乎总这么发)或一次编辑,整批就退回串行 —— [web_search ×3, todo_write] 耗时是 4 倍。
-// 现在:岛 = 批里【排在第一个有副作用/阻塞调用之前】的安全只读调用,它们并发预执行;之后的调用照旧按原顺序串行,
-// 结果仍按原顺序消费(预执行结果按 id 存表,串行循环取用 —— 配对/历史/hook/事件顺序不变)。
-// 为什么只取「第一个阻塞调用之前」:串行语义里排在编辑之后的读要看见编辑的结果([file_read A, file_edit A, file_read A]
-// 的第二次读必须读到改后内容),把它提前并发执行就读到旧内容 —— 所以阻塞调用一出现岛就关门,其后的读不入岛。
-// 中性调用(不影响后面的读、也不被读影响:todo_write / tool_search / list_tools / tool_load,以及参数坏了、串行路径会直接拒绝
-// 的调用)不关门。岛不足 2 个时返回 []:单个只读没有并发收益,保持原串行路径(hook/事件时序逐字节不变)。
-// isSafeRead(tc):原生、read 档、非控制面/非桥接、参数有效;isRefused(tc):串行路径会按参数错误直接拒绝它。
-// C2 scratchpad_write 也是中性的(只动会话草稿,与文件读互不影响);它本身不预执行(PARALLEL_UNSAFE),同批多次写按原顺序串行。
-const PARALLEL_READ_NEUTRAL = new Set(['todo_write', 'tool_search', 'list_tools', 'tool_load', 'tool_open', 'scratchpad_write']);
-function planParallelReadIsland(calls, isSafeRead, isRefused) {
-  const island = [];
-  for (const tc of (Array.isArray(calls) ? calls : [])) {
-    if (isSafeRead(tc)) { island.push(tc); continue; }
-    if (tc && tc.name && (PARALLEL_READ_NEUTRAL.has(tc.name) || isRefused(tc))) continue;   // 中性:不关门
-    break;                                                                                   // 阻塞:岛到此为止
-  }
-  return island.length >= 2 ? island : [];
-}
 
 // One native turn against an OpenAI-compatible provider. v0.6: agent loop — the model may call the
 // workbench's tools (executed in-process via toolCall(), permission-gated) and we loop until it stops.
@@ -82853,53 +82872,26 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // image messages here and FLUSH them after the for-loop, once every role:'tool' reply has been pushed.
         if (typeof PrivacyGateway !== 'undefined') localToolCalls = await privacyMapBounded(localToolCalls, tc => PrivacyGateway.prepareExecution(tc, { sessionId: session.id, session, config, workingDir, signal: ctrl && ctrl.signal, mainTurn: true , resolveBridge: name => resolveBridge(bridgedRoute, name) }));
         const pendingToolImages = []; // [{ toolCallId, note, parts:[{text},{image_url}…] }]
-        // hb360 C1: read-tier 并行批 —— 整批全部是【原生只读工具】(无桥接/控制面/spawn/todo/mission/
-        // 交互类)时入口并发预执行(单线程事件循环下的 I/O 并发),结果按 id 存表;下方串行循环走到通用
-        // 分发时直接取预执行结果,事件/历史/hook/配对顺序与串行路径【逐字节一致】。
-        // Honor the configured worker count on small and large batches alike. When disabled,
-        // preserve the legacy fast path for up to eight independent reads.
-        // 安全约束:① 预扫描 loop-guard 签名序列,命中 LOOP_ABORT_AT 不并行(让串行路径照常拒绝,
-        //    不白跑将被拒的调用);② read tier 恒 auto-allow(无权限弹窗/grant 消耗时序问题);
-        //    ③ loopWarning/语义指纹在下方取结果后按原顺序照常应用。任一条件不满足 → null → 走原串行。
-        let parallelReadResults = null;
-        let poolStrategy = null, parallelWorkers = 1;
-        let poolQueueWaitMs = 0;   // 21-E2: pool 内资源锁排队总时长(串行/全量路径恒 0)
-        if (localToolCalls.length > 1) {
-          // 要先问用户(网址带着大段数据)或被挡住的读不能提前跑:修前两个这样的 web_fetch 同批,问题还没出现,请求就已经发出去了。
-          const isSafeRead = tc => Boolean(tc && !toolArgsRefusal(tc) && isParallelNativeRead(tc, bridgedRoute) && (isStewardTurn ? isStewardToolName(tc.name) : gateWithLiveMode('read', tc.name, PrivacyGateway.executionArgs(tc)) === 'allow'));
-          // N9: 只读岛(见 planParallelReadIsland):整批全是安全只读时 = 整批(与修前逐字节等价);混批时 = 第一个阻塞调用之前的只读。
-          const islandCalls = planParallelReadIsland(localToolCalls, isSafeRead, tc => toolArgsRefusal(tc));
-          const loopTrip = loopGuard.foresees(localToolCalls);
-          const usePool = config.boundedReadSchedulerV1 === true;
-          const width = islandCalls.length;
-          const limit = usePool ? config.boundedReadConcurrencyV1 : 8;
-          if (width >= 2 && limit > 1 && !loopTrip && (usePool || width <= 8)) {
-            parallelWorkers = Math.min(width, limit);
-            poolStrategy = width > parallelWorkers ? 'pool_read' : 'parallel';
-            parallelReadResults = new Map();
-            let poolNext = 0;
-            await Promise.all(Array.from({ length: parallelWorkers }, async () => {
-              while (poolNext < width) {
-                const tc = islandCalls[poolNext++];
-                let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
-                let res, tWait0 = Date.now();
-                if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
-                try {
-                  const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read', config);
-                  const lease = await acquireTurnToolLease(tc, toolResources);
-                  poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
-                  res = await awaitProviderTool(
-                    tc, lease,
-                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ resourceLease: lease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
-                    INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
-                  );
-                  if (tc.name === 'shell_poll') res = (await SharedResources.enter({ group: turnGroup, name: tc.name, args: pargs })).leave(res);   // 与串行路径同一句说明(06ga)
-                } catch (e) { res = toolFailureResult(e); }
-                parallelReadResults.set(tc, res);
-              }
-            }));
-          }
-        }
+        // 只读调用不互相等(06x readAhead):排在第一个会改东西 / 要问人的调用之前的读先并发跑完,下面照原顺序取用,事件、历史、hook、配对的顺序不变。
+        // 要先问用户(网址带着大段数据)或被挡住的读不能提前跑:修前两个这样的 web_fetch 同批,问题还没出现,请求就已经发出去了。
+        let poolQueueWaitMs = 0;   // 21-E2: 提前跑的读排队等资源锁的总时长
+        const early = await readAhead(localToolCalls, {
+          config, guard: loopGuard, wontRun: tc => tc.problem || toolArgsRefusal(tc),
+          safe: tc => isParallelNativeRead(tc, bridgedRoute) && (isStewardTurn ? isStewardToolName(tc.name) : gateWithLiveMode('read', tc.name, PrivacyGateway.executionArgs(tc)) === 'allow'),
+          read: async tc => {
+            const pargs = PrivacyGateway.executionArgs(tc), waitedFrom = Date.now();
+            if (econOn && econSampledIter(iter) && tc.id) econToolStartAt.set(String(tc.id), waitedFrom); // 21-E0: 预执行真实起点
+            try {
+              const lease = await acquireTurnToolLease(tc, inferToolResources(tc.name, pargs, null, workingDir, 'read', config));
+              poolQueueWaitMs += Date.now() - waitedFrom;
+              return await awaitProviderTool(
+                tc, lease,
+                signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ resourceLease: lease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
+                INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
+              );
+            } catch (e) { return toolFailureResult(e); }
+          },
+        });
         // 每个调用恰好一条回应(06x)。中断后剩下的也要补:严格 provider(DeepSeek / DashScope-qwen)对未配对的 tool_call_id 报 400 并【永久卡死会话】。
         const batch = createToolBatchLedger(session.providerHistory, localToolCalls);
         const skipRest = async (error, how) => {
@@ -83227,8 +83219,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 }
               } else {
                 // hb360 C1: read-tier 并行批命中 → 直接取预执行结果(等价于原 toolCall 路径,见上方并行块)
-                if (parallelReadResults && parallelReadResults.has(tc)) {
-                  resultObj = parallelReadResults.get(tc);
+                if (early.results.has(tc)) {
+                  resultObj = early.results.get(tc);
                 } else {
                 // v0.8-S4a: pass the live checkpoint-journal context so file_write/file_edit/file_delete
                 // record a `before` snapshot under this session's current turnSeq (serve process path).
@@ -83334,7 +83326,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         if (loopAborted) break;       // v0.8-S7: repeated-call guard tripped → end the turn (self-contained note below)
         if (steerAborted) steerAborted = false;  // 51b 02 Phase B: 插话中断 reset(不结束回合,走 saveSession+continue 回 drainSteerQueue 注入插话)
         // hb360 C2: 每轮耗时分解埋点(LLM 流式/工具执行/并行批规模),定位回合延迟去向
-        try { logEvent({ kind: 'iter_timing', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, iter, llmMs, toolsMs: Date.now() - tTools0, nTools: localToolCalls.length, parallelBatch: !!(parallelReadResults && parallelReadResults.size) }); } catch { /* ignore */ }
+        try { logEvent({ kind: 'iter_timing', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, iter, llmMs, toolsMs: Date.now() - tTools0, nTools: localToolCalls.length, parallelBatch: early.results.size > 0 }); } catch { /* ignore */ }
         // 21-E0: tool_phase_completed —— 一批工具从可执行到结果全部配对完成的阶段账目。toolsMs 为阶段墙钟
         // 时长;criticalPathMs=批内单工具耗时最大值(并行批≈关键路径),serialEstimateMs=批内耗时总和
         // (串行执行的理论时长)。strategy 区分并行 read 批与串行/混合批,不改变任何调度行为。
@@ -83344,8 +83336,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const econSum = econBatchToolMs.reduce((s, v) => s + v, 0);
           if (econLog('tool_phase_completed', {
             assistantBatchId: activeProviderBatchId,
-            strategy: poolStrategy || 'serial',
-            maxConcurrency: parallelWorkers,
+            strategy: early.strategy,
+            maxConcurrency: early.workers,
             toolsMs: econToolsMs,
             criticalPathMs: econMax,
             serialEstimateMs: econSum,
@@ -86128,7 +86120,6 @@ function compactionRefetchRefusal(count) {
 function compactionRefetchWarning(count) {
   return `这份结果本回合已第 ${count} 次在被上下文压缩省略后重新获取。若还要同时参考多份大结果,请先把要点记下来或缩小读取范围;再整份重取将被拒绝。`;
 }
-Object.assign(ToolBatchHooks, { createCompactionRefetchGuard, compactionRefetchRefusal, compactionRefetchWarning });
 // 每回合配额的回合键(observation_recall 与管家深读预算共用):优先 turnSeq(09 在回合开始时定好,回合内稳定,
 // 压缩不动它)。修前用「providerHistory 里 user 消息条数」—— L2 重播种把历史换成「摘要 user + 尾部」,条数一变
 // 配额桶就换了一个,回合内的配额随每次压缩清零,恰好让「recall → 压掉 → 再 recall」绕过配额。
@@ -86418,6 +86409,7 @@ function summaryEscalatedBody(body, policy, ctx) {
   out.tierIndex += 1;
   return next;
 }
+Object.assign(ToolBatchHooks, { createCompactionRefetchGuard, compactionRefetchRefusal, compactionRefetchWarning });
 Object.assign(ProviderCallPolicyHooks, {
   resolveAux: (provider, model, apiStyle) => resolveSummaryCallPolicy(provider, model, apiStyle, 'aux'),
   apply: applySummaryCallPolicy,

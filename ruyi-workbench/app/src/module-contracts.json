@@ -11061,6 +11061,7 @@
         "LOOP_GUARD_KINDS",
         "LOOP_GUARD_LIMITS",
         "NO_PROGRESS_WARN_AT",
+        "PARALLEL_READ_NEUTRAL",
         "TOOL_ARGS_CONTEXT_FULL",
         "ToolBatchHooks",
         "closeLastToolBatch",
@@ -11068,6 +11069,8 @@
         "createToolBatchLedger",
         "createToolCallCheck",
         "createToolCallIds",
+        "planParallelReadIsland",
+        "readAhead",
         "remindInResult",
         "toolArgsRefusal",
         "toolResultRow"
@@ -13907,7 +13910,6 @@
         "AGENT_STOP_WAIT_MS",
         "INTERRUPTED_ANSWER_NOTE",
         "LEGACY_SPAWN_NOTE",
-        "PARALLEL_READ_NEUTRAL",
         "PARALLEL_UNSAFE",
         "PLAN_DISCOVERY_BLOCKED_TOOLS",
         "PROXY_UNWRAP_AGENT_TARGETS",
@@ -13934,7 +13936,6 @@
         "pendingIsolationText",
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
-        "planParallelReadIsland",
         "providerTurnIncompleteReason",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
@@ -15277,6 +15278,13 @@
         {
           "provider": "06x-tool-batch.js",
           "symbol": "createToolCallIds",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "readAhead",
           "kinds": [
             "call"
           ]
