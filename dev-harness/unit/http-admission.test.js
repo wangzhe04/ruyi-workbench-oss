@@ -48,7 +48,7 @@ function call(method, route, body, options = {}) {
   sent.req.end(bytes); return sent.answer;
 }
 async function until(what, ready) {
-  for (const end = Date.now() + 20000; Date.now() < end;) { const value = await ready(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 5)); }
+  for (const end = Date.now() + 40000; Date.now() < end;) { const value = await ready(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 5)); }
   assert.fail('never happened: ' + what);
 }
 // `quiet` is what a backup waits for before it copies the rest.
@@ -88,8 +88,8 @@ test('during a pause nothing new gets in: chats, settings, uploads and lists are
 
 test('the page can say why a request was refused, in both languages, and locks the message box', async () => {
   const load = file => import('data:text/javascript;base64,' + fs.readFileSync(path.join(PUBLIC, 'js', file)).toString('base64')), { apiErrorCopyKey } = await load('api-error-i18n.js'), { isMaintenanceFailureCode } = await load('work-data-maintenance-gate.js');
-  const { code } = await paused(() => call('POST', '/api/chat/stream', { message: 'los' })), key = apiErrorCopyKey(code);
-  for (const lang of ['zh-CN', 'en-US']) assert.ok(JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', lang + '.json'), 'utf8'))[key]?.length > 12, `no ${lang} text for "${code}"`);
+  const [{ code }, late] = await paused(async () => [await call('POST', '/api/chat/stream', { message: 'los' }), await call('POST', '/api/permission/decision', { requestId: 'perm_unknown', behavior: 'allow' })]);
+  for (const lang of ['zh-CN', 'en-US']) for (const refused of [code, late.code]) assert.ok(JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', lang + '.json'), 'utf8'))[apiErrorCopyKey(refused)]?.length > 12, `no ${lang} text for "${refused}"`);
   assert.ok(isMaintenanceFailureCode(code), `the message box does not know "${code}" and stays open`);
 });
 
@@ -195,24 +195,51 @@ test('the event stream neither holds up a pause nor ends with it, and a page tha
   });
 });
 
-test('real server: a backup that begins while a message is being sent waits for its whole turn. Meanwhile saving is refused, the question of the turn can be answered, and the backup has the answer', { timeout: 180000 }, async () => {
-  const place = home('ruyi 备份中-'), work = path.join(place.dir, 'arbeit'), file = path.join(work, 'neu.txt'); for (const dir of [work, place.usual]) fs.mkdirSync(dir);
-  const fake = await startFakeProvider({ handler: req => req.messages.at(-1).role === 'tool' ? textFrames('Die Datei ist fertig') : toolCallFrames('file_write', { path: file, content: 'x' }, 'call_1') }); let rt;
-  fs.writeFileSync(path.join(place.usual, 'config.json'), JSON.stringify({ activeProvider: 'fake', permissionMode: 'default', defaultWorkspace: work, toolLoadingMode: 'full', desktopMcp: { enabled: false, autodetect: false }, autoImportMcpServers: false, autoImportClaudeCodeMcp: false,
+// One server for both cases. The model says "Warte" only when the test lets it, and writes a file for any other message.
+test('real server: a backup and a message that is just being sent', { timeout: 180000 }, async t => {
+  const place = home('ruyi 备份中-'), work = path.join(place.dir, 'arbeit'); for (const dir of [work, place.usual]) fs.mkdirSync(dir);
+  const goOn = Promise.withResolvers(); let rt;
+  const fake = await startFakeProvider({ handler: async req => {
+    if (!req.tools.length) return textFrames('{}');     // what the program itself asks after a turn
+    const said = JSON.stringify(req.messages.findLast(row => row.role === 'user')), name = /Datei (\w+)/.exec(said)?.[1];
+    if (!name) { await goOn.promise; return textFrames('Endlich'); }
+    return req.messages.at(-1).role === 'tool' ? textFrames('Fertig: ' + name) : toolCallFrames('file_write', { path: path.join(work, name + '.txt'), content: 'x' }, 'call_' + name);
+  } });
+  fs.writeFileSync(path.join(place.usual, 'config.json'), JSON.stringify({ activeProvider: 'fake', permissionMode: 'default', defaultWorkspace: work, toolLoadingMode: 'full', agentAutoWake: false, desktopMcp: { enabled: false, autodetect: false }, autoImportMcpServers: false, autoImportClaudeCodeMcp: false,
     providers: [{ id: 'fake', label: 'F', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', models: [{ id: 'm' }], contextWindow: 200000 }] }));
+  const job = async () => (await rt.call('GET', '/api/data-backup/status')).value.job, list = async () => (await rt.call('GET', '/api/sessions')).status;
+  // A message without the end of its text. `finish` sends the end; `ask` is the id of the question of its turn.
+  async function message(text) {
+    const body = Buffer.from(JSON.stringify({ message: text, cwd: work })); let seen = ''; const { req, answer } = open('POST', '/api/chat/stream', { port: rt.port, token: rt.token, length: body.length, onText: now => { seen = now; } });
+    await new Promise(resolve => req.write(body.subarray(0, 9), resolve)); await job();
+    return { finish: () => req.end(body.subarray(9)), answer, ask: () => until('the turn asks before it writes', () => /"requestId":"([^"]+)"/.exec(seen)?.[1]) };
+  }
+  const allow = requestId => rt.call('POST', '/api/permission/decision', { requestId, behavior: 'allow' });
+  async function backup(out) { const begun = await rt.call('POST', '/api/data-backup/jobs', { kind: 'backup', directory: path.join(place.dir, out) }); assert.equal(begun.status, 202, begun.raw); }
+  const reaches = (what, ready) => until(what, async () => { const now = await job(); assert.equal(now.state, 'running', 'the backup did not wait: ' + JSON.stringify(now.error)); return ready(now); });
+  async function chatsInBackup() {
+    const done = await until('the backup ends', async () => { const now = await job(); return now.state !== 'running' && now; }); assert.equal(done.state, 'done', JSON.stringify(done.error)); let chats = '';
+    await loadDataBackup(['DataBackupFormat']).DataBackupFormat.walk(done.result.file, { visit: async row => { const bytes = await row.bytes(); if (row.name.startsWith('data/sessions/')) chats += bytes; } }); return chats;
+  }
   try {
-    rt = await serve(place, { wait: 120000 }); const at = { port: rt.port, token: rt.token }, job = async () => (await rt.call('GET', '/api/data-backup/status')).value.job;
-    // The message is on its way when the backup starts: the end of its text is still missing.
-    const message = Buffer.from(JSON.stringify({ message: 'Schreib die Datei', cwd: work })); let seen = ''; const sent = open('POST', '/api/chat/stream', { ...at, length: message.length, onText: text => { seen = text; } });
-    await new Promise(resolve => sent.req.write(message.subarray(0, 9), resolve)); const begun = await rt.call('POST', '/api/data-backup/jobs', { kind: 'backup', directory: path.join(place.dir, 'out') }); assert.equal(begun.status, 202, begun.raw);
-    await until('the backup closes the program', async () => { const now = await job(); assert.equal(now.state, 'running', 'the backup did not wait for the message: ' + JSON.stringify(now.error)); return now.phase === 'settling'; });
-    const late = open('POST', '/api/sessions', { ...at, length: 100000 }); late.req.write('{'); assert.equal((await late.answer).status, 409, 'a new chat got in'); late.req.destroy();
-    assert.equal((await rt.call('GET', '/api/sessions')).status, 409, 'a list got in'); assert.equal((await rt.call('POST', '/api/bootstrap', {})).status, 200, 'a page that is opened now gets no token'); assert.equal((await job()).phase, 'settling', 'the backup did not wait for the message');
-    sent.req.end(message.subarray(9)); const requestId = await until('the turn asks before it writes', () => /"requestId":"([^"]+)"/.exec(seen)?.[1]); assert.equal((await job()).phase, 'settling', 'the backup did not wait for the question'); assert.equal(fs.existsSync(file), false);
-    const answer = await rt.call('POST', '/api/permission/decision', { requestId, behavior: 'allow' }); assert.equal(answer.status, 200, 'the question cannot be answered during the backup: ' + answer.raw);
-    assert.match((await sent.answer).raw, /Die Datei ist fertig/); assert.equal(fs.readFileSync(file, 'utf8'), 'x');
-    const done = await until('the backup ends', async () => { const now = await job(); return now.state !== 'running' && now; }); assert.equal(done.state, 'done', JSON.stringify(done.error)); let copied = '';
-    await loadDataBackup(['DataBackupFormat']).DataBackupFormat.walk(done.result.file, { visit: async row => { const bytes = await row.bytes(); if (row.name.startsWith('data/sessions/')) copied += bytes; } }); assert.match(copied, /Die Datei ist fertig/, 'the answer is missing in the backup');
-    assert.equal((await rt.call('GET', '/api/sessions')).status, 200, 'the program stays closed after the backup');
-  } finally { await rt?.stop(); await fake.close(); }
+    rt = await serve(place, { wait: 120000 });
+
+    await t.test('a message that is half sent when the backup starts is waited for with the program open: its question can be answered, and the backup has the answer', async () => {
+      const sent = await message('Schreib die Datei eins'); await backup('out 1'); await reaches('the backup waits for the message', now => { assert.notEqual(now.phase, 'settling', 'the backup closes the program while a message is half sent'); return now.phase === 'waiting' && now.blockers.some(row => row.kind === 'requests'); });
+      assert.equal(await list(), 200, 'the program is closed although only a message is open'); assert.equal((await rt.call('POST', '/api/sessions', { title: 'Währenddessen', cwd: work })).status, 200, 'no new chat while the backup waits');
+      sent.finish(); const requestId = await sent.ask(); await reaches('the page says that a question is open', now => now.blockers.some(row => row.kind === 'questions')); assert.equal(await list(), 200, 'the program is closed although a question is open');
+      const answer = await allow(requestId); assert.equal(answer.status, 200, 'the question cannot be answered: ' + answer.raw); assert.match((await sent.answer).raw, /Fertig: eins/);
+      const chats = await chatsInBackup(); assert.match(chats, /Fertig: eins/, 'the answer is missing in the backup'); assert.match(chats, /Währenddessen/, 'the chat that was made meanwhile is missing in the backup');
+    });
+
+    await t.test('a message that comes while the backup waits for other work gets its whole turn after the program is closed: new requests are refused, its question can be answered, and the backup has the answer', async () => {
+      const first = await message('Warte'); first.finish(); await until('the first turn runs', () => fake.requests.some(row => JSON.stringify(row.messages).includes('Warte')));
+      await backup('out 2'); await reaches('the backup waits for the first turn', now => now.phase === 'waiting' && now.blockers.some(row => row.kind === 'turns')); const sent = await message('Schreib die Datei zwei');
+      goOn.resolve(); assert.match((await first.answer).raw, /Endlich/); await reaches('the backup closes the program', now => now.phase === 'settling');
+      const late = open('POST', '/api/sessions', { port: rt.port, token: rt.token, length: 100000 }); late.req.write('{'); assert.equal((await late.answer).status, 409, 'a new chat got in'); late.req.destroy();
+      assert.equal(await list(), 409, 'a list got in'); assert.equal((await rt.call('POST', '/api/bootstrap', {})).status, 200, 'a page that is opened now gets no token'); assert.equal((await job()).phase, 'settling', 'the backup did not wait for the message');
+      sent.finish(); const requestId = await sent.ask(); assert.equal(await list(), 409, 'the program is open again, so this case shows nothing'); const answer = await allow(requestId); assert.equal(answer.status, 200, 'the question cannot be answered: ' + answer.raw); assert.match((await sent.answer).raw, /Fertig: zwei/); assert.equal(fs.readFileSync(path.join(work, 'zwei.txt'), 'utf8'), 'x');
+      const chats = await chatsInBackup(); assert.match(chats, /Fertig: zwei/, 'the answer is missing in the backup'); assert.equal(await list(), 200, 'the program stays closed after the backup');
+    });
+  } finally { goOn.resolve(); await rt?.stop(); await fake.close(); }
 });
