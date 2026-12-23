@@ -996,21 +996,28 @@ function stewardWorkspaceSlug(stewardSlugTitle, stewardSlugSessionId) {
 // 这个文件夹归不归另一条线程。看两处:会话头上登记的 cwd(线程还在),和本进程刚分出去、还没落到会话头上的那几个
 // (两条同名线程一前一后开,前一条的 cwd 要到它自己存盘那一刻才看得见)。线程删掉之后不再占着。
 const stewardFolderClaims = new Map();   // 折叠后的路径 -> 分到它的线程 id
+// 定时任务记着的文件夹也占着(13t taskWorkdirs):它的线程都删了,下一次触发还要回到那里。
 async function stewardFolderTaken(dir, stewardOwnId, metas) {
   const key = stewardFoldWorkspacePath(stewardCanonWorkspacePath(dir));
+  if (typeof SchedulerHooks.taskWorkdirs === 'function' && SchedulerHooks.taskWorkdirs().some(kept => stewardFoldWorkspacePath(stewardCanonWorkspacePath(kept)) === key)) return true;
   if (metas.some(meta => meta && meta.id !== stewardOwnId && !sessionMetaIsSteward(meta) && stewardFoldWorkspacePath(stewardCanonWorkspacePath(meta.cwd)) === key)) return true;
   const owner = stewardFolderClaims.get(key);
   return Boolean(owner && owner !== stewardOwnId && await stewardReadSessionHead(owner));
 }
 // 这个文件夹有没有 HyperLink 的账(作品、选用、还在做的)。账按文件夹的真实路径记在数据目录里(04jc project),组件的作品也不写进
 // 工作文件夹,所以光看文件夹看不出来。只读,不替它建账本目录;文件夹没了按没有算,别的查不清按有算。
+const hyperlinkRecordsIn = async dir => (await fsp.readdir(path.join(paths.data, 'hyperlink', HyperLinkReceipts.sha(await fsp.realpath(dir))))).length;
 async function folderHasHyperLinkRecords(dir) {
-  try { return (await fsp.readdir(path.join(paths.data, 'hyperlink', HyperLinkReceipts.sha(await fsp.realpath(dir))))).length > 0; }
+  try { return await hyperlinkRecordsIn(dir) > 0; }
   catch (error) { return !(error && error.code === 'ENOENT'); }
 }
-// 线程从 from 换到 to:旧文件夹那本账里有东西就回旧文件夹,调用方(13d 改会话头、13k 管家改目录)据此说「之前的作品留在那边」。没有就回空串。
+// 线程从 from 换到 to:旧文件夹那本账里有东西就回旧文件夹,调用方(13d 改会话头、13k 管家改目录)据此说「旧文件夹里的作品留在那边」。
+// 没有、查不清、或者查得太久(旧文件夹在断开的网络盘上)都回空串:不为一句提醒拖住换文件夹,也不说没把握的话。
 async function hyperlinkWorksStayedIn(from, to) {
-  return from && !stewardSamePath(from, to) && await folderHasHyperLinkRecords(from) ? String(from) : '';
+  if (!from || stewardSamePath(from, to)) return '';
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(() => resolve(0), 1500); });
+  try { return await Promise.race([hyperlinkRecordsIn(from).catch(() => 0), late]) > 0 ? String(from) : ''; } finally { clearTimeout(timer); }
 }
 StewardHooks.worksStayedIn = hyperlinkWorksStayedIn;
 // 撞名规则(§11.19.2):不存在 → 建它;已存在且【没人用过】(空的、没有别的线程登记、没有 HyperLink 的账)→ 直接复用

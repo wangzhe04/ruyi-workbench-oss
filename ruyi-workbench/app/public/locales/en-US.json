@@ -4316,7 +4316,7 @@
   "stewardShell.compose.imagePrivacy": "Privacy protection is on. Add and review images in the target Workbench thread, or remove them here to send this message.",
   "workspace.switch.failed": "Could not change workspace: {{reason}}",
   "workspace.switch.success": "Workspace changed to {{directory}}",
-  "workspace.switch.worksStay": "The HyperLink works this thread made before stay with the old folder “{{directory}}”. They do not show in the new folder; switch back to see them.",
+  "workspace.switch.worksStay": "HyperLink works made in the old folder “{{directory}}” stay there. They do not show in the new folder; switch back to see them.",
   "workspace.switchTitle": "Switch workspace",
   "workspace.switchConfirmQuestion": "Switch the workspace to “{{name}}”?",
   "workspace.multipleMatches": "Found several folders named “{{name}}”. Choose one:",
@@ -5149,6 +5149,7 @@
   ,"stewardShell.drawer.tool.askYou": "waiting for your answer"
   ,"stewardShell.drawer.lastSayEmpty": "It has not said anything yet."
   ,"stewardShell.drawer.compacting": "Compacting the context of this thread…"
+  ,"stewardShell.drawer.compactInWorkbench": "This thread uses the compaction built into Claude Code. Choose “Open in Workbench” and compact it there."
   ,"stewardShell.drawer.fullText": "Read it all"
   ,"stewardShell.drawer.quickReplies": "You can say"
   ,"stewardShell.drawer.asksYou": "It's asking you"

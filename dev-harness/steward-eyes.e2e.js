@@ -145,6 +145,31 @@ console.log('── (A) 围栏 ──');
   const same = await read(path.join(moved, 'made.md'));
   ok(same.ok === false && same.error === 'not_in_artifacts', `A9 换过文件夹之后,新文件夹里同名的文件不算它做的(got ${same.ok ? '读到了' : same.error})`);
   ok((await read(made)).ok === true, 'A9b 旧文件夹里它做的那个仍读得到');
+  // 只有相对写法的产物(连接器只回 output_path:"r.md"):按【那一回合的文件夹】认,摘要上记着;换过文件夹之后不拿新的去拼。
+  const rel = await srv.createSession({ title: '只回相对写法', cwd: WS });
+  put(path.join(WS, 'rel.md'), '它做的\n'); put(path.join(moved, 'rel.md'), '你自己写的\n'); put(path.join(WS, 'gone.md'), '后来别人放的\n'); put(path.join(moved, 'legacy.md'), '不是它做的\n');
+  rel.messages = [
+    turnOf(1, { filesChanged: [], artifacts: [{ path: 'legacy.md', kind: 'md' }] }),
+    turnOf(2, { cwd: WS, filesChanged: [{ path: path.join(WS, 'gone.md'), op: 'create', revertible: true }], artifacts: [{ path: 'rel.md', kind: 'md' }, { path: path.join(WS, 'gone.md'), kind: 'md' }] }),
+    turnOf(3, { cwd: WS, filesChanged: [{ path: 'gone.md', op: 'delete' }], artifacts: [] }),
+  ];
+  rel.turnSeq = 3; rel.cwd = moved; await srv.saveSession(rel);
+  const relRead = file => call('steward_thread_artifact_read', { sessionId: rel.id, path: file }, newTurn());
+  const mineRel = await relRead(path.join(WS, 'rel.md')), yours = await relRead(path.join(moved, 'rel.md'));
+  ok(mineRel.ok === true && /它做的/.test(mineRel.content) && yours.error === 'not_in_artifacts', `A9c 相对写法按做出它的文件夹认:旧的读得到,新文件夹里同名的拒(got ${JSON.stringify([mineRel.error, yours.error])})`);
+  ok((await relRead(path.join(WS, 'gone.md'))).error === 'not_in_artifacts', 'A9d 做完又删掉的不算:那个位置后来放的是别的东西');
+  ok((await relRead(path.join(moved, 'legacy.md'))).error === 'not_in_artifacts', 'A9e 老摘要没记文件夹、又只有相对写法:不猜');
+  // 「关了读权限」按真实落点也判一次,有账本的线程同样判。
+  const closedCfg = JSON.stringify({ ...parsed, recentWorkspaces: [closed], workspaces: [...(parsed.workspaces || []), { path: closed, read: false, write: true, execute: true }] });
+  fs.symlinkSync(closed, path.join(WS, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+  const viaLink = path.join(WS, 'link', 'x.md');
+  rel.messages.push(turnOf(4, { cwd: WS, filesChanged: [], artifacts: [{ path: viaLink, kind: 'md' }] })); rel.turnSeq = 4; await srv.saveSession(rel);
+  const led = await srv.createSession({ title: '有账本', cwd: WS });
+  led.mission = { result: { status: 'complete', artifacts: [{ path: shut, kind: 'md', turnSeq: 1 }] } }; await srv.saveSession(led);
+  fs.writeFileSync(cfgFile, closedCfg, 'utf8');
+  ok((await relRead(viaLink)).error === 'read_disabled', 'A9f 经联接指进关了读权限的工作区:也不读');
+  ok((await call('steward_thread_artifact_read', { sessionId: led.id, path: shut }, newTurn())).error === 'read_disabled', 'A9g 有验收账本的线程同样不读关了读权限的工作区');
+  fs.writeFileSync(cfgFile, before, 'utf8');
 }
 
 /* ═════════ (B) 外部内容围栏 ═════════ */

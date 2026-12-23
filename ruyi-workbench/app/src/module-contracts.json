@@ -26633,6 +26633,7 @@
         "_stewardTurnTaint",
         "_stewardTurnThreadReads",
         "folderHasHyperLinkRecords",
+        "hyperlinkRecordsIn",
         "hyperlinkWorksStayedIn",
         "stewardAngleNote",
         "stewardAnswerAsOwn",
@@ -27075,6 +27076,13 @@
           "symbol": "stewardTurnTaint",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SchedulerHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -28942,6 +28950,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "realpathForContainment",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "remoteUncDenialResolved",
           "kinds": [
             "call"
           ]
@@ -31923,6 +31938,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardLastAssistantText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardQuickThread",
           "kinds": [
             "call"
           ]

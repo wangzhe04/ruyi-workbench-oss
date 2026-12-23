@@ -361,7 +361,7 @@ try {
     const own = await mk('用户自己的线程');
     await runTurn(own, '你好'); await sleep(200);
     const plant = async () => { const s = await srv.loadSession(own); s.stewardTaint = { by: 'web_fetch', at: 'x', turnSeq: 1 }; await srv.saveSession(s); };
-    const settled = async seq => { for (let i = 0; i < 100; i += 1) { const s = await srv.loadSession(own); if (s && s.turnSeq >= seq && (s.messages || []).some(m => m.role === 'assistant' && m.turnSeq === seq) && srv.StewardHooks.relayChannel(own).channel === 'turn') return s; await sleep(50); } return srv.loadSession(own); };
+    const settled = async seq => { for (let i = 0; i < 600; i += 1) { const s = await srv.loadSession(own); if (s && s.turnSeq >= seq && (s.messages || []).some(m => m.role === 'assistant' && m.turnSeq === seq) && srv.StewardHooks.relayChannel(own).channel === 'turn') return s; await sleep(50); } return srv.loadSession(own); };
     const say = (s, seq) => (s.messages || []).find(m => m.role === 'user' && m.turnSeq === seq);
     await plant();
     const typed = await srv.StewardHooks.threadContinue({ sessionId: own, message: '我亲手在右栏打的这句话' }, stewardCtx({ verbatim: true }));
@@ -378,6 +378,16 @@ try {
     const s3 = await settled(3), m3 = say(s3, 3);
     ok(byModel.ok === true && m3 && m3.meta && m3.meta.origin === 'steward' && s3.stewardTaint && s3.stewardTaint.by === 'web_fetch' && s3.launchedBy === 'steward',
       `R18f 对照:管家递的话照旧带标、不清标记、launchedBy 照旧(got ${JSON.stringify([byModel.error, m3 && m3.meta, s3.stewardTaint, s3.launchedBy])})`);
+    // 递不进去就明说(界面据此把话留在输入框里),而且不改上一回合的账 —— 修前回「已送达」,话不在线程里,做完的线程还翻成「已停工」。
+    await sleep(200);
+    const before = await srv.loadSession(own), lost = '端点没了的时候亲手打的一句';
+    await srv.updateSessionMeta(own, { engineRoute: { engine: 'openai', providerId: 'gone', model: 'x' } });
+    const failed = await srv.StewardHooks.threadContinue({ sessionId: own, message: lost }, stewardCtx({ verbatim: true }));
+    await sleep(200);
+    const after = await srv.loadSession(own);
+    ok(failed.ok === false && failed.error === 'relay_failed' && /没有递进去/.test(failed.message) && !after.messages.some(m => String(m.content).includes(lost)),
+      `R18g 没跑成回合:当场说没递进去(got ${JSON.stringify([failed.ok, failed.error, failed.message])})`);
+    ok(JSON.stringify(after.stewardLastTurn) === JSON.stringify(before.stewardLastTurn), `R18h 上一回合的账不动(got ${JSON.stringify(after.stewardLastTurn)})`);
   }
 
   /* ═════════ R15 / R16 schedule ═════════ */

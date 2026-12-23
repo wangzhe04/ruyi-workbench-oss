@@ -639,6 +639,8 @@ Object.assign(StewardHooks, {
 // 06j 的两个旁路口(M1 只调用、不实现)在这里落地;第三个键是 13q 的承诺三项读口;
 // 第四个键是 127 波 2-ter 的开线程前置(档位 + 任务自己的工作文件夹),消费者是 13s 的触发分支。
 Object.assign(SchedulerHooks, {
+  // 每条任务固定用的文件夹(13j 给别的线程挑文件夹时避开)。只读内存里那张表:这里也会从触发链里被问到,不能再去等装载。
+  taskWorkdirs: () => (Array.isArray(schedulerRuntime.tasks) ? schedulerRuntime.tasks : []).map(task => String(task && task.workdir || '')).filter(Boolean),
   onReminderDue: schedulerOnReminderDue,
   onSchedulerNotice: schedulerOnSchedulerNotice,
   commitmentsSince: schedulerCommitmentsSince,

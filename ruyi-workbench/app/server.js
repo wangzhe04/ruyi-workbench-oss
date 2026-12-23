@@ -116387,21 +116387,28 @@ function stewardWorkspaceSlug(stewardSlugTitle, stewardSlugSessionId) {
 // 这个文件夹归不归另一条线程。看两处:会话头上登记的 cwd(线程还在),和本进程刚分出去、还没落到会话头上的那几个
 // (两条同名线程一前一后开,前一条的 cwd 要到它自己存盘那一刻才看得见)。线程删掉之后不再占着。
 const stewardFolderClaims = new Map();   // 折叠后的路径 -> 分到它的线程 id
+// 定时任务记着的文件夹也占着(13t taskWorkdirs):它的线程都删了,下一次触发还要回到那里。
 async function stewardFolderTaken(dir, stewardOwnId, metas) {
   const key = stewardFoldWorkspacePath(stewardCanonWorkspacePath(dir));
+  if (typeof SchedulerHooks.taskWorkdirs === 'function' && SchedulerHooks.taskWorkdirs().some(kept => stewardFoldWorkspacePath(stewardCanonWorkspacePath(kept)) === key)) return true;
   if (metas.some(meta => meta && meta.id !== stewardOwnId && !sessionMetaIsSteward(meta) && stewardFoldWorkspacePath(stewardCanonWorkspacePath(meta.cwd)) === key)) return true;
   const owner = stewardFolderClaims.get(key);
   return Boolean(owner && owner !== stewardOwnId && await stewardReadSessionHead(owner));
 }
 // 这个文件夹有没有 HyperLink 的账(作品、选用、还在做的)。账按文件夹的真实路径记在数据目录里(04jc project),组件的作品也不写进
 // 工作文件夹,所以光看文件夹看不出来。只读,不替它建账本目录;文件夹没了按没有算,别的查不清按有算。
+const hyperlinkRecordsIn = async dir => (await fsp.readdir(path.join(paths.data, 'hyperlink', HyperLinkReceipts.sha(await fsp.realpath(dir))))).length;
 async function folderHasHyperLinkRecords(dir) {
-  try { return (await fsp.readdir(path.join(paths.data, 'hyperlink', HyperLinkReceipts.sha(await fsp.realpath(dir))))).length > 0; }
+  try { return await hyperlinkRecordsIn(dir) > 0; }
   catch (error) { return !(error && error.code === 'ENOENT'); }
 }
-// 线程从 from 换到 to:旧文件夹那本账里有东西就回旧文件夹,调用方(13d 改会话头、13k 管家改目录)据此说「之前的作品留在那边」。没有就回空串。
+// 线程从 from 换到 to:旧文件夹那本账里有东西就回旧文件夹,调用方(13d 改会话头、13k 管家改目录)据此说「旧文件夹里的作品留在那边」。
+// 没有、查不清、或者查得太久(旧文件夹在断开的网络盘上)都回空串:不为一句提醒拖住换文件夹,也不说没把握的话。
 async function hyperlinkWorksStayedIn(from, to) {
-  return from && !stewardSamePath(from, to) && await folderHasHyperLinkRecords(from) ? String(from) : '';
+  if (!from || stewardSamePath(from, to)) return '';
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(() => resolve(0), 1500); });
+  try { return await Promise.race([hyperlinkRecordsIn(from).catch(() => 0), late]) > 0 ? String(from) : ''; } finally { clearTimeout(timer); }
 }
 StewardHooks.worksStayedIn = hyperlinkWorksStayedIn;
 // 撞名规则(§11.19.2):不存在 → 建它;已存在且【没人用过】(空的、没有别的线程登记、没有 HyperLink 的账)→ 直接复用
@@ -117394,14 +117401,19 @@ function stewardLaunchTurn(input, tool) {
   // 「用户本人说的」和「管家自己转发过去的」—— 管家能把自己写的委托书引成「用户说过」记进记忆。
   // 只覆盖 Provider 引擎的线程(09 runOpenAiTurn 才接 messageMeta;CLI 引擎的回合不接,与收件箱标同一个边界)。
   // input 里调用方自己给的 messageMeta 优先(目前没有)。
+  let own = null;
   const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
-      registered(execution && typeof execution === 'object' ? {
+      own = execution && typeof execution === 'object' ? {
         execution: { ...execution }, rewindTargetTurnSeq: (Number(event.session.turnSeq) || 0) + 1,
-      } : null);
-    }
+      } : null;
+      // 用户亲手打的话再等一个事件:端点没了这类起不来的,紧跟着就报错。要么真递进去了,要么明说没递进去、话留在输入框里 ——
+      // 修前先回「已送达」,那句话却不在线程里。后面的事件来得慢(排队、准备工作)就照旧算递进去了。
+      if (input.byUser !== true || !own) registered(own);
+      else { const late = setTimeout(() => registered(own), 1500); if (late.unref) late.unref(); }
+    } else if (own && input.byUser === true) registered(event && event.type === 'error' ? null : own);
   } });
   // A delegated turn can outlive the request that launched it. Hold its own
   // maintenance admission through both the driver and its outcome write.
@@ -117411,11 +117423,12 @@ function stewardLaunchTurn(input, tool) {
       result = await drive();
     } catch (error) {
       logEvent({ kind: 'steward_turn_error', tool, sessionId: launchSid, message: String(error?.message || error).slice(0, 400) });
-      await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
+      if (input.byUser !== true) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
-    if (!result || result.ran !== true) await stewardRecordFailedLaunch(launchSid, result, outcomeMeta);
+    // 用户亲手打的话没跑成:当场告诉他(见上),不改上一回合的账 —— 与在工作台里发一句没发成相同。
+    if ((!result || result.ran !== true) && input.byUser !== true) await stewardRecordFailedLaunch(launchSid, result, outcomeMeta);
     return result;
   };
   const promise = typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run
@@ -118012,8 +118025,9 @@ async function stewardImplThreadContinue(args, ctx, config) {
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
       if (!registration) {
-        await launched;
-        return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
+        const failed = await launched;
+        return stewardFail('relay_failed', ctx?.verbatim === true && failed && failed.ran !== true && failed.error
+          ? '这句话没有递进去：' + stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '目标回合未登记,这句话和附件尚未确认递送');
       }
       if (registration) undoRef = { kind: 'turn', sessionId, turnSeq: beforeTurnSeq, ...registration };
       return { undoRef };
@@ -118194,7 +118208,7 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
     ok: true, sessionId, cwd: String(session.cwd || want), previousCwd, undoRef,
     ...(worksStayedIn ? { worksStayedIn } : {}),
     note: '之前那些检查点仍然指向旧目录(没有迁移,也没有删除)。'
-      + (worksStayedIn ? '这条线程之前做的 HyperLink 作品(动作、配音等)也留在旧文件夹那边,在新文件夹里打开「作品」看不到;把这句告诉用户,要看就换回旧文件夹。' : ''),
+      + (worksStayedIn ? '在旧文件夹里做的 HyperLink 作品(动作、配音等)也留在那边,在新文件夹里打开「作品」看不到;把这句告诉用户,要看就换回旧文件夹。' : ''),
   };
 }
 
@@ -118491,21 +118505,25 @@ function stewardExemptPendingSummary(iv) {
 
 // 一条线程做出来的文件(绝对路径,新的在前)。与交付卡同一份清单:每一回合的摘要过 13aa stewardDeliveryFiles(产物与改动合并)。
 // 收件箱的文件名(给回合号,只取那一回合)与「读交付文件」(不给,取整条线程)都用它 —— 名字对得上,管家照着收件箱里的路径就能读。
-// 导入来的回合不是本机做的,不算。同一个文件在改动账里常有两行:工具写的相对写法与检查点记的绝对路径;有绝对的就不拿相对的去拼 ——
-// 线程换过文件夹之后,相对写法会拼到新文件夹里一个同名的、不是它做的文件上。
+// 导入来的回合不是本机做的,不算。同一个文件在改动账里常有两行:工具写的相对写法与检查点记的绝对路径;有绝对的就不拿相对的去拼。
+// 只有相对写法时按【那一回合自己的文件夹】拼(摘要上的 cwd,02 buildTurnSummary 记):线程换过文件夹之后,拿现在的文件夹去拼会指到
+// 一个同名的、不是它做的文件上。读文件那一路更严:老摘要没记文件夹的不认,做完又删掉的也不认(那个位置后来放的是别的东西)。
 const STEWARD_DELIVERABLE_FILES_MAX = 20, STEWARD_PRODUCED_FILES_MAX = 50;
 function stewardProducedFiles(session, turnSeq) {
   const only = Math.max(0, Number(turnSeq) || 0), max = only ? STEWARD_DELIVERABLE_FILES_MAX : STEWARD_PRODUCED_FILES_MAX;
   const absolute = p => path.isAbsolute(p) || path.win32.isAbsolute(p), fold = p => p.replace(/[\\/]+/g, '/').replace(/^(?:\.\/)+/, '').toLowerCase();
-  const out = [];
+  const out = [], gone = new Set();
   for (const row of [...(Array.isArray(session && session.messages) ? session.messages : [])].reverse()) {
     const summary = row && row.role === 'assistant' && !row.meta?.imported && row.turnSummary;
     if (!summary || only && Number(row.turnSeq) !== only) continue;
     const rows = key => (Array.isArray(summary[key]) ? summary[key] : []).filter(one => one && typeof one.path === 'string' && one.path.trim());
     const full = [...rows('artifacts'), ...rows('filesChanged')].filter(one => absolute(one.path)).map(one => fold(one.path));
-    const keep = one => absolute(one.path) || !full.some(known => known.endsWith('/' + fold(one.path)));
-    for (const file of stewardDeliveryFiles({ artifacts: rows('artifacts').filter(keep), filesChanged: rows('filesChanged').filter(keep) }, session.cwd)) {
-      if (out.length < max && !out.some(known => stewardSamePath(known, file.path))) out.push(file.path);
+    const base = String(summary.cwd || (only ? session.cwd : '') || '');
+    const keep = one => absolute(one.path) || base && !full.some(known => known.endsWith('/' + fold(one.path)));
+    const list = (artifacts, filesChanged) => stewardDeliveryFiles({ artifacts: artifacts.filter(keep), filesChanged: filesChanged.filter(keep) }, base);
+    if (!only) for (const file of list([], rows('filesChanged').filter(one => one.op === 'delete'))) gone.add(fold(file.path));
+    for (const file of list(rows('artifacts'), rows('filesChanged'))) {
+      if (out.length < max && !gone.has(fold(file.path)) && !out.some(known => stewardSamePath(known, file.path))) out.push(file.path);
     }
   }
   return out;
@@ -120115,29 +120133,30 @@ async function stewardImplThreadArtifactRead(args, ctx, config) {
   // 判据是【那条线程自己做出来的文件】,不是「它的 cwd 里的任何文件」——
   // 后者等于把线程的工作目录整个开给管家看。
   const ledger = Boolean(head.mission && typeof head.mission === 'object');
-  const session = ledger ? null : await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
+  const session = await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
   const files = ledger ? stewardThreadArtifactFiles(head) : stewardProducedFiles(session);
   const hit = files.find(f => stewardSamePath(f, want) || !path.isAbsolute(want) && stewardSamePath(f, path.resolve(String(head.cwd || ''), want)));
   if (!hit) {
     return stewardFail('not_in_artifacts', 'that path is not in this thread\'s delivered files; only files the thread itself listed can be read here', { files: files.slice(0, 20) });
   }
   // 与 steward_file_read 同一道二进制判据(交付清单里的 .dat / 无扩展名文件同样会被当文本回成乱码)。
-  const artifactAbs = path.isAbsolute(hit) ? hit : path.resolve(String(head.cwd || ''), hit);   // 清单里可能是相对线程 cwd 的写法
+  // 清单里可能是相对写法:按做出它的那一回合的文件夹拼,不按线程现在的(换过文件夹就指错了)。
+  const madeIn = path.isAbsolute(hit) ? null : (session?.messages || []).findLast(m => m?.turnSummary?.cwd && [...(m.turnSummary.artifacts || []), ...(m.turnSummary.filesChanged || [])].some(row => row?.path === hit));
+  const artifactAbs = path.isAbsolute(hit) ? hit : path.resolve(String(madeIn?.turnSummary.cwd || head.cwd || ''), hit);
   // 清单里有一部分是工具自报的输出路径,所以「在清单里」不等于「可以看」:凭据文件不读(与 steward_file_read 同一条),
   // 用户关了读权限的工作区不读,交付卡判成不许看的(工作区外、应用内部数据、硬链接别名)也不读。
   // 网络路径最先拒:解析真实落点那一步自己就会去连对方的机器(03 guardFileToolPath 的 W1 同一条)。
   const shown = { path: stewardSanitizeText(hit).slice(0, 200) };
   const outside = () => stewardFail('outside_workspace', 'that file is outside the folders this thread may read; ask the user to open it from the delivery card', shown);
   if (await remoteUncDenialResolved([artifactAbs], { id: sessionId, cwd: String(head.cwd || '') }, config)) return outside();
-  if (stewardIsSecretFilePath(artifactAbs) || stewardIsSecretFilePath(await realpathForContainment(artifactAbs))) {
+  const real = await realpathForContainment(artifactAbs);   // 链接按真实落点再判一次
+  if (stewardIsSecretFilePath(artifactAbs) || stewardIsSecretFilePath(real)) {
     return stewardFail('sensitive_path', 'that looks like a credential file (.env / private key / .git/config / .ssh / token store); the steward does not read those', shown);
   }
-  if (session) {
-    if (stewardWorkspaceRootFor(artifactAbs, config) && !stewardWorkspaceRootFor(artifactAbs, config, { requireRead: true })) {
-      return stewardFail('read_disabled', 'that workspace has reading turned off in settings; the steward does not read files there', shown);
-    }
-    if ((await StewardHooks.inspectDeliveryFile({ path: artifactAbs }, session, config, { bytes: 0 })).status === 'blocked') return outside();
+  if ([artifactAbs, real].some(file => stewardWorkspaceRootFor(file, config) && !stewardWorkspaceRootFor(file, config, { requireRead: true }))) {
+    return stewardFail('read_disabled', 'that workspace has reading turned off in settings; the steward does not read files there', shown);
   }
+  if (!ledger && session && (await StewardHooks.inspectDeliveryFile({ path: artifactAbs }, session, config, { bytes: 0 })).status === 'blocked') return outside();
   const gate = stewardEyesTake(ctx, config, STEWARD_EYES_CHARS);
   if (gate) return gate;
   const out = await TOOL_HANDLERS.file_read.handler(
@@ -123395,7 +123414,7 @@ async function stewardRecoveryEvents(config) {
   const events = [];
   for (const row of (await stewardThreadDigestRows(config)).filter(row => row.watched)) {
     const facts = await stewardUnfinishedFacts(row.sessionId);
-    if (!facts || facts.active || facts.missionDone || facts.driverOwns
+    if (!facts || facts.active || facts.missionDone || facts.driverOwns || stewardQuickThread(facts.head)   // 速查线程只答一次,不替它往下做(收件箱那条路也不续)
         || !stewardWatchedThread(facts.head, row.sessionId, row.missionId)
         || stewardStoppedTarget(facts.head, null)) continue;
     const planOpen = facts.todosTouched && facts.todos.open > 0;
@@ -123412,7 +123431,7 @@ async function stewardContinueUnfinishedGate(plan, config) {
   const sid = plan.sessionId;
   const rt = stewardRunnerRuntime.continueUnfinished;
   const facts = await stewardUnfinishedFacts(sid);
-  if (!facts || facts.active || stewardWatchOf(facts.head) === false) return silent;
+  if (!facts || facts.active || stewardWatchOf(facts.head) === false || stewardQuickThread(facts.head)) return silent;
   const now = Date.now();
   // 上限与「计划有没有往前走」。账只认【连续】的自动续跑:中间若有别人(用户)插进来说了话 —— 当前回合号不是
   // 「上次续跑前的回合号 + 1」—— 或者隔了太久,就当这是一次全新的没做完,从 0 数。
@@ -129166,6 +129185,8 @@ Object.assign(StewardHooks, {
 // 06j 的两个旁路口(M1 只调用、不实现)在这里落地;第三个键是 13q 的承诺三项读口;
 // 第四个键是 127 波 2-ter 的开线程前置(档位 + 任务自己的工作文件夹),消费者是 13s 的触发分支。
 Object.assign(SchedulerHooks, {
+  // 每条任务固定用的文件夹(13j 给别的线程挑文件夹时避开)。只读内存里那张表:这里也会从触发链里被问到,不能再去等装载。
+  taskWorkdirs: () => (Array.isArray(schedulerRuntime.tasks) ? schedulerRuntime.tasks : []).map(task => String(task && task.workdir || '')).filter(Boolean),
   onReminderDue: schedulerOnReminderDue,
   onSchedulerNotice: schedulerOnSchedulerNotice,
   commitmentsSince: schedulerCommitmentsSince,

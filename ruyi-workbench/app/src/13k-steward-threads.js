@@ -754,14 +754,19 @@ function stewardLaunchTurn(input, tool) {
   // 「用户本人说的」和「管家自己转发过去的」—— 管家能把自己写的委托书引成「用户说过」记进记忆。
   // 只覆盖 Provider 引擎的线程(09 runOpenAiTurn 才接 messageMeta;CLI 引擎的回合不接,与收件箱标同一个边界)。
   // input 里调用方自己给的 messageMeta 优先(目前没有)。
+  let own = null;
   const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
-      registered(execution && typeof execution === 'object' ? {
+      own = execution && typeof execution === 'object' ? {
         execution: { ...execution }, rewindTargetTurnSeq: (Number(event.session.turnSeq) || 0) + 1,
-      } : null);
-    }
+      } : null;
+      // 用户亲手打的话再等一个事件:端点没了这类起不来的,紧跟着就报错。要么真递进去了,要么明说没递进去、话留在输入框里 ——
+      // 修前先回「已送达」,那句话却不在线程里。后面的事件来得慢(排队、准备工作)就照旧算递进去了。
+      if (input.byUser !== true || !own) registered(own);
+      else { const late = setTimeout(() => registered(own), 1500); if (late.unref) late.unref(); }
+    } else if (own && input.byUser === true) registered(event && event.type === 'error' ? null : own);
   } });
   // A delegated turn can outlive the request that launched it. Hold its own
   // maintenance admission through both the driver and its outcome write.
@@ -771,11 +776,12 @@ function stewardLaunchTurn(input, tool) {
       result = await drive();
     } catch (error) {
       logEvent({ kind: 'steward_turn_error', tool, sessionId: launchSid, message: String(error?.message || error).slice(0, 400) });
-      await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
+      if (input.byUser !== true) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
-    if (!result || result.ran !== true) await stewardRecordFailedLaunch(launchSid, result, outcomeMeta);
+    // 用户亲手打的话没跑成:当场告诉他(见上),不改上一回合的账 —— 与在工作台里发一句没发成相同。
+    if ((!result || result.ran !== true) && input.byUser !== true) await stewardRecordFailedLaunch(launchSid, result, outcomeMeta);
     return result;
   };
   const promise = typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run
@@ -1372,8 +1378,9 @@ async function stewardImplThreadContinue(args, ctx, config) {
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
       if (!registration) {
-        await launched;
-        return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
+        const failed = await launched;
+        return stewardFail('relay_failed', ctx?.verbatim === true && failed && failed.ran !== true && failed.error
+          ? '这句话没有递进去：' + stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '目标回合未登记,这句话和附件尚未确认递送');
       }
       if (registration) undoRef = { kind: 'turn', sessionId, turnSeq: beforeTurnSeq, ...registration };
       return { undoRef };
@@ -1554,7 +1561,7 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
     ok: true, sessionId, cwd: String(session.cwd || want), previousCwd, undoRef,
     ...(worksStayedIn ? { worksStayedIn } : {}),
     note: '之前那些检查点仍然指向旧目录(没有迁移,也没有删除)。'
-      + (worksStayedIn ? '这条线程之前做的 HyperLink 作品(动作、配音等)也留在旧文件夹那边,在新文件夹里打开「作品」看不到;把这句告诉用户,要看就换回旧文件夹。' : ''),
+      + (worksStayedIn ? '在旧文件夹里做的 HyperLink 作品(动作、配音等)也留在那边,在新文件夹里打开「作品」看不到;把这句告诉用户,要看就换回旧文件夹。' : ''),
   };
 }
 
@@ -1851,21 +1858,25 @@ function stewardExemptPendingSummary(iv) {
 
 // 一条线程做出来的文件(绝对路径,新的在前)。与交付卡同一份清单:每一回合的摘要过 13aa stewardDeliveryFiles(产物与改动合并)。
 // 收件箱的文件名(给回合号,只取那一回合)与「读交付文件」(不给,取整条线程)都用它 —— 名字对得上,管家照着收件箱里的路径就能读。
-// 导入来的回合不是本机做的,不算。同一个文件在改动账里常有两行:工具写的相对写法与检查点记的绝对路径;有绝对的就不拿相对的去拼 ——
-// 线程换过文件夹之后,相对写法会拼到新文件夹里一个同名的、不是它做的文件上。
+// 导入来的回合不是本机做的,不算。同一个文件在改动账里常有两行:工具写的相对写法与检查点记的绝对路径;有绝对的就不拿相对的去拼。
+// 只有相对写法时按【那一回合自己的文件夹】拼(摘要上的 cwd,02 buildTurnSummary 记):线程换过文件夹之后,拿现在的文件夹去拼会指到
+// 一个同名的、不是它做的文件上。读文件那一路更严:老摘要没记文件夹的不认,做完又删掉的也不认(那个位置后来放的是别的东西)。
 const STEWARD_DELIVERABLE_FILES_MAX = 20, STEWARD_PRODUCED_FILES_MAX = 50;
 function stewardProducedFiles(session, turnSeq) {
   const only = Math.max(0, Number(turnSeq) || 0), max = only ? STEWARD_DELIVERABLE_FILES_MAX : STEWARD_PRODUCED_FILES_MAX;
   const absolute = p => path.isAbsolute(p) || path.win32.isAbsolute(p), fold = p => p.replace(/[\\/]+/g, '/').replace(/^(?:\.\/)+/, '').toLowerCase();
-  const out = [];
+  const out = [], gone = new Set();
   for (const row of [...(Array.isArray(session && session.messages) ? session.messages : [])].reverse()) {
     const summary = row && row.role === 'assistant' && !row.meta?.imported && row.turnSummary;
     if (!summary || only && Number(row.turnSeq) !== only) continue;
     const rows = key => (Array.isArray(summary[key]) ? summary[key] : []).filter(one => one && typeof one.path === 'string' && one.path.trim());
     const full = [...rows('artifacts'), ...rows('filesChanged')].filter(one => absolute(one.path)).map(one => fold(one.path));
-    const keep = one => absolute(one.path) || !full.some(known => known.endsWith('/' + fold(one.path)));
-    for (const file of stewardDeliveryFiles({ artifacts: rows('artifacts').filter(keep), filesChanged: rows('filesChanged').filter(keep) }, session.cwd)) {
-      if (out.length < max && !out.some(known => stewardSamePath(known, file.path))) out.push(file.path);
+    const base = String(summary.cwd || (only ? session.cwd : '') || '');
+    const keep = one => absolute(one.path) || base && !full.some(known => known.endsWith('/' + fold(one.path)));
+    const list = (artifacts, filesChanged) => stewardDeliveryFiles({ artifacts: artifacts.filter(keep), filesChanged: filesChanged.filter(keep) }, base);
+    if (!only) for (const file of list([], rows('filesChanged').filter(one => one.op === 'delete'))) gone.add(fold(file.path));
+    for (const file of list(rows('artifacts'), rows('filesChanged'))) {
+      if (out.length < max && !gone.has(fold(file.path)) && !out.some(known => stewardSamePath(known, file.path))) out.push(file.path);
     }
   }
   return out;

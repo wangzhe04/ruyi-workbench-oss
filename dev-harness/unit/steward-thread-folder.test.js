@@ -16,7 +16,7 @@ Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), data), { 
 const config = { privacyModeV1: 'off', stewardEnabledV1: true, stewardWorkspaceRoot: ruyi, defaultWorkspace: root, toolbox: { autoDiscover: true, disabled: [] },
   desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [], autoImportMcpServers: false, autoImportClaudeCodeMcp: false };
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config));
-const app = loadServerInternals(['stewardDeriveThreadCwd', 'createSession', 'saveSession', 'deleteSession', 'RuyiHyperLink', 'flushWorkbenchLogs']);
+const app = loadServerInternals(['stewardDeriveThreadCwd', 'createSession', 'saveSession', 'deleteSession', 'RuyiHyperLink', 'SchedulerHooks', 'schedulerRuntime', 'hyperlinkWorksStayedIn', 'flushWorkbenchLogs']);
 after(async () => { await app.flushWorkbenchLogs(); if (path.dirname(root) === temp) fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); });
 
 const at = name => path.join(ruyi, name);
@@ -58,6 +58,24 @@ test('a folder with HyperLink records is never given to another thread', async (
   fs.rmdirSync(at('voice'));
   assert.equal((await thread('voice')).cwd, at('voice-3'), 'the folder was removed, its records were not');
   assert.equal(fs.existsSync(at('voice')), false, 'nothing is left behind by looking');
+});
+
+test('the folder that a scheduled task keeps is not given away, even when its threads are gone', async () => {
+  const kept = await thread('daily');
+  await app.deleteSession(kept.id);
+  const tasks = app.schedulerRuntime.tasks;
+  app.schedulerRuntime.tasks = [{ id: 't', workdir: at('daily') }];
+  try { assert.equal((await thread('daily')).cwd, at('daily-2')); } finally { app.schedulerRuntime.tasks = tasks; }
+});
+
+test('the notice about works in the old folder is only given when there are some', async () => {
+  assert.equal(await app.hyperlinkWorksStayedIn(at('walk'), at('walk-2')), '', 'nothing was made there');
+  assert.equal(await app.hyperlinkWorksStayedIn(path.join(root, 'no-such-folder'), at('walk')), '', 'an unknown answer is no answer');
+  const session = await thread('sound');
+  await app.RuyiHyperLink.capture({ schema: 'ruyi.hyperlink.v1', profile: 'asset', sources: [{ sha256: 'b'.repeat(64) }], checks: [{ name: 'artifact_integrity', status: 'passed' }],
+    artifacts: [{ type: 'audio.source', role: 'source', sha256: 'b'.repeat(64), bytes: 10, durationMs: 1000 }] }, { session, workingDir: session.cwd, config }, config);
+  assert.equal(await app.hyperlinkWorksStayedIn(session.cwd, at('walk')), session.cwd);
+  assert.equal(await app.hyperlinkWorksStayedIn(session.cwd, session.cwd.toUpperCase()), '', 'the same folder in another spelling');
 });
 
 test('a folder is not made again under a thread that still points at it', async () => {

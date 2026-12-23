@@ -34,7 +34,7 @@ function png(w, h) {
       beforeServe(f) {
         folder = path.join(f.root, 'shown'); other = path.join(f.root, 'moved-to');
         for (const dir of [folder, other]) fs.mkdirSync(dir);
-        fs.writeFileSync(path.join(folder, 'walk.png'), png(120, 80));
+        fs.writeFileSync(path.join(folder, 'walk.png'), png(120, 80)); fs.writeFileSync(path.join(folder, 'stand.png'), png(90, 60));
         const file = path.join(f.home, 'config.json'), config = JSON.parse(fs.readFileSync(file, 'utf8'));
         config.workspaces = [f.work, folder, other].map(dir => ({ path: dir, read: true, write: true, execute: true }));
         fs.writeFileSync(file, JSON.stringify(config));
@@ -43,13 +43,15 @@ function png(w, h) {
         const last = JSON.stringify([...c.messages].reverse().find(m => m.role === 'user')?.content || '');
         if (/LONG/.test(last)) { for (let i = 0; i < 1200; i++) { c.text('字'); await sleep(100); } return c.stop(); }
         if (/PICTURE/.test(last) && !c.answered) return c.toolCall('file_write', { path: 'notes.md', content: '# 走路\n' });
+        if (/STAND/.test(last)) { c.text('![站着](stand.png)\n\n站着的动作也好了。'); return c.stop(); }
         c.text(/PICTURE/.test(last) ? '![走路](walk.png)\n\n走路动作做好了，脚不打滑。' : '好。');
         c.stop();
       },
       async prepare(f) {
-        for (const [key, title, cwd] of [['hidden', '看不见的那条', f.work], ['shown', '眼前这条', folder]]) {
+        for (const [key, title, cwd] of [['hidden', '看不见的那条', f.work], ['other', '另一条', folder], ['shown', '眼前这条', folder]]) {
           ids[key] = (await f.request('POST', '/api/sessions', { title, cwd })).json?.session?.id;
         }
+        await f.request('POST', '/api/chat/stream', { sessionId: ids.other, message: 'STAND 站着', cwd: folder }, 60000);
         await f.request('POST', '/api/chat/stream', { sessionId: ids.shown, message: 'PICTURE 做一个走路动作', cwd: folder }, 60000);
         ok(Boolean(ids.hidden && ids.shown) && fs.existsSync(path.join(folder, 'notes.md')), 'V0 两条线程；右栏那条跑过一回合、写了一个文件');
       },
@@ -57,7 +59,7 @@ function png(w, h) {
     const ev = expr => fx.evaluate(expr), until = (expr, n = 250) => fx.waitForEval(expr, n);
     const running = async () => (await fx.request('GET', `/api/sessions/${ids.hidden}?view=live`)).json?.resumable?.live === true;
     // 每一发请求都记下来:命令落到谁头上,只看它发出去的 sessionId。
-    await ev(`(() => { window.__calls = []; const real = window.fetch; window.fetch = (url, opts = {}) => { let body = null; try { body = JSON.parse(opts.body); } catch { /* none */ } window.__calls.push({ url: String(url), method: opts.method || 'GET', body }); return real(url, opts); }; return true; })()`);
+    await ev(`(() => { window.__calls = []; const real = window.fetch; window.fetch = (url, opts = {}) => { let body = null; try { body = JSON.parse(opts.body); } catch { /* none */ } window.__calls.push({ url: String(url), method: opts.method || 'GET', body }); if (window.__offline && /preview/.test(String(url))) return Promise.reject(new TypeError('Failed to fetch')); return real(url, opts); }; return true; })()`);
     const calls = async part => (await ev('window.__calls')).filter(call => call.url.includes(part));
     const clear = () => ev('(window.__calls = [], [...document.querySelectorAll("#toastTray .toast")].forEach(n => n.remove()), true)');
     const toasted = text => until(`[...document.querySelectorAll('#toastTray .toast')].some(n => n.textContent.includes(${JSON.stringify(text)})) ? 1 : null`, 150);
@@ -82,8 +84,17 @@ function png(w, h) {
     /* ── V1 图与读法 ── */
     await clear();
     ok(Boolean(await fx.setLens('steward')), 'V1.0 切到管家视角');
-    await ev(`document.dispatchEvent(new CustomEvent('steward:focus-thread', { detail: { sessionId: '${ids.shown}' } })), true`);
-    const picture = await until(`(() => { const i = document.querySelector('#stewardDrawerLastSayText img'); return i && i.naturalWidth ? { w: i.naturalWidth, alt: i.alt, text: document.getElementById('stewardDrawerLastSayText').textContent.trim() } : null; })()`);
+    const focusShown = () => ev(`document.dispatchEvent(new CustomEvent('steward:focus-thread', { detail: { sessionId: '${ids.shown}' } })), true`);
+    // 另一条线程头一次打开时正好断网:留一句话;网络回来再点开它,图补上(不会一直停在那句话上)。
+    const focusOther = () => ev(`document.dispatchEvent(new CustomEvent('steward:focus-thread', { detail: { sessionId: '${ids.other}' } })), true`);
+    await ev('(window.__offline = true)');
+    await focusOther();
+    ok(Boolean(await until(`document.getElementById('stewardDrawerTitle').textContent.trim() === '另一条' && document.querySelector('#stewardDrawerLastSayText .chat-image-note') ? 1 : null`)), 'V1.0a 图取不到时留一句话,不是空白小方块');
+    await ev('(window.__offline = false, true)');
+    await focusOther();
+    ok(Boolean(await until(`document.querySelector('#stewardDrawerLastSayText img')?.naturalWidth === 90 ? 1 : null`)), 'V1.0b 网络回来再点开这条线程,图补上了');
+    await focusShown();
+    const picture = await until(`(() => { const i = document.querySelector('#stewardDrawerLastSayText img'); return i && i.naturalWidth === 120 ? { w: i.naturalWidth, alt: i.alt, text: document.getElementById('stewardDrawerLastSayText').textContent.trim() } : null; })()`);
     const drawn = await ev(`document.getElementById('stewardDrawerLastSayText').innerHTML.slice(0, 200)`);
     ok(picture && picture.w === 120 && picture.alt === '走路', `V1.1 回答开头的图画在右栏里(got ${JSON.stringify(picture || drawn)})`);
     ok(picture && /走路动作做好了/.test(picture.text), 'V1.2 图后面那句话也在');
@@ -128,6 +139,11 @@ function png(w, h) {
     const changes = await until(`(() => { const list = document.getElementById('changesList'), pane = document.getElementById('tab-changes');
       return document.documentElement.getAttribute('data-shell-mode') === 'classic' && window.state.currentSession?.id === '${ids.shown}' && pane.classList.contains('active') && list.getBoundingClientRect().width > 0 && /notes\\.md/.test(list.textContent) ? { text: list.textContent.slice(0, 80) } : null; })()`);
     ok(Boolean(changes), `V4 「看改动」停在那条线程的「改动」页,列着它写的文件(got ${JSON.stringify(changes || await ev(`({ mode: document.documentElement.getAttribute('data-shell-mode'), tab: document.querySelector('.tool-pane .tool-tabs button.active')?.dataset.tab, list: document.getElementById('changesList')?.textContent.slice(0, 80) })`))})`);
+
+    await fx.setLens('steward');
+    ok(Boolean(await until(`!document.getElementById('stewardDrawer').hidden && document.getElementById('stewardDrawerTitle').textContent.trim() === '眼前这条' ? 1 : null`)),
+      `V4b 从工作台回来,右栏还开着这条线程(修前「看改动」把右栏收起来记成了偏好;got ${JSON.stringify(await ev(`localStorage.getItem('wcw.stewardSideCollapsed')`))})`);
+    await fx.setLens('classic');
 
     /* ── V6 换文件夹 ── */
     const account = path.join(fx.home, 'hyperlink', crypto.createHash('sha256').update(fs.realpathSync.native(folder)).digest('hex'));

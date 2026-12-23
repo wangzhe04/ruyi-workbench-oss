@@ -44,6 +44,7 @@ export { pausableRunOf };
 // 与本文件底部的抽屉浮层共用同一份焦点陷阱/焦点归还语义）。
 import { confirmDanger } from './confirm-panel.js';
 import { toast, fmtTokens } from './util.js';
+import { agentCliMeta } from './agent-cli-registry.js';
 import { describePermission, stewardExemptCategoryLabel } from './permission-summary.js';
 import { createPressGuard } from './prompt-press.js';
 // 121-K7（§2.6 末条「接下来：定时任务最近两条」）：读口与排序判据只有 js/rail-pocket.js 那一份
@@ -1058,17 +1059,20 @@ export function createStewardDrawer({
   // 与活回合的尾窗（被从中间切断的半句，渲染成 markdown 只会抖）一律 textContent。`md` 类名复用经典壳那一族排版。
   // 155 F19：highlightIn 去把图取回来（markdown 里的图先是一个空按钮）。同一条线程的同一段话不重画 —— 本栏每几秒重画一次，
   // 重画就把已经摆好的图拆掉再取一遍。
-  let quoteShown = '';
+  // 图没画出来的那种例外：隔半分钟、或再点开这条线程时重画一次，网络好了、文件有了就补上。
+  let quoteShown = '', quoteShownAt = 0;
+  const QUOTE_RETRY_MS = 30000;
   function paintQuote(node, text, { plain = false } = {}) {
     const value = String(text == null ? '' : text);
     if (plain || typeof renderMarkdownInto !== 'function') { quoteShown = ''; node.classList.remove('md'); node.textContent = value; return node; }
     const key = JSON.stringify([sessionId, getLocale(), value]);
-    if (quoteShown === key && node.classList.contains('md')) return node;
+    const retry = Date.now() - quoteShownAt > QUOTE_RETRY_MS && node.querySelector('.chat-image-note');
+    if (quoteShown === key && !retry && node.classList.contains('md')) return node;
     node.classList.remove('md');
     try {
       renderMarkdownInto(node, value, { conversation: true });
       node.classList.add('md');
-      quoteShown = key;
+      quoteShown = key; quoteShownAt = Date.now();
       if (typeof highlightIn === 'function') highlightIn(node);
     } catch { quoteShown = ''; node.textContent = value; }   // 渲染器抛了也得把话说出来
     return node;
@@ -1655,9 +1659,12 @@ export function createStewardDrawer({
   // 117g 起，「在工作台打开」「看全文」「看改动」三处统一调 openClassicWindow(sessionId)。
   // 121-K5：它现在就是 js/shell-mode.js 的 openInWorkbench —— 切视角 ＋ 选中该会话，返回带与那个
   // sessionStorage 返回标记整段退役。注入缺席时的回落（切视角 ＋ 选中）与它逐字同义，留着不动。
+  // 常驻的右栏不在这里收：在管家视角里收起它＝用户按了「收起」，会记成本机偏好，回来右栏就没了（停止、压缩也跟着说没有线程）。
+  // 切过去那一下本模块的视角观察者自己会收摊。只有盖在上面的抽屉要先让开。
+  const leaveForWorkbench = () => { if (mountMode !== 'docked') closeDrawer(); };
   async function openClassicView() {
     const id = sessionId;
-    closeDrawer();
+    leaveForWorkbench();
     if (typeof openClassicWindow === 'function') { try { await openClassicWindow(id); } catch (error) { failNote(error); } return; }
     if (typeof applyShellMode === 'function') applyShellMode('classic');
     if (id) { try { await openSession(id); } catch (error) { failNote(error); } }
@@ -1667,7 +1674,7 @@ export function createStewardDrawer({
   async function openChanges() {
     const id = sessionId;
     if (!id || !openChangesPage) return openClassicView();
-    closeDrawer();
+    leaveForWorkbench();
     try { await openChangesPage(id); } catch (error) { failNote(error); }
   }
 
@@ -1793,10 +1800,15 @@ export function createStewardDrawer({
     if (!id || compactingThreads.has(id)) return false;
     if (!session || !(Array.isArray(session.messages) && session.messages.length)) { toast(t('toast.compactEmpty')); return false; }
     if (isLive()) { toast(t('toast.compactWaitTurn')); return false; }
+    const route = chips.currentRoute() || {};
+    // Claude Code 的压缩是在对话里发 /compact，本栏没有那条流：说清去哪儿压，不发一个注定被拒的请求。
+    if (route.engine !== 'openai' && !state?.config?.compactProviderId && agentCliMeta(route.agentCliType).nativeCompact === 'slash-command') {
+      toast(t('stewardShell.drawer.compactInWorkbench')); return false;
+    }
     compactingThreads.add(id);
     note(t('stewardShell.drawer.compacting'));
     try {
-      const endpoint = chips.currentRoute()?.engine === 'openai' ? '/api/provider/compact' : '/api/agent/compact';
+      const endpoint = route.engine === 'openai' ? '/api/provider/compact' : '/api/agent/compact';
       const result = await api(endpoint, { method: 'POST', body: JSON.stringify({ sessionId: id }) });
       if (!result || result.ok !== true) throw (result && result.error) || 'compact_failed';
       const words = result.level === 0 ? { p1: fmtTokens(result.freshTokens || 0), p2: fmtTokens(result.beforeTokens || 0) } : { p1: fmtTokens(result.beforeTokens || 0), p2: fmtTokens(result.afterTokens || 0) };
@@ -2057,7 +2069,7 @@ export function createStewardDrawer({
     const drawer = byId('stewardDrawer');
     const shell = byId('stewardShell');
     if (!drawer) return;
-    pendingAskFocus = '';
+    pendingAskFocus = ''; quoteShownAt = 0;
     const sameOpen = sessionId === id && !loading && Boolean(session);
     const keep = sameOpen ? captureFrame()
       : (lastFrame && lastFrame.sessionId === id && (Date.now() - lastFrame.at) < STEWARD_DRAWER_FRAME_KEEP_MS ? lastFrame : null);

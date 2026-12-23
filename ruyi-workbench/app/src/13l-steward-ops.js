@@ -1527,29 +1527,30 @@ async function stewardImplThreadArtifactRead(args, ctx, config) {
   // 判据是【那条线程自己做出来的文件】,不是「它的 cwd 里的任何文件」——
   // 后者等于把线程的工作目录整个开给管家看。
   const ledger = Boolean(head.mission && typeof head.mission === 'object');
-  const session = ledger ? null : await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
+  const session = await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
   const files = ledger ? stewardThreadArtifactFiles(head) : stewardProducedFiles(session);
   const hit = files.find(f => stewardSamePath(f, want) || !path.isAbsolute(want) && stewardSamePath(f, path.resolve(String(head.cwd || ''), want)));
   if (!hit) {
     return stewardFail('not_in_artifacts', 'that path is not in this thread\'s delivered files; only files the thread itself listed can be read here', { files: files.slice(0, 20) });
   }
   // 与 steward_file_read 同一道二进制判据(交付清单里的 .dat / 无扩展名文件同样会被当文本回成乱码)。
-  const artifactAbs = path.isAbsolute(hit) ? hit : path.resolve(String(head.cwd || ''), hit);   // 清单里可能是相对线程 cwd 的写法
+  // 清单里可能是相对写法:按做出它的那一回合的文件夹拼,不按线程现在的(换过文件夹就指错了)。
+  const madeIn = path.isAbsolute(hit) ? null : (session?.messages || []).findLast(m => m?.turnSummary?.cwd && [...(m.turnSummary.artifacts || []), ...(m.turnSummary.filesChanged || [])].some(row => row?.path === hit));
+  const artifactAbs = path.isAbsolute(hit) ? hit : path.resolve(String(madeIn?.turnSummary.cwd || head.cwd || ''), hit);
   // 清单里有一部分是工具自报的输出路径,所以「在清单里」不等于「可以看」:凭据文件不读(与 steward_file_read 同一条),
   // 用户关了读权限的工作区不读,交付卡判成不许看的(工作区外、应用内部数据、硬链接别名)也不读。
   // 网络路径最先拒:解析真实落点那一步自己就会去连对方的机器(03 guardFileToolPath 的 W1 同一条)。
   const shown = { path: stewardSanitizeText(hit).slice(0, 200) };
   const outside = () => stewardFail('outside_workspace', 'that file is outside the folders this thread may read; ask the user to open it from the delivery card', shown);
   if (await remoteUncDenialResolved([artifactAbs], { id: sessionId, cwd: String(head.cwd || '') }, config)) return outside();
-  if (stewardIsSecretFilePath(artifactAbs) || stewardIsSecretFilePath(await realpathForContainment(artifactAbs))) {
+  const real = await realpathForContainment(artifactAbs);   // 链接按真实落点再判一次
+  if (stewardIsSecretFilePath(artifactAbs) || stewardIsSecretFilePath(real)) {
     return stewardFail('sensitive_path', 'that looks like a credential file (.env / private key / .git/config / .ssh / token store); the steward does not read those', shown);
   }
-  if (session) {
-    if (stewardWorkspaceRootFor(artifactAbs, config) && !stewardWorkspaceRootFor(artifactAbs, config, { requireRead: true })) {
-      return stewardFail('read_disabled', 'that workspace has reading turned off in settings; the steward does not read files there', shown);
-    }
-    if ((await StewardHooks.inspectDeliveryFile({ path: artifactAbs }, session, config, { bytes: 0 })).status === 'blocked') return outside();
+  if ([artifactAbs, real].some(file => stewardWorkspaceRootFor(file, config) && !stewardWorkspaceRootFor(file, config, { requireRead: true }))) {
+    return stewardFail('read_disabled', 'that workspace has reading turned off in settings; the steward does not read files there', shown);
   }
+  if (!ledger && session && (await StewardHooks.inspectDeliveryFile({ path: artifactAbs }, session, config, { bytes: 0 })).status === 'blocked') return outside();
   const gate = stewardEyesTake(ctx, config, STEWARD_EYES_CHARS);
   if (gate) return gate;
   const out = await TOOL_HANDLERS.file_read.handler(
