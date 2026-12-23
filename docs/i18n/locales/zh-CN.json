@@ -1946,6 +1946,7 @@
   "toast.noSession": "无当前线程",
   "toast.noSessionToSave": "没有可保存的线程",
   "toast.openSessionFirst": "先打开一条线程",
+  "toast.noVisibleThread": "屏幕上没有打开的线程，什么都没做。先点开一条再试。",
   "toast.permPaused": "权限请求已存档暂停,仍在等待你的决定(约 {{p1}} 分钟内有效,超时才回落拒绝)",
   "toast.pickerOpenFail": "无法打开选择器：{{err}}",
   "toast.policySaveFail": "保存策略失败：{{err}}",
@@ -4315,6 +4316,7 @@
   "stewardShell.compose.imagePrivacy": "隐私保护已开启。请到工作台的目标线程添加并确认图片，或移除图片后继续发送。",
   "workspace.switch.failed": "切换工作目录失败：{{reason}}",
   "workspace.switch.success": "工作目录已切换到 {{directory}}",
+  "workspace.switch.worksStay": "这条线程之前做的 HyperLink 作品留在旧文件夹「{{directory}}」，在新文件夹里看不到；换回去就能看到。",
   "workspace.switchTitle": "切换工作文件夹",
   "workspace.switchConfirmQuestion": "将工作目录切换到「{{name}}」？",
   "workspace.multipleMatches": "找到多个名为「{{name}}」的文件夹，请选择：",
@@ -5146,6 +5148,7 @@
   ,"stewardShell.drawer.tool.other": "用一个工具"
   ,"stewardShell.drawer.tool.askYou": "等你回答"
   ,"stewardShell.drawer.lastSayEmpty": "它还没说过话。"
+  ,"stewardShell.drawer.compacting": "正在压缩这条线程的上下文…"
   ,"stewardShell.drawer.fullText": "看全文"
   ,"stewardShell.drawer.quickReplies": "你可以说"
   ,"stewardShell.drawer.asksYou": "它在问你"

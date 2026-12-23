@@ -47,21 +47,7 @@
 // 函数、同一个顺序】,否则表里的 `C:\a\` 与传入的 `C:/a` 会被判成两个东西。
 // 候选上限【读 06i 的 STEWARD_WORKSPACE_TABLE_MAX】,与 13o 的清单投影同一个数字(§11.19.7 裁决)。
 
-// 把一个工作区路径字符串折成可逐字比较的规范形;非绝对路径一律折成 ''(相对路径会被 path.resolve
-// 按【服务进程的 cwd】补全,那是一条无声的越权路,所以在这里就掐掉)。
-function stewardCanonWorkspacePath(stewardWsPathRaw) {
-  const cleaned = normalizeWorkspacePathString(stewardWsPathRaw);
-  if (!cleaned || !path.isAbsolute(cleaned)) return '';
-  return path.resolve(cleaned);
-}
-
-// win32 忽略大小写比较,其余平台逐字比较。理由两条:(1) NTFS/ReFS 默认不区分大小写,`C:\Work` 与
-// `c:\work` 就是同一个目录,放行一个拒掉另一个是任意的;(2) 01-config 自己的 workspaces 去重键就是
-// `p.toLowerCase()`,配置层已经把两种写法当成【同一行】—— 这里再做区分大小写就比表本身还严,会出现
-// 「表里加不进第二份、传进来又被拒」的死角。非 win32 上文件系统真区分大小写,所以不折。
-function stewardFoldWorkspacePath(stewardWsPathCanon) {
-  return process.platform === 'win32' ? String(stewardWsPathCanon).toLowerCase() : String(stewardWsPathCanon);
-}
+// 折路径的两个小函数(stewardCanonWorkspacePath / stewardFoldWorkspacePath)在 13j,与挑文件夹的那几个函数放在一起。
 
 // W7:已知工作区(同步、纯读配置)。用户的常用工作区在前(顺序即优先级),如意自己开的在后(新开的在前)。
 // 每行 { path(规范形), label, user, isDefault, write, note, owned }:owned = 如意自己开的、用户还没收编。
@@ -1554,6 +1540,7 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
   const session = await updateSessionMeta(sessionId, { cwd: want });
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
   const undoRef = { kind: 'cwd', sessionId, previousCwd };
+  const worksStayedIn = await hyperlinkWorksStayedIn(previousCwd, want);
   stewardAppendDecision({
     tool: 'steward_thread_workspace',
     args: { cwd: want, previousCwd },
@@ -1565,7 +1552,9 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
   });
   return {
     ok: true, sessionId, cwd: String(session.cwd || want), previousCwd, undoRef,
-    note: '之前那些检查点仍然指向旧目录(没有迁移,也没有删除)。',
+    ...(worksStayedIn ? { worksStayedIn } : {}),
+    note: '之前那些检查点仍然指向旧目录(没有迁移,也没有删除)。'
+      + (worksStayedIn ? '这条线程之前做的 HyperLink 作品(动作、配音等)也留在旧文件夹那边,在新文件夹里打开「作品」看不到;把这句告诉用户,要看就换回旧文件夹。' : ''),
   };
 }
 

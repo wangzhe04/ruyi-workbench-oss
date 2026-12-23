@@ -954,6 +954,22 @@ async function stewardRepeatedMessage(sessionId, message, channel, ctx) {
 // 11) steward_thread_continue —— 原话直递。undoRef 锚在递话【前】的 turnSeq(rewindSession 的主键)。
 
 // ── 给管家开的线程挑一个文件夹 ──────────────────────────────────────────────────────────────
+// 把一个工作区路径字符串折成可逐字比较的规范形;非绝对路径一律折成 ''(相对路径会被 path.resolve
+// 按【服务进程的 cwd】补全,那是一条无声的越权路,所以在这里就掐掉)。
+function stewardCanonWorkspacePath(stewardWsPathRaw) {
+  const cleaned = normalizeWorkspacePathString(stewardWsPathRaw);
+  if (!cleaned || !path.isAbsolute(cleaned)) return '';
+  return path.resolve(cleaned);
+}
+
+// win32 忽略大小写比较,其余平台逐字比较。理由两条:(1) NTFS/ReFS 默认不区分大小写,`C:\Work` 与
+// `c:\work` 就是同一个目录,放行一个拒掉另一个是任意的;(2) 01-config 自己的 workspaces 去重键就是
+// `p.toLowerCase()`,配置层已经把两种写法当成【同一行】—— 这里再做区分大小写就比表本身还严,会出现
+// 「表里加不进第二份、传进来又被拒」的死角。非 win32 上文件系统真区分大小写,所以不折。
+function stewardFoldWorkspacePath(stewardWsPathCanon) {
+  return process.platform === 'win32' ? String(stewardWsPathCanon).toLowerCase() : String(stewardWsPathCanon);
+}
+
 const STEWARD_WORKSPACE_SLUG_MAX = 64;          // 目录名截到 64 字符(保留中文,只做文件系统安全处理)
 const STEWARD_WORKSPACE_DERIVE_TRIES = 50;      // 撞名后缀上限:slug、slug-2 … slug-50
 
@@ -987,11 +1003,16 @@ async function stewardFolderTaken(dir, stewardOwnId, metas) {
   return Boolean(owner && owner !== stewardOwnId && await stewardReadSessionHead(owner));
 }
 // 这个文件夹有没有 HyperLink 的账(作品、选用、还在做的)。账按文件夹的真实路径记在数据目录里(04jc project),组件的作品也不写进
-// 工作文件夹,所以光看文件夹是空的看不出来。只读,不替它建账本目录;查不清按有算 —— 多一个后缀好过两条线程的作品混在一起。
-async function stewardFolderHasWorks(dir) {
+// 工作文件夹,所以光看文件夹看不出来。只读,不替它建账本目录;文件夹没了按没有算,别的查不清按有算。
+async function folderHasHyperLinkRecords(dir) {
   try { return (await fsp.readdir(path.join(paths.data, 'hyperlink', HyperLinkReceipts.sha(await fsp.realpath(dir))))).length > 0; }
   catch (error) { return !(error && error.code === 'ENOENT'); }
 }
+// 线程从 from 换到 to:旧文件夹那本账里有东西就回旧文件夹,调用方(13d 改会话头、13k 管家改目录)据此说「之前的作品留在那边」。没有就回空串。
+async function hyperlinkWorksStayedIn(from, to) {
+  return from && !stewardSamePath(from, to) && await folderHasHyperLinkRecords(from) ? String(from) : '';
+}
+StewardHooks.worksStayedIn = hyperlinkWorksStayedIn;
 // 撞名规则(§11.19.2):不存在 → 建它;已存在且【没人用过】(空的、没有别的线程登记、没有 HyperLink 的账)→ 直接复用
 // (同一件事重开线程不该长出第二个空壳);否则试 -2、-3…。同名的是文件、或读不动 → 换下一个后缀(开线程不该因为
 // 用户在 Ruyi 根下放了个同名文件就失败)。数字用完了用线程 id 兜底;还不行返回 dir:'' = 「没派生成」,调用方保持修前的回落链。
@@ -1010,12 +1031,12 @@ async function stewardDeriveWorkspaceDir(stewardDeriveRoot, stewardDeriveSlug, s
     } catch (error) {
       if (error && error.code === 'ENOENT') {
         try { await fsp.mkdir(dir, { recursive: true }); } catch { continue; }
-        if (!await stewardFolderHasWorks(dir)) return { dir, created: true };
+        if (!await folderHasHyperLinkRecords(dir)) return { dir, created: true };
         await stewardDiscardDerivedWorkspaceDir(dir);   // 文件夹被人删过,账还在
       }
       continue;
     }
-    if (entries.length === 0 && !await stewardFolderHasWorks(dir)) return { dir, created: false };
+    if (entries.length === 0 && !await folderHasHyperLinkRecords(dir)) return { dir, created: false };
   }
   return { dir: '', created: false };
 }

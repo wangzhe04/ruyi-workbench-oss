@@ -1946,6 +1946,7 @@
   "toast.noSession": "No active thread",
   "toast.noSessionToSave": "No thread to save",
   "toast.openSessionFirst": "Open a thread first",
+  "toast.noVisibleThread": "No thread is open on screen, so nothing was done. Open one and try again.",
   "toast.permPaused": "Permission request archived-paused; still awaiting your decision (valid ~{{p1}} min, falls back to deny on timeout)",
   "toast.pickerOpenFail": "Could not open picker: {{err}}",
   "toast.policySaveFail": "Failed to save policy: {{err}}",
@@ -4315,6 +4316,7 @@
   "stewardShell.compose.imagePrivacy": "Privacy protection is on. Add and review images in the target Workbench thread, or remove them here to send this message.",
   "workspace.switch.failed": "Could not change workspace: {{reason}}",
   "workspace.switch.success": "Workspace changed to {{directory}}",
+  "workspace.switch.worksStay": "The HyperLink works this thread made before stay with the old folder “{{directory}}”. They do not show in the new folder; switch back to see them.",
   "workspace.switchTitle": "Switch workspace",
   "workspace.switchConfirmQuestion": "Switch the workspace to “{{name}}”?",
   "workspace.multipleMatches": "Found several folders named “{{name}}”. Choose one:",
@@ -5146,6 +5148,7 @@
   ,"stewardShell.drawer.tool.other": "using a tool"
   ,"stewardShell.drawer.tool.askYou": "waiting for your answer"
   ,"stewardShell.drawer.lastSayEmpty": "It has not said anything yet."
+  ,"stewardShell.drawer.compacting": "Compacting the context of this thread…"
   ,"stewardShell.drawer.fullText": "Read it all"
   ,"stewardShell.drawer.quickReplies": "You can say"
   ,"stewardShell.drawer.asksYou": "It's asking you"

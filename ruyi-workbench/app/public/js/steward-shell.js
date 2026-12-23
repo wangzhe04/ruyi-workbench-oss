@@ -112,6 +112,7 @@ export function createStewardShellDomain({
   renderMarkdownInto = null,
   renderFilePreviewInto = null,
   highlightIn = null,
+  openChangesPage = () => {},   // 右栏「看改动」：工作台打开那条线程之后，切到右侧「改动」页
   // 122-L1b（36 号文 §2.13）：首跑向导。组合根手里那一个（session-experience.js 的
   // openOnboardingWizard，工作台空态那枚「开始引导」点的也是它），本文件只做转注入。
   openOnboardingWizard = null,
@@ -567,9 +568,25 @@ export function createStewardShellDomain({
   // 117g：抽屉的「2.0 视窗」「看全文」「看改动」改走统一入口（构造那一行被 steward-drawer.static I3
   // 逐字钉住，新依赖一律走 setter —— 与 conversation.setPickTargetHandler 同一条迟绑定纪律）。
   drawer.setClassicWindow(sessionId => openInWorkbench(sessionId));
+  // 155 F10：「看改动」要落到那条线程的「改动」页。线程没打开成（已删、断线）就停在工作台 —— 不拿另一条线程的改动充数。
+  drawer.setChangesPage(async sessionId => {
+    await openInWorkbench(sessionId);
+    if (String(state.currentSession?.id || '') === String(sessionId)) openChangesPage();
+  });
   drawer.setOpenDelivery(source => conversation.openDelivery(source));
   // 3.1 走查：「它最后说」与对话流交付卡走同一条 markdown＋净化路径（本文件只转注入，不 import 渲染器）。
   drawer.setMarkdownRenderer(renderMarkdownInto);
+  drawer.setHighlighter(highlightIn);   // 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块
+  // 155 F20：「现在屏幕上是哪条线程」只在这里答一次。工作台视角 = 中栏那条；管家视角 = 右栏开着的那条，没开就是空串 ——
+  // 工作台里上次打开的那条此刻看不见，停止、压缩、导出、Esc 都不许落到它头上。
+  function visibleThreadId() {
+    if (isStewardMode()) return drawer.isOpen() ? String(drawer.currentSessionId() || '') : '';
+    return String(state.currentSession?.id || '');
+  }
+  // 管家视角里停止与压缩的做法（右栏自己那一套，带执行身份与回执）。工作台视角回 null：照旧由对话区那一份做。
+  const onVisibleThread = work => () => (visibleThreadId() ? work() : toast(t('toast.noVisibleThread')));
+  const stewardThreadCommands = Object.freeze({ stop: onVisibleThread(() => drawer.stopThread()), compact: onVisibleThread(() => drawer.compactThread()) });
+  const threadCommands = () => (isStewardMode() ? stewardThreadCommands : null);
   // 两个子域的唯一反向依赖：撤回／换一条之后打开输入区的候选列表。迟绑定（组合根先例
   // previewStreamSink），不让 conversation import composer。
   conversation.setPickTargetHandler(() => composer.openPicker());
@@ -698,6 +715,7 @@ export function createStewardShellDomain({
     // 117g/117h：看板与 2.0 视窗子域（组合根一行不加；它们的依赖全在本文件内注入）。
     board,
     threadHead,
+    visibleThreadId, threadCommands,
     // 121-K6a：安静卡（真夹具直接问 cardCount()/cardFor() 断言，不必解析卡片文案）。放在 drawer
     // 之前——steward-drawer.static I7 锚着「drawer 是导出对象的末项」，新导出一律插在它前面。
     quietCard,

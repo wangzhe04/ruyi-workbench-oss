@@ -63067,6 +63067,7 @@ function threadVisible(head, input) {
 //           skillToggle(args,ctx)(tier exec,与 POST /api/session/skills 共用 setSessionSkillsCore,须确认)、
 //           quickAsk(args,ctx)(tier exec,开一条 kind:'quick_ask' 速查线程,每回合 2 次)、
 //           enrichInboxRows(rows)(基础设施:13i 每轮落盘前调,给速查会话的 done 行补 quick/answer)
+//   线程文件夹: worksStayedIn(from,to)(13j 挂,13d 改会话头时调:旧文件夹有 HyperLink 作品就回它的路径,没有回空串)
 //   记忆族(tier edit): memoryWrite(args,ctx)、memoryVeto(args,ctx)、memorySearch(args,ctx)
 //   定时任务族(123-M2,37 号文 §3.5;归「如意设置」族,list 是 tier read、其余五个 edit):
 //           scheduleCreate(args,ctx)、scheduleList(args,ctx)、schedulePause(args,ctx)、
@@ -110862,6 +110863,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         return send(res, apiFailure('permission.confirm_required', { desktopTools: true },
           'giving a thread desktop tools requires an explicit confirm:true (it can see your screen and press keys while you are away)', 409));
       }
+      const movedFrom = typeof body.cwd === 'string' ? String((await readSessionHeadResilient(id).catch(() => null))?.cwd || '') : '';
       const session = await updateSessionMeta(id, body, { external: true });
       if (!session) return send(res, apiSessionNotFound());
       const patchedConfig = await readConfig();
@@ -110885,7 +110887,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
       }
       // 既有形状只加不改:`session` 原样保留(既有断言与前端都读它),额外带一份 sessionMeta —— 它是
       // 权限 chip 要的两个字段(会话级 permissionMode / 派生 effectivePermissionMode)的唯一读形。
-      return send(res, json({ ok: true, session, sessionMeta: sessionMeta(session, patchedConfig) }));
+      // 换了文件夹,而旧文件夹那本 HyperLink 的账里有东西:带上旧文件夹,界面据此说「之前的作品留在那边」。
+      const worksStayedIn = movedFrom && typeof StewardHooks.worksStayedIn === 'function' ? await StewardHooks.worksStayedIn(movedFrom, session.cwd) : '';
+      return send(res, json({ ok: true, session, sessionMeta: sessionMeta(session, patchedConfig), ...(worksStayedIn ? { worksStayedIn } : {}) }));
     }
     if (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE')) {
       // 列表只发布 safeSessionId 合法的 id(02 重建索引的判据),不合法的 id 不可能是一条会话:先回 400,
@@ -116341,6 +116345,22 @@ async function stewardRepeatedMessage(sessionId, message, channel, ctx) {
 // 11) steward_thread_continue —— 原话直递。undoRef 锚在递话【前】的 turnSeq(rewindSession 的主键)。
 
 // ── 给管家开的线程挑一个文件夹 ──────────────────────────────────────────────────────────────
+// 把一个工作区路径字符串折成可逐字比较的规范形;非绝对路径一律折成 ''(相对路径会被 path.resolve
+// 按【服务进程的 cwd】补全,那是一条无声的越权路,所以在这里就掐掉)。
+function stewardCanonWorkspacePath(stewardWsPathRaw) {
+  const cleaned = normalizeWorkspacePathString(stewardWsPathRaw);
+  if (!cleaned || !path.isAbsolute(cleaned)) return '';
+  return path.resolve(cleaned);
+}
+
+// win32 忽略大小写比较,其余平台逐字比较。理由两条:(1) NTFS/ReFS 默认不区分大小写,`C:\Work` 与
+// `c:\work` 就是同一个目录,放行一个拒掉另一个是任意的;(2) 01-config 自己的 workspaces 去重键就是
+// `p.toLowerCase()`,配置层已经把两种写法当成【同一行】—— 这里再做区分大小写就比表本身还严,会出现
+// 「表里加不进第二份、传进来又被拒」的死角。非 win32 上文件系统真区分大小写,所以不折。
+function stewardFoldWorkspacePath(stewardWsPathCanon) {
+  return process.platform === 'win32' ? String(stewardWsPathCanon).toLowerCase() : String(stewardWsPathCanon);
+}
+
 const STEWARD_WORKSPACE_SLUG_MAX = 64;          // 目录名截到 64 字符(保留中文,只做文件系统安全处理)
 const STEWARD_WORKSPACE_DERIVE_TRIES = 50;      // 撞名后缀上限:slug、slug-2 … slug-50
 
@@ -116374,11 +116394,16 @@ async function stewardFolderTaken(dir, stewardOwnId, metas) {
   return Boolean(owner && owner !== stewardOwnId && await stewardReadSessionHead(owner));
 }
 // 这个文件夹有没有 HyperLink 的账(作品、选用、还在做的)。账按文件夹的真实路径记在数据目录里(04jc project),组件的作品也不写进
-// 工作文件夹,所以光看文件夹是空的看不出来。只读,不替它建账本目录;查不清按有算 —— 多一个后缀好过两条线程的作品混在一起。
-async function stewardFolderHasWorks(dir) {
+// 工作文件夹,所以光看文件夹看不出来。只读,不替它建账本目录;文件夹没了按没有算,别的查不清按有算。
+async function folderHasHyperLinkRecords(dir) {
   try { return (await fsp.readdir(path.join(paths.data, 'hyperlink', HyperLinkReceipts.sha(await fsp.realpath(dir))))).length > 0; }
   catch (error) { return !(error && error.code === 'ENOENT'); }
 }
+// 线程从 from 换到 to:旧文件夹那本账里有东西就回旧文件夹,调用方(13d 改会话头、13k 管家改目录)据此说「之前的作品留在那边」。没有就回空串。
+async function hyperlinkWorksStayedIn(from, to) {
+  return from && !stewardSamePath(from, to) && await folderHasHyperLinkRecords(from) ? String(from) : '';
+}
+StewardHooks.worksStayedIn = hyperlinkWorksStayedIn;
 // 撞名规则(§11.19.2):不存在 → 建它;已存在且【没人用过】(空的、没有别的线程登记、没有 HyperLink 的账)→ 直接复用
 // (同一件事重开线程不该长出第二个空壳);否则试 -2、-3…。同名的是文件、或读不动 → 换下一个后缀(开线程不该因为
 // 用户在 Ruyi 根下放了个同名文件就失败)。数字用完了用线程 id 兜底;还不行返回 dir:'' = 「没派生成」,调用方保持修前的回落链。
@@ -116397,12 +116422,12 @@ async function stewardDeriveWorkspaceDir(stewardDeriveRoot, stewardDeriveSlug, s
     } catch (error) {
       if (error && error.code === 'ENOENT') {
         try { await fsp.mkdir(dir, { recursive: true }); } catch { continue; }
-        if (!await stewardFolderHasWorks(dir)) return { dir, created: true };
+        if (!await folderHasHyperLinkRecords(dir)) return { dir, created: true };
         await stewardDiscardDerivedWorkspaceDir(dir);   // 文件夹被人删过,账还在
       }
       continue;
     }
-    if (entries.length === 0 && !await stewardFolderHasWorks(dir)) return { dir, created: false };
+    if (entries.length === 0 && !await folderHasHyperLinkRecords(dir)) return { dir, created: false };
   }
   return { dir: '', created: false };
 }
@@ -116662,21 +116687,7 @@ StewardHooks.handleDeliveryApiRoutes = handleStewardDeliveryApiRoutes;
 // 函数、同一个顺序】,否则表里的 `C:\a\` 与传入的 `C:/a` 会被判成两个东西。
 // 候选上限【读 06i 的 STEWARD_WORKSPACE_TABLE_MAX】,与 13o 的清单投影同一个数字(§11.19.7 裁决)。
 
-// 把一个工作区路径字符串折成可逐字比较的规范形;非绝对路径一律折成 ''(相对路径会被 path.resolve
-// 按【服务进程的 cwd】补全,那是一条无声的越权路,所以在这里就掐掉)。
-function stewardCanonWorkspacePath(stewardWsPathRaw) {
-  const cleaned = normalizeWorkspacePathString(stewardWsPathRaw);
-  if (!cleaned || !path.isAbsolute(cleaned)) return '';
-  return path.resolve(cleaned);
-}
-
-// win32 忽略大小写比较,其余平台逐字比较。理由两条:(1) NTFS/ReFS 默认不区分大小写,`C:\Work` 与
-// `c:\work` 就是同一个目录,放行一个拒掉另一个是任意的;(2) 01-config 自己的 workspaces 去重键就是
-// `p.toLowerCase()`,配置层已经把两种写法当成【同一行】—— 这里再做区分大小写就比表本身还严,会出现
-// 「表里加不进第二份、传进来又被拒」的死角。非 win32 上文件系统真区分大小写,所以不折。
-function stewardFoldWorkspacePath(stewardWsPathCanon) {
-  return process.platform === 'win32' ? String(stewardWsPathCanon).toLowerCase() : String(stewardWsPathCanon);
-}
+// 折路径的两个小函数(stewardCanonWorkspacePath / stewardFoldWorkspacePath)在 13j,与挑文件夹的那几个函数放在一起。
 
 // W7:已知工作区(同步、纯读配置)。用户的常用工作区在前(顺序即优先级),如意自己开的在后(新开的在前)。
 // 每行 { path(规范形), label, user, isDefault, write, note, owned }:owned = 如意自己开的、用户还没收编。
@@ -118169,6 +118180,7 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
   const session = await updateSessionMeta(sessionId, { cwd: want });
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
   const undoRef = { kind: 'cwd', sessionId, previousCwd };
+  const worksStayedIn = await hyperlinkWorksStayedIn(previousCwd, want);
   stewardAppendDecision({
     tool: 'steward_thread_workspace',
     args: { cwd: want, previousCwd },
@@ -118180,7 +118192,9 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
   });
   return {
     ok: true, sessionId, cwd: String(session.cwd || want), previousCwd, undoRef,
-    note: '之前那些检查点仍然指向旧目录(没有迁移,也没有删除)。',
+    ...(worksStayedIn ? { worksStayedIn } : {}),
+    note: '之前那些检查点仍然指向旧目录(没有迁移,也没有删除)。'
+      + (worksStayedIn ? '这条线程之前做的 HyperLink 作品(动作、配音等)也留在旧文件夹那边,在新文件夹里打开「作品」看不到;把这句告诉用户,要看就换回旧文件夹。' : ''),
   };
 }
 

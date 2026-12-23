@@ -31,7 +31,7 @@ export function createNavigationControlsDomain({
   newSession = async () => {}, refreshSessions = async () => {},
   runTool = async () => {},
   stopTurn = () => {},
-  exportSession = () => {},
+  exportSession = () => {}, visibleThreadId = () => '',
   importSession = () => {},
   addTemplateFromPrompt = () => {},
   openMcpInspector = async () => {},
@@ -94,7 +94,7 @@ const helpMenu = createHelpMenuDomain({
   popover: (...args) => popover(...args),
   openHelpDoc: options => openSharedHelpDoc(options),
   openOnboarding: () => openSharedOnboarding(),
-  currentSessionId: () => String((state.currentSession && state.currentSession.id) || ''),
+  currentSessionId: () => visibleThreadId(),   // 「打开工作文件夹」开的是屏幕上那条线程的
 });
 function openHelpMenu() { return helpMenu.openHelpMenu($('helpMenuBtn')); }
 // 上下文帮助:按当前设置页签打开手册对应小节(state._settingsTab 由 switchSettingsTab 维护)。

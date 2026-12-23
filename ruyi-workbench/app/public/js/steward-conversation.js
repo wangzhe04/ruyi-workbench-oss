@@ -1255,7 +1255,8 @@ export function createStewardConversation({
         if (btn) btn.disabled = false;
         if (act.sessionId) openThread(act.sessionId);
       } else {
-        settleAct(actsRow, btn, stopReceipt ? stewardStopReceiptText(stopReceipt, t) : receiptFor(act));
+        const stayed = act.tool === 'steward_thread_workspace' && result && result.worksStayedIn;
+        settleAct(actsRow, btn, stopReceipt ? stewardStopReceiptText(stopReceipt, t) : receiptFor(act) + (stayed ? ' ' + t('workspace.switch.worksStay', { directory: String(stayed) }) : ''));
       }
       if (!isNavigationAct(act) && settingsReceiptOf(result)) {
         appendSettingsReceipt(receiptHost, result, { t, api });
