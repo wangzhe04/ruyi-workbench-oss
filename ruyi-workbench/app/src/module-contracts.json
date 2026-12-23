@@ -21358,6 +21358,7 @@
         "subwsCommandRefusal",
         "subwsCommandTexts",
         "subwsCopyExact",
+        "subwsCopyIndex",
         "subwsCount",
         "subwsDatabaseHeld",
         "subwsDescribe",

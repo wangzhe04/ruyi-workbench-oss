@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 182,
-    "providedSymbols": 5643,
+    "providedSymbols": 5644,
     "requiredSymbols": 5352,
     "edges": 1178,
     "forwardEdges": 74,
@@ -21614,6 +21614,7 @@
         "subwsCommandRefusal",
         "subwsCommandTexts",
         "subwsCopyExact",
+        "subwsCopyIndex",
         "subwsCount",
         "subwsDatabaseHeld",
         "subwsDescribe",
