@@ -329,17 +329,18 @@ namespace RuyiDesktop
                 var info=new Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
                 if(!Native.SetInformationJobObject(job,9,ref info,Marshal.SizeOf(typeof(Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION))))throw new Win32Exception();
             }
-            var ended=new HashSet<int>();var clock=Stopwatch.StartNew();
+            var tried=new HashSet<int>();var ended=new HashSet<int>();var clock=Stopwatch.StartNew();
             while(true)
             {
-                foreach(int pid in members)if(!keep.Contains(pid)&&End(pid))ended.Add(pid);
+                foreach(int pid in members)if(!keep.Contains(pid)){tried.Add(pid);if(End(pid))ended.Add(pid);}
                 // 限制已经拿掉,没人再替如意收底。浏览器被结束的那一刻还会生出子进程,名单里没有它:只要还有没退干净的,就接着点名。
                 if(keep.Count==0||clock.ElapsedMilliseconds>=LeftoverAgainMs)break;
                 Thread.Sleep(50);
+                try{members=Members();}catch(IOException){members=new int[0];continue;}   // 名单正在变,数对不上:下一轮再点
                 // 正在退出的还占着号码,窗口也还在,出生时间和命令行却读不到了:不再参加「是不是用户在用」的判断。
-                int[] now=Members();members=Array.FindAll(now,delegate(int pid){return !ended.Contains(pid);});
-                KeepOpenWindows(members,keep);KeepFamilies(members,keep);
-                if(!Array.Exists(now,delegate(int pid){return !keep.Contains(pid);}))break;
+                int[] fresh=Array.FindAll(members,delegate(int pid){return !tried.Contains(pid);});
+                KeepOpenWindows(fresh,keep);KeepFamilies(fresh,keep);
+                if(!Array.Exists(members,delegate(int pid){return !keep.Contains(pid);}))break;
             }
             leftoversReleased=true;
             ObserveLeftovers(keep.Count,ended.Count);
