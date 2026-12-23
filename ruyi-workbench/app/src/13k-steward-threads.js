@@ -254,24 +254,45 @@ function stewardWorkspaceSlug(stewardSlugTitle, stewardSlugSessionId) {
   return 'thread-' + (short || 'unnamed');
 }
 
-// 撞名规则(§11.19.2):不存在 → 建它;已存在且【空】→ 直接复用(同一件事重开线程不该长出第二个
-// 空壳);已存在且【非空】→ 试 -2、-3…。同名的是文件、或读不动 → 换下一个后缀(开线程不该因为
-// 用户在 Ruyi 根下放了个同名文件就失败)。试满上限返回 dir:'' = 「没派生成」,调用方保持修前的回落链。
+// 这个文件夹归不归另一条线程。看两处:会话头上登记的 cwd(线程还在),和本进程刚分出去、还没落到会话头上的那几个
+// (两条同名线程一前一后开,前一条的 cwd 要到它自己存盘那一刻才看得见)。线程删掉之后不再占着。
+const stewardFolderClaims = new Map();   // 折叠后的路径 -> 分到它的线程 id
+async function stewardFolderTaken(dir, stewardOwnId, metas) {
+  const key = stewardFoldWorkspacePath(stewardCanonWorkspacePath(dir));
+  if (metas.some(meta => meta && meta.id !== stewardOwnId && !sessionMetaIsSteward(meta) && stewardFoldWorkspacePath(stewardCanonWorkspacePath(meta.cwd)) === key)) return true;
+  const owner = stewardFolderClaims.get(key);
+  return Boolean(owner && owner !== stewardOwnId && await stewardReadSessionHead(owner));
+}
+// 这个文件夹有没有 HyperLink 的账(作品、选用、还在做的)。账按文件夹的真实路径记在数据目录里(04jc project),组件的作品也不写进
+// 工作文件夹,所以光看文件夹是空的看不出来。只读,不替它建账本目录;查不清按有算 —— 多一个后缀好过两条线程的作品混在一起。
+async function stewardFolderHasWorks(dir) {
+  try { return (await fsp.readdir(path.join(paths.data, 'hyperlink', HyperLinkReceipts.sha(await fsp.realpath(dir))))).length > 0; }
+  catch (error) { return !(error && error.code === 'ENOENT'); }
+}
+// 撞名规则(§11.19.2):不存在 → 建它;已存在且【没人用过】(空的、没有别的线程登记、没有 HyperLink 的账)→ 直接复用
+// (同一件事重开线程不该长出第二个空壳);否则试 -2、-3…。同名的是文件、或读不动 → 换下一个后缀(开线程不该因为
+// 用户在 Ruyi 根下放了个同名文件就失败)。数字用完了用线程 id 兜底;还不行返回 dir:'' = 「没派生成」,调用方保持修前的回落链。
+// 定时任务不走这里认回自己的文件夹:它记着 task.workdir(13t),每次触发都用同一个。
 // 返回值带 created(117w-W1④ 小刀):建目录在 mutateConfig 的串行段里,失败回滚时只许删【本次新建】
 // 的那个目录 —— 复用来的空目录可能是用户自己建的,删它就是删用户的东西。
-async function stewardDeriveWorkspaceDir(stewardDeriveRoot, stewardDeriveSlug) {
-  for (let attempt = 1; attempt <= STEWARD_WORKSPACE_DERIVE_TRIES; attempt++) {
-    const dir = path.join(stewardDeriveRoot, attempt === 1 ? stewardDeriveSlug : `${stewardDeriveSlug}-${attempt}`);
+async function stewardDeriveWorkspaceDir(stewardDeriveRoot, stewardDeriveSlug, stewardOwnId, metas) {
+  const names = Array.from({ length: STEWARD_WORKSPACE_DERIVE_TRIES }, (_, i) => i ? `${stewardDeriveSlug}-${i + 1}` : stewardDeriveSlug);
+  names.push(stewardDeriveSlug + '-' + String(stewardOwnId || '').replace(/^sess_/, '').slice(0, 8));
+  for (const name of names) {
+    const dir = path.join(stewardDeriveRoot, name);
+    if (await stewardFolderTaken(dir, stewardOwnId, metas)) continue;
     let entries = null;
     try {
       entries = await fsp.readdir(dir);
     } catch (error) {
       if (error && error.code === 'ENOENT') {
-        try { await fsp.mkdir(dir, { recursive: true }); return { dir, created: true }; } catch { continue; }
+        try { await fsp.mkdir(dir, { recursive: true }); } catch { continue; }
+        if (!await stewardFolderHasWorks(dir)) return { dir, created: true };
+        await stewardDiscardDerivedWorkspaceDir(dir);   // 文件夹被人删过,账还在
       }
       continue;
     }
-    if (entries.length === 0) return { dir, created: false };
+    if (entries.length === 0 && !await stewardFolderHasWorks(dir)) return { dir, created: false };
   }
   return { dir: '', created: false };
 }
@@ -293,7 +314,8 @@ async function stewardDiscardDerivedWorkspaceDir(stewardDiscardDir) {
 // 不占常用工作区的行;如意那张表满了由 01-config 从最老的一行起丢(STEWARD_MANAGED_WORKSPACES_CAP),
 // 新登记的这一行永远在尾部,不会被丢。
 // 返回:派生好的绝对路径,或 ''(撞名试满/写失败)。返回 '' 时调用方保持修前的回落链。
-async function stewardClaimDerivedWorkspace(stewardClaimRoot, stewardClaimSlug) {
+async function stewardClaimDerivedWorkspace(stewardClaimRoot, stewardClaimSlug, stewardOwnId) {
+  const metas = await listSessions().catch(() => []);
   let builtDir = '';       // 本次 mkdir 出来的目录(回滚目标);复用已有空目录时永远留空
   let claimedDir = '';
   let claimedKey = '';
@@ -302,12 +324,14 @@ async function stewardClaimDerivedWorkspace(stewardClaimRoot, stewardClaimSlug) 
   try {
     outcome = await mutateConfig(async current => {
       // ① 占目录。占不到(撞名试满)= 不派生,不留任何东西。
-      const claimed = await stewardDeriveWorkspaceDir(stewardClaimRoot, stewardClaimSlug);
+      const claimed = await stewardDeriveWorkspaceDir(stewardClaimRoot, stewardClaimSlug, stewardOwnId, metas);
       if (!claimed.dir) return { abort: 'no_dir' };
       claimedDir = claimed.dir;
       if (claimed.created) builtDir = claimed.dir;
       claimedKey = stewardFoldWorkspacePath(stewardCanonWorkspacePath(claimed.dir));
       if (!claimedKey) return { abort: 'no_dir' };
+      stewardFolderClaims.set(claimedKey, String(stewardOwnId || ''));
+      while (stewardFolderClaims.size > 200) stewardFolderClaims.delete(stewardFolderClaims.keys().next().value);
       // ② 已经登记过(同一件事重开线程复用了空目录;或用户早把它加进了常用)-> 不写盘,那一行在盘上。
       const userRows = Array.isArray(current.workspaces) ? current.workspaces : [];
       const managed = Array.isArray(current.stewardManagedWorkspaces) ? current.stewardManagedWorkspaces : [];
@@ -342,7 +366,7 @@ async function stewardDeriveThreadCwd(stewardDeriveTitle, stewardDeriveSessionId
   if (!root) return '';
   // 建目录与登记是【一件事】(见 stewardClaimDerivedWorkspace):中间任何一步没成,都不会留下
   // 「目录建了、行没了」。这两件事不再拆成两次调用 —— 拆开就又把窗口打开了。
-  return await stewardClaimDerivedWorkspace(root, stewardWorkspaceSlug(stewardDeriveTitle, stewardDeriveSessionId));
+  return await stewardClaimDerivedWorkspace(root, stewardWorkspaceSlug(stewardDeriveTitle, stewardDeriveSessionId), stewardDeriveSessionId);
 }
 
 // One ephemeral metadata grouping per lookup/overview; no history scan or separate store.
