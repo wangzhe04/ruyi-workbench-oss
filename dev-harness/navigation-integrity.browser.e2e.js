@@ -65,6 +65,8 @@ async function exerciseNavigation() {
     await settled(shownBefore, () => current() !== initial);
     await wait(() => chats.length > 0);
     const made = current();
+    // The service refused it (503): the words come back to the thread they were written for.
+    await wait(() => $('promptInput').value === 'for the new thread');
     // A creation that fails sends nothing and leaves the words where they are.
     await wait(() => !$('sendBtn').disabled);
     const kept = JSON.parse(localStorage.getItem('wcw.drafts') || '{}')[initial];
