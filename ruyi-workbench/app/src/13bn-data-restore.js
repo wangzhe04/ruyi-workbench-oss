@@ -14,7 +14,7 @@ const DataRestore = ((io, p, cryptoApi) => {
       target = p.resolve(target); let parent;
       try { parent = await io.realpath(p.dirname(target)); } catch (error) { fail('target_parent_missing', {}, error); }
       const real = p.join(parent, p.basename(target)); if (p.parse(real).root === real || !p.basename(real)) fail('target_invalid');
-      if ([where.start, where.active, where.works].some(root => Folders.overlap(root, real) || Folders.overlap(root, real + '-components'))) fail('target_in_use');
+      if ([where.start, where.active, where.works, where.worksReal || where.works].some(root => Folders.overlap(root, real) || Folders.overlap(root, real + '-components'))) fail('target_in_use');
       for (const dir of [real, real + '-components']) if (!await Folders.isEmptyOrMissing(dir)) fail('target_not_empty', { path: dir });
       return real;
     }

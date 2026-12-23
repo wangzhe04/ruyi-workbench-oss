@@ -13,9 +13,9 @@ const TEXT = {
   key_missing: '找不到密钥文件。请提供以前导出的完整恢复包和它的口令。', key_other: '密钥文件不是这份数据的。请提供以前导出的完整恢复包和它的口令。', key_helper: '暂时无法调用 Windows 的密钥保护（PowerShell 没有运行起来）。密钥没有丢，请稍后再试。', windows_only: '只能在 Windows 上打开密钥文件。',
   password_needed: '需要恢复包的口令。', password_or_package: '口令不对，或者恢复包损坏。', package_damaged: '恢复包损坏。', package_unknown: '这不是如意的完整恢复包。', package_newer: '这个恢复包来自更新的版本。', package_other_folder: '这个恢复包不属于这份数据。',
   target_not_empty: '目标文件夹已经有内容，请换一个。', target_busy: '另一次转换正在写这个文件夹。', target_in_source: '目标文件夹不能放在原数据里面。', disk_space: '磁盘空间不够。', disk_full: '磁盘写满了。没有完成的部分已经删掉，原数据没有改动。',
-  unreadable: '有内容解不开。原数据没有改动。加上 --accept-unreadable 可以跳过它们，原样另放。', written_differs: '写到磁盘上的内容核对不上，可能是磁盘有问题。没有完成。', source_changed: '转换期间原数据被别的程序改动了。没有完成，请再试一次。', start_folder: '无法登记新的数据位置。',
+  unreadable: '有内容没能读出来。原数据没有改动。磁盘没有接上的话，接上再试；加上 --accept-unreadable 可以跳过它们。', written_differs: '写到磁盘上的内容核对不上，可能是磁盘有问题。没有完成。', source_changed: '转换期间原数据被别的程序改动了。没有完成，请再试一次。', start_folder: '无法登记新的数据位置。',
 };
-const explain = error => { const code = String(error?.code || '').replace(/^converter\./, ''), extra = error?.params?.path || (error?.params?.files || []).map(row => row.path).join('\n  '); return (TEXT[code] || '没有完成：' + (error?.message || error)) + (extra ? '\n  ' + extra : '') + (error?.params?.required ? `\n  需要 ${size(error.params.required)}，剩余 ${size(error.params.available)}` : ''); };
+const explain = error => { const code = String(error?.code || '').replace(/^converter\./, ''), extra = error?.params?.path || (error?.params?.files || []).map(row => row.path + (row.reason ? '（' + (E.WHY[row.reason] || row.reason) + '）' : '')).join('\n  '); return (TEXT[code] || '没有完成：' + (error?.message || error)) + (extra ? '\n  ' + extra : '') + (error?.params?.required ? `\n  需要 ${size(error.params.required)}，剩余 ${size(error.params.available)}` : ''); };
 const size = bytes => bytes >= 1 << 30 ? (bytes / (1 << 30)).toFixed(1) + ' GB' : Math.max(1, Math.round(bytes / (1 << 20))) + ' MB';
 
 // request: { from | package, to, works?, worksFrom?, extra?, keyPackage?, password?, acceptUnreadable?, lockHeld?, purpose? }
@@ -36,8 +36,16 @@ async function run(request, { signal, onProgress, unprotect, protect } = {}) {
     } else if (!request.lockHeld) release = await D.lock(from);
     const found = await S.look(from); key = await S.unlock(found, { offered, unprotect });
     if (request.package) found.package = path.resolve(request.package);
-    return { ...await E.convert({ found, key, target, works: request.works || target + '-components', final: request.final, finalWorks: request.finalWorks, keys: offered, extras: box?.extras, unprotect, protect, worksFrom: request.worksFrom || (request.package ? target + '.none' : path.resolve(request.from) + '-components'), extra: request.extra || [], acceptUnreadable: request.acceptUnreadable === true, purpose: request.purpose, signal, onProgress }), signs: found.signs, wasEncrypted: !!key || found.mode === 'encrypted', app: box?.app };
+    return { ...await E.convert({ found, key, target, works: request.works || target + '-components', keys: offered, extras: box?.extras, unprotect, protect, worksFrom: request.package ? undefined : request.worksFrom || await worksOf(request.from, found.start), extra: request.extra || [], acceptUnreadable: request.acceptUnreadable === true, purpose: request.purpose, signal, onProgress }), signs: found.signs, wasEncrypted: !!key || found.mode === 'encrypted', app: box?.app };
   } finally { key?.clear(); for (const row of offered) row.master.fill(0); if (unpacked) await D.removeTree(unpacked).catch(() => {}); await release?.(); }
+}
+
+// The program keeps the works next to the name it was given, also when that name is a link to another disk.
+async function worksOf(from, real) { const named = path.resolve(from) + '-components', other = real + '-components'; return !await D.exists(named) && await D.exists(other) ? other : named; }
+// A password file as Windows programs write it: with or without a byte order mark, UTF-8 or UTF-16 ("…" > file in PowerShell).
+function passwordIn(bytes) {
+  const text = bytes[0] === 0xff && bytes[1] === 0xfe ? bytes.toString('utf16le', 2) : bytes[0] === 0xfe && bytes[1] === 0xff ? Buffer.from(bytes.subarray(2)).swap16().toString('utf16le') : bytes.toString('utf8').replace(/^\uFEFF/, '');
+  return text.replace(/[\r\n]+$/, '');
 }
 
 async function job() {
@@ -58,8 +66,8 @@ async function interactive(argv) {
   const option = name => { const at = argv.indexOf(name); return at < 0 ? undefined : argv[at + 1]; }, has = name => argv.includes(name), place = await defaults();
   const readline = require('node:readline'), io = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY }); let hide = false;
   const write = io._writeToOutput?.bind(io); if (write) io._writeToOutput = value => { if (!hide || /[\r\n]/.test(value)) write(value); };
-  const ask = (question, secret) => new Promise(resolve => { io.question(question, answer => { hide = false; if (secret) console.log(''); resolve(answer.trim()); }); hide = !!secret; });
-  const quiet = has('--yes'); let password = option('--password-file') ? (await fs.readFile(option('--password-file'), 'utf8')).replace(/[\r\n]+$/, '') : undefined;
+  const ask = (question, secret) => new Promise(resolve => { io.question(question, answer => { hide = false; if (secret) console.log(''); resolve(secret ? answer : answer.trim()); }); hide = !!secret; });     // a password can begin or end with a space
+  const quiet = has('--yes'); let password = option('--password-file') ? passwordIn(await fs.readFile(option('--password-file'))) : undefined;
   try {
     console.log('如意工作台 · 把加密的数据转成普通数据\n原来的文件夹只读取，不会改动。\n');
     const packed = option('--package'); let from = option('--from') || (packed ? undefined : quiet ? place.start : await ask(`数据文件夹（直接回车 = ${place.start}）：`) || place.start), to = option('--to') || (quiet ? place.target : await ask(`转换到哪个新文件夹（直接回车 = ${place.target}）：`) || place.target);
@@ -72,14 +80,18 @@ async function interactive(argv) {
       console.log('\n' + explain(error)); const code = String(error.code || ''); if (quiet) throw error;
       if (/key_(?:locked|file_damaged|missing|other)$|package_other_folder$/.test(code) && !packed) { keyPackage = (await ask('完整恢复包文件（直接回车 = 放弃）：')).replace(/^"|"$/g, ''); password = undefined; if (keyPackage) continue; }
       if (/password_or_package$/.test(code)) { password = undefined; continue; }
-      if (/unreadable$/.test(code) && /^(?:y|是)/i.test(await ask('跳过解不开的内容，继续转换？（y/N）：'))) { accept = true; continue; }
+      if (/unreadable$/.test(code) && /^(?:y|是)/i.test(await ask('跳过这些内容，继续转换？（y/N）：'))) { accept = true; continue; }
       throw error;
     }
     if (report.locked.length) console.log(`\n保存的${report.locked.includes('vault') ? '模型' : '机器人'}密钥在这个 Windows 账户里打不开，已经另放，请以后在如意里重新填写。`);
-    console.log(`\n转换完成，已逐个核对：${report.files} 个文件，${size(report.bytes)}。\n新的数据：${report.target}\n说明：${path.join(report.target, E.REPORT)}`);
+    const missing = [...report.unreadable, ...report.gaps], more = missing.length > 20 ? `\n  …还有 ${missing.length - 20} 项，见说明` : '';
+    console.log(`\n${report.complete ? '转换完成，已逐个核对' : '转换做完了，但有缺口'}：${report.files} 个文件，${size(report.bytes)}。\n新的数据：${report.target}\n说明：${path.join(report.target, E.REPORT)}`);
+    if (missing.length) console.log('没能完整带过来的：' + missing.slice(0, 20).map(row => `\n  ${row.path}（${E.WHY[row.reason || row.kind] || row.reason || row.kind}）`).join('') + more);
+    if (packed) console.log('旧的恢复包里本来就没有 HyperLink 记录、代理的工作副本和组件做出的作品。'); else if (report.noWorks) console.log(`旁边没有组件作品的文件夹（${report.noWorks}）。用过配音这类组件的话，请确认它没有放在别处。`);
+    console.log(E.LIMITS); const keep = report.complete ? '原来的文件夹还在，确认没有问题以后可以自己删除。' : '请留着原来的文件夹：没能带过来的内容和唯一的密钥都在那里。';
     if (place.explicit) console.log(`你用环境变量指定了数据位置，请把它改成：${report.target}`);
-    else if (has('--switch') || !quiet && /^(?:$|y|是)/i.test(await ask('下次打开如意时就用新的数据？（Y/n）：'))) { await D.setStartFolder(report.target, report.digest); console.log('好了。现在可以打开如意。原来的文件夹还在，确认没有问题以后可以自己删除。'); }
-    return 0;
+    else if (has('--switch') || !quiet && (report.complete ? /^(?:$|y|是)/i : /^(?:y|是)/i).test(await ask(`下次打开如意时就用新的数据？（${report.complete ? 'Y/n' : 'y/N'}）：`))) { await D.setStartFolder(report.target, report.digest); console.log('好了。现在可以打开如意。'); }
+    console.log(keep); return report.complete ? 0 : 2;
   } catch (error) { if (quiet) console.error(explain(error)); return 1; } finally { io.close(); }
 }
 if (require.main === module) { if (process.argv.includes('--job')) void job(); else interactive(process.argv.slice(2)).then(code => { process.exitCode = code; }, error => { console.error(explain(error)); process.exitCode = 1; }); }

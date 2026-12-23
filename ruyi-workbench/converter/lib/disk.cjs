@@ -21,6 +21,8 @@ const exists = async file => { try { return await fs.lstat(file, { bigint: true 
 const isDirectory = async file => { const stat = await exists(file); return !!stat && stat.isDirectory() && !stat.isSymbolicLink(); };
 // The folder itself, also when its name is a link to it (works on another disk). null: there is none.
 const realDirectory = async dir => { try { const real = await fs.realpath(dir); return (await fs.stat(real)).isDirectory() ? real : null; } catch (error) { if (missing(error)) return null; throw error; } };
+// What a name stands for: a folder (also behind a link), nothing, or a link to something that cannot be reached now.
+const reach = async dir => { const root = await realDirectory(dir); return { root, away: !root && !!(await exists(dir))?.isSymbolicLink() }; };
 const stampOf = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
 
 // {files: Map rel -> {size, mtimeMs, id}, empty: [rel], links: [{path, target, file}], odd: [rel]}. odd: Windows allows names
@@ -35,7 +37,7 @@ async function list(root, { skip = () => false, follow = () => false } = {}) {
       let entries, kept = 0; try { entries = await patiently(() => fs.readdir(at(root, dir), { withFileTypes: true })); } catch (error) { if (!dir) throw error; await gone(dir, error); return; }
       for (const entry of entries) {
         const rel = dir ? dir + '/' + entry.name : entry.name; if (skip(rel)) continue; kept++;
-        if (entry.isSymbolicLink() && follow(rel) && !followed.some(row => rel.startsWith(row.path + '/')) && await realDirectory(at(root, rel))) { followed.push({ path: rel, target: await fs.realpath(at(root, rel)) }); next.push(rel); continue; }
+        if (entry.isSymbolicLink() && !followed.some(row => rel.startsWith(row.path + '/')) && await realDirectory(at(root, rel)) && await follow(rel, at(root, rel))) { followed.push({ path: rel, target: await fs.realpath(at(root, rel)) }); next.push(rel); continue; }
         if (entry.isSymbolicLink()) { links.push({ path: rel, target: await fs.readlink(at(root, rel)).catch(() => ''), file: !!(await fs.stat(at(root, rel)).catch(() => null))?.isFile() }); continue; }
         if (entry.isDirectory()) { next.push(rel); continue; }
         let stat; try { stat = await fs.lstat(at(root, rel), { bigint: true }); } catch (error) { await gone(rel, error); continue; } files.set(rel, { size: Number(stat.size), mtimeMs: Number(stat.mtimeNs / 1000n) / 1000, id: stampOf(stat) });
@@ -118,4 +120,4 @@ async function setStartFolder(root, proof, home = os.homedir()) {
   const stage = path.join(dir, '.boot-root-v1.stage-' + crypto.randomBytes(24).toString('hex')); await writeNew(stage, [Buffer.from(JSON.stringify(record))]);
   try { await rename(stage, file); } catch (error) { await fs.unlink(stage).catch(() => {}); throw error; } await flush(dir); return file;
 }
-module.exports = { win, fold, same, contains, at, missing, each, exists, isDirectory, realDirectory, protect, stampOf, list, hashFile, writeNew, pieces, removeTree, flush, rename, freeBytes, canonical, lock, unprotect, setStartFolder };
+module.exports = { win, fold, same, contains, at, missing, each, exists, isDirectory, realDirectory, reach, protect, stampOf, list, hashFile, writeNew, pieces, removeTree, flush, rename, freeBytes, canonical, lock, unprotect, setStartFolder };

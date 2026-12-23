@@ -51,7 +51,7 @@ const DataBackupHost = (() => {
   const preference = { inspect: () => startRecord().inspect(), write: (value, previous) => startRecord().write(value, previous), remove: receipt => startRecord().remove(receipt) };
   // Our own flush instead of the native helper of the old machinery (13au keeps an owner that is already there).
   try { if (!WorkDataMaintenanceRuntimeHooks.rootPreference) WorkDataMaintenanceRuntimeHooks.rootPreference = WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush }); } catch { /* asked again when it is needed */ }
-  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, explicit: explicitName, works: componentWorkRoot, preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs(), desktop: () => desktopLifetimeBootstrap !== null,
+  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs(), desktop: () => desktopLifetimeBootstrap !== null,
     settle: (ctx, work, options) => backup.settle(ctx, work, options), converter, place: (target, place) => restore.place(target, place),
     async own(dirs) { try { const lease = await ServerOwnership.acquire(dirs); return () => lease.release(); } catch { return null; } } });
   const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets });
@@ -82,7 +82,7 @@ const DataBackupHost = (() => {
   async function status({ measure = false } = {}) {
     if (!placeSeen || Date.now() - placeSeen.at > 15000) placeSeen = { at: Date.now(), value: await home.where() };
     const place = placeSeen.value, day = new Date().toISOString().slice(0, 10).replace(/-/g, ''), documents = path.join(userHome, 'Documents');
-    return { ok: true, place: { start: place.start, active: place.active, usual: place.usual, atHome: place.atHome, variable: place.explicit, mode: place.mode, leftovers: place.leftovers, unfinished: place.unfinished, desktop: desktopLifetimeBootstrap !== null },
+    return { ok: true, place: { start: place.start, active: place.active, usual: place.usual, atHome: place.atHome, variable: place.explicit, mode: place.mode, leftovers: place.leftovers, unfinished: place.unfinished, obstacle: place.obstacle, desktop: desktopLifetimeBootstrap !== null },
       suggested: { directory: path.join(fs.existsSync(documents) ? documents : userHome, '如意备份'), target: place.usual + '-restored-' + day, plain: place.usual + '-plain-' + day }, job: view(job), restart: home.restart(), notice: home.notice(), converter: fs.existsSync(converterFile()), oldCopies: await home.oldCopies({ measure }) };
   }
   const text = (value, limit = 1024) => { if (value === undefined || value === null || value === '') return undefined; if (typeof value !== 'string' || value.length > limit) fail('request_invalid'); return value; };
@@ -121,6 +121,6 @@ const DataBackupHost = (() => {
     async finishAtStart() { const missed = missedDataRoot(), result = await home.finishAtStart(); if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result; },
     // Shown once in the bar at the top; the settings page keeps showing it.
     startNotice() { const row = home.notice(); if (!row) return null; const message = { 'place-missing': `登记的数据位置现在打不开${row.path ? '：' + row.path : ''}。可能是移动硬盘没有接上。现在用的是普通位置的数据；如果不对，请先关闭如意，接好硬盘再打开。`,
-      'move-cancelled': `上次把数据搬回普通位置没有做完，已经取消，数据仍在原处：${row.path}`, 'move-waits': `搬回普通位置还差最后一步：有程序正开着文件夹 ${row.path}。数据完整可用，关掉那个程序后重新打开如意就会继续。`, 'move-unreadable': `搬动数据的记录读不出来，没有改动任何数据：${row.path}` }[row.kind]; return message ? { kind: 'data-place', message } : null; } });
+      'move-cancelled': `上次把数据搬回普通位置没有做完，已经取消，数据仍在原处：${row.path}`, 'move-waits': `上次把数据搬回普通位置没有做完，有程序正开着文件夹 ${row.path}，暂时收不了尾。你的数据完整可用；关掉那个程序后重新打开一次如意。`, 'move-unreadable': `搬动数据的记录读不出来，没有改动任何数据：${row.path}` }[row.kind]; return message ? { kind: 'data-place', message } : null; } });
   return Object.freeze({ home, backup, restore, start, cancel, status, converter });
 })();

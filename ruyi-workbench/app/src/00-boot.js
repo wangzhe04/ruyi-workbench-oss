@@ -801,7 +801,16 @@ function hashArgs(args) {
   }
 }
 
+// The start record is read once, when the program loads. Until this process holds the lock of the folder it names, another
+// one can have moved the data to its usual place. Going on would make an empty folder under the old name and show no chats.
+function confirmDataRoot() {
+  if (dataRootSource() !== 'preference') return; const mine = _bootRootPreferenceValue; let now = null;
+  try { now = decodeBootRootPreference(fs.readFileSync(bootRootPreferenceFile())); } catch { /* gone */ }
+  if (now && now.base === mine.base && bootRootPreferenceTargetMatches(mine.base, mine.baseIdentity)) return;
+  throw Object.assign(new Error(`数据文件夹刚刚换了位置，这次没有启动，也没有新建任何文件夹：${mine.base}。请重新打开如意。 / The data folder has just been moved. Nothing was created; please open Ruyi again.`), { code: 'data_backup.place_changed', ruyiStartErrorKind: 'data-dir-owned' });
+}
 async function ensureDirs() {
+  if (dataRootSource() === 'preference' && !lstatOrNull(dataRoot())) confirmDataRoot();
   await Promise.all([
     fsp.mkdir(paths.data, { recursive: true }),
     fsp.mkdir(paths.sessions, { recursive: true }),

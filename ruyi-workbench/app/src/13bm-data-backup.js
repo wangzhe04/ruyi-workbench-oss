@@ -126,9 +126,9 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
     async function checkDirectory(directory, where) {
       if (typeof directory !== 'string' || !p.isAbsolute(directory) || directory.length > 1024) fail('directory_invalid');
       directory = p.resolve(directory);
-      if ([where.start, where.active, where.works].some(root => Folders.contains(root, directory))) fail('directory_inside_data');
+      if ([where.start, where.active, where.works, where.worksReal || where.works].some(root => Folders.contains(root, directory))) fail('directory_inside_data');
       await io.mkdir(directory, { recursive: true }).catch(error => fail('directory_unusable', { code: error.code }, error));
-      const real = await io.realpath(directory); if ([where.start, where.active, where.works].some(root => Folders.contains(root, real))) fail('directory_inside_data');
+      const real = await io.realpath(directory); if ([where.start, where.active, where.works, where.worksReal || where.works].some(root => Folders.contains(root, real))) fail('directory_inside_data');
       return directory;
     }
     // Leftovers of a backup that was killed. The name carries the process that wrote it; a living one is left alone.

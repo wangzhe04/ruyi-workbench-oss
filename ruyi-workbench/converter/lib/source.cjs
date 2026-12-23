@@ -8,8 +8,9 @@ const readJson = async file => { let text; try { text = await fs.readFile(file, 
 // The active manifest is written in one step. Before that the old generation counts, afterwards the new one, in every
 // phase of a job that was interrupted. A damaged manifest is not guessed at.
 async function look(start) {
-  if (!await D.isDirectory(start)) fail('folder_missing', { path: start });
-  start = await fs.realpath(start); const control = path.join(start, '.work-data'), pointer = await readJson(path.join(control, 'active-v1.json'));
+  // The program keeps its data behind a link, too (another disk). A link that leads nowhere names where it should lead.
+  const found = await D.reach(start); if (!found.root) fail('folder_missing', { path: found.away ? path.resolve(path.dirname(start), await fs.readlink(start)) : start });
+  start = found.root; const control = path.join(start, '.work-data'), pointer = await readJson(path.join(control, 'active-v1.json'));
   if (pointer === undefined || pointer && (!ID.test(pointer.id || '') || !['plain', 'encrypted'].includes(pointer.mode))) fail('manifest_damaged', { path: path.join(control, 'active-v1.json') });
   const active = pointer ? path.join(control, 'generations', pointer.id) : start; if (!await D.isDirectory(active)) fail('generation_missing', { path: active });
   const config = await readJson(path.join(active, 'config.json')), job = await readJson(path.join(control, 'maintenance-v1.json')), names = await fs.readdir(control).catch(() => []);

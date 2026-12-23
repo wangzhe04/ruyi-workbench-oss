@@ -1,6 +1,9 @@
 'use strict';
 // Copies a data folder into a new one and opens every sealed record on the way. The source is only read. The new folder
 // gets its name after everything in it was read back and compared and the source was seen to be unchanged.
+//
+// Nothing is left out silently. What cannot be read stops the job (`unreadable`) until the user says "go on without it";
+// what was read but is not whole, or leads nowhere, is a gap (`gaps`). With either the result is not `complete`.
 const fs = require('node:fs/promises'), path = require('node:path'), zlib = require('node:zlib'), crypto = require('node:crypto');
 const F = require('./formats.cjs'), D = require('./disk.cjs'), P = require('./places.cjs'), L = require('./locks.cjs'), { fail } = F;
 const LF = Buffer.from('\n'), MARK = 'ruyi-incomplete.json', ASIDE = 'not-converted', REPORT = 'conversion-report.txt', WHOLE = 480 * 1024 * 1024;
@@ -22,37 +25,53 @@ async function claim(dir, final) {
   await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, MARK), JSON.stringify({ kind: 'ruyi-incomplete', pid: process.pid }));
 }
 
-// final, finalWorks: where the new folders will be in the end (links into the data are turned there).
-// from: what source.look found. extra: other start folders whose receipts, work trees and works are taken along.
-async function convert({ found, key, target, works, final = target, finalWorks = works, worksFrom, extra = [], acceptUnreadable = false, purpose = 'convert', keys = [], extras = [], unprotect = D.unprotect, protect = D.protect, signal, onProgress = () => {} }) {
-  const staging = target + '.incomplete', worksStaging = works + '.incomplete', report = { records: 0, rows: 0, files: 0, bytes: 0, attachments: 0, skillVersions: 0, leftOut: {}, aside: [], unreadable: [], misplaced: [], links: [], locked: [], relocked: [], unfinished: found.unfinished };
-  const written = new Map(), expect = [], check = () => signal?.throwIfAborted();
+// from: what source.look found. extra: the older data of the usual place ("move back"): its receipts, work trees and works
+// are taken along; the current ones win.
+async function convert({ found, key, target, works, worksFrom, extra = [], acceptUnreadable = false, purpose = 'convert', keys = [], extras = [], unprotect = D.unprotect, protect = D.protect, signal, onProgress = () => {} }) {
+  const staging = target + '.incomplete', worksStaging = works + '.incomplete', report = { records: 0, rows: 0, files: 0, bytes: 0, attachments: 0, skillVersions: 0, leftOut: {}, aside: [], unreadable: [], gaps: [], renamed: [], links: [], locked: [], relocked: [], noWorks: '', unfinished: found.unfinished };
+  const expect = [], check = () => signal?.throwIfAborted();
   const note = (rel, row) => { expect.push([rel, row]); report.files++; report.bytes += row.size; };
   const sources = [];     // every listing that was used, to see at the end that nothing moved
   const listed = async (root, options) => { const value = await D.list(root, options); sources.push({ root, options, value }); return value; };
   const taken = new Set(); const reserve = rel => { const name = rel.toLowerCase(); if (taken.has(name)) return false; taken.add(name); return true; };
   const put = async (rel, pieces, mtimeMs) => { reserve(rel); note(rel, await D.writeNew(D.at(staging, rel), pieces, mtimeMs)); };
+  // A file that failed half way is not in the new folder, whatever was noted about it.
+  const forgetFile = rel => { const n = expect.findIndex(([name]) => name === rel); if (n >= 0) { report.files--; report.bytes -= expect[n][1].size; expect.splice(n, 1); } for (const list of [report.unreadable, report.gaps]) for (let i = list.length - 1; i >= 0; i--) if (list[i].path === rel) list.splice(i, 1); };
   const aside = async (rel, file, why, error) => { const name = ASIDE + '/' + rel; await put(name, D.pieces(file)); (why === 'unreadable' ? report.unreadable : report.aside).push({ path: rel, reason: error ? String(error.code || error.message).replace('converter.', '') : why }); };
-  const misplaced = rel => { if (report.misplaced.at(-1) !== rel) report.misplaced.push(rel); };
+  const lost = (path, reason) => { if (!report.unreadable.some(row => row.path === path)) report.unreadable.push({ path, reason }); };
+  const gap = (path, kind) => { if (!report.gaps.some(row => row.path === path && row.kind === kind)) report.gaps.push({ path, kind }); };
+  // The last look: a sealed envelope can also lie behind a damaged beginning, where nothing recognises it. In a folder that
+  // only the program writes no text looks like this.
+  const SEAL = /"algorithm"\s*:\s*"A256GCM"\s*,\s*"keyId"\s*:\s*"work-data-v2\.k/;
+  async function* watch(rel, pieces) {
+    let carry = '', seen = !P.managed(rel); for await (const piece of pieces) { if (!seen) { const text = carry + piece.toString('latin1'); if (SEAL.test(text)) { seen = true; lost(rel, 'still_sealed'); } carry = text.slice(-160); } yield piece; }
+  }
 
   // Rows are read and opened one by one, whatever the size of the file; plain rows pass byte for byte. A last row
   // without line end was never finished; the program ignores it as well.
-  async function* rowsOf(rel, source, fits) {
+  // `tally` belongs to this file; it counts only when the whole file came through (several files are read side by side).
+  async function* rowsOf(rel, source, fits, tally) {
     let held = [], number = 0;
     const open = line => { if (line.length > 8 && line.includes('"') && /^\s*\{/.test(line.toString('latin1', 0, 16)) && (line.includes('"w"') || line.includes('\\u0077'))) { const text = line.toString('utf8'); if (key || /^\{"w":[23],/.test(text)) return F.openRow(text, needKey(line, true)); } return null; };
     for await (const piece of source) {
       let start = 0;
       for (let end = piece.indexOf(10); end >= 0; end = piece.indexOf(10, start)) {
         const line = held.length ? Buffer.concat([...held, piece.subarray(start, end)]) : piece.subarray(start, end); held = []; start = end + 1; check();
-        const row = open(line); if (row) { report.rows++; if (!fits(row.identity, number)) misplaced(rel); yield row.bytes; yield LF; } else { yield line; yield LF; } number++;
+        const row = open(line); if (row) { tally.rows++; if (!fits(row.identity, number)) tally.order = true; yield row.bytes; yield LF; } else { yield line; yield LF; } number++;
       }
       if (start < piece.length) held.push(piece.subarray(start));
     }
     const tail = Buffer.concat(held); if (!tail.length) return;
     let row; try { row = open(tail); } catch { row = undefined; } if (row === null) { yield tail; return; }
     // The program does not read a row without line end. If it is whole all the same, its text is kept beside the data.
-    await put(ASIDE + '/' + rel + '.last-row', [row ? row.bytes : tail]); report.aside.push({ path: rel, reason: row ? 'last-row' : 'cut-row' });
+    tally.tail = row ? row.bytes : tail; tally.cut = row ? 'last-row' : 'cut-row';
   }
+  const count = async (rel, tally) => {
+    report.rows += tally.rows; if (tally.order) gap(rel, 'rows'); if (!tally.cut) return;
+    await put(ASIDE + '/' + rel + '.last-row', [tally.tail]); report.aside.push({ path: rel, reason: tally.cut }); gap(rel, tally.cut);
+  };
+  const fresh = () => ({ rows: 0, order: false, cut: null, tail: null }), ours = error => String(error?.code || '').startsWith('converter.');
+  const head = async file => { const handle = await fs.open(file, 'r'); try { const bytes = Buffer.alloc(65536), { bytesRead } = await handle.read(bytes, 0, bytes.length, 0); return bytes.toString('utf8', 0, bytesRead); } finally { await handle.close(); } };
   async function one(rel, info) {
     const file = D.at(found.active, rel), place = P.placeOf(rel), name = rel.toLowerCase();
     if (locks.vault !== null && L.belongsToVault(rel)) {
@@ -61,43 +80,48 @@ async function convert({ found, key, target, works, final = target, finalWorks =
     }
     if (locks.bots !== null && name === L.BOTS) { await put(locks.bots ? rel : lockFolder + '/' + rel, locks.bots ? [Buffer.from(locks.bots)] : D.pieces(file), info.mtimeMs); return; }
     if (/^config\.json(?:$|\.)/.test(name)) { const off = switchOff(await fs.readFile(file)); await put(rel, [locks.vault === false ? L.forgetVault(off) : off], info.mtimeMs); return; }
-    if (P.isRemains(rel)) { const start = (await fs.readFile(file)).subarray(0, 65536).toString('utf8'); if (F.sealedText(start) || /^\{"w":[23],/m.test(start) || /tmp$|stage/i.test(rel)) { await aside(rel, file, 'remains'); return; } }
-    // A sealed whole record cannot be larger than WHOLE, so a larger file is plain.
-    if (!place && key && P.managed(rel) && info.size && info.size <= 64 * 1024 * 1024) {
-      // Not a name the program uses, but in a folder that only the program writes, and this key opens it: a copy of a
-      // record, made by hand or by a tool. Left sealed it would be lost with the key.
-      const text = await fs.readFile(file, 'utf8'); if (F.sealedText(text)) try { const opened = F.openText(text, key); if (opened) { report.records++; misplaced(rel); await put(rel, [opened.bytes], info.mtimeMs); return; } } catch (error) { if (!String(error.code || '').startsWith('converter.')) throw error; await aside(rel, file, 'unreadable', error); return; }
-      if (/^\{"w":[23],"/m.test(text)) { await put(rel, rowsOf(rel, D.pieces(file), () => false), info.mtimeMs); return; }
+    // Copies that a crash or a repair left, and names in the program's own folders that it does not use (a copy that somebody
+    // made by hand). Sealed ones are opened like any other: with the key gone nobody could later.
+    const remains = P.isRemains(rel);
+    if ((remains || !place) && info.size && (key || remains) && P.managed(rel)) {
+      const start = await head(file), whole = !!F.sealedText(start), rows = /^\{"w":[23],"/m.test(start) || /\.ndjson/i.test(name);
+      if (key && (whole && info.size <= WHOLE || rows)) try {
+        if (whole) { const opened = F.openText(await fs.readFile(file, 'utf8'), key); if (!opened) fail('record_damaged'); await put(rel, watch(rel, [opened.bytes]), info.mtimeMs); report.records++; }
+        else { const tally = fresh(); await put(rel, watch(rel, rowsOf(rel, D.pieces(file), () => true, tally)), info.mtimeMs); await count(rel, tally); if (!tally.rows) return; }
+        report.renamed.push(rel); return;
+      } catch (error) { if (!ours(error)) throw error; await fs.unlink(D.at(staging, rel)).catch(() => {}); forgetFile(rel); if (remains) { await aside(rel, file, 'remains'); gap(rel, 'remains'); } else await aside(rel, file, 'unreadable', error); return; }
+      if (remains && (whole || rows && SEAL.test(start) || /tmp$|stage/i.test(rel))) { await aside(rel, file, 'remains'); if (whole || SEAL.test(start)) gap(rel, 'remains'); return; }
     }
-    if (!place || !info.size || place.kind !== 'rows' && info.size > WHOLE) { await put(rel, D.pieces(file), info.mtimeMs); return; }
-    const before = [report.rows, report.misplaced.length];
+    // A sealed whole record cannot be larger than WHOLE, so a larger file is plain.
+    if (!place || !info.size || place.kind !== 'rows' && info.size > WHOLE) { await put(rel, watch(rel, D.pieces(file)), info.mtimeMs); return; }
+    const tally = fresh(); let records = 0, wrong = false; const opened_ = row => { records++; if (!place.fits(row.identity)) wrong = true; };
     try {
-      if (place.kind === 'rows') { await put(rel, rowsOf(rel, D.pieces(file), place.fits), info.mtimeMs); return; }
+      if (place.kind === 'rows') { await put(rel, watch(rel, rowsOf(rel, D.pieces(file), place.fits, tally)), info.mtimeMs); await count(rel, tally); return; }
       const bytes = await fs.readFile(file), zipped = bytes[0] === 0x1f && bytes[1] === 0x8b; let out = null;
-      if (place.kind === 'text') { const opened = zipped ? null : F.openText(bytes.toString('utf8'), needKey(bytes)); if (opened) { report.records++; if (!place.fits(opened.identity)) misplaced(rel); out = [opened.bytes]; } }
+      if (place.kind === 'text') { const opened = zipped ? null : F.openText(bytes.toString('utf8'), needKey(bytes)); if (opened) { opened_(opened); out = [opened.bytes]; } }
       else {
-        let inner = bytes; if (!zipped) { const opened = F.openBinary(bytes.toString('utf8'), needKey(bytes)); if (!opened) fail('record_damaged'); report.records++; if (!place.fits(opened.identity)) misplaced(rel); inner = opened.bytes; out = [inner]; }
+        let inner = bytes; if (!zipped) { const opened = F.openBinary(bytes.toString('utf8'), needKey(bytes)); if (!opened) fail('record_damaged'); opened_(opened); inner = opened.bytes; out = [inner]; }
         // An archived journal of an agent run: its rows can be sealed once more inside. Other archives are the user's files.
-        if (place.kind === 'archive') { const plain = F.unzip(inner), rows = []; for await (const row of rowsOf(rel, [plain], (identity, n) => P.archiveRow(rel, identity, n))) rows.push(row); const text = Buffer.concat(rows); if (!text.equals(plain)) out = [zlib.gzipSync(text)]; }
+        if (place.kind === 'archive') { const plain = F.unzip(inner), rows = []; for await (const row of watch(rel, rowsOf(rel, [plain], (identity, n) => P.archiveRow(rel, identity, n), tally))) rows.push(row); const text = Buffer.concat(rows); if (!text.equals(plain)) out = [zlib.gzipSync(text)]; }
       }
-      await put(rel, out || [bytes], info.mtimeMs);
+      await put(rel, watch(rel, out || [bytes]), info.mtimeMs); report.records += records; if (wrong) gap(rel, 'place'); await count(rel, tally);
     } catch (error) {
-      if (!String(error.code || '').startsWith('converter.')) throw error; report.rows = before[0]; report.misplaced.length = before[1]; await fs.unlink(D.at(staging, rel)).catch(() => {}); await aside(rel, file, 'unreadable', error);
+      if (!ours(error)) throw error; await fs.unlink(D.at(staging, rel)).catch(() => {}); forgetFile(rel); await aside(rel, file, 'unreadable', error);
     }
   }
   let locks = { vault: null, bots: null }, lockFolder = L.FOLDER;
   const needKey = (bytes, row = false) => key || (row || F.sealedText(bytes.toString('utf8')) ? fail('key_missing') : { instanceId: '' });
   // Attachments: the catalog knows the original id and file name of every sealed folder.
   async function attachments(listing) {
-    const used = new Set(); let lost = false;
+    const used = new Set(), known = new Set();
     // One line for each attachment, not one for each of its parts.
     const wholeAside = async (dir, names, why, error) => { for (const name of names) await put(ASIDE + '/' + name, D.pieces(D.at(found.active, name))); (why === 'unreadable' ? report.unreadable : report.aside).push({ path: dir, reason: error ? String(error.code || error.message).replace('converter.', '') : why }); };
     for (const [catalog, scopeId, recordId, purpose_] of [['uploads/_catalog-attachments-v1.json', 'sessions', 'attachment-catalog', 'session'], ['uploads/_catalog-tool-images-v1.json', 'index-cache', 'tool-image-catalog', 'cache']]) {
       if (!listing.files.has(catalog)) continue; const file = D.at(found.active, catalog); let rows;
       try { const text = await fs.readFile(file, 'utf8'), opened = F.openText(text, needKey(Buffer.from(text))); if (!opened || opened.identity.scopeId !== scopeId || opened.identity.recordId !== recordId || opened.identity.purpose !== purpose_) fail('record_misplaced'); rows = JSON.parse(opened.bytes).rows; }
-      catch (error) { if (!String(error.code || '').startsWith('converter.')) throw error; await aside(catalog, file, 'unreadable', error); lost = true; continue; }
+      catch (error) { if (!String(error.code || '').startsWith('converter.')) throw error; await aside(catalog, file, 'unreadable', error); continue; }
       for (const row of rows) {
-        check(); const dir = `uploads/${row.opaque}/${row.revision}`, mine = [...listing.files.keys()].filter(name => name.startsWith(dir + '/')); for (const name of mine) used.add(name);
+        check(); const dir = `uploads/${row.opaque}/${row.revision}`, mine = [...listing.files.keys()].filter(name => name.startsWith(dir + '/')); for (const name of mine) used.add(name); known.add(String(row.opaque).toLowerCase());
         if (row.state !== 'sealed') { await wholeAside(`uploads/${row.id}/${row.logicalName}`, mine, 'never-finished'); continue; }
         const rel = `uploads/${row.id}/${path.win32.basename(String(row.logicalName))}`;
         try {
@@ -109,11 +133,11 @@ async function convert({ found, key, target, works, final = target, finalWorks =
         } catch (error) { if (!String(error.code || '').startsWith('converter.')) throw error; await fs.unlink(D.at(staging, rel)).catch(() => {}); await wholeAside(rel, mine, 'unreadable', error); }
       }
     }
-    // Sealed folders that no catalog names: an upload that was interrupted before it was entered. But without a readable
-    // catalog nobody knows that, and a complete one is a loss.
+    // Sealed folders that no catalog names. The program enters an upload before it writes the first part and takes it out
+    // after the last one is gone, so a folder with a list of its parts is a complete attachment whose entry was lost. Only an
+    // older state of an attachment that is still listed is a normal remainder.
     const nameless = new Map(); for (const name of listing.files.keys()) { const hit = /^(uploads\/[a-f0-9]{32}\/[a-f0-9]{32})\//i.exec(name); if (hit && !used.has(name)) { used.add(name); if (!nameless.has(hit[1])) nameless.set(hit[1], []); nameless.get(hit[1]).push(name); } }
-    lost ||= nameless.size > 0 && ![...listing.files.keys()].some(name => /^uploads\/_catalog-/i.test(name));
-    for (const [dir, names] of nameless) await wholeAside(dir, names, lost && names.some(name => name.endsWith('/manifest.json')) ? 'unreadable' : 'never-finished', lost && names.some(name => name.endsWith('/manifest.json')) ? { code: 'catalog_lost' } : undefined);
+    for (const [dir, names] of nameless) { const whole = names.some(name => name.endsWith('/manifest.json')) && !known.has(dir.split('/')[1].toLowerCase()); await wholeAside(dir, names, whole ? 'unreadable' : 'never-finished', whole ? { code: 'catalog_lost' } : undefined); }
     return used;
   }
 
@@ -126,8 +150,8 @@ async function convert({ found, key, target, works, final = target, finalWorks =
       const print = F.sha(JSON.stringify(files.map(row => [row.rel, F.sha(row.bytes)]))), name = stamp + '/' + id, known = seen.get(name.toLowerCase()) || []; if (known.includes(print)) return; known.push(print); seen.set(name.toLowerCase(), known);
       const dir = 'migrations/skill-backups/' + name + (known.length > 1 ? '~' + known.length : ''); for (const row of files) if (safe(row.rel)) await put(dir + '/' + row.rel, [row.bytes]); report.skillVersions++;
     };
-    for (const root of roots) {
-      if (!await D.isDirectory(root)) continue; const listing = await listed(root), folders = new Map();
+    for (const named of roots) {
+      const { root, away } = await D.reach(named); if (away) lost(named, 'link_away'); if (!root) continue; const listing = await listed(root), folders = new Map();
       for (const rel of listing.files.keys()) { const cut = rel.lastIndexOf('/'), dir = rel.slice(0, Math.max(0, cut)); if (!folders.has(dir)) folders.set(dir, []); folders.get(dir).push(rel); }
       const boxes = [...folders.keys()].filter(dir => folders.get(dir).some(rel => /(?:^|\/)(?:archive|history)$/.test(rel))), inBox = new Set();
       for (const dir of boxes) for (const rel of folders.get(dir)) {
@@ -151,12 +175,20 @@ async function convert({ found, key, target, works, final = target, finalWorks =
   // ── the steps ────────────────────────────────────────────────────────────────────────────────────────────────────
   if (D.contains(found.start, target) || D.contains(target, found.start)) fail('target_in_source', { path: target });
   const skip = rel => { const why = P.leaveOut(rel); if (why) report.leftOut[why] = (report.leftOut[why] || 0) + 1; return !!why; };
-  onProgress({ phase: 'listing' }); // Behind a link there can be sealed records, too. In the new folder nobody has the key any more, so they are opened here.
-  const main = await listed(found.active, { skip, follow: rel => !!key && (P.managed(rel + '/') || /^uploads(?:\/|$)/i.test(rel)) }), total = [...main.files.values()].reduce((sum, row) => sum + row.size, 0);
-  const worksRoots = []; for (const named of [...new Set([worksFrom, ...extra.map(root => root + '-components')])]) { const root = named && await D.realDirectory(named); if (root && !D.same(root, works) && !worksRoots.some(([known]) => D.same(known, root))) worksRoots.push([root, await listed(root, { skip: rel => rel === MARK }), named]); }
+  onProgress({ phase: 'listing' });
+  // Behind a link there can be sealed records, too. In the new folder nobody has the key any more, so they are opened here.
+  const sealedPlace = rel => P.managed(rel + '/') || /^(?:uploads|skills)(?:\/|$)/i.test(rel), sealedNote = async file => !!F.sealedText(await fs.readFile(file, 'utf8').catch(() => ''));
+  const follow = async (rel, dir) => { if (!key || !sealedPlace(rel)) return false; if (!/^skills/i.test(rel)) return true;
+    // A linked skill stays linked, unless the note where it was imported from is sealed.
+    if (await sealedNote(path.join(dir, '.ruyi-import.json'))) return true; for (const name of rel.includes('/') ? [] : await fs.readdir(dir)) if (await sealedNote(path.join(dir, name, '.ruyi-import.json'))) return true; return false; };
+  const main = await listed(found.active, { skip, follow }), total = [...main.files.values()].reduce((sum, row) => sum + row.size, 0);
+  const worksRoots = []; for (const named of [...new Set([worksFrom, ...extra.map(root => root + '-components')])]) {
+    const { root, away } = named ? await D.reach(named) : {}; if (away) lost(named, 'works_away'); else if (!root && named && named === worksFrom) report.noWorks = named;
+    if (root && !D.same(root, works) && !worksRoots.some(row => D.same(row.root, root))) worksRoots.push({ root, value: await listed(root, { skip: rel => rel === MARK }), own: named === worksFrom });
+  }
   // The data can already have such a folder, from an earlier computer.
   let lockedIn = L.FOLDER; for (let n = 2; [...main.files.keys()].some(rel => rel.toLowerCase().startsWith(lockedIn + '/')); n++) lockedIn = L.FOLDER + '-' + n;
-  const worksBytes = worksRoots.reduce((sum, [, value]) => sum + [...value.files.values()].reduce((all, row) => all + row.size, 0), 0), free = await D.freeBytes(target);
+  const worksBytes = worksRoots.reduce((sum, { value }) => sum + [...value.files.values()].reduce((all, row) => all + row.size, 0), 0), free = await D.freeBytes(target);
   if (free !== null && free < (total + worksBytes) * 1.02 + 64 * 1024 * 1024) fail('disk_space', { required: total + worksBytes, available: free });
   const text = async name => main.files.has(name) ? fs.readFile(D.at(found.active, name), 'utf8') : null;
   // While the program runs on this data (a move) its key stores are open.
@@ -169,46 +201,46 @@ async function convert({ found, key, target, works, final = target, finalWorks =
     const sealedUploads = await attachments(main);
     await D.each(main.files, 6, async ([rel, info]) => { check(); if (!/^uploads\/_catalog-/i.test(rel) && !sealedUploads.has(rel)) await one(rel, info); tick(info); });
     const worksExpect = [], put2 = async (rel, from, mtimeMs) => worksExpect.push([rel, await D.writeNew(D.at(worksStaging, rel), D.pieces(from), mtimeMs)]);
-    const data = names(taken), art = names(), own = worksRoots.length && worksRoots[0][2] === worksFrom ? worksRoots[0] : null;
-    if (own) for (const [rel, info] of own[1].files) { check(); art.add(rel); await put2(rel, D.at(own[0], rel), info.mtimeMs); tick(info); }
+    const data = names(taken), art = names(), own = worksRoots.find(row => row.own);
+    if (own) for (const [rel, info] of own.value.files) { check(); art.add(rel); await put2(rel, D.at(own.root, rel), info.mtimeMs); tick(info); }
     // Kept in the start folder when an older version switched generations, or left behind by an earlier restore.
-    const older = [], olderLinks = []; for (const start of [...(D.same(found.start, found.active) ? [] : [found.start]), ...found.generations.filter(root => !D.same(root, found.active)), ...extra]) for (const place of ['hyperlink', 'agent-worktrees']) {
-      const root = await D.realDirectory(path.join(start, place)); if (!root) continue; const inside = await listed(root);
-      for (const [rel, info] of inside.files) older.push([place + '/' + rel, D.at(root, rel), info]); for (const link of inside.links) olderLinks.push({ link: { ...link, path: place + '/' + link.path }, root: null, real: D.at(root, link.path), into: staging }); for (const rel of inside.odd) report.unreadable.push({ path: place + '/' + rel, reason: 'name_invalid' });
+    const older = [], again = []; for (const start of [...(D.same(found.start, found.active) ? [] : [found.start]), ...found.generations.filter(root => !D.same(root, found.active)), ...extra]) for (const place of ['hyperlink', 'agent-worktrees']) {
+      const named = path.join(start, place), { root, away } = await D.reach(named); if (away) lost(named, 'link_away'); if (!root) continue; const inside = await listed(root);
+      for (const [rel, info] of inside.files) older.push([place + '/' + rel, D.at(root, rel), info]); for (const link of inside.links) again.push({ rel: place + '/' + link.path, from: D.at(root, link.path), into: staging, space: data }); for (const rel of inside.odd) lost(place + '/' + rel, 'name_invalid');
     }
-    const olderWorks = worksRoots.filter(row => row !== own).flatMap(([root, value]) => [...value.files].map(([rel, info]) => [rel, D.at(root, rel), info]));
 
-    // Links to other folders (a skill, the uploads on another disk) keep working: they are made again at the end. One into
-    // the data itself then points to its new place. But a link into a folder that is renamed now or can be removed later
-    // (the old usual place) would lead nowhere, and one in whose place older files are taken along would hide them or be
-    // hidden: there the content is copied.
-    const moved = [[found.active, final, staging, rel => !P.leaveOut(rel)], [found.start, final, staging], ...worksRoots.map(row => [row[0], finalWorks, worksStaging, row === own ? () => true : undefined])], goes = [found.start, final, finalWorks, ...extra, ...extra.map(root => root + '-components')], again = [];
-    const leads = async (root, link) => {      // { real, to, there }: where it leads now, where the new one leads, whether that is in the new folder
-      const real = await fs.realpath(D.at(root, link.path)).catch(() => null), from = real && moved.find(([old]) => D.contains(old, real)); if (!from) return { real, to: link.target, there: !!link.target && !(real && goes.some(dir => D.contains(dir, real))) };
-      const rel = path.relative(from[0], real); return { real, to: path.join(from[1], rel), there: from[3]?.(rel.replace(/\\/g, '/')) || !!await D.exists(path.join(from[2], rel)) };
+    // Links to other folders (a skill, a folder on another disk) are made again at the end. One into the data itself then
+    // points to its new place. The former folder can be removed later, so what a link needs from it is copied; so is a linked
+    // folder in whose place older files are taken along, or one would hide the other.
+    const moved = [[found.active, target, staging, rel => !P.leaveOut(rel)], [found.start, target, staging], ...(own ? [[own.root, works, worksStaging, () => true]] : [])];
+    const lead = async file => {      // away: it leads nowhere now; to: where the new one leads; copy: what has to be copied instead
+      const literal = path.resolve(path.dirname(file), await fs.readlink(file).catch(() => '.')), real = await fs.realpath(file).catch(() => null), ways = [literal, real].filter(Boolean);
+      for (const way of ways) { const from = moved.find(([old]) => D.contains(old, way)); if (!from) continue; const rel = path.relative(from[0], way), to = path.join(from[1], rel); if (!real) return { away: true, to }; return from[3]?.(rel.replace(/\\/g, '/')) || await D.exists(path.join(from[2], rel)) ? { to } : { copy: real }; }
+      return real ? { to: real } : { away: true, to: literal };
     };
-    const covers = (link, rows) => { const low = link.toLowerCase(); return rows.some(([rel]) => { const name = rel.toLowerCase(); return name === low || name.startsWith(low + '/') || low.startsWith(name + '/'); }); };
-    for (const [root, links, space, rows, write] of [[found.active, main.links, data, older, async (rel, from, time) => note(rel, await D.writeNew(D.at(staging, rel), D.pieces(from), time))], ...(own ? [[own[0], own[1].links, art, olderWorks, put2]] : [])]) for (const link of links) {
-      check(); const way = await leads(root, link), into = write === put2 ? worksStaging : staging; if (way.there && !covers(link.path, rows) || !way.real) { again.push({ link, root, into, space }); space.add(link.path); continue; }
-      const inside = link.file ? null : await listed(way.real, { skip: rel => rel === MARK }), files = link.file ? [[link.path, way.real, await fs.stat(way.real)]] : [...inside.files].map(([rel, info]) => [link.path + '/' + rel, D.at(way.real, rel), info]);
+    const covers = rel => { const low = rel.toLowerCase(); return older.some(([other]) => { const name = other.toLowerCase(); return name.startsWith(low + '/') || low.startsWith(name + '/'); }); };
+    for (const [root, links, space, into, write] of [[found.active, main.links, data, staging, async (rel, from, time) => note(rel, await D.writeNew(D.at(staging, rel), D.pieces(from), time))], ...(own ? [[own.root, own.value.links, art, worksStaging, put2]] : [])]) for (const link of links) {
+      check(); const from = D.at(root, link.path), way = await lead(from), real = way.copy || into === staging && !way.away && covers(link.path) && await fs.realpath(from); if (!real) { again.push({ rel: link.path, from, into, space, current: true }); space.add(link.path); continue; }
+      const inside = link.file ? null : await listed(real, { skip: rel => rel === MARK }), files = link.file ? [[link.path, real, await fs.stat(real)]] : [...inside.files].map(([rel, info]) => [link.path + '/' + rel, D.at(real, rel), info]);
       const size = files.reduce((sum, [, , info]) => sum + info.size, 0), left = await D.freeBytes(target); if (left !== null && left < size * 1.02 + 64 * 1024 * 1024) fail('disk_space', { required: size, available: left });
-      for (const [rel, from, info] of files) { check(); space.add(rel); await write(rel, from, info.mtimeMs); }
-      if (inside) { for (const dir of ['', ...inside.empty]) await fs.mkdir(D.at(into, dir ? link.path + '/' + dir : link.path), { recursive: true }); for (const more of inside.links) again.push({ link: { ...more, path: link.path + '/' + more.path }, root: null, real: D.at(way.real, more.path), into, space }); for (const rel of inside.odd) report.unreadable.push({ path: link.path + '/' + rel, reason: 'name_invalid' }); }
-      report.links.push({ path: link.path, target: way.real, kept: true, copied: true });
+      for (const [rel, file, info] of files) { check(); space.add(rel); await write(rel, file, info.mtimeMs); }
+      if (inside) { for (const dir of ['', ...inside.empty]) await fs.mkdir(D.at(into, dir ? link.path + '/' + dir : link.path), { recursive: true }); for (const more of inside.links) again.push({ rel: link.path + '/' + more.path, from: D.at(real, more.path), into, space, current: true }); for (const rel of inside.odd) lost(link.path + '/' + rel, 'name_invalid'); }
+      report.links.push({ path: link.path, target: real, kept: true, copied: true });
     }
     for (const row of main.followed) report.links.push({ ...row, kept: true, copied: true });
     for (const [rel, from, info] of older) { check(); if (!data.free(rel)) continue; data.add(rel); note(rel, await D.writeNew(D.at(staging, rel), D.pieces(from), info.mtimeMs)); }
-    for (const row of olderLinks) if (data.free(row.link.path)) { data.add(row.link.path); again.push(row); }
-    for (const [rel, from, info] of olderWorks) { check(); if (!art.free(rel)) continue; art.add(rel); await put2(rel, from, info.mtimeMs); tick(info); }
-    for (const [root, value] of worksRoots) if (root !== own?.[0]) for (const link of value.links) if (art.free(link.path)) { art.add(link.path); again.push({ link, root, into: worksStaging, space: art }); }
+    for (const { root, value, own: mine } of worksRoots) if (!mine) for (const [rel, info] of value.files) { check(); if (!art.free(rel)) continue; art.add(rel); await put2(rel, D.at(root, rel), info.mtimeMs); tick(info); }
     await skillVersions(); for (const dir of main.empty) await fs.mkdir(D.at(staging, dir), { recursive: true });
-    for (const { value } of sources.slice(0, 1 + worksRoots.length)) for (const rel of value.odd) report.unreadable.push({ path: rel, reason: 'name_invalid' });
-    for (const { link, root, real, into } of again) {
-      const file = D.at(into, link.path), way = await leads(root || path.dirname(real), root ? link : { ...link, path: path.basename(real) }); let kept = false;
-      if (way.to && (way.there || !way.real) && !await D.exists(file)) try { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.symlink(way.to, file, link.file ? 'file' : path.isAbsolute(way.to) ? 'junction' : 'dir'); kept = true; } catch { /* a link to a file needs a right that not everybody has */ }
-      report.links.push({ path: link.path, target: way.to || link.target, kept });
+    for (const rel of main.odd) lost(rel, 'name_invalid'); for (const { value } of worksRoots) for (const rel of value.odd) lost('components/' + rel, 'name_invalid');
+    for (const { rel, from, into, space, current } of again) {
+      if (!current) { if (!space.free(rel)) continue; space.add(rel); } const file = D.at(into, rel), way = await lead(from), name = (into === worksStaging ? 'components/' : '') + rel; let kept = false;
+      if (way.to && !await D.exists(file)) try { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.symlink(way.to, file, (await fs.stat(from).catch(() => null))?.isFile() ? 'file' : 'junction'); kept = true; } catch { /* a link to a file needs a right that not everybody has */ }
+      // Sealed records can lie on a disk that is away, and the only key stays in the former folder.
+      if (way.away && into === staging && key && sealedPlace(rel)) lost(name, 'link_away'); else if (way.away) gap(name, 'link_away'); else if (!kept) gap(name, 'link_lost');
+      report.links.push({ path: name, target: way.to || way.copy, kept });
     }
     if (report.unreadable.length && !acceptUnreadable) fail('unreadable', { count: report.unreadable.length, files: report.unreadable.slice(0, 20) });
+    report.complete = !report.unreadable.length && !report.gaps.length && !report.locked.length;
 
     onProgress({ phase: 'checking', files: 0, bytes: 0, totalFiles: expect.length + worksExpect.length }); let checked = 0;
     for (const [root, rows] of [[staging, expect], [worksStaging, worksExpect]]) await D.each(rows, 8, async ([rel, row]) => { check(); const got = await D.hashFile(D.at(root, rel)); if (got.size !== row.size || got.sha256 !== row.sha256) fail('written_differs', { path: rel }); onProgress({ phase: 'checking', files: ++checked, totalFiles: expect.length + worksExpect.length }); });
@@ -232,21 +264,23 @@ function switchOff(bytes) {
   if (!value || typeof value !== 'object' || !value.workDataEncryptionV1 && !value.workDataEncryptionExperimentalV1) return bytes;
   value.workDataEncryptionV1 = false; if ('workDataEncryptionExperimentalV1' in value) value.workDataEncryptionExperimentalV1 = false; return Buffer.from(JSON.stringify(value, null, 2));
 }
+// The words for the report and the command line. The settings page has its own (dataBackup.gap.*).
+const WHY = { 'cut-row': '最后一行没写完，已经另放', 'last-row': '最后一行没有换行，程序不读它；内容已经另放', rows: '缺了几行，或者顺序被改过', place: '能解开，但内容登记的是另一个位置，请核对', 'never-finished': '上传没有完成', remains: '崩溃或修复时留下的副本，解不开', record_not_opened: '解不开（内容损坏）', record_damaged: '内容损坏', record_incomplete: '内容不完整', key_other: '属于另一个密钥', record_misplaced: '位置不对', still_sealed: '里面还有解不开的加密内容', catalog_lost: '附件目录里没有它，不知道原来的文件名', name_invalid: '文件名不是有效的文字，打不开；请先给它改名', link_away: '链接指向的文件夹现在打不开，可能是磁盘没有接上', link_lost: '链接建不起来，请自己重建', works_away: '作品文件夹在一个现在打不开的位置，可能是磁盘没有接上' };
+const LIMITS = '有两种情况看不出来：聊天或日志末尾整行被删掉，以及某条记录被换成它自己更早的样子。';
 function describe(report, found) {
-  const why = { 'cut-row': '最后一行没写完，程序本来就不读', 'never-finished': '上传没有完成', remains: '崩溃或修复时留下的副本', record_not_opened: '解不开（内容损坏）', record_damaged: '内容损坏', record_incomplete: '内容不完整', key_other: '属于另一个密钥', record_misplaced: '位置不对', catalog_lost: '附件目录读不出来，不知道它原来的文件名', name_invalid: '文件名不是有效的文字，打不开；请先给它改名', 'last-row': '最后一行没有换行，程序本来就不读；内容已经另放' };
-  const lines = ['如意工作台 · 加密数据已转成普通数据', '', (found.package ? '来自恢复包：' + found.package : '原来的文件夹（没有改动）：' + found.start), `文件 ${report.files} 个，解开的记录 ${report.records} 条、日志行 ${report.rows} 行、附件 ${report.attachments} 个、技能旧版本 ${report.skillVersions} 份。`, '每个文件写完后都重新读出来核对过。搜索索引和网页缓存没有带过来，程序会重新生成。'];
+  const why = row => `  ${row.path}（${WHY[row.reason || row.kind] || row.reason || row.kind}）`, block = (title, rows) => { if (rows.length) lines.push('', title, ...rows); };
+  const lines = ['如意工作台 · ' + (report.complete ? '加密数据已转成普通数据' : '转换做完了，但有缺口'), '', (found.package ? '来自恢复包：' + found.package : '原来的文件夹（没有改动）：' + found.start), `文件 ${report.files} 个，解开的记录 ${report.records} 条、日志行 ${report.rows} 行、附件 ${report.attachments} 个、技能旧版本 ${report.skillVersions} 份。`, '每个文件写完后都重新读出来核对过。搜索索引和网页缓存没有带过来，程序会重新生成。', LIMITS];
+  if (!report.complete) lines.push('有缺口的时候，请留着原来的文件夹：没能带过来的内容和唯一的密钥都在那里。');
   // The old backup forgot them (finding BS-01 of the 3.1 to 3.5 plan); they can still lie in the folder it was made from.
   if (found.package) lines.push('旧的恢复包里没有这几样：HyperLink 记录、代理的工作副本、组件做出的作品。原来的数据文件夹还在的话，请直接转换那个文件夹。');
+  else if (report.noWorks) lines.push(`旁边没有组件作品的文件夹（${report.noWorks}）。用过配音这类组件的话，请确认它没有放在别处。`);
   if (found.unfinished) lines.push(`原数据里有一个没做完的维护作业（${found.unfinished.operation || '未知'}，${found.unfinished.phase || '未知'}）。转换以有效的那一份数据为准，不受它影响。`);
-  if (report.unreadable.length) lines.push('', `下面 ${report.unreadable.length} 项打不开，原样放在 ${ASIDE} 文件夹（名字无效的除外）：`, ...report.unreadable.map(row => `  ${row.path}（${why[row.reason] || row.reason}）`));
-  if (report.aside.length) lines.push('', '下面是本来就不完整的内容，不影响使用：', ...report.aside.map(row => `  ${row.path}（${why[row.reason] || row.reason}）`));
-  if (report.misplaced.length) lines.push('', '下面的记录能解开，但登记的位置与文件不一致，请核对：', ...report.misplaced.map(rel => '  ' + rel));
-  const kept = report.links.filter(row => row.kept && !row.copied), copied = report.links.filter(row => row.copied), dropped = report.links.filter(row => !row.kept);
-  if (kept.length) lines.push('', '下面是指向别处的链接，已经照样建好，指向的内容没有复制：', ...kept.map(row => `  ${row.path} → ${row.target}`));
-  if (copied.length) lines.push('', '下面的链接指向会改名、会删除或带有加密内容的文件夹，所以把里面的内容复制了过来：', ...copied.map(row => `  ${row.path} ← ${row.target}`));
-  if (dropped.length) lines.push('', '下面的链接建不起来，请自己重建：', ...dropped.map(row => `  ${row.path} → ${row.target}`));
+  block(`下面 ${report.unreadable.length} 项没能带过来，能复制的原件在 ${ASIDE} 文件夹：`, report.unreadable.map(why)); block(`下面 ${report.gaps.length} 项不完整：`, report.gaps.map(why));
+  block('下面是本来就没有做完的内容，不影响使用：', report.aside.filter(row => row.reason === 'never-finished').map(why)); block('下面这些文件的名字不是程序用的，加密内容已经解开：', report.renamed.map(rel => '  ' + rel));
+  block('下面是指向别处的链接，已经照样建好，指向的内容没有复制：', report.links.filter(row => row.kept && !row.copied).map(row => `  ${row.path} → ${row.target}`));
+  block('下面的链接指向以后会删除、或带有加密内容的文件夹，所以把里面的内容复制了过来：', report.links.filter(row => row.copied).map(row => `  ${row.path} ← ${row.target}`));
   if (report.locked.length) lines.push('', `${report.locked.map(name => name === 'vault' ? '保存的模型密钥' : '机器人的密钥').join('和')}锁在原来的 Windows 账户，这里打不开，已经放到 ${report.lockedIn} 文件夹。请在如意里重新填写。`);
   if (report.relocked.length) lines.push('', '恢复包里带着模型密钥或机器人密钥的钥匙，已经改锁到当前的 Windows 账户，可以直接用。');
   return '\uFEFF' + lines.join('\r\n') + '\r\n';
 }
-module.exports = { convert, alive, ASIDE, REPORT, MARK };
+module.exports = { convert, alive, WHY, LIMITS, ASIDE, REPORT, MARK };

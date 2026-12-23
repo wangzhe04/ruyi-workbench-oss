@@ -84,6 +84,17 @@ const DataFolders = ((io, p, cryptoApi) => {
     }
   }
 
+  // ── how new is what is in a folder ─────────────────────────────────────────────────────────────────────────────
+  // The time of the newest file. What a program writes by itself at every start does not count. `content`: only what the
+  // user made; settings and key stores do not count either, because a restore writes them anew.
+  const MACHINE = /^(?:logs|generated|webcache|desktop|gemma2-resident-owners|\.work-data)\/|^sessions\/(?:index\.json$|_|\.pretender)|^(?:runtime|mcp-host-v1|last-start-error|storage-trend|proxy-models-cache|install-registry|claude-settings-sync|kimi-mcp-sync|data-origin-v1|ruyi-incomplete)\.json$|^memory\/(?:_usage-v1\.json$|\.)|^conversion-report\.txt$|\.tmp$/i;
+  const SETTINGS = /^(?:config\.json|credential-|external-bot-credentials|external-bots\/state-v1|privacy-scopes\/|locked-from-backup|not-converted\/)/i;
+  async function newest(root, options) { return newestOf((await list(root)).files, options); }
+  function newestOf(files, { content = false } = {}) {
+    let last = 0; for (const [rel, row] of files) { const name = rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''); if (row.mtimeMs > last && !MACHINE.test(name) && !(content && SETTINGS.test(name))) last = row.mtimeMs; }
+    return last;
+  }
+
   // ── sealed data of the withdrawn encryption ────────────────────────────────────────────────────────────────────
   // Only folders that the program itself writes can hold sealed records. A user's file that looks like one is not touched.
   const MANAGED = /^(?:sessions|checkpoints|missions|memory|steward|scheduler|external-bots|agent-workflows|playbooks|agent-runs|migrations|logs|media-derived-v1)\/|^uploads\/_catalog-|^skills\/[^/]+\/\.ruyi-import\.json$|^(?:engine-transcripts|voice-lexicon)\.json$/i;
@@ -142,5 +153,5 @@ const DataFolders = ((io, p, cryptoApi) => {
     await each(entries.filter(entry => entry.name !== last), 16, remove); for (const entry of entries) if (entry.name === last) await remove(entry);
     await patiently(() => io.rmdir(dir));
   }
-  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree });
+  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, newest, newestOf });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));

@@ -20,7 +20,7 @@ test('every sealed form becomes the plain file again, with and without generatio
   for (const generation of [true, false]) {
     const w = world(t, { generation }), report = await w.convert(); same(w); w.untouched(); assert.deepEqual(extra(w).filter(rel => !rel.startsWith(ASIDE)), []);
     for (const name of ['config.json', 'config.json.prev']) assert.equal(JSON.parse(fs.readFileSync(path.join(w.to, name))).workDataEncryptionV1, false); assert.ok(!fs.existsSync(path.join(w.to, 'work-data-key-v1.json')) && !fs.existsSync(path.join(w.to, '.work-data')));
-    assert.deepEqual([report.unreadable, report.misplaced, report.attachments, report.skillVersions], [[], [], 1, 2]); assert.deepEqual(report.aside, [{ path: 'uploads/file_2/halb.bin', reason: 'never-finished' }]);
+    assert.deepEqual([report.unreadable, report.gaps, report.complete, report.attachments, report.skillVersions], [[], [], true, 1, 2]); assert.deepEqual(report.aside, [{ path: 'uploads/file_2/halb.bin', reason: 'never-finished' }]);
     assert.equal(report.wasEncrypted, true); assert.ok(fs.readFileSync(path.join(w.to, REPORT), 'utf8').includes(fs.realpathSync.native(w.base)));
     assert.ok(!/"workData"\s*:\s*[23]/.test([...census(w.to).keys()].filter(rel => !/^(?:uploads|not-converted)|note\.md|plain\.md/.test(rel)).map(rel => fs.readFileSync(path.join(w.to, rel), 'latin1')).join('')), 'nothing sealed is left');
   }
@@ -58,13 +58,15 @@ test('damage of every kind is seen: a cut file, a lost piece, exchanged rows, a 
   const report = await w.convert({ acceptUnreadable: true }), named = new Set(report.unreadable.map(row => row.path)); for (const rel of Object.keys(cases)) assert.ok(named.has(rel), rel); assert.ok(named.has('uploads/file_1/报告 一.bin'), 'by its real name, once'); assert.equal(named.size, 5); assert.ok([...census(w.to).keys()].some(rel => /^not-converted\/uploads\/.*\/manifest\.json$/.test(rel)), 'its sealed parts are kept'); same(w, w.to, { except: [...Object.keys(cases), 'uploads/file_1/报告 一.bin'] });
   assert.ok(!fs.existsSync(path.join(w.to, 'uploads', 'file_1', '报告 一.bin')), 'no half attachment under its real name');
   // Rows in another order open, because each is whole; the report says that their place is wrong.
-  const v = world(t), file = path.join(v.root, 'sessions', 'sess_one.messages.ndjson'), rows = fs.readFileSync(file, 'utf8').split('\n'); fs.writeFileSync(file, [rows[1], rows[0], ...rows.slice(2)].join('\n')); assert.deepEqual((await v.convert()).misplaced, ['sessions/sess_one.messages.ndjson']);
+  const v = world(t), file = path.join(v.root, 'sessions', 'sess_one.messages.ndjson'), rows = fs.readFileSync(file, 'utf8').split('\n'); fs.writeFileSync(file, [rows[1], rows[0], ...rows.slice(2)].join('\n')); const swapped = await v.convert(); assert.deepEqual([swapped.gaps, swapped.complete], [[{ path: 'sessions/sess_one.messages.ndjson', kind: 'rows' }], false]);
 });
 
 test('normal remains of a crash do not stop anything', async t => {
   const w = world(t), messages = path.join(w.root, 'sessions', 'sess_one.messages.ndjson'), sealed = fs.readFileSync(messages, 'utf8').split('\n')[0]; fs.appendFileSync(messages, sealed.slice(0, 200));
   w.write('sessions/sess_two.json.corrupt-1', M.whole('x', { purpose: 'session', scopeId: 'sessions', recordId: 'sess_two' })); w.write('memory/_usage-v1.json.77.0123abcd.tmp', 'halb');
-  const report = await w.convert(); same(w); assert.ok(report.aside.some(row => row.reason === 'cut-row')); assert.ok(fs.existsSync(path.join(w.to, ASIDE, 'sessions', 'sess_two.json.corrupt-1'))); assert.equal(report.unreadable.length, 0);
+  const report = await w.convert(); same(w); assert.deepEqual([report.unreadable, report.gaps, report.complete], [[], [{ path: 'sessions/sess_one.messages.ndjson', kind: 'cut-row' }], false], 'a cut row is named, whoever cut it'); assert.equal(fs.readFileSync(path.join(w.to, 'sessions', 'sess_two.json.corrupt-1'), 'utf8'), 'x', 'a sealed copy is opened, too'); assert.ok(fs.existsSync(path.join(w.to, ASIDE, 'memory', '_usage-v1.json.77.0123abcd.tmp')));
+  // One that does not open is kept and named, because nobody could open it later.
+  const v = world(t); v.write('sessions/sess_two.json.corrupt-1', M.whole('x', { purpose: 'session', scopeId: 'sessions', recordId: 'sess_two' }).slice(0, -30)); const other = await v.convert(); assert.deepEqual(other.gaps, [{ path: 'sessions/sess_two.json.corrupt-1', kind: 'remains' }]); assert.ok(fs.existsSync(path.join(v.to, ASIDE, 'sessions', 'sess_two.json.corrupt-1')));
 });
 
 test('an unfinished maintenance job does not matter: the manifest decides, and the report names the job', async t => {
@@ -87,10 +89,10 @@ test('nothing is overwritten, nothing is written into the source, and a full or 
 });
 
 test('killed or cancelled at any time, the source is whole, nothing has the final name, and the next run works', async t => {
-  const w = world(t, { big: 6 * 1024 * 1024 }), lock = path.join(w.root, 'work-data-key-v1.json'); fs.rmSync(lock); w.mark(); const file = path.join(w.dir, 'p'); fs.writeFileSync(file, M.packageOf(w.base)); let killed = 0;
+  const w = world(t, { big: 60 * 1024 * 1024 }), lock = path.join(w.root, 'work-data-key-v1.json'); fs.rmSync(lock); w.mark(); const file = path.join(w.dir, 'p'); fs.writeFileSync(file, M.packageOf(w.base)); let killed = 0;
   for (const wait of [0, 60, 150, 300, 500]) {
-    const child = cp.spawn(process.execPath, [CONVERT, '--job'], { stdio: ['pipe', 'pipe', 'inherit'] }), first = new Promise(resolve => { child.stdout.once('data', resolve); child.once('close', resolve); });
-    child.stdin.write(JSON.stringify({ from: w.base, to: w.to, keyPackage: file, password: M.PASSWORD }) + '\n'); await first; await new Promise(resolve => setTimeout(resolve, wait)); if (child.exitCode === null) killed++; child.kill('SIGKILL'); await new Promise(resolve => child.once('close', resolve)); if (fs.existsSync(w.to)) { same(w); fs.rmSync(w.to, { recursive: true }); }
+    const child = cp.spawn(process.execPath, [CONVERT, '--job'], { stdio: ['pipe', 'pipe', 'inherit'] }), closed = new Promise(resolve => child.once('close', resolve)), first = Promise.race([closed, new Promise(resolve => child.stdout.once('data', resolve))]); child.stdin.on('error', () => {});
+    child.stdin.write(JSON.stringify({ from: w.base, to: w.to, keyPackage: file, password: M.PASSWORD }) + '\n'); await first; await new Promise(resolve => setTimeout(resolve, wait)); if (child.exitCode === null) killed++; child.kill('SIGKILL'); await closed; if (fs.existsSync(w.to)) { same(w); fs.rmSync(w.to, { recursive: true }); }
   }
   assert.ok(killed > 1, 'the process was still at work'); w.untouched(); const child = cp.spawn(process.execPath, [CONVERT, '--job'], { stdio: ['pipe', 'pipe', 'inherit'] }); let out = ''; child.stdout.on('data', part => { out += part; if (out.includes('converting')) child.stdin.end(); });
   child.stdin.write(JSON.stringify({ from: w.base, to: w.to, keyPackage: file, password: M.PASSWORD }) + '\n'); await new Promise(resolve => child.once('close', resolve)); const left = fs.existsSync(w.to + '.incomplete') ? fs.readdirSync(w.to + '.incomplete') : []; assert.ok(!left.length || left.includes(MARK), 'an unfinished folder keeps its mark to the end: ' + left);
@@ -139,7 +141,7 @@ test('links keep working in the new folder, and one into the data points to its 
   fs.symlinkSync(path.join(far, 'werke'), w.base + '-components', 'junction'); fs.symlinkSync(path.join(far, 'mehr'), path.join(far, 'werke', 'mehr'), 'junction');
   const report = await w.convert(); assert.equal(fs.readFileSync(path.join(w.to, 'skills', 'mine', 'SKILL.md'), 'utf8'), 'mein skill'); assert.equal(fs.readlinkSync(path.join(w.to, 'skills', 'innen')).replace(/\\$/, ''), path.join(w.to, 'usage'));
   assert.equal(fs.readFileSync(path.join(w.to + '-components', 'voice', 'lied.wav'), 'utf8'), 'lied', 'works behind a link are copied'); assert.ok(!fs.lstatSync(w.to + '-components').isSymbolicLink()); assert.equal(fs.readFileSync(path.join(w.to + '-components', 'mehr', 'x'), 'utf8'), 'x');
-  assert.deepEqual(report.links.map(row => [row.path, row.kept]).sort(), [['mehr', true], ['skills/innen', true], ['skills/mine', true]]); assert.match(fs.readFileSync(path.join(w.to, REPORT), 'utf8'), /skills\/mine →/); same(w);
+  assert.deepEqual(report.links.map(row => [row.path, row.kept]).sort(), [['components/mehr', true], ['skills/innen', true], ['skills/mine', true]]); assert.match(fs.readFileSync(path.join(w.to, REPORT), 'utf8'), /skills\/mine →/); same(w); assert.equal(report.complete, true, 'nothing is missing');
 });
 
 test('keys locked to another Windows account are locked again with the package, or set aside and named', async t => {
@@ -163,7 +165,7 @@ test('Windows itself locks a key again and opens it', { skip: process.platform !
 test('a damaged attachment catalog makes its attachments a loss that is named, not a harmless rest', async t => {
   const w = world(t), catalog = path.join(w.root, 'uploads', '_catalog-attachments-v1.json'), text = fs.readFileSync(catalog, 'utf8');
   for (const broken of [() => fs.writeFileSync(catalog, text.slice(0, -30)), () => fs.rmSync(catalog)]) {
-    broken(); await assert.rejects(w.convert(), code('unreadable')); const report = await w.convert({ acceptUnreadable: true }); assert.equal(report.unreadable.filter(row => row.reason === 'catalog_lost').length, 1); assert.equal(report.aside.filter(row => row.reason === 'never-finished').length, 1);
+    broken(); await assert.rejects(w.convert(), code('unreadable')); const report = await w.convert({ acceptUnreadable: true }); assert.equal(report.unreadable.filter(row => row.reason === 'catalog_lost').length, 1); assert.equal(report.aside.filter(row => row.reason === 'never-finished').length, 1); assert.equal(report.complete, false);
     assert.ok([...census(w.to).keys()].some(rel => /^not-converted\/uploads\/.*manifest\.json$/.test(rel))); fs.rmSync(w.to, { recursive: true });
   }
 });
@@ -172,25 +174,25 @@ test('a whole last row without line end, a sealed copy under another name and an
   const w = world(t), rows = path.join(w.root, 'sessions', 'sess_one.messages.ndjson'); fs.appendFileSync(rows, M.row('{"role":"user","content":"ALLERLETZTE"}', M.session('sess_one', 'messages', 3)).trimEnd());
   w.write('sessions/sess_one.json.bak', M.whole('{"kopie":true}', { purpose: 'session', scopeId: 'sessions', recordId: 'sess_one', schema: 2 }));
   const report = await w.convert(); assert.equal(fs.readFileSync(path.join(w.to, ASIDE, 'sessions', 'sess_one.messages.ndjson.last-row'), 'utf8'), '{"role":"user","content":"ALLERLETZTE"}'); assert.ok(report.aside.some(row => row.reason === 'last-row')); same(w);
-  assert.equal(fs.readFileSync(path.join(w.to, 'sessions', 'sess_one.json.bak'), 'utf8'), '{"kopie":true}'); assert.ok(report.misplaced.includes('sessions/sess_one.json.bak'));
+  assert.equal(fs.readFileSync(path.join(w.to, 'sessions', 'sess_one.json.bak'), 'utf8'), '{"kopie":true}'); assert.deepEqual(report.renamed, ['sessions/sess_one.json.bak']);
   if (process.platform !== 'win32') return; cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "[IO.File]::WriteAllText($env:B+'\\usage\\cut'+[char]0xD83D+'.txt','HALF')"], { env: { ...process.env, B: w.root }, windowsHide: true }); fs.rmSync(w.to, { recursive: true });
   await assert.rejects(w.convert(), error => { assert.equal(error.params.files[0].reason, 'name_invalid'); return code('unreadable')(error); }); assert.equal((await w.convert({ acceptUnreadable: true })).unreadable.length, 1); same(w);
 });
 
-test('a link into a folder that is renamed or removed brings its content; the current content wins over older one', { skip: process.platform !== 'win32' }, async t => {
-  // As in "move back": the data was restored elsewhere, the old usual place gets the name of the new folder.
-  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 链接-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })); const put = (rel, body) => { const file = path.join(dir, ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); }, read = rel => fs.readFileSync(path.join(dir, ...rel.split('/')), 'utf8'), link = (from, to) => { fs.mkdirSync(path.dirname(path.join(dir, from)), { recursive: true }); fs.symlinkSync(path.join(dir, to), path.join(dir, from), 'junction'); };
-  put('usual/config.json', '{"old":1}'); put('usual/uploads/a.png', 'only here'); put('usual/agent-worktrees/w/alt.txt', 'old tree'); put('usual-components/voice/alt.wav', 'old works'); put('restored/config.json', '{"new":1}'); put('restored-components/x.wav', 'x'); put('far/trees/w/neu.txt', 'new tree'); put('far/voice/neu.wav', 'new works'); link('restored/uploads', 'usual/uploads'); link('restored/agent-worktrees', 'far/trees'); link('restored-components/voice', 'far/voice'); link('usual/uploads/kreis', 'usual'); link('restored/skills/schleife', 'restored/skills');
-  const report = await run({ from: path.join(dir, 'restored'), to: path.join(dir, 'usual.incoming'), works: path.join(dir, 'usual.incoming-components'), final: path.join(dir, 'usual'), finalWorks: path.join(dir, 'usual-components'), worksFrom: path.join(dir, 'restored-components'), extra: [path.join(dir, 'usual')], purpose: 'move' });
-  fs.rmSync(path.join(dir, 'usual'), { recursive: true }); fs.rmSync(path.join(dir, 'usual-components'), { recursive: true }); fs.renameSync(path.join(dir, 'usual.incoming'), path.join(dir, 'usual')); fs.renameSync(path.join(dir, 'usual.incoming-components'), path.join(dir, 'usual-components'));
-  assert.equal(read('usual/uploads/a.png'), 'only here'); assert.equal(read('usual/agent-worktrees/w/neu.txt'), 'new tree'); assert.equal(read('usual/agent-worktrees/w/alt.txt'), 'old tree'); assert.equal(read('usual-components/voice/neu.wav'), 'new works'); assert.equal(read('usual-components/voice/alt.wav'), 'old works'); assert.equal(read('usual/config.json'), '{"new":1}');
-  assert.deepEqual(report.links.map(row => [row.path, row.kept, !!row.copied]).sort(), [['agent-worktrees', true, true], ['skills/schleife', true, false], ['uploads', true, true], ['uploads/kreis', false, false], ['voice', true, true]]);
+test('a link that needs something of the former folder brings it along; a link through the data itself does not lead back', { skip: process.platform !== 'win32' }, async t => {
+  // The data is in a generation; receipts and work trees lie in the start folder, which can be removed later.
+  const w = world(t), put = (file, body) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); }, link = (from, to) => { fs.mkdirSync(path.dirname(from), { recursive: true }); fs.symlinkSync(to, from, 'junction'); }, far = path.join(w.dir, 'platte F');
+  put(path.join(w.base, 'nur hier', 'a.txt'), 'only in the start folder'); put(path.join(w.base, 'agent-worktrees', 'w', 'alt.txt'), 'old tree'); put(path.join(far, 'trees', 'w', 'neu.txt'), 'new tree'); put(path.join(far, 'gross', 'pack', 'p.txt'), 'pack');
+  link(path.join(w.root, 'skills', 'start'), path.join(w.base, 'nur hier')); link(path.join(w.base, 'nur hier', 'kreis'), w.base); link(path.join(w.root, 'agent-worktrees'), path.join(far, 'trees')); link(path.join(w.root, 'generated', 'gross'), path.join(far, 'gross')); link(path.join(w.root, 'skills', 'pack'), path.join(w.root, 'generated', 'gross', 'pack')); link(path.join(w.root, 'skills', 'schleife'), path.join(w.root, 'skills'));
+  const report = await w.convert(), read = rel => fs.readFileSync(path.join(w.to, ...rel.split('/')), 'utf8'); fs.rmSync(w.base, { recursive: true });
+  assert.equal(read('skills/start/a.txt'), 'only in the start folder'); assert.equal(read('agent-worktrees/w/neu.txt'), 'new tree'); assert.equal(read('agent-worktrees/w/alt.txt'), 'old tree'); assert.equal(read('skills/pack/p.txt'), 'pack', 'still there without the former folder');
+  assert.deepEqual(report.links.map(row => [row.path, row.kept, !!row.copied]).sort(), [['agent-worktrees', true, true], ['generated/gross', true, false], ['skills/pack', true, false], ['skills/schleife', true, false], ['skills/start', true, true], ['skills/start/kreis', true, false]]); assert.equal(report.complete, true);
 });
 
 test('sealed rows under another name are opened, a second key folder gets a free name, our own mark is no work', async t => {
   const w = world(t), gone = Buffer.from('gone:x').toString('base64'); w.write('sessions/sess_one.messages.ndjson.bak', M.row('{"n":0}', M.session('sess_one', 'messages', 0)) + '{"n":1}\n'); w.write('credential-vault-v1.json', JSON.stringify({ schema: 1, instanceId: 'ab'.repeat(16), protectedKey: gone, records: [] })); w.write('locked-from-backup/credential-vault-v1.json', 'first');
   fs.mkdirSync(w.base + '-components'); fs.writeFileSync(path.join(w.base + '-components', MARK), '{}'); fs.writeFileSync(path.join(w.base + '-components', 'a.wav'), 'a');
-  const report = await w.convert({}, { unprotect: async (bytes, domain) => { if (bytes.toString() === 'gone:x') throw Object.assign(Error('no'), { code: 'converter.key_locked' }); return M.unprotect(bytes, domain); } }); assert.equal(fs.readFileSync(path.join(w.to, 'sessions', 'sess_one.messages.ndjson.bak'), 'utf8'), '{"n":0}\n{"n":1}\n'); assert.ok(report.misplaced.includes('sessions/sess_one.messages.ndjson.bak'));
+  const report = await w.convert({}, { unprotect: async (bytes, domain) => { if (bytes.toString() === 'gone:x') throw Object.assign(Error('no'), { code: 'converter.key_locked' }); return M.unprotect(bytes, domain); } }); assert.equal(fs.readFileSync(path.join(w.to, 'sessions', 'sess_one.messages.ndjson.bak'), 'utf8'), '{"n":0}\n{"n":1}\n'); assert.deepEqual(report.renamed, ['sessions/sess_one.messages.ndjson.bak']);
   assert.equal(report.lockedIn, 'locked-from-backup-2'); assert.equal(fs.readFileSync(path.join(w.to, 'locked-from-backup', 'credential-vault-v1.json'), 'utf8'), 'first'); assert.ok(fs.existsSync(path.join(w.to, 'locked-from-backup-2', 'credential-vault-v1.json'))); assert.deepEqual(fs.readdirSync(w.to + '-components'), ['a.wav']);
 });
 
@@ -199,4 +201,56 @@ test('sealed records behind a link are opened; links and odd names in the work t
   const tree = path.join(w.base, 'agent-worktrees', 'wt1'); fs.mkdirSync(tree, { recursive: true }); fs.writeFileSync(path.join(tree, 'file.txt'), 'x'); fs.mkdirSync(path.join(w.dir, 'lib')); fs.writeFileSync(path.join(w.dir, 'lib', 'l.txt'), 'lib'); fs.symlinkSync(path.join(w.dir, 'lib'), path.join(tree, 'lib'), 'junction');
   const report = await w.convert(); same(w); assert.equal(report.attachments, 1); assert.ok(!fs.lstatSync(path.join(w.to, 'uploads')).isSymbolicLink()); assert.equal(fs.readFileSync(path.join(w.to, 'agent-worktrees', 'wt1', 'lib', 'l.txt'), 'utf8'), 'lib'); assert.deepEqual(report.links.map(row => [row.path, !!row.copied]).sort(), [['agent-worktrees/wt1/lib', false], ['memory', true], ['uploads', true]]);
   cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "[IO.File]::WriteAllText($env:B+'\\cut'+[char]0xD83D+'.txt','HALF')"], { env: { ...process.env, B: tree }, windowsHide: true }); fs.rmSync(w.to, { recursive: true }); await assert.rejects(w.convert(), code('unreadable'));
+});
+
+// ── found by the second reviewers of 3.2: never "complete" when something was not read ──────────────────────────────
+test('a link whose disk is away stops the job where sealed records can be, and is named everywhere else', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), far = path.join(w.dir, 'platte F'), away = far + ' weg'; fs.mkdirSync(far); for (const name of ['uploads', 'memory', 'skills']) { fs.renameSync(path.join(w.root, name), path.join(far, name)); fs.symlinkSync(path.join(far, name), path.join(w.root, name), 'junction'); } fs.mkdirSync(path.join(far, 'x')); fs.symlinkSync(path.join(far, 'x'), path.join(w.root, 'generated'), 'junction');
+  fs.renameSync(far, away); await assert.rejects(w.convert(), error => { assert.deepEqual(error.params.files.map(row => [row.path, row.reason]).sort(), [['memory', 'link_away'], ['skills', 'link_away'], ['uploads', 'link_away']]); assert.match(explain(error), /memory（链接指向的文件夹现在打不开/); return code('unreadable')(error); });
+  const report = await w.convert({ acceptUnreadable: true }); assert.equal(report.complete, false); assert.equal(report.unreadable.length, 3); assert.deepEqual(report.gaps, [{ path: 'generated', kind: 'link_away' }]); assert.match(fs.readFileSync(path.join(w.to, REPORT), 'utf8'), /请留着原来的文件夹/);
+  fs.renameSync(away, far); fs.rmSync(w.to, { recursive: true }); assert.equal((await w.convert()).complete, true); same(w);
+});
+
+test('works, receipts and skill versions behind a link are read, or named when they are away', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), far = path.join(w.dir, 'platte F'), move = (from, name) => { fs.renameSync(from, path.join(far, name)); fs.symlinkSync(path.join(far, name), from, 'junction'); }; fs.mkdirSync(far); fs.mkdirSync(w.base + '-components'); fs.writeFileSync(path.join(w.base + '-components', 'a.wav'), 'a');
+  move(w.base + '-components', 'werke'); move(path.join(w.base, 'hyperlink'), 'belege'); move(path.join(w.base, '.work-data', 'skill-backups'), 'alt1'); move(path.join(w.base, 'migrations', 'skill-backups'), 'alt2');
+  const report = await w.convert(); same(w); assert.deepEqual([report.works, report.skillVersions, report.complete, report.noWorks], [1, 2, true, '']); fs.rmSync(w.to, { recursive: true }); fs.rmSync(w.to + '-components', { recursive: true }); fs.renameSync(far, far + ' weg');
+  await assert.rejects(w.convert(), error => { assert.deepEqual(error.params.files.map(row => row.reason).sort(), ['link_away', 'link_away', 'link_away', 'works_away']); return code('unreadable')(error); });
+  // No works folder at all is normal; the report only says where it looked.
+  const v = world(t), plain = await v.convert(); assert.equal(plain.complete, true); assert.equal(plain.noWorks, v.base + '-components'); assert.match(fs.readFileSync(path.join(v.to, REPORT), 'utf8'), /旁边没有组件作品的文件夹/);
+});
+
+test('a complete attachment that no catalog names is a loss, whatever other catalog there is; an older state of one is not', async t => {
+  const empty = purpose => M.chunked(JSON.stringify({ schema: 1, rows: [] }), purpose); const w = world(t), catalog = path.join(w.root, 'uploads', '_catalog-attachments-v1.json'), text = fs.readFileSync(catalog, 'utf8');
+  for (const state of [() => { fs.rmSync(catalog); w.write('uploads/_catalog-tool-images-v1.json', empty({ purpose: 'cache', scopeId: 'index-cache', recordId: 'tool-image-catalog' })); }, () => fs.writeFileSync(catalog, empty({ purpose: 'session', scopeId: 'sessions', recordId: 'attachment-catalog' }))]) { state(); await assert.rejects(w.convert(), error => { assert.deepEqual(error.params.files.map(row => row.reason), ['catalog_lost']); return code('unreadable')(error); }); }
+  fs.writeFileSync(catalog, text); const folder = fs.readdirSync(path.join(w.root, 'uploads')).map(name => path.join(w.root, 'uploads', name)).find(dir => /[a-f0-9]{32}$/.test(dir) && fs.existsSync(path.join(dir, fs.readdirSync(dir)[0], 'manifest.json'))); fs.mkdirSync(path.join(folder, 'f'.repeat(32))); fs.writeFileSync(path.join(folder, 'f'.repeat(32), 'manifest.json'), '{"older":true}');
+  const report = await w.convert(); same(w); assert.equal(report.complete, true);
+});
+
+test('a skill list behind a link works afterwards: a sealed note is opened, a skill without one stays linked', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), far = path.join(w.dir, 'platte F'), note = '{"schema":1,"source":"codex"}'; for (const [name, body] of [['mit', M.chunked(note, { purpose: 'backup', scopeId: 'skills', recordId: 'skill-import:mit' })], ['ohne', null]]) { const dir = path.join(far, name); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'SKILL.md'), name); if (body) fs.writeFileSync(path.join(dir, '.ruyi-import.json'), body); fs.symlinkSync(dir, path.join(w.root, 'skills', name), 'junction'); }
+  const report = await w.convert(); assert.equal(fs.readFileSync(path.join(w.to, 'skills', 'mit', '.ruyi-import.json'), 'utf8'), note); assert.ok(!fs.lstatSync(path.join(w.to, 'skills', 'mit')).isSymbolicLink()); assert.ok(fs.lstatSync(path.join(w.to, 'skills', 'ohne')).isSymbolicLink()); assert.equal(report.complete, true);
+});
+
+test('content that is still sealed is always named: a damaged beginning, a large copy under another name', async t => {
+  const w = world(t), chat = path.join(w.root, 'sessions', 'sess_one.messages.ndjson'), rows = fs.readFileSync(chat, 'utf8').split('\n'), zeros = text => '\0\0\0\0' + text.slice(4); fs.writeFileSync(chat, [rows[0], zeros(rows[1]), ...rows.slice(2)].join('\n')); const mission = zeros(M.whole('{"id":"m1"}', { purpose: 'task', scopeId: 'm1', recordId: 'mission-container' })); w.write('missions/m1.json', mission);
+  await assert.rejects(w.convert(), error => { assert.deepEqual(error.params.files.map(row => [row.path, row.reason]).sort(), [['missions/m1.json', 'still_sealed'], ['sessions/sess_one.messages.ndjson', 'still_sealed']]); return code('unreadable')(error); });
+  const v = world(t), row = M.row(JSON.stringify({ content: 'x'.repeat(40000) }), M.session('x', 'messages', 0)), n = Math.ceil(66 * 1048576 / row.length); v.write('sessions/x.messages.ndjson.bak', '{"plain":1}\n' + row.repeat(n)); const report = await v.convert(); assert.deepEqual(report.renamed, ['sessions/x.messages.ndjson.bak']); assert.equal(report.complete, true); const out = fs.readFileSync(path.join(v.to, 'sessions', 'x.messages.ndjson.bak'), 'utf8'); assert.ok(!out.includes('A256GCM')); assert.equal(out.split('\n').length, n + 2);
+});
+
+test('what is noted about one file does not disappear with the failure of another', async t => {
+  const w = world(t), many = Array.from({ length: 4000 }, (_, n) => M.row('{"n":' + n + '}', M.session('aaa', 'messages', n))); many[3999] = many[3999].replace(/"ciphertext":"..../, '"ciphertext":"AAAA'); w.write('sessions/aaa.messages.ndjson', many.join('')); w.write('sessions/bbb.messages.ndjson', [0, 1, 3, 4].map(n => M.row('{"n":' + n + '}', M.session('bbb', 'messages', n))).join(''));
+  const report = await w.convert({ acceptUnreadable: true }); assert.deepEqual(report.unreadable.map(row => row.path), ['sessions/aaa.messages.ndjson']); assert.deepEqual(report.gaps, [{ path: 'sessions/bbb.messages.ndjson', kind: 'rows' }]); assert.ok(report.rows >= 4 && report.rows < 100); assert.match(fs.readFileSync(path.join(w.to, REPORT), 'utf8'), /bbb\.messages\.ndjson（缺了几行，或者顺序被改过）[\s\S]*|有两种情况看不出来/);
+});
+
+test('data behind a link to another disk is found under the name that the program uses', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), name = path.join(w.dir, 'verknüpft'); fs.symlinkSync(w.base, name, 'junction'); fs.mkdirSync(name + '-components'); fs.writeFileSync(path.join(name + '-components', 'a.wav'), 'a'); const report = await w.convert({ from: name }); same(w); assert.equal(report.works, 1);
+  const lost = path.join(w.dir, 'weg'); fs.symlinkSync(path.join(w.dir, 'gibt es nicht'), lost, 'junction'); await assert.rejects(run({ from: lost, to: w.to + ' 2' }), error => { assert.equal(error.params.path, path.join(w.dir, 'gibt es nicht')); return code('folder_missing')(error); });
+});
+
+test('the .cmd says that there are gaps, keeps the old start folder and takes passwords as they are', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), secret = ' mit Leerzeichen 2026 ', file = path.join(w.dir, 'paket.ruyi-backup'); fs.writeFileSync(path.join(w.root, 'work-data-key-v1.json'), '{"schema":1'); const chat = path.join(w.root, 'sessions', 'sess_one.messages.ndjson'), rows = fs.readFileSync(chat, 'utf8').split('\n'); fs.writeFileSync(chat, rows.slice(1).join('\n')); fs.writeFileSync(file, M.packageOf(w.base, { password: secret }));
+  const done = await launch(w, [], [['数据文件夹（', w.base], ['转换到哪个新文件夹', w.to], ['完整恢复包文件（', file], ['恢复包口令（', secret], ['下次打开如意时就用新的数据？（y/N）', '']]); assert.equal(done.exit, 2, done.out); assert.deepEqual(done.unasked, []); assert.match(done.out, /转换做完了，但有缺口/); assert.match(done.out, /sess_one\.messages\.ndjson（缺了几行/); assert.match(done.out, /请留着原来的文件夹/); assert.ok(!done.out.includes('转换完成')); assert.equal(nextStart(done.home), path.join(done.home, '.ruyi-workbench'));
+  // Password files as Windows programs write them.
+  for (const bytes of [Buffer.from('\ufeff' + secret + '\r\n'), Buffer.from('\ufeff' + secret + '\r\n', 'utf16le')]) { const pw = path.join(w.dir, 'pw.txt'); fs.writeFileSync(pw, bytes); fs.rmSync(w.to, { recursive: true, force: true }); const quiet = await launch(w, ['--yes', '--from', w.base, '--to', w.to, '--key-package', file, '--password-file', pw]); assert.equal(quiet.exit, 2, quiet.out); }
 });
