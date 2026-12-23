@@ -82,7 +82,8 @@ const DataHome = ((io, p, cryptoApi) => {
         for (const [rel, info] of files) if (!Array.isArray(row.only) || row.only.includes(rel)) try {
           // The copy has the time of the original, cut to milliseconds.
           const target = Folders.at(row.to, rel), there = await Folders.exists(target); if (there && (!there.isFile() || Number(there.mtimeNs / 1000n) / 1000 >= info.mtimeMs - 5)) continue;
-          await io.mkdir(p.dirname(target), { recursive: true }); const stage = target + '.' + process.pid + '.' + cryptoApi.randomBytes(4).toString('hex') + '.tmp';
+          await io.mkdir(p.dirname(target), { recursive: true });
+          const stage = target + '.' + process.pid + '.' + cryptoApi.randomBytes(4).toString('hex') + '.tmp';
           try { await Folders.patiently(() => io.copyFile(Folders.at(row.from, rel), stage)); await io.utimes(stage, new Date(info.mtimeMs), new Date(info.mtimeMs)); await Folders.rename(stage, target); } catch (error) { await io.unlink(stage).catch(() => {}); throw error; }
         } catch { failed.push(rel); }
         if (failed.length) left.push({ from: row.from, to: row.to, only: failed });     // tried again at the next start; until then the folder cannot be removed

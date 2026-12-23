@@ -37,7 +37,9 @@ try {
     "const tmp = nodePath.join(dir, (replaceOnly ? '.ruyi' : '.' + nodePath.basename(target)) + '.' + process.pid + '.' + nodeCrypto.randomBytes(4).toString('hex') + '.tmp')",
     "const staging = path.join(profile, crypto.randomUUID() + '.tmp')",
     // 3.2: the one durable small-file writer of backup and moving (13bl), random name, exclusive, renamed after fsync.
-    "const stage = file + '.' + process.pid + '.' + cryptoApi.randomBytes(4).toString('hex') + '.tmp', handle = await io.open(stage, 'wx', 0o600)"].sort();
+    "const stage = file + '.' + process.pid + '.' + cryptoApi.randomBytes(4).toString('hex') + '.tmp', handle = await io.open(stage, 'wx', 0o600)",
+    // 3.2: a finished work that is taken along after a move (13bo catchUp), random name, renamed when it is complete.
+    "const stage = target + '.' + process.pid + '.' + cryptoApi.randomBytes(4).toString('hex') + '.tmp'"].sort();
   ok(JSON.stringify(stages) === JSON.stringify(declared), 'no undeclared fixed-tmp JSON writer remains');
 } catch (error) { console.error(error.stack || error); failures++; }
 

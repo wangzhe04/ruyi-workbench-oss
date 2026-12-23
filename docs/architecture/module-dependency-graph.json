@@ -5,7 +5,7 @@
   "summary": {
     "modules": 188,
     "providedSymbols": 5653,
-    "requiredSymbols": 5399,
+    "requiredSymbols": 5400,
     "edges": 1199,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -3421,6 +3421,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -46334,6 +46341,7 @@
       "from": "03-bridge-guard.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "MediaImageHooks",
         "RuyiHyperLink",
         "URL",
