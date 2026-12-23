@@ -23,9 +23,9 @@ const SAID = Object.freeze({
 
 export function createThreadComposer({ byId, id, title = () => '', note, fail, after }) {
   const own = new Map();
-  let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); }, sending: () => {}, gone: (sid, text) => { if ((own.get(sid) || '').trim() === text) own.delete(sid); }, onChange: () => {} };
+  let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); }, sending: () => {}, begun: () => 0, gone: (sid, text) => { if ((own.get(sid) || '').trim() === text) own.delete(sid); }, onChange: () => {} };
   let tray = null, prepare = async () => {}, filesGone = () => {}, explain = apiErrText;
-  let shown = '', touched = false, lastKey = 0, picking = '';   // what the box was last filled with, whether a key was pressed since and when; the thread a file dialog is open for
+  let shown = '', touched = false, lastKey = 0, askBegun = 0, picking = '';   // what the box was last filled with, whether a key was pressed since and when; the thread a file dialog is open for
   const sending = new Set();           // threads with a sentence on its way
   const box = () => byId('stewardDrawerInput');
   // What this box itself writes is not read back into it: that would move the caret and eat a space at the start.
@@ -50,12 +50,13 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     if (sid === id()) fill(drafts.draftOf(sid));
   };
 
-  // True when the words have arrived. Refused words stay where they are. `typed` is false for the words of a button.
-  async function say(text, { files = [], sid = id(), name = title(), typed = true } = {}) {
+  // True when the words have arrived. Refused words stay where they are. `typed` is false for the words of a button; `begun` is
+  // when the sentence was begun (thread-say.js), here for the words of the answer box.
+  async function say(text, { files = [], sid = id(), name = title(), typed = true, begun = askBegun } = {}) {
     const message = String(text || '').trim(), here = () => sid === id();
     if (!sid || !message && !files.length) return false;
     try {
-      const said = await sayToThread({ sessionId: sid, message, attachments: files, typed, whenIdle: 'run' });
+      const said = await sayToThread({ sessionId: sid, message, attachments: files, whenIdle: 'run', ...(typed ? { begun } : {}) });
       if (here()) note(t(SAID[said.channel] || SAID.turn));
       return true;
     } catch (error) {
@@ -68,12 +69,13 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     if (!sid || sending.has(sid) || !text && !files.length) return;
     if (tray?.uploading(sid)) { note(t('toast.uploadInProgress')); return; }
     keep(sid, box().value);
+    const begun = drafts.begun(sid);
     drafts.sending(sid, text);
     sending.add(sid);
     let sent = false;
     try {
-      await prepare(files, sid, { still: () => sid === id() });
-      sent = await say(text, { files, sid, name });
+      await prepare(files, sid, { isCurrent: () => sid === id() });
+      sent = await say(text, { files, sid, name, begun });
     } catch (error) { if (sid === id()) fail(error); else toast(t('chat.notSentElsewhere', { title: name, reason: explain(error) }), 'err'); } finally { sending.delete(sid); }
     if (!sent) return;
     drafts.gone(sid, text);   // words written meanwhile are a new draft
@@ -88,6 +90,7 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     const input = box();
     if (!input || !row || byId('stewardDrawerAttachBtn')) return;
     for (const field of [input, byId('stewardDrawerAskInput')]) for (const name of ['focus', 'input']) field?.addEventListener(name, () => { lastKey = Date.now(); });
+    byId('stewardDrawerAskInput')?.addEventListener('input', event => { askBegun = event.target.value.trim() ? askBegun || Date.now() : 0; });
     input.addEventListener('input', () => { touched = true; shown = input.value; keep(id(), input.value); });
     const pick = el('input'), button = el('button', 'steward-drawer-btn'), files = el('div', 'attachment-tray steward-attach-tray');
     pick.type = 'file'; pick.multiple = true; pick.hidden = true; pick.id = 'stewardDrawerFile';

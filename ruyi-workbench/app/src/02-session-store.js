@@ -7393,8 +7393,9 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // leaves the persisted chat intact; never publish a successful rewind or replay file effects.
   // Match ordinary checkpoint rollback's lock order J → ledger. Never take J while
   // holding the ledger: its guard-session read also merges receipts.
+  let untold = [];   // 更早回合的作业在后面才结束的消息:那条作业还在,它的结束不能跟着撤掉
   await withJournalWriteLock(sessionId, async () => {
-    if (EventStreamHooks.rewindBackgroundJobs) await EventStreamHooks.rewindBackgroundJobs(sessionId, removedJobIds, rollbackDiscardedFiles);
+    if (EventStreamHooks.rewindBackgroundJobs) untold = await EventStreamHooks.rewindBackgroundJobs(sessionId, removedJobIds, rollbackDiscardedFiles, discarded) || [];
     else {
       await rollbackDiscardedFiles();
       if (removedJobIds.length && EventStreamHooks.forgetBackgroundJobs) await EventStreamHooks.forgetBackgroundJobs(sessionId, removedJobIds);
@@ -7402,6 +7403,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   });
 
   session.messages = messages.slice(0, cutIndex);
+  if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];
   session.providerHistoryCursor = 0;

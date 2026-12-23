@@ -31,7 +31,13 @@ Object.assign(RuyiHyperLink, (() => {
   const adopted = new Set();
   function studioOf(module, entry) {
     const root = module.studio?.(entry) || '', identity = moduleIdentity(module, entry);
-    const known = module.adopts ? [identity, launchIdentity(entry)] : [identity];
+    // A bundled component works below <data folder>-components: after a restore or a move that is another studio, but the
+    // records and files are the same ones.
+    const places = root && DataBackupHooks.former?.().works || [], real = file => { try { return fs.realpathSync.native(file); } catch { return path.resolve(file); } };
+    const inside = (outer, inner) => { const rel = path.relative(outer, inner); return rel.startsWith('..') || path.isAbsolute(rel) ? '' : rel; };
+    const own = places.length ? inside(componentWorkRoot(), root) || inside(real(componentWorkRoot()), real(root)) : '';
+    const former = own ? places.map(place => short(JSON.stringify([module.component, (/^(?:[a-z]:|\\\\)/i.test(place) ? path.win32 : path).join(place, ...own.split(path.sep))]))) : [];
+    const known = [...new Set([identity, ...(module.adopts ? [launchIdentity(entry)] : []), ...former])];
     const names = new Set(known), key = row => [root,row.identity,row.run].join('|');
     const owns = row => typeof row?.identity === 'string' && (known.includes(row.identity) || adopted.has(key(row)));
     // A selection, a plan, a label and a step of a brief name their receipt and are judged by it.
@@ -59,10 +65,10 @@ Object.assign(RuyiHyperLink, (() => {
     }
     // A job stays filed under the identity of its first record. Refs, selections and labels name that run.
     async function identityOf(dir, id) {
-      if (!module.adopts) return identity;
-      for (const name of known) for (const suffix of ['',...module.suffixes])
+      if (known.length === 1) return identity;
+      for (const name of known) for (const suffix of ['',...(module.suffixes||[])])
         if (await fsp.lstat(path.join(dir, short(name+'/'+id+suffix)+'.json')).catch(() => null)) return name;
-      return (await records(dir, id))[0]?.identity || identity;
+      return module.adopts && (await records(dir, id))[0]?.identity || identity;
     }
     return { module, identity, root, names, owns, scan, settle, recognise, records, identityOf,
       runOf: async (dir, id, suffix = '') => short(await identityOf(dir, id)+'/'+id+suffix),
@@ -74,23 +80,25 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // The modules this caller can use now, each with the identity its receipts carry. An empty identity means no access.
   function access(config, ctx) {
-    const rows = new Map();
-    for (const found of RuyiHyperLinkModules.list(enabledToolboxComponents(config))) {
+    // A component that waits for an update is not called by anybody. The person still sees what it made, and can only look.
+    const rows = new Map(), waiting = ctx?.viewer ? componentsWaiting(config) : [];
+    for (const found of RuyiHyperLinkModules.list([...enabledToolboxComponents(config), ...waiting])) {
       const {module,component} = found;
       if (!module) continue;
       let entry = null, studio = null, identity = '';
+      const late = waiting.includes(component);
       if (module.server) {
         entry = component && entryFor(module, config, ctx);
         // The person at the page sees what a component made also when this thread may not use it (13bq). Without entry
         // nothing is asked, called or offered.
-        const known = entry || ctx?.viewer && component && entryFor(module, config, {...ctx, session:null});
+        const known = entry || ctx?.viewer && component && (late ? toolboxMcpEntry(component) : entryFor(module, config, {...ctx, session:null}));
         if (known && (!module.statusTool || mcpToolAllowed(known, module.statusTool))) {
           studio = studioOf(module, known);
           identity = studio.identity;
         }
       } else if (!module.component) identity = module.identity;
       else if (component && module.allowed?.(config) !== false) identity = short(JSON.stringify(component.run));
-      rows.set(module.id, {...found, entry, studio, identity, limited:!entry && !!studio});
+      rows.set(module.id, {...found, entry, studio, identity, limited:!entry && !!studio || late && !!identity});
     }
     const get = id => rows.get(id);
     const of = id => rows.get(id)?.module || general;
@@ -416,7 +424,14 @@ Object.assign(RuyiHyperLink, (() => {
   // the component tells, so there is an end without a checked record.
   async function lookAfter(job, config) {
     const found = enabled(config) && !config.workDataEncryptionV1 ? moduleFor(job.server, config) : null, entry = found && entryFor(found.module, config, job.ctx);
-    if (!entry) return {gone:true};
+    if (!entry) {
+      // Its component was replaced by a version that waits for an update: nobody can be asked now, but the job is not forgotten,
+      // and its own state file can still tell the end.
+      const late = enabled(config) && !config.workDataEncryptionV1 && componentsWaiting(config).find(c => c.id === job.module.component), known = late && toolboxMcpEntry(late);
+      if (!known) return {gone:true};
+      const {ended} = await filesSay(job.module, studioOf(job.module, known).root, job.id);
+      return {waits:componentUpdateNote(late.id, config), ...(ended ? {state:ended} : {})};
+    }
     const {module,component} = found, client = connection(module, entry), root = studioOf(module, entry).root, now = Date.now();
     const {told, at=0, ended, words} = await filesSay(module, root, job.id);
     // A question went unanswered. Until the component answers or writes its file again, silence is what there is.
@@ -1306,8 +1321,9 @@ Object.assign(RuyiHyperLink, (() => {
   // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
   async function studioMedia(real, config) {
     if (config.workDataEncryptionV1 || !HyperLinkFiles.playable(real)) return false;
-    for (const {module} of RuyiHyperLinkModules.list(enabledToolboxComponents(config))) {
-      const entry = module?.files && entryFor(module, config);   // whatever the thread may call: the file is there and belongs to the person
+    const waiting = componentsWaiting(config);
+    for (const {module,component} of RuyiHyperLinkModules.list([...enabledToolboxComponents(config), ...waiting])) {
+      const entry = module?.files && (waiting.includes(component) ? toolboxMcpEntry(component) : entryFor(module, config));   // whatever the thread may call: the file is there and belongs to the person
       try {
         const root = entry && module.studio?.(entry), relative = root && path.relative(await fsp.realpath(root), real);
         if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || !module.viewable(relative.split(path.sep))) continue;

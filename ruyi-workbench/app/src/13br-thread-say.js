@@ -5,7 +5,8 @@
 // Where the words go is decided here by the state the thread is in at this moment. The page may be some seconds behind, so it
 // never chooses:
 //   the thread waits for an answer    the words are the answer, if `asked` names the question: the page showed it to the
-//                                     person. Without that they are refused, nobody agrees to something they have not read
+//                                     person before the sentence was begun. Without that they are refused once, with the
+//                                     number of the question: nobody agrees to something they have not read
 //   it waits for a yes to an action   refused: a yes is given on its card, a sentence is no yes
 //   it waits until it may start       refused, with what it waits for
 //   it works                          the words go into the running turn (mode: queue | interrupt). A turn that waits for
@@ -19,8 +20,8 @@
 // The rule itself is stewardRelayChannelFor (13q), the one the steward's own tool goes by. What differs for a person: the
 // answer to a question needs no permission of the steward, files may go into a running turn, and nothing carries the mark of
 // the steward. /api/chat/stream and /api/steer are the halves this entry is made of; the pages do not call them to send.
-ThreadHooks.say = async function sayToThread(req, res) {
-  const body = await readJsonBody(req);
+ThreadHooks.say = async function sayToThread(req, res, preset) {
+  const body = { ...await readJsonBody(req), ...preset };
   const sid = typeof body.sessionId === 'string' && safeSessionId(body.sessionId);
   if (!sid) return send(res, apiSessionIdInvalid());
   if (!['stream', 'run', 'tell'].includes(body.whenIdle)) return send(res, apiFailure('request.field_required', { field: 'whenIdle' }, 'whenIdle must be stream, run or tell', 400));
@@ -35,7 +36,7 @@ ThreadHooks.say = async function sayToThread(req, res) {
   // Marked before anything is awaited: a second sentence in the same moment waits and then goes into this turn (13q).
   async function stream() {
     stewardLaunchingTurns.add(sid);
-    try { keepJsonBody(req, body); await streamChat(req, res); return { streamed: true }; }
+    try { keepJsonBody(req, { ...body, stillThere: () => !gone() }); await streamChat(req, res); return { streamed: true }; }
     finally { stewardLaunchingTurns.delete(sid); }
   }
   async function run() {
@@ -59,8 +60,9 @@ ThreadHooks.say = async function sayToThread(req, res) {
       if (res.headersSent) return undefined;
       if (said.ok !== false) return send(res, json(said));
       const { message: why, status, params, wait } = said;
-      return send(res, apiFailure(sayRefusedAs(said), { ...params, ...(wait ? { wait } : {}), ...(said.channel ? { channel: said.channel } : {}), ...(said.maxChars ? { maxChars: said.maxChars } : {}) }, why, status || 409));
+      return send(res, apiFailure(sayRefusedAs(said), { ...params, ...(wait ? { wait } : {}), ...(said.channel ? { channel: said.channel } : {}), ...(said.maxChars ? { maxChars: said.maxChars } : {}), ...(said.questionId ? { question: said.questionId } : {}) }, why, status || 409));
     } catch (error) {
+      if (error?.code === 'thread.page_gone') return undefined;   // nobody is there to be told
       if (res.headersSent || error?.code !== 'SESSION_TURN_BUSY_ELSEWHERE' || !await another()) throw error;
     }
   }

@@ -12,7 +12,7 @@ function world(t, options = {}) {
   const seeded = seed(base, { lookalike: true, ...options.seed }), out = path.join(dir, 'out put');
   const log = []; let phase = 'open', busy = {}, requests = [];
   // The rules of 13ag that matter here: one lease, idle() may wait, abort resumes.
-  const maintenance = { status: () => ({ phase, busy, owners: { open: requests.map(id => ({ id, kind: 'http' })) } }), accepting: () => phase === 'open', begin({ signal }) {
+  const maintenance = { status: () => ({ phase, busy, owners: { open: requests.map(id => typeof id === 'object' ? id : { id, kind: 'http' }) } }), accepting: () => phase === 'open', begin({ signal }) {
     assert.equal(phase, 'open'); signal.throwIfAborted(); phase = 'waiting'; log.push('closed'); let done = false; const resume = () => { assert.ok(!done, 'resumed twice'); done = true; phase = 'open'; log.push('open'); };
     signal.addEventListener('abort', () => { if (!done) resume(); }, { once: true });
     return { async idle() { await options.idle?.(base); signal.throwIfAborted(); phase = 'idle'; }, assertIdle() { assert.equal(phase, 'idle'); }, resume };
@@ -113,10 +113,22 @@ test('a request that waits for an answer is waited for with the interface open; 
   await v.run({}); assert.deepEqual(answered, ['closed,open'], 'open while the question waits'); assert.deepEqual(v.log, ['closed', 'open', 'closed', 'open'], 'request 9 came later and does not count');
 });
 
+test('a small question to a model beside the turns is waited for with the interface open, also one that comes later', async t => {
+  for (const kind of ['memory-proposal', 'thread-brief', 'hyperlink-wake']) {
+    // The question comes while the backup waits already, and has its answer after two more looks.
+    const seen = [], w = world(t, { phase: name => { if (name !== 'waiting' || seen.push(name) > 3) return; if (seen.length === 1) w.setRequests([{ id: 8, kind }]); if (seen.length === 3) { seen.push(w.log.join()); w.setRequests([]); } } });
+    w.setRequests([7]);
+    await w.run({}); assert.deepEqual(seen, ['waiting', 'waiting', 'waiting', ''], kind + ': still open when the question had its answer'); assert.deepEqual(w.log, ['closed', 'open'], kind);
+  }
+});
+
 test('something without a name that never ends: the interface is open in between, the time limit counts, and it is said', async t => {
   let dirty = 1; const w = world(t, { host: { quietLimitMs: 900, closeLimitMs: 100, openAgainMs: 300 }, idle: () => new Promise(resolve => setTimeout(resolve, 200)) }), status = w.host.maintenance.status; w.host.maintenance.status = () => ({ ...status(), dirty });
   const begun = Date.now(); await assert.rejects(w.run({}), error => { code('still_busy')(error); assert.deepEqual(error.params.blockers, [{ kind: 'pendingWrites', count: 1 }]); return true; });
   assert.ok(Date.now() - begun < 8000); assert.ok(w.log.length >= 4 && w.log.at(-1) === 'open', w.log.join()); assert.deepEqual(fs.readdirSync(w.out), []);
+  // The memory check after a turn asks a model; whenever it begins, it is waited for with the interface open.
+  const m = world(t); const run = m.host.where; m.host.where = async () => { m.setBusy({ turns: 1 }); setTimeout(() => { m.setRequests([{ id: 5, kind: 'memory-proposal' }]); m.setBusy({}); }, 300); return run(); };
+  let ended = null; setTimeout(() => { ended = m.log.join(); m.setRequests([]); }, 1500); m.host.closeLimitMs = 5000; await m.run({}); assert.equal(ended, '', 'not closed while the check runs'); assert.deepEqual(m.log, ['closed', 'open']);
   // A question of the user is named first.
   const v = world(t, { host: { quietLimitMs: 100, questions: () => 2 } }); v.setBusy({ turns: 1 }); await assert.rejects(v.run({}), error => { assert.deepEqual(error.params.blockers, [{ kind: 'questions', count: 2 }, { kind: 'turns', count: 1 }]); return true; });
 });

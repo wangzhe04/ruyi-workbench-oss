@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 213(精确 186 / 前缀 15 / 正则 12),ROUTE_AUTH 199 条,生成于 2026-12-23T21:52:16.186Z。
+> 判定点 214(精确 187 / 前缀 15 / 正则 12),ROUTE_AUTH 200 条,生成于 2026-12-23T22:36:25.705Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -47,7 +47,7 @@
 | POST | `/api/checkpoints/rollback` | exact | token | 13b-api-domain-routes.js · `handleCheckpointApiRoutes` | action-feedback.static.e2e.js, agent-sub-workspaces.e2e.js, agent-workspace-changes.e2e.js 等 12 件 |
 | POST | `/api/session/rewind` | exact | token | 13b-api-domain-routes.js · `handleCheckpointApiRoutes` | action-feedback.static.e2e.js, agent-wake.e2e.js, checkpoint-visibility.e2e.js 等 17 件 |
 
-## core-inline(74)
+## core-inline(75)
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
@@ -119,10 +119,11 @@
 | GET | `/api/audit` | exact | token self | 13-http-router.js · `handleApi` | audit-desktop-records.e2e.js, audit-log-work-data.e2e.js, audit.e2e.js 等 8 件 |
 | GET | `/api/storage/summary` | exact | token self | 13-http-router.js · `handleApi` | frontend-domains.static.e2e.js, metrics-panel.e2e.js, session-storage-v2.e2e.js 等 4 件 |
 | GET | `/api/metrics` | exact | token self | 13-http-router.js · `handleApi` | frontend-domains.static.e2e.js, metrics-panel.e2e.js |
-| POST | `/api/upload` | exact | token-browser | 13-http-router.js · `handleApi` | attachment-http-roundtrip.e2e.js, chat-ux-wave1.browser.e2e.js, external-bots.browser.e2e.js 等 20 件 |
+| POST | `/api/upload` | exact | token-browser | 13-http-router.js · `handleApi` | attachment-http-roundtrip.e2e.js, chat-ux-wave1.browser.e2e.js, external-bots.browser.e2e.js 等 21 件 |
 | GET | `/api/upload/content` | exact | token self | 13-http-router.js · `handleApi` | attachment-http-roundtrip.e2e.js, media-image-http-lifecycle.e2e.js, media-resource-profile.e2e.js 等 9 件 |
 | POST | `/api/chat/stream` | exact | token-browser | 13-http-router.js · `handleApi` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 232 件 |
-| POST | `/api/chat/say` | exact | token | 13-http-router.js · `handleApi` | composer-session-races.browser.e2e.js, navigation-integrity.browser.e2e.js, steward-drawer.e2e.js 等 11 件 |
+| POST | `/api/chat/say` | exact | token | 13-http-router.js · `handleApi` | composer-session-races.browser.e2e.js, navigation-integrity.browser.e2e.js, new-thread-engine-default.e2e.js 等 12 件 |
+| POST | `/api/steward/relay` | exact | token | 13-http-router.js · `handleApi` | steward-drawer.static.e2e.js, thread-say.e2e.js |
 | POST | `/api/tools/` | prefix | token | 13-http-router.js · `handleApi` | audit-w23.e2e.js, autonomy-shell-sandbox.e2e.js, background-completion.e2e.js 等 23 件 |
 | * | `/health` | exact | host-gate | 13-http-router.js · `startServerInner` | — |
 
@@ -307,7 +308,7 @@
 | GET | `/api/work-data/hygiene/plan` | exact | token | 13ah-work-data-setup.js · `handle` | work-data-hygiene-http.test.js, work-data-settings-hygiene.test.js |
 | POST | `/api/work-data/hygiene/quarantine` | exact | token | 13ah-work-data-setup.js · `handle` | work-data-hygiene-http.test.js, work-data-settings-hygiene.test.js, work-data-hygiene.browser.e2e.js |
 | POST | `/api/work-data/hygiene/undo` | exact | token | 13ah-work-data-setup.js · `handle` | work-data-hygiene-http.test.js, work-data-settings-hygiene.test.js |
-| GET | `/api/work-data/status` | exact | token | 13ah-work-data-setup.js · `handle` | cli-semantic-lifetime.e2e.js, desktop-lifetime.e2e.js, surface-hardening-w2.e2e.js 等 14 件 |
+| GET | `/api/work-data/status` | exact | token | 13ah-work-data-setup.js · `handle` | cli-semantic-lifetime.e2e.js, data-backup.e2e.js, desktop-lifetime.e2e.js 等 15 件 |
 | GET | `/api/work-data/results/` | prefix | token | 13ah-work-data-setup.js · `handle` | harness.test.js, work-data-production-host.test.js, work-data-settings.test.js 等 7 件 |
 | POST | `/api/work-data/jobs` | exact | token | 13ah-work-data-setup.js · `handle` | cli-semantic-lifetime.e2e.js, desktop-lifetime.e2e.js, surface-hardening-w2.e2e.js 等 19 件 |
 | POST | `/api/work-data/uploads` | exact | token | 13ah-work-data-setup.js · `handle` | external-bots-retry-api.test.js, net-errors.test.js, work-data-hygiene-http.test.js 等 8 件 |

@@ -2,8 +2,9 @@
 // looks at the thread at that moment and answers what became of the words.
 //
 //   words     { sessionId, message, attachments?, mode?, typed?, whenIdle, ... }
-//   typed     false: the words of a button, not of the person. They never answer a question. Words that were typed answer only
-//             a question that this page shows (`questions`): the server gets its number in `asked`
+//   begun     when the person began to write this sentence. Left out: the words of a button, they never answer a question.
+//             Typed words answer only a question that stood on this page before that (`questions`): the server gets its number
+//             in `asked`. Otherwise it refuses once and says which question it is; then the person knows, and the same words count
 //   whenIdle  'stream'  an idle thread answers on this response (the workbench draws the turn as it comes)
 //             'run'     the turn runs by itself (the column reads the thread)
 //             'tell'    nothing is started, the answer says that the thread is idle
@@ -13,13 +14,18 @@
 // and apiErrText has the sentence for the reason. Thrown without one when no answer came: nobody knows.
 import { apiRaw } from './net.js';
 
-// Which questions of a thread this page shows, and "look again". Filled by interaction-prompts.js.
+// The questions of a thread that this page showed before a moment, and "look again". Filled by interaction-prompts.js.
 export const questions = { shown: () => [], look: () => {} };
+const told = new Map();   // question -> its thread: the person was sent to look at it
 
-export async function sayToThread({ typed = true, ...words }, { signal } = {}) {
-  const asked = typed ? questions.shown(words.sessionId) : [];
+export async function sayToThread({ begun, ...words }, { signal } = {}) {
+  const asked = begun === undefined ? [] : [...questions.shown(words.sessionId, begun), ...[...told].filter(([, thread]) => thread === words.sessionId).map(([question]) => question)];
   const res = await apiRaw('/api/chat/say', { method: 'POST', signal, body: JSON.stringify({ ...words, asked }) });
-  if (res.status === 409) questions.look();   // refused, perhaps for something this page has not seen yet
+  if (res.status === 409) {
+    questions.look();   // perhaps for something this page has not seen yet
+    const refused = await res.clone().json().catch(() => null);
+    if (refused?.error?.params?.question) told.set(refused.error.params.question, words.sessionId);
+  }
   if (!res.ok) throw Object.assign(new Error((await res.text()) || `HTTP ${res.status}`), { status: res.status });
   return /ndjson/.test(res.headers.get('content-type') || '') ? { channel: 'turn', stream: res } : res.json();
 }

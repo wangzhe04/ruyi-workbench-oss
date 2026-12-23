@@ -51,11 +51,33 @@ test('the settings page says all of it in both languages, and the wait for an up
     assert.equal(componentNews({ rules: Rules.read({}) }, 'X', t).kind, 'ok'); assert.ok(componentLines({ withheld: 'version', update: { first: 'component', needs: '', have: '' } }, t)[0]); assert.ok(componentLines({ withheld: 'version', update: { first: 'workbench', needs: '', have: '3.2.0' } }, t)[0]);
     const full = componentLines({ rules: Rules.read({ storesText: true, sendsOut: true, licences: [{ part: 'code', name: 'a', licence: 'MIT' }, { part: 'library', name: 'b', licence: 'BSD' }, { part: 'weights', name: 'c', licence: 'FunASR' }], needs: { workbench: 'x' } }) }, t);
     assert.equal(full.length, 3); assert.match(full[1], /a \(MIT\).*c \(FunASR\)/); assert.match(full[2], /needs\.workbench/);
+    assert.ok(componentLines({ provides: ['asr'], rules: { ...Rules.read({}), sendsOut: false, known: true } }, t).some(line => line.includes(table['settings.toolbox.rules.sendsKnown'])), 'Ruyi says how it knows');
     // That it gets no recordings matters for a recognizer only.
     for (const [provides, sendsOut, count] of [[['asr'], undefined, 1], [['asr-stream'], true, 1], [['asr'], false, 0], [['mcp'], undefined, 0]]) assert.equal(componentLines({ provides, rules: Rules.read({ sendsOut }) }, t).filter(line => line === table['settings.toolbox.rules.noRecordings']).length, count, JSON.stringify(provides));
     for (const reason of ['encryption', 'privacy', 'place', 'declaration']) assert.ok(componentLines({ withheld: reason }, t)[0]);
     if (locale === 'zh-CN') assert.doesNotMatch(lines[1], /。 /);
   }
+});
+test('a recognizer that was published before the statement existed is known by its files, and by nothing less', () => {
+  const os = require('node:os'), crypto = require('node:crypto'), sha = b => crypto.createHash('sha256').update(b).digest('hex');
+  const Published = vm.runInNewContext(constBlock(read('03c-component-rules.js'), 'ComponentRules') + '\n' + constBlock(read('03c-component-rules.js'), 'PublishedComponents') + '\nPublishedComponents', { require, process, Buffer });
+  assert.deepEqual(plain(Published.STAY), { 'asr-shim': { '0.2.1': '4e81b4b787a54d46ee5cd2eb9d73d0249e196d51fac827359dfae6355c448cd4' }, 'asr-stream': { '0.2.0': 'e4f9bc85b9d7f42e6496c8bf58c4006052aa6a7295aa5f7d91113ad84c01d3a2' } }, 'component-manager-v0.1.0');
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-published-')), files = { 'start.py': 'start', 'app/tool/server.py': 'serve', 'lib/x.dll': 'a library' };
+  const put = (name, text) => { const file = path.join(cwd, ...name.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+  const list = (more = {}) => put('files.json', JSON.stringify(Object.fromEntries(Object.entries({ ...files, ...more }).map(([name, text]) => [name, [Buffer.byteLength(text), sha(text)]])), null, 2) + '\n');
+  const digest = sha(Object.keys(files).sort().map(name => name + ' ' + Buffer.byteLength(files[name]) + ' ' + sha(files[name]) + '\n').join('')), table = { ears: { '1.0.0': digest } };
+  const component = change => ({ id: 'ears', version: '1.0.0', run: { command: path.join(cwd, 'python', 'python.exe'), args: [path.join(cwd, 'start.py')], cwd, env: { RUYI_ASR_MODEL: 'auto' }, ...change } });
+  const vouched = (raw = {}, c = component()) => { const rules = Published.vouched(Rules.read(raw), c, table); return [rules.sendsOut, rules.known === true, rules.stated.sendsOut]; };
+  try {
+    for (const [name, text] of Object.entries(files)) put(name, text); list(); put('app/tool/__pycache__/server.pyc', 'made by python');
+    assert.deepEqual(vouched(), [false, true, false]);
+    assert.deepEqual(vouched({ sendsOut: true }), [true, false, true], 'what it says itself counts more'); assert.deepEqual(vouched({ sendsOut: 'no' }), [true, false, false]);
+    for (const [label, c] of [['another name', { ...component(), id: 'nose' }], ['another version', { ...component(), version: '1.0.1' }], ['a name from the language', { ...component(), id: 'constructor' }], ['another python', component({ command: process.execPath })], ['another start', component({ args: [path.join(cwd, 'app', 'tool', 'server.py')] })],
+      ['one argument more', component({ args: [path.join(cwd, 'start.py'), '--send'] })], ['a way to load other code', component({ env: { PYTHONPATH: 'x' } })], ['another folder', component({ cwd: os.tmpdir() })]]) assert.deepEqual(vouched({}, c), [true, false, false], label);
+    put('app/tool/server.py', 'changed'); assert.deepEqual(vouched(), [true, false, false], 'a changed program'); put('app/tool/server.py', files['app/tool/server.py']);
+    put('app/json.py', 'in front of the real one'); assert.deepEqual(vouched(), [true, false, false], 'a foreign file beside the program'); fs.rmSync(path.join(cwd, 'app', 'json.py'));
+    list({ 'app/more.py': 'x' }); assert.deepEqual(vouched(), [true, false, false], 'another list'); fs.rmSync(path.join(cwd, 'files.json')); assert.deepEqual(vouched(), [true, false, false], 'no list'); list(); assert.deepEqual(vouched(), [false, true, false]);
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 });
 test('nobody else reads these fields, and every component that ships states all of them', () => {
   for (const name of fs.readdirSync(src).filter(n => n.endsWith('.js') && n !== '03c-component-rules.js')) {

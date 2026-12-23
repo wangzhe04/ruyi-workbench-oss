@@ -109,5 +109,9 @@ test('while words wait for their place, a page that goes takes them along', asyn
     assert.deepEqual([kept.ok, kept.channel], [true, 'turn']);
     for (let i = 0; i < 1200 && (s.turnSettlers.has(id) || s.turnOutcomePending.has(id) || s.stewardLaunchingTurns.has(id)); i++) await wait(25);
     assert.deepEqual(await said(), ['留下的那句']);
+    // 走在更后面:入口已经放行,线程还在装载。回合没有登记,话也没有进去。
+    let looks = 0; const page = Object.defineProperty({ on() {}, write() {}, flushHeaders() {} }, 'destroyed', { get: () => ++looks > 1 });
+    await assert.rejects(sayTo(s, id, '装载时走掉的', { whenIdle: 'stream' }, page), /JSON/, '没有人在等回话'); assert.ok(looks > 1);
+    assert.deepEqual([await said(), s.turnSettlers.has(id), s.stewardLaunchingTurns.has(id)], [['留下的那句'], false, false]);
   } finally { await fake.close(); }
 });

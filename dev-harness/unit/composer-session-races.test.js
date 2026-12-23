@@ -192,7 +192,7 @@ for (const moved of [false, true]) {
       const fx = fixture(); fx.choose('A'); fx.state.currentSession.title = '甲线程'; fx.state.attachments = [file];
       fx.state.config.subagentMaxPerTurn = 1; fx.runtime.toggleAgentTeamTurn();
       const pending = fx.send('给 A 的'); await tick();
-      assert.equal(fx.streams[0].body.agentTeam, true); same(fx.streams[0].body.typed, true);
+      assert.equal(fx.streams[0].body.agentTeam, true); assert.equal(fx.streams[0].body.begun, 5, '打的字带着动笔的时候');
       if (moved) { fx.choose('B'); fx.nodes.promptInput.value = 'B 的草稿'; }
       fx.streams[0].reject(refused(status, code)); await pending;
       same(fx.back, [['A', '给 A 的', [file]]]);
@@ -215,11 +215,11 @@ for (const moved of [false, true]) {
 
 test('the words of a button say that nobody typed them, and are not put into a draft', async () => {
   const fx = fixture(); void fx.runtime.sendPrompt('请接着做');
-  await tick(); assert.equal(fx.calls[0].body.typed, false);
+  await tick(); assert.equal(fx.calls[0].body.begun, undefined);
   fx.response.resolve({ ok: true, channel: 'turn', started: false }); await tick();
-  assert.equal(fx.streams[0].body.typed, false);
+  assert.equal(fx.streams[0].body.begun, undefined);
   fx.streams[0].reject(refused(409, 'thread.waits_answer')); await tick(); await tick();
-  same([fx.gone, fx.back], [[], []]);
+  same([fx.gone, fx.back, fx.offered], [[], [], [['A', '请接着做', []]]]);
   same(fx.toasts.map(toast => toast[0]), ['thread.waits_answer']);
 });
 
@@ -245,9 +245,42 @@ test('Stop while the words still wait takes them back, unless they had arrived',
   }
 });
 
+test('while the thread is at work nobody says that the words were not sent: they may be landing at this moment', async () => {
+  for (const lands of [true, false]) {
+    const fx = fixture(); fx.choose('A'); fx.busy = { resumable: { live: true } };
+    const pending = fx.send('给 A 的'); await tick();
+    fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    await fx.runtime.stopTurn(); await pending; await new Promise(go => setTimeout(go, 700)); same([fx.back, fx.toasts], [[], []], '还在忙:先不下结论');
+    if (lands) fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }]; else fx.busy = {};
+    await new Promise(go => setTimeout(go, 700));
+    same(fx.back, lands ? [] : [['A', '给 A 的', []]]); same(fx.toasts.map(toast => toast[0]), [lands ? 'chat.stopTooLate' : 'chat.notSent']);
+  }
+});
+
 test('the turn ran and a read after it failed: that is no refusal, the words are not offered again', async () => {
   const fx = fixture({ refreshSessions: async () => { throw refused(503, 'work_data.busy'); } }); fx.choose('A');
   const pending = fx.send('给 A 的'); await tick();
   fx.streams[0].resolve({ stream: { body: { getReader: () => ({ read: async () => ({ done: true }) }) } } }); await pending;
   same(fx.back, []); same(fx.toasts.map(toast => toast[0]), ['toast.error']);
 });
+
+// 3.2: a backup or a move of the data pauses the program for a moment. What it refuses then reached nobody.
+for (const code of ['work_data_setup.busy', 'work_data.maintenance_busy', 'desktop_lifetime.closing', 'thread.waits_permission']) {
+  test('a message with a picture that is refused with ' + code + ' comes back whole', async () => {
+    const picture = { id: 'file_1', name: 'bild.png', path: 'x' };
+    const fx = fixture(); fx.choose('A'); fx.state.attachments = [picture];
+    const sent = fx.send('look at this'); await tick(); assert.equal(fx.streams[0].body.attachments.length, 1);
+    fx.streams[0].reject(refused(409, code)); await sent;
+    same(fx.back, [['A', 'look at this', [picture]]]); assert.equal(fx.paused.length, 1, 'the message box is told, so that it can close'); assert.equal(fx.drawn[0].removed, true, 'the row of what was refused');
+    // The same when the words were first meant for a running turn that had just ended.
+    const late = fixture(); late.state.attachments = [picture]; const first = late.send('and this'); late.response.resolve({ ok: true, channel: 'turn', started: false }); for (let i = 0; i < 3; i++) await tick();
+    late.streams[0].reject(refused(409, code)); await first; same(late.back, [['A', 'and this', [picture]]]);
+    // "Retry" on an old message brings its files along, into an empty box only.
+    for (const free of [true, false]) {
+      const retry = fixture(); retry.choose('A'); retry.free = free; const again = retry.runtime.sendPrompt('once more', { attachments: [picture] }); await tick();
+      retry.choose('B'); retry.streams[0].reject(refused(409, code)); await again;
+      same([retry.back, retry.offered], [[], [['A', 'once more', [picture]]]]);
+      same(retry.toasts.map(toast => toast[0]), [free ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere'], 'what is said about the box is true');
+    }
+  });
+}

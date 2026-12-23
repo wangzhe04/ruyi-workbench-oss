@@ -31,15 +31,16 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
 
   // 同一条线程的托盘可以摆在两处（工作台输入框上方、管家右栏输入框上方）：附件只有一份，两处一起画。
   const places = [];
-  const stillAt = place => { const id = place.id(); return () => place.id() === id; };
   const NONE = { attachments: [], uploads: [] };
+  // 这条线程还摆在人面前没有：工作台开着它，或另一处托盘（管家右栏）正显示它。受保护的图片只在这时处理。
+  const inFront = id => () => !!id && (state.currentSession?.id === id || places.some(place => place.id() === id));
   const trayAtHand = id => (id && id !== owner ? kept.get(id) || NONE : { attachments: state.attachments, uploads: pendingUploads });
   function renderAttachments() {
     drawTray($('attachmentTray'), state.currentSession?.id, { attachments: state.attachments, uploads: pendingUploads });
-    for (const place of places) drawTray(place.host(), place.id(), place.id() ? trayAtHand(place.id()) : NONE, stillAt(place));
+    for (const place of places) drawTray(place.host(), place.id(), place.id() ? trayAtHand(place.id()) : NONE);
     onChange();
   }
-  function drawTray(tray, sessionId, { attachments, uploads }, still = undefined) {
+  function drawTray(tray, sessionId, { attachments, uploads }) {
     if (!tray) return;
     tray.innerHTML = '';
     attachments.forEach((f, i) => {
@@ -59,8 +60,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         preview.dataset.imageAttachmentId = String(f.id);
         preview.disabled = !!f.imagePreparationController;
         preview.onclick = async () => {
-          if (f.imageBasePreview) { openImageRegionEditor(f,{onChange:renderAttachments,sessionId,...(still?{still}:{})}); return; }
-          try { await prepareProtectedImages([f],sessionId,{force:true,review:true,regions:null,still}); }
+          if (f.imageBasePreview) { openImageRegionEditor(f,{onChange:renderAttachments,sessionId,isCurrent:inFront(sessionId)}); return; }
+          try { await prepareProtectedImages([f],sessionId,{force:true,review:true,regions:null,isCurrent:inFront(sessionId)}); }
           catch(e) { toast(apiErrText(e),'err'); }
           renderAttachments();
         };
@@ -127,8 +128,10 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   // 「＋ 新线程」可能失败或被后一次取代：先记下此刻手上的是哪几个，等那条线程真的成了当前线程，这几个留给原来那条，
   // 这中间新加的归新线程。
   const captures = new Set();
+  globalThis.document?.addEventListener('ruyi:thread-not-created', () => captures.clear());
   function captureAttachmentCleanup() {
-    const uploads = new Set(pendingUploads), records = new Set(state.attachments), mine = { id: owner, records };
+    const first = [...captures].find(capture => capture.id === owner);   // 没等建好又按了一次：这中间加的仍归新线程
+    const uploads = new Set(first ? first.uploads : pendingUploads), records = new Set(first ? first.records : state.attachments), mine = { id: owner, records, uploads };
     captures.add(mine);
     return () => {
       captures.delete(mine);
@@ -149,8 +152,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   }
 
   // id：这几个文件是给哪条线程的；缺省是工作台开着的那条。
-  // still：准备受保护图片期间，它们要去的那条线程还在不在眼前（缺省问工作台）。
-  async function uploadFiles(files, id = '', still = undefined) {
+  async function uploadFiles(files, id = '') {
     const to = String(id || state.currentSession?.id || '');
     const list = [...files].filter(Boolean);
     const slots = list.map(file => ({ name: file.name, size: file.size, cancelled: false, owner: to, controller: typeof AbortController === 'function' ? new AbortController() : { abort() {} } }));
@@ -175,7 +177,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         }
         if (record) { slot.record = record; (trayOf(slot)?.attachments || state.attachments).push(record); }
         const thread = slot.owner || state.currentSession?.id;
-        if (record && thread) await prepareProtectedImages([record], thread, { signal:slot.controller.signal, still });
+        if (record && thread) await prepareProtectedImages([record], thread, { signal:slot.controller.signal, isCurrent:inFront(thread) });
       } catch (e) {
         if (slot.cancelled || (e && e.name === 'AbortError')) continue;   // 用户点了 ×：不是失败，不弹错
         toast(t('toast.uploadFail', { p1: apiErrText(e) }), 'err');
@@ -201,7 +203,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   function trayAt(place) {
     places.push(place);
     return Object.freeze({
-      render: renderAttachments, add: (files, id) => uploadFiles(files, id, () => place.id() === id), list: id => trayAtHand(id).attachments.slice(), uploading: id => trayAtHand(id).uploads.length,
+      render: renderAttachments, add: uploadFiles, list: id => trayAtHand(id).attachments.slice(), uploading: id => trayAtHand(id).uploads.length,
     });
   }
 

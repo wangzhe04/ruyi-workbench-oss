@@ -272,6 +272,13 @@ const children = [], NAME = 'fake-local-recognizer-' + path.basename(root).slice
       assert.equal(arrived('stays').length, there);
     });
 
+    await check('B13 only the live recognizer waits for an update: opening says so, and whole recordings go to the other one', async () => {
+      await mode('off'); await register('late', { ...said, needs: { workbench: '99.0.0' } }); await app.mutateConfig(config => { config.providers.push({ id: 'toolbox-late', type: 'openai-compat', baseUrl: AWAY + '/v1', model: 'late-live', models: [{ id: 'late-live', caps: ['asr-stream'] }] }); });
+      await app.ToolboxHooks.reconcile(); await choose('toolbox-stays'); await app.mutateConfig(config => { config.asrStreamProviderId = 'toolbox-late'; config.asrStreamModel = 'late-live'; });
+      for (const level of ['off', 'strict']) { await mode(level); const before = outside.length; assert.equal(codeOf(await open()), 'asr.component_waiting', level); assert.equal((await clip()).status, 200, level); assert.equal(outside.length, before); }
+      forget('late'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
+    });
+
     // C: the other channels, with a stated local component present. It opens nothing for them.
     await check('C1 a recording or a video for the main model itself is refused', async () => {
       const config = await app.readConfig(), provider = config.providers.find(p => p.id === 'main');

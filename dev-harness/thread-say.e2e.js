@@ -75,6 +75,9 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
       ok(q(note('stream', shape(streamed))) === q([200, 'stream']) && streamed.events.some(e => e.type === 'result') && texts(await idle(id)).includes('第一句'), `S1 ${who} stream:这一发就是那一回合的流(got ${q(streamed.events.map(e => e.type))})`);
       const ran = await say(id, '第二句', 'run'), after = await until(async () => { const s = await idle(id); return texts(s).includes('第二句') && s.messages.at(-1).role === 'assistant' ? s : null; });
       ok(q(note('run', shape(ran))) === q([200, 'turn']) && ran.json.started !== false && Boolean(after), `S1 ${who} run:回「开跑了」,回合自己跑完(got ${q(ran.json)})`);
+      // 更新之后还开着的 3.1 网页:右栏往老地址发,从不说空着时怎么办。
+      const old = await call('POST', '/api/steward/relay', { sessionId: id, message: '旧网页说的话' });
+      ok(old.status === 200 && old.json?.channel === 'turn' && texts(await idle(id)).includes('旧网页说的话'), `S1 ${who} 3.1 的老地址:一样开跑(got ${old.status} ${q(old.json)})`);
 
       // S2 在跑
       const quiet = kills(), slow = '慢-' + who;

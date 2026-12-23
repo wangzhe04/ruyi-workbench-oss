@@ -48,7 +48,7 @@ flowchart LR
 
 ## 入口
 
-**已知完整性限制（2026-10-16）**：同一 dataRoot 只能运行一个 `serve` 实例；换端口不隔离数据。第二个实例的启动恢复目前可能取消第一个实例的待决交互并覆盖 runtime 握手。独占租约仍是 [62 号方案](../../docs/optimization-plan/62-steward-3x-iterations.md) 的待办；工作台正常拉起的 `mcp` 子进程不属于第二个 `serve`。
+**同一数据根只运行一个 `serve`。** 3.1 起，`serve` 在启动恢复和迁移之前取得数据根的独占锁（`01g-server-ownership`；Windows 上是随进程结束的命名管道）。第二个实例会被拒绝，换端口也一样；第一个实例的待决交互和 runtime 握手不受影响。工作台正常拉起的 `mcp` 子进程共用数据根，不算第二个 `serve`。
 
 - `Ruyi.exe serve --open`:启动前端和 HTTP API。
 - `Ruyi.exe mcp`:启动 MCP stdio server,供 Claude CLI 调用。
@@ -167,16 +167,16 @@ v0.8-S4a 检查点 journal 与文件回滚(信任层核心,纯加法,零 npm—�
 
 ## 模块化构建
 
-产物为单文件 `app/server.js`;源码在 `app/src/` 共 **72 个模块**(权威清单是 `app/src/manifest.json`),`app/build.js` 按依赖顺序拼接。改代码时改 `src/` 下的模块,产物由 `node app/build.js` 重建(`node app/build.js --check` 判新鲜度)。
+产物为单文件 `app/server.js`;源码在 `app/src/` (模块的权威清单是 `app/src/manifest.json`),`app/build.js` 按依赖顺序拼接。改代码时改 `src/` 下的模块,产物由 `node app/build.js` 重建(`node app/build.js --check` 判新鲜度)。
 
-**模块编号即依赖层序**(前缀数字小的在下层;`module-dependency-policy.json` 声明允许的边,`dev-harness/module-dependency-graph.js --check` 把它钉住:当前 **72 模块 / 551 条模块边 / 1 个非平凡 SCC（31 个模块）**(写作时的读数,确切数字以生成物为准),生成物在 `docs/architecture/module-dependency-graph.{json,md}`):
+**模块编号即依赖层序**(前缀数字小的在下层;`module-dependency-policy.json` 声明允许的边,`dev-harness/module-dependency-graph.js --check` 把它钉住;模块、边和环的现有数目见生成物 `docs/architecture/module-dependency-graph.{json,md}`):
 
 - **00–02** 启动与持久层:`00-boot`(常量、`CONFIG_SCHEMA`、`SESSION_SCHEMA`、端口预算)、`01-config`(默认值区与 `normalizeConfig`)、`01b-route-auth`(`ROUTE_AUTH` 声明表,deny-by-default)、`01c-runtime-flags`、`01d-win-cmdline`(`.cmd` 包装与 cmd8191 整行预算)、`01e-permission-modes`(权限档表、三层权限解析与 Agent 角色归一)、`01f-agent-cli-types`(Agent CLI 类型登记表 `AGENT_CLI_TYPES` 与唯一的 CLI 类型归一 `normalizeAgentCliType`)、`02-session-store`、`02c-turn-segments`(有序回合协议)、`02d-session-overrides`(会话级引擎路由/权限档/桌面工具的内存覆盖表)、`02e-session-engine-route`(会话引擎路由的归一与推断)、`02f-turn-effect-kinds`(回合摘要工具分类表与不可逆操作账分类)。
 - **03–04** 闸门与外设:`03-bridge-guard`(附件提示词、执行闸与有效工作目录解析)、`04-permission-runtime`(权限、脱敏表 `REDACT_PATTERNS`、MCP 连接器写口)、`04-desktop-shell`、`04-visual-pipeline`、`04f-toolbox-services`(ruyi-toolbox 服务类组件的拉起、探活与回收)、`04h-provider-http`(OpenAI 兼容服务商 HTTP 路径的原语)、`04i-provider-wire`＋`04i-provider-anthropic`(服务商线协议登记表 `PROVIDER_WIRE_PROTOCOLS` 与 Anthropic Messages 编解码)、`04j-hanzi-pinyin`／`04j-voice-lexicon`／`04j-voice-learn`(语音词库的汉字读音表、词库内核与学词)。
 - **05** 引擎 A 与 CLI 桥:`05-claude-engine`(Claude CLI 回合、`maskSecrets`/`unmaskSecrets`、语音转写出站体)、`05b-kimi-bridge`＋`05c-kimi-search-policy`／`05d-kimi-prompt-parts`(Kimi Code CLI 引擎)。
 - **06** 引擎 B 与各领域纯函数:`06-provider-engine`(原生工具循环、能力矩阵、`ERROR_CLASSES`、playbook 与服务分类)、`06b-prompt-registry`(两份提示词包)、`06c`–`06h`(Agent 钩子、记忆、事项、授权书、资源租约、检索索引)、`06i-steward-core`(管家纯函数:档位、永久豁免判据、代批闸)、`06j-scheduler-core`(调度器纯函数:计划解析、补跑与崩溃恢复)、`06k-config-patch`(配置补丁的落盘与副作用 `applyConfigPatch`:掩码密钥冲突、toolbox- 服务商归属、服务商缩水备份、CLI/角色/MCP 同步;`POST /api/config` 与管家 `steward_config_set` 经 `ConfigPatchHooks` 共用)。
 - **07–12** 回合与工具:`07-autonomy`(工具 tier 与权限门)、`08-agent-runs`、`09-workflow`＋`09b-replan-ledger`／`09d-token-estimation`、`10-context-governance`(两级自动压缩与手动压缩、后台代理跑完唤醒主会话 `runAgentWake`、111 五个开关的判定点)、`11-native-tools`＋`11b-file-text-io`／`11c-file-visual-io`／`11d-media-inspection`、`12-tool-dispatch`(`TOOL_HANDLERS` 派发注册表)。
-- **13 族(21 个文件)** HTTP 与管家运行器:`13-http-router` 是唯一的请求入口与分派点(含端口监听与被占时的接管 / 顺延),按域委派给 `13b`(API 域路由,含 `POST /api/audio/transcribe`)、`13c`(overlay)、`13d`(核心域)、`13e`(Mission／Intervention 可重建索引,文件名沿用旧称)、`13f`(原生工具 schema)、`13u`(迁移中心);管家一侧从 `13g` 一直排到 `13t`(工具面 `13g`/`13j`/`13k`/`13l`、收件箱 `13i`、运行器 `13h`/`13m`/`13o`/`13p`/`13q`、仲裁器 `13n`、定时任务 `13s`/`13t`),`13r-event-stream` 是那条 SSE 事件流。**这一族是全树最容易长出「同一件事两处判据」的地方**,新增管家动作要同时登记的那几处见 `dev-harness/steward-tools.static.e2e.js` 与 `tool-dispatch.e2e.js` 的计数锁。
+- **13 族** HTTP 与管家运行器:`13-http-router` 是唯一的请求入口与分派点(含端口监听与被占时的接管 / 顺延),按域委派给 `13b`(API 域路由,含 `POST /api/audio/transcribe`)、`13c`(overlay)、`13d`(核心域)、`13e`(Mission／Intervention 可重建索引,文件名沿用旧称)、`13f`(原生工具 schema)、`13u`(迁移中心);管家一侧从 `13g` 一直排到 `13t`(工具面 `13g`/`13j`/`13k`/`13l`、收件箱 `13i`、运行器 `13h`/`13m`/`13o`/`13p`/`13q`、仲裁器 `13n`、定时任务 `13s`/`13t`),`13r-event-stream` 是那条 SSE 事件流。**这一族是全树最容易长出「同一件事两处判据」的地方**,新增管家动作要同时登记的那几处见 `dev-harness/steward-tools.static.e2e.js` 与 `tool-dispatch.e2e.js` 的计数锁。
 - **14-main** 只做导出与入口分派。
 
 ## 团队模式 v2 与 Skills / 记忆 / 用量(历史引入:v1.4→v1.5;当前 v2.0.0)

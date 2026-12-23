@@ -854,7 +854,9 @@ function audioStreamFailure(up) {
 async function handleAudioStreamOpen(req, res) {
   const config = await readConfig();
   let resolved = resolveAsrStreamProvider(config);
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
+  // A component that waits for an update gets nothing anyway and says so: the page then uses whole recordings, which the gate
+  // decides for themselves.
+  if (typeof PrivacyGateway !== 'undefined' && resolved.failure?.code !== 'asr.component_waiting') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
   // 指着 toolbox 组件而它这会儿没在跑 → 就地再起(与 transcribeAudioViaProvider 同一条路);端口若变了配置已改写,重取一次。
   if (String(resolved.provider.id || '').startsWith('toolbox-') && typeof ToolboxHooks.ensureForProvider === 'function') {

@@ -41,6 +41,6 @@ async function fixture(options={}) {
     for(let n=0;n<1000&&dialog()?.attributes['aria-busy']==='true';n++)await new Promise(resolve=>setTimeout(resolve,1));
     if(dialog()?.attributes['aria-busy']==='true')throw Error('DOM recorder preparation did not settle');
   };
-  return{...f,document:doc,trigger,timers,notifications,open:()=>open(f.record),dialog,button,fill,settle,tick:()=>{for(const callback of [...timers.values()])callback();}};
+  return{...f,document:doc,trigger,timers,notifications,open:options=>open(f.record,options),dialog,button,fill,settle,tick:()=>{for(const callback of [...timers.values()])callback();}};
 }
 module.exports={fixture};

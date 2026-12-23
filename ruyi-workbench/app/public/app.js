@@ -335,7 +335,7 @@ const {
   agentCliMeta,
   activeTurnUserIsPersisted,
   appendToolOutput: (...args) => appendToolOutput(...args),
-  sayToThread, words: { sending: drafts.sending, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files) => { drafts.back(id, text); filesBack(id, files); } },
+  sayToThread, words: { begun: drafts.begun, sending: drafts.sending, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files) => { drafts.back(id, text); filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
   autoGrow,
   cliMissingCard: (...args) => cliMissingCard(...args),
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),
@@ -1005,7 +1005,7 @@ function startFromRail() {
     return null;
   }
   const input = $('promptInput');
-  const draft = input?.value;
+  const draft = drafts.forNew() ? undefined : input?.value;   // 没等建好又按一次：框里已经是写给新线程的字，不清
   const editSequence = composerEditSequence;
   const clearOldAttachments = captureAttachmentCleanup();
   return newSession({ onSelected: state.currentSession ? () => clearThreadStage(input, draft, editSequence, clearOldAttachments) : null })   // 没有线程时写的话归第一条打开的线程，没有旧现场要清

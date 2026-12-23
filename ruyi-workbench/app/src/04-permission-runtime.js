@@ -2297,10 +2297,11 @@ function sanitizeToolboxComponent(raw, fileId) {
     ...(typeof raw.nameEn === 'string' && raw.nameEn.trim() ? { nameEn: raw.nameEn.trim().slice(0, 80) } : {}),   // 英文界面用的名字
     version: (typeof raw.version === 'string' ? raw.version : '').trim().slice(0, 40),
     run: { command, args: rawArgs.slice(), cwd, env },
-    rules: ComponentRules.read(raw),   // 组件自己声明的规矩,只有 03c 读这些字段
+    rules: ComponentRules.read(raw),   // 组件自己声明的规矩,只有 03c 读这些字段;没声明外不外传的,下面看是不是我们认得的那两个版本
     // HyperLink 声明原样带着走(04ja 校验)。写错了只是没有回执,组件照常当普通 MCP 用。
     ...(raw.hyperlink !== undefined ? { hyperlink: raw.hyperlink } : {}),
   };
+  out.rules = PublishedComponents.vouched(out.rules, out);
   if (worker) return { component: { ...out, protocol: raw.protocol } };
   if (kind === 'mcp') {
     const transport = raw.mcp && typeof raw.mcp === 'object' ? String(raw.mcp.transport || 'stdio') : 'stdio';
@@ -2369,6 +2370,13 @@ function componentUpdateNote(id, config) {
   const name = (component.nameEn || component.name || id) + ' ' + component.version;
   return update.first === 'component' ? name + ' is too old for this Ruyi. The component has to be updated first.'
     : name + ' is installed but needs ' + (update.needs ? 'Ruyi ' + update.needs + ' or later' : 'a later Ruyi') + ', and this is ' + update.have + '. Ruyi has to be updated first.';
+}
+// Installed, switched on, and waiting for an update of itself or of Ruyi: not started and not offered. What they made is
+// still there for the person (04k).
+const componentsWaiting = config => scanToolboxComponents().filter(c => componentUpdateNote(c.id, config));
+function toolboxMcpEntry(c) {
+  const cleaned = c.kind === 'mcp' ? sanitizeExternalMcpServer({ id: 'toolbox-' + c.id, label: c.name, command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env }) : null;
+  return cleaned && { id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id, ...(c.bundled ? { _bundled: true } : {}) };
 }
 function componentWithheld(component, config) {
   if (componentUpdate(component)) return 'version';
@@ -2566,9 +2574,8 @@ function resolveExternalMcpServers(config) {
     if (c.kind !== 'mcp') continue;
     const id = 'toolbox-' + c.id;
     if (out.some(o => o.id === id)) { logEvent({ kind: 'toolbox_component_skip', file: c.id + '.json', reason: 'mcp-id-conflict' }); continue; }
-    const cleaned = sanitizeExternalMcpServer({ id, label: c.name, command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env });
-    if (!cleaned) continue;
-    out.push({ id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id, ...(c.bundled ? { _bundled: true } : {}) });
+    const entry = toolboxMcpEntry(c);
+    if (entry) out.push(entry);
   }
   return out;
 }

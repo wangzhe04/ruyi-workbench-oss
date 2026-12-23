@@ -121,6 +121,12 @@ const { ok } = runner;
     [good, now] = await holds(at.bench, '');
     const after = (await read(a.id)).session.messages;
     ok(good && after.filter(m => m.role === 'user').length === asked && JSON.stringify(after.at(-1)).includes('走 A'), `W4b 它在等回答:工作台里打的字就是回答(got ${q([now, JSON.stringify(after.at(-1)).slice(0, 200)])})`);
+    // 话是在题出来之前动笔的:它不是写给这道题的。拦一次,说清楚;看过之后再按,就算。
+    await bench(b); await bench(a); await type(at.bench, '好,'); await elsewhere(a, '问我一件事'); await channel(a.id, 'answer'); await p.questionShown(); await p.closeDialogs();
+    await ev(`(document.querySelectorAll('#toastTray .toast').forEach(n => n.remove()), true)`); await stale('好,继续');
+    const refused = await eventually(async () => (await toasts()).some(text => text.includes(zh['error.code.threadWaitsAnswer'])), 100); [good, now] = await holds(at.bench, '好,继续');
+    ok(Boolean(refused) && good && (await read(a.id)).relay?.channel === 'answer', `W5 题出来之前就动笔的话:不当回答,留在框里(got ${q([now, await toasts()])})`);
+    await stale('好,继续'); ok(Boolean(await channel(a.id, 'turn')) && JSON.stringify((await read(a.id)).session.messages.at(-1)).includes('好,继续'), 'W5b 看过之后再按一次:就是回答');
     ok(fx.exceptions.length === 0, `T9 页面没有报错(got ${JSON.stringify(fx.exceptions).slice(0, 300)})`);
   } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); }
   finally { if (p) await p.close(); }

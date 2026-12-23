@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5699,
-    "requiredSymbols": 5476,
-    "edges": 1234,
+    "providedSymbols": 5710,
+    "requiredSymbols": 5490,
+    "edges": 1235,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -3776,7 +3776,8 @@
       "layer": "foundation",
       "note": "3.2(155 号文 §4.3): 组件在登记里声明的规矩只在这里读 —— 存不存用户的文字、会不会外传、需要的工作台版本与约定版本、程序与模型的许可；没写按「会存、可能外传」算；零出边",
       "provides": [
-        "ComponentRules"
+        "ComponentRules",
+        "PublishedComponents"
       ],
       "requires": []
     },
@@ -3913,6 +3914,7 @@
         "componentWithheld",
         "componentWorkDir",
         "componentWorkRoot",
+        "componentsWaiting",
         "configureMcpFromTool",
         "conformingSchemaNode",
         "conformingToolSchema",
@@ -4042,6 +4044,7 @@
         "tailLinesFromBuffer",
         "threadResourceInstruction",
         "toolboxComponentsDir",
+        "toolboxMcpEntry",
         "turnOutcomePending",
         "turnSettlers",
         "validateBrowserTargetPatch",
@@ -4417,6 +4420,13 @@
         {
           "provider": "03c-component-rules.js",
           "symbol": "ComponentRules",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03c-component-rules.js",
+          "symbol": "PublishedComponents",
           "kinds": [
             "read"
           ]
@@ -6156,6 +6166,20 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fsp",
           "kinds": [
             "read"
@@ -6233,7 +6257,21 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "componentsWaiting",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "componentUpdateNote",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentWorkRoot",
           "kinds": [
             "call"
           ]
@@ -6311,6 +6349,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "scanToolboxComponents",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "toolboxMcpEntry",
           "kinds": [
             "call"
           ]
@@ -9839,6 +9884,7 @@
         "deleteMemoryRelation",
         "deleteMemoryUnlocked",
         "draftMemoryFromSession",
+        "draftMemoryFromSessionBound",
         "effectiveMemorySelection",
         "eligibleMemoryEntries",
         "extractMemoryRelationProposals",
@@ -9854,6 +9900,8 @@
         "listWorkbenchMemories",
         "loadMemoryRegistry",
         "loadSendMemoryRegistry",
+        "memoryAnswerInWords",
+        "memoryAnswerJson",
         "memoryApplySupersessions",
         "memoryAutoGlobalAllowed",
         "memoryBatchItemKey",
@@ -9870,6 +9918,7 @@
         "memoryDraftFromObject",
         "memoryEditWithin",
         "memoryEntriesUnchanged",
+        "memoryExcerpt",
         "memoryExclusionSet",
         "memoryExplicitRetrievalText",
         "memoryFailureResponse",
@@ -17407,6 +17456,7 @@
         "pickSummaryFailure",
         "prefixSummaryCall",
         "prefixSummaryRefused",
+        "presentAttachments",
         "privacySummarySliceEnd",
         "protectedObservation",
         "providerCompactInFlight",
@@ -17526,6 +17576,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -19948,6 +20005,7 @@
         "resolveFileToolPath",
         "resolveFileToolRoot",
         "resolveGitToolCwd",
+        "resolveReadPath",
         "respellWalkPaths",
         "runPythonScript",
         "scratchpadWriteTool",
@@ -19993,6 +20051,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -21890,6 +21955,7 @@
         "subwsGitVersion",
         "subwsHash",
         "subwsHelper",
+        "subwsHere",
         "subwsHoldsWork",
         "subwsIgnored",
         "subwsImport",
@@ -21898,6 +21964,7 @@
         "subwsJoin",
         "subwsKeep",
         "subwsKey",
+        "subwsKnown",
         "subwsLanded",
         "subwsLatest",
         "subwsLeftOver",
@@ -21988,6 +22055,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -35690,6 +35764,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "externalRoot",
           "kinds": [
             "call"
@@ -39150,6 +39231,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "dataRoot",
           "kinds": [
             "call"
@@ -40776,6 +40864,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "dataRootAliases",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "dataRootSource",
           "kinds": [
             "call"
@@ -40856,6 +40951,13 @@
           "symbol": "paths",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "safeJsonParse",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -41107,6 +41209,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "WorkDataSetupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01g-server-ownership.js",
+          "symbol": "ServerOwnership",
           "kinds": [
             "read"
           ]
@@ -47232,7 +47341,8 @@
       "from": "04-permission-runtime.js",
       "to": "03c-component-rules.js",
       "symbols": [
-        "ComponentRules"
+        "ComponentRules",
+        "PublishedComponents"
       ],
       "direction": "backward"
     },
@@ -47962,9 +48072,11 @@
       "from": "04k-hyperlink.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "RuyiHyperLink",
         "WorkDataMaintenanceHooks",
         "crypto",
+        "fs",
         "fsp",
         "path",
         "paths",
@@ -47996,6 +48108,8 @@
         "bridgedToolFunctionName",
         "bundledComponentOf",
         "componentUpdateNote",
+        "componentWorkRoot",
+        "componentsWaiting",
         "enabledToolboxComponents",
         "isNativeToolName",
         "mcpClientFingerprints",
@@ -48006,7 +48120,8 @@
         "normalizeMcpToolResult",
         "resolveExternalMcpServers",
         "sanitizeServerId",
-        "scanToolboxComponents"
+        "scanToolboxComponents",
+        "toolboxMcpEntry"
       ],
       "direction": "backward"
     },
@@ -51078,6 +51193,7 @@
       "from": "10-context-governance.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "EventStreamHooks",
         "InternalMcpHooks",
         "MediaImageHooks",
@@ -51761,6 +51877,7 @@
       "to": "00-boot.js",
       "symbols": [
         "ASR_MAX_BODY_BYTES",
+        "DataBackupHooks",
         "InternalMcpHooks",
         "MediaImageHooks",
         "MigrationHooks",
@@ -52238,6 +52355,7 @@
       "from": "12b-agent-sub-workspaces.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "SubWorkspaceHooks",
         "cp",
         "crypto",
@@ -53981,6 +54099,7 @@
       "from": "13ah-work-data-setup.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "DesktopLifetimeHooks",
         "URL",
         "WorkDataMaintenanceHooks",
@@ -54830,6 +54949,14 @@
     },
     {
       "from": "13ax-desktop-lifetime.js",
+      "to": "01g-server-ownership.js",
+      "symbols": [
+        "ServerOwnership"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ax-desktop-lifetime.js",
       "to": "01j-local-crypto.js",
       "symbols": [
         "LocalSecretCrypto"
@@ -55330,6 +55457,7 @@
         "cp",
         "crypto",
         "dataRoot",
+        "dataRootAliases",
         "dataRootSource",
         "defaultDataRoots",
         "desktopLifetimeBootstrap",
@@ -55341,7 +55469,8 @@
         "nowIso",
         "os",
         "path",
-        "paths"
+        "paths",
+        "safeJsonParse"
       ],
       "direction": "backward"
     },
@@ -58629,6 +58758,7 @@
       "from": "13u-migration-center.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "MigrationHooks",
         "SKILL_ID_RE",
         "VERSION",
