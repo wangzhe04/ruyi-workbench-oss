@@ -722,6 +722,30 @@
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted"
     },
     {
+      "file": "13bk-data-backup-format.js",
+      "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes"
+    },
+    {
+      "file": "13bl-data-folders.js",
+      "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data"
+    },
+    {
+      "file": "13bm-data-backup.js",
+      "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name"
+    },
+    {
+      "file": "13bn-data-restore.js",
+      "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here"
+    },
+    {
+      "file": "13bo-data-home.js",
+      "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill"
+    },
+    {
+      "file": "13bp-data-backup-host.js",
+      "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting"
+    },
+    {
       "file": "13ax-desktop-lifetime.js",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority"
     },

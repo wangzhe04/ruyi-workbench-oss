@@ -10,6 +10,8 @@ const {createRunner}=require('./lib/harness');
 const runner=createRunner('WORK DATA SETTINGS BROWSER'),{ok}=runner;
 (async()=>{let fx;try{
  fx=await startBrowserFixture({ok,prefix:'ruyi-work-data-settings-',width:1440,height:1000,config:{locale:'en-US',stewardEnabledV1:false}});
+ // 3.2 shows this panel only for encrypted data (data-backup-settings.js). The states here are made up, so it is shown by hand.
+ await fx.evaluate(`(()=>{const p=document.getElementById('workDataSettings');p.removeAttribute('hidden');Object.defineProperty(p,'hidden',{get:()=>false,set(){}});return true;})()`);
  const status=await fx.request('GET','/api/work-data/status');ok(status?.status===200&&status.json?.ok&&['plain','encrypted'].includes(status.json.authority?.mode),'actual setup status supplies authority');
  await fx.evaluate(`document.getElementById('openSettingsBtn').click();document.querySelector('#settingsTabs [data-stab="security"]').click();true`);
  ok(!!await fx.waitForEval(`document.getElementById('workDataOperation')?true:null`),'settings composition mounts the work data panel');

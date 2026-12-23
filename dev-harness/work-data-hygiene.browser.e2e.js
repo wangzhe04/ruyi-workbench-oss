@@ -19,6 +19,8 @@ const bytesOf=rel=>'SYNTHETIC LEFTOVER '+rel;
    for(const rel of LEFTOVERS){const file=path.join(f.home,...rel.split('/'));fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,bytesOf(rel));fs.utimesSync(file,past,past);}
    fs.writeFileSync(path.join(f.home,...FRESH.split('/')),'FRESH LEFTOVER');
   }});
+ // 3.2 shows this panel only for encrypted data (data-backup-settings.js). The states here are made up, so it is shown by hand.
+ await fx.evaluate(`(()=>{const p=document.getElementById('workDataSettings');p.removeAttribute('hidden');Object.defineProperty(p,'hidden',{get:()=>false,set(){}});return true;})()`);
  const at=rel=>path.join(fx.home,...rel.split('/')),present=()=>LEFTOVERS.every(rel=>fs.existsSync(at(rel))&&fs.readFileSync(at(rel),'utf8')===bytesOf(rel));
  const shots=process.env.RUYI_SHOT_DIR||'',shoot=async name=>{if(!shots)return;fs.mkdirSync(shots,{recursive:true});fs.writeFileSync(path.join(shots,name),await fx.screenshot());};
  // The real route first: read-only, the documented schema, nothing touched.
