@@ -11044,6 +11044,23 @@
       ]
     },
     {
+      "file": "06x-tool-batch.js",
+      "layer": "engine",
+      "provides": [
+        "LOOP_GUARD_KINDS",
+        "LOOP_GUARD_LIMITS",
+        "NO_PROGRESS_WARN_AT",
+        "ToolBatchHooks",
+        "closeLastToolBatch",
+        "createLoopGuard",
+        "createToolBatchLedger",
+        "createToolCallIds",
+        "remindInResult",
+        "toolResultRow"
+      ],
+      "requires": []
+    },
+    {
       "file": "06y-tool-directory.js",
       "layer": "engine",
       "provides": [
@@ -11153,7 +11170,6 @@
         "DESKTOP_MCP_SERVER_ID",
         "FAILOVER_CONNECT_CODES",
         "FAILOVER_HTTP_STATUSES",
-        "LOOP_GUARD_LIMITS",
         "LOOP_POLLING_TOOLS",
         "MAIL_GLOBAL_MAX",
         "MAIL_PER_SENDER_MAX",
@@ -12059,6 +12075,20 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "EXPLORATORY_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "resultFingerprint",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "TOOL_REQUIRES",
           "kinds": [
             "read"
@@ -12146,6 +12176,13 @@
           "symbol": "stewardToolPermanentlyExempt",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "ToolBatchHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -13173,13 +13210,6 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "resultFingerprint",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
           "symbol": "TOOL_ITERATION_BUDGETS",
           "kinds": [
             "read"
@@ -13251,6 +13281,48 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createLoopGuard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createToolBatchLedger",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createToolCallIds",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "LOOP_GUARD_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "NO_PROGRESS_WARN_AT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "remindInResult",
           "kinds": [
             "call"
           ]
@@ -13405,41 +13477,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "fetchOpenAiModels",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "LOOP_GUARD_LIMITS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopAbortExempt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopRlinkResume",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopRlinkWaited",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopWarnOnly",
           "kinds": [
             "call"
           ]
@@ -14964,13 +15001,6 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "EXPLORATORY_TOOLS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
           "symbol": "loadAllPlaybooks",
           "kinds": [
             "call"
@@ -15000,13 +15030,6 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "resolveToolIterationBudget",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "resultFingerprint",
           "kinds": [
             "call"
           ]
@@ -15220,6 +15243,48 @@
           "symbol": "StewardHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "closeLastToolBatch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createLoopGuard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createToolBatchLedger",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createToolCallIds",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "remindInResult",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "toolResultRow",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -15484,41 +15549,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "looksLikePlan",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "LOOP_GUARD_LIMITS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopAbortExempt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopRlinkResume",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopRlinkWaited",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopWarnOnly",
           "kinds": [
             "call"
           ]
