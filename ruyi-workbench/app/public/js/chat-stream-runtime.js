@@ -60,7 +60,7 @@ function unsentWords({ t, toast, words, threadId, title, message, files, typed, 
       for (const until = Date.now() + 8000; ; await new Promise(go => setTimeout(go, 300))) {
         const got = await read().catch(() => null);
         if ((got?.session?.messages || []).some(m => m.role === 'user' && Number(m.turnSeq) > turnSeq && String(m.content).includes(message))) { if (stopped) toast(t('chat.stopTooLate'), 'err'); return; }
-        const busy = got && (got.resumable?.live === true || got.relay && !got.relay.wait);   // wait：排着别人的队，没有哪一回合在收它
+        const busy = got && !got.relay?.wait && (got.resumable?.live === true || Boolean(got.relay));   // wait：还排着队，没有哪一回合在收它
         if (busy && Date.now() < until) continue;
         return back(got && !busy ? '' : t('chat.sentUnknown'));
       }

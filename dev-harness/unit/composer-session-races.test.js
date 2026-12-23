@@ -257,6 +257,13 @@ test('while the thread is at work nobody says that the words were not sent: they
   }
 });
 
+test('a thread that waits in the queue takes nothing in: stopped words come back at once', async () => {
+  const fx = fixture(); fx.choose('A'); fx.busy = { resumable: { live: true }, relay: { channel: 'queued', wait: { reason: 'slot' } } };
+  const pending = fx.send('给 A 的'); await tick(); fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+  await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 5; i++) await tick();
+  same(fx.back, [['A', '给 A 的', []]]); same(fx.toasts.map(toast => toast[0]), ['chat.notSent']);
+});
+
 test('the turn ran and a read after it failed: that is no refusal, the words are not offered again', async () => {
   const fx = fixture({ refreshSessions: async () => { throw refused(503, 'work_data.busy'); } }); fx.choose('A');
   const pending = fx.send('给 A 的'); await tick();
