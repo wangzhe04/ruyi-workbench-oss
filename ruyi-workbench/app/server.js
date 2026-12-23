@@ -151219,7 +151219,7 @@ const DataHome = ((io, p, cryptoApi) => {
     async function where() {
       const start = await real(host.dataRoot()), found = await Folders.encryptionSigns(start), usual = p.resolve(host.usual()), usualReal = await real(usual), works = p.resolve(host.works());
       const generations = found.generation ? (await io.readdir(p.join(start, '.work-data', 'generations')).catch(() => [])).filter(name => /^[a-f0-9]{48}$/.test(name) && name !== found.generation).map(name => p.join(start, '.work-data', 'generations', name)) : [];
-      return { start, active: found.active, generation: found.generation, works, usual, usualReal, explicit: host.explicit(), mode: found.written ? 'encrypted' : 'plain', leftovers: found.leftovers, signs: found.signs, unfinished: found.unfinished,
+      return { start, active: found.active, generation: found.generation, works, worksReal: await real(works), usual, usualReal, explicit: host.explicit(), mode: found.written ? 'encrypted' : 'plain', leftovers: found.leftovers, signs: found.signs, unfinished: found.unfinished,
         receipts: found.generation ? [start, ...generations].map(root => p.join(root, 'hyperlink')) : [], atHome: Folders.same(start, usualReal) && !found.generation };
     }
     // ── old copies ──────────────────────────────────────────────────────────────────────────────────────────────
@@ -151244,19 +151244,19 @@ const DataHome = ((io, p, cryptoApi) => {
     const lateOf = plan => [].concat(plan?.late || []).filter(row => usable({ path: row?.from }) && usable({ path: row?.to }));
     // Other programs of the same user: the next start of the default one, and moves that are not finished.
     async function claims() {
-      const out = [], add = dir => { if (typeof dir === 'string' && p.isAbsolute(dir)) out.push(dir); }, record = await host.preference.inspect(); if (record.present) add(record.value?.base);
+      const out = [], add = dir => { if (typeof dir === 'string' && p.isAbsolute(dir)) out.push(dir); }, record = await host.preference.inspect(); if (record.present) { add(record.value?.base); if (typeof record.value?.base === 'string') add(await real(record.value.base + '-components')); }     // works can lie behind a link
       for (const name of await io.readdir(control).catch(() => [])) if (/^data-move-[a-f0-9]{16}\.json$/.test(name)) { const plan = await readJson(p.join(control, name)); for (const pair of [plan?.data, plan?.works]) for (const key of ['usual', 'incoming', 'aside']) add(pair?.[key]); for (const dir of [plan?.former, ...(Array.isArray(plan?.others) ? plan.others : []), ...lateOf(plan).map(row => row.from)]) add(dir); }
       return out;
     }
     // The works of a data folder lie next to it.
     const baseOf = dir => /-components$/i.test(dir) ? dir.slice(0, -'-components'.length) : dir;
     const claimed = (dir, list) => list.some(root => Folders.overlap(root, dir) || Folders.overlap(root, baseOf(dir)));
-    const inUse = (dir, place) => [place.start, place.active, place.works, place.usual, place.usualReal, p.resolve(host.usual() + '-components')].some(root => Folders.overlap(root, dir));
+    const inUse = (dir, place) => [place.start, place.active, place.works, place.worksReal, place.usual, place.usualReal, p.resolve(host.usual() + '-components')].some(root => Folders.overlap(root, dir));
     async function oldCopies({ measure = false } = {}) {
       const place = await where(), state = await oldState(), rows = []; let list = null; try { list = await claims(); } catch { /* unreadable: then nothing is offered */ }
       for (const row of state.items) {
         if (row.reason === 'restored') continue;      // the user's own restored folder; it is only kept in mind (guardRoots)
-        const stat = await Folders.exists(row.path); if (!stat || [place.start, place.works, place.usual, place.usualReal].some(dir => Folders.same(dir, row.path))) continue; const id = Folders.identity(stat), same = stat.isDirectory() && !stat.isSymbolicLink() && id.dev === row.dev && id.ino === row.ino;
+        const stat = await Folders.exists(row.path); if (!stat || [place.start, place.works, place.worksReal, place.usual, place.usualReal].some(dir => Folders.same(dir, row.path))) continue; const id = Folders.identity(stat), same = stat.isDirectory() && !stat.isSymbolicLink() && id.dev === row.dev && id.ino === row.ino;
         const size = measure && same ? await Folders.list(row.path) : null, free = same && !!list && !inUse(row.path, place) && !claimed(row.path, list) && !state.late.some(item => Folders.overlap(item.from, row.path));
         rows.push({ path: row.path, reason: row.reason, createdAt: row.createdAt, removable: free && !restart, changed: !same, ...(size ? { files: size.files.size, bytes: size.bytes } : {}) });
       }
@@ -151390,13 +151390,14 @@ const DataHome = ((io, p, cryptoApi) => {
     // Copies that a killed move left next to the usual place are listed like old copies, so that the user can remove them.
     async function noticeOrphans(usual, file) {
       const names = await io.readdir(control).catch(() => []), ran = []; for (const name of names) if (/^data-move-[a-f0-9]{16}\.json\.lost/.test(name)) { const plan = await readJson(p.join(control, name)); if (plan?.ran) ran.push(plan.data?.incoming, plan.works?.incoming); } for (const name of names) if (name.startsWith(p.basename(file) + '.') && name.endsWith('.tmp')) await io.unlink(p.join(control, name)).catch(() => {});
+      const worksNow = await real(p.resolve(host.works()));
       for (const base of [await real(usual), await real(usual + '-components')]) for (const name of await io.readdir(p.dirname(base)).catch(() => [])) {
-        const dir = p.join(p.dirname(base), name); if (name.startsWith(p.basename(base) + '.incoming-') && /^[a-f0-9]{8}(?:-components)?(?:\.incomplete)?$/.test(name.slice(p.basename(base).length + 10)) && !Folders.overlap(dir, p.resolve(host.dataRoot())) && !Folders.overlap(dir, p.resolve(host.works()))) await remember([dir], ran.some(known => typeof known === 'string' && Folders.same(known, dir)) ? 'newer' : 'unfinished');
+        const dir = p.join(p.dirname(base), name); if (name.startsWith(p.basename(base) + '.incoming-') && /^[a-f0-9]{8}(?:-components)?(?:\.incomplete)?$/.test(name.slice(p.basename(base).length + 10)) && !Folders.overlap(dir, p.resolve(host.dataRoot())) && !Folders.overlap(dir, p.resolve(host.works())) && !Folders.overlap(dir, worksNow)) await remember([dir], ran.some(known => typeof known === 'string' && Folders.same(known, dir)) ? 'newer' : 'unfinished');
       }
     }
     // Called at the very start of the server, before it chooses, locks or reads a data folder.
     async function finishAtStart() {
-      const result = await finishMove(); await forget([await real(host.dataRoot()), p.resolve(host.works())]).catch(() => {}); await catchUp().catch(() => {}); return result;
+      const result = await finishMove(); await forget([await real(host.dataRoot()), await real(p.resolve(host.works()))]).catch(() => {}); await catchUp().catch(() => {}); return result;
     }
     async function finishMove() {
       const usual = p.resolve(host.usual()), file = journalFile(usual), plan = await readJson(file); if (plan === null) { await noticeOrphans(usual, file).catch(() => {}); return null; }

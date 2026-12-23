@@ -148,6 +148,10 @@ test('works on another disk are found from the copy as well', async t => {
   const w = world(t), far = path.join(w.dir, 'andere platte', 'Werke'); fs.mkdirSync(path.dirname(far)); fs.renameSync(w.usual + '-components', far); fs.symlinkSync(far, w.usual + '-components', 'junction');
   const me = w.boot(), real = fsp.rename; let dead; const killed = new Promise(resolve => { dead = resolve; }); fsp.rename = async (from, to) => { if (/-old-\d/.test(to)) { dead(); return new Promise(() => {}); } return real(from, to); }; await Promise.race([me.api.bringHome({}, ctx()), killed]); fsp.rename = real;
   assert.equal(read(path.join(w.resolve() + '-components', 'new.wav')), 'new', 'an older version that knows no journal finds them, too'); const next = w.boot(); await next.api.finishAtStart(); assert.equal(read(path.join(w.usual + '-components', 'new.wav')), 'new'); assert.ok(fs.lstatSync(w.usual + '-components').isSymbolicLink()); assert.ok(!fs.readdirSync(w.user).some(name => name.includes('incoming')));
+  // Killed before the journal: the copy is used through the link, so it is no old copy.
+  const v = world(t), there = path.join(v.dir, 'andere platte', 'Werke'); fs.mkdirSync(path.dirname(there)); fs.renameSync(v.usual + '-components', there); fs.symlinkSync(there, v.usual + '-components', 'junction'); const open = fsp.open; const gone = new Promise(resolve => { dead = resolve; });
+  fsp.open = async (file, ...rest) => { if (/data-move-[a-f0-9]+\.json\.\d+\./.test(String(file))) { dead(); return new Promise(() => {}); } return open(file, ...rest); }; await Promise.race([v.boot().api.bringHome({}, ctx()), gone]); fsp.open = open;
+  const from = v.boot(); await from.api.finishAtStart(); const rows = (await from.api.oldCopies()).filter(row => row.removable).map(row => row.path); assert.ok(!rows.some(row => row.includes('Werke.incoming')), rows.join()); if (rows.length) await from.api.removeOld({ paths: rows }); assert.equal(read(path.join(from.root + '-components', 'new.wav')), 'new');
 });
 
 test('works that appear while a move is half done are never left in a folder that nobody shows', { skip: process.platform !== 'win32' }, async t => {
