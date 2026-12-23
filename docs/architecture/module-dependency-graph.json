@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 185,
-    "providedSymbols": 5657,
-    "requiredSymbols": 5400,
+    "providedSymbols": 5659,
+    "requiredSymbols": 5399,
     "edges": 1195,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -2149,6 +2149,7 @@
         "SESSION_STORAGE_VERSION",
         "SESSION_TOMBSTONE",
         "STEWARD_WATCH_NOTE_MAX",
+        "THREAD_OPENERS",
         "TODO_MAX_ITEMS",
         "TODO_MAX_TEXT",
         "TURN_FILE_AFTER_BUDGET_MS",
@@ -2384,6 +2385,7 @@
         "noteMissionMembership",
         "noteSessionIndexBadHead",
         "noteSessionJournalAppend",
+        "openThread",
         "otherWorkInFolder",
         "overlayUnflushedSessionIndex",
         "parseSessionHeadForIndex",
@@ -2631,6 +2633,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "MediaImageHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "MemorySemanticHooks",
           "kinds": [
             "read"
           ]
@@ -25549,13 +25558,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "createSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "deleteSession",
           "kinds": [
             "call"
@@ -25655,6 +25657,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "missionSplitThreads",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "openThread",
           "kinds": [
             "call"
           ]
@@ -28099,13 +28108,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "createSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "isUntitledSessionTitle",
           "kinds": [
             "call"
@@ -28134,6 +28136,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "openThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "readInterventions",
           "kinds": [
             "call"
@@ -28142,13 +28151,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "readMissionContainer",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "saveSession",
           "kinds": [
             "call"
           ]
@@ -34600,13 +34602,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "createSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "loadSession",
           "kinds": [
             "call"
@@ -34621,14 +34616,14 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "repairMissionChangeTornTail",
+          "symbol": "openThread",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "saveSession",
+          "symbol": "repairMissionChangeTornTail",
           "kinds": [
             "call"
           ]
@@ -37070,14 +37065,14 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "createSession",
+          "symbol": "loadSession",
           "kinds": [
             "call"
           ]
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "loadSession",
+          "symbol": "openThread",
           "kinds": [
             "call"
           ]
@@ -46042,6 +46037,7 @@
       "symbols": [
         "EventStreamHooks",
         "MediaImageHooks",
+        "MemorySemanticHooks",
         "RUYI_EVENTS",
         "SESSION_SCHEMA",
         "SKILL_ID_RE",
@@ -52496,8 +52492,8 @@
       "from": "13ac-mcp-consumer.js",
       "to": "02-session-store.js",
       "symbols": [
-        "createSession",
         "loadSession",
+        "openThread",
         "saveSession",
         "sessionDiskWriteSeqOf"
       ],
@@ -54682,7 +54678,6 @@
         "bumpMissionChangeSeq",
         "compactInterventionJournal",
         "createMissionContainer",
-        "createSession",
         "deleteSession",
         "detectDanglingTurn",
         "foldTurnSummaries",
@@ -54698,6 +54693,7 @@
         "missionDetachThread",
         "missionMergeInto",
         "missionSplitThreads",
+        "openThread",
         "patchMissionContainer",
         "readInterventionJournalProof",
         "readInterventions",
@@ -55658,14 +55654,13 @@
         "SESSION_LOAD_OMIT_PROVIDER",
         "SESSION_RECENT_REQUEST_CHARS",
         "ThreadBatchProposals",
-        "createSession",
         "isUntitledSessionTitle",
         "listSessions",
         "loadSession",
         "missionIndexAdd",
+        "openThread",
         "readInterventions",
         "readMissionContainer",
-        "saveSession",
         "sessionDisplayTitle",
         "sessionMeta",
         "sessionMetaIsSteward",
@@ -57386,11 +57381,10 @@
       "from": "13s-scheduler.js",
       "to": "02-session-store.js",
       "symbols": [
-        "createSession",
         "loadSession",
         "mutateSession",
+        "openThread",
         "repairMissionChangeTornTail",
-        "saveSession",
         "sessionSchedulerTurnReceipt",
         "updateSessionMeta"
       ],

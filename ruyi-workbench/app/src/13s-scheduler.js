@@ -985,35 +985,29 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           }
         }
         if (!session) {
-          // 与 13k stewardImplThreadNew 同一条路:createSession → 三个身份字段 → saveSession → 起回合。
-          // origin 用 'schedule'(02-session-store:2819 早已为 119/123 波留好的第三值);launchedBy/createdBy
-          // 仍是 'steward' —— 13i 的第四源按 launchedBy 收 done/failed,那条路不能断。
-          session = await createSession({ title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX), origin: 'schedule' });
-          session.kind = 'mission';
-          session.launchedBy = 'steward';
-          session.createdBy = 'steward';
-          session.titleSource = 'steward';
-          // 127 波 2-ter(45 号文 §2-quinquies):档位(S-a)与这条任务自己固定的工作文件夹(S-b)。
-          // 位置与 13k stewardImplThreadNew 同款:createSession 之后改内存副本,跟着下面那一次 saveSession
-          // 落盘,零额外写;下面起回合传的 cwd 正是这里换过的 session.cwd,所以仲裁器的写锁键跟着变
-          // (修前所有定时线程都在 defaultWorkspace 上,互相抢、也跟手工线程抢同一把 cwd-write 锁)。
-          // 实现住 13t(SchedulerHooks.prepareThread,契约见 06j):它要 13k 的派生原语与管家的 applyThreadTier,
-          // 本文件直调 13k 会是一条把 13k 拉进环的新边。没填 = 两件都不做,与修前逐字节同路;填充方两件各自
-          // 兜住自己的异常,哪件出错哪件回落(档位跟随全局 / 文件夹回落 defaultWorkspace)。
+          // 与你自己、与管家开线程是同一个入口(02 openThread);谁开的只决定那张表里的几格。
           const workdirBefore = String(task.workdir || '');
-          const shaped = route && route.tier ? { ...task, target: { ...task.target, tier: route.tier } } : task;
-          const prepared = await schedulerNotify('prepareThread', { session, task: shaped, config });
-          if (shaped !== task && shaped.workdir) task.workdir = shaped.workdir;
-          if (route && route.skills && route.skills.length) session.skills = route.skills;
-          if (route && route.taintedBy) session.stewardTaint = route.taintedBy;
-          // 派生不成(表满 / 根不可用 / 撞名试满 / 写配置失败)不让触发失败:线程照旧落在 defaultWorkspace,
-          // 但留一条日志 —— 否则用户只会看到「又在等锁」而无从知道是表满了。
-          if (prepared && prepared.workdir === 'fallback') {
-            try {
-              logEvent({ kind: 'scheduler_workdir_fallback', taskId: task.id, sessionId: session.id, reason: String(prepared.fallbackReason || '') });
-            } catch { /* 观测不反噬触发 */ }
-          }
-          await saveSession(session);
+          const shape = async session => {
+            // 127 波 2-ter(45 号文 §2-quinquies):档位(S-a)与这条任务自己固定的工作文件夹(S-b)。
+            // 下面起回合传的 cwd 正是这里换过的 session.cwd,所以仲裁器的写锁键跟着变
+            // (修前所有定时线程都在 defaultWorkspace 上,互相抢、也跟手工线程抢同一把 cwd-write 锁)。
+            // 实现住 13t(SchedulerHooks.prepareThread,契约见 06j):它要 13k 的派生原语与管家的 applyThreadTier,
+            // 本文件直调 13k 会是一条把 13k 拉进环的新边。没填 = 两件都不做,与修前逐字节同路;填充方两件各自
+            // 兜住自己的异常,哪件出错哪件回落(档位跟随全局 / 文件夹回落 defaultWorkspace)。
+            const shaped = route && route.tier ? { ...task, target: { ...task.target, tier: route.tier } } : task;
+            const prepared = await schedulerNotify('prepareThread', { session, task: shaped, config });
+            if (shaped !== task && shaped.workdir) task.workdir = shaped.workdir;
+            if (route && route.skills && route.skills.length) session.skills = route.skills;
+            if (route && route.taintedBy) session.stewardTaint = route.taintedBy;
+            // 派生不成(表满 / 根不可用 / 撞名试满 / 写配置失败)不让触发失败:线程照旧落在 defaultWorkspace,
+            // 但留一条日志 —— 否则用户只会看到「又在等锁」而无从知道是表满了。
+            if (prepared && prepared.workdir === 'fallback') {
+              try {
+                logEvent({ kind: 'scheduler_workdir_fallback', taskId: task.id, sessionId: session.id, reason: String(prepared.fallbackReason || '') });
+              } catch { /* 观测不反噬触发 */ }
+            }
+          };
+          session = await openThread({ by: 'schedule', title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX), kind: 'mission', titleSource: 'steward', shape });
           // 首次派生(或原文件夹不在表里、重新派生)出了新路径:立刻写回任务表,不等回合收尾 ——
           // 回合可能跑半个小时,期间进程没了的话下一次会再派生一个 `-2` 目录、再占一行候选表。
           if (String(task.workdir || '') !== workdirBefore) {

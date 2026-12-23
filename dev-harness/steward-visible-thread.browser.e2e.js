@@ -145,7 +145,9 @@ function png(w, h) {
     ok(Boolean(await until(`document.getElementById('stewardDrawerTitle').textContent.trim() === '另一条' && document.querySelector('#stewardDrawerPages [aria-selected="true"]').dataset.page === 'overview' ? 1 : null`)), 'V4c 换一条线程先看它的概览');
     await fx.setLens('classic');
 
-    /* ── V6 换文件夹 ── */
+    /* ── V6 换文件夹(中栏先回到那条线程:看改动不再替人换中栏) ── */
+    await ev(`document.querySelector('#railList [data-session-id="${ids.shown}"] .steward-board-thread-title').click(), true`);
+    await until(`window.state.currentSession?.id === '${ids.shown}' ? 1 : null`);
     const account = path.join(fx.home, 'hyperlink', crypto.createHash('sha256').update(fs.realpathSync.native(folder)).digest('hex'));
     fs.mkdirSync(account, { recursive: true }); fs.writeFileSync(path.join(account, 'a'.repeat(32) + '.json'), '{}');
     const move = async dir => {

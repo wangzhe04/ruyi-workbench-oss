@@ -309,8 +309,9 @@ function typeExpressionLiterals(text) {
     ok(!/source !== 'steward' && source !== 'scheduler'/.test(src10) && src10.includes('{ ...(body.outcomeMeta || {}), stewardLastTurn: outcomePatch }'),
       'D7 回合核心对管家派的回合同样写成败账,launchedBy 经 outcomeMeta 与账同一次落盘');
   }
-  ok(famCount(/session\.launchedBy = 'steward';/g) === 2,
-    'D7 两条建线程的路径(quick_ask / thread_new)都就地写了 launchedBy');
+  // 3.2:身份不再由两条建线程的路径各写一遍,而是 02 THREAD_OPENERS 一张表、跟着第一次落盘走(行为由 unit/thread-one-entry 钉着)。
+  ok(famCount(/session\.launchedBy = /g) === 0 && famCount(/openThread\(\{ by: 'steward'/g) === 1 && famCount(/await stewardCreateThreadSession\(/g) === 2,
+    'D7 两条建线程的路径(quick_ask / thread_new)都走唯一的入口 openThread,管家族里不再自己写身份');
   ok(famCount(/launchedBy: 'steward'/g) === 1 && famCount(/stewardLastTurn: \{/g) === 1,
     'D7 launchedBy 的补写只有一处字面量(STEWARD_LAUNCH_META,覆盖管家递话给用户自己会话的那条路)');
   ok(famCount(/result\.result && typeof result\.result === 'object'/g) === 1,

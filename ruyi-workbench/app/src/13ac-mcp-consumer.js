@@ -49,7 +49,7 @@ const McpConsumers = (() => {
       // A real local audit thread reuses the existing checkpoint journal; never
       // place the credential, arguments or result in chat/history.
       if (row.tools.some(name => nativeToolTier(name) !== 'read')) {
-        const audit = await createSession({ title: 'MCP file audit / MCP 文件审计: ' + row.label, cwd: row.workspace, origin: 'user' });
+        const audit = await openThread({ by: 'user', title: 'MCP file audit / MCP 文件审计: ' + row.label, cwd: row.workspace });
         row.auditSessionId = audit.id;
       }
       data.consumers.push(row); await store.write(data);

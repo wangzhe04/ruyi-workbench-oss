@@ -15,6 +15,7 @@
 // 判定行:`TOOL IMAGE INLINE STATIC E2E: ALL PASS`。
 const fs = require('fs');
 const path = require('path');
+const { functionBlock } = require('./lib/source-slice');
 
 const ROOT = path.resolve(__dirname, '..');
 const PUBLIC = path.join(ROOT, 'ruyi-workbench', 'app', 'public');
@@ -35,15 +36,14 @@ ok(/export function detectToolImagePath\(toolName, result\)/.test(primitivesSrc)
 /* ═══════════ ② 端点契约(源码级) ═══════════ */
 ok(primitivesSrc.includes("api('/api/file/preview' + query)"),
   'B1 默认取图实现只用既有 /api/file/preview 端点(与 file-browser.js 同源,零新增端点)');
-const fnMatch = primitivesSrc.match(/async function renderToolImageInto\(host, name, result\) \{[\s\S]*?\n  \}\n/);
-ok(!!fnMatch, 'B2 renderToolImageInto() 函数体可提取');
-const fnBody = fnMatch ? fnMatch[0] : '';
+const fnBody = functionBlock(primitivesSrc, 'renderToolImageInto');
+ok(!!fnBody, 'B2 renderToolImageInto() 函数体可提取');
 ok(!/\/api\//.test(fnBody),
   'B3 renderToolImageInto() 函数体内不直接拼接任何 /api/ 端点(取图统一走注入的 fetchFilePreview)');
 ok(!/data:[a-zA-Z]/.test(fnBody),
   'B4 renderToolImageInto() 函数体不自行构造 data: URI(只信任服务端返回的 preview.dataUri)');
-ok(fnBody.includes('fetchFilePreview(filePath)'),
-  'B5 图片取数据统一走注入的 fetchFilePreview()');
+ok(fnBody.includes('fetchFilePreview(filePath, owner)'),
+  'B5 图片取数据统一走注入的 fetchFilePreview(),并说明是哪条线程的图');
 
 /* ═══════════ ③④⑤ 动态加载 + DOM 桩行为 / CSS / i18n ═══════════ */
 class FakeClassList {

@@ -22205,7 +22205,7 @@ function sanitizeImportedSessionMessages(raw) {
     .map(m => ({ ...m, meta: { imported: true } }));
 }
 
-async function createSession({ title, cwd, origin, engineRoute }) {
+async function createSession({ title, cwd, origin, engineRoute, identity }) {
   // The New Thread button can be used while cold-start CLI discovery is in flight.
   // Only route selection below needs to wait, and only when reusing a previous CLI.
   if (bootCliPathProbesPending() && !cliPathsScopeEntered()) {
@@ -22264,7 +22264,9 @@ async function createSession({ title, cwd, origin, engineRoute }) {
     // 所以经典壳送来的「新会话」/「New chat」仍然算没名字。与「用户手改标题」写的是同一个字段:
     // 显示优先级只有一条 —— 人给的名字 > 生成的名字 > 原话。
     ...(isUntitledSessionTitle(safeTitle) ? {} : { titleSource: 'user' }),
+    ...(identity || {}),   // 只有 openThread 给:身份跟着第一次落盘走
   };
+  if (!session.titleSource) delete session.titleSource;
   // 落盘前就补齐 normalizeSession 的默认字段(todos / skills / memories / memoriesExplicit / memoryExclusions ……)。
   // 修前新会话头缺这几个键,第一次 loadSession 判 changed → load_normalize 回写 —— 光是「点开看一眼」就把
   // updatedAt 推到现在,这条会话跳到列表最上面(rail-session-search 浏览器件在 Windows CI 上偶发红的根因)。
@@ -22273,6 +22275,30 @@ async function createSession({ title, cwd, origin, engineRoute }) {
   // 121-K2a(§6.1 第 4 条):新线程。missionId 在 3.0 里建会话时 == sessionId(见上面那一行),
   // 真正归到别的任务是后来 missionAttachThread 的事(它自己派 thread.adopted)。
   RUYI_EVENTS.emit('thread.created', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || '') });
+  return session;
+}
+
+// 3.2(155 号文 §3.2 第 3 条):开线程的唯一入口。线程是谁开的只决定下面这张表里的几格(谁替你做决定、收件箱管不管它),
+// 别的字段、建法、落盘次序人人一样。修前是三份写法(13d 你自己、13k 管家、13s 定时任务),身份在第一次落盘【之后】才补上 ——
+// 中间那一小会儿盘上是一条普通线程;开线程时替记忆预热也只有你自己那一路做。
+//   launchedBy  收件箱第四源的「管家关心」(13i);createdBy  出身标,放宽权限的判据只读它(13k);origin  来源三值(见 createSession)。
+const THREAD_OPENERS = Object.freeze({
+  user: Object.freeze({ origin: 'user' }),
+  steward: Object.freeze({ origin: 'steward', launchedBy: 'steward', createdBy: 'steward' }),
+  schedule: Object.freeze({ origin: 'schedule', launchedBy: 'steward', createdBy: 'steward' }),
+});
+// titleSource  名字是谁起的;'' = 标题只是把原话抄了一遍,等自动起名。缺省按 createSession(给了名字就是人起的)。
+// shape        建好之后、交给别人之前要补的格(文件夹、技能、委托书、档位)。它要真实的线程编号,所以在第一次落盘之后跑,跑完再存一次。
+async function openThread({ by, title, cwd, messages, engineRoute, kind, titleSource, shape }) {
+  if (!Object.hasOwn(THREAD_OPENERS, by)) throw new Error('openThread: unknown opener ' + String(by));
+  const { origin, ...opener } = THREAD_OPENERS[by];
+  const identity = { ...opener, ...(kind ? { kind } : {}), ...(titleSource === undefined ? {} : { titleSource }) };
+  const session = await createSession({ title, cwd, messages, engineRoute, origin, identity });
+  if (shape) {
+    await shape(session);
+    await saveSession(session);
+  }
+  MemorySemanticHooks.opened?.(session);
   return session;
 }
 
@@ -111344,11 +111370,10 @@ async function handleSessionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('session.import_cwd_not_allowed', {}, 'imported session cwd must be a configured workspace (or a subfolder of one)', 400));
     }
     // 121-K3(§4.1「来源三值」):这条路由就是【用户自己按下「新会话」】那一下,来源恒为 'user'。
-    // 显式钉死而不是把 body 整份透传:createSession 现在认 origin 参数,透传等于让任意调用方
-    // 把自己的普通会话刷成「管家开的」—— 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事,
-    // 只挡 PATCH 不挡建会话是把门修在窗户旁边。管家族那两条路径自己传 'steward'(13k)。
-    const session = await createSession({ ...(body && typeof body === 'object' ? body : {}), origin: 'user' });
-    MemorySemanticHooks.opened?.(session);
+    // 只把请求体里这四格交给唯一的入口(02 openThread):整份透传等于让任意调用方把自己的普通会话刷成「管家开的」——
+    // 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事。
+    const { title, cwd, messages, engineRoute } = body && typeof body === 'object' ? body : {};
+    const session = await openThread({ by: 'user', title, cwd, messages, engineRoute });
     return send(res, json({ ok: true, session }));
   }
   if (req.method === 'POST' && pathname === '/api/session/workspace-group') {
@@ -118316,21 +118341,23 @@ async function stewardThreadResources(args, ctx, config, cwdPick) {
   return { ok: true, selection, records, taintedBy: stewardCarryTaint(ctx) };
 }
 
-// 普通交办和速查共用同一条创建路径。资源、工作区和配额通过校验后才建目录。
-// origin 在首次写盘时固定。派生工作区需要真实会话 id，和技能、桥接范围一起随下一次 saveSession 落盘。
-async function stewardCreateThreadSession(pick, config, resources, title, workspaceTitle) {
+// 普通交办和速查共用同一条创建路径,与你自己开线程是同一个入口(02 openThread;身份那几格由它的表给)。资源、工作区和配额
+// 通过校验后才建目录。派生工作区需要真实会话 id，和技能、桥接范围、dress 补的格一起随第二次落盘。
+async function stewardCreateThreadSession(pick, config, resources, { title, workspaceTitle, kind, titleSource, dress }) {
   if (pick.owned) await fsp.mkdir(pick.cwd, { recursive: true }).catch(() => {});
-  const session = await createSession({ title, cwd: pick.cwd, origin: 'steward' });
   let cwdSource = pick.source;
-  if (pick.cwd === undefined) {
-    const derived = await stewardDeriveThreadCwd(workspaceTitle, session.id, config);
-    if (derived) session.cwd = derived;
-    else cwdSource = 'default';
-  }
-  if (pick.relatedSessionId) session.relatedSessionId = pick.relatedSessionId;
-  if (resources.records.length) session.skills = resources.records;
-  if (resources.taintedBy) session.stewardTaint = resources.taintedBy;
-  if (resources.selection.mcpServers) session.mcpServers = resources.selection.mcpServers;
+  const session = await openThread({ by: 'steward', title, cwd: pick.cwd, kind, titleSource, shape: async session => {
+    if (pick.cwd === undefined) {
+      const derived = await stewardDeriveThreadCwd(workspaceTitle, session.id, config);
+      if (derived) session.cwd = derived;
+      else cwdSource = 'default';
+    }
+    if (pick.relatedSessionId) session.relatedSessionId = pick.relatedSessionId;
+    if (resources.records.length) session.skills = resources.records;
+    if (resources.taintedBy) session.stewardTaint = resources.taintedBy;
+    if (resources.selection.mcpServers) session.mcpServers = resources.selection.mcpServers;
+    await dress(session);
+  } });
   return { session, cwdSource };
 }
 
@@ -118418,45 +118445,46 @@ async function stewardImplThreadNew(args, ctx, config) {
   if (composed.truncated) return stewardFail('invalid_request',
     '管家补充超过 ' + STEWARD_BRIEF_LIMITS.supplementChars + ' 字符，未启动线程。保留用户原话和约束，精简重复背景或引用文件后再交办。',
     { reason: 'brief_too_long', maxChars: STEWARD_BRIEF_LIMITS.supplementChars });
-  const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources,
-    args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined, args.title);
-  if (delegation.steps) delegation.steps = delegation.steps.map(step => ({ ...step, resources: [(step.toolTier === 'read' ? 'read:' : '') + 'workspace:' + session.cwd] }));
-  session.kind = 'mission';                                   // 线程 = 任务线程(不是速问)
-  session.launchedBy = 'steward';                             // 116-4:收件箱第四源的「管家关心」标
-  // 117z-E2 提交①(27 号文 §11.21.3):【出身】标 —— 这条线程是管家自己开的。
+  let tiered = null;
+  // 117z-E2 提交①(27 号文 §11.21.3):【出身】标 createdBy —— 这条线程是管家自己开的(02 THREAD_OPENERS 写)。
   // 为什么不复用既有的两个标:`launchedBy:'steward'` 也会打在 thread_continue 递话进【用户自己的】
-  // 会话那一路(见本文件 stewardMarkLaunched),`titleSource:'steward'` 语义是标题来源、quick_ask 还
-  // 会删掉它 —— 两个都答不出「这条线程是谁开的」。放宽桌面权限的目标合法性判据(13k 的
-  // stewardImplThreadPermission)只读这一个字段;它只在这里与 quick_ask 各写一次,此后终身不变,
+  // 会话那一路(见本文件 STEWARD_LAUNCH_META),`titleSource:'steward'` 语义是标题来源、quick_ask 还
+  // 不给它 —— 两个都答不出「这条线程是谁开的」。放宽桌面权限的目标合法性判据(13k 的
+  // stewardImplThreadPermission)只读这一个字段;它建线程时写一次,此后终身不变,
   // 也【不在】 02 的 applySessionMetaPatch 白名单里(PATCH 改不动它,见那里的注释)。
-  session.createdBy = 'steward';
   // 117s-A D2(§11.13 ⑤a):管家给的 title【不是】人起的名字(模型只是把用户那句话抄了一遍),
-  // 覆写掉 createSession 刚写下的 'user',否则 116-5 的自动摘要永远跳过 —— 白名单与理由见 02:1066。
+  // 记成 'user' 的话 116-5 的自动摘要永远跳过 —— 白名单与理由见 02 applySessionMetaPatch。
   // 用户自己说了「名字叫 X」的,就是人起的名字:照用,不再被自动概括的名字盖掉。
-  if (args.title) session.titleSource = stewardUserNamed((await stewardCurrentUserMessage(ctx))?.content, args.title) ? 'user' : 'steward';
-  if (requestedMissionId) session.missionId = requestedMissionId; // 归入既有事项;否则 createSession 已置 missionId = 自身 id
-  // 委托书落盘:原话与管家补充【分开存】,供 117 显示与用户「改一下」;不把拼好的整段存成一坨。
-  session.brief = {
-    schema: 1,
-    by: 'steward',
-    createdAt: nowIso(),
-    userText: composed.userText,
-    userSaid: await stewardSaidByUser(ctx, composed.userText),   // false = 不是他的原话,以后不能引来替他答题
-    supplement: composed.supplement,
-    // 132a:分字段版本(goal/acceptance/context/preferences/constraints),委托书带按它画列表;老线程没有它就回落 supplement。
-    fields: composed.fields,
-    truncated: composed.truncated,
-    memoryIds: composed.memoryIds,
-    // 129h:真跑了 playbook 时,这一格记【跑的那一个】。修前它只记 brief.playbookId ——
-    // 那个字段的老语义是「建议线程参考的 id」(一行文字,没人加载它);现在两种来源都落到同一格,
-    // 界面与事后对账不必分辨是「参考过」还是「跑过」的 id —— 真跑过的那一次另有决策账本作证。
-    playbookId: pbResolved ? pbResolved.id : String(brief.playbookId || ''),
-    ...selection,
-    ...(delegation.steps ? { steps: delegation.steps } : {}),
+  const titleSource = args.title ? (stewardUserNamed((await stewardCurrentUserMessage(ctx))?.content, args.title) ? 'user' : 'steward') : undefined;
+  const userSaid = await stewardSaidByUser(ctx, composed.userText);   // false = 不是他的原话,以后不能引来替他答题
+  // kind 'mission':线程 = 任务线程(不是速问)。
+  const dress = session => {
+    if (delegation.steps) delegation.steps = delegation.steps.map(step => ({ ...step, resources: [(step.toolTier === 'read' ? 'read:' : '') + 'workspace:' + session.cwd] }));
+    if (requestedMissionId) session.missionId = requestedMissionId; // 归入既有事项;否则 createSession 已置 missionId = 自身 id
+    // 委托书落盘:原话与管家补充【分开存】,供 117 显示与用户「改一下」;不把拼好的整段存成一坨。
+    session.brief = {
+      schema: 1,
+      by: 'steward',
+      createdAt: nowIso(),
+      userText: composed.userText,
+      userSaid,
+      supplement: composed.supplement,
+      // 132a:分字段版本(goal/acceptance/context/preferences/constraints),委托书带按它画列表;老线程没有它就回落 supplement。
+      fields: composed.fields,
+      truncated: composed.truncated,
+      memoryIds: composed.memoryIds,
+      // 129h:真跑了 playbook 时,这一格记【跑的那一个】。修前它只记 brief.playbookId ——
+      // 那个字段的老语义是「建议线程参考的 id」(一行文字,没人加载它);现在两种来源都落到同一格,
+      // 界面与事后对账不必分辨是「参考过」还是「跑过」的 id —— 真跑过的那一次另有决策账本作证。
+      playbookId: pbResolved ? pbResolved.id : String(brief.playbookId || ''),
+      ...selection,
+      ...(delegation.steps ? { steps: delegation.steps } : {}),
+    };
+    // 117l D7:按任务复杂度选档(缺省 strong)—— 跟着同一次落盘走,零额外写。
+    tiered = StewardHooks.applyThreadTier(session, args.tier, config, picked);
   };
-  // 117l D7:按任务复杂度选档(缺省 strong)—— 写在 saveSession 之前,跟着同一次落盘走,零额外写。
-  const tiered = StewardHooks.applyThreadTier(session, args.tier, config, picked);
-  await saveSession(session);
+  const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources, { kind: 'mission', titleSource, workspaceTitle: args.title, dress,
+    title: args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined });
   // 116g:显式指定了事项就写反向索引(事项文件不存在 = 「未归类」,missionIndexAdd 自身 no-op ——
   // 新会话的 missionId === sessionId 那条常规路径永远不会凭空建出一个事项文件)。
   if (requestedMissionId) await missionIndexAdd(requestedMissionId, session.id);
@@ -119161,33 +119189,25 @@ async function stewardImplQuickAsk(args, ctx, config) {
   if (!stewardTurnQuotaTake('quick_ask', ctx, STEWARD_QUICK_ASKS_PER_TURN)) {
     return stewardFail('quota_exceeded', `at most ${STEWARD_QUICK_ASKS_PER_TURN} quick-ask threads per steward turn; do not retry - answer with what you already know or tell the user`);
   }
-  const { session, cwdSource: quickCwdSource } = await stewardCreateThreadSession(quickCwdPick, config, resources,
-    sessionTextPrefix(stewardSanitizeText(question), STEWARD_TITLE_MAX), question);
-  session.kind = STEWARD_QUICK_KIND;
-  // 116-5a:速查线程建出来时 title 是【问题原话的前 N 个字】,那不是「人给的名字」而恰恰是本波要
-  // 替换掉的东西。createSession 会因为它非占位而标上 titleSource:'user',这里清掉 —— 否则这条线程
-  // 永远拿不到自动摘要。thread_new 那边不清:args.title 是管家【有意】起的名字,与改名同一性质。
-  delete session.titleSource;
-  // 116-4:管家关心的会话的三个机器痕迹之一(另两个是 stewardQuick、线程在别人的事项里)。
-  // 在这里就地写进内存副本,跟着下面那次 saveSession 一起落盘 —— 零额外写。
-  session.launchedBy = 'steward';
-  // 117z-E2 提交①(§11.21.3):出身标,与 thread_new 那处同一个字段、同一条纪律(见那里的注释)。
-  // 速查线程也算「管家自己开的」—— 它确实是 steward_quick_ask 建出来的,与 titleSource 被删掉那件事
-  // 无关(那删的是「标题是谁给的」,不是「线程是谁开的」)。
-  session.createdBy = 'steward';
-  // 速查线程【不进事项】:missionId 指回自己(createSession 的缺省),不写任何反向索引,
-  // GET /api/missions 里它就是一条「未归类」的派生行,不占任何事项的验收与预算。
-  session.stewardQuick = {
-    schema: 1,
-    askedAt: nowIso(),
-    ...selection,
-    question,
-    stewardTurnKey: String(stewardTurnKeyOf(ctx)),
-    closedAt: null,
+  let quickTier = null;
+  // 116-5a:速查线程的 title 是【问题原话的前 N 个字】,那不是「人给的名字」而恰恰是本波要替换掉的东西 —— titleSource 给空串,
+  // 否则这条线程永远拿不到自动摘要。身份(收件箱管它、管家开的)与 thread_new 同一张表(02 THREAD_OPENERS)。
+  const dress = session => {
+    // 速查线程【不进事项】:missionId 指回自己(createSession 的缺省),不写任何反向索引,
+    // GET /api/missions 里它就是一条「未归类」的派生行,不占任何事项的验收与预算。
+    session.stewardQuick = {
+      schema: 1,
+      askedAt: nowIso(),
+      ...selection,
+      question,
+      stewardTurnKey: String(stewardTurnKeyOf(ctx)),
+      closedAt: null,
+    };
+    // 117l D7:速查线程恒走 fast 档 —— 它定义上就是「查一下」,没有理由烧强模型(没配 fast 档就跟随全局)。
+    quickTier = StewardHooks.applyThreadTier(session, 'fast', config);
   };
-  // 117l D7:速查线程恒走 fast 档 —— 它定义上就是「查一下」,没有理由烧强模型(没配 fast 档就跟随全局)。
-  const quickTier = StewardHooks.applyThreadTier(session, 'fast', config);
-  await saveSession(session);
+  const { session, cwdSource: quickCwdSource } = await stewardCreateThreadSession(quickCwdPick, config, resources, { kind: STEWARD_QUICK_KIND, titleSource: '', workspaceTitle: question, dress,
+    title: sessionTextPrefix(stewardSanitizeText(question), STEWARD_TITLE_MAX) });
 
   const launched = stewardLaunchTurn({
     sessionId: session.id,
@@ -128603,35 +128623,29 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           }
         }
         if (!session) {
-          // 与 13k stewardImplThreadNew 同一条路:createSession → 三个身份字段 → saveSession → 起回合。
-          // origin 用 'schedule'(02-session-store:2819 早已为 119/123 波留好的第三值);launchedBy/createdBy
-          // 仍是 'steward' —— 13i 的第四源按 launchedBy 收 done/failed,那条路不能断。
-          session = await createSession({ title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX), origin: 'schedule' });
-          session.kind = 'mission';
-          session.launchedBy = 'steward';
-          session.createdBy = 'steward';
-          session.titleSource = 'steward';
-          // 127 波 2-ter(45 号文 §2-quinquies):档位(S-a)与这条任务自己固定的工作文件夹(S-b)。
-          // 位置与 13k stewardImplThreadNew 同款:createSession 之后改内存副本,跟着下面那一次 saveSession
-          // 落盘,零额外写;下面起回合传的 cwd 正是这里换过的 session.cwd,所以仲裁器的写锁键跟着变
-          // (修前所有定时线程都在 defaultWorkspace 上,互相抢、也跟手工线程抢同一把 cwd-write 锁)。
-          // 实现住 13t(SchedulerHooks.prepareThread,契约见 06j):它要 13k 的派生原语与管家的 applyThreadTier,
-          // 本文件直调 13k 会是一条把 13k 拉进环的新边。没填 = 两件都不做,与修前逐字节同路;填充方两件各自
-          // 兜住自己的异常,哪件出错哪件回落(档位跟随全局 / 文件夹回落 defaultWorkspace)。
+          // 与你自己、与管家开线程是同一个入口(02 openThread);谁开的只决定那张表里的几格。
           const workdirBefore = String(task.workdir || '');
-          const shaped = route && route.tier ? { ...task, target: { ...task.target, tier: route.tier } } : task;
-          const prepared = await schedulerNotify('prepareThread', { session, task: shaped, config });
-          if (shaped !== task && shaped.workdir) task.workdir = shaped.workdir;
-          if (route && route.skills && route.skills.length) session.skills = route.skills;
-          if (route && route.taintedBy) session.stewardTaint = route.taintedBy;
-          // 派生不成(表满 / 根不可用 / 撞名试满 / 写配置失败)不让触发失败:线程照旧落在 defaultWorkspace,
-          // 但留一条日志 —— 否则用户只会看到「又在等锁」而无从知道是表满了。
-          if (prepared && prepared.workdir === 'fallback') {
-            try {
-              logEvent({ kind: 'scheduler_workdir_fallback', taskId: task.id, sessionId: session.id, reason: String(prepared.fallbackReason || '') });
-            } catch { /* 观测不反噬触发 */ }
-          }
-          await saveSession(session);
+          const shape = async session => {
+            // 127 波 2-ter(45 号文 §2-quinquies):档位(S-a)与这条任务自己固定的工作文件夹(S-b)。
+            // 下面起回合传的 cwd 正是这里换过的 session.cwd,所以仲裁器的写锁键跟着变
+            // (修前所有定时线程都在 defaultWorkspace 上,互相抢、也跟手工线程抢同一把 cwd-write 锁)。
+            // 实现住 13t(SchedulerHooks.prepareThread,契约见 06j):它要 13k 的派生原语与管家的 applyThreadTier,
+            // 本文件直调 13k 会是一条把 13k 拉进环的新边。没填 = 两件都不做,与修前逐字节同路;填充方两件各自
+            // 兜住自己的异常,哪件出错哪件回落(档位跟随全局 / 文件夹回落 defaultWorkspace)。
+            const shaped = route && route.tier ? { ...task, target: { ...task.target, tier: route.tier } } : task;
+            const prepared = await schedulerNotify('prepareThread', { session, task: shaped, config });
+            if (shaped !== task && shaped.workdir) task.workdir = shaped.workdir;
+            if (route && route.skills && route.skills.length) session.skills = route.skills;
+            if (route && route.taintedBy) session.stewardTaint = route.taintedBy;
+            // 派生不成(表满 / 根不可用 / 撞名试满 / 写配置失败)不让触发失败:线程照旧落在 defaultWorkspace,
+            // 但留一条日志 —— 否则用户只会看到「又在等锁」而无从知道是表满了。
+            if (prepared && prepared.workdir === 'fallback') {
+              try {
+                logEvent({ kind: 'scheduler_workdir_fallback', taskId: task.id, sessionId: session.id, reason: String(prepared.fallbackReason || '') });
+              } catch { /* 观测不反噬触发 */ }
+            }
+          };
+          session = await openThread({ by: 'schedule', title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX), kind: 'mission', titleSource: 'steward', shape });
           // 首次派生(或原文件夹不在表里、重新派生)出了新路径:立刻写回任务表,不等回合收尾 ——
           // 回合可能跑半个小时,期间进程没了的话下一次会再派生一个 `-2` 目录、再占一行候选表。
           if (String(task.workdir || '') !== workdirBefore) {
@@ -140860,7 +140874,7 @@ const McpConsumers = (() => {
       // A real local audit thread reuses the existing checkpoint journal; never
       // place the credential, arguments or result in chat/history.
       if (row.tools.some(name => nativeToolTier(name) !== 'read')) {
-        const audit = await createSession({ title: 'MCP file audit / MCP 文件审计: ' + row.label, cwd: row.workspace, origin: 'user' });
+        const audit = await openThread({ by: 'user', title: 'MCP file audit / MCP 文件审计: ' + row.label, cwd: row.workspace });
         row.auditSessionId = audit.id;
       }
       data.consumers.push(row); await store.write(data);

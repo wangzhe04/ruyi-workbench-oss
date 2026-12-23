@@ -182,11 +182,10 @@ async function handleSessionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('session.import_cwd_not_allowed', {}, 'imported session cwd must be a configured workspace (or a subfolder of one)', 400));
     }
     // 121-K3(§4.1「来源三值」):这条路由就是【用户自己按下「新会话」】那一下,来源恒为 'user'。
-    // 显式钉死而不是把 body 整份透传:createSession 现在认 origin 参数,透传等于让任意调用方
-    // 把自己的普通会话刷成「管家开的」—— 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事,
-    // 只挡 PATCH 不挡建会话是把门修在窗户旁边。管家族那两条路径自己传 'steward'(13k)。
-    const session = await createSession({ ...(body && typeof body === 'object' ? body : {}), origin: 'user' });
-    MemorySemanticHooks.opened?.(session);
+    // 只把请求体里这四格交给唯一的入口(02 openThread):整份透传等于让任意调用方把自己的普通会话刷成「管家开的」——
+    // 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事。
+    const { title, cwd, messages, engineRoute } = body && typeof body === 'object' ? body : {};
+    const session = await openThread({ by: 'user', title, cwd, messages, engineRoute });
     return send(res, json({ ok: true, session }));
   }
   if (req.method === 'POST' && pathname === '/api/session/workspace-group') {
