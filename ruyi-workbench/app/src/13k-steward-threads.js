@@ -228,7 +228,7 @@ async function stewardRecordMissionWorkspace(stewardRecordMissionId, stewardReco
 // 不占常用工作区的行;如意那张表满了由 01-config 从最老的一行起丢(STEWARD_MANAGED_WORKSPACES_CAP),
 // 新登记的这一行永远在尾部,不会被丢。
 // 返回:派生好的绝对路径,或 ''(撞名试满/写失败)。返回 '' 时调用方保持修前的回落链。
-async function stewardClaimDerivedWorkspace(stewardClaimRoot, stewardClaimSlug, stewardOwnId) {
+async function stewardClaimDerivedWorkspace(stewardClaimRoot, stewardClaimSlug, stewardOwnId, keptDir) {
   const metas = await listSessions().catch(() => []);
   let builtDir = '';       // 本次 mkdir 出来的目录(回滚目标);复用已有空目录时永远留空
   let claimedDir = '';
@@ -238,7 +238,7 @@ async function stewardClaimDerivedWorkspace(stewardClaimRoot, stewardClaimSlug, 
   try {
     outcome = await mutateConfig(async current => {
       // ① 占目录。占不到(撞名试满)= 不派生,不留任何东西。
-      const claimed = await stewardDeriveWorkspaceDir(stewardClaimRoot, stewardClaimSlug, stewardOwnId, metas);
+      const claimed = await stewardDeriveWorkspaceDir(stewardClaimRoot, stewardClaimSlug, stewardOwnId, metas, keptDir);
       if (!claimed.dir) return { abort: 'no_dir' };
       claimedDir = claimed.dir;
       if (claimed.created) builtDir = claimed.dir;
@@ -275,12 +275,12 @@ async function stewardClaimDerivedWorkspace(stewardClaimRoot, stewardClaimSlug, 
 
 // 选择顺序第 ④ 步的入口。返回派生好的绝对路径,或 ''(根不可用/撞名试满/写失败)—— 返回 '' 时调用方
 // 保持修前的回落链(createSession 的 `cwd || defaultWorkspace || homedir`),绝不拿一个假路径去跑。
-async function stewardDeriveThreadCwd(stewardDeriveTitle, stewardDeriveSessionId, stewardDeriveConfig) {
+async function stewardDeriveThreadCwd(stewardDeriveTitle, stewardDeriveSessionId, stewardDeriveConfig, stewardKeptDir) {
   const root = stewardCanonWorkspacePath(stewardDeriveConfig && stewardDeriveConfig.stewardWorkspaceRoot);
   if (!root) return '';
   // 建目录与登记是【一件事】(见 stewardClaimDerivedWorkspace):中间任何一步没成,都不会留下
   // 「目录建了、行没了」。这两件事不再拆成两次调用 —— 拆开就又把窗口打开了。
-  return await stewardClaimDerivedWorkspace(root, stewardWorkspaceSlug(stewardDeriveTitle, stewardDeriveSessionId), stewardDeriveSessionId);
+  return await stewardClaimDerivedWorkspace(root, stewardWorkspaceSlug(stewardDeriveTitle, stewardDeriveSessionId), stewardDeriveSessionId, stewardKeptDir);
 }
 
 // One ephemeral metadata grouping per lookup/overview; no history scan or separate store.
@@ -754,7 +754,9 @@ function stewardLaunchTurn(input, tool) {
   // 「用户本人说的」和「管家自己转发过去的」—— 管家能把自己写的委托书引成「用户说过」记进记忆。
   // 只覆盖 Provider 引擎的线程(09 runOpenAiTurn 才接 messageMeta;CLI 引擎的回合不接,与收件箱标同一个边界)。
   // input 里调用方自己给的 messageMeta 优先(目前没有)。
-  let own = null;
+  // told:登记交出去的是什么(null = 还没交)。earlyError:用户亲手打的话,登记之后头一个事件就是报错。
+  let own = null, told = null, earlyError = false;
+  const tell = value => { if (!told) told = { value }; registered(told.value); };
   const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
@@ -764,10 +766,12 @@ function stewardLaunchTurn(input, tool) {
       } : null;
       // 用户亲手打的话再等一个事件:端点没了这类起不来的,紧跟着就报错。要么真递进去了,要么明说没递进去、话留在输入框里 ——
       // 修前先回「已送达」,那句话却不在线程里。后面的事件来得慢(排队、准备工作)就照旧算递进去了。
-      if (input.byUser !== true || !own) registered(own);
-      else { const late = setTimeout(() => registered(own), 1500); if (late.unref) late.unref(); }
-    } else if (own && input.byUser === true) registered(event && event.type === 'error' ? null : own);
+      if (input.byUser !== true || !own) tell(own);
+      else { const late = setTimeout(() => { if (!earlyError) tell(own); }, 1500); if (late.unref) late.unref(); }
+    } else if (own && !told) { if (event && event.type === 'error') earlyError = true; else if (!earlyError) tell(own); }
   } });
+  // 已经当场告诉用户「没递进去」的,不改上一回合的账(与在工作台里发一句没发成相同);回过「已送达」的必须留下一笔,否则那句话没了也没人知道。
+  const refusedInPerson = () => input.byUser === true && !(told && told.value);
   // A delegated turn can outlive the request that launched it. Hold its own
   // maintenance admission through both the driver and its outcome write.
   const run = async () => {
@@ -776,12 +780,16 @@ function stewardLaunchTurn(input, tool) {
       result = await drive();
     } catch (error) {
       logEvent({ kind: 'steward_turn_error', tool, sessionId: launchSid, message: String(error?.message || error).slice(0, 400) });
-      if (input.byUser !== true) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
+      if (!refusedInPerson()) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
-    // 用户亲手打的话没跑成:当场告诉他(见上),不改上一回合的账 —— 与在工作台里发一句没发成相同。
-    if ((!result || result.ran !== true) && input.byUser !== true) await stewardRecordFailedLaunch(launchSid, result, outcomeMeta);
+    if (earlyError) {
+      // 报了错不等于没递进去:那句话可能已经落进线程、之后的准备步骤才出的错。看线程里有没有它 —— 有就算递到了,再说「没递进去」他会发第二遍。
+      const saved = result?.ran === true ? await loadSession(launchSid, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null) : null;
+      tell(saved && (saved.messages || []).some(m => m && m.role === 'user' && Number(m.turnSeq) === Number(result.turnSeq)) ? own : null);
+    }
+    if ((!result || result.ran !== true) && !refusedInPerson()) await stewardRecordFailedLaunch(launchSid, result, outcomeMeta);
     return result;
   };
   const promise = typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run
@@ -1874,7 +1882,12 @@ function stewardProducedFiles(session, turnSeq) {
     const base = String(summary.cwd || (only ? session.cwd : '') || '');
     const keep = one => absolute(one.path) || base && !full.some(known => known.endsWith('/' + fold(one.path)));
     const list = (artifacts, filesChanged) => stewardDeliveryFiles({ artifacts: artifacts.filter(keep), filesChanged: filesChanged.filter(keep) }, base);
-    if (!only) for (const file of list([], rows('filesChanged').filter(one => one.op === 'delete'))) gone.add(fold(file.path));
+    if (!only) for (const file of list([], rows('filesChanged').filter(one => one.op === 'delete'))) {
+      // 同一回合里删了又重新做出来的(先删旧报告,再由连接器写一份):产物里有它、收尾时也还在,就不算删掉。
+      const again = list(rows('artifacts'), []).some(one => stewardSamePath(one.path, file.path));
+      const seen = (summary.deliveryEvidence?.files || []).find(one => stewardSamePath(one && one.path, file.path));
+      if (!again || seen && seen.status === 'missing') gone.add(fold(file.path));
+    }
     for (const file of list(rows('artifacts'), rows('filesChanged'))) {
       if (out.length < max && !gone.has(fold(file.path)) && !out.some(known => stewardSamePath(known, file.path))) out.push(file.path);
     }

@@ -65,7 +65,12 @@ test('the folder that a scheduled task keeps is not given away, even when its th
   await app.deleteSession(kept.id);
   const tasks = app.schedulerRuntime.tasks;
   app.schedulerRuntime.tasks = [{ id: 't', workdir: at('daily') }];
-  try { assert.equal((await thread('daily')).cwd, at('daily-2')); } finally { app.schedulerRuntime.tasks = tasks; }
+  try {
+    assert.equal((await thread('daily')).cwd, at('daily-2'));
+    // The task itself gets it back, also when its row in the table of folders is gone and it has to ask again.
+    const next = await open('daily');
+    assert.equal(await app.stewardDeriveThreadCwd('daily', next.id, config, at('daily')), at('daily'));
+  } finally { app.schedulerRuntime.tasks = tasks; }
 });
 
 test('the notice about works in the old folder is only given when there are some', async () => {

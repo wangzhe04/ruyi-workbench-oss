@@ -1066,7 +1066,8 @@ export function createStewardDrawer({
     const value = String(text == null ? '' : text);
     if (plain || typeof renderMarkdownInto !== 'function') { quoteShown = ''; node.classList.remove('md'); node.textContent = value; return node; }
     const key = JSON.stringify([sessionId, getLocale(), value]);
-    const retry = Date.now() - quoteShownAt > QUOTE_RETRY_MS && node.querySelector('.chat-image-note');
+    // 只为本机取不到、找不到的图重画；网络地址的图本来就不在这里画，它那句说明不用重试。
+    const retry = Date.now() - quoteShownAt > QUOTE_RETRY_MS && node.querySelector('[data-i18n-key="chat.image.failed"], [data-i18n-key="chat.image.missing"]');
     if (quoteShown === key && !retry && node.classList.contains('md')) return node;
     node.classList.remove('md');
     try {

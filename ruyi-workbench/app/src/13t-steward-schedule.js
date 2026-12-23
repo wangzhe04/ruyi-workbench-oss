@@ -615,7 +615,7 @@ async function schedulerPrepareThread(schedRow) {
     }
     // W7:派生登记进如意自己那张表(不占常用工作区的行),「常用工作区表满」那道回落随之退役。
     if (!stewardCanonWorkspacePath(config.stewardWorkspaceRoot)) return fallback('no_root');
-    const derived = await stewardDeriveThreadCwd(task.title, session.id, config);
+    const derived = await stewardDeriveThreadCwd(task.title, session.id, config, kept);
     if (!derived) return fallback('derive_failed');
     session.cwd = derived;
     task.workdir = derived;

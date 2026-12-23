@@ -1026,24 +1026,26 @@ StewardHooks.worksStayedIn = hyperlinkWorksStayedIn;
 // 定时任务不走这里认回自己的文件夹:它记着 task.workdir(13t),每次触发都用同一个。
 // 返回值带 created(117w-W1④ 小刀):建目录在 mutateConfig 的串行段里,失败回滚时只许删【本次新建】
 // 的那个目录 —— 复用来的空目录可能是用户自己建的,删它就是删用户的东西。
-async function stewardDeriveWorkspaceDir(stewardDeriveRoot, stewardDeriveSlug, stewardOwnId, metas) {
+// keptDir:调用方(定时任务)自己记着的那个文件夹。登记它的那一行没了、它又是空的,就还给它,不当成被别人占着。
+async function stewardDeriveWorkspaceDir(stewardDeriveRoot, stewardDeriveSlug, stewardOwnId, metas, keptDir) {
   const names = Array.from({ length: STEWARD_WORKSPACE_DERIVE_TRIES }, (_, i) => i ? `${stewardDeriveSlug}-${i + 1}` : stewardDeriveSlug);
   names.push(stewardDeriveSlug + '-' + String(stewardOwnId || '').replace(/^sess_/, '').slice(0, 8));
   for (const name of names) {
     const dir = path.join(stewardDeriveRoot, name);
-    if (await stewardFolderTaken(dir, stewardOwnId, metas)) continue;
+    const mine = stewardSamePath(dir, keptDir);
+    if (!mine && await stewardFolderTaken(dir, stewardOwnId, metas)) continue;
     let entries = null;
     try {
       entries = await fsp.readdir(dir);
     } catch (error) {
       if (error && error.code === 'ENOENT') {
         try { await fsp.mkdir(dir, { recursive: true }); } catch { continue; }
-        if (!await folderHasHyperLinkRecords(dir)) return { dir, created: true };
+        if (mine || !await folderHasHyperLinkRecords(dir)) return { dir, created: true };
         await stewardDiscardDerivedWorkspaceDir(dir);   // 文件夹被人删过,账还在
       }
       continue;
     }
-    if (entries.length === 0 && !await folderHasHyperLinkRecords(dir)) return { dir, created: false };
+    if (entries.length === 0 && (mine || !await folderHasHyperLinkRecords(dir))) return { dir, created: false };
   }
   return { dir: '', created: false };
 }

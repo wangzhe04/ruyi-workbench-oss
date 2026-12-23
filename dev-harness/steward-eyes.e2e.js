@@ -159,11 +159,16 @@ console.log('── (A) 围栏 ──');
   ok(mineRel.ok === true && /它做的/.test(mineRel.content) && yours.error === 'not_in_artifacts', `A9c 相对写法按做出它的文件夹认:旧的读得到,新文件夹里同名的拒(got ${JSON.stringify([mineRel.error, yours.error])})`);
   ok((await relRead(path.join(WS, 'gone.md'))).error === 'not_in_artifacts', 'A9d 做完又删掉的不算:那个位置后来放的是别的东西');
   ok((await relRead(path.join(moved, 'legacy.md'))).error === 'not_in_artifacts', 'A9e 老摘要没记文件夹、又只有相对写法:不猜');
+  // 先删旧报告、同一回合里又由连接器写了一份:它还是这条线程做的。收尾时已经不在的那种不算。
+  const rebuilt = put(path.join(WS, 'rebuilt.md'), '新的一份\n'), away = put(path.join(WS, 'away.md'), '后来别人放的\n');
+  rel.messages.push(turnOf(4, { cwd: WS, filesChanged: [{ path: rebuilt, op: 'delete' }, { path: away, op: 'delete' }], artifacts: [{ path: rebuilt, kind: 'md' }, { path: away, kind: 'md' }],
+    deliveryEvidence: { schema: 1, files: [{ path: rebuilt, status: 'available' }, { path: away, status: 'missing' }], checks: [] } })); rel.turnSeq = 4; await srv.saveSession(rel);
+  ok((await relRead(rebuilt)).ok === true && (await relRead(away)).error === 'not_in_artifacts', 'A9d2 同一回合删了又重做的读得到;做完又删掉、收尾时不在的读不到');
   // 「关了读权限」按真实落点也判一次,有账本的线程同样判。
   const closedCfg = JSON.stringify({ ...parsed, recentWorkspaces: [closed], workspaces: [...(parsed.workspaces || []), { path: closed, read: false, write: true, execute: true }] });
   fs.symlinkSync(closed, path.join(WS, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
   const viaLink = path.join(WS, 'link', 'x.md');
-  rel.messages.push(turnOf(4, { cwd: WS, filesChanged: [], artifacts: [{ path: viaLink, kind: 'md' }] })); rel.turnSeq = 4; await srv.saveSession(rel);
+  rel.messages.push(turnOf(5, { cwd: WS, filesChanged: [], artifacts: [{ path: viaLink, kind: 'md' }] })); rel.turnSeq = 5; await srv.saveSession(rel);
   const led = await srv.createSession({ title: '有账本', cwd: WS });
   led.mission = { result: { status: 'complete', artifacts: [{ path: shut, kind: 'md', turnSeq: 1 }] } }; await srv.saveSession(led);
   fs.writeFileSync(cfgFile, closedCfg, 'utf8');
