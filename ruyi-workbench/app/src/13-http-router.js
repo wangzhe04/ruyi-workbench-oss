@@ -1831,7 +1831,7 @@ async function startServer(opts) {
   if (migrate) roots.push(defaults.legacy, defaults.next);
   const ownership = typeof WorkDataMaintenanceRuntimeHooks.acquireServe === 'function'
     ? await WorkDataMaintenanceRuntimeHooks.acquireServe({base:dataRoot(),roots})
-    : await ServerOwnership.acquire(roots, { reopening: true }); // Refusal must not touch the owner's files.
+    : await ServerOwnership.acquire(roots); // Refusal must not touch the owner's files.
   // A pending-maintenance refusal must never enter the startup-error writer,
   // including a programmatic caller whose old root hook is already bound.
   try {

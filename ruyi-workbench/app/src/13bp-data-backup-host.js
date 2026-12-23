@@ -120,6 +120,7 @@ const DataBackupHost = (() => {
     }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;
   }
 
+  ServerOwnership.Hooks.dataMoves = () => job?.state === 'running' || Boolean(home.restart());   // 01g: a start must not wait for this Ruyi then
   Object.assign(DataBackupHooks, { handle, current: file => home.current(file),
     // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).
     guardRoots: () => home.known().map(dir => dir.replace(/-components$/i, '')),

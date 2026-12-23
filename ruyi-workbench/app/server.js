@@ -2657,7 +2657,8 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     return Object.assign(new Error(message), { code, ruyiStartErrorKind: 'data-dir-owned' });
   }
   // Whoever finds the folder taken may ask the lock: `holds` (a server, one that still starts, a command, the maintenance
-  // worker) or `closing`, said from the moment on when an ordinary shutdown begins.
+  // worker) or `closing`, said from the moment on when an ordinary shutdown begins. While the data is being moved, and from
+  // then on until the end, it stays at `holds` (Hooks.dataMoves, 13bp): a start that waits has read the old place already.
   let closing = false;
   const announceClosing = () => { closing = true; };
   async function bind(canonical, onUnknown) {
@@ -2666,7 +2667,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     const asking = new Set();
     const server = netModule.createServer(socket => {
       asking.add(socket); socket.on('error', () => {}); socket.once('close', () => asking.delete(socket));
-      socket.end(closing ? 'closing' : 'holds'); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
+      socket.end(closing && Hooks.dataMoves?.() !== true ? 'closing' : 'holds'); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
     });
     let bound = false, released = false, uncertain = false, ending = null;
     server.on('error', error => { uncertain = true; if (bound) onUnknown(error); });
@@ -2850,7 +2851,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   // at once, whatever it is: a start that waits for the maintenance worker would take the folder from its successor.
   // No word at all: a version from before 3.2, one that is blocked in its last cleanup, or a process that is just ending.
   // Then the record of the last server helps. It stays on the disk after a normal end, so "that process is gone" alone
-  // proves little and is worth a few seconds only: Windows needs less to close the handles.
+  // proves little and is worth a few seconds only, from the first time it is seen: Windows needs less to close the handles.
   // An open port alone says nothing: a blocked server still accepts connections and never answers.
   const LEAVING_MS = 30_000, HANDLES_MS = 3000;
   function word(endpoint) {
@@ -2882,15 +2883,27 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     if (!Number.isInteger(record.port) || record.port <= 0 || record.port > 65535) return 0;
     return await answers(record.port, typeof record.host === 'string' ? record.host : '') ? 0 : LEAVING_MS;
   }
-  // reopening: this is a start and may wait, 30 s in all from the load of this file (two callers share them).
-  const loadedAt = Date.now();
+  // The very beginning of a start (14 serveWithWorkDataBootRecovery), and only that: the one that closes may still move the
+  // data. Whatever is wrong with the folder is found, and said, when the start takes the lock itself.
+  // Windows closes the handles of an ended process one after the other. A short pause after a wait lets the others follow:
+  // the start may need a second folder of the same Ruyi.
+  async function waitForClosing(roots) {
+    let waited = false;
+    try { await (await acquire(roots, { leavingMs: LEAVING_MS, onWait: () => { waited = true; } })).release(); } catch { return; }
+    if (waited) await new Promise(resolve => { leaseClock.setTimeout(resolve, 500); });
+  }
   async function acquire(roots, options = {}) {
-    const since = Date.now(), until = options.reopening === true ? loadedAt + LEAVING_MS : since + (options.leavingMs || 0); let told = false;
+    const since = Date.now(), until = since + (options.leavingMs || 0); let told = false, gone = 0;
+    const over = async held => {
+      const patience = await leaving(held);
+      gone = patience === HANDLES_MS ? gone || Date.now() : 0;
+      return Date.now() - (gone || since) >= patience;
+    };
     for (;;) {
       try { return await acquireOnce(roots, options); }
       catch (error) {
-        if (!error?.held || error.ownershipRetained === true || Date.now() >= until || Date.now() - since >= await leaving(error.held)) throw error;
-        if (!told) { told = true; console.log('[start] the previous Ruyi is still closing; waiting for it'); }
+        if (!error?.held || error.ownershipRetained === true || Date.now() >= until || await over(error.held)) throw error;
+        if (!told) { told = true; options.onWait?.(); console.log('[start] the previous Ruyi is still closing; waiting for it'); }
       }
       await new Promise(resolve => { leaseClock.setTimeout(resolve, 150); });
     }
@@ -2918,7 +2931,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       release: () => requestRelease(state)});
     leaseStates.set(lease,state); return lease;
   }
-  return Object.freeze({ acquire, announceClosing, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
+  return Object.freeze({ acquire, waitForClosing, announceClosing, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));
 
 // 81-P1: Versioned offline rule extensions. Input and matching budgets are enforced by PrivacyCore;
@@ -71657,7 +71670,7 @@ function hyperlinkComponentEnabled(config) {
 function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
   const cfg = config || {};
   if (['hyperlink','hyperlink_select'].includes(name) && (process.env.RUYI_HYPERLINK === '0' || cfg.toolbox?.autoDiscover === false)) return 'hyperlink=off';
-  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return componentUpdateNote('motion-reference', cfg) ? 'motion-reference=update' : 'motion-reference=off';
+  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return componentUpdateNote('motion-reference', cfg) || 'motion-reference=off';
   if (['motion_search', 'motion_build', 'media_generate', 'hyperlink', 'hyperlink_select'].includes(name) && cfg.privacyModeV1 && cfg.privacyModeV1 !== 'off') return 'privacyModeV1';
   if (name === 'media_generate' && !Object.keys(cfg.mediaGeneration || {}).length) return 'mediaGeneration=off';
   if (NATIVE_COMMAND_TOOL_NAMES.has(name) && cfg.allowCommandTools === false) return 'allowCommandTools=false';
@@ -71740,7 +71753,7 @@ function dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOver
 }
 function toolDisabledResult(name, reason) {
   // 装着,但要先更新如意或组件:不是哪个开关关掉的,别让模型叫用户去开开关。
-  if (reason === 'motion-reference=update') return { ok: false, code: 'component-waiting', error: componentUpdateNote('motion-reference') };
+  if (name === 'motion_build' && reason === componentUpdateNote('motion-reference')) return { ok: false, code: 'component-waiting', error: reason };
   return { ok: false, code: 'tool-disabled', error: `tool '${name}' is disabled by settings (${reason})`, hint: '该工具已被设置关闭;请改用其它已提供的工具,或让用户在设置里开启后再试。' };
 }
 // 审计 N5:按名字取原生工具自己的 JSON schema(13f MCP_TOOLS),供分发前的入参校验(12 validateNativeToolArgs)。
@@ -109117,7 +109130,7 @@ async function startServer(opts) {
   if (migrate) roots.push(defaults.legacy, defaults.next);
   const ownership = typeof WorkDataMaintenanceRuntimeHooks.acquireServe === 'function'
     ? await WorkDataMaintenanceRuntimeHooks.acquireServe({base:dataRoot(),roots})
-    : await ServerOwnership.acquire(roots, { reopening: true }); // Refusal must not touch the owner's files.
+    : await ServerOwnership.acquire(roots); // Refusal must not touch the owner's files.
   // A pending-maintenance refusal must never enter the startup-error writer,
   // including a programmatic caller whose old root hook is already bound.
   try {
@@ -111081,7 +111094,9 @@ function audioStreamFailure(up) {
 async function handleAudioStreamOpen(req, res) {
   const config = await readConfig();
   let resolved = resolveAsrStreamProvider(config);
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
+  // A component that waits for an update gets nothing anyway and says so: the page then uses whole recordings, which the gate
+  // decides for themselves.
+  if (typeof PrivacyGateway !== 'undefined' && resolved.failure?.code !== 'asr.component_waiting') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
   // 指着 toolbox 组件而它这会儿没在跑 → 就地再起(与 transcribeAudioViaProvider 同一条路);端口若变了配置已改写,重取一次。
   if (String(resolved.provider.id || '').startsWith('toolbox-') && typeof ToolboxHooks.ensureForProvider === 'function') {
@@ -152912,6 +152927,7 @@ const DataBackupHost = (() => {
     }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;
   }
 
+  ServerOwnership.Hooks.dataMoves = () => job?.state === 'running' || Boolean(home.restart());   // 01g: a start must not wait for this Ruyi then
   Object.assign(DataBackupHooks, { handle, current: file => home.current(file),
     // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).
     guardRoots: () => home.known().map(dir => dir.replace(/-components$/i, '')),
@@ -153100,6 +153116,7 @@ async function desktopLifetimeStop() {
   desktopLifetimeStopping = true; desktopLifetimeDeferredForMaintenance = false;
   // Setup serializes a pending submit/upload before cancelling its own uncommitted job.
   if (await WorkDataSetupHooks.closeForDesktop() === false) { desktopLifetimeDeferredForMaintenance = true; return false; }
+  if (typeof ServerOwnership !== 'undefined') ServerOwnership.announceClosing();   // 从这里起才真的在关:让位给维护交接时锁仍说「有人占着」
   DesktopLifetimeDiagnostic.stage('begin');
   // 3.2:备份一类作业在这里让路;已经切换或搬完的那一次握着停收新活的租约,直接接过来,不再要第二份(13bo takeLease)。
   if (typeof DataBackupHooks.closeForDesktop === 'function') await DataBackupHooks.closeForDesktop();
@@ -154311,7 +154328,7 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock,c) => {
           if(p.dirname(row.uploadRoot)!==parent||!p.basename(row.uploadRoot).startsWith(PREFIX)
             ||spelled.some(value=>inside(value,plainRoot)||inside(plainRoot,value))||!await absent(row.uploadRoot))throw fail('upload_root_not_fresh');
         }
-        row.ownership=await ownership.acquire(row.uploadRoot?[...originalRoots,row.uploadRoot]:originalRoots,{reopening:true});
+        row.ownership=await ownership.acquire(row.uploadRoot?[...originalRoots,row.uploadRoot]:originalRoots);
         if(!ownership.isLease(row.ownership)||!originalRoots.every(root=>ownership.owns(row.ownership,root))||row.uploadRoot&&!ownership.owns(row.ownership,row.uploadRoot))throw retain(row,fail('genuine_owner_required'));
         row.bootPin=ownership.createSourceKeeper(row.ownership,row.base);row.phase='acquired';
         if(!ownership.isSourceKeeper(row.bootPin,row.ownership,row.base))throw retain(row,fail('genuine_owner_required'));
@@ -154668,7 +154685,7 @@ async function recoverWorkDataBoot(error) {
 async function preflightWorkDataBoot() {
   if (typeof WorkDataMaintenanceRuntimeHooks.inspectBoot !== 'function') return false;
   let ownership, refusal = null;
-  try { ownership = await ServerOwnership.acquire([dataRoot()], { reopening: true }); } catch { return false; }
+  try { ownership = await ServerOwnership.acquire([dataRoot()]); } catch { return false; }
   try { await WorkDataMaintenanceRuntimeHooks.inspectBoot({ base: await ServerOwnership.canonicalRoot(dataRoot()), ownership }); }
   catch (error) { refusal = error; }
   if (refusal && workDataCliHelperUnknown(refusal)) { holdWorkDataCliOwner(); throw refusal; }
@@ -154679,6 +154696,10 @@ async function serveWithWorkDataBootRecovery(argv) {
   // The preflight takes a data-root IPC lease and can launch a recovery doctor.
   // Settle any declared desktop host first. startServer reuses this connection.
   await DesktopLifetimeHooks.connect();
+  // 155 §4.3: opened again right after closing. Wait here, before anything about the data is read: the Ruyi that closes may
+  // still be moving it, and finishAtStart passes over a move whose folder somebody holds. One that does not close is
+  // refused below as ever.
+  await ServerOwnership.waitForClosing?.([dataRoot()]);
   // 3.2: a move of the data that was interrupted between two renames is finished before anything reads the data.
   if (typeof DataBackupHooks.finishAtStart === 'function') await DataBackupHooks.finishAtStart();
   await preflightWorkDataBoot();

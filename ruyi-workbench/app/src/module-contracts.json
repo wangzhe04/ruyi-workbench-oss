@@ -40718,6 +40718,13 @@
           ]
         },
         {
+          "provider": "01g-server-ownership.js",
+          "symbol": "ServerOwnership",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01j-local-crypto.js",
           "symbol": "LocalSecretCrypto",
           "kinds": [
