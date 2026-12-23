@@ -50,9 +50,12 @@ async function hashFile(file, onBytes) {
 }
 // Writes a new file from pieces, flushes it, gives it the time of the original and returns what must be on the disk.
 async function writeNew(file, pieces, mtimeMs) {
-  await fs.mkdir(path.dirname(file), { recursive: true }); const handle = await patiently(() => fs.open(file, 'wx')), hash = crypto.createHash('sha256'); let size = 0;
+  await fs.mkdir(path.dirname(file), { recursive: true }); const handle = await patiently(() => fs.open(file, 'wx')), hash = crypto.createHash('sha256'); let size = 0, held = [], waiting = 0;
+  // Rows come one by one; a disk write for each of them would take minutes for a long chat.
+  const write = async () => { const piece = held.length === 1 ? held[0] : Buffer.concat(held); held = []; waiting = 0; for (let done = 0; done < piece.length;) done += (await handle.write(piece, done, piece.length - done, null)).bytesWritten; };
   try {
-    for await (const piece of pieces) { hash.update(piece); for (let done = 0; done < piece.length;) done += (await handle.write(piece, done, piece.length - done, null)).bytesWritten; size += piece.length; }
+    for await (const piece of pieces) { hash.update(piece); size += piece.length; held.push(piece); waiting += piece.length; if (waiting >= 1024 * 1024) await write(); }
+    if (held.length) await write();
     await handle.sync(); if (mtimeMs !== undefined) await handle.utimes(new Date(mtimeMs), new Date(mtimeMs));
   } finally { await handle.close(); }
   return { size, sha256: hash.digest('hex') };
