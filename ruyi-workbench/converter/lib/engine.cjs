@@ -287,6 +287,11 @@ async function convert({ found, key, target, works, worksFrom, extra = [], spell
     const texts = rows => (Array.isArray(rows) ? rows : []).filter(row => typeof row === 'string' && row), origin = [...new Set([...texts(former?.roots), ...(found.package ? [] : [...texts(spelled), found.start, found.active]), ...extra])].slice(-60);
     const formerWorks = [...new Set([...texts(former?.works), ...(worksFrom ? [worksFrom] : []), ...worksRoots.map(row => row.root)])].slice(-60);
     await fs.rm(path.join(staging, 'data-origin-v1.json'), { force: true }); await D.writeNew(path.join(staging, 'data-origin-v1.json'), [Buffer.from(JSON.stringify({ schema: 1, roots: origin, works: formerWorks }))]);
+    // A work copy of a helper that is not whole must not be merged: what is missing would be deleted in the project (12b).
+    // A missing link does not: the merge refuses links by itself.
+    for (const id of new Set([...report.unreadable, ...report.gaps].filter(row => !/^link_/.test(row.reason || row.kind)).map(row => /^agent-worktrees\/([^/]+?)(?:\.json|\.incomplete)?(?:\/|$)/i.exec(row.path)?.[1]).filter(Boolean))) {
+      const dir = path.join(staging, 'agent-worktrees', id); if (await fs.stat(dir).then(stat => stat.isDirectory(), () => false)) await fs.writeFile(dir + '.incomplete', '');
+    }
     report.digest = F.sha(JSON.stringify(expect.map(([rel, row]) => [rel, row.sha256]).sort())); report.works = worksExpect.length;
     if (purpose === 'convert') { await fs.rm(path.join(staging, REPORT), { force: true }); await D.writeNew(path.join(staging, REPORT), [Buffer.from(describe(report, found))]); }
     // The mark goes after the renames: a folder that still has the unfinished name always has it.

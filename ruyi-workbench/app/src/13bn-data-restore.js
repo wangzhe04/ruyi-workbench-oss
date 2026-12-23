@@ -129,6 +129,8 @@ const DataRestore = ((io, p, cryptoApi) => {
         // Chats name pictures by their full path. The list of places the data lived in lets the program find them again.
         const origin = await readJson(p.join(staging, ORIGIN));
         await Folders.writeDurable(p.join(staging, ORIGIN), JSON.stringify({ schema: 1, roots: Folders.places(origin?.roots, [...Folders.places(manifest.names, []), manifest.source]), works: Folders.places(origin?.works, Folders.places(manifest.works, [])) }));
+        // Backups made before this was known can hold a work copy of a helper that is not whole. It must not be merged (12b).
+        for (const id of new Set((end.unreadable || []).map(row => Folders.helperCopy(row?.path, 'data/')).filter(Boolean))) { const dir = p.join(staging, 'agent-worktrees', id); if (await Folders.exists(dir)) await Folders.writeDurable(dir + '.incomplete', ''); }
         // The marks go after the renames: a folder that still has the unfinished name always has its mark.
         const settle = async (from, to) => { if (await Folders.exists(to)) await io.rmdir(to); await Folders.rename(from, to); };
         if (hasWorks) await settle(works, place_ + '-components'); else await Folders.removeTree(works, MARK);
