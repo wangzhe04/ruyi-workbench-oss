@@ -286,7 +286,9 @@ async function readCheckpointDiffCurrent(file, limit) {
 // The file a preview asks for, or nothing if the path is not complete.
 // 3.2:恢复或搬过数据之后,旧对话里写的仍是图片从前的完整路径;换成现在数据文件夹里的同一个文件(13bo current)。
 // 先按原样问:从前的路径可能是另一种系统的写法(Linux 上的 C:\…),本机的规则认不出它是完整路径。
-async function previewTarget(rawPath, base) {
+async function previewTarget(rawPath, relativeToSession, session, config) {
+  // 回答里写的相对路径按这条会话的工作文件夹算(与 /api/file/reveal 的 relativeToSession 同一口径)。
+  const base = relativeToSession && !/^[a-z]:/i.test(rawPath) ? session?.cwd || (session && config.defaultWorkspace) || '' : '';
   const former = await DataBackupHooks.current?.(rawPath);
   if (former || !path.isAbsolute(rawPath) && !path.isAbsolute(base)) return former || '';
   const asked = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(base, rawPath);
@@ -1447,9 +1449,7 @@ async function handleApi(req, res, pathname) {
     const sessionId = safeSessionId(q.get('sessionId')); // may be null (session-less preview still allowed if in a global root)
     const session = sessionId ? await loadSession(sessionId) : null;
     const config = await readConfig();
-    // 回答里写的相对路径按这条会话的工作文件夹算(与 /api/file/reveal 的 relativeToSession 同一口径)。
-    const base = q.get('relativeToSession') === '1' && !/^[a-z]:/i.test(rawPath) ? session?.cwd || (session && config.defaultWorkspace) || '' : '';
-    const target = await previewTarget(rawPath, base);
+    const target = await previewTarget(rawPath, q.get('relativeToSession') === '1', session, config);
     if (!target) return send(res, apiFailure('file.path_not_absolute', {}, 'path must be absolute', 400));
     const roots = fileAllowedRoots(session, config);
     // 安全走查 W1:非本机 UNC 在 realpath(会去连对方主机)之前拒,除非落在用户配置的 UNC 工作区里。
