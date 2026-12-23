@@ -371,3 +371,47 @@ test('a helper learns which tools it was not given', () => {
   assert.equal(s.open({ names: ['crm__find_customer'] }).unknown[0].refused, 'needs exec');
   assert.equal(s.open({ server: 'crm' }).error, 'needs exec', 'not: no such server');
 });
+
+// The first turn after a start is sent before the network probe has answered. "Not available now: web_search ..." was a
+// note of its own: once the answer came it left the old message, and the provider read everything behind it again.
+test('the network that comes and goes changes no message that was sent', () => {
+  const { placeTurnNotes, turnNote, turnNoteSubject } = srv.dispatchTestHooks, config = srv.defaultConfig();
+  const search = [{ type: 'function', function: { name: 'web_search' } }];
+  for (const locale of ['zh-CN', 'en']) for (const cacheLayers of [false, true]) {
+    const history = [];
+    const turn = (online, tools) => {
+      history.push({ role: 'user', content: 'm' + history.length });
+      const caps = { network: { online }, binaries: { git: online === true, rg: false }, gitCli: online === true };
+      const { notes } = srv.buildVolatileParts(null, tools, caps, { ...config, locale }, null, [], [], null, null, null, [], {}, { memoryTurnTail: true, cacheLayers, notes: true });
+      return placeTurnNotes({ sessionId: 'net-' + locale + cacheLayers, history, view: history, at: history.length - 1, scope: 's', turn: history.length,
+        append: (rows, text) => { rows[0] = { ...rows[0], content: rows[0].content + '\n\n' + text }; }, notes: notes.map(text => turnNote(text, false, turnNoteSubject(text))) }).map(m => m.content);
+    };
+    const unknown = turn(null, []), up = turn(true, search), down = turn(false, []), same = turn(false, []);
+    assert.match(unknown[0], /web_fetch/); assert.match(up[1], /web_search/);
+    assert.deepEqual(up.slice(0, 1), unknown, 'the first message stays when the network is found');
+    assert.deepEqual(down.slice(0, 2), up, 'and both stay when it is lost');
+    assert.match(down[2], /This replaces the earlier note[\s\S]*web_fetch/); assert.doesNotMatch(down[2], /proactively|应主动使用/);
+    assert.deepEqual(same, [...down, 'm3'], 'no change, nothing to say');
+  }
+});
+
+test('a milestone that is done and a playbook that becomes available change no message that was sent', () => {
+  const { placeTurnNotes, turnNote, turnNoteSubject } = srv.dispatchTestHooks, config = srv.defaultConfig();
+  for (const locale of ['zh-CN', 'en']) {
+    const history = [], mission = status => ({ goal: 'g', milestones: [{ id: 'a', desc: 'first', status }] });
+    const turn = (ledger, available) => {
+      history.push({ role: 'user', content: 'm' + history.length });
+      const cards = [{ id: 'weekly', title: 'Weekly', description: 'd', available }];
+      const { notes } = srv.buildVolatileParts(null, [], {}, { ...config, locale }, null, [], [], ledger, null, null, cards, {}, { memoryTurnTail: true, notes: true });
+      return placeTurnNotes({ sessionId: 'mission-' + locale, history, view: history, at: history.length - 1, scope: 's', turn: history.length,
+        append: (rows, text) => { rows[0] = { ...rows[0], content: rows[0].content + '\n\n' + text }; }, notes: notes.map(text => turnNote(text, false, turnNoteSubject(text))) }).map(m => m.content);
+    };
+    const first = turn(mission('pending'), true), done = turn(mission('done'), false), ended = turn(null, false);
+    assert.match(first[0], /<mission-ledger>/); assert.match(first[0], /<playbook-index>/);
+    assert.equal(done[0], first[0], 'the first message stays');
+    assert.equal(done[1].split('This replaces the earlier note').length, 3, 'both new states follow and say what they replace');
+    assert.match(done[1], /<mission-ledger>[^]*✓/); assert.match(done[1], /<playbook-index>/);
+    assert.ok(!ended.join().includes('mission-ledger'), 'a ledger that is gone leaves the old messages');
+    assert.ok(ended.join().includes('playbook-index'));
+  }
+});

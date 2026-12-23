@@ -2436,7 +2436,11 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   // 145-W3:rg 那一格按能力矩阵的 rgShell 说清「终端里能不能直接敲 rg」(随包 vendor-bin 已前置进 PATH)。
   const rgText = getPromptPack(config && config.locale).engineBrief.rgCapability;
   const rgStr = (caps && caps.binaries && caps.binaries.rg) ? (caps.binaries.rgShell ? rgText.shell : rgText.fast) : rgText.none;
-  add('turn', getPromptPack(config && config.locale).capability.line({ netStr, deskN, gitStr, rgStr }));
+  // Lines that change with the capabilities. As notes they form one state: when the network comes or goes, the new one
+  // follows further down. A line of its own would be taken out of the old message, and everything behind it read again.
+  const state = [getPromptPack(config && config.locale).capability.line({ netStr, deskN, gitStr, rgStr })];
+  const addState = text => { state.push(text); add('turn', text); };
+  add('turn', state[0]);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
   if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' && !config?.workDataEncryptionV1 &&
       (!config?.privacyModeV1 || config.privacyModeV1==='off') &&
@@ -2471,7 +2475,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
     const chk = toolRequirementsMet(name, caps, config);
     if (!chk.met) unavailable.push(`${name}（${chk.reason || '当前不可用'}）`);
   }
-  if (unavailable.length) add('turn', getPromptPack(config && config.locale).capability.unavailable({ list: unavailable.join('、') }));
+  if (unavailable.length) addState(getPromptPack(config && config.locale).capability.unavailable({ list: unavailable.join('、') }));
   // [操控规程层]
   const deskToolsOffered = [...offeredNames].some(n => {
     const p2 = toolPackForName(n, {});
@@ -2494,7 +2498,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
     || (searchBackendOn && toolRequirementsMet('web_search', caps, config).met);
   const onlineNow = !!(caps && caps.network && caps.network.online === true);
   if (hasWebSearch && onlineNow) {
-    add('turn', getPromptPack(config && config.locale).webSearch);
+    addState(getPromptPack(config && config.locale).webSearch);
   }
   // [风格层]
   if (config && config.outputStyle === 'concise') {
@@ -2553,7 +2557,8 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
     if (misSec) add('turn', misSec);
   }
   const full = lines.join('\n');
-  if (options && options.notes === true) return { notes: options.cacheLayers === true ? cacheLayers.turn : lines, mission: mission ? buildMissionPromptSection(mission, 'openai', config) : '',
+  const asNotes = list => [state.join('\n'), ...list.filter(text => !state.includes(text))];
+  if (options && options.notes === true) return { notes: asNotes(options.cacheLayers === true ? cacheLayers.turn : lines), mission: mission ? buildMissionPromptSection(mission, 'openai', config) : '',
     full, rules: cacheLayers.rules.join('\n'), references: cacheLayers.references.join('\n'), turn: cacheLayers.turn.join('\n') };
   return options && options.cacheLayers === true
     ? { full, rules: cacheLayers.rules.join('\n'), references: cacheLayers.references.join('\n'), turn: cacheLayers.turn.join('\n') }

@@ -3,7 +3,7 @@
 // whole last turn again at full price. Now a note stays with the message it was first sent with, and a later turn
 // only adds what is new.
 //   state   valid while the current turn still has it. If it is gone or changed, the old text is taken out for good.
-//           A state with a subject (language, permission, capabilities, folder) may stay where it was sent when it
+//           A state with a subject (language, permission, capabilities, folder, task ledger ...) may stay where it was sent when it
 //           changes: the new text follows further down and says that it replaces the old one. Taking the old one out
 //           would make the provider read everything behind it again at full price. Texts that must not be sent any
 //           more (skills that were switched off, a mode that ended) have no subject.
@@ -24,7 +24,8 @@ function turnNote(text, event, subject) {
 }
 const TURN_NOTE_SUBJECTS = [['language', /^<response-language-policy>/], ['permission', /^(?:权限：|Permission: )/],
   ['capabilities', /^(?:当前能力：|Current capabilities: )/], ['folder', /^(?:工作目录：|Current working directory: )/],
-  ['scratchpad', /^<session-scratchpad>/], ['recovery', /^\[Ruyi recovery index/], ['notes', /^\[Ruyi session notes/]];
+  ['scratchpad', /^<session-scratchpad>/], ['recovery', /^\[Ruyi recovery index/], ['notes', /^\[Ruyi session notes/],
+  ['mission', /^<mission-ledger>/], ['playbooks', /^[^<]*<playbook-index>/]];
 const turnNoteSubject = text => TURN_NOTE_SUBJECTS.find(([, start]) => start.test(String(text || '').trim()))?.[0] || '';
 const TURN_NOTE_REPLACES = '[Updated. This replaces the earlier note on the same subject. Follow only this one.]';
 const turnNoteIds = row => row && row.role === 'user' && Array.isArray(row.meta && row.meta.turnNotes) ? row.meta.turnNotes : [];
@@ -48,9 +49,11 @@ async function dropStaleTurnNotes(sessionId, current) {
 }
 
 // Event notes that older messages still carry, for the size estimate. counted: text that is in the estimate already.
-function keptTurnNotesText(sessionId, history, counted) {
+// now: the notes of this turn. They are cut and joined in another way than the prompt they come from, so compare with both.
+function keptTurnNotesText(sessionId, history, counted, now = []) {
   const texts = turnNoteTexts.get(sessionId);
   if (!texts) return '';
+  counted = [counted, ...now.map(n => n?.text)].join('\n');
   return history.flatMap(turnNoteIds).map(id => texts.get(id)?.text).filter(t => t && !counted.includes(t)).join('\n');
 }
 
