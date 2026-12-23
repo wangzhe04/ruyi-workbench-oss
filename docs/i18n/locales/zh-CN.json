@@ -7521,7 +7521,7 @@
   ,"settings.catalog.agentSubWorkspacesV1.hint": "几个助手同时在一个 Git 项目里跑命令时，各自在一份副本里工作，不用互相等。做完后改动自动合进项目，你的提交和暂存区不受影响。会冲掉你没提交内容的改动先不合，点名列出来由你决定。关掉后，它们在项目文件夹里轮流运行命令。"
   ,"error.code.agentFolderRunning": "这个助手还在运行，等它停下再试。"
   ,"error.code.agentFolderGone": "这个助手的文件夹已经不在了。"
-  ,"error.code.agentFolderIncomplete": "这个助手的文件夹不完整：备份或转换数据的时候，里面有文件没读到。合进项目可能会删掉项目里的文件，所以没有合。请打开它的文件夹，自己取出需要的内容。"
+  ,"error.code.agentFolderIncomplete": "这个助手的文件夹不完整：备份或转换数据的时候，里面有文件没读到。合进项目可能会删掉项目里的文件，所以没有合。卡片上的「打开文件夹」能看到它写过的内容。"
   ,"error.code.agentFolderOpenFailed": "打不开这个文件夹，它可能已经被移走或删除。"
   ,"error.turn.key.title": "{{provider}} 不认这把密钥"
   ,"error.turn.key.next": "密钥可能填错或过期，也可能没有用这个模型的权限。换一把，再重试。"
