@@ -134,6 +134,19 @@ test('a start waits for the one that closes before it looks for an unfinished mo
   const lease = await ownership.acquire([dir]); try { const at = Date.now(); await ownership.waitForClosing([dir]); assert.ok(Date.now() - at < 900, 'one that does not close is not waited for, and refused by the start itself'); } finally { await lease.release(); }
   for (const name of ['13-http-router', '13au-work-data-runtime-host']) assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', name + '.js'), 'utf8'), /leavingMs|waitForClosing/, 'only there');
 });
+// A start knows the place of the data from the moment it was loaded. If the one that closes moves the data, that is out of date.
+test('one that moves the data, or has moved it, never says that it closes; a start that waited lets the other handles close too', async () => {
+  const { constBlock } = require('../lib/source-slice'), source = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/01g-server-ownership.js'), 'utf8');
+  const own = require('node:vm').runInNewContext(constBlock(source, 'ServerOwnership') + '\nServerOwnership', { require, process, console: { log() {} }, Buffer }), dir = path.join(root, 'moves'); fs.mkdirSync(dir);
+  const lease = await own.acquire([dir]), endpoint = own.endpointFor(fs.realpathSync.native(dir).toLowerCase()), ask = () => new Promise((resolve, reject) => { let said = ''; const socket = net.connect(endpoint); socket.on('data', part => { said += part; }); socket.once('error', reject); socket.once('close', () => resolve(said)); });
+  try {
+    assert.equal(await ask(), 'holds'); own.announceClosing(); assert.equal(await ask(), 'closing');
+    let moves = true; own.Hooks.dataMoves = () => moves; assert.equal(await ask(), 'holds'); moves = false; assert.equal(await ask(), 'closing');
+    let free = 0; setTimeout(() => { free = Date.now(); void lease.release(); }, 400); await ownership.waitForClosing([dir]); assert.ok(free && Date.now() - free >= 450, String(Date.now() - free));
+  } finally { await lease.release(); }
+  // The backup says so while a job runs and from a move on until the restart.
+  const host = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/13bp-data-backup-host.js'), 'utf8'); assert.match(host, /ServerOwnership\.Hooks\.dataMoves = \(\) => job\?\.state === 'running' \|\| Boolean\(home\.restart\(\)\);/);
+});
 // Two starts meet: one asks while the other lets go. Seen once as a start that ended without a word, exit code 0.
 test('whoever asks and never hangs up does not hold up the release', async () => {
   const dir = path.join(root, 'asked'); fs.mkdirSync(dir); const lease = await ownership.acquire([dir]);

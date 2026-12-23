@@ -2658,7 +2658,8 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     return Object.assign(new Error(message), { code, ruyiStartErrorKind: 'data-dir-owned' });
   }
   // Whoever finds the folder taken may ask the lock: `holds` (a server, one that still starts, a command, the maintenance
-  // worker) or `closing`, said from the moment on when an ordinary shutdown begins.
+  // worker) or `closing`, said from the moment on when an ordinary shutdown begins. While the data is being moved, and from
+  // then on until the end, it stays at `holds` (Hooks.dataMoves, 13bp): a start that waits has read the old place already.
   let closing = false;
   const announceClosing = () => { closing = true; };
   async function bind(canonical, onUnknown) {
@@ -2667,7 +2668,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     const asking = new Set();
     const server = netModule.createServer(socket => {
       asking.add(socket); socket.on('error', () => {}); socket.once('close', () => asking.delete(socket));
-      socket.end(closing ? 'closing' : 'holds'); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
+      socket.end(closing && Hooks.dataMoves?.() !== true ? 'closing' : 'holds'); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
     });
     let bound = false, released = false, uncertain = false, ending = null;
     server.on('error', error => { uncertain = true; if (bound) onUnknown(error); });
@@ -2885,7 +2886,13 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   }
   // The very beginning of a start (14 serveWithWorkDataBootRecovery), and only that: the one that closes may still move the
   // data. Whatever is wrong with the folder is found, and said, when the start takes the lock itself.
-  async function waitForClosing(roots) { try { await (await acquire(roots, { leavingMs: LEAVING_MS })).release(); } catch { /* see above */ } }
+  // Windows closes the handles of an ended process one after the other. A short pause after a wait lets the others follow:
+  // the start may need a second folder of the same Ruyi.
+  async function waitForClosing(roots) {
+    let waited = false;
+    try { await (await acquire(roots, { leavingMs: LEAVING_MS, onWait: () => { waited = true; } })).release(); } catch { return; }
+    if (waited) await new Promise(resolve => { leaseClock.setTimeout(resolve, 500); });
+  }
   async function acquire(roots, options = {}) {
     const since = Date.now(), until = since + (options.leavingMs || 0); let told = false, gone = 0;
     const over = async held => {
@@ -2897,7 +2904,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       try { return await acquireOnce(roots, options); }
       catch (error) {
         if (!error?.held || error.ownershipRetained === true || Date.now() >= until || await over(error.held)) throw error;
-        if (!told) { told = true; console.log('[start] the previous Ruyi is still closing; waiting for it'); }
+        if (!told) { told = true; options.onWait?.(); console.log('[start] the previous Ruyi is still closing; waiting for it'); }
       }
       await new Promise(resolve => { leaseClock.setTimeout(resolve, 150); });
     }
@@ -152774,6 +152781,7 @@ const DataBackupHost = (() => {
     }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;
   }
 
+  ServerOwnership.Hooks.dataMoves = () => job?.state === 'running' || Boolean(home.restart());   // 01g: a start must not wait for this Ruyi then
   Object.assign(DataBackupHooks, { handle, current: file => home.current(file),
     // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).
     guardRoots: () => home.known().map(dir => dir.replace(/-components$/i, '')),
