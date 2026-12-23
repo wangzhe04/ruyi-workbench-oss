@@ -142,8 +142,9 @@ fs.writeFileSync(path.join(dirs.components, 'kimodo.json'), JSON.stringify({ sch
   finally {
     app.killAllMcpClients(); await fake.close().catch(() => {}); await app.flushWorkbenchLogs().catch(() => {});
     await sleep(300);
-    if (path.dirname(root) === temp) fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+    // Windows can hold the folder of the engine for a while after its exit. A folder left in Temp is no failure.
+    if (path.dirname(root) === temp) await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(() => {});
     suite.done();
-    setTimeout(() => process.exit(process.exitCode || 0), 500).unref();
+    setTimeout(() => process.exit(process.exitCode || 0), 500);
   }
 })();
