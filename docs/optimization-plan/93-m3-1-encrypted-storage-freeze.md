@@ -89,7 +89,7 @@ node dev-harness/encrypted-storage-freeze.static.e2e.js # 闭合门
 
 ## 6. 合成性能基线（M3-1b，已测）
 
-基线由 `dev-harness/m3-1-storage-baseline.js`（M3-1b）实测，证据在 [privacy-m3-1-storage-baseline.json](evidence/privacy-m3-1-storage-baseline.json)。它用临时数据根与临时家目录造合成语料（24 会话 × 200 消息 = 4800 条，1 MiB 附件），起真实服务接假 provider，只走 127.0.0.1；**不读不写真机数据**，也不在 `run-all` 里当门（无 `.e2e.js` 后缀，不断言阈值）。
+基线由 `dev-harness/m3-1-storage-baseline.js`（M3-1b）实测，证据在 [privacy-m3-1-storage-baseline.json](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/privacy-m3-1-storage-baseline.json)。它用临时数据根与临时家目录造合成语料（24 会话 × 200 消息 = 4800 条，1 MiB 附件），起真实服务接假 provider，只走 127.0.0.1；**不读不写真机数据**，也不在 `run-all` 里当门（无 `.e2e.js` 后缀，不断言阈值）。
 
 下表是 2026-10-22 本机第 4 轮的完整读数（Node v24.14.0，118 文件 / 3.8 MiB 数据根），与证据 JSON 逐项一致：
 

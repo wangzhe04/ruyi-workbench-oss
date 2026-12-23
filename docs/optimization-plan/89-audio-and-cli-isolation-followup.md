@@ -14,7 +14,7 @@
 
 生产修复已完成并独立复核：发送点同步检查、旧 off 快照不能覆盖当前 on；配置读取、缓存、lastGood 与读派生迁移回写采用代次门控，普通写入不被静默取消，凭据恢复的 defer/提交/回滚顺序保留。已提交请求的字节无法撤回，本修复验证的是发送提交之前的策略约束。
 
-修复提交：`60ca5e13`。源码哈希、回归及首次失败汇总见[验证记录](evidence/audio-policy-send-fix.json)。
+修复提交：`60ca5e13`。源码哈希、回归及首次失败汇总见[验证记录](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/audio-policy-send-fix.json)。
 
 验证：新音频 E2E 22 项通过，使用真实生成服务器函数及本机 HTTP 接收端；新增配置发布单测 6 项通过，独立审查连同缓存/恢复等五份相关 unit 共 46 项通过。原有转写、预热 E2E 通过。既有 unit 全套 2494 项中 2468 通过、26 按原条件跳过、零失败；这次全套启动时尚未发现新增 publication 测试，新增六项与最终配置代码由后续定向复验覆盖。没有将跳过项计作通过。
 

@@ -39,7 +39,7 @@
 
 ## 证据与下一步
 
-[本批有限安全证据索引](evidence/m3-cold-preserved-snapshot-20261103.json)记录最终源、六个scope的原Root/独审、两组fresh pair和完整unit/static接受，并保留原L01/PM01拒绝及D01诊断。暂存后EOL与隔离repo-hygiene通过，收据在索引中；收据追加后的最终尾门、staged复核与本地提交/快进另由最终检查和Git记录定位，不虚构自引用commit哈希。
+[本批有限安全证据索引](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/m3-cold-preserved-snapshot-20261103.json)记录最终源、六个scope的原Root/独审、两组fresh pair和完整unit/static接受，并保留原L01/PM01拒绝及D01诊断。暂存后EOL与隔离repo-hygiene通过，收据在索引中；收据追加后的最终尾门、staged复核与本地提交/快进另由最终检查和Git记录定位，不虚构自引用commit哈希。
 
 公开归档限明确安全元数据和canonical日志。原始full-fast含HOME provenance、combined unit、fixture DATA／恢复包／key／config及native DLL/cache不归档；不跟随任意report引用。原失败现场不清除。没有用户数据迁移、真实平台发送、push、tag或发布。
 
