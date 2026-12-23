@@ -20288,6 +20288,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionTextPrefix",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "TURN_FILE_BACKGROUND_TOOLS",
           "kinds": [
             "read"
