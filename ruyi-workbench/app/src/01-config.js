@@ -315,13 +315,9 @@ function defaultConfig() {
     sessionSearchIndexPausedV1: false,
     semanticRetrievalV1: true,
     // M3-2: 工作数据加密（默认关）。开启后新写入的受管记录写成 WorkDataCrypto v2 容器；关闭时
-    // 落盘字节与既有实现完全一致。该开关目前只从配置文件读——启用/迁移 UI、首次迁移与恢复属于
-    // M3-3，M3-2 不提供任何界面入口。
+    // 落盘字节与既有实现完全一致。它只跟随数据根的实际状态：3.1.0 起不再接受新的启用（155 号文拍板 1），
+    // 已加密的数据根照常可用，也可以转回明文；通用配置补丁一律改不了它（06k）。
     workDataEncryptionV1: false,
-    // 151 阶段 3H(150 §9.2 拍板):3.1.0 的工作数据加密是实验性功能,「启用加密」入口默认隐藏。只有用户在
-    // 设置 → 高级 → 实验性功能里打开这个开关,面板才提供启用,13ah 才接受新的启用作业。它只管【新启用】:
-    // 已加密的数据根、未完成的作业,以及转明文/导出/恢复/口令相关的路径都与它无关。管家不能改它(06i forbidden)。
-    workDataEncryptionExperimentalV1: false,
     // 21-E0/E1: 三层调用账本(modelCallId → assistantBatchId → toolCallId)与工具经济性 shadow。
     // 只追加脱敏观测事件(model_call_started/completed、assistant_tool_batch、tool_call_completed、
     // tool_phase_completed),不改 prompt/调度/history。默认开但带采样与每回合事件上限;false 则零事件。
@@ -369,9 +365,6 @@ function defaultConfig() {
     // baseUrl (HEAD, 3s, cached 60s). A non-empty value overrides it (useful when no provider is set, or
     // for an air-gapped intranet health endpoint). normalizeConfig trims + length-caps it.
     capabilityProbeUrl: '',
-    // v0.8-S6: TEST HOOK — enable the (otherwise inert) testOnly TOOL_REQUIRES entry so the capabilities
-    // e2e can exercise the requires→filter→「当前不可用」 pipeline. Default false → zero production effect.
-    enableToolRequiresProbe: false,
     // v0.9-S1 (C1): UI density mode. 'pro' = full three-pane developer surface; 'simple' = the 人人可用
     // surface (debug/mcp tabs + composer advanced buttons hidden via CSS, humanized tool cards, +1px font).
     // Front-end drives it via document.documentElement[data-ui-mode]; normalizeConfig cleanses to the enum.
@@ -518,8 +511,8 @@ function defaultConfig() {
     agentWorkflowMaxNodes: AGENT_LIMITS.defaultNodes,
     // Long-running model nodes receive one bounded "wrap up now" instruction after this duration. Separate
     // workflow heartbeats keep the parent turn informed while the node works. 0 disables automatic wrap-up.
-    // 出厂 30 分钟(修前 8 分钟:到点催收尾、再 2 分钟墙钟一到就杀,单个子代理实际只有 10 分钟)。催收尾之后节点只在
-    // 「宽限期内没有任何进展」或「总时长达到硬上限(= 本值的 2 倍)」时才被中止 —— 见 09 workflowControlTimer 的头注。
+    // 出厂 0 = 不按总时长催(更早的出厂值是 8 分钟、后来 30 分钟;归一时只把没亲手设过的 30 分钟迁成 0,存着的 8 分钟保持原样)。用户设了正数时,催收尾之后
+    // 节点只在「宽限期内没有任何进展」或「总时长达到硬上限(= 本值的 2 倍)」时才被中止 —— 见 09 workflowControlTimer 的头注。
     agentNodeWrapUpMs: 0,
     // 团队模式 v2 (A2): 共享任务池审批策略。manual=UI 运行卡逐条批准(默认);auto-capped=自动批准直到 poolAutoCap
     // 用尽后转 manual;off=不注册 propose_task 工具。物化仍受 agentWorkflowMaxNodes复检(见 materializePoolItem)。
@@ -1138,11 +1131,6 @@ function normalizeConfig(raw, opts = {}) {
     const b = config[key] === true;
     if (b !== config[key]) { config[key] = b; changed = true; }
   }
-  // 151 阶段 3H:实验开关只认 JSON 布尔 true;手改成 "true" 之类的串一律按关处理(与 13ah 读原始 config 的判据一致)。
-  if (typeof config.workDataEncryptionExperimentalV1 !== 'boolean') {
-    config.workDataEncryptionExperimentalV1 = false;
-    changed = true;
-  }
   if (typeof config.sessionSearchIndexPausedV1 !== 'boolean') {
     config.sessionSearchIndexPausedV1 = false;
     changed = true;
@@ -1313,7 +1301,6 @@ function normalizeConfig(raw, opts = {}) {
     const raw0 = typeof config.capabilityProbeUrl === 'string' ? config.capabilityProbeUrl.trim().slice(0, 400) : '';
     if (raw0 !== config.capabilityProbeUrl) { config.capabilityProbeUrl = raw0; changed = true; }
   }
-  { const b = config.enableToolRequiresProbe === true; if (b !== config.enableToolRequiresProbe) { config.enableToolRequiresProbe = b; changed = true; } }
   // v0.9-S1 (C1): uiMode / outputStyle — cleanse to their enums. An unknown value falls back to the
   // default ('simple' / 'detailed') so a corrupt config can never leave the UI in an undefined density/style.
   // 第36波(v1.7): uiMode 回退值与 defaultConfig 对齐('simple' = 人人可用面是产品默认;此前回退 'pro' 与

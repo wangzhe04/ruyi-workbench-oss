@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 184 | 5656 | 5387 | 1189 | 74 | 0 | 1 |
+| 184 | 5654 | 5389 | 1190 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -15,7 +15,7 @@
 
 | # | 模块 | 层 | provides | requires | 直接依赖 |
 |---:|---|---|---:|---:|---:|
-| 0 | `00-boot.js` | bootstrap | 194 | 7 | 4 |
+| 0 | `00-boot.js` | bootstrap | 193 | 7 | 4 |
 | 1 | `00b-ruyi-names.js` | bootstrap | 6 | 0 | 0 |
 | 2 | `01b-route-auth.js` | foundation | 1 | 0 | 0 |
 | 3 | `01c-runtime-flags.js` | foundation | 42 | 0 | 0 |
@@ -103,7 +103,7 @@
 | 85 | `04kb-motion-module.js` | unclassified | 1 | 17 | 12 |
 | 86 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
 | 87 | `05-claude-engine.js` | engine | 81 | 160 | 27 |
-| 88 | `05b-kimi-bridge.js` | engine | 130 | 86 | 14 |
+| 88 | `05b-kimi-bridge.js` | engine | 130 | 87 | 14 |
 | 89 | `05c-kimi-search-policy.js` | engine | 42 | 11 | 2 |
 | 90 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
 | 91 | `06-provider-engine.js` | engine | 171 | 79 | 18 |
@@ -127,7 +127,7 @@
 | 109 | `07-autonomy.js` | orchestration | 176 | 141 | 23 |
 | 110 | `08-agent-runs.js` | orchestration | 167 | 183 | 30 |
 | 111 | `09b-replan-ledger.js` | orchestration | 10 | 5 | 1 |
-| 112 | `09d-token-estimation.js` | orchestration | 27 | 2 | 2 |
+| 112 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
 | 113 | `09-workflow.js` | orchestration | 51 | 377 | 33 |
 | 114 | `09c-thread-relay.js` | orchestration | 1 | 50 | 13 |
 | 115 | `10-context-governance.js` | orchestration | 289 | 155 | 28 |
@@ -197,7 +197,7 @@
 | 179 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
 | 180 | `13ax-desktop-lifetime.js` | unclassified | 12 | 16 | 8 |
 | 181 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
-| 182 | `13au-work-data-runtime-host.js` | unclassified | 2 | 18 | 14 |
+| 182 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
 | 183 | `14-main.js` | entrypoint | 29 | 653 | 61 |
 
 ## 模块边
@@ -472,7 +472,7 @@
 | `05-claude-engine.js` | `08-agent-runs.js` | forward | `buildOrchestrateHint`, `getAgentWorkflows` |
 | `05-claude-engine.js` | `12-tool-dispatch.js` | forward | `effectiveSkillSelection`, `resolveEnabledSkillEntries` |
 | `05-claude-engine.js` | `13-http-router.js` | forward | `buildModelHint`, `discoverKimiModels`, `discoverModels`, `kimiModelList`, `offlineModelList` |
-| `05b-kimi-bridge.js` | `00-boot.js` | backward | `InternalMcpHooks`, `MAX_BODY_BYTES`, `MemoryCliHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `StringDecoder`, `ThreadWorkspace`, `URL`, `WorkDataMaintenanceHooks`, `cp`, `createCappedDiagnosticText`, `createNdjsonLineFeeder`, `dataRoot`, `externalRoot`, `fs`, `fsp`, `http`, `makeId`, `nowIso`, `os`, `path`, `pathToFileURL`, `paths`, `safeJsonParse`, `spawnDetachedChecked`, `text` |
+| `05b-kimi-bridge.js` | `00-boot.js` | backward | `DeliveryHooks`, `InternalMcpHooks`, `MAX_BODY_BYTES`, `MemoryCliHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `StringDecoder`, `ThreadWorkspace`, `URL`, `WorkDataMaintenanceHooks`, `cp`, `createCappedDiagnosticText`, `createNdjsonLineFeeder`, `dataRoot`, `externalRoot`, `fs`, `fsp`, `http`, `makeId`, `nowIso`, `os`, `path`, `pathToFileURL`, `paths`, `safeJsonParse`, `spawnDetachedChecked`, `text` |
 | `05b-kimi-bridge.js` | `01-config.js` | backward | `RUNTIME`, `agentCliLauncherUsable`, `decodeClaudeCliText`, `prepareAgentCliSpawn`, `readConfig`, `selectedAgentCli`, `syncMcpServersToKimi` |
 | `05b-kimi-bridge.js` | `02-session-store.js` | backward | `buildTurnSummary`, `bumpMissionChangeSeq`, `captureWorkspaceTurnBaseline`, `finalizeMissionAfterTurn`, `isUntitledSessionTitle`, `loadSession`, `mergeMissionBeforeSave`, `mutateSession`, `normalizeTodoItems`, `reconcileWorkspaceTurnBaseline`, `saveSession`, `saveTurnFinalSession`, `sessionAutoSummary`, `sessionAutoTitle`, `turnJournalEntries`, `watchTurnFiles` |
 | `05b-kimi-bridge.js` | `03-bridge-guard.js` | backward | `buildOpenSpawn`, `cwdWarning`, `fileAllowedRoots`, `guardFileToolPath`, `guardWorkspaceExecute`, `normalizeCwd`, `pathWithinRoot`, `realpathForContainment`, `workspaceWriteRoots` |
@@ -984,6 +984,7 @@
 | `13au-work-data-runtime-host.js` | `01j-local-crypto.js` | backward | `LocalSecretCrypto` |
 | `13au-work-data-runtime-host.js` | `01o-work-data-keys.js` | backward | `WorkDataKeys` |
 | `13au-work-data-runtime-host.js` | `01t-work-data-recovery.js` | backward | `WorkDataRecovery` |
+| `13au-work-data-runtime-host.js` | `01w-work-data-native-publish.js` | backward | `WorkDataNativePublish` |
 | `13au-work-data-runtime-host.js` | `13ai-work-data-worker.js` | backward | `WorkDataMaintenanceWorker` |
 | `13au-work-data-runtime-host.js` | `13aj-work-data-control.js` | backward | `WorkDataMaintenanceControl` |
 | `13au-work-data-runtime-host.js` | `13ak-work-data-cold-operations.js` | backward | `WorkDataColdOperations` |

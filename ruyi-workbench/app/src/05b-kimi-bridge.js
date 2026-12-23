@@ -2942,6 +2942,8 @@ async function runKimiAcpTurnPrepared(context) {
   const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
   const cleanToolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
   const turnSummary = buildTurnSummary(session.turnSeq, cleanToolCalls, 'claude', turnJournal, workingDir, RuyiHyperLink.takeResults(session.id));
+  // 与 05 / 09 同一句、同一时机(RH-01):少了它,交付卡只能说「无法确认历史验证状态」。
+  if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   const turnOk = !state.error && !wasStopped;
   if (agentRecoverySummary && turnOk && kimiNativeSlashCommand !== true) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
   turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');

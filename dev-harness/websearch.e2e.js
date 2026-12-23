@@ -261,9 +261,9 @@ function writeConfig(home, extra) {
   // (T3-d) capability: builtin counts as a configured searchBackend (needs only network).
   {
     const capsOnline = { network: { online: true } };
-    ok(mod.toolRequirementsMet('web_search', capsOnline, false, { searchBackend: { type: 'builtin' } }).met === true, 'capability: web_search MET with builtin + online');
-    ok(mod.toolRequirementsMet('web_search', capsOnline, false, { searchBackend: { type: 'none' } }).met === false, 'capability: web_search UNMET with none (disabled)');
-    ok(mod.toolRequirementsMet('web_search', { network: { online: false } }, false, { searchBackend: { type: 'builtin' } }).met === false, 'capability: builtin still UNMET when offline (network required)');
+    ok(mod.toolRequirementsMet('web_search', capsOnline, { searchBackend: { type: 'builtin' } }).met === true, 'capability: web_search MET with builtin + online');
+    ok(mod.toolRequirementsMet('web_search', capsOnline, { searchBackend: { type: 'none' } }).met === false, 'capability: web_search UNMET with none (disabled)');
+    ok(mod.toolRequirementsMet('web_search', { network: { online: false } }, { searchBackend: { type: 'builtin' } }).met === false, 'capability: builtin still UNMET when offline (network required)');
   }
 
   // (T1) failClass classification + 人话 mapping — NEVER blindly "离线".

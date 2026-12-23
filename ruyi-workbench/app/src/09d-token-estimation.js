@@ -27,16 +27,16 @@ function fmtTokensServer(n) {
 // U+3040-U+30FF), U+AC00-U+D7A3 (Hangul syllables), U+F900-U+FAFF (CJK compat ideographs), U+FE30-U+FE4F
 // (CJK compat forms), U+FF00-U+FFEF (halfwidth/fullwidth forms). Covers the cjk set the spec means
 // (>0x2E80) across the common BMP; astral ideographs (rare in chat) fall through and count as ascii.
-const CJK_RE = /[\u2E80-\u9FFF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/g;
+// The count itself is countCjkCodeUnits below.
 // 105e: 分桶开关运行时镜像 —— estimate* 是纯同步热路径(每回合多次、fitHistoryForSummary 二分内层),
 // 不能 await readConfig;由持有 config 的入口(runOpenAiTurn / runSubAgentCore)调 setEstimateBucketsV1
 // 刷新(maybeAutoCompact 唯一调用点在 runOpenAiTurn 回合内,已在入口覆盖)。config.json 进程级唯一,
 // 镜像无多配置歧义;默认 false = 两桶逐字节不变。
 let estimateBucketsV1On = false;
 function setEstimateBucketsV1(on) { estimateBucketsV1On = on === true; }
-// 性能批 C2:CJK_RE 命中数的等价计数。修前 str.match(CJK_RE) 给每个汉字分配一个字符串,每回合至少估两次整段历史,
-// 400 万汉字要 230 ms。CJK_RE 不带 u 标志、按 UTF-16 码元匹配,几个区间都不含代理区(D800–DFFF),所以逐码元比区间
-// 与之逐个相同(unit/token-estimate-cjk 在全部 65536 个码元与随机串上比对)。
+// 性能批 C2:上面那组区间的计数。修前用正则 str.match,给每个汉字分配一个字符串,每回合至少估两次整段历史,400 万汉字要
+// 230 ms。区间都不含代理区(D800–DFFF),所以逐码元比区间与按 UTF-16 码元匹配的正则逐个相同;那条正则现在住在
+// unit/token-estimate-cjk 里当对照,在全部 65536 个码元与随机串上比对。
 function countCjkCodeUnits(str) {
   let n = 0;
   for (let i = 0; i < str.length; i++) {

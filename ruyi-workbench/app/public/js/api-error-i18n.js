@@ -91,8 +91,10 @@ const CODE_COPY = new Set([
   'work_data_hygiene.quarantine_alias', 'work_data_hygiene.quarantine_recovery_required', 'work_data_hygiene.inventory_truncated',
   'work_data_hygiene.base_invalid', 'work_data_hygiene.base_unavailable', 'work_data_hygiene.request_invalid', 'work_data_hygiene.quarantine_unknown',
   'work_data_hygiene.record_invalid',
-  // 151 阶段 3H（150 §9.2）：实验开关关着时，新的「启用加密」作业在 13ah 准入时被拒（什么都没改）。
-  'work_data_setup.experimental_disabled',
+  // 155 号文拍板 1：不再接受新的「启用加密」，13ah 准入时就拒（什么都没改）。
+  'work_data_setup.enable_withdrawn',
+  // 155 号文 BS-03：上传恢复包时才建的临时文件夹建不出来（磁盘满、权限、被占用）。
+  'work_data_upload.root_unavailable',
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
   'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed',
 ]);

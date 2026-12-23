@@ -22,7 +22,6 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const cp = require('child_process');
-const readline = require('readline');
 const { StringDecoder } = require('string_decoder');
 const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` content with the built-in zlib (gzipSync/gunzipSync) — NO npm.
 const { URL, pathToFileURL } = require('url');
@@ -4615,13 +4614,9 @@ function defaultConfig() {
     sessionSearchIndexPausedV1: false,
     semanticRetrievalV1: true,
     // M3-2: 工作数据加密（默认关）。开启后新写入的受管记录写成 WorkDataCrypto v2 容器；关闭时
-    // 落盘字节与既有实现完全一致。该开关目前只从配置文件读——启用/迁移 UI、首次迁移与恢复属于
-    // M3-3，M3-2 不提供任何界面入口。
+    // 落盘字节与既有实现完全一致。它只跟随数据根的实际状态：3.1.0 起不再接受新的启用（155 号文拍板 1），
+    // 已加密的数据根照常可用，也可以转回明文；通用配置补丁一律改不了它（06k）。
     workDataEncryptionV1: false,
-    // 151 阶段 3H(150 §9.2 拍板):3.1.0 的工作数据加密是实验性功能,「启用加密」入口默认隐藏。只有用户在
-    // 设置 → 高级 → 实验性功能里打开这个开关,面板才提供启用,13ah 才接受新的启用作业。它只管【新启用】:
-    // 已加密的数据根、未完成的作业,以及转明文/导出/恢复/口令相关的路径都与它无关。管家不能改它(06i forbidden)。
-    workDataEncryptionExperimentalV1: false,
     // 21-E0/E1: 三层调用账本(modelCallId → assistantBatchId → toolCallId)与工具经济性 shadow。
     // 只追加脱敏观测事件(model_call_started/completed、assistant_tool_batch、tool_call_completed、
     // tool_phase_completed),不改 prompt/调度/history。默认开但带采样与每回合事件上限;false 则零事件。
@@ -4669,9 +4664,6 @@ function defaultConfig() {
     // baseUrl (HEAD, 3s, cached 60s). A non-empty value overrides it (useful when no provider is set, or
     // for an air-gapped intranet health endpoint). normalizeConfig trims + length-caps it.
     capabilityProbeUrl: '',
-    // v0.8-S6: TEST HOOK — enable the (otherwise inert) testOnly TOOL_REQUIRES entry so the capabilities
-    // e2e can exercise the requires→filter→「当前不可用」 pipeline. Default false → zero production effect.
-    enableToolRequiresProbe: false,
     // v0.9-S1 (C1): UI density mode. 'pro' = full three-pane developer surface; 'simple' = the 人人可用
     // surface (debug/mcp tabs + composer advanced buttons hidden via CSS, humanized tool cards, +1px font).
     // Front-end drives it via document.documentElement[data-ui-mode]; normalizeConfig cleanses to the enum.
@@ -4818,8 +4810,8 @@ function defaultConfig() {
     agentWorkflowMaxNodes: AGENT_LIMITS.defaultNodes,
     // Long-running model nodes receive one bounded "wrap up now" instruction after this duration. Separate
     // workflow heartbeats keep the parent turn informed while the node works. 0 disables automatic wrap-up.
-    // 出厂 30 分钟(修前 8 分钟:到点催收尾、再 2 分钟墙钟一到就杀,单个子代理实际只有 10 分钟)。催收尾之后节点只在
-    // 「宽限期内没有任何进展」或「总时长达到硬上限(= 本值的 2 倍)」时才被中止 —— 见 09 workflowControlTimer 的头注。
+    // 出厂 0 = 不按总时长催(更早的出厂值是 8 分钟、后来 30 分钟;归一时只把没亲手设过的 30 分钟迁成 0,存着的 8 分钟保持原样)。用户设了正数时,催收尾之后
+    // 节点只在「宽限期内没有任何进展」或「总时长达到硬上限(= 本值的 2 倍)」时才被中止 —— 见 09 workflowControlTimer 的头注。
     agentNodeWrapUpMs: 0,
     // 团队模式 v2 (A2): 共享任务池审批策略。manual=UI 运行卡逐条批准(默认);auto-capped=自动批准直到 poolAutoCap
     // 用尽后转 manual;off=不注册 propose_task 工具。物化仍受 agentWorkflowMaxNodes复检(见 materializePoolItem)。
@@ -5438,11 +5430,6 @@ function normalizeConfig(raw, opts = {}) {
     const b = config[key] === true;
     if (b !== config[key]) { config[key] = b; changed = true; }
   }
-  // 151 阶段 3H:实验开关只认 JSON 布尔 true;手改成 "true" 之类的串一律按关处理(与 13ah 读原始 config 的判据一致)。
-  if (typeof config.workDataEncryptionExperimentalV1 !== 'boolean') {
-    config.workDataEncryptionExperimentalV1 = false;
-    changed = true;
-  }
   if (typeof config.sessionSearchIndexPausedV1 !== 'boolean') {
     config.sessionSearchIndexPausedV1 = false;
     changed = true;
@@ -5613,7 +5600,6 @@ function normalizeConfig(raw, opts = {}) {
     const raw0 = typeof config.capabilityProbeUrl === 'string' ? config.capabilityProbeUrl.trim().slice(0, 400) : '';
     if (raw0 !== config.capabilityProbeUrl) { config.capabilityProbeUrl = raw0; changed = true; }
   }
-  { const b = config.enableToolRequiresProbe === true; if (b !== config.enableToolRequiresProbe) { config.enableToolRequiresProbe = b; changed = true; } }
   // v0.9-S1 (C1): uiMode / outputStyle — cleanse to their enums. An unknown value falls back to the
   // default ('simple' / 'detailed') so a corrupt config can never leave the UI in an undefined density/style.
   // 第36波(v1.7): uiMode 回退值与 defaultConfig 对齐('simple' = 人人可用面是产品默认;此前回退 'pro' 与
@@ -10335,6 +10321,16 @@ const WorkDataStore = ((fsp, pathModule) => {
   // Do not decode the entire document: escaped quotation marks inside ordinary text
   // must not turn a JSON string example into a container header.
   const containerMarker = rawText => /"(?:w|\\u0077)(?:o|\\u006[fF])(?:r|\\u0072)(?:k|\\u006[bB])(?:D|\\u0044)(?:a|\\u0061)(?:t|\\u0074)(?:a|\\u0061)"\s*:/.test(rawText);
+  // The key token alone, on raw bytes viewed as latin1 (ASCII is identical in UTF-8, and no multi-byte
+  // sequence contains it). JSON can spell this key only literally or with \uXXXX, so bytes without a
+  // match hold no container of any version, complete or truncated: a superset of every check below.
+  const containerKey = /"(?:w|\\u0077)(?:o|\\u006[fF])(?:r|\\u0072)(?:k|\\u006[bB])(?:D|\\u0044)(?:a|\\u0061)(?:t|\\u0074)(?:a|\\u0061)"/;
+  // One character per byte, so in windows: a single string cannot hold a record beyond about 512 MB. The overlap
+  // is longer than the longest spelling of the key (eight escapes and two quotes, 50 bytes).
+  const holdsContainerKey = bytes => {
+    for (let at = 0; at < bytes.length; at += 1 << 20) if (containerKey.test(bytes.latin1Slice(at, Math.min(bytes.length, at + (1 << 20) + 64)))) return true;
+    return false;
+  };
   // Opt-in Markdown may legitimately discuss the reserved JSON key in its body. An object,
   // array or quoted JSON-looking prefix retains the existing fail-closed container classifier.
   const markdownPlaintext = (host, rawText) => host.legacyText === 'markdown' && !/^[\s\ufeff]*[\{\["]/.test(rawText);
@@ -10539,7 +10535,8 @@ const WorkDataStore = ((fsp, pathModule) => {
     }, host.maxPlaintextBytes);
     return validateSealed(host, plainText);
   };
-  const guardWrite = async (host, target, operation) => {
+  // `seen` optionally receives the old plain bytes, so the same write need not read them again.
+  const guardWrite = async (host, target, operation, seen = {}) => {
     // mkdir first: atomicWriteJson does not create directories (the old DurableJsonStore write chain did).
     await fsp.mkdir(pathModule.dirname(target), { recursive: true }).catch(() => {});
     // One switch snapshot owns both the downgrade guard and this write. Re-reading it after the
@@ -10566,7 +10563,12 @@ const WorkDataStore = ((fsp, pathModule) => {
       return enabled;
     }
     let rawText = '';
-    try { rawText = await fsp.readFile(target, 'utf8'); }
+    try {
+      const bytes = await fsp.readFile(target);
+      // 没开加密:旧文件里根本没有这个键名,就不可能是密文,不必为此解码、解析整份旧记录。
+      if (!enabled && !holdsContainerKey(bytes)) { seen.plain = bytes; return enabled; }
+      rawText = bytes.toString('utf8');
+    }
     catch (error) { if (error && error.code !== 'ENOENT') fail('storage_unavailable'); return enabled; }
     if (markdownPlaintext(host, rawText)) return enabled;
     let parsed;
@@ -10640,10 +10642,10 @@ const WorkDataStore = ((fsp, pathModule) => {
       }
       return prepare(value);
     }
-    async function readWithin(operation) {
+    async function readWithin(operation, plainBytes = null) {
       const target = file();
       let rawText;
-      try { rawText = await fsp.readFile(target, 'utf8'); }
+      try { rawText = plainBytes ? plainBytes.toString('utf8') : await fsp.readFile(target, 'utf8'); }
       catch (error) { if (error && error.code === 'ENOENT') return fallback(); throw error; }
       let parsed;
       try { parsed = JSON.parse(rawText); } catch (error) {
@@ -10657,9 +10659,9 @@ const WorkDataStore = ((fsp, pathModule) => {
     }
     async function writeWithin(value, operation) {
       const prepared = prepare(value);
-      const target = file();
-      const enabled = await guardWrite(host, target, operation);
-      if (typeof host.validateSealedValue === 'function') await readWithin(operation);
+      const target = file(), seen = {};
+      const enabled = await guardWrite(host, target, operation, seen);
+      if (typeof host.validateSealedValue === 'function') await readWithin(operation, seen.plain);
       if (!enabled) { await host.writeJson(target, prepared); return prepared; }
       // Enabled: never create a key here. Key creation belongs to the explicit enable flow (M3-3).
       const plaintext = JSON.stringify(prepared);
@@ -10671,7 +10673,7 @@ const WorkDataStore = ((fsp, pathModule) => {
       await host.writeJson(target, { workData: CONTAINER, ...container });
       return prepared;
     }
-    const read = () => withOperation(host, readWithin);
+    const read = () => withOperation(host, operation => readWithin(operation));
     const write = value => withOperation(host, operation => writeWithin(value, operation));
     return Object.freeze({ read, write, filePath: file });
   }
@@ -11176,20 +11178,53 @@ const WorkDataRecords = (() => {
 // keep their own serialization chains, legacy readers/retention and action policy.
 // No plaintext temporary files; no implicit key creation; a key lease belongs to
 // one complete read/append/replacement operation, never to a warm count cache.
+//
+// 没开加密时的省读(155 号文 BS-02):整份检查过、或由我们自己刚追加完的明文日志,进程内记住它当时的
+// 样子(大小、两个纳秒时间戳、卷与文件编号,外加首尾各 4 KiB 的原文)。下次一项不差,就只核对首尾、
+// 不再从头扫一遍;有任何一项不同,回到整份检查。只有【追加】和【读取】用这条捷径;改写、归档、删除会
+// 毁掉旧内容,照旧逐字节检查。开着加密时整条捷径不参与。
+// 已知边界:Windows 的时间戳有粒度。别的程序若在我们追加后约 1 毫秒内、原地等长改写了中间的行,这几项可以
+// 全都不变,下一次追加就认不出来(只会在后面接着写,不会毁掉任何一行)。
 const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
   const MAX_RECORD_BYTES = 256 * 1024 * 1024;
   const MAX_CIPHER_RECORD_BYTES = WorkDataChunks.maxFileBytes(MAX_RECORD_BYTES) + 64;
-  const CACHE_MAX = 64, states = new Map(), recoveryGates = new Map(), pendingReservations = new Set(), recoveryTickets = new WeakMap();
+  const EDGE_BYTES = 4 * 1024;
+  const CACHE_MAX = 64, plainFiles = new Map(), recoveryGates = new Map(), pendingReservations = new Set(), recoveryTickets = new WeakMap();
   const fail = suffix => { throw Object.assign(new Error('work_data_journal.' + suffix), { code: 'work_data_journal.' + suffix, apiCode: 'work_data_journal.' + suffix, statusCode: 503 }); };
   const stampOf = stat => stat ? [stat.size, stat.mtimeNs, stat.ctimeNs, stat.dev, stat.ino].join('|') : 'missing';
+  const volumeAndFile = stamp => stamp.split('|').slice(3).join('|');
   const fileStamp = async file => {
     try { return stampOf(await fsp.stat(file, { bigint: true })); }
     catch (error) { if (error.code === 'ENOENT') return 'missing'; throw error; }
   };
-  const remember = (file, value) => {
-    states.delete(file); states.set(file, value);
-    while (states.size > CACHE_MAX) states.delete(states.keys().next().value);
+  const rememberPlain = (key, value) => {
+    plainFiles.delete(key); plainFiles.set(key, value);
+    while (plainFiles.size > CACHE_MAX) plainFiles.delete(plainFiles.keys().next().value);
   };
+  // First and last bytes of an open file; null when it shrank while being read.
+  async function edgesOf(handle, size) {
+    const length = Math.min(EDGE_BYTES, size);
+    const part = async start => {
+      const bytes = Buffer.alloc(length); let used = 0;
+      while (used < length) {
+        const { bytesRead } = await handle.read(bytes, used, length - used, start + used);
+        if (!bytesRead) return null; used += bytesRead;
+      }
+      return bytes;
+    };
+    const head = await part(0), tail = head && await part(size - length);
+    return tail ? { head, tail } : null;
+  }
+  // The same for a path, but only while it still names the file with exactly this stamp.
+  async function readEdges(file, stamp) {
+    let handle;
+    try { handle = await fsp.open(file, 'r'); } catch { return null; }   // the complete pass reports the real error
+    try {
+      const stat = await handle.stat({ bigint: true });
+      return stampOf(stat) === stamp ? await edgesOf(handle, Number(stat.size)) : null;
+    } catch { return null; }
+    finally { await handle.close().catch(() => {}); }
+  }
   const candidate = line => {
     const trimmed = String(line).trim();
     if (!trimmed.startsWith('{')) return false;
@@ -11201,7 +11236,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
   // This pass can discover a late escaped/reordered w after a giant value before
   // the authentication pass allocates a sealed row. Giant ordinary legacy rows
   // acquire no new cap and require no row copy merely to prove their metadata.
-  async function readMetadata(file) {
+  // `learned` optionally receives the first and last bytes of a committed plain file.
+  async function readMetadata(file, learned = null) {
     let handle;
     try { handle = await fsp.open(file, 'r'); }
     catch (error) { if (error.code === 'ENOENT') return { count: 0, committedBytes: 0, tornBytes: 0, sealed: false, authStamp: '', stamp: 'missing' }; throw error; }
@@ -11222,6 +11258,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
           count++; committedBytes += rowBytes + 1; rowBytes = 0; probe = WorkDataRecords.lineProbe(); start = end + 1;
         }
       }
+      if (learned && !sealed && !rowBytes) learned.edges = await edgesOf(handle, committedBytes);
       if (stampOf(await handle.stat({ bigint: true })) !== stamp || await fileStamp(file) !== stamp) fail('source_changed');
       return { count, committedBytes, tornBytes: rowBytes, tornReserved: probe.reserved(), sealed, authStamp: '', stamp };
     } finally { await handle.close(); }
@@ -11348,18 +11385,55 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       if (enabled || expected) { const credential = await owner.credential(); return !expected || expected === authority(credential); }
       return true;
     });
-    const stateWithin = async (target, owner, enabled) => {
-      const cacheKey = keyFor(target), stamp = await fileStamp(target);
+    // A complete pass just classified every byte as ordinary, committed plaintext.
+    const learnPlain = (target, state, edges) => {
+      const key = keyFor(target); plainFiles.delete(key);
+      if (edges && !state.sealed && !state.tornBytes) rememberPlain(key, { count: state.count, committedBytes: state.committedBytes, stamp: state.stamp, ...edges });
+    };
+    // Same file, same stat tuple, same first and last bytes as when we last knew it.
+    const knownPlain = async target => {
+      const key = keyFor(target), known = plainFiles.get(key);
+      if (!known) return null;
+      const edges = await readEdges(target, known.stamp);
+      if (!edges || !edges.head.equals(known.head) || !edges.tail.equals(known.tail) || await fileStamp(target) !== known.stamp) return null;
+      if (plainFiles.get(key) === known) rememberPlain(key, known);
+      return known;
+    };
+    const plainState = known => ({ count: known.count, committedBytes: known.committedBytes, tornBytes: 0, tornReserved: false,
+      sealed: false, authStamp: '', stamp: known.stamp });
+    // After our own append the content is the known file plus exactly these bytes. Any other
+    // size (a repaired or half-written tail, a second writer) is left for a complete pass.
+    const learnAppend = async (target, before, rows, tip) => {
+      const key = keyFor(target); plainFiles.delete(key);
+      if (!before || before.tornBytes || !rows.length) return;
+      const added = Buffer.from(rows.join('\n') + '\n', 'utf8'), stamp = await fileStamp(target).catch(() => 'missing');   // the row is committed; a failed stat must not say otherwise
+      if (stamp === 'missing' || Number(stamp.split('|')[0]) !== before.committedBytes + added.length) return;
+      // Still the file that was admitted (volume and file number), not another one renamed into its place meanwhile.
+      // A file that this append created had no stamp before.
+      if (before.stamp && before.stamp !== 'missing' && volumeAndFile(before.stamp) !== volumeAndFile(stamp)) return;
+      // A plain row that itself carries the reserved key is refused by the next admission, as ever.
+      for (const row of rows) { const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(row, 'utf8')); if (probe.reserved() || row.includes('\n')) return; }
+      const join = (left, right) => Buffer.concat([left, right]);
+      const head = before.head.length < EDGE_BYTES ? Buffer.from(join(before.head, added.subarray(0, EDGE_BYTES)).subarray(0, EDGE_BYTES)) : before.head;
+      const tail = Buffer.from(join(before.tail, added.subarray(-EDGE_BYTES)).subarray(-EDGE_BYTES));
+      rememberPlain(key, { count: before.count + rows.length, committedBytes: before.committedBytes + added.length, stamp, head, tail, tip });
+    };
+    const stateWithin = async (target, owner, enabled, complete = false) => {
+      if (!enabled && !complete) { const known = await knownPlain(target); if (known) return plainState(known); }
+      const stamp = await fileStamp(target);
       // Mutation admission authenticates current bytes. File stamps are useful
       // read-cache hints, never content proof (Windows can preserve all fields).
-      const proof = await readMetadata(target);
+      // The plain shortcut above therefore also compares the first and last bytes, and
+      // only admits an append, which cannot destroy a row. Rewrites pass `complete`.
+      const learned = enabled ? null : {}, proof = await readMetadata(target, learned);
       if (!enabled && proof.tornReserved) fail('downgrade_refused');
       const result = await scan(target, host, owner, null, !enabled, true, false, proof);
       if (result.sealedTail) fail('sealed_tail_uncommitted');
       const after = await fileStamp(target);
       if (after !== stamp) fail('source_changed');
       const state = { ...result, stamp: after };
-      remember(cacheKey, state); return state;
+      learnPlain(target, state, learned && learned.edges);
+      return state;
     };
     // A reusable operation owns one lazy key snapshot and switch value. Domain
     // chains may borrow it for preflight + mutation + append; never for a model turn.
@@ -11369,8 +11443,15 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       return work(owner);
     });
     const within = (operation, work) => operation ? work(operation) : withOperation(work);
-    const preflight = operation => within(operation, async owner => {
-      assertAdmission(file()); return stateWithin(file(), owner, owner.enabled);
+    // `complete` is for callers about to destroy the file: every byte is checked again.
+    const preflight = (operation, { complete = false } = {}) => within(operation, async owner => {
+      assertAdmission(file()); return stateWithin(file(), owner, owner.enabled, complete);
+    });
+    // What the domain attached to its last own plain append (for example the highest sequence),
+    // while the file is still exactly what that append left. Otherwise undefined: read it again.
+    const plainTip = operation => within(operation, async owner => {
+      if (owner.enabled || recoveryPending()) return undefined;
+      const known = await knownPlain(file()); return known ? known.tip : undefined;
     });
     // Select windows AFTER decryption; ciphertext expansion is never a capacity.
     // Each read pays one bounded metadata pass: Windows can preserve the full stat
@@ -11378,11 +11459,13 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     // original byte window, surrounded by real stamps; no O(tail) claim is made.
     const readWindow = (fullBytes, tailBytes, visit, includeInvalidTorn = false, legacyRead = null, operation = null, digestSink = false) => within(operation, async owner => {
       const target = file(), before = await fileStamp(target), cacheKey = keyFor(target);
-      const proof = await readMetadata(target);
-      if (!proof.sealed && !proof.tornReserved && !visit && !digestSink && legacyRead) {
+      const legacyWindow = !visit && !digestSink && legacyRead;
+      const learned = legacyWindow && !owner.enabled ? {} : null, known = learned && await knownPlain(target);
+      const proof = known && known.stamp === before ? plainState(known) : await readMetadata(target, learned);
+      if (!proof.sealed && !proof.tornReserved && legacyWindow) {
         const window = await legacyRead();
         if (await fileStamp(target) !== before) fail('source_changed');
-        remember(cacheKey, { ...proof, stamp: before });
+        if (learned && learned.edges) learnPlain(target, proof, learned.edges);
         return { ...window, ...proof, stamp: before, authStamp: '' };
       }
       const chunks = []; let size = 0, droppedHead = false;
@@ -11398,7 +11481,6 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       };
       const result = await scan(target, host, owner, visit, false, true, includeInvalidTorn, proof, sink, digestSink);
       if (await fileStamp(target) !== before) fail('source_changed');
-      remember(cacheKey, { ...result, stamp: before });
       const gate = recoveryGates.get(cacheKey); let recoveryTicket;
       // Only explicit full visitors can attest that the domain rebuilt all state.
       if (gate && visit) {
@@ -11462,15 +11544,17 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       } finally { if (output) await output.close(); await input.close(); }
     };
     // Callers serialize this owner with their existing append/rewrite chain.
-    const append = (rows, legacyAppend, operation = null) => within(operation, async owner => {
+    const append = (rows, legacyAppend, operation = null, tip = undefined) => within(operation, async owner => {
       const target = file(), enabled = owner.enabled;
       assertAdmission(target);
       const state = await stateWithin(target, owner, enabled);
       if (!enabled) {
+        const known = plainFiles.get(keyFor(target)), empty = Buffer.alloc(0);
+        const before = state.committedBytes + state.tornBytes === 0 ? { count: 0, committedBytes: 0, tornBytes: 0, head: empty, tail: empty }
+          : known && known.stamp === state.stamp ? known : null;
+        plainFiles.delete(keyFor(target));   // a failed append leaves nothing remembered
         await legacyAppend();
-        const after = await fileStamp(target);
-        remember(keyFor(target), { count: state.count + rows.length, committedBytes: Number(after.split('|')[0]),
-          tornBytes: 0, sealed: false, authStamp: '', stamp: after });
+        await learnAppend(target, before, rows, tip);
         return { sealed: false, authStamp: '' };
       }
       const credential = await owner.credential(), releaseReservation = reserveWrite(target);
@@ -11494,20 +11578,16 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
           }
           throw error;
         }
-        const after = await fileStamp(target);
-        const next = { count: state.count + rows.length, committedBytes: Number(after.split('|')[0]), tornBytes: 0, sealed: true,
-          authStamp: authority(credential), stamp: after };
-        remember(keyFor(target), next); return { sealed: true, authStamp: next.authStamp };
-      } catch (error) { states.delete(keyFor(target)); throw error; }
+        return { sealed: true, authStamp: authority(credential) };
+      }
       finally { if (temp) await fsp.unlink(temp).catch(() => {}); releaseReservation(); }
     });
     const replace = (rows, legacyReplace, operation = null) => within(operation, async owner => {
       const target = file(), enabled = owner.enabled;
       assertAdmission(target);
-      const state = await stateWithin(target, owner, enabled);
-      if (!enabled) {
-        await legacyReplace(); states.delete(keyFor(target)); return { sealed: false, authStamp: '' };
-      }
+      const state = await stateWithin(target, owner, enabled, true);
+      plainFiles.delete(keyFor(target));
+      if (!enabled) { await legacyReplace(); return { sealed: false, authStamp: '' }; }
       const credential = await owner.credential(), releaseReservation = reserveWrite(target);
       let temp;
       try {
@@ -11519,7 +11599,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
             for (;;) { const { bytesRead } = await input.read(buffer, 0, buffer.length, null); if (!bytesRead) break; yield Buffer.from(buffer.subarray(0, bytesRead)); }
           } finally { await input.close(); }
         };
-        await host.writeJson(target, factory, { stream: true }); states.delete(keyFor(target));
+        await host.writeJson(target, factory, { stream: true });
         return { sealed: rows.length > 0, authStamp: rows.length ? authority(credential) : '' };
       } finally { if (temp) await fsp.unlink(temp).catch(() => {}); releaseReservation(); }
     });
@@ -11533,8 +11613,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       if (await fileStamp(file()) !== proof.stamp) fail('source_changed');
       recoveryGates.delete(key); recoveryTickets.delete(ticket);
     });
-    return Object.freeze({ append, replace, readWindow, readProof, withOperation, preflight, checkAuthority, recoveryPending, acknowledgeRecovery, authStamp: auth, metadataProof: () => readMetadata(file()),
-      fileStamp: () => fileStamp(file()), forget: () => states.delete(keyFor(file())) });
+    return Object.freeze({ append, replace, readWindow, readProof, withOperation, preflight, plainTip, checkAuthority, recoveryPending, acknowledgeRecovery, authStamp: auth, metadataProof: () => readMetadata(file()),
+      fileStamp: () => fileStamp(file()), forget: () => plainFiles.delete(keyFor(file())) });
   }
   return Object.freeze({ create, candidate, MAX_RECORD_BYTES });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
@@ -53922,6 +54002,8 @@ async function runKimiAcpTurnPrepared(context) {
   const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
   const cleanToolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
   const turnSummary = buildTurnSummary(session.turnSeq, cleanToolCalls, 'claude', turnJournal, workingDir, RuyiHyperLink.takeResults(session.id));
+  // 与 05 / 09 同一句、同一时机(RH-01):少了它,交付卡只能说「无法确认历史验证状态」。
+  if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   const turnOk = !state.error && !wasStopped;
   if (agentRecoverySummary && turnOk && kimiNativeSlashCommand !== true) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
   turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
@@ -54839,16 +54921,8 @@ async function buildKimiAcpPromptParts(prompt, attachments, capabilities, contex
 // TOOL_REQUIRES: which runtime capabilities a native tool needs before it may be offered to the model.
 // { toolName: { requires:[capKey…], reason } }. capKey ∈ 'network' (caps.network.online===true).
 // buildOpenAiTools filters out any tool whose requirements are unmet AND buildProviderSystemPrompt lists it
-// under 「当前不可用」 with the reason, so a text model knows why it can't call it. THIS TABLE IS DELIBERATELY
-// (near-)EMPTY for S6: the real consumer (web_search) lands in v0.9-S9. The single entry below is a TEST
-// HOOK, gated by config.enableToolRequiresProbe (default false → zero production side-effect); it exists
-// only so the filter + prompt pipeline is exercisable by the capabilities e2e (§4.e). With the flag off the
-// table is effectively empty and every tool passes.
+// under 「当前不可用」 with the reason, so a text model knows why it can't call it.
 const TOOL_REQUIRES = {
-  // TEST-ONLY entry (see note above). Requires network; when the probe URL points at a dead port the
-  // capability matrix reports network.online===false → http_request is filtered + listed unavailable.
-  // Guarded so it never fires unless a test opts in.
-  http_request: { requires: ['network'], reason: '需要联网', testOnly: true },
   // v0.9-S9 (D6): web_search needs BOTH a live network AND a configured search backend. Either unmet → the
   // tool is filtered from the offered set (buildOpenAiTools) and listed under 「当前不可用」 with this reason.
   web_search: { requires: ['network', 'searchBackend'], reason: '需要联网并配置搜索后端' },
@@ -54868,12 +54942,11 @@ const TOOL_REQUIRES = {
   git_commit: { requires: ['gitCli'], reason: '需要安装 Git' },
 };
 // Is a tool's requirement met given the capability matrix? Unknown cap keys are treated as satisfied
-// (fail-open: a typo in the table must never silently strip a tool). `enabled` gates testOnly entries.
+// (fail-open: a typo in the table must never silently strip a tool).
 // `config` is consulted for capability keys that live in config rather than the probe matrix (searchBackend).
-function toolRequirementsMet(toolName, caps, toolRequiresEnabled, config) {
+function toolRequirementsMet(toolName, caps, config) {
   const spec = TOOL_REQUIRES[toolName];
   if (!spec) return { met: true };
-  if (spec.testOnly && !toolRequiresEnabled) return { met: true }; // test hook off → treat as no requirement
   const reqs = Array.isArray(spec.requires) ? spec.requires : [];
   for (const cap of reqs) {
     if (cap === 'network') { if (caps && caps.network && caps.network.online === true) continue; return { met: false, reason: spec.reason || '当前不可用' }; }
@@ -55607,7 +55680,7 @@ async function sweepLogsStore(policy, result) {
     const p = path.join(paths.logs, f);
     // Deletion is a mutation: OFF sealed data and unresolved write recovery are
     // refused before the independent full authenticated retirement proof.
-    await workbenchAuditJournal(p).preflight();
+    await workbenchAuditJournal(p).preflight(null, { complete: true });
     // A retention decision never turns locked/tampered audit into successful GC.
     const proof = await readWorkbenchLogFile(p, { tailBytes: 0, stable: true });
     if (proof.sealedTail || proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
@@ -55615,7 +55688,7 @@ async function sweepLogsStore(policy, result) {
     await proof.check();
     // Recheck mutation admission after the read proof's awaits as well: readable
     // sealed bytes never grant an OFF deletion, including same-stat replacement.
-    await workbenchAuditJournal(p).preflight();
+    await workbenchAuditJournal(p).preflight(null, { complete: true });
     try { await fsp.unlink(p); } catch { continue; }
     if (st) { result.freedBytes += st.size; result.actions.push({ store: 'logs', action: 'delete', detail: f, bytes: st.size }); }
   }
@@ -57080,7 +57153,7 @@ async function readProjectMemory(cwd) {
 //   cwd       : working directory (surfaced + used to locate project memory)
 //   tools     : the tool list actually offered this turn (drives the tool-protocol guard rails)
 //   caps      : the capability matrix (drives the capability layer + 「当前不可用」 list)
-//   config    : for TOOL_REQUIRES gating (enableToolRequiresProbe)
+//   config    : for TOOL_REQUIRES gating (searchBackend is a config fact)
 //   projectMemory : pre-read { text, name, truncated } or null
 //   skillEntries : v1 技能体系 — 本会话已启用且可用的技能条目(kind==='skill'),仅主回合传入;identityOnly/子代理不传。
 // 51d(04 Phase C)C1a:拆分稳定层/易变层(prefix-cache 稳定化分层基础)。buildProviderSystemPrompt 保留为
@@ -57281,7 +57354,6 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   const rgText = getPromptPack(config && config.locale).engineBrief.rgCapability;
   const rgStr = (caps && caps.binaries && caps.binaries.rg) ? (caps.binaries.rgShell ? rgText.shell : rgText.fast) : rgText.none;
   add('turn', getPromptPack(config && config.locale).capability.line({ netStr, deskN, gitStr, rgStr }));
-  const toolRequiresEnabled = !!(config && config.enableToolRequiresProbe);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
   if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' && !config?.workDataEncryptionV1 &&
       (!config?.privacyModeV1 || config.privacyModeV1==='off') &&
@@ -57311,10 +57383,9 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   // 108c: 提示模型有 workbench_self_status 可查自身版本/位置/端口/设置,别凭记忆回答。
   if (offeredNames.has('workbench_self_status')) add('rules', getPromptPack(config && config.locale).capability.selfStatus);
   const unavailable = [];
-  for (const [name, spec] of Object.entries(TOOL_REQUIRES)) {
-    if (spec.testOnly && !toolRequiresEnabled) continue;
+  for (const name of Object.keys(TOOL_REQUIRES)) {
     if (offeredNames.has(name)) continue;
-    const chk = toolRequirementsMet(name, caps, toolRequiresEnabled, config);
+    const chk = toolRequirementsMet(name, caps, config);
     if (!chk.met) unavailable.push(`${name}（${chk.reason || '当前不可用'}）`);
   }
   if (unavailable.length) add('turn', getPromptPack(config && config.locale).capability.unavailable({ list: unavailable.join('、') }));
@@ -57337,7 +57408,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   // [检索指引]
   const searchBackendOn = !!(config && config.searchBackend && config.searchBackend.type && config.searchBackend.type !== 'none');
   const hasWebSearch = offeredNames.has('web_search')
-    || (searchBackendOn && toolRequirementsMet('web_search', caps, false, config).met);
+    || (searchBackendOn && toolRequirementsMet('web_search', caps, config).met);
   const onlineNow = !!(caps && caps.network && caps.network.online === true);
   if (hasWebSearch && onlineNow) {
     add('turn', getPromptPack(config && config.locale).webSearch);
@@ -63073,7 +63144,7 @@ const STEWARD_CONFIG_TIER_FREE = Object.freeze([
   'permissionTimeoutMs', 'questionTimeoutMs', 'turnIdleTimeoutMs', 'autonomyPauseOnTimeout', 'autonomyPauseTtlMs',
   // 132b:显示粒度、启停整洁度、本地开销 —— 都是「看一眼就发现、一键改回」那一类。
   'dismissedMcpIds', 'monitorIncremental', 'includePartialMessages', 'storagePolicy', 'killOnDisconnect',
-  'toolCatalogCacheTtlMs', 'enableToolRequiresProbe', 'sessionSearchIndexV1', 'runtimeFailureTelemetryV1',
+  'toolCatalogCacheTtlMs', 'sessionSearchIndexV1', 'runtimeFailureTelemetryV1',
 ]);
 
 // confirm:改动会花钱、换执行主体、改变「谁能不问就做什么」的边界,或决定用户多久看得见一件事 —— 用户亲手按一下才算数。
@@ -63139,9 +63210,6 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   // 127 波 2-quater B2(拍板 2「默认开,设置可关,管家自己改不了」):代批开关。**不是 confirm** —— confirm 档
   // 管家提一枚按钮、用户随手一按就翻了,等于管家能劝用户替它扩权。
   'stewardExemptDelegationV1',
-  // 151 阶段 3H:工作数据加密的实验开关 —— 它放出的是「整个数据根换存储格式与密钥生命周期」的入口(与 workDataEncryptionV1
-  // 同属数据根一类)。不是 confirm:管家递一枚按钮、用户随手一按,就等于管家把用户引上一条实验性的整根迁移路径。
-  'workDataEncryptionExperimentalV1',
   // 簿记与用户行为记录:能改它们 = 能伪造「用户上次选的是我」/ 把任意键去显式化。
   'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'subagentBudgetMigrated', 'searchBackendMigrated',
 ]);
@@ -63180,7 +63248,6 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['storagePolicy', '本地数据保留策略:日志保留天数等', 'Local data retention policy (log keep days, etc.)'],
   ['killOnDisconnect', '浏览器断开时结束正在跑的引擎进程', 'Kill the running engine process when the browser disconnects'],
   ['toolCatalogCacheTtlMs', '工具目录缓存多久,毫秒', 'Tool catalog cache lifetime, ms'],
-  ['enableToolRequiresProbe', '启用工具前先探测依赖是否齐', 'Probe dependencies before enabling a tool'],
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
   ['runtimeFailureTelemetryV1', '本地失败遥测(只记本机,不出网)', 'Local failure telemetry (never leaves the machine)'],
   ['agentCliType', 'CLI 引擎:claude / kimi', 'CLI engine: claude / kimi'],
@@ -63264,7 +63331,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['agentAutoWake', '后台任务跑完后自动唤醒对话', 'Wake the conversation when background tasks finish'],
   ['agentSubWorkspacesV1', '几个助手同时跑命令时各用一份项目文件夹', 'Give helpers that run commands at the same time their own copy of the project'],
   ['agentWorkflowMaxNodes', '工作流最多多少个节点', 'Max workflow nodes'],
-  ['agentNodeWrapUpMs', '节点自动收尾时限,毫秒(默认 30 分钟;到点只催收尾、不中止,之后无进展或达硬上限(约 2 倍)才中止;0 = 关)', 'Node auto wrap-up time, ms (default 30 min; only nudges at this mark, then stops the node on no progress or at the hard cap (about 2x); 0 = off)'],
+  ['agentNodeWrapUpMs', '节点自动收尾时限,毫秒(默认 0 = 关,不按总时长催;设了正数到点只催收尾、不中止,之后无进展或达硬上限(约 2 倍)才中止)', 'Node auto wrap-up time, ms (default 0 = off, no limit by elapsed time; a positive value only nudges at this mark, then stops the node on no progress or at the hard cap (about 2x))'],
   ['agentTaskPoolPolicy', '任务池策略:manual / auto', 'Task pool policy: manual / auto'],
   ['agentTaskPoolAutoCap', '自动任务池上限', 'Auto task pool cap'],
   ['agentAutoModelTiering', '按节点自动分档模型', 'Automatic model tiering per node'],
@@ -71379,11 +71446,8 @@ function buildOpenAiTools(config, caps, opts) {
   // (subagentMaxPerTurn>0,语义已平移到 orchestrate:本回合累计启动的节点数上限)且未被显式压制(子回合传
   // noAgentTools → 禁嵌套)时 offer。0 = 功能关 → 三个工具都不注册。
   const agentToolsEnabled = !noAgentTools && Number(config.subagentMaxPerTurn) > 0;
-  // v0.8-S6: gate tools whose runtime requirements (TOOL_REQUIRES) are unmet by the capability matrix. The
-  // testOnly entry only fires when config.enableToolRequiresProbe is set (see TOOL_REQUIRES note), so this
-  // is inert in production until v0.9 populates the table. buildProviderSystemPrompt lists the filtered
+  // v0.8-S6: gate tools whose runtime requirements (TOOL_REQUIRES) are unmet by the capability matrix. buildProviderSystemPrompt lists the filtered
   // tools under 「当前不可用」 so the model is told why they're absent.
-  const toolRequiresEnabled = !!(config && config.enableToolRequiresProbe);
   for (const t of MCP_TOOLS) {
     if (!nativeToolAvailableInContext(t.name)) continue;
     if (t.name === 'list_tools' || t.name === 'tool_search' || t.name === 'tool_load' || t.name.startsWith('tool_invoke_')) continue;
@@ -71401,7 +71465,7 @@ function buildOpenAiTools(config, caps, opts) {
     // v0.9-S6: toolTier filter for sub-turns — drop any tool above the requested tier. orchestrate_agents (exec)
     // is already suppressed for sub-turns via noAgentTools, so it never survives an 'exec' sub-turn either.
     if (maxRank !== null && (tierRank[nativeToolTier(t.name)] ?? 2) > maxRank) continue;
-    if (caps && !toolRequirementsMet(t.name, caps, toolRequiresEnabled, config).met) continue; // requirement unmet → drop
+    if (caps && !toolRequirementsMet(t.name, caps, config).met) continue; // requirement unmet → drop
     out.push({ type: 'function', function: { name: t.name, description: t.description || t.name, parameters: t.inputSchema || { type: 'object', properties: {} } } });
   }
   // C2(61 号文)会话草稿本:只在调用方显式传 opts.scratchpadEnabled 时 offer —— 09 主回合对非管家会话传;08 子代理、
@@ -74443,7 +74507,7 @@ async function agentRunEventWindow(sessionId, runId, fullBytes, tailBytes, opera
 EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(agentRunEventChains, runId, () => {
   const journal = agentRunEventsJournal(sessionId, runId), file = agentRunEventsFile(sessionId, runId);
   return journal.withOperation(async operation => {
-    const state = await journal.preflight(operation);
+    const state = await journal.preflight(operation, { complete: true });
     if (state.stamp === 'missing' || state.committedBytes + state.tornBytes === 0) return false;
     const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
     let archiveExists = true;
@@ -74518,14 +74582,16 @@ function appendAgentRunEvent(run, evt) {
       if (sessionAssociatedSaveIsTombstoned(run.sessionId)) return;
       const journal = agentRunEventsJournal(run.sessionId, run.id);
       await journal.withOperation(async operation => {
-        const recoveredSeq = await syncRunEventSeqWithin(run, journal, operation);
+        // 没开加密、且文件还是我们上次追加完的样子:最大序号就是上次写的那个,不必再读一遍尾巴。
+        const tip = await journal.plainTip(operation);
+        const recoveredSeq = Number.isSafeInteger(tip) ? tip : await syncRunEventSeqWithin(run, journal, operation);
         await journal.preflight(operation);
         const seq = Math.max(Number(run.eventSeq) || 0, recoveredSeq) + 1;
         const rec = JSON.stringify({ seq, ts, runId: run.id, ...event });
         await journal.append([rec], async () => {
           await fsp.mkdir(agentRunDir(run.sessionId), { recursive: true });
           await fsp.appendFile(agentRunEventsFile(run.sessionId, run.id), rec + '\n', 'utf8');
-        }, operation);
+        }, operation, seq);
         run.eventSeq = seq;
       });
     }).catch(error => { try { logEvent({ kind: 'agent_run_event_append_failed', runId: run.id, code: String(error && error.code || 'io') }); } catch { /* diagnostics */ } });
@@ -78233,8 +78299,8 @@ function proposeReplanPatch(run, trigger, changes) {
 // R5(16-r5-replan-ledger.md §3.3): 应用/回滚引擎 —— 纯确定性图操作,不含审批(审批路由接 UI 是后续切片)。
 // 本切片支持两个安全 op:change_tier(仅降级)与 add_node(补节点)。remove_node/rewire/change_engine/
 // change_role/inherit_evidence/drop_evidence 涉及下游一致性/角色引擎解析/证据图变更,留后续切片。
-// 应用前 snapshot run.nodes 到 replanBaseline(仅首次)。机器校验复用 validateReplanPatch。
-// 3.1 精简:回滚入口 rollbackReplanPatch 从未接线(零调用点)已删;replanBaseline 是落盘字段,暂留。
+// 机器校验复用 validateReplanPatch。没有回滚入口(从未接线,3.1 已删);它用的应用前整图快照 replanBaseline 也不再写,
+// 旧 run 文件里已有的这个字段没有读者,原样留着不管。
 function applyReplanPatch(run, patchId) {
   try {
     if (!run || typeof run !== 'object') return { ok: false, error: 'run 无效' };
@@ -78245,10 +78311,6 @@ function applyReplanPatch(run, patchId) {
     const v = validateReplanPatch(run, patch);
     if (!v.ok) return { ok: false, error: v.error };
     const nodes = Array.isArray(run.nodes) ? run.nodes : [];
-    // 应用前基线快照:仅首次(多次 patch 共用同一 baseline,回滚回到最初图)。
-    if (run.replanBaseline === null || run.replanBaseline === undefined) {
-      run.replanBaseline = JSON.parse(JSON.stringify(nodes));
-    }
     let applied = 0;
     for (const c of patch.changes) {
       if (c.op === 'change_tier') {
@@ -78330,16 +78392,16 @@ function fmtTokensServer(n) {
 // U+3040-U+30FF), U+AC00-U+D7A3 (Hangul syllables), U+F900-U+FAFF (CJK compat ideographs), U+FE30-U+FE4F
 // (CJK compat forms), U+FF00-U+FFEF (halfwidth/fullwidth forms). Covers the cjk set the spec means
 // (>0x2E80) across the common BMP; astral ideographs (rare in chat) fall through and count as ascii.
-const CJK_RE = /[\u2E80-\u9FFF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/g;
+// The count itself is countCjkCodeUnits below.
 // 105e: 分桶开关运行时镜像 —— estimate* 是纯同步热路径(每回合多次、fitHistoryForSummary 二分内层),
 // 不能 await readConfig;由持有 config 的入口(runOpenAiTurn / runSubAgentCore)调 setEstimateBucketsV1
 // 刷新(maybeAutoCompact 唯一调用点在 runOpenAiTurn 回合内,已在入口覆盖)。config.json 进程级唯一,
 // 镜像无多配置歧义;默认 false = 两桶逐字节不变。
 let estimateBucketsV1On = false;
 function setEstimateBucketsV1(on) { estimateBucketsV1On = on === true; }
-// 性能批 C2:CJK_RE 命中数的等价计数。修前 str.match(CJK_RE) 给每个汉字分配一个字符串,每回合至少估两次整段历史,
-// 400 万汉字要 230 ms。CJK_RE 不带 u 标志、按 UTF-16 码元匹配,几个区间都不含代理区(D800–DFFF),所以逐码元比区间
-// 与之逐个相同(unit/token-estimate-cjk 在全部 65536 个码元与随机串上比对)。
+// 性能批 C2:上面那组区间的计数。修前用正则 str.match,给每个汉字分配一个字符串,每回合至少估两次整段历史,400 万汉字要
+// 230 ms。区间都不含代理区(D800–DFFF),所以逐码元比区间与按 UTF-16 码元匹配的正则逐个相同;那条正则现在住在
+// unit/token-estimate-cjk 里当对照,在全部 65536 个码元与随机串上比对。
 function countCjkCodeUnits(str) {
   let n = 0;
   for (let i = 0; i < str.length; i++) {
@@ -78642,9 +78704,9 @@ Object.assign(SubAgentMemoryHooks, {
 });
 
 // 节点时限(纯函数;unit/agent-time-limits 经 lib/server-internals 直调,不加 14-main 导出):
-//   wrapUpMs  自动收尾时限 —— config.agentNodeWrapUpMs,出厂 30 分钟,0 = 关闭自动收尾(也就没有下面的宽限与硬上限);
-//   graceMs   催收尾之后的宽限期 —— 出厂 = wrapUpMs/6,夹在 [2, 10] 分钟(30 分钟 → 5 分钟);
-//   hardCapMs 总时长硬上限 —— 出厂 = wrapUpMs × 2(30 分钟 → 60 分钟),且不低于 wrapUpMs + graceMs(所以设得很小时略高于 2 倍)。
+//   wrapUpMs  自动收尾时限 —— config.agentNodeWrapUpMs,出厂 0 = 关闭自动收尾(也就没有下面的宽限与硬上限);设置里以分钟填;
+//   graceMs   催收尾之后的宽限期 —— wrapUpMs/6,夹在 [2, 10] 分钟(设 30 分钟 → 5 分钟);
+//   hardCapMs 总时长硬上限 —— wrapUpMs × 2(设 30 分钟 → 60 分钟),且不低于 wrapUpMs + graceMs(所以设得很小时略高于 2 倍)。
 // env 缝(只读、缺省即生产;测试用来把分钟缩成秒):WCW_AGENT_NODE_WRAPUP_MS / _WRAPUP_GRACE_MS / _HARDCAP_MS。
 function agentNodeTimeLimits(config, env) {
   const source = env || {};
@@ -78991,7 +79053,6 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (!Array.isArray(run.taskPool)) run.taskPool = [];
     if (!Array.isArray(run.messages)) run.messages = [];
     if (!Array.isArray(run.replanPatches)) run.replanPatches = [];
-    if (run.replanBaseline === undefined) run.replanBaseline = null;
     if (!['manual', 'auto-capped', 'off'].includes(run.poolPolicy)) run.poolPolicy = (['manual', 'auto-capped', 'off'].includes(config.agentTaskPoolPolicy) ? config.agentTaskPoolPolicy : 'manual');
     if (!Number.isFinite(Number(run.poolAutoCap))) run.poolAutoCap = Number.isFinite(Number(config.agentTaskPoolAutoCap)) ? Number(config.agentTaskPoolAutoCap) : 3;
     // 29c: 老 run JSON 无 metrics 字段,缺失才补(同上 taskPool/messages 惯例);干预计数跨 resume 累计不清零。
@@ -79100,7 +79161,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       launchedByModel: launchedByModel === true,
       // 29b/29c: 首跑权限面存档(boot 自动恢复分级用 —— 恢复时 config.permissionMode 若比首跑更宽,自动续跑
       // 等于权限静默升级,必须降人工)+ 运营指标(interventions 干预计数 / failuresByClass 收尾聚合)。
-      permissionModeAtLaunch: String(permModeOverride || config.permissionMode || ''), metrics: { interventions: {} }, replanPatches: [], replanBaseline: null, nodes };
+      permissionModeAtLaunch: String(permModeOverride || config.permissionMode || ''), metrics: { interventions: {} }, replanPatches: [], nodes };
   }
   if (activeAgentRuns.has(runId)) return { ok: false, error: '该工作流已在运行', startedCount: 0, runId };
   const localCtrl = typeof AbortController === 'function' ? new AbortController() : parentCtrl;
@@ -79227,10 +79288,10 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     || Math.min(15000, Math.max(1000, Math.floor(idleLimitMs / 4))));
   // 节点时限的三层(都只管【这一个节点】,run 里的兄弟节点不受牵连):
   //   ① 空闲(nodeIdleLimitMs,见上):没有任何进展(流式字节 / 工具心跳 / 事件)就中止 —— 判「有没有动静」,不看墙钟;
-  //   ② 自动收尾(wrapUpMs,config.agentNodeWrapUpMs,出厂 30 分钟):模型运行到这个时长,【只】注入一条「停止扩展、立即总结」的插话,不杀;
+  //   ② 自动收尾(wrapUpMs,config.agentNodeWrapUpMs,出厂 0 = 关;下面两层随它一起关):模型运行到这个时长,【只】注入一条「停止扩展、立即总结」的插话,不杀;
   //   ③ 收尾之后:节点在宽限期(wrapUpGraceMs)内【没有任何进展】才中止(它还在产出就让它写完);
-  //      总时长另有硬上限 hardCapMs(出厂 = 自动收尾时限的 2 倍 = 60 分钟),到点不论是否还在产出都中止 —— 兜住「一直在吐字、从不收尾」。
-  // 修前:到点注入后 2 分钟墙钟一到就杀(出厂 8+2 = 10 分钟的硬上限),正在持续产出的节点也被杀,结果只剩一半。
+  //      总时长另有硬上限 hardCapMs(自动收尾时限的 2 倍),到点不论是否还在产出都中止 —— 兜住「一直在吐字、从不收尾」。
+  // 修前:到点注入后 2 分钟墙钟一到就杀(当时出厂 8+2 = 10 分钟的硬上限),正在持续产出的节点也被杀,结果只剩一半。
   // env 缝(只读、缺省即生产):WCW_AGENT_NODE_WRAPUP_MS / _WRAPUP_GRACE_MS / _HARDCAP_MS。
   const nodeLimits = agentNodeTimeLimits(config, process.env);
   const { wrapUpMs, graceMs: wrapUpGraceMs, hardCapMs } = nodeLimits;
@@ -83714,7 +83775,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     ...(privacyFailureInfo || {}), ...(turnSuperseded ? { superseded: true } : {}) });
 }
 
-// 110-4b: token 估算与分桶簇(fmtTokensServer/CJK_RE/setEstimateBucketsV1/estimateTextTokens/classifyTextForEstimate/estimateContentTokens/estimateHistoryTokens/CONTEXT_WINDOW_FALLBACK/EVAPORATED_PREFIX)抽至 09d-token-estimation.js。
+// 110-4b: token 估算与分桶簇(fmtTokensServer/setEstimateBucketsV1/estimateTextTokens/classifyTextForEstimate/estimateContentTokens/estimateHistoryTokens/CONTEXT_WINDOW_FALLBACK/EVAPORATED_PREFIX)抽至 09d-token-estimation.js。
 
 // M5-W: bounded sequential continuation of explicitly selected existing threads.
 // Contract and execution receipts use the existing M3 agent-run snapshot owner. No
@@ -109033,6 +109094,9 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
       void WorkDataMaintenanceHooks.fresh('boot-warmup',work).catch(()=>{});
     }else void work().catch(()=>{});
   }), BOOT_PROBE_WARMUP_MS).unref();
+  // 155 号文 BS-03:清理以前的启动留在系统临时目录里的上传文件夹。只碰临时目录、只清带自己标记且原进程已退出的
+  // (判据见 13au sweepAbandoned),不挡启动,失败了下次再来。
+  setTimeout(() => { void Promise.resolve(WorkDataMaintenanceRuntimeHooks.sweepServeUploads?.()).catch(() => {}); }, 3000).unref();
   // v0.7d: reap any bridged desktop/external MCP children on shutdown so they aren't orphaned.
   let cleanedUp = false;
   // 第116波116b: 关服收尾一并停掉管家收件箱轮询(clearInterval + 代际自增,在途 tick 尽快退出)。
@@ -119162,7 +119226,7 @@ async function stewardCapabilityDirectory(args, config) {
     const name = tool.name;
     if (offered.has(name)) continue;
     const reason = nativeToolDisabledByPolicy(name, config, desktopOverride)
-      || (caps && toolRequirementsMet(name, caps, !!config.enableToolRequiresProbe, config).reason);
+      || (caps && toolRequirementsMet(name, caps, config).reason);
     if (reason) blocked[name] = reason;
   }
   // 开关关着的族仍在工具面上(调了才被拒)。目录照列的话,用户问「能不能定时」管家会答能,按下去才说没打开。
@@ -136331,19 +136395,6 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
     }
   }
 
-  // Portable source/live/stage evidence must not leave read-induced Basic time
-  // changes behind. Keep the older local migration platform unchanged.
-  // A supplied native model must explicitly implement the preserved capability.
-  // Production uses the same native command with a strict, opt-in time scope.
-  const portableFlush = async (roots,anchor) => {
-    if(native){
-      if(typeof native.flushPreservedRelative!=='function')migrationCapsuleFail('portable_preserved_flush_required');
-      return native.flushPreservedRelative(roots,anchor);
-    }
-    const broker=await migrationCapsuleBroker();
-    try{for(const root of roots)await broker.command({cmd:'store-flush',root,anchor,preserveMetadata:true});}
-    finally{await broker.close();}
-  };
   const portableCapture = (root, revision) => native
     ? (typeof native.capturePreserved === 'function' ? native.capturePreserved(root, revision) : native.capture(root, revision))
     : migrationCapsuleCapturePreserved(root, revision);
@@ -137020,141 +137071,7 @@ function createMigrationBackupOwner({ base, readActive, sourceKeys, targetKeys =
     }catch(cause){throw Object.assign(new Error('work_data_backup.portable_install_uncertain',{cause}),{code:'work_data_backup.portable_install_uncertain',apiCode:'work_data_backup.portable_install_uncertain',statusCode:409,operationMayHaveExecuted:true,resultUnavailable:true,retry:false,targetRetained:owned.target,stageRetained:owned.stageRoot,...(cause?.helperMayStillRun===true?{helperMayStillRun:true}:{})});}
   }
 
-  // Narrow first-enable retirement. The authenticated original package proves
-  // that this control namespace did not predate the pending transition. Tokens
-  // remain private to this owner; a boolean recovery result grants no deletion.
-  const emptyCancellations = new WeakMap();
-  const emptyNames = ['relocation-v1.sealed', 'representation-v1.sealed'];
-  async function emptyPhysical(file) {
-    await directory(path.dirname(file)); const before = await fsp.lstat(file, { bigint: true });
-    if (!before.isFile() || before.isSymbolicLink() || before.nlink !== 1n || before.size < 1n || before.size > 128n * 1024n) migrationCapsuleFail('empty_cancel_changed');
-    const handle = await fsp.open(file, 'r'); let bytes;
-    try {
-      const opened = await handle.stat({ bigint: true }); bytes = Buffer.alloc(Number(before.size) + 1);let count = 0;
-      while (count < bytes.length) {const read = await handle.read(bytes, count, bytes.length - count, null);if (!read.bytesRead) break;count += read.bytesRead;}
-      const after = await handle.stat({ bigint: true }), current = await fsp.lstat(file, { bigint: true });
-      for (const value of [opened, after, current]) if (!value.isFile() || value.isSymbolicLink() || value.nlink !== 1n
-        || value.dev !== before.dev || value.ino !== before.ino || value.size !== before.size || value.mtimeNs !== before.mtimeNs || value.ctimeNs !== before.ctimeNs) migrationCapsuleFail('empty_cancel_changed');
-      if (count !== Number(before.size)) migrationCapsuleFail('empty_cancel_changed');
-      return { sha256: hash(bytes.subarray(0, count)), dev: String(before.dev), ino: String(before.ino) };
-    } finally { bytes?.fill(0); await handle.close(); }
-  }
-  const sameEmptyPhysical = (a, b) => a.sha256 === b.sha256 && a.dev === b.dev && a.ino === b.ino;
-  async function emptyNative(root) {
-    const snapshot = await platform.capture(root, crypto.randomBytes(32).toString('hex'));
-    if (!migrationCapsuleShape(snapshot) || snapshot.entries.some(row => row.attrs !== (row.dir ? 16 : 32) && !(row.dir === false && row.attrs === 128)
-      || row.streams.length !== (row.dir ? 0 : 1) || row.streams.some(stream => stream.name !== ''))) migrationCapsuleFail('empty_cancel_native');
-    return snapshot;
-  }
-  async function emptyAdmission(known, assertUnchanged) {
-    if (typeof assertUnchanged !== 'function' || await assertUnchanged() !== true) migrationCapsuleFail('empty_cancel_ownership');
-    const selected = await active();
-    if (selected.id !== null || selected.proof.raw !== null || selected.proof.sha256 !== null) migrationCapsuleFail('empty_cancel_authority');
-    await directory(path.join(base, '.work-data'));
-    const names = await fsp.readdir(path.join(base, '.work-data'));
-    if (names.some(name => !['generations', 'maintenance-v1.json', 'skill-backups'].includes(name))) migrationCapsuleFail('empty_cancel_external_reference');
-    await directory(path.join(base, '.work-data', 'generations'));
-    const generations = await fsp.readdir(path.join(base, '.work-data', 'generations'));
-    if (!(generations.length === 1 && generations[0] === known.candidateId || generations.length === 0 && (known.retired || known.allowMissing)) || await stat(path.join(base, 'work-data-key-v1.json'))) migrationCapsuleFail('empty_cancel_external_reference');
-  }
-  async function emptyLayout(known, allowStable) {
-    if (!await directory(control, true)) { if (known.controlIdentity && !known.retired) migrationCapsuleFail('empty_cancel_changed'); return []; }
-    if (known.controlIdentity) {const observed = await fsp.lstat(control, { bigint: true });if (String(observed.dev) !== known.controlIdentity.dev || String(observed.ino) !== known.controlIdentity.ino) migrationCapsuleFail('empty_cancel_changed');}
-    const names = (await fsp.readdir(control)).sort();
-    if (names.some(name => !emptyNames.includes(name) && !(allowStable && name === 'objects-v1'))) migrationCapsuleFail('empty_cancel_external_reference');
-    for (const root of [legacyRoot, stableRoot]) if (await stat(root)) {
-      await directory(root);
-      if (eq(root, legacyRoot) && known.legacyIdentity) {const observed = await fsp.lstat(root, { bigint: true });if (String(observed.dev) !== known.legacyIdentity.dev || String(observed.ino) !== known.legacyIdentity.ino) migrationCapsuleFail('empty_cancel_changed');}
-      if ((await fsp.readdir(root)).length) migrationCapsuleFail('empty_cancel_nonempty');
-      const captured = await emptyNative(root); if (captured.entries.length !== 1 || !captured.entries[0].dir) migrationCapsuleFail('empty_cancel_nonempty');
-    }
-    if (!allowStable && await stat(stableRoot)) migrationCapsuleFail('empty_cancel_unsettled');
-    for (const name of names.filter(value => emptyNames.includes(value))) await emptyPhysical(path.join(control, name));
-    const snapshot = await emptyNative(control);
-    if (snapshot.entries.length !== names.length + 1) migrationCapsuleFail('empty_cancel_changed');
-    for (const row of snapshot.entries) if (row.rel && (!names.includes(row.rel) || row.dir !== (row.rel === 'objects-v1'))) migrationCapsuleFail('empty_cancel_changed');
-    return names.filter(name => emptyNames.includes(name));
-  }
-  async function prepareEmptyCancellation({ serialized, password, state, assertUnchanged } = {}) {
-    let copied; try { copied = JSON.parse(JSON.stringify(state)); } catch { migrationCapsuleFail('empty_cancel_request'); }
-    if (typeof serialized !== 'string' || !hex(copied?.backup?.sha256) || hash(serialized) !== copied.backup.sha256
-      || copied.schema !== 2 || copied.operation !== 'enable' || !['candidate', 'key-ready', 'canceling'].includes(copied.phase)
-      || copied.expectedAuthority?.generation !== 0 || copied.expectedAuthority.id !== null || copied.expectedAuthority.sha256 !== null || copied.expectedAuthority.mode !== 'plain'
-      || !id48(copied.id) || !id48(copied.candidate?.id) || copied.candidate.mode !== 'encrypted') migrationCapsuleFail('empty_cancel_request');
-    const known = { candidateId: copied.candidate.id, backupSha256: copied.backup.sha256, records: null, retired: false, allowMissing: copied.phase === 'canceling' };
-    const opened = await WorkDataRecovery.open(serialized, password);
-    try {
-      const snapshot = opened.snapshot, lower = value => process.platform === 'win32' ? value.toLowerCase() : value;
-      if (snapshot.generation !== 0 || snapshot.keys.some(row => row.purpose === 'work-data')
-        || [...snapshot.files.map(row => row.path), ...snapshot.directories].some(relative => {
-          const name = lower(relative); return name === 'migrations/skill-backups' || name === '.work-data' || name.startsWith('.work-data/') || name === 'work-data-key-v1.json'
-            || name.startsWith('migrations/skill-backups/');
-        }) || snapshot.auxiliaries.some(row => row.type === 'skill-backup-portable')) migrationCapsuleFail('empty_cancel_preexisting');
-      const config = snapshot.files.find(row => lower(row.path) === 'config.json');
-      if (!config) migrationCapsuleFail('empty_cancel_source');
-      const text = config.data.toString('utf8'); let value;
-      try { if (!Buffer.from(text).equals(config.data)) migrationCapsuleFail('empty_cancel_source'); value = JSON.parse(text.replace(/^\uFEFF/, '')); } catch { migrationCapsuleFail('empty_cancel_source'); }
-      if (!value || typeof value !== 'object' || Array.isArray(value) || value.workDataEncryptionV1 !== undefined && value.workDataEncryptionV1 !== false) migrationCapsuleFail('empty_cancel_source');
-    } finally { opened.release(); }
-    await emptyAdmission(known, assertUnchanged); await emptyLayout(known, true);
-    const before = new Map();
-    for (const name of emptyNames) if (await stat(path.join(control, name))) before.set(name, await emptyPhysical(path.join(control, name)));
-    const relocation = await journalStore().read(), representation = await representationStore().read();
-    if (relocation && (relocation.targetId !== known.candidateId || relocation.sourceProof !== null || !['prepared', 'moved', 'canceled'].includes(relocation.phase))
-      || representation && relocation && representation.storeId !== relocation.storeId
-      || representation && (representation.targetId !== known.candidateId || representation.sourceId !== null || representation.sourceProof !== null
-        || representation.mode !== 'encrypted' || representation.entries.length || !['prepared', 'converted', 'canceled'].includes(representation.phase))) migrationCapsuleFail('empty_cancel_unsettled');
-    for (const [name, proof] of before) if (!sameEmptyPhysical(proof, await emptyPhysical(path.join(control, name)))) migrationCapsuleFail('empty_cancel_changed');
-    // Only this authenticated empty transition may move its root back. Unknown
-    // operation journals, old controls, and nonempty objects never reach recover.
-    await emptyAdmission(known, assertUnchanged); await recoverRepresentation(); await recover();
-    const names = await emptyLayout(known, false), canceled = await journalStore().read(), represented = await representationStore().read();
-    if (canceled && (canceled.phase !== 'canceled' || canceled.targetId !== known.candidateId || canceled.sourceProof !== null)
-      || represented && (represented.phase !== 'canceled' || represented.entries.length || represented.targetId !== known.candidateId)) migrationCapsuleFail('empty_cancel_unsettled');
-    if (canceled) {
-      await directory(legacyRoot); const identity = await platform.info(legacyRoot);
-      if (identity.id !== canceled.rootId || identity.volume !== canceled.volume) migrationCapsuleFail('empty_cancel_changed');
-    }
-    if (canceled && represented && canceled.storeId !== represented.storeId) migrationCapsuleFail('empty_cancel_unsettled');
-    if (await stat(control)) {const observed = await fsp.lstat(control, { bigint: true });known.controlIdentity = {dev: String(observed.dev), ino: String(observed.ino)};}
-    if (await stat(legacyRoot)) {const observed = await fsp.lstat(legacyRoot, { bigint: true });known.legacyIdentity = {dev: String(observed.dev), ino: String(observed.ino)};}
-    known.records = new Map(); for (const name of names) known.records.set(name, await emptyPhysical(path.join(control, name)));
-    await emptyAdmission(known, assertUnchanged);
-    const proof = Object.freeze({ candidateId: known.candidateId, backupSha256: known.backupSha256, profile: 'first-enable-empty-canceled' });
-    emptyCancellations.set(proof, known); return proof;
-  }
-  async function retireEmptyCancellation(proof, { assertUnchanged, flush } = {}) {
-    const known = emptyCancellations.get(proof); if (!known || known.retired || typeof flush !== 'function') migrationCapsuleFail('empty_cancel_proof');
-    await emptyAdmission(known, assertUnchanged); const names = await emptyLayout(known, false);
-    if (names.length !== known.records.size || names.some(name => !known.records.has(name))) migrationCapsuleFail('empty_cancel_changed');
-    for (const [name, expected] of known.records) if (!sameEmptyPhysical(expected, await emptyPhysical(path.join(control, name)))) migrationCapsuleFail('empty_cancel_changed');
-    const remaining = new Set(names);
-    for (const [name, expected] of known.records) {
-      await emptyAdmission(known, assertUnchanged); const actualNames = await emptyLayout(known, false);
-      if (actualNames.length !== remaining.size || actualNames.some(value => !remaining.has(value)) || !sameEmptyPhysical(expected, await emptyPhysical(path.join(control, name)))) migrationCapsuleFail('empty_cancel_changed');
-      await fsp.unlink(path.join(control, name)); remaining.delete(name); await flush([control, path.dirname(control), base]);
-    }
-    if (await stat(control)) {
-      await emptyAdmission(known, assertUnchanged); if ((await emptyLayout(known, false)).length || (await fsp.readdir(control)).length) migrationCapsuleFail('empty_cancel_changed');
-      await fsp.rmdir(control); await flush([path.dirname(control), base]);
-    } else if (known.controlIdentity) migrationCapsuleFail('empty_cancel_changed');
-    known.retired = true; return await verifyEmptyCancellation(proof, { assertUnchanged });
-  }
-  async function verifyEmptyCancellation(proof, { assertUnchanged } = {}) {
-    const known = emptyCancellations.get(proof); if (!known || !known.retired) migrationCapsuleFail('empty_cancel_proof');
-    await emptyAdmission(known, assertUnchanged);
-    if (await stat(control)) migrationCapsuleFail('empty_cancel_external_reference');
-    if (await directory(legacyRoot, true)) {
-      const observed = await fsp.lstat(legacyRoot, { bigint: true });
-      if (known.legacyIdentity && (String(observed.dev) !== known.legacyIdentity.dev || String(observed.ino) !== known.legacyIdentity.ino)) migrationCapsuleFail('empty_cancel_changed');
-      if ((await fsp.readdir(legacyRoot)).length) migrationCapsuleFail('empty_cancel_nonempty');
-      const snapshot = await emptyNative(legacyRoot); if (snapshot.entries.length !== 1) migrationCapsuleFail('empty_cancel_nonempty');
-    }
-    if (known.legacyIdentity && !await stat(legacyRoot)) migrationCapsuleFail('empty_cancel_changed');
-    await emptyAdmission(known, assertUnchanged); return true;
-  }
-
-  return Object.freeze({ prepare, prepareBindings, recover, activate, resolve, ref, prepareRepresentation, preparedDelta, recoverRepresentation, recoverPreparedTransition, prepareEmptyCancellation, retireEmptyCancellation, verifyEmptyCancellation, verifyPublished, capturePortable, readInlineProvenance, validatePortable, stagePortable, installPortable, verifyPortableInstalled, retirePortable });
+  return Object.freeze({ prepare, prepareBindings, recover, activate, resolve, ref, prepareRepresentation, preparedDelta, recoverRepresentation, recoverPreparedTransition, verifyPublished, capturePortable, readInlineProvenance, validatePortable, stagePortable, installPortable, verifyPortableInstalled, retirePortable });
 }
 
 async function readMigrationControlPreserved(file,base,limit) {
@@ -142710,7 +142627,7 @@ PrivacyLocalDriveProbe.setHost({admitHelper:workDataAdmitHelper,trackChild:workD
 // Restore upload custody/bridge used by the HTTP upload route and the warm runtime host.
 // Ingestion, admission and activation stay with WorkDataSetup / WorkDataRuntimeHost.
 const WorkDataRestoreUploads = ((io,p,c) => {
-  const ID=/^[a-f0-9]{48}$/,SHA=/^[a-f0-9]{64}$/,brokers=new WeakSet(),grants=new WeakMap();
+  const OWNER='restore-upload-owner.json',ID=/^[a-f0-9]{48}$/,SHA=/^[a-f0-9]{64}$/,brokers=new WeakSet(),grants=new WeakMap();
   const fail=name=>Object.assign(Error('work_data_upload.'+name),{code:'work_data_upload.'+name,apiCode:'work_data_upload.'+name,statusCode:409,retry:false});
   const hash=b=>c.createHash('sha256').update(b).digest('hex'),fold=v=>process.platform==='win32'?v.toLowerCase():v;
   const shape=(v,s)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===s;
@@ -142721,13 +142638,68 @@ const WorkDataRestoreUploads = ((io,p,c) => {
   async function directory(root){const parsed=p.parse(root);let cursor=parsed.root;const rows=[];for(const part of ['',...root.slice(cursor.length).split(p.sep).filter(Boolean)]){if(part)cursor=p.join(cursor,part);const st=await io.lstat(cursor,{bigint:true});if(!st.isDirectory()||alias(st)||fold(await io.realpath(cursor))!==fold(cursor))throw fail('path_alias');rows.push({path:cursor,...identity(st)});}return rows;}
   function ownerCheck({base,root,ownership,assertExclusive}){if(!absolute(base)||!absolute(root)||inside(base,root)||inside(root,base)||!ownership||!Array.isArray(ownership.roots)||![base,root].every(x=>ownership.roots.some(y=>fold(y)===fold(x)))||typeof assertExclusive!=='function')throw fail('owner_required');return async()=>{if(await assertExclusive(ownership)!==true)throw fail('owner_required');};}
   async function capture(file,maximum,admit){await admit();const before=await io.lstat(file,{bigint:true});if(!before.isFile()||alias(before)||before.nlink!==1n||before.size<1n||before.size>BigInt(maximum)||fold(await io.realpath(file))!==fold(file))throw fail('file_invalid');const handle=await io.open(file,'r');let raw;try{const opened=await handle.stat({bigint:true});if(!same(identity(before),identity(opened)))throw fail('file_changed');raw=Buffer.alloc(Number(before.size)+1);let used=0;while(used<raw.length){const result=await handle.read(raw,used,raw.length-used,null);if(!result.bytesRead)break;used+=result.bytesRead;}const after=await handle.stat({bigint:true}),visible=await io.lstat(file,{bigint:true});if(used!==Number(before.size)||!visible.isFile()||alias(visible)||[opened,after,visible].some(st=>st.nlink!==1n||['dev','ino','size','mtimeNs','ctimeNs'].some(k=>st[k]!==before[k])))throw fail('file_changed');await admit();const bytes=Buffer.from(raw.subarray(0,used));return{bytes,identity:identity(after),size:used,sha256:hash(bytes)};}finally{if(raw)raw.fill(0);await handle.close();}}
-  async function write(file,bytes,admit,flush){await admit();const handle=await io.open(file,'wx',0o600);try{await handle.writeFile(bytes);await handle.sync();}finally{await handle.close();}await admit();await flush([p.dirname(file)]);await admit();}
+  // `undo`: a file that could not be written completely (a full disk) is taken back, and nothing was accepted.
+  async function write(file,bytes,admit,flush,{created=()=>{},undo=false}={}){await admit();let handle=null;
+    try{handle=await io.open(file,'wx',0o600);created();try{await handle.writeFile(bytes);await handle.sync();}finally{await handle.close();}}
+    catch(error){if(!undo)throw error;if(handle)try{await admit();await io.unlink(file);}catch{ /* an unlisted package; the next start sweeps it */ }throw Object.assign(fail('root_unavailable'),{cause:error});}
+    await admit();await flush([p.dirname(file)]);await admit();}
   function validateHandoff(value,{base,jobId,nonce}){if(!shape(value,'base,bytes,file,identity,jobId,marker,nonce,root,rootIdentity,rootNonce,schema,sha256,uploadId')||value.schema!==1||value.base!==base||value.jobId!==jobId||value.nonce!==nonce||!ID.test(jobId)||!SHA.test(nonce)||!ID.test(value.uploadId)||!SHA.test(value.rootNonce)||!SHA.test(value.sha256)||!absolute(value.root)||!absolute(value.file)||inside(base,value.root)||inside(value.root,base)||value.file!==p.join(value.root,'restore-upload-'+value.uploadId+'.sealed')||!Number.isSafeInteger(value.bytes)||value.bytes<1||value.bytes>WorkDataRecovery.LIMITS.serialized||!shape(value.rootIdentity,'dev,ino')||![value.rootIdentity.dev,value.rootIdentity.ino].every(x=>typeof x==='string'&&/^\d+$/.test(x))||!shape(value.identity,'dev,ino')||!shape(value.marker,'dev,ino,sha256')||![value.identity.dev,value.identity.ino,value.marker.dev,value.marker.ino].every(x=>typeof x==='string'&&/^\d+$/.test(x))||!SHA.test(value.marker.sha256))throw fail('handoff_invalid');return value;}
-  async function verifyHandoff(value,host){validateHandoff(value,host);const check=ownerCheck({...host,root:value.root});await check();const original=await directory(value.root);if(!same(original.at(-1),value.rootIdentity))throw fail('root_changed');const admit=async()=>{await check();if(JSON.stringify(await directory(value.root))!==JSON.stringify(original))throw fail('root_changed');};await admit();const marker=await capture(p.join(value.root,'restore-upload-owner.json'),16384,admit);try{if(!same(marker.identity,value.marker)||marker.sha256!==value.marker.sha256)throw fail('owner_changed');const data=JSON.parse(marker.bytes.toString('utf8'));if(!shape(data,'base,nonce,root,schema')||data.schema!==1||data.base!==host.base||data.root!==value.root||data.nonce!==value.rootNonce)throw fail('owner_changed');}finally{marker.bytes.fill(0);}const receipt=await capture(p.join(value.root,'handoff-'+host.jobId+'-'+host.nonce+'.json'),32768,admit);try{if(receipt.bytes.toString('utf8')!==JSON.stringify(value))throw fail('handoff_changed');}finally{receipt.bytes.fill(0);}const file=await capture(value.file,WorkDataRecovery.LIMITS.serialized,admit);try{if(!same(file.identity,value.identity)||file.size!==value.bytes||file.sha256!==value.sha256)throw fail('upload_changed');const text=file.bytes.toString('utf8');if(!Buffer.from(text).equals(file.bytes)||WorkDataRecovery.inspectSealed(text)!==true)throw fail('sealed_required');}finally{file.bytes.fill(0);}return true;}
-  async function create({base,root,ownership,assertExclusive,flush,maxBytes=WorkDataRecovery.LIMITS.serialized}={}){if(typeof flush!=='function'||!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>WorkDataRecovery.LIMITS.serialized)throw fail('host_invalid');const check=ownerCheck({base,root,ownership,assertExclusive});await check();const original=await directory(root),admit=async()=>{await check();if(JSON.stringify(await directory(root))!==JSON.stringify(original))throw fail('root_changed');};if((await io.readdir(root)).length)throw fail('root_not_fresh');const nonce=c.randomBytes(32).toString('hex'),markerFile=p.join(root,'restore-upload-owner.json');await write(markerFile,Buffer.from(JSON.stringify({schema:1,base,root,nonce})),admit,flush);const marker=await capture(markerFile,16384,admit);const markerProof={...marker.identity,sha256:marker.sha256};marker.bytes.fill(0);const uploads=new Map();let chain=Promise.resolve(),api,reservations=0;const serial=work=>{const next=chain.catch(()=>{}).then(work);chain=next.catch(()=>{});return next;};
+  async function verifyHandoff(value,host){validateHandoff(value,host);const check=ownerCheck({...host,root:value.root});await check();const original=await directory(value.root);if(!same(original.at(-1),value.rootIdentity))throw fail('root_changed');const admit=async()=>{await check();if(JSON.stringify(await directory(value.root))!==JSON.stringify(original))throw fail('root_changed');};await admit();const marker=await capture(p.join(value.root,OWNER),16384,admit);try{if(!same(marker.identity,value.marker)||marker.sha256!==value.marker.sha256)throw fail('owner_changed');const data=JSON.parse(marker.bytes.toString('utf8'));if(!shape(data,'base,nonce,root,schema')||data.schema!==1||data.base!==host.base||data.root!==value.root||data.nonce!==value.rootNonce)throw fail('owner_changed');}finally{marker.bytes.fill(0);}const receipt=await capture(p.join(value.root,'handoff-'+host.jobId+'-'+host.nonce+'.json'),32768,admit);try{if(receipt.bytes.toString('utf8')!==JSON.stringify(value))throw fail('handoff_changed');}finally{receipt.bytes.fill(0);}const file=await capture(value.file,WorkDataRecovery.LIMITS.serialized,admit);try{if(!same(file.identity,value.identity)||file.size!==value.bytes||file.sha256!==value.sha256)throw fail('upload_changed');const text=file.bytes.toString('utf8');if(!Buffer.from(text).equals(file.bytes)||WorkDataRecovery.inspectSealed(text)!==true)throw fail('sealed_required');}finally{file.bytes.fill(0);}return true;}
+  // 退役一个上传文件夹(155 号文 BS-03)。只认自己写的东西:标记里登记的就是这个文件夹,其余每一项都是普通文件、
+  // 名字是本模块写出来的上传包。多一样别的(用户放的文件、目录、别名、交接记录)就整个不动。标记最后删,中断了下次还认得。
+  // 有交接记录的一律留着:没做完的恢复还要靠它。调用方必须先拿到这个文件夹的独占权。
+  const PACKAGE=/^restore-upload-[a-f0-9]{48}\.sealed$/;
+  const ownMarker=(bytes,root)=>{let data;try{data=JSON.parse(bytes.toString('utf8'));}catch{return false;}
+    return !!shape(data,'base,nonce,root,schema')&&data.schema===1&&absolute(data.base)&&typeof data.root==='string'&&fold(data.root)===fold(root)&&SHA.test(data.nonce);};
+  const ownEntry=st=>st.isFile()&&!alias(st)&&st.nlink===1n;
+  async function retire(root,{packages=false}={}){
+    const names=await io.readdir(root);
+    if(!names.includes(OWNER)||names.some(name=>name!==OWNER&&!(packages&&PACKAGE.test(name))))return false;
+    await directory(root);
+    for(const name of names)if(!ownEntry(await io.lstat(p.join(root,name),{bigint:true})))return false;
+    const marker=await capture(p.join(root,OWNER),16384,async()=>{});
+    try{if(!ownMarker(marker.bytes,root))return false;}finally{marker.bytes.fill(0);}
+    for(const name of names)if(name!==OWNER)await io.unlink(p.join(root,name));
+    await io.unlink(p.join(root,OWNER));await io.rmdir(root);return true;   // never recursive
+  }
+  // The same for the process 'exit' event, which allows only synchronous work: marker only, no packages.
+  function retireEmptySync(root,sync){
+    const names=sync.readdirSync(root),file=p.join(root,OWNER);
+    if(names.length!==1||names[0]!==OWNER)return false;
+    const st=sync.lstatSync(file,{bigint:true});
+    if(!ownEntry(st)||st.size>16384n||!ownMarker(sync.readFileSync(file),root))return false;
+    sync.unlinkSync(file);sync.rmdirSync(root);return true;
+  }
+  // With `prepare` the folder and its owner marker wait for the first valid package, so a
+  // start that never uploads leaves nothing in TEMP. The caller already owns the name.
+  async function create({base,root,ownership,assertExclusive,flush,prepare=null,maxBytes=WorkDataRecovery.LIMITS.serialized}={}){if(typeof flush!=='function'||prepare!==null&&typeof prepare!=='function'||!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>WorkDataRecovery.LIMITS.serialized)throw fail('host_invalid');const check=ownerCheck({base,root,ownership,assertExclusive});await check();
+    let original=null,nonce='',markerProof=null;
+    const admit=async()=>{await check();if(!original||JSON.stringify(await directory(root))!==JSON.stringify(original))throw fail('root_changed');};
+    const occupy=async(created,flushNew=flush)=>{
+      original=await directory(root);if((await io.readdir(root)).length)throw fail('root_not_fresh');
+      nonce=c.randomBytes(32).toString('hex');const markerFile=p.join(root,OWNER);
+      await write(markerFile,Buffer.from(JSON.stringify({schema:1,base,root,nonce})),admit,flushNew,{created});
+      const marker=await capture(markerFile,16384,admit);markerProof={...marker.identity,sha256:marker.sha256};marker.bytes.fill(0);
+    };
+    async function open(){
+      if(markerProof)return;
+      if(!prepare)return occupy();
+      let made=false,marked=false;
+      try{await prepare();made=true;await occupy(()=>{marked=true;},directories=>flush(directories,{preparing:true}));}
+      catch(error){
+        original=null;markerProof=null;
+        if(error?.helperMayStillRun===true||error?.ownershipRetained===true)throw error;
+        // Nothing was accepted yet. Take back only what this call made, so a retry starts clean: the folder
+        // (exclusive mkdir) and the marker (exclusive create), which a full disk leaves empty or half written.
+        if(made)try{await directory(root);if(marked)await io.unlink(p.join(root,OWNER));await io.rmdir(root);}catch{ /* anything else in it stays */ }
+        throw Object.assign(fail('root_unavailable'),{cause:error});
+      }
+    }
+    if(!prepare)await open();
+    const uploads=new Map();let chain=Promise.resolve(),api,reservations=0;const serial=work=>{const next=chain.catch(()=>{}).then(work);chain=next.catch(()=>{});return next;};
     async function recheck(row){const actual=await capture(row.file,maxBytes,admit);try{if(!same(actual.identity,row.identity)||actual.size!==row.size||actual.sha256!==row.sha256)throw fail('upload_changed');}finally{actual.bytes.fill(0);}}
-    api=Object.freeze({async put(bytes){if(!Buffer.isBuffer(bytes)||bytes.length<1||bytes.length>maxBytes)throw fail('capacity');if(uploads.size+reservations>=32)throw fail('capacity');reservations++;let owned;try{owned=Buffer.from(bytes);}catch(error){reservations--;throw error;}return serial(async()=>{try{await admit();const text=owned.toString('utf8');if(!Buffer.from(text).equals(owned)||WorkDataRecovery.inspectSealed(text)!==true)throw fail('sealed_required');const id=c.randomBytes(24).toString('hex'),file=p.join(root,'restore-upload-'+id+'.sealed');await write(file,owned,admit,flush);const selected=await capture(file,maxBytes,admit);try{if(!selected.bytes.equals(owned))throw fail('upload_changed');uploads.set(id,{id,file,identity:selected.identity,size:selected.size,sha256:selected.sha256});return id;}finally{selected.bytes.fill(0);}}finally{owned.fill(0);reservations--;}});},resolveUpload(id,{jobId}={}){return serial(async()=>{if(!ID.test(id)||!ID.test(jobId)||!uploads.has(id))throw fail('grant_unavailable');const row=uploads.get(id);await recheck(row);const grant=Object.freeze({});grants.set(grant,{broker:api,row,jobId,handed:null});return grant;});},handoff(grant,{jobId,nonce:workerNonce,base:requestedBase}){return serial(async()=>{const known=grants.get(grant);if(!known||known.broker!==api||known.jobId!==jobId||requestedBase!==base||!SHA.test(workerNonce))throw fail('grant_unavailable');await recheck(known.row);if(known.handed){if(known.handed.nonce!==workerNonce)throw fail('grant_consumed');return known.handed;}const row=known.row,value=Object.freeze({schema:1,base,root,rootIdentity:Object.freeze({dev:original.at(-1).dev,ino:original.at(-1).ino}),rootNonce:nonce,uploadId:row.id,jobId,nonce:workerNonce,file:row.file,identity:Object.freeze({...row.identity}),bytes:row.size,sha256:row.sha256,marker:Object.freeze({...markerProof})});validateHandoff(value,{base,jobId,nonce:workerNonce});await write(p.join(root,'handoff-'+jobId+'-'+workerNonce+'.json'),Buffer.from(JSON.stringify(value)),admit,flush);await recheck(row);known.handed=value;return value;});}});brokers.add(api);return api;}
-  return Object.freeze({create,isBroker:value=>brokers.has(value),ownsGrant:(value,{uploadId,jobId})=>{const known=grants.get(value);return!!known&&known.row.id===uploadId&&known.jobId===jobId;},validateHandoff,verifyHandoff});
+    api=Object.freeze({async put(bytes){if(!Buffer.isBuffer(bytes)||bytes.length<1||bytes.length>maxBytes)throw fail('capacity');if(uploads.size+reservations>=32)throw fail('capacity');reservations++;let owned;try{owned=Buffer.from(bytes);}catch(error){reservations--;throw error;}return serial(async()=>{try{await check();const text=owned.toString('utf8');if(!Buffer.from(text).equals(owned)||WorkDataRecovery.inspectSealed(text)!==true)throw fail('sealed_required');await open();await admit();const id=c.randomBytes(24).toString('hex'),file=p.join(root,'restore-upload-'+id+'.sealed');await write(file,owned,admit,flush,{undo:true});const selected=await capture(file,maxBytes,admit);try{if(!selected.bytes.equals(owned))throw fail('upload_changed');uploads.set(id,{id,file,identity:selected.identity,size:selected.size,sha256:selected.sha256});return id;}finally{selected.bytes.fill(0);}}finally{owned.fill(0);reservations--;}});},resolveUpload(id,{jobId}={}){return serial(async()=>{if(!ID.test(id)||!ID.test(jobId)||!uploads.has(id))throw fail('grant_unavailable');const row=uploads.get(id);await recheck(row);const grant=Object.freeze({});grants.set(grant,{broker:api,row,jobId,handed:null});return grant;});},handoff(grant,{jobId,nonce:workerNonce,base:requestedBase}){return serial(async()=>{const known=grants.get(grant);if(!known||known.broker!==api||known.jobId!==jobId||requestedBase!==base||!SHA.test(workerNonce))throw fail('grant_unavailable');await recheck(known.row);if(known.handed){if(known.handed.nonce!==workerNonce)throw fail('grant_consumed');return known.handed;}const row=known.row,value=Object.freeze({schema:1,base,root,rootIdentity:Object.freeze({dev:original.at(-1).dev,ino:original.at(-1).ino}),rootNonce:nonce,uploadId:row.id,jobId,nonce:workerNonce,file:row.file,identity:Object.freeze({...row.identity}),bytes:row.size,sha256:row.sha256,marker:Object.freeze({...markerProof})});validateHandoff(value,{base,jobId,nonce:workerNonce});await write(p.join(root,'handoff-'+jobId+'-'+workerNonce+'.json'),Buffer.from(JSON.stringify(value)),admit,flush);await recheck(row);known.handed=value;return value;});}});brokers.add(api);return api;}
+  return Object.freeze({create,retire,retireEmptySync,isBroker:value=>brokers.has(value),ownsGrant:(value,{uploadId,jobId})=>{const known=grants.get(value);return!!known&&known.row.id===uploadId&&known.jobId===jobId;},validateHandoff,verifyHandoff});
 })(require('node:fs/promises'),require('node:path'),require('node:crypto'));
 
 // Handoff claim metadata lives in TEMP, never in the base or a backup package.
@@ -143383,11 +143355,10 @@ const WorkDataSetup = (() => {
           if(!validText(body.targetDirectory)||!body.targetDirectory.length||body.targetDirectory.length>1024||!ID.test(body.uploadId||''))throw fail('restore_input_invalid',400);
         }else if(body.targetDirectory!==undefined||body.uploadId!==undefined)throw fail('request_invalid',400);
         const worker=host.worker();if(typeof worker.start!=='function')throw fail('worker_unavailable',501);
-        // 151 阶段 3H(150 §9.2):3.1.0 的工作数据加密是实验性功能。新的启用作业只在用户打开了实验开关时才收,
-        // 判据是 inspect 当场从 config.json 原文读出的 experimentalEncryption(严格 true),不信浏览器自报。到这里为止
-        // 只做过只读检查(请求形状、口令形状、authority 复核、worker 能力),目录探测与作业都还没开始,所以拒绝时什么都没改。
-        // 只拦 enable:转明文(disable)、导出与恢复与开关无关 —— 已加密的用户任何时候都能把数据导出或转回明文。
-        if(body.operation==='enable'&&observed.experimentalEncryption!==true)throw fail('experimental_disabled');
+        // 155 号文拍板 1(2026-12-23):工作数据加密分版本退出,3.1.0 起不再接受新的启用。到这里为止只做过只读检查(请求形状、
+        // 口令形状、authority 复核、worker 能力),目录探测与作业都还没开始,所以拒绝时什么都没改。只拦 enable:转明文(disable)、
+        // 导出与恢复照常 —— 已加密的用户任何时候都能把数据导出或转回明文。enableFixture 只有测试进程里才为真(见文件尾)。
+        if(body.operation==='enable'&&!(typeof host.enableFixture==='function'&&host.enableFixture()===true))throw fail('enable_withdrawn');
         // A restore needs the broker-backed upload pair before any grant can exist.
         if(body.operation==='restore'&&(typeof worker.resolveUpload!=='function'||typeof WorkDataRestoreUploads==='undefined'
           ||typeof WorkDataRestoreUploads.ownsGrant!=='function'))throw fail('upload_unavailable',501);
@@ -143460,7 +143431,7 @@ const WorkDataSetup = (() => {
       // budget. A restored plain root may have the same generation-zero authority
       // as its source, so authority alone cannot tell the browser which base serves.
       const maximum=canUpload&&typeof WorkDataRecovery!=='undefined'?WorkDataRecovery.LIMITS.serialized:null;
-      return {ok:true,authority:authority(observed.authority),configMirror:observed.configMirror,experimentalEncryption:observed.experimentalEncryption===true,maintenance:host.maintenance.status(),job:active?view(active):null,
+      return {ok:true,authority:authority(observed.authority),configMirror:observed.configMirror,maintenance:host.maintenance.status(),job:active?view(active):null,
         selectedBase:observed.base,uploadMaxBytes:Number.isSafeInteger(maximum)&&maximum>0?maximum:null,
         lastResult,...(lastResultError?{lastResultError}:{}),capabilities:{worker:started,upload:canUpload,
           download:transfer()&&lastResult!==null&&!ownTransition()&&(lastResult.backupState===undefined||lastResult.backupState==='present')},processRestartRequired:true};
@@ -143661,10 +143632,8 @@ async function workDataSetupInspect() {
   catch {throw Object.assign(Error('work_data_setup.config_unavailable'),{code:'work_data_setup.config_unavailable',statusCode:503});}finally{await file.close();}
   if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.workDataEncryptionV1!==undefined&&typeof raw.workDataEncryptionV1!=='boolean')throw Object.assign(Error('work_data_setup.config_unavailable'),{code:'work_data_setup.config_unavailable',statusCode:503});
   const configMirror=raw.workDataEncryptionV1===true,mode=WorkDataRootAuthority.mode(configMirror)?'encrypted':'plain';
-  // 151 阶段 3H:实验开关与 authority 出自同一次原文读;只认 JSON 布尔 true,缺省、非布尔都按关(拿不准就不提供启用)。
-  const experimentalEncryption=raw.workDataEncryptionExperimentalV1===true;
   if(current.generation&&current.mode!==mode)throw Object.assign(Error('work_data_setup.authority_changed'),{code:'work_data_setup.authority_changed',statusCode:409});
-  return {base:selected.canonicalBase,authority:{generation:current.generation,id:current.id,mode,sha256:current.proof.sha256},configMirror,experimentalEncryption};
+  return {base:selected.canonicalBase,authority:{generation:current.generation,id:current.id,mode,sha256:current.proof.sha256},configMirror};
   }catch(error){const code=/^work_data(?:_[a-z0-9]+)*\.[a-z0-9_.-]{1,96}$/.test(String(error?.code||''))?error.code:'work_data_setup.status_unavailable';throw Object.assign(Error(code),{code,apiCode:code,statusCode:Number.isInteger(error?.statusCode)?error.statusCode:503,retry:false});}
 }
 async function workDataSetupDirectories({base,backupDirectory,targetDirectory}) {
@@ -143733,6 +143702,9 @@ const workDataSetup = WorkDataSetup.create({maintenance:WorkDataMaintenanceHooks
     const hooks=typeof WorkDataMaintenanceRuntimeHooks==='undefined'?null:WorkDataMaintenanceRuntimeHooks;
     return !hooks||typeof hooks.workerReady!=='function'?true:hooks.workerReady()===true;
   },
+  // 测试专用:加密退出之前,仍要在真实进程里证明已加密的数据能读写、导出、恢复、转回明文,而密文绑着本机密钥,只能当场造。
+  // 两个变量必须同时给;界面、接口、配置与模型都碰不到它。
+  enableFixture:()=>process.env.RUYI_TEST_HOOKS==='1'&&process.env.RUYI_TEST_WORK_DATA_ENABLE==='1',
   worker:()=>WorkDataMaintenanceWorkerHooks,id:()=>crypto.randomBytes(24).toString('hex'),now:nowIso,defer:work=>setImmediate(work),respond:(res,body,status)=>send(res,json(body,status)),
   // Verified package bytes only. The id is the record's own 48-hex id, so this
   // header can never be derived from a client path, and the length is the byte
@@ -143767,6 +143739,7 @@ const WorkDataMaintenanceWorker = ((cryptoApi, pathApi, io) => {
   const FLUSH_BOUND_MS = typeof WorkDataNativePublish !== 'undefined' && Number.isSafeInteger(WorkDataNativePublish?.FLUSH_BOUND_MS) ? WorkDataNativePublish.FLUSH_BOUND_MS : 82_000;
   const ARM_MARGIN_MS = 76_000;
   const BEAT_MS = 2000, HOLD_MAX_MS = 600_000, ARM_MAX_MS = 2 * FLUSH_BOUND_MS + ARM_MARGIN_MS;
+  const OWNER_RELEASE_MS = 30_000;   // 旧进程退出后,等它的独占锁放开的上限(见 acquireFromDeadParent)
   const SECRET_ENV = /^(?:WCW_|RUYI_(?:INTERNAL_MCP_|MEMORY_|MCP_CONSUMER_|MAINTENANCE_|DESKTOP_CONTROL_))/i;
   const fail = (suffix, uncertain = false) => Object.assign(new Error('work_data_setup.' + suffix), {
     code: 'work_data_setup.' + suffix, apiCode: 'work_data_setup.' + suffix,
@@ -144070,6 +144043,19 @@ const WorkDataMaintenanceWorker = ((cryptoApi, pathApi, io) => {
       // Bounded: the operation body can only retire its own record, never read,
       // write or re-own the handoff.
       const capability = claimed ? Object.freeze({ finish: () => removeClaim(), abandon: () => removeClaim() }) : undefined;
+      // Windows 在进程的句柄关完之前就已报告它退出:机器忙时,旧服务的进程号先消失,它对数据目录的独占锁晚一点才放开。
+      // 这一小段不是「另有一个实例」。锁仍由系统裁决,这里只多试几次;到点还占着就照旧拒绝,别的拒绝一次都不重试。
+      const acquireFromDeadParent = async roots => {
+        const deadline = Date.now() + (host.ownerReleaseTimeoutMs || OWNER_RELEASE_MS);
+        for (;;) {
+          try { return await host.acquire(roots); }
+          catch (error) {
+            if (error?.code !== 'DATA_ROOT_IN_USE' || error.helperMayStillRun === true || error.ownershipRetained === true
+              || Date.now() >= deadline) throw error;
+          }
+          await new Promise(resolve => { require('node:timers').setTimeout(resolve, 100); });
+        }
+      };
       try {
         const command = await channel.waitCommand({ id: input.id, nonce: input.nonce,
           schema: VERSION, timeoutMs: host.handshakeTimeoutMs || 15_000,
@@ -144096,7 +144082,7 @@ const WorkDataMaintenanceWorker = ((cryptoApi, pathApi, io) => {
         await host.waitParentExit(input.parentPid);
         const base = await host.canonical(input.base);
         if (base !== await host.canonical(await host.base())) throw fail('base_changed', true);
-        const owner = await host.acquire(input.operation==='restore'?[base,input.upload.root]:[base]);
+        const owner = await acquireFromDeadParent(input.operation==='restore'?[base,input.upload.root]:[base]);
         let active = true;
         const assertExclusive = candidate => active && candidate === owner
           && owner.roots.some(root => root === base);
@@ -146448,24 +146434,6 @@ const SessionFullTextIndex = ((io,p,c) => {
   // Default uppercase has no word-final lowercase context. Normalize after
   // expansion as well, so composed/decomposed case-equivalent inputs agree.
   const canonicalText=text=>text.normalize('NFKC').toUpperCase().normalize('NFKC');
-  function folded(text){
-    let value='';const from=[],to=[];
-    // ASCII has no compatibility expansion or grapheme joins except CRLF.
-    // Compute its complete canonical string once, then only map raw ranges.
-    if(/^[\x00-\x7f]*$/.test(text)){
-      value=text.toUpperCase().replace(/\s+/g,' ');from.length=value.length;to.length=value.length;
-      if(!/[\t\n\v\f\r ]/.test(text)){for(let index=0;index<text.length;index++){from[index]=index;to[index]=index+1;}return {value,from,to};}
-      let output=0,space=false;for(let index=0;index<text.length;){const start=index,code=text.charCodeAt(index),width=code===13&&text.charCodeAt(index+1)===10?2:1;index+=width;
-        const whitespace=code===32||code>=9&&code<=13;if(whitespace&&space)continue;space=whitespace;from[output]=start;to[output++]=index;
-      }
-      return {value,from,to};
-    }
-    for(const part of segmenter.segment(text))for(const letter of canonicalText(part.segment)){
-      const normalized=/\s/.test(letter)?' ':letter;if(normalized===' '&&value.endsWith(' '))continue;
-      value+=normalized;for(let n=0;n<normalized.length;n++){from.push(part.index);to.push(part.index+part.segment.length);}
-    }
-    return {value,from,to};
-  }
   const normalize=text=>canonicalText(text).replace(/\s+/g,' ');
   // 语义窗口:shard 行里每 96 码元一窗、相邻重叠 16(不切开代理对)。检索与后台编码共用这一个生成器,窗口坐标逐个相同。
   function* semanticWindows(text){for(let at=0;at<text.length;){let next=Math.min(text.length,at+96);if(next<text.length&&text.charCodeAt(next)>=0xdc00&&text.charCodeAt(next)<=0xdfff)next--;yield {at,next};
@@ -149801,18 +149769,6 @@ const MediaImageHost = (() => {
       if (!firstTransferred) firstScopeOwner.release();
     }
   }
-  async function prepareRenderedPages({ sessionId, pages, signal } = {}) {
-    const inputs = renderedInputs(pages), session = assertSessionIdForPath(sessionId);
-    return withPageBatch(session, signal, async (assertBatch, preparePages) => {
-      const config = await readConfig();
-      assertBatch(); PrivacyGateway.assertPolicyAvailable(config);
-      return PrivacyGateway.run(session, config, () => managed(async () => {
-        assertBatch();
-        const policy = PrivacyGateway.captureMediaPolicy(); if (!policy) fail('protection_disabled');
-        return preparePages(inputs, policy, currentRecipient(config));
-      }));
-    });
-  }
   async function prepareToolVisual(route, produce) {
     if (!route || route.scopeId !== PrivacyGateway.active()?.scopeId) fail('scope_changed');
     return withPageBatch(route.scopeId, route.signal, (assertBatch, preparePages) => managed(async () => {
@@ -149895,7 +149851,7 @@ const MediaImageHost = (() => {
       finally { owner.release(); }
     }
   }
-  Object.assign(MediaImageHooks, { readRecording, sampleVideo: MediaInspection.videoFrames, attachmentPrompt, prepareRenderedPages, prepareToolVisual, readLocalMediaFile, runLocalMediaHelper,
+  Object.assign(MediaImageHooks, { readRecording, sampleVideo: MediaInspection.videoFrames, attachmentPrompt, prepareToolVisual, readLocalMediaFile, runLocalMediaHelper,
     availability, handleApiRoutes, helperMayStillRun, assertSealedSteerReference,
     revokeScope: sessionId => service.revokeScope(sessionId) });
   return Object.freeze({ prepare });
@@ -151436,13 +151392,15 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
       if(typeof keeper.releaseChecked!=='function'||typeof keeper.releaseOwner!=='function')throw retain(fail('checked_keeper_required'));
       ensure(ctx);return ctx;
     }
-    const cleanUploadError=error=>{try{if(!error||util.types.isProxy(error))return false;const d=Object.getOwnPropertyDescriptor(error,'code');return!!d&&Object.hasOwn(d,'value')&&/^(?:work_data_upload\.(?:sealed_required|capacity|grant_unavailable|grant_consumed)|work_data_recovery\.invalid)$/.test(d.value);}catch{return false;}};
-    async function scoped(ctx,work,{newAdmission=false,cleanFailure=false}={}){
+    const cleanUploadError=error=>{try{if(!error||util.types.isProxy(error))return false;const d=Object.getOwnPropertyDescriptor(error,'code');return!!d&&Object.hasOwn(d,'value')&&/^(?:work_data_upload\.(?:sealed_required|capacity|grant_unavailable|grant_consumed|root_unavailable)|work_data_recovery\.invalid)$/.test(d.value);}catch{return false;}};
+    // The flush helper has ended normally and said no: nothing is still running and nothing was half done.
+    const settledFlushRefusal=error=>{try{return typeof WorkDataNativePublish!=='undefined'&&WorkDataNativePublish.classifyFlushFailure(error)!=='uncertain';}catch{return false;}};
+    async function scoped(ctx,work,{newAdmission=false,cleanFailure=false,cleanFlushRefusal=false}={}){
       ensure(ctx);if(!ctx.accepting&&newAdmission)throw fail('source_closing');let pin=null;
       if(newAdmission){pin=N.sourceKeeper({base:ctx.base,ownership:ctx.ownership});if(!O.isSourceKeeper(pin,ctx.ownership,ctx.base))throw retain(fail('keeper_invalid'));}
       let primary,failed=false;
       try{const value=await work();ensure(ctx);return value;}
-      catch(error){failed=true;primary=error;if(helperUnknown()||!cleanFailure||!cleanUploadError(error))throw retain(error);throw error;}
+      catch(error){failed=true;primary=error;if(helperUnknown()||!(cleanFailure&&cleanUploadError(error)||cleanFlushRefusal&&settledFlushRefusal(error)))throw retain(error);throw error;}
       finally{if(pin){if(unknown){try{pin.retainUnknown(failed?primary:undefined);}catch{}}else{try{await pin.releaseChecked(assertFinishSafe);ensure(ctx);}catch(error){throw retain(failed?new AggregateError([primary,error],'Source scope cleanup failed.',{cause:primary}):error);}}}}
     }
     function operation(ctx,work,options){let pending;pending=scoped(ctx,work,options);ctx.inflight.add(pending);pending.then(()=>ctx.inflight.delete(pending),()=>ctx.inflight.delete(pending));return pending;}
@@ -151599,11 +151557,11 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
       retain(returned);
       throw Object.assign(returned,{ownershipRetained:true,helperMayStillRun:true});
     }
-    async function openWarm({base,uploadRoot,ownership}){
+    async function openWarm({base,uploadRoot,ownership,prepareUploadRoot=null}){
       if(warm||cold||installed||warmOpening||coldOpening||configuredRole==='cold')throw fail('warm_already_bound');warmOpening=true;
       try{base=fold(await canonical(base));uploadRoot=fold(await canonical(uploadRoot));
       if(inside(base,uploadRoot)||inside(uploadRoot,base))throw fail('upload_root_invalid');const ctx=openContext(ownership,base,[base,uploadRoot],'warm');warm=ctx;
-      try{ctx.broker=await scoped(ctx,()=>bindings.uploads.create({base,root:uploadRoot,ownership,assertExclusive:value=>assertOwnership(value,base)&&O.owns(value,uploadRoot),flush:directories=>operation(ctx,()=>N.flush(directories))}));if(!bindings.uploads.isBroker(ctx.broker))throw retain(fail('broker_invalid'));ensure(ctx);}
+      try{ctx.broker=await scoped(ctx,()=>bindings.uploads.create({base,root:uploadRoot,ownership,prepare:prepareUploadRoot,assertExclusive:value=>assertOwnership(value,base)&&O.owns(value,uploadRoot),flush:(directories,{preparing=false}={})=>operation(ctx,()=>N.flush(directories),{cleanFlushRefusal:preparing})}));if(!bindings.uploads.isBroker(ctx.broker))throw retain(fail('broker_invalid'));ensure(ctx);}
       catch(error){throw unknown?error:retain(error);}
       const putUpload=bytes=>operation(ctx,()=>ctx.broker.put(bytes),{newAdmission:true,cleanFailure:true});
       const resolveUpload=(id,options)=>operation(ctx,()=>ctx.broker.resolveUpload(id,options),{newAdmission:true,cleanFailure:true});
@@ -152254,12 +152212,13 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
 })(require('node:path'),require('node:util'),require('node:timers'),require('node:fs/promises'),require('node:crypto'));
 
 // Actual normal-serve wiring. Definition/configuration alone performs no IO.
-// Only acquireServe allocates its own empty custody root and acquires the joint
-// genuine owner before broker/configuration writes. Installing the warm snapshot
+// Only acquireServe reserves its own custody root name and acquires the joint
+// genuine owner before broker/configuration writes; the folder is made later. Installing the warm snapshot
 // descriptor does not install a worker capability: the install-time descriptor
 // still declares worker:false, and live readiness reports worker availability
 // separately.
-const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
+const WorkDataServeUploadBootstrap = ((io,p,osApi,clock,c) => {
+  const PREFIX='ruyi-work-data-upload-',SWEEP_LIMIT=200;
   const retained=new Set(),fold=value=>process.platform==='win32'?value.toLowerCase():value;
   const fail=(name,cause)=>Object.assign(Error('work_data_bootstrap.'+name),{code:'work_data_bootstrap.'+name,retry:false,...(cause===undefined?{}:{cause})});
   const inside=(root,file)=>{const rel=p.relative(fold(root),fold(file));return rel===''||rel!=='..'&&!rel.startsWith('..'+p.sep)&&!p.isAbsolute(rel);};
@@ -152272,6 +152231,7 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
       rows.push({file:cursor,...identity(st)});
     }return rows;
   }
+  async function absent(file){try{await io.lstat(file);return false;}catch(error){if(error?.code==='ENOENT')return true;throw error;}}
   function nativeHelperMayStillRun(){
     try{
       if(typeof LocalSecretCrypto!=='undefined'){const inspect=LocalSecretCrypto.helperMayStillRun;if(inspect!==undefined&&(typeof inspect!=='function'||inspect.call(LocalSecretCrypto)!==false))return true;}
@@ -152332,18 +152292,20 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
         const parent=await ownership.canonicalRoot(p.resolve(temp));
         // Two spellings of one folder must not look like two folders, so the disjointness below compares long names.
         const spelled=originalRoots.map(x=>longTemp(x)),plainParent=longTemp(parent);
-        row={base:canonicalBase,originalRoots,uploadRoot:null,parent,parentChain:null,rootChain:null,ownership:null,bootPin:null,phase:'allocating',factory:null,session:null,installed:false,uncertain:false,reason:null};records.add(row);
+        row={base:canonicalBase,originalRoots,uploadRoot:null,parent,parentChain:null,ownership:null,bootPin:null,phase:'allocating',factory:null,session:null,installed:false,uncertain:false,reason:null};records.add(row);
         // The current durable native flush adapter is Windows-only. An unusual
         // base containing the entire tool temp namespace cannot have disjoint
         // custody there. Both cases retain the existing unavailable capability.
         if(proc.platform!=='win32')row.reason='native_upload_adapter_unavailable';
         else if(spelled.some(root=>inside(root,plainParent)||inside(plainParent,root)&&fold(root)===fold(plainParent)))row.reason='disjoint_upload_root_unavailable';
         else{
-          row.parentChain=await directory(parent);const root=await io.mkdtemp(p.join(parent,'ruyi-work-data-upload-'));
-          if(JSON.stringify(await directory(parent))!==JSON.stringify(row.parentChain))throw fail('upload_parent_changed');
-          row.uploadRoot=await ownership.canonicalRoot(root);row.rootChain=await directory(row.uploadRoot);
-          if(p.dirname(row.uploadRoot)!==parent||!p.basename(row.uploadRoot).startsWith('ruyi-work-data-upload-')
-            ||spelled.some(value=>inside(value,longTemp(row.uploadRoot))||inside(longTemp(row.uploadRoot),value))||(await io.readdir(row.uploadRoot)).length)throw fail('upload_root_not_fresh');
+          // Only the name is taken here, and with the lease below its exclusive OS lock. The folder
+          // itself waits for the first accepted package (155 BS-03): most starts never need one.
+          row.parentChain=await directory(parent);
+          row.uploadRoot=await ownership.canonicalRoot(p.join(parent,PREFIX+c.randomBytes(12).toString('hex')));
+          const plainRoot=p.join(plainParent,p.basename(row.uploadRoot));
+          if(p.dirname(row.uploadRoot)!==parent||!p.basename(row.uploadRoot).startsWith(PREFIX)
+            ||spelled.some(value=>inside(value,plainRoot)||inside(plainRoot,value))||!await absent(row.uploadRoot))throw fail('upload_root_not_fresh');
         }
         row.ownership=await ownership.acquire(row.uploadRoot?[...originalRoots,row.uploadRoot]:originalRoots);
         if(!ownership.isLease(row.ownership)||!originalRoots.every(root=>ownership.owns(row.ownership,root))||row.uploadRoot&&!ownership.owns(row.ownership,row.uploadRoot))throw retain(row,fail('genuine_owner_required'));
@@ -152357,18 +152319,48 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
         throw error;
       }finally{opening=false;}
     }
+    // First accepted package. mkdir is exclusive: a folder somebody else put at the reserved name is
+    // never adopted. The exit hook removes the folder again when only our own marker is left in it.
+    async function prepareUploadRoot(row){
+      const parentSame=async()=>JSON.stringify(await directory(row.parent))===JSON.stringify(row.parentChain);
+      if(!ownership.owns(row.ownership,row.uploadRoot)||!await parentSame())throw fail('upload_parent_changed');
+      await io.mkdir(row.uploadRoot,{mode:0o700});
+      if(!await parentSame())throw fail('upload_parent_changed');
+      if(!row.exitHook){row.exitHook=true;proc.once('exit',()=>{try{WorkDataRestoreUploads.retireEmptySync(row.uploadRoot,require('node:fs'));}catch{ /* the next start sweeps it */ }});}
+    }
+    // Folders left by earlier starts or by a killed process. A live owner, of any version, holds the
+    // folder's OS lock for as long as it runs, and writes its marker only under that lock: our marker
+    // plus a free lock therefore means the owner is gone. No process id is compared and no name alone
+    // is trusted; retire() keeps every folder that holds anything we did not write.
+    async function sweepAbandoned({limit=SWEEP_LIMIT}={}){
+      if(proc.platform!=='win32')return 0;
+      const parent=await ownership.canonicalRoot(p.resolve(temp));let removed=0;
+      for(const name of await io.readdir(parent)){
+        if(removed>=limit)break;
+        if(!name.toLowerCase().startsWith(PREFIX))continue;
+        let lease=null;
+        try{
+          const root=p.join(parent,name),names=await io.readdir(root);
+          if(!names.includes('restore-upload-owner.json')||names.some(entry=>entry.startsWith('handoff-')))continue;
+          lease=await ownership.acquire([root]);
+          if(await WorkDataRestoreUploads.retire(root,{packages:true}))removed++;
+        }catch{ /* in use, changed or unreadable: leave it */ }
+        finally{if(lease)await lease.release().catch(()=>{});}
+      }
+      return removed;
+    }
     async function configureServe({base,ownership:owner}={}){
       const row=issued.get(owner);if(!row||row.ownership!==owner||row.phase!=='acquired'||row.installed||row.factory)throw fail('serve_owner_unavailable');
       const canonical=await ownership.canonicalRoot(base);
       if(!row.originalRoots.some(value=>fold(value)===fold(canonical))||!ownership.isLease(owner)||!row.originalRoots.every(root=>ownership.owns(owner,root)))throw fail('serve_owner_changed');
       if(helperMayStillRun())throw retain(row,undefined);
       if(!row.uploadRoot){row.phase='unavailable';await row.bootPin.releaseChecked(()=>{if(helperMayStillRun())throw retain(row,undefined);return true;});row.bootPin=null;return false;}
-      if(!ownership.owns(owner,row.uploadRoot)||JSON.stringify(await directory(row.uploadRoot))!==JSON.stringify(row.rootChain)||(await io.readdir(row.uploadRoot)).length)throw fail('upload_root_changed');
+      if(!ownership.owns(owner,row.uploadRoot)||JSON.stringify(await directory(row.parent))!==JSON.stringify(row.parentChain)||!await absent(row.uploadRoot))throw fail('upload_root_changed');
       row.factory=hostApi.create({proc});
       try{
-        row.session=await row.factory.openWarm({base:canonical,uploadRoot:row.uploadRoot,ownership:owner});
+        row.session=await row.factory.openWarm({base:canonical,uploadRoot:row.uploadRoot,ownership:owner,prepareUploadRoot:()=>prepareUploadRoot(row)});
         if(helperMayStillRun())throw retain(row,undefined);
-        if(JSON.stringify(await directory(row.uploadRoot))!==JSON.stringify(row.rootChain))throw fail('upload_root_changed');
+        if(!await absent(row.uploadRoot))throw fail('upload_root_changed');
         const installed=row.factory.installWarm();
         if(!installed||installed.capabilities?.upload!==true||installed.capabilities.worker!==false||installed.capabilities.download!==true||installed.capabilities.crashClaim!==false||installed.capabilities.activation!==false)throw fail('installed_capabilities_invalid');
         if(helperMayStillRun())throw retain(row,undefined);
@@ -152388,10 +152380,10 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
       }catch(error){throw retain(row,error);}
     }
     function inspect(owner){const row=issued.get(owner);return row?Object.freeze({installed:row.installed,uploadRoot:row.uploadRoot,sourceHeld:ownership.owns(owner,row.base),uploadOwnerHeld:row.uploadRoot!==null&&ownership.owns(owner,row.uploadRoot),reason:row.reason,phase:row.phase,uncertain:unknown||row.uncertain,worker:false,crashClaim:false,activation:false}):null;}
-    return Object.freeze({acquireServe,configureServe,abortUnconfigured,helperMayStillRun,inspect});
+    return Object.freeze({acquireServe,configureServe,abortUnconfigured,helperMayStillRun,inspect,sweepAbandoned});
   }
   return Object.freeze({create,longTemp});
-})(require('node:fs/promises'),require('node:path'),require('node:os'),require('node:timers'));
+})(require('node:fs/promises'),require('node:path'),require('node:os'),require('node:timers'),require('node:crypto'));
 
 if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
   // Windows accepts either separator in TEMP. Keep the canonical path checks of the claim and the upload
@@ -152400,7 +152392,7 @@ if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
   const osTemp=require('node:os').tmpdir();
   const ownTemp=require('node:path').sep==='\\'?WorkDataServeUploadBootstrap.longTemp(osTemp.replaceAll('/','\\')):osTemp;
   const serveUploads=WorkDataServeUploadBootstrap.create({temp:ownTemp});
-  Object.assign(WorkDataMaintenanceRuntimeHooks,{acquireServe:serveUploads.acquireServe,configureServe:serveUploads.configureServe,abortUnconfiguredServe:serveUploads.abortUnconfigured,helperMayStillRun:serveUploads.helperMayStillRun});
+  Object.assign(WorkDataMaintenanceRuntimeHooks,{acquireServe:serveUploads.acquireServe,configureServe:serveUploads.configureServe,abortUnconfiguredServe:serveUploads.abortUnconfigured,helperMayStillRun:serveUploads.helperMayStillRun,sweepServeUploads:serveUploads.sweepAbandoned});
   // One handoff claim instance for the whole process: the host, 13ai and 13am all
   // read and remove the same TEMP record, and the readonly boot gate classifies it
   // before configure. Installing it only looks up a short TEMP name and starts no process; an existing

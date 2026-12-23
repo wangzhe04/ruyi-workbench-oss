@@ -2,20 +2,53 @@
 // keep their own serialization chains, legacy readers/retention and action policy.
 // No plaintext temporary files; no implicit key creation; a key lease belongs to
 // one complete read/append/replacement operation, never to a warm count cache.
+//
+// 没开加密时的省读(155 号文 BS-02):整份检查过、或由我们自己刚追加完的明文日志,进程内记住它当时的
+// 样子(大小、两个纳秒时间戳、卷与文件编号,外加首尾各 4 KiB 的原文)。下次一项不差,就只核对首尾、
+// 不再从头扫一遍;有任何一项不同,回到整份检查。只有【追加】和【读取】用这条捷径;改写、归档、删除会
+// 毁掉旧内容,照旧逐字节检查。开着加密时整条捷径不参与。
+// 已知边界:Windows 的时间戳有粒度。别的程序若在我们追加后约 1 毫秒内、原地等长改写了中间的行,这几项可以
+// 全都不变,下一次追加就认不出来(只会在后面接着写,不会毁掉任何一行)。
 const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
   const MAX_RECORD_BYTES = 256 * 1024 * 1024;
   const MAX_CIPHER_RECORD_BYTES = WorkDataChunks.maxFileBytes(MAX_RECORD_BYTES) + 64;
-  const CACHE_MAX = 64, states = new Map(), recoveryGates = new Map(), pendingReservations = new Set(), recoveryTickets = new WeakMap();
+  const EDGE_BYTES = 4 * 1024;
+  const CACHE_MAX = 64, plainFiles = new Map(), recoveryGates = new Map(), pendingReservations = new Set(), recoveryTickets = new WeakMap();
   const fail = suffix => { throw Object.assign(new Error('work_data_journal.' + suffix), { code: 'work_data_journal.' + suffix, apiCode: 'work_data_journal.' + suffix, statusCode: 503 }); };
   const stampOf = stat => stat ? [stat.size, stat.mtimeNs, stat.ctimeNs, stat.dev, stat.ino].join('|') : 'missing';
+  const volumeAndFile = stamp => stamp.split('|').slice(3).join('|');
   const fileStamp = async file => {
     try { return stampOf(await fsp.stat(file, { bigint: true })); }
     catch (error) { if (error.code === 'ENOENT') return 'missing'; throw error; }
   };
-  const remember = (file, value) => {
-    states.delete(file); states.set(file, value);
-    while (states.size > CACHE_MAX) states.delete(states.keys().next().value);
+  const rememberPlain = (key, value) => {
+    plainFiles.delete(key); plainFiles.set(key, value);
+    while (plainFiles.size > CACHE_MAX) plainFiles.delete(plainFiles.keys().next().value);
   };
+  // First and last bytes of an open file; null when it shrank while being read.
+  async function edgesOf(handle, size) {
+    const length = Math.min(EDGE_BYTES, size);
+    const part = async start => {
+      const bytes = Buffer.alloc(length); let used = 0;
+      while (used < length) {
+        const { bytesRead } = await handle.read(bytes, used, length - used, start + used);
+        if (!bytesRead) return null; used += bytesRead;
+      }
+      return bytes;
+    };
+    const head = await part(0), tail = head && await part(size - length);
+    return tail ? { head, tail } : null;
+  }
+  // The same for a path, but only while it still names the file with exactly this stamp.
+  async function readEdges(file, stamp) {
+    let handle;
+    try { handle = await fsp.open(file, 'r'); } catch { return null; }   // the complete pass reports the real error
+    try {
+      const stat = await handle.stat({ bigint: true });
+      return stampOf(stat) === stamp ? await edgesOf(handle, Number(stat.size)) : null;
+    } catch { return null; }
+    finally { await handle.close().catch(() => {}); }
+  }
   const candidate = line => {
     const trimmed = String(line).trim();
     if (!trimmed.startsWith('{')) return false;
@@ -27,7 +60,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
   // This pass can discover a late escaped/reordered w after a giant value before
   // the authentication pass allocates a sealed row. Giant ordinary legacy rows
   // acquire no new cap and require no row copy merely to prove their metadata.
-  async function readMetadata(file) {
+  // `learned` optionally receives the first and last bytes of a committed plain file.
+  async function readMetadata(file, learned = null) {
     let handle;
     try { handle = await fsp.open(file, 'r'); }
     catch (error) { if (error.code === 'ENOENT') return { count: 0, committedBytes: 0, tornBytes: 0, sealed: false, authStamp: '', stamp: 'missing' }; throw error; }
@@ -48,6 +82,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
           count++; committedBytes += rowBytes + 1; rowBytes = 0; probe = WorkDataRecords.lineProbe(); start = end + 1;
         }
       }
+      if (learned && !sealed && !rowBytes) learned.edges = await edgesOf(handle, committedBytes);
       if (stampOf(await handle.stat({ bigint: true })) !== stamp || await fileStamp(file) !== stamp) fail('source_changed');
       return { count, committedBytes, tornBytes: rowBytes, tornReserved: probe.reserved(), sealed, authStamp: '', stamp };
     } finally { await handle.close(); }
@@ -174,18 +209,55 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       if (enabled || expected) { const credential = await owner.credential(); return !expected || expected === authority(credential); }
       return true;
     });
-    const stateWithin = async (target, owner, enabled) => {
-      const cacheKey = keyFor(target), stamp = await fileStamp(target);
+    // A complete pass just classified every byte as ordinary, committed plaintext.
+    const learnPlain = (target, state, edges) => {
+      const key = keyFor(target); plainFiles.delete(key);
+      if (edges && !state.sealed && !state.tornBytes) rememberPlain(key, { count: state.count, committedBytes: state.committedBytes, stamp: state.stamp, ...edges });
+    };
+    // Same file, same stat tuple, same first and last bytes as when we last knew it.
+    const knownPlain = async target => {
+      const key = keyFor(target), known = plainFiles.get(key);
+      if (!known) return null;
+      const edges = await readEdges(target, known.stamp);
+      if (!edges || !edges.head.equals(known.head) || !edges.tail.equals(known.tail) || await fileStamp(target) !== known.stamp) return null;
+      if (plainFiles.get(key) === known) rememberPlain(key, known);
+      return known;
+    };
+    const plainState = known => ({ count: known.count, committedBytes: known.committedBytes, tornBytes: 0, tornReserved: false,
+      sealed: false, authStamp: '', stamp: known.stamp });
+    // After our own append the content is the known file plus exactly these bytes. Any other
+    // size (a repaired or half-written tail, a second writer) is left for a complete pass.
+    const learnAppend = async (target, before, rows, tip) => {
+      const key = keyFor(target); plainFiles.delete(key);
+      if (!before || before.tornBytes || !rows.length) return;
+      const added = Buffer.from(rows.join('\n') + '\n', 'utf8'), stamp = await fileStamp(target).catch(() => 'missing');   // the row is committed; a failed stat must not say otherwise
+      if (stamp === 'missing' || Number(stamp.split('|')[0]) !== before.committedBytes + added.length) return;
+      // Still the file that was admitted (volume and file number), not another one renamed into its place meanwhile.
+      // A file that this append created had no stamp before.
+      if (before.stamp && before.stamp !== 'missing' && volumeAndFile(before.stamp) !== volumeAndFile(stamp)) return;
+      // A plain row that itself carries the reserved key is refused by the next admission, as ever.
+      for (const row of rows) { const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(row, 'utf8')); if (probe.reserved() || row.includes('\n')) return; }
+      const join = (left, right) => Buffer.concat([left, right]);
+      const head = before.head.length < EDGE_BYTES ? Buffer.from(join(before.head, added.subarray(0, EDGE_BYTES)).subarray(0, EDGE_BYTES)) : before.head;
+      const tail = Buffer.from(join(before.tail, added.subarray(-EDGE_BYTES)).subarray(-EDGE_BYTES));
+      rememberPlain(key, { count: before.count + rows.length, committedBytes: before.committedBytes + added.length, stamp, head, tail, tip });
+    };
+    const stateWithin = async (target, owner, enabled, complete = false) => {
+      if (!enabled && !complete) { const known = await knownPlain(target); if (known) return plainState(known); }
+      const stamp = await fileStamp(target);
       // Mutation admission authenticates current bytes. File stamps are useful
       // read-cache hints, never content proof (Windows can preserve all fields).
-      const proof = await readMetadata(target);
+      // The plain shortcut above therefore also compares the first and last bytes, and
+      // only admits an append, which cannot destroy a row. Rewrites pass `complete`.
+      const learned = enabled ? null : {}, proof = await readMetadata(target, learned);
       if (!enabled && proof.tornReserved) fail('downgrade_refused');
       const result = await scan(target, host, owner, null, !enabled, true, false, proof);
       if (result.sealedTail) fail('sealed_tail_uncommitted');
       const after = await fileStamp(target);
       if (after !== stamp) fail('source_changed');
       const state = { ...result, stamp: after };
-      remember(cacheKey, state); return state;
+      learnPlain(target, state, learned && learned.edges);
+      return state;
     };
     // A reusable operation owns one lazy key snapshot and switch value. Domain
     // chains may borrow it for preflight + mutation + append; never for a model turn.
@@ -195,8 +267,15 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       return work(owner);
     });
     const within = (operation, work) => operation ? work(operation) : withOperation(work);
-    const preflight = operation => within(operation, async owner => {
-      assertAdmission(file()); return stateWithin(file(), owner, owner.enabled);
+    // `complete` is for callers about to destroy the file: every byte is checked again.
+    const preflight = (operation, { complete = false } = {}) => within(operation, async owner => {
+      assertAdmission(file()); return stateWithin(file(), owner, owner.enabled, complete);
+    });
+    // What the domain attached to its last own plain append (for example the highest sequence),
+    // while the file is still exactly what that append left. Otherwise undefined: read it again.
+    const plainTip = operation => within(operation, async owner => {
+      if (owner.enabled || recoveryPending()) return undefined;
+      const known = await knownPlain(file()); return known ? known.tip : undefined;
     });
     // Select windows AFTER decryption; ciphertext expansion is never a capacity.
     // Each read pays one bounded metadata pass: Windows can preserve the full stat
@@ -204,11 +283,13 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     // original byte window, surrounded by real stamps; no O(tail) claim is made.
     const readWindow = (fullBytes, tailBytes, visit, includeInvalidTorn = false, legacyRead = null, operation = null, digestSink = false) => within(operation, async owner => {
       const target = file(), before = await fileStamp(target), cacheKey = keyFor(target);
-      const proof = await readMetadata(target);
-      if (!proof.sealed && !proof.tornReserved && !visit && !digestSink && legacyRead) {
+      const legacyWindow = !visit && !digestSink && legacyRead;
+      const learned = legacyWindow && !owner.enabled ? {} : null, known = learned && await knownPlain(target);
+      const proof = known && known.stamp === before ? plainState(known) : await readMetadata(target, learned);
+      if (!proof.sealed && !proof.tornReserved && legacyWindow) {
         const window = await legacyRead();
         if (await fileStamp(target) !== before) fail('source_changed');
-        remember(cacheKey, { ...proof, stamp: before });
+        if (learned && learned.edges) learnPlain(target, proof, learned.edges);
         return { ...window, ...proof, stamp: before, authStamp: '' };
       }
       const chunks = []; let size = 0, droppedHead = false;
@@ -224,7 +305,6 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       };
       const result = await scan(target, host, owner, visit, false, true, includeInvalidTorn, proof, sink, digestSink);
       if (await fileStamp(target) !== before) fail('source_changed');
-      remember(cacheKey, { ...result, stamp: before });
       const gate = recoveryGates.get(cacheKey); let recoveryTicket;
       // Only explicit full visitors can attest that the domain rebuilt all state.
       if (gate && visit) {
@@ -288,15 +368,17 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       } finally { if (output) await output.close(); await input.close(); }
     };
     // Callers serialize this owner with their existing append/rewrite chain.
-    const append = (rows, legacyAppend, operation = null) => within(operation, async owner => {
+    const append = (rows, legacyAppend, operation = null, tip = undefined) => within(operation, async owner => {
       const target = file(), enabled = owner.enabled;
       assertAdmission(target);
       const state = await stateWithin(target, owner, enabled);
       if (!enabled) {
+        const known = plainFiles.get(keyFor(target)), empty = Buffer.alloc(0);
+        const before = state.committedBytes + state.tornBytes === 0 ? { count: 0, committedBytes: 0, tornBytes: 0, head: empty, tail: empty }
+          : known && known.stamp === state.stamp ? known : null;
+        plainFiles.delete(keyFor(target));   // a failed append leaves nothing remembered
         await legacyAppend();
-        const after = await fileStamp(target);
-        remember(keyFor(target), { count: state.count + rows.length, committedBytes: Number(after.split('|')[0]),
-          tornBytes: 0, sealed: false, authStamp: '', stamp: after });
+        await learnAppend(target, before, rows, tip);
         return { sealed: false, authStamp: '' };
       }
       const credential = await owner.credential(), releaseReservation = reserveWrite(target);
@@ -320,20 +402,16 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
           }
           throw error;
         }
-        const after = await fileStamp(target);
-        const next = { count: state.count + rows.length, committedBytes: Number(after.split('|')[0]), tornBytes: 0, sealed: true,
-          authStamp: authority(credential), stamp: after };
-        remember(keyFor(target), next); return { sealed: true, authStamp: next.authStamp };
-      } catch (error) { states.delete(keyFor(target)); throw error; }
+        return { sealed: true, authStamp: authority(credential) };
+      }
       finally { if (temp) await fsp.unlink(temp).catch(() => {}); releaseReservation(); }
     });
     const replace = (rows, legacyReplace, operation = null) => within(operation, async owner => {
       const target = file(), enabled = owner.enabled;
       assertAdmission(target);
-      const state = await stateWithin(target, owner, enabled);
-      if (!enabled) {
-        await legacyReplace(); states.delete(keyFor(target)); return { sealed: false, authStamp: '' };
-      }
+      const state = await stateWithin(target, owner, enabled, true);
+      plainFiles.delete(keyFor(target));
+      if (!enabled) { await legacyReplace(); return { sealed: false, authStamp: '' }; }
       const credential = await owner.credential(), releaseReservation = reserveWrite(target);
       let temp;
       try {
@@ -345,7 +423,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
             for (;;) { const { bytesRead } = await input.read(buffer, 0, buffer.length, null); if (!bytesRead) break; yield Buffer.from(buffer.subarray(0, bytesRead)); }
           } finally { await input.close(); }
         };
-        await host.writeJson(target, factory, { stream: true }); states.delete(keyFor(target));
+        await host.writeJson(target, factory, { stream: true });
         return { sealed: rows.length > 0, authStamp: rows.length ? authority(credential) : '' };
       } finally { if (temp) await fsp.unlink(temp).catch(() => {}); releaseReservation(); }
     });
@@ -359,8 +437,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       if (await fileStamp(file()) !== proof.stamp) fail('source_changed');
       recoveryGates.delete(key); recoveryTickets.delete(ticket);
     });
-    return Object.freeze({ append, replace, readWindow, readProof, withOperation, preflight, checkAuthority, recoveryPending, acknowledgeRecovery, authStamp: auth, metadataProof: () => readMetadata(file()),
-      fileStamp: () => fileStamp(file()), forget: () => states.delete(keyFor(file())) });
+    return Object.freeze({ append, replace, readWindow, readProof, withOperation, preflight, plainTip, checkAuthority, recoveryPending, acknowledgeRecovery, authStamp: auth, metadataProof: () => readMetadata(file()),
+      fileStamp: () => fileStamp(file()), forget: () => plainFiles.delete(keyFor(file())) });
   }
   return Object.freeze({ create, candidate, MAX_RECORD_BYTES });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));

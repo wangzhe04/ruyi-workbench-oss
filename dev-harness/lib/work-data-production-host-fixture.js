@@ -42,7 +42,7 @@ function memoryFs() {
     async realpath(file) { get(file); return path.resolve(file); },
     async readdir(file) { return entries(file); },
     async readFile(file, encoding) { const bytes = Buffer.from(get(file).bytes); return encoding ? bytes.toString(encoding) : bytes; },
-    async mkdir(file) { mkdir(file); },
+    async mkdir(file, options) { if (nodes.has(key(file)) && !(options && options.recursive)) throw fail('EEXIST'); mkdir(file); },
     async rename(from, to) { const row = get(from); if (!nodes.has(key(path.dirname(to)))) throw fail('ENOENT'); nodes.delete(key(from)); row.file = path.resolve(to); nodes.set(key(to), row); },
     async unlink(file) { get(file); nodes.delete(key(file)); },
     async rmdir(file) {

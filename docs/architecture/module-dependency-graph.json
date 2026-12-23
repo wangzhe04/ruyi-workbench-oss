@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 184,
-    "providedSymbols": 5656,
-    "requiredSymbols": 5387,
-    "edges": 1189,
+    "providedSymbols": 5654,
+    "requiredSymbols": 5389,
+    "edges": 1190,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -168,7 +168,6 @@
         "readBootRootPreferenceOnce",
         "readInstallRegistry",
         "readUsageRows",
-        "readline",
         "recordInstallLaunch",
         "refreshUsageLedgerCache",
         "refreshUsageLedgerCacheNow",
@@ -7921,6 +7920,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DeliveryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "externalRoot",
           "kinds": [
             "call"
@@ -14187,7 +14193,6 @@
       "layer": "orchestration",
       "note": "110-4b: token 估算与分桶簇(自 09-workflow.js 纯搬家)",
       "provides": [
-        "CJK_RE",
         "CONTEXT_WINDOW_FALLBACK",
         "ESTIMATE_CHAR_CLASS",
         "ESTIMATE_KEYWORD_RE",
@@ -40568,6 +40573,13 @@
           ]
         },
         {
+          "provider": "01w-work-data-native-publish.js",
+          "symbol": "WorkDataNativePublish",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13ai-work-data-worker.js",
           "symbol": "WorkDataMaintenanceWorker",
           "kinds": [
@@ -47847,6 +47859,7 @@
       "from": "05b-kimi-bridge.js",
       "to": "00-boot.js",
       "symbols": [
+        "DeliveryHooks",
         "InternalMcpHooks",
         "MAX_BODY_BYTES",
         "MemoryCliHooks",
@@ -53888,6 +53901,14 @@
       "to": "01t-work-data-recovery.js",
       "symbols": [
         "WorkDataRecovery"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13au-work-data-runtime-host.js",
+      "to": "01w-work-data-native-publish.js",
+      "symbols": [
+        "WorkDataNativePublish"
       ],
       "direction": "backward"
     },

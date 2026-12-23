@@ -27,7 +27,7 @@ const tools = [
   { function: { name: 'orchestrate_agents', description: 'orchestrate', parameters: { type: 'object', properties: {} } } },
 ];
 const caps = { network: { online: true }, desktopMcp: { present: false, toolCount: 0 }, binaries: { git: true, rg: true }, provider: { vision: false } };
-const config = { enableToolRequiresProbe: false, subagentMaxConcurrent: 2, subagentMaxPerTurn: 4 };
+const config = { subagentMaxConcurrent: 2, subagentMaxPerTurn: 4 };
 const skillEntries = [{ kind: 'skill', id: 'sk1', name: '示例技能', description: 'desc', dir: 'C:/sk/sk1' }];
 
 console.log('── L 段: 分层快照(各层关键标记) ──');

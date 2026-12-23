@@ -143,6 +143,17 @@ test('Excel 的共享修订(xl/revisions)与其它宿主的 ActiveX 也按名字
   ])), 'activex');
 });
 
+// 审阅中的合同通常批注和修订都有。只报批注,读的人就会换一个「会漏掉修订里新增文字」的工具接着读,还以为只少了批注。
+test('Word 里批注和修订同时在,两样都要报;正文解析不了时明说修订没查成', { skip }, async () => {
+  const body = '<w:p><w:r><w:t>The price is </w:t></w:r><w:ins w:id="1" w:author="a"><w:r><w:t>120.</w:t></w:r></w:ins></w:p>';
+  const comments = { name: 'word/comments.xml', data: `<w:comments xmlns:w="${W}"/>` };
+  const found = async (name, parts) => { const out = await app.FileVisualIo.document(write(name, zip(parts)), {}, HELPER); assert.equal(out.code, 'document_hidden_content'); return out; };
+  const both = await found('both.docx', [{ name: 'word/document.xml', data: docXml(body) }, comments]);
+  assert.deepEqual(both.found, ['comments', 'tracked-changes']); assert.match(both.hint, /accept or reject the tracked changes/); assert.match(both.hint, /delete the comments/);
+  assert.deepEqual((await found('footnote.docx', [{ name: 'word/document.xml', data: docXml('<w:p/>') }, { name: 'word/footnotes.xml', data: docXml(body) }, comments])).found, ['comments', 'tracked-changes']);
+  assert.deepEqual((await found('plain-comments.docx', [{ name: 'word/document.xml', data: docXml('<w:p/>') }, comments])).found, ['comments']);
+  assert.deepEqual((await found('broken.docx', [{ name: 'word/document.xml', data: '<w:document' }, comments])).found, ['comments', 'tracked-changes-unchecked']);
+});
 test('ODF 的 text:tracked-changes 也拒;Excel 的 threadedComments 归 comments', { skip }, async () => {
   const odt = zip([{ name: 'content.xml', data: '<?xml version="1.0"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><text:tracked-changes/></office:body></office:document-content>' }]);
   await refused(write('tracked.odt', odt), 'tracked-changes');

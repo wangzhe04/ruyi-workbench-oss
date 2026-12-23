@@ -291,7 +291,7 @@ async function attachProductionBrowser({ harness, root, url, directories, select
     assert.equal(typeof captureReceivedUpload, 'function', 'actual receiver capture callback is required');
     assert.ok(Buffer.isBuffer(selectedBytes) && selectedBytes.length > 0 && selectedBytes.length <= 1024 * 1024, 'this first browser case uses a bounded small package');
   } else {
-    assert.equal(expectedJob.operation, 'enable');
+    assert.equal(expectedJob.operation, 'disable'); assert.equal(expectedJob.confirmPlaintext, true);
     assert.equal(directories.length, 1);
   }
   const { CdpClient, waitForTarget } = require(path.join(harness, 'lib/browser-fixture'));
@@ -415,7 +415,7 @@ async function attachProductionBrowser({ harness, root, url, directories, select
     cdp.on('Network.requestWillBeSent', event => {
       if (sessionReads.request(event)) return;
       const kind = requestKind(event.request?.url, event.request?.method, origin); if (!kind) return;
-      if (!restoring && kind === 'upload') { latch(Error('enable must not upload a restore package')); return; }
+      if (!restoring && kind === 'upload') { latch(Error('disable must not upload a restore package')); return; }
       const contentType = Object.entries(event.request.headers || {}).find(([name]) => name.toLowerCase() === 'content-type')?.[1];
       if (kind === 'upload' && contentType !== 'application/octet-stream') { latch(Error('actual upload is not octet-stream')); return; }
       const entries = event.request.postDataEntries;
@@ -458,7 +458,7 @@ async function attachProductionBrowser({ harness, root, url, directories, select
           assert.deepEqual(value.expectedAuthority, expectedJob.expectedAuthority);
           assert.equal(value.password, expectedJob.password, 'the form password reaches the one real job');
           if (restoring) assert.match(value.uploadId, ID);
-          else assert.equal(value.uploadId, undefined, 'enable has no upload id');
+          else { assert.equal(value.uploadId, undefined, 'disable has no upload id'); assert.equal(value.confirmPlaintext, true); }
           // Never persist the password, complete job body, token or raw event.
           row.body = { operation: value.operation, target: value.targetDirectory, uploadId: value.uploadId, passwordMatched: true };
           value.password = '';
@@ -530,7 +530,7 @@ async function attachProductionBrowser({ harness, root, url, directories, select
     // settings item starts inside the hidden gear menu).
     const selectors = new Set(['#appGearBtn', '#openSettingsBtn', '#settingsTabs [data-stab="security"]',
       '#workDataOperation', '#workDataPickBackup', '#workDataPickParent', '#workDataRestoreName',
-      '#workDataRestoreFile', '#workDataPassword', '#workDataPasswordConfirm', '#workDataConfirmRestore', '#workDataSubmit', '#workDataConfirmGo',
+      '#workDataRestoreFile', '#workDataPassword', '#workDataPasswordConfirm', '#workDataConfirmRestore', '#workDataSubmit', '#workDataConfirmPlaintext',
       '#settingsModal [data-close-modal]', '[data-lens="classic"]', '#sessionSearch', '#railList .rail-search-snippet']);
     function uiStep(label, selector = null) {
       assert.ok(selector === null || selectors.has(selector), 'diagnostic selector must be fixed');
@@ -583,17 +583,25 @@ async function attachProductionBrowser({ harness, root, url, directories, select
       uiStep('open-security-tab', '#settingsTabs [data-stab="security"]'); await click('#settingsTabs [data-stab="security"]');
       if (!restoring) {
         assert.match(sessionId, /^[A-Za-z0-9_-]{1,64}$/);
-        uiStep('enable-panel-ready');
+        uiStep('disable-panel-ready');
         await waitUntil(() => evaluate(`window.state?.currentSession?.id === ${JSON.stringify(sessionId)}
-          && document.getElementById('workDataOperation')?.value === 'enable'
-          && document.getElementById('workDataSummary')?.dataset.mode === 'plain'
-          && document.getElementById('workDataUnavailable')?.hidden === true
-          && document.getElementById('workDataPickBackup')?.disabled === false`), 30000, 'actual enable panel ready');
+          && document.getElementById('workDataSummary')?.dataset.mode === 'encrypted'
+          && document.getElementById('workDataWithdrawal')?.hidden === false
+          && document.getElementById('workDataOperation')?.disabled === false
+          && document.getElementById('workDataUnavailable')?.hidden === true`), 30000, 'actual encrypted panel ready');
+        assert.equal(await evaluate('[...document.getElementById("workDataOperation").options].map(option=>option.value).join(",")'), 'disable,export,restore', 'no enable entrance');
+        assert.equal(await evaluate('document.getElementById("workDataOperation").value'), 'export', 'the default never changes data');
+        uiStep('open-operation-select', '#workDataOperation'); await click('#workDataOperation');
+        uiStep('select-disable-home', '#workDataOperation'); await key('Home', 36);
+        uiStep('select-disable-enter', '#workDataOperation'); await key('Enter', 13);
+        assert.equal(await evaluate('document.getElementById("workDataOperation").value'), 'disable');
         uiStep('pick-backup-folder', '#workDataPickBackup'); await click('#workDataPickBackup');
         await waitUntil(() => evaluate(`document.getElementById('workDataBackupDirectory')?.value === ${JSON.stringify(expectedJob.backupDirectory)}
           && document.getElementById('workDataPassword')?.disabled === false`), 30000, 'backup folder selection');
-        uiStep('enter-enable-password', '#workDataPassword'); await insert('#workDataPassword', expectedJob.password);
-        uiStep('confirm-enable-password', '#workDataPasswordConfirm'); await insert('#workDataPasswordConfirm', expectedJob.password);
+        uiStep('enter-disable-password', '#workDataPassword'); await insert('#workDataPassword', expectedJob.password);
+        uiStep('confirm-disable-password', '#workDataPasswordConfirm'); await insert('#workDataPasswordConfirm', expectedJob.password);
+        assert.equal(await evaluate('document.getElementById("workDataSubmit").disabled'), true, 'plaintext must be confirmed first');
+        uiStep('confirm-plaintext', '#workDataConfirmPlaintext'); await click('#workDataConfirmPlaintext');
         assert.equal(await evaluate('document.getElementById("workDataSubmit").disabled'), false);
         return;
       }
@@ -624,13 +632,11 @@ async function attachProductionBrowser({ harness, root, url, directories, select
       assert.equal(await evaluate('document.getElementById("workDataSubmit").disabled'), false);
     }
     async function submit() {
-      uiStep(restoring ? 'real-upload-and-job' : 'real-enable-job', '#workDataSubmit');
+      uiStep(restoring ? 'real-upload-and-job' : 'real-disable-job', '#workDataSubmit');
       healthy(); assert.equal(facts.uploads.length, 0); assert.equal(facts.jobs.length, 0);
       await click('#workDataSubmit');
       if (!restoring) {
-        // 151 阶段 3B · 150 W14：启用加密先过二次确认，这一下才真正提交。
-        uiStep('confirm-enable', '#workDataConfirmGo'); await click('#workDataConfirmGo');
-        try { await waitUntil(() => facts.jobs[0]?.accepted?.id, 60000, 'actual enable job receipt'); }
+        try { await waitUntil(() => facts.jobs[0]?.accepted?.id, 60000, 'actual disable job receipt'); }
         catch (error) { throw pendingProofFailure || error; }
         return facts.jobs[0].accepted.id;
       }
@@ -665,25 +671,25 @@ async function attachProductionBrowser({ harness, root, url, directories, select
       await Promise.all([...pending]); healthy(); assertFinalEvidence(facts, pendingProofFailure);
       return facts;
     }
-    async function assertEncryptedServing(jobId) {
-      step = 'encrypted-serving-dom';
-      await waitUntil(() => evaluate(`document.getElementById('workDataSummary')?.dataset.mode === 'encrypted'
+    async function assertPlainServing(jobId) {
+      step = 'plain-serving-dom';
+      await waitUntil(() => evaluate(`document.getElementById('workDataSummary')?.dataset.mode === 'plain'
         && document.querySelector('#workDataSummary .work-data-eyebrow')?.textContent === 'Current data root'
         && document.getElementById('workDataCancel')?.hidden === true
         && document.getElementById('workDataDownload')?.disabled === false
-        && document.getElementById('workDataNotice')?.dataset.state !== 'error'`), 120000, 'actual browser reconnects to encrypted generation');
+        && document.getElementById('workDataNotice')?.dataset.state !== 'error'`), 120000, 'actual browser reconnects to the plain generation');
       await Promise.all([...pending]); healthy();
       if (pendingProofFailure) throw pendingProofFailure;
-      assert.equal(facts.jobs.length, 1, 'reconnecting never resubmits the enable job');
+      assert.equal(facts.jobs.length, 1, 'reconnecting never resubmits the disable job');
       assert.equal(facts.uploads.length, 0);
       assert.equal(facts.folderChoices.length, 1);
       const job = facts.jobs[0];
       assert.equal(job.status, 202); assert.equal(job.responseFinished, true);
-      assert.equal(job.accepted.id, jobId); assert.equal(job.accepted.operation, 'enable');
+      assert.equal(job.accepted.id, jobId); assert.equal(job.accepted.operation, 'disable');
       assert.equal(job.body?.passwordMatched, true); assert.equal(job.postData.captureComplete, true);
       assert.equal(await evaluate(`!document.getElementById('workDataPassword').value && !document.getElementById('workDataPasswordConfirm').value
         && ![...Object.values(localStorage), ...Object.values(sessionStorage)].some(value => value.includes(${JSON.stringify(expectedJob.password)}))`), true);
-      note({ kind: 'browser-encrypted-generation-serving', jobId, jobRequests: facts.jobs.length, passwordFieldsCleared: true });
+      note({ kind: 'browser-plain-generation-serving', jobId, jobRequests: facts.jobs.length, passwordFieldsCleared: true });
     }
     async function assertReadableRestoredSession({ sessionId, bodyTerm }) {
       assert.match(sessionId, /^[A-Za-z0-9_-]{1,64}$/);
@@ -729,7 +735,7 @@ async function attachProductionBrowser({ harness, root, url, directories, select
       note({ kind: 'browser-restored-session-readable', ...proof }); return proof;
     }
 
-    return { prepare, submit, assertTargetServing, assertEncryptedServing, assertReadableRestoredSession, close: closeOwned, facts, evaluate,
+    return { prepare, submit, assertTargetServing, assertPlainServing, assertReadableRestoredSession, close: closeOwned, facts, evaluate,
       failureDiagnostic: () => ({ step, action, networkObservation, secretClearObservation,
         pendingProofFailure: pendingProofFailure ? safeFailure(pendingProofFailure) : null,
         acceptedJob: facts.jobs[0]?.accepted ? { ...facts.jobs[0].accepted, source: facts.jobs[0].receiptSource, status: facts.jobs[0].status } : null,
