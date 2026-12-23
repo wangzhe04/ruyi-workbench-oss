@@ -143121,6 +143121,7 @@ const WorkDataMaintenanceWorker = ((cryptoApi, pathApi, io) => {
   const FLUSH_BOUND_MS = typeof WorkDataNativePublish !== 'undefined' && Number.isSafeInteger(WorkDataNativePublish?.FLUSH_BOUND_MS) ? WorkDataNativePublish.FLUSH_BOUND_MS : 82_000;
   const ARM_MARGIN_MS = 76_000;
   const BEAT_MS = 2000, HOLD_MAX_MS = 600_000, ARM_MAX_MS = 2 * FLUSH_BOUND_MS + ARM_MARGIN_MS;
+  const OWNER_RELEASE_MS = 30_000;   // 旧进程退出后,等它的独占锁放开的上限(见 acquireFromDeadParent)
   const SECRET_ENV = /^(?:WCW_|RUYI_(?:INTERNAL_MCP_|MEMORY_|MCP_CONSUMER_|MAINTENANCE_|DESKTOP_CONTROL_))/i;
   const fail = (suffix, uncertain = false) => Object.assign(new Error('work_data_setup.' + suffix), {
     code: 'work_data_setup.' + suffix, apiCode: 'work_data_setup.' + suffix,
@@ -143424,6 +143425,19 @@ const WorkDataMaintenanceWorker = ((cryptoApi, pathApi, io) => {
       // Bounded: the operation body can only retire its own record, never read,
       // write or re-own the handoff.
       const capability = claimed ? Object.freeze({ finish: () => removeClaim(), abandon: () => removeClaim() }) : undefined;
+      // Windows 在进程的句柄关完之前就已报告它退出:机器忙时,旧服务的进程号先消失,它对数据目录的独占锁晚一点才放开。
+      // 这一小段不是「另有一个实例」。锁仍由系统裁决,这里只多试几次;到点还占着就照旧拒绝,别的拒绝一次都不重试。
+      const acquireFromDeadParent = async roots => {
+        const deadline = Date.now() + (host.ownerReleaseTimeoutMs || OWNER_RELEASE_MS);
+        for (;;) {
+          try { return await host.acquire(roots); }
+          catch (error) {
+            if (error?.code !== 'DATA_ROOT_IN_USE' || error.helperMayStillRun === true || error.ownershipRetained === true
+              || Date.now() >= deadline) throw error;
+          }
+          await new Promise(resolve => { require('node:timers').setTimeout(resolve, 100); });
+        }
+      };
       try {
         const command = await channel.waitCommand({ id: input.id, nonce: input.nonce,
           schema: VERSION, timeoutMs: host.handshakeTimeoutMs || 15_000,
@@ -143450,7 +143464,7 @@ const WorkDataMaintenanceWorker = ((cryptoApi, pathApi, io) => {
         await host.waitParentExit(input.parentPid);
         const base = await host.canonical(input.base);
         if (base !== await host.canonical(await host.base())) throw fail('base_changed', true);
-        const owner = await host.acquire(input.operation==='restore'?[base,input.upload.root]:[base]);
+        const owner = await acquireFromDeadParent(input.operation==='restore'?[base,input.upload.root]:[base]);
         let active = true;
         const assertExclusive = candidate => active && candidate === owner
           && owner.roots.some(root => root === base);
