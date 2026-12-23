@@ -3368,6 +3368,7 @@
   "error.code.threadWaitsPermission": "它在等你批准一个动作，这句话还没发出去。先在那张卡片上允许或拒绝，再跟它说。",
   "error.code.threadQueued": "它还在排队等着开跑，这句话还没发出去。等它开跑后再发一次。",
   "error.code.threadAnswerTextOnly": "它在等你回答一个问题，回答里不能带附件，所以还没发出去。先去掉附件回答它，附件等它接着做时再发。",
+  "error.code.threadChooseOnCard": "它在等你在卡片上作答（选一项，或填好每一格），光打字它收不到，所以没有发出去。先在那张卡片上答；想说的话，答完再发给它。",
   "error.code.threadWaitsAnswer": "它在等你回答一个问题，所以这句话没有发出去。先看一眼它问的是什么，再回答。",
   "error.code.threadAnswerMissed": "那个问题刚刚已经结束（超时了，或者在别处答过了），这句话没有发出去。再发一次，它会当成新的一句话。",
   "error.code.threadAnswerTooLong": "它在等你回答一个问题，但这段话太长（最多 {{maxChars}} 个字符），所以没有发出去。缩短一些，或者写进文件里再告诉它文件在哪儿。",

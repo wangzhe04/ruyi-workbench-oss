@@ -3368,6 +3368,7 @@
   "error.code.threadWaitsPermission": "It is waiting for your permission, so this message was not sent. Allow or deny the action on its card first, then write to it.",
   "error.code.threadQueued": "It is still waiting for its turn to start, so this message was not sent. Send it again once it has started.",
   "error.code.threadAnswerTextOnly": "It is waiting for your answer, and an answer cannot carry files, so nothing was sent. Remove the files and answer first; send them once it goes on.",
+  "error.code.threadChooseOnCard": "It is waiting for an answer on its card (choose an option or fill in every field). It cannot read typed words there, so nothing was sent. Answer on the card first, then send your message.",
   "error.code.threadWaitsAnswer": "It is waiting for your answer, so this message was not sent. Read what it asks first, then answer.",
   "error.code.threadAnswerMissed": "That question has just ended (it timed out or was answered elsewhere), so this message was not sent. Send it again and it counts as a new message.",
   "error.code.threadAnswerTooLong": "It is waiting for your answer, but this text is too long (at most {{maxChars}} characters), so it was not sent. Shorten it, or put it into a file and name the file.",

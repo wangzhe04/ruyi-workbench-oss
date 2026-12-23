@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5712 | 5493 | 1236 | 74 | 0 | 1 |
+| 194 | 5714 | 5493 | 1236 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -147,7 +147,7 @@
 | 129 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
 | 130 | `13b-api-domain-routes.js` | transport | 44 | 74 | 13 |
 | 131 | `13c-overlay-routes.js` | transport | 11 | 13 | 3 |
-| 132 | `13d-core-domain-routes.js` | transport | 43 | 152 | 15 |
+| 132 | `13d-core-domain-routes.js` | transport | 44 | 152 | 15 |
 | 133 | `13e-pretender-index.js` | transport | 61 | 44 | 9 |
 | 134 | `13i-steward-inbox.js` | transport | 96 | 41 | 13 |
 | 135 | `13j-steward-tool-base.js` | transport | 138 | 56 | 16 |
@@ -160,7 +160,7 @@
 | 142 | `13o-steward-runner-prompt.js` | transport | 23 | 72 | 19 |
 | 143 | `13p-steward-runner-actions.js` | transport | 45 | 76 | 15 |
 | 144 | `13p1-steward-checks.js` | unclassified | 25 | 28 | 13 |
-| 145 | `13q-steward-runner-turn.js` | transport | 48 | 97 | 21 |
+| 145 | `13q-steward-runner-turn.js` | transport | 49 | 97 | 21 |
 | 146 | `13h-steward-runner.js` | transport | 7 | 49 | 13 |
 | 147 | `13br-thread-say.js` | unclassified | 4 | 18 | 8 |
 | 148 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |

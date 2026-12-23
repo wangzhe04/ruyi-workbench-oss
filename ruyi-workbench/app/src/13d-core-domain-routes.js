@@ -1387,6 +1387,14 @@ function interventionCommandFailure(reason, status, params = {}, message = '') {
   };
 }
 
+// 这份回答递过去会不会变成空的:题目照空答案了结(Kimi 的计划就此取消),写的字哪儿也没留下。那就不递,题目接着等。
+//   · 写了字,那道题却只能选;
+//   · Kimi Code 的计划、选择与表单(编号 kimi_ 开头)有一题没有答到。
+function answerNeedsCard(body, answer, questions) {
+  const given = Array.isArray(body.answers) ? body.answers : [], filled = row => row.selectedOptionIds.length > 0 || Boolean(row.otherText);
+  return answer.answers.some((row, index) => !filled(row) && Boolean(String(given[index]?.otherText || '').trim()))
+    || questions.some(question => String(question.id).startsWith('kimi_') && !answer.answers.some(row => row.questionId === question.id && filled(row)));
+}
 function normalizeContractQuestionDecision(payload, questions) {
   const rows = payload && payload.answer && Array.isArray(payload.answer.answers)
     ? payload.answer.answers
@@ -2013,10 +2021,14 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     if (!entry || entry.sessionId !== sessionId) {
       return send(res, apiFailure('question.not_pending', {}, 'question is no longer pending', 409));
     }
+    const normalizedAnswer = normalizeQuestionAnswer(body, entry.questions);
+    if (body.isError !== true && answerNeedsCard(body, normalizedAnswer, entry.questions)) {
+      return send(res, apiFailure('thread.choose_on_card', {}, '它在等你在卡片上作答,光打字它收不到,还没有发出去。', 409));
+    }
     const result = await decideIntervention({
       missionId: sessionId,
       interventionId: questionId,
-      payload: { action: 'answer', normalizedAnswer: normalizeQuestionAnswer(body, entry.questions) },
+      payload: { action: 'answer', normalizedAnswer },
       source: 'legacy_question',
       contractRequest: false,
     });

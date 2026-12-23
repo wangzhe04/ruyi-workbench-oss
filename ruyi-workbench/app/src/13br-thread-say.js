@@ -7,6 +7,8 @@
 //   the thread waits for an answer    the words are the answer, if `asked` names the question: the page showed it to the
 //                                     person before the sentence was begun. Without that they are refused once, with the
 //                                     number of the question: nobody agrees to something they have not read
+//                                     Kimi Code reads no sentences there, only choices and filled fields: words that are not
+//                                     exactly one choice are refused, and a plan is approved on its card, never by a word
 //   it waits for a yes to an action   refused: a yes is given on its card, a sentence is no yes
 //   it waits until it may start       refused, with what it waits for
 //   it works                          the words go into the running turn (mode: queue | interrupt). A turn that waits for
