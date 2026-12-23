@@ -9710,6 +9710,7 @@
         "memoryExclusionSet",
         "memoryExplicitRetrievalText",
         "memoryFailureResponse",
+        "memoryField",
         "memoryGlobalDir",
         "memoryGlobalScopeAllowed",
         "memoryHabitStandsApart",
@@ -10115,6 +10116,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionObjectIsStale",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
           ]

@@ -52651,8 +52651,9 @@ async function handleKimiAcpPermissionRequest(params, context) {
         ? { outcome: { outcome: 'selected', optionId: reject.optionId } }
         : { outcome: { outcome: 'cancelled' } };
     }
-    const explicitSession = !autoEditRequested && decision.scope === 'session'
-      || autoEditFallback && decision.scope === 'session';
+    // "This thread" for a web tool stays with Ruyi. Kimi would never ask again after allow_always, also not for an address that carries data.
+    const webTool = String(toolCall.kind || '').toLowerCase() === 'fetch' || /^(fetchurl|web_?fetch|web_?search)$/i.test(title.replace(/^.+?__/, ''));
+    const explicitSession = decision.scope === 'session' && !webTool && (!autoEditRequested || autoEditFallback);
     const wantedKind = autoEditRequested ? 'allow_once' : (explicitSession ? 'allow_always' : 'allow_once');
     // Exact scope matching is fail-closed for a once decision: never turn a user's one-shot approval into
     // an ACP allow_always merely because that is the only advertised option. A requested session scope may
@@ -65843,17 +65844,25 @@ function memoryAnswerJson(text) {
 // 模型写回来的 JSON,代号换回用户的原话。隐私保护开着时模型看到的、写回来的都是代号,代号只在这条线程里认得:原样存成记忆,同一个
 // 文件夹的其它线程就每一句话都发不出去。先换再按字段裁长度(一个代号 54 个字,裁掉半截就谁也认不出来);模型自己编的代号换不回来,
 // 当作没写出合法的 JSON。
+// 有的值只因为旁边写着「密码:」「客户姓名:」才受保护。记忆里没有那句上下文,别的线程就会把它原样发出去。所以换回原话之后每一栏单独再认
+// 一遍(与自动标题同一把尺子,02 sessionTextPrefix 的 verify):离开上下文就认不出来的,不出卡、不起草。
 async function memoryAnswerInWords(sessionId, text) {
   const raw = memoryAnswerJson(text);
-  return raw && typeof raw === 'object' ? PrivacyGateway.restoreHistory(sessionId, raw, false).catch(() => null) : null;
+  if (!raw || typeof raw !== 'object') return null;
+  const words = await PrivacyGateway.restoreHistory(sessionId, raw, false).catch(() => null);
+  if (!words || words === raw) return words;
+  const alone = field => sessionTextPrefix(field, field.length, { verify: true }).length === field.length;
+  return [fmVal(words.name), fmVal(words.description), String(words.body ?? '').trim()].every(alone) ? words : null;   // 按存下来的样子认
 }
+// 一栏的长度限制落在受保护的值中间时退到它前面:半个号码谁也认不出来。
+const memoryField = (value, limit) => sessionTextPrefix(value, limit);
 function memoryDraftFromObject(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const name = fmVal(raw.name).slice(0, 120);
+  const name = memoryField(fmVal(raw.name), 120);
   const body = String(raw.body || '').trim();
   if (!name || !body) return null;
   const type = MEMORY_TYPES.has(raw.type) ? raw.type : 'reference';
-  const description = fmVal(raw.description).slice(0, 400);
+  const description = memoryField(fmVal(raw.description), 400);
   return { name, description, type, body };
 }
 
@@ -65908,13 +65917,13 @@ function parseMemoryProposalDecision(text) {
   const confidence = Number(raw.confidence);
   if (!Number.isFinite(confidence) || confidence < 0.82) return null;
   if (raw.durability !== 'durable') return null;
-  const name = fmVal(raw.name).slice(0, 120);
-  const description = fmVal(raw.description).slice(0, 400);
-  const body = String(raw.body || '').trim().slice(0, 4000);
+  const name = memoryField(fmVal(raw.name), 120);
+  const description = memoryField(fmVal(raw.description), 400);
+  const body = memoryField(String(raw.body || '').trim(), 4000);
   if (!name || !description || !body) return null;
   const type = MEMORY_TYPES.has(raw.type) ? raw.type : 'reference';
   const scope = raw.scope === 'global' ? 'global' : 'project';
-  const reason = fmVal(raw.reason).slice(0, 240);
+  const reason = memoryField(fmVal(raw.reason), 240);
   return { name, description, body, type, scope, reason, confidence };
 }
 
@@ -74107,11 +74116,18 @@ async function drainSteerQueue(reg, session, onEvent, save = true) {
   const imageBatchStart = session.providerHistory.length;
   for (const text of items) {
     const t = String((typeof text === 'string' ? text : text.text) || '');
-    const attachments = Array.isArray(text && text.attachments) ? text.attachments : [];
-    if (save) await reg.recordings?.attachments(attachments);   // 回合已经结束就不再读录音录像:它这时只会拒绝,连带丢掉这句话
-    const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments);
-    const content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
-      ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
+    let attachments = Array.isArray(text && text.attachments) ? text.attachments : [], content;
+    // 队列已经清空,读附件时抛错会把这一句和后面每一句都带走,还会弄断回合(受保护的图片只留一分钟)。附件读不到就只留下话,并说出来。
+    try {
+      if (save) await reg.recordings?.attachments(attachments);   // 回合已经结束就不再读录音录像:它这时只会拒绝
+      const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments);
+      content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
+        ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
+    } catch (error) {
+      attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)';
+      logEvent({ kind: 'steer_attachment_failed', sessionId: session.id, error: String(error?.code || error?.name || 'error') });
+      try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
+    }
     session.providerHistory.push({ role: 'user', content });
     session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
     try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
@@ -152268,9 +152284,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
     // for half a minute between the attempts, and the time limit still counts.
     async function settle(ctx, work, { keep = false } = {}) {
       const open = () => (host.maintenance.status().owners?.open || []).map(row => row.id); let held = new Set(open());
-      // Questions that the program itself asks a model after a turn are in no table either, and a slow one takes a minute.
-      const asking = () => (host.maintenance.status().owners?.open || []).filter(row => ['memory-proposal', 'thread-brief', 'hyperlink-wake'].includes(row.kind)).length;
-      const waitsFor = () => { const own = asking(), busy = [...busyNow(), ...(own ? [{ kind: 'other', count: own }] : [])], count = open().filter(id => held.has(id)).length; const rows = busy.length || !count ? busy : [{ kind: 'requests', count }], asks = rows.length && host.questions?.() || 0;
+      const waitsFor = () => { const busy = busyNow(), count = open().filter(id => held.has(id)).length; const rows = busy.length || !count ? busy : [{ kind: 'requests', count }], asks = rows.length && host.questions?.() || 0;
         return asks ? [{ kind: 'questions', count: asks }, ...rows] : rows; };
       const unnamed = () => { const now = host.maintenance.status(); return now.dirty ? [{ kind: 'pendingWrites', count: now.dirty }] : now.writers ? [{ kind: 'writes', count: now.writers }] : [{ kind: 'other', count: 1 }]; };
       const until = Date.now() + (host.quietLimitMs || QUIET_LIMIT_MS);

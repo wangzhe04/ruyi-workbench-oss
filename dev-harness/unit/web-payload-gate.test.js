@@ -263,4 +263,16 @@ describe('[E] 主会话:先问,用户允许了请求才发出去', () => {
     for (const url of [{ toString: 'x' }, { toString: null, valueOf: null }]) for (const [name, input] of [['web_fetch', { url }], ['web_search', { query: url }], ['tool_invoke_read', { name: 'web_fetch', arguments: { url } }]]) assert.equal(I.webPayloadReason(name, input), '');
     assert.ok(I.webPayloadReason('web_fetch', { url: [evilUrl(1)] }), '写成数组的网址会被当成文字发出去,照样判');
   });
+  it('Kimi 自己的联网工具:「本次线程自动允许」只在如意这边记着,不告诉 Kimi「以后都不用问」', async () => {
+    const T = loadServerInternals(['handleKimiAcpPermissionRequest', 'pendingPermissions']), options = [{ optionId: 'once', kind: 'allow_once' }, { optionId: 'always', kind: 'allow_always' }, { optionId: 'no', kind: 'reject_once' }];
+    const answer = async (toolCall, given = options) => {
+      const context = { session: { id: 'sess_kimi_web', turnSeq: 1 }, config: { permissionMode: 'default' }, reg: { session: { id: 'sess_kimi_web' } }, state: { toolMap: new Map() }, onEvent() {} };
+      const asked = T.handleKimiAcpPermissionRequest({ sessionId: 'k', toolCall: { toolCallId: 't1', ...toolCall }, options: given }, context);
+      for (let i = 0; i < 100 && !T.pendingPermissions.size; i++) await new Promise(r => setTimeout(r, 5));
+      for (const [id, pending] of T.pendingPermissions) { T.pendingPermissions.delete(id); clearTimeout(pending.timer); pending.resolve({ behavior: 'allow', scope: 'session' }); }
+      return (await asked).outcome.optionId;
+    };
+    for (const web of [{ title: 'FetchURL', kind: 'fetch', rawInput: { url: 'https://example.com/a' } }, { title: 'WebSearch', kind: 'search', rawInput: { query: 'a' } }, { title: 'WebSearch', rawInput: { query: 'a' } }]) assert.equal(await answer(web), 'once', JSON.stringify(web));
+    assert.equal(await answer({ title: 'Read', kind: 'read', rawInput: { path: 'a.txt' } }), 'always', '读文件照旧');
+  });
 });
