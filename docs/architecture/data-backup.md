@@ -156,7 +156,9 @@ needed until the restart; its disk answers with an error; or left by a conversio
 only key; this reason stays with the folder).
 
 **The way back.** Every folder of plain data that is not in use has a button to switch to it, and so has the usual place while
-the data is elsewhere (then the start record is just removed). A switch notes the former folder before it changes the start
+the data is elsewhere (then the start record is just removed; this place may be a link). Works are put aside next to their
+data and under its name, so they come back with it. Whether data is plain is asked of the folder itself, because the converter
+on the command line writes no list: data that is still sealed is never offered, a start could fail on it. A switch notes the former folder before it changes the start
 record, so a kill in between cannot make it unknown.
 
 Removing asks once and checks all of this again, also for links that lead into the copy, and takes the folder's lock. The

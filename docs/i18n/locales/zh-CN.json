@@ -7734,6 +7734,7 @@
   ,"error.code.dataBackupJobRunning": "已经有一项备份或恢复在进行。"
   ,"error.code.dataBackupTooLate": "已经到最后一步，不能取消了。请稍等几秒。"
   ,"error.code.dataBackupTooManyFiles": "文件太多：{{count}} 个，一次最多备份 {{limit}} 个。没有写任何东西。请不要勾选代理的工作副本，再试一次。"
+  ,"error.code.dataBackupTargetEncrypted": "{{path}} 里的数据还是加密的，不能直接改用。没有改动任何数据。要用它，请先退出如意，双击程序文件夹里的 Convert-Encrypted-Data.cmd，把它转成普通数据。"
   ,"error.code.dataBackupMoveLink": "{{path}} 是指向别处的链接，不能直接搬动。没有改动任何数据。"
   ,"error.code.dataBackupMoveLinksInside": "数据里有 {{count}} 个指向别处的链接，例如 {{path}}，不能直接搬动。没有改动任何数据。"
   ,"error.code.dataBackupMoveVolume": "{{path}} 在另一个磁盘上，或者那个磁盘现在没有接上，不能直接搬动。没有改动任何数据。"

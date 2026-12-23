@@ -7734,6 +7734,7 @@
   ,"error.code.dataBackupJobRunning": "A backup or restore is already running."
   ,"error.code.dataBackupTooLate": "This is the last step; it can no longer be cancelled. Please wait a few seconds."
   ,"error.code.dataBackupTooManyFiles": "Too many files: {{count}}; one backup can hold {{limit}}. Nothing was written. Please leave out the working copies of agents and try again."
+  ,"error.code.dataBackupTargetEncrypted": "The data in {{path}} is still encrypted and cannot be used directly. Nothing was changed. To use it, quit Ruyi and run Convert-Encrypted-Data.cmd in the program folder, which turns it into normal data."
   ,"error.code.dataBackupMoveLink": "{{path}} is a link to another place, so the data cannot be moved directly. Nothing was changed."
   ,"error.code.dataBackupMoveLinksInside": "The data contains {{count}} links to other places, for example {{path}}, so it cannot be moved directly. Nothing was changed."
   ,"error.code.dataBackupMoveVolume": "{{path}} is on another disk, or that disk is not connected now, so the data cannot be moved directly. Nothing was changed."

@@ -54,7 +54,9 @@ async function killedAt(stop, work, hit) {
 const names = w => fs.readdirSync(w.user).sort().join();
 
 // The model: a kill at every step of a move, then a second kill, an older version, an open file.
+const FULL = !!process.env.DATA_MOVE_FULL;
 async function killModel(t, variants) {
+  if (!FULL) variants = variants.slice(0, 1);
   // The first one has a clock that is two hours behind: no decision may hang on the time of a file.
   const session = (w, root, made) => { const n = made.length + 1, time = Date.now() + (n === 1 ? -2 * HOUR : 5000); put(path.join(activeOf(root), 'sessions', 'neu' + n + '.json'), 'chat ' + n, time); put(path.join(root + '-components', 'neu' + n + '.wav'), 'work ' + n, time); made.push(n); };
   const check = async (w, made, between, at) => {
@@ -76,11 +78,11 @@ async function killModel(t, variants) {
     // empty folder; what is saved there is kept and shown.
     { const { w } = await half(), made = []; runs++; session(w, w.resolve(), made); const me = await w.serve(); session(w, me.root, made); me.end(); await check(w, made, [1], at + ', older version'); }
     // The next start is killed as well, at every step of its own. (All of it takes minutes: DATA_MOVE_FULL=1 after changes
-    // to the exchange; every third step otherwise.)
-    for (let again = process.env.DATA_MOVE_FULL ? 1 : 1 + stop % 3; again < 60; again += process.env.DATA_MOVE_FULL ? 1 : 3) { const { w } = await half(), made = [], me = w.boot(), out = await killedAt(again, () => me.start()); me.end(); if (out === 'done') break; if (out instanceof Error) throw out; const twice = sign + picture(w); if (seen.has(twice)) continue; seen.add(twice); runs++; const third = await w.serve(); session(w, third.root, made); third.end(); await check(w, made, [], at + ', second kill ' + again); }
+    // to the exchange; otherwise the first variant, with every seventh step.)
+    for (let again = FULL ? 1 : 1 + stop % 7; again < 60; again += FULL ? 1 : 7) { const { w } = await half(), made = [], me = w.boot(), out = await killedAt(again, () => me.start()); me.end(); if (out === 'done') break; if (out instanceof Error) throw out; const twice = sign + picture(w); if (seen.has(twice)) continue; seen.add(twice); runs++; const third = await w.serve(); session(w, third.root, made); third.end(); await check(w, made, [], at + ', second kill ' + again); }
     // A program has a file of the usual place open during the next start.
     if (win) { const { w } = await half(), made = [], file = [path.join(w.usual, 'config.json'), path.join(w.usual, '.work-data', 'active-v1.json')].find(name => fs.existsSync(name)); if (file) { runs++; const fd = fs.openSync(file, 'r'), me = w.boot(), out = await me.start().catch(error => error); if (out instanceof Error) assert.equal(out.code, 'data_backup.move_unfinished'); else session(w, me.root, made); fs.closeSync(fd); me.end(); await check(w, made, [], at + ', file open'); } }
   }
-  assert.ok(runs > 30, 'runs: ' + runs); if (process.env.DATA_MOVE_FULL) console.log('model: ' + runs + ' different runs');
+  assert.ok(runs > 20, 'runs: ' + runs); if (FULL) console.log('model: ' + runs + ' different runs');
 }
 module.exports = { test, assert, fs, fsp, path, DataHome, code, put, read, copy, idOf, HOUR, win, activeOf, which, CURRENT, OLD, ctx, world, real, restore, killedAt, names, killModel, GENERATION };

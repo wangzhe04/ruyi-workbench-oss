@@ -25,6 +25,14 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     // A folder that the program can start from. The settings can lie in a generation (.work-data), as 3.1 left them.
     const holdsData = async dir => { const id = String((await readJson(p.join(dir, '.work-data', 'active-v1.json')))?.id || ''); return !!await Folders.exists(p.join(dir, ...(/^[a-f0-9]{48}$/.test(id) ? ['.work-data', 'generations', id] : []), 'config.json')); };
 
+    // Asked of the folder and not of the list: the converter on the command line writes nothing into it. Data that is still
+    // sealed may not open here, and then no start would work any more. Remembered for a moment, because the page asks often.
+    const plainSeen = new Map();
+    async function holdsPlainData(dir, fresh = false) {
+      if (!await holdsData(dir)) return false; const id = Folders.identity(await io.stat(dir, { bigint: true })), name = id.dev + ':' + id.ino, seen = plainSeen.get(name); if (seen && !fresh && Math.abs(host.now() - seen.at) < 30000) return seen.plain;
+      const found = await Folders.encryptionSigns(dir), plain = !found.written && !found.signs.marker && !found.pointerDamaged && !found.unfinished; plainSeen.set(name, { at: host.now(), plain }); return plain;
+    }
+
     async function where() {
       const start = await real(host.dataRoot()), found = await Folders.encryptionSigns(start), usual = p.resolve(host.usual()), usualReal = await real(usual), works = p.resolve(host.works());
       const generations = found.generation ? (await io.readdir(p.join(start, '.work-data', 'generations')).catch(() => [])).filter(name => /^[a-f0-9]{48}$/.test(name) && name !== found.generation).map(name => p.join(start, '.work-data', 'generations', name)) : [];
@@ -96,7 +104,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const place = await where(), state = await oldState(), rows = [], listings = {}, mine = await idOf(place.start); let list = null; try { list = await claims(); } catch { /* unreadable: then nothing is offered */ }
       const present = async root => listings[root] ||= await Folders.exists(root) ? await Folders.list(root) : { files: new Map(), links: [] };
       // Older data in the usual place while the data in use is elsewhere: no old copy, but the way back to it.
-      if (!Folders.same(place.start, place.usualReal) && !place.explicit && !restart && !just) try { if (await holdsData(place.usual)) { const size = measure ? await Folders.list(place.usual) : null, id = await idOf(place.usualReal), before = state.items.find(row => row.dev === id?.dev && row.ino === id?.ino)?.reason; rows.push({ path: place.usual, reason: before === 'gaps' ? 'gaps' : 'usual', createdAt: null, removable: false, why: 'kind', changed: false, usable: !['gaps', 'converted'].includes(before), ...(size ? { files: size.files.size, bytes: size.bytes } : {}) }); } } catch { /* cannot be looked at now */ }
+      if (!Folders.same(place.start, place.usualReal) && !place.explicit && !restart && !just) try { if (await holdsData(place.usual)) { const size = measure ? await Folders.list(place.usual) : null, id = await idOf(place.usualReal), before = state.items.find(row => row.dev === id?.dev && row.ino === id?.ino)?.reason; rows.push({ path: place.usual, reason: before === 'gaps' ? 'gaps' : 'usual', createdAt: null, removable: false, why: 'kind', changed: false, usable: !['gaps', 'converted'].includes(before) && await holdsPlainData(place.usual), ...(size ? { files: size.files.size, bytes: size.bytes } : {}) }); } } catch { /* cannot be looked at now */ }
       for (const row of state.items) try {
         // A removal that was interrupted, before or after the list was written: the same folder under its last name.
         let dir = row.path, stat = await Folders.exists(dir); for (let n = 0; !stat && n < 10; n++) { dir = row.path + '.removing' + (n ? '-' + n : ''); if (await isIt(dir, row)) stat = await Folders.exists(dir); }
@@ -109,7 +117,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
           if (!why && !taken && !REMOVING.test(dir)) { only = await Folders.onlyHere(dir, size, root, await present(root)); why = only?.why || null; }
         } catch { why ||= 'unread'; }
         else why ||= 'unmeasured';
-        rows.push({ path: dir, reason: row.reason, createdAt: row.createdAt, removable: why === null, why, changed: !same, usable: same && why !== 'held' && USABLE.has(row.reason) && !isWorks(dir) && !REMOVING.test(dir) && !place.explicit && !restart && await holdsData(dir), ...(only ? { only: only.path } : {}), ...(size ? { files: size.files.size, bytes: size.bytes } : {}) });
+        rows.push({ path: dir, reason: row.reason, createdAt: row.createdAt, removable: why === null, why, changed: !same, usable: same && why !== 'held' && USABLE.has(row.reason) && !isWorks(dir) && !REMOVING.test(dir) && !place.explicit && !restart && await holdsPlainData(dir), ...(only ? { only: only.path } : {}), ...(size ? { files: size.files.size, bytes: size.bytes } : {}) });
       } catch { if (!just) rows.push({ path: row.path, reason: row.reason, createdAt: row.createdAt, removable: false, why: 'unread', changed: false, usable: false }); /* its disk answers with an error: the others are shown all the same */ }
       return rows;
     }
@@ -179,14 +187,16 @@ const DataHome = ((io, p, cryptoApi, fs) => {
 
     async function switchTo({ target }, ctx) {
       const place = await where(); if (place.explicit) fail('place_is_set', { path: target }); if (restart) fail('restart_first'); await noMoveWaiting(place);
-      const stat = await Folders.exists(target).catch(() => null); if (!stat?.isDirectory() || stat.isSymbolicLink() || !Folders.same(await io.realpath(target), target) || Folders.overlap(target, place.start)) fail('target_invalid');
-      if (!await holdsData(target)) fail('target_invalid');
-      const release = await own([target], 'folder_in_use');
+      // The usual place itself can be a link to another disk; the program starts through it, without a start record.
+      const usual = Folders.same(target, place.usual) || Folders.same(target, place.usualReal), dir = usual ? place.usualReal : target; if (usual) target = place.usual;
+      const stat = await Folders.exists(dir).catch(() => null); if (!stat?.isDirectory() || stat.isSymbolicLink() || !Folders.same(await io.realpath(dir), dir) || Folders.overlap(dir, place.start)) fail('target_invalid');
+      if (!await holdsData(dir)) fail('target_invalid'); if (!await holdsPlainData(dir, true)) fail('target_encrypted', { path: target });
+      const release = await own([dir], 'folder_in_use');
       try { return await host.settle(ctx, async lease => { pointOfNoReturn(ctx); const dirs = [place.start, place.works];
         // Noted before the start record changes: a kill in between must not make the former folder unknown.
-        await remember(dirs, 'switched').catch(() => {}); try { previous = { ...await (Folders.same(target, place.usualReal) ? setUsual(target) : setStart(target)), dirs }; } catch (error) { await forget(dirs).catch(() => {}); throw error; } closeUntilRestart(lease, 'switched', target, release);
+        await remember(dirs, 'switched').catch(() => {}); try { previous = { ...await (usual ? setUsual(target) : setStart(target)), dirs }; } catch (error) { await forget(dirs).catch(() => {}); throw error; } closeUntilRestart(lease, 'switched', target, release);
         // Now is the moment to see whether the new data has everything of the former: nobody has worked in it yet.
-        const into = await idOf(target); for (const [dir, other] of [[place.start, target], [place.works, target + WORKS]]) await remember([dir], 'switched', { into, seen: await everythingIn(dir, other) }).catch(() => {});
+        const into = await idOf(dir); for (const [former, now] of [[place.start, dir], [place.works, target + WORKS]]) await remember([former], 'switched', { into, seen: await everythingIn(former, now) }).catch(() => {});
         await rememberAway(previous.before.value, place.start).catch(() => {}); return { target }; }, { keep: true }); }
       catch (error) { await release(); throw error; }
     }
@@ -210,7 +220,10 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       return { target, before };
     }
     // The usual place needs no record: without one the program starts there.
-    async function setUsual(target) { const before = await host.preference.inspect(); if (before.present) await host.preference.remove(before.receipt); return { target, before }; }
+    async function setUsual(target) {
+      const before = await host.preference.inspect(); if (before.present) try { await host.preference.remove(before.receipt); } catch (error) { await startBack(target, before).catch(() => {}); throw error; }
+      return { target, before };
+    }
     // Looks what the record says now: whoever asks for this does not know how far the writing got.
     async function startBack(target, before) {
       const now = await host.preference.inspect(); if (now.present && !Folders.same(now.value.base, target)) return;
@@ -222,18 +235,23 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     // usual place: `incoming` is the complete copy (known by its id), `aside` where the present one goes (`had` is its id).
     const isIt = async (dir, id) => { const stat = id && await Folders.exists(dir); if (!stat) return false; const now = Folders.identity(stat); return now.dev === id.dev && now.ino === id.ino; };
     const idOf = async dir => { const stat = await Folders.exists(dir); return stat ? Folders.identity(stat) : null; };
-    async function freeName(base) { for (let n = 0; ; n++) { const name = n ? base + '-' + n : base; if (!await Folders.exists(name)) return name; } }
+    // beside: the name with this ending has to be free too.
+    async function freeName(base, beside = '') { for (let n = 0; ; n++) { const name = n ? base + '-' + n : base; if (!await Folders.exists(name) && !(beside && await Folders.exists(name + beside))) return name; } }
     const pairs = plan => [plan.works, plan.data].filter(Boolean);
     // gaps: something of the former folder could not be taken along. Then it is never offered for removal: what is missing,
     // and for encrypted data the only key, are in it.
     // seen: the former data as it was before the copy began. A file that came after that is not in the copy.
     async function draw(place, incoming, seen, { worksTarget, complete }) {
-      const stamp = '-old-' + day(host.now()), pair = async (usual, copy) => ({ usual, incoming: copy, aside: await freeName(usual + stamp), id: await idOf(copy), had: await idOf(usual), seen: Folders.fingerprint(await Folders.list(copy)) });
-      return { schema: 2, at: host.now(), usual: place.usual, former: place.start, formerId: await idOf(place.start), seen, gaps: complete === false, data: await pair(place.usualReal, incoming), works: worksTarget ? await pair(place.usualReal + WORKS, incoming + WORKS) : null };
+      // The works are put aside next to their data and under its name. So that folder can be used again with its own works.
+      const old = await freeName(place.usualReal + '-old-' + day(host.now()), WORKS), pair = async (usual, copy, aside) => ({ usual, incoming: copy, aside, id: await idOf(copy), had: await idOf(usual), seen: Folders.fingerprint(await Folders.list(copy)) });
+      return { schema: 2, at: host.now(), usual: place.usual, former: place.start, formerId: await idOf(place.start), seen, gaps: complete === false, data: await pair(place.usualReal, incoming, old), works: worksTarget ? await pair(place.usualReal + WORKS, incoming + WORKS, old + WORKS) : null };
     }
     // Something that is neither the copy nor the folder of the plan: only an older version, or a component that outlived a
     // kill, can have made it in between. It is never thrown away.
-    async function setStrayAside(pair) { const stray = await freeName(pair.aside + '-between'); await Folders.rename(pair.usual, stray); await remember([stray], 'between'); return stray; }
+    async function setStrayAside(pair) {
+      const works = pair.aside.endsWith(WORKS); let stray; for (let n = 0; !stray || await Folders.exists(stray); n++) stray = baseOf(pair.aside) + '-between' + (n ? '-' + n : '') + (works ? WORKS : '');
+      await Folders.rename(pair.usual, stray); await remember([stray], 'between'); return stray;
+    }
     // Every step is a rename that is skipped when it is done already, so this can be repeated from every half way state.
     async function forward(plan) {
       for (const pair of pairs(plan)) {
@@ -343,7 +361,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
         && pairs(plan).every(pair => pair.id && ['usual', 'incoming', 'aside'].every(name => absolute(pair[name]) && Folders.same(p.dirname(pair[name]), p.dirname(pair.usual))));
       if (!valid) {
         // Damaged. Nobody can finish that move any more, so its folders are shown. A missing data folder is not made anew.
-        await noticeOrphans(usual, file, /^-old-[\d-]+$/).catch(() => {}); if (!await Folders.exists(usual) && Folders.same(await real(host.dataRoot()), await real(host.legacy() ? host.usual() : usual))) { const names = await leftOvers(usual, /^-old-[\d-]+$/); if (names.length) fail('move_journal_damaged', { path: file, usual, names: names.map(name => p.basename(name)) }); }
+        await noticeOrphans(usual, file, /^-old-[\d-]+(?:-components)?$/).catch(() => {}); if (!await Folders.exists(usual) && Folders.same(await real(host.dataRoot()), await real(host.legacy() ? host.usual() : usual))) { const names = await leftOvers(usual, /^-old-[\d-]+(?:-components)?$/); if (names.length) fail('move_journal_damaged', { path: file, usual, names: names.map(name => p.basename(name)) }); }
         notice = { kind: 'move-unreadable', path: file }; return null;
       }
       // Another Ruyi is at it, or works in one of these folders. This start checks its folder again when it has the lock.
