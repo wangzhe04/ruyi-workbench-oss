@@ -3,6 +3,8 @@
 // and becomes a memory that every thread of the folder reads, so it has to hold the words again: a code belongs to one thread, and
 // any other thread refuses a message with it. And what the check sends must be cut after the words are recognised, not before.
 require('../lib/self-isolate-home');
+// Protection keeps its codes with the key store of the program, and that one is Windows (credential_vault.unsupported elsewhere).
+if (process.platform !== 'win32') { require('node:test').test('needs the key store of Windows', { skip: true }, () => {}); return; }
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { startEngines } = require('../lib/turn-end-fixture');

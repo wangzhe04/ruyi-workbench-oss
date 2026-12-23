@@ -2,6 +2,8 @@
 // With protection on, a thread that the steward opens has codes of its own. It used to run under those of the steward, and
 // its answers showed "private reference unavailable" for good. A real steward turn, the real tool, a real thread turn.
 require('../lib/self-isolate-home');
+// Protection keeps its codes with the key store of the program, and that one is Windows (credential_vault.unsupported elsewhere).
+if (process.platform !== 'win32') { require('node:test').test('needs the key store of Windows', { skip: true }, () => {}); return; }
 const { test, after } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-steward-scope-')), data = path.join(root, 'data'), work = path.join(root, 'work'); fs.mkdirSync(data); fs.mkdirSync(work);
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), data));
