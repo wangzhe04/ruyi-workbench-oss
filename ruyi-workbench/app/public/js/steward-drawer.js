@@ -471,6 +471,7 @@ export function createStewardDrawer({
 } = {}) {
   let sessionId = '';
   let pendingAskFocus = '';
+  let askBoxOnly = false;   // 这一次等着的焦点只还给回答框:卡片回来时若换成了「允许／拒绝」,就不给
   let session = null;             // GET /api/sessions/:id 的 session
   let sessionExecution;           // undefined = unknown, null = explicitly observed idle, object = execution owner.
   let sessionExecutionObservation;
@@ -1591,6 +1592,29 @@ export function createStewardDrawer({
     host.classList.toggle('is-default', !chipsWorthPrinting(session, (state && state.config) || {}, host));
   }
 
+  // A newer live refresh can supersede openThread's first read. Deliver
+  // focus when current data paints, only while the opener still owns it.
+  function deliverAskFocus() {
+    if (!sessionId || pendingAskFocus !== sessionId || drawerReadQuality.session.state !== 'ok' || drawerReadQuality.pending.state !== 'ok') return;
+    if (askBoxOnly && !answerBoxShown()) { pendingAskFocus = ''; return; }
+    const active = doc().activeElement;
+    // The frame takes the focus when the view changes (shell-mode focusAnchors); nobody is typing in it.
+    const idle = [byId('stewardDrawerTitle'), byId('stewardShell'), doc().body].includes(active);
+    if (!idle || focusAsk()) pendingAskFocus = '';
+  }
+
+  // At startup this column stays invisible until the first screen has settled (steward-shell.js armStewardBoot), and an
+  // invisible box takes no focus. When the data was there first, the focus waited for the next poll, about five seconds.
+  // The shell calls this when the column appears. Only the answer box gets the focus here, never a button: 「允许」 that
+  // appears and has the focus in the same moment would take an Enter meant for something else.
+  function columnShown() {
+    if (answerBoxShown()) deliverAskFocus();
+  }
+  function answerBoxShown() {
+    const section = byId('stewardDrawerAsk'), answer = byId('stewardDrawerAskAnswer');
+    return Boolean(section && !section.hidden && answer && !answer.hidden);
+  }
+
   function renderAll() {
     renderHealth();
     renderChips();
@@ -1598,15 +1622,7 @@ export function createStewardDrawer({
     renderMeta();
     renderTabs();
     renderAsk();
-    // A newer live refresh can supersede openThread's first read. Deliver
-    // focus when current data paints, only while the opener still owns it.
-    if (pendingAskFocus === sessionId && sessionId && drawerReadQuality.session.state === 'ok'
-      && drawerReadQuality.pending.state === 'ok') {
-      const active = doc().activeElement;
-      // The frame takes the focus when the view changes (shell-mode focusAnchors); nobody is typing in it.
-      const idle = [byId('stewardDrawerTitle'), byId('stewardShell'), doc().body].includes(active);
-      if (!idle || focusAsk()) pendingAskFocus = '';
-    }
+    deliverAskFocus();
     renderLastSay();
     renderWorks();
     renderQuickReplies();
@@ -2109,6 +2125,9 @@ export function createStewardDrawer({
     const keep = sameOpen ? captureFrame()
       : (lastFrame && lastFrame.sessionId === id && (Date.now() - lastFrame.at) < STEWARD_DRAWER_FRAME_KEEP_MS ? lastFrame : null);
     lastFrame = null;
+    // 同一条线程还没读完又被打开一次（没有旧帧可留），卡片会先清空：光标若正在它的回答框里，就此掉回 body。
+    // 那不是「用户在别处打字」，读完要还回去 —— 修前 wantFocus 按「正在输入」算成否，光标再也回不来。
+    const emptiesAskBox = !keep && sessionId === id && doc().activeElement === byId('stewardDrawerAskInput');
     // 走查 S-06：换线程（或关着抽屉重开）时，旧线程的两个草稿按它的 id 暂存、新线程的放回来。同一条线程重复打开不动。
     if (sessionId !== id) { stashDrafts(sessionId); restoreDrafts(id); }
     drawerReadGeneration += 1; threadReadSeq += 1; missionReadSeq += 1;
@@ -2146,7 +2165,8 @@ export function createStewardDrawer({
     // 117l D4（用户第四轮走查①）：数据到齐、「读取中」闸落下的【那一帧】，如果「它在问你」真的
     // 在，焦点就落进那个回答框 —— 这才是「打开线程回答」按下去该发生的事（open_thread act →
     // steward:focus-thread → 抽屉）。闸落之前不抢焦点：那时候还不知道它到底有没有在问你。
-    pendingAskFocus = wantFocus ? id : '';
+    pendingAskFocus = wantFocus || emptiesAskBox ? id : '';
+    askBoxOnly = !wantFocus;
     try { await refreshOnce(); } finally {
       if (sessionId === id && drawerReadGeneration === openGeneration) { loading = false; renderAll(); }
     }
@@ -2369,7 +2389,7 @@ export function createStewardDrawer({
     mountMode: () => mountMode,
     // 117m-A2：「N 条等你」恰好 1 条时的直达。抽屉自己在数据到齐那一帧已经聚过一次焦
     // （openThread 末尾），这个句柄补的是「右栏已经开着同一条线程」那种不重走加载的情况。
-    focusAsk,
+    focusAsk, columnShown,
     // F3「就地回答」：没有问答卡时的落点（底部「直接对这条线程说」）。看板拿到的是这个句柄，
     // 而不是输入框本身 —— 输入框与发送逻辑都只在抽屉里有一份。
     focusComposer,
