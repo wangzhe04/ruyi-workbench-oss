@@ -22,6 +22,15 @@ test('voice known protected or paused state blocks capture while ordinary OFF re
   const {privacyVoiceFailure}=await load();assert.equal(privacyVoiceFailure({privacyModeV1:'off'}),null);assert.equal(privacyVoiceFailure(undefined),null);
   for(const mode of ['basic','enhanced','strict'])assert.equal(privacyVoiceFailure({privacyModeV1:mode}).code,'privacy.media_not_supported');
   assert.equal(privacyVoiceFailure({privacyModeV1:'off',privacyPolicyRecoveryRequiredV1:true}).code,'privacy.policy_unavailable');
+  // 155 §4.3: speech that stays on this computer may be recorded. What the component says about itself decides, not its name.
+  const live={privacyModeV1:'strict',asrStreamProviderId:'toolbox-a',asrStreamModel:'m',asrProviderId:'cloud',asrModel:'c'},whole={privacyModeV1:'strict',asrProviderId:'toolbox-a',asrModel:'m'};
+  const status=row=>({toolbox:{components:[{id:'a',enabled:true,rules:{sendsOut:false},...row}]}});
+  for(const config of [live,whole]){
+    assert.equal(privacyVoiceFailure(config,status({})),null);
+    for(const row of [{id:'b'},{enabled:false},{withheld:'version'},{rules:{sendsOut:true}},{rules:{}},{rules:undefined}])assert.equal(privacyVoiceFailure(config,status(row)).key,'privacy.failure.voice',JSON.stringify(row));
+    for(const nothing of [undefined,{},{toolbox:{}}])assert.equal(privacyVoiceFailure(config,nothing).code,'privacy.media_not_supported','unknown means no');
+  }
+  assert.equal(privacyVoiceFailure({...live,asrStreamProviderId:'cloud',asrProviderId:'toolbox-a'},status({})).key,'privacy.failure.voice','the recognizer that gets the live sound counts');
 });
 test('cancelled and withheld guidance preserves uncertainty in both locales and mirrored catalogs',async()=>{
   const {privacyFailure}=await load();

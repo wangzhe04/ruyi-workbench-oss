@@ -16,7 +16,7 @@ const app = loadServerInternals(['scanToolboxComponents', 'invalidateToolboxCach
 after(async () => { await app.killAllMcpClients(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 }); });
 
 const REAL = path.join(__dirname, '..', '..', 'ruyi-workbench', 'components');
-const ship = (id, body) => { fs.mkdirSync(path.join(shipped, id), { recursive: true }); fs.writeFileSync(path.join(shipped, id, 'component.json'), typeof body === 'string' ? body : JSON.stringify({ schema: 1, id, kind: 'mcp', name: id, version: '1.0.0', run: { command: 'node', args: ['server.js'] }, ...body })); };
+const ship = (id, body) => { fs.mkdirSync(path.join(shipped, id), { recursive: true }); fs.writeFileSync(path.join(shipped, id, 'component.json'), typeof body === 'string' ? body : JSON.stringify({ schema: 1, id, kind: 'mcp', name: id, version: '1.0.0', storesText: false, run: { command: 'node', args: ['server.js'] }, ...body })); };
 const register = (id, body) => fs.writeFileSync(path.join(home, 'components', id + '.json'), JSON.stringify({ schema: 1, id, kind: 'mcp', version: '9.0.0', run: { command: process.execPath, args: ['mine.js'], cwd: root }, ...body }));
 const scan = () => { app.invalidateToolboxCache(); return app.scanToolboxComponents(); };
 const config = extra => ({ ...app.defaultConfig(), desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [], ...extra });
@@ -182,7 +182,7 @@ test('what a component wrote is private data of the workbench for every file too
 
 test('a component that keeps spoken text in the open is not offered while encryption or privacy protection is on', windowsOnly, () => {
   const link = { schema: 1, studio: 'studio', tools: { say: { role: 'submit', key: 'key' }, state: { role: 'status', id: 'id' } } };
-  ship('alpha', { storesText: true, hyperlink: link }); ship('beta', {});
+  ship('alpha', { storesText: true, hyperlink: link }); ship('beta', { storesText: false });
   const ids = extra => (app.invalidateToolboxCache(), app.enabledToolboxComponents(config(extra)).map(c => c.id));
   const row = extra => app.ToolboxHooks.statusView(config(extra)).components.find(c => c.id === 'alpha');
   assert.deepEqual(ids(), ['alpha', 'beta']);
@@ -197,6 +197,9 @@ test('a component that keeps spoken text in the open is not offered while encryp
     ship('alpha', { storesText: true, hyperlink: wrong });
     assert.deepEqual([ids(), row().withheld, row().state], [['beta'], 'declaration', 'withheld'], JSON.stringify(wrong));
   }
+  // 155 §4.3: a component that says nothing about it counts as one that keeps words.
+  ship('alpha', { storesText: undefined, hyperlink: link }); assert.deepEqual(ids(), ['alpha', 'beta']);
+  assert.deepEqual([ids({ privacyModeV1: 'basic' }), row({ privacyModeV1: 'basic' }).withheld], [['beta'], 'privacy']);
   // The page can name and open the folder of what was made, whatever the state.
   assert.equal(row().folder, undefined, 'no folder, no button');
   fs.mkdirSync(path.join(data + '-components', 'alpha'), { recursive: true });
@@ -239,7 +242,7 @@ test('the voice component that ships is a valid one, runs, and is offered only w
   assert.deepEqual(['voice_voices', 'voice_status', 'voice_generate', 'voice_cancel'].map(tier), ['exec', 'exec', 'exec', 'exec'], 'the id alone gives no easier permission: anybody can register it');
   const routed = toolName => app.bridgedToolTier(bridged.route['toolbox_voice__' + toolName], c);
   assert.deepEqual(['voice_voices', 'voice_status', 'voice_generate', 'voice_cancel'].map(routed), ['read', 'read', 'edit', 'edit'], 'the shipped files only write sound into their own folder');
-  assert.equal(voice.storesText, true, 'it keeps the lines as plain text and says so');
+  assert.deepEqual([voice.rules.storesText, voice.rules.stated.storesText, voice.rules.sendsOut], [true, true, false], 'it keeps the lines as plain text and says so; nothing leaves');
   assert.equal((await app.buildMcpConnectorInventory(c)).find(x => x.id === 'toolbox-voice').source, 'bundled', 'the connector list does not call it a ruyi-toolbox add-on');
   assert.equal(app.bridgedToolTier({ serverId: 'other', toolName: 'voice_generate' }, c), 'exec', 'a tool of the same name elsewhere is an unknown tool');
   const loaded = message => app.createToolLoadingState(c, message, null, app.buildOpenAiTools(c, null, {}).concat(bridged.tools), bridged.route, null).current().map(t => t.function.name).filter(n => n.startsWith('toolbox_voice'));

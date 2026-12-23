@@ -3642,6 +3642,14 @@
       "requires": []
     },
     {
+      "file": "03c-component-rules.js",
+      "layer": "foundation",
+      "provides": [
+        "ComponentRules"
+      ],
+      "requires": []
+    },
+    {
       "file": "04-visual-pipeline.js",
       "layer": "foundation",
       "provides": [
@@ -3696,6 +3704,7 @@
         "McpHttpClient",
         "McpStdioClient",
         "NATIVE_CLAUDE_AGENT_RESULT_MAX_CHARS",
+        "OLDEST_COMPONENT_CONTRACT",
         "OWN_TREE_KILL_PS",
         "PROMPT_DEADLINE_HORIZON_MS",
         "PROMPT_WAIT_UNLIMITED_MS",
@@ -3762,6 +3771,7 @@
         "collectBridgedTools",
         "collectBridgedToolsForTurn",
         "collectBridgedToolsScan",
+        "componentUpdate",
         "componentWithheld",
         "componentWorkDir",
         "componentWorkRoot",
@@ -4267,6 +4277,13 @@
           ]
         },
         {
+          "provider": "03c-component-rules.js",
+          "symbol": "ComponentRules",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "03c-model-dispatch-context.js",
           "symbol": "ModelDispatchContext",
           "kinds": [
@@ -4417,6 +4434,7 @@
         "TOOLBOX_HEALTH_DEADLINE_MS",
         "TOOLBOX_HEALTH_POLL_MS",
         "TOOLBOX_PROBE_TIMEOUT_MS",
+        "TOOLBOX_REPLY_MAX",
         "TOOLBOX_STDERR_TAIL",
         "ensureToolboxServiceForProvider",
         "onAsrSelectionChanged",
@@ -4431,13 +4449,17 @@
         "toolboxHealthForProvider",
         "toolboxKillTree",
         "toolboxListenOnce",
+        "toolboxLocalRecipient",
         "toolboxPortFree",
         "toolboxProbe",
+        "toolboxProgram",
         "toolboxProviderId",
         "toolboxReconcileChain",
         "toolboxRetryCooldownMs",
+        "toolboxSend",
         "toolboxServices",
         "toolboxStatusView",
+        "toolboxStaysHere",
         "toolboxUnloadForProvider",
         "toolboxUnloadTargets"
       ],
@@ -4486,6 +4508,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "WorkDataMaintenanceHooks",
           "kinds": [
             "read"
@@ -4501,6 +4530,20 @@
         {
           "provider": "01-config.js",
           "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdate",
           "kinds": [
             "call"
           ]
@@ -4601,6 +4644,7 @@
         "providerSseAsCompletion",
         "providerThrownErrorText",
         "providerUploadVideo",
+        "sendRecording",
         "withTransientRetry"
       ],
       "requires": [
@@ -7181,6 +7225,13 @@
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerPostJsonOnce",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "sendRecording",
           "kinds": [
             "call"
           ]
@@ -24186,6 +24237,7 @@
         "maybeTranscribeAudioAttachment",
         "normalizeSteerText",
         "readAudioBody",
+        "recordingMayGoTo",
         "runAudioWarmup",
         "silentWav16k",
         "steerAttachments",
@@ -24576,6 +24628,13 @@
           "symbol": "VisualPipeline",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "sendRecording",
+          "kinds": [
+            "call"
           ]
         },
         {

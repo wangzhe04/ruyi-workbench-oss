@@ -29164,7 +29164,22 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function assertSupported(config, kind) { assertPolicyAvailable(config); if (enabled(config) && kind !== 'native') fail('engine_not_supported'); }
   const assertCliAllowed = () => assertSupported({ privacyModeV1: currentPolicy.mode }, 'cli');
   function assertToolChannel() { assertPolicyAvailable(); if (!active() && currentPolicy.mode !== 'off') fail('tool_channel_not_supported'); }
-  function assertMediaAllowed(config) { assertPolicyAvailable(config); if (enabled(config) || currentPolicy.mode !== 'off') fail('media_not_supported'); }
+  const protectedNow = config => { assertPolicyAvailable(config); return enabled(config) || currentPolicy.mode !== 'off'; };
+  function assertMediaAllowed(config) { if (protectedNow(config)) fail('media_not_supported'); }
+  // 155 §4.3: a recording cannot be rewritten the way text is. With protection on it goes only where it cannot leave this
+  // computer from. Two questions, both answered by the host (04f) and never by an address alone: a program on this computer
+  // can pass on what it gets.
+  // First, before anything is read or started: does the recipient say that nothing leaves?
+  const mediaMayStay = (providerId, config) => !protectedNow(config) || host.staysHere?.(providerId, config) === true;
+  function assertMediaProvider(providerId, config) { if (!mediaMayStay(providerId, config)) fail('media_not_supported'); }
+  // Then, synchronously and right before every send: is the program that said so the one behind exactly this address?
+  // null = protection is off. Otherwise the recipient with its own direct way to send.
+  function mediaRecipient(url, providerId) {
+    if (!protectedNow()) return null;
+    const local = host.localRecipient?.(url);
+    if (typeof local?.send !== 'function') fail(host.staysHere?.(providerId) === true ? 'recognizer_not_ready' : 'media_not_supported');
+    return local;
+  }
   function captureMediaPolicy() {
     assertPolicyAvailable();
     if (!['off', 'basic', 'enhanced', 'strict'].includes(currentPolicy.mode)) fail('policy_unavailable');
@@ -29191,7 +29206,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -29432,6 +29447,69 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     });
   }
   return Object.freeze({ query, stopSync, setHost: hooks => Object.assign(host, hooks) });
+})();
+
+// What every component says about itself, read in one place (155 号文 §4.3). It says so in its registration; the text for
+// authors is "Rules every component states" in docs/architecture/ruyi-hyperlink-components.md (both languages).
+//   storesText  does it keep words of the user on the disk of this computer
+//   sendsOut    can anything it is given leave this computer
+//   needs       {"workbench":"3.2.0","contract":[1,1]}: the oldest workbench, and the HyperLink contracts it can speak
+//   licences    [{"part":"code|library|embedded|weights","name":"…","licence":"…"}]
+// What is not stated, or not stated properly, counts as the careful answer: it keeps words and may send them. Nobody else
+// reads these fields. Who asks: the list of offered components (04), the gate for sound under protection (04f for 03a),
+// the settings page (04f statusView). Pure functions without a dependency.
+const ComponentRules = (() => {
+  const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const line = (v, max) => typeof v === 'string' ? v.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '';
+  // A preview of 3.2.0 has what a component needs from 3.2.0, so only the three numbers count.
+  const numbers = v => { const m = /^(\d{1,5})\.(\d{1,5})\.(\d{1,5})(?:[-+][0-9A-Za-z.+-]{1,40})?$/.exec(typeof v === 'string' ? v.trim() : ''); return m && m.slice(1).map(Number); };
+  function older(a, b) {
+    const x = numbers(a), y = numbers(b);
+    if (!x || !y) return false;
+    const at = x.findIndex((n, i) => n !== y[i]);
+    return at >= 0 && x[at] < y[at];
+  }
+  function read(raw) {
+    const said = plain(raw) ? raw : {}, faults = [], stated = {};
+    const flag = name => {
+      if (typeof said[name] === 'boolean') stated[name] = true;
+      else { stated[name] = false; if (said[name] !== undefined) faults.push(name); }
+      return said[name] !== false;
+    };
+    const storesText = flag('storesText');
+    let sendsOut = flag('sendsOut');
+    // A tool that goes online and a component from which nothing leaves cannot both be true.
+    if (!sendsOut && plain(said.hyperlink?.tools) && Object.values(said.hyperlink.tools).some(tool => plain(tool) && tool.network === true)) { sendsOut = true; faults.push('sendsOut'); }
+    const needs = { workbench: '', contract: null };
+    if (said.needs !== undefined && !plain(said.needs)) faults.push('needs');
+    if (plain(said.needs)) {
+      const { workbench, contract } = said.needs;
+      if (numbers(workbench)) needs.workbench = workbench.trim();
+      else if (workbench !== undefined) faults.push('needs.workbench');
+      if (Array.isArray(contract) && contract.length === 2 && contract.every(n => Number.isInteger(n) && n >= 1 && n <= 999) && contract[0] <= contract[1]) needs.contract = Object.freeze(contract.slice());
+      else if (contract !== undefined) faults.push('needs.contract');
+    }
+    const licences = { code: [], libraries: [], weights: [] };   // the component itself, what it is built from, the model
+    if (said.licences !== undefined && !Array.isArray(said.licences)) faults.push('licences');
+    for (const row of Array.isArray(said.licences) ? said.licences.slice(0, 64) : []) {
+      const name = line(row?.name, 80), licence = line(row?.licence, 160), part = row?.part;
+      if (!name || !licence || !['code', 'library', 'embedded', 'weights'].includes(part)) { if (!faults.includes('licences')) faults.push('licences'); continue; }
+      licences[part === 'library' || part === 'embedded' ? 'libraries' : part].push(Object.freeze({ name, licence }));
+    }
+    stated.licences = licences.code.length > 0;
+    return Object.freeze({ storesText, sendsOut, stated: Object.freeze(stated), needs: Object.freeze(needs),
+      licences: Object.freeze({ code: Object.freeze(licences.code), libraries: Object.freeze(licences.libraries), weights: Object.freeze(licences.weights) }), faults: Object.freeze(faults) });
+  }
+  // null = they fit. Otherwise which of the two has to be updated first, so the user reads a sentence instead of a failure later.
+  // host: {version, contract:[oldest, newest]} of this workbench.
+  function update(rules, host) {
+    const { workbench, contract } = rules.needs;
+    if (workbench && older(host.version, workbench)) return Object.freeze({ first: 'workbench', needs: workbench, have: host.version });
+    if (contract && contract[0] > host.contract[1]) return Object.freeze({ first: 'workbench', needs: '', have: host.version });
+    if (contract && contract[1] < host.contract[0]) return Object.freeze({ first: 'component', needs: '', have: '' });
+    return null;
+  }
+  return Object.freeze({ read, update, older });
 })();
 
 const VisualMediaHooks = {};
@@ -32163,6 +32241,7 @@ function sanitizeToolboxComponent(raw, fileId) {
     ...(typeof raw.nameEn === 'string' && raw.nameEn.trim() ? { nameEn: raw.nameEn.trim().slice(0, 80) } : {}),   // 英文界面用的名字
     version: (typeof raw.version === 'string' ? raw.version : '').trim().slice(0, 40),
     run: { command, args: rawArgs.slice(), cwd, env },
+    rules: ComponentRules.read(raw),   // 组件自己声明的规矩,只有 03c 读这些字段
     // HyperLink 声明原样带着走(04ja 校验)。写错了只是没有回执,组件照常当普通 MCP 用。
     ...(raw.hyperlink !== undefined ? { hyperlink: raw.hyperlink } : {}),
   };
@@ -32209,7 +32288,7 @@ function sanitizeToolboxComponent(raw, fileId) {
 // <安装目录>/components/<id>/component.json,和登记文件同一种格式、同一套校验,进同一张清单,也用同一个 toolbox.disabled 停用。
 // 只有四处不同:command 写 "node" = 工作台自带的 Node;没写 cwd = 组件自己的文件夹;platforms 限定系统;
 // hyperlink.studio 写相对名字 = 组件的作品文件夹下面(componentWorkDir)。用户主目录里不登记任何东西。
-// storesText:它把用户的文字(例如台词)明文存盘,所以工作数据加密或隐私保护开着时不提供(componentWithheld)。
+// rules.storesText:它把用户的文字(例如台词)明文存盘(没声明也这样算),所以工作数据加密或隐私保护开着时不提供(componentWithheld)。
 // 用户登记了同一个 id 的组件时用用户那份。RUYI_BUNDLED_COMPONENTS:'0' = 不带,绝对路径 = 换一个文件夹(测试)。
 function bundledComponentsDir() {
   const override = String(process.env.RUYI_BUNDLED_COMPONENTS || '').trim();
@@ -32222,8 +32301,13 @@ function bundledComponentsDir() {
 // 按 dataRoot()(稳定的根)算,不随加密代际变。文件工具当应用内部数据拦,只放行本项目自己做出来的结果(03 guardFileToolPath)。
 function componentWorkRoot() { return path.resolve(dataRoot()) + '-components'; }
 function componentWorkDir(id) { return path.join(componentWorkRoot(), id); }
+// 版本对不上的先不接:等用起来才失败,不如现在就说清先更新哪一个(statusView 的 update,设置页照着写成一句话)。
+// 用户自己登记的组件,存不存文字是用户自己的决定;只有随安装包来的那几个,在保护开着时替用户收起来。
+const OLDEST_COMPONENT_CONTRACT = 1;   // 还认得的最老的 HyperLink 约定;最新的由 HyperLink 自己说
+function componentUpdate(component) { return ComponentRules.update(component.rules, { version: VERSION, contract: [OLDEST_COMPONENT_CONTRACT, RuyiHyperLink.contract] }); }
 function componentWithheld(component, config) {
-  if (!component.bundled || !component.storesText || !config) return '';
+  if (componentUpdate(component)) return 'version';
+  if (!component.bundled || !component.rules.storesText || !config) return '';
   if (config.workDataEncryptionV1) return 'encryption';
   if (config.privacyModeV1 && config.privacyModeV1 !== 'off') return 'privacy';
   // 声明没通过 = 没有作品记录,也就分不清一段配音属于哪个项目:不提供。数据目录是盘符根时,旁边没有地方放作品。
@@ -32241,7 +32325,6 @@ function bundledComponent(folder, id) {
   if (!verdict.component) return verdict;
   if (link && typeof link === 'object') verdict.component.hyperlink = { ...link, ...(typeof link.studio === 'string' && /^[a-z0-9_-]+$/i.test(link.studio) ? { studio: path.join(data, link.studio) } : {}) };
   verdict.component.bundled = true;
-  if (raw.storesText === true) verdict.component.storesText = true;
   return verdict;
 }
 function bundledComponents(taken) {
@@ -34703,17 +34786,17 @@ const TOOLBOX_HEALTH_DEADLINE_MS = (() => {
 const TOOLBOX_HEALTH_POLL_MS = 400;
 const TOOLBOX_PROBE_TIMEOUT_MS = 1500;
 const TOOLBOX_STDERR_TAIL = 2000;
-const toolboxServices = new Map();          // id → { component, state, port, owned, child, pid, error, stderrTail, starting, stopping, startedAt }
+const toolboxServices = new Map();          // id → { component, state, port, owned, child, pid, error, stderrTail, starting, stopping, startedAt, program }
 
 function toolboxProviderId(componentId) { return 'toolbox-' + componentId; }
 
 // 'ours' = 端口上站着的就是这个组件;'other' = 有人占着但不是它;'down' = 端口空着。
-async function toolboxProbe(port, healthPath, componentTag) {
+async function toolboxProbe(port, healthPath, componentTag, seen = {}) {
   try {
     const res = await fetch('http://127.0.0.1:' + port + healthPath, { signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
     const text = (await res.text()).slice(0, 4096);
     const body = safeJsonParse(text, null);
-    if (res.ok && body && typeof body === 'object' && body.component === componentTag) return 'ours';
+    if (res.ok && body && typeof body === 'object' && body.component === componentTag) { seen.version = body.version; return 'ours'; }
     return 'other';
   } catch {
     return (await toolboxPortFree(port)) ? 'down' : 'other';
@@ -34739,10 +34822,48 @@ function toolboxKillTree(child) {
   killChildTree(child.pid);
 }
 
+// ── 录音只留在这台电脑上(155 号文 §4.3)──
+// 发送前保护开着时,03a 的闸在每一次发送前问这里:这个地址是不是一个【正在跑的、声明了东西不出这台电脑】的组件。
+// 四条都要成立,少一条就不发:地址就是它自己的端口(不认名字,不认别的本机程序 —— 本机地址本身什么也证明不了,本机程序照样能转发);
+// 它在跑;跑着的程序和现在的登记是同一份(声明跟着程序走:登记换成了新版而旧程序还在跑,旧程序没说过这话);声明是「不外传」。
+// 接管来的(不是我们起的)程序没见过它的启动命令,只能靠它在 /health 里报的版本和登记的一致。
+function toolboxProgram(component) { return JSON.stringify([component.id, component.version, component.run, component.service.component]); }
+function toolboxLocalRecipient(address) {
+  let url; try { url = new URL(address); } catch { return null; }
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password) return null;
+  for (const entry of toolboxServices.values()) {
+    if (entry.state !== 'running' || String(entry.port) !== url.port || entry.owned && (!entry.child || entry.child.exitCode !== null || entry.child.signalCode)) continue;
+    const now = scanToolboxComponents().find(c => c.id === entry.component.id && c.kind === 'service');
+    if (now && !now.rules.sendsOut && entry.program === toolboxProgram(now)) return Object.freeze({ send: init => toolboxSend(url, init) });
+  }
+  return null;
+}
+// 还没起它的时候先问登记:没登记、停用了、没声明或声明会外传的,都不必起。
+function toolboxStaysHere(providerId, config) {
+  return (config ? enabledToolboxComponents(config) : scanToolboxComponents()).some(c => c.kind === 'service' && toolboxProviderId(c.id) === String(providerId || '') && !c.rules.sendsOut);
+}
+// 直连它的端口:不认环境里的代理(NODE_USE_ENV_PROXY 开着时 fetch 连 127.0.0.1 也走代理),也不跟着重定向走。
+// 回一个只有 { ok, status, text() } 的回体,调用方读法与 fetch 相同。
+const TOOLBOX_REPLY_MAX = 8 * 1024 * 1024;
+function toolboxSend(url, { method = 'POST', headers = {}, body, signal }) {
+  return new Promise((resolve, reject) => {
+    const bytes = body === undefined ? null : Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8');
+    const req = http.request({ host: '127.0.0.1', port: Number(url.port), path: url.pathname + url.search, method, signal, agent: new http.Agent({ keepAlive: false }),
+      headers: { ...headers, 'content-length': bytes ? bytes.length : 0 } }, res => {
+      const parts = []; let size = 0;
+      res.on('data', part => { size += part.length; if (size > TOOLBOX_REPLY_MAX) req.destroy(new Error('the answer of the component is too long')); else parts.push(part); });
+      res.on('error', reject);
+      res.on('end', () => { const text = Buffer.concat(parts).toString('utf8'); resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text: async () => text }); });
+    });
+    req.on('error', reject);
+    req.end(bytes || undefined);
+  });
+}
+
 function toolboxEntry(component) {
   let entry = toolboxServices.get(component.id);
   if (!entry) {
-    entry = { component, state: 'idle', port: component.service.port, owned: false, child: null, pid: 0, error: '', stderrTail: '', starting: null, stopping: false, startedAt: 0 };
+    entry = { component, state: 'idle', port: component.service.port, owned: false, child: null, pid: 0, error: '', stderrTail: '', starting: null, stopping: false, startedAt: 0, program: '' };
     toolboxServices.set(component.id, entry);
   }
   entry.component = component;
@@ -34758,8 +34879,9 @@ function startToolboxService(component) {
     const svc = component.service;
     const t0 = Date.now();
     // 还活着就不动:自己起的看子进程,接管来的再探一次。
+    const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component) : '';
     if (entry.state === 'running') {
-      if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component)) === 'ours') return entry;
+      if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') { entry.program = adopted(); return entry; }
       // 自己起的:子进程还在【且端口上真有人】才算活着。Windows 上 venv 的 python.exe 是启动器,真解释器(/health 报的
       // 那个 pid)死了之后启动器的 exit 要晚一拍才到 —— 修前这一拍里只看 exitCode,认定「还活着」不去重起,转写被转发到
       // 一个没人听的端口(toolbox-discovery I1 在 Windows CI 上偶发 502 的根)。只认「端口已经空了」这一种死法:
@@ -34772,10 +34894,10 @@ function startToolboxService(component) {
         toolboxKillTree(stale);      // 残留的启动器连同它的树一起收掉,别留孤儿
       }
     }
-    entry.error = ''; entry.stderrTail = ''; entry.stopping = false;
-    const first = await toolboxProbe(svc.port, svc.health, svc.component);
+    entry.error = ''; entry.stderrTail = ''; entry.stopping = false; entry.program = '';
+    const first = await toolboxProbe(svc.port, svc.health, svc.component, seen);
     if (first === 'ours') {
-      Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now() });
+      Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), program: adopted() });
       logEvent({ kind: 'toolbox_service', action: 'adopt', id: component.id, port: svc.port });
       return entry;
     }
@@ -34794,7 +34916,7 @@ function startToolboxService(component) {
       logEvent({ kind: 'toolbox_service', action: 'fail', id: component.id, reason: 'spawn' });
       return entry;
     }
-    Object.assign(entry, { state: 'starting', port, owned: true, child, pid: child.pid || 0 });
+    Object.assign(entry, { state: 'starting', port, owned: true, child, pid: child.pid || 0, program: toolboxProgram(component) });
     let spawnError = '';
     let gaveUp = false;   // 健康窗口内没起来、这一趟由我们杀掉 —— 见下面「没起来」那段
     child.on('error', err => { spawnError = String(err && err.message || err).slice(0, 200); });
@@ -34897,9 +35019,10 @@ async function syncToolboxProviders() {
       if (!want) { changed = true; continue; }   // 组件被停用／卸载 → 条目跟着撤(01 的归一化会把指向它的语音识别选择一并清空)
       wanted.delete(p.id);
       const sameModels = JSON.stringify(Array.isArray(p.models) ? p.models : []) === JSON.stringify(want.models);
-      if (p.baseUrl !== want.baseUrl || p.label !== want.label || !sameModels || (p.asrProtocol || '') !== (want.asrProtocol || '')) {
+      if (p.baseUrl !== want.baseUrl || p.audioBaseUrl || p.label !== want.label || !sameModels || (p.asrProtocol || '') !== (want.asrProtocol || '')) {
         const next = { ...p, label: want.label, baseUrl: want.baseUrl, model: want.model, models: want.models };
         if (want.asrProtocol) next.asrProtocol = want.asrProtocol; else delete next.asrProtocol;
+        delete next.audioBaseUrl;   // 地址只来自登记:录音地址另写了一个的话,那不是这个组件
         providers.push(next); changed = true;
       } else providers.push(p);
     }
@@ -35035,7 +35158,7 @@ function toolboxStatusView(config) {
     const entry = toolboxServices.get(c.id);
     const off = tb.autoDiscover === false || disabled.has(c.id), withheld = off ? '' : componentWithheld(c, config);
     return {
-      id: c.id, kind: c.kind, name: c.name, ...(c.nameEn ? { nameEn: c.nameEn } : {}), version: c.version, enabled: !off, ...(c.bundled ? { bundled: true } : {}), ...(withheld ? { withheld } : {}), ...(c.bundled && fs.existsSync(componentWorkDir(c.id)) ? { folder: componentWorkDir(c.id) } : {}),
+      id: c.id, kind: c.kind, name: c.name, ...(c.nameEn ? { nameEn: c.nameEn } : {}), version: c.version, enabled: !off, ...(c.bundled ? { bundled: true } : {}), ...(withheld ? { withheld } : {}), ...(withheld === 'version' ? { update: componentUpdate(c) } : {}), rules: c.rules, ...(c.bundled && fs.existsSync(componentWorkDir(c.id)) ? { folder: componentWorkDir(c.id) } : {}),
       provides: c.kind === 'service' ? c.provides.map(p => p.type) : [c.kind === 'worker' ? 'motion' : 'mcp'],
       state: off ? 'disabled' : withheld ? 'withheld' : (c.kind !== 'service' ? 'registered' : (entry ? entry.state : 'idle')),
       ...(c.kind === 'service' ? { port: entry ? entry.port : c.service.port, owned: Boolean(entry && entry.owned) } : {}),
@@ -35066,6 +35189,7 @@ ToolboxHooks.ensureForProvider = ensureToolboxServiceForProvider;
 ToolboxHooks.statusView = toolboxStatusView;
 ToolboxHooks.asrSelectionChanged = onAsrSelectionChanged;
 ToolboxHooks.healthForProvider = toolboxHealthForProvider;
+if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.setHost({ localRecipient: toolboxLocalRecipient, staysHere: toolboxStaysHere });
 
 // ── 架构还债批 2 · A:OpenAI 兼容服务商 HTTP 路径的原语只有这一个住处 ─────────────────────────────────────
 const ProviderMediaHooks = {};
@@ -35172,6 +35296,20 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
   return typeof PrivacyGateway !== 'undefined'
     ? PrivacyGateway.withPolicy(PrivacyGateway.active()?.scopeId || 'auxiliary', postPreparedBody)
     : postPreparedBody();
+}
+// The only way a recording goes to a recognizer. Protection off: an ordinary fetch, as ever. Protection on: only to a
+// recipient the gate accepts for exactly this address, and then over that recipient's own direct connection. A form is
+// turned into bytes first, so nothing is awaited between the check and the send.
+async function sendRecording(url, providerId, init) {
+  if (typeof PrivacyGateway === 'undefined') return fetch(url, init);
+  let direct = init;
+  if (PrivacyGateway.protectedNow() && init.body instanceof FormData) {
+    const form = new Response(init.body);
+    direct = { ...init, headers: { ...init.headers, 'content-type': form.headers.get('content-type') }, body: Buffer.from(await form.arrayBuffer()) };
+  }
+  const local = PrivacyGateway.mediaRecipient(url, providerId);
+  init.signal?.throwIfAborted();
+  return local ? local.send(direct) : fetch(url, init);
 }
 // Hosted video belongs to the exact Responses endpoint that receives its reference.
 // Expiry also bounds retention if the process stops before DELETE or loses the upload receipt.
@@ -46094,7 +46232,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!['submit','status','cancel'].includes(role)) return direct(input);
     // A component that keeps the user's own words answers only the project it worked for. An id from elsewhere leaves no
     // record here either: a record opens the files of the job, see made().
-    if (!submits && found.component.bundled && found.component.storesText && enabled(ctx.config)) {
+    if (!submits && found.component.bundled && found.component.rules.storesText && enabled(ctx.config)) {
       const id = args[toolRow(name).id];
       const ours = async () => (await studio.records(await project(ctx), id)).some(row => row.state !== 'not_submitted');
       if (module.jobId(id) && !await ours().catch(() => false))
@@ -46962,7 +47100,7 @@ Object.assign(RuyiHyperLink, (() => {
       return {...row,late:!!named,...(named && !row.artifacts.length?{run:named}:{})};
     });
   }
-  return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+  return { contract: RuyiHyperLinkModules.contract, call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
 })());
 
@@ -50939,7 +51077,7 @@ function asrHyperlinkReceipt(wire, audio, text) {
 // 133f:warmup=true 是 /api/audio/warmup 装模型用的静音探针 —— 走的就是这一条出站路径(所以「预热好了」＝「真请求不会再等加载」),
 // 但它不是用户的一次转写:成功时不记账、不记 asr_transcribe_ok(调用方自己记 asr_warmup);失败照记,并标 warmup。
 async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal }) {
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(provider.id, await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
   //   chat-audio    :application/json + input_audio data URI → {base}/chat/completions。
@@ -51026,18 +51164,18 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   }
   // Toolbox startup/config refresh can await after the initial media check. Commit
   // against the current process policy, with no await or stale config before fetch.
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.mediaRecipient(target, provider.id);
   signal?.throwIfAborted();
   let slot = provider.id === 'toolbox-asr-shim' ? RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot) : null;
   // A job of another component may have ended unseen. Ask once, then check the media policy again before anything is sent.
   if (slot?.busy && await RuyiHyperLink.askHolders()) {
-    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.mediaRecipient(target, provider.id);
     signal?.throwIfAborted();
     slot = RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot);
   }
   if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
-    upstream = await fetch(target, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
+    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();
@@ -110464,13 +110602,15 @@ async function runAudioWarmup(provider, asrModel) {
   logEvent({ kind: 'asr_warmup', provider: provider.id, model: asrModel, warm: false, ok: !r.failure, ...(r.failure ? { code: r.failure.code } : {}), durationMs: Date.now() - t0 });
   return r.failure ? { failure: r.failure } : { ok: true, warm: false };
 }
+const recordingMayGoTo = (provider, config) => typeof PrivacyGateway === 'undefined' || PrivacyGateway.mediaMayStay(provider.id, config);
 async function handleAudioWarmup(req, res) {
   try { await readAudioBody(req, 4096); } catch { /* 请求体没用(前端发 {}),读不读得完都不影响 */ }
   const t0 = Date.now();
-  const resolved = resolveAsrProvider(await readConfig());
+  const config = await readConfig(), resolved = resolveAsrProvider(config);
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
   const { provider, asrModel } = resolved;
   if (!String(provider.id || '').startsWith('toolbox-')) return send(res, json({ ok: true, ready: true, skipped: 'remote', durationMs: 0 }));
+  if (!recordingMayGoTo(provider, config)) return send(res, json({ ok: true, ready: true, skipped: 'protected', durationMs: 0 }));
   const key = provider.id + '|' + asrModel;
   let job = audioWarmups.get(key);
   if (!job) { job = runAudioWarmup(provider, asrModel).finally(() => { audioWarmups.delete(key); }); audioWarmups.set(key, job); }
@@ -110521,8 +110661,9 @@ async function handleAudioCorrect(req, res) {
   if (mode === 'off') return send(res, apiFailure('asr.fix_disabled', { mode }, '句尾改错已关闭', 409));
   const audioRes = (mode !== 'llm' && audioB64) ? resolveAsrProvider(config) : null;
   const llmRes = mode !== 'audio' ? resolveAsrFixProvider(config) : null;
-  const canAudio = Boolean(audioRes && !audioRes.failure);
-  const canLlm = Boolean(llmRes && !llmRes.failure);
+  // 发送前保护开着:重听只交给声明了不外传的本机组件;大模型改字不走 —— 这句话用户还没按发送,而且送出去的会是代号,改回来的字里也是代号。
+  const canAudio = Boolean(audioRes && !audioRes.failure && recordingMayGoTo(audioRes.provider, config));
+  const canLlm = Boolean(llmRes && !llmRes.failure && !(typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow(config)));
   if (!canAudio && !canLlm) {
     return send(res, apiFailure('asr.fix_not_configured', { mode }, '句尾改错没有可用的端点(整段识别与大模型都没配)', 409));
   }
@@ -110582,12 +110723,12 @@ function audioStreamReap() {
 }
 async function audioStreamUpstream(s, method, suffix, body, contentType) {
   // Re-read at every outbound chunk: the session may predate enabling protection.
-  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(s.providerId, await readConfig());
   const headers = body ? { 'content-type': contentType || 'application/json' } : {};
-  // readConfig's await can resume after a newer policy was committed. DELETE is
-  // cleanup only; preserve it while rejecting original PCM under the current policy.
-  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
-  const res = await fetch(s.upstream + '/stream/sessions' + suffix, { method, headers, body, signal: AbortSignal.timeout(AUDIO_STREAM_UPSTREAM_TIMEOUT_MS) });
+  // readConfig's await can resume after a newer policy was committed; sendRecording asks the gate again under the current
+  // one. DELETE is cleanup only and carries nothing, so it stays possible under every policy.
+  const init = { method, headers, body, signal: AbortSignal.timeout(AUDIO_STREAM_UPSTREAM_TIMEOUT_MS) }, address = s.upstream + '/stream/sessions' + suffix;
+  const res = await (method === 'DELETE' ? fetch(address, init) : sendRecording(address, s.providerId, init));
   const text = await res.text();
   return { status: res.status, body: safeJsonParse(text, null), text };
 }
@@ -110597,8 +110738,8 @@ function audioStreamFailure(up) {
 }
 async function handleAudioStreamOpen(req, res) {
   const config = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
   let resolved = resolveAsrStreamProvider(config);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
   // 指着 toolbox 组件而它这会儿没在跑 → 就地再起(与 transcribeAudioViaProvider 同一条路);端口若变了配置已改写,重取一次。
   if (String(resolved.provider.id || '').startsWith('toolbox-') && typeof ToolboxHooks.ensureForProvider === 'function') {
@@ -110621,6 +110762,7 @@ async function handleAudioStreamOpen(req, res) {
   let up;
   try { up = await audioStreamUpstream(s, 'POST', '', JSON.stringify({ hotwords }), 'application/json'); }
   catch (err) {
+    if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     logEvent({ kind: 'asr_stream', action: 'open-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
     return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
   }
@@ -110646,7 +110788,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     logEvent({ kind: 'asr_stream', action: 'delete', provider: s.providerId });
     return send(res, json({ ok: true }));
   }
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(s.providerId, await readConfig());
   if (action === 'audio') {
     const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     if (contentType !== 'audio/l16' && contentType !== 'application/octet-stream') {
@@ -110660,6 +110802,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     let up;
     try { up = await audioStreamUpstream(s, 'POST', '/' + s.upstreamId + '/audio', pcm, 'audio/L16; rate=16000'); }
     catch (err) {
+      if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
       audioStreamSessions.delete(id);
       logEvent({ kind: 'asr_stream', action: 'audio-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
       return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
@@ -110674,6 +110817,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     let up;
     try { up = await audioStreamUpstream(s, 'POST', '/' + s.upstreamId + '/finish', '', 'application/octet-stream'); }
     catch (err) {
+      if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
       logEvent({ kind: 'asr_stream', action: 'finish-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
       return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
     }
@@ -110777,8 +110921,8 @@ async function maybeCompressImageAttachment(file) {
 }
 async function handleAudioTranscribe(req, res) {
   const config = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
   const resolved = resolveAsrProvider(config);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
   if (resolved.failure) {
     const f = resolved.failure;
     return send(res, apiFailure(f.code, f.params, f.message, f.status));

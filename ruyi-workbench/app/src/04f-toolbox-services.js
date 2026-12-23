@@ -25,17 +25,17 @@ const TOOLBOX_HEALTH_DEADLINE_MS = (() => {
 const TOOLBOX_HEALTH_POLL_MS = 400;
 const TOOLBOX_PROBE_TIMEOUT_MS = 1500;
 const TOOLBOX_STDERR_TAIL = 2000;
-const toolboxServices = new Map();          // id → { component, state, port, owned, child, pid, error, stderrTail, starting, stopping, startedAt }
+const toolboxServices = new Map();          // id → { component, state, port, owned, child, pid, error, stderrTail, starting, stopping, startedAt, program }
 
 function toolboxProviderId(componentId) { return 'toolbox-' + componentId; }
 
 // 'ours' = 端口上站着的就是这个组件;'other' = 有人占着但不是它;'down' = 端口空着。
-async function toolboxProbe(port, healthPath, componentTag) {
+async function toolboxProbe(port, healthPath, componentTag, seen = {}) {
   try {
     const res = await fetch('http://127.0.0.1:' + port + healthPath, { signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
     const text = (await res.text()).slice(0, 4096);
     const body = safeJsonParse(text, null);
-    if (res.ok && body && typeof body === 'object' && body.component === componentTag) return 'ours';
+    if (res.ok && body && typeof body === 'object' && body.component === componentTag) { seen.version = body.version; return 'ours'; }
     return 'other';
   } catch {
     return (await toolboxPortFree(port)) ? 'down' : 'other';
@@ -61,10 +61,48 @@ function toolboxKillTree(child) {
   killChildTree(child.pid);
 }
 
+// ── 录音只留在这台电脑上(155 号文 §4.3)──
+// 发送前保护开着时,03a 的闸在每一次发送前问这里:这个地址是不是一个【正在跑的、声明了东西不出这台电脑】的组件。
+// 四条都要成立,少一条就不发:地址就是它自己的端口(不认名字,不认别的本机程序 —— 本机地址本身什么也证明不了,本机程序照样能转发);
+// 它在跑;跑着的程序和现在的登记是同一份(声明跟着程序走:登记换成了新版而旧程序还在跑,旧程序没说过这话);声明是「不外传」。
+// 接管来的(不是我们起的)程序没见过它的启动命令,只能靠它在 /health 里报的版本和登记的一致。
+function toolboxProgram(component) { return JSON.stringify([component.id, component.version, component.run, component.service.component]); }
+function toolboxLocalRecipient(address) {
+  let url; try { url = new URL(address); } catch { return null; }
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password) return null;
+  for (const entry of toolboxServices.values()) {
+    if (entry.state !== 'running' || String(entry.port) !== url.port || entry.owned && (!entry.child || entry.child.exitCode !== null || entry.child.signalCode)) continue;
+    const now = scanToolboxComponents().find(c => c.id === entry.component.id && c.kind === 'service');
+    if (now && !now.rules.sendsOut && entry.program === toolboxProgram(now)) return Object.freeze({ send: init => toolboxSend(url, init) });
+  }
+  return null;
+}
+// 还没起它的时候先问登记:没登记、停用了、没声明或声明会外传的,都不必起。
+function toolboxStaysHere(providerId, config) {
+  return (config ? enabledToolboxComponents(config) : scanToolboxComponents()).some(c => c.kind === 'service' && toolboxProviderId(c.id) === String(providerId || '') && !c.rules.sendsOut);
+}
+// 直连它的端口:不认环境里的代理(NODE_USE_ENV_PROXY 开着时 fetch 连 127.0.0.1 也走代理),也不跟着重定向走。
+// 回一个只有 { ok, status, text() } 的回体,调用方读法与 fetch 相同。
+const TOOLBOX_REPLY_MAX = 8 * 1024 * 1024;
+function toolboxSend(url, { method = 'POST', headers = {}, body, signal }) {
+  return new Promise((resolve, reject) => {
+    const bytes = body === undefined ? null : Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8');
+    const req = http.request({ host: '127.0.0.1', port: Number(url.port), path: url.pathname + url.search, method, signal, agent: new http.Agent({ keepAlive: false }),
+      headers: { ...headers, 'content-length': bytes ? bytes.length : 0 } }, res => {
+      const parts = []; let size = 0;
+      res.on('data', part => { size += part.length; if (size > TOOLBOX_REPLY_MAX) req.destroy(new Error('the answer of the component is too long')); else parts.push(part); });
+      res.on('error', reject);
+      res.on('end', () => { const text = Buffer.concat(parts).toString('utf8'); resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text: async () => text }); });
+    });
+    req.on('error', reject);
+    req.end(bytes || undefined);
+  });
+}
+
 function toolboxEntry(component) {
   let entry = toolboxServices.get(component.id);
   if (!entry) {
-    entry = { component, state: 'idle', port: component.service.port, owned: false, child: null, pid: 0, error: '', stderrTail: '', starting: null, stopping: false, startedAt: 0 };
+    entry = { component, state: 'idle', port: component.service.port, owned: false, child: null, pid: 0, error: '', stderrTail: '', starting: null, stopping: false, startedAt: 0, program: '' };
     toolboxServices.set(component.id, entry);
   }
   entry.component = component;
@@ -80,8 +118,9 @@ function startToolboxService(component) {
     const svc = component.service;
     const t0 = Date.now();
     // 还活着就不动:自己起的看子进程,接管来的再探一次。
+    const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component) : '';
     if (entry.state === 'running') {
-      if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component)) === 'ours') return entry;
+      if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') { entry.program = adopted(); return entry; }
       // 自己起的:子进程还在【且端口上真有人】才算活着。Windows 上 venv 的 python.exe 是启动器,真解释器(/health 报的
       // 那个 pid)死了之后启动器的 exit 要晚一拍才到 —— 修前这一拍里只看 exitCode,认定「还活着」不去重起,转写被转发到
       // 一个没人听的端口(toolbox-discovery I1 在 Windows CI 上偶发 502 的根)。只认「端口已经空了」这一种死法:
@@ -94,10 +133,10 @@ function startToolboxService(component) {
         toolboxKillTree(stale);      // 残留的启动器连同它的树一起收掉,别留孤儿
       }
     }
-    entry.error = ''; entry.stderrTail = ''; entry.stopping = false;
-    const first = await toolboxProbe(svc.port, svc.health, svc.component);
+    entry.error = ''; entry.stderrTail = ''; entry.stopping = false; entry.program = '';
+    const first = await toolboxProbe(svc.port, svc.health, svc.component, seen);
     if (first === 'ours') {
-      Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now() });
+      Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), program: adopted() });
       logEvent({ kind: 'toolbox_service', action: 'adopt', id: component.id, port: svc.port });
       return entry;
     }
@@ -116,7 +155,7 @@ function startToolboxService(component) {
       logEvent({ kind: 'toolbox_service', action: 'fail', id: component.id, reason: 'spawn' });
       return entry;
     }
-    Object.assign(entry, { state: 'starting', port, owned: true, child, pid: child.pid || 0 });
+    Object.assign(entry, { state: 'starting', port, owned: true, child, pid: child.pid || 0, program: toolboxProgram(component) });
     let spawnError = '';
     let gaveUp = false;   // 健康窗口内没起来、这一趟由我们杀掉 —— 见下面「没起来」那段
     child.on('error', err => { spawnError = String(err && err.message || err).slice(0, 200); });
@@ -219,9 +258,10 @@ async function syncToolboxProviders() {
       if (!want) { changed = true; continue; }   // 组件被停用／卸载 → 条目跟着撤(01 的归一化会把指向它的语音识别选择一并清空)
       wanted.delete(p.id);
       const sameModels = JSON.stringify(Array.isArray(p.models) ? p.models : []) === JSON.stringify(want.models);
-      if (p.baseUrl !== want.baseUrl || p.label !== want.label || !sameModels || (p.asrProtocol || '') !== (want.asrProtocol || '')) {
+      if (p.baseUrl !== want.baseUrl || p.audioBaseUrl || p.label !== want.label || !sameModels || (p.asrProtocol || '') !== (want.asrProtocol || '')) {
         const next = { ...p, label: want.label, baseUrl: want.baseUrl, model: want.model, models: want.models };
         if (want.asrProtocol) next.asrProtocol = want.asrProtocol; else delete next.asrProtocol;
+        delete next.audioBaseUrl;   // 地址只来自登记:录音地址另写了一个的话,那不是这个组件
         providers.push(next); changed = true;
       } else providers.push(p);
     }
@@ -357,7 +397,7 @@ function toolboxStatusView(config) {
     const entry = toolboxServices.get(c.id);
     const off = tb.autoDiscover === false || disabled.has(c.id), withheld = off ? '' : componentWithheld(c, config);
     return {
-      id: c.id, kind: c.kind, name: c.name, ...(c.nameEn ? { nameEn: c.nameEn } : {}), version: c.version, enabled: !off, ...(c.bundled ? { bundled: true } : {}), ...(withheld ? { withheld } : {}), ...(c.bundled && fs.existsSync(componentWorkDir(c.id)) ? { folder: componentWorkDir(c.id) } : {}),
+      id: c.id, kind: c.kind, name: c.name, ...(c.nameEn ? { nameEn: c.nameEn } : {}), version: c.version, enabled: !off, ...(c.bundled ? { bundled: true } : {}), ...(withheld ? { withheld } : {}), ...(withheld === 'version' ? { update: componentUpdate(c) } : {}), rules: c.rules, ...(c.bundled && fs.existsSync(componentWorkDir(c.id)) ? { folder: componentWorkDir(c.id) } : {}),
       provides: c.kind === 'service' ? c.provides.map(p => p.type) : [c.kind === 'worker' ? 'motion' : 'mcp'],
       state: off ? 'disabled' : withheld ? 'withheld' : (c.kind !== 'service' ? 'registered' : (entry ? entry.state : 'idle')),
       ...(c.kind === 'service' ? { port: entry ? entry.port : c.service.port, owned: Boolean(entry && entry.owned) } : {}),
@@ -388,3 +428,4 @@ ToolboxHooks.ensureForProvider = ensureToolboxServiceForProvider;
 ToolboxHooks.statusView = toolboxStatusView;
 ToolboxHooks.asrSelectionChanged = onAsrSelectionChanged;
 ToolboxHooks.healthForProvider = toolboxHealthForProvider;
+if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.setHost({ localRecipient: toolboxLocalRecipient, staysHere: toolboxStaysHere });

@@ -104,6 +104,20 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
     ? PrivacyGateway.withPolicy(PrivacyGateway.active()?.scopeId || 'auxiliary', postPreparedBody)
     : postPreparedBody();
 }
+// The only way a recording goes to a recognizer. Protection off: an ordinary fetch, as ever. Protection on: only to a
+// recipient the gate accepts for exactly this address, and then over that recipient's own direct connection. A form is
+// turned into bytes first, so nothing is awaited between the check and the send.
+async function sendRecording(url, providerId, init) {
+  if (typeof PrivacyGateway === 'undefined') return fetch(url, init);
+  let direct = init;
+  if (PrivacyGateway.protectedNow() && init.body instanceof FormData) {
+    const form = new Response(init.body);
+    direct = { ...init, headers: { ...init.headers, 'content-type': form.headers.get('content-type') }, body: Buffer.from(await form.arrayBuffer()) };
+  }
+  const local = PrivacyGateway.mediaRecipient(url, providerId);
+  init.signal?.throwIfAborted();
+  return local ? local.send(direct) : fetch(url, init);
+}
 // Hosted video belongs to the exact Responses endpoint that receives its reference.
 // Expiry also bounds retention if the process stops before DELETE or loses the upload receipt.
 async function providerUploadVideo({ chatUrl, headers, signal, assertRequest }, blob, extension) {

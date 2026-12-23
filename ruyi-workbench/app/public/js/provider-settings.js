@@ -12,6 +12,7 @@ import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸
 import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
 import { canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
+import { componentLines, componentNews } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
 // 118b: 「怎么办」跳手册时复用经典壳登记的那一个阅读器实例(见 help-viewer.js 的登记处说明)。
@@ -1628,7 +1629,6 @@ function renderAsrSettings() {
 // index.html 零静态标记,节点全由本函数动态建;一个组件都没登记时整块不渲染(没装 toolbox 的人设置页逐字节不变)。
 // 命令行不在这里出现 —— /api/status 的视图本来就不带,能改的只有「接不接」。
 let toolboxSettingsBlock = null;
-const TOOLBOX_WITHHELD_KEYS = { encryption: 'settings.toolbox.withheld.encryption', privacy: 'settings.toolbox.withheld.privacy', place: 'settings.toolbox.withheld.place', declaration: 'settings.toolbox.withheld.declaration' };
 const TOOLBOX_STATE_KEYS = { running: 'settings.toolbox.state.running', starting: 'settings.toolbox.state.starting', failed: 'settings.toolbox.state.failed', exited: 'settings.toolbox.state.failed', stopped: 'settings.toolbox.state.stopped', idle: 'settings.toolbox.state.starting', disabled: 'settings.toolbox.state.disabled', registered: 'settings.toolbox.state.registered', withheld: 'settings.toolbox.state.withheld' };
 async function saveToolboxPatch(patch) {
   const current = (state.config && state.config.toolbox) || {};
@@ -1673,7 +1673,7 @@ function renderToolboxSettings() {
     const name = el('span', 'toolbox-name', (ownName(c) || c.id) + (c.version ? ' · ' + c.version : ''));
     const meta = el('span', 'toolbox-meta muted', kind + ' · ' + t(TOOLBOX_STATE_KEYS[c.state] || 'settings.toolbox.state.starting'));
     row.append(toggle, name, meta);
-    if (c.withheld) row.appendChild(el('p', 'field-help muted', t(TOOLBOX_WITHHELD_KEYS[c.withheld] || TOOLBOX_WITHHELD_KEYS.declaration)));
+    for (const line of componentLines(c, t)) row.appendChild(el('p', 'field-help muted', line));
     if (c.folder) {   // 随包组件做过的东西在哪：停用、加密、隐私保护开着时也打得开
       const line = el('p', 'field-help muted toolbox-folder', t('settings.toolbox.folder', { path: c.folder }) + ' ');
       const open = el('button', 'mini', t('settings.toolbox.openFolder')); open.type = 'button';
@@ -1693,9 +1693,9 @@ function announceNewToolboxComponents() {
   try { told = JSON.parse(localStorage.getItem('wcw.toolbox.announced') || '[]'); } catch { told = []; }
   if (!Array.isArray(told)) told = [];
   // 随工作台一起装的组件不是「新发现」,不打招呼。
-  const fresh = components.filter(c => c.enabled !== false && !c.bundled && (c.state === 'running' || c.state === 'registered') && !told.includes(c.id));
+  const fresh = components.filter(c => c.enabled !== false && !c.bundled && (c.state === 'running' || c.state === 'registered' || c.withheld === 'version') && !told.includes(c.id));
   if (!fresh.length) return;
-  for (const c of fresh) toast(t('settings.toolbox.discovered', { name: ownName(c) || c.id }), 'ok');
+  for (const c of fresh) { const news = componentNews(c, ownName(c) || c.id, t); toast(news.text, news.kind); }
   try { localStorage.setItem('wcw.toolbox.announced', JSON.stringify([...told, ...fresh.map(c => c.id)].slice(-50))); } catch { /* 隐私模式：下次再说一遍也无妨 */ }
 }
 // v1.0-S3 (B1): 按搜索服务类型联动显隐相关字段。searxng/custom → 显 Base URL；bing/brave → 显 API 密钥；

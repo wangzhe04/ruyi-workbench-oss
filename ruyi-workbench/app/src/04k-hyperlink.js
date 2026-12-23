@@ -578,7 +578,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!['submit','status','cancel'].includes(role)) return direct(input);
     // A component that keeps the user's own words answers only the project it worked for. An id from elsewhere leaves no
     // record here either: a record opens the files of the job, see made().
-    if (!submits && found.component.bundled && found.component.storesText && enabled(ctx.config)) {
+    if (!submits && found.component.bundled && found.component.rules.storesText && enabled(ctx.config)) {
       const id = args[toolRow(name).id];
       const ours = async () => (await studio.records(await project(ctx), id)).some(row => row.state !== 'not_submitted');
       if (module.jobId(id) && !await ours().catch(() => false))
@@ -1446,6 +1446,6 @@ Object.assign(RuyiHyperLink, (() => {
       return {...row,late:!!named,...(named && !row.artifacts.length?{run:named}:{})};
     });
   }
-  return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+  return { contract: RuyiHyperLinkModules.contract, call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
 })());

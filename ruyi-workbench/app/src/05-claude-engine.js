@@ -2441,7 +2441,7 @@ function asrHyperlinkReceipt(wire, audio, text) {
 // 133f:warmup=true 是 /api/audio/warmup 装模型用的静音探针 —— 走的就是这一条出站路径(所以「预热好了」＝「真请求不会再等加载」),
 // 但它不是用户的一次转写:成功时不记账、不记 asr_transcribe_ok(调用方自己记 asr_warmup);失败照记,并标 warmup。
 async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal }) {
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(provider.id, await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
   //   chat-audio    :application/json + input_audio data URI → {base}/chat/completions。
@@ -2528,18 +2528,18 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   }
   // Toolbox startup/config refresh can await after the initial media check. Commit
   // against the current process policy, with no await or stale config before fetch.
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.mediaRecipient(target, provider.id);
   signal?.throwIfAborted();
   let slot = provider.id === 'toolbox-asr-shim' ? RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot) : null;
   // A job of another component may have ended unseen. Ask once, then check the media policy again before anything is sent.
   if (slot?.busy && await RuyiHyperLink.askHolders()) {
-    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.mediaRecipient(target, provider.id);
     signal?.throwIfAborted();
     slot = RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot);
   }
   if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
-    upstream = await fetch(target, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
+    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();

@@ -3,6 +3,7 @@
 const FAILURES = Object.freeze({
   'privacy.engine_not_supported': ['engine', 'engine'],
   'privacy.media_not_supported': ['media'],
+  'privacy.recognizer_not_ready': ['recognizer'],
   'privacy.policy_unavailable': ['unavailable', 'privacy'],
   'privacy.policy_changed': ['changed', 'privacy'],
   'privacy.disclosure_not_supported': ['adapter'],
@@ -212,7 +213,14 @@ export function privacyFailure(value) {
   return { code, titleKey: 'privacy.failure.title', key: 'privacy.failure.' + name, action: action || '',
     mayHaveExecuted: mayHaveExecuted || code === 'privacy.tool_result_withheld', resultUnavailable };
 }
-export function privacyVoiceFailure(config) {
+// Before the microphone opens. With protection on, speech goes only to a component on this computer that states that nothing
+// leaves it (155 §4.3). The server decides again for every piece of sound; this only spares people a recording that would be
+// refused. `status` is /api/status: what the registered components say about themselves. Unknown = not allowed.
+export function privacyVoiceFailure(config, status) {
   if (config?.privacyPolicyRecoveryRequiredV1 === true) return privacyFailure('privacy.policy_unavailable');
-  return config && (config.privacyModeV1 || 'off') !== 'off' ? privacyFailure('privacy.media_not_supported') : null;
+  if (!config || (config.privacyModeV1 || 'off') === 'off') return null;
+  const live = String(config.asrStreamProviderId || '').trim() && String(config.asrStreamModel || '').trim();
+  const id = String((live ? config.asrStreamProviderId : config.asrProviderId) || '');
+  const stays = (status?.toolbox?.components || []).some(c => 'toolbox-' + c.id === id && c.enabled !== false && !c.withheld && c.rules?.sendsOut === false);
+  return stays ? null : { ...privacyFailure('privacy.media_not_supported'), key: 'privacy.failure.voice' };
 }
