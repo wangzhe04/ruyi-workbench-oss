@@ -47,6 +47,9 @@
 const fs=require('node:fs'),p=require('node:path'),os=require('node:os'),cp=require('node:child_process'),c=require('node:crypto'),a=require('node:assert/strict');
 const core=require('./lib/work-data-production-upload-core'),{createProcesses,createStrictStop}=require('./lib/work-data-production-upload-process');
 const upload=require('./work-data-production-upload.e2e');
+// 155 号文拍板 1:产品不再接受新的启用。已加密的数据仍要在真实进程里证明能读写、导出、恢复、转回明文,而密文绑着本机密钥,
+// 只能当场造 —— 所以这些夹具用 13ah 的测试放行(两个变量必须同时给,界面与接口都碰不到)。
+const ENABLE_FIXTURE=Object.freeze({RUYI_TEST_HOOKS:'1',RUYI_TEST_WORK_DATA_ENABLE:'1'});
 const PACKAGE_PASSWORD='SYNTHETIC production restore package 2026';
 const SOURCE_PASSWORD='SYNTHETIC production restore source enable 2026';
 const EXPORT_PASSWORD='SYNTHETIC production restore export only 2026';
@@ -137,9 +140,9 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
   return manager.start(process.execPath,[target.server,...args],{cwd:p.dirname(target.server),env,windowsHide:true,stdio:['ignore','pipe','pipe']},label);
  }
  // 151 阶段 3H:新的「启用加密」只在实验开关打开时才被 13ah 接受,本件要真走启用,所以夹具配置里显式打开它。
- const config=workspace=>({configSchema:14,locale:'en-US',workDataEncryptionV1:false,workDataEncryptionExperimentalV1:true,permissionMode:'ask',stewardEnabledV1:false,schedulerEnabledV1:false,autoImportClaudeCodeMcp:false,importAgentInstructions:false,includeWorkbenchMcp:false,enableMcpDropIn:false,desktopMcp:{enabled:false,autodetect:false},externalMcpServers:[],providers:[],defaultWorkspace:workspace});
+ const config=workspace=>({configSchema:14,locale:'en-US',workDataEncryptionV1:false,permissionMode:'ask',stewardEnabledV1:false,schedulerEnabledV1:false,autoImportClaudeCodeMcp:false,importAgentInstructions:false,includeWorkbenchMcp:false,enableMcpDropIn:false,desktopMcp:{enabled:false,autodetect:false},externalMcpServers:[],providers:[],defaultWorkspace:workspace});
  function fixture(label){
-  healthy();const base=p.join(root,label+'-data'),home=p.join(root,label+'-home'),backups=p.join(root,label+'-backups'),targets=p.join(root,label+'-targets'),env=releaseEnvironment(home,base);
+  healthy();const base=p.join(root,label+'-data'),home=p.join(root,label+'-home'),backups=p.join(root,label+'-backups'),targets=p.join(root,label+'-targets'),env={...releaseEnvironment(home,base),...ENABLE_FIXTURE};
   fs.mkdirSync(base);fs.mkdirSync(p.join(base,'sessions'));fs.mkdirSync(backups);fs.mkdirSync(targets);
   fs.writeFileSync(p.join(base,'config.json'),JSON.stringify(config(root)),{flag:'wx'});
   fs.writeFileSync(p.join(base,'sessions',SESSION_ID+'.json'),SESSION_BYTES,{flag:'wx'});
