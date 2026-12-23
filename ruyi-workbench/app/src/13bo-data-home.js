@@ -63,6 +63,10 @@ const DataHome = ((io, p, cryptoApi) => {
     async function removeOld({ paths }, ctx) {
       if (!Array.isArray(paths) || !paths.length) fail('nothing_chosen'); const listed = await oldCopies(), removed = []; let bytes = 0;
       for (const dir of paths) { const row = listed.find(item => item.path === dir); if (!row?.removable) fail('old_copy_not_removable', { path: String(dir) }); }
+      // The present data can use a folder of an old copy through a link (attachments on another disk, for example).
+      const place = await where(); for (const root of [place.active, place.works]) if (await Folders.exists(root)) for (const link of (await Folders.list(await real(root))).links) {
+        const leads = await io.realpath(Folders.at(await real(root), link.path)).catch(() => null), hit = leads && paths.find(dir => Folders.contains(dir, leads)); if (hit) fail('old_copy_linked', { path: hit, name: link.path });
+      }
       for (const dir of paths) {
         const base = baseOf(dir), release = await Folders.exists(base) ? await host.own([base]) : async () => {}; if (!release) fail('old_copy_not_removable', { path: dir });
         try {
@@ -97,7 +101,11 @@ const DataHome = ((io, p, cryptoApi) => {
     const takeLease = () => { const lease = held; held = null; return lease; };
 
     // A move that waits for the next start owns the start record; nothing else may change it before that.
-    const noMoveWaiting = async place => { if (await readJson(journalFile(place.usual))) fail('restart_first'); };
+    // Unless its copy is out of reach (a disk that is gone): then the move is given up, and the copy is named if it comes back.
+    async function noMoveWaiting(place) {
+      const file = journalFile(place.usual), plan = await readJson(file); if (!plan) return;
+      if (typeof plan.data?.incoming !== 'string' || await Folders.exists(plan.data.incoming)) fail('restart_first'); await Folders.rename(file, await freeName(file + '.lost'));
+    }
     // From here on the job cannot be cancelled any more (13bp): a cancel would open the program again in the middle of it.
     const pointOfNoReturn = ctx => { ctx.signal.throwIfAborted(); ctx.phase('exchanging'); };
     async function switchTo({ target }, ctx) {
@@ -128,7 +136,7 @@ const DataHome = ((io, p, cryptoApi) => {
     // ── the exchange ────────────────────────────────────────────────────────────────────────────────────────────
     const isIt = async (dir, id) => { const stat = await Folders.exists(dir); if (!stat) return false; const now = Folders.identity(stat); return now.dev === id.dev && now.ino === id.ino; };
     const idOf = async dir => Folders.identity(await io.lstat(dir, { bigint: true }));
-    const freeName = async base => { for (let n = 0; ; n++) { const name = n ? base + '-' + n : base; if (!await Folders.exists(name)) return name; } };
+    async function freeName(base) { for (let n = 0; ; n++) { const name = n ? base + '-' + n : base; if (!await Folders.exists(name)) return name; } }
     async function rememberLate(rows) { const state = await oldState(), more = rows.filter(row => !state.late.some(known => Folders.same(known.from, row.from))); if (more.length) await saveOld({ ...state, late: [...state.late, ...more] }); }
     // Puts the works back as they were before the exchange, from every half way state that a kill can leave.
     async function worksBack({ works }) {
@@ -177,9 +185,9 @@ const DataHome = ((io, p, cryptoApi) => {
     }
     // Copies that a killed move left next to the usual place are listed like old copies, so that the user can remove them.
     async function noticeOrphans(usual, file) {
-      const names = await io.readdir(control).catch(() => []); for (const name of names) if (name.startsWith(p.basename(file) + '.') && name.endsWith('.tmp')) await io.unlink(p.join(control, name)).catch(() => {});
+      const names = await io.readdir(control).catch(() => []), ran = []; for (const name of names) if (/^data-move-[a-f0-9]{16}\.json\.lost/.test(name)) { const plan = await readJson(p.join(control, name)); if (plan?.ran) ran.push(plan.data?.incoming, plan.works?.incoming); } for (const name of names) if (name.startsWith(p.basename(file) + '.') && name.endsWith('.tmp')) await io.unlink(p.join(control, name)).catch(() => {});
       for (const base of [await real(usual), await real(usual + '-components')]) for (const name of await io.readdir(p.dirname(base)).catch(() => [])) {
-        const dir = p.join(p.dirname(base), name); if (name.startsWith(p.basename(base) + '.incoming-') && /^[a-f0-9]{8}(?:-components)?(?:\.incomplete)?$/.test(name.slice(p.basename(base).length + 10)) && !Folders.overlap(dir, p.resolve(host.dataRoot())) && !Folders.overlap(dir, p.resolve(host.works()))) await remember([dir], 'unfinished');
+        const dir = p.join(p.dirname(base), name); if (name.startsWith(p.basename(base) + '.incoming-') && /^[a-f0-9]{8}(?:-components)?(?:\.incomplete)?$/.test(name.slice(p.basename(base).length + 10)) && !Folders.overlap(dir, p.resolve(host.dataRoot())) && !Folders.overlap(dir, p.resolve(host.works()))) await remember([dir], ran.some(known => typeof known === 'string' && Folders.same(known, dir)) ? 'newer' : 'unfinished');
       }
     }
     // Called at the very start of the server, before it chooses, locks or reads a data folder.
@@ -201,6 +209,8 @@ const DataHome = ((io, p, cryptoApi) => {
         // The copy is gone (somebody deleted it), and nothing of the data was exchanged or it can be put back: then the
         // former folder is the current data again. Otherwise the program would go on with the old data of the usual place.
         if (!plan.explicit && !await isIt(plan.data.incoming, plan.data.id) && !await isIt(plan.data.usual, plan.data.id)) {
+          // Deleted, or on a disk that is not there now? The folder that held it tells: it must be on the same disk.
+          const holder = await io.stat(p.dirname(plan.data.incoming), { bigint: true }).catch(() => null); if (!holder || String(holder.dev) !== plan.data.id.dev) fail('move_lost', { path: plan.data.incoming });
           const former = plan.former || plan.others[0]; if (!former || !(await Folders.exists(former))?.isDirectory()) fail('move_lost', { path: plan.data.incoming });
           await worksBack(plan); if (plan.data.had && !await Folders.exists(plan.data.usual) && await isIt(plan.data.aside, plan.data.had)) await Folders.rename(plan.data.aside, plan.data.usual);
           if (Folders.same(former, plan.data.usual)) { const now = await host.preference.inspect(); if (now.present && Folders.same(now.value.base, plan.data.incoming)) await host.preference.remove(now.receipt); } else await setStart(former);
@@ -222,7 +232,10 @@ const DataHome = ((io, p, cryptoApi) => {
       } catch (error) {
         // The copy is complete and the preference names it, so the program can run from there and try again next time.
         // Without a preference (RUYI_HOME) it must not open an empty folder instead.
-        notice = { kind: 'move-waits', path: error?.path ? String(error.path) : plan.data.usual }; if (plan.explicit && !await isIt(plan.data.usual, plan.data.id)) fail('move_unfinished', { path: plan.data.incoming }, error);
+        const lost = error?.code === 'data_backup.move_lost'; notice = lost ? { kind: 'place-missing', path: plan.data.incoming } : { kind: 'move-waits', path: error?.path ? String(error.path) : plan.data.usual };
+        // From now on the copy can hold newer content than any other folder.
+        if (!lost && !plan.explicit && !plan.ran) await Folders.writeDurable(file, JSON.stringify({ ...plan, others: [...new Set(plan.others)], ran: true }, null, 2)).catch(() => {});
+        if (plan.explicit && !await isIt(plan.data.usual, plan.data.id)) fail('move_unfinished', { path: plan.data.incoming }, error);
         return { waits: true };
       } finally { await release(); }
     }

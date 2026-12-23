@@ -177,3 +177,21 @@ test('a copy that somebody deleted before the move was finished: the former fold
     assert.ok(!(await next.api.oldCopies()).some(row => row.path === next.root)); const third = w.boot(); await third.api.finishAtStart(); assert.equal(which((await third.api.where()).active), '{"which":"current"}'); await third.api.bringHome({}, ctx()); assert.equal(which(w.usual), '{"which":"current"}');
   }
 });
+
+test('a copy on a disk that is away is never given up, and an old copy that the data uses through a link stays', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), disk = path.join(w.dir, 'platte D'), real = fsp.rename; fs.mkdirSync(disk); fs.renameSync(w.usual, path.join(disk, 'Ruyi')); fs.symlinkSync(path.join(disk, 'Ruyi'), w.usual, 'junction'); let dead; const killed = new Promise(resolve => { dead = resolve; });
+  fsp.rename = async (from, to) => { if (/-old-\d/.test(to)) { dead(); return new Promise(() => {}); } return real(from, to); }; await Promise.race([w.boot().api.bringHome({}, ctx()), killed]); fsp.rename = real;
+  const fd = fs.openSync(path.join(disk, 'Ruyi', 'config.json'), 'r'), waiting = w.boot(); assert.deepEqual(await waiting.api.finishAtStart(), { waits: true }); put(path.join(waiting.root, 'sessions', 'neu.json'), 'chat made while waiting'); fs.closeSync(fd);
+  fs.renameSync(disk, disk + ' weg'); const away = w.boot(); assert.deepEqual(await away.api.finishAtStart(), { waits: true }); assert.equal(away.api.notice().kind, 'place-missing'); fs.renameSync(disk + ' weg', disk);
+  const back = w.boot(); assert.equal((await back.api.finishAtStart()).finished, true); assert.equal(read(path.join(w.usual, 'sessions', 'neu.json')), 'chat made while waiting'); assert.equal(which(w.usual), '{"which":"current"}');
+  // Attachments of the present data lie in the former folder.
+  const v = world(t), other = path.join(v.user, 'zweite'); put(path.join(other, 'config.json'), '{"which":"other"}'); put(path.join(v.start, 'uploads', 'a.png'), 'bild'); fs.symlinkSync(path.join(v.start, 'uploads'), path.join(other, 'uploads'), 'junction'); await v.boot().api.switchTo({ target: other }, ctx());
+  const next = v.boot(); await next.api.finishAtStart(); await assert.rejects(next.api.removeOld({ paths: [v.start] }), code('old_copy_linked')); assert.equal(read(path.join(v.start, 'uploads', 'a.png')), 'bild'); fs.rmdirSync(path.join(other, 'uploads')); await next.api.removeOld({ paths: [v.start] }); assert.ok(!fs.existsSync(v.start));
+});
+
+test('a move whose copy is out of reach does not block another switch; the copy is named when it is back', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), real = fsp.rename; let dead; const killed = new Promise(resolve => { dead = resolve; }); fsp.rename = async (from, to) => { if (/-old-\d/.test(to)) { dead(); return new Promise(() => {}); } return real(from, to); }; await Promise.race([w.boot().api.bringHome({}, ctx()), killed]); fsp.rename = real;
+  const fd = fs.openSync(path.join(w.usual, 'config.json'), 'r'), waiting = w.boot(); await waiting.api.finishAtStart(); fs.closeSync(fd); const name = path.basename(waiting.root); fs.renameSync(path.join(w.user, name), path.join(w.dir, 'weg')); fs.rmSync(w.record);
+  const other = path.join(w.user, 'zweite'); put(path.join(other, 'config.json'), '{"which":"other"}'); await waiting.api.switchTo({ target: other }, ctx()).catch(error => assert.equal(error.code, 'x', error.stack)); fs.renameSync(path.join(w.dir, 'weg'), path.join(w.user, name));
+  const next = w.boot(); assert.equal(await next.api.finishAtStart(), null); assert.equal(which(next.root), '{"which":"other"}'); assert.equal((await next.api.oldCopies()).find(row => row.path === path.join(w.user, name)).reason, 'newer');
+});

@@ -25,8 +25,9 @@ const stampOf = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctime
 
 // {files: Map rel -> {size, mtimeMs, id}, empty: [rel], links: [{path, target, file}], odd: [rel]}. odd: Windows allows names
 // that are no valid text (half an emoji); they cannot be opened by the name that is listed. Anything unreadable stops it.
-async function list(root, { skip = () => false } = {}) {
-  const files = new Map(), empty = [], links = [], odd = []; let level = [''];
+// follow: which links to folders are walked like folders; one inside another is not (that could go round in circles).
+async function list(root, { skip = () => false, follow = () => false } = {}) {
+  const files = new Map(), empty = [], links = [], odd = [], followed = []; let level = [''];
   const gone = async (rel, error) => { const cut = rel.lastIndexOf('/'); if (missing(error) && (await fs.readdir(at(root, rel.slice(0, Math.max(0, cut))))).includes(rel.slice(cut + 1))) { odd.push(rel); return; } throw missing(error) ? Object.assign(Error('source_changed'), { code: 'converter.source_changed', params: { path: rel } }) : error; };
   while (level.length) {
     const next = [];
@@ -34,6 +35,7 @@ async function list(root, { skip = () => false } = {}) {
       let entries, kept = 0; try { entries = await patiently(() => fs.readdir(at(root, dir), { withFileTypes: true })); } catch (error) { if (!dir) throw error; await gone(dir, error); return; }
       for (const entry of entries) {
         const rel = dir ? dir + '/' + entry.name : entry.name; if (skip(rel)) continue; kept++;
+        if (entry.isSymbolicLink() && follow(rel) && !followed.some(row => rel.startsWith(row.path + '/')) && await realDirectory(at(root, rel))) { followed.push({ path: rel, target: await fs.realpath(at(root, rel)) }); next.push(rel); continue; }
         if (entry.isSymbolicLink()) { links.push({ path: rel, target: await fs.readlink(at(root, rel)).catch(() => ''), file: !!(await fs.stat(at(root, rel)).catch(() => null))?.isFile() }); continue; }
         if (entry.isDirectory()) { next.push(rel); continue; }
         let stat; try { stat = await fs.lstat(at(root, rel), { bigint: true }); } catch (error) { await gone(rel, error); continue; } files.set(rel, { size: Number(stat.size), mtimeMs: Number(stat.mtimeNs / 1000n) / 1000, id: stampOf(stat) });
@@ -42,7 +44,7 @@ async function list(root, { skip = () => false } = {}) {
     });
     level = next;
   }
-  return { files: new Map([...files].sort((a, b) => a[0] < b[0] ? -1 : 1)), empty: empty.sort(), links, odd };
+  return { files: new Map([...files].sort((a, b) => a[0] < b[0] ? -1 : 1)), empty: empty.sort(), links, odd, followed };
 }
 async function hashFile(file, onBytes) {
   const handle = await patiently(() => fs.open(file, 'r')), hash = crypto.createHash('sha256'), buffer = Buffer.allocUnsafe(1024 * 1024); let size = 0;

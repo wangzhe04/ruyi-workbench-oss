@@ -151,7 +151,8 @@ async function convert({ found, key, target, works, final = target, finalWorks =
   // ── the steps ────────────────────────────────────────────────────────────────────────────────────────────────────
   if (D.contains(found.start, target) || D.contains(target, found.start)) fail('target_in_source', { path: target });
   const skip = rel => { const why = P.leaveOut(rel); if (why) report.leftOut[why] = (report.leftOut[why] || 0) + 1; return !!why; };
-  onProgress({ phase: 'listing' }); const main = await listed(found.active, { skip }), total = [...main.files.values()].reduce((sum, row) => sum + row.size, 0);
+  onProgress({ phase: 'listing' }); // Behind a link there can be sealed records, too. In the new folder nobody has the key any more, so they are opened here.
+  const main = await listed(found.active, { skip, follow: rel => !!key && (P.managed(rel + '/') || /^uploads(?:\/|$)/i.test(rel)) }), total = [...main.files.values()].reduce((sum, row) => sum + row.size, 0);
   const worksRoots = []; for (const named of [...new Set([worksFrom, ...extra.map(root => root + '-components')])]) { const root = named && await D.realDirectory(named); if (root && !D.same(root, works) && !worksRoots.some(([known]) => D.same(known, root))) worksRoots.push([root, await listed(root, { skip: rel => rel === MARK }), named]); }
   // The data can already have such a folder, from an earlier computer.
   let lockedIn = L.FOLDER; for (let n = 2; [...main.files.keys()].some(rel => rel.toLowerCase().startsWith(lockedIn + '/')); n++) lockedIn = L.FOLDER + '-' + n;
@@ -171,8 +172,9 @@ async function convert({ found, key, target, works, final = target, finalWorks =
     const data = names(taken), art = names(), own = worksRoots.length && worksRoots[0][2] === worksFrom ? worksRoots[0] : null;
     if (own) for (const [rel, info] of own[1].files) { check(); art.add(rel); await put2(rel, D.at(own[0], rel), info.mtimeMs); tick(info); }
     // Kept in the start folder when an older version switched generations, or left behind by an earlier restore.
-    const older = []; for (const start of [...(D.same(found.start, found.active) ? [] : [found.start]), ...found.generations.filter(root => !D.same(root, found.active)), ...extra]) for (const place of ['hyperlink', 'agent-worktrees']) {
-      const root = await D.realDirectory(path.join(start, place)); if (root) for (const [rel, info] of (await listed(root)).files) older.push([place + '/' + rel, D.at(root, rel), info]);
+    const older = [], olderLinks = []; for (const start of [...(D.same(found.start, found.active) ? [] : [found.start]), ...found.generations.filter(root => !D.same(root, found.active)), ...extra]) for (const place of ['hyperlink', 'agent-worktrees']) {
+      const root = await D.realDirectory(path.join(start, place)); if (!root) continue; const inside = await listed(root);
+      for (const [rel, info] of inside.files) older.push([place + '/' + rel, D.at(root, rel), info]); for (const link of inside.links) olderLinks.push({ link: { ...link, path: place + '/' + link.path }, root: null, real: D.at(root, link.path), into: staging }); for (const rel of inside.odd) report.unreadable.push({ path: place + '/' + rel, reason: 'name_invalid' });
     }
     const olderWorks = worksRoots.filter(row => row !== own).flatMap(([root, value]) => [...value.files].map(([rel, info]) => [rel, D.at(root, rel), info]));
 
@@ -194,7 +196,9 @@ async function convert({ found, key, target, works, final = target, finalWorks =
       if (inside) { for (const dir of ['', ...inside.empty]) await fs.mkdir(D.at(into, dir ? link.path + '/' + dir : link.path), { recursive: true }); for (const more of inside.links) again.push({ link: { ...more, path: link.path + '/' + more.path }, root: null, real: D.at(way.real, more.path), into, space }); for (const rel of inside.odd) report.unreadable.push({ path: link.path + '/' + rel, reason: 'name_invalid' }); }
       report.links.push({ path: link.path, target: way.real, kept: true, copied: true });
     }
+    for (const row of main.followed) report.links.push({ ...row, kept: true, copied: true });
     for (const [rel, from, info] of older) { check(); if (!data.free(rel)) continue; data.add(rel); note(rel, await D.writeNew(D.at(staging, rel), D.pieces(from), info.mtimeMs)); }
+    for (const row of olderLinks) if (data.free(row.link.path)) { data.add(row.link.path); again.push(row); }
     for (const [rel, from, info] of olderWorks) { check(); if (!art.free(rel)) continue; art.add(rel); await put2(rel, from, info.mtimeMs); tick(info); }
     for (const [root, value] of worksRoots) if (root !== own?.[0]) for (const link of value.links) if (art.free(link.path)) { art.add(link.path); again.push({ link, root, into: worksStaging, space: art }); }
     await skillVersions(); for (const dir of main.empty) await fs.mkdir(D.at(staging, dir), { recursive: true });
@@ -239,7 +243,7 @@ function describe(report, found) {
   if (report.misplaced.length) lines.push('', '下面的记录能解开，但登记的位置与文件不一致，请核对：', ...report.misplaced.map(rel => '  ' + rel));
   const kept = report.links.filter(row => row.kept && !row.copied), copied = report.links.filter(row => row.copied), dropped = report.links.filter(row => !row.kept);
   if (kept.length) lines.push('', '下面是指向别处的链接，已经照样建好，指向的内容没有复制：', ...kept.map(row => `  ${row.path} → ${row.target}`));
-  if (copied.length) lines.push('', '下面的链接指向这次会改名或以后会删除的文件夹，所以把里面的内容复制了过来：', ...copied.map(row => `  ${row.path} ← ${row.target}`));
+  if (copied.length) lines.push('', '下面的链接指向会改名、会删除或带有加密内容的文件夹，所以把里面的内容复制了过来：', ...copied.map(row => `  ${row.path} ← ${row.target}`));
   if (dropped.length) lines.push('', '下面的链接建不起来，请自己重建：', ...dropped.map(row => `  ${row.path} → ${row.target}`));
   if (report.locked.length) lines.push('', `${report.locked.map(name => name === 'vault' ? '保存的模型密钥' : '机器人的密钥').join('和')}锁在原来的 Windows 账户，这里打不开，已经放到 ${report.lockedIn} 文件夹。请在如意里重新填写。`);
   if (report.relocked.length) lines.push('', '恢复包里带着模型密钥或机器人密钥的钥匙，已经改锁到当前的 Windows 账户，可以直接用。');
