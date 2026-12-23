@@ -14,11 +14,13 @@ const DataFolders = ((io, p, cryptoApi) => {
   async function patiently(work, tries = 8) {
     for (let attempt = 0; ; attempt++) { try { return await work(); } catch (error) { if (!BUSY.has(error?.code) || attempt >= tries) throw error; await pause(20 + attempt * 40); } }
   }
+  // Side by side, at most `limit` at a time. After an error it waits for the others: nobody writes any more when it is told.
   async function each(rows, limit, work) {
-    const iterator = rows[Symbol.iterator](); let failed = false;
+    const iterator = rows[Symbol.iterator](); let failed = null;
     await Promise.all(Array.from({ length: limit }, async () => {
-      for (;;) { const next = iterator.next(); if (next.done || failed) return; try { await work(next.value); } catch (error) { failed = true; throw error; } }
+      for (;;) { const next = iterator.next(); if (next.done || failed) return; try { await work(next.value); } catch (error) { failed ||= { error }; } }
     }));
+    if (failed) throw failed.error;
   }
 
   // ── what is left out ───────────────────────────────────────────────────────────────────────────────────────────
@@ -128,12 +130,13 @@ const DataFolders = ((io, p, cryptoApi) => {
     return { size, sha256: hash.digest('hex') };
   }
   const rename = (from, to) => patiently(() => io.rename(from, to), 12);
-  // Removes a folder tree without ever following a link out of it.
-  async function removeTree(dir) {
+  // Removes a folder tree without ever following a link out of it. last: the name of a file that goes at the very end,
+  // so that a half removed folder can still be recognised by it.
+  async function removeTree(dir, last) {
     const stat = await exists(dir); if (!stat) return;
     if (!stat.isDirectory() || stat.isSymbolicLink()) { await patiently(() => io.unlink(dir)); return; }
-    const entries = await io.readdir(dir, { withFileTypes: true });
-    await each(entries, 16, async entry => { const file = p.join(dir, entry.name); if (entry.isDirectory() && !entry.isSymbolicLink()) await removeTree(file); else await patiently(() => io.unlink(file)).catch(error => { if (!missing(error)) throw error; }); });
+    const entries = await io.readdir(dir, { withFileTypes: true }), remove = async entry => { const file = p.join(dir, entry.name); if (entry.isDirectory() && !entry.isSymbolicLink()) await removeTree(file); else await patiently(() => io.unlink(file)).catch(error => { if (!missing(error)) throw error; }); };
+    await each(entries.filter(entry => entry.name !== last), 16, remove); for (const entry of entries) if (entry.name === last) await remove(entry);
     await patiently(() => io.rmdir(dir));
   }
   return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, omitReason, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree });

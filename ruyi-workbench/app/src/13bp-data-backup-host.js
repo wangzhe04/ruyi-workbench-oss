@@ -44,9 +44,14 @@ const DataBackupHost = (() => {
 
   // ── composition ─────────────────────────────────────────────────────────────────────────────────────────────────
   const maintenance = { status: () => WorkDataMaintenanceHooks.status(), accepting: () => WorkDataMaintenanceHooks.accepting(), begin: options => WorkDataMaintenanceHooks.begin(options) };
-  const preference = WorkDataRootPreference.create({ home: os.homedir(), flush: DataFolders.flush });
-  if (!WorkDataMaintenanceRuntimeHooks.rootPreference) WorkDataMaintenanceRuntimeHooks.rootPreference = preference;
-  const home = DataHome.create({ home: os.homedir(), now: Date.now, dataRoot, usual: usualRoot, explicit: explicitName, works: componentWorkRoot, preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs(), desktop: () => desktopLifetimeBootstrap !== null,
+  // The home folder can be given in any spelling (C:/x, a trailing slash). Nothing here may stop the server from loading.
+  const userHome = path.resolve(os.homedir());
+  let owner = null;
+  const startRecord = () => owner ||= WorkDataMaintenanceRuntimeHooks.rootPreference || WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush });
+  const preference = { inspect: () => startRecord().inspect(), write: (value, previous) => startRecord().write(value, previous), remove: receipt => startRecord().remove(receipt) };
+  // Our own flush instead of the native helper of the old machinery (13au keeps an owner that is already there).
+  try { if (!WorkDataMaintenanceRuntimeHooks.rootPreference) WorkDataMaintenanceRuntimeHooks.rootPreference = WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush }); } catch { /* asked again when it is needed */ }
+  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, explicit: explicitName, works: componentWorkRoot, preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs(), desktop: () => desktopLifetimeBootstrap !== null,
     settle: (ctx, work, options) => backup.settle(ctx, work, options), converter, place: (target, place) => restore.place(target, place),
     async own(dirs) { try { const lease = await ServerOwnership.acquire(dirs); return () => lease.release(); } catch { return null; } } });
   const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets });
@@ -75,9 +80,9 @@ const DataBackupHost = (() => {
   let placeSeen = null;
   async function status({ measure = false } = {}) {
     if (!placeSeen || Date.now() - placeSeen.at > 15000) placeSeen = { at: Date.now(), value: await home.where() };
-    const place = placeSeen.value, day = new Date().toISOString().slice(0, 10).replace(/-/g, ''), documents = path.join(os.homedir(), 'Documents');
+    const place = placeSeen.value, day = new Date().toISOString().slice(0, 10).replace(/-/g, ''), documents = path.join(userHome, 'Documents');
     return { ok: true, place: { start: place.start, active: place.active, usual: place.usual, atHome: place.atHome, variable: place.explicit, mode: place.mode, leftovers: place.leftovers, unfinished: place.unfinished, desktop: desktopLifetimeBootstrap !== null },
-      suggested: { directory: path.join(fs.existsSync(documents) ? documents : os.homedir(), '如意备份'), target: place.usual + '-restored-' + day, plain: place.usual + '-plain-' + day }, job: view(job), restart: home.restart(), notice: home.notice(), converter: fs.existsSync(converterFile()), oldCopies: await home.oldCopies({ measure }) };
+      suggested: { directory: path.join(fs.existsSync(documents) ? documents : userHome, '如意备份'), target: place.usual + '-restored-' + day, plain: place.usual + '-plain-' + day }, job: view(job), restart: home.restart(), notice: home.notice(), converter: fs.existsSync(converterFile()), oldCopies: await home.oldCopies({ measure }) };
   }
   const text = (value, limit = 1024) => { if (value === undefined || value === null || value === '') return undefined; if (typeof value !== 'string' || value.length > limit) fail('request_invalid'); return value; };
   const argsFor = body => ({ backup: { directory: text(body.directory), password: text(body.password), include: Array.isArray(body.include) ? body.include.filter(name => Object.hasOwn(DataFolders.OPTIONAL, name)) : [], skipUnreadable: body.skipUnreadable === true },

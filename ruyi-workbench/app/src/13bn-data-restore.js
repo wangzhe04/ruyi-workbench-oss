@@ -21,11 +21,10 @@ const DataRestore = ((io, p, cryptoApi) => {
     // A staging folder is ours only if our mark is in it. One that belongs to a living process is left alone.
     async function clearStaging(dir) {
       if (!await Folders.exists(dir)) return;
-      let mark = null; try { mark = JSON.parse(await io.readFile(p.join(dir, MARK), 'utf8')); } catch { /* not ours, or empty */ }
-      if (!mark && await Folders.isEmptyOrMissing(dir)) { await io.rmdir(dir); return; }
-      if (mark?.kind !== 'ruyi-incomplete') fail('target_not_empty', { path: dir });
-      if (mark.pid !== process.pid && host.alive(mark.pid)) fail('target_busy', { path: dir });
-      await Folders.removeTree(dir);
+      let mark = null; try { mark = JSON.parse(await io.readFile(p.join(dir, MARK), 'utf8')); } catch { /* not ours, or killed while it was written */ }
+      if (mark?.kind !== 'ruyi-incomplete' && (await io.readdir(dir)).some(name => name !== MARK)) fail('target_not_empty', { path: dir });
+      if (mark && mark.pid !== process.pid && host.alive(mark.pid)) fail('target_busy', { path: dir });
+      await Folders.removeTree(dir, MARK);
     }
     async function openStaging(dir) { await io.mkdir(dir); await io.writeFile(p.join(dir, MARK), JSON.stringify({ kind: 'ruyi-incomplete', pid: process.pid }), { flag: 'wx' }); }
 
@@ -34,7 +33,7 @@ const DataRestore = ((io, p, cryptoApi) => {
       const seen = new Map(), made = new Map(), last = new Map(), running = new Set(); let held = 0, broken = null;
       const locate = name => { const cut = name.indexOf('/'); return Folders.at(roots[name.slice(0, cut)], name.slice(cut + 1)); };
       const folder = dir => { if (!made.has(dir)) made.set(dir, io.mkdir(dir, { recursive: true })); return made.get(dir); };
-      const settle = async () => { while (running.size) await Promise.race(running); if (broken) throw broken; };
+      const still = async () => { while (running.size) await Promise.race(running); }, settle = async () => { await still(); if (broken) throw broken; };
       async function visit(row) {
         ctx.signal.throwIfAborted(); if (row.directory) { await folder(locate(row.name)); return; }
         const file = locate(row.name); await folder(p.dirname(file));
@@ -50,7 +49,7 @@ const DataRestore = ((io, p, cryptoApi) => {
         last.set(row.name, job); running.add(job); ctx.progress(1, row.size);
         while (running.size >= WRITERS || held > HELD) { await Promise.race(running); if (broken) throw broken; }
       }
-      return { visit, settle, seen, locate, folder };
+      return { visit, still, settle, seen, locate, folder };
     }
     // Flushes and reads back from the disk what was written; the times are set first.
     async function checkOnDisk(index, locate, ctx) {
@@ -110,9 +109,9 @@ const DataRestore = ((io, p, cryptoApi) => {
       if (!about.encrypted) password = undefined;
       const place_ = await place(target, where), staging = place_ + '.incomplete', works = place_ + '-components.incomplete';
       const free = await Folders.freeBytes(place_); if (free !== null && free < about.bytes * 1.02 + 64 * 1024 * 1024) fail('disk_space', { required: about.bytes, available: free });
-      await clearStaging(staging); await clearStaging(works); await openStaging(staging); await openStaging(works);
+      await clearStaging(staging); await clearStaging(works); await openStaging(staging); await openStaging(works); const out = writer({ data: staging, components: works }, ctx);
       try {
-        ctx.phase('unpacking'); ctx.total(about.files, about.bytes); const out = writer({ data: staging, components: works }, ctx);
+        ctx.phase('unpacking'); ctx.total(about.files, about.bytes);
         const { manifest, index, end, secrets } = await Format.walk(file, { password, visit: out.visit }); await out.settle(); Format.compare(index, out.seen);
         for (const name of out.seen.keys()) if (!index.files.has(name)) await io.unlink(out.locate(name)).catch(error => { if (!Folders.missing(error)) throw error; });
         for (const name of index.directories) await out.folder(out.locate(name));
@@ -121,14 +120,15 @@ const DataRestore = ((io, p, cryptoApi) => {
         // Chats name pictures by their full path. The list of places the data lived in lets the program find them again.
         const origin = await readJson(p.join(staging, ORIGIN)), roots = [...new Set([...(Array.isArray(origin?.roots) ? origin.roots : []), manifest.source].filter(root => typeof root === 'string' && root))].slice(-20);
         await Folders.writeDurable(p.join(staging, ORIGIN), JSON.stringify({ schema: 1, roots }));
-        for (const dir of [staging, works]) await io.unlink(p.join(dir, MARK));
+        // The marks go after the renames: a folder that still has the unfinished name always has its mark.
         const settle = async (from, to) => { if (await Folders.exists(to)) await io.rmdir(to); await Folders.rename(from, to); };
-        if (hasWorks) await settle(works, place_ + '-components'); else await io.rmdir(works);
-        await settle(staging, place_); await Folders.flush([p.dirname(place_)]);
+        if (hasWorks) await settle(works, place_ + '-components'); else await Folders.removeTree(works, MARK);
+        await settle(staging, place_); for (const dir of [place_, place_ + '-components']) await io.rm(p.join(dir, MARK), { force: true, maxRetries: 5 }).catch(() => {}); await Folders.flush([p.dirname(place_)]);
         return { target: place_, works: hasWorks ? place_ + '-components' : null, files: index.files.size, bytes: index.bytes, createdAt: about.createdAt, source: about.source, indexSha256: index.sha256, complete: end.complete !== false,
           unreadable: end.unreadable || [], paused, ...locked };
       } catch (error) {
-        for (const dir of [staging, works]) await Folders.removeTree(dir).catch(() => {});
+        // Nobody may still be writing while the folders are removed.
+        await out.still(); for (const dir of [staging, works]) await Folders.removeTree(dir, MARK).catch(() => {});
         if (error?.code === 'ENOSPC') fail('disk_full', {}, error); throw error;
       }
     }

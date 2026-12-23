@@ -56,7 +56,9 @@ test('damage, wrong password and cancel leave nothing under the final name', asy
 test('a killed restore is cleared by the next one; the staging folder of a living process or a foreign one is not', async t => {
   const w = await world(t), staging = w.target + '.incomplete'; const mark = pid => { fs.mkdirSync(staging, { recursive: true }); fs.writeFileSync(path.join(staging, DataRestore.MARK), JSON.stringify({ kind: 'ruyi-incomplete', pid })); fs.writeFileSync(path.join(staging, 'half'), 'x'); };
   mark(4); await assert.rejects(w.run(), code('target_busy')); fs.rmSync(path.join(staging, DataRestore.MARK)); await assert.rejects(w.run(), code('target_not_empty')); assert.ok(fs.existsSync(path.join(staging, 'half')));
-  mark(99999); await w.run(); assert.ok(!fs.existsSync(staging)); same(w, w.target);
+  mark(99999); await w.run(); assert.ok(!fs.existsSync(staging)); same(w, w.target); assert.ok(!fs.existsSync(path.join(w.target, DataRestore.MARK)));
+  // Killed while the mark was written: nothing but an empty mark, or nothing at all.
+  for (const half of [true, false]) { fs.rmSync(w.target, { recursive: true }); fs.rmSync(w.target + '-components', { recursive: true, force: true }); fs.mkdirSync(staging); if (half) fs.writeFileSync(path.join(staging, DataRestore.MARK), ''); await w.run(); same(w, w.target); }
 });
 
 test('a file that was changed on the disk after writing is noticed', async t => {

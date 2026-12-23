@@ -30,7 +30,7 @@ const DataHome = ((io, p, cryptoApi) => {
     async function oldCopies({ measure = false } = {}) {
       const place = await where(), rows = [];
       for (const row of await oldRows()) {
-        const stat = await Folders.exists(row.path); if (!stat) continue; const id = Folders.identity(stat), same = stat.isDirectory() && !stat.isSymbolicLink() && id.dev === row.dev && id.ino === row.ino;
+        const stat = await Folders.exists(row.path); if (!stat || [place.start, place.works, place.usual, place.usualReal].some(dir => Folders.same(dir, row.path))) continue; const id = Folders.identity(stat), same = stat.isDirectory() && !stat.isSymbolicLink() && id.dev === row.dev && id.ino === row.ino;
         const size = measure && same ? await Folders.list(row.path) : null;
         rows.push({ path: row.path, reason: row.reason, createdAt: row.createdAt, removable: same && !inUse(row.path, place) && !restart, changed: !same, ...(size ? { files: size.files.size, bytes: size.bytes } : {}) });
       }
@@ -81,6 +81,7 @@ const DataHome = ((io, p, cryptoApi) => {
       const plan = { schema: 1, createdAt: new Date(host.now()).toISOString(), usual: place.usual, explicit: !!place.explicit,
         works: incomingWorks ? { usual: usualWorks, incoming: incomingWorks, aside: await free(usualWorks), id: await idOf(incomingWorks), had: thereWorks ? Folders.identity(thereWorks) : null } : null,
         data: { usual: place.usualReal, incoming, aside: await free(place.usualReal), id: await idOf(incoming), had: there ? Folders.identity(there) : null }, others: [place.start, place.works].filter(dir => !Folders.same(dir, place.usualReal) && !Folders.same(dir, usualWorks)) };
+      await remember(plan.others, 'moved');
       // From here on every start, also of an older version, finds complete data: the preference names the new copy.
       const start = place.explicit ? null : await setStart(incoming), undo = [];
       await io.mkdir(control, { recursive: true }); await Folders.writeDurable(file, JSON.stringify(plan, null, 2)); await host.flushLogs();
@@ -106,9 +107,16 @@ const DataHome = ((io, p, cryptoApi) => {
       if (!plan.explicit) { const now = receipt ? { present: true, receipt } : await host.preference.inspect(); if (now.present && (receipt || Folders.same(now.value.base, plan.data.incoming))) await host.preference.remove(now.receipt); }
       await remember([plan.data.had && plan.data.aside, plan.works?.had && plan.works.aside, ...plan.others], 'moved'); await io.unlink(file); await Folders.flush([control]);
     }
+    // Copies that a killed move left next to the usual place are listed like old copies, so that the user can remove them.
+    async function noticeOrphans(usual, file) {
+      const names = await io.readdir(control).catch(() => []); for (const name of names) if (name.startsWith(p.basename(file) + '.') && name.endsWith('.tmp')) await io.unlink(p.join(control, name)).catch(() => {});
+      for (const base of [await real(usual), await real(usual + '-components')]) for (const name of await io.readdir(p.dirname(base)).catch(() => [])) {
+        const dir = p.join(p.dirname(base), name); if (name.startsWith(p.basename(base) + '.incoming-') && /^[a-f0-9]{8}(?:\.incomplete)?$/.test(name.slice(p.basename(base).length + 10)) && !Folders.overlap(dir, p.resolve(host.dataRoot())) && !Folders.overlap(dir, p.resolve(host.works()))) await remember([dir], 'unfinished');
+      }
+    }
     // Called at the very start of the server, before it chooses, locks or reads a data folder.
     async function finishAtStart() {
-      const usual = p.resolve(host.usual()), file = journalFile(usual), plan = await readJson(file); if (plan === null) return null;
+      const usual = p.resolve(host.usual()), file = journalFile(usual), plan = await readJson(file); if (plan === null) { await noticeOrphans(usual, file).catch(() => {}); return null; }
       const valid = plan?.schema === 1 && Folders.same(plan.usual, usual) && plan.data?.id && [plan.data, plan.works].every(pair => !pair || ['usual', 'incoming', 'aside'].every(name => typeof pair[name] === 'string' && p.isAbsolute(pair[name])) && p.dirname(pair.incoming) === p.dirname(pair.usual) && p.dirname(pair.aside) === p.dirname(pair.usual));
       if (!valid) { notice = { kind: 'move-unreadable', path: file }; return null; }
       const release = await host.own([host.dataRoot(), plan.data.usual]); if (!release) return null;     // another instance is at it
@@ -117,7 +125,7 @@ const DataHome = ((io, p, cryptoApi) => {
         // old place could have been used in between. With a start preference the copy was the one in use, so it goes on.
         if (plan.explicit && plan.data.had && await isIt(plan.data.usual, plan.data.had)) {
           for (const dir of [plan.data.incoming, plan.works?.incoming]) if (dir && await isIt(dir, dir === plan.data.incoming ? plan.data.id : plan.works.id)) await Folders.removeTree(dir).catch(() => {});
-          await io.unlink(file); notice = { kind: 'move-cancelled', path: plan.data.usual }; return { cancelled: true };
+          await remember([plan.data.aside, plan.works?.aside], 'moved'); await io.unlink(file); notice = { kind: 'move-cancelled', path: plan.data.usual }; return { cancelled: true };
         }
         for (const pair of [plan.works, plan.data]) {
           if (!pair || await isIt(pair.usual, pair.id)) continue;
@@ -163,7 +171,7 @@ const DataHome = ((io, p, cryptoApi) => {
       if (!former || former.root !== host.dataRoot()) { const active = (await where()).active, value = await readJson(p.join(active, 'data-origin-v1.json')); former = { root: host.dataRoot(), active, roots: Array.isArray(value?.roots) ? value.roots.filter(root => typeof root === 'string' && p.isAbsolute(root)) : [] }; }
       for (const root of former.roots) {
         let rel = Folders.contains(root, file) ? p.relative(root, p.resolve(file)) : null; if (!rel) continue;
-        rel = rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''); if (!/^(?:uploads|generated|sessions|checkpoints)[\\/]/i.test(rel)) continue;
+        rel = rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''); if (!/^(?:uploads|generated)[\\/]/i.test(rel)) continue;
         const now = p.join(former.active, rel); if (!Folders.same(now, file) && await Folders.exists(now)) return now;
       }
       return null;
