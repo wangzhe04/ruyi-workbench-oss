@@ -1071,9 +1071,19 @@ function renderResumeBanner() {
 
 // 50-fix:未命名标题的本地化占位显示(后端占位 'New session' / 历史中文占位 '新会话' 均视为未命名)。
 function isUntitledTitle(tt) { const v = String(tt || '').trim(); return !v || v === 'New session' || v === t('chat.newSession'); }
-async function newSession(options = {}) {
+// 正在建、而且还是用户最后选的那条线程：建好得到它，没建成或被后来的选择取代得到 null。没有就是 null。
+let threadInMaking = null;
+function threadBeingCreated() { return threadInMaking?.seq === sessionOpenSeq ? threadInMaking.done : null; }
+function newSession(options = {}) {
+  const making = { seq: 0, done: null }, work = createThread(options, making);
+  // 等输入框换了手（announceThreadShown 排的那一拍）才算好：在那之前框里的字还记在旧线程名下。
+  making.done = work.catch(() => null).then(made => new Promise(resolve => { setTimeout(() => resolve(made), 0); })).finally(() => { if (threadInMaking === making) threadInMaking = null; });
+  threadInMaking = making;
+  return work;
+}
+async function createThread(options, making) {
   const cwd = options.cwd != null ? String(options.cwd) : (state.config.defaultWorkspace || '');
-  const seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
+  const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
   document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
   // 50-fix(标题不生成):不再把本地化占位名(新会话/New chat)当标题传给后端 —— 后端回合结束的
   // 自动命名以 'New session' 占位判定,中文占位名永不匹配导致所有会话标题卡死。传空串,
@@ -2243,6 +2253,7 @@ function buildEmptyCTA() {
     paintSessionTitle,
     loadAutonomyGrants,
     newSession,
+    threadBeingCreated,
     sessionSelectionSeq: () => sessionOpenSeq,
     onboardingStepsFor: onboardingWizard.onboardingStepsFor,
     openBulkCleanupModal,

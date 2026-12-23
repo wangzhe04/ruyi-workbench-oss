@@ -34,7 +34,7 @@ async function exerciseNavigation() {
   let shown = 0;
   document.addEventListener('ruyi:thread-shown', () => { shown++; });
   const settled = async (before, predicate) => { await wait(() => predicate() && shown > before); };
-  const requests = [];
+  const requests = [], chats = [];
   window.fetch = async (...args) => {
     const url = new URL(args[0].url || args[0], location.href);
     requests.push(url.pathname + url.search);
@@ -47,10 +47,35 @@ async function exerciseNavigation() {
       await new Promise(resolve => { releaseUpload = resolve; });
       releaseUpload = null;
     }
+    if (url.pathname === '/api/chat/stream') { chats.push(JSON.parse(args[1].body)); return Response.json({error:'fixture-no-model'}, {status:503}); }
     const response = await original(...args);
     if (url.pathname === '/api/sessions' && args[1]?.method === 'POST') completedCreates++;
     return response;
   };
+  // Enter before the new thread exists: the words are for the new one. The old one keeps the draft it had.
+  async function sendWhileCreating(initial) {
+    edit('draft of the old thread');
+    $('newSessionBtn').click();
+    await wait(() => releaseCreate);
+    edit('for the new thread');
+    $('sendBtn').click(); $('sendBtn').click();
+    await frame(); await frame();
+    const early = chats.length, shownBefore = shown;
+    releaseCreate();
+    await settled(shownBefore, () => current() !== initial);
+    await wait(() => chats.length > 0);
+    const made = current();
+    // A creation that fails sends nothing and leaves the words where they are.
+    await wait(() => !$('sendBtn').disabled);
+    const kept = JSON.parse(localStorage.getItem('wcw.drafts') || '{}')[initial];
+    failCreate = true; edit('');
+    $('newSessionBtn').click();
+    await wait(() => releaseCreate);
+    edit('not lost'); $('sendBtn').click();
+    releaseCreate();
+    await frame(); await frame(); await frame();
+    return { early, count: chats.length, toNew: chats[0].sessionId === made, message: chats[0].message, kept, afterFailure: [current() === made, $('promptInput').value] };
+  }
   try {
     const initial = current();
     edit('original'); upload('attached.txt');
@@ -91,7 +116,8 @@ async function exerciseNavigation() {
     await wait(() => completedCreates === 2);
     await frame();
     const superseded = { sameSession: current() === initial, draft: draft(), names: names() };
-    return { failure, selected, selectedNames, superseded, switchReads };
+    const sent = await sendWhileCreating(initial);
+    return { failure, selected, selectedNames, superseded, switchReads, sent };
   } finally { window.fetch = original; }
 }
 
@@ -135,6 +161,7 @@ async function exerciseDoctor() {
     assert.deepEqual(result.selectedNames, ['new-upload.txt']);
     // Words and attachments stay with their own thread: back in the first one are the draft it had when "new" was pressed and its own two files.
     assert.deepEqual(result.superseded, { sameSession:true, draft:['original','original'], names:['attached.txt','already-uploading.txt'] });
+    assert.deepEqual(result.sent, { early:0, count:1, toNew:true, message:'for the new thread', kept:'draft of the old thread', afterFailure:[true, 'not lost'] });
     assert.equal(result.switchReads.length, 1);
     const lite = await fx.request('GET', result.switchReads[0]);
     assert.deepEqual(Object.keys(lite.json).sort(), ['contextWindowResolved','models','ok']);
