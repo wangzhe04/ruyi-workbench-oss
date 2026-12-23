@@ -688,6 +688,20 @@ try {
   const onReveal = await cdp.evaluate(`({ active: (document.activeElement && (document.activeElement.id || document.activeElement.className)) || '', buttons: document.querySelectorAll('#stewardDrawerAskOptions .steward-drawer-reply').length, onButton: window.__onButton || 0, after: Math.round(performance.now() - window.__shown) })`);
   ok(Boolean(cardEarly && revealedAt) && onReveal.buttons >= 1 && onReveal.onButton === 0,
     `B18e 露出来的是权限卡:光标不落在它的按钮上(实测 ${JSON.stringify(onReveal)})`);
+  // 之后的每一次重画(轮询、推送、切语言)也一样:修前光标还等着,开机约 6 秒那一拍就落到「允许」上,一下回车就批了。
+  await cdp.evaluate(`(() => { window.__decided = 0; const nf = window.fetch; window.fetch = (input, ...rest) => { if (/\\/api\\/(permissions?|chat\\/permission|interventions\\/)/.test(String((input && input.url) || input)) && (rest[0] || {}).method === 'POST') window.__decided++; return nf(input, ...rest); };
+    window.dispatchEvent(new CustomEvent('i18n:change')); return true; })()`);
+  const press = async (key, code, text) => { for (const type of ['rawKeyDown', ...(text ? ['char'] : []), 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, ...(type === 'char' ? { text } : {}) }); };
+  const onRepaint = await cdp.evaluate("({ active: (document.activeElement || {}).id || '', onButton: window.__onButton || 0 })");
+  await sleep(700);   // 过了「刚换过的 600 ms 不算」那道保险再按:量的是光标的位置,不是保险
+  await press('Enter', 13, '\r');
+  await sleep(150);
+  const decided = await cdp.evaluate('window.__decided');
+  await press('Tab', 9);
+  const afterTab = await cdp.evaluate("((document.activeElement || {}).className || '')");
+  ok(onRepaint.active === 'stewardDrawerAsk' && onRepaint.onButton === 0 && decided === 0,
+    `B18i 重画之后光标在卡片上、不在按钮上,回车什么都不批(实测 ${JSON.stringify({ ...onRepaint, decided })})`);
+  ok(/steward-drawer-reply/.test(afterTab), `B18i2 按一下 Tab 就到第一枚按钮(实测「${afterTab}」)`);
   // 1000–1180 宽:右栏是关着的滑出层。兜底动画不许把屏外那一份翻成可见(翻了,里面的按钮就能拿到焦点)。
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
   await reopen('hold:visit permission');

@@ -545,11 +545,10 @@ const openForFocus = functionBlock(drawerCode, 'openThread');
 const paintForFocus = functionBlock(drawerCode, 'renderAll');
 const deliverForFocus = functionBlock(drawerCode, 'deliverAskFocus');
 ok(openForFocus.includes("pendingAskFocus = wantFocus || emptiesAskBox ? id : '';")
-  && openForFocus.includes("askBoxOnly = !wantFocus;")
-  && /if \(answerBoxShown\(\)\) deliverAskFocus\(\);/.test(functionBlock(drawerCode, 'columnShown'))
+  && /const columnShown = \(\) => deliverAskFocus\(\);/.test(drawerCode)
   && openForFocus.includes("const emptiesAskBox = !keep && sessionId === id && doc().activeElement === byId('stewardDrawerAskInput');")
   && /renderAsk\(\);\s*deliverAskFocus\(\);/.test(paintForFocus)
-  && /if \(!sessionId \|\| pendingAskFocus !== sessionId \|\| drawerReadQuality\.session\.state !== 'ok' \|\| drawerReadQuality\.pending\.state !== 'ok'\) return;\s*if \(askBoxOnly && !answerBoxShown\(\)\) \{ pendingAskFocus = ''; return; \}\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(deliverForFocus)
+  && /if \(!sessionId \|\| pendingAskFocus !== sessionId \|\| drawerReadQuality\.session\.state !== 'ok' \|\| drawerReadQuality\.pending\.state !== 'ok'\) return;\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(deliverForFocus)
   && /function userIsTyping\(\)/.test(drawer)
   && /return active\.isContentEditable === true;/.test(drawer)
   && /const wantFocus = opts && opts\.focus === true \? true : \(opts && opts\.focus === false \? false : !userIsTyping\(\) && !focusInOtherDialog\(\)\);/.test(drawer),
@@ -562,13 +561,14 @@ ok(/function focusInOtherDialog\(\) \{[\s\S]{0,260}active\.closest\('\[role="dia
 // 旧断言逐字钉着 `if (!section || section.hidden || !input` —— permission／plan／pool 的卡片
 // 【没有】输入框（renderAsk 把自由输入整块隐藏了：那三类是按一下的事）。只认输入框的话，
 // 从「N 条等你」直达跳过来会一个焦点都不落，人照样不知道该点哪儿。
-// companion（J7c）比旧断言更强：它同时钉住「没有输入框时落到第一枚按钮」与「把卡片滚进视野」。
+// 3.2 重钉 J7c（收紧）：没有输入框时焦点落在【卡片本身】，不再落到第一枚按钮 —— 那一枚就是「允许」，而焦点由重画交付，
+// 时刻不是用户挑的。运行时的样子由 steward-drawer.e2e B18e／B18g2／B18i 量（按钮拿到焦点的次数必须是 0）。
 ok(/function focusAsk\(\) \{[\s\S]{0,160}if \(!section \|\| section\.hidden\) return false;/.test(drawer),
   'J7b 卡片没出现时不抢焦点');
-ok(/const target = \(input && !\(answer && answer\.hidden\)\)/.test(drawer)
-  && /\.querySelector\('\.steward-drawer-reply'\)/.test(drawer)
+ok(/const target = \(input && !\(answer && answer\.hidden\)\) \? input : section;/.test(drawer)
+  && !/steward-drawer-reply/.test(functionBlock(drawerCode, 'focusAsk'))
   && /section\.scrollIntoView\(\{ block: 'nearest' \}\)/.test(drawer),
-  'J7c companion：焦点落在【第一个可操作控件】上（有输入框就是它，没有就是第一枚按钮），并把卡片滚进视野');
+  'J7c companion：焦点落在回答框上；没有回答框就落在卡片本身，不落到它的按钮上；并把卡片滚进视野');
 // 121-K6b **重钉 J8**（33 号文第 11 项／§5「最后动静统一用 stewardAgoLabel」）：锚点仍然是
 // updatedAt（那一半没变，判据收进 lastTouchLabel 一处），换掉的是【人话来源】——
 // 原来借 elapsedLabel 出一个时长「3m 20s」当「多久以前」用，抽屉里因此有两种时间写法。

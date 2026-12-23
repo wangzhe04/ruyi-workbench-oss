@@ -471,7 +471,6 @@ export function createStewardDrawer({
 } = {}) {
   let sessionId = '';
   let pendingAskFocus = '';
-  let askBoxOnly = false;   // 这一次等着的焦点只还给回答框:卡片回来时若换成了「允许／拒绝」,就不给
   let session = null;             // GET /api/sessions/:id 的 session
   let sessionExecution;           // undefined = unknown, null = explicitly observed idle, object = execution owner.
   let sessionExecutionObservation;
@@ -1281,9 +1280,10 @@ export function createStewardDrawer({
   }
 
   // 「打开线程回答」按下去该发生的事（走查①）：抽屉开出来之后，焦点落在问答框里。
-  // 117m-A2（走查⑤⑥「点不开」）：焦点落在【第一个可操作控件】上，并把卡片滚进视野 ——
-  // permission／plan／pool 没有输入框（renderAsk 把它整块隐藏了），能操作的是那两枚按钮；
-  // 只认输入框的话，从「N 条等你」跳过来会一个焦点都不落，人还是找不到要点哪儿。
+  // 117m-A2（走查⑤⑥「点不开」）：并把卡片滚进视野 —— 从「N 条等你」跳过来，人要找得到该点哪儿。
+  // permission／plan／pool 没有输入框（renderAsk 把它整块隐藏了）：焦点落在【卡片本身】，按一下 Tab 才到第一枚按钮，
+  // 读屏也先念出问的是什么。3.2 起不再直接落在「允许」上：焦点由重画交付，时刻不是用户挑的（开机约 6 秒后那一拍就会），
+  // 一下冲着别处去的回车就批了。
   // 不加任何计时器（本件契约是抽屉零 setTimeout）：renderAll 已经把卡片画完了才轮到这里。
   function focusAsk() {
     const section = byId('stewardDrawerAsk');
@@ -1292,10 +1292,9 @@ export function createStewardDrawer({
     catch { /* 老浏览器不支持 options 形参，滚不动不影响下面的聚焦 */ }
     const input = byId('stewardDrawerAskInput');
     const answer = byId('stewardDrawerAskAnswer');
-    const target = (input && !(answer && answer.hidden))
-      ? input
-      : (byId('stewardDrawerAskOptions') || section).querySelector('.steward-drawer-reply');
-    if (!target || typeof target.focus !== 'function') return false;
+    const target = (input && !(answer && answer.hidden)) ? input : section;
+    if (target === section) section.tabIndex = -1;
+    if (typeof target.focus !== 'function') return false;
     try { target.focus({ preventScroll: true }); } catch { return false; }
     keepShellUnscrolled();
     return doc().activeElement === target;
@@ -1601,7 +1600,6 @@ export function createStewardDrawer({
   // focus when current data paints, only while the opener still owns it.
   function deliverAskFocus() {
     if (!sessionId || pendingAskFocus !== sessionId || drawerReadQuality.session.state !== 'ok' || drawerReadQuality.pending.state !== 'ok') return;
-    if (askBoxOnly && !answerBoxShown()) { pendingAskFocus = ''; return; }
     const active = doc().activeElement;
     // The frame takes the focus when the view changes (shell-mode focusAnchors); nobody is typing in it.
     const idle = [byId('stewardDrawerTitle'), byId('stewardShell'), doc().body].includes(active);
@@ -1610,15 +1608,8 @@ export function createStewardDrawer({
 
   // At startup this column stays invisible until the first screen has settled (steward-shell.js armStewardBoot), and an
   // invisible box takes no focus. When the data was there first, the focus waited for the next poll, about five seconds.
-  // The shell calls this when the column appears. Only the answer box gets the focus here, never a button: 「允许」 that
-  // appears and has the focus in the same moment would take an Enter meant for something else.
-  function columnShown() {
-    if (answerBoxShown()) deliverAskFocus();
-  }
-  function answerBoxShown() {
-    const section = byId('stewardDrawerAsk'), answer = byId('stewardDrawerAskAnswer');
-    return Boolean(section && !section.hidden && answer && !answer.hidden);
-  }
+  // The shell calls this when the column appears.
+  const columnShown = () => deliverAskFocus();
 
   function renderAll() {
     renderHealth();
@@ -2171,7 +2162,6 @@ export function createStewardDrawer({
     // 在，焦点就落进那个回答框 —— 这才是「打开线程回答」按下去该发生的事（open_thread act →
     // steward:focus-thread → 抽屉）。闸落之前不抢焦点：那时候还不知道它到底有没有在问你。
     pendingAskFocus = wantFocus || emptiesAskBox ? id : '';
-    askBoxOnly = !wantFocus;
     try { await refreshOnce(); } finally {
       if (sessionId === id && drawerReadGeneration === openGeneration) { loading = false; renderAll(); }
     }
