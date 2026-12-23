@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 190,
-    "providedSymbols": 5666,
-    "requiredSymbols": 5438,
+    "providedSymbols": 5667,
+    "requiredSymbols": 5442,
     "edges": 1211,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -32903,6 +32903,7 @@
         "stewardPendingList",
         "stewardQueueHasBlockingAsk",
         "stewardQueueHasQuickAnswer",
+        "stewardQueuedWork",
         "stewardRecheckViewHeld",
         "stewardRelayChannelFor",
         "stewardRelayDeliver",
@@ -38663,6 +38664,13 @@
         },
         {
           "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardQueuedWork",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardScheduleInboxDrain",
           "kinds": [
             "call"
@@ -40630,6 +40638,27 @@
           "symbol": "logEvent",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPlans",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingQuestions",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -53527,6 +53556,7 @@
       "to": "13q-steward-runner-turn.js",
       "symbols": [
         "stewardArchiveChains",
+        "stewardQueuedWork",
         "stewardScheduleInboxDrain",
         "stewardUserWaiters"
       ],
@@ -54988,7 +55018,10 @@
       "symbols": [
         "componentWorkRoot",
         "flushWorkbenchLogs",
-        "logEvent"
+        "logEvent",
+        "pendingPermissions",
+        "pendingPlans",
+        "pendingQuestions"
       ],
       "direction": "backward"
     },
