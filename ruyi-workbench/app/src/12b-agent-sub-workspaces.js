@@ -68,6 +68,8 @@ const subwsSlash = value => String(value).split(path.sep).join('/');
 const subwsJoin = (root, rel) => path.join(root, ...String(rel).split('/'));
 const subwsRandom = () => crypto.randomBytes(5).toString('hex');
 const subwsMetaFile = folder => folder + '.json';
+// 恢复或转换数据时,这份副本里有文件没读到(13bn、转换工具写)。少了的文件合并时会被当成助手删掉的,所以不合。
+const subwsGapFile = folder => folder + '.incomplete';
 
 // ── git ─────────────────────────────────────────────────────────────────────────────────────────────
 // 钩子、签名、文件监视、自动回收都关掉：这些是如意自己的调用，不受仓库配置牵连，也不替用户触发任何东西。
@@ -541,6 +543,7 @@ async function subwsRemove(iso) {
   try {
     await removeAgentWorktree(iso.repoRoot, folder);
     await fsp.rm(subwsMetaFile(folder), { force: true });
+    await fsp.rm(subwsGapFile(folder), { force: true });
     subwsLatest.delete(subwsKey(folder));
     iso.path = '';
     return true;
@@ -1474,6 +1477,7 @@ function subwsHelper(options) {
     while (subwsActing.has(run.id + '\n' + node.id)) { options.signal?.throwIfAborted(); await new Promise(resolve => setTimeout(resolve, 200)); }
     const old = subwsNow(node.isolation);
     if (!auto || old?.v !== 2 || !old.path || !old.head || !(await subwsExists(old.path))) return false;
+    if (await subwsExists(subwsGapFile(old.path))) { node.warning = ['上次的工作副本缺文件，没有接着用；需要的内容请自己取：' + old.path, node.warning].filter(Boolean).join(' ').slice(0, 500); return false; }
     await subwsKnown(old);
     delete old.withheld;
     old.status = 'running';
@@ -1806,6 +1810,7 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
   if (!iso.path || !(await subwsExists(iso.path))) return { ok: false, code: 'gone', error: 'The folder of this helper no longer exists.', status: iso.status };
   await subwsKnown(iso);
   if (action === 'open') return DesktopShell.revealInExplorer(path.join(iso.path, path.sep), 'open') ? { ok: true, path: iso.path } : { ok: false, code: 'open_failed' };
+  if (action !== 'discard' && await subwsExists(subwsGapFile(iso.path))) return { ok: false, code: 'incomplete', error: 'Some files of this helper\'s copy could not be read when the data was backed up or converted. Merging could delete them in the project, so nothing was merged. The user can open the folder and take over what is needed.' };
   if (!byUser && !iso.auto) return { ok: false, code: 'user_decides', error: 'This helper was started with isolation "worktree": the user decides on its card.' };
   const key = subwsKey(iso.path);
   subwsInUse.add(key);

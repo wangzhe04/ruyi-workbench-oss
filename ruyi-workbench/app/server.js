@@ -103857,6 +103857,8 @@ const subwsSlash = value => String(value).split(path.sep).join('/');
 const subwsJoin = (root, rel) => path.join(root, ...String(rel).split('/'));
 const subwsRandom = () => crypto.randomBytes(5).toString('hex');
 const subwsMetaFile = folder => folder + '.json';
+// 恢复或转换数据时,这份副本里有文件没读到(13bn、转换工具写)。少了的文件合并时会被当成助手删掉的,所以不合。
+const subwsGapFile = folder => folder + '.incomplete';
 
 // ── git ─────────────────────────────────────────────────────────────────────────────────────────────
 // 钩子、签名、文件监视、自动回收都关掉：这些是如意自己的调用，不受仓库配置牵连，也不替用户触发任何东西。
@@ -104330,6 +104332,7 @@ async function subwsRemove(iso) {
   try {
     await removeAgentWorktree(iso.repoRoot, folder);
     await fsp.rm(subwsMetaFile(folder), { force: true });
+    await fsp.rm(subwsGapFile(folder), { force: true });
     subwsLatest.delete(subwsKey(folder));
     iso.path = '';
     return true;
@@ -105263,6 +105266,7 @@ function subwsHelper(options) {
     while (subwsActing.has(run.id + '\n' + node.id)) { options.signal?.throwIfAborted(); await new Promise(resolve => setTimeout(resolve, 200)); }
     const old = subwsNow(node.isolation);
     if (!auto || old?.v !== 2 || !old.path || !old.head || !(await subwsExists(old.path))) return false;
+    if (await subwsExists(subwsGapFile(old.path))) { node.warning = ['上次的工作副本缺文件，没有接着用；需要的内容请自己取：' + old.path, node.warning].filter(Boolean).join(' ').slice(0, 500); return false; }
     await subwsKnown(old);
     delete old.withheld;
     old.status = 'running';
@@ -105595,6 +105599,7 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
   if (!iso.path || !(await subwsExists(iso.path))) return { ok: false, code: 'gone', error: 'The folder of this helper no longer exists.', status: iso.status };
   await subwsKnown(iso);
   if (action === 'open') return DesktopShell.revealInExplorer(path.join(iso.path, path.sep), 'open') ? { ok: true, path: iso.path } : { ok: false, code: 'open_failed' };
+  if (action !== 'discard' && await subwsExists(subwsGapFile(iso.path))) return { ok: false, code: 'incomplete', error: 'Some files of this helper\'s copy could not be read when the data was backed up or converted. Merging could delete them in the project, so nothing was merged. The user can open the folder and take over what is needed.' };
   if (!byUser && !iso.auto) return { ok: false, code: 'user_decides', error: 'This helper was started with isolation "worktree": the user decides on its card.' };
   const key = subwsKey(iso.path);
   subwsInUse.add(key);
@@ -113967,7 +113972,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         config: await readConfig(), byUser: true, include: (Array.isArray(body.include) ? body.include : []).filter(file => typeof file === 'string').slice(0, 200) }).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return { message: String(error && (error.gitStderr || error.message) || error) }; });
       if (out.status && out.code !== 'gone') return send(res, json({ ...out, ok: true, ...(out.ok ? {} : { notMerged: true }) }));   // 试过了，结果写在卡片上
       if (out.ok) return send(res, json(out));
-      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
+      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed', incomplete: 'agent_folder.incomplete' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
     }
     if (action === 'apply_isolation') {
       if (live) return send(res, json({ ok: false, error: '请先等待当前运行结束' }, 409));
@@ -152148,9 +152153,11 @@ const DataFolders = ((io, p, cryptoApi) => {
     return roots.filter(root => rulesOf(root) === rules).map(root => rules.relative(root, rules.resolve(file))).filter(rel => rel && rel !== '..' && !rel.startsWith('..' + rules.sep) && !rules.isAbsolute(rel))
       .map(rel => rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, '').split(rules.sep));
   }
+  // The work copy of a helper that a file belongs to: something in it, its record or its mark (12b).
+  const helperCopy = (name, prefix = '') => typeof name === 'string' && name.startsWith(prefix) && /^agent-worktrees\/([^/]+?)(?:\.json|\.incomplete)?(?:\/|$)/i.exec(name.slice(prefix.length))?.[1] || null;
   // More names of one place are listed than places: as it was typed, as a link and as it really is.
   const places = (rows, more) => [...new Set([...(Array.isArray(rows) ? rows : []), ...more].filter(row => typeof row === 'string' && row))].slice(-60);
-  return Object.freeze({ former, below, places, key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
+  return Object.freeze({ former, below, helperCopy, places, key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
 
 // Makes one backup file while the program keeps running (docs/architecture/data-backup.md, "Backup").
@@ -152369,6 +152376,11 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
         for (const [name, record] of records) if (!last.rows.has(name)) records.delete(name); else if (!record.id) { records.delete(name); lost.set(name, 'CHANGING'); }
         const gone = [...lost].map(([path, code]) => ({ path, code }));
         if (gone.length && !skipUnreadable) fail('unreadable', { count: gone.length, files: gone.slice(0, 20) });
+        // A work copy of a helper is merged by comparing it with where it began: a file that is missing would count as deleted,
+        // and the merge would delete it in the project. So a copy that is not whole stays out of the backup as a whole.
+        // Beside it lie its record (.json) and the mark of an earlier gap (.incomplete): they belong to it.
+        const copyOf = name => Folders.helperCopy(name, 'data/'), torn = new Set(gone.map(row => copyOf(row.path)).filter(Boolean)), inTorn = name => torn.has(copyOf(name));
+        if (torn.size) { for (const name of records.keys()) if (inTorn(name)) records.delete(name); last.empty = last.empty.filter(dir => !inTorn(dir)); for (const id of torn) { const path = 'data/agent-worktrees/' + id; if (!gone.some(row => row.path === path)) gone.unshift({ path, code: 'HELPER_COPY' }); } }
         // A sealed record needs a key that stays on this computer. Such a backup could not be read anywhere else.
         for (const name of sealed) if (!records.has(name)) sealed.delete(name);
         if (where.leftovers || first.omitted.some(row => row.reason === 'old-key')) for (const name of records.keys()) if (/^data\/agent-runs\/.+\.events\.ndjson\.gz$/i.test(name) && await sealedInside(last.rows.get(name).file)) sealed.add(name);
@@ -152525,6 +152537,8 @@ const DataRestore = ((io, p, cryptoApi) => {
         // Chats name pictures by their full path. The list of places the data lived in lets the program find them again.
         const origin = await readJson(p.join(staging, ORIGIN));
         await Folders.writeDurable(p.join(staging, ORIGIN), JSON.stringify({ schema: 1, roots: Folders.places(origin?.roots, [...Folders.places(manifest.names, []), manifest.source]), works: Folders.places(origin?.works, Folders.places(manifest.works, [])) }));
+        // Backups made before this was known can hold a work copy of a helper that is not whole. It must not be merged (12b).
+        for (const id of new Set((end.unreadable || []).map(row => Folders.helperCopy(row?.path, 'data/')).filter(Boolean))) { const dir = p.join(staging, 'agent-worktrees', id); if (await Folders.exists(dir)) await Folders.writeDurable(dir + '.incomplete', ''); }
         // The marks go after the renames: a folder that still has the unfinished name always has its mark.
         const settle = async (from, to) => { if (await Folders.exists(to)) await io.rmdir(to); await Folders.rename(from, to); };
         if (hasWorks) await settle(works, place_ + '-components'); else await Folders.removeTree(works, MARK);

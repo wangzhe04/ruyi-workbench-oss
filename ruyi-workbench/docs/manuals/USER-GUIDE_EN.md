@@ -947,6 +947,8 @@ The program never calls a result complete when it is not.
   not help, tick "Skip files that cannot be read and back up the rest".
 - **The result says "with gaps"**: below it you see how many items are missing and the first of them. Links to other places
   count as gaps too. Restoring such a backup says so again.
+- **A file in the work copy of a helper could not be read**: then the whole copy stays out of the backup and is named as a gap.
+  Merging a copy that lacks files would delete them in the project.
 - **A conversion has gaps**: the complete list is in `conversion-report.txt` in the new folder. **Keep the former folder.** What
   could not be taken along is there, and so is the only key.
 - **The backup file is damaged**: it was not copied completely, or the disk has a problem. Use another backup. Your present data
