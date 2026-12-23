@@ -459,7 +459,7 @@ function startServerSandbox({ base, legacy, next, source, acquire, migrate }) {
     WorkDataRootHooks: { bind: async () => ({ present: false }), ready: () => true },
     journalResumeRetirements: async () => {}, // This sandbox isolates root selection and legacy-migration admission.
     migrateLegacyDataRoot: migrate,
-    startServerInner: async () => 'served', finishBootCliPathProbes: () => {},
+    startServerInner: async () => 'served', confirmDataRoot() {}, finishBootCliPathProbes: () => {},
     START_ERROR_KINDS: [], PrivacyCore: { configHooks: {} }, writeStartError: async () => {},
     DATA_ROOT_MIGRATION: null,
   };

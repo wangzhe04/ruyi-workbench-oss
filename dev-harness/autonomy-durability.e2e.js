@@ -120,11 +120,13 @@ function capturesContaining(dir, needle) {
     // Remaining inline staging writers: atomic JSON, the synchronous session-index
     // exit flush, the event archive, and workspace file writes. Checkpoint restore
     // now uses the shared file writer.
+    // 3.2 adds two: writeDurable (13bl) also flushes the folder entry, which the journal of a move needs, and is loaded without
+    // 01-config; bringAlong (13bo) copies late works of any size as files, not as JSON.
     // The content-addressed Gemma lock uses exclusive staging and a hard link for create-if-absent.
     const lockPublish = /const staging = path\.join\(profile, crypto\.randomUUID\(\) \+ '\.tmp'\);\s*fs\.writeFileSync\(staging, bytes, \{flag:'wx', mode:0o600\}\);\s*try \{ fs\.linkSync\(staging, file\); \}/;
     ok(lockPublish.test(src), 'B Gemma lock is published exclusively');
     const tmpSites = (src.replace(lockPublish, '').match(/\+ '\.tmp'/g) || []).length;
-    ok(tmpSites === 4, 'B 手写 tmp 写点=4(白名单豁免;实 ' + tmpSites + ')');
+    ok(tmpSites === 6, 'B 手写 tmp 写点=6(白名单豁免;实 ' + tmpSites + ')');
     ok(!/dest \+ '\.' \+ process\.pid \+ '\.tmp'/.test(src), 'B saveAgentRun 旧 pid-only tmp 模式已清零');
     ok(/AGENT_RUN_PERSIST_DEGRADED_AFTER = 3/.test(src) && /AGENT_RUN_PERSIST_PAUSE_AFTER = 8/.test(src), 'B 持久化退化阈值常量在(3/8)');
     // hunt2-http:digest 视图(只读标量、不外发)浅展开,完整视图照旧深拷贝。

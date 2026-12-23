@@ -118,6 +118,13 @@ function button(text, className, onClick) {
   return b;
 }
 
+// 位置对不上的一条没有撤销,也不是「改过」:照实说。
+function skillUndoLine(kept) {
+  const names = rows => rows.map(x => x.id).join(t('migration.card.sep'));
+  const elsewhere = kept.filter(x => x.reason === 'invalid-log'), edited = kept.filter(x => x.reason !== 'invalid-log');
+  if (!kept.length) return t('migration.skill.undone');
+  return [elsewhere.length && t('migration.skill.undoElsewhere', { names: names(elsewhere) }), edited.length && t('migration.skill.undoneKept', { names: names(edited) })].filter(Boolean).join(' ');
+}
 export function bindMigrationCenter({ openIntegrations = () => {}, promptDelayMs = 1200, doc = document } = {}) {
   let busy = false;
   let lastScan = null;
@@ -378,7 +385,7 @@ export function bindMigrationCenter({ openIntegrations = () => {}, promptDelayMs
           const res = await api('/api/migration/undo', { method: 'POST', body: JSON.stringify({ id: r.id }) });
           const kept = (res.skills || []).filter(x => x.outcome === 'kept');
           r.undone = true;
-          r.undoLine = kept.length ? t('migration.skill.undoneKept', { names: kept.map(x => x.id).join(t('migration.card.sep')) }) : t('migration.skill.undone');
+          r.undoLine = skillUndoLine(kept);
           toast(r.undoLine, 'ok');
         } catch (e) { toast(errorText(e), 'err'); }
         finally { busy = false; }

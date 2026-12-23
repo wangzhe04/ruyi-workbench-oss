@@ -1,5 +1,13 @@
 // 01b-route-auth.js - 110-2a: 从 01-config.js 搬出的 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)。
 const ROUTE_AUTH = [
+  // 3.2:备份、恢复与数据位置(13bp)。整棵都要接口令牌:读得到本机路径,写得动整份数据。
+  { m: 'GET', p: '/api/data-backup/status', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/scan', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/inspect', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/jobs', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/cancel', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/undo-switch', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/exit', auth: 'token' },
   { m: 'GET', p: '/api/work-data/status', auth: 'token' },
   { m: 'POST', p: '/api/work-data/jobs', auth: 'token' },
   { m: 'POST', p: '/api/work-data/uploads', auth: 'token' },
