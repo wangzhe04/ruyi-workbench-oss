@@ -324,13 +324,15 @@ const RuyiMotionModule=core=>{
       if (['failed','invalid'].includes(check.status)) conflicts.push({kind:check.name});
       else if (['inconclusive','not_verified'].includes(check.status)) warnings.push({kind:check.name});
     }
+    // The engine and this build do not come to the same order, pick or score (04jt).
+    if (row.differs?.length) warnings.push({kind:'assessment_differs',parts:row.differs});
     if (keys?.passed===false) conflicts.push({kind:'keyframe_targets'});
     const failed = conflicts.length || row.quality?.passed===false || row.audition?.status==='failed';
     // A scene says it for all performers, a fit counts its takes, a performance compares the contacts with its source.
     const together = row.operation==='motion_scene' && report?.passed===true || row.operation==='motion_fit' && report?.count>0 && report.passed===report.count ||
       row.operation==='motion_perform' && row.checks?.some(c=>c.name==='contacts_kept' && c.status==='passed');
     const evaluated = keys?.passed===true || row.quality?.passed===true || row.audition?.status==='passed' || together;
-    const gate = failed ? 'fail' : row.state==='done' && evaluated &&
+    const gate = failed ? 'fail' : row.state==='done' && evaluated && !row.differs?.length &&
       !row.checks?.some(c=>c.status==='inconclusive') ? 'pass' : 'not_evaluated';
     return { execution_state:row.state, quality_gate:gate, conflicts:conflicts.slice(0,32), warnings:warnings.slice(0,24) };
   }

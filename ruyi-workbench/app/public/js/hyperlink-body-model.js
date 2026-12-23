@@ -317,7 +317,8 @@ function phasesValid(c,n) {
       positive(v.phaseIndex) && insideFinding(v,list[v.phaseIndex-1],c.frames));
 }
 
-export function auditionEvidence(a) {
+// `differs` names where the workbench came to another result than the engine. Those parts are shown as the engine gave them.
+export function auditionEvidence(a,differs=[]) {
   if (a?.schema!=='ruyi.motion.audition.v1' || !positive(a.count) || a.count>12 || a.reviewRequired!==true ||
       !Array.isArray(a.candidates) || a.candidates.length!==a.count) return null;
   if (a.phaseCount!==undefined ? !positive(a.phaseCount) || a.phaseCount<2 || a.phaseCount>8 ||
@@ -336,13 +337,14 @@ export function auditionEvidence(a) {
     if (!phasesValid(r,a.phaseCount) || footfalls(r.metrics,0,r.frames)===false || !trialSole(r,0,r.frames,r.joints)) return null;
     const tier=['passed','measured','inconclusive','failed'].indexOf(r.status)*4+
       Math.max(0,cueTier(r));
-    if (tier<last) return null;
+    if (tier<last && !differs.includes('order')) return null;
     last=tier;
     seen.add(r.index);
   }
   const hits=a.candidates.filter(r=>r.eligible);
-  if (hits.length && hits[0]!==a.candidates[0]) return null;
-  const status=hits[0]?.status==='passed'?'passed':hits.length || a.candidates.some(r=>r.status==='inconclusive')?'inconclusive':'failed';
+  if (hits.length && hits[0]!==a.candidates[0] && !differs.includes('order')) return null;
+  const status=hits.some(r=>r.status==='passed') && differs.includes('order')?'passed':hits[0]?.status==='passed'?'passed':hits.length || a.candidates.some(r=>r.status==='inconclusive')?'inconclusive':'failed';
   const pick=hits.find(r=>cueStates[cueTier(r)]!=='conflict');
-  return status===a.status && hits.length===a.eligibleCount && (pick?.index??null)===a.recommendedIndex?a:null;
+  return status===a.status && hits.length===a.eligibleCount && (differs.some(k=>['order','recommendation'].includes(k)) ?
+    a.recommendedIndex===null || hits.some(r=>r.index===a.recommendedIndex) : (pick?.index??null)===a.recommendedIndex)?a:null;
 }
