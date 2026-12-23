@@ -241,7 +241,10 @@ describe('D 每条线程自己的草稿', () => {
     assert.deepEqual([f.input.value, drafts.draftOf('A'), stored()], ['', '', '第一句']);
     f.type('接着写的'); assert.deepEqual([drafts.draftOf('A'), stored()], ['接着写的', '第一句\n接着写的']);
     const again = make(createComposerDrafts, { 'wcw.drafts': f.store.get('wcw.drafts') }); again.go('A'); assert.equal(again.input.value, '第一句\n接着写的', '这时刷新：一句不少');
-    drafts.landed('A'); assert.deepEqual([f.input.value, stored()], ['接着写的', '接着写的'], '收下了，接着写的留着，也不从里面裁');
+    const boot = make(createComposerDrafts, { 'wcw.drafts': f.store.get('wcw.drafts') }); boot.input.value = '接着写的'; boot.go('A'); assert.equal(boot.input.value, '第一句\n接着写的', '开机恢复的那份只有框里的字：不许盖掉更全的');
+    drafts.fly('A', '接着写的'); f.input.value = ''; f.type('第三句'); assert.equal(stored(), '第一句\n接着写的\n第三句', '两句都在路上');
+    drafts.landed('A', '接着写的'); assert.equal(stored(), '第一句\n第三句', '各了结各的'); f.type('接着写的');
+    drafts.landed('A', '第一句'); assert.deepEqual([f.input.value, stored()], ['接着写的', '接着写的'], '收下了，接着写的留着，也不从里面裁');
     f.input.value = ''; f.type(''); f.type('好，继续'); f.input.value = ''; drafts.fly('A', '好，继续'); f.type(''); drafts.back('A', '好，继续');
     assert.deepEqual([f.input.value, stored(), drafts.begun('A')], ['好，继续', '好，继续', 0], '回来的那句是从前写的');
   });

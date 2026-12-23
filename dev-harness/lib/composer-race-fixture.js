@@ -67,7 +67,7 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
       if (words.whenIdle === 'stream') { const stream = { body: words, signal, ...deferred() }; streams.push(stream); return stream.promise; }   // stream.reject(拒绝) = 服务端没收
       calls.push({ say: true, body: words }); return fx.response.promise;
     },
-    words: { begun: () => 5, fly: (...args) => fx.flown.push(args), landed: id => fx.landed.push(id), sending: (...args) => fx.sending.push(args), gone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, back: (...args) => fx.back.push(args), offer: (...args) => { fx.offered.push(args); return fx.free; } },   // 按线程动草稿与附件:记下是哪一条的
+    words: { begun: () => 5, fly: (...args) => fx.flown.push(args), landed: (...args) => fx.landed.push(args), sending: (...args) => fx.sending.push(args), gone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, back: (...args) => fx.back.push(args), offer: (...args) => { fx.offered.push(args); return fx.free; } },   // 按线程动草稿与附件:记下是哪一条的
     waitForSkillSelection,
     syncContextWindowManual: () => fx.preflight ? fx.preflight.promise : Promise.resolve(),
     newSession: () => fx.creation.promise,

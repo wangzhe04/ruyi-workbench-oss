@@ -23,7 +23,7 @@ export function createComposerDrafts({
 } = {}) {
   let drafts = {};
   // 已经从框里拿走、服务端还没说收下的那句：框里看不见它，本机那份里一直有，这一页这时关掉或刷新也不会丢。
-  const flight = new Map();
+  const flight = new Map();   // 线程 -> 还在路上的那几句，先发的在前
   const watchers = new Set();
   function load(raw) {
     drafts = {};
@@ -31,7 +31,7 @@ export function createComposerDrafts({
       const saved = JSON.parse(raw || '{}');
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
         for (const [id, text] of Object.entries(saved)) if (typeof text === 'string' && text) drafts[id] = text;
-        for (const [id, text] of flight) if (drafts[id]?.startsWith(text) && !(drafts[id] = drafts[id].slice(text.length).trimStart())) delete drafts[id];
+        for (const [id, texts] of flight) for (const text of texts) if (drafts[id]?.startsWith(text) && !(drafts[id] = drafts[id].slice(text.length).trimStart())) delete drafts[id];
       }
     } catch { drafts = {}; }
   }
@@ -71,7 +71,7 @@ export function createComposerDrafts({
   }
   function save() {
     const all = { ...drafts };
-    for (const [id, text] of flight) all[id] = text + (drafts[id] ? '\n' + drafts[id] : '');
+    for (const [id, texts] of flight) all[id] = [...texts, ...(drafts[id] ? [drafts[id]] : [])].join('\n');
     try { if (Object.keys(all).length) storage?.setItem(KEY, JSON.stringify(all)); else storage?.removeItem(KEY); } catch { /* 本机存不下就只在这一页里记着 */ }
   }
 
@@ -98,7 +98,10 @@ export function createComposerDrafts({
     const held = made ? box : rejoin();
     owner = id;
     creating = null;
-    if (!from && held) { keep(id, held); return; }   // 开线程之前写的（或开机恢复的）：跟着进来
+    if (!from && held) {   // 开线程之前写的（或开机恢复的）：跟着进来。开机恢复的那份只认得框里的字，这条线程自己存的更全就用它的
+      if (String(drafts[id] || '').endsWith(held)) put(drafts[id]); else keep(id, held);
+      return;
+    }
     if (made && (made.typed || box !== made.first)) { keep(from, made.text); keep(id, box); return; }   // 插入的引用、模板没有 input 事件，所以也比字
     if (held) keep(from, held);
     const next = id ? String(drafts[id] || '') : '';
@@ -152,11 +155,22 @@ export function createComposerDrafts({
   });
   const back = settled((id, text) => {
     const words = String(text || '').trim(), now = draftOf(id);
-    flying.delete(id); flight.delete(id);
+    flying.delete(id); settle(id, words);
     if (id && words) { write(id, words + (now.trim() ? '\n' + now : '')); started.set(id, 0); }   // 它是从前写的，不是此刻动笔
   });
-  function fly(id, text) { const words = String(text || '').trim(); if (!id || !words) return; flight.set(id, words); gone(id, words); keep(id, draftOf(id)); }
-  function landed(id) { if (flight.delete(id)) save(); }
+  function fly(id, text) {
+    const words = String(text || '').trim();
+    if (!id || !words) return;
+    flight.set(id, [...(flight.get(id) || []), words]); gone(id, words); keep(id, draftOf(id));
+  }
+  // 只了结它自己那一句：同一条线程可能还有一句在路上。
+  function settle(id, words) {
+    const texts = flight.get(id) || [], at = texts.indexOf(words);
+    if (at < 0) return false;
+    if (texts.length === 1) flight.delete(id); else flight.set(id, texts.filter((_, index) => index !== at));
+    return true;
+  }
+  function landed(id, text) { if (settle(id, String(text || '').trim())) save(); }
 
   // 这一份是什么时候动笔的；没有草稿就是此刻。
   const begun = id => (started.has(id) ? started.get(id) : draftOf(id).trim() ? 0 : Date.now());
