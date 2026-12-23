@@ -23,6 +23,7 @@ HyperLink 记住一个项目里每个本地组件做过的事：提交了什么�
 | core | `04je-hyperlink-files.js` | 从引用找回本机文件，交出之前核对摘要 |
 | core | `04jf-hyperlink-timeline.js` | 引用，毫秒时间轴，依赖图，通用列表 |
 | core | `04jg-hyperlink-tickets.js` | 分步计划：预算计数、一次性票据、不可改的流水 |
+| core | `04jh-hyperlink-threads.js`、`11g-hyperlink-wake.js` | 哪条线程在等哪个作业（只在进程里），作业结束后叫醒它一次 |
 | core | `04jb` `04ju` `04jw` `04jx` `04jz` 的 `*-hyperlink-*` | 索引、标签、搬到别的项目、对齐、重建计划 |
 | motion | `04kb-motion-module.js` | 动作引擎与视频参考两个模块的入口 |
 | motion | `04ka-motion-library.js`、`04jyz-motion-brief.js`、其余 `*-motion-*` | 动作库、拼接与局部重做、编排、引擎报告的核对 |

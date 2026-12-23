@@ -1182,7 +1182,7 @@
   "settings.advanced.subagentPerTurn": "Subagents per turn",
   "settings.advanced.subagentPerTurn.hint": "One turn can start 0–256 agent nodes in total. The default is 64. Set 0 to disable delegation in threads.",
   "settings.advanced.agentAutoWake": "Wake the conversation when background tasks finish",
-  "settings.advanced.agentAutoWake.hint": "When the model hands work to background agents or commands and ends its turn, the Workbench starts a new turn once they finish so the model can continue with the results. Off: results are delivered with your next message.",
+  "settings.advanced.agentAutoWake.hint": "When the model hands work to background agents, commands or components (motion, voice) and ends its turn, the Workbench starts a new turn once they finish so the model can continue with the results. Off: results are delivered with your next message.",
   "settings.advanced.subagentPreferredModel": "Sub-agent model",
   "settings.advanced.subagentPreferredModel.automatic": "Auto (role or main model)",
   "settings.advanced.subagentPreferredModel.hint": "Default model id for subagents; empty = fall back to role / tier / main model.",
