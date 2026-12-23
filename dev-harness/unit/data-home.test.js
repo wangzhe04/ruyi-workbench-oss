@@ -183,11 +183,23 @@ test('only what this program replaced can be removed, and only while it holds no
   const w = world(t), me = await w.serve(); await me.api.bringHome({}, ctx()); me.end(); const next = await w.serve(), list = () => next.api.oldCopies({ measure: true }), row = async dir => (await list()).find(item => item.path === dir), aside = (await list()).find(item => /workbench-old/.test(item.path)).path;
   assert.equal((await row(aside)).removable, true); put(path.join(aside, 'logs', 'x.ndjson'), 'log', Date.now() + 60000); assert.equal((await row(aside)).removable, true, 'what a program writes by itself does not count');
   // Somebody (RUYI_HOME) worked in it after it was replaced.
-  put(path.join(aside, 'sessions', 'später.json'), 'x', Date.now() + 60000); assert.deepEqual([(await row(aside)).removable, (await row(aside)).why], [false, 'newer']); await assert.rejects(next.api.removeOld({ paths: [aside] }), code('old_copy_not_removable')); fs.rmSync(path.join(aside, 'sessions'), { recursive: true });
+  put(path.join(aside, 'sessions', 'später.json'), 'x', Date.now() + 60000); { const item = await row(aside); assert.deepEqual([item.removable, item.why, item.only], [false, 'only', { count: 1, example: 'sessions/später.json' }]); } await assert.rejects(next.api.removeOld({ paths: [aside] }), code('old_copy_not_removable')); fs.rmSync(path.join(aside, 'sessions'), { recursive: true });
   // After going back to an older backup, the former data holds the newer chats.
   const older = path.join(w.user, 'altes Backup'); put(path.join(older, 'config.json'), '{"which":"backup"}'); put(path.join(older, 'sessions', 'chat.json'), 'old chat', Date.now() - 48 * HOUR); await next.api.switchTo({ target: older }, ctx()); next.end(); const then = await w.serve(); assert.equal(then.root, older); const former = async () => (await then.api.oldCopies({ measure: true })).find(item => item.path === w.usual); assert.equal((await former())?.removable ?? false, false);
   // Restored, unfinished and unknown folders are shown with their path, never offered.
   const restored = path.join(w.user, 'nur wiederhergestellt'); put(path.join(restored, 'config.json'), '{}', Date.now() - HOUR); await then.api.noteRestored([restored]); fs.mkdirSync(w.usual + '.incoming-0123abcd.incomplete'); then.end(); const last = await w.serve(), rows = await last.api.oldCopies({ measure: true }); for (const [dir, reason] of [[restored, 'restored'], [w.usual + '.incoming-0123abcd.incomplete', 'unfinished']]) { const item = rows.find(one => one.path === dir); assert.deepEqual([item.reason, item.removable, item.why], [reason, false, 'kind']); await assert.rejects(last.api.removeOld({ paths: [dir] }), code('old_copy_not_removable')); }
+});
+
+test('a chat that only an old copy has keeps it, however new the present data is; what the user deleted does not', async t => {
+  // The usual place has a chat that was written there while the restored data was in use elsewhere.
+  const w = world(t); put(path.join(w.usual, 'sessions', 'nur hier.json'), 'only here', Date.now() - HOUR / 2); const me = await w.serve(); put(path.join(w.start, 'sessions', 'spät.json'), 'later', Date.now() - 60000); await me.api.bringHome({}, ctx()); me.end();
+  const next = await w.serve(), at = async name => (await next.api.oldCopies({ measure: true })).find(item => name.test(item.path)), aside = await at(/workbench-old/); assert.deepEqual([aside.removable, aside.why, aside.only], [false, 'only', { count: 1, example: 'sessions/nur hier.json' }]); await assert.rejects(next.api.removeOld({ paths: [aside.path] }), code('old_copy_not_removable'));
+  // The former data went into the present one completely: a chat that is missing now was deleted by the user.
+  fs.rmSync(path.join(w.usual, 'sessions', 'spät.json')); assert.equal((await at(/restored$/)).removable, true); put(path.join(w.start, 'sessions', 'danach.json'), 'x', Date.now() + 60000); assert.equal((await at(/restored$/)).why, 'only'); fs.rmSync(path.join(w.start, 'sessions', 'danach.json'));
+  // After a switch to other data that is no longer true: now it is compared file by file.
+  const other = path.join(w.user, 'altes Backup'); put(path.join(other, 'config.json'), '{"which":"backup"}'); put(path.join(other, 'sessions', 'neu.json'), 'x', Date.now() + HOUR); await next.api.switchTo({ target: other }, ctx()); next.end(); const then = await w.serve(), rows = await then.api.oldCopies({ measure: true }); assert.equal(rows.find(item => item.path === w.start).why, 'only');
+  // And if that data is moved home, what went into it is in the new place.
+  await then.api.bringHome({}, ctx()); then.end(); const last = await w.serve(), after = await last.api.oldCopies({ measure: true }); assert.equal(after.find(item => item.path === other).removable, true); assert.equal(after.find(item => item.path === w.start).removable, false);
 });
 
 test('what is known about a folder is not overwritten by a guess from its name', async t => {

@@ -7609,7 +7609,7 @@
   ,"dataBackup.copiesHelp": "切换或搬动后留下的旧数据。确认现在的数据没有问题，再删除它们。"
   ,"dataBackup.copyRow": "{{path}}（{{files}} 个文件，{{bytes}}，{{time}} 留下）"
   ,"dataBackup.copyWhy.held": "现在不能删除：有如意在用它，或者要先重新打开一次如意。"
-  ,"dataBackup.copyWhy.newer": "里面有比现在的数据更新的内容，所以不在这里删除。请先看一看。"
+  ,"dataBackup.copyWhy.only": "里面有 {{count}} 个文件是现在的数据里没有的，例如 {{name}}，所以不在这里删除。请先看一看。"
   ,"dataBackup.copyWhy.restored": "从备份恢复出来的，没有在用。程序不会删除它；不需要时可以自己删除。"
   ,"dataBackup.copyWhy.unfinished": "没有做完的副本。程序不会删除它；不需要时可以自己删除。"
   ,"dataBackup.copyWhy.between": "搬动没做完时，有别的版本在里面保存过内容。请先看一看，再自己处理。"

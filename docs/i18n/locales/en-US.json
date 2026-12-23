@@ -7609,7 +7609,7 @@
   ,"dataBackup.copiesHelp": "Data that was left behind by a switch or a move. Remove it when you are sure that the present data is fine."
   ,"dataBackup.copyRow": "{{path}} ({{files}} files, {{bytes}}, left on {{time}})"
   ,"dataBackup.copyWhy.held": "It cannot be removed now: a Ruyi uses it, or Ruyi has to be opened again first."
-  ,"dataBackup.copyWhy.newer": "It holds something newer than the present data, so it is not removed here. Please look into it first."
+  ,"dataBackup.copyWhy.only": "It holds {{count}} files that the present data does not have, for example {{name}}, so it is not removed here. Please look into it first."
   ,"dataBackup.copyWhy.restored": "Restored from a backup and not in use. Ruyi does not remove it; you can delete it yourself."
   ,"dataBackup.copyWhy.unfinished": "An unfinished copy. Ruyi does not remove it; you can delete it yourself."
   ,"dataBackup.copyWhy.between": "Another version saved something here while a move was not finished. Please look into it before you decide."

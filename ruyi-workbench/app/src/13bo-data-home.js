@@ -56,12 +56,15 @@ const DataHome = ((io, p, cryptoApi) => {
     const usable = row => typeof row?.path === 'string' && p.isAbsolute(row.path);
     async function oldState() { const value = await readJson(oldFile), items = Array.isArray(value?.items) ? value.items.filter(usable) : [], late = Array.isArray(value?.late) ? value.late.filter(row => usable({ path: row?.from }) && usable({ path: row?.to })) : []; known = items.map(row => row.path); return { items, late }; }
     async function saveOld({ items, late }) { await io.mkdir(control, { recursive: true }); await Folders.writeDurable(oldFile, JSON.stringify({ schema: 1, items, late }, null, 2)); known = items.map(row => row.path); }
-    async function remember(dirs, reason) {
+    // into: the data folder that has all of it (its id). Without one a copy is compared with the present data file by file.
+    async function remember(dirs, reason, into = null) {
       const state = await oldState(), rows = state.items, now = new Date(host.now()).toISOString();
       for (const dir of dirs) {
         const stat = dir && await Folders.exists(dir); if (!stat?.isDirectory() || stat.isSymbolicLink()) continue; const id = Folders.identity(stat), row = rows.find(item => item.dev === id.dev && item.ino === id.ino);
         // What is known about a folder is not overwritten by a guess from its name.
-        if (!row) rows.push({ path: dir, ...id, reason, createdAt: now }); else { row.path = dir; if (reason !== 'unfinished' && reason !== 'restored') Object.assign(row, { reason, createdAt: now }); }
+        if (!row) rows.push({ path: dir, ...id, reason, createdAt: now, into }); else { row.path = dir; if (reason !== 'unfinished' && reason !== 'restored') Object.assign(row, { reason, createdAt: now, into }); }
+        // What went into this folder is in the new one too.
+        if (into) for (const item of rows) if (item.into?.dev === id.dev && item.into.ino === id.ino) item.into = into;
       }
       await saveOld(state);
     }
@@ -81,19 +84,19 @@ const DataHome = ((io, p, cryptoApi) => {
     const claimed = (dir, list) => list.some(root => Folders.overlap(root, dir) || Folders.overlap(root, baseOf(dir)));
     const inUse = (dir, place) => [place.start, place.active, place.works, place.worksReal, place.usual, place.usualReal, place.usualReal + WORKS].some(root => Folders.overlap(root, dir));
     // `why` a copy is only shown: 'kind' (no replaced data: restored, unfinished, …), 'changed' (another folder by now),
-    // 'held' (in use, or needed until the next start), 'newer' (it holds something newer than the data in use),
+    // 'held' (in use, or needed until the next start), 'only' (it holds something that the data in use does not have),
     // 'unmeasured'. In doubt a copy cannot be removed here; the user sees its path and can look into it.
     async function oldCopies({ measure = false } = {}) {
-      const place = await where(), state = await oldState(), rows = [], newest = {}; let list = null; try { list = await claims(); } catch { /* unreadable: then nothing is offered */ }
-      const present = async dir => { const root = isWorks(dir) ? place.works : place.start; if (newest[root] === undefined) newest[root] = await Folders.exists(root) ? await Folders.newest(root, { content: true }) : 0; return newest[root]; };
+      const place = await where(), state = await oldState(), rows = [], listings = {}, mine = await idOf(place.start); let list = null; try { list = await claims(); } catch { /* unreadable: then nothing is offered */ }
+      const present = async dir => { const root = isWorks(dir) ? place.works : place.active; return listings[root] ||= await Folders.exists(root) ? (await Folders.list(root)).files : new Map(); };
       for (const row of state.items) {
         const stat = await Folders.exists(row.path); if (!stat || [place.start, place.works, place.worksReal, place.usual, place.usualReal].some(dir => Folders.same(dir, row.path))) continue; const id = Folders.identity(stat), same = stat.isDirectory() && !stat.isSymbolicLink() && id.dev === row.dev && id.ino === row.ino;
-        const size = measure && same ? await Folders.list(row.path) : null; let why = null;
+        const size = measure && same ? await Folders.list(row.path) : null; let why = null, only = null;
         if (!same) why = 'changed'; else if (!REPLACED.has(row.reason)) why = 'kind';
         else if (restart || !list || inUse(row.path, place) || claimed(row.path, list) || state.late.some(item => Folders.overlap(item.from, row.path))) why = 'held';
         else if (!measure) why = 'unmeasured';
-        else { const last = Folders.newestOf(size.files, { content: true }); if (last > Date.parse(row.createdAt) + SAME_TIME_MS || last > await present(row.path) + SAME_TIME_MS) why = 'newer'; }
-        rows.push({ path: row.path, reason: row.reason, createdAt: row.createdAt, removable: why === null, why, changed: !same, ...(size ? { files: size.files.size, bytes: size.bytes } : {}) });
+        else { const taken = row.into && mine && row.into.dev === mine.dev && row.into.ino === mine.ino; only = Folders.onlyIn(size.files, await present(row.path), taken ? Date.parse(row.createdAt) + SAME_TIME_MS : 0); if (only.count) why = 'only'; }
+        rows.push({ path: row.path, reason: row.reason, createdAt: row.createdAt, removable: why === null, why, changed: !same, ...(only?.count ? { only } : {}), ...(size ? { files: size.files.size, bytes: size.bytes } : {}) });
       }
       return rows;
     }
@@ -218,8 +221,8 @@ const DataHome = ((io, p, cryptoApi) => {
       await Folders.flush([p.dirname(plan.data.usual)]);
       const now = await host.preference.inspect(); if (now.present && Folders.same(now.value.base, plan.former)) await host.preference.remove(now.receipt);
       const elsewhere = !Folders.same(plan.former, plan.data.usual), usualWorks = plan.data.usual + WORKS, from = elsewhere ? plan.former + WORKS : plan.works?.aside;
-      const asides = [plan.data.had && plan.data.aside, plan.works?.had && plan.works.aside], formers = [plan.former, plan.former + WORKS]; await remember(elsewhere ? [...asides, ...formers] : asides, 'moved');
-      if (plan.gaps) await remember(elsewhere ? formers : asides, 'gaps');
+      const asides = [plan.data.had && plan.data.aside, plan.works?.had && plan.works.aside], formers = [plan.former, plan.former + WORKS]; if (elsewhere) await remember(asides, 'moved');
+      await remember(elsewhere ? formers : asides, plan.gaps ? 'gaps' : 'moved', plan.data.id);
       if (from) { const state = await oldState(); if (!state.late.some(row => Folders.same(row.from, from))) await saveOld({ ...state, late: [...state.late, { from, to: usualWorks }] }); }
       await io.unlink(file); await Folders.flush([control]);
     }
@@ -260,7 +263,7 @@ const DataHome = ((io, p, cryptoApi) => {
         return await host.settle(ctx, async lease => {
           const report = await host.converter({ from: place.start, to: chosen, works: chosen + WORKS, worksFrom: place.worksReal, extra: [], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: 'convert' }, ctx);
           try { pointOfNoReturn(ctx); if (!place.explicit) previous = { ...await setStart(chosen), dirs: [place.start, place.works] }; } catch (error) { for (const dir of [chosen, chosen + WORKS]) await Folders.removeTree(dir).catch(() => {}); throw error; }
-          await remember([place.start, place.worksReal], report.complete === false ? 'gaps' : 'converted').catch(() => {}); closeUntilRestart(lease, place.explicit ? 'set-place' : 'switched', chosen, release); return { target: chosen, report };
+          await remember([place.start, place.worksReal], report.complete === false ? 'gaps' : 'converted', await idOf(chosen)).catch(() => {}); closeUntilRestart(lease, place.explicit ? 'set-place' : 'switched', chosen, release); return { target: chosen, report };
         }, { keep: true });
       } catch (error) { await release(); throw error; }
     }

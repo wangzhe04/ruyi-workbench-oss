@@ -90,9 +90,16 @@ const DataFolders = ((io, p, cryptoApi) => {
   const MACHINE = /^(?:logs|generated|webcache|desktop|gemma2-resident-owners|\.work-data)\/|^sessions\/(?:index\.json$|_|\.pretender)|^(?:runtime|mcp-host-v1|last-start-error|storage-trend|proxy-models-cache|install-registry|claude-settings-sync|kimi-mcp-sync|data-origin-v1|ruyi-incomplete)\.json$|^memory\/(?:_usage-v1\.json$|\.)|^conversion-report\.txt$|\.tmp$/i;
   const SETTINGS = /^(?:config\.json|credential-|external-bot-credentials|external-bots\/state-v1|privacy-scopes\/|locked-from-backup|not-converted\/)/i;
   async function newest(root, options) { return newestOf((await list(root)).files, options); }
+  const plainName = rel => rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, '');
   function newestOf(files, { content = false } = {}) {
-    let last = 0; for (const [rel, row] of files) { const name = rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''); if (row.mtimeMs > last && !MACHINE.test(name) && !(content && SETTINGS.test(name))) last = row.mtimeMs; }
+    let last = 0; for (const [rel, row] of files) { const name = plainName(rel); if (row.mtimeMs > last && !MACHINE.test(name) && !(content && SETTINGS.test(name))) last = row.mtimeMs; }
     return last;
+  }
+  // What the user made that is in `files` and not in `present`, or there only in an older state. `since`: what is older
+  // than that is known to have been taken over; if it is missing now, the user deleted it.
+  function onlyIn(files, present, since = 0) {
+    let count = 0, example = null; for (const [rel, row] of files) { const name = plainName(rel); if (row.mtimeMs <= since || MACHINE.test(name) || SETTINGS.test(name)) continue; const there = present.get(name); if (there && there.mtimeMs >= row.mtimeMs - 5) continue; count++; example ||= name; }
+    return { count, example };
   }
 
   // ── sealed data of the withdrawn encryption ────────────────────────────────────────────────────────────────────
@@ -153,5 +160,5 @@ const DataFolders = ((io, p, cryptoApi) => {
     await each(entries.filter(entry => entry.name !== last), 16, remove); for (const entry of entries) if (entry.name === last) await remove(entry);
     await patiently(() => io.rmdir(dir));
   }
-  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, newest, newestOf });
+  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, newest, newestOf, onlyIn });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
