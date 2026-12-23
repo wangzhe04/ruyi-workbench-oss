@@ -9,7 +9,7 @@ const path = require('node:path');
 const { promisify } = require('node:util');
 const { getFreePort } = require('../free-port');
 const { processRows, processIdentity, sameProcess } = require('./windows-lifetime-processes.cjs');
-const { fixedSpawnCommandLine } = require('./work-data-production-upload-process');
+const { fixedSpawnCommandLine } = require('./windows-owned-processes');
 
 function events(dir) {
   return fs.readFileSync(path.join(dir, 'startup-events.ndjson'), 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));

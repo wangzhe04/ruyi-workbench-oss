@@ -13,7 +13,7 @@ const { getFreePort } = require(fromRepo('dev-harness/free-port.js'));
 const { startFakeProvider, textFrames, toolCallFrames } = require(fromRepo('dev-harness/lib/fake-openai-provider.js'));
 const { FAKE_BOT_ENV, qqWire, feishuWire, feishuEvent } = require(fromRepo('dev-harness/lib/external-bot-fixtures.js'));
 const { assertThat, platformText, findView, assertStagedPage } = require('./journey-contract.cjs');
-const { assertSameDirectory } = require('./sealed-observer.cjs');
+const { assertSameDirectory } = require('../same-directory');
 const { assertRunCoordinates, assertCompleteRun, inspectSealedRunBytes } = require('./sealed-run-contract.cjs');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 // Caller caps, not product performance claims. Original request cap is 45s;
