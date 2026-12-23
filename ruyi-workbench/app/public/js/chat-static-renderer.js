@@ -9,7 +9,7 @@ import { stewardShortTitle } from './util.js';
 import { appendStaticMemoryBadge } from './memory-check-badge.js';
 // A failed tool_call card names the tool that was meant (pure leaf function, no deps).
 import { toolCardName } from './chat-render-primitives.js';
-import { turnErrorView } from './turn-error.js';
+import { splitTurnFailure, turnErrorView } from './turn-error.js';
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -474,8 +474,9 @@ export function createChatStaticRenderer(deps = {}) {
   // 落盘的失败与实时那一次画同一张卡：说清出了什么事、给下一步。认不出类别的仍按原文画。
   function turnFailureCard(segment, msg) {
     if (privacyFailure(segment)) return errorCard(segment.errorClass, segment, false);
-    if (!turnErrorView({ errorClass: segment.errorClass, raw: segment.text })) return null;
-    return errorCard(segment.errorClass, segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0 });
+    // 命令行程序没有正常结束:摆出它自己的那句。
+    const own = /^(?:claude_cli|kimi_acp)_error$/.test(segment.errorClass) ? splitTurnFailure(segment.text).text : '';
+    return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0 }) : null;
   }
   function revealNarrativeTarget(target) {
     if (!target) return;

@@ -878,15 +878,13 @@ async function handleApi(req, res, pathname) {
     const item = await readMemoryItem(String(sp.get('id') || ''), scope, cwd);
     return send(res, json(item, item.ok ? 200 : 404));
   }
-  // POST /api/memory/proposal {sessionId} —— 高门槛自动候选：确定性预筛后才让同一 provider 模型裁决；
-  // 只返回候选，不写记忆。模型否决、冷却、重复、敏感或不可用都静默返回 proposal:null。
+  // POST /api/memory/proposal {sessionId} —— 等用户确认的那张记忆候选卡,没有就是 proposal:null。只读:不起审稿、不写状态。
+  // 审稿在回合收尾时由服务端起(10b),做完由 memory.proposal 推送;这里从不等它。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/proposal') {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body && body.sessionId);
     if (!sessionId) return send(res, apiSessionIdInvalid());
-    // replay:true = 只读回放(线程打开/页面刷新后把仍待确认的候选卡画回来),不跑自动审稿、不写状态。
-    if (body && body.replay === true) return send(res, json(await replayPendingMemoryProposal(sessionId)));
-    return send(res, json(await proposeMemoryFromSession(sessionId)));
+    return send(res, json(await replayPendingMemoryProposal(sessionId)));
   }
   // POST /api/memory/proposal/decision —— 只有用户在卡片上保存/忽略时落候选状态；仍不替用户写记忆。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/proposal/decision') {

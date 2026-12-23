@@ -1087,25 +1087,13 @@ async function settleMemoryProposal(sessionId, proposalId, decision) {
   } catch { /* 候选状态是降噪元数据；失败不能阻断保存或把安静提示升级成报错 */ }
 }
 
-// 回合结束后的低打扰入口。服务端已经完成“信号预筛 → 同模型严格裁决 → 冷却/去重/敏感过滤”；
-// proposal:null 是最常见且完全安静的结果。卡片只提供审阅入口，绝不自动写入记忆库。
-async function suggestMemoryFromTurn(sessionId, host) {
-  if (!sessionId || !host || !host.isConnected || state.currentSession?.id !== sessionId) return;
-  let result;
-  try { result = await api('/api/memory/proposal', { method: 'POST', body: JSON.stringify({ sessionId }) }); }
-  catch { return; }
-  if (!result || !result.ok || !result.proposal || !result.proposalId) return;
-  if (!host.isConnected || state.currentSession?.id !== sessionId) return;
-  renderMemoryProposalResult(sessionId, host, result);
-}
-// 打开线程 / 刷新页面后,把服务端仍待确认的候选卡画回来。修前卡片只在回合刚结束那一刻画一次(全前端唯一调用点是
-// suggestMemoryFromTurn),刷新、切线程、回合被中断之后卡就没了,候选却在服务端一直 pending 到下一回合被顶掉。
-// 走 replay:true 的只读回放(服务端不跑自动审稿、不写状态);卡挂在最后一条助手消息上,与回合刚结束时画的位置一致。
-// 不重复画:同一个 proposalId 的卡已经在对话里了就什么都不做;回合刚结束再画新卡时,renderMemoryProposalResult 会先摘掉旧卡。
+// 把服务端等用户确认的那张候选卡画出来:自己的回合刚结束、打开线程 / 刷新 / 重画之后、收到 memory.proposal 推送时都走这里。
+// 要不要提、提什么由服务端在回合收尾时定(信号预筛 → 答这一回合的模型裁决 → 冷却 / 去重 / 敏感过滤);proposal:null 是最常见且完全
+// 安静的结果。卡片只提供审阅入口,绝不自动写入记忆库。卡挂在最后一条助手消息上;同一个 proposalId 的卡已经在对话里了就什么都不做。
 async function restoreMemoryProposalCard(sessionId, refresh = false) {
   if (!sessionId || state.currentSession?.id !== sessionId) return;
   let result;
-  try { result = await api('/api/memory/proposal', { method: 'POST', body: JSON.stringify({ sessionId, replay: true }) }); }
+  try { result = await api('/api/memory/proposal', { method: 'POST', body: JSON.stringify({ sessionId }) }); }
   catch { return; }
   if (!result || !result.ok || !result.proposal || !result.proposalId) return;
   if (state.currentSession?.id !== sessionId) return;
@@ -1531,7 +1519,6 @@ async function openMemoryEditModal(m) {
     renderSkillList,
     restoreMemoryProposalCard,
     saveAsMemory,
-    suggestMemoryFromTurn,
     updateSkillBadge,
     waitForSkillSelection: skillToggles.settled,
   });

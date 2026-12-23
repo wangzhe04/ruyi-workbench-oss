@@ -305,8 +305,8 @@ function typeExpressionLiterals(text) {
   ok(famCount(/function stewardRecordFailedLaunch\(/g) === 1 && famCount(/if \(\(!result \|\| result\.ran !== true\) && !refusedInPerson\(\)\) await stewardRecordFailedLaunch\(/g) === 1,
     'D7 管家族里恰好一处成败的落盘写入端,且只补记没跑成回合的派活(stewardRecordFailedLaunch)');
   {
-    const src10 = read('10-context-governance.js');
-    ok(!/source !== 'steward' && source !== 'scheduler'/.test(src10) && src10.includes('{ ...(body.outcomeMeta || {}), stewardLastTurn: outcomePatch }'),
+    const end = read('10b-turn-end.js');
+    ok(!/source !== 'steward' && source !== 'scheduler'/.test(end) && end.includes('{ ...(body.outcomeMeta || {}), stewardLastTurn: row }'),
       'D7 回合核心对管家派的回合同样写成败账,launchedBy 经 outcomeMeta 与账同一次落盘');
   }
   ok(famCount(/session\.launchedBy = 'steward';/g) === 2,

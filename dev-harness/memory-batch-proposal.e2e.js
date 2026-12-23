@@ -367,7 +367,7 @@ try {
       `H1b 工具结果如实回给模型:batch/count:3/待用户确认(got ${JSON.stringify(toolResult).slice(0, 200)})`);
     const replay = await requestJson('POST', '/api/memory/proposal', { sessionId: H1 });
     const rp = replay.body || {};
-    ok(replay.status === 200 && rp.reason === 'tool_proposal' && rp.proposal && rp.proposal.kind === 'memory_batch' && rp.proposal.items.length === 3 && rp.proposalId === toolResult.proposalId,
+    ok(replay.status === 200 && rp.reason === 'pending_replay' && rp.proposal && rp.proposal.kind === 'memory_batch' && rp.proposal.items.length === 3 && rp.proposalId === toolResult.proposalId,
       'H2 回合后 /api/memory/proposal 回放这张批量卡(UI 据此画一张卡)');
     const viaModal = await requestJson('POST', '/api/memory', { memory: { ...BATCH[0], scope: 'project' }, cwd: WS, proposalId: rp.proposalId, sourceSessionId: H1 });
     ok(viaModal.status === 404 && memFiles(HOME_H).length === 0 && stateOf(HOME_H, H1).current.status === 'pending',

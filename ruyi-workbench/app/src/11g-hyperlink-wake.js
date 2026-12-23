@@ -61,7 +61,9 @@ const HyperLinkWake=(()=>{
     if (!fs.existsSync(sessionPath(job.thread))) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     const {row}=said, state=said.running?'running':said.state||'unknown', {statusTool}=job.module;
     const mains=(row?.artifacts||[]).filter(a=>job.module.isMain(a));
-    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn ?? job.first},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,operation:job.operation,state:'unknown'});
+    // What the next card needs stands in the same row as the news, so neither comes without the other, also after a restart.
+    const caller={...job.ctx,turnSeq:job.turn ?? job.first}, end=row||{run:job.run,profile:job.module.id,jobId:job.id,operation:job.operation,state:'unknown'};
+    const work=HyperLinkThreads.work(caller,job.module,end);
     const report={component:job.module.id,job:job.id,state,...(row?{run:row.run,...(row.quality_gate?{quality_gate:row.quality_gate}:{}),...(row.reason?{reason:row.reason}:{})}:{}),
       ...(mains.length?{files:mains.length,main:{ref:mains[0].ref,type:mains[0].type}}:{}),
       next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};
@@ -69,10 +71,18 @@ const HyperLinkWake=(()=>{
     // Each piece of news has an id of its own. After "no answer" the thread may ask and wait for the same job again, and
     // the real end must not count as already delivered.
     const saved=await persistBackgroundJob({id:'component:'+job.run+'@'+Date.now().toString(36),kind:'component',sessionId:job.thread,name:job.module.name,job:job.id,status,exitCode:null,
-      output:JSON.stringify(report),truncated:false,completedAt:nowIso(),wakeParent:true});
-    // A ledger that cannot be written is tried again a few times, then the thread is let go.
-    if (saved || (job.tries=(job.tries||0)+1)>=5) HyperLinkThreads.settle(job.thread,job.module.id,job.id);
+      output:JSON.stringify(report),truncated:false,completedAt:nowIso(),wakeParent:true,...(work?{work}:{})});
+    // A ledger that cannot be written is tried again a few times, then the thread is let go. Its card hears it all the same.
+    const over=saved || (job.tries=(job.tries||0)+1)>=5;
+    if (saved) HyperLinkThreads.told(job.thread,HyperLinkThreads.heard(job.thread).filter(old=>old.run===job.run));
+    else if (over) HyperLinkThreads.result(caller,job.module,end);
+    if (over) HyperLinkThreads.settle(job.thread,job.module.id,job.id);
   }
+  // The news that this conversation has been told (11 marks it as seen), with the work of each.
+  HyperLinkThreads.ledger.news=async session=>{
+    const seen=new Set((session.backgroundJobSeen||[]).filter(id=>String(id).startsWith('component:')));
+    return seen.size?(await readBackgroundJobs(session.id)).filter(row=>row.kind==='component' && row.work && seen.has(row.id)).map(({id,work})=>({id,work})):[];
+  };
   HyperLinkThreads.onWait(arm);
   return Object.freeze({look});
 })();

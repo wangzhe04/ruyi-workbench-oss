@@ -221,7 +221,8 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // Claude Code and Kimi Code can also run a component themselves. Then only the events of their session show what it
   // answered. names: how the tool may be called there (mcp__<server>__<tool>).
-  async function overheard(names, input, content, {session, config, workingDir}) {
+  const overheard=(names,input,content,ctx)=>HyperLinkThreads.hear(ctx.session?.id,writeOverheard(names,input,content,ctx));
+  async function writeOverheard(names, input, content, {session, config, workingDir}) {
     if (!session || !enabled(config) || config.workDataEncryptionV1) return;
     const m = names.map(name => /^mcp__(toolbox-[a-z0-9-]{1,40})__([A-Za-z0-9_.-]{1,64})$/.exec(String(name||''))).find(Boolean);
     const found = m && moduleFor(m[1], config), ctx = {session, workingDir}, entry = found && entryFor(found.module, config, ctx);
@@ -1436,22 +1437,32 @@ Object.assign(RuyiHyperLink, (() => {
     } catch { return list; }
   }
   const openJobs=thread=>HyperLinkThreads.open(thread);
-  // What a thread heard since its last turn ended, for the summary of the one that ends now. `late`: the last word of the
-  // conversation about this job is that it goes on. Then its end is told whatever it was, or that word stays for ever. The
-  // conversation says so and not the memory of this process, which knows nothing of the time before a restart.
-  function takeResults(session) {
-    const rows=HyperLinkThreads.take(session.id), said=new Map();
-    if (rows.length) for (const message of [...(session.messages||[])].reverse()) {
-      const works=message?.meta?.imported?null:message?.turnSummary?.works;
+  // What a thread heard since its last turn ended, for the summary of the one that ends now (10b): the answers of its tools,
+  // and the ends that came after their turn with the news of them. `late`: the last word of the conversation about this job is
+  // that it goes on. Then its end is told whatever it was, or that word stays for ever. The conversation says so and not the
+  // memory of this process, which knows nothing of the time before a restart. In the same way `news`, kept with the summary,
+  // says which news it has named. Nothing is taken away before `told()`: only a turn that was saved has told anybody. Both get
+  // the works of the summary: it has room for twelve, and what it had to cut (02 turnSummaryWorks) waits for the next turn.
+  // `hurry`: the user has pressed Stop.
+  async function takeResults(session,{hurry=false}={}) {
+    await HyperLinkThreads.quiet(session.id,hurry?500:5000);
+    const heard=HyperLinkThreads.heard(session.id,Number(session.turnSeq)||0), ended=await HyperLinkThreads.ledger.news(session).catch(()=>[]), said=new Map(), named=new Set();
+    if (heard.length || ended.length) for (const message of [...(session.messages||[])].reverse()) {
+      const {works,news}=!message?.meta?.imported && message?.turnSummary || {};
       for (const work of Array.isArray(works)?works:[]) if (work && !said.has(work.run)) said.set(work.run,work.state);
+      for (const id of Array.isArray(news)?news:[]) named.add(id);
     }
-    return rows.map(row=>{
+    const fresh=ended.filter(({id})=>!named.has(id));
+    // What this process heard of a job came after the news of it (11g), so it stands behind them.
+    const links=[...fresh.map(({work})=>work),...heard].map(row=>{
       // The main files of a job have a record of their own (module.suffixes). The conversation has named one of the two, and
       // the end has to come under that name. A finished work goes by the record that has its files.
       const runs=row.identity?['',...(RuyiHyperLinkModules.builtin(row.profile)?.suffixes||[])].map(suffix=>short(row.identity+'/'+row.jobId+suffix)):[row.run];
       const named=runs.find(run=>said.get(run)==='running');
       return {...row,late:!!named,...(named && !row.artifacts.length?{run:named}:{})};
     });
+    const fits=works=>row=>!works?.cut?.includes(row.run);
+    return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
   return { contract: RuyiHyperLinkModules.contract, call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };

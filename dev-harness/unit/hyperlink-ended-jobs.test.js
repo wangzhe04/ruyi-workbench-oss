@@ -256,7 +256,7 @@ test('only jobs that will stand on this shelf are announced there', async () => 
   const ctx = thread(), film = jobOf('film');
   await link.call(client, { serverId: server, toolName: 'kimodo_review' }, { job: film, rlinkWait: 0 }, ctx);
   assert.deepEqual([(await page(ctx, 'library')).unfinished, (await page(ctx, 'list')).items.length], [undefined, 1]);
-  assert.deepEqual(link.takeResults(ctx.session), [], 'a review leaves nothing to open and is no work in progress');
+  assert.deepEqual((await link.takeResults(ctx.session)).links, [], 'a review leaves nothing to open and is no work in progress');
   assert.equal(link.openJobs(ctx.session.id).length, 1, 'the thread waits for it all the same');
 });
 

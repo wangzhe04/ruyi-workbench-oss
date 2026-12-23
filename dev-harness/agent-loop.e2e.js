@@ -88,8 +88,11 @@ function writeConfig(home, fakePort) {
       ok(resultSummary.ok === false && resultSummary.bytes > 0 && !Object.prototype.hasOwnProperty.call(resultSummary, 'content'), 'hooks: post-tool context uses bounded result metadata');
       const providerLoopSrc = fs.readFileSync(path.join(WB, 'app', 'src', '09-workflow.js'), 'utf8');
       const claudeLoopSrc = fs.readFileSync(path.join(WB, 'app', 'src', '05-claude-engine.js'), 'utf8');
-      ok(expectedPhases.every(phase => providerLoopSrc.includes(`dispatchAgentLoopHooks('${phase}'`)), 'hooks: Provider native loop wires all six lifecycle phases');
-      ok(['onTurnStart', 'beforeModelCall', 'onTurnEnd', 'onError'].every(phase => claudeLoopSrc.includes(`dispatchAgentLoopHooks('${phase}'`))
+      // onTurnEnd / onError 由三个引擎共用的收尾派(10b),引擎自己只派回合中的那几个。
+      const endSrc = fs.readFileSync(path.join(WB, 'app', 'src', '10b-turn-end.js'), 'utf8');
+      const wires = (src, phase) => (['onTurnEnd', 'onError'].includes(phase) ? src.includes('SessionExecutionHooks.endTurn(') && endSrc : src).includes(`dispatchAgentLoopHooks('${phase}'`);
+      ok(expectedPhases.every(phase => wires(providerLoopSrc, phase)), 'hooks: Provider native loop wires all six lifecycle phases');
+      ok(['onTurnStart', 'beforeModelCall', 'onTurnEnd', 'onError'].every(phase => wires(claudeLoopSrc, phase))
         && !claudeLoopSrc.includes("dispatchAgentLoopHooks('preToolCall'") && !claudeLoopSrc.includes("dispatchAgentLoopHooks('postToolCall'"), 'hooks: Claude CLI adapter exposes honest turn/model boundaries only');
     }
 

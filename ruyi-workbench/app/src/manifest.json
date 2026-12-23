@@ -471,6 +471,10 @@
       "note": "上下文窗口三级/摘要内核/L1 蒸发/L2 重播种"
     },
     {
+      "file": "10b-turn-end.js",
+      "note": "The end of a turn, once for all three engines: summary, works, delivery evidence, message, last save, notices; bound late to SessionExecutionHooks, no inbound edges"
+    },
+    {
       "file": "11-native-tools.js",
       "note": "shell 会话/git 族/web_search/归档族/桌面桥"
     },
