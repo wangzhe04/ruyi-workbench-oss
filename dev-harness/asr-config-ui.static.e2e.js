@@ -166,7 +166,7 @@ assert.ok(providersJs.includes("if (saved && state.providersDraftSeeded === true
   const streamAttempt = sliceBlock(voiceStart, 'try { await startStreaming(media, session); }', "if (mine !== attempt || phase !== 'starting')");
   const streamFailure = bracedBlock(streamAttempt, 'catch (error)');
   const privacyStop = bracedBlock(streamFailure, 'if (privacy)');
-  assert.ok(privacyStop.includes('releaseTracks(media);') && privacyStop.includes('fail(privacy.key);') && privacyStop.includes('return;'), '前端: 隐私拒绝先释放媒体并退出，不回落采集');
+  assert.ok(privacyStop.includes('releaseTracks(media);') && privacyStop.includes('fail(voiceErrorKey(privacy.code));') && privacyStop.includes('return;'), '前端: 隐私拒绝先释放媒体并退出，不回落采集');
   assert.ok(streamFailure.indexOf(privacyStop) < streamFailure.indexOf("notify(t('composer.voice.error.streamFallback')") && streamFailure.includes("sx = null; try { notify(t('composer.voice.error.streamFallback'), ''); }"), '前端: 非隐私流式失败仍提示并回落按停顿切段');
   for (const [name, dict] of [['zh-CN', zh], ['en-US', en]]) {
     for (const k of ['settings.asrStream.title', 'settings.asrStream.disabled', 'settings.asrStream.hintSet', 'settings.asrStream.hintUnset', 'settings.asrStream.none', 'settings.asr.roleHint', 'composer.voice.hintStream', 'composer.voice.streaming', 'composer.voice.error.streamFallback',
