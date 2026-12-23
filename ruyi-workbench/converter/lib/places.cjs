@@ -66,4 +66,6 @@ function leaveOut(rel) {
 // Normal remains of a crash or of a repair, in folders that the program writes.
 const REMAINS = /\.corrupt(?:[-.]|$)|\.\d{1,10}\.[a-f0-9]{8}\.tmp$|\.sealed-stage-|\.migration-codec-|\.events\.ndjson\.gz\.tmp$|\.prevbody$/i;
 const isRemains = rel => !/^(?:uploads|skills|generated)\//i.test(rel) && REMAINS.test(rel) && !placeOf(rel);
-module.exports = { placeOf, archiveRow, leaveOut, isRemains };
+// Folders that only the program writes.
+const managed = rel => /^(?:sessions|checkpoints|missions|memory|steward|scheduler|external-bots|agent-workflows|playbooks|agent-runs|migrations|logs|media-derived-v1)\//i.test(rel) || /^[^/]+\.(?:json|ndjson)(?:\.|$)/i.test(rel);
+module.exports = { managed, placeOf, archiveRow, leaveOut, isRemains };

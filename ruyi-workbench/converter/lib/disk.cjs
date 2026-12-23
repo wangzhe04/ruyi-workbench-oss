@@ -19,26 +19,30 @@ async function each(rows, limit, work) {
 }
 const exists = async file => { try { return await fs.lstat(file, { bigint: true }); } catch (error) { if (missing(error)) return null; throw error; } };
 const isDirectory = async file => { const stat = await exists(file); return !!stat && stat.isDirectory() && !stat.isSymbolicLink(); };
+// The folder itself, also when its name is a link to it (works on another disk). null: there is none.
+const realDirectory = async dir => { try { const real = await fs.realpath(dir); return (await fs.stat(real)).isDirectory() ? real : null; } catch (error) { if (missing(error)) return null; throw error; } };
 const stampOf = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
 
-// {files: Map rel -> {size, mtimeMs, id}, empty: [rel], links: [{path, target}]}. Anything unreadable stops the listing.
+// {files: Map rel -> {size, mtimeMs, id}, empty: [rel], links: [{path, target, file}], odd: [rel]}. odd: Windows allows names
+// that are no valid text (half an emoji); they cannot be opened by the name that is listed. Anything unreadable stops it.
 async function list(root, { skip = () => false } = {}) {
-  const files = new Map(), empty = [], links = []; let level = [''];
+  const files = new Map(), empty = [], links = [], odd = []; let level = [''];
+  const gone = async (rel, error) => { const cut = rel.lastIndexOf('/'); if (missing(error) && (await fs.readdir(at(root, rel.slice(0, Math.max(0, cut))))).includes(rel.slice(cut + 1))) { odd.push(rel); return; } throw missing(error) ? Object.assign(Error('source_changed'), { code: 'converter.source_changed', params: { path: rel } }) : error; };
   while (level.length) {
     const next = [];
     await each(level, 16, async dir => {
-      const entries = await patiently(() => fs.readdir(at(root, dir), { withFileTypes: true })); let kept = 0;
+      let entries, kept = 0; try { entries = await patiently(() => fs.readdir(at(root, dir), { withFileTypes: true })); } catch (error) { if (!dir) throw error; await gone(dir, error); return; }
       for (const entry of entries) {
         const rel = dir ? dir + '/' + entry.name : entry.name; if (skip(rel)) continue; kept++;
-        if (entry.isSymbolicLink()) { links.push({ path: rel, target: await fs.readlink(at(root, rel)).catch(() => '') }); continue; }
+        if (entry.isSymbolicLink()) { links.push({ path: rel, target: await fs.readlink(at(root, rel)).catch(() => ''), file: !!(await fs.stat(at(root, rel)).catch(() => null))?.isFile() }); continue; }
         if (entry.isDirectory()) { next.push(rel); continue; }
-        const stat = await fs.lstat(at(root, rel), { bigint: true }); files.set(rel, { size: Number(stat.size), mtimeMs: Number(stat.mtimeNs / 1000n) / 1000, id: stampOf(stat) });
+        let stat; try { stat = await fs.lstat(at(root, rel), { bigint: true }); } catch (error) { await gone(rel, error); continue; } files.set(rel, { size: Number(stat.size), mtimeMs: Number(stat.mtimeNs / 1000n) / 1000, id: stampOf(stat) });
       }
       if (!kept && dir) empty.push(dir);
     });
     level = next;
   }
-  return { files: new Map([...files].sort((a, b) => a[0] < b[0] ? -1 : 1)), empty: empty.sort(), links };
+  return { files: new Map([...files].sort((a, b) => a[0] < b[0] ? -1 : 1)), empty: empty.sort(), links, odd };
 }
 async function hashFile(file, onBytes) {
   const handle = await patiently(() => fs.open(file, 'r')), hash = crypto.createHash('sha256'), buffer = Buffer.allocUnsafe(1024 * 1024); let size = 0;
@@ -83,16 +87,17 @@ async function lock(root) {
 }
 
 // ── Windows' own protection of the key file (only the same Windows account can open it) ───────────────────────────
-const SCRIPT = `$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$stage='host'
+const script = verb => `$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue';$stage='host'
 try{[void][Reflection.Assembly]::Load('System.Security, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a')
 $b=[Convert]::FromBase64String([Console]::In.ReadLine());$e=[Convert]::FromBase64String([Console]::In.ReadLine());$stage='open'
-$r=[Security.Cryptography.ProtectedData]::Unprotect($b,$e,[Security.Cryptography.DataProtectionScope]::CurrentUser)
+$r=[Security.Cryptography.ProtectedData]::${verb}($b,$e,[Security.Cryptography.DataProtectionScope]::CurrentUser)
 [Console]::Out.Write('ok '+[Convert]::ToBase64String($r));exit 0}catch{[Console]::Out.Write($stage);exit 1}`;
-function unprotect(bytes, entropy) {
+const unprotect = (bytes, entropy) => dpapi('Unprotect', bytes, entropy), protect = (bytes, entropy) => dpapi('Protect', bytes, entropy);
+function dpapi(verb, bytes, entropy) {
   if (!win) return fail('windows_only');
   return new Promise((resolve, reject) => {
     const executable = path.join(process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), refuse = (code, cause) => { try { fail(code, {}, cause); } catch (error) { reject(error); } };
-    const child = cp.spawn(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(SCRIPT, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }), parts = [];
+    const child = cp.spawn(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script(verb), 'utf16le').toString('base64')], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }), parts = [];
     const timer = setTimeout(() => child.kill(), 60000); child.on('error', error => { clearTimeout(timer); refuse('key_helper', error); }); child.stdout.on('data', part => parts.push(part)); child.stdin.on('error', () => {});
     child.on('close', () => { clearTimeout(timer); const text = Buffer.concat(parts).toString('latin1'); if (text.startsWith('ok ')) resolve(Buffer.from(text.slice(3), 'base64')); else refuse(text === 'open' ? 'key_locked' : 'key_helper'); });
     child.stdin.end(bytes.toString('base64') + '\n' + entropy.toString('base64') + '\n');
@@ -108,4 +113,4 @@ async function setStartFolder(root, proof, home = os.homedir()) {
   const stage = path.join(dir, '.boot-root-v1.stage-' + crypto.randomBytes(24).toString('hex')); await writeNew(stage, [Buffer.from(JSON.stringify(record))]);
   try { await rename(stage, file); } catch (error) { await fs.unlink(stage).catch(() => {}); throw error; } await flush(dir); return file;
 }
-module.exports = { win, fold, same, contains, at, missing, each, exists, isDirectory, stampOf, list, hashFile, writeNew, pieces, removeTree, flush, rename, freeBytes, canonical, lock, unprotect, setStartFolder };
+module.exports = { win, fold, same, contains, at, missing, each, exists, isDirectory, realDirectory, protect, stampOf, list, hashFile, writeNew, pieces, removeTree, flush, rename, freeBytes, canonical, lock, unprotect, setStartFolder };

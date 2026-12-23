@@ -19,7 +19,7 @@ const explain = error => { const code = String(error?.code || '').replace(/^conv
 const size = bytes => bytes >= 1 << 30 ? (bytes / (1 << 30)).toFixed(1) + ' GB' : Math.max(1, Math.round(bytes / (1 << 20))) + ' MB';
 
 // request: { from | package, to, works?, worksFrom?, extra?, keyPackage?, password?, acceptUnreadable?, lockHeld?, purpose? }
-async function run(request, { signal, onProgress, unprotect } = {}) {
+async function run(request, { signal, onProgress, unprotect, protect } = {}) {
   if (typeof request.to !== 'string' || !path.isAbsolute(request.to)) fail('folder_missing', { path: String(request.to) });
   const parent = await fs.realpath(path.dirname(path.resolve(request.to))).catch(error => fail('folder_missing', { path: path.dirname(request.to) }, error)), target = path.join(parent, path.basename(path.resolve(request.to)));
   let release = null, unpacked = null, key = null, offered = [];
@@ -36,7 +36,7 @@ async function run(request, { signal, onProgress, unprotect } = {}) {
     } else if (!request.lockHeld) release = await D.lock(from);
     const found = await S.look(from); key = await S.unlock(found, { offered, unprotect });
     if (request.package) found.package = path.resolve(request.package);
-    return { ...await E.convert({ found, key, target, works: request.works || target + '-components', worksFrom: request.worksFrom || (request.package ? target + '.none' : path.resolve(request.from) + '-components'), extra: request.extra || [], acceptUnreadable: request.acceptUnreadable === true, purpose: request.purpose, signal, onProgress }), signs: found.signs, wasEncrypted: !!key || found.mode === 'encrypted', app: box?.app };
+    return { ...await E.convert({ found, key, target, works: request.works || target + '-components', final: request.final, finalWorks: request.finalWorks, keys: offered, extras: box?.extras, unprotect, protect, worksFrom: request.worksFrom || (request.package ? target + '.none' : path.resolve(request.from) + '-components'), extra: request.extra || [], acceptUnreadable: request.acceptUnreadable === true, purpose: request.purpose, signal, onProgress }), signs: found.signs, wasEncrypted: !!key || found.mode === 'encrypted', app: box?.app };
   } finally { key?.clear(); for (const row of offered) row.master.fill(0); if (unpacked) await D.removeTree(unpacked).catch(() => {}); await release?.(); }
 }
 
@@ -75,6 +75,7 @@ async function interactive(argv) {
       if (/unreadable$/.test(code) && /^(?:y|是)/i.test(await ask('跳过解不开的内容，继续转换？（y/N）：'))) { accept = true; continue; }
       throw error;
     }
+    if (report.locked.length) console.log(`\n保存的${report.locked.includes('vault') ? '模型' : '机器人'}密钥在这个 Windows 账户里打不开，已经另放，请以后在如意里重新填写。`);
     console.log(`\n转换完成，已逐个核对：${report.files} 个文件，${size(report.bytes)}。\n新的数据：${report.target}\n说明：${path.join(report.target, E.REPORT)}`);
     if (place.explicit) console.log(`你用环境变量指定了数据位置，请把它改成：${report.target}`);
     else if (has('--switch') || !quiet && /^(?:$|y|是)/i.test(await ask('下次打开如意时就用新的数据？（Y/n）：'))) { await D.setStartFolder(report.target, report.digest); console.log('好了。现在可以打开如意。原来的文件夹还在，确认没有问题以后可以自己删除。'); }

@@ -46,7 +46,8 @@ function seed(root, { workspace = '', config = {}, sessions = 2, rows = 5, bigBy
   const skip = new Set(['session-head', 'session-index', 'web-cache', 'proxy-models-cache', 'pretender-index', 'session-search-index']);
   for (const [family, rel, shape] of wholeTextCases) {
     if (skip.has(family)) continue;
-    const special = { 'migration-log': { schema: 1, id: '2026-10-24T12-00-00-000Z', createdAt: '2026-10-24T12:00:00.000Z', files: [] },
+    // The published versions refuse a sealed record of the wrong shape, and with it the whole function that reads it.
+    const special = { 'agent-instructions-import': { schema: 1, sources: {} }, 'migration-log': { schema: 1, id: '2026-10-24T12-00-00-000Z', createdAt: '2026-10-24T12:00:00.000Z', files: [] },
       'skill-import-record': { schema: 1, source: 'claude-code', plugin: '', sourcePath: 'C:/旧/技能', importedAt: '2026-10-24T12:00:00.000Z', sourceTreeHash: 'a', copyTreeHash: 'b' } }[family];
     const value = special || (shape === 'array' ? [{ id: family, text: '中文 ' + family }] : shape === 'markdown' ? '---\nname: note\ndescription: 说明\n---\n\n正文里提到 "workData": 2 也只是文字。\n'
       : { schema: 1, id: family === 'agent-run-snapshot' ? 'run_one' : family, sessionId: 'sess_one', status: 'succeeded', text: '中文 ' + family });

@@ -20,7 +20,7 @@ test('every sealed form becomes the plain file again, with and without generatio
   for (const generation of [true, false]) {
     const w = world(t, { generation }), report = await w.convert(); same(w); w.untouched(); assert.deepEqual(extra(w).filter(rel => !rel.startsWith(ASIDE)), []);
     for (const name of ['config.json', 'config.json.prev']) assert.equal(JSON.parse(fs.readFileSync(path.join(w.to, name))).workDataEncryptionV1, false); assert.ok(!fs.existsSync(path.join(w.to, 'work-data-key-v1.json')) && !fs.existsSync(path.join(w.to, '.work-data')));
-    assert.deepEqual([report.unreadable, report.misplaced, report.attachments, report.skillVersions], [[], [], 1, 2]); assert.deepEqual(report.aside.map(row => row.reason).sort(), ['never-finished', 'never-finished']);
+    assert.deepEqual([report.unreadable, report.misplaced, report.attachments, report.skillVersions], [[], [], 1, 2]); assert.deepEqual(report.aside, [{ path: 'uploads/file_2/halb.bin', reason: 'never-finished' }]);
     assert.equal(report.wasEncrypted, true); assert.ok(fs.readFileSync(path.join(w.to, REPORT), 'utf8').includes(fs.realpathSync.native(w.base)));
     assert.ok(!/"workData"\s*:\s*[23]/.test([...census(w.to).keys()].filter(rel => !/^(?:uploads|not-converted)|note\.md|plain\.md/.test(rel)).map(rel => fs.readFileSync(path.join(w.to, rel), 'latin1')).join('')), 'nothing sealed is left');
   }
@@ -130,4 +130,49 @@ test('the .cmd asks for everything it needs, step by step', { skip: process.plat
   const w = world(t), file = path.join(w.dir, 'paket 1.ruyi-backup'); fs.writeFileSync(file, M.packageOf(w.base)); fs.writeFileSync(path.join(w.root, 'work-data-key-v1.json'), '{"schema":1'); w.mark();
   const done = await launch(w, [], [['数据文件夹（', w.base], ['转换到哪个新文件夹', w.to], ['完整恢复包文件（', `"${file}"`], ['恢复包口令（', 'falsch falsch'], ['恢复包口令（', M.PASSWORD], ['下次打开如意时就用新的数据', '']]);
   assert.equal(done.exit, 0, done.out); assert.deepEqual(done.unasked, []); assert.ok(!done.out.includes(M.PASSWORD)); same(w); w.untouched(); assert.equal(nextStart(done.home), w.to);
+});
+
+// ── found by the independent review of 3.2 ──────────────────────────────────────────────────────────────────────────
+test('links keep working in the new folder, and one into the data points to its new place', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), far = path.join(w.dir, 'andere platte'), put = (file, body) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
+  put(path.join(far, 'skill', 'SKILL.md'), 'mein skill'); put(path.join(far, 'werke', 'voice', 'lied.wav'), 'lied'); put(path.join(far, 'mehr', 'x'), 'x'); fs.symlinkSync(path.join(far, 'skill'), path.join(w.root, 'skills', 'mine'), 'junction'); fs.symlinkSync(path.join(w.root, 'usage'), path.join(w.root, 'skills', 'innen'), 'junction');
+  fs.symlinkSync(path.join(far, 'werke'), w.base + '-components', 'junction'); fs.symlinkSync(path.join(far, 'mehr'), path.join(far, 'werke', 'mehr'), 'junction');
+  const report = await w.convert(); assert.equal(fs.readFileSync(path.join(w.to, 'skills', 'mine', 'SKILL.md'), 'utf8'), 'mein skill'); assert.equal(fs.readlinkSync(path.join(w.to, 'skills', 'innen')).replace(/\\$/, ''), path.join(w.to, 'usage'));
+  assert.equal(fs.readFileSync(path.join(w.to + '-components', 'voice', 'lied.wav'), 'utf8'), 'lied', 'works behind a link are copied'); assert.ok(!fs.lstatSync(w.to + '-components').isSymbolicLink()); assert.equal(fs.readFileSync(path.join(w.to + '-components', 'mehr', 'x'), 'utf8'), 'x');
+  assert.deepEqual(report.links.map(row => [row.path, row.kept]).sort(), [['mehr', true], ['skills/innen', true], ['skills/mine', true]]); assert.match(fs.readFileSync(path.join(w.to, REPORT), 'utf8'), /skills\/mine →/); same(w);
+});
+
+test('keys locked to another Windows account are locked again with the package, or set aside and named', async t => {
+  const vaultKey = require('node:crypto').randomBytes(32), id = 'ab'.repeat(16), binding = { connectionId: 'c', platform: 'qq', appId: 'a', tenantId: 't', botUserId: '' }, domains = [];
+  // "gone:" stands for a protection of another account. The data's own key opens.
+  const unprotect = async (bytes, domain) => { if (bytes.subarray(0, 5).toString() === 'gone:') throw Object.assign(Error('no'), { code: 'converter.key_locked' }); domains.push(domain.toString()); return M.unprotect(bytes); }, protect = async (bytes, domain) => { domains.push(domain.toString()); return Buffer.concat([Buffer.from('locked:'), bytes]); }, gone = Buffer.from('gone:x').toString('base64');
+  const make = () => { const w = world(t); fs.writeFileSync(path.join(w.root, 'credential-vault-v1.json'), JSON.stringify({ schema: 1, instanceId: id, protectedKey: gone, records: [{ r: 1 }] })); fs.writeFileSync(path.join(w.root, 'external-bot-credentials.json'), JSON.stringify({ schema: 1, records: [{ binding, revision: 'r', cipher: gone, present: ['botSecret'] }] })); fs.mkdirSync(path.join(w.root, 'privacy-scopes')); fs.writeFileSync(path.join(w.root, 'privacy-scopes', 'a.json'), '{}'); const config = JSON.parse(fs.readFileSync(path.join(w.root, 'config.json'))); fs.writeFileSync(path.join(w.root, 'config.json'), JSON.stringify({ ...config, credentialRefsV1: { slots: [1] } })); w.mark(); return w; };
+  const w = make(), report = await w.convert({}, { unprotect, protect }); assert.deepEqual(report.locked, ['vault', 'bots']); const names = [...census(w.to).keys()].filter(rel => rel.startsWith('locked-from-backup/')).sort(); assert.deepEqual(names, ['config.json.prev', 'credential-vault-v1.json', 'external-bot-credentials.json', 'privacy-scopes/a.json'].map(rel => 'locked-from-backup/' + rel));
+  assert.ok(!fs.existsSync(path.join(w.to, 'credential-vault-v1.json'))); assert.equal(JSON.parse(fs.readFileSync(path.join(w.to, 'config.json'))).credentialRefsV1, undefined); assert.match(fs.readFileSync(path.join(w.to, REPORT), 'utf8'), /锁在原来的 Windows 账户/); w.untouched();
+  // The package brings both keys.
+  const v = make(), file = path.join(v.dir, 'p'); fs.writeFileSync(file, M.packageOf(v.base, { keys: [{ purpose: 'credential', instanceId: id, master: vaultKey }], extras: [{ type: 'external-bot-credentials', sourcePath: 'external-bot-credentials.json', data: Buffer.from(JSON.stringify({ schema: 1, records: [{ binding, revision: 'r', present: ['botSecret'], values: { botSecret: 'geheim' } }] })) }] }));
+  const back = await v.convert({ keyPackage: file, password: M.PASSWORD }, { unprotect, protect }); assert.deepEqual([back.locked, back.relocked], [[], ['vault', 'bots']]); const vault = JSON.parse(fs.readFileSync(path.join(v.to, 'credential-vault-v1.json'))), bots = JSON.parse(fs.readFileSync(path.join(v.to, 'external-bot-credentials.json')));
+  assert.ok(Buffer.from(vault.protectedKey, 'base64').subarray(7).equals(vaultKey)); assert.deepEqual(vault.records, [{ r: 1 }]); assert.equal(Buffer.from(bots.records[0].cipher, 'base64').subarray(7).toString(), '{"botSecret":"geheim"}'); assert.ok(JSON.parse(fs.readFileSync(path.join(v.to, 'config.json'))).credentialRefsV1); assert.ok(domains.includes('ruyi.credential-vault.v1:' + id) && domains.includes('ruyi.external-bot-credentials.v1:' + JSON.stringify(binding)));
+  same(v, v.to, { except: ['config.json'] });
+});
+
+test('Windows itself locks a key again and opens it', { skip: process.platform !== 'win32' }, async () => {
+  const D = require('../../ruyi-workbench/converter/lib/disk.cjs'), key = require('node:crypto').randomBytes(32), domain = Buffer.from('synthetic'), locked = await D.protect(key, domain); assert.ok(!locked.equals(key)); assert.ok((await D.unprotect(locked, domain)).equals(key)); await assert.rejects(D.unprotect(locked, Buffer.from('anders')), code('key_locked'));
+});
+
+test('a damaged attachment catalog makes its attachments a loss that is named, not a harmless rest', async t => {
+  const w = world(t), catalog = path.join(w.root, 'uploads', '_catalog-attachments-v1.json'), text = fs.readFileSync(catalog, 'utf8');
+  for (const broken of [() => fs.writeFileSync(catalog, text.slice(0, -30)), () => fs.rmSync(catalog)]) {
+    broken(); await assert.rejects(w.convert(), code('unreadable')); const report = await w.convert({ acceptUnreadable: true }); assert.equal(report.unreadable.filter(row => row.reason === 'catalog_lost').length, 1); assert.equal(report.aside.filter(row => row.reason === 'never-finished').length, 1);
+    assert.ok([...census(w.to).keys()].some(rel => /^not-converted\/uploads\/.*manifest\.json$/.test(rel))); fs.rmSync(w.to, { recursive: true });
+  }
+});
+
+test('a whole last row without line end, a sealed copy under another name and an impossible name are kept and named', async t => {
+  const w = world(t), rows = path.join(w.root, 'sessions', 'sess_one.messages.ndjson'); fs.appendFileSync(rows, M.row('{"role":"user","content":"ALLERLETZTE"}', M.session('sess_one', 'messages', 3)).trimEnd());
+  w.write('sessions/sess_one.json.bak', M.whole('{"kopie":true}', { purpose: 'session', scopeId: 'sessions', recordId: 'sess_one', schema: 2 }));
+  const report = await w.convert(); assert.equal(fs.readFileSync(path.join(w.to, ASIDE, 'sessions', 'sess_one.messages.ndjson.last-row'), 'utf8'), '{"role":"user","content":"ALLERLETZTE"}'); assert.ok(report.aside.some(row => row.reason === 'last-row')); same(w);
+  assert.equal(fs.readFileSync(path.join(w.to, 'sessions', 'sess_one.json.bak'), 'utf8'), '{"kopie":true}'); assert.ok(report.misplaced.includes('sessions/sess_one.json.bak'));
+  if (process.platform !== 'win32') return; cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "[IO.File]::WriteAllText($env:B+'\\usage\\cut'+[char]0xD83D+'.txt','HALF')"], { env: { ...process.env, B: w.root }, windowsHide: true }); fs.rmSync(w.to, { recursive: true });
+  await assert.rejects(w.convert(), error => { assert.equal(error.params.files[0].reason, 'name_invalid'); return code('unreadable')(error); }); assert.equal((await w.convert({ acceptUnreadable: true })).unreadable.length, 1); same(w);
 });

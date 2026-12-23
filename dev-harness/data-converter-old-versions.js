@@ -95,7 +95,7 @@ async function old(step, versionDir, out) {
     if (sent.status !== 202) throw Error(fields.operation + ' refused: ' + JSON.stringify(sent.value));
     // Watch the port only. Reading any file of the folder now changes its access time, and the old machinery takes that
     // for a change of the source.
-    const id = sent.value.job.id, until = Date.now() + 15 * 60000; let left = false;
+    const id = sent.value.job.id, until = Date.now() + 10 * 60000; let left = false;
     while (Date.now() < until) {
       await sleep(400);
       const health = await call({ port: rt.port }, 'GET', '/health').catch(() => null), warm = health?.status === 200 && health.value?.maintenance !== true;
@@ -120,7 +120,8 @@ async function old(step, versionDir, out) {
     now = await start(root); const after = (await call(now, 'GET', '/api/data-backup/status')).value, sessions = (await call(now, 'GET', '/api/sessions')).value; log('after the restart', JSON.stringify(after.place), 'old copies', JSON.stringify(after.oldCopies), 'chats', (sessions.sessions || []).map(row => row.title)); process.kill(now.pid);
     if (after.place.mode !== 'plain' || !after.place.atHome || after.place.leftovers) throw Error('the data is not normal at the usual place'); const bad = compare(root, census(path.join(out, 'plain')), 'restored'); console.log(JSON.stringify(bad)); if (bad.problems.length) throw Error('differences'); return;
   }
-  let rt = await start(base); log('serving', rt.pid);
+  let rt = await start(base); log('serving', rt.pid); const first = rt;
+  try {
   if (step === 'seal') { rt = await operate(rt, { operation: 'enable' }); await stop(rt); save('enc'); }
   if (step === 'use') {
     log('upload', (await call(rt, 'POST', '/api/upload', { name: '封存 附件.txt', type: 'text/plain', data: Buffer.from('加密后上传').toString('base64') })).status, 'session', (await call(rt, 'POST', '/api/sessions', { title: '加密后新建' })).status);
@@ -139,6 +140,8 @@ async function old(step, versionDir, out) {
     const target = path.join(out, 'restored'); fs.rmSync(target, { recursive: true, force: true }); await stop(await operate(rt, { operation: 'restore', targetDirectory: target, uploadId: sent.value.uploadId }, target)); log('restored saved');
   }
   if (step === 'leave') { rt = await operate(rt, { operation: 'disable', confirmPlaintext: true }); await stop(rt); save('left'); }
+  // An old program that hangs in its own job must not keep the folder for the next step.
+  } catch (error) { await stop(first).catch(() => {}); throw error; }
 }
 
 // What may differ, and why. Everything else that is missing or different is a failure.

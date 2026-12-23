@@ -72,12 +72,13 @@ function sealedFolder(base, { generation = true, big = 0 } = {}) {
   return { root, plain, write, id };
 }
 // An old recovery package of a folder.
-function packageOf(base, { password = PASSWORD, master = MASTER, instanceId = INSTANCE } = {}) {
+// keys: more keys [{purpose, instanceId, master}]; extras: what the old backup saved apart [{type, sourcePath, data}].
+function packageOf(base, { password = PASSWORD, master = MASTER, instanceId = INSTANCE, keys = [], extras = [] } = {}) {
   const files = [], directories = []; const walk = rel => { for (const entry of fs.readdirSync(path.join(base, rel), { withFileTypes: true })) { const next = rel ? rel + '/' + entry.name : entry.name; if (entry.isDirectory()) { directories.push(next); walk(next); } else files.push({ path: next, data: fs.readFileSync(path.join(base, next)) }); } }; walk('');
-  const manifest = { schema: 2, appVersion: '3.1.0', generation: 1, createdAt: '2026-12-01T00:00:00.000Z', directories, keys: [{ id: 'k', purpose: 'work-data', instanceId, protectedKey: 'AA==', masterSha256: sha(master) }], files: files.map(file => ({ path: file.path, size: file.data.length, sha256: sha(file.data), keyRefs: [] })), auxiliaries: [], bytes: 0 };
+  const manifest = { schema: 2, appVersion: '3.1.0', generation: 1, createdAt: '2026-12-01T00:00:00.000Z', directories, keys: [{ id: 'k', purpose: 'work-data', instanceId, protectedKey: 'AA==', masterSha256: sha(master) }, ...keys.map((row, n) => ({ id: 'k' + n, purpose: row.purpose, instanceId: row.instanceId, protectedKey: 'AA==', masterSha256: sha(row.master) }))], files: files.map(file => ({ path: file.path, size: file.data.length, sha256: sha(file.data), keyRefs: [] })), auxiliaries: [], bytes: 0 };
   const header = { kind: 'ruyi-work-data-recovery', version: 2, exportId: 'e'.repeat(32), kdf: { name: 'scrypt', N: 32768, r: 8, p: 1, salt: crypto.randomBytes(16).toString('base64') }, cipher: 'aes-256-gcm' };
   const key = crypto.scryptSync(password, Buffer.from(header.kdf.salt, 'base64'), 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }), nonce = crypto.randomBytes(12), cipher = crypto.createCipheriv('aes-256-gcm', key, nonce); cipher.setAAD(Buffer.from(JSON.stringify(header)));
-  const data = Buffer.concat([cipher.update(JSON.stringify({ manifest, manifestSha256: sha(JSON.stringify(manifest)), keys: [{ id: 'k', master: master.toString('base64') }], files: files.map(file => ({ path: file.path, data: file.data.toString('base64') })), auxiliaries: [] })), cipher.final()]);
+  const data = Buffer.concat([cipher.update(JSON.stringify({ manifest, manifestSha256: sha(JSON.stringify(manifest)), keys: [{ id: 'k', master: master.toString('base64') }, ...keys.map((row, n) => ({ id: 'k' + n, master: row.master.toString('base64') }))], files: files.map(file => ({ path: file.path, data: file.data.toString('base64') })), auxiliaries: extras.map(row => ({ ...row, data: row.data.toString('base64') })) })), cipher.final()]);
   return JSON.stringify({ ...header, nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'), data: data.toString('base64') });
 }
 module.exports = { MASTER, INSTANCE, PASSWORD, container, whole, chunked, binary, row, session, skillBox, keyFile, unprotect, sealedFolder, packageOf, sha };
