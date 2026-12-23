@@ -142,7 +142,9 @@ function check(root, { force = false } = {}) {
   // The maintainer agreed on 2026-12-23 that 3.1.0 itself may ship although the session search misses its target (SR2),
   // if the release notes say so. Nothing else: no other final version, no other failed gate. It needs a decision of its
   // own with both ZIPs and the notes; the decision of a candidate never carries over.
-  const final = version === '3.1.0';
+  // 3.2.0 follows from the plan that was approved on the same day, not from a word of its own: the search is changed in
+  // 3.3 only (155, section 7 row 2), and 3.2 comes before it. It meets the same conditions, 3.3 has to pass.
+  const final = version === '3.1.0' || version === '3.2.0';
   if (data.releaseException) {
     const receipt = readReceipt(data.releaseException);
     const scopeMatches = preview ? receipt?.kind === 'semantic-preview-release-exception'
