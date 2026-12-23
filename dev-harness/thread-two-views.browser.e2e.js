@@ -6,14 +6,29 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   T0c 正文:「过程」页与工作台的对话一字不差;读的那一份里没有会动线程的按钮(T4)。
 //   T1 产物:同一份名单、同样的分组。  T2 改动:同样的回合、同样的文件与操作;「查看改动」画出同样的对比。
 //   T3 在管家右栏里撤销一处:文件真的没了,工作台那边也看得见;人还在管家视角里。
-//   允许不同的只有 DIFFERENCES 这几条(155 §3.3 有意保留的)。
+//   T5 委托书折叠起来的那一半(管家补充)两个视角一样;你开的那条没有。  T6 会话头上不同的只有 DIFFERENCES.head 里那几格。
+//   T7 作品:同样的几行、同样的说法。
+//   允许不同的只有 DIFFERENCES 这几条(155 §3.3 有意保留的,外加「谁开的」本身)。发话那一半在 thread-say(.browser).e2e。
 // 判定行:`THREAD TWO VIEWS BROWSER E2E: ALL PASS`。
 const fs = require('fs'), path = require('path');
 const { createRunner } = require('./lib/harness');
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
+const { loadServerInternals } = require('./lib/server-internals');
 const runner = createRunner('THREAD TWO VIEWS BROWSER');
 const { ok } = runner;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// 「线程是谁开的,只影响谁替你做决定,不影响怎么跑、怎么显示、记在哪。」允许的不同全在这里;多一条就是分叉,先改计划再改表。
+const DIFFERENCES = {
+  // 起手给哪些工具,看第一条消息里的字(unit/thread-one-entry.test.js)。这里的补充故意不提文件,两条线程的工具表也就逐字相同(T6)。
+  message: '第一条消息是委托书:你的原话,加一段折叠起来的管家补充(T5)',
+  engine: '管家开的线程不走 Claude Code / Kimi Code —— unit/steward-config-tier.test.js',
+  presence: '没人在场时不放宽权限 —— unit/steward-exempt.test.js',
+  steps: '分步任务按顺序执行,失败处停下 —— steward-multistep.e2e.js',
+  // 会话头上允许不同的格子,和它为什么不同。
+  head: { id: '编号', missionId: '建的时候等于自己的编号', title: '名字', cwd: '文件夹', createdAt: '时间', updatedAt: '时间', savedAt: '时间', writeSeq: '第几次落盘', messages: '另外比', stewardLastTurn: '时间',
+    origin: '谁开的', createdBy: '谁开的', launchedBy: '收件箱管不管它', kind: '任务还是随口一问', titleSource: '名字是谁起的', brief: '委托书', engineRoute: 'engine:开的那一刻就定下端点' },
+};
 
 (async () => {
   let fx = null;
@@ -38,13 +53,21 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       async prepare(f) {
         threads.user.id = (await f.request('POST', '/api/sessions', { title: threads.user.title, cwd: threads.user.cwd })).json?.session?.id;
         for (const message of ['第一步：写报告', '第二步：改一版并补充']) await f.request('POST', '/api/chat/stream', { sessionId: threads.user.id, message, cwd: threads.user.cwd }, 60000);
-        const made = await f.request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_new', args: { title: threads.steward.title, cwd: threads.steward.cwd, brief: { userText: '第一步：写报告' } } } }, 60000);
+        const made = await f.request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_new', args: { title: threads.steward.title, cwd: threads.steward.cwd, brief: { userText: '第一步：写报告', goal: '写一份报告', acceptance: ['三句话以内'], constraints: ['语气平实'] } } } }, 60000);
         threads.steward.id = made.json?.result?.sessionId || made.json?.sessionId;
         const settled = async (id, turn) => { for (let i = 0; i < 300; i++) { const s = (await f.request('GET', `/api/sessions/${id}?view=transcript`)).json; if (s?.session?.turnSeq >= turn && s.resumable?.live !== true && s.session.messages.some(m => m.role === 'assistant' && m.turnSeq === turn && m.turnSummary)) return s.session; await sleep(100); } return null; };
         ok(Boolean(threads.steward.id && await settled(threads.steward.id, 1)), `T0 管家开了一条线程并跑完第一步(got ${JSON.stringify(made.json).slice(0, 200)})`);
         await f.request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: threads.steward.id, message: '第二步：改一版并补充' } } }, 60000);
         for (const thread of Object.values(threads)) thread.session = await settled(thread.id, 2);
         ok(Object.values(threads).every(thread => thread.session && fs.existsSync(path.join(thread.cwd, 'extra.md'))), 'T0b 两条线程都做完了同样的两步');
+        // 两条线程各记上同样的两件作品(组件本身不在这一件里:hyperlink-works.browser 与 hyperlink-late-jobs)。
+        process.env.RUYI_HOME = f.home; process.env.WIN_CLAUDE_WORKBENCH_HOME = f.home;
+        const s = loadServerInternals(['loadSession', 'saveSession']);
+        for (const thread of Object.values(threads)) {
+          const session = await s.loadSession(thread.id);
+          session.messages.findLast(m => m.turnSummary).turnSummary.works = [{ run: 'a1'.repeat(16), component: 'motion', title: 'kimodo_generate', state: 'done', files: 2, verdict: 'pass', main: { ref: 'rlink:' + 'a1'.repeat(16) + ':0', type: 'motion.clip' } }, { run: 'b2'.repeat(16), component: 'my-own-tool', title: 'make_it', state: 'failed' }];
+          await s.saveSession(session);
+        }
       },
     });
     const ev = expr => fx.evaluate(expr), until = (expr, n = 250) => fx.waitForEval(expr, n);
@@ -75,6 +98,9 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       at.text = await until(`(() => { const rows = [...document.querySelectorAll('${place.messages} .message[data-message-key]')]; if (rows.length < 4) return null;
         const said = n => [...n.querySelectorAll('.bubble, .narrative-text, .tc-name, .tc-status, .tc-detail pre, .thinking-body')].map(x => { const c = x.cloneNode(true); c.querySelectorAll('button').forEach(b => b.remove()); return c.textContent.trim(); });
         return rows.map(n => [n.classList.contains('user') ? 'user' : 'assistant', ...said(n)]); })()`);
+      at.fold = await ev(`[...document.querySelectorAll('${place.messages} details.brief-fence')].map(n => n.textContent)`);
+      if (where === 'column') await place.page('overview');
+      at.works = await until(`(() => { const rows = [...document.querySelectorAll('${where === 'column' ? '#stewardDrawerWorks' : '#messages'} .turn-work')]; return rows.length ? rows.map(n => [n.dataset.run, n.querySelector('.turn-work-name').textContent, n.querySelector('.turn-work-state').textContent]) : null; })()`);
       await place.page('artifacts'); at.artifacts = await artifactRows(place.artifacts);
       await place.page('changes'); at.changes = await changeRows(place.changes);
       await ev(`document.querySelector('${place.changes} .change-view').click(), true`);
@@ -84,6 +110,11 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     ok(first.text?.length === 4 && JSON.stringify(first.text).includes('第二版') && JSON.stringify(first.text).includes('写好了'), `T0c 工作台里的正文(got ${JSON.stringify(first.text).slice(0, 300)})`);
     ok(same(looked['user/column'].text, first.text), `T0c user/column 的正文与「你开的/工作台」一字不差(got ${JSON.stringify(looked['user/column'].text).slice(0, 300)})`);
     // 管家开的那条:第一条是委托书,正文印的是用户原话(T5 看折叠起来的那一半);文件夹名字不同。
+    const fold = looked['steward/workbench'].fold;
+    ok(same(first.fold, []) && same(looked['user/column'].fold, []) && fold.length === 1 && fold[0].trim().length > 0 && same(looked['steward/column'].fold, fold), `T5 管家补充折在第一条消息里,两个视角一字不差;你开的那条没有(got ${JSON.stringify([fold, looked['steward/column'].fold]).slice(0, 300)})`);
+    const [mine, theirs] = [threads.user.session, threads.steward.session].map(s => ({ ...s, recentUserRequest: { ...s.recentUserRequest, at: '' } })), differs = [...new Set([...Object.keys(mine), ...Object.keys(theirs)])].filter(key => !same(mine[key], theirs[key]));
+    ok(differs.every(key => Object.hasOwn(DIFFERENCES.head, key)), `T6 会话头上不同的都在表里(表外:${differs.filter(key => !Object.hasOwn(DIFFERENCES.head, key)).map(key => key + '=' + JSON.stringify([mine[key], theirs[key]]).slice(0, 160)).join(' | ')})`);
+    ok(first.works?.length === 2 && Object.values(looked).every(at => same(at.works, first.works)), `T7 作品:四处看到的是同样两行(got ${JSON.stringify(Object.fromEntries(Object.entries(looked).map(([key, at]) => [key, at.works]))).slice(0, 500)})`);
     ok(same(looked['steward/column'].text, looked['steward/workbench'].text), 'T0c steward:两个视角里的正文一字不差');
     ok(plain(looked['steward/workbench'].text.slice(1)) === plain(first.text.slice(1)), `T0c steward 的正文与「你开的」相同(got ${plain(looked['steward/workbench'].text.slice(1)).slice(0, 400)})`);
     ok(first.artifacts?.some(name => name === 'extra.md') && first.artifacts?.filter(name => name === 'report.md').length === 1, `T1 工作台里的产物(got ${JSON.stringify(first.artifacts)})`);

@@ -457,8 +457,8 @@
     "decisionPoints": 206,
     "problems": 0,
     "routeAuthEntries": 192,
-    "routeAuthSha256": "648e76add3709723b334c712c7b9826c44c6bcff8fe7592eb1ab4cc32545a60b",
-    "runtimeRouteAuthSha256": "00c7271d6e2046e2efeb38ec58fce51facee8a9cb61f01d47050e2b07b09cd2a",
+    "routeAuthSha256": "b8e2bc0f688d445f84ae5556a620accacbabb875b48b88998270b625133134ea",
+    "runtimeRouteAuthSha256": "4ed83b9babf0042fd27d2f91c2cb4e593d53b6aa79c09b6062e6942150b7dec7",
     "warnings": 0
   },
   "schema": 1

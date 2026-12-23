@@ -46,7 +46,6 @@ function fixture({ imageApi, waitForSkillSelection } = {}) {
     CustomEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
     localStorage: { removeItem: key => store.delete(key) },
     AbortController, setTimeout, clearTimeout, setInterval, clearInterval,
-    fetch: (url, options) => { streams.push({ url, body: JSON.parse(options.body) }); return new Promise(() => {}); },
     prepareProtectedImages: imageBindings(state, imageApi).prepareProtectedImages,
   };
   const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/chat-stream-runtime.js'), 'utf8');
@@ -59,6 +58,12 @@ function fixture({ imageApi, waitForSkillSelection } = {}) {
     state, $: id => nodes[id] || null, sessionSelectionSeq: () => fx.seq,
     t: key => key, toast: (...args) => toasts.push(args), apiErrText: error => String(error?.message || error),
     api: (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return fx.response.promise; },
+    // 唯一的发话入口(js/thread-say.js):开流的那种挂着不回,先问一声的那种由测试给回包。
+    sayToThread: words => {
+      if (words.whenIdle === 'stream') { streams.push({ body: words }); return new Promise(() => {}); }
+      calls.push({ say: true, body: words }); return fx.response.promise;
+    },
+    saidToNobody: error => /^(?:thread|steer)\./.test(String(error?.code || '')),
     waitForSkillSelection,
     syncContextWindowManual: () => fx.preflight ? fx.preflight.promise : Promise.resolve(),
     newSession: () => fx.creation.promise,

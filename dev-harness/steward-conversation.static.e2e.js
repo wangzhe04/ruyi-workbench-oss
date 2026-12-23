@@ -445,9 +445,9 @@ ok(/\{\{wait\}\}/.test(String(zh['stewardShell.chat.errQueued'])) && /\{\{wait\}
   && !/\{\{wait\}\}/.test(String(zh['stewardShell.chat.errQueuedPlain'])) && !/\{\{wait\}\}/.test(String(en['stewardShell.chat.errQueuedPlain'])),
   'M12b 带括号的那句有 {{wait}} 插值、不带括号的那句没有(否则界面会出现一对空括号)');
 const drawerSrc = read('js/steward-drawer.js');
-ok(/if \(code === 'steward\.queued'\) \{/.test(drawerSrc)
+ok(/if \(code === 'steward\.queued' \|\| code === 'thread\.queued'\) \{/.test(drawerSrc)
   && /t\('stewardShell\.chat\.errQueued', \{ wait: label \}\) : t\('stewardShell\.chat\.errQueuedPlain'\)/.test(drawerSrc),
-  'M13 抽屉「直接对这条线程说」走 relay 时读同两个键，不把服务端原文塞进「没做成：…」的模板');
+  'M13 抽屉「直接对这条线程说」被告知还在排队时读同两个键，不把服务端原文塞进「没做成：…」的模板');
 
 // ─── L 117m-A6：中文输入法的候选词回车不许把半句话发出去 ────────────────
 // 管家壳的输入框漏了输入法守卫（审查报回）：经典壳与抽屉两处都有 !event.isComposing，

@@ -599,6 +599,8 @@
         "isKimiCodingEndpoint",
         "isLoopbackAddress",
         "isLoopbackBindHost",
+        "keepJsonBody",
+        "keptJsonBodies",
         "kimiMcpManagedIds",
         "kimiMcpSyncChains",
         "lastGoodConfig",
@@ -2072,6 +2074,7 @@
         "TURN_FILE_SKIP_DIRS",
         "TURN_WORKS_MAX",
         "ThreadBatchProposals",
+        "ThreadHooks",
         "WORKSPACE_BASELINE_DEFAULT_BUDGET_MS",
         "WORKSPACE_BASELINE_EXTS",
         "WORKSPACE_BASELINE_MAX_FILES",
@@ -22062,6 +22065,7 @@
         "modelCapabilityTier",
         "offlineModelList",
         "openPathTargetDir",
+        "openTurn",
         "parseArgs",
         "proxyModelsCacheChains",
         "proxyModelsCacheFailure",
@@ -22989,6 +22993,13 @@
           "symbol": "sessionHeadIsWorkDataError",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "ThreadHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -33556,13 +33567,6 @@
         },
         {
           "provider": "13m-steward-runner-base.js",
-          "symbol": "ensureStewardSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_TURN_DAY_MS",
           "kinds": [
             "read"
@@ -33734,6 +33738,142 @@
         {
           "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardVisit",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bl-thread-say.js",
+      "layer": "unclassified",
+      "provides": [
+        "SAY_REFUSED",
+        "sayToThread"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionIdInvalid",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiSessionNotFound",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "keepJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "ThreadHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "redact",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "10-context-governance.js",
+          "symbol": "streamChat",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardFail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardRawKind",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardLaunchingTurns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardLaunchTurn",
           "kinds": [
             "call"
           ]

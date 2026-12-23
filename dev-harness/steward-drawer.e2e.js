@@ -1322,7 +1322,7 @@ try {
     && settledD.lastSay.indexOf('一是 React') < 0,
     `E8e 夹在工具调用之前的过程叙述一句都没混进来（修前这里显示的正是它们；实测「${settledD && settledD.lastSay}」）`);
 
-  // ─── 117l D2：「直接对这条线程说」走 /api/steward/relay 单口 ────────────────────
+  // ─── 117l D2：「直接对这条线程说」走 /api/chat/say 单口 ────────────────────
   // 修前抽屉自己猜通道：不 live 就直打 /api/chat/stream，撞上 09-workflow 的
   // `activeChildren.has → stopSession('superseded')`。现在只有一个口子，通道由服务端判。
   // B 是空闲线程 → 服务端判 turn 通道 → 那句话真的进了 B 的会话并开出一个回合。

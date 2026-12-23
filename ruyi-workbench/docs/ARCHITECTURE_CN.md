@@ -67,7 +67,8 @@ flowchart LR
 - `POST /api/provider/test`:测试某 provider 连接 / 拉模型(需 UI token)。
 - `GET/POST /api/sessions`、`/api/sessions/<id>`:会话列表、创建、改名/删除/置顶。
 - `POST /api/upload`:保存附件到本地数据目录。
-- `POST /api/chat/stream`:调用当前引擎,返回 NDJSON 事件流。
+- `POST /api/chat/say`:人对一条线程说话的唯一入口(3.2,`src/13bl-thread-say.js`),工作台与管家右栏都用它。话往哪儿走由服务端看线程此刻的状态定:在等回答 → 就是回答;在等批准 / 排队 → 不收;在跑 → 插话;空闲 → 新回合(`whenIdle`:`stream` 就在这个响应上流、`run` 自己跑、`tell` 只说它空着)。
+- `POST /api/chat/stream`:在这条线程上跑一个回合,返回 NDJSON 事件流(`say` 的下半截;页面不直接用它发话)。
 - `POST /api/chat/answer`:回传 AskUserQuestion 的回答(interactive 引擎)。
 - `POST /api/stop`:停止当前回合。
 - `POST /api/provider/compact`:provider 引擎的**手动**上下文压缩(`runProviderCompact`)。顺序与自动压缩一致:① 先写历史快照(观察缩减开着时带内容哈希,`rawRef` 才能校验);② 一级「蒸发」折叠旧工具结果(免费,原件可经 `observation_recall` 取回),`mode` 不是 `summary` 且一级已把估算压到低水位以下就到此为止(返回 `level:1`);③ 不够、一级无事可做或调用方明确要 `mode:'summary'` 才走二级摘要重播种(复用 `providerSummaryCall` 内核,返回 `level:2`),摘要之后附 `buildCompactionToolIndex` 生成的「已执行的工具调用」索引(能回捞的条目带 `rawRef`)。自动压缩无独立端点——由 `runOpenAiTurn` 迭代边界的 `maybeAutoCompact` 触发。

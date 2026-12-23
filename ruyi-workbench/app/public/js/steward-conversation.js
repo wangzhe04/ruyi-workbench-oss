@@ -687,7 +687,7 @@ export function stewardQueuedWaitLabel(error, translate = null) {
 
 // 稳定码 → 一句人话。除 `steward.queued` 之外都是「查表 + t(key)」；那一条要把 wait.label 插进去，
 // 取不到就换成不带括号的那一句。表外一律回空串，由调用方落到 errGeneric（后端给的人话原样带出去，
-// 只有一个内部代号时过 stewardPlainReason）。抽屉那一头（POST /api/steward/relay 的 409）读的是同两个键，见 steward-drawer.js。
+// 只有一个内部代号时过 stewardPlainReason）。抽屉那一头（POST /api/chat/say 的 409）读的是同两个键，见 steward-drawer.js。
 export function stewardActErrorMessage(error, translate) {
   const say = typeof translate === 'function' ? translate : (key => key);
   const key = stewardActErrorKey(error);

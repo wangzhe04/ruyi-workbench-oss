@@ -165,7 +165,7 @@ function stewardCtxIsSteward(ctx) {
 // 尊重、代答依据)在【模型直接调工具】这条面上全部失灵。补在这一处而不是 09:
 //   · 42 个管家工具都经过本壳,一处补齐,不必在 09 里给管家开特例;
 //   · 09 在 13 之前,取不到 stewardRunnerRuntime(前向边);经 StewardHooks 迟绑定零新增边。
-// 已经带了 trigger 的调用面(13p 自理层、/api/steward/act、/api/steward/relay)**原样保留** ——
+// 已经带了 trigger 的调用面(13p 自理层、/api/steward/act)**原样保留** ——
 // 它们给的是更准的那一个(「用户亲手按了这枚按钮」),不许被回合级的值盖掉。
 function stewardWithTurnTrigger(ctx) {
   const base = (ctx && typeof ctx === 'object') ? ctx : {};
@@ -307,7 +307,7 @@ function stewardToolHandler(toolName, impl) {
       const typeProblems = stewardArgTypeProblems(toolName, clean);
       if (typeProblems.length) return stewardFail('invalid_request', `${toolName}: ${typeProblems.join('; ')}`);
       const turnCtx = await stewardAuthorizeExternalContext(stewardWithTurnTrigger(ctx));
-      if (!(turnCtx && (turnCtx.userPressed === true || turnCtx.verbatim === true)) && stewardTaintGateApplies(toolName, clean, turnCtx)) {
+      if (!(turnCtx && turnCtx.userPressed === true) && stewardTaintGateApplies(toolName, clean, turnCtx)) {
         const taintedBy = stewardTurnTaintedBy(turnCtx);
         if (taintedBy.length) {
           return stewardFail('propose_required', `我这一回合读过外部内容(${taintedBy.join('/')}),按规矩读过之后我只提议、不自己动手 —— ${toolName} 这一步请你确认`, {

@@ -155,7 +155,7 @@ try {
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
   ok(await waitUp(), 'A0 工作台启动');
   hdr = { 'x-wcw-token': await tokenOf() };
-  // 建管家会话(唯一合法方式)—— /api/steward/relay 要它在。
+  // 建管家会话(唯一合法方式)—— 管家递话要它在。
   await request('POST', '/api/steward/message', { message: '现在什么情况' }, hdr);
 
   let wsSeq = 0;
@@ -205,11 +205,11 @@ try {
   let sidA = '';
   {
     sidA = await newThread('管家派出去的线程');
-    // source:'steward' 的回合。/api/steward/relay → 13h relayDeliver(空闲 → turn 通道)
+    // source:'steward' 的回合。steward_thread_continue → 13q relayDeliver(空闲 → turn 通道)
     // → 13g stewardLaunchTurn({ source: 'steward' }),与真实管家派活逐字同一条路。
-    const relayed = await request('POST', '/api/steward/relay', { sessionId: sidA, message: 'SLOW 帮我把这件事做完' }, hdr);
-    ok(!!(relayed.json && relayed.json.ok === true && relayed.json.channel === 'turn'),
-      `A1 管家起了一个回合(channel=${relayed.json && relayed.json.channel} status=${relayed.status})`);
+    const relayed = await request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: sidA, message: 'SLOW 帮我把这件事做完' } } }, hdr);
+    ok(!!(relayed.json && relayed.json.ok === true && relayed.json.result?.channel === 'turn'),
+      `A1 管家起了一个回合(channel=${relayed.json && relayed.json.result?.channel} status=${relayed.status})`);
     const liveEnv = await waitLive(sidA, true);
     ok(!!liveEnv, 'A2 那个回合真的在跑(信封 resumable.live === true)');
 
@@ -259,7 +259,7 @@ try {
       `B1 空闲会话的信封里【没有】relay 键(存量消费者逐字节不受影响;got ${JSON.stringify(idle.json && idle.json.relay)})`);
 
     const sidB = await newThread('看信封的线程');
-    await request('POST', '/api/steward/relay', { sessionId: sidB, message: 'SLOW 再来一趟' }, hdr);
+    await request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: sidB, message: 'SLOW 再来一趟' } } }, hdr);
     const liveEnv = await waitSteer(sidB);
     ok(!!(liveEnv && liveEnv.json && liveEnv.json.relay && liveEnv.json.relay.channel === 'steer'),
       `B2 活回合在跑时 relay.channel === 'steer'(13h stewardRelayChannelFor 的原判,不是第二套判据;got ${JSON.stringify(liveEnv && liveEnv.json && liveEnv.json.relay)})`);

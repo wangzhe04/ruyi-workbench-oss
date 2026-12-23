@@ -68,6 +68,13 @@ nothing, and the thread rail on the left is the same list in both. A new install
 start in the workbench instead, change **Settings → General → General → Default view on launch**. Section 4 says
 what is in each view.
 
+In the steward view the right column shows the thread you picked, on four pages: **Overview, Process, Artifacts,
+Changes**. Process is its whole conversation, for reading. Artifacts and Changes are the same panels as in the
+workbench, with preview and undo. You can write to the thread there and attach files (paper clip, pasted pictures, or
+drop files on the column). What you have started to write to a thread, and its files, are the same in both views. While
+the thread works, your words go into the running turn; while it waits for an answer, they are the answer; while it
+waits for permission, a sentence is no yes, use the card.
+
 ### Permission modes
 
 Pick the default for new threads from the **shield** in the top bar (or Settings → General → Permissions &

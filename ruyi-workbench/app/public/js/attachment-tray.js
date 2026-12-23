@@ -29,10 +29,19 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     releaseImagePreviews(record);
   }
 
+  // 同一条线程的托盘可以摆在两处（工作台输入框上方、管家右栏输入框上方）：附件只有一份，两处一起画。
+  const places = [];
+  const NONE = { attachments: [], uploads: [] };
+  const trayAtHand = id => (id && id !== owner ? kept.get(id) || NONE : { attachments: state.attachments, uploads: pendingUploads });
   function renderAttachments() {
-    const tray = $('attachmentTray');
+    drawTray($('attachmentTray'), state.currentSession?.id, { attachments: state.attachments, uploads: pendingUploads });
+    for (const place of places) drawTray(place.host(), place.id(), place.id() ? trayAtHand(place.id()) : NONE);
+    onChange();
+  }
+  function drawTray(tray, sessionId, { attachments, uploads }) {
+    if (!tray) return;
     tray.innerHTML = '';
-    state.attachments.forEach((f, i) => {
+    attachments.forEach((f, i) => {
       const pill = el('span', 'attachment-pill');
       const protectedPreview = needsProtectedPreview(f);
       if (f.previewUrl && (!protectedPreview || (f.protectedImage && !f.imageReviewRequired))) {
@@ -50,20 +59,20 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
         preview.disabled = !!f.imagePreparationController;
         preview.onclick = async () => {
           if (f.imageBasePreview) { openImageRegionEditor(f,{onChange:renderAttachments}); return; }
-          try { await prepareProtectedImages([f],state.currentSession?.id,{force:true,review:true,regions:null}); }
+          try { await prepareProtectedImages([f],sessionId,{force:true,review:true,regions:null}); }
           catch(e) { toast(apiErrText(e),'err'); }
           renderAttachments();
         };
         pill.appendChild(preview);
       }
       const x = el('button', 'attach-x'); x.appendChild(icon('close', 12)); x.setAttribute('aria-label', t('chat.attachRemoveAria')); x.title = t('common.remove');
-      x.onclick = () => { const [removed] = state.attachments.splice(i, 1); removed?.imagePreparationController?.abort(); revokeAttachmentPreview(removed);
+      x.onclick = () => { const [removed] = attachments.splice(i, 1); removed?.imagePreparationController?.abort(); revokeAttachmentPreview(removed);
         if (removed) void discardProtectedImage(removed).catch(() => {});
         renderAttachments(); };
       pill.appendChild(x);
       tray.appendChild(pill);
     });
-    for (const slot of pendingUploads) {
+    for (const slot of uploads) {
       const pill = el('span', 'attachment-pill uploading');
       pill.setAttribute('aria-busy', 'true');
       pill.append(el('span', '', `${slot.name} · ${t('chat.attachmentUploading')}`));
@@ -75,16 +84,21 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
       pill.appendChild(x);
       tray.appendChild(pill);
     }
-    onChange();
   }
 
   // 换到另一条线程：手上的留给原来那条，那条自己的摆出来。还没开线程时加的，归第一条打开的线程。
   function showThreadTray() {
     const id = String(state.currentSession?.id || '');
     if (id === owner) return;
-    if (owner === null) { owner = id; return; }
     const mine = kept.get(id) || { attachments: [], uploads: [] };
     kept.delete(id);
+    if (owner === null) {   // 右栏可能已经替它带上了附件
+      owner = id;
+      state.attachments.push(...mine.attachments); pendingUploads.push(...mine.uploads);
+      state.uploading = pendingUploads.length;
+      renderAttachments();
+      return;
+    }
     if (state.attachments.length || pendingUploads.length) kept.set(owner, { attachments: state.attachments, uploads: pendingUploads });
     owner = id;
     state.attachments = mine.attachments;
@@ -130,10 +144,15 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     return new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(file); });
   }
 
-  async function uploadFiles(files) {
+  // id：这几个文件是给哪条线程的；缺省是工作台开着的那条。
+  async function uploadFiles(files, id = '') {
+    const to = String(id || state.currentSession?.id || '');
     const list = [...files].filter(Boolean);
-    const slots = list.map(file => ({ name: file.name, size: file.size, cancelled: false, owner: String(state.currentSession?.id || ''), controller: typeof AbortController === 'function' ? new AbortController() : { abort() {} } }));
-    pendingUploads.push(...slots);
+    const slots = list.map(file => ({ name: file.name, size: file.size, cancelled: false, owner: to, controller: typeof AbortController === 'function' ? new AbortController() : { abort() {} } }));
+    if (to && to !== owner && id) {
+      if (!kept.has(to)) kept.set(to, { attachments: [], uploads: [] });
+      kept.get(to).uploads.push(...slots);
+    } else pendingUploads.push(...slots);
     state.uploading = pendingUploads.length;
     renderAttachments();
     for (let i = 0; i < list.length; i++) {
@@ -160,5 +179,18 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     }
   }
 
-  return Object.freeze({ renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup });
+  // 第二处托盘：{ host(), id() }。发出去之后由那一处说哪几个走了。
+  function trayAt(place) {
+    places.push(place);
+    return Object.freeze({
+      render: renderAttachments, add: uploadFiles, list: id => trayAtHand(id).attachments.slice(), uploading: id => trayAtHand(id).uploads.length,
+      sent(id, files) {
+        const { attachments } = trayAtHand(id);
+        for (const file of files) { const at = attachments.indexOf(file); if (at >= 0) attachments.splice(at, 1); revokeAttachmentPreview(file); }
+        renderAttachments();
+      },
+    });
+  }
+
+  return Object.freeze({ trayAt, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup });
 }

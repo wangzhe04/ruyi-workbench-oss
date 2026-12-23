@@ -84,8 +84,8 @@ const { ok } = runner;
       throw new Error('turn did not stop: ' + id);
     };
     const launch = async (name, marker) => {
-      const r = await fx.request('POST', '/api/steward/relay', { sessionId: ids[name], message: marker });
-      if (r.status !== 200) throw new Error('launch failed: ' + r.text);
+      const r = await fx.request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: ids[name], message: marker } } });
+      if (r.json?.result?.ok !== true) throw new Error('launch failed: ' + r.text);
       for (let i = 0; i < 200 && !started.has(marker); i++) await sleep(40);
       if (!started.has(marker)) throw new Error('fake turn did not start: ' + marker);
     };
@@ -98,8 +98,8 @@ const { ok } = runner;
 
     await launch('lost', 'HOLD_LOST');
     await launch('other', 'HOLD_OTHER');
-    const queuedLaunch = await fx.request('POST', '/api/steward/relay', { sessionId: ids.queued, message: 'HOLD_QUEUED' });
-    const queuedExecution = queuedLaunch.json?.undoRef?.execution;
+    const queuedLaunch = await fx.request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: ids.queued, message: 'HOLD_QUEUED' } } });
+    const queuedExecution = queuedLaunch.json?.result?.undoRef?.execution;
     if (!queuedExecution?.driverRunId) throw new Error('queued relay did not expose its admitted identity');
     let queued = false;
     for (let i = 0; i < 200; i++) {
@@ -202,8 +202,8 @@ const { ok } = runner;
     ok(await fx.evaluate(`document.querySelector('#stewardFeed [data-stop-outcome="noop"]')?.textContent.includes('当前没有正在运行的任务')`), 'S20b persisted not_running replays as no-op');
 
     // A completed turn may still be rewound: no-op stop must not block the existing undo protocol.
-    const completed = await fx.request('POST', '/api/steward/relay', { sessionId: ids.idle, message: 'COMPLETE_FOR_REWIND' });
-    ok(completed.status === 200, 'S21 completed-turn fixture launched');
+    const completed = await fx.request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: ids.idle, message: 'COMPLETE_FOR_REWIND' } } });
+    ok(completed.json?.result?.ok === true, 'S21 completed-turn fixture launched');
     let saved;
     for (let i = 0; i < 200; i++) {
       saved = await fx.request('GET', '/api/sessions/' + ids.idle);

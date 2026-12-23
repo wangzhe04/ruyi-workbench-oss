@@ -7,6 +7,7 @@
 //   · 还没有任何线程时写的话，归第一条打开的线程（开机恢复的那份也走这里）；
 //   · 发出去的那一刻就忘掉；手动清空也算忘掉。新线程不会把上一条的话带过去，也不会弄丢它；
 //   · 按了「新建」、新线程还没建好时接着打的字，是写给新线程的：跟着进去，旧线程留着按下那一刻的话（附件同此）。
+//   · 管家右栏的输入框用的是同一份（steward-thread-composer.js，经 write）：那边写了一半，这边接着写。
 // 只存文字，只在本机（localStorage）。
 
 const KEY = 'wcw.drafts';
@@ -66,5 +67,13 @@ export function createComposerDrafts({
   documentRef.addEventListener('ruyi:composer-taken', () => { if (creating) mark(); });
   documentRef.addEventListener('ruyi:thread-shown', show);
 
-  return Object.freeze({ show, draftOf: id => String(drafts[String(id || '')] || '') });
+  // 别处写了这条线程的草稿；它此刻正摆在这个输入框里，就跟着换（input 事件把高度、发送钮、开机恢复的那一份一起对上）。
+  function write(id, text) {
+    keep(String(id || ''), text);
+    if (!id || id !== owner || input.value === text) return;
+    input.value = text;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  return Object.freeze({ show, write, draftOf: id => String(drafts[String(id || '')] || '') });
 }

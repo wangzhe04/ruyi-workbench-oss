@@ -17,9 +17,9 @@ const { ok } = runner;
     });
     await fx.setLens('steward');
     const relay = async message => {
-      const response = await fx.request('POST', '/api/steward/relay', { sessionId: id, message });
-      if (!response?.json?.undoRef?.execution) throw Error('relay lacks execution: ' + JSON.stringify(response));
-      const execution = response.json.undoRef.execution;
+      const response = await fx.request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: id, message } } });
+      if (!response?.json?.result?.undoRef?.execution) throw Error('relay lacks execution: ' + JSON.stringify(response));
+      const execution = response.json.result.undoRef.execution;
       ok(Boolean(await fx.waitForEval(`document.querySelector(${JSON.stringify(row() + ' [data-action="stop"]')})?.dataset.stewardStopTarget.includes(${JSON.stringify(execution.driverRunId)})`)), 'rendered stop is bound to ' + message);
       return execution;
     };

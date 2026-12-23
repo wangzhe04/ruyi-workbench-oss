@@ -283,6 +283,19 @@ async function readCheckpointDiffCurrent(file, limit) {
   } finally { if (handle) await handle.close(); }
 }
 
+// runSessionTurn 在 onStart 前拒绝策略未确认、管家专用会话（116-3 A2）和其他入口持有的回合（117s-G）：响应头还没发，回一条正经的 4xx。
+async function openTurn(res, open) {
+  try { return await open(); } catch (error) {
+    if (!res.headersSent && error?.code === 'privacy.policy_unavailable') return send(res, apiFailure(error.code, {}, error.code, 409));
+    if (error?.code === 'STEWARD_SESSION_FORBIDDEN') return send(res, apiFailure('steward.forbidden', {}, String(error.message || 'forbidden'), 403));
+    if (error?.code === 'SESSION_TURN_BUSY_ELSEWHERE') {
+      return send(res, apiFailure('session.turn_busy_elsewhere', { turnSource: String(error.turnSource || '') },
+        String(error.message || 'the session is running a turn started elsewhere'), 409));
+    }
+    throw error;
+  }
+}
+
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -1690,24 +1703,8 @@ async function handleApi(req, res, pathname) {
     const slice = buffer.subarray(start, end + 1);
     return send(res, { status: 206, headers: { ...baseHeaders, 'content-range': `bytes ${start}-${end}/${buffer.length}`, 'content-length': String(slice.length) }, body: slice });
   }
-  if (req.method === 'POST' && pathname === '/api/chat/stream') {
-    // runSessionTurn 在 onStart 前拒绝策略未确认、管家专用会话（116-3 A2）和其他入口持有的回合（117s-G）。
-    try {
-      return await streamChat(req, res);
-    } catch (error) {
-      if (!res.headersSent && error?.code === 'privacy.policy_unavailable') {
-        return send(res, apiFailure(error.code, {}, error.code, 409));
-      }
-      if (error && error.code === 'STEWARD_SESSION_FORBIDDEN') {
-        return send(res, apiFailure('steward.forbidden', {}, String(error.message || 'forbidden'), 403));
-      }
-      if (error && error.code === 'SESSION_TURN_BUSY_ELSEWHERE') {
-        return send(res, apiFailure('session.turn_busy_elsewhere', { turnSource: String(error.turnSource || '') },
-          String(error.message || 'the session is running a turn started elsewhere'), 409));
-      }
-      throw error;
-    }
-  }
+  if (req.method === 'POST' && pathname === '/api/chat/stream') return openTurn(res, () => streamChat(req, res));
+  if (req.method === 'POST' && pathname === '/api/chat/say') return openTurn(res, () => ThreadHooks.say(req, res));   // 3.2:人对线程说话的唯一入口(13bl)
   if (req.method === 'POST' && pathname.startsWith('/api/tools/')) {
     const body = await readJsonBody(req);
     const name = pathname.split('/').pop();

@@ -189,7 +189,7 @@ try {
     r.write(body); r.end();
   });
 
-  // 管家会话必须先在(/api/steward/relay 要它)。它自己那一回合的 source 也是 'steward',
+  // 管家会话必须先在(管家递话要它)。它自己那一回合的 source 也是 'steward',
   // 所以它【不该】留下任何「上次用的」—— 下面 ①0 那条断言正是钉这一点。
   await request('POST', '/api/steward/message', { message: '现在什么情况' }, hdr);
 
@@ -234,11 +234,11 @@ try {
   {
     const d0 = await newThread('D0(显式 Z)', { engine: 'openai', providerId: 'pz', model: 'model-z' });
     ok(isOpenAi(d0 && d0.engineRoute, 'pz'), `④1 D0 钉在 Z 上(got ${JSON.stringify(d0 && d0.engineRoute)})`);
-    // /api/steward/relay → 13h relayDeliver(空闲 → turn 通道)→ 13k stewardLaunchTurn({source:'steward'}),
+    // steward_thread_continue → 13q relayDeliver(空闲 → turn 通道)→ 13k stewardLaunchTurn({source:'steward'}),
     // 与真实管家派活逐字同一条路。
-    const relayed = await request('POST', '/api/steward/relay', { sessionId: d0.id, message: '帮我把这件事做完' }, hdr);
-    ok(!!(relayed.json && relayed.json.ok === true && relayed.json.channel === 'turn'),
-      `④2 管家起了一个回合(channel=${relayed.json && relayed.json.channel} status=${relayed.status})`);
+    const relayed = await request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: d0.id, message: '帮我把这件事做完' } } }, hdr);
+    ok(!!(relayed.json && relayed.json.ok === true && relayed.json.result?.channel === 'turn'),
+      `④2 管家起了一个回合(channel=${relayed.json && relayed.json.result?.channel} status=${relayed.status})`);
     ok(await waitIdle(d0.id), '④3 那个回合跑完');
     // 反向的等法:给记账留出与 ③ 同样的时间窗,窗口过完仍然是 Y 才算「真的没记」。
     const after = await waitLastUsed(v => isOpenAi(v, 'pz'), 3000);

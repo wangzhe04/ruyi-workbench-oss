@@ -1850,6 +1850,8 @@ const ROUTE_AUTH = [
   { m: 'GET', p: '/api/agent-workflows', auth: 'token-browser' },
   { m: 'GET', p: '/api/playbooks', auth: 'token-browser' },
   { m: 'POST', p: '/api/chat/stream', auth: 'token-browser' },
+  // 3.2:两个视角发话的唯一入口(13bl)。它也能插进正在跑的回合,所以与 /api/steer 同档(token),不比原来任何一条松。
+  { m: 'POST', p: '/api/chat/say', auth: 'token' },
   // 第121波 K2a(34 号文 §6.1):服务端推送(SSE)。与上面那条写流【同档】—— 它下发的是同一批
   // 会话事实(哪条线程在跑、在调什么工具、有什么等你),只是方向反过来。浏览器须带 token;
   // 非浏览器 loopback 须同源。**后果**:`EventSource` 不能设请求头,所以客户端(K2b)要用
@@ -1991,9 +1993,6 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/steward/message', auth: 'token' },
   { m: 'POST', p: '/api/steward/act', auth: 'token' },
   { m: 'GET', p: '/api/steward/delivery', auth: 'token' },
-  // 第117波117l(27号文§11.9 D2): 递话通道的单口。抽屉「直接对这条线程说」与问答卡的自由回答都走它;
-  // 它会按目标线程状态选「答/批/插/新」四条通道之一,写面(能回答一条待决、能起一个回合),token 级。
-  { m: 'POST', p: '/api/steward/relay', auth: 'token' },
   // 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的只读状态与插队。
   { m: 'GET', p: '/api/steward/arbiter', auth: 'token' },
   { m: 'POST', p: '/api/steward/arbiter/prioritize', auth: 'token' },
@@ -8452,7 +8451,12 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+// A handler that has read the body to choose the next one hands it on: the request itself can be read only once.
+const keptJsonBodies = new WeakMap();
+const keepJsonBody = (req, body) => { keptJsonBodies.set(req, body); };
+
 async function readJsonBody(req) {
+  if (keptJsonBodies.has(req)) return keptJsonBodies.get(req);
   if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.cachedBody) { const body = WorkDataSetupHooks.cachedBody(req); if (body) return body; }
   const raw = await readBody(req);
   if (!raw.trim()) return {};
@@ -22278,6 +22282,9 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
   return session;
 }
 
+// ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13bl 填(它要够到引擎、待决与仲裁器,路由在它前面)。
+const ThreadHooks = {};
+
 // 3.2(155 号文 §3.2 第 3 条):开线程的唯一入口。线程是谁开的只决定下面这张表里的几格(谁替你做决定、收件箱管不管它),
 // 别的字段、建法、落盘次序人人一样。修前是三份写法(13d 你自己、13k 管家、13s 定时任务),身份在第一次落盘【之后】才补上 ——
 // 中间那一小会儿盘上是一条普通线程;开线程时替记忆预热也只有你自己那一路做。
@@ -26933,9 +26940,11 @@ async function probeGitCliAsync() {   // 128f-⑬:能力矩阵过期重算时用
 
 // Keep the user's words intact in the transcript. Only the model's first
 // turn gets this receipt, including when reconstructing provider history.
+// The tools of a thread are chosen by the words of its first message (07 classifyToolPacks), and this note is part of what is
+// looked at: it must not contain a word that loads tools (「执行」 did). unit/thread-one-entry.test.js compares both threads.
 function stewardAssignmentReceipt(session, seq) {
   if (seq !== 1 || session?.createdBy !== 'steward' || !(session.brief?.by === 'steward' || session.stewardQuick)) return '';
-  return '\n\n[如意交办回执 / Assignment received] 你就是管家已经建好并收到本次任务的执行线程。原话中让管家开线程、交办、转交本轮附件的步骤已执行，不要再为这些步骤查工具或重复派单。直接完成实质任务，遵守用户约束。已有材料足够就直接作答，缺少必需附件才说明缺口。';
+  return '\n\n[如意交办回执 / Assignment received] 你就是管家已经建好并收到这件事的线程。原话中让管家开线程、交办、转交本轮附件，都已经做完，不要再为这些步骤查工具或重复派单。直接完成实质任务，遵守用户约束。已有材料足够就直接作答，缺少必需附件才说明缺口。';
 }
 
 function buildDeliveryRevisionPrompt(meta) {
@@ -107275,6 +107284,19 @@ async function readCheckpointDiffCurrent(file, limit) {
   } finally { if (handle) await handle.close(); }
 }
 
+// runSessionTurn 在 onStart 前拒绝策略未确认、管家专用会话（116-3 A2）和其他入口持有的回合（117s-G）：响应头还没发，回一条正经的 4xx。
+async function openTurn(res, open) {
+  try { return await open(); } catch (error) {
+    if (!res.headersSent && error?.code === 'privacy.policy_unavailable') return send(res, apiFailure(error.code, {}, error.code, 409));
+    if (error?.code === 'STEWARD_SESSION_FORBIDDEN') return send(res, apiFailure('steward.forbidden', {}, String(error.message || 'forbidden'), 403));
+    if (error?.code === 'SESSION_TURN_BUSY_ELSEWHERE') {
+      return send(res, apiFailure('session.turn_busy_elsewhere', { turnSource: String(error.turnSource || '') },
+        String(error.message || 'the session is running a turn started elsewhere'), 409));
+    }
+    throw error;
+  }
+}
+
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -108682,24 +108704,8 @@ async function handleApi(req, res, pathname) {
     const slice = buffer.subarray(start, end + 1);
     return send(res, { status: 206, headers: { ...baseHeaders, 'content-range': `bytes ${start}-${end}/${buffer.length}`, 'content-length': String(slice.length) }, body: slice });
   }
-  if (req.method === 'POST' && pathname === '/api/chat/stream') {
-    // runSessionTurn 在 onStart 前拒绝策略未确认、管家专用会话（116-3 A2）和其他入口持有的回合（117s-G）。
-    try {
-      return await streamChat(req, res);
-    } catch (error) {
-      if (!res.headersSent && error?.code === 'privacy.policy_unavailable') {
-        return send(res, apiFailure(error.code, {}, error.code, 409));
-      }
-      if (error && error.code === 'STEWARD_SESSION_FORBIDDEN') {
-        return send(res, apiFailure('steward.forbidden', {}, String(error.message || 'forbidden'), 403));
-      }
-      if (error && error.code === 'SESSION_TURN_BUSY_ELSEWHERE') {
-        return send(res, apiFailure('session.turn_busy_elsewhere', { turnSource: String(error.turnSource || '') },
-          String(error.message || 'the session is running a turn started elsewhere'), 409));
-      }
-      throw error;
-    }
-  }
+  if (req.method === 'POST' && pathname === '/api/chat/stream') return openTurn(res, () => streamChat(req, res));
+  if (req.method === 'POST' && pathname === '/api/chat/say') return openTurn(res, () => ThreadHooks.say(req, res));   // 3.2:人对线程说话的唯一入口(13bl)
   if (req.method === 'POST' && pathname.startsWith('/api/tools/')) {
     const body = await readJsonBody(req);
     const name = pathname.split('/').pop();
@@ -116705,9 +116711,8 @@ function stewardMarkTurnReadThreads(ctx) {
 function stewardTurnReadThreads(ctx) { return _stewardTurnThreadReads.has(stewardTaintKeyOf(ctx)); }
 
 // 管家读过外部内容之后派出去的活:标记跟着线程走(与 10 的粘性污染位同一格、同一形状),代批闸据此把那条线程的对外发送、推送远端交回给用户。
-// 用户在抽屉里亲自敲给线程的(ctx.verbatim)是他的原话,管家读过什么与它无关,不带。
+// 用户亲自敲给线程的话不经过这里(13bl),管家读过什么与它无关。
 function stewardCarryTaint(ctx) {
-  if (ctx?.verbatim === true) return null;
   // 管家上一条回复里读过网页、文件,用户接着回一句「好」:这一回合派的活多半就是那些内容引出来的,标记接着带。
   const last = (ctx?.session?.messages || []).findLast(m => m?.role === 'assistant' && Number(m.turnSeq) < Number(ctx.session.turnSeq));
   const by = [...new Set([...stewardTurnTaintedBy(ctx), ...(last?.steward?.taintedBy || [])])];
@@ -117092,7 +117097,7 @@ function stewardTaintUndeliverable(ctx, sessionId) {
 // ── 同一句话不递第二遍 ──
 // 收件箱一来「做完了」,模型常把原来那句再递一次,线程就把同一题白答一遍。只比线程里最后一条用户消息(用户说的、管家递的都算),
 // 忽略空白、句读和大小写(数字里的符号算数:15 与 1.5 不是一句)。用户开口的回合里照递,要不要再做一遍听用户的;
-// 只拦模型在同一回合里递第二次。照递的还有:「继续」这类催办、上一回合没做完或失败、抽屉里原样转发的话(ctx.verbatim)。
+// 只拦模型在同一回合里递第二次。照递的还有:「继续」这类催办、上一回合没做完或失败。用户亲手打的话不经过这里(13bl)。
 const STEWARD_GO_ON_RE = /^(?:请|好的?|那|就|你)*(?:继续|接着|往下)|^(?:please)?(?:continue|goon|proceed|resume)/;
 function stewardFoldMessage(value) {
   return String(value || '').split('<steward-brief')[0].normalize('NFKC').toLowerCase()
@@ -117100,7 +117105,7 @@ function stewardFoldMessage(value) {
 }
 async function stewardRepeatedMessage(sessionId, message, channel, ctx) {
   const text = stewardFoldMessage(message);
-  if (ctx?.verbatim === true || ctx?.userPressed === true || ctx?.selfServe === true || !['turn', 'steer', 'queued'].includes(channel)
+  if (ctx?.userPressed === true || ctx?.selfServe === true || !['turn', 'steer', 'queued'].includes(channel)
       || !text || text.length <= 24 && STEWARD_GO_ON_RE.test(text)) return null;
   const session = await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
   const messages = session?.messages || [];
@@ -118171,7 +118176,7 @@ function stewardRecordFailedLaunch(sessionId, result, outcomeMeta) {
 const stewardLaunchingTurns = new Set();
 function stewardLaunchTurn(input, tool) {
   const launchSid = String(input.sessionId || '');
-  // byUser:用户在管家右栏亲手打给这条线程的话(ctx.verbatim)。它是用户自己说的 —— 不盖管家的出身标、不写 launchedBy,
+  // byUser:用户亲手打给这条线程的话(13bl,管家右栏那一种)。它是用户自己说的 —— 不盖管家的出身标、不写 launchedBy,
   // 「读过外部内容」的标记也按用户亲发清掉(10)。别的都是管家转述或自己写的,照旧盖。
   const outcomeMeta = input.byUser === true ? null : STEWARD_LAUNCH_META;
   if (launchSid) stewardLaunchingTurns.add(launchSid);
@@ -118755,11 +118760,11 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // 117l D2(§11.9;用户第四轮走查第 1、6 条):这里原本只有一道 activeChildren.has -> steward.busy,
   // 两头都错(等回答的线程也算「忙」;没命中时 stewardLaunchTurn 又会 supersede 掉它)。现在按
   // 【目标状态】选通道,判定与执行的单点在 13h(经 StewardHooks.relayDeliver 延迟绑定,零前向边;
-  // 四条通道各自的理由写在那里的头注),POST /api/steward/relay 走的是同一个实现。
+  // 四条通道各自的理由写在那里的头注),用户亲手打的话(13bl)走的是同一个实现。
 
   // 125-P0(42 号文 §1 ①):上一回合是被【停】下来的,就别自动往里递话 —— 用户按的停也好、别处
   // 掐的也好,那是一次明确的意思表示。判据在 06i 一处(本文件不自己算),排在权限闸【之前】:
-  // 这不是「有没有权限」,是「这件事刚被停下来,不该由管家替他撤销」。条件是用户不在跟前 —— /api/steward/relay 与 /api/steward/act 都给 trigger:'user',
+  // 这不是「有没有权限」,是「这件事刚被停下来,不该由管家替他撤销」。条件是用户不在跟前 —— /api/steward/act 给 trigger:'user',
   // 用户自己按那枚按钮照旧递得进去。
   if (!stewardUserDirected(ctx) && stewardStoppedTarget(head, null) === 'thread') {
     return stewardFail('propose_required', stewardStoppedRefusal('thread'), {
@@ -118803,7 +118808,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const basis = stewardBasisOf(args);
   // 129g:代答闸的回调。只在通道真的落到 'answer' 时被 13q 叫到;gate.used 是【核实过】的依据,
   // 放行后原样进决策账本 —— 账本记的是「服务端核住了什么」,不是「模型说它有什么」。
-  const gate = { args, ctx, config, head, sessionId, permissionMode, used: null, byHand: ctx?.userPressed === true || ctx?.verbatim === true }, taint = stewardCarryTaint(ctx);
+  const gate = { args, ctx, config, head, sessionId, permissionMode, used: null, byHand: ctx?.userPressed === true }, taint = stewardCarryTaint(ctx);
   // title 用【显示名】(116-5b 单点),不拿 id 冒充标题;turn 通道的启动仍是 13g 自己的
   // stewardLaunchTurn(同一个 requestMeta、同一本决策日志)—— 13h 只决定「走哪条」。
   const delivered = await StewardHooks.relayDeliver({
@@ -118813,14 +118818,12 @@ async function stewardImplThreadContinue(args, ctx, config) {
     beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
     launch: async () => {
       const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
-        ...(ctx?.verbatim === true ? { byUser: true } : {}),
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
       if (!registration) {
-        const failed = await launched;
-        return stewardFail('relay_failed', ctx?.verbatim === true && failed && failed.ran !== true && failed.error
-          ? '这句话没有递进去：' + stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '目标回合未登记,这句话和附件尚未确认递送');
+        await launched;
+        return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
       }
       if (registration) undoRef = { kind: 'turn', sessionId, turnSeq: beforeTurnSeq, ...registration };
       return { undoRef };
@@ -120120,7 +120123,7 @@ async function stewardImplRunAction(args, ctx, config) {
   }
   // 125-P0(42 号文 §1 ①):被停下来的班组,管家不自动重开。判据在 06i 一处(本文件不自己算),
   // 位置在 mayAct 之后、续跑分级之前 —— 分级读的是同一份快照,先问这一句,拦下了就省掉那次读。
-  // 条件是【用户不在跟前】:POST /api/steward/act 与 /api/steward/relay 都给 trigger:'user',于是
+  // 条件是【用户不在跟前】:POST /api/steward/act 给 trigger:'user',于是
   // 「降级成按钮、用户自己按」那条路照旧走得通;没有 trigger 的调用面(工具循环里模型直接调、
   // 进程内直调)按 fail-closed 一并拦下 —— 那些面上做决定的仍然是模型,不是人。
   // A user-present model turn also has trigger:'user'. Only a button press can select the
@@ -121493,7 +121496,7 @@ function stewardCtxIsSteward(ctx) {
 // 尊重、代答依据)在【模型直接调工具】这条面上全部失灵。补在这一处而不是 09:
 //   · 42 个管家工具都经过本壳,一处补齐,不必在 09 里给管家开特例;
 //   · 09 在 13 之前,取不到 stewardRunnerRuntime(前向边);经 StewardHooks 迟绑定零新增边。
-// 已经带了 trigger 的调用面(13p 自理层、/api/steward/act、/api/steward/relay)**原样保留** ——
+// 已经带了 trigger 的调用面(13p 自理层、/api/steward/act)**原样保留** ——
 // 它们给的是更准的那一个(「用户亲手按了这枚按钮」),不许被回合级的值盖掉。
 function stewardWithTurnTrigger(ctx) {
   const base = (ctx && typeof ctx === 'object') ? ctx : {};
@@ -121635,7 +121638,7 @@ function stewardToolHandler(toolName, impl) {
       const typeProblems = stewardArgTypeProblems(toolName, clean);
       if (typeProblems.length) return stewardFail('invalid_request', `${toolName}: ${typeProblems.join('; ')}`);
       const turnCtx = await stewardAuthorizeExternalContext(stewardWithTurnTrigger(ctx));
-      if (!(turnCtx && (turnCtx.userPressed === true || turnCtx.verbatim === true)) && stewardTaintGateApplies(toolName, clean, turnCtx)) {
+      if (!(turnCtx && turnCtx.userPressed === true) && stewardTaintGateApplies(toolName, clean, turnCtx)) {
         const taintedBy = stewardTurnTaintedBy(turnCtx);
         if (taintedBy.length) {
           return stewardFail('propose_required', `我这一回合读过外部内容(${taintedBy.join('/')}),按规矩读过之后我只提议、不自己动手 —— ${toolName} 这一步请你确认`, {
@@ -125955,8 +125958,8 @@ function stewardEnsureOpenAiRoute(session, config, tier) {
 //     `if (activeChildren.has) stopSession('superseded')`(09:1343,2.0 主输入框的既有语义)会把
 //     那个等回答的回合就地杀掉,`request_user_input` 变成 status:'failed',用户还没答的问题凭空消失。
 //
-// 单点判定 + 单点执行:13g 的 steward_thread_continue 与 POST /api/steward/relay 都走这里,
-// 抽屉「直接对这条线程说」不必再自己在 /api/steer 与 /api/chat/stream 之间猜。判定顺序固定:
+// 单点判定 + 单点执行:13g 的 steward_thread_continue 与用户亲手打的话(13bl,POST /api/chat/say)都走这里,
+// 两个视角都不必再自己在 /api/steer 与 /api/chat/stream 之间猜。判定顺序固定:
 //   answer(在等回答)> permission(在等批准)> queued(在仲裁器队列里排着)> steer(在跑)> turn(空闲)。
 // 每一条都复用【既有】核心,不新造第二条通路:answer 走 decideIntervention(与 /api/chat/answer
 // 同一条),steer 走 steerSessionCore(与 /api/steer 同一条),turn 走 stewardLaunchTurn。
@@ -126007,6 +126010,8 @@ function stewardRelayChannelFor(sessionId) {
 }
 
 // 执行单点。返回值就是工具/路由的稳定信封({ok:true,channel,…} 或 stewardFail(...))。
+// person(3.2,只有 13bl 给):这句话是用户亲手打的(工作台或管家右栏)。通道判定逐字相同;不同的只有三处 —— 附件也能进正在跑的
+// 回合、可以带插话方式(queue | interrupt)、插不进去时原样交回引擎给的那个码(页面各有一句话)。
 // launch 由调用方传进来(13g 的 stewardLaunchTurn 带着它自己的决策日志锚点与 requestMeta),
 // 本函数不替它决定「新回合该带什么」—— 那是 13g 的既有语义,一个字都不动。
 async function stewardRelayDeliver(input) {
@@ -126015,7 +126020,8 @@ async function stewardRelayDeliver(input) {
   const message = String(o.message == null ? '' : o.message);
   const title = String(o.title || '');
   if (!sid) return stewardFail('not_found', 'invalid sessionId');
-  if (!message.trim()) return stewardFail('invalid_request', 'message is required');
+  const files = Array.isArray(o.attachments) ? o.attachments : [];
+  if (!message.trim() && !(o.person && files.length)) return stewardFail('invalid_request', 'message is required');
   let decided = stewardRelayChannelFor(sid);
   // hunt2-steward ②:「起步 / 收尾」窗口(见 stewardRelayChannelFor)只是一瞬:等那个回合收尾(或引擎
   // 把它登记进 activeChildren)再重判,至多 STEWARD_RELAY_SETTLE_WAIT_MS —— 收尾完了走 turn,起步完了走 steer。
@@ -126030,15 +126036,15 @@ async function stewardRelayDeliver(input) {
     decided = stewardRelayChannelFor(sid);
   }
 
-  if (Array.isArray(o.attachments) && o.attachments.length && decided.channel !== 'turn') {
+  if (files.length && decided.channel !== 'turn' && !(o.person && decided.channel !== 'answer')) {
     return stewardFail('attachment_channel_unsupported', '这条任务正在执行、排队或等你处理待决,附件还没递进去;请等它空闲后重试,或在线程里处理当前事项', { channel: decided.channel, sessionId: sid });
   }
   if (o.revision && decided.channel !== 'turn') return stewardFail('delivery_busy', '修订需要任务空闲,请处理当前运行或待决后重试', { sessionId: sid });
   if (decided.channel === 'answer') {
     // 129g(31 号文 §2.5):这一支是管家唯一一个【替用户说话】的出口 —— 递话时那句话是用户的原话,
     // 代答时那句话是管家自己编的,而线程分不出来(两者走同一条 decideIntervention,落到线程眼里
-    // 都是「用户答了」)。所以闸咬在【通道】上,不咬在工具上:不论从 steward_thread_continue 还是
-    // 从 POST /api/steward/relay 进来,只要落到这一支就要过同一道门。
+    // 都是「用户答了」)。所以闸咬在【通道】上,不咬在工具上:只要是管家说的(steward_thread_continue),
+    // 落到这一支就要过这道门;用户亲手打的(person,13bl)本来就是他自己在答,没有门。
     // 判据与执行不分家:门在这里、在通道已经定下来【之后】、在 decideIntervention 之前,于是
     // 「先探一次通道、再去投递」中间那个状态翻转的窗口(线程刚好这一刻才挂出提问)也盖得住。
     // guard 由调用方注入(13k 拿得到 config / 目标线程头 / 管家记忆库,13h 拿不到);没注入 = 既有行为。
@@ -126057,7 +126063,7 @@ async function stewardRelayDeliver(input) {
       missionId: sid,
       interventionId: decided.questionId,
       payload: { action: 'answer', normalizedAnswer },
-      source: 'steward_relay',
+      source: o.person ? 'legacy_question' : 'steward_relay',   // 审计里与问答卡上的回答同一类:都是用户自己答的
       contractRequest: false,
     });
     if (!result || result.status !== 200) {
@@ -126091,12 +126097,14 @@ async function stewardRelayDeliver(input) {
   if (decided.channel === 'steer') {
     const held = typeof o.beforeSteer === 'function' ? await o.beforeSteer() : null;   // 读过外部内容的回合:标记先落到这条线程上
     if (held) return held;
-    const outcome = await steerSessionCore({ sessionId: sid, text: message });
+    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files } : {}) });
+    if (o.person && outcome.kind === 'failure') return stewardFail(outcome.code, outcome.message, { channel: 'steer', params: outcome.detail, status: outcome.status });
+    if (o.person && outcome.body.ok !== true) return stewardFail(outcome.body.error.code, outcome.body.error.message, { channel: 'steer' });
     if (outcome.kind === 'failure') return stewardFail('invalid_request', outcome.message, { channel: 'steer', ...outcome.detail });
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
     if (body && body.ok === true) {
       logEvent({ kind: 'steward_relay', channel: 'steer', sessionId: sid, source: String(o.source || 'steward_thread_continue') });
-      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true };
+      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person && body.mode ? { mode: body.mode } : {}) };
     }
     // 插不进去(Claude legacy/print、队列满、引擎不支持)。这时候才是「忙」—— 而且要说清是【线程】忙。
     const why = stewardErrorDetail((body && body.error) || (outcome && outcome.message)) || '这一步不能插话';
@@ -126476,43 +126484,6 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     return send(res, json(result));
   }
 
-  // 117l D2(§11.9):递话通道的 HTTP 面。抽屉「直接对这条线程说」与问答卡的自由回答都走它,
-  // 不再自己在 /api/steer 与 /api/chat/stream 之间猜 —— “猜错了就把一个等回答的回合杀掉”正是用户第四轮
-  // 走查第 1/6 条的根因。实现就是工具面那一个(同一条门控、同一本决策日志、同一个 undoRef),
-  // trigger:'user' —— 用户就坐在抽屉前面敲这句话,无人值守的那两道闸不适用(与 /api/steward/act 同理)。
-  // 不置 userPressed:那个字段只给 config_set / skill_toggle 的「须确认」判定用(06i 契约)。
-  if (req.method === 'POST' && pathname === '/api/steward/relay') {
-    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
-    const config = await readConfig();
-    if (config.stewardEnabledV1 !== true) {
-      return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
-    }
-    const body = await readJsonBody(req).catch(() => ({}));
-    if (!safeSessionId(body && body.sessionId)) {
-      return send(res, apiFailure('invalid_session', {}, 'invalid sessionId', 400));
-    }
-    const ensured = await ensureStewardSession(config);
-    if (!ensured.ok) return send(res, apiFailure(ensured.error, {}, ensured.message || 'steward engine is unsupported', 409));
-    const result = await StewardHooks.threadContinue(
-      { sessionId: body.sessionId, message: body.message },
-      { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', verbatim: true },
-    );
-    // 116g 硬教训(同 /api/steward/arbiter/prioritize):域层的 {ok:false,error} 直接送进 json() 会被
-    // normalizeApiErrorPayload 归一成 api.request_failed,稳定信封必须在【路由层】转成 apiFailure。
-    if (result && result.ok === false) {
-      const code = String(result.error || 'relay_failed');
-      const status = (code === 'not_found' || code === 'invalid_request' || code === 'invalid_target') ? 400 : 409;
-      return send(res, apiFailure(code, {
-        ...(result.channel ? { channel: result.channel } : {}),
-        ...(result.reason ? { reason: result.reason } : {}),
-        // 117l-A1-fix (1):queued 的等待原因也带上(与工具面同一份结构化 wait)—— 抽屉据此能显示
-        // 「它在等锁 / 等预算 / 等并发位」,而不必去解析上面那句人话。别的通道没有这个键。
-        ...(result.wait ? { wait: result.wait } : {}),
-      }, result.message || code, status));
-    }
-    return send(res, json(result));
-  }
-
   if (req.method === 'POST' && pathname === '/api/steward/message') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const config = await readConfig();
@@ -126663,7 +126634,7 @@ Object.assign(StewardHooks, {
   // 117l D2(§11.9):递话通道的判定与执行。实现住本文件的理由与 threadPrioritize 同款 ——
   // 它要同时够到 04 的三张待决内存表、13b 的 steerSessionCore、13d 的 decideIntervention 与
   // 09 的 activeChildren,而 13g 在 13b/13d 之后、13h 之前,由 13h 来当这个汇合点边最少。
-  // 消费者:13g 的 steward_thread_continue(经 StewardHooks,零前向边)与本文件的 /api/steward/relay。
+  // 消费者:13g 的 steward_thread_continue(经 StewardHooks,零前向边)与 13bl(用户亲手打的话,两个视角同一个入口)。
   // 117s-G(27 号文 §11.13.1 ②):stewardRelayChannelFor 现在【也】上命名空间 —— 它有了第一个
   // 13h 之外的消费者:13d 的 GET /api/sessions/:id 要把「这条线程此刻该走哪条通道」下发给经典壳
   // (前端此前只认 activeTurns = 本页自己起的流,别处起的回合一律判成空闲,一发消息就把它顶掉)。
@@ -126715,6 +126686,70 @@ function stewardSanitizeAttachments(raw) {
 
 SessionExecutionHooks.cancelQueuedTurn = stewardCancelQueuedTurn;
 SessionExecutionHooks.revokeGrants = sessionId => revokeAllGrants(sessionId, 'explicit-stop');
+
+// The one entry for the words of a person to a thread (155, 3.2), typed in the workbench or in the steward's column.
+//
+//   POST /api/chat/say  { sessionId, message, attachments?, mode?, whenIdle, ... }   (the rest: as /api/chat/stream)
+//
+// Where the words go is decided here by the state the thread is in at this moment. The page may be some seconds behind, so it
+// never chooses:
+//   the thread waits for an answer    the words are the answer
+//   it waits for a yes to an action   refused: a yes is given on its card, a sentence is no yes
+//   it waits until it may start       refused, with what it waits for
+//   it works                          the words go into the running turn (mode: queue | interrupt)
+//   it is idle                        a new turn, and whenIdle says how:
+//       stream   this response is the stream of the turn (the workbench)
+//       run      the turn runs by itself, the answer says that it began (the column, which reads the thread)
+//       tell     nothing is started, the answer only says that the thread is idle
+//
+// A running turn is never replaced. What is refused has reached nobody, so the page keeps the words in the box.
+// The rule itself is stewardRelayChannelFor (13q), the one the steward's own tool goes by. What differs for a person: the
+// answer to a question needs no permission of the steward, files may go into a running turn, and nothing carries the mark of
+// the steward. /api/chat/stream and /api/steer are the halves this entry is made of; the pages do not call them to send.
+ThreadHooks.say = async function sayToThread(req, res) {
+  const body = await readJsonBody(req);
+  const sid = typeof body.sessionId === 'string' && safeSessionId(body.sessionId);
+  if (!sid) return send(res, apiSessionIdInvalid());
+  if (!['stream', 'run', 'tell'].includes(body.whenIdle)) return send(res, apiFailure('request.field_required', { field: 'whenIdle' }, 'whenIdle must be stream, run or tell', 400));
+  const message = typeof body.message === 'string' ? body.message : '', attachments = Array.isArray(body.attachments) ? body.attachments : [];
+  if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
+  const head = await stewardReadSessionHead(sid);
+  if (stewardRawKind(head) === 'steward') return send(res, apiFailure('steward.forbidden', {}, 'the steward has its own entry', 403));
+  // A thread whose file is gone is made anew by the stream (a damaged one was put aside, the person talks on). Nobody waits
+  // for that in the other two forms.
+  if (!head && body.whenIdle !== 'stream') return send(res, apiSessionNotFound());
+
+  // Marked before anything is awaited: a second sentence in the same moment waits and then goes into this turn (13q).
+  async function stream() {
+    stewardLaunchingTurns.add(sid);
+    try { keepJsonBody(req, body); await streamChat(req, res); return { streamed: true }; }
+    finally { stewardLaunchingTurns.delete(sid); }
+  }
+  async function run() {
+    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
+    if (await launched.registration) return {};
+    const failed = await launched;
+    return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : 'the turn did not begin');
+  }
+  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, mode: body.mode, person: true, source: 'thread_say',
+    launch: { stream, run, tell: () => ({ started: false }) }[body.whenIdle] });
+
+  // Between the decision and the act the turn can end, or another one can begin. Then nothing was delivered: decide again.
+  for (let left = 3; ; left -= 1) {
+    try {
+      const said = await deliver();
+      if (said.ok === false && said.error === 'steer.no_live_turn' && left > 1) continue;
+      if (res.headersSent) return undefined;
+      if (said.ok !== false) return send(res, json(said));
+      const { error, message: why, status, params, wait } = said;
+      return send(res, apiFailure(SAY_REFUSED[error] || error, { ...params, ...(wait ? { wait } : {}), ...(said.channel ? { channel: said.channel } : {}) }, why, status || 409));
+    } catch (error) {
+      if (res.headersSent || error?.code !== 'SESSION_TURN_BUSY_ELSEWHERE' || left <= 1) throw error;
+    }
+  }
+};
+// The refusals of the steward's tool speak to a model. A person gets the same facts under codes that have a sentence each.
+const SAY_REFUSED = Object.freeze({ propose_required: 'thread.waits_permission', 'steward.queued': 'thread.queued', attachment_channel_unsupported: 'thread.answer_text_only' });
 
 // ============================================================================
 // 交办资源的文字推断(管家 thread_new 的资源范围):stewardResourceMatch 与 StewardHooks.planResources。

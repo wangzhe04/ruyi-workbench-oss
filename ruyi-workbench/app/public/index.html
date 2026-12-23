@@ -811,7 +811,7 @@
           <!-- ④ 117l D4「它在问你」（用户第四轮走查①：线程提问弹出来了，却没有 2.0 那种问答框）。
                只在 asksYou 非空时显示（[hidden] 由 JS 写，样式层配 .steward-drawer-ask[hidden]）。
                正式待决 question 走 /api/chat/answer（选项按钮＋自由回答的 otherText）；
-               软问句（原话末尾是问号）走 POST /api/steward/relay，由服务端判通道。 -->
+               软问句（原话末尾是问号）走 POST /api/chat/say，由服务端判通道。 -->
           <section id="stewardDrawerAsk" class="steward-drawer-ask" hidden
                    aria-label="它在问你" data-i18n-attr="aria-label:stewardShell.drawer.asksYou">
             <!-- 117m-A2：标题按【哪一类在等你】说话（它在问你／它等你放行／等你批），文案由

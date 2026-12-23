@@ -55,7 +55,7 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
     await close();
 
     // ---- the steward's view, while the workbench has another thread open ----------------------------------------------
-    await evaluate(`(state.currentSession={...state.currentSession,id:${q(other)}},1)`);
+    await evaluate(`(state.currentSession={...state.currentSession,id:${q(other)}},document.dispatchEvent(new CustomEvent('ruyi:thread-shown')),1)`);
     await fx.setLens('steward');
     const card = `.steward-deliverable[data-session-id="${sid}"]`;
     ok(await wait(`document.querySelectorAll(${q(card + ' .turn-work')}).length===3`), 'the delivery card has a row for every work of its turn');

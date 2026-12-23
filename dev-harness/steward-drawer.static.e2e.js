@@ -327,14 +327,16 @@ const routes = [...new Set([
 // 输入框（全仓唯一一处并发上限控件），写值仍然只有看板那一条 saveConfigPartial。
 // 155 F20 再重钉：多两条既有的压缩端点。命令面板「压缩上下文」在管家视角里压的是本栏这条线程（修前压的是工作台里看不见的那条），
 // 走哪一条按这条线程的引擎定，与工作台那一份（chat-stream-runtime compactContext）同一对端点，后端零新增面。
+// 155 §3.2 再重钉：发话移出本文件 —— steward-thread-composer.js → thread-say.js → POST /api/chat/say，两个视角同一个入口（13bl 判通道）。
+// 抽屉自己的路由面因此少一条；那一条由 F4 钉在 thread-say.js 里，全前端恰好一处。
 const ALLOWED = [
   '/api/agent-runs/', '/api/agent/compact', '/api/chat/answer', '/api/config', '/api/interventions',
   '/api/missions/', '/api/permission/decision', '/api/provider/compact', '/api/session/rewind',
-  '/api/sessions/', '/api/steward/arbiter/prioritize', '/api/steward/relay',
+  '/api/sessions/', '/api/steward/arbiter/prioritize',
   '/api/stop', '/api/usage/summary',
 ].sort();
 ok(JSON.stringify(routes) === JSON.stringify(ALLOWED),
-  `F1 递话收成单口：白名单里有 /api/steward/relay，没有 /api/steer 与 /api/chat/stream（实测 ${JSON.stringify(routes)}）`);
+  `F1 抽屉的路由面：没有 /api/steer、/api/chat/stream，也不再自己发话（实测 ${JSON.stringify(routes)}）`);
 ok(count(drawerCode, /\bfetch\(/g) === 0 && !/authHeaders/.test(drawerCode)
   && /import \{ apiErrorInfo \} from '\.\/net\.js';/.test(drawer),
   `F2 抽屉零直调 fetch（不再读流）；net.js 那一份改取 apiErrorInfo —— relay 的失败是结构化信封（实测 fetch=${count(drawerCode, /\bfetch\(/g)}）`);
@@ -350,13 +352,15 @@ ok(/const code = stewardErrorCode\(info\);/.test(failNoteBody)
   && !/String\(\(info && info\.message\)/.test(failNoteBody)
   && ['stewardErrorCode', 'stewardErrorText', 'stewardQueuedWaitLabel'].every(name => drawerConversationNames.includes(name)),
   'F4d 抽屉 failNote 与看板同判据：稳定码 / wait.label / 人话文本三处都只经 steward-conversation.js（零本地弱化解包）');
-ok(/const relayed = await api\('\/api\/steward\/relay', \{ method: 'POST', body: JSON\.stringify\(\{ sessionId, message \}\) \}\);/.test(drawer)
-  && !/api\('\/api\/steer'/.test(drawerCode) && !/\/api\/chat\/stream/.test(drawerCode),
-  'F4 「直接对这条线程说」走 relay 单口，抽屉不再自己在 /api/steer 与 /api/chat/stream 之间猜');
-// companion：通道是【服务端】判的，抽屉只把回执文案按 channel 分档 —— 它自己没有第二套判据。
-ok(/const RELAY_NOTE_KEYS = Object\.freeze\(\{\s*answer:/.test(drawer)
-  && !/isLive\(\)/.test(drawer.slice(drawer.indexOf('async function sayToThread'), drawer.indexOf('async function runQuickReply'))),
-  'F4b companion：sayToThread 里一个 isLive() 都没有（通道判定不在前端）');
+const composerCode = stripComments(read('js/steward-thread-composer.js')), sayCode = stripComments(read('js/thread-say.js'));
+const sayers = fs.readdirSync(path.join(PUBLIC, 'js')).filter(name => name.endsWith('.js') && /['"`]\/api\/chat\/(?:say|stream)['"`]/.test(stripComments(read('js/' + name))));
+ok(JSON.stringify(sayers) === JSON.stringify(['thread-say.js']) && count(sayCode, /'\/api\/chat\/say'/g) === 1
+  && /import \{ sayToThread \} from '\.\/thread-say\.js';/.test(composerCode) && /whenIdle: 'run'/.test(composerCode)
+  && !/'\/api\//.test(composerCode) && !/api\('\/api\/steer'/.test(drawerCode),
+  `F4 发话全前端只有 thread-say.js 一处，两个视角都经它（实测 ${JSON.stringify(sayers)}）`);
+// companion：通道是【服务端】判的，右栏只把回执文案按 channel 分档 —— 它自己没有第二套判据。
+ok(/const SAID = Object\.freeze\(\{\s*answer:/.test(composerCode) && !/isLive|live\(|relay/.test(composerCode.replace(/'stewardShell\.drawer\.\w+'/g, '')),
+  'F4b companion：发话那一处不看线程在不在跑（通道判定不在前端）');
 // 选项按钮与「有本地待决 question 时的自由回答」仍走 /api/chat/answer（带 content 与 otherText）——
 // 那是「回答一道正式提问」，不是「递一句话」，两者本来就是两条路。
 ok(/answers: \[\{ questionId: String\(\(first && first\.id\) \|\| ''\), selectedOptionIds: \[\], otherText: text \}\],\s*content: text,/.test(drawer),
@@ -628,10 +632,10 @@ ok(/function askOptionReplies\(\) \{[\s\S]{0,900}if \(type !== 'plan' && type !=
 ok(/function focusComposer\(\) \{[\s\S]{0,200}byId\('stewardDrawerInput'\)/.test(drawerCode)
   && /focusComposer,/.test(drawer) && /focusAsk,/.test(drawer),
   'K1 抽屉导出 focusComposer（把光标放回底部「直接对这条线程说」），与 focusAsk 一起构成右栏就地回答的两个落点');
-ok(count(drawerCode, /api\('\/api\/steward\/relay'/g) === 1
+ok(count(drawerCode, /composer\.submit\(/g) === 2 && count(drawerCode, /composer\.say\(/g) === 2
   && count(drawerCode, /api\('\/api\/chat\/answer'/g) === 2
   && !/api\(/.test(drawerCode.slice(drawerCode.indexOf('function focusComposer()'), drawerCode.indexOf('function renderQuickReplies'))),
-  `K2 发送路径一处不加：递话单口仍然只有 1 个调用点、答复口仍然是既有那 2 个（卡里的自由回答 ＋ 选项按钮；实测 ${count(drawerCode, /api\('\/api\/steward\/relay'/g)}／${count(drawerCode, /api\('\/api\/chat\/answer'/g)}），新句柄自己一个请求都不发`);
+  `K2 发送路径一处不加：底部那个框经 composer.submit（按钮与回车）、快捷回复与软问句经 composer.say，答复口仍然是既有那 2 个；新句柄自己一个请求都不发`);
 const drawerMarkup = html.slice(html.indexOf('id="stewardDrawer"'), html.indexOf('</aside>', html.indexOf('id="stewardDrawer"')));
 ok(count(drawerMarkup, /<textarea/g) === 2
   && drawerMarkup.includes('id="stewardDrawerAskInput"') && drawerMarkup.includes('id="stewardDrawerInput"'),
