@@ -49162,7 +49162,7 @@ async function runClaudeTurn({
     }
     return adapter.runPreparedTurn({
       executionOwner,
-      session, message, attachments, onEvent, config, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
+      session, message, attachments, onEvent, toPage: downstreamEvent, config, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
       additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
       currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
       resumeResetReason, promptTaskContext, workspaceTurnBaseline, agentRecoverySummary, kimiNativeSlashCommand,
@@ -49297,6 +49297,7 @@ async function runClaudeTurn({
     if (hasPendingQuestionForSession(session.id)) return; // 提问挂起豁免:回答窗口由提问自身超时(+UI 心跳续时)兜底,此处杀子会吞掉用户正在写的回答
     if (hasPendingPermissionForSession(session.id)) return; // 128f-⑪:权限挂着同样豁免 —— 窗口由它自己的计时器兜底(到点必拒)
     if (Date.now() - reg.lastEventAt > idleLimitMs) {
+      reg.state = 'watchdog-timeout';
       onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — terminating` });
       try { reg.child.stdin.end(); } catch { /* ignore */ }
       killChildTree(reg.pid);
@@ -49693,24 +49694,25 @@ async function runClaudeTurn({
     const postTurnUsage = await adapter.syncPostTurnUsage(session, config, onEvent).catch(() => null);
     if (postTurnUsage) usage = postTurnUsage;
   }
-  const finalText = assistantText.trim() || (stdoutNoise.trim()) || (stderrTrimmed ? (cmdLineOverflow
-    ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${redact(stderrTrimmed)}`
-    : `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}`) : '');
   // A CLI can exit non-zero normally (auth/quota/invalid model), in which case `exit.error` is empty and the
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
   // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
-  const failed = exit.code !== 0 && !wasStopped;
+  const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoise.trim();
+  const said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
+    : String(exit.error && exit.error.message || stderrTrimmed || noise || `${agentCliLabel} CLI failed`)).slice(0, 2000);
+  // Without a word of the model there may still be one of the program. Of a failed turn it is the error, and said as such.
+  const finalText = assistantText.trim() || (failed ? '' : noise || (stderrTrimmed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : ''));
   // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
   // baseline (revertible:false), and each counts as a command. todo_write and mission_update of the MCP child reach the
   // conversation on disk through the loopback, so the end reads them back from there.
   await SessionExecutionHooks.endTurn({
-    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
+    session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). The claude engine is
     // always Anthropic; model is the configured CLI model ('' means the CLI default).
     who: { engine: 'claude', agentCliType, agentCliLabel, model: currentClaudeModel }, source: `${agentCliType}-cli`,
     text: finalText, thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
     ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
-    error: failed ? redact(String(exit.error && exit.error.message || stderrTrimmed || finalText || `${agentCliLabel} CLI failed`)).slice(0, 2000) : undefined,
+    error: failed ? said : undefined, idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
     ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
   });
 }
@@ -53380,7 +53382,7 @@ function prepareKimiAcpSpawn(command) {
 
 async function runKimiAcpTurnPrepared(context) {
   const {
-    session, message, onEvent, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
+    session, message, onEvent, toPage, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
     additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
     currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
     resumeResetReason, promptTaskContext, agentRecoverySummary, attachments, kimiNativeSlashCommand,
@@ -53411,6 +53413,7 @@ async function runKimiAcpTurnPrepared(context) {
   const stderrDecodeStream = {};   // hunt2-engines#8:同 05,一条 stderr 一个解码状态
   let nativeSessionId = '';
   let stopKimiWireWatch = () => {};
+  const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs);
   let watchdog = null;
   let child = null;
   let rpc = null;
@@ -53721,7 +53724,6 @@ async function runKimiAcpTurnPrepared(context) {
       if (nativeSessionId) rpc.notify('session/cancel', { sessionId: nativeSessionId });
       setTimeout(() => { if (child && child.exitCode == null) killChildTree(child.pid); }, 1200);
     };
-    const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs);
     watchdog = setInterval(() => {
       if (reg.exited || reg.pausePending || Date.now() - reg.lastEventAt <= idleLimitMs) return;
       if (hasPendingPermissionForSession(session.id)) return;   // 128f-⑪:权限挂着豁免(见 04 的 hasPendingPermissionForSession)
@@ -53977,17 +53979,16 @@ async function runKimiAcpTurnPrepared(context) {
     };
   }
   // hunt2-engines#12:用户 Stop(或看门狗)中止后,ACP 子进程被杀,挂着的 session/prompt 以「Kimi ACP process exited」
-  // 拒绝 —— 那是中止的【结果】,不是失败原因。修前它被写成「ACP 调用失败」进了正文;被停的回合只按「已停止」收尾。
+  // 拒绝 —— 那是中止的【结果】,不是失败原因。修前它被写成失败进了正文;被停的回合只按「已停止」收尾。
   const errorText = state.error && !wasStopped ? friendlyKimiAcpError(state.error) : '';
-  const finalText = state.assistantText.trim() || (errorText ? `${agentCliLabel} ACP 调用失败：\n${errorText}` : '');
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));
   const turnOk = !state.error && !wasStopped, toolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
   await SessionExecutionHooks.endTurn({
-    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'kimi-turn-final',
+    session, message, executionOwner, onEvent, toPage, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'kimi-turn-final',
     who: { engine: 'claude', agentCliType: 'kimi', agentCliLabel, model: state.model || config.model || '' }, source: 'kimi-acp', log: { agentDriver: 'kimi-acp' },
-    text: finalText, thinking: state.thinkingText.trim(), toolCalls, usage: state.usage, usageOf: state.usage && state.usage.usage ? { ...state.usage.usage } : undefined, stderr: stderrCapture.toString().trim(),
+    text: state.assistantText.trim(), thinking: state.thinkingText.trim(), toolCalls, usage: state.usage, usageOf: state.usage && state.usage.usage ? { ...state.usage.usage } : undefined, stderr: stderrCapture.toString().trim(),
     ok: turnOk, stopped: wasStopped, exitCode: turnOk ? 0 : 1, errorClass: turnOk || wasStopped ? undefined : 'kimi_acp_error', error: turnOk || wasStopped ? undefined : redact(errorText).slice(0, 2000),
-    ownTodos: state.planTouched, recovered: Boolean(agentRecoverySummary && kimiNativeSlashCommand !== true),
+    idleMs: reg && reg.state === 'watchdog-timeout' ? idleLimitMs : 0, ownTodos: state.planTouched, recovered: Boolean(agentRecoverySummary && kimiNativeSlashCommand !== true),
   });
 }
 
@@ -83523,20 +83524,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     else if (/^(?:HTTP \d{3}\b|Provider (?:stream )?error\b|Anthropic (?:stream )?error\b|Anthropic refusal\b|Responses failed\b)/.test(errorMsg)) errorClass = 'provider_error';
     else errorClass = 'tool_error';
   }
-  // 失败文案【总是】进落盘助手消息:修前只在「本回合没有任何正文」时才写 —— 多迭代回合中途失败(前面已有文字 / 工具卡)时,落盘消息
-  // 没有任何失败痕迹,刷新后像正常结束;空闲看门狗中止同理(它没有 errorMsg,更是什么都不留)。用户自己点的停止不算失败。
-  // 有正文时前面空一行;同一段文字再作为一个 error 段写进 segments(带 errorClass),经典壳静态重绘时按现成的 msg-error 样式画出来
-  // (live 仍是这句话作为正文 + 回合结束的错误卡,所以实时那一发绕开叙事账本,免得静态重绘时同一句话出两遍)。
-  let failureNote = '';
-  if (idleAborted) failureNote = `[${provider.label || provider.id} 空闲超时] 本回合超过 ${Math.round(idleLimitMs / 1000)} 秒没有任何进展(没有流式输出、工具心跳或子代理事件),已自动中止;可以重新发送。时长可在「设置 → 工作流与时限 → 一个回合多久没动静算卡住」调大`;
-  else if (!ok && !aborted && errorMsg) failureNote = `[${provider.label || provider.id} 请求失败] ${redact(stripUrlUserinfo(errorMsg))}`;
-  if (failureNote) {
-    const failureText = iterationTextGap(assistantText, failureNote) + failureNote;
-    assistantText += failureText;
-    downstreamEvent({ type: 'assistant_delta', text: failureText, traceId: activeTraceId });
-    turnSegments.consume({ type: 'result', ok: false, error: failureNote, errorClass: errorClass || '', ...(privacyFailureInfo || {}) });
-  }
-
   if (activeChildren.get(session.id) === reg) {
     activeChildren.delete(session.id);
     clearPendingPermissions(session.id, 'turn ended');
@@ -83603,17 +83590,17 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     state: wasStopped ? 'stopped' : (ok ? 'completed' : 'error'),
   }] : [];
   await SessionExecutionHooks.endTurn({
-    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
+    session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
     // providerLabel + model lets the badge label a message even after the provider list changes.
     who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
     // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
     // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
-    text: finalText, summaryText: resourceFailure ? failureNote : lastIterationText, thinking: thinkingText.trim(), toolCalls, usage: usageObj,
+    text: finalText, summaryText: lastIterationText, failureSaysAll: resourceFailure, thinking: thinkingText.trim(), toolCalls, usage: usageObj,
     usageOf: usageObj && usageObj.usage ? { ...usageObj.usage, calls: usageObj.calls, estimated: usageObj.estimated === true } : undefined,
     // v1.0 收官安全加固:错误经 redact + 剥 URL userinfo 再给出(与显示路径一致);transportError 原文
     // 可能含带 basic-auth 的端点 URL,不加处理会漏进前端与审计。
-    ok, stopped: wasStopped, errorClass, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, failure: privacyFailureInfo,
+    ok, stopped: wasStopped, idleMs: idleAborted ? idleLimitMs : 0, errorClass, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, failure: privacyFailureInfo,
     // 没有完整答复的回合再带一位「此前已经成功执行过有副作用的操作」(02 turnEffectsApplied:回合摘要 + 权限分档),
     // 调度器据此把「操作可能已经生效」与「什么都没做成」分开记账。分档与分发点同一口径(桥接按本次入参抬档)。
     incomplete: { reason: incompleteReason, tierOf: tc => {
@@ -89042,7 +89029,7 @@ async function runSessionTurn(input) {
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
   // 回合开头的计划条指纹:收尾时随成败账一起落(stewardLastTurn.todosStartSig),管家据此分辨「这一回合推进过的计划」
   // 与「早就搁下的旧计划」(见 02 sessionTodosSignature)。
-  const todosStartSig = sessionTodosSignature(session.todos);
+  const todosStartSig = SessionExecutionHooks.planAtStart(session, source === AGENT_WAKE_SOURCE);
   // 116-3 A2(会话/权限口径子审查):管家会话【只能】由管家运行器发起回合。任何别的调用面
   // (直连 POST /api/chat/stream 打 sessionId=steward 是最直接的一条)都会拿到 core/shell/steward
   // 三个工具包整份offer,并且完全绕开 13h 的编排、熔断、预算、抢占与决策日志 —— 那等于用普通会话
@@ -89437,56 +89424,9 @@ async function runSessionTurn(input) {
     try { revokeGrantsForRun(session.id, driverRunId); } catch { /* best-effort */ }
     if (activeDriverRuns.get(session.id) === driverRunId) activeDriverRuns.delete(session.id);
     if (settleResolve) { try { settleResolve(); } catch { /* best-effort */ } }
-    // 回合成败账(会话头 stewardLastTurn):【每条】线程的回合,不管是谁发起的都要落这一笔。修前只有管家/调度器
-    // 发起的回合会写,用户自己在界面上发起的回合没有 —— 收件箱第四源读不到
-    // 成败账就按「账缺席 = done」报,于是 ok:false 的 network_down 回合被管家说成「已收工」、「失败自动重试」也
-    // 永远等不到 failed 事件;五态两张表读的 lastTurnFailed 同样读不到。判据取回合自己发出的 result 事件(ok/aborted/
-    // errorClass,三引擎同形)。调度器把精确结果/quiet 交本收尾屏障发布;被新回合顶掉的不写(新回合会写)。
-    // 管家派的回合也在这里写,与用户发起的同一笔、同样带计划指纹;13k 只经 body.outcomeMeta 附上属于管家的那一格
-    // (launchedBy),和账同一次落盘 —— 收件箱读到账时出身已经在头上。修前由 13k 另写一份、没有指纹,管家开的线程停在半路不会被接着做。
-    // 第二轮工具走查(F5):这里原先还要求 stewardWatchedThread(只给「被盯」的线程落账),于是没标 stewardWatch 的
-    // 普通线程失败了也没有账,steward_thread_status / threads_search / missions 一律读成「已收工 done」,而它最后
-    // 一句其实是错误信息。账本只是事实记录,【不】等于「管家要为它动手」—— 后者仍由收件箱第四源自己的
-    // stewardWatchedThread 判据把关(13i stewardCollectSessionTurn 末尾 `!watched` 直接 return null),所以对
-    // 未被盯的线程多写这一笔账不会多出任何收件箱事件。
-    const outcomeId = session.id;
     const turnStillOwned = turnSettlers.get(session.id) === settleEntry;   // 收尾时线程还归本回合
-    const turnAdvanced = Number(session.turnSeq) > (Number(settleEntry.turnSeqAtStart) || 0);
-    const schedulerPublishes = source === 'scheduler' && turnStillOwned && !lastResult?.superseded && turnAdvanced;
-    let outcomePatch = null;
-    let outcomePublicationError = null;
-    try {
-      if (source === 'scheduler' && turnStillOwned && !schedulerPublishes && typeof body.schedulerOutcome === 'function') {
-        // No real turn was admitted (for example provider unavailable / queue
-        // cancelled). Stop its dispatch timer without stamping an older turn.
-        body.schedulerOutcome({ ok: !turnError, turnSeq: Number(session.turnSeq) || 0, result: lastResult, stopped: turnStopped });
-      }
-      if (schedulerPublishes) {
-        const turn = { ok: !turnError, turnSeq: Number(session.turnSeq) || 0, result: lastResult, stopped: turnStopped, error: turnError || undefined };
-        outcomePatch = typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
-          : { seq: turn.turnSeq, ok: !turnError && lastResult?.ok === true, aborted: lastResult ? turnResultStopped(lastResult) : turnStopped, errorClass: String(lastResult?.errorClass || turnError || ''), at: nowIso(), todosStartSig };
-      } else if (turnStillOwned && turnAdvanced && outcomeId !== STEWARD_SESSION_ID && source !== 'scheduler'
-          && !(lastResult && lastResult.superseded)) {
-        // 分步任务的协调回合不带指纹:步骤失败就停在那里等人看(有意保留的不同),不因为它顺手写过计划而自动往下做。
-        const planSig = body.delegationPlan ? '' : todosStartSig;
-        if (lastResult) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: lastResult.ok === true, aborted: turnResultStopped(lastResult), errorClass: String(lastResult.errorClass || ''), at: nowIso(), todosStartSig: planSig };
-        else if (turnError) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: false, aborted: false, errorClass: '', at: nowIso(), todosStartSig: planSig };
-        // 没被盯的线程只记【没成】的回合:成功回合的账缺席本来就读成 done(stewardCoveringLastTurn 只认 seq 覆盖到当前回合的那笔,
-        // 旧的失败账不会被误读),而每个成功回合都多一次收尾后的会话头写盘,会让前端刚拿到的 ETag 立刻过期
-        // (Windows CI session-get-etag 实测 304 变 200)。被盯的线程照旧每回合都记(todosStartSig 要用)。
-        // 3.1 复审:有验收账本(session.mission)的线程也每回合都记。五态的 ledger_delivered 只认【盖得住当前回合、
-        // 明说成功】的那笔账(有账本的线程不靠「缺席按成功」推断),不记的话:一条交办出去、正说「待验收」的线程,
-        // 用户按了「别盯了」再自己回一句,回合跑成功了,旧账被新回合号盖过 —— 线程反而从「待验收」翻成红色「已停工」。
-        // 代价只落在有账本的线程上(每个成功回合多一次会话头写盘),普通聊天仍不多写。
-        // 管家派的回合(带 outcomeMeta)每回合都记:出身要跟着落盘。
-        if (outcomePatch && outcomePatch.ok === true && !body.outcomeMeta && !stewardWatchedThread(session, outcomeId, sessionMissionId(session) || outcomeId)
-            && !(session.mission && typeof session.mission === 'object')) outcomePatch = null;
-      }
-    } catch (error) { outcomePatch = null; if (schedulerPublishes) outcomePublicationError = error; }
-    if (outcomePatch || outcomePublicationError) {
-      settleEntry.outcomeSeq = Number(outcomePatch?.seq ?? session.turnSeq) || 0;
-      turnOutcomePending.set(outcomeId, settleEntry);
-    }
+    // 成败账(会话头 stewardLastTurn,10b):这里先定下要记什么、立好「账在路上」的标记,等线程让出来、唤醒排好之后再写。
+    const outcome = SessionExecutionHooks.turnOutcome({ session, owner: settleEntry, body, source, result: lastResult, error: turnError, stopped: turnStopped, stillOwned: turnStillOwned, todosStartSig });
     if (turnStillOwned) {
       turnSettlers.delete(session.id); // 只删自己的条目;supersede 的新回合条目不动
       // thread.done 比这里早,那时算出的状态还是「在跑」。登记摘掉之后再推一次。
@@ -89511,35 +89451,7 @@ async function runSessionTurn(input) {
         try { if ((await EventStreamHooks.pendingAgentWakeJobs(session)).length) scheduleAgentWake(session.id, 'turn_end'); } catch { /* 旁路,不反噬收尾 */ }
       }
     }
-    if (schedulerPublishes && (outcomePatch || outcomePublicationError)) {
-      try {
-        if (outcomePublicationError) throw outcomePublicationError;
-        const receipt = sessionSchedulerTurnReceipt(outcomePatch.scheduler);
-        const committed = await updateSessionMeta(outcomeId, { launchedBy: 'steward', stewardLastTurn: outcomePatch }, { waitForCommit: true,
-          ...(receipt ? { expectedSchedulerOutcome: { ...receipt, state: ['pending', 'unknown'], seq: Number(outcomePatch.seq) } } : {}),
-        });
-        if (!committed || !(Number(committed.stewardLastTurn?.seq) >= Number(outcomePatch.seq))) throw new Error('Scheduler outcome was not committed');
-        if (receipt && !sessionSchedulerTurnMatches(committed.stewardLastTurn, { ...receipt, seq: Number(outcomePatch.seq) })) throw new Error('Scheduler outcome identity changed before commit');
-        if (turnOutcomePending.get(outcomeId) === settleEntry) turnOutcomePending.delete(outcomeId);
-      } catch (cause) {
-        // Keep this owner's pending fence and the scheduler's durable in-flight
-        // occurrence. Recovery reports unknown; it must never replay the work.
-        throw Object.assign(new Error('Scheduler outcome publication is uncertain'), { code: 'SCHEDULER_OUTCOME_UNCERTAIN', cause });
-      }
-      try { if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled(); } catch { /* notification is a side channel */ }
-    } else if (outcomePatch) {
-      // 不 await:成败账是旁路,回合的收尾(brief 补写、返回值)不该排在一次会话头写盘后面;读侧在
-      // turnOutcomePending 挂着期间按「账在路上」处理(04),落盘或失败后摘掉。
-      // 管家派的回合要等它落盘:13k 的派活登记与维护准入都覆盖到这笔账写完为止。
-      const written = Promise.resolve()
-        .then(() => updateSessionMeta(outcomeId, { ...(body.outcomeMeta || {}), stewardLastTurn: outcomePatch }, source === 'steward' ? { waitForCommit: true } : {}))
-        .catch(() => { /* 旁路:少一笔账只是退回「账缺席」,不反噬回合 */ })
-        .finally(() => {
-          if (turnOutcomePending.get(outcomeId) === settleEntry) turnOutcomePending.delete(outcomeId);
-          if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled();
-        });
-      if (source === 'steward') await written;
-    }
+    await outcome.write();
     // 116-5a(§11.8.4)收工这一刻做两件事,都在 06 的 settleThreadBrief 里:
     //   ① **补写** —— 回合期间主代理用 thread_title_update 给过的名字可能刚被回合自己的收尾 saveSession
     //      盖掉(它手里那份内存副本不含 brief,谁后写谁赢)。补写不调模型,幂等。
@@ -89893,7 +89805,8 @@ if(typeof SemanticPolicyConsumers!=='undefined'){SemanticPolicyConsumers.add('ob
 // its works and the delivery evidence, the message, the title, what the page changed meanwhile, the result of the task, the
 // last save, and then the notices. An engine keeps no copy of a step. dev-harness/unit/turn-end.test.js runs the same turn
 // through all three and pins what is left behind.
-// Nobody calls this file: it binds SessionExecutionHooks.endTurn and refuseTurn, and so stays outside the ring of modules.
+// The record of the outcome in the session head is written here as well, for 10 runSessionTurn.
+// Nobody calls this file by name: it binds what it offers to SessionExecutionHooks, and so stays outside the ring of modules.
 const TurnEnd = (() => {
   // Who answered, as the hooks and the log want it. `who` is what also stands on the message, for the badge.
   const idsOf = turn => ({ traceId: turn.traceId, sessionId: turn.session.id, turnSeq: turn.session.turnSeq, engine: turn.who.engine });
@@ -89917,14 +89830,29 @@ const TurnEnd = (() => {
     } catch { /* keep what is in memory */ }
   }
 
+  // A turn that failed or went silent says so in its own message too, or it would look finished after a reload. The page
+  // takes this sentence out of the live text again and shows it once, on the card (chat-stream-runtime takeFailureNote).
+  function failureNote({ who, idleMs, ok, stopped, error }) {
+    const label = who.providerLabel || who.agentCliLabel;
+    if (idleMs) return `[${label} 空闲超时] 本回合超过 ${Math.round(idleMs / 1000)} 秒没有任何进展(没有流式输出、工具心跳或子代理事件),已自动中止;可以重新发送。时长可在「设置 → 工作流与时限 → 一个回合多久没动静算卡住」调大`;
+    return !ok && !stopped && error ? `[${label} 请求失败] ${error}` : '';
+  }
+
   // session, message, executionOwner, onEvent, segments, workingDir, baseline, startedAt, traceId: the turn as it was started.
+  // toPage: like onEvent, but what it says does not become part of the segments.
   // who: { engine, model, … } as it stands on the message; source: where the message came from; writer: name of the save in the log.
-  // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text.
-  // ok, stopped, errorClass, error, exitCode: how it went. ledger: rows for the usage book. log: more fields and rows for the log.
+  // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
+  // (failureSaysAll: the failure instead). ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
+  // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
   // ownTodos, ownHistory (provider history kept here), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
-    const { session, onEvent, who, text, toolCalls, stopped, errorClass, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
+    const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
+    const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
+    if (note) {
+      turn.toPage({ type: 'assistant_delta', text: gap + note, traceId: turn.traceId });
+      turn.segments.consume({ type: 'result', ok: false, error: note, errorClass, ...(turn.failure || {}) });
+    }
     await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
     const works = await RuyiHyperLink.takeResults(session);
     const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
@@ -89941,7 +89869,7 @@ const TurnEnd = (() => {
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
-    session.summary = sessionAutoSummary(turn.summaryText || text) || session.summary || '';
+    session.summary = sessionAutoSummary(turn.failureSaysAll && note || turn.summaryText || text) || session.summary || '';
     await readChanges(session, turn.ownTodos);
     // A task that this turn completed gets its result here: after the message, which the result quotes, and after the ledger
     // on disk was merged, which would replace the result again.
@@ -89982,10 +89910,94 @@ const TurnEnd = (() => {
     await tellHooks(turn, { ok: false, stopped: false, errorClass, error, toolCalls: 0 });
     onEvent({ type: 'result', ok: false, ...turn.result });
   }
-  return Object.freeze({ finish, refuse });
+
+  // ── What the thread remembers of its last turn: `stewardLastTurn` in the session head ──────────────────────────────────
+  // 10 runSessionTurn calls this once at the end of each run, also when the engine never got to an end of its own. The inbox of
+  // the steward and the state of a thread (06i) read it: without a record a turn counts as done, so every turn that failed
+  // needs one, whoever started it and whether or not the steward watches the thread (F5). It only states a fact. Whether the
+  // steward acts on it is decided in 13i.
+  //
+  // todosStartSig: the plan as it stood when the work on it began. Different at the end = this turn has worked on the plan, and
+  // the steward may have it carried on (13p stewardUnfinishedFacts). A turn that the workbench woke goes on with the work of
+  // the turn before it, so it takes over that value. With a fresh one it would say of a plan left at 0 of 3 that nobody has
+  // touched it, and the thread would stand still.
+  function planAtStart(session, woken) {
+    const before = session.stewardLastTurn;
+    return woken && before?.todosStartSig && Number(before.seq) === (Number(session.turnSeq) || 0) ? before.todosStartSig : sessionTodosSignature(session.todos);
+  }
+  function recordOf(run, seq) {
+    const { session, body, source, result, error, stopped, todosStartSig } = run;
+    if (source === 'scheduler') {
+      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined };
+      return typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
+        : { seq, ok: !error && result?.ok === true, aborted: result ? turnResultStopped(result) : stopped, errorClass: String(result?.errorClass || error || ''), at: nowIso(), todosStartSig };
+    }
+    if (!result && !error) return null;
+    // 分步任务的协调回合不带指纹:步骤失败就停在那里等人看(有意保留的不同),不因为它顺手写过计划而自动往下做。
+    const row = { seq, ok: result?.ok === true, aborted: turnResultStopped(result), errorClass: String(result?.errorClass || ''), at: nowIso(), todosStartSig: body.delegationPlan ? '' : todosStartSig };
+    // 没被盯的线程只记【没成】的回合:成功回合的账缺席本来就读成 done(stewardCoveringLastTurn 只认 seq 覆盖到当前回合的那笔,
+    // 旧的失败账不会被误读),而每个成功回合都多一次收尾后的会话头写盘,会让前端刚拿到的 ETag 立刻过期
+    // (Windows CI session-get-etag 实测 304 变 200)。被盯的线程照旧每回合都记(todosStartSig 要用)。
+    // 3.1 复审:有验收账本(session.mission)的线程也每回合都记。五态的 ledger_delivered 只认【盖得住当前回合、
+    // 明说成功】的那笔账(有账本的线程不靠「缺席按成功」推断),不记的话:一条交办出去、正说「待验收」的线程,
+    // 用户按了「别盯了」再自己回一句,回合跑成功了,旧账被新回合号盖过 —— 线程反而从「待验收」翻成红色「已停工」。
+    // 管家派的回合(带 outcomeMeta)每回合都记:出身(launchedBy)和账同一次落盘,收件箱读到账时已经在头上。
+    return row.ok && !body.outcomeMeta && !stewardWatchedThread(session, session.id, sessionMissionId(session) || session.id) && !(session.mission && typeof session.mission === 'object') ? null : row;
+  }
+  // First step, while the run still holds the thread: decide on the record and mark it as on its way (turnOutcomePending, read by
+  // 04 and 13i), so that nobody reads "no record" in between. Second step, `write()`, when the thread is free again.
+  function outcome(run) {
+    const { session, owner, body, source, result, error, stopped, stillOwned } = run, id = session.id, seq = Number(session.turnSeq) || 0;
+    const over = () => { if (turnOutcomePending.get(id) === owner) turnOutcomePending.delete(id); };
+    // One that a newer turn has overtaken leaves the record to that one. The steward's own conversation has none.
+    const mine = stillOwned && !result?.superseded && seq > (Number(owner.turnSeqAtStart) || 0) && (source === 'scheduler' || id !== STEWARD_SESSION_ID);
+    let row = null, broken = null;
+    try {
+      // No real turn was admitted (for example provider unavailable / queue
+      // cancelled). Stop its dispatch timer without stamping an older turn.
+      if (source === 'scheduler' && stillOwned && !mine && typeof body.schedulerOutcome === 'function') body.schedulerOutcome({ ok: !error, turnSeq: seq, result, stopped });
+      if (mine) row = recordOf(run, seq);
+    } catch (cause) { row = null; if (mine && source === 'scheduler') broken = cause; }
+    if (row || broken) {
+      owner.outcomeSeq = Number(row?.seq ?? seq) || 0;
+      turnOutcomePending.set(id, owner);
+    }
+    async function publishScheduled() {
+      try {
+        if (broken) throw broken;
+        const receipt = sessionSchedulerTurnReceipt(row.scheduler);
+        const committed = await updateSessionMeta(id, { launchedBy: 'steward', stewardLastTurn: row }, { waitForCommit: true,
+          ...(receipt ? { expectedSchedulerOutcome: { ...receipt, state: ['pending', 'unknown'], seq: Number(row.seq) } } : {}),
+        });
+        if (!committed || !(Number(committed.stewardLastTurn?.seq) >= Number(row.seq))) throw new Error('Scheduler outcome was not committed');
+        if (receipt && !sessionSchedulerTurnMatches(committed.stewardLastTurn, { ...receipt, seq: Number(row.seq) })) throw new Error('Scheduler outcome identity changed before commit');
+        over();
+      } catch (cause) {
+        // Keep this owner's pending fence and the scheduler's durable in-flight
+        // occurrence. Recovery reports unknown; it must never replay the work.
+        throw Object.assign(new Error('Scheduler outcome publication is uncertain'), { code: 'SCHEDULER_OUTCOME_UNCERTAIN', cause });
+      }
+      try { if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled(); } catch { /* notification is a side channel */ }
+    }
+    async function write() {
+      if (!row && !broken) return;
+      if (source === 'scheduler') return publishScheduled();
+      // 不 await:成败账是旁路,回合的收尾(brief 补写、返回值)不该排在一次会话头写盘后面。
+      // 管家派的回合要等它落盘:13k 的派活登记与维护准入都覆盖到这笔账写完为止。
+      const written = Promise.resolve()
+        .then(() => updateSessionMeta(id, { ...(body.outcomeMeta || {}), stewardLastTurn: row }, source === 'steward' ? { waitForCommit: true } : {}))
+        .catch(() => { /* 旁路:少一笔账只是退回「账缺席」,不反噬回合 */ })
+        .finally(() => { over(); if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled(); });
+      if (source === 'steward') await written;
+    }
+    return { write };
+  }
+  return Object.freeze({ finish, refuse, planAtStart, outcome });
 })();
 SessionExecutionHooks.endTurn = TurnEnd.finish;
 SessionExecutionHooks.refuseTurn = TurnEnd.refuse;
+SessionExecutionHooks.planAtStart = TurnEnd.planAtStart;
+SessionExecutionHooks.turnOutcome = TurnEnd.outcome;
 
 // ===================================================================================================
 // v0.8-S2 — persistent PowerShell shell sessions (provider engine only).

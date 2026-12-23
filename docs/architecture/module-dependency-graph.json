@@ -5,8 +5,8 @@
   "summary": {
     "modules": 185,
     "providedSymbols": 5655,
-    "requiredSymbols": 5378,
-    "edges": 1194,
+    "requiredSymbols": 5381,
+    "edges": 1195,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -17876,13 +17876,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "sessionMissionId",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "sessionObjectIsStale",
           "kinds": [
             "call"
@@ -17890,35 +17883,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "sessionSchedulerTurnMatches",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionSchedulerTurnReceipt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionTodosSignature",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "toolImageSessionTag",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "updateSessionMeta",
           "kinds": [
             "call"
           ]
@@ -18061,13 +18026,6 @@
           "symbol": "stopSession",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "turnOutcomePending",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -18291,13 +18249,6 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardTaintToolCall",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
-          "symbol": "stewardWatchedThread",
           "kinds": [
             "call"
           ]
@@ -18581,6 +18532,34 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionMissionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSchedulerTurnMatches",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSchedulerTurnReceipt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionTodosSignature",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "turnEffectsApplied",
           "kinds": [
             "call"
@@ -18589,6 +18568,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "turnJournalEntries",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "updateSessionMeta",
           "kinds": [
             "call"
           ]
@@ -18608,10 +18594,45 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnOutcomePending",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06c-agent-loop-hooks.js",
           "symbol": "AgentLoopHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardWatchedThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnResultStopped",
+          "kinds": [
+            "call"
           ]
         }
       ]
@@ -50332,13 +50353,8 @@
         "sessionFullTextSequence",
         "sessionMessagesDelta",
         "sessionMessagesStamp",
-        "sessionMissionId",
         "sessionObjectIsStale",
-        "sessionSchedulerTurnMatches",
-        "sessionSchedulerTurnReceipt",
-        "sessionTodosSignature",
         "toolImageSessionTag",
-        "updateSessionMeta",
         "withJournalWriteLock",
         "writeSessionNotes"
       ],
@@ -50387,7 +50403,6 @@
         "revalidateSessionExecutionPermission",
         "sessionExecutionSnapshot",
         "stopSession",
-        "turnOutcomePending",
         "turnSettlers"
       ],
       "direction": "backward"
@@ -50511,7 +50526,6 @@
         "STEWARD_SESSION_ID",
         "StewardHooks",
         "stewardTaintToolCall",
-        "stewardWatchedThread",
         "turnResultStopped"
       ],
       "direction": "backward"
@@ -50599,8 +50613,13 @@
         "saveTurnFinalSession",
         "sessionAutoSummary",
         "sessionAutoTitle",
+        "sessionMissionId",
+        "sessionSchedulerTurnMatches",
+        "sessionSchedulerTurnReceipt",
+        "sessionTodosSignature",
         "turnEffectsApplied",
-        "turnJournalEntries"
+        "turnJournalEntries",
+        "updateSessionMeta"
       ],
       "direction": "backward"
     },
@@ -50609,7 +50628,8 @@
       "to": "04-permission-runtime.js",
       "symbols": [
         "logEvent",
-        "redact"
+        "redact",
+        "turnOutcomePending"
       ],
       "direction": "backward"
     },
@@ -50618,6 +50638,17 @@
       "to": "06c-agent-loop-hooks.js",
       "symbols": [
         "AgentLoopHooks"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10b-turn-end.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "STEWARD_SESSION_ID",
+        "StewardHooks",
+        "stewardWatchedThread",
+        "turnResultStopped"
       ],
       "direction": "backward"
     },

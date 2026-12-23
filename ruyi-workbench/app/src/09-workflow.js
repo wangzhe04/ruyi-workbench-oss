@@ -4898,20 +4898,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     else if (/^(?:HTTP \d{3}\b|Provider (?:stream )?error\b|Anthropic (?:stream )?error\b|Anthropic refusal\b|Responses failed\b)/.test(errorMsg)) errorClass = 'provider_error';
     else errorClass = 'tool_error';
   }
-  // 失败文案【总是】进落盘助手消息:修前只在「本回合没有任何正文」时才写 —— 多迭代回合中途失败(前面已有文字 / 工具卡)时,落盘消息
-  // 没有任何失败痕迹,刷新后像正常结束;空闲看门狗中止同理(它没有 errorMsg,更是什么都不留)。用户自己点的停止不算失败。
-  // 有正文时前面空一行;同一段文字再作为一个 error 段写进 segments(带 errorClass),经典壳静态重绘时按现成的 msg-error 样式画出来
-  // (live 仍是这句话作为正文 + 回合结束的错误卡,所以实时那一发绕开叙事账本,免得静态重绘时同一句话出两遍)。
-  let failureNote = '';
-  if (idleAborted) failureNote = `[${provider.label || provider.id} 空闲超时] 本回合超过 ${Math.round(idleLimitMs / 1000)} 秒没有任何进展(没有流式输出、工具心跳或子代理事件),已自动中止;可以重新发送。时长可在「设置 → 工作流与时限 → 一个回合多久没动静算卡住」调大`;
-  else if (!ok && !aborted && errorMsg) failureNote = `[${provider.label || provider.id} 请求失败] ${redact(stripUrlUserinfo(errorMsg))}`;
-  if (failureNote) {
-    const failureText = iterationTextGap(assistantText, failureNote) + failureNote;
-    assistantText += failureText;
-    downstreamEvent({ type: 'assistant_delta', text: failureText, traceId: activeTraceId });
-    turnSegments.consume({ type: 'result', ok: false, error: failureNote, errorClass: errorClass || '', ...(privacyFailureInfo || {}) });
-  }
-
   if (activeChildren.get(session.id) === reg) {
     activeChildren.delete(session.id);
     clearPendingPermissions(session.id, 'turn ended');
@@ -4978,17 +4964,17 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     state: wasStopped ? 'stopped' : (ok ? 'completed' : 'error'),
   }] : [];
   await SessionExecutionHooks.endTurn({
-    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
+    session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
     // providerLabel + model lets the badge label a message even after the provider list changes.
     who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
     // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
     // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
-    text: finalText, summaryText: resourceFailure ? failureNote : lastIterationText, thinking: thinkingText.trim(), toolCalls, usage: usageObj,
+    text: finalText, summaryText: lastIterationText, failureSaysAll: resourceFailure, thinking: thinkingText.trim(), toolCalls, usage: usageObj,
     usageOf: usageObj && usageObj.usage ? { ...usageObj.usage, calls: usageObj.calls, estimated: usageObj.estimated === true } : undefined,
     // v1.0 收官安全加固:错误经 redact + 剥 URL userinfo 再给出(与显示路径一致);transportError 原文
     // 可能含带 basic-auth 的端点 URL,不加处理会漏进前端与审计。
-    ok, stopped: wasStopped, errorClass, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, failure: privacyFailureInfo,
+    ok, stopped: wasStopped, idleMs: idleAborted ? idleLimitMs : 0, errorClass, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, failure: privacyFailureInfo,
     // 没有完整答复的回合再带一位「此前已经成功执行过有副作用的操作」(02 turnEffectsApplied:回合摘要 + 权限分档),
     // 调度器据此把「操作可能已经生效」与「什么都没做成」分开记账。分档与分发点同一口径(桥接按本次入参抬档)。
     incomplete: { reason: incompleteReason, tierOf: tc => {

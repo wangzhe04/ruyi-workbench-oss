@@ -764,7 +764,7 @@ async function verifyKimiPlanFilePathGuard() {
       });
       ok(lateSteerReply && lateSteerReply.ok !== true && !lateSteerReply.queued, `a steer that arrives while the Kimi turn is settling is refused, not silently queued (${JSON.stringify(lateSteerReply).slice(0, 120)})`);
 
-      // hunt2-engines#12:还没有任何正文时被 Stop —— 子进程被杀导致的「process exited」不是失败原因,正文不写「ACP 调用失败」。
+      // hunt2-engines#12:还没有任何正文时被 Stop —— 子进程被杀导致的「process exited」不是失败原因,正文不写「请求失败」。
       let silentExecution;
       let markSilentRunning;
       const silentRunning = new Promise(resolve => { markSilentRunning = resolve; });
@@ -777,7 +777,7 @@ async function verifyKimiPlanFilePathGuard() {
       await postJson(port, '/api/stop', { sessionId, expectedExecution: silentExecution });
       const silent = await silentPromise;
       const silentSaved = (await getJson(port, `/api/sessions/${sessionId}`))?.session?.messages?.filter(message => message.role === 'assistant').at(-1);
-      ok(silent.find(event => event.type === 'result')?.aborted === true && silentSaved && !/调用失败/.test(String(silentSaved.content || '')),
+      ok(silent.find(event => event.type === 'result')?.aborted === true && silentSaved && !/请求失败/.test(String(silentSaved.content || '')),
         `a user-stopped Kimi turn is not recorded as an ACP failure (${JSON.stringify(String(silentSaved && silentSaved.content || '')).slice(0, 80)})`);
 
 

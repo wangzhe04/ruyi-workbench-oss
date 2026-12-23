@@ -632,7 +632,7 @@ async function runClaudeTurn({
     }
     return adapter.runPreparedTurn({
       executionOwner,
-      session, message, attachments, onEvent, config, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
+      session, message, attachments, onEvent, toPage: downstreamEvent, config, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
       additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
       currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
       resumeResetReason, promptTaskContext, workspaceTurnBaseline, agentRecoverySummary, kimiNativeSlashCommand,
@@ -767,6 +767,7 @@ async function runClaudeTurn({
     if (hasPendingQuestionForSession(session.id)) return; // 提问挂起豁免:回答窗口由提问自身超时(+UI 心跳续时)兜底,此处杀子会吞掉用户正在写的回答
     if (hasPendingPermissionForSession(session.id)) return; // 128f-⑪:权限挂着同样豁免 —— 窗口由它自己的计时器兜底(到点必拒)
     if (Date.now() - reg.lastEventAt > idleLimitMs) {
+      reg.state = 'watchdog-timeout';
       onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — terminating` });
       try { reg.child.stdin.end(); } catch { /* ignore */ }
       killChildTree(reg.pid);
@@ -1163,24 +1164,25 @@ async function runClaudeTurn({
     const postTurnUsage = await adapter.syncPostTurnUsage(session, config, onEvent).catch(() => null);
     if (postTurnUsage) usage = postTurnUsage;
   }
-  const finalText = assistantText.trim() || (stdoutNoise.trim()) || (stderrTrimmed ? (cmdLineOverflow
-    ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${redact(stderrTrimmed)}`
-    : `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}`) : '');
   // A CLI can exit non-zero normally (auth/quota/invalid model), in which case `exit.error` is empty and the
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
   // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
-  const failed = exit.code !== 0 && !wasStopped;
+  const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoise.trim();
+  const said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
+    : String(exit.error && exit.error.message || stderrTrimmed || noise || `${agentCliLabel} CLI failed`)).slice(0, 2000);
+  // Without a word of the model there may still be one of the program. Of a failed turn it is the error, and said as such.
+  const finalText = assistantText.trim() || (failed ? '' : noise || (stderrTrimmed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : ''));
   // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
   // baseline (revertible:false), and each counts as a command. todo_write and mission_update of the MCP child reach the
   // conversation on disk through the loopback, so the end reads them back from there.
   await SessionExecutionHooks.endTurn({
-    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
+    session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
     // Engine identity so the UI can render a per-message source badge (§5.1). The claude engine is
     // always Anthropic; model is the configured CLI model ('' means the CLI default).
     who: { engine: 'claude', agentCliType, agentCliLabel, model: currentClaudeModel }, source: `${agentCliType}-cli`,
     text: finalText, thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
     ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
-    error: failed ? redact(String(exit.error && exit.error.message || stderrTrimmed || finalText || `${agentCliLabel} CLI failed`)).slice(0, 2000) : undefined,
+    error: failed ? said : undefined, idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
     ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
   });
 }

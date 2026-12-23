@@ -4920,7 +4920,7 @@ async function runSessionTurn(input) {
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
   // 回合开头的计划条指纹:收尾时随成败账一起落(stewardLastTurn.todosStartSig),管家据此分辨「这一回合推进过的计划」
   // 与「早就搁下的旧计划」(见 02 sessionTodosSignature)。
-  const todosStartSig = sessionTodosSignature(session.todos);
+  const todosStartSig = SessionExecutionHooks.planAtStart(session, source === AGENT_WAKE_SOURCE);
   // 116-3 A2(会话/权限口径子审查):管家会话【只能】由管家运行器发起回合。任何别的调用面
   // (直连 POST /api/chat/stream 打 sessionId=steward 是最直接的一条)都会拿到 core/shell/steward
   // 三个工具包整份offer,并且完全绕开 13h 的编排、熔断、预算、抢占与决策日志 —— 那等于用普通会话
@@ -5315,56 +5315,9 @@ async function runSessionTurn(input) {
     try { revokeGrantsForRun(session.id, driverRunId); } catch { /* best-effort */ }
     if (activeDriverRuns.get(session.id) === driverRunId) activeDriverRuns.delete(session.id);
     if (settleResolve) { try { settleResolve(); } catch { /* best-effort */ } }
-    // 回合成败账(会话头 stewardLastTurn):【每条】线程的回合,不管是谁发起的都要落这一笔。修前只有管家/调度器
-    // 发起的回合会写,用户自己在界面上发起的回合没有 —— 收件箱第四源读不到
-    // 成败账就按「账缺席 = done」报,于是 ok:false 的 network_down 回合被管家说成「已收工」、「失败自动重试」也
-    // 永远等不到 failed 事件;五态两张表读的 lastTurnFailed 同样读不到。判据取回合自己发出的 result 事件(ok/aborted/
-    // errorClass,三引擎同形)。调度器把精确结果/quiet 交本收尾屏障发布;被新回合顶掉的不写(新回合会写)。
-    // 管家派的回合也在这里写,与用户发起的同一笔、同样带计划指纹;13k 只经 body.outcomeMeta 附上属于管家的那一格
-    // (launchedBy),和账同一次落盘 —— 收件箱读到账时出身已经在头上。修前由 13k 另写一份、没有指纹,管家开的线程停在半路不会被接着做。
-    // 第二轮工具走查(F5):这里原先还要求 stewardWatchedThread(只给「被盯」的线程落账),于是没标 stewardWatch 的
-    // 普通线程失败了也没有账,steward_thread_status / threads_search / missions 一律读成「已收工 done」,而它最后
-    // 一句其实是错误信息。账本只是事实记录,【不】等于「管家要为它动手」—— 后者仍由收件箱第四源自己的
-    // stewardWatchedThread 判据把关(13i stewardCollectSessionTurn 末尾 `!watched` 直接 return null),所以对
-    // 未被盯的线程多写这一笔账不会多出任何收件箱事件。
-    const outcomeId = session.id;
     const turnStillOwned = turnSettlers.get(session.id) === settleEntry;   // 收尾时线程还归本回合
-    const turnAdvanced = Number(session.turnSeq) > (Number(settleEntry.turnSeqAtStart) || 0);
-    const schedulerPublishes = source === 'scheduler' && turnStillOwned && !lastResult?.superseded && turnAdvanced;
-    let outcomePatch = null;
-    let outcomePublicationError = null;
-    try {
-      if (source === 'scheduler' && turnStillOwned && !schedulerPublishes && typeof body.schedulerOutcome === 'function') {
-        // No real turn was admitted (for example provider unavailable / queue
-        // cancelled). Stop its dispatch timer without stamping an older turn.
-        body.schedulerOutcome({ ok: !turnError, turnSeq: Number(session.turnSeq) || 0, result: lastResult, stopped: turnStopped });
-      }
-      if (schedulerPublishes) {
-        const turn = { ok: !turnError, turnSeq: Number(session.turnSeq) || 0, result: lastResult, stopped: turnStopped, error: turnError || undefined };
-        outcomePatch = typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
-          : { seq: turn.turnSeq, ok: !turnError && lastResult?.ok === true, aborted: lastResult ? turnResultStopped(lastResult) : turnStopped, errorClass: String(lastResult?.errorClass || turnError || ''), at: nowIso(), todosStartSig };
-      } else if (turnStillOwned && turnAdvanced && outcomeId !== STEWARD_SESSION_ID && source !== 'scheduler'
-          && !(lastResult && lastResult.superseded)) {
-        // 分步任务的协调回合不带指纹:步骤失败就停在那里等人看(有意保留的不同),不因为它顺手写过计划而自动往下做。
-        const planSig = body.delegationPlan ? '' : todosStartSig;
-        if (lastResult) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: lastResult.ok === true, aborted: turnResultStopped(lastResult), errorClass: String(lastResult.errorClass || ''), at: nowIso(), todosStartSig: planSig };
-        else if (turnError) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: false, aborted: false, errorClass: '', at: nowIso(), todosStartSig: planSig };
-        // 没被盯的线程只记【没成】的回合:成功回合的账缺席本来就读成 done(stewardCoveringLastTurn 只认 seq 覆盖到当前回合的那笔,
-        // 旧的失败账不会被误读),而每个成功回合都多一次收尾后的会话头写盘,会让前端刚拿到的 ETag 立刻过期
-        // (Windows CI session-get-etag 实测 304 变 200)。被盯的线程照旧每回合都记(todosStartSig 要用)。
-        // 3.1 复审:有验收账本(session.mission)的线程也每回合都记。五态的 ledger_delivered 只认【盖得住当前回合、
-        // 明说成功】的那笔账(有账本的线程不靠「缺席按成功」推断),不记的话:一条交办出去、正说「待验收」的线程,
-        // 用户按了「别盯了」再自己回一句,回合跑成功了,旧账被新回合号盖过 —— 线程反而从「待验收」翻成红色「已停工」。
-        // 代价只落在有账本的线程上(每个成功回合多一次会话头写盘),普通聊天仍不多写。
-        // 管家派的回合(带 outcomeMeta)每回合都记:出身要跟着落盘。
-        if (outcomePatch && outcomePatch.ok === true && !body.outcomeMeta && !stewardWatchedThread(session, outcomeId, sessionMissionId(session) || outcomeId)
-            && !(session.mission && typeof session.mission === 'object')) outcomePatch = null;
-      }
-    } catch (error) { outcomePatch = null; if (schedulerPublishes) outcomePublicationError = error; }
-    if (outcomePatch || outcomePublicationError) {
-      settleEntry.outcomeSeq = Number(outcomePatch?.seq ?? session.turnSeq) || 0;
-      turnOutcomePending.set(outcomeId, settleEntry);
-    }
+    // 成败账(会话头 stewardLastTurn,10b):这里先定下要记什么、立好「账在路上」的标记,等线程让出来、唤醒排好之后再写。
+    const outcome = SessionExecutionHooks.turnOutcome({ session, owner: settleEntry, body, source, result: lastResult, error: turnError, stopped: turnStopped, stillOwned: turnStillOwned, todosStartSig });
     if (turnStillOwned) {
       turnSettlers.delete(session.id); // 只删自己的条目;supersede 的新回合条目不动
       // thread.done 比这里早,那时算出的状态还是「在跑」。登记摘掉之后再推一次。
@@ -5389,35 +5342,7 @@ async function runSessionTurn(input) {
         try { if ((await EventStreamHooks.pendingAgentWakeJobs(session)).length) scheduleAgentWake(session.id, 'turn_end'); } catch { /* 旁路,不反噬收尾 */ }
       }
     }
-    if (schedulerPublishes && (outcomePatch || outcomePublicationError)) {
-      try {
-        if (outcomePublicationError) throw outcomePublicationError;
-        const receipt = sessionSchedulerTurnReceipt(outcomePatch.scheduler);
-        const committed = await updateSessionMeta(outcomeId, { launchedBy: 'steward', stewardLastTurn: outcomePatch }, { waitForCommit: true,
-          ...(receipt ? { expectedSchedulerOutcome: { ...receipt, state: ['pending', 'unknown'], seq: Number(outcomePatch.seq) } } : {}),
-        });
-        if (!committed || !(Number(committed.stewardLastTurn?.seq) >= Number(outcomePatch.seq))) throw new Error('Scheduler outcome was not committed');
-        if (receipt && !sessionSchedulerTurnMatches(committed.stewardLastTurn, { ...receipt, seq: Number(outcomePatch.seq) })) throw new Error('Scheduler outcome identity changed before commit');
-        if (turnOutcomePending.get(outcomeId) === settleEntry) turnOutcomePending.delete(outcomeId);
-      } catch (cause) {
-        // Keep this owner's pending fence and the scheduler's durable in-flight
-        // occurrence. Recovery reports unknown; it must never replay the work.
-        throw Object.assign(new Error('Scheduler outcome publication is uncertain'), { code: 'SCHEDULER_OUTCOME_UNCERTAIN', cause });
-      }
-      try { if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled(); } catch { /* notification is a side channel */ }
-    } else if (outcomePatch) {
-      // 不 await:成败账是旁路,回合的收尾(brief 补写、返回值)不该排在一次会话头写盘后面;读侧在
-      // turnOutcomePending 挂着期间按「账在路上」处理(04),落盘或失败后摘掉。
-      // 管家派的回合要等它落盘:13k 的派活登记与维护准入都覆盖到这笔账写完为止。
-      const written = Promise.resolve()
-        .then(() => updateSessionMeta(outcomeId, { ...(body.outcomeMeta || {}), stewardLastTurn: outcomePatch }, source === 'steward' ? { waitForCommit: true } : {}))
-        .catch(() => { /* 旁路:少一笔账只是退回「账缺席」,不反噬回合 */ })
-        .finally(() => {
-          if (turnOutcomePending.get(outcomeId) === settleEntry) turnOutcomePending.delete(outcomeId);
-          if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled();
-        });
-      if (source === 'steward') await written;
-    }
+    await outcome.write();
     // 116-5a(§11.8.4)收工这一刻做两件事,都在 06 的 settleThreadBrief 里:
     //   ① **补写** —— 回合期间主代理用 thread_title_update 给过的名字可能刚被回合自己的收尾 saveSession
     //      盖掉(它手里那份内存副本不含 brief,谁后写谁赢)。补写不调模型,幂等。

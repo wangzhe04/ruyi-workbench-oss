@@ -11,11 +11,12 @@ const repo = path.resolve(__dirname, '..'), root = flag ? path.resolve(flag.slic
 const read = name => fs.readFileSync(path.join(root, 'ruyi-workbench/app/src', name), 'utf8');
 const turn = functionBlock(read('10-context-governance.js'), 'runSessionTurn');
 const register = sliceBlock(turn, "  const driverRunId = makeId('drun');", "  let turnError = '';");
-const finish = sliceBlock(turn, '    const outcomeId = session.id;', '    // 116-5a(§11.8.4)');
+// The record of the outcome is written by the shared end of a turn (10b).
+const finish = sliceBlock(turn, baseline ? '    const outcomeId = session.id;' : '    const turnStillOwned =', '    // 116-5a(§11.8.4)'), turnEnd = baseline ? '' : read('10b-turn-end.js');
 const guard = bracedBlock(turn, "    if (pinnedRoute?.engine === 'openai' && !provider)");
 const caught = bracedBlock(turn, '  } catch (err)');
 const returned = sliceBlock(turn, '  return {\n    ok: !turnError,', '\n}');
-assert.ok(register.includes('recordSessionExecutionOwner')); assert.ok(finish.includes('updateSessionMeta')); assert.ok(guard.includes('Provider')); assert.ok(caught.includes("type: 'error'")); assert.ok(returned.includes('error: turnError'));
+assert.ok(register.includes('recordSessionExecutionOwner')); assert.ok((finish + turnEnd).includes('updateSessionMeta')); assert.ok(guard.includes('Provider')); assert.ok(caught.includes("type: 'error'")); assert.ok(returned.includes('error: turnError'));
 const clone = value => JSON.parse(JSON.stringify(value));
 const flush = async () => { for (let i = 0; i < 64; i++) await Promise.resolve(); };
 async function runCase(state, advance, ok) {
@@ -58,6 +59,7 @@ async function runCase(state, advance, ok) {
       assert.equal(events.length, 1); assert.equal(events[0].type, 'error'); assert.match(events[0].error, /Provider.*missing_test_provider/);
       assert.match(c.context.turnError, /Provider/);
     }
+    vm.runInContext(turnEnd, c.context, { timeout: 1000 });
     const response = await vm.runInContext('(async()=>{' + finish + '\n' + returned + '\n})()', c.context, { timeout: 1000 });
     vm.runInContext('settleResolve()', c.context, { timeout: 1000 }); await flush(); await Promise.all(writes); await flush();
     assert.equal(c.context.turnSettlers.has('sess_cold'), false); assert.equal(f.state.businessExecutions, 0);

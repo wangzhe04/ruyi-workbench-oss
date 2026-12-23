@@ -26,6 +26,7 @@ require('readline').createInterface({ input: process.stdin }).once('line', async
     emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input: args }] } });
     emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: false, content }] } });
   };
+  if (script.says) emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: script.says }] } });
   if (script.file !== false) { fs.writeFileSync(file, '# Report'); tool('write-1', 'Write', { file_path: file, content: '# Report' }, 'written'); }
   for (const [i, call] of (script.calls || []).entries()) tool('call-' + i, call.name, call.args, JSON.stringify(call.result));
   const go = await waitForGo();
@@ -67,6 +68,7 @@ readline.createInterface({ input: process.stdin }).on('line', async line => {
     update({ sessionUpdate: 'usage_update', used: 1200, size: 262144 });
     reply(msg.id, { stopReason: 'end_turn', usage: { inputTokens: 100, outputTokens: 7, totalTokens: 107 } });
   };
+  if (script.says) update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: script.says } });
   if (script.file === false) return go();
   update({ sessionUpdate: 'tool_call', toolCallId: 'write-1', title: 'Write', kind: 'edit', status: 'in_progress', rawInput: { path: file, content: '# Report' } });
   waiting.set('write-1', () => { update({ sessionUpdate: 'tool_call_update', toolCallId: 'write-1', status: 'completed', rawOutput: 'written' }); go(); });
@@ -89,7 +91,7 @@ async function startEngines(names = [], options = {}) {
     if (!req.tools.length) return state.judge ? state.judge(req) : textFrames('no');
     state.requests.push(req);
     if (state.script.file !== false && state.requests.length === 1)
-      return [...toolCallFrames('file_write', { path: path.join(work, 'report.md'), content: '# Report' }, 'write-1'), usageFrame(60, 5)];
+      return [...(state.script.says ? textFrames(state.script.says, { finish: null }) : []), ...toolCallFrames('file_write', { path: path.join(work, 'report.md'), content: '# Report' }, 'write-1'), usageFrame(60, 5)];
     // The one check of its own files that this engine makes before it ends. Its answer is not shown.
     if (state.answered) return [...textFrames('自检通过。'), usageFrame(20, 2)];
     state.waiting();
@@ -129,7 +131,8 @@ async function startEngines(names = [], options = {}) {
     if (patch) await app.mutateSession(session.id, patch);
     return session;
   }
-  // `script` is what the engine does before the gate, `atGate(session on disk, live session)` runs while it waits, `end` is 'ok', 'fail' or 'stop'.
+  // `script` is what the engine does before the gate: { says, file: false, calls }. `atGate(session on disk, live session)` runs
+  // while it waits. `end` is 'ok', 'fail', 'stop' or 'idle' (nothing more comes until the turn is given up).
   async function run(engine, { session, message = 'Write the report.', script = {}, atGate, end = 'ok', answer = ANSWER, input = {}, real = false } = {}) {
     use(engine);
     if (real) delete process.env.WCW_FAKE_CLAUDE;   // look for the program that the settings name
@@ -149,7 +152,7 @@ async function startEngines(names = [], options = {}) {
     if (end === 'stop') app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped');
     const go = { fail: end === 'fail', answer };
     // A stopped engine gets no answer to give: its process is ended, its request is broken off.
-    if (end !== 'stop') { open(go); fs.writeFileSync(path.join(gate, 'go.tmp'), JSON.stringify(go)); fs.renameSync(path.join(gate, 'go.tmp'), path.join(gate, 'go')); }
+    if (!['stop', 'idle'].includes(end)) { open(go); fs.writeFileSync(path.join(gate, 'go.tmp'), JSON.stringify(go)); fs.renameSync(path.join(gate, 'go.tmp'), path.join(gate, 'go')); }
     const result = await running;
     open(go);
     if (broken) throw broken;

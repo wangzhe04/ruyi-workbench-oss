@@ -2338,7 +2338,7 @@ function prepareKimiAcpSpawn(command) {
 
 async function runKimiAcpTurnPrepared(context) {
   const {
-    session, message, onEvent, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
+    session, message, onEvent, toPage, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
     additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
     currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
     resumeResetReason, promptTaskContext, agentRecoverySummary, attachments, kimiNativeSlashCommand,
@@ -2369,6 +2369,7 @@ async function runKimiAcpTurnPrepared(context) {
   const stderrDecodeStream = {};   // hunt2-engines#8:同 05,一条 stderr 一个解码状态
   let nativeSessionId = '';
   let stopKimiWireWatch = () => {};
+  const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs);
   let watchdog = null;
   let child = null;
   let rpc = null;
@@ -2679,7 +2680,6 @@ async function runKimiAcpTurnPrepared(context) {
       if (nativeSessionId) rpc.notify('session/cancel', { sessionId: nativeSessionId });
       setTimeout(() => { if (child && child.exitCode == null) killChildTree(child.pid); }, 1200);
     };
-    const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs);
     watchdog = setInterval(() => {
       if (reg.exited || reg.pausePending || Date.now() - reg.lastEventAt <= idleLimitMs) return;
       if (hasPendingPermissionForSession(session.id)) return;   // 128f-⑪:权限挂着豁免(见 04 的 hasPendingPermissionForSession)
@@ -2935,16 +2935,15 @@ async function runKimiAcpTurnPrepared(context) {
     };
   }
   // hunt2-engines#12:用户 Stop(或看门狗)中止后,ACP 子进程被杀,挂着的 session/prompt 以「Kimi ACP process exited」
-  // 拒绝 —— 那是中止的【结果】,不是失败原因。修前它被写成「ACP 调用失败」进了正文;被停的回合只按「已停止」收尾。
+  // 拒绝 —— 那是中止的【结果】,不是失败原因。修前它被写成失败进了正文;被停的回合只按「已停止」收尾。
   const errorText = state.error && !wasStopped ? friendlyKimiAcpError(state.error) : '';
-  const finalText = state.assistantText.trim() || (errorText ? `${agentCliLabel} ACP 调用失败：\n${errorText}` : '');
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));
   const turnOk = !state.error && !wasStopped, toolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
   await SessionExecutionHooks.endTurn({
-    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'kimi-turn-final',
+    session, message, executionOwner, onEvent, toPage, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'kimi-turn-final',
     who: { engine: 'claude', agentCliType: 'kimi', agentCliLabel, model: state.model || config.model || '' }, source: 'kimi-acp', log: { agentDriver: 'kimi-acp' },
-    text: finalText, thinking: state.thinkingText.trim(), toolCalls, usage: state.usage, usageOf: state.usage && state.usage.usage ? { ...state.usage.usage } : undefined, stderr: stderrCapture.toString().trim(),
+    text: state.assistantText.trim(), thinking: state.thinkingText.trim(), toolCalls, usage: state.usage, usageOf: state.usage && state.usage.usage ? { ...state.usage.usage } : undefined, stderr: stderrCapture.toString().trim(),
     ok: turnOk, stopped: wasStopped, exitCode: turnOk ? 0 : 1, errorClass: turnOk || wasStopped ? undefined : 'kimi_acp_error', error: turnOk || wasStopped ? undefined : redact(errorText).slice(0, 2000),
-    ownTodos: state.planTouched, recovered: Boolean(agentRecoverySummary && kimiNativeSlashCommand !== true),
+    idleMs: reg && reg.state === 'watchdog-timeout' ? idleLimitMs : 0, ownTodos: state.planTouched, recovered: Boolean(agentRecoverySummary && kimiNativeSlashCommand !== true),
   });
 }

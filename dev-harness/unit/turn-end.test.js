@@ -9,7 +9,7 @@ const { ENGINES, ANSWER, startEngines } = require('../lib/turn-end-fixture');
 
 let engines, app;
 before(async () => {
-  engines = await startEngines(['HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
+  engines = await startEngines(['HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
   app = engines.app;
 });
 after(() => engines.close());
@@ -43,7 +43,7 @@ const SELF = {
 const SOURCE = { provider: 'provider:fake', claude: 'claude-cli', kimi: 'kimi-acp' };
 const SAID = {
   ok: () => ANSWER, stop: () => '',
-  fail: engine => ({ provider: '[Fake 请求失败] HTTP 400: {"error":{"message":"The account has no access."}}', claude: 'Claude Code CLI wrote only stderr:\nThe account has no access.', kimi: 'Kimi Code ACP 调用失败：\nThe account has no access.' })[engine],
+  fail: engine => ({ provider: '[Fake 请求失败] HTTP 400: {"error":{"message":"The account has no access."}}', claude: '[Claude Code 请求失败] The account has no access.', kimi: '[Kimi Code 请求失败] The account has no access.' })[engine],
 };
 const ERROR = { provider: 'HTTP 400: {"error":{"message":"The account has no access."}}', claude: 'The account has no access.', kimi: 'The account has no access.' };
 const CLASS = { provider: 'provider_error', claude: 'claude_cli_error', kimi: 'kimi_acp_error' };
@@ -64,8 +64,8 @@ for (const end of ['ok', 'fail', 'stop']) for (const engine of ENGINES) test(`${
   assert.deepEqual(seen(without(message, 'toolCalls', 'segments', 'turnSummary', 'usage', 'memoryCheck'), engine, end),
     { role: 'assistant', content: text, turnSeq: 1, traceId: '*', createdAt: '*', source: aborted ? 'aborted' : SOURCE[engine], ...SELF[engine], ...exit(engine, end) });
   assert.equal(message.toolCalls.length, 1); assert.equal(message.memoryCheck.checked, true);
-  // A failure of a provider has a segment of its own, so that it is still drawn as one after a reload.
-  assert.deepEqual(message.segments.map(row => [row.type, row.status || row.text]), [['tool', 'done'], ...(ok ? [['text', ANSWER]] : end === 'fail' && engine === 'provider' ? [['error', text]] : [])]);
+  // A failure has a segment of its own, so that it is still drawn as one after a reload.
+  assert.deepEqual(message.segments.map(row => [row.type, row.status || row.text, row.errorClass]), [['tool', 'done', undefined], ...(ok ? [['text', ANSWER, undefined]] : end === 'fail' ? [['error', text, CLASS[engine]]] : [])]);
   assert.deepEqual(without(summary, 'deliveryEvidence', 'commands', 'irreversible'), { turnSeq: 1, artifacts: [{ path: 'report.md', kind: 'md' }],
     // Only a tool of the workbench keeps the text from before, so only its change can be taken back.
     filesChanged: [{ path: 'report.md', op: 'create', revertible: engine === 'provider', entrySeq: 0 }] });
@@ -84,6 +84,27 @@ for (const end of ['ok', 'fail', 'stop']) for (const engine of ENGINES) test(`${
   assert.deepEqual(of(turn, 'event turn_summary'), [{ type: 'turn_summary', ...summary, traceId: '*' }]);
   assert.deepEqual(of(turn, 'event result').map(row => seen(row, engine, end)), [{ type: 'result', ok, aborted, ...exit(engine, end), ...(end === 'fail' ? { error: ERROR[engine] } : {}), ...failure, traceId: '*' }]);
   assert.deepEqual(plain(turn.session.stewardLastTurn), { seq: 1, ok, aborted, errorClass: failure.errorClass || '', at: '*', todosStartSig: '*' });
+});
+
+test('a turn that fails after it has said something keeps that and the failure', async () => {
+  for (const engine of ENGINES) {
+    const turn = await engines.run(engine, { script: { says: 'I look at it.' }, end: 'fail' }), message = reply(turn), note = SAID.fail(engine);
+    assert.equal(message.content, 'I look at it.\n\n' + note, engine);
+    assert.deepEqual(message.segments.map(row => [row.type, row.text]), [['text', 'I look at it.'], ['tool', undefined], ['error', note]], engine);
+    assert.equal(turn.events.filter(e => e.type === 'assistant_delta').map(e => e.text).join(''), message.content, engine);
+  }
+});
+
+test('a turn that goes silent is given up in the same words, and nobody has pressed Stop', async t => {
+  process.env.WCW_TURN_IDLE_MS = '1000'; t.after(() => { delete process.env.WCW_TURN_IDLE_MS; });
+  for (const engine of ENGINES) {
+    const turn = await engines.run(engine, { session: await thread(engine), end: 'idle' }), message = reply(turn);
+    assert.match(message.content, new RegExp('^\\[' + (SELF[engine].providerLabel || SELF[engine].agentCliLabel) + ' 空闲超时\\] 本回合超过 1 秒'), engine);
+    assert.deepEqual([message.source, message.segments.at(-1).type, message.segments.at(-1).errorClass], ['aborted', 'error', 'idle_timeout'], engine);
+    const [result] = of(turn, 'event result');
+    assert.deepEqual([result.ok, result.aborted, result.errorClass, of(turn, 'bumpMissionChangeSeq')[0].type, of(turn, 'onError').length], [false, true, 'idle_timeout', 'failure', 1], engine);
+    assert.deepEqual([turn.session.stewardLastTurn.ok, turn.session.stewardLastTurn.aborted, turn.session.stewardLastTurn.errorClass], [false, false, 'idle_timeout'], engine);
+  }
 });
 
 test('what the user changed while the turn ran is kept, and the turn writes the rest', async () => {
@@ -192,6 +213,29 @@ test('so does the answer of a component that the command-line engine runs itself
     assert.ok(slow, name + ': the record was written, and late');
     assert.deepEqual((reply(turn).turnSummary.works || []).map(work => [work.state, work.main?.type]), [['done', 'motion.clip']], name);
   }
+});
+
+test('a woken turn goes on with the plan of the turn before it, and the next word of the user starts afresh', async () => {
+  const plan = [{ content: 'First', status: 'pending' }, { content: 'Second', status: 'pending' }], woken = { source: 'agent_wake', messageMeta: { origin: 'agent_wake' } };
+  for (const engine of ENGINES) {
+    const facts = async id => { const { todos, todosTouched } = await app.stewardUnfinishedFacts(id); return [todos.open, todosTouched]; };
+    const session = await thread(engine), before = app.sessionTodosSignature([]);
+    const writes = async (id, live) => { live.todos = plan; await app.mutateSession(id, row => { row.todos = plan; }); };
+    const first = await engines.run(engine, { session, atGate: writes });
+    assert.deepEqual([first.session.stewardLastTurn.todosStartSig, await facts(session.id)], [before, [2, true]], engine);
+    for (let i = 0; i < 2; i++) {
+      const next = await engines.run(engine, { session, input: woken });
+      assert.deepEqual([next.session.stewardLastTurn.seq, next.session.stewardLastTurn.todosStartSig, await facts(session.id)], [i + 2, before, [2, true]], engine + ': woken for the news of a job, it left the plan alone');
+    }
+    await engines.run(engine, { session, message: 'Something else.' });
+    assert.deepEqual(await facts(session.id), [2, false], engine + ': an old plan that this turn has nothing to do with');
+    // Woken after that turn: there is no work on the plan to go on with.
+    await engines.run(engine, { session, input: woken });
+    assert.deepEqual(await facts(session.id), [2, false], engine);
+  }
+  // A record of an older turn says nothing about the one before this: not every turn of a thread nobody watches has one.
+  assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 4, todosStartSig: 'x' } }, true), 'x');
+  assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 3, todosStartSig: 'x' } }, true), app.sessionTodosSignature(plan));
 });
 
 test('a turn that cannot start says why, and ends once', async () => {

@@ -3,7 +3,8 @@
 // its works and the delivery evidence, the message, the title, what the page changed meanwhile, the result of the task, the
 // last save, and then the notices. An engine keeps no copy of a step. dev-harness/unit/turn-end.test.js runs the same turn
 // through all three and pins what is left behind.
-// Nobody calls this file: it binds SessionExecutionHooks.endTurn and refuseTurn, and so stays outside the ring of modules.
+// The record of the outcome in the session head is written here as well, for 10 runSessionTurn.
+// Nobody calls this file by name: it binds what it offers to SessionExecutionHooks, and so stays outside the ring of modules.
 const TurnEnd = (() => {
   // Who answered, as the hooks and the log want it. `who` is what also stands on the message, for the badge.
   const idsOf = turn => ({ traceId: turn.traceId, sessionId: turn.session.id, turnSeq: turn.session.turnSeq, engine: turn.who.engine });
@@ -27,14 +28,29 @@ const TurnEnd = (() => {
     } catch { /* keep what is in memory */ }
   }
 
+  // A turn that failed or went silent says so in its own message too, or it would look finished after a reload. The page
+  // takes this sentence out of the live text again and shows it once, on the card (chat-stream-runtime takeFailureNote).
+  function failureNote({ who, idleMs, ok, stopped, error }) {
+    const label = who.providerLabel || who.agentCliLabel;
+    if (idleMs) return `[${label} 空闲超时] 本回合超过 ${Math.round(idleMs / 1000)} 秒没有任何进展(没有流式输出、工具心跳或子代理事件),已自动中止;可以重新发送。时长可在「设置 → 工作流与时限 → 一个回合多久没动静算卡住」调大`;
+    return !ok && !stopped && error ? `[${label} 请求失败] ${error}` : '';
+  }
+
   // session, message, executionOwner, onEvent, segments, workingDir, baseline, startedAt, traceId: the turn as it was started.
+  // toPage: like onEvent, but what it says does not become part of the segments.
   // who: { engine, model, … } as it stands on the message; source: where the message came from; writer: name of the save in the log.
-  // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text.
-  // ok, stopped, errorClass, error, exitCode: how it went. ledger: rows for the usage book. log: more fields and rows for the log.
+  // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
+  // (failureSaysAll: the failure instead). ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
+  // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
   // ownTodos, ownHistory (provider history kept here), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
-    const { session, onEvent, who, text, toolCalls, stopped, errorClass, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
+    const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
+    const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
+    if (note) {
+      turn.toPage({ type: 'assistant_delta', text: gap + note, traceId: turn.traceId });
+      turn.segments.consume({ type: 'result', ok: false, error: note, errorClass, ...(turn.failure || {}) });
+    }
     await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
     const works = await RuyiHyperLink.takeResults(session);
     const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
@@ -51,7 +67,7 @@ const TurnEnd = (() => {
     if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
     if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
     if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
-    session.summary = sessionAutoSummary(turn.summaryText || text) || session.summary || '';
+    session.summary = sessionAutoSummary(turn.failureSaysAll && note || turn.summaryText || text) || session.summary || '';
     await readChanges(session, turn.ownTodos);
     // A task that this turn completed gets its result here: after the message, which the result quotes, and after the ledger
     // on disk was merged, which would replace the result again.
@@ -92,7 +108,91 @@ const TurnEnd = (() => {
     await tellHooks(turn, { ok: false, stopped: false, errorClass, error, toolCalls: 0 });
     onEvent({ type: 'result', ok: false, ...turn.result });
   }
-  return Object.freeze({ finish, refuse });
+
+  // ── What the thread remembers of its last turn: `stewardLastTurn` in the session head ──────────────────────────────────
+  // 10 runSessionTurn calls this once at the end of each run, also when the engine never got to an end of its own. The inbox of
+  // the steward and the state of a thread (06i) read it: without a record a turn counts as done, so every turn that failed
+  // needs one, whoever started it and whether or not the steward watches the thread (F5). It only states a fact. Whether the
+  // steward acts on it is decided in 13i.
+  //
+  // todosStartSig: the plan as it stood when the work on it began. Different at the end = this turn has worked on the plan, and
+  // the steward may have it carried on (13p stewardUnfinishedFacts). A turn that the workbench woke goes on with the work of
+  // the turn before it, so it takes over that value. With a fresh one it would say of a plan left at 0 of 3 that nobody has
+  // touched it, and the thread would stand still.
+  function planAtStart(session, woken) {
+    const before = session.stewardLastTurn;
+    return woken && before?.todosStartSig && Number(before.seq) === (Number(session.turnSeq) || 0) ? before.todosStartSig : sessionTodosSignature(session.todos);
+  }
+  function recordOf(run, seq) {
+    const { session, body, source, result, error, stopped, todosStartSig } = run;
+    if (source === 'scheduler') {
+      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined };
+      return typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
+        : { seq, ok: !error && result?.ok === true, aborted: result ? turnResultStopped(result) : stopped, errorClass: String(result?.errorClass || error || ''), at: nowIso(), todosStartSig };
+    }
+    if (!result && !error) return null;
+    // 分步任务的协调回合不带指纹:步骤失败就停在那里等人看(有意保留的不同),不因为它顺手写过计划而自动往下做。
+    const row = { seq, ok: result?.ok === true, aborted: turnResultStopped(result), errorClass: String(result?.errorClass || ''), at: nowIso(), todosStartSig: body.delegationPlan ? '' : todosStartSig };
+    // 没被盯的线程只记【没成】的回合:成功回合的账缺席本来就读成 done(stewardCoveringLastTurn 只认 seq 覆盖到当前回合的那笔,
+    // 旧的失败账不会被误读),而每个成功回合都多一次收尾后的会话头写盘,会让前端刚拿到的 ETag 立刻过期
+    // (Windows CI session-get-etag 实测 304 变 200)。被盯的线程照旧每回合都记(todosStartSig 要用)。
+    // 3.1 复审:有验收账本(session.mission)的线程也每回合都记。五态的 ledger_delivered 只认【盖得住当前回合、
+    // 明说成功】的那笔账(有账本的线程不靠「缺席按成功」推断),不记的话:一条交办出去、正说「待验收」的线程,
+    // 用户按了「别盯了」再自己回一句,回合跑成功了,旧账被新回合号盖过 —— 线程反而从「待验收」翻成红色「已停工」。
+    // 管家派的回合(带 outcomeMeta)每回合都记:出身(launchedBy)和账同一次落盘,收件箱读到账时已经在头上。
+    return row.ok && !body.outcomeMeta && !stewardWatchedThread(session, session.id, sessionMissionId(session) || session.id) && !(session.mission && typeof session.mission === 'object') ? null : row;
+  }
+  // First step, while the run still holds the thread: decide on the record and mark it as on its way (turnOutcomePending, read by
+  // 04 and 13i), so that nobody reads "no record" in between. Second step, `write()`, when the thread is free again.
+  function outcome(run) {
+    const { session, owner, body, source, result, error, stopped, stillOwned } = run, id = session.id, seq = Number(session.turnSeq) || 0;
+    const over = () => { if (turnOutcomePending.get(id) === owner) turnOutcomePending.delete(id); };
+    // One that a newer turn has overtaken leaves the record to that one. The steward's own conversation has none.
+    const mine = stillOwned && !result?.superseded && seq > (Number(owner.turnSeqAtStart) || 0) && (source === 'scheduler' || id !== STEWARD_SESSION_ID);
+    let row = null, broken = null;
+    try {
+      // No real turn was admitted (for example provider unavailable / queue
+      // cancelled). Stop its dispatch timer without stamping an older turn.
+      if (source === 'scheduler' && stillOwned && !mine && typeof body.schedulerOutcome === 'function') body.schedulerOutcome({ ok: !error, turnSeq: seq, result, stopped });
+      if (mine) row = recordOf(run, seq);
+    } catch (cause) { row = null; if (mine && source === 'scheduler') broken = cause; }
+    if (row || broken) {
+      owner.outcomeSeq = Number(row?.seq ?? seq) || 0;
+      turnOutcomePending.set(id, owner);
+    }
+    async function publishScheduled() {
+      try {
+        if (broken) throw broken;
+        const receipt = sessionSchedulerTurnReceipt(row.scheduler);
+        const committed = await updateSessionMeta(id, { launchedBy: 'steward', stewardLastTurn: row }, { waitForCommit: true,
+          ...(receipt ? { expectedSchedulerOutcome: { ...receipt, state: ['pending', 'unknown'], seq: Number(row.seq) } } : {}),
+        });
+        if (!committed || !(Number(committed.stewardLastTurn?.seq) >= Number(row.seq))) throw new Error('Scheduler outcome was not committed');
+        if (receipt && !sessionSchedulerTurnMatches(committed.stewardLastTurn, { ...receipt, seq: Number(row.seq) })) throw new Error('Scheduler outcome identity changed before commit');
+        over();
+      } catch (cause) {
+        // Keep this owner's pending fence and the scheduler's durable in-flight
+        // occurrence. Recovery reports unknown; it must never replay the work.
+        throw Object.assign(new Error('Scheduler outcome publication is uncertain'), { code: 'SCHEDULER_OUTCOME_UNCERTAIN', cause });
+      }
+      try { if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled(); } catch { /* notification is a side channel */ }
+    }
+    async function write() {
+      if (!row && !broken) return;
+      if (source === 'scheduler') return publishScheduled();
+      // 不 await:成败账是旁路,回合的收尾(brief 补写、返回值)不该排在一次会话头写盘后面。
+      // 管家派的回合要等它落盘:13k 的派活登记与维护准入都覆盖到这笔账写完为止。
+      const written = Promise.resolve()
+        .then(() => updateSessionMeta(id, { ...(body.outcomeMeta || {}), stewardLastTurn: row }, source === 'steward' ? { waitForCommit: true } : {}))
+        .catch(() => { /* 旁路:少一笔账只是退回「账缺席」,不反噬回合 */ })
+        .finally(() => { over(); if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled(); });
+      if (source === 'steward') await written;
+    }
+    return { write };
+  }
+  return Object.freeze({ finish, refuse, planAtStart, outcome });
 })();
 SessionExecutionHooks.endTurn = TurnEnd.finish;
 SessionExecutionHooks.refuseTurn = TurnEnd.refuse;
+SessionExecutionHooks.planAtStart = TurnEnd.planAtStart;
+SessionExecutionHooks.turnOutcome = TurnEnd.outcome;
