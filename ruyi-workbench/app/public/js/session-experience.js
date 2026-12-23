@@ -918,6 +918,10 @@ function turnErrorButtons(view, progressed) {
   });
   return row;
 }
+function errorDetail(text) {
+  const detail = el('details', 'error-card-detail'); detail.append(el('summary', '', t('error.turn.detail')), el('div', 'error-card-raw', text));
+  return detail;
+}
 // Render the human error card. `noFilesChanged` appends the reassurance line 「本次未改动任何文件」 (C6) when
 // this turn's turn_summary was empty (a failed turn that touched nothing shouldn't leave the user unsure).
 function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false } = {}) {
@@ -932,11 +936,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
     head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t(view.titleKey, params)));
     const body = el('div', 'error-card-body');
     body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed));
-    if (view.detail) {
-      const detail = el('details', 'error-card-detail');
-      detail.append(el('summary', '', t('error.turn.detail')), el('div', 'error-card-raw', view.detail));
-      body.append(detail);
-    }
+    if (view.detail) body.append(errorDetail(view.detail));
     card.append(head, body);
     return card;
   }
@@ -946,7 +946,8 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
   head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', (info && info.title) || t('error.generic.title')));
   card.append(head);
   const body = el('div', 'error-card-body');
-  if (info && info.next) body.append(el('div', 'error-card-next', info.next));
+  // 类别的说法之外,原话也留着:命令行程序自己说的(没有权限、额度用完)往往才是要紧的那句。
+  if (info && info.next) body.append(el('div', 'error-card-next', info.next), ...(rawError && !privacy ? [errorDetail(String(rawError))] : []));
   else body.append(el('div', 'error-card-next', rawError ? String(rawError) : t('error.generic.description')));
   if (privacy?.mayHaveExecuted && privacy.code !== 'privacy.tool_result_withheld') body.append(el('div', 'error-card-next', t('privacy.failure.withheld')));
   const act = privacy ? (privacy.action === 'privacy' ? { label: t('privacy.failure.openSettings'), run: openPrivacySettings } : privacy.action === 'engine' ? { label: t('privacy.failure.chooseEngine'), run: openSessionEngine } : null) : errorClassAction(cls);

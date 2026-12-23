@@ -48526,7 +48526,7 @@ Object.assign(RuyiHyperLink,{
 //   parseEvent(evt)                 一行 stdout JSON → 内部事件表(init/text/thinking/tool_use/…)
 //   isResumeMissingError(stderr)    非零退出且 stderr 表明续接目标丢失 → 去掉续接自动重试一次
 //   syncPostTurnUsage(session, config, onEvent)  null | async 回合后向 CLI 取权威用量(替换流内用量)
-//   recordTurnUsage(ctx)            回合用量记账(月度用量看板)
+//   turnUsageRows(ctx)              回合用量记账的行(月度用量看板;10b 记)
 // 回合外能力(05 之后的模块经 agentCliAdapter(type) 取):
 //   nativeAskUserQuestion           原生提问工具经协议落到如意的提问卡(环境说明据此不再教它走 MCP 提问)
 //   modelCatalog.offline(config)    设置页模型下拉的即时离线清单(/api/status)
@@ -48619,7 +48619,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     // BOTH direct + third-party endpoints); (2) else, for Anthropic-direct only, the CLI's notional USD; (3) else
     // (third-party, unpriced) tokens with cost null + costTrusted false (its CLI total_cost_usd is Anthropic-
     // priced and wrong for that vendor, and it is often a flat monthly plan not billed per token).
-    recordTurnUsage({ session, config, usage, billInMax, billOutMax }) {
+    turnUsageRows({ session, config, usage, billInMax, billOutMax }) {
       if (usage && usage.usage) {
         const rawInTok = Number(usage.usage.input_tokens) || 0, outTok = usage.usage.output_tokens;
         // P2-18(30号文§3 总表): cachedInTok —— 读(cache_read_input_tokens)+ 创建(cache_creation_input_tokens)
@@ -48637,10 +48637,10 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
         const inTok = rawInTok + cachedInTok;
         // v1.4-OSS 用量看板(补): cost precedence extracted into claudeCostFields (shared with the Claude sub-agent path).
         const { provider: claudeProvider, cost, currency, costTrusted } = claudeCostFields(config, rawInTok, outTok, usage.costUsd);
-        appendUsageLedger({
+        return [{
           sessionId: session.id, engine: 'claude', provider: claudeProvider, model: config.model || '',
           inTok, outTok, cachedInTok, cost, currency, costTrusted, estimated: false, turnSeq: session.turnSeq,
-        });
+        }];
       } else if (billInMax > 0 || billOutMax > 0) {
         // v1.4-OSS 用量看板(补): NO result frame (Stop / idle-kill) — the turn still burned real tokens. Record a
         // conservative ESTIMATED row from the per-message billing max (与子代理兜底对称). There is no CLI cost frame
@@ -48648,11 +48648,12 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
         // P2-18: 这条估算兜底路径没有 result 帧,拿不到 cache_read/cache_creation 字段,cachedInTok 缺失按 0
         // (与上面「读+创建两项相加,缺失按 0」同一口径,费用计算同样不受影响 —— 见上面那条注释)。
         const { provider: claudeProvider, cost, currency, costTrusted } = claudeCostFields(config, billInMax, billOutMax, NaN);
-        appendUsageLedger({
+        return [{
           sessionId: session.id, engine: 'claude', provider: claudeProvider, model: config.model || '',
           inTok: billInMax, outTok: billOutMax, cachedInTok: 0, cost, currency, costTrusted, estimated: true, turnSeq: session.turnSeq,
-        });
+        }];
       }
+      return [];
     },
   }),
   kimi: Object.freeze({
@@ -48689,7 +48690,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     // Kimi's stream-json result has no usage frame. Pull the session's exact post-turn occupancy and persist
     // it on the assistant row so reopening Ruyi cannot fall back to a stale Claude reading.
     syncPostTurnUsage: (session, config, onEvent) => (session.claudeSessionId ? syncKimiSessionUsage(session, config, onEvent) : Promise.resolve(null)),
-    recordTurnUsage: () => {},
+    turnUsageRows: () => [],
     // Kimi 的原生提问经 ACP 落到如意的提问卡。
     nativeAskUserQuestion: true,
     // Kimi's `--model` values are aliases from `kimi provider list --json`; the offline form never lists Claude knownModels.
@@ -48857,20 +48858,8 @@ async function runClaudeTurn({
       `已保存你的输入到会话 ${session.id}。`,
       `工作目录:${workingDir}`,
     ].join('\n');
-    session.messages.push({ role: 'assistant', content: fallback, segments: [{ id: 'segment-1', type: 'text', text: fallback }], traceId: activeTraceId, createdAt: nowIso(), source: 'fallback' });
-    await saveSession(session, { executionOwner });
-    onEvent({ type: 'assistant_delta', text: fallback });
-    await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-      model: currentClaudeModel || 'default', errorClass: 'cli_missing', error: `${agentCliLabel} CLI not found`,
-    });
-    await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-      model: currentClaudeModel || 'default', ok: false, aborted: false, errorClass: 'cli_missing',
-      durationMs: Date.now() - turnStartedAt, toolCalls: 0,
-    });
-    onEvent({ type: 'result', ok: false, reason: 'claude_not_found', code: 'cli-missing' });
-    return;
+    return SessionExecutionHooks.refuseTurn({ session, executionOwner, onEvent, startedAt: turnStartedAt, traceId: activeTraceId, who: { engine: 'claude', model: currentClaudeModel },
+      text: fallback, errorClass: 'cli_missing', error: `${agentCliLabel} CLI not found`, result: { reason: 'claude_not_found', code: 'cli-missing' } });
   }
 
   // Capture before the CLI receives the prompt. Native Claude Edit/Write/Bash bypasses Ruyi's file tool
@@ -49675,111 +49664,23 @@ async function runClaudeTurn({
   const finalText = assistantText.trim() || (stdoutNoise.trim()) || (stderrTrimmed ? (cmdLineOverflow
     ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${redact(stderrTrimmed)}`
     : `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}`) : '');
-  // v0.8-S3/S4a: turn_summary from the CLI turn's tool records + this turn's checkpoint journal. Workbench
-  // file_* tools (run in the MCP child) checkpointed their `before` to dataRoot/checkpoints/<sid>/ — read
-  // those index rows by turnSeq for accurate op + revertible:true. The CLI's native Edit/Write/Bash never
-  // reach toolCall (no journal entry) → they stay revertible:false and count as commands. todo_write in the
-  // child looped back to /api/todo, which already persisted session.todos + emitted the `todo` event.
-  await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
-  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'claude', turnJournal, workingDir, RuyiHyperLink.takeResults(session));
-  if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
-  if (agentRecoverySummary && exit.code === 0 && !wasStopped) {
-    delete session.agentRecoverySummary;
-    delete session.agentRecoverySource;
-  }
-  // 47b/86: 回合收尾前把仍在 'running' 的 tool/subagent/workflow 段标终态,防「卡在运行中」落盘。
-  turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
-  session.messages.push({
-    role: 'assistant',
-    content: finalText,
-    turnSeq: session.turnSeq,
-    thinking: thinkingText.trim() || undefined,
-    toolCalls: toolCalls.length ? toolCalls : undefined,
-    segments: turnSegments.snapshot(),
-    nativeAgents: nativeClaudeAgentRecords.length ? nativeClaudeAgentRecords : undefined,
-    turnSummary, // v0.8-S3
-    usage: usage || undefined,
-    traceId: activeTraceId,
-    createdAt: nowIso(),
-    source: wasStopped ? 'aborted' : `${agentCliType}-cli`,
-    // Engine identity so the UI can render a per-message source badge (§5.1). The claude engine is
-    // always Anthropic; model is the configured CLI model ('' means the CLI default).
-    engine: 'claude',
-    agentCliType,
-    agentCliLabel,
-    model: config.model || '',
-    exitCode: exit.code,
-  });
-  if (stderrText.trim()) {
-    session.messages.push({ role: 'system', content: redact(stderrText.trim()), createdAt: nowIso(), source: 'stderr' });
-  }
-  // Local, offline session title/summary (no extra CLI call).
-  // 50-fix(标题卡死):前端曾把本地化占位名(新会话)当标题落库,旧的 `=== 'New session'` 判定永不
-  // 匹配 → 所有会话标题卡死。未命名判定拓宽为中英占位集,历史会话下一轮自动补名。
-  if (isUntitledSessionTitle(session.title)) {
-    session.title = sessionAutoTitle(message) || 'Session';   // 150 P1:截断边界不切开敏感值(02 sessionTextPrefix)
-  }
-  session.summary = sessionAutoSummary(finalText) || session.summary || '';
-  // v0.8-S3 cross-process reconcile: todo_write in the MCP child looped back to /api/todo, which wrote
-  // session.todos to DISK. Our in-memory `session` predates that write; re-read the persisted todos before
-  // the final save so we don't clobber them (the child never writes session files itself — double-write
-  // race avoided; only serve-process saveSession is authoritative for everything else).
-  // P2-3: same cross-process reconcile applies to session.skills — a mid-turn POST /api/session/skills wrote
-  // the new enable set to DISK; re-read both before the final save so the turn's stale in-memory copy doesn't
-  // clobber a skill toggle the user made while this turn was running (identical pattern to todos above).
-  // P2-3(记忆): 同理回读 session.memories + memoriesExplicit —— 否则回合边缘窗口(reg 未注册/已删时)用户「全部停用」
-  // 会被本回合陈旧内存副本回滚,下一回合默认策略又自动全启,直接违背用户意图。memoriesExplicit 仅当磁盘为 boolean 才覆盖。
-  // 第72波: mission 一并回读 —— claude 引擎的 mission_update 经 MCP 子进程 loopback POST /api/mission 落【磁盘】
-  // (12-tool-dispatch),本回合内存副本是旧的;不回读则收尾 save 把 loopback 的里程碑更新与结果章整份盖回
-  // (与 todos 完全同型,此前 mission 不在回读清单是漏项)。
-  // 122-§2.4:mission 这一项改走三引擎共用的 mergeMissionBeforeSave —— 原地的「磁盘有就整份换」是它的
-  // ①③两支,新增的是②「同一本账本、磁盘更新时把本回合内存增量重放上去」(09 那一路必需)与 kind 接回。
-  try { const onDisk = await loadSession(session.id); if (onDisk && Array.isArray(onDisk.todos)) session.todos = onDisk.todos; if (onDisk && Array.isArray(onDisk.skills)) session.skills = onDisk.skills; if (onDisk && Array.isArray(onDisk.memories)) session.memories = onDisk.memories; if (onDisk && typeof onDisk.memoriesExplicit === 'boolean') session.memoriesExplicit = onDisk.memoriesExplicit; if (onDisk && Array.isArray(onDisk.memoryExclusions)) session.memoryExclusions = onDisk.memoryExclusions; mergeMissionBeforeSave(session, onDisk); } catch { /* keep in-memory */ }
-  if (session.__missionFinalizeHow) {
-    const how = session.__missionFinalizeHow; delete session.__missionFinalizeHow;
-    try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* 盖章失败不阻断回合 */ }
-  }
-  // 回合代数闸(与 09 同一个 02 saveTurnFinalSession):被更新的回合顶替过的收尾存丢弃,不派 thread.done / 任务进度。
-  const turnSuperseded = !(await saveTurnFinalSession(session, 'claude-turn-final', { executionOwner }));
-  // 121-K2a(§6.3 指标 b):回合收尾。summary 这一刻已经是本回合的话(上面那行刚写),摘要/标题仍异步。
-  if (!turnSuperseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
-  // v1.4-OSS 用量看板:本回合记账(计价优先级与无结果帧的估算兜底见适配器 recordTurnUsage)。
-  adapter.recordTurnUsage({ session, config, usage, billInMax, billOutMax });
-  const claudeTurnOk = exit.code === 0 && !wasStopped;
-  if (session.mission && !turnSuperseded) await bumpMissionChangeSeq(session.id, {
-    type: claudeTurnOk || wasStopped ? 'progress' : 'failure',
-    cursor: { turnSeq: session.turnSeq, engine: 'claude' },
-    detail: {
-      ok: claudeTurnOk, aborted: Boolean(wasStopped), errorClass: claudeTurnOk || wasStopped ? '' : 'claude_cli_error',
-      filesChanged: Array.isArray(turnSummary.filesChanged) ? turnSummary.filesChanged.length : 0,
-      artifacts: Array.isArray(turnSummary.artifacts) ? turnSummary.artifacts.length : 0,
-      commands: Array.isArray(turnSummary.commands) ? turnSummary.commands.length : (Number(turnSummary.commands) || 0),
-    },
-  });
-  if (!claudeTurnOk && !wasStopped) {
-    await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-      model: currentClaudeModel || 'default', exitCode: exit.code, errorClass: 'claude_cli_error',
-      error: redact(String(exit.error && exit.error.message || stderrTrimmed || `${agentCliLabel} CLI failed`)).slice(0, 1000),
-    });
-  }
-  await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-    traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-    model: currentClaudeModel || 'default', ok: claudeTurnOk, aborted: wasStopped, exitCode: exit.code,
-    durationMs: Date.now() - turnStartedAt, replyLength: finalText.length, toolCalls: toolCalls.length,
-    usage: usage && usage.usage ? { ...usage.usage } : undefined,
-  });
-  logEvent({ kind: 'turn_end', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude', ok: claudeTurnOk, exitCode: exit.code, replyLen: finalText.length, tools: toolCalls.length, aborted: wasStopped, durationMs: Date.now() - turnStartedAt });
-  onEvent({ type: 'turn_summary', ...turnSummary });
-  onEvent({ type: 'process', state: wasStopped ? 'stopped' : 'idle' });
   // A CLI can exit non-zero normally (auth/quota/invalid model), in which case `exit.error` is empty and the
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
-  // exactly the message users need. Keep the redacted, bounded stderr as the result error for failed turns.
-  const cliResultError = !claudeTurnOk && !wasStopped
-    ? redact(String(exit.error && exit.error.message || stderrTrimmed || finalText || `${agentCliLabel} CLI failed`)).slice(0, 2000)
-    : undefined;
-  onEvent({ type: 'result', ok: exit.code === 0 && !wasStopped, exitCode: exit.code, aborted: wasStopped, error: cliResultError });
+  // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
+  const failed = exit.code !== 0 && !wasStopped;
+  // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
+  // baseline (revertible:false), and each counts as a command. todo_write and mission_update of the MCP child reach the
+  // conversation on disk through the loopback, so the end reads them back from there.
+  await SessionExecutionHooks.endTurn({
+    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
+    // Engine identity so the UI can render a per-message source badge (§5.1). The claude engine is
+    // always Anthropic; model is the configured CLI model ('' means the CLI default).
+    who: { engine: 'claude', agentCliType, agentCliLabel, model: currentClaudeModel }, source: `${agentCliType}-cli`,
+    text: finalText, thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
+    ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
+    error: failed ? redact(String(exit.error && exit.error.message || stderrTrimmed || finalText || `${agentCliLabel} CLI failed`)).slice(0, 2000) : undefined,
+    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
+  });
 }
 
 // ============================================================================
@@ -54047,65 +53948,15 @@ async function runKimiAcpTurnPrepared(context) {
   // 拒绝 —— 那是中止的【结果】,不是失败原因。修前它被写成「ACP 调用失败」进了正文;被停的回合只按「已停止」收尾。
   const errorText = state.error && !wasStopped ? friendlyKimiAcpError(state.error) : '';
   const finalText = state.assistantText.trim() || (errorText ? `${agentCliLabel} ACP 调用失败：\n${errorText}` : '');
-  await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
-  const cleanToolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
-  const turnSummary = buildTurnSummary(session.turnSeq, cleanToolCalls, 'claude', turnJournal, workingDir, RuyiHyperLink.takeResults(session));
-  // 与 05 / 09 同一句、同一时机(RH-01):少了它,交付卡只能说「无法确认历史验证状态」。
-  if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
-  const turnOk = !state.error && !wasStopped;
-  if (agentRecoverySummary && turnOk && kimiNativeSlashCommand !== true) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
-  turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
-  session.messages.push({
-    role: 'assistant', content: finalText, turnSeq: session.turnSeq, thinking: state.thinkingText.trim() || undefined,
-    toolCalls: cleanToolCalls.length ? cleanToolCalls : undefined, segments: turnSegments.snapshot(), turnSummary,
-    usage: state.usage || undefined, traceId: activeTraceId, createdAt: nowIso(),
-    source: wasStopped ? 'aborted' : 'kimi-acp', engine: 'claude', agentCliType: 'kimi', agentCliLabel,
-    model: state.model || config.model || '', exitCode: turnOk ? 0 : 1,
-  });
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));
-  const stderrText = stderrCapture.toString();
-  if (stderrText.trim()) session.messages.push({ role: 'system', content: redact(stderrText.trim()), createdAt: nowIso(), source: 'stderr' });
-  if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(message) || 'Session';   // 150 P1
-  session.summary = sessionAutoSummary(finalText) || session.summary || '';
-  try {
-    const onDisk = await loadSession(session.id);
-    if (!state.planTouched && onDisk && Array.isArray(onDisk.todos)) session.todos = onDisk.todos;
-    if (onDisk && Array.isArray(onDisk.skills)) session.skills = onDisk.skills;
-    if (onDisk && Array.isArray(onDisk.memories)) session.memories = onDisk.memories;
-    if (onDisk && typeof onDisk.memoriesExplicit === 'boolean') session.memoriesExplicit = onDisk.memoriesExplicit;
-    if (onDisk && Array.isArray(onDisk.memoryExclusions)) session.memoryExclusions = onDisk.memoryExclusions;
-    // 122-§2.4:mission 走三引擎共用的落盘前合并(原地那句「磁盘有就整份换」是它的①③两支)。
-    mergeMissionBeforeSave(session, onDisk);
-  } catch { /* keep in-memory */ }
-  if (session.__missionFinalizeHow) {
-    const how = session.__missionFinalizeHow; delete session.__missionFinalizeHow;
-    try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* ignore */ }
-  }
-  // 回合代数闸(与 09 同一个 02 saveTurnFinalSession):被更新的回合顶替过的收尾存丢弃,不派 thread.done / 任务进度。
-  const turnSuperseded = !(await saveTurnFinalSession(session, 'kimi-turn-final', { executionOwner }));
-  // 121-K3(§13.4 登记项①的另一半):收尾帧。与 05/09 同位置(紧跟本回合最后一次 saveSession ——
-  // summary 这一刻已经是本回合的话)、同载荷。收尾形状与那两路不同(Kimi 这一路没有 result 早退,
-  // 整段 finally 之后才走到这里),但【派帧的时机语义】一致:回合真的结束了才派。
-  if (!turnSuperseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });   // §6.3 指标 b
-  if (session.mission && !turnSuperseded) await bumpMissionChangeSeq(session.id, {
-    type: turnOk || wasStopped ? 'progress' : 'failure', cursor: { turnSeq: session.turnSeq, engine: 'claude' },
-    detail: { ok: turnOk, aborted: wasStopped, errorClass: turnOk || wasStopped ? '' : 'kimi_acp_error', filesChanged: turnSummary.filesChanged.length, artifacts: turnSummary.artifacts.length, commands: Number(turnSummary.commands) || 0 },
+  const turnOk = !state.error && !wasStopped, toolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
+  await SessionExecutionHooks.endTurn({
+    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'kimi-turn-final',
+    who: { engine: 'claude', agentCliType: 'kimi', agentCliLabel, model: state.model || config.model || '' }, source: 'kimi-acp', log: { agentDriver: 'kimi-acp' },
+    text: finalText, thinking: state.thinkingText.trim(), toolCalls, usage: state.usage, usageOf: state.usage && state.usage.usage ? { ...state.usage.usage } : undefined, stderr: stderrCapture.toString().trim(),
+    ok: turnOk, stopped: wasStopped, exitCode: turnOk ? 0 : 1, errorClass: turnOk || wasStopped ? undefined : 'kimi_acp_error', error: turnOk || wasStopped ? undefined : redact(errorText).slice(0, 2000),
+    ownTodos: state.planTouched, recovered: Boolean(agentRecoverySummary && kimiNativeSlashCommand !== true),
   });
-  if (!turnOk && !wasStopped) await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-    traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-    model: state.model || currentClaudeModel || 'default', exitCode: 1, errorClass: 'kimi_acp_error', error: redact(errorText).slice(0, 1000),
-  });
-  await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-    traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-    model: state.model || currentClaudeModel || 'default', ok: turnOk, aborted: wasStopped, exitCode: turnOk ? 0 : 1,
-    durationMs: Date.now() - turnStartedAt, replyLength: finalText.length, toolCalls: cleanToolCalls.length,
-    usage: state.usage && state.usage.usage ? { ...state.usage.usage } : undefined,
-  });
-  logEvent({ kind: 'turn_end', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude', agentDriver: 'kimi-acp', ok: turnOk, exitCode: turnOk ? 0 : 1, replyLen: finalText.length, tools: cleanToolCalls.length, aborted: wasStopped, durationMs: Date.now() - turnStartedAt });
-  onEvent({ type: 'turn_summary', ...turnSummary });
-  onEvent({ type: 'process', state: wasStopped ? 'stopped' : 'idle' });
-  onEvent({ type: 'result', ok: turnOk, exitCode: turnOk ? 0 : 1, aborted: wasStopped, error: !turnOk && !wasStopped ? redact(errorText).slice(0, 2000) : undefined });
 }
 
 // Narrow ACP fast-path policy for Kimi 0.37.x native Glob/Grep ripgrep calls.
@@ -74411,7 +74262,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // 与 05-claude-engine.js 的主回合读法对齐(cache_read_input_tokens + cache_creation_input_tokens);只在
   // 「信任 result 帧」分支累加(与 ledgerIn/ledgerOut 同一 FIELD-LEVEL source select,msg_usage 兜底帧没有
   // cache 字段)。费用计算不受影响(claudeCostFields 走 CLI costUsd,不经 cachedInTok 定价路径)。
-  // hunt2-engines#2:ledgerIn 记账本口径(输入 + 缓存读 + 缓存创建,与 05 主回合 recordTurnUsage 同一归一),
+  // hunt2-engines#2:ledgerIn 记账本口径(输入 + 缓存读 + 缓存创建,与 05 主回合 turnUsageRows 同一归一),
   // ledgerRawIn 留 CLI 原始 input_tokens 只给 claudeCostFields 定价(费用算法不变)。
   let ledgerIn = 0, ledgerRawIn = 0, ledgerOut = 0, ledgerCachedIn = 0, ledgerCostUsd = NaN, ledgerEstimated = false;
   try {
@@ -80888,22 +80739,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const msg = getPromptPack(config && config.locale) === PROMPT_EN
       ? `Cannot start a ${providerName} turn: ${why}. Open Settings → Models & Services → Model providers to fix it.`
       : `无法发起「${providerName}」这一轮对话：${!chatUrl ? '服务商的接口地址没填' : (!model ? '还没有选定模型' : '当前运行环境不支持 fetch')}。请到「设置 → 服务商」补全后再试。`;
-    session.messages.push({ role: 'assistant', content: msg, segments: [{ id: 'segment-1', type: 'text', text: msg }], createdAt: nowIso(), source: 'fallback' });
-    session.providerHistoryCursor = session.messages.length;
-    await saveSession(session, { executionOwner });
-    onEvent({ type: 'assistant_delta', text: msg });
-    await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-      providerId: provider.id, model, errorClass: 'provider_misconfigured', error: why,
-    });
-    await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-      providerId: provider.id, model, ok: false, aborted: false, errorClass: 'provider_misconfigured',
-      durationMs: Date.now() - turnStartedAt, toolCalls: 0,
-    });
     // v0.8-S6: attach errorClass (§C6 seed) so the v0.9 error-humanization UI can render 人话 + 下一步.
-    onEvent({ type: 'result', ok: false, reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' });
-    return;
+    return SessionExecutionHooks.refuseTurn({ session, executionOwner, onEvent, startedAt: turnStartedAt, traceId: activeTraceId, who: { engine: 'openai', providerId: provider.id, model }, ownHistory: true,
+      text: msg, errorClass: 'provider_misconfigured', error: why, result: { reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' } });
   }
 
   // The in-process file tools already checkpoint themselves. This baseline is the symmetric backstop for
@@ -83699,61 +83537,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }
     }
   }
-  // v0.8-S3/S4a: turn_summary — 「本轮变更」. Data source = tool records + this turn's checkpoint journal
-  // entries (journal supplies the accurate op + revertible:true). Emitted before `result`, and stashed on
-  // the assistant message so a reload can re-render the card. Journal entries are read from the on-disk
-  // index filtered by turnSeq (the same journal the tool loop wrote; no in-memory duplication needed).
-  await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
-  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'openai', turnJournal, workingDir, RuyiHyperLink.takeResults(session));
-  if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
-  // 47b/86: 回合收尾前把仍在 'running' 的 tool/subagent/workflow 段标终态,防「卡在运行中」落盘。
-  turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
-  session.messages.push({
-    role: 'assistant', content: finalText, thinking: thinkingText.trim() || undefined,
-    turnSeq: session.turnSeq,
-    toolCalls: toolCalls.length ? toolCalls : undefined,
-    segments: turnSegments.snapshot(),
-    turnSummary, // v0.8-S3
-    usage: usageObj || undefined, createdAt: nowIso(), source: wasStopped ? 'aborted' : ('provider:' + provider.id),
-    // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
-    // providerLabel + model lets the badge label a message even after the provider list changes.
-    engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model, traceId: activeTraceId,
-  });
-  session.providerHistoryCursor = session.messages.length;
-  if (isUntitledSessionTitle(session.title)) { // 50-fix:中英占位集判定(同 05-claude-engine)
-    session.title = sessionAutoTitle(message) || 'Session';   // 150 P1:先对完整原文识别再截(02 sessionTextPrefix)
-  }
-  // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
-  // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
-  session.summary = sessionAutoSummary(resourceFailure ? failureNote : lastIterationText || finalText) || session.summary || '';   // 150 P6:不截半个代号
-  // P2-3: a mid-turn POST /api/session/skills wrote the new enable set to DISK (and updated reg.session in place);
-  // re-read it before the final save so the turn's stale in-memory copy can't clobber a mid-turn skill toggle.
-  // P2-3(记忆): 同款回读 session.memories + memoriesExplicit —— 免得回合边缘窗口用户「全部停用」被陈旧内存副本回滚,
-  // 下一回合默认策略又自动全启。memoriesExplicit 仅当磁盘为 boolean 才覆盖。
-  // 122-§2.4: mission 也要落盘前合并 —— 回合的这段窗口里到达的 POST /api/mission 落了盘却同步不进
-  // 活回合内存(C4 只在 activeChildren 命中时生效),不合并则收尾这一存把整本账本盖掉。见 mergeMissionBeforeSave。
-  try { const onDisk = await loadSession(session.id); if (onDisk && Array.isArray(onDisk.skills)) session.skills = onDisk.skills; if (onDisk && Array.isArray(onDisk.memories)) session.memories = onDisk.memories; if (onDisk && typeof onDisk.memoriesExplicit === 'boolean') session.memoriesExplicit = onDisk.memoriesExplicit; if (onDisk && Array.isArray(onDisk.memoryExclusions)) session.memoryExclusions = onDisk.memoryExclusions; mergeMissionBeforeSave(session, onDisk); } catch { /* keep in-memory */ }
-  // 第72波:回合内 mission_update 推迟的 complete 章在此刻盖 —— 本回合 turnSummary 已入 messages,
-  // 结果快照的不可逆账/变更/验收才能包含完成它的这个回合;盖章随下方 saveSession 一并落盘。
-  // 122-§2.4:这一段从「摘要之前」挪到了【落盘前合并之后】—— 章必须盖在合并后的那一本账本上,否则
-  // 合并会把刚盖好的 complete 章连同 mission 整份换掉(05/05b 的回读本来就排在盖章之前,这里补齐对齐)。
-  if (session.__missionFinalizeHow) {
-    const how = session.__missionFinalizeHow; delete session.__missionFinalizeHow;
-    try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* 盖章失败不阻断回合 */ }
-  }
-  // 回合代数闸:本回合已被同会话更新的回合顶替(见 02 saveTurnFinalSession)时收尾存被丢弃,也不派 thread.done、
-  // 不记任务进度 —— 过期回合不能把自己当成「最新一回合」宣布。用量账照记(token 确实花了)。
-  const turnSuperseded = !(await saveTurnFinalSession(session, 'openai-turn-final', { executionOwner }));
-  // 121-K2a(§6.3 指标 b):回合收尾。summary 这一刻已经是本回合的话(上面那行刚写),摘要/标题仍异步。
-  if (!turnSuperseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
-  // v1.4-OSS 用量看板: append this turn to the monthly cost ledger (fire-and-forget; skips zero-token turns).
+  // v1.4-OSS 用量看板: this turn's row of the monthly cost ledger (zero-token turns have none).
   // Cost comes from the provider's optional pricing (null when unpriced); estimated turns are flagged.
+  const ledger = [];
   if (usageObj && usageObj.usage) {
     const inTok = usageObj.usage.input_tokens, outTok = usageObj.usage.output_tokens;
     const cachedInTok = usageObj.usage.cached_input_tokens || 0;
     const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
-    appendUsageLedger({
+    ledger.push({
       sessionId: session.id, engine: 'openai', provider: provider.id, model,
       inTok, outTok, cachedInTok, cost, currency, estimated: usageObj.estimated === true, turnSeq: session.turnSeq,
       // 116f: 管家回合不是用户的聊天回合 —— 按 aux 记账并打 note:'steward'。日费用熔断
@@ -83761,67 +83552,44 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       ...(isStewardTurn ? { kind: 'aux', note: 'steward' } : {}),
     });
   }
-  onEvent({ type: 'turn_summary', ...turnSummary });
-  onEvent({ type: 'process', state: wasStopped ? 'stopped' : 'idle' });
-  if (session.mission && !turnSuperseded) await bumpMissionChangeSeq(session.id, {
-    type: errorClass || (!ok && !wasStopped) ? 'failure' : 'progress',
-    cursor: { turnSeq: session.turnSeq, engine: 'openai' },
-    detail: {
-      ok: Boolean(ok && !wasStopped), aborted: Boolean(wasStopped), errorClass: errorClass || '',
-      filesChanged: Array.isArray(turnSummary.filesChanged) ? turnSummary.filesChanged.length : 0,
-      artifacts: Array.isArray(turnSummary.artifacts) ? turnSummary.artifacts.length : 0,
-      commands: Array.isArray(turnSummary.commands) ? turnSummary.commands.length : (Number(turnSummary.commands) || 0),
-    },
-  });
-  if (errorClass || (!ok && !wasStopped)) {
-    await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-      providerId: provider.id, model, aborted: wasStopped, errorClass,
-      error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined,
-    });
-  }
-  await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-    traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-    providerId: provider.id, model, ok: ok && !wasStopped, aborted: wasStopped, errorClass,
-    durationMs: Date.now() - turnStartedAt, replyLength: finalText.length, toolCalls: toolCalls.length,
-    usage: usageObj && usageObj.usage ? { ...usageObj.usage, calls: usageObj.calls, estimated: usageObj.estimated === true } : undefined,
-  });
-  logEvent({ kind: 'turn_end', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai', provider: provider.id, ok: ok && !wasStopped, replyLen: finalText.length, tools: toolCalls.length, aborted: wasStopped, errorClass, durationMs: Date.now() - turnStartedAt, ...(turnSuperseded ? { superseded: true } : {}) });
   // 22-§4.2 第0步: 回合级「不抽样总量」账目 —— E1 报表口径的事实源。本体不受采样与事件上限约束,
   // sampledLogged/eventsDropped 字段让报表能对账明细完整性(截断→标 unknown,不推算)。缺此行的引擎
   // 路径(claude/kimi 桥接回合、playbook 草拟/JSON 修复等非摘要辅助调用)由报表显式标记未覆盖。
-  if (econOn && (econTotals.modelCallAttempts > 0 || econTotals.toolActions > 0)) {
-    try {
-      logEvent({
-        kind: 'econ_call_totals', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq,
-        engine: 'openai', apiStyle, provider: provider.id, model,
-        cacheUsage: { ...cacheUsage, usageCalls,
-          route: !routes.length ? 'initial' : routes[0]?.key === freezeRoute ? 'same' : restoredNames ? 'return' : 'switch' },
-        modelCallAttempts: econTotals.modelCallAttempts,
-        modelCallsLogged: econTotals.modelCallsLogged,
-        toolActions: econTotals.toolActions,
-        toolCallsLogged: econTotals.toolCallsLogged,
-        batchesLogged: econTotals.batchesLogged,
-        phasesLogged: econTotals.phasesLogged,
-        failoverAttempts: econTotals.failoverAttempts,
-        eventsEmitted: econTurnEvents, eventsDropped: econDropped, eventCap: ECON_EVENT_CAP,
-        state: wasStopped ? 'stopped' : (ok ? 'completed' : 'error'),
-        durationMs: Date.now() - turnStartedAt,
-      });
-    } catch { /* calibration accounting must never break the turn finish */ }
-  }
-  // v1.0 收官安全加固:result 错误经 redact + 剥 URL userinfo 再回显(与显示路径一致);transportError 原文
-  // 可能含带 basic-auth 的端点 URL,不加处理会漏进前端与审计。
-  // 没有完整答复的回合再带一位「此前已经成功执行过有副作用的操作」(02 turnEffectsApplied:回合摘要 + 权限分档),
-  // 调度器据此把「操作可能已经生效」与「什么都没做成」分开记账。分档与分发点同一口径(桥接按本次入参抬档)。
-  const reportIncomplete = Boolean(ok && !wasStopped && !turnSuperseded && incompleteReason);
-  const incompleteEffects = reportIncomplete && turnEffectsApplied(turnSummary, toolCalls, tc => {
-    const bridge = resolveBridge(bridgedRoute, tc.name);
-    return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
+  const logRows = econOn && (econTotals.modelCallAttempts > 0 || econTotals.toolActions > 0) ? [{
+    kind: 'econ_call_totals', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq,
+    engine: 'openai', apiStyle, provider: provider.id, model,
+    cacheUsage: { ...cacheUsage, usageCalls,
+      route: !routes.length ? 'initial' : routes[0]?.key === freezeRoute ? 'same' : restoredNames ? 'return' : 'switch' },
+    modelCallAttempts: econTotals.modelCallAttempts,
+    modelCallsLogged: econTotals.modelCallsLogged,
+    toolActions: econTotals.toolActions,
+    toolCallsLogged: econTotals.toolCallsLogged,
+    batchesLogged: econTotals.batchesLogged,
+    phasesLogged: econTotals.phasesLogged,
+    failoverAttempts: econTotals.failoverAttempts,
+    eventsEmitted: econTurnEvents, eventsDropped: econDropped, eventCap: ECON_EVENT_CAP,
+    state: wasStopped ? 'stopped' : (ok ? 'completed' : 'error'),
+  }] : [];
+  await SessionExecutionHooks.endTurn({
+    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
+    // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
+    // providerLabel + model lets the badge label a message even after the provider list changes.
+    who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
+    // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
+    // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
+    text: finalText, summaryText: resourceFailure ? failureNote : lastIterationText, thinking: thinkingText.trim(), toolCalls, usage: usageObj,
+    usageOf: usageObj && usageObj.usage ? { ...usageObj.usage, calls: usageObj.calls, estimated: usageObj.estimated === true } : undefined,
+    // v1.0 收官安全加固:错误经 redact + 剥 URL userinfo 再给出(与显示路径一致);transportError 原文
+    // 可能含带 basic-auth 的端点 URL,不加处理会漏进前端与审计。
+    ok, stopped: wasStopped, errorClass, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, failure: privacyFailureInfo,
+    // 没有完整答复的回合再带一位「此前已经成功执行过有副作用的操作」(02 turnEffectsApplied:回合摘要 + 权限分档),
+    // 调度器据此把「操作可能已经生效」与「什么都没做成」分开记账。分档与分发点同一口径(桥接按本次入参抬档)。
+    incomplete: { reason: incompleteReason, tierOf: tc => {
+      const bridge = resolveBridge(bridgedRoute, tc.name);
+      return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
+    } },
+    ownTodos: true, ownHistory: true, ledger, logRows,
   });
-  onEvent({ type: 'result', ok: ok && !wasStopped, aborted: wasStopped, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, errorClass,
-    ...(reportIncomplete ? { incompleteReason, ...(incompleteEffects ? { effectsApplied: true } : {}) } : {}),
-    ...(privacyFailureInfo || {}), ...(turnSuperseded ? { superseded: true } : {}) });
 }
 
 // 110-4b: token 估算与分桶簇(fmtTokensServer/setEstimateBucketsV1/estimateTextTokens/classifyTextForEstimate/estimateContentTokens/estimateHistoryTokens/CONTEXT_WINDOW_FALLBACK/EVAPORATED_PREFIX)抽至 09d-token-estimation.js。
@@ -90087,6 +89855,102 @@ async function streamChat(req, res) {
 }
 
 if(typeof SemanticPolicyConsumers!=='undefined'){SemanticPolicyConsumers.add('observation-snapshot');SemanticPolicyConsumers.add('observation-message');}
+
+// The end of a turn. The provider engine (09), Claude Code (05) and Kimi Code (05b) hand over what they know as plain data.
+// Everything that has to happen once when a turn is over happens here, in one order: the files that changed, the summary with
+// its works and the delivery evidence, the message, the title, what the page changed meanwhile, the result of the task, the
+// last save, and then the notices. An engine keeps no copy of a step. dev-harness/unit/turn-end.test.js runs the same turn
+// through all three and pins what is left behind.
+// Nobody calls this file: it binds SessionExecutionHooks.endTurn and refuseTurn, and so stays outside the ring of modules.
+const TurnEnd = (() => {
+  // Who answered, as the hooks and the log want it. `who` is what also stands on the message, for the badge.
+  const idsOf = turn => ({ traceId: turn.traceId, sessionId: turn.session.id, turnSeq: turn.session.turnSeq, engine: turn.who.engine });
+  async function tellHooks(turn, { ok, stopped, errorClass, error, exitCode, replyLength, toolCalls, usage }) {
+    const about = { ...idsOf(turn), providerId: turn.who.providerId, model: turn.who.model || 'default' };
+    if (errorClass || !ok && !stopped) await AgentLoopHooks.dispatchAgentLoopHooks('onError', { ...about, aborted: stopped, exitCode, errorClass, error });
+    await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', { ...about, ok, aborted: stopped, exitCode, errorClass, durationMs: Date.now() - turn.startedAt, replyLength, toolCalls, usage });
+  }
+
+  // The page and the programs of a command-line engine write to disk while the turn runs, and this copy of the conversation is
+  // older. What they changed is read again before the last save, or that save would take it back. todos: a provider turn
+  // (todo_write runs in this process) and a Kimi turn that wrote a plan have the newer ones here (`ownTodos`).
+  async function readChanges(session, ownTodos) {
+    try {
+      const disk = await loadSession(session.id);
+      if (!disk) return;
+      if (!ownTodos && Array.isArray(disk.todos)) session.todos = disk.todos;
+      for (const key of ['skills', 'memories', 'memoryExclusions']) if (Array.isArray(disk[key])) session[key] = disk[key];
+      if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
+      mergeMissionBeforeSave(session, disk);
+    } catch { /* keep what is in memory */ }
+  }
+
+  // session, message, executionOwner, onEvent, segments, workingDir, baseline, startedAt, traceId: the turn as it was started.
+  // who: { engine, model, … } as it stands on the message; source: where the message came from; writer: name of the save in the log.
+  // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text.
+  // ok, stopped, errorClass, error, exitCode: how it went. ledger: rows for the usage book. log: more fields and rows for the log.
+  // ownTodos, ownHistory (provider history kept here), recovered (the summary that replaced a lost native history was used),
+  // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
+  async function finish(turn) {
+    const { session, onEvent, who, text, toolCalls, stopped, errorClass, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
+    await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
+    const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, RuyiHyperLink.takeResults(session));
+    if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
+    if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
+    // Nothing of an ended turn may be stored as still running.
+    turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
+    session.messages.push({
+      role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
+      toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,
+      turnSummary: summary, usage: usage || undefined, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...who, exitCode,
+    });
+    if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
+    if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
+    if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
+    session.summary = sessionAutoSummary(turn.summaryText || text) || session.summary || '';
+    await readChanges(session, turn.ownTodos);
+    // A task that this turn completed gets its result here: after the message, which the result quotes, and after the ledger
+    // on disk was merged, which would replace the result again.
+    const how = session.__missionFinalizeHow;
+    if (how) {
+      delete session.__missionFinalizeHow;
+      try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* the turn ends all the same */ }
+    }
+    // A newer turn may own the conversation by now. Then nothing is saved over it and this turn is not announced as its last.
+    const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner })), overtaken = superseded ? { superseded } : {};
+    if (!superseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
+    // The tokens are spent either way.
+    for (const row of turn.ledger || []) appendUsageLedger(row);
+    onEvent({ type: 'turn_summary', ...summary });
+    onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle' });
+    if (session.mission && !superseded) await bumpMissionChangeSeq(session.id, {
+      type: errorClass || !ok && !stopped ? 'failure' : 'progress', cursor: { turnSeq: session.turnSeq, engine: who.engine },
+      detail: { ok, aborted: stopped, errorClass: errorClass || '', filesChanged: summary.filesChanged.length, artifacts: summary.artifacts.length, commands: Number(summary.commands) || 0 },
+    });
+    await tellHooks(turn, { ok, stopped, errorClass, error, exitCode, replyLength: text.length, toolCalls: toolCalls.length, usage: turn.usageOf });
+    logEvent({ kind: 'turn_end', ...idsOf(turn), provider: who.providerId, ...turn.log, ok, exitCode, replyLen: text.length, tools: toolCalls.length, aborted: stopped, errorClass, durationMs: Date.now() - turn.startedAt, ...overtaken });
+    for (const row of turn.logRows || []) logEvent({ ...row, durationMs: Date.now() - turn.startedAt });
+    // No complete answer, but the turn ran through: the scheduler has to know whether something was already done (13s).
+    const { reason = '', tierOf } = ok && !superseded && turn.incomplete || {};
+    onEvent({ type: 'result', ok, exitCode, aborted: stopped, error, errorClass,
+      ...(reason ? { incompleteReason: reason, ...(turnEffectsApplied(summary, toolCalls, tierOf) ? { effectsApplied: true } : {}) } : {}), ...(turn.failure || {}), ...overtaken });
+  }
+
+  // A turn that could not even start: no program, no address or no model. It says so in the conversation. It has done nothing,
+  // so there is nothing to sum up, and what the thread was still to be told waits for the next turn.
+  async function refuse(turn) {
+    const { session, onEvent, text, errorClass, error } = turn;
+    session.messages.push({ role: 'assistant', content: text, segments: [{ id: 'segment-1', type: 'text', text }], traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
+    if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
+    await saveSession(session, { executionOwner: turn.executionOwner });
+    onEvent({ type: 'assistant_delta', text });
+    await tellHooks(turn, { ok: false, stopped: false, errorClass, error, toolCalls: 0 });
+    onEvent({ type: 'result', ok: false, ...turn.result });
+  }
+  return Object.freeze({ finish, refuse });
+})();
+SessionExecutionHooks.endTurn = TurnEnd.finish;
+SessionExecutionHooks.refuseTurn = TurnEnd.refuse;
 
 // ===================================================================================================
 // v0.8-S2 — persistent PowerShell shell sessions (provider engine only).

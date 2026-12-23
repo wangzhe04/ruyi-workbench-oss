@@ -54,9 +54,8 @@ for (const end of ['ok', 'fail', 'stop']) for (const engine of ENGINES) test(`${
   const failure = end === 'fail' ? { errorClass: CLASS[engine] } : {}, ids = { sessionId: '*', traceId: '*' };
   // Kimi Code books nothing: its plan is not paid by the token. Claude Code gives no numbers when it fails.
   const booked = engine === 'provider' || engine === 'claude' && ok;
-  const notices = ['event turn_summary', 'event process'], told = ['bumpMissionChangeSeq ' + (end === 'fail' ? 'failure' : 'progress'), ...(booked ? ['bumpMissionChangeSeq budget'] : []), ...(end === 'fail' ? ['onError'] : []), 'onTurnEnd', 'log'];
-  assert.deepEqual(order(turn), ['reconcileWorkspaceTurnBaseline', 'buildTurnSummary', 'capture', 'saveTurnFinalSession', 'thread.done', ...(booked ? ['appendUsageLedger'] : []),
-    ...(engine === 'provider' ? [...notices, ...told] : [...told, ...notices]), 'event result', 'outcome']);
+  assert.deepEqual(order(turn), ['reconcileWorkspaceTurnBaseline', 'buildTurnSummary', 'capture', 'saveTurnFinalSession', 'thread.done', ...(booked ? ['appendUsageLedger'] : []), 'event turn_summary', 'event process',
+    'bumpMissionChangeSeq ' + (end === 'fail' ? 'failure' : 'progress'), ...(booked ? ['bumpMissionChangeSeq budget'] : []), ...(end === 'fail' ? ['onError'] : []), 'onTurnEnd', 'log', 'event result', 'outcome']);
 
   const text = SAID[end](engine), message = plain(reply(turn)), summary = message.turnSummary;
   assert.deepEqual(seen(without(message, 'toolCalls', 'segments', 'turnSummary', 'usage', 'memoryCheck'), engine, end),
@@ -74,14 +73,14 @@ for (const end of ['ok', 'fail', 'stop']) for (const engine of ENGINES) test(`${
   assert.deepEqual(of(turn, 'bumpMissionChangeSeq')[0], { type: end === 'fail' ? 'failure' : 'progress', cursor: { turnSeq: 1, engine: SELF[engine].engine },
     detail: { ok, aborted, errorClass: failure.errorClass || '', filesChanged: 1, artifacts: 1, commands: summary.commands } });
   const model = SELF[engine].model || 'default', who = { engine: SELF[engine].engine, ...(engine === 'provider' ? { providerId: 'fake' } : {}), model, turnSeq: 1, ...ids };
-  assert.deepEqual(of(turn, 'onError'), end === 'fail' ? [{ phase: 'onError', ...who, ...exit(engine, end), ...failure, error: ERROR[engine], ...(engine === 'provider' ? { aborted } : {}) }] : []);
-  assert.deepEqual(of(turn, 'onTurnEnd').map(row => seen(without(row, 'usage'), engine, end)), [{ phase: 'onTurnEnd', ...who, ok, aborted, ...exit(engine, end), durationMs: '*', replyLength: text.length, toolCalls: 1, ...(engine === 'provider' ? failure : {}) }]);
-  assert.deepEqual(of(turn, 'log').map(row => seen(row, engine, end)), [{ kind: 'turn_end', ...ids, turnSeq: 1, engine: SELF[engine].engine, ok, aborted, ...exit(engine, end), durationMs: '*', replyLen: text.length, tools: 1,
-    ...(engine === 'provider' ? { provider: 'fake', ...failure } : {}), ...(engine === 'kimi' ? { agentDriver: 'kimi-acp' } : {}) }]);
+  assert.deepEqual(of(turn, 'onError'), end === 'fail' ? [{ phase: 'onError', ...who, ...exit(engine, end), ...failure, aborted, error: ERROR[engine] }] : []);
+  assert.deepEqual(of(turn, 'onTurnEnd').map(row => seen(without(row, 'usage'), engine, end)), [{ phase: 'onTurnEnd', ...who, ok, aborted, ...exit(engine, end), durationMs: '*', replyLength: text.length, toolCalls: 1, ...failure }]);
+  assert.deepEqual(of(turn, 'log').map(row => seen(row, engine, end)), [{ kind: 'turn_end', ...ids, turnSeq: 1, engine: SELF[engine].engine, ok, aborted, ...exit(engine, end), durationMs: '*', replyLen: text.length, tools: 1, ...failure,
+    ...(engine === 'provider' ? { provider: 'fake' } : {}), ...(engine === 'kimi' ? { agentDriver: 'kimi-acp' } : {}) }]);
   assert.deepEqual(of(turn, 'event process'), [{ type: 'process', state: aborted ? 'stopped' : 'idle', traceId: '*' }]);
   assert.deepEqual(of(turn, 'event turn_summary'), [{ type: 'turn_summary', ...summary, traceId: '*' }]);
-  assert.deepEqual(of(turn, 'event result').map(row => seen(row, engine, end)), [{ type: 'result', ok, aborted, ...exit(engine, end), ...(end === 'fail' ? { error: ERROR[engine] } : {}), ...(engine === 'provider' ? failure : {}), traceId: '*' }]);
-  assert.deepEqual(plain(turn.session.stewardLastTurn), { seq: 1, ok, aborted, errorClass: engine === 'provider' && failure.errorClass || '', at: '*', todosStartSig: '*' });
+  assert.deepEqual(of(turn, 'event result').map(row => seen(row, engine, end)), [{ type: 'result', ok, aborted, ...exit(engine, end), ...(end === 'fail' ? { error: ERROR[engine] } : {}), ...failure, traceId: '*' }]);
+  assert.deepEqual(plain(turn.session.stewardLastTurn), { seq: 1, ok, aborted, errorClass: failure.errorClass || '', at: '*', todosStartSig: '*' });
 });
 
 test('what the user changed while the turn ran is kept, and the turn writes the rest', async () => {
@@ -122,8 +121,7 @@ test('a turn that a newer one has overtaken writes nothing over it and announces
     assert.deepEqual(turn.session.messages.filter(m => m.role !== 'system').map(m => m.content), ['Write the report.', 'Something else'], engine);
     assert.deepEqual(of(turn, 'saveTurnFinalSession').map(row => row.saved), [false]);
     assert.deepEqual([of(turn, 'thread.done').length, order(turn).filter(step => /progress|failure/.test(step)).length, of(turn, 'appendUsageLedger').length], [0, 0, engine === 'kimi' ? 0 : 1], engine);
-    assert.equal(of(turn, 'event result')[0].superseded, engine === 'provider' ? true : undefined, engine);
-    assert.equal(turn.session.stewardLastTurn?.seq, engine === 'provider' ? undefined : 1, engine);
+    assert.deepEqual([of(turn, 'event result')[0].superseded, of(turn, 'log')[0].superseded, turn.session.stewardLastTurn], [true, true, undefined], engine);
   }
 });
 

@@ -28,7 +28,7 @@
 //   parseEvent(evt)                 一行 stdout JSON → 内部事件表(init/text/thinking/tool_use/…)
 //   isResumeMissingError(stderr)    非零退出且 stderr 表明续接目标丢失 → 去掉续接自动重试一次
 //   syncPostTurnUsage(session, config, onEvent)  null | async 回合后向 CLI 取权威用量(替换流内用量)
-//   recordTurnUsage(ctx)            回合用量记账(月度用量看板)
+//   turnUsageRows(ctx)              回合用量记账的行(月度用量看板;10b 记)
 // 回合外能力(05 之后的模块经 agentCliAdapter(type) 取):
 //   nativeAskUserQuestion           原生提问工具经协议落到如意的提问卡(环境说明据此不再教它走 MCP 提问)
 //   modelCatalog.offline(config)    设置页模型下拉的即时离线清单(/api/status)
@@ -121,7 +121,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     // BOTH direct + third-party endpoints); (2) else, for Anthropic-direct only, the CLI's notional USD; (3) else
     // (third-party, unpriced) tokens with cost null + costTrusted false (its CLI total_cost_usd is Anthropic-
     // priced and wrong for that vendor, and it is often a flat monthly plan not billed per token).
-    recordTurnUsage({ session, config, usage, billInMax, billOutMax }) {
+    turnUsageRows({ session, config, usage, billInMax, billOutMax }) {
       if (usage && usage.usage) {
         const rawInTok = Number(usage.usage.input_tokens) || 0, outTok = usage.usage.output_tokens;
         // P2-18(30号文§3 总表): cachedInTok —— 读(cache_read_input_tokens)+ 创建(cache_creation_input_tokens)
@@ -139,10 +139,10 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
         const inTok = rawInTok + cachedInTok;
         // v1.4-OSS 用量看板(补): cost precedence extracted into claudeCostFields (shared with the Claude sub-agent path).
         const { provider: claudeProvider, cost, currency, costTrusted } = claudeCostFields(config, rawInTok, outTok, usage.costUsd);
-        appendUsageLedger({
+        return [{
           sessionId: session.id, engine: 'claude', provider: claudeProvider, model: config.model || '',
           inTok, outTok, cachedInTok, cost, currency, costTrusted, estimated: false, turnSeq: session.turnSeq,
-        });
+        }];
       } else if (billInMax > 0 || billOutMax > 0) {
         // v1.4-OSS 用量看板(补): NO result frame (Stop / idle-kill) — the turn still burned real tokens. Record a
         // conservative ESTIMATED row from the per-message billing max (与子代理兜底对称). There is no CLI cost frame
@@ -150,11 +150,12 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
         // P2-18: 这条估算兜底路径没有 result 帧,拿不到 cache_read/cache_creation 字段,cachedInTok 缺失按 0
         // (与上面「读+创建两项相加,缺失按 0」同一口径,费用计算同样不受影响 —— 见上面那条注释)。
         const { provider: claudeProvider, cost, currency, costTrusted } = claudeCostFields(config, billInMax, billOutMax, NaN);
-        appendUsageLedger({
+        return [{
           sessionId: session.id, engine: 'claude', provider: claudeProvider, model: config.model || '',
           inTok: billInMax, outTok: billOutMax, cachedInTok: 0, cost, currency, costTrusted, estimated: true, turnSeq: session.turnSeq,
-        });
+        }];
       }
+      return [];
     },
   }),
   kimi: Object.freeze({
@@ -191,7 +192,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     // Kimi's stream-json result has no usage frame. Pull the session's exact post-turn occupancy and persist
     // it on the assistant row so reopening Ruyi cannot fall back to a stale Claude reading.
     syncPostTurnUsage: (session, config, onEvent) => (session.claudeSessionId ? syncKimiSessionUsage(session, config, onEvent) : Promise.resolve(null)),
-    recordTurnUsage: () => {},
+    turnUsageRows: () => [],
     // Kimi 的原生提问经 ACP 落到如意的提问卡。
     nativeAskUserQuestion: true,
     // Kimi's `--model` values are aliases from `kimi provider list --json`; the offline form never lists Claude knownModels.
@@ -359,20 +360,8 @@ async function runClaudeTurn({
       `已保存你的输入到会话 ${session.id}。`,
       `工作目录:${workingDir}`,
     ].join('\n');
-    session.messages.push({ role: 'assistant', content: fallback, segments: [{ id: 'segment-1', type: 'text', text: fallback }], traceId: activeTraceId, createdAt: nowIso(), source: 'fallback' });
-    await saveSession(session, { executionOwner });
-    onEvent({ type: 'assistant_delta', text: fallback });
-    await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-      model: currentClaudeModel || 'default', errorClass: 'cli_missing', error: `${agentCliLabel} CLI not found`,
-    });
-    await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-      model: currentClaudeModel || 'default', ok: false, aborted: false, errorClass: 'cli_missing',
-      durationMs: Date.now() - turnStartedAt, toolCalls: 0,
-    });
-    onEvent({ type: 'result', ok: false, reason: 'claude_not_found', code: 'cli-missing' });
-    return;
+    return SessionExecutionHooks.refuseTurn({ session, executionOwner, onEvent, startedAt: turnStartedAt, traceId: activeTraceId, who: { engine: 'claude', model: currentClaudeModel },
+      text: fallback, errorClass: 'cli_missing', error: `${agentCliLabel} CLI not found`, result: { reason: 'claude_not_found', code: 'cli-missing' } });
   }
 
   // Capture before the CLI receives the prompt. Native Claude Edit/Write/Bash bypasses Ruyi's file tool
@@ -1177,111 +1166,23 @@ async function runClaudeTurn({
   const finalText = assistantText.trim() || (stdoutNoise.trim()) || (stderrTrimmed ? (cmdLineOverflow
     ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${redact(stderrTrimmed)}`
     : `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}`) : '');
-  // v0.8-S3/S4a: turn_summary from the CLI turn's tool records + this turn's checkpoint journal. Workbench
-  // file_* tools (run in the MCP child) checkpointed their `before` to dataRoot/checkpoints/<sid>/ — read
-  // those index rows by turnSeq for accurate op + revertible:true. The CLI's native Edit/Write/Bash never
-  // reach toolCall (no journal entry) → they stay revertible:false and count as commands. todo_write in the
-  // child looped back to /api/todo, which already persisted session.todos + emitted the `todo` event.
-  await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
-  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'claude', turnJournal, workingDir, RuyiHyperLink.takeResults(session));
-  if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
-  if (agentRecoverySummary && exit.code === 0 && !wasStopped) {
-    delete session.agentRecoverySummary;
-    delete session.agentRecoverySource;
-  }
-  // 47b/86: 回合收尾前把仍在 'running' 的 tool/subagent/workflow 段标终态,防「卡在运行中」落盘。
-  turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
-  session.messages.push({
-    role: 'assistant',
-    content: finalText,
-    turnSeq: session.turnSeq,
-    thinking: thinkingText.trim() || undefined,
-    toolCalls: toolCalls.length ? toolCalls : undefined,
-    segments: turnSegments.snapshot(),
-    nativeAgents: nativeClaudeAgentRecords.length ? nativeClaudeAgentRecords : undefined,
-    turnSummary, // v0.8-S3
-    usage: usage || undefined,
-    traceId: activeTraceId,
-    createdAt: nowIso(),
-    source: wasStopped ? 'aborted' : `${agentCliType}-cli`,
-    // Engine identity so the UI can render a per-message source badge (§5.1). The claude engine is
-    // always Anthropic; model is the configured CLI model ('' means the CLI default).
-    engine: 'claude',
-    agentCliType,
-    agentCliLabel,
-    model: config.model || '',
-    exitCode: exit.code,
-  });
-  if (stderrText.trim()) {
-    session.messages.push({ role: 'system', content: redact(stderrText.trim()), createdAt: nowIso(), source: 'stderr' });
-  }
-  // Local, offline session title/summary (no extra CLI call).
-  // 50-fix(标题卡死):前端曾把本地化占位名(新会话)当标题落库,旧的 `=== 'New session'` 判定永不
-  // 匹配 → 所有会话标题卡死。未命名判定拓宽为中英占位集,历史会话下一轮自动补名。
-  if (isUntitledSessionTitle(session.title)) {
-    session.title = sessionAutoTitle(message) || 'Session';   // 150 P1:截断边界不切开敏感值(02 sessionTextPrefix)
-  }
-  session.summary = sessionAutoSummary(finalText) || session.summary || '';
-  // v0.8-S3 cross-process reconcile: todo_write in the MCP child looped back to /api/todo, which wrote
-  // session.todos to DISK. Our in-memory `session` predates that write; re-read the persisted todos before
-  // the final save so we don't clobber them (the child never writes session files itself — double-write
-  // race avoided; only serve-process saveSession is authoritative for everything else).
-  // P2-3: same cross-process reconcile applies to session.skills — a mid-turn POST /api/session/skills wrote
-  // the new enable set to DISK; re-read both before the final save so the turn's stale in-memory copy doesn't
-  // clobber a skill toggle the user made while this turn was running (identical pattern to todos above).
-  // P2-3(记忆): 同理回读 session.memories + memoriesExplicit —— 否则回合边缘窗口(reg 未注册/已删时)用户「全部停用」
-  // 会被本回合陈旧内存副本回滚,下一回合默认策略又自动全启,直接违背用户意图。memoriesExplicit 仅当磁盘为 boolean 才覆盖。
-  // 第72波: mission 一并回读 —— claude 引擎的 mission_update 经 MCP 子进程 loopback POST /api/mission 落【磁盘】
-  // (12-tool-dispatch),本回合内存副本是旧的;不回读则收尾 save 把 loopback 的里程碑更新与结果章整份盖回
-  // (与 todos 完全同型,此前 mission 不在回读清单是漏项)。
-  // 122-§2.4:mission 这一项改走三引擎共用的 mergeMissionBeforeSave —— 原地的「磁盘有就整份换」是它的
-  // ①③两支,新增的是②「同一本账本、磁盘更新时把本回合内存增量重放上去」(09 那一路必需)与 kind 接回。
-  try { const onDisk = await loadSession(session.id); if (onDisk && Array.isArray(onDisk.todos)) session.todos = onDisk.todos; if (onDisk && Array.isArray(onDisk.skills)) session.skills = onDisk.skills; if (onDisk && Array.isArray(onDisk.memories)) session.memories = onDisk.memories; if (onDisk && typeof onDisk.memoriesExplicit === 'boolean') session.memoriesExplicit = onDisk.memoriesExplicit; if (onDisk && Array.isArray(onDisk.memoryExclusions)) session.memoryExclusions = onDisk.memoryExclusions; mergeMissionBeforeSave(session, onDisk); } catch { /* keep in-memory */ }
-  if (session.__missionFinalizeHow) {
-    const how = session.__missionFinalizeHow; delete session.__missionFinalizeHow;
-    try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* 盖章失败不阻断回合 */ }
-  }
-  // 回合代数闸(与 09 同一个 02 saveTurnFinalSession):被更新的回合顶替过的收尾存丢弃,不派 thread.done / 任务进度。
-  const turnSuperseded = !(await saveTurnFinalSession(session, 'claude-turn-final', { executionOwner }));
-  // 121-K2a(§6.3 指标 b):回合收尾。summary 这一刻已经是本回合的话(上面那行刚写),摘要/标题仍异步。
-  if (!turnSuperseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
-  // v1.4-OSS 用量看板:本回合记账(计价优先级与无结果帧的估算兜底见适配器 recordTurnUsage)。
-  adapter.recordTurnUsage({ session, config, usage, billInMax, billOutMax });
-  const claudeTurnOk = exit.code === 0 && !wasStopped;
-  if (session.mission && !turnSuperseded) await bumpMissionChangeSeq(session.id, {
-    type: claudeTurnOk || wasStopped ? 'progress' : 'failure',
-    cursor: { turnSeq: session.turnSeq, engine: 'claude' },
-    detail: {
-      ok: claudeTurnOk, aborted: Boolean(wasStopped), errorClass: claudeTurnOk || wasStopped ? '' : 'claude_cli_error',
-      filesChanged: Array.isArray(turnSummary.filesChanged) ? turnSummary.filesChanged.length : 0,
-      artifacts: Array.isArray(turnSummary.artifacts) ? turnSummary.artifacts.length : 0,
-      commands: Array.isArray(turnSummary.commands) ? turnSummary.commands.length : (Number(turnSummary.commands) || 0),
-    },
-  });
-  if (!claudeTurnOk && !wasStopped) {
-    await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-      model: currentClaudeModel || 'default', exitCode: exit.code, errorClass: 'claude_cli_error',
-      error: redact(String(exit.error && exit.error.message || stderrTrimmed || `${agentCliLabel} CLI failed`)).slice(0, 1000),
-    });
-  }
-  await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-    traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-    model: currentClaudeModel || 'default', ok: claudeTurnOk, aborted: wasStopped, exitCode: exit.code,
-    durationMs: Date.now() - turnStartedAt, replyLength: finalText.length, toolCalls: toolCalls.length,
-    usage: usage && usage.usage ? { ...usage.usage } : undefined,
-  });
-  logEvent({ kind: 'turn_end', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude', ok: claudeTurnOk, exitCode: exit.code, replyLen: finalText.length, tools: toolCalls.length, aborted: wasStopped, durationMs: Date.now() - turnStartedAt });
-  onEvent({ type: 'turn_summary', ...turnSummary });
-  onEvent({ type: 'process', state: wasStopped ? 'stopped' : 'idle' });
   // A CLI can exit non-zero normally (auth/quota/invalid model), in which case `exit.error` is empty and the
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
-  // exactly the message users need. Keep the redacted, bounded stderr as the result error for failed turns.
-  const cliResultError = !claudeTurnOk && !wasStopped
-    ? redact(String(exit.error && exit.error.message || stderrTrimmed || finalText || `${agentCliLabel} CLI failed`)).slice(0, 2000)
-    : undefined;
-  onEvent({ type: 'result', ok: exit.code === 0 && !wasStopped, exitCode: exit.code, aborted: wasStopped, error: cliResultError });
+  // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
+  const failed = exit.code !== 0 && !wasStopped;
+  // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
+  // baseline (revertible:false), and each counts as a command. todo_write and mission_update of the MCP child reach the
+  // conversation on disk through the loopback, so the end reads them back from there.
+  await SessionExecutionHooks.endTurn({
+    session, message, executionOwner, onEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
+    // Engine identity so the UI can render a per-message source badge (§5.1). The claude engine is
+    // always Anthropic; model is the configured CLI model ('' means the CLI default).
+    who: { engine: 'claude', agentCliType, agentCliLabel, model: currentClaudeModel }, source: `${agentCliType}-cli`,
+    text: finalText, thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
+    ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
+    error: failed ? redact(String(exit.error && exit.error.message || stderrTrimmed || finalText || `${agentCliLabel} CLI failed`)).slice(0, 2000) : undefined,
+    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
+  });
 }
 
 // ============================================================================
