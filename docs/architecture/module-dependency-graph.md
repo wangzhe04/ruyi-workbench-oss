@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 184 | 5649 | 5370 | 1185 | 74 | 0 | 1 |
+| 184 | 5649 | 5373 | 1187 | 75 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -76,7 +76,7 @@
 | 58 | `04j-voice-learn.js` | foundation | 1 | 2 | 2 |
 | 59 | `04ja-hyperlink-modules.js` | unclassified | 2 | 4 | 1 |
 | 60 | `04jb-hyperlink-index.js` | unclassified | 1 | 2 | 1 |
-| 61 | `04jc-hyperlink-receipts.js` | unclassified | 1 | 8 | 4 |
+| 61 | `04jc-hyperlink-receipts.js` | unclassified | 1 | 9 | 5 |
 | 62 | `04jd-hyperlink-tasks.js` | unclassified | 1 | 2 | 2 |
 | 63 | `04je-hyperlink-files.js` | unclassified | 1 | 4 | 2 |
 | 64 | `04jf-hyperlink-timeline.js` | unclassified | 1 | 2 | 2 |
@@ -98,7 +98,7 @@
 | 80 | `04jyf-motion-costs.js` | unclassified | 1 | 1 | 1 |
 | 81 | `04jyz-motion-brief.js` | unclassified | 1 | 14 | 13 |
 | 82 | `04jz-hyperlink-plans.js` | unclassified | 2 | 5 | 4 |
-| 83 | `04k-hyperlink.js` | foundation | 0 | 35 | 16 |
+| 83 | `04k-hyperlink.js` | foundation | 0 | 36 | 16 |
 | 84 | `04ka-motion-library.js` | unclassified | 1 | 6 | 5 |
 | 85 | `04kb-motion-module.js` | unclassified | 1 | 17 | 12 |
 | 86 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
@@ -130,7 +130,7 @@
 | 112 | `09d-token-estimation.js` | orchestration | 27 | 2 | 2 |
 | 113 | `09-workflow.js` | orchestration | 51 | 377 | 33 |
 | 114 | `09c-thread-relay.js` | orchestration | 1 | 50 | 13 |
-| 115 | `10-context-governance.js` | orchestration | 289 | 154 | 27 |
+| 115 | `10-context-governance.js` | orchestration | 289 | 155 | 28 |
 | 116 | `11-native-tools.js` | tools | 320 | 63 | 12 |
 | 117 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 118 | `11c-file-visual-io.js` | tools | 1 | 1 | 1 |
@@ -350,6 +350,7 @@
 | `04jc-hyperlink-receipts.js` | `01-config.js` | backward | `atomicWriteJson` |
 | `04jc-hyperlink-receipts.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
 | `04jc-hyperlink-receipts.js` | `04jb-hyperlink-index.js` | backward | `HyperLinkIndex` |
+| `04jc-hyperlink-receipts.js` | `14-main.js` | forward | `main` |
 | `04jd-hyperlink-tasks.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
 | `04jd-hyperlink-tasks.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `04je-hyperlink-files.js` | `00-boot.js` | backward | `crypto`, `fsp`, `path` |
@@ -408,7 +409,7 @@
 | `04jz-hyperlink-plans.js` | `01-config.js` | backward | `atomicWriteJson` |
 | `04jz-hyperlink-plans.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `04jz-hyperlink-plans.js` | `04jf-hyperlink-timeline.js` | backward | `HyperLinkTimeline` |
-| `04k-hyperlink.js` | `00-boot.js` | backward | `RuyiHyperLink`, `crypto`, `fsp`, `path`, `paths`, `runKeyedChain` |
+| `04k-hyperlink.js` | `00-boot.js` | backward | `RuyiHyperLink`, `WorkDataMaintenanceHooks`, `crypto`, `fsp`, `path`, `paths`, `runKeyedChain` |
 | `04k-hyperlink.js` | `01-config.js` | backward | `atomicWriteJson`, `readConfig` |
 | `04k-hyperlink.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `04k-hyperlink.js` | `04-permission-runtime.js` | backward | `bridgedToolFunctionName`, `bundledComponentOf`, `enabledToolboxComponents`, `isNativeToolName`, `mcpClientFingerprints`, `mcpClients`, `mcpEntryFingerprint`, `mcpShortHash`, `mcpToolAllowed`, `normalizeMcpToolResult`, `resolveExternalMcpServers`, `sanitizeServerId`, `scanToolboxComponents` |
@@ -678,6 +679,7 @@
 | `10-context-governance.js` | `04-visual-pipeline.js` | backward | `VisualPipeline` |
 | `10-context-governance.js` | `04h-provider-http.js` | backward | `providerBaseIsLocalOrLan`, `providerBaseWithV1`, `providerConnectionReset`, `providerModelPostOnce` |
 | `10-context-governance.js` | `04i-provider-wire.js` | backward | `normalizeProviderApiStyle`, `providerBodyWithoutRejected`, `providerReasoningEffort`, `providerWireContextExceeded`, `providerWireProtocol` |
+| `10-context-governance.js` | `04jh-hyperlink-threads.js` | backward | `HyperLinkThreads` |
 | `10-context-governance.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `agentCliAdapter`, `runClaudeTurn` |
 | `10-context-governance.js` | `06-provider-engine.js` | backward | `ProviderCallPolicyHooks`, `buildProviderSystemPrompt`, `buildStableSystemPrompt`, `settleThreadBrief` |
 | `10-context-governance.js` | `06e-mission-domain.js` | backward | `runMissionDriver` |

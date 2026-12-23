@@ -3677,6 +3677,7 @@
   "works.state.failed": "Not made",
   "works.state.invalid": "A file changed, no longer valid",
   "works.state.cancelled": "Cancelled",
+  "works.state.unknown": "No result could be learned",
   "works.verdict.pass": "Checks passed",
   "works.verdict.fail": "A check failed",
   "hl.look.how": "How to watch",

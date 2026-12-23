@@ -20822,7 +20822,8 @@ function asResultObject(result) {
 // 作品:这一轮交给组件(动作、配音、视频……)做出来的东西。它们的文件在组件自己的目录里,不进 filesChanged / artifacts,
 // 所以另列一份,从工具结果的 rlink 里收;links 是 04k 替这条线程记着的那几条(工作流里助手做的、回合结束后才做完的),
 // 形状与 rlink 相同。只记编号、组件、状态、哪种作业、主文件引用与检查结论 —— 不记路径,也不记用户写的字。
-// 收「做好的」和「还在做的」;没做成的不列(那是模型正文和「记录」页要说的事)。同一个作业只留一条。
+// 收「做好的」和「还在做的」(后者只认 links:哪种作业会留下东西,04k 才知道)。没做成的不列,那是模型正文和「记录」页要说的事;
+// 只有前面某一轮已经写过「还在做」的那几件(late)例外,结局不管是什么都写一条,不然界面上它永远停在「还在做」。同一个作业只留一条。
 const TURN_WORKS_MAX = 12;
 function turnSummaryWork(link) {
   const token = (value, re) => typeof value === 'string' && re.test(value) ? value : '';
@@ -20839,14 +20840,15 @@ function turnSummaryWork(link) {
 }
 function turnSummaryWorks(toolCalls, links) {
   const works = new Map(), results = (Array.isArray(toolCalls) ? toolCalls : []).map(tc => asResultObject(tc && tc.result)?.rlink);
-  for (const link of [...results, ...(Array.isArray(links) ? links : [])]) {
+  const told = (Array.isArray(links) ? links : []).map(link => ({ told: true, ...link }));
+  for (const link of [...results, ...told]) {
     const work = link && typeof link === 'object' ? turnSummaryWork(link) : null;
-    if (!work) continue;
+    if (!work || work.state === 'running' && !link.told) continue;
     const key = work.component + '/' + (typeof link.jobId === 'string' && link.jobId || work.run), old = works.get(key);
     // 只核对主文件的那次续查(scope:masters)和原作业是同一件东西;晚到的「还在做」不盖掉已经做好的。
     if (old && old.main && (work.state === 'running' || work.main && link.scope)) continue;
     works.delete(key);
-    if (work.main || work.state === 'running') works.set(key, work);
+    if (work.main || work.state === 'running' || link.late) works.set(key, work);
   }
   const rows = [...works.values()];
   return [...rows.filter(w => w.main), ...rows.filter(w => !w.main)].slice(0, TURN_WORKS_MAX);
@@ -39851,8 +39853,8 @@ const HyperLinkReceipts=(()=>{
     HyperLinkIndex.forget(file);
   }
   // A result that says more than a receipt may hold keeps its files and its outcome and loses measured detail: first the
-  // long lists beside the files, then what was measured on each file, then where its sources came from. `reduced` names
-  // the step. One step always leaves the same bytes of the same report, so a repeated answer is still the same delivery.
+  // long lists beside the files, then what was measured on each file, then where its sources came from, and in the last
+  // resort the files that did not fit. `reduced` names the step. One step always leaves the same bytes of the same report, so a repeated answer is still the same delivery.
   const plainValue = v => v === null || typeof v !== 'object';
   const scalars = o => Object.fromEntries(Object.entries(o).filter(([, v]) => plainValue(v)));
   function shrink(module, item, step) {
@@ -39864,17 +39866,31 @@ const HyperLinkReceipts=(()=>{
     }
     if (step > 1 && item.artifacts?.length) {
       out.artifacts = item.artifacts.map(scalars);
+      if (step > 3) out.artifacts = fewer(module, out.artifacts);
       out.digest = sha(JSON.stringify(module.words ? out.artifacts.map(({ name, ...a }) => a) : out.artifacts));
     }
     if (step > 2) { delete out.sources; delete out.sourceHashes; }
+    if (step > 3) out.checks = (item.checks || []).map(({ name, status }) => ({ name, status }));
     return out;
+  }
+  // The last step, for very many files with very long names: no display names, and main files first until the space is
+  // used up. The rest keeps its place in the list, because a reference counts places, but can no longer be opened.
+  function fewer(module, artifacts) {
+    let room = 80 * 1024;
+    const bare = artifacts.map(({ name, ...a }) => a), kept = new Set();
+    for (const main of [true, false]) for (const [i, a] of bare.entries()) {
+      if (module.isMain(a) !== main) continue;
+      room -= Buffer.byteLength(JSON.stringify(a));
+      if (room >= 0) kept.add(i);
+    }
+    return bare.map((a, i) => kept.has(i) ? a : { ref: a.ref, role: a.role, type: a.type });
   }
   // Some room is left for what a later check adds to the record.
   function fitting(module, item) {
     const fits = row => Buffer.byteLength(JSON.stringify(row)) <= limit - 1024;
     if (item.reduced || fits(item)) return item;
-    for (const step of [1, 2]) { const smaller = shrink(module, item, step); if (fits(smaller)) return smaller; }
-    return shrink(module, item, 3);
+    for (const step of [1, 2, 3]) { const smaller = shrink(module, item, step); if (fits(smaller)) return smaller; }
+    return shrink(module, item, 4);
   }
   const moduleOf = profile => RuyiHyperLinkModules.builtin(profile) || general;
   const delivered = row => row?.state==='done' || row?.state==='partial' && !!moduleOf(row.profile).partial(row);
@@ -40027,6 +40043,8 @@ const HyperLinkReceipts=(()=>{
         parts.slice(2).every(part => fileName.test(part));
     },
     isMain(a) { return a?.role === 'master' && (!this.files?.master?.length || this.files.master.includes(a.type)); },
+    // Whether a job of this kind can leave a file to open. Without knowing better: yes.
+    makes: () => true,
     // What a list shows of a job. Usually that is what the job was for.
     onShelf(a) { return this.isMain(a); },
     partial: row => row.artifacts?.some(a => a.role === 'master'),
@@ -40112,8 +40130,9 @@ const HyperLinkReceipts=(()=>{
     unrepeated: result => { const { files, ...rest } = result; return rest; },
     // The answer to a model. The receipt keeps every time and every file. Long lists of them are read when they are needed.
     enrich(rlink) {
+      // A shortened record has no times to look up later. Then they go out with this answer.
       const segments = rlink.timeline?.segments;
-      if (segments?.length > 24) rlink.timeline = { ...rlink.timeline, segments: [], segmentCount: segments.length };
+      if (segments?.length > 24 && !rlink.reduced) rlink.timeline = { ...rlink.timeline, segments: [], segmentCount: segments.length };
       if (rlink.artifacts?.length > 8) {
         const full = new Set([...rlink.artifacts].sort((a, b) => Number(this.isMain(b)) - Number(this.isMain(a))).slice(0, 8));
         rlink.artifacts = rlink.artifacts.map(a => full.has(a) ? a : { ref: a.ref, role: a.role, type: a.type });
@@ -40913,12 +40932,14 @@ const HyperLinkThreads=(()=>{
     while (map.size>maxThreads) map.delete(map.keys().next().value);
   }
   // Only what a later look needs of the caller. A whole conversation is not kept alive for a job.
+  const turnOf=ctx=>Number(ctx.turnSeq ?? ctx.session.turnSeq)||0;
   const callerOf=ctx=>({session:{id:ctx.session.id,cwd:ctx.session.cwd,...(Array.isArray(ctx.session.mcpServers)?{mcpServers:[...ctx.session.mcpServers]}:{})},
     workingDir:ctx.workingDir,...(ctx.projectDir?{projectDir:ctx.projectDir}:{}),...(ctx.rlinkDenied?{rlinkDenied:ctx.rlinkDenied}:{})});
   function wait(ctx,{module,row,args,client}) {
     const thread=threadOf(ctx), key=keyOf(module.id,row.jobId), old=waiting.get(thread)?.get(key), now=Date.now();
     if (!thread) return;
-    keep(waiting,thread,key,{thread,key,module,server:module.server,id:row.jobId,run:row.run,args,client,ctx:callerOf(ctx),
+    // `turn`: the one that submitted it, also when a later turn asked again.
+    keep(waiting,thread,key,{thread,key,module,server:module.server,id:row.jobId,run:row.run,args,client,ctx:callerOf(ctx),turn:old?.turn ?? turnOf(ctx),
       state:row.state,stage:row.stage,since:old?.since||now,heard:now,moved:now});
     for (const wake of listeners) wake();
   }
@@ -40933,12 +40954,14 @@ const HyperLinkThreads=(()=>{
   // The jobs of this thread that nobody has told it the end of. Read-only: it asks and changes nothing.
   const open=thread=>[...(waiting.get(String(thread||''))||new Map()).values()]
     .map(job=>({run:job.run,jobId:job.id,component:job.module.id,name:job.module.name,state:job.state,...(job.stage?{stage:job.stage}:{}),since:job.since}));
-  // What a card of the turn needs of a receipt. No path, no name a component gave, no words of the user.
-  function result(ctx,row) {
+  // What a card of the turn needs of a receipt. No path, no name a component gave, no words of the user. A job that will
+  // leave nothing to open (module.makes) is not announced as a work in progress. `late`: an earlier turn already named
+  // this job as unfinished, so its end is told whatever it was. Otherwise the card of that turn would be the last word.
+  function result(ctx,module,row,late=false) {
     const thread=threadOf(ctx);
-    if (!thread || !row?.run || !row.jobId) return;
-    const {run,profile,jobId,operation,state,scope,quality_gate}=row;
-    keep(results,thread,run,{run,profile,jobId,operation,state,scope,quality_gate,
+    if (!thread || !row?.run || !row.jobId || pending.includes(row.state) && module.makes(row)===false) return;
+    const {run,profile,jobId,operation,state,scope,quality_gate}=row, turn=turnOf(ctx), first=waiting.get(thread)?.get(keyOf(module.id,jobId))?.turn;
+    keep(results,thread,run,{run,profile,jobId,operation,state,scope,quality_gate,turn,late:late || first!==undefined && first!==turn,
       artifacts:pending.includes(state)?[]:(row.artifacts||[]).filter(a=>a.role==='master').map(({ref,role,type})=>({ref,role,type}))});
   }
   // For the summary of the turn that ends now. The next turn starts empty.
@@ -40947,8 +40970,18 @@ const HyperLinkThreads=(()=>{
     results.delete(String(thread||''));
     return rows?[...rows.values()]:[];
   }
+  // These turns were taken back: the conversation no longer knows what it submitted there. The jobs go on and their
+  // records are completed by the page, but nobody is woken for them.
+  function forget(thread,turns) {
+    const gone=new Set(turns||[]);
+    for (const map of [waiting,results]) {
+      const rows=map.get(String(thread||''));
+      for (const [key,row] of rows||[]) if (gone.has(row.turn)) rows.delete(key);
+      if (rows && !rows.size) map.delete(String(thread));
+    }
+  }
   const listeners=[];
-  return Object.freeze({pending,outside,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),result,take,onWait:fn=>{ listeners.push(fn); }});
+  return Object.freeze({pending,outside,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),result,take,forget,onWait:fn=>{ listeners.push(fn); }});
 })();
 
 // Host-side bounds match the 2.0 worker. Keep executable planning parameters
@@ -45547,13 +45580,14 @@ Object.assign(RuyiHyperLink, (() => {
   // counts only when the component's own files say the same. Returns the record, or nothing.
   async function note({module,entry,toolRow,name,args,result,ctx,config,asked=0,own=false}) {
     try {
-      const spec = toolRow(name), id = result?.id;
+      const spec = toolRow(name), id = result?.id ?? (over(result) && args?.[spec?.id]);
       if (!enabled(config) || config.workDataEncryptionV1 || !['submit','status','cancel'].includes(spec?.role) || !module.jobId(id)) return;
       if (spec.role !== 'submit' && args?.[spec.id] !== id) return;
-      const answer = ending(module, settled(result));
-      if (!answer.ok) return;
+      const answer = ending(module, settled(result)), lost = !answer.ok && own && over(result);
+      if (!answer.ok && !lost) return;
       const studio = studioOf(module, entry), dir = await project(ctx), part = module.scoped(name,args||{});
       const identity = await studio.identityOf(dir, id), run = short(identity + '/' + id + (part?.suffix || ''));
+      if (lost) return await forgotten(module, dir, { schema, identity, profile: module.id, run, jobId: id });
       const queue = queueOf(module, answer), stage = ['running','cancelling'].includes(answer.state) ? stageOf(module, answer, queue) : undefined;
       const said = readAnswer(module, answer, { schema, identity, profile: module.id, run, jobId: id, ...(spec.role === 'submit' ? { operation: name } : {}) }, {toolRow,name,args,part,stage,queue});
       const {row,done} = said;
@@ -45567,6 +45601,12 @@ Object.assign(RuyiHyperLink, (() => {
       if (done && delivered(row)) Object.assign(row, module.verdict(row, answer.result));
       return await put(module, dir, row, false, asked);
     } catch { /* the answer itself is what counts */ }
+  }
+  // The component does not know this job (any more). A record that waits for its end stops waiting. 'unknown' is no end:
+  // should the component find the job again, its answer still counts.
+  async function forgotten(module, dir, row) {
+    const old = await read(dir, row.run + '.json');
+    return old && old !== damaged && HyperLinkThreads.pending.includes(old.state) ? await put(module, dir, { ...row, state: 'unknown' }) : undefined;
   }
   // Whether the files of a receipt really lie in this studio.
   async function proven(module, root, row) {
@@ -45584,7 +45624,7 @@ Object.assign(RuyiHyperLink, (() => {
   function threadHeard(ctx, module, row, {submits=false, args, client, unheard=false}={}) {
     if (!row || !module.statusTool || !module.jobId(row.jobId) || !ctx?.session?.id) return;
     const thread = String(ctx.session.id), {waits, pending} = HyperLinkThreads;
-    if (!unheard) HyperLinkThreads.result(ctx, row);
+    if (!unheard) HyperLinkThreads.result(ctx, module, row);
     if (!unheard && !pending.includes(row.state)) HyperLinkThreads.settle(thread, module.id, row.jobId);
     else if (submits || waits(module.id, row.jobId, thread) || !waits(module.id, row.jobId)) HyperLinkThreads.wait(ctx, {module, row, args, client});
   }
@@ -45672,50 +45712,86 @@ Object.assign(RuyiHyperLink, (() => {
   // A turn can end before its job, and then nobody asks for the result any more. Two do instead: the page when it is
   // looked at, and the thread itself, which is woken once (11g). Both ask the component over the connection that is there,
   // with the status tool only. Nothing is started, submitted or cancelled for it, and one job has one question at a time.
-  const asking = new Map(), lately = new Map(), askWaitMs = Number(process.env.RUYI_HYPERLINK_ASK_WAIT_MS) || 3000, askAgainMs = 15000;
+  const span = (name, usual) => { const n = Number(process.env[name]); return n > 0 ? n : usual; };
+  const askWaitMs = span('RUYI_HYPERLINK_ASK_WAIT_MS', 3000), askAgainMs = span('RUYI_HYPERLINK_ASK_AGAIN_MS', 15000);
+  // A state file that says 'running' for so long without being written, or that is not there, proves nothing: the worker
+  // may be dead. Then the component is asked, at this pace. Without a connection the file is believed ten times as long.
+  const staleMs = span('RUYI_HYPERLINK_STALE_MS', 3*60000);
+  const asking = new Map(), noting = new Map(), lately = new Map();
+  const folderOf = ctx => ctx.projectDir || ctx.workingDir || ctx.session.cwd;
   function connection(module, entry) {
     const client = mcpClients.get(module.server);
     return client && !client.dead && mcpClientFingerprints.get(module.server) === mcpEntryFingerprint(entry) && module.statusTool &&
       mcpToolAllowed(entry, module.statusTool) && mcpToolAllowed(client, module.statusTool) && client.tools?.some(t => t.name === module.statusTool) ? client : null;
   }
-  // Resolves to {result, row}: what the component said and the record of it. Nothing without a connection or an answer.
+  // One at a time for each key, for everybody who wants it meanwhile. It goes on when the request or the turn that wanted
+  // it has ended, so it runs apart from them, and announced: while work data is moved nothing is written behind its back.
+  function shared(map, key, work) {
+    if (!map.has(key)) map.set(key, HyperLinkThreads.outside(async () => {
+      const hooks = typeof WorkDataMaintenanceHooks !== 'undefined' ? WorkDataMaintenanceHooks : {};
+      try { return hooks.fresh ? await hooks.fresh('hyperlink-ask', work) : await work(); } catch { return null; }
+    }).finally(() => map.delete(key)));
+    return map.get(key);
+  }
+  // Resolves to {result, row, client}: what the component said and the record of it in the project of `ctx`. The same job
+  // can have a record in two projects: one question, two records.
   function learn({module, component, entry, id, part, ctx, config}) {
     const client = connection(module, entry), key = [module.server, id, JSON.stringify(part||0)].join('|');
     if (!client) return null;
-    if (!asking.has(key)) asking.set(key, HyperLinkThreads.outside(async () => {
-      const asked = Date.now(), result = await ask(client, module, id, part).catch(() => null);
-      if (!result) return null;
+    const question = shared(asking, key, async () => {
+      const asked = Date.now(), result = await ask(client, module, id, part);
+      if (result && (over(result) || ['running','cancelling'].includes(result.state))) heard(studioOf(module, entry).identity + '/' + id, result);
+      return result && {result, asked};
+    });
+    return shared(noting, key + '|' + folderOf(ctx), async () => {
+      const said = await question;
+      if (!said) return null;
       const toolRow = tool => toolOf(module, tool, {component,tools:client.tools}), status = toolRow(module.statusTool);
-      if (over(result) || ['running','cancelling'].includes(result.state)) heard(studioOf(module, entry).identity + '/' + id, result);
-      const row = await note({module,entry,toolRow,name:module.statusTool,args:{[status.id]:id,...part},result,ctx,config,asked,own:true});
-      return {result, row, client};
-    }).finally(() => asking.delete(key)));
-    return asking.get(key);
+      const row = await note({module,entry,toolRow,name:module.statusTool,args:{[status.id]:id,...part},result:said.result,ctx,config,asked:said.asked,own:true});
+      return {result:said.result, row, client};
+    });
   }
   // The arguments that ask about the part of a job this record stands for.
   const partOf = (module, row) => { for (const suffix of module.suffixes||[]) if (row.run === short(row.identity + '/' + row.jobId + suffix)) return module.asPart?.(suffix); };
-  const unfinished = (open, rows) => [...rows.values()].filter(row => row !== damaged && row.jobId && HyperLinkThreads.pending.includes(row.state) && open.visible(row))
-    .sort((a,b) => (b.updated||0)-(a.updated||0)).slice(0, 64);
-  const endOf = (open, row) => { const {module,studio} = open.get(row.profile); return studio && module.localState ? module.localState(studio.root, row) : undefined; };
-  // The page looks at the project: a component whose own files say that a job ended is asked for the result. One without
-  // such files can only be asked. The page waits a moment, an answer that comes later is still written down.
+  // What the component's own files say about a job: {ended} with the state they end in, {at} when they were last written.
+  // Without such files (or a component that has none) nothing.
+  async function filesSay(module, root, id) {
+    if (!module.localStatus) return {};
+    const told = await module.localStatus(root, id);
+    return told ? {told:true, at:told.at, ended: over({state:told.state}) ? told.state : ''} : {};
+  }
+  // The records of this project that still wait for an end, newest first: `ended` by the files of the component, or
+  // `quiet` when those say nothing (new) any more. A component without such files is quiet from the start, except for a
+  // submission that may still be on its way.
+  async function unfinished(open, rows) {
+    const list = [...rows.values()].filter(row => row !== damaged && row.jobId && HyperLinkThreads.pending.includes(row.state) && open.visible(row))
+      .sort((a,b) => (b.updated||0)-(a.updated||0)).slice(0, 64);
+    return await Promise.all(list.map(async row => {
+      const {module,studio} = open.get(row.profile), {ended='',at=0} = studio ? await filesSay(module, studio.root, row.jobId) : {};
+      return {row, module, ended, quiet: !ended && (!module.localStatus && row.state !== 'submitting' || Date.now() - Math.max(at, row.updated||0) > staleMs)};
+    }));
+  }
+  // The page looks at the project: a component whose own files say that a job ended is asked for the result, one whose
+  // files are silent is asked now and then. The page waits a moment, a later answer is still written down. Returns what
+  // was read, so the page reads the folder once.
   async function catchUp(open, dir, ctx, config) {
-    const due = [];
-    for (const row of unfinished(open, await open.scan(dir, await fsp.readdir(dir)))) {
-      const {module,component,entry,studio} = open.get(row.profile);
-      if (!studio || due.length >= 8 || lately.get(row.run) > Date.now() - askAgainMs || module.localState && !await endOf(open, row)) continue;
+    const names = await fsp.readdir(dir), rows = await open.scan(dir, names), waiting = await unfinished(open, rows), due = [];
+    for (const {row,module,ended,quiet} of waiting) {
+      const {component,entry,studio} = open.get(row.profile), key = dir + row.run;
+      if (!studio || due.length >= 8 || !ended && !quiet || Date.now() - (lately.get(key)||0) < (ended || !module.localStatus ? askAgainMs : Math.max(askAgainMs, staleMs/3))) continue;
       const asked = learn({module,component,entry,id:row.jobId,part:partOf(module,row),ctx:{session:ctx.session,workingDir:ctx.workingDir,projectDir:ctx.projectDir},config});
       if (!asked) continue;
       if (lately.size >= 4096) lately.clear();
-      lately.set(row.run, Date.now());
-      due.push(asked);
+      lately.set(key, Date.now());
+      due.push(asked.then(async () => { const now = await open.read(dir, row.run + '.json').catch(() => null); if (now && now !== damaged) rows.set(row.run, now); }));
     }
     if (due.length) await Promise.race([Promise.allSettled(due), wait(askWaitMs)]);
+    return {names, rows, waiting};
   }
-  // How many jobs still work, and how many have ended without a checked result. For the page.
-  async function countUnfinished(open, rows, run) {
+  // How many jobs still work, and how many have ended without a checked result: those that will stand on this shelf.
+  function countUnfinished({rows, waiting}, shown) {
     const out = {running:0, waiting:0};
-    for (const row of unfinished(open, rows)) if (!run || row.run === run) out[await endOf(open, row) ? 'waiting' : 'running']++;
+    for (const {row,module,ended} of waiting) if (HyperLinkThreads.pending.includes(rows.get(row.run)?.state) && module.makes(row) && shown(row)) out[ended ? 'waiting' : 'running']++;
     return out.running || out.waiting ? out : undefined;
   }
   // One look at a job that a thread left behind. {ended, state, row} when it is over, {running} while the component says
@@ -45724,13 +45800,18 @@ Object.assign(RuyiHyperLink, (() => {
   async function lookAfter(job, config) {
     const found = enabled(config) && !config.workDataEncryptionV1 ? moduleFor(job.server, config) : null, entry = found && entryFor(found.module, config, job.ctx);
     if (!entry) return {gone:true};
-    const {module,component} = found, client = connection(module, entry);
-    const state = await module.localState?.(studioOf(module, entry).root, {jobId:job.id,profile:module.id,state:'running'});
-    if (module.localState && !state && client && client === job.client) return {running:true};
-    const told = await learn({module,component,entry,id:job.id,part:job.args,ctx:job.ctx,config}), result = told?.result;
-    if (over(result)) return {ended:true, state: told.row?.state || result.state || 'unknown', row:told.row};
-    if (['running','cancelling'].includes(result?.state)) { job.client = told.client; return {running:true, state:result.state, stage:result.stage, progress:result.progress}; }
-    return state ? {state} : {};
+    const {module,component} = found, client = connection(module, entry), root = studioOf(module, entry).root, now = Date.now();
+    const {told, at=0, ended} = await filesSay(module, root, job.id);
+    if (module.localStatus && !ended) {
+      const fresh = now - Math.max(at, job.since) < staleMs;
+      if (!client) return told && now - at < staleMs*10 ? {running:true, at} : {};
+      if (client === job.client && (fresh || now - (job.asked||0) < staleMs)) return {running:true, at};
+      job.asked = now;
+    }
+    const said = await learn({module,component,entry,id:job.id,part:job.args,ctx:job.ctx,config}), result = said?.result;
+    if (over(result)) return {ended:true, state: said.row?.state || result.state || 'unknown', row:said.row};
+    if (['running','cancelling'].includes(result?.state)) { job.client = said.client; return {running:true, state:result.state, stage:result.stage, progress:result.progress, at}; }
+    return ended ? {state:ended} : {};
   }
   // The original, permission-checked bridge owns every submission. The host can
   // only query that exact job on the same connection, never resubmit or cancel.
@@ -46026,7 +46107,10 @@ Object.assign(RuyiHyperLink, (() => {
         return { ...result, ok: false, rlink: view(row), hint: 'Check the job before retrying. No automatic resubmission.' };
       }
       // The component does not know this job (any more): nothing to wait for.
-      if (!submits && over(result)) threadHeard(ctx, module, {jobId:anticipated,state:'unknown'});
+      if (!submits && over(result)) {
+        const kept = dir && module.jobId(anticipated) && await forgotten(module, dir, base(anticipated)).catch(() => null);
+        threadHeard(ctx, module, kept || {jobId:anticipated,state:'unknown'});
+      }
       return result?.ok ? problem('invalid_response', 'Wrong job identity.') : result;
     }
     const id = result.id;
@@ -46179,23 +46263,25 @@ Object.assign(RuyiHyperLink, (() => {
     };
     if (!select && args.action==='studio' && ctx.recheckProject) return special('studio').module.actions.studio({args,ctx,config,row:special('studio')});
     try {
-      const dir = await project(ctx), page = !!ctx.recheckProject;
-      if (page && !select && ['library','list'].includes(args.action)) await catchUp(open, dir, ctx, config);
+      const dir = await project(ctx);
+      // Only the route of the page brings this check along (13b). A model's own question asks no component.
+      const page = !!ctx.recheckProject && !select && ['library','list'].includes(args.action) ? await catchUp(open, dir, ctx, config) : null;
       const {visible} = open, known = open.read, scan = names => open.scan(dir,names);
       const jobRun = (module,id,suffix) => { const studio=open.get(module.id)?.studio; return studio?studio.runOf(dir,id,suffix):short(''); };
       const unreadable = new Set();
       const summary=!select && (['library','list','impact','graph','media','rebuild'].includes(args.action) ||
         args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
         args.action==='compare' && (args.ref || args.otherRef));
-      const names=summary?await fsp.readdir(dir):null;
-      const index=summary?await scan(names):null;
+      const names=page?page.names:summary?await fsp.readdir(dir):null;
+      const index=page?page.rows:summary?await scan(names):null;
+      const endings=new Map(page?page.waiting.map(({row,ended})=>[row.run,ended]):[]);
       const lookup = async id => {
         if (typeof id !== 'string' || !idPattern.test(id)) return null;
         const row = index?index.get(id):await known(dir, id + '.json');
         if (row === damaged) { unreadable.add(id); return null; }
         if (row?.run!==id || !visible(row)) return null;
         if (['inspect','graph','list'].includes(args.action) && ['submitting','running','cancelling'].includes(row.state)) {
-          const {module,studio} = open.get(row.profile), terminal = studio && await module.localState?.(studio.root,row);
+          const {module,studio} = open.get(row.profile), terminal = studio && (endings.get(id) ?? await module.localState?.(studio.root,row));
           if (terminal) return {...row,execution_state:terminal,awaitingVerification:true};
         }
         return row;
@@ -46240,7 +46326,8 @@ Object.assign(RuyiHyperLink, (() => {
         const plain=named && !own || profile===undefined && args.action==='library' && !own?.identity;
         const reply=await (plain?HyperLinkTimeline.shelf(row=>named?row.profile===profile && named.module:of(row.profile),names,lookup,args,ctx):
           own.module.actions.library(desk(own)));
-        const still=page && args.action==='library' && reply?.ok && await countUnfinished(open,index,args.run);
+        const still=page && args.action==='library' && reply?.ok &&
+          countUnfinished(page,row=>(!args.run || row.run===args.run) && (plain?!named || row.profile===profile:row.profile===own.module.id));
         return counted(still?{...reply,unfinished:still}:reply);
       }
       if (!select && args.action==='file') return await usableFile(args.ref);
@@ -46716,9 +46803,10 @@ Object.assign(RuyiHyperLink, (() => {
         if (!row || row === damaged || row.run !== work.run || !open.visible(row)) return work;
         const base = { run: work.run, component: work.component, title: work.title };
         if (!delivered(row)) return { ...base, state: HyperLinkThreads.pending.includes(row.state) ? 'running' : row.state };
+        // A job can end well and leave nothing to open, such as a review. It is finished all the same.
         const mains = row.artifacts.filter(a => open.of(row.profile).isMain(a));
-        return mains.length ? { ...base, state: row.state, main: { ref: mains[0].ref, type: mains[0].type }, ...(mains.length > 1 ? { files: mains.length } : {}),
-          ...(row.quality_gate ? { verdict: row.quality_gate } : {}) } : work;
+        return { ...base, state: row.state, ...(mains.length ? { main: { ref: mains[0].ref, type: mains[0].type }, ...(mains.length > 1 ? { files: mains.length } : {}) } : {}),
+          ...(row.quality_gate ? { verdict: row.quality_gate } : {}) };
       }));
     } catch { return list; }
   }
@@ -47623,9 +47711,18 @@ const RuyiMotionModule=core=>{
   // Local status is advisory only. It can retire a spinner but cannot create
   // a verified master or publish a selection. Only kimodo_status can do that.
   async function localState(root,row) {
-    if (!root || !idPattern.test(row?.jobId) || !['submitting','running','cancelling'].includes(row.state)) return;
-    const status=await files.readJson(root,['jobs',row.jobId,'status.json']);
-    if (status?.id===row.jobId && ['failed','cancelled','done','partial'].includes(status.state)) return status.state;
+    if (!['submitting','running','cancelling'].includes(row?.state)) return;
+    const told=await localStatus(root,row.jobId);
+    if (['failed','cancelled','done','partial'].includes(told?.state)) return told.state;
+  }
+  // The state in that file and when it was written, or nothing without a readable file. The engine finds out that a
+  // worker died only when it is asked, so an old 'running' proves little.
+  async function localStatus(root,id) {
+    if (!root || !idPattern.test(id)) return;
+    const status=await files.readJson(root,['jobs',id,'status.json']);
+    if (status?.id!==id || typeof status.state!=='string') return;
+    const written=await fsp.stat(path.join(root,'jobs',id,'status.json')).catch(()=>null);
+    return {state:status.state,at:written?.mtimeMs||0};
   }
   function studio(entry) {
     const real=p=>{ try { return fs.realpathSync.native(p); } catch { return ''; } };
@@ -47969,7 +48066,7 @@ const RuyiMotionModule=core=>{
     keyOf:(tool,properties)=>tool?.key && properties?.idempotencyKey && properties.expectedSources?tool.key:'',
     path:safePath,isMain,partial,agrees:RuyiMotionEvidence.agrees,artifact,digestBefore,receipt,broken:RuyiMotionEvidence.broken,manifest,finish,
     failed(row,result) { if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality); },
-    verdict,outcome,unrepeated,stage,queue,localState,scoped,asPart,wrongScope,
+    verdict,outcome,unrepeated,stage,queue,localState,localStatus,makes:row=>!row.operation || masterful.has(row.operation),scoped,asPart,wrongScope,
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },
     refused:result=>result?.ok===false && result.code==='motion.refused' && result.executed===false,
     recovery:part=>part?' and scope:"masters".':', or add scope:"masters" to deliver only the motion again, under a new ref.',
@@ -89711,9 +89808,10 @@ EventStreamHooks.onAgentEnvelopePersisted = job => {
 // 撤回(02 rewindSession,存盘成功之后调):线程已被改写到更早的一句话 —— 记「叫停过」:此后到用户下一句话之前不自动唤醒。
 // 仍在跑的后台代理(与回合 abort 脱钩)跑完不该把一段被撤回的对话叫醒;它们的信封留在账本里,下一回合开头照常送达(与 Stop 同一条路)。
 // (被撤回回合里【模型自己起的】仍在跑的后台 run 由 02 cancelModelRunsOfDiscardedTurns 就地停掉 —— 停 run 的零件都在 02 / 08,不让 10 多一条回环边。)
-EventStreamHooks.onSessionRewound = ({ sessionId } = {}) => {
+EventStreamHooks.onSessionRewound = ({ sessionId, discardedTurnSeqs } = {}) => {
   const sid = safeSessionId(sessionId);
   if (!sid) return false;
+  HyperLinkThreads.forget(sid, discardedTurnSeqs);   // 被撤回的回合里交给组件的作业:做完了也不再叫醒这条线程(04jh)
   agentWakeSuppressed.add(sid);
   return true;
 };
@@ -98214,7 +98312,7 @@ const HyperLinkWake=(()=>{
     if (!HyperLinkThreads.waits(job.module.id,job.id,job.thread) || busy(job.thread)) return;
     if (said.gone) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     if (said.running) {
-      const words=JSON.stringify([said.state,said.stage,said.progress]);
+      const words=JSON.stringify([said.state||job.state,said.stage||job.stage,said.progress,said.at]);
       Object.assign(job,{heard:now,...(said.state?{state:said.state,stage:said.stage}:{}),...(words!==job.words?{words,moved:now}:{})});
       if (now-job.moved<standstill) return;
     }
@@ -98227,12 +98325,14 @@ const HyperLinkWake=(()=>{
     if (!fs.existsSync(sessionPath(job.thread))) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     const {row}=said, state=said.running?'running':said.state||'unknown', {statusTool}=job.module;
     const mains=(row?.artifacts||[]).filter(a=>job.module.isMain(a));
-    if (row) HyperLinkThreads.result(job.ctx,row);
+    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,state:'unknown'},true);
     const report={component:job.module.id,job:job.id,state,...(row?{run:row.run,...(row.quality_gate?{quality_gate:row.quality_gate}:{}),...(row.reason?{reason:row.reason}:{})}:{}),
       ...(mains.length?{files:mains.length,main:{ref:mains[0].ref,type:mains[0].type}}:{}),
       next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};
     const status={done:'succeeded',partial:'succeeded',cancelled:'cancelled',failed:'failed',invalid:'failed'}[state]||'unknown';
-    const saved=await persistBackgroundJob({id:'component:'+job.run,kind:'component',sessionId:job.thread,name:job.module.name,job:job.id,status,exitCode:null,
+    // Each piece of news has an id of its own. After "no answer" the thread may ask and wait for the same job again, and
+    // the real end must not count as already delivered.
+    const saved=await persistBackgroundJob({id:'component:'+job.run+'@'+Date.now().toString(36),kind:'component',sessionId:job.thread,name:job.module.name,job:job.id,status,exitCode:null,
       output:JSON.stringify(report),truncated:false,completedAt:nowIso(),wakeParent:true});
     // A ledger that cannot be written is tried again a few times, then the thread is let go.
     if (saved || (job.tries=(job.tries||0)+1)>=5) HyperLinkThreads.settle(job.thread,job.module.id,job.id);
@@ -116866,7 +116966,7 @@ async function stewardDeliveryProjection(sessionId, turnSeq, config, options = {
   const checks = recorded ? recorded.checks.map(item => ({ ...item,
     applicable: item.currentTurn === true && allFilesSame && !inProgress && Number(session.turnSeq) === turnSeq })) : [];
   // 作品(动作、配音……)的文件在组件自己的目录里,不在 files 里。回合当时记下的几条按现在的记录刷新:还在做的可能已经做好。
-  const works = await RuyiHyperLink.worksNow(turnSummaryWorks([], (Array.isArray(source.summary.works) ? source.summary.works : [])), { session, workingDir: session.cwd }, config);
+  const works = await RuyiHyperLink.worksNow(turnSummaryWorks([], (Array.isArray(source.summary.works) ? source.summary.works : []).map(work => ({ ...work, late: true }))), { session, workingDir: session.cwd }, config);
   const relayCompletion = options.skipRelayCompletion || typeof ThreadRelayHooks.completion !== 'function' ? 'unknown'
     : (await ThreadRelayHooks.completion(sessionId, { turnSeq, latestTurnSeq: Number(session.turnSeq) || 0, sourceStamp: source.stamp, fileStamp })).status;
   return { ok: true, sessionId, title: sessionDisplayTitle(session), turnSeq, latestTurnSeq: Number(session.turnSeq) || 0,
@@ -128185,7 +128285,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       const askSpentMs = () => askClosedMs + (askOpenSince ? Math.min(Date.now() - askOpenSince, askCapMs) : 0);
       const onEvent = evt => {
         if (!evt || typeof evt !== 'object') return;
-        if (evt.type === 'turn_summary' && ((evt.filesChanged || []).length || (evt.artifacts || []).length)) meaningfulChange = true;
+        if (evt.type === 'turn_summary' && ((evt.filesChanged || []).length || (evt.artifacts || []).length || (evt.works || []).length)) meaningfulChange = true;
         if (evt.type === 'permission_request' && evt.requestId) {
           if (!pendingAsks.size) askOpenSince = Date.now();
           pendingAsks.add(String(evt.requestId));

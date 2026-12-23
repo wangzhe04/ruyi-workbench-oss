@@ -42,7 +42,7 @@ const HyperLinkWake=(()=>{
     if (!HyperLinkThreads.waits(job.module.id,job.id,job.thread) || busy(job.thread)) return;
     if (said.gone) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     if (said.running) {
-      const words=JSON.stringify([said.state,said.stage,said.progress]);
+      const words=JSON.stringify([said.state||job.state,said.stage||job.stage,said.progress,said.at]);
       Object.assign(job,{heard:now,...(said.state?{state:said.state,stage:said.stage}:{}),...(words!==job.words?{words,moved:now}:{})});
       if (now-job.moved<standstill) return;
     }
@@ -55,12 +55,14 @@ const HyperLinkWake=(()=>{
     if (!fs.existsSync(sessionPath(job.thread))) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     const {row}=said, state=said.running?'running':said.state||'unknown', {statusTool}=job.module;
     const mains=(row?.artifacts||[]).filter(a=>job.module.isMain(a));
-    if (row) HyperLinkThreads.result(job.ctx,row);
+    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,state:'unknown'},true);
     const report={component:job.module.id,job:job.id,state,...(row?{run:row.run,...(row.quality_gate?{quality_gate:row.quality_gate}:{}),...(row.reason?{reason:row.reason}:{})}:{}),
       ...(mains.length?{files:mains.length,main:{ref:mains[0].ref,type:mains[0].type}}:{}),
       next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};
     const status={done:'succeeded',partial:'succeeded',cancelled:'cancelled',failed:'failed',invalid:'failed'}[state]||'unknown';
-    const saved=await persistBackgroundJob({id:'component:'+job.run,kind:'component',sessionId:job.thread,name:job.module.name,job:job.id,status,exitCode:null,
+    // Each piece of news has an id of its own. After "no answer" the thread may ask and wait for the same job again, and
+    // the real end must not count as already delivered.
+    const saved=await persistBackgroundJob({id:'component:'+job.run+'@'+Date.now().toString(36),kind:'component',sessionId:job.thread,name:job.module.name,job:job.id,status,exitCode:null,
       output:JSON.stringify(report),truncated:false,completedAt:nowIso(),wakeParent:true});
     // A ledger that cannot be written is tried again a few times, then the thread is let go.
     if (saved || (job.tries=(job.tries||0)+1)>=5) HyperLinkThreads.settle(job.thread,job.module.id,job.id);

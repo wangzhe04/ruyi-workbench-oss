@@ -82,7 +82,24 @@ test('a component with a declaration keeps the names of its files, and a new nam
   const { rlink } = await status(), row = JSON.parse(fs.readFileSync(file(rlink.run), 'utf8'));
   assert.deepEqual([row.state, row.reduced > 0, row.artifacts.length, row.artifacts[5].name.startsWith('first 名'), row.timeline.durationMs], ['done', true, 128, true, 80000000]);
   answer = report('second ');
-  assert.equal((await status()).rlink.state, 'done');
+  const again = (await status()).rlink;
+  assert.equal(again.state, 'done');
+  // The record has no times to look up, so this answer carries them.
+  assert.deepEqual([again.timeline.segments.length, again.timeline.segmentCount, row.timeline.segments], [1024, undefined, []]);
+});
+
+test('files with names that are too long together are cut by number, and what is left can be opened by its place', async () => {
+  const id = sha('names').slice(0, 32), song = 'song-9', wide = '名'.repeat(75);
+  const report = { ok: true, id: song, state: 'done', rlink: { schema, profile: 'songs', checks: [{ name: 'artifact_integrity', status: 'passed' }],
+    artifacts: Array.from({ length: 128 }, (_, i) => ({ path: 'jobs/' + song + '/' + wide + '/' + wide + '/' + wide.slice(4) + String(i).padStart(3, '0'), role: i % 2 ? 'preview' : 'master', type: 'audio.speech', name: '名'.repeat(80), bytes: 1000 + i, sha256: sha(id + i) })) } };
+  answer = report;
+  const own = app.mcpClients.get('toolbox-songs');
+  const { rlink } = await app.RuyiHyperLink.call(own, { serverId: 'toolbox-songs', toolName: 'song_status' }, { id: song }, ctx), row = JSON.parse(fs.readFileSync(file(rlink.run), 'utf8'));
+  assert.deepEqual([row.state, row.reduced, row.artifacts.length, rlink.recorded], ['done', 4, 128, undefined]);
+  assert.ok(row.artifacts.every((a, i) => a.ref === 'rlink:' + rlink.run + ':' + i), 'every file keeps its place');
+  const kept = row.artifacts.filter(a => a.sha256);
+  assert.ok(kept.length > 40 && kept.length < 128 && row.artifacts.filter((a, i) => !(i % 2)).slice(0, 40).every(a => a.sha256), 'main files first: ' + kept.length);
+  assert.equal((await app.RuyiHyperLink.call(own, { serverId: 'toolbox-songs', toolName: 'song_status' }, { id: song }, ctx)).rlink.state, 'done');
 });
 
 test('a result within the limit is stored as before', async () => {

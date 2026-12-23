@@ -23,7 +23,7 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
         { role: 'assistant', content, turnSeq, createdAt: new Date(Date.now() - 8500 + turnSeq * 1000).toISOString(), turnSummary: { turnSeq, filesChanged: [], commands: 0, artifacts: [], irreversible: [], works } });
       session.turnSeq = 2;
       said(1, '动作交给引擎了，做好告诉你。', [{ run: motionRun, component: 'motion', title: 'kimodo_generate', state: 'running' }]);
-      said(2, '动作做好了，配音还在做。', [{ run: motionRun, component: 'motion', title: 'kimodo_generate', state: 'done', main: { ref: library[0].ref, type: 'motion.clip' }, files: 2, verdict: 'pass' },
+      said(2, '动作做好了，配音还在做。\n\n' + Array.from({ length: 30 }, (_, i) => '第 ' + (i + 1) + ' 步的说明。').join('\n\n'), [{ run: motionRun, component: 'motion', title: 'kimodo_generate', state: 'done', main: { ref: library[0].ref, type: 'motion.clip' }, files: 2, verdict: 'pass' },
         { run: voiceRun, component: 'voice', title: 'voice_generate', state: 'done', main: { ref: 'rlink:' + voiceRun + ':0', type: 'audio.speech' }, verdict: 'fail' }, { run: later, component: 'my-own-tool', title: 'make_it', state: 'running' }]);
       await s.saveSession(session);
       other = (await s.createSession({ title: '另一条线程', cwd: f.work })).id;
@@ -56,8 +56,8 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
     await evaluate(`(state.currentSession={...state.currentSession,id:${q(other)}},1)`);
     await fx.setLens('steward');
     const card = `.steward-deliverable[data-session-id="${sid}"]`;
-    ok(await wait(`document.querySelectorAll(${q(card + ' .steward-delivery-panel .turn-work')}).length===3`), 'the delivery card has a row for every work of its turn');
-    await evaluate(`document.querySelector(${q(card)}).querySelector('.steward-deliverable-more:not([hidden])')?.click()`);
+    ok(await wait(`document.querySelectorAll(${q(card + ' .turn-work')}).length===3`), 'the delivery card has a row for every work of its turn');
+    ok(await evaluate(`document.querySelector(${q(card + ' .steward-delivery-panel')}).hidden && [...document.querySelectorAll(${q(card + ' .turn-work-open')})].every(b=>b.checkVisibility())`), 'also while a long text is folded');
     const delivered = await rows(card);
     ok(delivered.length === 3 && delivered[2][2] === '还在做', 'the delivery says how things stand now: ' + q(delivered));
     await evaluate(`document.dispatchEvent(new CustomEvent('steward:open-thread',{detail:{sessionId:${q(sid)}}}))`);
@@ -88,5 +88,5 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
     await fx.resize(390, 800);
     ok(await evaluate("(()=>{const n=document.querySelector('#stewardDrawerWorks');return !n.checkVisibility() || n.scrollWidth<=n.clientWidth+1})()"), 'and fit a narrow window');
   } catch (error) { suite.fail(error.stack || error.message); }
-  finally { await fx?.close?.(); suite.done(); }
+  finally { if (fx) await fx.close(); suite.done(); }
 })();

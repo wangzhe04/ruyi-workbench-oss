@@ -3,7 +3,7 @@
 // component, so a row opens the window of the thread that made them. The server sends no path and no words of a user (02).
 import { hasTranslation, t, tCount } from './i18n.js';
 
-const states=['done','partial','running','failed','invalid','cancelled'];
+const states=['done','partial','running','failed','invalid','cancelled','unknown'];
 const lists=new WeakMap();
 // The page has loaded the opener long before a row is on screen. It is fetched by name only so that this file, and what
 // uses it, can also be read outside a page.

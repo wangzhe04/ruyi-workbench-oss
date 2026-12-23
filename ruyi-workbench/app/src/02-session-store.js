@@ -3820,7 +3820,8 @@ function asResultObject(result) {
 // 作品:这一轮交给组件(动作、配音、视频……)做出来的东西。它们的文件在组件自己的目录里,不进 filesChanged / artifacts,
 // 所以另列一份,从工具结果的 rlink 里收;links 是 04k 替这条线程记着的那几条(工作流里助手做的、回合结束后才做完的),
 // 形状与 rlink 相同。只记编号、组件、状态、哪种作业、主文件引用与检查结论 —— 不记路径,也不记用户写的字。
-// 收「做好的」和「还在做的」;没做成的不列(那是模型正文和「记录」页要说的事)。同一个作业只留一条。
+// 收「做好的」和「还在做的」(后者只认 links:哪种作业会留下东西,04k 才知道)。没做成的不列,那是模型正文和「记录」页要说的事;
+// 只有前面某一轮已经写过「还在做」的那几件(late)例外,结局不管是什么都写一条,不然界面上它永远停在「还在做」。同一个作业只留一条。
 const TURN_WORKS_MAX = 12;
 function turnSummaryWork(link) {
   const token = (value, re) => typeof value === 'string' && re.test(value) ? value : '';
@@ -3837,14 +3838,15 @@ function turnSummaryWork(link) {
 }
 function turnSummaryWorks(toolCalls, links) {
   const works = new Map(), results = (Array.isArray(toolCalls) ? toolCalls : []).map(tc => asResultObject(tc && tc.result)?.rlink);
-  for (const link of [...results, ...(Array.isArray(links) ? links : [])]) {
+  const told = (Array.isArray(links) ? links : []).map(link => ({ told: true, ...link }));
+  for (const link of [...results, ...told]) {
     const work = link && typeof link === 'object' ? turnSummaryWork(link) : null;
-    if (!work) continue;
+    if (!work || work.state === 'running' && !link.told) continue;
     const key = work.component + '/' + (typeof link.jobId === 'string' && link.jobId || work.run), old = works.get(key);
     // 只核对主文件的那次续查(scope:masters)和原作业是同一件东西;晚到的「还在做」不盖掉已经做好的。
     if (old && old.main && (work.state === 'running' || work.main && link.scope)) continue;
     works.delete(key);
-    if (work.main || work.state === 'running') works.set(key, work);
+    if (work.main || work.state === 'running' || link.late) works.set(key, work);
   }
   const rows = [...works.values()];
   return [...rows.filter(w => w.main), ...rows.filter(w => !w.main)].slice(0, TURN_WORKS_MAX);

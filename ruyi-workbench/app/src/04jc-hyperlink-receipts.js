@@ -92,8 +92,8 @@ const HyperLinkReceipts=(()=>{
     HyperLinkIndex.forget(file);
   }
   // A result that says more than a receipt may hold keeps its files and its outcome and loses measured detail: first the
-  // long lists beside the files, then what was measured on each file, then where its sources came from. `reduced` names
-  // the step. One step always leaves the same bytes of the same report, so a repeated answer is still the same delivery.
+  // long lists beside the files, then what was measured on each file, then where its sources came from, and in the last
+  // resort the files that did not fit. `reduced` names the step. One step always leaves the same bytes of the same report, so a repeated answer is still the same delivery.
   const plainValue = v => v === null || typeof v !== 'object';
   const scalars = o => Object.fromEntries(Object.entries(o).filter(([, v]) => plainValue(v)));
   function shrink(module, item, step) {
@@ -105,17 +105,31 @@ const HyperLinkReceipts=(()=>{
     }
     if (step > 1 && item.artifacts?.length) {
       out.artifacts = item.artifacts.map(scalars);
+      if (step > 3) out.artifacts = fewer(module, out.artifacts);
       out.digest = sha(JSON.stringify(module.words ? out.artifacts.map(({ name, ...a }) => a) : out.artifacts));
     }
     if (step > 2) { delete out.sources; delete out.sourceHashes; }
+    if (step > 3) out.checks = (item.checks || []).map(({ name, status }) => ({ name, status }));
     return out;
+  }
+  // The last step, for very many files with very long names: no display names, and main files first until the space is
+  // used up. The rest keeps its place in the list, because a reference counts places, but can no longer be opened.
+  function fewer(module, artifacts) {
+    let room = 80 * 1024;
+    const bare = artifacts.map(({ name, ...a }) => a), kept = new Set();
+    for (const main of [true, false]) for (const [i, a] of bare.entries()) {
+      if (module.isMain(a) !== main) continue;
+      room -= Buffer.byteLength(JSON.stringify(a));
+      if (room >= 0) kept.add(i);
+    }
+    return bare.map((a, i) => kept.has(i) ? a : { ref: a.ref, role: a.role, type: a.type });
   }
   // Some room is left for what a later check adds to the record.
   function fitting(module, item) {
     const fits = row => Buffer.byteLength(JSON.stringify(row)) <= limit - 1024;
     if (item.reduced || fits(item)) return item;
-    for (const step of [1, 2]) { const smaller = shrink(module, item, step); if (fits(smaller)) return smaller; }
-    return shrink(module, item, 3);
+    for (const step of [1, 2, 3]) { const smaller = shrink(module, item, step); if (fits(smaller)) return smaller; }
+    return shrink(module, item, 4);
   }
   const moduleOf = profile => RuyiHyperLinkModules.builtin(profile) || general;
   const delivered = row => row?.state==='done' || row?.state==='partial' && !!moduleOf(row.profile).partial(row);
@@ -268,6 +282,8 @@ const HyperLinkReceipts=(()=>{
         parts.slice(2).every(part => fileName.test(part));
     },
     isMain(a) { return a?.role === 'master' && (!this.files?.master?.length || this.files.master.includes(a.type)); },
+    // Whether a job of this kind can leave a file to open. Without knowing better: yes.
+    makes: () => true,
     // What a list shows of a job. Usually that is what the job was for.
     onShelf(a) { return this.isMain(a); },
     partial: row => row.artifacts?.some(a => a.role === 'master'),
@@ -353,8 +369,9 @@ const HyperLinkReceipts=(()=>{
     unrepeated: result => { const { files, ...rest } = result; return rest; },
     // The answer to a model. The receipt keeps every time and every file. Long lists of them are read when they are needed.
     enrich(rlink) {
+      // A shortened record has no times to look up later. Then they go out with this answer.
       const segments = rlink.timeline?.segments;
-      if (segments?.length > 24) rlink.timeline = { ...rlink.timeline, segments: [], segmentCount: segments.length };
+      if (segments?.length > 24 && !rlink.reduced) rlink.timeline = { ...rlink.timeline, segments: [], segmentCount: segments.length };
       if (rlink.artifacts?.length > 8) {
         const full = new Set([...rlink.artifacts].sort((a, b) => Number(this.isMain(b)) - Number(this.isMain(a))).slice(0, 8));
         rlink.artifacts = rlink.artifacts.map(a => full.has(a) ? a : { ref: a.ref, role: a.role, type: a.type });

@@ -5621,9 +5621,10 @@ EventStreamHooks.onAgentEnvelopePersisted = job => {
 // 撤回(02 rewindSession,存盘成功之后调):线程已被改写到更早的一句话 —— 记「叫停过」:此后到用户下一句话之前不自动唤醒。
 // 仍在跑的后台代理(与回合 abort 脱钩)跑完不该把一段被撤回的对话叫醒;它们的信封留在账本里,下一回合开头照常送达(与 Stop 同一条路)。
 // (被撤回回合里【模型自己起的】仍在跑的后台 run 由 02 cancelModelRunsOfDiscardedTurns 就地停掉 —— 停 run 的零件都在 02 / 08,不让 10 多一条回环边。)
-EventStreamHooks.onSessionRewound = ({ sessionId } = {}) => {
+EventStreamHooks.onSessionRewound = ({ sessionId, discardedTurnSeqs } = {}) => {
   const sid = safeSessionId(sessionId);
   if (!sid) return false;
+  HyperLinkThreads.forget(sid, discardedTurnSeqs);   // 被撤回的回合里交给组件的作业:做完了也不再叫醒这条线程(04jh)
   agentWakeSuppressed.add(sid);
   return true;
 };

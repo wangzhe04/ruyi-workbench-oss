@@ -5222,6 +5222,13 @@
           "kinds": [
             "read"
           ]
+        },
+        {
+          "provider": "14-main.js",
+          "symbol": "main",
+          "kinds": [
+            "read"
+          ]
         }
       ]
     },
@@ -5919,6 +5926,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
           "kinds": [
             "read"
           ]
@@ -18136,6 +18150,13 @@
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04jh-hyperlink-threads.js",
+          "symbol": "HyperLinkThreads",
+          "kinds": [
+            "read"
           ]
         },
         {

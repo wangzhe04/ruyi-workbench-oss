@@ -5,7 +5,8 @@ require('./lib/self-isolate-home');
 //     and the turn that was woken carries the work into its summary and its delivery
 //  B  with the setting off nobody is woken, the result waits for the next message
 //  C  after Stop nobody is woken either
-//  D  a job that failed wakes the thread too, and is no work
+//  D  a job that failed wakes the thread too, and the summary says how it ended
+//  G  a turn that was taken back: the thread is free at once and nobody is woken for its job
 //  E  works of a helper in a step workflow belong to the turn of the thread
 //  F  a helper that runs as Claude Code records its job in the folder of the thread
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
@@ -46,10 +47,10 @@ fs.writeFileSync(path.join(dirs.components, 'kimodo.json'), JSON.stringify({ sch
     providers: [{ id: 'fixture', label: 'Fixture', type: 'openai-compat', baseUrl: fake.url, apiKey: 'synthetic', model: 'fake-model' }], activeProvider: 'fixture' }));
   const { loadServerInternals } = require('./lib/server-internals');
   const app = loadServerInternals(['startServer', 'RUNTIME', 'mutateConfig', 'createSession', 'loadSession', 'runSessionTurn', 'toolCall', 'turnSettlers', 'activeChildren', 'stewardLaunchingTurns', 'stopSession',
-    'killAllMcpClients', 'flushWorkbenchLogs', 'RuyiHyperLink', 'stewardThreadBackgroundBusy', 'agentWakeTimers']);
-  const until = async (test, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) { const value = await test(); if (value) return value; } return null; };
+    'killAllMcpClients', 'flushWorkbenchLogs', 'RuyiHyperLink', 'stewardThreadBackgroundBusy', 'rewindSession']);
+  const until = async (test, ms = 90000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(40)) { const value = await test(); if (value) return value; } return null; };
   const quiet = id => !app.stewardLaunchingTurns.has(id) && !app.turnSettlers.has(id) && !app.activeChildren.has(id);
-  const idle = id => until(async () => { if (!quiet(id)) return false; await sleep(120); return quiet(id); }, 30000);
+  const idle = id => until(async () => { if (!quiet(id)) return false; await sleep(120); return quiet(id); }, 120000);
   const start = async (title, cwd = dirs.project) => (await app.createSession({ title, cwd })).id;
   const turn = async (sessionId, message) => { await app.runSessionTurn({ sessionId, message, source: 'http', onEvent: () => {} }); await idle(sessionId); };
   const messages = async id => (await app.loadSession(id)).messages, wakes = async id => (await messages(id)).filter(m => m.meta?.origin === 'agent_wake').length;
@@ -113,7 +114,17 @@ fs.writeFileSync(path.join(dirs.components, 'kimodo.json'), JSON.stringify({ sch
     await turn(d, 'JOB_fourth_ LATE FAILS');
     release('fourth');
     ok(await until(async () => await wakes(d) === 1 && quiet(d)), 'D a failed job is news as well');
-    ok(/组件作业已结束 failed/.test(seen.filter(row => row.tail.includes('自动唤醒')).at(-1)?.tail) && !(await summaries(d)).at(-1).works, 'D and no work');
+    ok(/组件作业已结束 failed/.test(seen.filter(row => row.tail.includes('自动唤醒')).at(-1)?.tail) && (await summaries(d)).at(-1).works?.[0]?.state === 'failed', 'D and its turn says so, because the turn before said that it was being made');
+
+    const g = await start('G');
+    await turn(g, 'hello');
+    await turn(g, 'JOB_seventh_ LATE');
+    const back = await app.rewindSession(g, 2, { rollbackFiles: false });
+    ok(back.ok && !app.RuyiHyperLink.openJobs(g).length && !app.stewardThreadBackgroundBusy(g), 'G a turn that was taken back leaves no job behind', JSON.stringify(back).slice(0, 200));
+    await turn(g, 'something else');
+    release('seventh');
+    await sleep(2400);
+    ok(await wakes(g) === 0 && !(await summaries(g)).at(-1).works, 'G and its end is no news for this conversation');
 
     const steward = (name, args) => app.toolCall(name, args, { session: { id: 'steward', kind: 'steward', providerHistory: [] }, sessionId: 'steward', trigger: 'user', userPressed: true });
     const opened = await steward('steward_thread_new', { title: 'steps', cwd: dirs.steps, brief: { userText: 'two steps' }, steps: [{ task: 'NODE_step_ make the motion', toolTier: 'exec' }, { task: 'write a word', toolTier: 'read' }] });

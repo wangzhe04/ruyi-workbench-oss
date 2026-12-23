@@ -5,9 +5,9 @@
   "summary": {
     "modules": 184,
     "providedSymbols": 5649,
-    "requiredSymbols": 5370,
-    "edges": 1185,
-    "forwardEdges": 74,
+    "requiredSymbols": 5373,
+    "edges": 1187,
+    "forwardEdges": 75,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
   },
@@ -5356,6 +5356,13 @@
           "kinds": [
             "read"
           ]
+        },
+        {
+          "provider": "14-main.js",
+          "symbol": "main",
+          "kinds": [
+            "read"
+          ]
         }
       ]
     },
@@ -6097,6 +6104,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
           "kinds": [
             "read"
           ]
@@ -18378,6 +18392,13 @@
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04jh-hyperlink-threads.js",
+          "symbol": "HyperLinkThreads",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -46574,6 +46595,14 @@
       "direction": "backward"
     },
     {
+      "from": "04jc-hyperlink-receipts.js",
+      "to": "14-main.js",
+      "symbols": [
+        "main"
+      ],
+      "direction": "forward"
+    },
+    {
       "from": "04jd-hyperlink-tasks.js",
       "to": "04ja-hyperlink-modules.js",
       "symbols": [
@@ -47050,6 +47079,7 @@
       "to": "00-boot.js",
       "symbols": [
         "RuyiHyperLink",
+        "WorkDataMaintenanceHooks",
         "crypto",
         "fsp",
         "path",
@@ -50381,6 +50411,14 @@
         "providerReasoningEffort",
         "providerWireContextExceeded",
         "providerWireProtocol"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10-context-governance.js",
+      "to": "04jh-hyperlink-threads.js",
+      "symbols": [
+        "HyperLinkThreads"
       ],
       "direction": "backward"
     },
@@ -59099,6 +59137,7 @@
     "04-permission-runtime.js->06d-memory-domain.js",
     "04-permission-runtime.js->13d-core-domain-routes.js",
     "04-permission-runtime.js->13f-native-tool-schemas.js",
+    "04jc-hyperlink-receipts.js->14-main.js",
     "05-claude-engine.js->05b-kimi-bridge.js",
     "05-claude-engine.js->06-provider-engine.js",
     "05-claude-engine.js->06b-prompt-registry.js",

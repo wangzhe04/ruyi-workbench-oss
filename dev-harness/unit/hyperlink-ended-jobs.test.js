@@ -11,7 +11,7 @@ const { releaseEnvironment } = require('../lib/release-checks');
 const temp = path.resolve(os.tmpdir()), root = fs.realpathSync.native(fs.mkdtempSync(path.join(temp, 'ruyi-rlink-ended-')));
 const [data, components, engine, projects] = ['data', 'components', 'engine', 'projects'].map(name => path.join(root, name));
 for (const dir of [data, components, engine, projects]) fs.mkdirSync(dir);
-Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), data), { RUYI_TOOLBOX_HOME: root, RUYI_HYPERLINK: '1', RUYI_HYPERLINK_ASK_WAIT_MS: '400' });
+Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), data), { RUYI_TOOLBOX_HOME: root, RUYI_HYPERLINK: '1', RUYI_HYPERLINK_ASK_WAIT_MS: '400', RUYI_HYPERLINK_ASK_AGAIN_MS: '1500', RUYI_HYPERLINK_STALE_MS: '3000' });
 const config = { privacyModeV1: 'off', toolbox: { autoDiscover: true, disabled: [] }, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [], autoImportMcpServers: false };
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config));
 const app = loadServerInternals(['RuyiHyperLink', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'mcpClients', 'mcpEntryFingerprint', 'mcpClientFingerprints', 'flushWorkbenchLogs']);
@@ -35,10 +35,10 @@ beforeEach(() => {
   for (const name of fs.readdirSync(components)) fs.rmSync(path.join(components, name));
   fs.writeFileSync(path.join(components, 'kimodo.json'), JSON.stringify({ schema: 1, id: 'kimodo', kind: 'mcp', version: '2.1.0', run: { cwd: engine, command: process.execPath, args: ['--version'] } }));
   app.invalidateToolboxCache();
-  client = { id: server, tools: ['motion_compose', 'kimodo_status', 'kimodo_cancel'].map(name => ({ name, inputSchema: { type: 'object', properties: {} } })),
+  client = { id: server, tools: ['motion_compose', 'kimodo_review', 'kimodo_status', 'kimodo_cancel'].map(name => ({ name, inputSchema: { type: 'object', properties: {} } })),
     async callTool(name, args) {
       calls.push([name, args]);
-      if (name === 'motion_compose') { write(args.job, { id: args.job, state: 'running', stage: 'queued' }); return { ok: true, id: args.job, state: 'running', stage: 'queued' }; }
+      if (['motion_compose', 'kimodo_review'].includes(name)) { write(args.job, { id: args.job, state: 'running', stage: 'queued' }); return { ok: true, id: args.job, state: 'running', stage: 'queued' }; }
       if (slow) await sleep(slow);
       return wrong || { ok: true, ...(stored(args.id) || { ok: false, code: 'motion.unknown_job', error: 'unknown job' }) };
     } };
@@ -111,6 +111,58 @@ test('without a connection, or for a thread that may not use the component, nobo
   app.mcpClients.set(server, client);
   const other = thread(ctx.workingDir); other.session.mcpServers = [];
   assert.deepEqual([(await page(other, 'library')).total, asked()], [0, 0]);
+});
+
+test('a job that died or was forgotten does not stay unfinished for ever', async () => {
+  const ctx = thread(), dead = jobOf('dead'), gone = jobOf('gone');
+  await submit(ctx, dead); await submit(ctx, gone);
+  assert.deepEqual((await page(ctx, 'library')).unfinished, { running: 2, waiting: 0 });
+  // The engine finds out about a dead worker only when it is asked. Its file still says 'running'.
+  wrong = null;
+  const answer = client.callTool;
+  client.callTool = async (name, args) => { if (args.id === dead) { calls.push([name, args]); return { ok: true, id: dead, state: 'failed', code: 'motion.worker_stopped', error: 'The worker stopped.' }; } return answer(name, args); };
+  fs.rmSync(path.dirname(statusFile(gone)), { recursive: true });
+  await page(ctx, 'library');
+  assert.equal(asked(), 0, 'not at once');
+  const now = Date.now; Date.now = () => now() + 4000;
+  try { assert.equal((await page(ctx, 'library')).unfinished, undefined); } finally { Date.now = now; }
+  assert.deepEqual([asked(dead), asked(gone)], [1, 1]);
+  assert.deepEqual(Object.fromEntries((await model(ctx, 'list')).items.map(row => [row.jobId, row.state])), { [dead]: 'failed', [gone]: 'unknown' });
+});
+
+test('two projects with a record of the same job: one question, and both records learn it', async () => {
+  const one = thread(), two = thread(), id = jobOf('both');
+  await submit(one, id);
+  await link.call(client, { serverId: server, toolName: 'kimodo_status' }, { id, rlinkWait: 0 }, two);
+  finish(id); slow = 60; calls.length = 0;
+  const [a, b] = await Promise.all([page(one, 'library'), page(two, 'library')]);
+  assert.deepEqual([a.total, b.total, asked(id)], [1, 1, 1]);
+});
+
+test('only jobs that will stand on this shelf are announced there', async () => {
+  const ctx = thread(), film = jobOf('film');
+  await link.call(client, { serverId: server, toolName: 'kimodo_review' }, { job: film, rlinkWait: 0 }, ctx);
+  assert.deepEqual([(await page(ctx, 'library')).unfinished, (await page(ctx, 'list')).items.length], [undefined, 1]);
+  assert.deepEqual(link.takeResults(ctx.session.id), [], 'a review leaves nothing to open and is no work in progress');
+  assert.equal(link.openJobs(ctx.session.id).length, 1, 'the thread waits for it all the same');
+});
+
+test('works that a turn wrote down are shown as the records say now', async () => {
+  const ctx = thread(), id = jobOf('now');
+  const { rlink } = await submit(ctx, id), work = { run: rlink.run, component: 'motion', title: 'motion_compose', state: 'running' };
+  const now = async list => (await link.worksNow(list, ctx, config));
+  assert.deepEqual(await now([work]), [work]);
+  finish(id); await page(ctx, 'library');
+  assert.deepEqual((await now([work])).map(w => [w.state, w.main?.ref, w.verdict]), [['done', 'rlink:' + rlink.run + ':0', 'not_evaluated']]);
+  const film = jobOf('film now'), sent = await link.call(client, { serverId: server, toolName: 'kimodo_review' }, { job: film, rlinkWait: 0 }, ctx);
+  const file = 'motions/' + film + '/review.mp4';
+  write(film, { ok: true, id: film, state: 'done', files: [file], rlink: { schema, profile: 'motion', operation: 'kimodo_review', checks: [{ name: 'artifact_integrity', status: 'passed' }],
+    artifacts: [{ path: file, role: 'preview', type: 'video', frames: 60, fps: 30, bytes: 5, sha256: sha('film') }] } });
+  await page(ctx, 'list');
+  const [seen] = await now([{ run: sent.rlink.run, component: 'motion', title: 'kimodo_review', state: 'running' }]);
+  assert.deepEqual([seen.state, seen.main], ['done', undefined], 'finished, although there is nothing to open');
+  // Whatever stands in an imported conversation, only a run id reaches the disk.
+  assert.deepEqual(await now([{ run: '../../config', state: 'done' }, null, 'x', { ...work, run: 'f'.repeat(32) }]), [{ ...work, run: 'f'.repeat(32) }]);
 });
 
 test('a thread with a running job is not finished', async () => {

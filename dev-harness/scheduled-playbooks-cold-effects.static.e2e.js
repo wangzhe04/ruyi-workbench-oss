@@ -168,7 +168,7 @@ async function coldControls() {
 }
 function effectControls() {
   const fire = functionBlock(scheduler, 'schedulerFireOnce'), context = vm.createContext({ path, fs, isWorkbenchOwnFile: () => false, isTemporaryWorkFile: () => false, nowIso: () => '2026-10-30T09:00:00Z', meaningfulChange: false, pendingAsks: new Set(), permissionDenied: 0, costTokens: 0, askOpenSince: 0, askClosedMs: 0, askCapMs: 1000, executionFinished: false, timer: null, queueTimedOut: false, timedOut: false, task: { id: 'sch_effects', payload: { kind: 'playbook' } }, runId: 'run_effects', occKey: 'sch_effects@2026-10-30T09:00:00.000Z' });
-  const source = functionBlock(core, 'turnResultStopped') + '\n' + shared('02f-turn-effect-kinds.js') + '\n' + constBlock(store, 'ARTIFACT_IMG_EXTS') + '\n' + names(store, ['asResultObject', 'kindForPath', 'buildTurnSummary']) + '\n' + functionBlock(scheduler, 'schedulerTurnOutcome') + '\n' + bracedBlock(fire, 'const onEvent = evt =>') + ';\n({summary:buildTurnSummary,onEvent,outcome:({' + bracedBlock(fire, 'schedulerOutcome: turn =>') + '}).schedulerOutcome})';
+  const source = functionBlock(core, 'turnResultStopped') + '\n' + shared('02f-turn-effect-kinds.js') + '\n' + constBlock(store, 'ARTIFACT_IMG_EXTS') + '\n' + constBlock(store, 'TURN_WORKS_MAX') + '\n' + names(store, ['asResultObject', 'kindForPath', 'turnSummaryWork', 'turnSummaryWorks', 'buildTurnSummary']) + '\n' + functionBlock(scheduler, 'schedulerTurnOutcome') + '\n' + bracedBlock(fire, 'const onEvent = evt =>') + ';\n({summary:buildTurnSummary,onEvent,outcome:({' + bracedBlock(fire, 'schedulerOutcome: turn =>') + '}).schedulerOutcome})';
   const api = vm.runInContext(source, context, { timeout: 1000 });
   const cases = [
     ['read', [{ name: 'file_read', input: { path: 'C:/synthetic/a.txt' }, result: { ok: true, content: 'UNCHANGED' } }], [], true],
@@ -176,6 +176,7 @@ function effectControls() {
     ['idempotent write skip', [{ name: 'file_write', input: { path: 'C:/synthetic/a.txt' }, result: { ok: true, op: 'skip' } }], [], true],
     ['changed file', [{ name: 'file_write', input: { path: 'C:/synthetic/a.txt' }, result: { ok: true, op: 'modify' } }], [], false],
     ['journal artifact', [], [{ path: 'C:/synthetic/report.pdf', op: 'create', entrySeq: 1 }], false],
+    ['work of a component', [{ name: 'toolbox_voice__voice_status', input: { id: 'j1' }, result: { ok: true, rlink: { run: 'a'.repeat(32), profile: 'voice', jobId: 'j1', state: 'done', artifacts: [{ ref: 'rlink:' + 'a'.repeat(32) + ':0', role: 'master', type: 'audio.speech' }] } } }], [], false],
   ];
   for (const [label, records, journal, quiet] of cases) {
     context.meaningfulChange = false; const summary = api.summary(2, records, 'openai', journal); api.onEvent({ type: 'turn_summary', ...summary }); const result = api.outcome({ ok: true, turnSeq: 2, result: { ok: true } });

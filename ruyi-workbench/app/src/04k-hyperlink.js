@@ -165,13 +165,14 @@ Object.assign(RuyiHyperLink, (() => {
   // counts only when the component's own files say the same. Returns the record, or nothing.
   async function note({module,entry,toolRow,name,args,result,ctx,config,asked=0,own=false}) {
     try {
-      const spec = toolRow(name), id = result?.id;
+      const spec = toolRow(name), id = result?.id ?? (over(result) && args?.[spec?.id]);
       if (!enabled(config) || config.workDataEncryptionV1 || !['submit','status','cancel'].includes(spec?.role) || !module.jobId(id)) return;
       if (spec.role !== 'submit' && args?.[spec.id] !== id) return;
-      const answer = ending(module, settled(result));
-      if (!answer.ok) return;
+      const answer = ending(module, settled(result)), lost = !answer.ok && own && over(result);
+      if (!answer.ok && !lost) return;
       const studio = studioOf(module, entry), dir = await project(ctx), part = module.scoped(name,args||{});
       const identity = await studio.identityOf(dir, id), run = short(identity + '/' + id + (part?.suffix || ''));
+      if (lost) return await forgotten(module, dir, { schema, identity, profile: module.id, run, jobId: id });
       const queue = queueOf(module, answer), stage = ['running','cancelling'].includes(answer.state) ? stageOf(module, answer, queue) : undefined;
       const said = readAnswer(module, answer, { schema, identity, profile: module.id, run, jobId: id, ...(spec.role === 'submit' ? { operation: name } : {}) }, {toolRow,name,args,part,stage,queue});
       const {row,done} = said;
@@ -185,6 +186,12 @@ Object.assign(RuyiHyperLink, (() => {
       if (done && delivered(row)) Object.assign(row, module.verdict(row, answer.result));
       return await put(module, dir, row, false, asked);
     } catch { /* the answer itself is what counts */ }
+  }
+  // The component does not know this job (any more). A record that waits for its end stops waiting. 'unknown' is no end:
+  // should the component find the job again, its answer still counts.
+  async function forgotten(module, dir, row) {
+    const old = await read(dir, row.run + '.json');
+    return old && old !== damaged && HyperLinkThreads.pending.includes(old.state) ? await put(module, dir, { ...row, state: 'unknown' }) : undefined;
   }
   // Whether the files of a receipt really lie in this studio.
   async function proven(module, root, row) {
@@ -202,7 +209,7 @@ Object.assign(RuyiHyperLink, (() => {
   function threadHeard(ctx, module, row, {submits=false, args, client, unheard=false}={}) {
     if (!row || !module.statusTool || !module.jobId(row.jobId) || !ctx?.session?.id) return;
     const thread = String(ctx.session.id), {waits, pending} = HyperLinkThreads;
-    if (!unheard) HyperLinkThreads.result(ctx, row);
+    if (!unheard) HyperLinkThreads.result(ctx, module, row);
     if (!unheard && !pending.includes(row.state)) HyperLinkThreads.settle(thread, module.id, row.jobId);
     else if (submits || waits(module.id, row.jobId, thread) || !waits(module.id, row.jobId)) HyperLinkThreads.wait(ctx, {module, row, args, client});
   }
@@ -290,50 +297,86 @@ Object.assign(RuyiHyperLink, (() => {
   // A turn can end before its job, and then nobody asks for the result any more. Two do instead: the page when it is
   // looked at, and the thread itself, which is woken once (11g). Both ask the component over the connection that is there,
   // with the status tool only. Nothing is started, submitted or cancelled for it, and one job has one question at a time.
-  const asking = new Map(), lately = new Map(), askWaitMs = Number(process.env.RUYI_HYPERLINK_ASK_WAIT_MS) || 3000, askAgainMs = 15000;
+  const span = (name, usual) => { const n = Number(process.env[name]); return n > 0 ? n : usual; };
+  const askWaitMs = span('RUYI_HYPERLINK_ASK_WAIT_MS', 3000), askAgainMs = span('RUYI_HYPERLINK_ASK_AGAIN_MS', 15000);
+  // A state file that says 'running' for so long without being written, or that is not there, proves nothing: the worker
+  // may be dead. Then the component is asked, at this pace. Without a connection the file is believed ten times as long.
+  const staleMs = span('RUYI_HYPERLINK_STALE_MS', 3*60000);
+  const asking = new Map(), noting = new Map(), lately = new Map();
+  const folderOf = ctx => ctx.projectDir || ctx.workingDir || ctx.session.cwd;
   function connection(module, entry) {
     const client = mcpClients.get(module.server);
     return client && !client.dead && mcpClientFingerprints.get(module.server) === mcpEntryFingerprint(entry) && module.statusTool &&
       mcpToolAllowed(entry, module.statusTool) && mcpToolAllowed(client, module.statusTool) && client.tools?.some(t => t.name === module.statusTool) ? client : null;
   }
-  // Resolves to {result, row}: what the component said and the record of it. Nothing without a connection or an answer.
+  // One at a time for each key, for everybody who wants it meanwhile. It goes on when the request or the turn that wanted
+  // it has ended, so it runs apart from them, and announced: while work data is moved nothing is written behind its back.
+  function shared(map, key, work) {
+    if (!map.has(key)) map.set(key, HyperLinkThreads.outside(async () => {
+      const hooks = typeof WorkDataMaintenanceHooks !== 'undefined' ? WorkDataMaintenanceHooks : {};
+      try { return hooks.fresh ? await hooks.fresh('hyperlink-ask', work) : await work(); } catch { return null; }
+    }).finally(() => map.delete(key)));
+    return map.get(key);
+  }
+  // Resolves to {result, row, client}: what the component said and the record of it in the project of `ctx`. The same job
+  // can have a record in two projects: one question, two records.
   function learn({module, component, entry, id, part, ctx, config}) {
     const client = connection(module, entry), key = [module.server, id, JSON.stringify(part||0)].join('|');
     if (!client) return null;
-    if (!asking.has(key)) asking.set(key, HyperLinkThreads.outside(async () => {
-      const asked = Date.now(), result = await ask(client, module, id, part).catch(() => null);
-      if (!result) return null;
+    const question = shared(asking, key, async () => {
+      const asked = Date.now(), result = await ask(client, module, id, part);
+      if (result && (over(result) || ['running','cancelling'].includes(result.state))) heard(studioOf(module, entry).identity + '/' + id, result);
+      return result && {result, asked};
+    });
+    return shared(noting, key + '|' + folderOf(ctx), async () => {
+      const said = await question;
+      if (!said) return null;
       const toolRow = tool => toolOf(module, tool, {component,tools:client.tools}), status = toolRow(module.statusTool);
-      if (over(result) || ['running','cancelling'].includes(result.state)) heard(studioOf(module, entry).identity + '/' + id, result);
-      const row = await note({module,entry,toolRow,name:module.statusTool,args:{[status.id]:id,...part},result,ctx,config,asked,own:true});
-      return {result, row, client};
-    }).finally(() => asking.delete(key)));
-    return asking.get(key);
+      const row = await note({module,entry,toolRow,name:module.statusTool,args:{[status.id]:id,...part},result:said.result,ctx,config,asked:said.asked,own:true});
+      return {result:said.result, row, client};
+    });
   }
   // The arguments that ask about the part of a job this record stands for.
   const partOf = (module, row) => { for (const suffix of module.suffixes||[]) if (row.run === short(row.identity + '/' + row.jobId + suffix)) return module.asPart?.(suffix); };
-  const unfinished = (open, rows) => [...rows.values()].filter(row => row !== damaged && row.jobId && HyperLinkThreads.pending.includes(row.state) && open.visible(row))
-    .sort((a,b) => (b.updated||0)-(a.updated||0)).slice(0, 64);
-  const endOf = (open, row) => { const {module,studio} = open.get(row.profile); return studio && module.localState ? module.localState(studio.root, row) : undefined; };
-  // The page looks at the project: a component whose own files say that a job ended is asked for the result. One without
-  // such files can only be asked. The page waits a moment, an answer that comes later is still written down.
+  // What the component's own files say about a job: {ended} with the state they end in, {at} when they were last written.
+  // Without such files (or a component that has none) nothing.
+  async function filesSay(module, root, id) {
+    if (!module.localStatus) return {};
+    const told = await module.localStatus(root, id);
+    return told ? {told:true, at:told.at, ended: over({state:told.state}) ? told.state : ''} : {};
+  }
+  // The records of this project that still wait for an end, newest first: `ended` by the files of the component, or
+  // `quiet` when those say nothing (new) any more. A component without such files is quiet from the start, except for a
+  // submission that may still be on its way.
+  async function unfinished(open, rows) {
+    const list = [...rows.values()].filter(row => row !== damaged && row.jobId && HyperLinkThreads.pending.includes(row.state) && open.visible(row))
+      .sort((a,b) => (b.updated||0)-(a.updated||0)).slice(0, 64);
+    return await Promise.all(list.map(async row => {
+      const {module,studio} = open.get(row.profile), {ended='',at=0} = studio ? await filesSay(module, studio.root, row.jobId) : {};
+      return {row, module, ended, quiet: !ended && (!module.localStatus && row.state !== 'submitting' || Date.now() - Math.max(at, row.updated||0) > staleMs)};
+    }));
+  }
+  // The page looks at the project: a component whose own files say that a job ended is asked for the result, one whose
+  // files are silent is asked now and then. The page waits a moment, a later answer is still written down. Returns what
+  // was read, so the page reads the folder once.
   async function catchUp(open, dir, ctx, config) {
-    const due = [];
-    for (const row of unfinished(open, await open.scan(dir, await fsp.readdir(dir)))) {
-      const {module,component,entry,studio} = open.get(row.profile);
-      if (!studio || due.length >= 8 || lately.get(row.run) > Date.now() - askAgainMs || module.localState && !await endOf(open, row)) continue;
+    const names = await fsp.readdir(dir), rows = await open.scan(dir, names), waiting = await unfinished(open, rows), due = [];
+    for (const {row,module,ended,quiet} of waiting) {
+      const {component,entry,studio} = open.get(row.profile), key = dir + row.run;
+      if (!studio || due.length >= 8 || !ended && !quiet || Date.now() - (lately.get(key)||0) < (ended || !module.localStatus ? askAgainMs : Math.max(askAgainMs, staleMs/3))) continue;
       const asked = learn({module,component,entry,id:row.jobId,part:partOf(module,row),ctx:{session:ctx.session,workingDir:ctx.workingDir,projectDir:ctx.projectDir},config});
       if (!asked) continue;
       if (lately.size >= 4096) lately.clear();
-      lately.set(row.run, Date.now());
-      due.push(asked);
+      lately.set(key, Date.now());
+      due.push(asked.then(async () => { const now = await open.read(dir, row.run + '.json').catch(() => null); if (now && now !== damaged) rows.set(row.run, now); }));
     }
     if (due.length) await Promise.race([Promise.allSettled(due), wait(askWaitMs)]);
+    return {names, rows, waiting};
   }
-  // How many jobs still work, and how many have ended without a checked result. For the page.
-  async function countUnfinished(open, rows, run) {
+  // How many jobs still work, and how many have ended without a checked result: those that will stand on this shelf.
+  function countUnfinished({rows, waiting}, shown) {
     const out = {running:0, waiting:0};
-    for (const row of unfinished(open, rows)) if (!run || row.run === run) out[await endOf(open, row) ? 'waiting' : 'running']++;
+    for (const {row,module,ended} of waiting) if (HyperLinkThreads.pending.includes(rows.get(row.run)?.state) && module.makes(row) && shown(row)) out[ended ? 'waiting' : 'running']++;
     return out.running || out.waiting ? out : undefined;
   }
   // One look at a job that a thread left behind. {ended, state, row} when it is over, {running} while the component says
@@ -342,13 +385,18 @@ Object.assign(RuyiHyperLink, (() => {
   async function lookAfter(job, config) {
     const found = enabled(config) && !config.workDataEncryptionV1 ? moduleFor(job.server, config) : null, entry = found && entryFor(found.module, config, job.ctx);
     if (!entry) return {gone:true};
-    const {module,component} = found, client = connection(module, entry);
-    const state = await module.localState?.(studioOf(module, entry).root, {jobId:job.id,profile:module.id,state:'running'});
-    if (module.localState && !state && client && client === job.client) return {running:true};
-    const told = await learn({module,component,entry,id:job.id,part:job.args,ctx:job.ctx,config}), result = told?.result;
-    if (over(result)) return {ended:true, state: told.row?.state || result.state || 'unknown', row:told.row};
-    if (['running','cancelling'].includes(result?.state)) { job.client = told.client; return {running:true, state:result.state, stage:result.stage, progress:result.progress}; }
-    return state ? {state} : {};
+    const {module,component} = found, client = connection(module, entry), root = studioOf(module, entry).root, now = Date.now();
+    const {told, at=0, ended} = await filesSay(module, root, job.id);
+    if (module.localStatus && !ended) {
+      const fresh = now - Math.max(at, job.since) < staleMs;
+      if (!client) return told && now - at < staleMs*10 ? {running:true, at} : {};
+      if (client === job.client && (fresh || now - (job.asked||0) < staleMs)) return {running:true, at};
+      job.asked = now;
+    }
+    const said = await learn({module,component,entry,id:job.id,part:job.args,ctx:job.ctx,config}), result = said?.result;
+    if (over(result)) return {ended:true, state: said.row?.state || result.state || 'unknown', row:said.row};
+    if (['running','cancelling'].includes(result?.state)) { job.client = said.client; return {running:true, state:result.state, stage:result.stage, progress:result.progress, at}; }
+    return ended ? {state:ended} : {};
   }
   // The original, permission-checked bridge owns every submission. The host can
   // only query that exact job on the same connection, never resubmit or cancel.
@@ -644,7 +692,10 @@ Object.assign(RuyiHyperLink, (() => {
         return { ...result, ok: false, rlink: view(row), hint: 'Check the job before retrying. No automatic resubmission.' };
       }
       // The component does not know this job (any more): nothing to wait for.
-      if (!submits && over(result)) threadHeard(ctx, module, {jobId:anticipated,state:'unknown'});
+      if (!submits && over(result)) {
+        const kept = dir && module.jobId(anticipated) && await forgotten(module, dir, base(anticipated)).catch(() => null);
+        threadHeard(ctx, module, kept || {jobId:anticipated,state:'unknown'});
+      }
       return result?.ok ? problem('invalid_response', 'Wrong job identity.') : result;
     }
     const id = result.id;
@@ -797,23 +848,25 @@ Object.assign(RuyiHyperLink, (() => {
     };
     if (!select && args.action==='studio' && ctx.recheckProject) return special('studio').module.actions.studio({args,ctx,config,row:special('studio')});
     try {
-      const dir = await project(ctx), page = !!ctx.recheckProject;
-      if (page && !select && ['library','list'].includes(args.action)) await catchUp(open, dir, ctx, config);
+      const dir = await project(ctx);
+      // Only the route of the page brings this check along (13b). A model's own question asks no component.
+      const page = !!ctx.recheckProject && !select && ['library','list'].includes(args.action) ? await catchUp(open, dir, ctx, config) : null;
       const {visible} = open, known = open.read, scan = names => open.scan(dir,names);
       const jobRun = (module,id,suffix) => { const studio=open.get(module.id)?.studio; return studio?studio.runOf(dir,id,suffix):short(''); };
       const unreadable = new Set();
       const summary=!select && (['library','list','impact','graph','media','rebuild'].includes(args.action) ||
         args.action==='brief' && !args.brief?.id && args.brief?.costs===undefined ||
         args.action==='compare' && (args.ref || args.otherRef));
-      const names=summary?await fsp.readdir(dir):null;
-      const index=summary?await scan(names):null;
+      const names=page?page.names:summary?await fsp.readdir(dir):null;
+      const index=page?page.rows:summary?await scan(names):null;
+      const endings=new Map(page?page.waiting.map(({row,ended})=>[row.run,ended]):[]);
       const lookup = async id => {
         if (typeof id !== 'string' || !idPattern.test(id)) return null;
         const row = index?index.get(id):await known(dir, id + '.json');
         if (row === damaged) { unreadable.add(id); return null; }
         if (row?.run!==id || !visible(row)) return null;
         if (['inspect','graph','list'].includes(args.action) && ['submitting','running','cancelling'].includes(row.state)) {
-          const {module,studio} = open.get(row.profile), terminal = studio && await module.localState?.(studio.root,row);
+          const {module,studio} = open.get(row.profile), terminal = studio && (endings.get(id) ?? await module.localState?.(studio.root,row));
           if (terminal) return {...row,execution_state:terminal,awaitingVerification:true};
         }
         return row;
@@ -858,7 +911,8 @@ Object.assign(RuyiHyperLink, (() => {
         const plain=named && !own || profile===undefined && args.action==='library' && !own?.identity;
         const reply=await (plain?HyperLinkTimeline.shelf(row=>named?row.profile===profile && named.module:of(row.profile),names,lookup,args,ctx):
           own.module.actions.library(desk(own)));
-        const still=page && args.action==='library' && reply?.ok && await countUnfinished(open,index,args.run);
+        const still=page && args.action==='library' && reply?.ok &&
+          countUnfinished(page,row=>(!args.run || row.run===args.run) && (plain?!named || row.profile===profile:row.profile===own.module.id));
         return counted(still?{...reply,unfinished:still}:reply);
       }
       if (!select && args.action==='file') return await usableFile(args.ref);
@@ -1334,9 +1388,10 @@ Object.assign(RuyiHyperLink, (() => {
         if (!row || row === damaged || row.run !== work.run || !open.visible(row)) return work;
         const base = { run: work.run, component: work.component, title: work.title };
         if (!delivered(row)) return { ...base, state: HyperLinkThreads.pending.includes(row.state) ? 'running' : row.state };
+        // A job can end well and leave nothing to open, such as a review. It is finished all the same.
         const mains = row.artifacts.filter(a => open.of(row.profile).isMain(a));
-        return mains.length ? { ...base, state: row.state, main: { ref: mains[0].ref, type: mains[0].type }, ...(mains.length > 1 ? { files: mains.length } : {}),
-          ...(row.quality_gate ? { verdict: row.quality_gate } : {}) } : work;
+        return { ...base, state: row.state, ...(mains.length ? { main: { ref: mains[0].ref, type: mains[0].type }, ...(mains.length > 1 ? { files: mains.length } : {}) } : {}),
+          ...(row.quality_gate ? { verdict: row.quality_gate } : {}) };
       }));
     } catch { return list; }
   }

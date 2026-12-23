@@ -57,6 +57,14 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
   const revisionFeedback = el('p', 'steward-delivery-feedback steward-delivery-revision-feedback');
   revisionFeedback.setAttribute('role', 'status');
   block.insertBefore(revisionFeedback, panel);
+  // 作品（动作、配音……）：文件在组件自己的目录里，不在下面那张文件单里。长正文折着时 panel 整块收起，
+  // 作品行放在它外面，做出来的东西不用先展开全文才看得见。状态是服务端此刻照记录刷新的。
+  let worksShown = null;
+  function paintWorks(works) {
+    worksShown?.remove();
+    worksShown = worksList(works, { now: true, thread: () => (typeof threadOf === 'function' ? threadOf(source.sessionId) : { id: source.sessionId, cwd: '' }) });
+    if (worksShown) block.insertBefore(worksShown, revisionFeedback);
+  }
   let generation = 0;
   const endpoint = '/api/steward/delivery?sessionId=' + encodeURIComponent(source.sessionId) + '&turnSeq=' + encodeURIComponent(source.turnSeq);
   async function refresh() {
@@ -154,8 +162,7 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
       if (check.checkedAt || check.checkDetail || check.evidence) row.appendChild(el('p', 'steward-delivery-check-detail', [check.checkedAt, check.checkDetail, check.evidence].filter(Boolean).join(' · ')));
       checkBox.appendChild(row);
     });
-    // 作品（动作、配音……）：文件在组件自己的目录里，不在上面那张文件单里。状态是服务端此刻照记录刷新的。
-    const works = worksList(data.works, { now: true, thread: () => (typeof threadOf === 'function' ? threadOf(source.sessionId) : { id: source.sessionId, cwd: '' }) });
+    paintWorks(data.works);
     const revise = control('steward-delivery-action steward-delivery-revise', 'delivery.revise', async () => {
       const revisionGeneration = generation;
       revise.disabled = true;
@@ -181,7 +188,7 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
       primaryActions.appendChild(revise);
     } else actions.appendChild(revise);
     actions.appendChild(more);
-    panel.append(...(works ? [works] : []), fileBox, preview, actions, checkBox, note);
+    panel.append(fileBox, preview, actions, checkBox, note);
   }
   panel.appendChild(copy('p', 'muted', 'delivery.loading'));
   void refresh();
