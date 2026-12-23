@@ -16,7 +16,7 @@ const causesLine=codes=>'RUYI-RECOVERY-CAUSES '+JSON.stringify(codes);
 // `doctor(flag,attempt,timeoutMs,calls)` returns {code,stderr[,timedOut]}; it may advance calls.clock.
 function load({starts=[],doctor,connect=async()=>false,rootReady=false,helper=false,acquireFails=false,helperUnknown=()=>false}={}){
  const calls={doctor:[],timeouts:[],starts:0,acquisitions:0,inspections:0,releases:0,errors:[],announced:[],logs:[],pauses:[],clock:1000,held:0};
- const context={Object,Error,String,Promise,JSON,Set,Array,Number,DesktopLifetimeHooks:{connect},
+ const context={Object,Error,String,Promise,JSON,Set,Array,Number,DataBackupHooks:{},DesktopLifetimeHooks:{connect},
   Date:{now:()=>calls.clock},setTimeout:(fn,ms)=>{calls.pauses.push(ms);calls.clock+=ms;fn();},
   console:{log:line=>calls.logs.push(line),error:line=>(/RUYI-BOOT-HEALING v1/.test(line)?calls.announced:calls.errors).push(line)},
   dataRoot:()=>'C:\\synthetic\\data',

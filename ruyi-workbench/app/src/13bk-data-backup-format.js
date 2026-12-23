@@ -19,7 +19,7 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
     return typeof value === 'string' && value.length > 0 && value.length <= 4096 && !/[\x00-\x1f<>:"|?*\\]/.test(value)
       && value.split('/').every(part => part && part !== '.' && part !== '..');
   }
-  const foldName = value => value.toLowerCase().normalize('NFC');
+  const foldName = value => value.toLowerCase();       // Windows keeps composed and decomposed letters apart
 
   // ── tar ────────────────────────────────────────────────────────────────────────────────────────────────────────
   const octal = (value, width) => value.toString(8).padStart(width - 1, '0') + '\0';
@@ -211,7 +211,7 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
     const start = await probe(file), raw = readFile(file, start.skip, onBytes);
     if (start.encrypted && password === undefined) fail('password_needed');
     const source = unzip(start.encrypted ? unseal(raw, start.line, start.value, password) : raw);
-    let manifest = null, index = null, end = null, secrets = null;
+    let manifest = null, index = null, end = null, secrets = null, number = 0;
     const json = async row => { try { return JSON.parse((await row.bytes()).toString('utf8')); } catch (error) { if (known(error)) throw error; return fail('damaged', { where: row.name }); } };
     for await (const row of readTar(source)) {
       if (end) fail('damaged', { where: 'after-end' });
@@ -225,7 +225,7 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
       else if (row.name === SECRETS && start.encrypted) { secrets = await json(row); }
       else {
         if (index || !safeName(row.name) || !/^(?:data|components)\//.test(row.name)) fail('damaged', { where: 'name' });
-        await visit?.(row);
+        row.number = number++; await visit?.(row);
       }
     }
     if (!manifest) fail('not_a_backup');
@@ -249,6 +249,9 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
       if (!Number.isSafeInteger(row.s) || row.s < 0 || !/^[a-f0-9]{64}$/.test(row.h || '') || !Number.isFinite(row.m)) damaged();
       files.set(name, { size: row.s, sha256: row.h, mtimeMs: row.m }); total += row.s;
     }
+    // A name cannot be a file and a folder at once; such a backup could not be unpacked.
+    const folded = new Set([...files.keys()].map(foldName)), clear = new Set();
+    for (const name of names) for (let end = name.lastIndexOf('/'); end > 0; end = name.lastIndexOf('/', end - 1)) { const dir = name.slice(0, end); if (clear.has(dir)) break; if (folded.has(dir)) fail('names_collide', { name: dir }); clear.add(dir); }
     return { files, directories, dropped, bytes: total, sha256: cryptoApi.createHash('sha256').update(bytes).digest('hex') };
   }
   // Every entry that counts was seen with exactly this size and content, and nothing unexplained was in the file.
@@ -256,15 +259,16 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
     for (const [name, row] of index.files) { const got = seen.get(name); if (!got || got.size !== row.size || got.sha256 !== row.sha256) fail('damaged', { where: 'content', name }); }
     for (const name of seen.keys()) if (!index.files.has(name) && !index.dropped.has(name)) fail('damaged', { where: 'unlisted', name });
   }
-  // Read the finished file back completely and compare every hash with its own index.
+  // Read the finished file back completely and compare every hash with its own index. `last` tells which entry of a name
+  // counts (the later one), so that whoever unpacks writes only those.
   async function verify(file, options = {}) {
-    const seen = new Map();
+    const seen = new Map(), last = new Map();
     const result = await walk(file, { ...options, visit: async row => {
       if (row.directory) return;
       const hash = cryptoApi.createHash('sha256'); await row.each(part => { options.signal?.throwIfAborted(); hash.update(part); });
-      seen.set(row.name, { size: row.size, sha256: hash.digest('hex') });
+      seen.set(row.name, { size: row.size, sha256: hash.digest('hex') }); last.set(row.name, row.number);
     } });
-    compare(result.index, seen); return result;
+    compare(result.index, seen); return { ...result, last };
   }
   return Object.freeze({ FORMAT, KIND, MANIFEST, README, INDEX, END, SECRETS, fail, passwordOk, safeName, foldName, header, padding, entry, tarEnd, readTar, write, probe, walk, verify, compare, indexText, parseIndex });
 })(require('node:fs/promises'), require('node:stream/promises'), require('node:zlib'), require('node:crypto'));

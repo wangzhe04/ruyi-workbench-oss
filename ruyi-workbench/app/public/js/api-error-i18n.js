@@ -40,7 +40,7 @@ const CODE_COPY = new Set([
   'data_backup.target_not_empty', 'data_backup.target_busy', 'data_backup.written_differs', 'data_backup.file_invalid', 'data_backup.file_missing',
   'data_backup.nothing_chosen', 'data_backup.old_copy_not_removable', 'data_backup.folder_busy', 'data_backup.place_is_set', 'data_backup.restart_first',
   'data_backup.nothing_to_undo', 'data_backup.already_home', 'data_backup.window_uses_folder', 'data_backup.move_lost', 'data_backup.move_unfinished',
-  'data_backup.converter_missing', 'data_backup.request_invalid', 'data_backup.job_running', 'data_backup.busy', 'data_backup.job_unknown', 'data_backup.cancelled',
+  'data_backup.converter_missing', 'data_backup.request_invalid', 'data_backup.job_running', 'data_backup.too_late', 'data_backup.busy', 'data_backup.job_unknown', 'data_backup.cancelled',
   'data_backup.failed', 'converter.folder_missing', 'converter.folder_in_use', 'converter.lock_failed', 'converter.manifest_damaged', 'converter.generation_missing',
   'converter.key_locked', 'converter.key_file_damaged', 'converter.key_missing', 'converter.key_other', 'converter.key_helper', 'converter.windows_only',
   'converter.password_needed', 'converter.password_or_package', 'converter.package_damaged', 'converter.package_unknown', 'converter.package_newer',

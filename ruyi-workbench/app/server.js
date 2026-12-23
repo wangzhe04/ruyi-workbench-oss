@@ -25602,7 +25602,8 @@ function isSensitiveDataPath(p) {
     'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups'];
   // 3.0:迁移后旧目录名是指回数据根的联接(00-boot dataRootAliases),经它的词法路径同样要命中。
   const bases = [...new Set([root, ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
-    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : [])])];
+    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : []),
+    ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardRoots ? DataBackupHooks.guardRoots() : [])])];
   for (const b of bases) for (const n of names) if (pathWithinRoot(p, path.join(b, n))) return true;
   // 随包组件的作品(04 componentWorkDir)在数据根旁边:里面有各个项目的台词。本项目自己的结果由 guardFileToolPath 单独放行。
   for (const b of bases) if (pathWithinRoot(p, path.resolve(b) + '-components')) return true;
@@ -150436,7 +150437,7 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
     return typeof value === 'string' && value.length > 0 && value.length <= 4096 && !/[\x00-\x1f<>:"|?*\\]/.test(value)
       && value.split('/').every(part => part && part !== '.' && part !== '..');
   }
-  const foldName = value => value.toLowerCase().normalize('NFC');
+  const foldName = value => value.toLowerCase();       // Windows keeps composed and decomposed letters apart
 
   // ── tar ────────────────────────────────────────────────────────────────────────────────────────────────────────
   const octal = (value, width) => value.toString(8).padStart(width - 1, '0') + '\0';
@@ -150628,7 +150629,7 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
     const start = await probe(file), raw = readFile(file, start.skip, onBytes);
     if (start.encrypted && password === undefined) fail('password_needed');
     const source = unzip(start.encrypted ? unseal(raw, start.line, start.value, password) : raw);
-    let manifest = null, index = null, end = null, secrets = null;
+    let manifest = null, index = null, end = null, secrets = null, number = 0;
     const json = async row => { try { return JSON.parse((await row.bytes()).toString('utf8')); } catch (error) { if (known(error)) throw error; return fail('damaged', { where: row.name }); } };
     for await (const row of readTar(source)) {
       if (end) fail('damaged', { where: 'after-end' });
@@ -150642,7 +150643,7 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
       else if (row.name === SECRETS && start.encrypted) { secrets = await json(row); }
       else {
         if (index || !safeName(row.name) || !/^(?:data|components)\//.test(row.name)) fail('damaged', { where: 'name' });
-        await visit?.(row);
+        row.number = number++; await visit?.(row);
       }
     }
     if (!manifest) fail('not_a_backup');
@@ -150666,6 +150667,9 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
       if (!Number.isSafeInteger(row.s) || row.s < 0 || !/^[a-f0-9]{64}$/.test(row.h || '') || !Number.isFinite(row.m)) damaged();
       files.set(name, { size: row.s, sha256: row.h, mtimeMs: row.m }); total += row.s;
     }
+    // A name cannot be a file and a folder at once; such a backup could not be unpacked.
+    const folded = new Set([...files.keys()].map(foldName)), clear = new Set();
+    for (const name of names) for (let end = name.lastIndexOf('/'); end > 0; end = name.lastIndexOf('/', end - 1)) { const dir = name.slice(0, end); if (clear.has(dir)) break; if (folded.has(dir)) fail('names_collide', { name: dir }); clear.add(dir); }
     return { files, directories, dropped, bytes: total, sha256: cryptoApi.createHash('sha256').update(bytes).digest('hex') };
   }
   // Every entry that counts was seen with exactly this size and content, and nothing unexplained was in the file.
@@ -150673,15 +150677,16 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
     for (const [name, row] of index.files) { const got = seen.get(name); if (!got || got.size !== row.size || got.sha256 !== row.sha256) fail('damaged', { where: 'content', name }); }
     for (const name of seen.keys()) if (!index.files.has(name) && !index.dropped.has(name)) fail('damaged', { where: 'unlisted', name });
   }
-  // Read the finished file back completely and compare every hash with its own index.
+  // Read the finished file back completely and compare every hash with its own index. `last` tells which entry of a name
+  // counts (the later one), so that whoever unpacks writes only those.
   async function verify(file, options = {}) {
-    const seen = new Map();
+    const seen = new Map(), last = new Map();
     const result = await walk(file, { ...options, visit: async row => {
       if (row.directory) return;
       const hash = cryptoApi.createHash('sha256'); await row.each(part => { options.signal?.throwIfAborted(); hash.update(part); });
-      seen.set(row.name, { size: row.size, sha256: hash.digest('hex') });
+      seen.set(row.name, { size: row.size, sha256: hash.digest('hex') }); last.set(row.name, row.number);
     } });
-    compare(result.index, seen); return result;
+    compare(result.index, seen); return { ...result, last };
   }
   return Object.freeze({ FORMAT, KIND, MANIFEST, README, INDEX, END, SECRETS, fail, passwordOk, safeName, foldName, header, padding, entry, tarEnd, readTar, write, probe, walk, verify, compare, indexText, parseIndex });
 })(require('node:fs/promises'), require('node:stream/promises'), require('node:zlib'), require('node:crypto'));
@@ -150733,20 +150738,23 @@ const DataFolders = ((io, p, cryptoApi) => {
   async function list(root, { omit = () => null, measure = true, signal, onCount } = {}) {
     const files = new Map(), empty = [], links = [], unreadable = [], omitted = new Map(); let bytes = 0;
     const leftOut = (hit, size) => { const id = hit.reason + '\0' + hit.scope, row = omitted.get(id) || { path: hit.scope, reason: hit.reason, files: 0, bytes: 0 }; row.files++; row.bytes += size; omitted.set(id, row); };
+    // Windows allows names that are no valid text (half an emoji). They cannot be opened by the name that is listed, which
+    // looks as if the file had just been deleted. Those that are still listed then are named, not forgotten.
+    const stillThere = async rel => { const cut = rel.lastIndexOf('/'); return (await io.readdir(at(root, rel.slice(0, Math.max(0, cut)) || '.')).catch(() => [])).includes(rel.slice(cut + 1)); };
     let level = [''];
     while (level.length) {
       const next = [];
       await each(level, 24, async dir => {
         signal?.throwIfAborted();
         let entries; try { entries = await io.readdir(at(root, dir || '.'), { withFileTypes: true }); }
-        catch (error) { if (missing(error) && dir) return; if (!dir) throw error; unreadable.push({ path: dir, code: error.code }); return; }
+        catch (error) { if (missing(error) && dir) { if (await stillThere(dir)) unreadable.push({ path: dir, code: 'NAME' }); return; } if (!dir) throw error; unreadable.push({ path: dir, code: error.code }); return; }
         let kept = 0;
         for (const entry of entries) {
           const rel = dir ? dir + '/' + entry.name : entry.name, hit = omit(rel), file = at(root, rel);
           if (entry.isSymbolicLink()) { if (!hit) { kept++; links.push({ path: rel, target: await io.readlink(file).catch(() => '') }); } continue; }
           if (entry.isDirectory()) { if (!hit) { kept++; next.push(rel); } else if (measure) next.push(rel); else leftOut(hit, 0); continue; }
           let stat; try { stat = await io.lstat(file, { bigint: true }); }
-          catch (error) { if (!missing(error)) { kept++; unreadable.push({ path: rel, code: error.code }); } continue; }
+          catch (error) { if (!missing(error) || await stillThere(rel)) { kept++; if (!hit) unreadable.push({ path: rel, code: missing(error) ? 'NAME' : error.code }); } continue; }
           if (hit) { leftOut(hit, Number(stat.size)); continue; }
           kept++;
           if (!stat.isFile() || !Format.safeName(rel)) { unreadable.push({ path: rel, code: stat.isFile() ? 'NAME' : 'KIND' }); continue; }
@@ -150833,7 +150841,7 @@ const DataFolders = ((io, p, cryptoApi) => {
 // Makes one backup file while the program keeps running (docs/architecture/data-backup.md, "Backup").
 // First pass: everything is copied while work goes on. Second pass: intake is paused for a moment and only what
 // changed since is copied again. The finished file is read back completely before it gets its final name.
-const DataBackup = ((io, p, cryptoApi) => {
+const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   const Format = DataBackupFormat, Folders = DataFolders, fail = Format.fail;
   // Larger files are read in pieces and closed in between: Windows refuses to replace a file that is open.
   const SMALL = 8 * 1024 * 1024, AHEAD = 16, AHEAD_BYTES = 48 * 1024 * 1024;
@@ -150874,16 +150882,23 @@ const DataBackup = ((io, p, cryptoApi) => {
     return { rows, empty: [...new Set(empty)].filter(dir => !filled.has(dir)), links, unreadable, omitted, bytes };
   }
 
+  // The program's own log goes on while everything else is paused. It only grows, so what was there at the beginning counts.
+  const grows = name => /^data\/logs\/[^/]+\.ndjson$/i.test(name);
+  // Rows that are still sealed inside a packed journal of an agent run.
+  async function sealedInside(file) {
+    const source = streams.createReadStream(file), text = source.pipe(zip.createGunzip()); source.on('error', error => text.destroy(error)); let carry = '\n';
+    try { for await (const part of text) { const now = carry + part.toString('latin1'); if (/\n\{"w":[23],"/.test(now)) return true; carry = now.slice(-16); } return false; } catch { return false; /* no archive of ours */ } finally { source.destroy(); text.destroy(); }
+  }
   const stampOf = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
   // One small file: read at once and closed, so that no writer of ours has to wait for the archive.
-  async function readSmall(file) {
+  async function readSmall(file, growing) {
     const startedAt = Date.now(), handle = await Folders.patiently(() => io.open(file, 'r'), 5);
     try {
       const before = await handle.stat({ bigint: true }), bytes = Buffer.allocUnsafe(Number(before.size)); let used = 0;
       while (used < bytes.length) { const { bytesRead } = await handle.read(bytes, used, bytes.length - used, used); if (!bytesRead) break; used += bytesRead; }
       const after = await handle.stat({ bigint: true }), body = bytes.subarray(0, used);
       return { body, size: used, mtimeMs: Number(after.mtimeNs / 1000n) / 1000, sha256: cryptoApi.createHash('sha256').update(body).digest('hex'),
-        id: stampOf(before) === stampOf(after) && used === Number(after.size) ? stampOf(after) : null, startedAt };
+        id: growing && used === bytes.length ? stampOf(before) : stampOf(before) === stampOf(after) && used === Number(after.size) ? stampOf(after) : null, startedAt };
     } finally { await handle.close(); }
   }
   // Yields the archive entries of `names` in order, small files read ahead. `done(name, record)` is told what went in,
@@ -150902,7 +150917,7 @@ const DataBackup = ((io, p, cryptoApi) => {
     const fill = () => {
       while (next < names.length && queue.length < AHEAD && (ahead < AHEAD_BYTES || !queue.length)) {
         const name = names[next++], row = rows.get(name), small = row.size <= SMALL; ahead += small ? row.size : 0;
-        const job = { name, row, small, reading: small ? readSmall(row.file) : null }; job.reading?.catch(() => {}); queue.push(job);
+        const job = { name, row, small, reading: small ? readSmall(row.file, grows(name)) : null }; job.reading?.catch(() => {}); queue.push(job);
       }
     };
     for (fill(); queue.length; fill()) {
@@ -150910,7 +150925,7 @@ const DataBackup = ((io, p, cryptoApi) => {
       let record;
       try { record = job.small ? await job.reading : null; }
       catch (error) { if (!Folders.missing(error)) lost(job.name, error); continue; }
-      if (record) inspect?.(job.name, record.body);
+      if (record) inspect?.(job.name, record.body, true);
       if (record) { yield Buffer.concat([Format.header(job.name, record.size, record.mtimeMs), record.body, Format.padding(record.size)]); done(job.name, record); progress(1, record.size); continue; }
       // The size is written first, so exactly that many bytes follow. A file that changes half way is filled up; its
       // record then has no stamp and the second pass copies it again.
@@ -150919,11 +150934,11 @@ const DataBackup = ((io, p, cryptoApi) => {
       yield Format.header(job.name, size, mtimeMs); let whole = true, trouble = null;
       for (let at = 0; at < size;) {
         signal?.throwIfAborted(); const length = Math.min(SMALL, size - at); let part = null;
-        if (whole) try { part = await piece(job.row.file, at, length, id); } catch (error) { if (!Folders.missing(error)) trouble = error; }
+        if (whole) try { part = await piece(job.row.file, at, length, grows(job.name) ? undefined : id); } catch (error) { if (!Folders.missing(error)) trouble = error; }
         if (!part?.whole) whole = false;
-        const body = part ? part.bytes : Buffer.alloc(length); if (whole) inspect?.(job.name, body); hash.update(body); at += length; yield body; progress(0, length);
+        const body = part ? part.bytes : Buffer.alloc(length); if (whole) inspect?.(job.name, body, at === 0); hash.update(body); at += length; yield body; progress(0, length);
       }
-      yield Format.padding(size); if (whole) try { whole = stampOf(await io.stat(job.row.file, { bigint: true })) === id; } catch { whole = false; }
+      yield Format.padding(size); if (whole && !grows(job.name)) try { whole = stampOf(await io.stat(job.row.file, { bigint: true })) === id; } catch { whole = false; }
       done(job.name, { size, mtimeMs, sha256: hash.digest('hex'), id: whole ? id : null, startedAt }); if (trouble) lost(job.name, trouble); progress(1, 0);
     }
   }
@@ -150960,6 +150975,15 @@ const DataBackup = ((io, p, cryptoApi) => {
     async function sweep(directory) {
       for (const name of await io.readdir(directory)) { const found = PARTIAL.exec(name); if (found && Number(found[1]) !== process.pid && !host.alive(Number(found[1]))) await io.unlink(p.join(directory, name)).catch(() => {}); }
     }
+    // Two programs can finish a backup of the same second in one folder. A rename would replace the other one's file.
+    async function nameIt(partial, target) {
+      const cut = target.endsWith('.tar.gz') ? target.length - 7 : target.length - p.extname(target).length;
+      for (let n = 0; ; n++) {
+        const name = n ? target.slice(0, cut) + '-' + n + target.slice(cut) : target;
+        try { await io.link(partial, name); await Folders.patiently(() => io.unlink(partial)).catch(() => {}); return name; }
+        catch (error) { if (error?.code === 'EEXIST' || await Folders.exists(name) && await Folders.exists(partial) && error?.syscall === 'link') continue; if (error?.syscall !== 'link') throw error; await Folders.rename(partial, name); return name; }     // a disk without hard links
+      }
+    }
     async function run({ directory, password, include = [], skipUnreadable = false }, ctx) {
       const where = await host.where();
       if (where.mode !== 'plain') fail('encrypted_first');
@@ -150970,11 +150994,11 @@ const DataBackup = ((io, p, cryptoApi) => {
       ctx.total(first.rows.size, first.bytes);
       const created = new Date(host.now()), extension = password === undefined ? '.tar.gz' : '.ruyi-backup';
       let target; for (let n = 0; ; n++) { target = p.join(directory, 'Ruyi-' + stampName(created) + (n ? '-' + n : '') + extension); if (!await Folders.exists(target)) break; }
-      const partial = target + '.' + process.pid + '.partial', records = new Map(), lost = new Map(), seen = new Set(); let last = first, summary = null;
+      const partial = target + '.' + process.pid + '.partial', records = new Map(), lost = new Map(), seen = new Set(); let last = first, summary = null, carry = '', keysMissing = [];
       // Whatever ends the writing (cancel, full disk) must also end the quiet pass, or intake would stay closed.
       const broken = new AbortController(), signal = AbortSignal.any([ctx.signal, broken.signal]);
       const options = { signal, progress: ctx.progress, done: (name, record) => { delete record.body; records.set(name, record); seen.add(name); lost.delete(name); }, lost: (name, error) => { records.delete(name); lost.set(name, error.code || 'EIO'); },
-        inspect: (name, bytes) => { if (name.startsWith('data/') && Folders.looksSealed(name.slice(5), bytes.toString('latin1'))) sealed.add(name); else sealed.delete(name); } };
+        inspect: (name, bytes, first) => { if (first) { sealed.delete(name); carry = ''; } const text = carry + bytes.toString('latin1'); if (name.startsWith('data/') && Folders.looksSealed(name.slice(5), text)) sealed.add(name); carry = text.slice(-16); } };
       async function* body() {
         yield Format.entry(Format.MANIFEST, JSON.stringify({ kind: Format.KIND, format: Format.FORMAT, createdAt: created.toISOString(), app: host.version, source: where.start,
           planned: { files: first.rows.size, bytes: first.bytes }, include, omitted: first.omitted }), created.getTime());
@@ -150989,7 +151013,7 @@ const DataBackup = ((io, p, cryptoApi) => {
           // program's log goes on (refused requests are noted there); one row more or less does not matter.
           const admitted = () => { const now = host.maintenance.status(); return [now.owners?.admittedTotal, now.admitted, now.writers].join(); };
           for (let round = 0; ; round++) { const before = admitted(); await pass(); if (before === admitted()) break; if (round === 4) fail('still_busy', { blockers: busyNow() }); await lease.idle(); }
-          const secrets = password === undefined ? null : await host.secrets(); if (secrets) queue.push(Format.entry(Format.SECRETS, JSON.stringify(secrets), created.getTime()));
+          const secrets = password === undefined ? null : await host.secrets(); if (secrets) { keysMissing = secrets.problems || []; queue.push(Format.entry(Format.SECRETS, JSON.stringify(secrets), created.getTime())); }
         }).then(() => { finished = true; wake(); }, error => { failure = error || Error('aborted'); wake(); });
         async function pass() {
           last = await census(where, { include, measure: false, signal });
@@ -150999,15 +151023,17 @@ const DataBackup = ((io, p, cryptoApi) => {
         }
         while (!finished || queue.length) { if (failure) throw failure; if (queue.length) { yield queue.shift(); wake(); } else await turn(); }
         await settled; if (failure) throw failure;
-        // A record without a stamp changed while it was read even in the quiet pass: another program writes to it.
-        for (const [name, record] of records) if (!last.rows.has(name)) records.delete(name); else if (!record.id) lost.set(name, 'CHANGING');
+        // A record without a stamp changed while it was read even in the quiet pass: another program writes to it. What
+        // was read is a mixture (a large file even has gaps), so it does not count.
+        for (const [name, record] of records) if (!last.rows.has(name)) records.delete(name); else if (!record.id) { records.delete(name); lost.set(name, 'CHANGING'); }
         const gone = [...lost].map(([path, code]) => ({ path, code }));
         if (gone.length && !skipUnreadable) fail('unreadable', { count: gone.length, files: gone.slice(0, 20) });
         // A sealed record needs a key that stays on this computer. Such a backup could not be read anywhere else.
         for (const name of sealed) if (!records.has(name)) sealed.delete(name);
+        if (where.leftovers || first.omitted.some(row => row.reason === 'old-key')) for (const name of records.keys()) if (/^data\/agent-runs\/.+\.events\.ndjson\.gz$/i.test(name) && await sealedInside(last.rows.get(name).file)) sealed.add(name);
         if (sealed.size) fail('sealed_leftovers', { count: sealed.size, files: [...sealed].slice(0, 20) });
         const text = Format.indexText(records, last.empty, [...seen].filter(name => !records.has(name)));
-        const bytes = [...records.values()].reduce((sum, row) => sum + row.size, 0); summary = { files: records.size, bytes, unreadable: gone, links: last.links, omitted: first.omitted };
+        const bytes = [...records.values()].reduce((sum, row) => sum + row.size, 0); summary = { files: records.size, bytes, unreadable: gone, links: last.links, omitted: first.omitted, keysMissing };
         yield Format.entry(Format.INDEX, text, created.getTime());
         yield Format.entry(Format.END, JSON.stringify({ files: records.size, bytes, index: cryptoApi.createHash('sha256').update(text).digest('hex'), complete: !gone.length, unreadable: gone, links: last.links }), created.getTime());
         yield Format.tarEnd();
@@ -151016,7 +151042,7 @@ const DataBackup = ((io, p, cryptoApi) => {
         await Format.write(partial, body(), { password, signal });
         ctx.phase('checking'); const size = (await io.stat(partial)).size; ctx.total(0, size);
         let before = 0; await Format.verify(partial, { password, signal: ctx.signal, onBytes: at => { ctx.progress(0, at - before); before = at; } });
-        await Folders.rename(partial, target); await Folders.flush([directory]);
+        target = await nameIt(partial, target); await Folders.flush([directory]);
         return { file: target, size, encrypted: password !== undefined, ...summary };
       } catch (error) { broken.abort(error); await io.unlink(partial).catch(() => {}); if (error?.code === 'ENOSPC') fail('disk_full', {}, error); throw error; }
     }
@@ -151025,7 +151051,7 @@ const DataBackup = ((io, p, cryptoApi) => {
     return Object.freeze({ run, scan, settle, census });
   }
   return Object.freeze({ create, PARTIAL });
-})(require('node:fs/promises'), require('node:path'), require('node:crypto'));
+})(require('node:fs/promises'), require('node:path'), require('node:crypto'), require('node:fs'), require('node:zlib'));
 
 // Unpacks a backup into a new, empty folder and checks every file there (docs/architecture/data-backup.md, "Restore").
 // The current data is not read, not changed and not paused. Switching to the restored folder is a separate step (13bo).
@@ -151057,9 +151083,10 @@ const DataRestore = ((io, p, cryptoApi) => {
     }
     async function openStaging(dir) { await io.mkdir(dir); await io.writeFile(p.join(dir, MARK), JSON.stringify({ kind: 'ruyi-incomplete', pid: process.pid }), { flag: 'wx' }); }
 
-    // Writes entries as they come out of the archive. Small files are written side by side, one path always in order.
+    // Writes entries as they come out of the archive, small files side by side. Only the entries that count are asked for
+    // here: an earlier entry of a file that was renamed since could get in the way (Readme.md and README.md are one file).
     function writer(roots, ctx) {
-      const seen = new Map(), made = new Map(), last = new Map(), running = new Set(); let held = 0, broken = null;
+      const seen = new Map(), made = new Map(), running = new Set(); let held = 0, broken = null;
       const locate = name => { const cut = name.indexOf('/'); return Folders.at(roots[name.slice(0, cut)], name.slice(cut + 1)); };
       const folder = dir => { if (!made.has(dir)) made.set(dir, io.mkdir(dir, { recursive: true })); return made.get(dir); };
       const still = async () => { while (running.size) await Promise.race(running); }, settle = async () => { await still(); if (broken) throw broken; };
@@ -151067,15 +151094,15 @@ const DataRestore = ((io, p, cryptoApi) => {
         ctx.signal.throwIfAborted(); if (row.directory) { await folder(locate(row.name)); return; }
         const file = locate(row.name); await folder(p.dirname(file));
         if (row.size > SMALL) {
-          await last.get(row.name); const handle = await io.open(file, 'w'), hash = cryptoApi.createHash('sha256'); let at = 0;
+          const handle = await io.open(file, 'wx'), hash = cryptoApi.createHash('sha256'); let at = 0;
           try { await row.each(async part => { ctx.signal.throwIfAborted(); hash.update(part); for (let done = 0; done < part.length;) done += (await handle.write(part, done, part.length - done, at + done)).bytesWritten; at += part.length; ctx.progress(0, part.length); }); await handle.sync(); }
           finally { await handle.close(); }
           seen.set(row.name, { size: row.size, sha256: hash.digest('hex') }); ctx.progress(1, 0); return;
         }
-        const bytes = await row.bytes(), before = last.get(row.name); seen.set(row.name, { size: row.size, sha256: sha(bytes) }); held += bytes.length;
-        const job = (async () => { await before; const handle = await Folders.patiently(() => io.open(file, 'w')); try { await handle.writeFile(bytes); } finally { await handle.close(); } })()
+        const bytes = await row.bytes(); seen.set(row.name, { size: row.size, sha256: sha(bytes) }); held += bytes.length;
+        const job = (async () => { const handle = await Folders.patiently(() => io.open(file, 'wx')); try { await handle.writeFile(bytes); } finally { await handle.close(); } })()
           .catch(error => { broken ||= error; }).finally(() => { running.delete(job); held -= bytes.length; });
-        last.set(row.name, job); running.add(job); ctx.progress(1, row.size);
+        running.add(job); ctx.progress(1, row.size);
         while (running.size >= WRITERS || held > HELD) { await Promise.race(running); if (broken) throw broken; }
       }
       return { visit, still, settle, seen, locate, folder };
@@ -151114,7 +151141,9 @@ const DataRestore = ((io, p, cryptoApi) => {
     }
     // The first start of a restored copy must not run missed tasks again, nor answer for a robot that another computer runs.
     async function quiet(root) {
-      const paused = [], config = await readJson(p.join(root, 'config.json')) || {}, tasks = await readJson(p.join(root, 'scheduler', 'tasks-v1.json')), bots = await readJson(p.join(root, 'external-bots', 'state-v1.json'));
+      // The program takes the previous settings while the present ones are damaged; so does this.
+      const settings = async name => { const value = await readJson(p.join(root, name)); return value && typeof value === 'object' && !Array.isArray(value) ? value : null; };
+      const config = await settings('config.json') || await settings('config.json.prev') || {}, paused = [], tasks = await readJson(p.join(root, 'scheduler', 'tasks-v1.json')), bots = await readJson(p.join(root, 'external-bots', 'state-v1.json'));
       if (config.schedulerEnabledV1 !== false && Object.keys(tasks?.tasks || {}).length) {
         config.schedulerEnabledV1 = false; if (Array.isArray(config.configExplicitKeysV1)) config.configExplicitKeysV1 = [...new Set([...config.configExplicitKeysV1, 'schedulerEnabledV1'])].sort();
         await Folders.writeDurable(p.join(root, 'config.json'), JSON.stringify(config, null, 2)); paused.push('tasks');
@@ -151140,9 +151169,11 @@ const DataRestore = ((io, p, cryptoApi) => {
       const free = await Folders.freeBytes(place_); if (free !== null && free < about.bytes * 1.02 + 64 * 1024 * 1024) fail('disk_space', { required: about.bytes, available: free });
       await clearStaging(staging); await clearStaging(works); await openStaging(staging); await openStaging(works); const out = writer({ data: staging, components: works }, ctx);
       try {
-        ctx.phase('unpacking'); ctx.total(about.files, about.bytes);
-        const { manifest, index, end, secrets } = await Format.walk(file, { password, visit: out.visit }); await out.settle(); Format.compare(index, out.seen);
-        for (const name of out.seen.keys()) if (!index.files.has(name)) await io.unlink(out.locate(name)).catch(error => { if (!Folders.missing(error)) throw error; });
+        // First the whole file is read and checked, then it is unpacked: a damaged backup is refused before anything is written.
+        ctx.phase('reading'); ctx.total(0, about.size); let before = 0; const proof = await Format.verify(file, { password, signal: ctx.signal, onBytes: at => { ctx.progress(0, at - before); before = at; } });
+        ctx.phase('unpacking'); ctx.total(proof.index.files.size, proof.index.bytes);
+        const { manifest, index, end, secrets } = await Format.walk(file, { password, visit: async row => { if (!row.directory && proof.index.files.has(row.name) && proof.last.get(row.name) === row.number) await out.visit(row); else await row.each(null); } }); await out.settle();
+        if (index.sha256 !== proof.index.sha256) fail('damaged', { where: 'changed' }); Format.compare(index, out.seen);
         for (const name of index.directories) await out.folder(out.locate(name));
         ctx.phase('checking'); ctx.total(index.files.size, index.bytes); await checkOnDisk(index, out.locate, ctx);
         ctx.phase('finishing'); const hasWorks = [...index.files.keys(), ...index.directories].some(name => name.startsWith('components/')), locked = await locks(staging, secrets), paused = pauseAutomation ? await quiet(staging) : [];
@@ -151187,33 +151218,71 @@ const DataHome = ((io, p, cryptoApi) => {
         receipts: found.generation ? [start, ...generations].map(root => p.join(root, 'hyperlink')) : [], atHome: Folders.same(start, usualReal) && !found.generation };
     }
     // ── old copies ──────────────────────────────────────────────────────────────────────────────────────────────
-    async function oldRows() { const value = await readJson(oldFile); return Array.isArray(value?.items) ? value.items.filter(row => typeof row?.path === 'string' && p.isAbsolute(row.path)) : []; }
-    async function saveOld(items) { await io.mkdir(control, { recursive: true }); await Folders.writeDurable(oldFile, JSON.stringify({ schema: 1, items }, null, 2)); }
+    // items: the copies. late: works folders that a component could still write into until the restart after a move.
+    let known = [];
+    const usable = row => typeof row?.path === 'string' && p.isAbsolute(row.path);
+    async function oldState() { const value = await readJson(oldFile), items = Array.isArray(value?.items) ? value.items.filter(usable) : [], late = Array.isArray(value?.late) ? value.late.filter(row => usable({ path: row?.from }) && usable({ path: row?.to })) : []; known = items.map(row => row.path); return { items, late }; }
+    async function saveOld({ items, late }) { await io.mkdir(control, { recursive: true }); await Folders.writeDurable(oldFile, JSON.stringify({ schema: 1, items, late }, null, 2)); known = items.map(row => row.path); }
     async function remember(dirs, reason) {
-      const rows = await oldRows();
-      for (const dir of dirs) { const stat = dir && await Folders.exists(dir); if (!stat?.isDirectory() || stat.isSymbolicLink()) continue; const id = Folders.identity(stat); if (rows.some(row => row.dev === id.dev && row.ino === id.ino)) { rows.find(row => row.dev === id.dev && row.ino === id.ino).path = dir; continue; } rows.push({ path: dir, ...id, reason, createdAt: new Date(host.now()).toISOString() }); }
-      await saveOld(rows);
+      const state = await oldState(), rows = state.items;
+      for (const dir of dirs) {
+        const stat = dir && await Folders.exists(dir); if (!stat?.isDirectory() || stat.isSymbolicLink()) continue; const id = Folders.identity(stat), row = rows.find(item => item.dev === id.dev && item.ino === id.ino);
+        if (row) { row.path = dir; if (reason !== 'restored') row.reason = reason; } else rows.push({ path: dir, ...id, reason, createdAt: new Date(host.now()).toISOString() });
+      }
+      await saveOld(state);
     }
+    // A folder that is in use (again) is no old copy, for no program of this user.
+    async function forget(dirs) {
+      const state = await oldState(), used = []; for (const dir of dirs) { const stat = dir && await Folders.exists(dir); if (stat) used.push({ path: dir, ...Folders.identity(stat) }); }
+      const items = state.items.filter(row => !used.some(dir => Folders.same(dir.path, row.path) || dir.dev === row.dev && dir.ino === row.ino)); if (items.length !== state.items.length) await saveOld({ ...state, items });
+    }
+    // Other programs of the same user: the next start of the default one, and moves that are not finished.
+    async function claims() {
+      const out = [], add = dir => { if (typeof dir === 'string' && p.isAbsolute(dir)) out.push(dir); }, record = await host.preference.inspect(); if (record.present) add(record.value?.base);
+      for (const name of await io.readdir(control).catch(() => [])) if (/^data-move-[a-f0-9]{16}\.json$/.test(name)) { const plan = await readJson(p.join(control, name)); for (const pair of [plan?.data, plan?.works]) for (const key of ['usual', 'incoming', 'aside']) add(pair?.[key]); }
+      return out;
+    }
+    // The works of a data folder lie next to it.
+    const baseOf = dir => /-components$/i.test(dir) ? dir.slice(0, -'-components'.length) : dir;
+    const claimed = (dir, list) => list.some(root => Folders.overlap(root, dir) || Folders.overlap(root, baseOf(dir)));
     const inUse = (dir, place) => [place.start, place.active, place.works, place.usual, place.usualReal, p.resolve(host.usual() + '-components')].some(root => Folders.overlap(root, dir));
     async function oldCopies({ measure = false } = {}) {
-      const place = await where(), rows = [];
-      for (const row of await oldRows()) {
+      const place = await where(), state = await oldState(), rows = []; let list = null; try { list = await claims(); } catch { /* unreadable: then nothing is offered */ }
+      for (const row of state.items) {
+        if (row.reason === 'restored') continue;      // the user's own restored folder; it is only kept in mind (guardRoots)
         const stat = await Folders.exists(row.path); if (!stat || [place.start, place.works, place.usual, place.usualReal].some(dir => Folders.same(dir, row.path))) continue; const id = Folders.identity(stat), same = stat.isDirectory() && !stat.isSymbolicLink() && id.dev === row.dev && id.ino === row.ino;
-        const size = measure && same ? await Folders.list(row.path) : null;
-        rows.push({ path: row.path, reason: row.reason, createdAt: row.createdAt, removable: same && !inUse(row.path, place) && !restart, changed: !same, ...(size ? { files: size.files.size, bytes: size.bytes } : {}) });
+        const size = measure && same ? await Folders.list(row.path) : null, free = same && !!list && !inUse(row.path, place) && !claimed(row.path, list) && !state.late.some(item => Folders.overlap(item.from, row.path));
+        rows.push({ path: row.path, reason: row.reason, createdAt: row.createdAt, removable: free && !restart, changed: !same, ...(size ? { files: size.files.size, bytes: size.bytes } : {}) });
       }
       return rows;
     }
-    // Removes exactly the named folders, and only if they are the very folders that were recorded.
+    // Removes exactly the named folders, and only if they are the very folders that were recorded and no Ruyi, also none
+    // that was started with RUYI_HOME, works in them now.
     async function removeOld({ paths }, ctx) {
       if (!Array.isArray(paths) || !paths.length) fail('nothing_chosen'); const listed = await oldCopies(), removed = []; let bytes = 0;
       for (const dir of paths) { const row = listed.find(item => item.path === dir); if (!row?.removable) fail('old_copy_not_removable', { path: String(dir) }); }
       for (const dir of paths) {
-        ctx?.phase('removing', { path: dir }); bytes += (await Folders.list(dir)).bytes; const doomed = dir + '.removing', rows = await oldRows(), row = rows.find(item => item.path === dir);
-        try { await Folders.rename(dir, doomed); } catch (error) { fail('folder_busy', { path: dir }, error); }
-        row.path = doomed; await saveOld(rows); await Folders.removeTree(doomed); await saveOld((await oldRows()).filter(item => item.path !== doomed)); removed.push(dir);
+        const base = baseOf(dir), release = await Folders.exists(base) ? await host.own([base]) : async () => {}; if (!release) fail('old_copy_not_removable', { path: dir });
+        try {
+          ctx?.phase('removing', { path: dir }); bytes += (await Folders.list(dir)).bytes; const doomed = dir + '.removing', state = await oldState(), row = state.items.find(item => item.path === dir); if (!row) fail('old_copy_not_removable', { path: dir });
+          try { await Folders.rename(dir, doomed); } catch (error) { fail('folder_busy', { path: dir }, error); }
+          row.path = doomed; await saveOld(state); await Folders.removeTree(doomed); const after = await oldState(); await saveOld({ ...after, items: after.items.filter(item => item.path !== doomed) }); removed.push(dir);
+        } finally { await release(); }
       }
       return { removed, bytes };
+    }
+    // Works that a component finished after the copy was made: until the restart it still wrote into the former folder.
+    async function catchUp() {
+      const state = await oldState(); if (!state.late.length) return; const left = [];
+      for (const row of state.late) try {
+        if (!(await Folders.exists(row.from))?.isDirectory()) continue;
+        for (const [rel, info] of (await Folders.list(row.from)).files) {
+          const target = Folders.at(row.to, rel), there = await Folders.exists(target); if (there && (Number(there.mtimeNs / 1000n) / 1000 >= info.mtimeMs || !there.isFile())) continue;
+          await io.mkdir(p.dirname(target), { recursive: true }); const stage = target + '.' + process.pid + '.' + cryptoApi.randomBytes(4).toString('hex') + '.tmp';
+          try { await Folders.patiently(() => io.copyFile(Folders.at(row.from, rel), stage)); await io.utimes(stage, new Date(info.mtimeMs), new Date(info.mtimeMs)); await Folders.rename(stage, target); } catch (error) { await io.unlink(stage).catch(() => {}); throw error; }
+        }
+      } catch { left.push(row); /* tried again at the next start; until then the former folder cannot be removed */ }
+      await saveOld({ ...await oldState(), late: left });
     }
 
     // ── closing until restart ───────────────────────────────────────────────────────────────────────────────────
@@ -151221,69 +151290,91 @@ const DataHome = ((io, p, cryptoApi) => {
     // The desktop's normal shutdown wants the pause for itself. The one held here is handed over, not asked for twice.
     const takeLease = () => { const lease = held; held = null; return lease; };
 
+    // A move that waits for the next start owns the start record; nothing else may change it before that.
+    const noMoveWaiting = async place => { if (await readJson(journalFile(place.usual))) fail('restart_first'); };
+    // From here on the job cannot be cancelled any more (13bp): a cancel would open the program again in the middle of it.
+    const pointOfNoReturn = ctx => { ctx.signal.throwIfAborted(); ctx.phase('exchanging'); };
     async function switchTo({ target }, ctx) {
-      const place = await where(); if (place.explicit) fail('place_is_set', { path: target }); if (restart) fail('restart_first');
+      const place = await where(); if (place.explicit) fail('place_is_set', { path: target }); if (restart) fail('restart_first'); await noMoveWaiting(place);
       const stat = await Folders.exists(target).catch(() => null); if (!stat?.isDirectory() || stat.isSymbolicLink() || !Folders.same(await io.realpath(target), target) || Folders.overlap(target, place.start)) fail('target_invalid');
       if (!await Folders.exists(p.join(target, 'config.json'))) fail('target_invalid');
-      return host.settle(ctx, async lease => { previous = await setStart(target); await remember([place.start, place.works], 'switched').catch(() => {}); closeUntilRestart(lease, 'switched', target); return { target }; }, { keep: true });
+      return host.settle(ctx, async lease => { pointOfNoReturn(ctx); previous = { ...await setStart(target), dirs: [place.start, place.works] }; await remember(previous.dirs, 'switched').catch(() => {}); closeUntilRestart(lease, 'switched', target); return { target }; }, { keep: true });
     }
     async function undoSwitch() {
       if (restart?.reason !== 'switched' || !previous) fail('nothing_to_undo');
-      await putBack(previous); previous = null; restart = null; takeLease()?.resume(); return { start: (await where()).start };
+      await startBack(previous.target, previous.before); await forget(previous.dirs).catch(() => {}); previous = null; restart = null; takeLease()?.resume(); return { start: (await where()).start };
     }
     // The start preference is the record of 13aw; its writer checks folder and record again before and after.
     async function setStart(target) {
       const before = await host.preference.inspect(), stat = await io.lstat(target, { bigint: true });
-      const receipt = await host.preference.write({ schema: 1, kind: 'restored-boot-root', base: target, baseIdentity: Folders.identity(stat), authority: { generation: 0, id: null, mode: 'plain', sha256: null },
-        resultId: cryptoApi.randomBytes(24).toString('hex'), resultSha256: cryptoApi.createHash('sha256').update(target).digest('hex'), createdAt: new Date(host.now()).toISOString() }, before.present ? before.receipt : null);
-      return { before: before.present ? before.value : null, receipt };
+      try {
+        await host.preference.write({ schema: 1, kind: 'restored-boot-root', base: target, baseIdentity: Folders.identity(stat), authority: { generation: 0, id: null, mode: 'plain', sha256: null },
+          resultId: cryptoApi.randomBytes(24).toString('hex'), resultSha256: cryptoApi.createHash('sha256').update(target).digest('hex'), createdAt: new Date(host.now()).toISOString() }, before.present ? before.receipt : null);
+      } catch (error) { await startBack(target, before); throw error; }     // the record can be written although its writer reports an error
+      return { target, before };
     }
-    const putBack = async state => state.before ? host.preference.write(state.before, state.receipt) : host.preference.remove(state.receipt);
+    // Looks what the record says now: whoever asks for this does not know how far the writing got.
+    async function startBack(target, before) {
+      const now = await host.preference.inspect(); if (now.present && !Folders.same(now.value.base, target)) return;
+      if (before.present) await host.preference.write(before.value, now.present ? now.receipt : null); else if (now.present) await host.preference.remove(now.receipt);
+    }
 
     // ── the exchange ────────────────────────────────────────────────────────────────────────────────────────────
     const isIt = async (dir, id) => { const stat = await Folders.exists(dir); if (!stat) return false; const now = Folders.identity(stat); return now.dev === id.dev && now.ino === id.ino; };
     const idOf = async dir => Folders.identity(await io.lstat(dir, { bigint: true }));
+    // Puts the works back as they were before the exchange, from every half way state that a kill can leave.
+    async function worksBack({ works }) {
+      if (!works) return; if (await isIt(works.usual, works.id)) await Folders.rename(works.usual, works.incoming);
+      if (works.had && !await Folders.exists(works.usual) && await isIt(works.aside, works.had)) await Folders.rename(works.aside, works.usual);
+    }
     async function exchange(place, incoming, incomingWorks, lease) {
       const stamp = day(host.now()), usualWorks = await real(host.usual() + '-components'), free = async base => { for (let n = 0; ; n++) { const name = base + '-old-' + stamp + (n ? '-' + n : ''); if (!await Folders.exists(name)) return name; } };
-      const there = await Folders.exists(place.usualReal), thereWorks = await Folders.exists(usualWorks), file = journalFile(place.usual);
+      const there = await Folders.exists(place.usualReal), thereWorks = await Folders.exists(usualWorks), file = journalFile(place.usual), asideWorks = await free(usualWorks);
       const plan = { schema: 1, createdAt: new Date(host.now()).toISOString(), usual: place.usual, explicit: !!place.explicit,
-        works: incomingWorks ? { usual: usualWorks, incoming: incomingWorks, aside: await free(usualWorks), id: await idOf(incomingWorks), had: thereWorks ? Folders.identity(thereWorks) : null } : null,
-        data: { usual: place.usualReal, incoming, aside: await free(place.usualReal), id: await idOf(incoming), had: there ? Folders.identity(there) : null }, others: [place.start, place.works].filter(dir => !Folders.same(dir, place.usualReal) && !Folders.same(dir, usualWorks)) };
-      await remember(plan.others, 'moved');
-      // From here on every start, also of an older version, finds complete data: the preference names the new copy.
-      const start = place.explicit ? null : await setStart(incoming), undo = [];
-      await io.mkdir(control, { recursive: true }); await Folders.writeDurable(file, JSON.stringify(plan, null, 2)); await host.flushLogs();
+        works: incomingWorks ? { usual: usualWorks, incoming: incomingWorks, aside: asideWorks, id: await idOf(incomingWorks), had: thereWorks ? Folders.identity(thereWorks) : null } : null,
+        data: { usual: place.usualReal, incoming, aside: await free(place.usualReal), id: await idOf(incoming), had: there ? Folders.identity(there) : null }, others: [place.start, place.works].filter(dir => !Folders.same(dir, place.usualReal) && !Folders.same(dir, usualWorks)),
+        late: { from: !Folders.same(await real(place.works), usualWorks) ? place.works : incomingWorks ? asideWorks : null, to: usualWorks } };
+      const before = place.explicit ? null : await host.preference.inspect(), undo = []; let renaming = false;
       try {
+        await remember(plan.others, 'moved');
+        // From here on every start, also of an older version, finds complete data: the preference names the new copy.
+        if (!place.explicit) await setStart(incoming);
+        await io.mkdir(control, { recursive: true }); await Folders.writeDurable(file, JSON.stringify(plan, null, 2)); await host.flushLogs(); renaming = true;
         for (const pair of [plan.works, plan.data]) if (pair) {
           if (pair.had) { await Folders.rename(pair.usual, pair.aside); undo.push([pair.aside, pair.usual]); }
           await Folders.rename(pair.incoming, pair.usual); undo.push([pair.usual, pair.incoming]);
         }
       } catch (error) {
-        // Nothing may stay half way: back in reverse order. If even that is refused, the journal stays and the next
-        // start finishes the exchange; until then nothing is written any more.
-        try { for (const [from, to] of undo.reverse()) await Folders.rename(from, to); if (start) await putBack(start); await io.unlink(file); }
+        // Nothing may stay half way: back in reverse order. If even that is refused, the copy stays where the start
+        // record or the journal finds it, and until the restart nothing is written any more.
+        try { for (const [from, to] of undo.reverse()) await Folders.rename(from, to); if (before) await startBack(incoming, before); await io.unlink(file).catch(gone => { if (!Folders.missing(gone)) throw gone; }); await forget(plan.others); }
         catch { closeUntilRestart(lease, 'moving', place.usual); return { target: place.usual, finishAtStart: true }; }
-        fail('folder_busy', { path: error?.path ? String(error.path) : place.usualReal }, error);
+        if (error?.code === 'ENOSPC') fail('disk_full', {}, error); if (renaming) fail('folder_busy', { path: error?.path ? String(error.path) : place.usualReal }, error); throw error;
       }
       // The data is in its place now. What is left is tidying up, which the next start repeats if it fails here.
-      host.adopt(place.usual); closeUntilRestart(lease, 'moved', place.usual); await finish(plan, file, start?.receipt).catch(() => {}); return { target: place.usual };
+      host.adopt(place.usual); closeUntilRestart(lease, 'moved', place.usual); await finish(plan, file).catch(() => {}); return { target: place.usual };
     }
-    async function finish(plan, file, receipt) {
-      await Folders.flush([p.dirname(plan.data.usual)]);
+    async function finish(plan, file) {
+      await Folders.flush([p.dirname(plan.data.usual)]); const link = plan.data.incoming + '-components'; if ((await Folders.exists(link))?.isSymbolicLink()) await io.unlink(link);
       // The preference is removed last but one: without the journal nothing would tidy it up. It names a folder that is
       // gone by now, so leaving it would do no harm either.
-      if (!plan.explicit) { const now = receipt ? { present: true, receipt } : await host.preference.inspect(); if (now.present && (receipt || Folders.same(now.value.base, plan.data.incoming))) await host.preference.remove(now.receipt); }
-      await remember([plan.data.had && plan.data.aside, plan.works?.had && plan.works.aside, ...plan.others], 'moved'); await io.unlink(file); await Folders.flush([control]);
+      if (!plan.explicit) { const now = await host.preference.inspect(); if (now.present && Folders.same(now.value.base, plan.data.incoming)) await host.preference.remove(now.receipt); }
+      await remember([plan.data.had && plan.data.aside, plan.works?.had && plan.works.aside, ...plan.others], 'moved');
+      if (plan.late?.from) { const state = await oldState(); if (!state.late.some(row => Folders.same(row.from, plan.late.from))) await saveOld({ ...state, late: [...state.late, plan.late] }); }
+      await io.unlink(file); await Folders.flush([control]);
     }
     // Copies that a killed move left next to the usual place are listed like old copies, so that the user can remove them.
     async function noticeOrphans(usual, file) {
       const names = await io.readdir(control).catch(() => []); for (const name of names) if (name.startsWith(p.basename(file) + '.') && name.endsWith('.tmp')) await io.unlink(p.join(control, name)).catch(() => {});
       for (const base of [await real(usual), await real(usual + '-components')]) for (const name of await io.readdir(p.dirname(base)).catch(() => [])) {
-        const dir = p.join(p.dirname(base), name); if (name.startsWith(p.basename(base) + '.incoming-') && /^[a-f0-9]{8}(?:\.incomplete)?$/.test(name.slice(p.basename(base).length + 10)) && !Folders.overlap(dir, p.resolve(host.dataRoot())) && !Folders.overlap(dir, p.resolve(host.works()))) await remember([dir], 'unfinished');
+        const dir = p.join(p.dirname(base), name); if (name.startsWith(p.basename(base) + '.incoming-') && /^[a-f0-9]{8}(?:-components)?(?:\.incomplete)?$/.test(name.slice(p.basename(base).length + 10)) && !Folders.overlap(dir, p.resolve(host.dataRoot())) && !Folders.overlap(dir, p.resolve(host.works()))) await remember([dir], 'unfinished');
       }
     }
     // Called at the very start of the server, before it chooses, locks or reads a data folder.
     async function finishAtStart() {
+      const result = await finishMove(); await forget([await real(host.dataRoot()), p.resolve(host.works())]).catch(() => {}); await catchUp().catch(() => {}); return result;
+    }
+    async function finishMove() {
       const usual = p.resolve(host.usual()), file = journalFile(usual), plan = await readJson(file); if (plan === null) { await noticeOrphans(usual, file).catch(() => {}); return null; }
       const valid = plan?.schema === 1 && Folders.same(plan.usual, usual) && plan.data?.id && [plan.data, plan.works].every(pair => !pair || ['usual', 'incoming', 'aside'].every(name => typeof pair[name] === 'string' && p.isAbsolute(pair[name])) && p.dirname(pair.incoming) === p.dirname(pair.usual) && p.dirname(pair.aside) === p.dirname(pair.usual));
       if (!valid) { notice = { kind: 'move-unreadable', path: file }; return null; }
@@ -151292,20 +151383,26 @@ const DataHome = ((io, p, cryptoApi) => {
         // Nothing of the data was exchanged yet and nothing but this journal knows about the copy: give up the move. The
         // old place could have been used in between. With a start preference the copy was the one in use, so it goes on.
         if (plan.explicit && plan.data.had && await isIt(plan.data.usual, plan.data.had)) {
-          for (const dir of [plan.data.incoming, plan.works?.incoming]) if (dir && await isIt(dir, dir === plan.data.incoming ? plan.data.id : plan.works.id)) await Folders.removeTree(dir).catch(() => {});
-          await remember([plan.data.aside, plan.works?.aside], 'moved'); await io.unlink(file); notice = { kind: 'move-cancelled', path: plan.data.usual }; return { cancelled: true };
+          await worksBack(plan); for (const pair of [plan.data, plan.works]) if (pair && await isIt(pair.incoming, pair.id)) await Folders.removeTree(pair.incoming).catch(() => {});
+          await io.unlink(file); notice = { kind: 'move-cancelled', path: plan.data.usual }; return { cancelled: true };
         }
-        for (const pair of [plan.works, plan.data]) {
-          if (!pair || await isIt(pair.usual, pair.id)) continue;
-          if (!await isIt(pair.incoming, pair.id)) { if (pair === plan.data) fail('move_lost', { path: pair.incoming }); continue; }
-          if (await Folders.exists(pair.usual)) { let aside = pair.aside; for (let n = 1; await Folders.exists(aside); n++) aside = pair.aside + '-' + n; await Folders.rename(pair.usual, aside); if (aside !== pair.aside || !pair.had) plan.others.push(aside); }
-          await Folders.rename(pair.incoming, pair.usual);
+        const undo = [], step = async (from, to) => { await Folders.rename(from, to); undo.push([to, from]); };
+        try {
+          for (const pair of [plan.works, plan.data]) {
+            if (!pair || await isIt(pair.usual, pair.id)) continue;
+            if (!await isIt(pair.incoming, pair.id)) { if (pair === plan.data) fail('move_lost', { path: pair.incoming }); continue; }
+            if (await Folders.exists(pair.usual)) { let aside = pair.aside; for (let n = 1; await Folders.exists(aside); n++) aside = pair.aside + '-' + n; await step(pair.usual, aside); if (aside !== pair.aside || !pair.had) plan.others.push(aside); }
+            await step(pair.incoming, pair.usual);
+          }
+        } catch (error) {
+          // The program runs from the copy meanwhile, so its works have to be next to that copy again.
+          for (const [from, to] of undo.reverse()) await Folders.rename(from, to).catch(() => {}); await worksBack(plan).catch(() => {}); throw error;
         }
         host.adopt(usual); await finish(plan, file); return { finished: true, target: usual };
       } catch (error) {
         // The copy is complete and the preference names it, so the program can run from there and try again next time.
         // Without a preference (RUYI_HOME) it must not open an empty folder instead.
-        notice = { kind: 'move-waits', path: plan.data.usual }; if (plan.explicit && !await isIt(plan.data.usual, plan.data.id)) fail('move_unfinished', { path: plan.data.incoming }, error);
+        notice = { kind: 'move-waits', path: error?.path ? String(error.path) : plan.data.usual }; if (plan.explicit && !await isIt(plan.data.usual, plan.data.id)) fail('move_unfinished', { path: plan.data.incoming }, error);
         return { waits: true };
       } finally { await release(); }
     }
@@ -151314,21 +151411,25 @@ const DataHome = ((io, p, cryptoApi) => {
     async function bringHome({ keyPackage, password, acceptUnreadable = false } = {}, ctx) {
       const place = await where(); if (restart) fail('restart_first'); if (place.atHome && place.mode === 'plain' && !place.leftovers) fail('already_home');
       if (place.explicit && host.desktop()) fail('window_uses_folder', { path: place.usual });
-      const id = cryptoApi.randomBytes(4).toString('hex'), incoming = place.usualReal + '.incoming-' + id, usualWorks = await real(host.usual() + '-components'), incomingWorks = usualWorks + '.incoming-' + id;
+      await noMoveWaiting(place); const incoming = place.usualReal + '.incoming-' + cryptoApi.randomBytes(4).toString('hex'), usualWorks = await real(host.usual() + '-components');
+      // A program that starts from the copy looks for its works next to it. Works on another disk get a link there.
+      const near = Folders.same(p.dirname(usualWorks), p.dirname(place.usualReal)), incomingWorks = near ? incoming + '-components' : usualWorks + incoming.slice(-'.incoming-12345678'.length);
       return host.settle(ctx, async lease => {
-        // Works and receipts that an earlier restore left in the usual place are taken along; the current ones win.
-        const report = await host.converter({ from: place.start, to: incoming, works: incomingWorks, worksFrom: place.works, extra: Folders.same(place.start, place.usualReal) ? [] : [place.usualReal], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: place.mode === 'encrypted' || place.leftovers ? 'convert' : 'move' }, ctx);
-        ctx.phase('exchanging');
-        try { return { ...await exchange(place, incoming, report.worksTarget ? incomingWorks : null, lease), report }; }
-        catch (error) { for (const dir of [incoming, incomingWorks]) await Folders.removeTree(dir).catch(() => {}); throw error; }
+        try {
+          // Works and receipts that an earlier restore left in the usual place are taken along; the current ones win.
+          const report = await host.converter({ from: place.start, to: incoming, works: incomingWorks, final: place.usualReal, finalWorks: usualWorks, worksFrom: place.works, extra: Folders.same(place.start, place.usualReal) ? [] : [place.usualReal], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: place.mode === 'encrypted' || place.leftovers ? 'convert' : 'move' }, ctx);
+          pointOfNoReturn(ctx); if (!near && report.worksTarget) await io.symlink(incomingWorks, incoming + '-components', 'junction');
+          return { ...await exchange(place, incoming, report.worksTarget ? incomingWorks : null, lease), report };
+        } catch (error) { for (const dir of [incoming, incoming + '-components', incomingWorks]) await Folders.removeTree(dir).catch(() => {}); throw error; }
       }, { keep: true });
     }
     // For a data folder whose place is fixed from outside while the window has files open in it: a new folder instead.
     async function convertTo({ target, keyPackage, password, acceptUnreadable = false }, ctx) {
-      const place = await where(); if (restart) fail('restart_first'); const chosen = await host.place(target, place);
+      const place = await where(); if (restart) fail('restart_first'); await noMoveWaiting(place); const chosen = await host.place(target, place);
       return host.settle(ctx, async lease => {
         const report = await host.converter({ from: place.start, to: chosen, works: chosen + '-components', worksFrom: place.works, extra: [], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: 'convert' }, ctx);
-        if (!place.explicit) previous = await setStart(chosen); await remember([place.start, place.works], 'converted').catch(() => {}); closeUntilRestart(lease, place.explicit ? 'set-place' : 'switched', chosen); return { target: chosen, report };
+        try { pointOfNoReturn(ctx); if (!place.explicit) previous = { ...await setStart(chosen), dirs: [place.start, place.works] }; } catch (error) { for (const dir of [chosen, chosen + '-components']) await Folders.removeTree(dir).catch(() => {}); throw error; }
+        await remember([place.start, place.works], 'converted').catch(() => {}); closeUntilRestart(lease, place.explicit ? 'set-place' : 'switched', chosen); return { target: chosen, report };
       }, { keep: true });
     }
 
@@ -151339,12 +151440,12 @@ const DataHome = ((io, p, cryptoApi) => {
       if (!former || former.root !== host.dataRoot()) { const active = (await where()).active, value = await readJson(p.join(active, 'data-origin-v1.json')); former = { root: host.dataRoot(), active, roots: Array.isArray(value?.roots) ? value.roots.filter(root => typeof root === 'string' && p.isAbsolute(root)) : [] }; }
       for (const root of former.roots) {
         let rel = Folders.contains(root, file) ? p.relative(root, p.resolve(file)) : null; if (!rel) continue;
-        rel = rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''); if (!/^(?:uploads|generated)[\\/]/i.test(rel)) continue;
+        rel = rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''); if (!/^uploads[\\/]/i.test(rel)) continue;
         const now = p.join(former.active, rel); if (!Folders.same(now, file) && await Folders.exists(now)) return now;
       }
       return null;
     }
-    return Object.freeze({ where, oldCopies, removeOld, switchTo, undoSwitch, bringHome, convertTo, finishAtStart, takeLease, current, restart: () => restart, notice: () => notice, setNotice: value => { notice = value; } });
+    return Object.freeze({ where, oldCopies, removeOld, switchTo, undoSwitch, bringHome, convertTo, finishAtStart, takeLease, current, noteRestored: dirs => remember(dirs, 'restored'), known: () => known, restart: () => restart, notice: () => notice, setNotice: value => { notice = value; } });
   }
   return Object.freeze({ create });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
@@ -151420,12 +151521,13 @@ const DataBackupHost = (() => {
     if (!KINDS.includes(kind)) fail('request_invalid'); if (job?.state === 'running') fail('job_running'); if (home.restart()) fail('restart_first'); if (!WorkDataMaintenanceHooks.accepting()) fail('busy');
     const row = { id: crypto.randomBytes(12).toString('hex'), kind, state: 'running', phase: 'starting', blockers: [], progress: { files: 0, bytes: 0, totalFiles: 0, totalBytes: 0 }, startedAt: nowIso(), error: null, result: null, abort: new AbortController() };
     const ctx = { signal: row.abort.signal, phase(name, detail = {}) { row.phase = name; row.blockers = detail.blockers || []; }, total(totalFiles, totalBytes) { row.progress = { files: 0, bytes: 0, totalFiles, totalBytes }; }, progress(files, bytes) { row.progress.files += files; row.progress.bytes += bytes; }, set(progress) { row.progress = progress; } };
-    const work = { backup: () => backup.run(args, ctx), restore: () => restore.run(args, ctx), switch: () => home.switchTo(args, ctx), home: () => home.bringHome(args, ctx), convert: () => home.convertTo(args, ctx), remove: () => home.removeOld(args, ctx) }[kind];
+    const work = { backup: () => backup.run(args, ctx), restore: async () => { const made = await restore.run(args, ctx); await home.noteRestored([made.target, made.works]).catch(() => {}); return made; }, switch: () => home.switchTo(args, ctx), home: () => home.bringHome(args, ctx), convert: () => home.convertTo(args, ctx), remove: () => home.removeOld(args, ctx) }[kind];
     job = row; placeSeen = null;
     row.done = (async () => { try { row.result = await work(); row.state = 'done'; } catch (error) { row.error = failure(error); row.state = row.error.code === 'data_backup.cancelled' ? 'cancelled' : 'failed'; } finally { row.endedAt = Date.now(); delete args.password; placeSeen = null; } logEvent({ kind: 'data_backup_job', job: kind, state: row.state, code: row.error?.code || '', seconds: Math.round((row.endedAt - Date.parse(row.startedAt)) / 1000) }); })();
     return view(row);
   }
-  function cancel(id) { if (!job || job.id !== id) fail('job_unknown'); if (job.state === 'running') job.abort.abort(new DOMException('cancelled', 'AbortError')); return view(job); }
+  // In its last step (13bo pointOfNoReturn) a job is not cancelled: that would open the program in the middle of the exchange.
+  function cancel(id) { if (!job || job.id !== id) fail('job_unknown'); if (job.state === 'running' && job.phase === 'exchanging') fail('too_late'); if (job.state === 'running') job.abort.abort(new DOMException('cancelled', 'AbortError')); return view(job); }
 
   // ── what the page shows ─────────────────────────────────────────────────────────────────────────────────────────
   let placeSeen = null;
@@ -151454,8 +151556,10 @@ const DataBackupHost = (() => {
   }
 
   Object.assign(DataBackupHooks, { handle, current: file => home.current(file),
+    // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).
+    guardRoots: () => home.known().map(dir => dir.replace(/-components$/i, '')),
     // Closing the window: a running job is given up; a switch or move that is done keeps its pause, which 13ax takes over.
-    async closeForDesktop() { if (job?.state === 'running') { job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
+    async closeForDesktop() { if (job?.state === 'running') { if (job.phase !== 'exchanging') job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
     takeLease: () => home.takeLease(),
     // The start was refused. For data of the withdrawn encryption the converter is the way that always remains.
     async failedStartHelp(error) {

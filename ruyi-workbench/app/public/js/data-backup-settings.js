@@ -102,12 +102,14 @@ export function mountDataBackupSettings() {
     if (job.kind === 'backup') {
       progress.append(line(t(out.unreadable.length ? 'dataBackup.done.backupPartial' : 'dataBackup.done.backup', { file: out.file, size: fmtBytes(out.size), files: number(out.files), seconds: number(job.seconds) }), '')); if (out.unreadable.length) progress.append(line(t('dataBackup.missing', { files: out.unreadable.slice(0, 5).map(row => row.path).join(t('dataBackup.comma')), count: number(out.unreadable.length) })));
       if (out.links.length) progress.append(line(t('dataBackup.links', { count: number(out.links.length), names: out.links.slice(0, 5).map(row => row.path).join(t('dataBackup.comma')) })));
+      if (out.keysMissing?.length) progress.append(line(t('dataBackup.done.keysMissing')));
     } else if (job.kind === 'restore') {
       progress.append(line(t(out.complete ? 'dataBackup.done.restore' : 'dataBackup.done.restorePartial', { target: out.target, files: number(out.files) }), ''));
       if (out.aside.length) progress.append(line(t('dataBackup.done.locked'))); if (out.paused.length) progress.append(line(t('dataBackup.done.paused'))); progress.append(line(t('dataBackup.done.outside')));
       if (status.place.variable) progress.append(line(t('dataBackup.setVariable', { variable: status.place.variable, target: out.target }))); else if (!status.restart) progress.append(actions(button('switch', 'dataBackupSwitch', () => void submit('switch', { target: out.target }))));
     } else if (job.kind === 'remove') progress.append(line(t('dataBackup.done.remove', { bytes: fmtBytes(out.bytes) }), ''));
-    else if (out?.report) { const bad = out.report.unreadable || []; progress.append(line(t('dataBackup.done.move', { files: number(out.report.files), target: out.target }), '')); if (bad.length) progress.append(line(t('dataBackup.done.apart', { count: number(bad.length) }))); }
+    else if (out?.report) { const bad = out.report.unreadable || []; progress.append(line(t('dataBackup.done.move', { files: number(out.report.files), target: out.target }), '')); if (bad.length) progress.append(line(t('dataBackup.done.apart', { count: number(bad.length) })));
+      const lost = (out.report.links || []).filter(row => !row.kept); if (lost.length) progress.append(line(t('dataBackup.done.linksLost', { count: number(lost.length), names: lost.slice(0, 5).map(row => row.path).join(t('dataBackup.comma')) }))); if (out.report.locked?.length) progress.append(line(t('dataBackup.done.lockedHere'))); }
   }
   function render() {
     if (!status) return; const { place: where, job, restart } = status, running = job?.state === 'running', busy = running || sending || picking || !!restart, encrypted = where.mode === 'encrypted';

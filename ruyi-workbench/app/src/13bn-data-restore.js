@@ -28,9 +28,10 @@ const DataRestore = ((io, p, cryptoApi) => {
     }
     async function openStaging(dir) { await io.mkdir(dir); await io.writeFile(p.join(dir, MARK), JSON.stringify({ kind: 'ruyi-incomplete', pid: process.pid }), { flag: 'wx' }); }
 
-    // Writes entries as they come out of the archive. Small files are written side by side, one path always in order.
+    // Writes entries as they come out of the archive, small files side by side. Only the entries that count are asked for
+    // here: an earlier entry of a file that was renamed since could get in the way (Readme.md and README.md are one file).
     function writer(roots, ctx) {
-      const seen = new Map(), made = new Map(), last = new Map(), running = new Set(); let held = 0, broken = null;
+      const seen = new Map(), made = new Map(), running = new Set(); let held = 0, broken = null;
       const locate = name => { const cut = name.indexOf('/'); return Folders.at(roots[name.slice(0, cut)], name.slice(cut + 1)); };
       const folder = dir => { if (!made.has(dir)) made.set(dir, io.mkdir(dir, { recursive: true })); return made.get(dir); };
       const still = async () => { while (running.size) await Promise.race(running); }, settle = async () => { await still(); if (broken) throw broken; };
@@ -38,15 +39,15 @@ const DataRestore = ((io, p, cryptoApi) => {
         ctx.signal.throwIfAborted(); if (row.directory) { await folder(locate(row.name)); return; }
         const file = locate(row.name); await folder(p.dirname(file));
         if (row.size > SMALL) {
-          await last.get(row.name); const handle = await io.open(file, 'w'), hash = cryptoApi.createHash('sha256'); let at = 0;
+          const handle = await io.open(file, 'wx'), hash = cryptoApi.createHash('sha256'); let at = 0;
           try { await row.each(async part => { ctx.signal.throwIfAborted(); hash.update(part); for (let done = 0; done < part.length;) done += (await handle.write(part, done, part.length - done, at + done)).bytesWritten; at += part.length; ctx.progress(0, part.length); }); await handle.sync(); }
           finally { await handle.close(); }
           seen.set(row.name, { size: row.size, sha256: hash.digest('hex') }); ctx.progress(1, 0); return;
         }
-        const bytes = await row.bytes(), before = last.get(row.name); seen.set(row.name, { size: row.size, sha256: sha(bytes) }); held += bytes.length;
-        const job = (async () => { await before; const handle = await Folders.patiently(() => io.open(file, 'w')); try { await handle.writeFile(bytes); } finally { await handle.close(); } })()
+        const bytes = await row.bytes(); seen.set(row.name, { size: row.size, sha256: sha(bytes) }); held += bytes.length;
+        const job = (async () => { const handle = await Folders.patiently(() => io.open(file, 'wx')); try { await handle.writeFile(bytes); } finally { await handle.close(); } })()
           .catch(error => { broken ||= error; }).finally(() => { running.delete(job); held -= bytes.length; });
-        last.set(row.name, job); running.add(job); ctx.progress(1, row.size);
+        running.add(job); ctx.progress(1, row.size);
         while (running.size >= WRITERS || held > HELD) { await Promise.race(running); if (broken) throw broken; }
       }
       return { visit, still, settle, seen, locate, folder };
@@ -85,7 +86,9 @@ const DataRestore = ((io, p, cryptoApi) => {
     }
     // The first start of a restored copy must not run missed tasks again, nor answer for a robot that another computer runs.
     async function quiet(root) {
-      const paused = [], config = await readJson(p.join(root, 'config.json')) || {}, tasks = await readJson(p.join(root, 'scheduler', 'tasks-v1.json')), bots = await readJson(p.join(root, 'external-bots', 'state-v1.json'));
+      // The program takes the previous settings while the present ones are damaged; so does this.
+      const settings = async name => { const value = await readJson(p.join(root, name)); return value && typeof value === 'object' && !Array.isArray(value) ? value : null; };
+      const config = await settings('config.json') || await settings('config.json.prev') || {}, paused = [], tasks = await readJson(p.join(root, 'scheduler', 'tasks-v1.json')), bots = await readJson(p.join(root, 'external-bots', 'state-v1.json'));
       if (config.schedulerEnabledV1 !== false && Object.keys(tasks?.tasks || {}).length) {
         config.schedulerEnabledV1 = false; if (Array.isArray(config.configExplicitKeysV1)) config.configExplicitKeysV1 = [...new Set([...config.configExplicitKeysV1, 'schedulerEnabledV1'])].sort();
         await Folders.writeDurable(p.join(root, 'config.json'), JSON.stringify(config, null, 2)); paused.push('tasks');
@@ -111,9 +114,11 @@ const DataRestore = ((io, p, cryptoApi) => {
       const free = await Folders.freeBytes(place_); if (free !== null && free < about.bytes * 1.02 + 64 * 1024 * 1024) fail('disk_space', { required: about.bytes, available: free });
       await clearStaging(staging); await clearStaging(works); await openStaging(staging); await openStaging(works); const out = writer({ data: staging, components: works }, ctx);
       try {
-        ctx.phase('unpacking'); ctx.total(about.files, about.bytes);
-        const { manifest, index, end, secrets } = await Format.walk(file, { password, visit: out.visit }); await out.settle(); Format.compare(index, out.seen);
-        for (const name of out.seen.keys()) if (!index.files.has(name)) await io.unlink(out.locate(name)).catch(error => { if (!Folders.missing(error)) throw error; });
+        // First the whole file is read and checked, then it is unpacked: a damaged backup is refused before anything is written.
+        ctx.phase('reading'); ctx.total(0, about.size); let before = 0; const proof = await Format.verify(file, { password, signal: ctx.signal, onBytes: at => { ctx.progress(0, at - before); before = at; } });
+        ctx.phase('unpacking'); ctx.total(proof.index.files.size, proof.index.bytes);
+        const { manifest, index, end, secrets } = await Format.walk(file, { password, visit: async row => { if (!row.directory && proof.index.files.has(row.name) && proof.last.get(row.name) === row.number) await out.visit(row); else await row.each(null); } }); await out.settle();
+        if (index.sha256 !== proof.index.sha256) fail('damaged', { where: 'changed' }); Format.compare(index, out.seen);
         for (const name of index.directories) await out.folder(out.locate(name));
         ctx.phase('checking'); ctx.total(index.files.size, index.bytes); await checkOnDisk(index, out.locate, ctx);
         ctx.phase('finishing'); const hasWorks = [...index.files.keys(), ...index.directories].some(name => name.startsWith('components/')), locked = await locks(staging, secrets), paused = pauseAutomation ? await quiet(staging) : [];

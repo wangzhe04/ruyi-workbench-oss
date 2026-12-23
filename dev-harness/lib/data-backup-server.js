@@ -21,7 +21,7 @@ async function serve(place, { env = {}, root, wait = 60000 } = {}) {
   const closed = new Promise(resolve => child.once('close', code => resolve(code))), until = Date.now() + wait; let ended = false; void closed.then(() => { ended = true; });
   while (Date.now() < until && !ended) {
     const line = /Data: (.+)/.exec(output), base = root || line?.[1].trim().replace(/[\\/]\.work-data[\\/]generations[\\/][a-f0-9]{48}$/, '');
-    if (base) { let rt = null; try { rt = JSON.parse(fs.readFileSync(path.join(base, 'runtime.json'), 'utf8')); } catch { /* not yet */ } if (rt?.pid === child.pid) return { ...rt, child, closed, data: line[1].trim(), output: () => output, call: (method, route, body) => call(rt, method, route, body), stop: async () => { killOwnTree(child); await closed; } }; }
+    if (base && line) { let rt = null; try { rt = JSON.parse(fs.readFileSync(path.join(base, 'runtime.json'), 'utf8')); } catch { /* not yet */ } if (rt?.pid === child.pid) return { ...rt, child, closed, data: line[1].trim(), output: () => output, call: (method, route, body) => call(rt, method, route, body), stop: async () => { killOwnTree(child); await closed; } }; }
     await sleep(100);
   }
   if (!ended) { killOwnTree(child); await closed; } throw Object.assign(Error('server did not start: ' + output.slice(-1500)), { output });

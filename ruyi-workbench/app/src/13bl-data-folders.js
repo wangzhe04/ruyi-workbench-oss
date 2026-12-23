@@ -45,20 +45,23 @@ const DataFolders = ((io, p, cryptoApi) => {
   async function list(root, { omit = () => null, measure = true, signal, onCount } = {}) {
     const files = new Map(), empty = [], links = [], unreadable = [], omitted = new Map(); let bytes = 0;
     const leftOut = (hit, size) => { const id = hit.reason + '\0' + hit.scope, row = omitted.get(id) || { path: hit.scope, reason: hit.reason, files: 0, bytes: 0 }; row.files++; row.bytes += size; omitted.set(id, row); };
+    // Windows allows names that are no valid text (half an emoji). They cannot be opened by the name that is listed, which
+    // looks as if the file had just been deleted. Those that are still listed then are named, not forgotten.
+    const stillThere = async rel => { const cut = rel.lastIndexOf('/'); return (await io.readdir(at(root, rel.slice(0, Math.max(0, cut)) || '.')).catch(() => [])).includes(rel.slice(cut + 1)); };
     let level = [''];
     while (level.length) {
       const next = [];
       await each(level, 24, async dir => {
         signal?.throwIfAborted();
         let entries; try { entries = await io.readdir(at(root, dir || '.'), { withFileTypes: true }); }
-        catch (error) { if (missing(error) && dir) return; if (!dir) throw error; unreadable.push({ path: dir, code: error.code }); return; }
+        catch (error) { if (missing(error) && dir) { if (await stillThere(dir)) unreadable.push({ path: dir, code: 'NAME' }); return; } if (!dir) throw error; unreadable.push({ path: dir, code: error.code }); return; }
         let kept = 0;
         for (const entry of entries) {
           const rel = dir ? dir + '/' + entry.name : entry.name, hit = omit(rel), file = at(root, rel);
           if (entry.isSymbolicLink()) { if (!hit) { kept++; links.push({ path: rel, target: await io.readlink(file).catch(() => '') }); } continue; }
           if (entry.isDirectory()) { if (!hit) { kept++; next.push(rel); } else if (measure) next.push(rel); else leftOut(hit, 0); continue; }
           let stat; try { stat = await io.lstat(file, { bigint: true }); }
-          catch (error) { if (!missing(error)) { kept++; unreadable.push({ path: rel, code: error.code }); } continue; }
+          catch (error) { if (!missing(error) || await stillThere(rel)) { kept++; if (!hit) unreadable.push({ path: rel, code: missing(error) ? 'NAME' : error.code }); } continue; }
           if (hit) { leftOut(hit, Number(stat.size)); continue; }
           kept++;
           if (!stat.isFile() || !Format.safeName(rel)) { unreadable.push({ path: rel, code: stat.isFile() ? 'NAME' : 'KIND' }); continue; }

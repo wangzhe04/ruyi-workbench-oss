@@ -7,11 +7,11 @@ const { seed, census, hash } = require('../lib/work-data-seed');
 const { DataBackup, DataRestore, DataFolders } = loadDataBackup(['DataRestore']);
 const PASSWORD = 'synthetic only 2026', code = suffix => error => { assert.equal(error.code, 'data_backup.' + suffix, error.stack); return true; };
 
-async function world(t, { password, secrets = null, prepare, locks } = {}) {
+async function world(t, { password, secrets = null, prepare, locks, idle } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 恢复-')), base = path.join(dir, 'data'); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   seed(base, { lookalike: true }); prepare?.(base);
   const where = async () => ({ start: base, active: base, works: base + '-components', mode: 'plain', receipts: [] }), signal = new AbortController().signal;
-  const lease = { idle: async () => {}, assertIdle() {}, resume() {} }, maintenance = { status: () => ({ busy: {} }), accepting: () => true, begin: () => lease };
+  const lease = { idle: async () => { idle?.(base); }, assertIdle() {}, resume() {} }, maintenance = { status: () => ({ busy: {} }), accepting: () => true, begin: () => lease };
   const ctx = { signal, phase() {}, total() {}, progress() {} };
   const backup = await DataBackup.create({ where, maintenance, version: '1', now: Date.now, alive: () => false, secrets: async () => secrets }).run({ directory: path.join(dir, 'out'), password }, ctx);
   const calls = [], api = DataRestore.create({ where, alive: pid => pid === 4, locks: { vaultOpens: async () => true, relockVault: async (state, key) => { calls.push(['vault', key.toString()]); return { ...state, again: true }; }, botsOpen: async () => true, relockBots: async () => null, ...locks } });
@@ -85,4 +85,17 @@ test('scheduled tasks and robots rest after a restore unless the user declines',
   const w = await world(t, { prepare }), result = await w.run(); assert.deepEqual(result.paused, ['tasks', 'robots']);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))), { configExplicitKeysV1: ['locale', 'schedulerEnabledV1'], locale: 'zh-CN', schedulerEnabledV1: false }); assert.equal(JSON.parse(fs.readFileSync(path.join(w.target, 'external-bots', 'state-v1.json'))).connections[0].enabled, false);
   const second = path.join(w.dir, 'second'); assert.deepEqual((await w.run({ target: second, pauseAutomation: false })).paused, []); same(w, second);
+});
+
+// ── found by the independent review of 3.2 ──────────────────────────────────────────────────────────────────────────
+test('a name that changed its case, or turned from file to folder during the backup, does not spoil the restore', async t => {
+  const put = (base, rel, body) => { const file = path.join(base, ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
+  const w = await world(t, { prepare: base => { put(base, 'skills/tool/Readme.md', 'eins'); put(base, 'skills/Gross/a.md', 'eins'); put(base, 'uploads/x1/out', 'Datei'); put(base, 'uploads/x2/out/in.txt', 'Ordner'); },
+    idle: base => { if (!fs.existsSync(path.join(base, 'skills', 'Gross')) || fs.readdirSync(path.join(base, 'skills')).includes('gross')) return; fs.renameSync(path.join(base, 'skills/tool/Readme.md'), path.join(base, 'skills/tool/README.md')); fs.renameSync(path.join(base, 'skills/Gross'), path.join(base, 'skills/gross')); fs.rmSync(path.join(base, 'uploads/x1/out')); put(base, 'uploads/x1/out/in.txt', 'jetzt Ordner'); fs.rmSync(path.join(base, 'uploads/x2/out'), { recursive: true }); put(base, 'uploads/x2/out', 'jetzt Datei'); } });
+  assert.ok(w.before.has('skills/tool/README.md') && w.before.has('uploads/x1/out/in.txt')); await w.run(); same(w, w.target); assert.ok(fs.readdirSync(path.join(w.target, 'skills')).includes('gross'));
+});
+
+test('damaged settings are not replaced by nearly empty ones when tasks are switched off', async t => {
+  const w = await world(t, { prepare: base => { fs.writeFileSync(path.join(base, 'config.json'), ''); fs.writeFileSync(path.join(base, 'config.json.prev'), '{"providers":[{"id":"p"}]}'); fs.writeFileSync(path.join(base, 'scheduler', 'tasks-v1.json'), '{"schema":1,"tasks":{"a":{}}}'); } });
+  assert.deepEqual((await w.run()).paused, ['tasks']); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))), { providers: [{ id: 'p' }], schedulerEnabledV1: false });
 });

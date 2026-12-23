@@ -13,7 +13,7 @@ const same = (a, b) => { const x = JSON.stringify([...a].sort()), y = JSON.strin
 (async () => {
   const place = home(), servers = []; const up = async options => { const rt = await serve(place, options); servers.push(rt); return rt; };
   try {
-    seed(place.usual, { lookalike: true }); const before = kept(place.usual), works = census(place.usual + '-components'), target = path.join(place.user, '恢复 的数据'), backups = path.join(place.dir, 'out');
+    seed(place.usual, { lookalike: true }); fs.mkdirSync(path.join(place.usual, 'uploads', 'file_pic'), { recursive: true }); fs.writeFileSync(path.join(place.usual, 'uploads', 'file_pic', '图 1.png'), Buffer.from('89504e470d0a1a0a', 'hex')); const before = kept(place.usual), works = census(place.usual + '-components'), target = path.join(place.user, '恢复 的数据'), backups = path.join(place.dir, 'out');
     let rt = await up(), status = (await rt.call('GET', '/api/data-backup/status')).value;
     ok(status.ok && status.place.atHome === true && status.place.mode === 'plain' && status.job === null && status.restart === null, 'A1 the page knows that the data is in its usual place and not encrypted');
     ok((await rt.call('GET', '/api/data-backup/status')).status === 200 && (await (require('./lib/data-backup-server').call({ port: rt.port }, 'GET', '/api/data-backup/status'))).status === 403, 'A2 the routes want the token');
@@ -51,7 +51,10 @@ const same = (a, b) => { const x = JSON.stringify([...a].sort()), y = JSON.strin
     ok((await job(rt, { kind: 'remove', paths: [place.usual] })).error?.code === 'data_backup.old_copy_not_removable' && fs.existsSync(path.join(place.usual, 'config.json')), 'E3 the data in use cannot be removed');
     const removed = await job(rt, { kind: 'remove', paths: status.oldCopies.map(row => row.path) }); ok(removed.state === 'done' && status.oldCopies.every(row => !fs.existsSync(row.path)), 'E4 exactly the old copies are removed: ' + JSON.stringify(removed.error || removed.result.bytes));
     const rest = fs.readdirSync(place.user).filter(name => /ruyi-workbench|恢复/.test(name)).sort(); ok(JSON.stringify(rest) === JSON.stringify(['.ruyi-workbench', '.ruyi-workbench-components']), 'E5 nothing else is left: ' + rest);
-    ok((await rt.call('GET', '/api/sessions')).raw.includes('合成会话 1'), 'E6 the program works on'); await rt.stop();
+    ok((await rt.call('GET', '/api/sessions')).raw.includes('合成会话 1'), 'E6 the program works on');
+    // Chats name a picture by the full path that it had when it was made; that folder is gone now.
+    const picture = await rt.call('GET', '/api/file/preview?path=' + encodeURIComponent(path.join(target, 'uploads', 'file_pic', '图 1.png'))), other = await rt.call('GET', '/api/file/preview?path=' + encodeURIComponent(path.join(target, 'config.json')));
+    ok(picture.status === 200 && other.value?.ok !== true, 'E7 a picture of an older chat is still found, other files of the old folder are not served: ' + picture.status + ' ' + other.status); await rt.stop();
   } catch (error) { t.fail('fatal: ' + (error?.stack || error)); }
   if (t.failures) for (const root of [place.usual, path.join(place.user, '恢复 的数据')]) try { for (const name of fs.readdirSync(path.join(root, 'logs'))) for (const line of fs.readFileSync(path.join(root, 'logs', name), 'utf8').split('\n')) if (/"data_(?:backup|converter)_failed"/.test(line)) console.log('LOG ' + line.slice(0, 700)); } catch { /* no log */ }
   for (const rt of servers) if (rt.child.exitCode === null) await rt.stop().catch(() => {});

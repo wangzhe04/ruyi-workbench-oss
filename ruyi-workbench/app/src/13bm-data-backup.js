@@ -1,7 +1,7 @@
 // Makes one backup file while the program keeps running (docs/architecture/data-backup.md, "Backup").
 // First pass: everything is copied while work goes on. Second pass: intake is paused for a moment and only what
 // changed since is copied again. The finished file is read back completely before it gets its final name.
-const DataBackup = ((io, p, cryptoApi) => {
+const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   const Format = DataBackupFormat, Folders = DataFolders, fail = Format.fail;
   // Larger files are read in pieces and closed in between: Windows refuses to replace a file that is open.
   const SMALL = 8 * 1024 * 1024, AHEAD = 16, AHEAD_BYTES = 48 * 1024 * 1024;
@@ -42,16 +42,23 @@ const DataBackup = ((io, p, cryptoApi) => {
     return { rows, empty: [...new Set(empty)].filter(dir => !filled.has(dir)), links, unreadable, omitted, bytes };
   }
 
+  // The program's own log goes on while everything else is paused. It only grows, so what was there at the beginning counts.
+  const grows = name => /^data\/logs\/[^/]+\.ndjson$/i.test(name);
+  // Rows that are still sealed inside a packed journal of an agent run.
+  async function sealedInside(file) {
+    const source = streams.createReadStream(file), text = source.pipe(zip.createGunzip()); source.on('error', error => text.destroy(error)); let carry = '\n';
+    try { for await (const part of text) { const now = carry + part.toString('latin1'); if (/\n\{"w":[23],"/.test(now)) return true; carry = now.slice(-16); } return false; } catch { return false; /* no archive of ours */ } finally { source.destroy(); text.destroy(); }
+  }
   const stampOf = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
   // One small file: read at once and closed, so that no writer of ours has to wait for the archive.
-  async function readSmall(file) {
+  async function readSmall(file, growing) {
     const startedAt = Date.now(), handle = await Folders.patiently(() => io.open(file, 'r'), 5);
     try {
       const before = await handle.stat({ bigint: true }), bytes = Buffer.allocUnsafe(Number(before.size)); let used = 0;
       while (used < bytes.length) { const { bytesRead } = await handle.read(bytes, used, bytes.length - used, used); if (!bytesRead) break; used += bytesRead; }
       const after = await handle.stat({ bigint: true }), body = bytes.subarray(0, used);
       return { body, size: used, mtimeMs: Number(after.mtimeNs / 1000n) / 1000, sha256: cryptoApi.createHash('sha256').update(body).digest('hex'),
-        id: stampOf(before) === stampOf(after) && used === Number(after.size) ? stampOf(after) : null, startedAt };
+        id: growing && used === bytes.length ? stampOf(before) : stampOf(before) === stampOf(after) && used === Number(after.size) ? stampOf(after) : null, startedAt };
     } finally { await handle.close(); }
   }
   // Yields the archive entries of `names` in order, small files read ahead. `done(name, record)` is told what went in,
@@ -70,7 +77,7 @@ const DataBackup = ((io, p, cryptoApi) => {
     const fill = () => {
       while (next < names.length && queue.length < AHEAD && (ahead < AHEAD_BYTES || !queue.length)) {
         const name = names[next++], row = rows.get(name), small = row.size <= SMALL; ahead += small ? row.size : 0;
-        const job = { name, row, small, reading: small ? readSmall(row.file) : null }; job.reading?.catch(() => {}); queue.push(job);
+        const job = { name, row, small, reading: small ? readSmall(row.file, grows(name)) : null }; job.reading?.catch(() => {}); queue.push(job);
       }
     };
     for (fill(); queue.length; fill()) {
@@ -78,7 +85,7 @@ const DataBackup = ((io, p, cryptoApi) => {
       let record;
       try { record = job.small ? await job.reading : null; }
       catch (error) { if (!Folders.missing(error)) lost(job.name, error); continue; }
-      if (record) inspect?.(job.name, record.body);
+      if (record) inspect?.(job.name, record.body, true);
       if (record) { yield Buffer.concat([Format.header(job.name, record.size, record.mtimeMs), record.body, Format.padding(record.size)]); done(job.name, record); progress(1, record.size); continue; }
       // The size is written first, so exactly that many bytes follow. A file that changes half way is filled up; its
       // record then has no stamp and the second pass copies it again.
@@ -87,11 +94,11 @@ const DataBackup = ((io, p, cryptoApi) => {
       yield Format.header(job.name, size, mtimeMs); let whole = true, trouble = null;
       for (let at = 0; at < size;) {
         signal?.throwIfAborted(); const length = Math.min(SMALL, size - at); let part = null;
-        if (whole) try { part = await piece(job.row.file, at, length, id); } catch (error) { if (!Folders.missing(error)) trouble = error; }
+        if (whole) try { part = await piece(job.row.file, at, length, grows(job.name) ? undefined : id); } catch (error) { if (!Folders.missing(error)) trouble = error; }
         if (!part?.whole) whole = false;
-        const body = part ? part.bytes : Buffer.alloc(length); if (whole) inspect?.(job.name, body); hash.update(body); at += length; yield body; progress(0, length);
+        const body = part ? part.bytes : Buffer.alloc(length); if (whole) inspect?.(job.name, body, at === 0); hash.update(body); at += length; yield body; progress(0, length);
       }
-      yield Format.padding(size); if (whole) try { whole = stampOf(await io.stat(job.row.file, { bigint: true })) === id; } catch { whole = false; }
+      yield Format.padding(size); if (whole && !grows(job.name)) try { whole = stampOf(await io.stat(job.row.file, { bigint: true })) === id; } catch { whole = false; }
       done(job.name, { size, mtimeMs, sha256: hash.digest('hex'), id: whole ? id : null, startedAt }); if (trouble) lost(job.name, trouble); progress(1, 0);
     }
   }
@@ -128,6 +135,15 @@ const DataBackup = ((io, p, cryptoApi) => {
     async function sweep(directory) {
       for (const name of await io.readdir(directory)) { const found = PARTIAL.exec(name); if (found && Number(found[1]) !== process.pid && !host.alive(Number(found[1]))) await io.unlink(p.join(directory, name)).catch(() => {}); }
     }
+    // Two programs can finish a backup of the same second in one folder. A rename would replace the other one's file.
+    async function nameIt(partial, target) {
+      const cut = target.endsWith('.tar.gz') ? target.length - 7 : target.length - p.extname(target).length;
+      for (let n = 0; ; n++) {
+        const name = n ? target.slice(0, cut) + '-' + n + target.slice(cut) : target;
+        try { await io.link(partial, name); await Folders.patiently(() => io.unlink(partial)).catch(() => {}); return name; }
+        catch (error) { if (error?.code === 'EEXIST' || await Folders.exists(name) && await Folders.exists(partial) && error?.syscall === 'link') continue; if (error?.syscall !== 'link') throw error; await Folders.rename(partial, name); return name; }     // a disk without hard links
+      }
+    }
     async function run({ directory, password, include = [], skipUnreadable = false }, ctx) {
       const where = await host.where();
       if (where.mode !== 'plain') fail('encrypted_first');
@@ -138,11 +154,11 @@ const DataBackup = ((io, p, cryptoApi) => {
       ctx.total(first.rows.size, first.bytes);
       const created = new Date(host.now()), extension = password === undefined ? '.tar.gz' : '.ruyi-backup';
       let target; for (let n = 0; ; n++) { target = p.join(directory, 'Ruyi-' + stampName(created) + (n ? '-' + n : '') + extension); if (!await Folders.exists(target)) break; }
-      const partial = target + '.' + process.pid + '.partial', records = new Map(), lost = new Map(), seen = new Set(); let last = first, summary = null;
+      const partial = target + '.' + process.pid + '.partial', records = new Map(), lost = new Map(), seen = new Set(); let last = first, summary = null, carry = '', keysMissing = [];
       // Whatever ends the writing (cancel, full disk) must also end the quiet pass, or intake would stay closed.
       const broken = new AbortController(), signal = AbortSignal.any([ctx.signal, broken.signal]);
       const options = { signal, progress: ctx.progress, done: (name, record) => { delete record.body; records.set(name, record); seen.add(name); lost.delete(name); }, lost: (name, error) => { records.delete(name); lost.set(name, error.code || 'EIO'); },
-        inspect: (name, bytes) => { if (name.startsWith('data/') && Folders.looksSealed(name.slice(5), bytes.toString('latin1'))) sealed.add(name); else sealed.delete(name); } };
+        inspect: (name, bytes, first) => { if (first) { sealed.delete(name); carry = ''; } const text = carry + bytes.toString('latin1'); if (name.startsWith('data/') && Folders.looksSealed(name.slice(5), text)) sealed.add(name); carry = text.slice(-16); } };
       async function* body() {
         yield Format.entry(Format.MANIFEST, JSON.stringify({ kind: Format.KIND, format: Format.FORMAT, createdAt: created.toISOString(), app: host.version, source: where.start,
           planned: { files: first.rows.size, bytes: first.bytes }, include, omitted: first.omitted }), created.getTime());
@@ -157,7 +173,7 @@ const DataBackup = ((io, p, cryptoApi) => {
           // program's log goes on (refused requests are noted there); one row more or less does not matter.
           const admitted = () => { const now = host.maintenance.status(); return [now.owners?.admittedTotal, now.admitted, now.writers].join(); };
           for (let round = 0; ; round++) { const before = admitted(); await pass(); if (before === admitted()) break; if (round === 4) fail('still_busy', { blockers: busyNow() }); await lease.idle(); }
-          const secrets = password === undefined ? null : await host.secrets(); if (secrets) queue.push(Format.entry(Format.SECRETS, JSON.stringify(secrets), created.getTime()));
+          const secrets = password === undefined ? null : await host.secrets(); if (secrets) { keysMissing = secrets.problems || []; queue.push(Format.entry(Format.SECRETS, JSON.stringify(secrets), created.getTime())); }
         }).then(() => { finished = true; wake(); }, error => { failure = error || Error('aborted'); wake(); });
         async function pass() {
           last = await census(where, { include, measure: false, signal });
@@ -167,15 +183,17 @@ const DataBackup = ((io, p, cryptoApi) => {
         }
         while (!finished || queue.length) { if (failure) throw failure; if (queue.length) { yield queue.shift(); wake(); } else await turn(); }
         await settled; if (failure) throw failure;
-        // A record without a stamp changed while it was read even in the quiet pass: another program writes to it.
-        for (const [name, record] of records) if (!last.rows.has(name)) records.delete(name); else if (!record.id) lost.set(name, 'CHANGING');
+        // A record without a stamp changed while it was read even in the quiet pass: another program writes to it. What
+        // was read is a mixture (a large file even has gaps), so it does not count.
+        for (const [name, record] of records) if (!last.rows.has(name)) records.delete(name); else if (!record.id) { records.delete(name); lost.set(name, 'CHANGING'); }
         const gone = [...lost].map(([path, code]) => ({ path, code }));
         if (gone.length && !skipUnreadable) fail('unreadable', { count: gone.length, files: gone.slice(0, 20) });
         // A sealed record needs a key that stays on this computer. Such a backup could not be read anywhere else.
         for (const name of sealed) if (!records.has(name)) sealed.delete(name);
+        if (where.leftovers || first.omitted.some(row => row.reason === 'old-key')) for (const name of records.keys()) if (/^data\/agent-runs\/.+\.events\.ndjson\.gz$/i.test(name) && await sealedInside(last.rows.get(name).file)) sealed.add(name);
         if (sealed.size) fail('sealed_leftovers', { count: sealed.size, files: [...sealed].slice(0, 20) });
         const text = Format.indexText(records, last.empty, [...seen].filter(name => !records.has(name)));
-        const bytes = [...records.values()].reduce((sum, row) => sum + row.size, 0); summary = { files: records.size, bytes, unreadable: gone, links: last.links, omitted: first.omitted };
+        const bytes = [...records.values()].reduce((sum, row) => sum + row.size, 0); summary = { files: records.size, bytes, unreadable: gone, links: last.links, omitted: first.omitted, keysMissing };
         yield Format.entry(Format.INDEX, text, created.getTime());
         yield Format.entry(Format.END, JSON.stringify({ files: records.size, bytes, index: cryptoApi.createHash('sha256').update(text).digest('hex'), complete: !gone.length, unreadable: gone, links: last.links }), created.getTime());
         yield Format.tarEnd();
@@ -184,7 +202,7 @@ const DataBackup = ((io, p, cryptoApi) => {
         await Format.write(partial, body(), { password, signal });
         ctx.phase('checking'); const size = (await io.stat(partial)).size; ctx.total(0, size);
         let before = 0; await Format.verify(partial, { password, signal: ctx.signal, onBytes: at => { ctx.progress(0, at - before); before = at; } });
-        await Folders.rename(partial, target); await Folders.flush([directory]);
+        target = await nameIt(partial, target); await Folders.flush([directory]);
         return { file: target, size, encrypted: password !== undefined, ...summary };
       } catch (error) { broken.abort(error); await io.unlink(partial).catch(() => {}); if (error?.code === 'ENOSPC') fail('disk_full', {}, error); throw error; }
     }
@@ -193,4 +211,4 @@ const DataBackup = ((io, p, cryptoApi) => {
     return Object.freeze({ run, scan, settle, census });
   }
   return Object.freeze({ create, PARTIAL });
-})(require('node:fs/promises'), require('node:path'), require('node:crypto'));
+})(require('node:fs/promises'), require('node:path'), require('node:crypto'), require('node:fs'), require('node:zlib'));

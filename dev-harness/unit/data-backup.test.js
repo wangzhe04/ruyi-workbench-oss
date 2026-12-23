@@ -131,3 +131,41 @@ test('a disk that fills up during the pause ends the job and opens the interface
   fsp.open = async (file, ...rest) => { const handle = await open(file, ...rest); if (!String(file).endsWith('.partial') || rest[0] !== 'wx') return handle; const write = handle.write.bind(handle); handle.write = (...args) => full ? Promise.reject(Object.assign(Error('full'), { code: 'ENOSPC' })) : write(...args); return handle; };
   await assert.rejects(w.run({}), code('disk_full')); assert.deepEqual(w.log, ['closed', 'open']); assert.deepEqual(fs.readdirSync(w.out), []);
 });
+
+// ── found by the independent review of 3.2 ──────────────────────────────────────────────────────────────────────────
+test('sealed rows are found in large files and inside packed journals as well', async t => {
+  const row = '{"w":2,"e":{"x":"' + 'y'.repeat(4000) + '"}}\n', plain = JSON.stringify({ role: 'user', content: 'p'.repeat(4000) }) + '\n', whole = '{"workData":3,"format":"chunks-v1"}\n' + 'z'.repeat(9 * 1048576);
+  const edge = plain.repeat(Math.floor(8 * 1048576 / plain.length)), border = edge + ' '.repeat(8 * 1048576 - 3 - edge.length) + '\n' + row;      // the sign lies across two pieces
+  for (const [rel, body] of [['sessions/sess_old.messages.ndjson', row + plain.repeat(2200)], ['sessions/sess_old.messages.ndjson', border + plain.repeat(100)], ['checkpoints/sess_old/index.json', whole], ['agent-runs/sess_old/run_a.events.ndjson.gz', require('node:zlib').gzipSync(plain.repeat(500) + row)]]) {
+    const w = world(t); fs.writeFileSync(path.join(w.base, 'work-data-key-v1.json'), '{}'); const file = path.join(w.base, ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body);
+    await assert.rejects(w.run(), error => { assert.deepEqual(error.params.files, ['data/' + rel]); return code('sealed_leftovers')(error); }); fs.writeFileSync(file, rel.endsWith('.gz') ? require('node:zlib').gzipSync(plain) : plain); assert.equal((await w.run()).unreadable.length, 0);
+  }
+});
+
+test('a file that another program keeps changing is named and left out, never saved as a mixture', async t => {
+  const w = world(t), file = path.join(w.base + '-components', 'voice', 'gross.wav'); fs.writeFileSync(file, Buffer.alloc(20 * 1048576, 7)); let n = 0;
+  const timer = setInterval(() => { const fd = fs.openSync(file, 'r+'); fs.writeSync(fd, Buffer.from([++n & 255]), 0, 1, 0); fs.closeSync(fd); }, 2); let result;
+  try { result = await w.run({ skipUnreadable: true }); } finally { clearInterval(timer); } const got = await Format.verify(result.file);
+  assert.deepEqual(result.unreadable, [{ path: 'components/voice/gross.wav', code: 'CHANGING' }]); assert.ok(!got.index.files.has('components/voice/gross.wav')); assert.equal(got.end.complete, false);
+});
+
+test('the log of the running program may grow meanwhile', async t => {
+  const w = world(t), log = path.join(w.base, 'logs', 'workbench-2026-12-23.ndjson'); fs.mkdirSync(path.dirname(log), { recursive: true }); fs.writeFileSync(log, ('{"kind":"x","text":"' + 'a'.repeat(1000) + '"}\n').repeat(9000));
+  const timer = setInterval(() => fs.appendFileSync(log, '{"kind":"more"}\n'), 1); let result; try { result = await w.run(); } finally { clearInterval(timer); }
+  const saved = (await Format.verify(result.file)).index.files.get('data/logs/workbench-2026-12-23.ndjson'), now = fs.readFileSync(log); assert.ok(saved.size >= 9000 * 1020); assert.equal(hash(now.subarray(0, saved.size)), saved.sha256, 'the beginning of the log as it was');
+});
+
+test('names that are no valid text are named instead of being forgotten', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), script = "$n=$env:B+'\\uploads\\cut'+[char]0xD83D+'.txt';[IO.File]::WriteAllText($n,'HALF');[void][IO.Directory]::CreateDirectory($env:B+'\\uploads\\dir'+[char]0xD83D)";
+  require('node:child_process').execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { env: { ...process.env, B: w.base }, windowsHide: true });
+  await assert.rejects(w.run(), error => { assert.equal(error.params.count, 2); assert.ok(error.params.files.every(row => row.code === 'NAME')); return code('unreadable')(error); });
+  const result = await w.run({ skipUnreadable: true }); assert.equal(result.unreadable.length, 2); assert.ok(result.files > 40);
+});
+
+test('composed and decomposed letters are two files; keys that could not be saved are told; a finished backup is not replaced', async t => {
+  const w = world(t, { host: { secrets: async () => ({ vault: null, problems: ['vault'] }) } }); for (const [name, body] of [['caf\u00e9.md', 'nfc'], ['cafe\u0301.md', 'nfd']]) fs.writeFileSync(path.join(w.base, 'uploads', name), body);
+  const result = await w.run({ password: 'synthetic only 2026' }); assert.deepEqual(result.keysMissing, ['vault']); const got = await contents(result.file, 'synthetic only 2026'); assert.equal(got.files.get('data/uploads/caf\u00e9.md'), hash('nfc')); assert.equal(got.files.get('data/uploads/cafe\u0301.md'), hash('nfd'));
+  // Another Ruyi finishes a backup of the same second in the same folder meanwhile.
+  let other; const two = world(t, { idle: async () => { if (!other) { other = path.join(two.out, fs.readdirSync(two.out).find(name => name.endsWith('.partial')).replace(/\.\d+\.partial$/, '')); fs.writeFileSync(other, 'the other one'); } } });
+  const mine = await two.run(); assert.notEqual(mine.file, other); assert.equal(fs.readFileSync(other, 'utf8'), 'the other one'); assert.equal((await Format.verify(mine.file)).index.files.size, mine.files); assert.equal(fs.readdirSync(two.out).length, 2);
+});
