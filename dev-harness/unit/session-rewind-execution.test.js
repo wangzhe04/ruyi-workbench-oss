@@ -112,9 +112,10 @@ test('the actual turn entry refuses admission while guarded rewind awaits storag
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(),
     sessionTodosSignature: () => '', resolvePermissionMode: () => 'default', permissionModeFrom: () => '',
     configForSessionEngineRoute: config => config, agentWakeChain: new Map(), commandWakeChain: new Map(), COMMAND_WAKE_MAX: 3, agentWakeSuppressed: new Set(), dropAgentWakeRetry() {}, agentWakeSettled() {},
-    sessionEngineRouteScopeOverrides: new Map(),
+    sessionEngineRouteScopeOverrides: new Map(), presentAttachments: async rows => rows || [],
     makeId: () => { registered++; return 'B'; }, bindDriverRun: () => { registered++; },
   });
+  f.ctx.SessionExecutionHooks.planAtStart = () => '';
   vm.runInContext(functionBlock(read('src/10-context-governance.js'), 'runSessionTurn') + '\nthis.startTurn = runSessionTurn;', f.ctx);
   await assert.rejects(f.ctx.startTurn({ sessionId: 's', source: 'steward' }), error => error.code === 'SESSION_EXECUTION_LOCKED');
   assert.equal(registered, 0, 'no new driver identity or grant binding occurs');
