@@ -451,7 +451,8 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
       const rb = await pb;
       ok(rb.events.some(e => e.type === 'process' && e.state === 'stopped'), '⑩ 被停的排队回合走的是 process/stopped(不是 error 信封)');
       ok(rb.events.every(e => e.type !== 'error'), '⑩ 流里没有 error 事件(排队被取消不是失败)');
-      ok(!rb.events.some(e => e.type === 'result'), '⑩ 回合从没开始跑(没有 result 事件)');
+      // 没有真正结果的回合也补一个「已中止」的 result,页面才知道这一轮了结了(10 finally);它没有正文,也不算成功。
+      ok(rb.events.filter(e => e.type === 'result').every(e => e.aborted === true && e.ok === false) && !rb.events.some(e => e.type === 'assistant' || e.type === 'assistant_delta'), '⑩ 回合从没开始跑(只有一个「已中止」的结果,没有正文)');
       const snap = await req(WP, 'GET', '/api/steward/arbiter', undefined, hdr);
       ok(!(snap.body.queue || []).some(q => q.sessionId === b) && !(snap.body.running || []).some(r => r.sessionId === b),
         '⑩ 它既不在队列也不占并发位(出队干净)');

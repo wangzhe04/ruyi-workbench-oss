@@ -142,6 +142,7 @@ const lastUser = ctx => { const m = [...ctx.messages].reverse().find(x => x.role
     ok((await drawer()).id === one, '那条还等着你时，右栏不自己换成别的线程');
     await ev("[...document.querySelectorAll('#stewardDrawerAskOptions button')].find(b=>b.textContent==='看详情')?.click()");
     ok(await until("document.querySelector('.permission-modal .perm-preview')?.textContent.includes('last-part.txt') ? 1 : null", 100), '从右栏点开同一个弹窗');
+    await sleep(700);   // 弹窗刚出现的 600 毫秒里按了不算（prompt-press.js）
     await ev("[...document.querySelectorAll('.permission-modal button')].find(b=>b.textContent==='拒绝')?.click()");
     ok(await wants(two), '那条有了结果，右栏才去下一条');
     const shell = await drawer();
