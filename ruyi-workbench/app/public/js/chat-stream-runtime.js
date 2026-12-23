@@ -842,9 +842,9 @@ export function createChatStreamRuntime(deps = {}) {
     const unsay = err => {
       optimisticUserRow.remove(); turnState.main.closest('.message')?.remove();
       if (err.said) { showSaid(err.said, message, sentAttachments); return; }
-      const box = $('promptInput'), here = state.currentSession?.id === turnSessionId;
-      if (here && box && !box.value.trim()) { box.value = message; box.dispatchEvent(new Event('input', { bubbles: true })); }
-      if (here && !Array.isArray(options.attachments)) { state.attachments = [...sentAttachments, ...state.attachments]; renderAttachments(); }
+      const box = $('promptInput'), here = state.currentSession?.id === turnSessionId, free = here && box && !box.value.trim();
+      if (free) { box.value = message; box.dispatchEvent(new Event('input', { bubbles: true })); }
+      const files = options.composerAttachments || (free || !Array.isArray(options.attachments) ? sentAttachments : []); if (here && files.length) { state.attachments = [...files, ...state.attachments]; renderAttachments(); }   // 重试的附件只跟着字一起回来,不塞进别的草稿
       toast(apiErrText(err), 'err');
     };
     let turnEndedBadly = false;   // 走了 catch(停止 / 断流 / 出错):服务端那头的计划等待已随回合作废,收尾时据此清计划态
@@ -910,7 +910,7 @@ export function createChatStreamRuntime(deps = {}) {
       live = turnState.live; main = turnState.main;
       turnEndedBadly = true;
       if (err.name === 'AbortError') { appendStoppedNote(main, live); toast(t("toast.turnStopped")); }
-      else if (err.said || saidToNobody(err)) { unsay(err); } else { if (privacyFailure(err)) main.appendChild(errorCard('', err, false)); else appendMsgError(main, live, apiErrText(err)); toast(t("toast.error", { p1: apiErrText(err) }), 'err'); noteMaintenanceFailure(err, message); }
+      else if (err.said || saidToNobody(err, state.currentSession?.id === turnSessionId && $('promptInput')?.value.trim() === '')) { unsay(err); noteMaintenanceFailure(err); } else { if (privacyFailure(err)) main.appendChild(errorCard('', err, false)); else appendMsgError(main, live, apiErrText(err)); toast(t("toast.error", { p1: apiErrText(err) }), 'err'); noteMaintenanceFailure(err, state.currentSession?.id === turnSessionId ? message : ''); }
       finalizeLive(live);
       // 失败/中止路径没有成功路径的回合末重取 —— 单独拉一次,把乐观行的操作条重绑到持久化真身。
       // 也把重取回来的会话装回 state(与成功路径同口径,不重画):中止/断流时服务端已经落了半截回答,修前 state 里没有它,

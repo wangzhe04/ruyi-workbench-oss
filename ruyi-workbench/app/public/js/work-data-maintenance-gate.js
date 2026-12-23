@@ -12,6 +12,8 @@ const MAINTENANCE_CODE = /^(?:work_data\.maintenance_[a-z_]+|work_data_setup\.(?
 export function maintenanceGateState(status) {
   const phase = status && status.maintenance && typeof status.maintenance.phase === 'string' ? status.maintenance.phase : '';
   if (!phase || phase === 'open') return null;
+  // 切换或搬动过数据之后,这个进程不会再收新活:只有重新打开如意才行(13bp restart)。
+  if (['switched', 'moved', 'moving', 'set-place'].includes(status.restart?.reason)) return { reason: 'restart', operation: '', restart: status.restart };
   const job = status.job && typeof status.job === 'object' ? status.job : null;
   const operation = job && OPERATIONS.has(job.operation) ? job.operation : '';
   const state = job ? job.state : '';
@@ -22,6 +24,7 @@ export function maintenanceGateState(status) {
 
 export function maintenanceGateText(gate, t) {
   if (!gate) return '';
+  if (gate.restart) return t('dataBackup.restart.' + gate.restart.reason, { target: gate.restart.target, variable: gate.restart.variable }) + ' ' + t(gate.restart.desktop ? 'dataBackup.restartWindow' : 'maintenance.composer.restartBrowser');
   const operation = gate.operation ? t('workData.operation.' + gate.operation) : t('maintenance.composer.unknownOperation');
   return t('maintenance.composer.' + gate.reason, { operation });
 }
@@ -90,7 +93,7 @@ export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.d
   function schedule() {
     if (timer) clearTimeout(timer);
     // failed / uncertain 只有重启才能解除：退避到 20 s，不必持续轮询 status。
-    const delay = gate && (gate.reason === 'failed' || gate.reason === 'uncertain') ? Math.max(pollMs, 20000) : pollMs;
+    const delay = gate && (gate.reason === 'restart' || gate.reason === 'failed' || gate.reason === 'uncertain') ? Math.max(pollMs, 20000) : pollMs;
     timer = gate ? setTimeout(() => { timer = null; void check(true); }, delay) : null;
   }
   function apply(status) { gate = maintenanceGateState(status); paint(); schedule(); return gate; }

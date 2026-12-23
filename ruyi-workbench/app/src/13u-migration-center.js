@@ -4255,8 +4255,7 @@ async function migrationCopySkills(body) {
 // 换成现在数据文件夹里的同一处,后面的核对(位置、内容、留底)一项不少。
 async function migrationPresentPath(file) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || migrationPathInside(samePathKey(file), samePathKey(paths.data)) && !/[\\/]\.work-data[\\/]/i.test(file.slice(paths.data.length))) return file;
-  const origin = safeJsonParse(await fsp.readFile(path.join(paths.data, 'data-origin-v1.json'), 'utf8').catch(() => ''), null);
-  const roots = (Array.isArray(origin?.roots) ? origin.roots : []).filter(root => typeof root === 'string' && path.isAbsolute(root)).sort((a, b) => b.length - a.length);
+  const roots = [...(DataBackupHooks.former?.().roots || [])].sort((a, b) => b.length - a.length);
   const root = roots.find(item => migrationPathInside(samePathKey(file), samePathKey(item))); if (!root) return file;
   return path.join(paths.data, path.relative(root, path.resolve(file)).replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''));
 }

@@ -31,7 +31,13 @@ Object.assign(RuyiHyperLink, (() => {
   const adopted = new Set();
   function studioOf(module, entry) {
     const root = module.studio?.(entry) || '', identity = moduleIdentity(module, entry);
-    const known = module.adopts ? [identity, launchIdentity(entry)] : [identity];
+    // A bundled component works below <data folder>-components: after a restore or a move that is another studio, but the
+    // records and files are the same ones.
+    const places = root && DataBackupHooks.former?.().works || [], real = file => { try { return fs.realpathSync.native(file); } catch { return path.resolve(file); } };
+    const inside = (outer, inner) => { const rel = path.relative(outer, inner); return rel.startsWith('..') || path.isAbsolute(rel) ? '' : rel; };
+    const own = places.length ? inside(componentWorkRoot(), root) || inside(real(componentWorkRoot()), real(root)) : '';
+    const former = own ? places.map(place => short(JSON.stringify([module.component, (/^(?:[a-z]:|\\\\)/i.test(place) ? path.win32 : path).join(place, ...own.split(path.sep))]))) : [];
+    const known = [...new Set([identity, ...(module.adopts ? [launchIdentity(entry)] : []), ...former])];
     const names = new Set(known), key = row => [root,row.identity,row.run].join('|');
     const owns = row => typeof row?.identity === 'string' && (known.includes(row.identity) || adopted.has(key(row)));
     // A selection, a plan, a label and a step of a brief name their receipt and are judged by it.
@@ -59,10 +65,10 @@ Object.assign(RuyiHyperLink, (() => {
     }
     // A job stays filed under the identity of its first record. Refs, selections and labels name that run.
     async function identityOf(dir, id) {
-      if (!module.adopts) return identity;
-      for (const name of known) for (const suffix of ['',...module.suffixes])
+      if (known.length === 1) return identity;
+      for (const name of known) for (const suffix of ['',...(module.suffixes||[])])
         if (await fsp.lstat(path.join(dir, short(name+'/'+id+suffix)+'.json')).catch(() => null)) return name;
-      return (await records(dir, id))[0]?.identity || identity;
+      return module.adopts && (await records(dir, id))[0]?.identity || identity;
     }
     return { module, identity, root, names, owns, scan, settle, recognise, records, identityOf,
       runOf: async (dir, id, suffix = '') => short(await identityOf(dir, id)+'/'+id+suffix),

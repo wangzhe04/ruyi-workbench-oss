@@ -1536,7 +1536,7 @@ async function handleApi(req, res, pathname) {
       if (!cwd || !path.isAbsolute(cwd) || /^[a-z]:/i.test(rawPath)) return send(res, json({ ok: false, error: '无法确定此链接所属的工作目录' }, 400));
       targetPath = path.resolve(cwd, rawPath);
     }
-    const guard = await guardWorkspacePath(targetPath, session, config, { results: true });
+    const guard = await guardWorkspacePath(await DataBackupHooks.current?.(targetPath) || targetPath, session, config, { results: true });
     if (!guard.ok) return send(res, json({ ok: false, error: guard.error }, guard.code === 'bad-path' ? 400 : 403));
     // 文件必须存在(realpath 已解析符号链接;此处确认目标本身在盘上)。
     let stat = null;
