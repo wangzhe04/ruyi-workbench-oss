@@ -35013,6 +35013,7 @@
         "migrationPackageRunning",
         "migrationPathInside",
         "migrationPidAlive",
+        "migrationPresentPath",
         "migrationPromptKeys",
         "migrationReadBackupHistory",
         "migrationRecoverSkillBackup",

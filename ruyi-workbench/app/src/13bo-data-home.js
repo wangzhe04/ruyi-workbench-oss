@@ -386,13 +386,15 @@ const DataHome = ((io, p, cryptoApi, fs) => {
 
     // ── pictures and files that chats name by a former place ────────────────────────────────────────────────────
     let former = null;
+    // Chats keep the paths of the computer that wrote them: a drive letter means Windows rules, whatever this one is.
+    const rulesOf = path => /^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? p.win32 : p;
     async function current(file) {
-      if (typeof file !== 'string' || !p.isAbsolute(file)) return null;
-      if (!former || former.root !== host.dataRoot()) { const active = (await where()).active, value = await readJson(p.join(active, 'data-origin-v1.json')); former = { root: host.dataRoot(), active, roots: Array.isArray(value?.roots) ? value.roots.filter(root => typeof root === 'string' && p.isAbsolute(root)) : [] }; }
+      if (typeof file !== 'string') return null; const rules = rulesOf(file); if (!rules.isAbsolute(file)) return null;
+      if (!former || former.root !== host.dataRoot()) { const active = (await where()).active, value = await readJson(p.join(active, 'data-origin-v1.json')); former = { root: host.dataRoot(), active, roots: Array.isArray(value?.roots) ? value.roots.filter(root => typeof root === 'string' && rulesOf(root).isAbsolute(root)) : [] }; }
       for (const root of former.roots) {
-        let rel = Folders.contains(root, file) ? p.relative(root, p.resolve(file)) : null; if (!rel) continue;
+        if (rulesOf(root) !== rules) continue; let rel = rules.relative(root, rules.resolve(file)); if (!rel || rel === '..' || rel.startsWith('..' + rules.sep) || rules.isAbsolute(rel)) continue;
         rel = rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''); if (!/^uploads[\\/]/i.test(rel)) continue;
-        const now = p.join(former.active, rel); if (!Folders.same(now, file) && await Folders.exists(now)) return now;
+        const now = p.join(former.active, ...rel.split(rules.sep)); if (!Folders.same(now, file) && await Folders.exists(now)) return now;
       }
       return null;
     }

@@ -5305,6 +5305,9 @@ function journalObservationOwnersValid(value,sid) {
 }
 async function journalReadObservationOwners(sessionId,operation=null) {
   if(!operation)return withJournalArtifactOperation(scope=>journalReadObservationOwners(sessionId,scope));
+  // The proof in this file is made with the work data key. Plain data that was encrypted once can still have the file, but
+  // no key: the list is ignored then, as if it had never been written (the owners of this run are kept in memory).
+  if(!operation.enabled)return null;
   let raw;try{raw=await journalJsonStore(sessionId,'observation-owners-v1',operation).read();}catch(error){if(error.code==='ENOENT')return null;throw error;}
   const value=safeJsonParse(raw,null);if(!journalObservationOwnersValid(value,sessionId))throw journalArtifactFailure('observation_owners_invalid');
   const expected=await journalObservationOwnerMac(value,operation),actual=Buffer.from(value.mac,'hex');if(!crypto.timingSafeEqual(expected,actual))throw journalArtifactFailure('observation_owners_auth');return value;

@@ -26,6 +26,26 @@ test('every sealed form becomes the plain file again, with and without generatio
   }
 });
 
+test('a list whose proof hangs on the old key is left behind, readable or not, and is no gap', async t => {
+  // checkpoints/<chat>/observation-owners-v1.json: plain data has no key to check it with, so nothing could use it.
+  const w = world(t), id = { purpose: 'session', scopeId: 'sess_one', recordId: 'journal-observation-owners-v1' }; for (const [name, body] of [['sess_one', M.chunked('{"schema":1}', id, 64)], ['sess_two', '{"workData":3,"damaged']]) { const file = path.join(w.root, 'checkpoints', name, 'observation-owners-v1.json'); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); } w.mark();
+  const report = await w.convert(); same(w); w.untouched(); assert.deepEqual([...census(w.to).keys()].filter(rel => rel.includes('observation-owners')), []); assert.deepEqual([report.complete, report.unreadable, report.gaps], [true, [], []]);
+});
+
+test('a skill whose update was interrupted comes back, and none disappears without a word', async t => {
+  const w = world(t), stamp = '2026-11-02T10-00-00-000Z', put = (rel, body, root = w.root) => { const file = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); }, number = letter => letter.repeat(64), box = (id, files, letter) => put('.work-data/skill-backups/objects-v1/' + stamp + '/' + id + '/archive', M.skillBox(stamp, id, files, number(letter)), w.base);
+  const note = id => ({ purpose: 'backup', scopeId: 'skills', recordId: 'skill-import:' + id.toLowerCase() });
+  // Put aside, and the new one did not get its place: the program would take the old one back at its next start.
+  box('Drei', { 'SKILL.md': 'drei alt', 'sub/x.md': 'x' }, 'a'); for (const [rel, body] of [['SKILL.md', 'drei alt'], ['sub/x.md', 'x'], ['.ruyi-import.json', M.chunked('{"schema":1}', note('Drei'), 64)]]) put('skills/.ruyi-retired-' + number('a') + '/' + rel, body); put('skills/.ruyi-copy-Drei-' + stamp + '/SKILL.md', 'drei neu');
+  // The new one is there and only the clean-up was missing: the former one is an earlier version, once.
+  box('Vier', { 'SKILL.md': 'vier alt' }, 'b'); put('skills/.ruyi-retired-' + number('b') + '/SKILL.md', 'vier alt'); put('skills/Vier/SKILL.md', 'vier neu'); w.mark();
+  const report = await w.convert(), read = rel => fs.readFileSync(path.join(w.to, ...rel.split('/')), 'utf8'), names = () => fs.readdirSync(path.join(w.to, 'skills')); same(w); w.untouched();
+  assert.deepEqual([read('skills/Drei/SKILL.md'), read('skills/Drei/sub/x.md'), read('skills/Drei/.ruyi-import.json'), read('skills/Vier/SKILL.md'), read('migrations/skill-backups/' + stamp + '/Vier/SKILL.md')], ['drei alt', 'x', '{"schema":1}', 'vier neu', 'vier alt']); assert.ok(!names().some(name => name.startsWith('.ruyi-retired-'))); assert.deepEqual(fs.readdirSync(path.join(w.to, 'migrations', 'skill-backups', stamp)).sort(), ['Drei', 'Vier']);
+  assert.deepEqual([report.revived, report.complete], [['Drei'], true]); assert.match(fs.readFileSync(path.join(w.to, REPORT), 'utf8'), /更新到一半时中断了.*Drei/);
+  // Nobody knows its name any more: it stays where it is, and the result says so.
+  const v = world(t); fs.mkdirSync(path.join(v.root, 'skills', '.ruyi-retired-' + number('c')), { recursive: true }); fs.writeFileSync(path.join(v.root, 'skills', '.ruyi-retired-' + number('c'), 'SKILL.md'), 'wer bin ich'); v.mark(); const half = await v.convert(); assert.equal(fs.readFileSync(path.join(v.to, 'skills', '.ruyi-retired-' + number('c'), 'SKILL.md'), 'utf8'), 'wer bin ich'); assert.deepEqual([half.complete, half.gaps], [false, [{ path: 'skills/.ruyi-retired-' + number('c'), kind: 'skill_half' }]]);
+});
+
 test('works next to the data come along, and the place of chats is written down', async t => {
   const w = world(t); fs.mkdirSync(w.base + '-components/voice', { recursive: true }); fs.writeFileSync(w.base + '-components/voice/a.wav', 'laut'); await w.convert();
   assert.equal(fs.readFileSync(w.to + '-components/voice/a.wav', 'utf8'), 'laut'); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.to, 'data-origin-v1.json'))).roots, [w.base, w.root]);

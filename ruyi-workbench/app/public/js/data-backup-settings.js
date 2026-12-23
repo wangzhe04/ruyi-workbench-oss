@@ -8,7 +8,7 @@ import { fmtBytes, fmtTime } from './util.js';
 const panels = new WeakMap();
 const number = value => Number(value || 0).toLocaleString(getLocale());
 // What could not be taken along whole: the reasons of the converter (converter/lib/engine.cjs WHY).
-export const GAPS = Object.freeze(['cut-row', 'last-row', 'rows', 'place', 'remains', 'record_not_opened', 'record_damaged', 'record_incomplete', 'key_other', 'record_misplaced', 'still_sealed', 'catalog_lost', 'name_invalid', 'link_away', 'link_lost', 'works_away']);
+export const GAPS = Object.freeze(['cut-row', 'last-row', 'rows', 'place', 'remains', 'record_not_opened', 'record_damaged', 'record_incomplete', 'key_other', 'record_misplaced', 'still_sealed', 'catalog_lost', 'name_invalid', 'link_away', 'link_lost', 'works_away', 'skill_half']);
 const missingText = row => t('dataBackup.missingRow', { path: row.path, why: t('dataBackup.gap.' + (GAPS.includes(row.reason) ? row.reason : 'other')) });
 // What went wrong, in words. Pure, so that a test can go through every code.
 export function dataBackupErrorText(error) {

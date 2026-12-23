@@ -43,6 +43,16 @@ test('the backup holds every file, also receipts and works, and names what is le
   }
 });
 
+test('emptied attachment lists that 3.1 left in plain data are no sealed data, and do not stop the backup', async t => {
+  // Switching encryption off copied these two lists as they were when no attachment was sealed any more.
+  const lists = ['uploads/_catalog-attachments-v1.json', 'uploads/_catalog-tool-images-v1.json'], id = 'a'.repeat(48), sealed = '{"workData":3,"rows":0}\n'; const w = world(t, { where: { generation: id } }); for (const rel of lists) fs.writeFileSync(path.join(w.base, rel), sealed);
+  const result = await w.run({}), got = await contents(result.file); assert.equal(result.complete, true); for (const rel of lists) assert.ok(!got.files.has('data/' + rel) && result.omitted.some(row => row.path === 'data/' + rel && row.reason === 'old-key'), rel);
+  const root = path.join(w.dir, 'plain'), active = path.join(root, '.work-data', 'generations', id), pointer = mode => fs.writeFileSync(path.join(root, '.work-data', 'active-v1.json'), JSON.stringify({ id, mode })); fs.mkdirSync(path.join(active, 'uploads'), { recursive: true }); fs.writeFileSync(path.join(active, 'config.json'), '{}'); for (const rel of lists) fs.writeFileSync(path.join(active, rel), sealed);
+  pointer('plain'); let signs = await DataFolders.encryptionSigns(root); assert.deepEqual([signs.written, signs.leftovers, signs.signs.marker], [false, false, false]);
+  // Any other sealed record still counts, and so do the lists without a plain manifest.
+  fs.mkdirSync(path.join(active, 'sessions')); fs.writeFileSync(path.join(active, 'sessions', 'x.json'), sealed); signs = await DataFolders.encryptionSigns(root); assert.equal(signs.leftovers, true); const flat = world(t); fs.writeFileSync(path.join(flat.base, lists[0]), sealed); assert.equal((await DataFolders.encryptionSigns(flat.base)).leftovers, true); await assert.rejects(flat.run({}), code('sealed_leftovers'));
+});
+
 test('too many files are refused by name right after listing, before anything is written', async t => {
   const w = world(t, { host: { maxFiles: 10 } }); await assert.rejects(w.run({}), error => { assert.equal(error.params.limit, 10); assert.ok(error.params.count > 40); return code('too_many_files')(error); }); assert.ok(!fs.existsSync(w.out) || !fs.readdirSync(w.out).length); assert.deepEqual(w.log, []);
 });

@@ -4248,11 +4248,20 @@ async function migrationCopySkills(body) {
   });
 }
 
+// 3.2:数据转换、恢复或搬动过之后,日志里写的还是从前的位置。从前有过哪些位置,记在 data-origin-v1.json(13bn/13bo/转换工具写);
+// 换成现在数据文件夹里的同一处,后面的核对(位置、内容、留底)一项不少。
+async function migrationPresentPath(file) {
+  if (typeof file !== 'string' || !path.isAbsolute(file) || migrationPathInside(samePathKey(file), samePathKey(paths.data)) && !/[\\/]\.work-data[\\/]/i.test(file.slice(paths.data.length))) return file;
+  const origin = safeJsonParse(await fsp.readFile(path.join(paths.data, 'data-origin-v1.json'), 'utf8').catch(() => ''), null);
+  const roots = (Array.isArray(origin?.roots) ? origin.roots : []).filter(root => typeof root === 'string' && path.isAbsolute(root)).sort((a, b) => b.length - a.length);
+  const root = roots.find(item => migrationPathInside(samePathKey(file), samePathKey(item))); if (!root) return file;
+  return path.join(paths.data, path.relative(root, path.resolve(file)).replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''));
+}
 // 撤销一条技能复制:副本自复制后没被改过才动 —— 新建的删掉,更新的换回旧副本;改过的原样保留并说明。
 async function migrationUndoSkillCopy(f, logId) {
   const item = (f.items || [])[0] || {};
   const dest = migrationSkillTarget(item.id);
-  const fileKey = samePathKey(String(f.file || ''));
+  const fileKey = samePathKey(await migrationPresentPath(String(f.file || '')));
   const legacyFile = migrationBackupAuthority?.legacySkillRoots.some(root => fileKey === samePathKey(path.join(root, String(item.id || ''))));
   if (!dest || fileKey !== samePathKey(dest) && !legacyFile) return { id: String(item.id || ''), outcome: 'kept', reason: 'invalid-log' };
   const historical = f.backupRef === undefined
@@ -4261,7 +4270,10 @@ async function migrationUndoSkillCopy(f, logId) {
   if (!historical) {
     const backupRoot = samePathKey(migrationBackupRoot());
     const requestedBackup = migrationBackupAuthority && f.backupRef ? await migrationBackupAuthority.resolveRef(f.backupRef) : migrationBackupAuthority && f.backup ? await migrationBackupAuthority.resolveLegacy(f.backup) : f.backup;
-    backup = requestedBackup && migrationPathInside(samePathKey(requestedBackup), backupRoot) ? requestedBackup : '';
+    const present = migrationBackupAuthority ? requestedBackup : await migrationPresentPath(requestedBackup);
+    backup = present && migrationPathInside(samePathKey(present), backupRoot) ? present : '';
+    // The converter puts every earlier version where plain data has them, whatever store it was in before.
+    if (!backup && !migrationBackupAuthority && item.action === 'updated') { const kept = path.join(migrationBackupRoot(), String(logId || ''), item.id); if (/^[0-9TZ-]+$/.test(String(logId || '')) && (await migrationLstat(kept))?.isDirectory()) backup = kept; }
   }
   if (backup) {
     const descriptor = historical || migrationCapsuleDescriptor(backup);

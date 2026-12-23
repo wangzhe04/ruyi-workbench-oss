@@ -36,7 +36,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
     };
     // The key file and the sealed owner list of data that left encryption open nothing any more (sealed leftovers are
     // refused below); in a backup they would only make plain data look encrypted.
-    const omit = rel => Folders.omitReason(rel, include) || (/^(?:work-data-key-v1\.json|migrations\/skill-backup-bindings-v2\.sealed)$/i.test(rel) ? { reason: 'old-key', scope: rel } : null);
+    const omit = rel => Folders.omitReason(rel, include) || (/^(?:work-data-key-v1\.json|migrations\/skill-backup-bindings-v2\.sealed)$/i.test(rel) || where.generation && where.mode === 'plain' && Folders.SPENT_LISTS.test(rel) ? { reason: 'old-key', scope: rel } : null);
     add(await Folders.list(where.active, { omit, measure, signal, onCount }), where.active, 'data/');
     // Receipts that stayed behind when an older version switched to a new generation. What the active data has, counts.
     for (const root of where.receipts || []) if (await Folders.exists(root)) add(await Folders.list(root, { omit: rel => Folders.omitReason('hyperlink/' + rel), signal }), root, 'data/hyperlink/');

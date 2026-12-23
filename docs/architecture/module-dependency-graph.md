@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 190 | 5664 | 5438 | 1211 | 74 | 0 | 1 |
+| 190 | 5665 | 5438 | 1211 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -163,7 +163,7 @@
 | 145 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 146 | `13s-scheduler.js` | transport | 79 | 52 | 11 |
 | 147 | `13t-steward-schedule.js` | transport | 31 | 61 | 14 |
-| 148 | `13u-migration-center.js` | transport | 134 | 48 | 14 |
+| 148 | `13u-migration-center.js` | transport | 135 | 48 | 14 |
 | 149 | `13v-external-channel-protocols.js` | transport | 1 | 1 | 1 |
 | 150 | `13x-external-channel-delivery.js` | transport | 1 | 0 | 0 |
 | 151 | `13y-external-bot-credentials.js` | transport | 1 | 8 | 4 |

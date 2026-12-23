@@ -22421,6 +22421,9 @@ function journalObservationOwnersValid(value,sid) {
 }
 async function journalReadObservationOwners(sessionId,operation=null) {
   if(!operation)return withJournalArtifactOperation(scope=>journalReadObservationOwners(sessionId,scope));
+  // The proof in this file is made with the work data key. Plain data that was encrypted once can still have the file, but
+  // no key: the list is ignored then, as if it had never been written (the owners of this run are kept in memory).
+  if(!operation.enabled)return null;
   let raw;try{raw=await journalJsonStore(sessionId,'observation-owners-v1',operation).read();}catch(error){if(error.code==='ENOENT')return null;throw error;}
   const value=safeJsonParse(raw,null);if(!journalObservationOwnersValid(value,sessionId))throw journalArtifactFailure('observation_owners_invalid');
   const expected=await journalObservationOwnerMac(value,operation),actual=Buffer.from(value.mac,'hex');if(!crypto.timingSafeEqual(expected,actual))throw journalArtifactFailure('observation_owners_auth');return value;
@@ -134106,11 +134109,20 @@ async function migrationCopySkills(body) {
   });
 }
 
+// 3.2:数据转换、恢复或搬动过之后,日志里写的还是从前的位置。从前有过哪些位置,记在 data-origin-v1.json(13bn/13bo/转换工具写);
+// 换成现在数据文件夹里的同一处,后面的核对(位置、内容、留底)一项不少。
+async function migrationPresentPath(file) {
+  if (typeof file !== 'string' || !path.isAbsolute(file) || migrationPathInside(samePathKey(file), samePathKey(paths.data)) && !/[\\/]\.work-data[\\/]/i.test(file.slice(paths.data.length))) return file;
+  const origin = safeJsonParse(await fsp.readFile(path.join(paths.data, 'data-origin-v1.json'), 'utf8').catch(() => ''), null);
+  const roots = (Array.isArray(origin?.roots) ? origin.roots : []).filter(root => typeof root === 'string' && path.isAbsolute(root)).sort((a, b) => b.length - a.length);
+  const root = roots.find(item => migrationPathInside(samePathKey(file), samePathKey(item))); if (!root) return file;
+  return path.join(paths.data, path.relative(root, path.resolve(file)).replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''));
+}
 // 撤销一条技能复制:副本自复制后没被改过才动 —— 新建的删掉,更新的换回旧副本;改过的原样保留并说明。
 async function migrationUndoSkillCopy(f, logId) {
   const item = (f.items || [])[0] || {};
   const dest = migrationSkillTarget(item.id);
-  const fileKey = samePathKey(String(f.file || ''));
+  const fileKey = samePathKey(await migrationPresentPath(String(f.file || '')));
   const legacyFile = migrationBackupAuthority?.legacySkillRoots.some(root => fileKey === samePathKey(path.join(root, String(item.id || ''))));
   if (!dest || fileKey !== samePathKey(dest) && !legacyFile) return { id: String(item.id || ''), outcome: 'kept', reason: 'invalid-log' };
   const historical = f.backupRef === undefined
@@ -134119,7 +134131,10 @@ async function migrationUndoSkillCopy(f, logId) {
   if (!historical) {
     const backupRoot = samePathKey(migrationBackupRoot());
     const requestedBackup = migrationBackupAuthority && f.backupRef ? await migrationBackupAuthority.resolveRef(f.backupRef) : migrationBackupAuthority && f.backup ? await migrationBackupAuthority.resolveLegacy(f.backup) : f.backup;
-    backup = requestedBackup && migrationPathInside(samePathKey(requestedBackup), backupRoot) ? requestedBackup : '';
+    const present = migrationBackupAuthority ? requestedBackup : await migrationPresentPath(requestedBackup);
+    backup = present && migrationPathInside(samePathKey(present), backupRoot) ? present : '';
+    // The converter puts every earlier version where plain data has them, whatever store it was in before.
+    if (!backup && !migrationBackupAuthority && item.action === 'updated') { const kept = path.join(migrationBackupRoot(), String(logId || ''), item.id); if (/^[0-9TZ-]+$/.test(String(logId || '')) && (await migrationLstat(kept))?.isDirectory()) backup = kept; }
   }
   if (backup) {
     const descriptor = historical || migrationCapsuleDescriptor(backup);
@@ -151407,7 +151422,7 @@ const DataFolders = ((io, p, cryptoApi) => {
 
   // ── does another folder have everything that is in this one ────────────────────────────────────────────────────
   // What a program writes by itself at every start does not count, nor do settings and key stores, which a restore writes anew.
-  const MACHINE = /^(?:logs|webcache|desktop|gemma2-resident-owners|sessions\/_fulltext-index-v1)\/|^\.work-data\/(?!skill-backups\/)|^generated\/(?:workbench[^/]*$|scripts\/)|^sessions\/(?:index\.json$|_|\.pretender)|^(?:runtime|mcp-host-v1|last-start-error|storage-trend|proxy-models-cache|install-registry|claude-settings-sync|kimi-mcp-sync|data-origin-v1|ruyi-incomplete)\.json$|^memory\/(?:_usage-v1\.json$|\.)|^conversion-report\.txt$|\.tmp$/i;
+  const MACHINE = /^(?:logs|webcache|desktop|gemma2-resident-owners|sessions\/_fulltext-index-v1)\/|^\.work-data\/(?!skill-backups\/)|^generated\/(?:workbench[^/]*$|scripts\/)|^sessions\/(?:index\.json$|_|\.pretender)|^(?:runtime|mcp-host-v1|last-start-error|storage-trend|proxy-models-cache|install-registry|claude-settings-sync|kimi-mcp-sync|data-origin-v1|ruyi-incomplete)\.json$|^memory\/(?:_usage-v1\.json$|\.)|^checkpoints\/[^/]+\/observation-owners-v1\.json$|^conversion-report\.txt$|\.tmp$/i;
   const SETTINGS = /^(?:config\.json|credential-|external-bot-credentials|external-bots\/state-v1|privacy-scopes\/)/i;
   const plainName = rel => rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, '');
   // A listing as one value. Whatever is new, gone or written again makes another one; the clock does not matter.
@@ -151445,6 +151460,9 @@ const DataFolders = ((io, p, cryptoApi) => {
   const SEALED = /^\s*\{\s*(?:"workData"\s*:\s*[23]\b|"w"\s*:\s*[23]\s*,\s*")/;
   // `text` is a file's content (latin1 is enough). Rows can be mixed, so every row start is looked at.
   const managed = rel => MANAGED.test(rel), looksSealed = (rel, text) => managed(rel) && (SEALED.test(text.slice(0, 400)) || /\.ndjson(?:\.prevbody)?$/i.test(rel) && /\n\{"w":[23],"/.test(text));
+  // The two lists of sealed attachments. Leaving encryption (3.1) left them as they were when they named none any more. In data
+  // with a plain manifest they are no sign of sealed data: nothing reads them, and what they named is gone.
+  const SPENT_LISTS = /^uploads\/_catalog-(?:attachments|tool-images)-v1\.json$/i;
   // The four signs of encrypted data (3.3 refuses to start on them and offers the converter). `written`: records are
   // written sealed now. `leftovers`: it was encrypted once; there may be sealed records or only an unused key file.
   async function encryptionSigns(start) {
@@ -151457,7 +151475,7 @@ const DataFolders = ((io, p, cryptoApi) => {
       if (signs.marker) break;
       let names; try { names = (await io.readdir(at(active, place || '.'), { withFileTypes: true })).filter(entry => entry.isFile()).map(entry => entry.name); } catch { continue; }
       for (const name of names.slice(-60)) {
-        const rel = place ? place + '/' + name : name; if (!MANAGED.test(rel)) continue;
+        const rel = place ? place + '/' + name : name; if (!MANAGED.test(rel) || pointer?.mode === 'plain' && SPENT_LISTS.test(rel)) continue;
         let handle; try { handle = await io.open(at(active, rel), 'r'); const bytes = Buffer.alloc(65536), { bytesRead } = await handle.read(bytes, 0, bytes.length, 0); if (looksSealed(rel, bytes.toString('latin1', 0, bytesRead))) { signs.marker = true; break; } }
         catch { /* not readable now: the other signs and the converter decide */ } finally { await handle?.close(); }
       }
@@ -151497,7 +151515,7 @@ const DataFolders = ((io, p, cryptoApi) => {
     await each(entries.filter(entry => entry.name !== last), 16, remove); for (const entry of entries) if (entry.name === last) await remove(entry);
     await patiently(() => io.rmdir(dir));
   }
-  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
+  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
 
 // Makes one backup file while the program keeps running (docs/architecture/data-backup.md, "Backup").
@@ -151538,7 +151556,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
     };
     // The key file and the sealed owner list of data that left encryption open nothing any more (sealed leftovers are
     // refused below); in a backup they would only make plain data look encrypted.
-    const omit = rel => Folders.omitReason(rel, include) || (/^(?:work-data-key-v1\.json|migrations\/skill-backup-bindings-v2\.sealed)$/i.test(rel) ? { reason: 'old-key', scope: rel } : null);
+    const omit = rel => Folders.omitReason(rel, include) || (/^(?:work-data-key-v1\.json|migrations\/skill-backup-bindings-v2\.sealed)$/i.test(rel) || where.generation && where.mode === 'plain' && Folders.SPENT_LISTS.test(rel) ? { reason: 'old-key', scope: rel } : null);
     add(await Folders.list(where.active, { omit, measure, signal, onCount }), where.active, 'data/');
     // Receipts that stayed behind when an older version switched to a new generation. What the active data has, counts.
     for (const root of where.receipts || []) if (await Folders.exists(root)) add(await Folders.list(root, { omit: rel => Folders.omitReason('hyperlink/' + rel), signal }), root, 'data/hyperlink/');
@@ -152259,13 +152277,15 @@ const DataHome = ((io, p, cryptoApi, fs) => {
 
     // ── pictures and files that chats name by a former place ────────────────────────────────────────────────────
     let former = null;
+    // Chats keep the paths of the computer that wrote them: a drive letter means Windows rules, whatever this one is.
+    const rulesOf = path => /^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? p.win32 : p;
     async function current(file) {
-      if (typeof file !== 'string' || !p.isAbsolute(file)) return null;
-      if (!former || former.root !== host.dataRoot()) { const active = (await where()).active, value = await readJson(p.join(active, 'data-origin-v1.json')); former = { root: host.dataRoot(), active, roots: Array.isArray(value?.roots) ? value.roots.filter(root => typeof root === 'string' && p.isAbsolute(root)) : [] }; }
+      if (typeof file !== 'string') return null; const rules = rulesOf(file); if (!rules.isAbsolute(file)) return null;
+      if (!former || former.root !== host.dataRoot()) { const active = (await where()).active, value = await readJson(p.join(active, 'data-origin-v1.json')); former = { root: host.dataRoot(), active, roots: Array.isArray(value?.roots) ? value.roots.filter(root => typeof root === 'string' && rulesOf(root).isAbsolute(root)) : [] }; }
       for (const root of former.roots) {
-        let rel = Folders.contains(root, file) ? p.relative(root, p.resolve(file)) : null; if (!rel) continue;
+        if (rulesOf(root) !== rules) continue; let rel = rules.relative(root, rules.resolve(file)); if (!rel || rel === '..' || rel.startsWith('..' + rules.sep) || rules.isAbsolute(rel)) continue;
         rel = rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''); if (!/^uploads[\\/]/i.test(rel)) continue;
-        const now = p.join(former.active, rel); if (!Folders.same(now, file) && await Folders.exists(now)) return now;
+        const now = p.join(former.active, ...rel.split(rules.sep)); if (!Folders.same(now, file) && await Folders.exists(now)) return now;
       }
       return null;
     }

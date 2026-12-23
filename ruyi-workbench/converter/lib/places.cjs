@@ -15,7 +15,6 @@ text('task', `sessions/background-jobs/${ID}\\.json`, scope, 'background-job-led
 text('session', `sessions/${ID}\\.json`, 'sessions', m => m[1]);
 text('session', `checkpoints/${ID}/index\\.json`, scope, 'journal-index');
 text('session', `checkpoints/${ID}/reverts\\.json`, scope, 'journal-reverts');
-text('session', `checkpoints/${ID}/observation-owners-v1\\.json`, scope, 'journal-observation-owners-v1');
 add('gzip', 'session', `checkpoints/${ID}/(\\d+-\\d+\\.gz|history-\\d+(?:-[a-f0-9]{16})?\\.json\\.gz)`, scope, m => m[2]);
 text('task', `missions/${ID}\\.json`, scope, 'mission-container');
 text('memory', 'memory/_usage-v1\\.json', 'global', 'memory-usage');
@@ -59,7 +58,7 @@ function leaveOut(rel) {
   const name = low(rel);
   if (/^(?:webcache|sessions\/_fulltext-index-v1|sessions\/\.pretender)(?:\/|$)|^(?:proxy-models-cache|sessions\/_search-index-v1)\.json$/.test(name)) return 'rebuilt';
   if (/^\.work-data(?:\/|$)|^migrations\/skill-backups(?:\/|$)|^migrations\/skill-backup-bindings-v2\.sealed/.test(name)) return 'control';     // skill versions are collected on their own
-  if (/^work-data-key-v1\.json|^\.work-data-key-rewrap-|^key-rewrap-backups(?:\/|$)/.test(name)) return 'old-key';
+  if (/^work-data-key-v1\.json|^\.work-data-key-rewrap-|^key-rewrap-backups(?:\/|$)|^checkpoints\/[^/]+\/observation-owners-v1\.json$/.test(name)) return 'old-key';
   if (/^(?:runtime|mcp-host-v1|last-start-error)\.json$|^gemma2-resident-owners(?:\/|$)|^desktop\/ebwebview(?:\/|$)|^\.write-probe-|^generated\/workbench\.mcp[^/]*\.json$|^ruyi-incomplete\.json$/.test(name)) return 'runtime';
   return null;
 }

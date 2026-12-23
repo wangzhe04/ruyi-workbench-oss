@@ -1487,6 +1487,7 @@
   "migration.skill.undo": "撤销这次复制",
   "migration.skill.undone": "已撤销这次复制",
   "migration.skill.undoneKept": "已撤销；这些副本复制后改过，保留了：{{names}}",
+  "migration.skill.undoElsewhere": "没有撤销：{{names}}。数据的位置变过，对不上当时的记录。以前的版本还在数据文件夹的 migrations/skill-backups 里。",
   "migration.skill.reason.alreadyCopied": "已经复制过，来源也没变",
   "migration.skill.reason.tooLarge": "超过单个技能 20 MB / 500 个文件的上限",
   "migration.skill.reason.copyEdited": "如意里的副本改过，没有覆盖",
@@ -7676,6 +7677,7 @@
   ,"dataBackup.gap.link_away": "链接指向的文件夹现在打不开，可能是磁盘没有接上"
   ,"dataBackup.gap.link_lost": "链接建不起来，请自己重建"
   ,"dataBackup.gap.works_away": "作品文件夹现在打不开，可能是磁盘没有接上"
+  ,"dataBackup.gap.skill_half": "更新到一半的技能，不知道它原来的名字；内容还在这个文件夹里"
   ,"dataBackup.gap.other": "没能读出来"
   ,"dataBackup.done.remove": "已删除，腾出 {{bytes}}。"
   ,"dataBackup.switch": "切换到恢复的数据"

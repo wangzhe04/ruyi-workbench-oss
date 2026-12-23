@@ -378,7 +378,9 @@ export function bindMigrationCenter({ openIntegrations = () => {}, promptDelayMs
           const res = await api('/api/migration/undo', { method: 'POST', body: JSON.stringify({ id: r.id }) });
           const kept = (res.skills || []).filter(x => x.outcome === 'kept');
           r.undone = true;
-          r.undoLine = kept.length ? t('migration.skill.undoneKept', { names: kept.map(x => x.id).join(t('migration.card.sep')) }) : t('migration.skill.undone');
+          // 位置对不上的一条没有撤销,也不是「改过」:照实说。
+          const names = rows => rows.map(x => x.id).join(t('migration.card.sep')), elsewhere = kept.filter(x => x.reason === 'invalid-log'), edited = kept.filter(x => x.reason !== 'invalid-log');
+          r.undoLine = [elsewhere.length ? t('migration.skill.undoElsewhere', { names: names(elsewhere) }) : '', edited.length ? t('migration.skill.undoneKept', { names: names(edited) }) : elsewhere.length ? '' : t('migration.skill.undone')].filter(Boolean).join(' ');
           toast(r.undoLine, 'ok');
         } catch (e) { toast(errorText(e), 'err'); }
         finally { busy = false; }

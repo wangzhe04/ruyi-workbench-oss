@@ -145,6 +145,7 @@ test('removing takes exactly the recorded folders, never one in use, replaced, n
 
 test('an old copy is compared by content: the same name and a newer time prove nothing', async t => {
   const same = 'x'.repeat(3 * 1024 * 1024), cases = [
+    ['a list that only the key of the withdrawn encryption can read', 'checkpoints/chat/observation-owners-v1.json', '{"schema":1}', null, true],
     ['a chat that went on in both', 'sessions/chat2.json', 'one, two, three', 'one, other two, other three, more', false], ['another note of the same length', 'memory/global/note.md', 'alt', 'neu', false], ['the present one is shorter', 'usage/2026-12.jsonl', 'a\nb\n', 'a\n', false],
     ['rows were added', 'usage/2026-12.jsonl', 'a\nb\n', 'a\nb\nc\n', true], ['the same content with another time', 'uploads/f/big.bin', same, same, true], ['a difference at the very end', 'uploads/f/big.bin', same + '1', same + '2', false],
     ['settings are written anew by a restore', 'config.json', '{"a":1}', '{"b":2}', true], ['a picture that a tool made', 'generated/screenshot-1.png', 'png', null, false], ['a skill version of the withdrawn encryption', '.work-data/skill-backups/v1/SKILL.md', 'v1', null, false], ['something that did not fit', 'not-converted/a', 'x', null, false],
@@ -233,5 +234,7 @@ test('the way back: with its own works, through a link, and never into data that
 
 test('files that chats name below a former place are found below the present one', async t => {
   const w = world(t), me = w.boot(); put(path.join(w.start, 'data-origin-v1.json'), JSON.stringify({ roots: ['C:\\Früher\\data', path.join(w.dir, 'weg')] })); put(path.join(w.start, 'uploads', 'file_1', 'bild.png'), 'p'); const here = path.join(w.start, 'uploads', 'file_1', 'bild.png');
-  assert.equal(await me.api.current('C:\\Früher\\data\\uploads\\file_1\\bild.png'), here); assert.equal(await me.api.current('C:\\Früher\\data\\.work-data\\generations\\' + 'b'.repeat(48) + '\\uploads\\file_1\\bild.png'), here); for (const other of ['C:\\Früher\\data\\config.json', 'C:\\Anderes\\uploads\\file_1\\bild.png', 'C:\\Früher\\data\\uploads\\..\\config.json']) assert.equal(await me.api.current(other), null);
+  assert.equal(await me.api.current('C:\\Früher\\data\\uploads\\file_1\\bild.png'), here); assert.equal(await me.api.current('C:\\Früher\\data\\.work-data\\generations\\' + 'b'.repeat(48) + '\\uploads\\file_1\\bild.png'), here); for (const other of ['C:\\Früher\\data\\config.json', 'C:\\Anderes\\uploads\\file_1\\bild.png', 'C:\\Früher\\data\\uploads\\..\\config.json', 'C:\\Früher\\data2\\uploads\\file_1\\bild.png', 'uploads\\file_1\\bild.png']) assert.equal(await me.api.current(other), null, other);
+  // Windows does not tell apart letters and slashes, on the computer where the chat was written; and a former place of this one.
+  assert.equal(await me.api.current('c:/früher/DATA/uploads/file_1/bild.png'), here); assert.equal(await me.api.current(path.join(w.dir, 'weg', 'uploads', 'file_1', 'bild.png')), here);
 });

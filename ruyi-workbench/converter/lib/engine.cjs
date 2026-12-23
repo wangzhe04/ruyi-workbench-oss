@@ -28,7 +28,7 @@ async function claim(dir, final) {
 // from: what source.look found. extra: the older data of the usual place ("move back"): its receipts, work trees and works
 // are taken along; the current ones win.
 async function convert({ found, key, target, works, worksFrom, extra = [], acceptUnreadable = false, purpose = 'convert', keys = [], extras = [], unprotect = D.unprotect, protect = D.protect, signal, onProgress = () => {} }) {
-  const staging = target + '.incomplete', worksStaging = works + '.incomplete', report = { records: 0, rows: 0, files: 0, bytes: 0, attachments: 0, skillVersions: 0, leftOut: {}, aside: [], unreadable: [], gaps: [], renamed: [], links: [], locked: [], relocked: [], noWorks: '', unfinished: found.unfinished };
+  const staging = target + '.incomplete', worksStaging = works + '.incomplete', report = { records: 0, rows: 0, files: 0, bytes: 0, attachments: 0, skillVersions: 0, leftOut: {}, aside: [], unreadable: [], gaps: [], renamed: [], revived: [], links: [], locked: [], relocked: [], noWorks: '', unfinished: found.unfinished };
   const expect = [], check = () => signal?.throwIfAborted();
   const note = (rel, row) => { expect.push([rel, row]); report.files++; report.bytes += row.size; };
   const sources = [];     // every listing that was used, to see at the end that nothing moved
@@ -72,8 +72,8 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
   };
   const fresh = () => ({ rows: 0, order: false, cut: null, tail: null }), ours = error => String(error?.code || '').startsWith('converter.');
   const head = async file => { const handle = await fs.open(file, 'r'); try { const bytes = Buffer.alloc(65536), { bytesRead } = await handle.read(bytes, 0, bytes.length, 0); return bytes.toString('utf8', 0, bytesRead); } finally { await handle.close(); } };
-  async function one(rel, info) {
-    const file = D.at(found.active, rel), place = P.placeOf(rel), name = rel.toLowerCase();
+  async function one(rel, info, from = rel) {
+    const file = D.at(found.active, from), place = P.placeOf(rel), name = rel.toLowerCase();
     if (locks.vault !== null && L.belongsToVault(rel)) {
       if (locks.vault && name === L.VAULT) { await put(rel, [Buffer.from(locks.vault)], info.mtimeMs); return; }
       if (!locks.vault) { await put(lockFolder + '/' + rel, /^config/.test(name) ? [switchOff(await fs.readFile(file))] : D.pieces(file), info.mtimeMs); return; }
@@ -142,14 +142,15 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
   }
 
   // Earlier versions of skills. They can be in several places and forms at once, also half way through a job.
+  const seen = new Map(), updates = new Map();      // updates: the number of an update -> which skill, and when
+  const keep = async (stamp, id, files) => {
+    if (!files.length) return; files.sort((a, b) => a.rel < b.rel ? -1 : 1);
+    for (const row of files) if (row.rel.toLowerCase() === '.ruyi-import.json' && key) try { const opened = F.openText(row.bytes.toString('utf8'), key); if (opened) row.bytes = opened.bytes; } catch { /* stays as it was saved */ }
+    const print = F.sha(JSON.stringify(files.map(row => [row.rel, F.sha(row.bytes)]))), name = stamp + '/' + id, known = seen.get(name.toLowerCase()) || []; if (known.includes(print)) return; known.push(print); seen.set(name.toLowerCase(), known);
+    const dir = 'migrations/skill-backups/' + name + (known.length > 1 ? '~' + known.length : ''); for (const row of files) if (safe(row.rel)) await put(dir + '/' + row.rel, [row.bytes]); report.skillVersions++;
+  };
   async function skillVersions() {
-    const seen = new Map(), roots = [...new Set([path.join(found.active, 'migrations', 'skill-backups'), path.join(found.start, 'migrations', 'skill-backups'), ...found.generations.map(root => path.join(root, 'migrations', 'skill-backups')), path.join(found.control, 'skill-backups')].map(root => path.resolve(root)))];
-    const keep = async (stamp, id, files) => {
-      if (!files.length) return; files.sort((a, b) => a.rel < b.rel ? -1 : 1);
-      for (const row of files) if (row.rel.toLowerCase() === '.ruyi-import.json' && key) try { const opened = F.openText(row.bytes.toString('utf8'), key); if (opened) row.bytes = opened.bytes; } catch { /* stays as it was saved */ }
-      const print = F.sha(JSON.stringify(files.map(row => [row.rel, F.sha(row.bytes)]))), name = stamp + '/' + id, known = seen.get(name.toLowerCase()) || []; if (known.includes(print)) return; known.push(print); seen.set(name.toLowerCase(), known);
-      const dir = 'migrations/skill-backups/' + name + (known.length > 1 ? '~' + known.length : ''); for (const row of files) if (safe(row.rel)) await put(dir + '/' + row.rel, [row.bytes]); report.skillVersions++;
-    };
+    const roots = [...new Set([path.join(found.active, 'migrations', 'skill-backups'), path.join(found.start, 'migrations', 'skill-backups'), ...found.generations.map(root => path.join(root, 'migrations', 'skill-backups')), path.join(found.control, 'skill-backups')].map(root => path.resolve(root)))];
     for (const named of roots) {
       const { root, away } = await D.reach(named); if (away) lost(named, 'link_away'); if (!root) continue; const listing = await listed(root), folders = new Map();
       for (const rel of listing.files.keys()) { const cut = rel.lastIndexOf('/'), dir = rel.slice(0, Math.max(0, cut)); if (!folders.has(dir)) folders.set(dir, []); folders.get(dir).push(rel); }
@@ -161,13 +162,26 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
           if (sealed) { const box = rel.endsWith('archive') ? F.openBinary(text, needKey(Buffer.from(text))) : F.openText(text, needKey(Buffer.from(text))); identity = box.identity; snapshot = JSON.parse(rel.endsWith('archive') ? F.unzip(box.bytes) : box.bytes); } else snapshot = JSON.parse(text);
           const parts = dir.split('/'), stamp = snapshot.stamp || /^skill-backup(?:s|-history):([0-9TZ-]+)$/.exec(identity?.scopeId || '')?.[1], folded = /^skill-backup:([a-z0-9_-]{1,64}):/i.exec(identity?.recordId || '')?.[1];
           const id = snapshot.id || (parts.at(-1).toLowerCase() === folded ? parts.at(-1) : folded); if (!/^[0-9TZ-]+$/.test(stamp || '') || !/^[A-Za-z0-9_-]{1,64}$/.test(id || '')) fail('record_misplaced');
-          await keep(stamp, id, F.skillFiles(snapshot.snapshot || snapshot)); report.records += sealed ? 1 : 0;
+          updates.set(String((snapshot.snapshot || snapshot).revision || '').toLowerCase(), { stamp, id }); await keep(stamp, id, F.skillFiles(snapshot.snapshot || snapshot)); report.records += sealed ? 1 : 0;
         } catch (error) { if (!String(error.code || '').startsWith('converter.')) throw error; await aside('skill-versions/' + rel, D.at(root, rel), 'unreadable', error); }
       }
       // Plain copies <stamp>/<id>/…, not the emptied originals next to a sealed archive.
       const plain = new Map();
       for (const rel of listing.files.keys()) { const hit = /^(?:objects-v1\/)?([0-9TZ-]+)\/([A-Za-z0-9_-]{1,64})\/(.+)$/.exec(rel); if (!hit || inBox.has(rel.slice(0, rel.length - hit[3].length - 1))) continue; const name = hit[1] + '/' + hit[2]; if (!plain.has(name)) plain.set(name, []); plain.get(name).push([hit[3], rel]); }
       for (const [name, rows] of plain) { check(); const files = []; for (const [rel, from] of rows) files.push({ rel, bytes: await fs.readFile(D.at(root, from)) }); await keep(...name.split('/'), files); }
+    }
+  }
+  // An update puts the skill aside as skills/.ruyi-retired-<number> before the new one gets its place. If it was interrupted in
+  // between, the program finished that at its next start, with a list that is not taken along. So it is done here: a skill
+  // that is missing comes back, and one that has its new version keeps the former one among the earlier versions.
+  const RETIRED = /^skills\/\.ruyi-retired-([a-f0-9]{64})\//i;
+  async function interruptedUpdates(main, tick) {
+    const found_ = new Map(); for (const [rel, info] of main.files) { const hit = RETIRED.exec(rel); if (!hit) continue; const number = hit[1].toLowerCase(); if (!found_.has(number)) found_.set(number, []); found_.get(number).push([rel, rel.slice(hit[0].length), info]); }
+    for (const [number, rows] of found_) {
+      const update = updates.get(number), into = update && 'skills/' + update.id, there = update && [...main.files.keys(), ...main.links.map(link => link.path + '/')].some(rel => rel.toLowerCase().startsWith(into.toLowerCase() + '/'));
+      if (there) { const files = []; for (const [rel, name, info] of rows) { check(); files.push({ rel: name, bytes: await fs.readFile(D.at(found.active, rel)) }); tick(info); } await keep(update.stamp, update.id, files); continue; }
+      for (const [rel, name, info] of rows) { check(); await one(update ? into + '/' + name : rel, info, rel); tick(info); }
+      if (update) report.revived.push(update.id); else gap(rows[0][0].split('/').slice(0, 2).join('/'), 'skill_half');
     }
   }
   const safe = rel => typeof rel === 'string' && rel && !/[\x00-\x1f<>:"|?*\\]/.test(rel) && rel.split('/').every(part => part && part !== '.' && part !== '..');
@@ -199,7 +213,7 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
   try {
     let done = 0; const tick = row => { done += row.size; onProgress({ phase: 'converting', files: report.files, bytes: done, totalFiles: main.files.size, totalBytes: total + worksBytes }); };
     const sealedUploads = await attachments(main);
-    await D.each(main.files, 6, async ([rel, info]) => { check(); if (!/^uploads\/_catalog-/i.test(rel) && !sealedUploads.has(rel)) await one(rel, info); tick(info); });
+    await D.each(main.files, 6, async ([rel, info]) => { check(); if (RETIRED.test(rel)) return; if (!/^uploads\/_catalog-/i.test(rel) && !sealedUploads.has(rel)) await one(rel, info); tick(info); });
     const worksExpect = [], put2 = async (rel, from, mtimeMs) => worksExpect.push([rel, await D.writeNew(D.at(worksStaging, rel), D.pieces(from), mtimeMs)]);
     const data = names(taken), art = names(), own = worksRoots.find(row => row.own);
     if (own) for (const [rel, info] of own.value.files) { check(); art.add(rel); await put2(rel, D.at(own.root, rel), info.mtimeMs); tick(info); }
@@ -230,7 +244,7 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
     for (const row of main.followed) report.links.push({ ...row, kept: true, copied: true });
     for (const [rel, from, info] of older) { check(); if (!data.free(rel)) continue; data.add(rel); note(rel, await D.writeNew(D.at(staging, rel), D.pieces(from), info.mtimeMs)); }
     for (const { root, value, own: mine } of worksRoots) if (!mine) for (const [rel, info] of value.files) { check(); if (!art.free(rel)) continue; art.add(rel); await put2(rel, D.at(root, rel), info.mtimeMs); tick(info); }
-    await skillVersions(); for (const dir of main.empty) await fs.mkdir(D.at(staging, dir), { recursive: true });
+    await skillVersions(); await interruptedUpdates(main, tick); for (const dir of main.empty) await fs.mkdir(D.at(staging, dir), { recursive: true });
     for (const rel of main.odd) lost(rel, 'name_invalid'); for (const { value } of worksRoots) for (const rel of value.odd) lost('components/' + rel, 'name_invalid');
     for (const { rel, from, into, space, current } of again) {
       if (!current) { if (!space.free(rel)) continue; space.add(rel); } const file = D.at(into, rel), way = await lead(from), name = (into === worksStaging ? 'components/' : '') + rel; let kept = false;
@@ -265,7 +279,7 @@ function switchOff(bytes) {
   value.workDataEncryptionV1 = false; if ('workDataEncryptionExperimentalV1' in value) value.workDataEncryptionExperimentalV1 = false; return Buffer.from(JSON.stringify(value, null, 2));
 }
 // The words for the report and the command line. The settings page has its own (dataBackup.gap.*).
-const WHY = { 'cut-row': '最后一行没写完，已经另放', 'last-row': '最后一行没有换行，程序不读它；内容已经另放', rows: '缺了几行，或者顺序被改过', place: '能解开，但内容登记的是另一个位置，请核对', 'never-finished': '上传没有完成', remains: '崩溃或修复时留下的副本，解不开', record_not_opened: '解不开（内容损坏）', record_damaged: '内容损坏', record_incomplete: '内容不完整', key_other: '属于另一个密钥', record_misplaced: '位置不对', still_sealed: '里面还有解不开的加密内容', catalog_lost: '附件目录里没有它，不知道原来的文件名', name_invalid: '文件名不是有效的文字，打不开；请先给它改名', link_away: '链接指向的文件夹现在打不开，可能是磁盘没有接上', link_lost: '链接建不起来，请自己重建', works_away: '作品文件夹在一个现在打不开的位置，可能是磁盘没有接上' };
+const WHY = { skill_half: '更新到一半的技能，不知道它原来的名字；内容还在这个文件夹里', 'cut-row': '最后一行没写完，已经另放', 'last-row': '最后一行没有换行，程序不读它；内容已经另放', rows: '缺了几行，或者顺序被改过', place: '能解开，但内容登记的是另一个位置，请核对', 'never-finished': '上传没有完成', remains: '崩溃或修复时留下的副本，解不开', record_not_opened: '解不开（内容损坏）', record_damaged: '内容损坏', record_incomplete: '内容不完整', key_other: '属于另一个密钥', record_misplaced: '位置不对', still_sealed: '里面还有解不开的加密内容', catalog_lost: '附件目录里没有它，不知道原来的文件名', name_invalid: '文件名不是有效的文字，打不开；请先给它改名', link_away: '链接指向的文件夹现在打不开，可能是磁盘没有接上', link_lost: '链接建不起来，请自己重建', works_away: '作品文件夹在一个现在打不开的位置，可能是磁盘没有接上' };
 const LIMITS = '有两种情况看不出来：聊天或日志末尾整行被删掉，以及某条记录被换成它自己更早的样子。';
 function describe(report, found) {
   const why = row => `  ${row.path}（${WHY[row.reason || row.kind] || row.reason || row.kind}）`, block = (title, rows) => { if (rows.length) lines.push('', title, ...rows); };
@@ -275,6 +289,7 @@ function describe(report, found) {
   if (found.package) lines.push('旧的恢复包里没有这几样：HyperLink 记录、代理的工作副本、组件做出的作品。原来的数据文件夹还在的话，请直接转换那个文件夹。');
   else if (report.noWorks) lines.push(`旁边没有组件作品的文件夹（${report.noWorks}）。用过配音这类组件的话，请确认它没有放在别处。`);
   if (found.unfinished) lines.push(`原数据里有一个没做完的维护作业（${found.unfinished.operation || '未知'}，${found.unfinished.phase || '未知'}）。转换以有效的那一份数据为准，不受它影响。`);
+  if (report.revived.length) lines.push('', `这些技能更新到一半时中断了，已经恢复成中断以前的样子：${report.revived.join('、')}。需要的话请再更新一次。`);
   block(`下面 ${report.unreadable.length} 项没能带过来，能复制的原件在 ${ASIDE} 文件夹：`, report.unreadable.map(why)); block(`下面 ${report.gaps.length} 项不完整：`, report.gaps.map(why));
   block('下面是本来就没有做完的内容，不影响使用：', report.aside.filter(row => row.reason === 'never-finished').map(why)); block('下面这些文件的名字不是程序用的，加密内容已经解开：', report.renamed.map(rel => '  ' + rel));
   block('下面是指向别处的链接，已经照样建好，指向的内容没有复制：', report.links.filter(row => row.kept && !row.copied).map(row => `  ${row.path} → ${row.target}`));

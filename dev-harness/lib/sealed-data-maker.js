@@ -25,10 +25,10 @@ const chunked = (plain, id, size) => { const made = pieces(plain, id, size); ret
 const binary = (bytes, id) => chunked(JSON.stringify({ encoding: 'gzip-base64-v1', data: bytes.toString('base64') }), id);
 const row = (plain, id, large) => { if (!large) return JSON.stringify({ w: 2, e: container(plain, { schema: 2, ...id }) }) + '\n'; const made = pieces(plain, { ...id, schema: 3 }); return JSON.stringify({ w: 3, h: made.header, b: made.rows }) + '\n'; };
 const session = (sid, kind, n) => ({ purpose: 'session', scopeId: sid, recordId: kind + ':' + n, seq: n });
-function skillBox(stamp, id, files) {
+function skillBox(stamp, id, files, revision) {
   const entries = [{ rel: '', dir: true, streams: [] }]; const dirs = new Set();
   for (const [rel, body] of Object.entries(files)) { const cut = rel.lastIndexOf('/'); if (cut > 0 && !dirs.has(rel.slice(0, cut))) { dirs.add(rel.slice(0, cut)); entries.push({ rel: rel.slice(0, cut), dir: true, streams: [] }); } const bytes = Buffer.from(body); entries.push({ rel, dir: false, streams: [{ name: '', size: bytes.length, hash: sha(bytes), data: bytes.toString('base64') }] }); }
-  return binary(zlib.gzipSync(JSON.stringify({ schema: 1, platform: 'ntfs-objects-v1', entries })), { purpose: 'backup', scopeId: 'skill-backups:' + stamp, recordId: `skill-backup:${id.toLowerCase()}:archive` });
+  return binary(zlib.gzipSync(JSON.stringify({ schema: 1, platform: 'ntfs-objects-v1', revision, entries })), { purpose: 'backup', scopeId: 'skill-backups:' + stamp, recordId: `skill-backup:${id.toLowerCase()}:archive` });
 }
 const keyFile = (master = MASTER) => JSON.stringify({ schema: 1, instanceId: INSTANCE, protectedKey: Buffer.concat([Buffer.from('locked:'), master]).toString('base64') });
 // Stands for Windows' protection: opens what keyFile() made.

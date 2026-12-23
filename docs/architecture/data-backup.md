@@ -12,9 +12,12 @@ back from the disk and compared. Nothing old is deleted except by the user, from
   from (usual place, or the one in `~/.ruyi/boot-root-v1.json`). *Active data*: the start root, or
   `<start root>/.work-data/generations/<id>` when an active manifest names it.
 - *Works*: `<start root>-components`, the output of bundled components.
+- *Former places*: `data-origin-v1.json` in the data lists where it was before (restore, move and conversion write it). Pictures
+  in old chats and the undo of a skill update look there for the present place of a former path.
 - *Encrypted*: any of four signs: active manifest with mode `encrypted`; `workDataEncryptionV1: true` in
   `config.json` without a manifest; `work-data-key-v1.json`; a sealed marker (`workData` 2/3, row `w` 2/3) in a file.
-  The first two mean "written encrypted now"; the last two alone mean "was encrypted, look for leftovers".
+  The first two mean "written encrypted now"; the last two alone mean "was encrypted, look for leftovers". With a plain
+  manifest the two lists `uploads/_catalog-*-v1.json` are no marker: 3.1 left them behind, emptied.
   3.3 must check all four before it reads or creates anything, and then only offer the converter (`DataSigns`, 3.2).
 
 ## Backup file
@@ -179,8 +182,11 @@ not read these copies, nor a restored one: they hold the same chats and keys as 
    with the identity written in it (authenticated) and compared with the place. Everything else is copied byte for byte:
    a user's file that looks sealed stays as it is. Whole records, chunked records, rows, archives of agent runs,
    attachments (back to `uploads/<id>/<name>`), skill capsules (back to folders).
-4. Search indexes and caches are left out always and rebuilt. `config.json` and its backups get the switch off; no key file and
-   no manifest in the target.
+4. Search indexes and caches are left out always and rebuilt. So is `checkpoints/<chat>/observation-owners-v1.json`: its
+   proof is made with the data's key, so plain data could never use it (the program ignores the file there). `config.json` and its
+   backups get the switch off; no key file and no manifest in the target. A skill whose update was interrupted lies in
+   `skills/.ruyi-retired-<number>`, and only the sealed list of the update knows its name: it gets its place back, or, if the new
+   version has it, stays an earlier version. Without a name it is a gap.
 5. Model keys and robot keys are locked to the Windows account apart from the data's key. If they do not open here, they
    are locked again with what the recovery package holds, or set aside as in restore; the program would not start otherwise.
 6. Read all targets back and compare; the source's sizes and times must be unchanged (except the program's own log).
