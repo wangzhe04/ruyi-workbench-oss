@@ -150,7 +150,7 @@ test('ChildProcess exit does not erase an owned close obligation', async () => {
 });
 function stopFixture({ committed = false, helper = false } = {}) {
   const events = [], children = new Map(); let release; const owner = { promise: new Promise(resolve => { release = resolve; }), cancel: () => events.push('cancel') };
-  const globals = { desktopLifetimeStopping: false,desktopLifetimeFailureSet:false,desktopLifetimeClient:null, WorkDataSetupHooks: { closeForDesktop: async () => { events.push('setup'); return !committed; } },
+  const globals = { desktopLifetimeStopping: false,desktopLifetimeFailureSet:false,desktopLifetimeClient:null, ServerOwnership: { announceClosing: () => events.push('says closing') }, WorkDataSetupHooks: { closeForDesktop: async () => { events.push('setup'); return !committed; } },
     WorkDataMaintenanceHooks: { prepareInfrastructure:()=>({}),closeInfrastructure:async()=>{events.push('toolbox','kimi');},begin() { events.push('begin'); return { idle: async () => events.push('drain'), assertIdle: () => events.push('idle'), retire: () => events.push('retired') }; } },
     turnSettlers: new Map([['owner', owner]]), activeAgentRuns: new Map(), stopAllActiveTurnsSync: () => events.push('stop'),
     PrivacyLocalDriveProbe: { stopSync() {} }, ExternalBotHooks: {}, StewardHooks: {}, stopScheduler() {},
@@ -163,7 +163,7 @@ function stopFixture({ committed = false, helper = false } = {}) {
 }
 test('normal close uses original cancellation, waits for settle, drains and checks helpers before retirement', async () => {
   const f = stopFixture(); const pending = f.stop(); await tick();
-  assert.deepEqual(f.events, ['setup', 'begin', 'cancel', 'stop', 'toolbox', 'kimi']);
+  assert.deepEqual(f.events, ['setup', 'says closing', 'begin', 'cancel', 'stop', 'toolbox', 'kimi']);
   f.release(); assert.equal(await pending, true);
   assert.deepEqual(f.events.slice(-6), ['drain', 'idle', 'listener', 'drain', 'idle', 'retired']);
 });

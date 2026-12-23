@@ -5,8 +5,8 @@
   "summary": {
     "modules": 185,
     "providedSymbols": 5670,
-    "requiredSymbols": 5400,
-    "edges": 1193,
+    "requiredSymbols": 5401,
+    "edges": 1194,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -40468,6 +40468,13 @@
           ]
         },
         {
+          "provider": "01g-server-ownership.js",
+          "symbol": "ServerOwnership",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01j-local-crypto.js",
           "symbol": "LocalSecretCrypto",
           "kinds": [
@@ -54123,6 +54130,14 @@
         "WorkDataSetupHooks",
         "desktopLifetimeBootstrap",
         "fs"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ax-desktop-lifetime.js",
+      "to": "01g-server-ownership.js",
+      "symbols": [
+        "ServerOwnership"
       ],
       "direction": "backward"
     },

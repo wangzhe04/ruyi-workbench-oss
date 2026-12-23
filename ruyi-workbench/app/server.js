@@ -2818,7 +2818,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   // at once, whatever it is: a start that waits for the maintenance worker would take the folder from its successor.
   // No word at all: a version from before 3.2, one that is blocked in its last cleanup, or a process that is just ending.
   // Then the record of the last server helps. It stays on the disk after a normal end, so "that process is gone" alone
-  // proves little and is worth a few seconds only: Windows needs less to close the handles.
+  // proves little and is worth a few seconds only, from the first time it is seen: Windows needs less to close the handles.
   // An open port alone says nothing: a blocked server still accepts connections and never answers.
   const LEAVING_MS = 30_000, HANDLES_MS = 3000;
   function word(endpoint) {
@@ -2853,11 +2853,16 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   // reopening: this is a start and may wait, 30 s in all from the load of this file (two callers share them).
   const loadedAt = Date.now();
   async function acquire(roots, options = {}) {
-    const since = Date.now(), until = options.reopening === true ? loadedAt + LEAVING_MS : since + (options.leavingMs || 0); let told = false;
+    const since = Date.now(), until = options.reopening === true ? loadedAt + LEAVING_MS : since + (options.leavingMs || 0); let told = false, gone = 0;
+    const over = async held => {
+      const patience = await leaving(held);
+      gone = patience === HANDLES_MS ? gone || Date.now() : 0;
+      return Date.now() - (gone || since) >= patience;
+    };
     for (;;) {
       try { return await acquireOnce(roots, options); }
       catch (error) {
-        if (!error?.held || error.ownershipRetained === true || Date.now() >= until || Date.now() - since >= await leaving(error.held)) throw error;
+        if (!error?.held || error.ownershipRetained === true || Date.now() >= until || await over(error.held)) throw error;
         if (!told) { told = true; console.log('[start] the previous Ruyi is still closing; waiting for it'); }
       }
       await new Promise(resolve => { leaseClock.setTimeout(resolve, 150); });
@@ -71643,7 +71648,7 @@ function hyperlinkComponentEnabled(config) {
 function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
   const cfg = config || {};
   if (['hyperlink','hyperlink_select'].includes(name) && (process.env.RUYI_HYPERLINK === '0' || cfg.toolbox?.autoDiscover === false)) return 'hyperlink=off';
-  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return componentUpdateNote('motion-reference', cfg) ? 'motion-reference=update' : 'motion-reference=off';
+  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return componentUpdateNote('motion-reference', cfg) || 'motion-reference=off';
   if (['motion_search', 'motion_build', 'media_generate', 'hyperlink', 'hyperlink_select'].includes(name) && cfg.privacyModeV1 && cfg.privacyModeV1 !== 'off') return 'privacyModeV1';
   if (name === 'media_generate' && !Object.keys(cfg.mediaGeneration || {}).length) return 'mediaGeneration=off';
   if (NATIVE_COMMAND_TOOL_NAMES.has(name) && cfg.allowCommandTools === false) return 'allowCommandTools=false';
@@ -71726,7 +71731,7 @@ function dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOver
 }
 function toolDisabledResult(name, reason) {
   // 装着,但要先更新如意或组件:不是哪个开关关掉的,别让模型叫用户去开开关。
-  if (reason === 'motion-reference=update') return { ok: false, code: 'component-waiting', error: componentUpdateNote('motion-reference') };
+  if (name === 'motion_build' && reason === componentUpdateNote('motion-reference')) return { ok: false, code: 'component-waiting', error: reason };
   return { ok: false, code: 'tool-disabled', error: `tool '${name}' is disabled by settings (${reason})`, hint: '该工具已被设置关闭;请改用其它已提供的工具,或让用户在设置里开启后再试。' };
 }
 // 审计 N5:按名字取原生工具自己的 JSON schema(13f MCP_TOOLS),供分发前的入参校验(12 validateNativeToolArgs)。
@@ -110890,8 +110895,9 @@ function audioStreamFailure(up) {
 async function handleAudioStreamOpen(req, res) {
   const config = await readConfig();
   let resolved = resolveAsrStreamProvider(config);
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
+  // Nobody to send to comes first: the page then uses whole recordings, which the gate decides for themselves.
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(resolved.provider.id, config);
   // 指着 toolbox 组件而它这会儿没在跑 → 就地再起(与 transcribeAudioViaProvider 同一条路);端口若变了配置已改写,重取一次。
   if (String(resolved.provider.id || '').startsWith('toolbox-') && typeof ToolboxHooks.ensureForProvider === 'function') {
     await ToolboxHooks.ensureForProvider(resolved.provider.id);
@@ -151445,6 +151451,7 @@ async function desktopLifetimeStop() {
   desktopLifetimeStopping = true; desktopLifetimeDeferredForMaintenance = false;
   // Setup serializes a pending submit/upload before cancelling its own uncommitted job.
   if (await WorkDataSetupHooks.closeForDesktop() === false) { desktopLifetimeDeferredForMaintenance = true; return false; }
+  if (typeof ServerOwnership !== 'undefined') ServerOwnership.announceClosing();   // 从这里起才真的在关:让位给维护交接时锁仍说「有人占着」
   DesktopLifetimeDiagnostic.stage('begin');
   const lease = WorkDataMaintenanceHooks.begin();
   const settlers = [...turnSettlers.values()];

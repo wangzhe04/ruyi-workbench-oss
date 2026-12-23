@@ -224,7 +224,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   // at once, whatever it is: a start that waits for the maintenance worker would take the folder from its successor.
   // No word at all: a version from before 3.2, one that is blocked in its last cleanup, or a process that is just ending.
   // Then the record of the last server helps. It stays on the disk after a normal end, so "that process is gone" alone
-  // proves little and is worth a few seconds only: Windows needs less to close the handles.
+  // proves little and is worth a few seconds only, from the first time it is seen: Windows needs less to close the handles.
   // An open port alone says nothing: a blocked server still accepts connections and never answers.
   const LEAVING_MS = 30_000, HANDLES_MS = 3000;
   function word(endpoint) {
@@ -259,11 +259,16 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   // reopening: this is a start and may wait, 30 s in all from the load of this file (two callers share them).
   const loadedAt = Date.now();
   async function acquire(roots, options = {}) {
-    const since = Date.now(), until = options.reopening === true ? loadedAt + LEAVING_MS : since + (options.leavingMs || 0); let told = false;
+    const since = Date.now(), until = options.reopening === true ? loadedAt + LEAVING_MS : since + (options.leavingMs || 0); let told = false, gone = 0;
+    const over = async held => {
+      const patience = await leaving(held);
+      gone = patience === HANDLES_MS ? gone || Date.now() : 0;
+      return Date.now() - (gone || since) >= patience;
+    };
     for (;;) {
       try { return await acquireOnce(roots, options); }
       catch (error) {
-        if (!error?.held || error.ownershipRetained === true || Date.now() >= until || Date.now() - since >= await leaving(error.held)) throw error;
+        if (!error?.held || error.ownershipRetained === true || Date.now() >= until || await over(error.held)) throw error;
         if (!told) { told = true; console.log('[start] the previous Ruyi is still closing; waiting for it'); }
       }
       await new Promise(resolve => { leaseClock.setTimeout(resolve, 150); });

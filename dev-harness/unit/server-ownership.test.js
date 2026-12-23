@@ -110,6 +110,13 @@ test('the lock says who holds it: only one that is closing is waited for, whatev
     if (freeAt) assert.equal(result.code, undefined, 'one that says so is waited for'); else { assert.equal(result.code, 'DATA_ROOT_IN_USE'); assert.ok(said ? result.ms >= 3900 : result.ms >= 2900 && result.ms < 7000, JSON.stringify([said, result])); }
   }
 });
+test('closing for a while, then gone, then free: the patience for the handles begins when the process is gone', async () => {
+  const gone = idle(); await new Promise(resolve => { gone.once('exit', resolve); gone.kill(); }); const dir = path.join(root, 'long'); record(dir, { pid: gone.pid, port: 1 });
+  let word = 'closing'; const held = net.createServer(socket => { socket.on('error', () => {}); socket.end(word); }); await new Promise(resolve => held.listen(ownership.endpointFor(fs.realpathSync.native(dir).toLowerCase()), resolve));
+  setTimeout(() => { word = ''; }, 3500); setTimeout(() => held.close(), 4300);
+  let result; try { result = await timed(() => ownership.acquire([dir], { leavingMs: 15000 })); } finally { if (held.listening) held.close(); }
+  assert.equal(result.code, undefined, 'after ' + result.ms); assert.ok(result.ms >= 4200 && result.ms < 9000, String(result.ms));
+});
 // Two starts meet: one asks while the other lets go. Seen once as a start that ended without a word, exit code 0.
 test('whoever asks and never hangs up does not hold up the release', async () => {
   const dir = path.join(root, 'asked'); fs.mkdirSync(dir); const lease = await ownership.acquire([dir]);

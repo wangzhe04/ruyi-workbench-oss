@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 185 | 5670 | 5400 | 1193 | 74 | 0 | 1 |
+| 185 | 5670 | 5401 | 1194 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -196,7 +196,7 @@
 | 178 | `13aq-work-data-native-adapters.js` | unclassified | 1 | 20 | 15 |
 | 179 | `13ar-work-data-verifier-entry.js` | unclassified | 1 | 3 | 2 |
 | 180 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
-| 181 | `13ax-desktop-lifetime.js` | unclassified | 12 | 16 | 8 |
+| 181 | `13ax-desktop-lifetime.js` | unclassified | 12 | 17 | 9 |
 | 182 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
 | 183 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
 | 184 | `14-main.js` | entrypoint | 29 | 653 | 61 |
@@ -998,6 +998,7 @@
 | `13au-work-data-runtime-host.js` | `13aw-work-data-root-preference.js` | backward | `WorkDataRootPreference` |
 | `13aw-work-data-root-preference.js` | `00-boot.js` | backward | `BootRootPreference` |
 | `13ax-desktop-lifetime.js` | `00-boot.js` | backward | `DesktopLifetimeHooks`, `ExternalBotHooks`, `MigrationHooks`, `SemanticRuntimeHooks`, `WorkDataMaintenanceHooks`, `WorkDataMaintenanceRuntimeHooks`, `WorkDataSetupHooks`, `desktopLifetimeBootstrap`, `fs` |
+| `13ax-desktop-lifetime.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `13ax-desktop-lifetime.js` | `01j-local-crypto.js` | backward | `LocalSecretCrypto` |
 | `13ax-desktop-lifetime.js` | `04-permission-runtime.js` | backward | `turnSettlers` |
 | `13ax-desktop-lifetime.js` | `06i-steward-core.js` | backward | `StewardHooks` |
