@@ -79492,7 +79492,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     }
     // G2: 节点级语义死循环兜底 —— 子代理持续产出工具结果但内容指纹不变(subagent_no_progress 上报计数),
     // warn 注入 tool_result 后模型仍不自救(有事件、非 idle,idle watchdog 抓不到)时,abort 该节点。
-    // 阈值 = warn 阈值的倍数(warn 在 SUB_SEMANTIC_WARN_AT=4,此处 3 倍=12 次无进展),给足自救机会后兜底。
+    // 提醒每 4 次一回(06x NO_PROGRESS_WARN_AT),给足自救机会后才兜底。
     // 归因 node.noProgressAborted → 失败归类 semantic_stall(区别于 idle_timeout / 常规失败)。
     const NODE_NO_PROGRESS_ABORT_AT = 40;  // 10 倍 warn(非 3 倍):合法长跑(轮询/保活)结果可能固定,阈值需 > 典型长跑轮数(如 keeper 30 轮)避免误杀;warn 后真实模型自救,fake/固执节点 40 兜底
     if (!runtime.paused && !runtime.inPoolGrace && !(runtime.stopRequested || (localCtrl && localCtrl.signal && localCtrl.signal.aborted))) {
@@ -83320,7 +83320,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           markToolProgress(tc, resultObj, iter);
           if (stoppedMeanwhile()) break;
           // 51b 02 Phase B: between-tools steer 检查(单个工具完成后、下一个前)。有插话则配对安全中断剩余
-          // 批次,外层 continue 回 line 1162 drainSteerQueue 注入插话(Codex 级立即生效,替代整批跑完才注入)。
+          // 批次,外层 continue 回到 drainSteerQueue 注入插话(Codex 级立即生效,替代整批跑完才注入)。
           // 中断后 steerAborted=true break,图片 flush 跳过(部分批次纪律,同 aborted),reset 后走 saveSession+continue 回 drainSteerQueue。
           if (!steerAborted && hasInterruptingSteer(reg)) {
             await skipRest('本轮已因用户插话中断,该调用未执行', 'steer_skipped');
