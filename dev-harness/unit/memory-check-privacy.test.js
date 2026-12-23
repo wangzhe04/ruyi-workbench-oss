@@ -12,7 +12,7 @@ const { vault } = require('../lib/privacy-test-fixture').fixture();
 const WORD = '北极星计划', CODE = /\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/, KEY = 'sk-' + 'Q7wZ3xR9'.repeat(6);
 let engines, app;
 before(async () => {
-  engines = await startEngines(['PrivacyCore', 'replayPendingMemoryProposal', 'memoryProposalInFlight', 'saveConfirmedNewMemory', 'draftMemoryFromSession', 'readMemoryProposalState', 'parseMemoryDraft', 'PrivacyGateway']); app = engines.app;
+  engines = await startEngines(['PrivacyCore', 'replayPendingMemoryProposal', 'memoryProposalInFlight', 'saveConfirmedNewMemory', 'draftMemoryFromSession', 'readMemoryProposalState', 'parseMemoryDraft', 'PrivacyGateway', 'buildMemoryPromptSection']); app = engines.app;
   Object.assign(app.PrivacyCore.configHooks, { sealLocal: vault.sealLocal, openLocal: vault.openLocal });
   engines.state.config = { privacyModeV1: 'basic', credentialEncryptionV1: true, privacyRulesV1: [{ id: 'word', kind: 'literal', value: WORD, category: 'INTERNAL' }], providers: engines.config.providers.map(row => ({ ...row, apiKey: '' })) };
 });
@@ -81,6 +81,15 @@ test('a value that is protected only for the words around it makes no card: in a
       assert.deepEqual([waits.proposal, JSON.stringify(await app.readMemoryProposalState(turn.id)).includes(value)], [null, false], what + ' in ' + field);
       const draft = await app.draftMemoryFromSession(turn.id); assert.equal(draft.ok, false, what + ': the draft as well');
     }
+    // Written against other characters a short value is not found again by the thread that knows it. That is no proof that others protect it.
+    field = 'glued';
+    for (const [line, value, words] of [['门禁密码:482913', '482913', code => '进门时输入' + code + '再推门。'], ['WiFi密码:Ab12cd', 'Ab12cd', code => '网络名是 wifi_' + code + 'x。'], ['工号:A7731', 'A7731', code => '编号写成 id' + code + '。']]) {
+      const said1 = engines.state.judge; engines.state.judge = req => { const code = (JSON.stringify(req.messages.at(-1).content).match(CODE) || ['(none)'])[0]; return textFrames(JSON.stringify({ decision: 'propose', confidence: 0.95, durability: 'durable', type: 'preference', scope: 'project', reason: '用户这样要求', name: '写邮件用正式称呼', description: '写邮件时', body: '写邮件一律用正式称呼,末尾附联系方式。' + words(code) })); };
+      const turn = await engines.run('provider', { message: line + '\n以后写邮件一律用正式称呼,末尾附联系方式。', answer: said, script: { file: false } });
+      if (!engines.state.requests.some(req => req.raw.includes(value))) { assert.equal((await card(turn)).proposal, null, line); assert.equal((await app.draftMemoryFromSession(turn.id)).ok, false, line); }
+      else assert.fail(line + ': the thread itself does not protect it, so this case proves nothing');
+      engines.state.judge = said1;
+    }
     // What is known by itself stays protected in every thread, so it may stand in a card.
     field = 'body'; codes.length = 0;
     const turn = await engines.run('provider', { message: '以后写邮件一律用正式称呼,末尾附联系方式 13800138000。', answer: said, script: { file: false } }), waits = await card(turn);
@@ -91,10 +100,19 @@ test('a value that is protected only for the words around it makes no card: in a
   } finally { engines.state.config = plain; }
 });
 
+test('the line of a memory in the list of another thread does not cut a value in two', () => {
+  const line = description => app.buildMemoryPromptSection([{ id: 'mem_1', name: 'Mails', description, type: 'preference', scope: 'project', body: 'x', file: 'mem_1.md' }], 'openai', engines.config, [], {});
+  app.PrivacyGateway.configure({ privacyModeV1: 'enhanced', credentialEncryptionV1: true, privacyRulesV1: [], providers: [] });
+  try {
+    const text = line('写邮件时'.repeat(38) + ' 13800138000 号'); assert.match(text, /写邮件时/); assert.doesNotMatch(text, /1380/);
+  } finally { app.PrivacyGateway.configure({ privacyModeV1: 'off', providers: [] }); }
+  assert.match(line('写邮件时'.repeat(38) + ' 13800138000 号'), /1380013(?!8000)/, 'without protection the line is as long as before');
+});
+
 test('a value at the length limit of a field is not cut in two', async () => {
+  app.PrivacyGateway.configure({ privacyModeV1: 'enhanced', credentialEncryptionV1: true, privacyRulesV1: [], providers: [] });
   const long = '写邮件一律用正式称呼'.repeat(11) + '号码 ';   // 113 of 120 characters
   const at = app.parseMemoryDraft({ name: long + '13800138000', body: 'x' });
-  await app.PrivacyGateway.withPolicy('sess_limit', () => 0);
   assert.equal(/1380/.test(at.name), false, at.name);
 });
 

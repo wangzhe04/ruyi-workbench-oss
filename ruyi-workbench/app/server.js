@@ -28551,6 +28551,17 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     if (end < requested) while (end > 0 && /\s/.test(text[end - 1])) end--;
     return end;
   }
+  // Would a thread that has learned nothing yet protect every one of these values wherever they stand in this text? For words that leave
+  // the thread they were learned in, such as a memory. A custom regex rule runs only in the worker, so a value that needs one is a no.
+  function protectedAlone(text, values) {
+    const policy = currentPolicy; if (policy.mode === 'off') return true;
+    try {
+      const seen = labelDetector(policy).detector.detect(text);
+      for (const value of values) for (let at = value ? text.indexOf(value) : -1; at >= 0; at = text.indexOf(value, at + 1))
+        if (!seen.some(span => span.start <= at && span.end >= at + value.length)) return false;
+      return true;
+    } catch { return false; }
+  }
   function safePrefix(text, limit, opts) { return typeof text === 'string' ? text.slice(0, safePrefixEnd(text, limit, opts)) : ''; }
   // 150 P1 review (legacy data): a label stored before this fix at exactly the old budget may end
   // inside a value its original identified. With protection on, an exit copy drops that last run.
@@ -29383,7 +29394,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -65844,15 +65855,19 @@ function memoryAnswerJson(text) {
 // 模型写回来的 JSON,代号换回用户的原话。隐私保护开着时模型看到的、写回来的都是代号,代号只在这条线程里认得:原样存成记忆,同一个
 // 文件夹的其它线程就每一句话都发不出去。先换再按字段裁长度(一个代号 54 个字,裁掉半截就谁也认不出来);模型自己编的代号换不回来,
 // 当作没写出合法的 JSON。
-// 有的值只因为旁边写着「密码:」「客户姓名:」才受保护。记忆里没有那句上下文,别的线程就会把它原样发出去。所以换回原话之后每一栏单独再认
-// 一遍(与自动标题同一把尺子,02 sessionTextPrefix 的 verify):离开上下文就认不出来的,不出卡、不起草。
+// 有的值只因为旁边写着「密码:」「客户姓名:」才受保护。记忆里没有那句上下文,别的线程就会把它原样发出去。所以换回原话之后,每个换回来的
+// 值在每一栏(按存下来的样子、不带这条线程学到的东西)都要单独认得出来;有一处认不出来就不出卡、不起草。
 async function memoryAnswerInWords(sessionId, text) {
   const raw = memoryAnswerJson(text);
   if (!raw || typeof raw !== 'object') return null;
-  const words = await PrivacyGateway.restoreHistory(sessionId, raw, false).catch(() => null);
-  if (!words || words === raw) return words;
-  const alone = field => sessionTextPrefix(field, field.length, { verify: true }).length === field.length;
-  return [fmVal(words.name), fmVal(words.description), String(words.body ?? '').trim()].every(alone) ? words : null;   // 按存下来的样子认
+  try {
+    const inWords = value => PrivacyGateway.restoreHistory(sessionId, value, false), words = await inWords(raw);
+    if (JSON.stringify(words) === JSON.stringify(raw)) return raw;
+    const codes = JSON.stringify(raw).match(/\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g);
+    if (!codes) return null;   // 换过字,却看不出换了哪一处
+    const values = await Promise.all([...new Set(codes)].map(inWords)), hidden = values.flatMap(value => [value, fmVal(value)]);
+    return [fmVal(words.name), fmVal(words.description), String(words.body ?? '').trim()].every(field => PrivacyGateway.protectedAlone(field, hidden)) ? words : null;
+  } catch { return null; }
 }
 // 一栏的长度限制落在受保护的值中间时退到它前面:半个号码谁也认不出来。
 const memoryField = (value, limit) => sessionTextPrefix(value, limit);
@@ -66483,7 +66498,7 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   const body = [];
   let anySuperseded = false;
   for (const m of mems) {
-    const desc = fence(String(m.description || '').replace(/\s+/g, ' ').trim().slice(0, 160));
+    const desc = fence(sessionTextPrefix(String(m.description || '').replace(/\s+/g, ' ').trim(), 160));   // 裁在半个号码上的话,那半个谁也认不出来
     const name = fence(String(m.name || m.id));
     let line = '- ' + name + ' [' + m.id + '](' + (byId ? m.scope : m.file) + '):' + desc;
     if (conflictMap && conflictMap.has(m.id)) {
