@@ -38,10 +38,14 @@ test('a backup is read back exactly, with and without a password', async t => {
 });
 
 test('the plain file opens with the tar that comes with Windows', { skip: process.platform !== 'win32' }, async t => {
-  const dir = scratch(t), files = sample(); files.delete(LONG); files.set('data/中 文/名.txt', Buffer.from('x'));
-  await F.write(path.join(dir, 'b.tar.gz'), tar(files)); fs.mkdirSync(path.join(dir, 'out'));
-  cp.execFileSync(path.join(process.env.SystemRoot || process.env.SYSTEMROOT, 'System32', 'tar.exe'), ['-xf', 'b.tar.gz', '-C', 'out'], { cwd: dir });
-  for (const [name, bytes] of files) assert.ok(fs.readFileSync(path.join(dir, 'out', ...name.split('/'))).equals(bytes), name);
+  const dir = scratch(t), tool = path.join(process.env.SystemRoot || process.env.SYSTEMROOT, 'System32', 'tar.exe'), unpack = async (name, files) => { await F.write(path.join(dir, name), tar(files)); fs.mkdirSync(path.join(dir, name + ' out')); return cp.spawnSync(tool, ['-xf', name, '-C', name + ' out'], { cwd: dir, encoding: 'latin1' }); };
+  const equal = (name, files) => { for (const [rel, bytes] of files) assert.ok(fs.readFileSync(path.join(dir, name + ' out', ...rel.split('/'))).equals(bytes), rel); }, plain = sample(); plain.delete(LONG);
+  const one = await unpack('b.tar.gz', plain); assert.equal(one.status, 0, one.stderr); equal('b.tar.gz', plain);
+  // This tar turns every name into the code page of the computer. Where that has no Chinese (an English Windows) it leaves such
+  // files out and says so; the archive is right all the same, and everything else is unpacked.
+  const chinese = new Map([...plain, ['data/中 文/名.txt', Buffer.from('x')]]), two = await unpack('c.tar.gz', chinese);
+  if (two.status === 0) equal('c.tar.gz', chinese); else { assert.match(two.stderr, /empty or unreadable filename/); equal('c.tar.gz', plain); }
+  assert.ok((await F.verify(path.join(dir, 'c.tar.gz'))).index.files.has('data/中 文/名.txt'));
 });
 
 test('the list of the files may be larger than any other entry', { timeout: 120000 }, async t => {

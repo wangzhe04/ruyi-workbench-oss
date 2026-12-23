@@ -20,9 +20,10 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
 
   const README = '\uFEFF' + ['这是如意工作台的数据备份。请在如意里打开：设置 → 备份与恢复 → 从备份恢复。',
     '如果要手工解压：data 是数据文件夹，components 是组件作品。同一个文件可能出现两次，以后一份为准；',
-    'index.ndjson 里列出的才是完整清单，每行有路径、大小和 SHA-256。', '',
+    'index.ndjson 里列出的才是完整清单，每行有路径、大小和 SHA-256。', '在没有中文代码页的 Windows 上，系统自带的 tar 会漏掉中文名的文件；请用 7-Zip 之类的程序。', '',
     'Backup of Ruyi workbench. Restore it in the program. When unpacking by hand, a later entry replaces an earlier one with',
-    'the same path, and only the files listed in index.ndjson (path, size, SHA-256) belong to the backup.', ''].join('\r\n');
+    'the same path, and only the files listed in index.ndjson (path, size, SHA-256) belong to the backup.',
+    'The tar that comes with Windows leaves out names that the code page of the computer cannot show; use 7-Zip or the like.', ''].join('\r\n');
 
   // Everything that belongs into a backup: name in the backup -> { file, size, mtimeMs, id }.
   async function census(where, { include = [], measure = true, signal, onCount } = {}) {

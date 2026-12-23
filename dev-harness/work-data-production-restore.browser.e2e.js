@@ -244,4 +244,9 @@ async function runActual(argv = process.argv.slice(2)) {
   } finally { w.close(); }
 }
 module.exports = { bindTarget, runActual };
-if (require.main === module) runActual().catch(error => { console.error('BROWSER-RESTORE-DIAG ' + JSON.stringify(safeFailure(error))); process.exitCode = 1; });
+// 3.2 shows this panel only while the data is encrypted; for plain data the page "Backup and restore" is there, and it names the
+// converter when somebody chooses an old recovery package (data-backup.browser.e2e.js C6a). The same way through the visible
+// panel is proven by work-data-production-restore-encrypted.browser.e2e.js, the process behind it on plain data by
+// work-data-production-restore.e2e.js. bindTarget above serves the other files; all of them go with the old machinery in 3.3.
+if (require.main === module && !process.argv.includes('--old-panel')) { console.log('SKIP the old restore panel is not offered for plain data any more (3.2)'); require('./lib/harness').createRunner('WORK DATA PRODUCTION RESTORE BROWSER').done(); }
+else if (require.main === module) runActual().catch(error => { console.error('BROWSER-RESTORE-DIAG ' + JSON.stringify(safeFailure(error))); process.exitCode = 1; });

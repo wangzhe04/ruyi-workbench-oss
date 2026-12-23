@@ -22,7 +22,8 @@ back from the disk and compared. Nothing old is deleted except by the user, from
 
 ## Backup file
 
-A normal `tar` in `gzip`; without a password it is `*.tar.gz` and any archive program opens it. Order inside:
+A normal `tar` in `gzip`; without a password it is `*.tar.gz` and any archive program opens it (the `tar` that
+comes with Windows leaves out names that the computer's code page cannot show; the readme inside says so). Order inside:
 
 1. `ruyi-backup/manifest.json`: format, app version, time, source, planned counts, what was left out and why.
 2. `data/…` (active data), `components/…` (works). `data/hyperlink/…` also gets receipts that stayed in the start
