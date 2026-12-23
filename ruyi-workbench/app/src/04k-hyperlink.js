@@ -551,7 +551,11 @@ Object.assign(RuyiHyperLink, (() => {
     const runFor = id => short(ownerOf(id) + '/' + id + suffix);
     const save = async row => {
       if (!dir) return { ...row, recorded: false };
-      try { return await put(module, dir, row, false, asked); } catch { return { ...row, recorded: false }; }
+      try {
+        const kept = await put(module, dir, row, false, asked);
+        // The caller still gets everything the component measured, under the digest of the shortened record.
+        return kept.reduced && kept.state === row.state ? { ...row, digest: kept.digest, created: kept.created, updated: kept.updated, reduced: kept.reduced } : kept;
+      } catch { return { ...row, recorded: false }; }
     };
     const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name } : {}) });
     const resume = (id, extra) => { const t = toolRow(statusTool); return { tool: statusTool, id, rlinkWait: 120, ...extra, ...(t.id !== 'id' ? { arguments: { [t.id]: id, rlinkWait: 120 } } : {}) }; };

@@ -84,11 +84,38 @@ const HyperLinkReceipts=(()=>{
   const writers = new Map();
   // The reader, index and writer share one byte limit. Write the checked
   // representation verbatim, including on a later integrity refresh.
+  const limit = 131072;
   async function saveReceipt(file,item) {
     const payload=JSON.stringify(item);
-    if (Buffer.byteLength(payload)>131072) throw Error('receipt too large');
+    if (Buffer.byteLength(payload)>limit) throw Error('receipt too large');
     await atomicWriteJson(file,payload);
     HyperLinkIndex.forget(file);
+  }
+  // A result that says more than a receipt may hold keeps its files and its outcome and loses measured detail: first the
+  // long lists beside the files, then what was measured on each file, then where its sources came from. `reduced` names
+  // the step. One step always leaves the same bytes of the same report, so a repeated answer is still the same delivery.
+  const plainValue = v => v === null || typeof v !== 'object';
+  const scalars = o => Object.fromEntries(Object.entries(o).filter(([, v]) => plainValue(v)));
+  function shrink(module, item, step) {
+    const out = { ...item, reduced: step };
+    for (const [key, value] of Object.entries(item)) {
+      if (['artifacts','checks','sources','sourceHashes'].includes(key) || plainValue(value) || JSON.stringify(value).length <= 4096) continue;
+      if (['timeline','quality'].includes(key)) out[key] = { ...scalars(value), ...(Array.isArray(value.segments) ? { segments: [] } : {}) };
+      else delete out[key];
+    }
+    if (step > 1 && item.artifacts?.length) {
+      out.artifacts = item.artifacts.map(scalars);
+      out.digest = sha(JSON.stringify(module.words ? out.artifacts.map(({ name, ...a }) => a) : out.artifacts));
+    }
+    if (step > 2) { delete out.sources; delete out.sourceHashes; }
+    return out;
+  }
+  // Some room is left for what a later check adds to the record.
+  function fitting(module, item) {
+    const fits = row => Buffer.byteLength(JSON.stringify(row)) <= limit - 1024;
+    if (item.reduced || fits(item)) return item;
+    for (const step of [1, 2]) { const smaller = shrink(module, item, step); if (fits(smaller)) return smaller; }
+    return shrink(module, item, 3);
   }
   const moduleOf = profile => RuyiHyperLinkModules.builtin(profile) || general;
   const delivered = row => row?.state==='done' || row?.state==='partial' && !!moduleOf(row.profile).partial(row);
@@ -113,6 +140,8 @@ const HyperLinkReceipts=(()=>{
       let old = await read(dir, item.run + '.json');
       if (old === damaged) old = null;
       if (old && (old.identity !== item.identity || old.profile !== item.profile)) throw Error('receipt identity changed');
+      // A shortened record is compared with, and replaced by, an answer shortened in the same way.
+      if (old?.reduced && delivered(item)) item = shrink(module, item, old.reduced);
       // A master-only probe of an editor report or a review has no masters to
       // verify and must not revoke the independent delivery.
       if (masterFailure && (!delivered(old) || !old.artifacts?.some(a=>module.isMain(a)))) return old;
@@ -147,6 +176,7 @@ const HyperLinkReceipts=(()=>{
       if (old?.operation && !item.operation) item.operation = old.operation;
       item.created = old?.created || Date.now();
       item.updated = Date.now();
+      item = fitting(module, item);
       await saveReceipt(file,item);
       return item;
     });
