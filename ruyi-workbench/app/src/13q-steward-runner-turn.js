@@ -311,7 +311,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
 
   // 回合本身失败(端点不通/被停/装载抛错)时【不能】去读「最后一条助手消息」—— 那是【上一个】回合
   // 的话,拿它当本回合的回答就是把旧答复冒充成新答复。如实回一条稳定信封,say 留给界面说人话。
-  // hunt2-steward ③:成败还要看【内层】 result.ok(与 13k stewardRecordLaunchOutcome 同一口径)——
+  // hunt2-steward ③:成败还要看【内层】 result.ok(与 10 写成败账同一口径)——
   // 端点回 HTTP 500 时 runSessionTurn 外层照样 ok:true(「这次调用完成了」),修前据此把一个失败回合
   // 当成功解析,say 为空、收件箱那一批事件已经从队列里拿走,就此蒸发。
   const turnInner = (turn && turn.result && typeof turn.result === 'object') ? turn.result : null;

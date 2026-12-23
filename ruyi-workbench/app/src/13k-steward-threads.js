@@ -4,7 +4,7 @@
 // 落点(transport 层,manifest 中位于 13j-steward-tool-base.js 之后、13l-steward-ops.js 之前)。
 // 收录九个工具的实现:steward_threads_search / thread_status / thread_read / thread_new /
 //   thread_continue / thread_rename / thread_permission / thread_note / quick_ask;
-//   派活原语(stewardLaunchTurn / stewardRecordLaunchOutcome / stewardTriggerOf /
+//   派活原语(stewardLaunchTurn / stewardRecordFailedLaunch / stewardTriggerOf /
 //   stewardUnattendedByModel / stewardRelayAutoAllowed)也在这里 —— 它们的消费者全在本文件内;
 //   外加两个基础设施实现 —— stewardEnrichInboxRows(给收件箱行补交付摘要,消费者是 13i 的轮询器)
 //   与 stewardQuickClose(速查线程收工,消费者是 13h 的回合收尾),它们都只经 StewardHooks 露面。
@@ -768,25 +768,23 @@ async function stewardImplThreadRead(args, ctx, config) {
 
 // 后台回合:fire-and-forget(不 await)。管家回合不能被线程回合的时长绑住 —— 它要立刻回一句
 // 「已经交给线程 X 去做了」。异常只写 logEvent,绝不冒泡到工具返回值(那会让模型以为没交出去)。
-// 116-4(27 号文 §11.7「第四源 sessionTurns」):回合 settle 之后把【身份与成败】落到会话头上。
-// 为什么必须落盘:收件箱只读磁盘上的账,而会话头本来没有任何回合成败字段(实测:回合失败后头上只有
-// summary 里那句人话,那是渲染不是信号),runSessionTurn 的返回值只活在这一个进程的这一个闭包里。
-// 不落盘 = 第四源永远只能报「跑完了」,报不出「挂了」。
-//   · launchedBy 在这里补写,是为了覆盖 thread_continue(递话给用户自己的会话,它没经过 createSession)；
-//     quick_ask / thread_new 已经在建会话时就地写过了,这里重复写是幂等的。
-//   · 成败取【内层】result.result.ok —— 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层
-//     仍然是 ok:true(116-4 实测),拿外层判会把每一条失败回合都说成收工。
-//   · 走 updateSessionMeta 而不是 loadSession+saveSession:settle 那一刻会话可能还在收尾窗口里,
-//     这条通道会延后到 settle 之后在【重新装载的副本】上重放,不会用陈旧正文盖掉回合刚写的消息。
-//   · 旁路纪律:写失败只是少一条账(第四源退化成报 done),绝不反噬回合本身。
-function stewardRecordLaunchOutcome(sessionId, result) {
+// 116-4(27 号文 §11.7「第四源 sessionTurns」):回合的【身份与成败】要落到会话头上,收件箱只读磁盘上的账。
+// 跑成了的回合由回合核心写(10 runSessionTurn 收尾,每种来源同一笔,带计划指纹),本文件只交一格属于管家的 outcomeMeta:
+// launchedBy —— 它覆盖 thread_continue(递话给用户自己的会话,没经过 createSession);quick_ask / thread_new 建会话时就写过,重复写幂等。
+// 这里补记的只有【没跑成回合】的派活(闸门挡回、排队时被叫停、端点没了):turnSeq 没前进,回合核心不写,而这句话是管家递的、
+// 没有人看着那条流 —— 不记就读成「做完了」。
+//   · 成败取【内层】result.result.ok —— 外层 ok 只表示「这次调用完成了」(116-4 实测 HTTP 500 的回合外层仍是 ok:true)。
+//   · 走 updateSessionMeta:收尾窗口里会延后到 settle 之后在【重新装载的副本】上重放,不会用陈旧正文盖掉刚写的消息。
+//   · 旁路纪律:写失败只是少一条账,绝不反噬回合本身。
+const STEWARD_LAUNCH_META = Object.freeze({ launchedBy: 'steward' });
+function stewardRecordFailedLaunch(sessionId, result, outcomeMeta) {
   const sid = safeSessionId(sessionId);
   if (!sid) return Promise.resolve(null);
   const inner = (result && typeof result === 'object' && result.result && typeof result.result === 'object') ? result.result : null;
   const aborted = inner ? turnResultStopped(inner) : !!(result && result.stopped);
   const ok = inner ? inner.ok === true : !!(result && result.ok);
   return updateSessionMeta(sid, {
-    launchedBy: 'steward',
+    ...outcomeMeta,
     stewardLastTurn: {
       seq: Math.max(0, Number(result && result.turnSeq) || 0),
       ok,
@@ -806,6 +804,9 @@ function stewardRecordLaunchOutcome(sessionId, result) {
 const stewardLaunchingTurns = new Set();
 function stewardLaunchTurn(input, tool) {
   const launchSid = String(input.sessionId || '');
+  // byUser:用户在管家右栏亲手打给这条线程的话(ctx.verbatim)。它是用户自己说的 —— 不盖管家的出身标、不写 launchedBy,
+  // 「读过外部内容」的标记也按用户亲发清掉(10)。别的都是管家转述或自己写的,照旧盖。
+  const outcomeMeta = input.byUser === true ? null : STEWARD_LAUNCH_META;
   if (launchSid) stewardLaunchingTurns.add(launchSid);
   let registered;
   const registration = new Promise(resolve => { registered = resolve; });
@@ -815,7 +816,7 @@ function stewardLaunchTurn(input, tool) {
   // 「用户本人说的」和「管家自己转发过去的」—— 管家能把自己写的委托书引成「用户说过」记进记忆。
   // 只覆盖 Provider 引擎的线程(09 runOpenAiTurn 才接 messageMeta;CLI 引擎的回合不接,与收件箱标同一个边界)。
   // input 里调用方自己给的 messageMeta 优先(目前没有)。
-  const drive = () => runSessionTurn({ messageMeta: { origin: 'steward', tool: String(tool || '') }, ...input, onEvent: event => {
+  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
@@ -832,11 +833,11 @@ function stewardLaunchTurn(input, tool) {
       result = await drive();
     } catch (error) {
       logEvent({ kind: 'steward_turn_error', tool, sessionId: launchSid, message: String(error?.message || error).slice(0, 400) });
-      await stewardRecordLaunchOutcome(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } });
+      await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
-    await stewardRecordLaunchOutcome(launchSid, result);
+    if (!result || result.ran !== true) await stewardRecordFailedLaunch(launchSid, result, outcomeMeta);
     return result;
   };
   const promise = typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run
@@ -1428,6 +1429,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
     beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
     launch: async () => {
       const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
+        ...(ctx?.verbatim === true ? { byUser: true } : {}),
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;

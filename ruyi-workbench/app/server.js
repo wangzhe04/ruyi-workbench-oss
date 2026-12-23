@@ -19236,7 +19236,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
   //     （另两个是 stewardQuick 与「线程在别人的事项里」）。只认 'steward' 这一个字面量：
   //     其它值一律当没写，不让 PATCH /api/sessions/:id 的调用方拿它给自己的普通会话
   //     挂上管家的注意力。
-  //   · stewardLastTurn —— 管家发起的那一回合 settle 之后的成败（13g stewardLaunchTurn 写）。
+  //   · stewardLastTurn —— 回合 settle 之后的成败（10 runSessionTurn 收尾写，不分谁发起）。
   //     会话头上本来【没有】任何回合成败字段（116-4 实测：回合失败后头上只有 summary
   //     里那句人话，那是渲染不是信号），而收件箱只读磁盘 —— 所以第四源要分得出
   //     done / failed，就必须有这一条落盘的账。严格归一成固定五字段，与 stewardQuick 同纪律。
@@ -19355,7 +19355,7 @@ function stewardWatchNoteFrom(p) {
 
 // 107-F7b:元数据补丁撞上撤回时的重放上限。updateSessionMeta 是读改写 —— 它 load 落在撤回之前、save 落在
 // 撤回之后时,那份副本带着撤回删掉的消息,代数闸会整份丢掉它(否则就是把撤回盖回去,F7b 那条缺陷本身:
-// 13k stewardRecordLaunchOutcome 在回合 settle 那一刻发的正是这一发 —— 负载复现里被闸丢掉的那一存
+// 10 runSessionTurn 收尾写成败账在回合 settle 那一刻发的正是这一发 —— 负载复现里被闸丢掉的那一存
 // 日志为 writer:'session_meta'、keys:[launchedBy, stewardLastTurn])。丢掉的是正文,补丁本身
 // (改名、权限档、stewardLastTurn、threadBrief……)是真数据,不能跟着丢:在【新读】的副本上重放一次。
 // 有界:连着撞上三次撤回才会放弃,那时把 SESSION_STALE_SAVE 如实抛给调用方(与 save 失败同一条语义)。
@@ -24205,7 +24205,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // steward-conversation.e2e G4,负载下 4/20):管家递话后立刻撤回 —— 前端先 /api/stop,它把 activeChildren
   // 删了,所以这里 activeChildren.has 为假(日志里没有 rewind_autostop);settler 在,照常等到了(也没有
   // rewind_settle_timeout)。闸的两个前提都成立,消息却还是回来了:盖回撤回的那一存【不是回合的】。回合
-  // settle 的同一刻还有别的写者起跑(13k stewardRecordLaunchOutcome → updateSessionMeta 是读改写;首回合
+  // settle 的同一刻还有别的写者起跑(10 收尾的成败账 → updateSessionMeta 是读改写;首回合
   // 还有 settleThreadBrief 的补写),它们在 settle 之后才 load,load 落在撤回那一存之前、save 落在之后 ——
   // 等 settle 管不到回合之外的人。代数闸不看是谁写:撤回之前读出来的副本,谁拿着都写不回去。
   if (!options.guarded && (activeChildren.has(sessionId) || observedExecution)) {
@@ -88808,7 +88808,9 @@ async function runSessionTurn(input) {
   // 位置:两道 4xx 闸门之后(被挡回去的那一发没有跑成任何回合),引擎分派之前 —— 清的是内存里这一份会话,
   // 随回合起手那一次 saveSession 落盘(09 runOpenAiTurn 推入用户消息之后、第一次调模型之前),所以这一回合里任何一条权限待决
   // 出现时,盘上与活回合里读到的都已经是清过的。插话(/api/steer)不清:它进的是正在跑的那一回合。
-  if (source === 'http' && session.stewardTaint) delete session.stewardTaint;
+  // 用户在管家右栏亲手打给这条线程的话(13k 的 ctx.verbatim → body.byUser)也是他亲口说的,同样清。来源仍是 'steward':撞上别处正跑的回合
+  // 照旧 409,不顶替。body.byUser 只由进程内的 13k 给,HTTP 壳不转这个字段。
+  if ((source === 'http' || source === 'steward' && body.byUser === true) && session.stewardTaint) delete session.stewardTaint;
   if (source === 'steward' && input.carriedTaint && !session.stewardTaint) session.stewardTaint = input.carriedTaint;   // 13j stewardCarryTaint
   // 后台代理唤醒的连续计数(见 scheduleAgentWake):不是唤醒自己起的回合(用户亲发、管家派、定时任务)都清零 —— 上限防的是
   // 「起后台代理 → 被唤醒 → 再起」这一个闭环,修前只认 'http',纯管家 / 定时驱动的线程唤醒满 6 次后进程内再也不唤醒。
@@ -89119,11 +89121,12 @@ async function runSessionTurn(input) {
     if (activeDriverRuns.get(session.id) === driverRunId) activeDriverRuns.delete(session.id);
     if (settleResolve) { try { settleResolve(); } catch { /* best-effort */ } }
     // 回合成败账(会话头 stewardLastTurn):【每条】线程的回合,不管是谁发起的都要落这一笔。修前只有管家/调度器
-    // 发起的回合会写(13k stewardRecordLaunchOutcome / 13s),用户自己在界面上发起的回合没有 —— 收件箱第四源读不到
+    // 发起的回合会写,用户自己在界面上发起的回合没有 —— 收件箱第四源读不到
     // 成败账就按「账缺席 = done」报,于是 ok:false 的 network_down 回合被管家说成「已收工」、「失败自动重试」也
     // 永远等不到 failed 事件;五态两张表读的 lastTurnFailed 同样读不到。判据取回合自己发出的 result 事件(ok/aborted/
-    // errorClass,三引擎同形),与 13k 同口径。调度器把精确结果/quiet 交本收尾屏障发布;
-    // 管家发起的回合由它自己写;被新回合顶掉的不写(新回合会写)。
+    // errorClass,三引擎同形)。调度器把精确结果/quiet 交本收尾屏障发布;被新回合顶掉的不写(新回合会写)。
+    // 管家派的回合也在这里写,与用户发起的同一笔、同样带计划指纹;13k 只经 body.outcomeMeta 附上属于管家的那一格
+    // (launchedBy),和账同一次落盘 —— 收件箱读到账时出身已经在头上。修前由 13k 另写一份、没有指纹,管家开的线程停在半路不会被接着做。
     // 第二轮工具走查(F5):这里原先还要求 stewardWatchedThread(只给「被盯」的线程落账),于是没标 stewardWatch 的
     // 普通线程失败了也没有账,steward_thread_status / threads_search / missions 一律读成「已收工 done」,而它最后
     // 一句其实是错误信息。账本只是事实记录,【不】等于「管家要为它动手」—— 后者仍由收件箱第四源自己的
@@ -89145,10 +89148,12 @@ async function runSessionTurn(input) {
         const turn = { ok: !turnError, turnSeq: Number(session.turnSeq) || 0, result: lastResult, stopped: turnStopped, error: turnError || undefined };
         outcomePatch = typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
           : { seq: turn.turnSeq, ok: !turnError && lastResult?.ok === true, aborted: lastResult ? turnResultStopped(lastResult) : turnStopped, errorClass: String(lastResult?.errorClass || turnError || ''), at: nowIso(), todosStartSig };
-      } else if (turnStillOwned && turnAdvanced && outcomeId !== STEWARD_SESSION_ID && source !== 'steward' && source !== 'scheduler'
+      } else if (turnStillOwned && turnAdvanced && outcomeId !== STEWARD_SESSION_ID && source !== 'scheduler'
           && !(lastResult && lastResult.superseded)) {
-        if (lastResult) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: lastResult.ok === true, aborted: turnResultStopped(lastResult), errorClass: String(lastResult.errorClass || ''), at: nowIso(), todosStartSig };
-        else if (turnError) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: false, aborted: false, errorClass: '', at: nowIso(), todosStartSig };
+        // 分步任务的协调回合不带指纹:步骤失败就停在那里等人看(有意保留的不同),不因为它顺手写过计划而自动往下做。
+        const planSig = body.delegationPlan ? '' : todosStartSig;
+        if (lastResult) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: lastResult.ok === true, aborted: turnResultStopped(lastResult), errorClass: String(lastResult.errorClass || ''), at: nowIso(), todosStartSig: planSig };
+        else if (turnError) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: false, aborted: false, errorClass: '', at: nowIso(), todosStartSig: planSig };
         // 没被盯的线程只记【没成】的回合:成功回合的账缺席本来就读成 done(stewardCoveringLastTurn 只认 seq 覆盖到当前回合的那笔,
         // 旧的失败账不会被误读),而每个成功回合都多一次收尾后的会话头写盘,会让前端刚拿到的 ETag 立刻过期
         // (Windows CI session-get-etag 实测 304 变 200)。被盯的线程照旧每回合都记(todosStartSig 要用)。
@@ -89156,7 +89161,8 @@ async function runSessionTurn(input) {
         // 明说成功】的那笔账(有账本的线程不靠「缺席按成功」推断),不记的话:一条交办出去、正说「待验收」的线程,
         // 用户按了「别盯了」再自己回一句,回合跑成功了,旧账被新回合号盖过 —— 线程反而从「待验收」翻成红色「已停工」。
         // 代价只落在有账本的线程上(每个成功回合多一次会话头写盘),普通聊天仍不多写。
-        if (outcomePatch && outcomePatch.ok === true && !stewardWatchedThread(session, outcomeId, sessionMissionId(session) || outcomeId)
+        // 管家派的回合(带 outcomeMeta)每回合都记:出身要跟着落盘。
+        if (outcomePatch && outcomePatch.ok === true && !body.outcomeMeta && !stewardWatchedThread(session, outcomeId, sessionMissionId(session) || outcomeId)
             && !(session.mission && typeof session.mission === 'object')) outcomePatch = null;
       }
     } catch (error) { outcomePatch = null; if (schedulerPublishes) outcomePublicationError = error; }
@@ -89207,13 +89213,15 @@ async function runSessionTurn(input) {
     } else if (outcomePatch) {
       // 不 await:成败账是旁路,回合的收尾(brief 补写、返回值)不该排在一次会话头写盘后面;读侧在
       // turnOutcomePending 挂着期间按「账在路上」处理(04),落盘或失败后摘掉。
-      Promise.resolve()
-        .then(() => updateSessionMeta(outcomeId, { stewardLastTurn: outcomePatch }))
+      // 管家派的回合要等它落盘:13k 的派活登记与维护准入都覆盖到这笔账写完为止。
+      const written = Promise.resolve()
+        .then(() => updateSessionMeta(outcomeId, { ...(body.outcomeMeta || {}), stewardLastTurn: outcomePatch }, source === 'steward' ? { waitForCommit: true } : {}))
         .catch(() => { /* 旁路:少一笔账只是退回「账缺席」,不反噬回合 */ })
         .finally(() => {
           if (turnOutcomePending.get(outcomeId) === settleEntry) turnOutcomePending.delete(outcomeId);
           if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled();
         });
+      if (source === 'steward') await written;
     }
     // 116-5a(§11.8.4)收工这一刻做两件事,都在 06 的 settleThreadBrief 里:
     //   ① **补写** —— 回合期间主代理用 thread_title_update 给过的名字可能刚被回合自己的收尾 saveSession
@@ -89234,6 +89242,7 @@ async function runSessionTurn(input) {
     ok: !turnError,
     sessionId: session.id,
     turnSeq: Number(session.turnSeq) || 0,
+    ran: Number(session.turnSeq) > (Number(settleEntry.turnSeqAtStart) || 0),   // false = 没跑成回合(排队时叫停、端点没了),上面不写成败账
     result: lastResult,
     usage: { ...usageTotals, lastTurnTokens },
     stopped: turnStopped,
@@ -114965,7 +114974,7 @@ async function stewardCollectSessionTurn(sid, missionId, row, now) {
     // activeChildren.set(1381)之间隔着 captureWorkspaceTurnBaseline(大工作区要好几秒)。首见正好
     // 落在这个窗口里时,backfill 会当场报一条「这回合跑完了」(其实还在跑),并把基线推到当前
     // turnSeq —— 真跑完时反而再也报不出来。判据用确定性落盘证据,不猜时间/心跳:管家发起的线程由
-    // 13g 的 stewardRecordLaunchOutcome 在 settle 之后写 stewardLastTurn,last.seq >= turnSeq 才算
+    // 10 runSessionTurn 的收尾在 settle 之后写 stewardLastTurn,last.seq >= turnSeq 才算
     // 这一回合真的结束了。只在 known == null 这一次用它:之后 known != null,普通的
     // turnSeq > baseline 就够了 —— 否则用户在 2.0 视窗里自己接着聊的那些回合(它们不写
     // stewardLastTurn)会被永久判成「还没结束」,那是把一个洞换成另一个洞。
@@ -116555,7 +116564,7 @@ StewardHooks.handleDeliveryApiRoutes = handleStewardDeliveryApiRoutes;
 // 落点(transport 层,manifest 中位于 13j-steward-tool-base.js 之后、13l-steward-ops.js 之前)。
 // 收录九个工具的实现:steward_threads_search / thread_status / thread_read / thread_new /
 //   thread_continue / thread_rename / thread_permission / thread_note / quick_ask;
-//   派活原语(stewardLaunchTurn / stewardRecordLaunchOutcome / stewardTriggerOf /
+//   派活原语(stewardLaunchTurn / stewardRecordFailedLaunch / stewardTriggerOf /
 //   stewardUnattendedByModel / stewardRelayAutoAllowed)也在这里 —— 它们的消费者全在本文件内;
 //   外加两个基础设施实现 —— stewardEnrichInboxRows(给收件箱行补交付摘要,消费者是 13i 的轮询器)
 //   与 stewardQuickClose(速查线程收工,消费者是 13h 的回合收尾),它们都只经 StewardHooks 露面。
@@ -117319,25 +117328,23 @@ async function stewardImplThreadRead(args, ctx, config) {
 
 // 后台回合:fire-and-forget(不 await)。管家回合不能被线程回合的时长绑住 —— 它要立刻回一句
 // 「已经交给线程 X 去做了」。异常只写 logEvent,绝不冒泡到工具返回值(那会让模型以为没交出去)。
-// 116-4(27 号文 §11.7「第四源 sessionTurns」):回合 settle 之后把【身份与成败】落到会话头上。
-// 为什么必须落盘:收件箱只读磁盘上的账,而会话头本来没有任何回合成败字段(实测:回合失败后头上只有
-// summary 里那句人话,那是渲染不是信号),runSessionTurn 的返回值只活在这一个进程的这一个闭包里。
-// 不落盘 = 第四源永远只能报「跑完了」,报不出「挂了」。
-//   · launchedBy 在这里补写,是为了覆盖 thread_continue(递话给用户自己的会话,它没经过 createSession)；
-//     quick_ask / thread_new 已经在建会话时就地写过了,这里重复写是幂等的。
-//   · 成败取【内层】result.result.ok —— 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层
-//     仍然是 ok:true(116-4 实测),拿外层判会把每一条失败回合都说成收工。
-//   · 走 updateSessionMeta 而不是 loadSession+saveSession:settle 那一刻会话可能还在收尾窗口里,
-//     这条通道会延后到 settle 之后在【重新装载的副本】上重放,不会用陈旧正文盖掉回合刚写的消息。
-//   · 旁路纪律:写失败只是少一条账(第四源退化成报 done),绝不反噬回合本身。
-function stewardRecordLaunchOutcome(sessionId, result) {
+// 116-4(27 号文 §11.7「第四源 sessionTurns」):回合的【身份与成败】要落到会话头上,收件箱只读磁盘上的账。
+// 跑成了的回合由回合核心写(10 runSessionTurn 收尾,每种来源同一笔,带计划指纹),本文件只交一格属于管家的 outcomeMeta:
+// launchedBy —— 它覆盖 thread_continue(递话给用户自己的会话,没经过 createSession);quick_ask / thread_new 建会话时就写过,重复写幂等。
+// 这里补记的只有【没跑成回合】的派活(闸门挡回、排队时被叫停、端点没了):turnSeq 没前进,回合核心不写,而这句话是管家递的、
+// 没有人看着那条流 —— 不记就读成「做完了」。
+//   · 成败取【内层】result.result.ok —— 外层 ok 只表示「这次调用完成了」(116-4 实测 HTTP 500 的回合外层仍是 ok:true)。
+//   · 走 updateSessionMeta:收尾窗口里会延后到 settle 之后在【重新装载的副本】上重放,不会用陈旧正文盖掉刚写的消息。
+//   · 旁路纪律:写失败只是少一条账,绝不反噬回合本身。
+const STEWARD_LAUNCH_META = Object.freeze({ launchedBy: 'steward' });
+function stewardRecordFailedLaunch(sessionId, result, outcomeMeta) {
   const sid = safeSessionId(sessionId);
   if (!sid) return Promise.resolve(null);
   const inner = (result && typeof result === 'object' && result.result && typeof result.result === 'object') ? result.result : null;
   const aborted = inner ? turnResultStopped(inner) : !!(result && result.stopped);
   const ok = inner ? inner.ok === true : !!(result && result.ok);
   return updateSessionMeta(sid, {
-    launchedBy: 'steward',
+    ...outcomeMeta,
     stewardLastTurn: {
       seq: Math.max(0, Number(result && result.turnSeq) || 0),
       ok,
@@ -117357,6 +117364,9 @@ function stewardRecordLaunchOutcome(sessionId, result) {
 const stewardLaunchingTurns = new Set();
 function stewardLaunchTurn(input, tool) {
   const launchSid = String(input.sessionId || '');
+  // byUser:用户在管家右栏亲手打给这条线程的话(ctx.verbatim)。它是用户自己说的 —— 不盖管家的出身标、不写 launchedBy,
+  // 「读过外部内容」的标记也按用户亲发清掉(10)。别的都是管家转述或自己写的,照旧盖。
+  const outcomeMeta = input.byUser === true ? null : STEWARD_LAUNCH_META;
   if (launchSid) stewardLaunchingTurns.add(launchSid);
   let registered;
   const registration = new Promise(resolve => { registered = resolve; });
@@ -117366,7 +117376,7 @@ function stewardLaunchTurn(input, tool) {
   // 「用户本人说的」和「管家自己转发过去的」—— 管家能把自己写的委托书引成「用户说过」记进记忆。
   // 只覆盖 Provider 引擎的线程(09 runOpenAiTurn 才接 messageMeta;CLI 引擎的回合不接,与收件箱标同一个边界)。
   // input 里调用方自己给的 messageMeta 优先(目前没有)。
-  const drive = () => runSessionTurn({ messageMeta: { origin: 'steward', tool: String(tool || '') }, ...input, onEvent: event => {
+  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
@@ -117383,11 +117393,11 @@ function stewardLaunchTurn(input, tool) {
       result = await drive();
     } catch (error) {
       logEvent({ kind: 'steward_turn_error', tool, sessionId: launchSid, message: String(error?.message || error).slice(0, 400) });
-      await stewardRecordLaunchOutcome(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } });
+      await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
-    await stewardRecordLaunchOutcome(launchSid, result);
+    if (!result || result.ran !== true) await stewardRecordFailedLaunch(launchSid, result, outcomeMeta);
     return result;
   };
   const promise = typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run
@@ -117979,6 +117989,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
     beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
     launch: async () => {
       const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
+        ...(ctx?.verbatim === true ? { byUser: true } : {}),
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
@@ -123346,7 +123357,7 @@ async function stewardContinueUnfinishedGate(plan, config) {
   // 「上次续跑前的回合号 + 1」—— 或者隔了太久,就当这是一次全新的没做完,从 0 数。
   let prev = rt.get(sid) || null;
   if (prev && (facts.turnSeq !== prev.turnSeq + 1 || now - prev.at > STEWARD_CONTINUE_FRESH_MS)) { rt.delete(sid); prev = null; }
-  // 计划证据:上一回合动过计划,或者这本就是管家续跑链上的一环(续跑回合由 13k 记账、不带指纹)。
+  // 计划证据:上一回合动过计划,或者这本就是管家续跑链上的一环(那一轮没动计划也接着数,由下面「连续三轮无变化」收住)。
   const planOpen = facts.todos.open > 0 && (facts.todosTouched || !!prev || facts.continuationRequested);
   if ((!facts.dangling && !planOpen && !facts.continuationRequested) || facts.missionDone) { rt.delete(sid); return silent; }
   facts.planOpen = planOpen;
@@ -124302,7 +124313,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
 
   // 回合本身失败(端点不通/被停/装载抛错)时【不能】去读「最后一条助手消息」—— 那是【上一个】回合
   // 的话,拿它当本回合的回答就是把旧答复冒充成新答复。如实回一条稳定信封,say 留给界面说人话。
-  // hunt2-steward ③:成败还要看【内层】 result.ok(与 13k stewardRecordLaunchOutcome 同一口径)——
+  // hunt2-steward ③:成败还要看【内层】 result.ok(与 10 写成败账同一口径)——
   // 端点回 HTTP 500 时 runSessionTurn 外层照样 ok:true(「这次调用完成了」),修前据此把一个失败回合
   // 当成功解析,say 为空、收件箱那一批事件已经从队列里拿走,就此蒸发。
   const turnInner = (turn && turn.result && typeof turn.result === 'object') ? turn.result : null;
@@ -127912,7 +127923,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         // 表里那一格是它正在用的无人值守等待窗口(两边写进去的值相同)—— 在这里删掉,它后面的批准就退回 120 秒的默认窗口。
         if (!(targetBusy && targetBusySource === 'scheduler')) schedulerAskWaitSessions.delete(sessionId);
       }
-      // 成败口径与 13k stewardRecordLaunchOutcome 逐字同源:取【内层】 result.result.ok ——
+      // 成败口径与 10 写成败账同源:取【内层】 result.result.ok ——
       // 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层仍然是 ok:true(116-4 实测)。
       ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied }));
       if (targetBusy || queueTimedOut) {
