@@ -10,9 +10,9 @@ const code = suffix => error => { assert.equal(error.code, 'data_backup.' + suff
 function world(t, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 备份-')), base = path.join(dir, 'data 数据'); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   const seeded = seed(base, { lookalike: true, ...options.seed }), out = path.join(dir, 'out put');
-  const log = []; let phase = 'open', busy = {};
+  const log = []; let phase = 'open', busy = {}, requests = [];
   // The rules of 13ag that matter here: one lease, idle() may wait, abort resumes.
-  const maintenance = { status: () => ({ phase, busy }), accepting: () => phase === 'open', begin({ signal }) {
+  const maintenance = { status: () => ({ phase, busy, owners: { open: requests.map(id => ({ id, kind: 'http' })) } }), accepting: () => phase === 'open', begin({ signal }) {
     assert.equal(phase, 'open'); signal.throwIfAborted(); phase = 'waiting'; log.push('closed'); let done = false; const resume = () => { assert.ok(!done, 'resumed twice'); done = true; phase = 'open'; log.push('open'); };
     signal.addEventListener('abort', () => { if (!done) resume(); }, { once: true });
     return { async idle() { await options.idle?.(base); signal.throwIfAborted(); phase = 'idle'; }, assertIdle() { assert.equal(phase, 'idle'); }, resume };
@@ -20,7 +20,7 @@ function world(t, options = {}) {
   const host = { version: '9.9.9', now: () => Date.UTC(2026, 11, 23, 16, 0, 0), alive: pid => pid === 4, secrets: async () => ({ vault: null }), maintenance,
     where: async () => ({ start: base, active: base, works: base + '-components', mode: 'plain', receipts: [], ...options.where }), ...options.host };
   const ctx = { signal: new AbortController().signal, phases: [], phase(name) { this.phases.push(name); options.phase?.(name, base); }, total() {}, progress() {}, ...options.ctx };
-  return { dir, base, out, seeded, host, ctx, log, api: DataBackup.create(host), setBusy: value => { busy = value; }, run: args => DataBackup.create(host).run({ directory: out, ...args }, ctx) };
+  return { dir, base, out, seeded, host, ctx, log, api: DataBackup.create(host), setBusy: value => { busy = value; }, setRequests: value => { requests = value; }, run: args => DataBackup.create(host).run({ directory: out, ...args }, ctx) };
 }
 async function contents(file, password) { const seen = new Map(); const result = await Format.walk(file, { password, visit: async row => { seen.set(row.name, hash(await row.bytes())); } }); return { ...result, files: new Map([...result.index.files.keys()].map(name => [name, seen.get(name)])) }; }
 // What should be in a backup: everything on the disk except what the design leaves out.
@@ -100,8 +100,25 @@ test('running work is waited for with the interface open; work that does not end
   const w = world(t, { host: { quietLimitMs: 900, closeLimitMs: 200 } }); w.setBusy({ turns: 1 });
   await assert.rejects(w.run({}), error => { code('still_busy')(error); assert.deepEqual(error.params.blockers, [{ kind: 'turns', count: 1 }]); return true; });
   assert.deepEqual(w.log, []); assert.deepEqual(fs.readdirSync(w.out), []);
-  let hang = 1; const v = world(t, { host: { closeLimitMs: 100 }, idle: () => hang-- > 0 ? new Promise(resolve => setTimeout(resolve, 300)) : null });
+  let hang = 1; const v = world(t, { host: { closeLimitMs: 100, openAgainMs: 50 }, idle: () => hang-- > 0 ? new Promise(resolve => setTimeout(resolve, 300)) : null });
   await v.run({}); assert.deepEqual(v.log, ['closed', 'open', 'closed', 'open']);
+});
+
+test('a request that waits for an answer is waited for with the interface open; later requests are not', async t => {
+  // Open from the start: intake is never closed over it.
+  const w = world(t, { host: { quietLimitMs: 900 } }); w.setRequests([7]);
+  await assert.rejects(w.run({}), error => { code('still_busy')(error); assert.deepEqual(error.params.blockers, [{ kind: 'requests', count: 1 }]); return true; }); assert.deepEqual(w.log, []);
+  // It came while intake was closing: after the limit intake opens and stays open until exactly this request is done.
+  const answered = [], v = world(t, { host: { closeLimitMs: 100 }, idle: () => { if (answered.length) return null; v.setRequests([8]); setTimeout(() => { answered.push(v.log.join()); v.setRequests([9]); }, 1200); return new Promise(resolve => setTimeout(resolve, 200)); } });
+  await v.run({}); assert.deepEqual(answered, ['closed,open'], 'open while the question waits'); assert.deepEqual(v.log, ['closed', 'open', 'closed', 'open'], 'request 9 came later and does not count');
+});
+
+test('something without a name that never ends: the interface is open in between, the time limit counts, and it is said', async t => {
+  let dirty = 1; const w = world(t, { host: { quietLimitMs: 900, closeLimitMs: 100, openAgainMs: 300 }, idle: () => new Promise(resolve => setTimeout(resolve, 200)) }), status = w.host.maintenance.status; w.host.maintenance.status = () => ({ ...status(), dirty });
+  const begun = Date.now(); await assert.rejects(w.run({}), error => { code('still_busy')(error); assert.deepEqual(error.params.blockers, [{ kind: 'pendingWrites', count: 1 }]); return true; });
+  assert.ok(Date.now() - begun < 8000); assert.ok(w.log.length >= 4 && w.log.at(-1) === 'open', w.log.join()); assert.deepEqual(fs.readdirSync(w.out), []);
+  // A question of the user is named first.
+  const v = world(t, { host: { quietLimitMs: 100, questions: () => 2 } }); v.setBusy({ turns: 1 }); await assert.rejects(v.run({}), error => { assert.deepEqual(error.params.blockers, [{ kind: 'questions', count: 2 }, { kind: 'turns', count: 1 }]); return true; });
 });
 
 test('refusals and failures leave no file behind', async t => {

@@ -113575,6 +113575,7 @@ const pretenderIndexRuntime = {
   ownMarksAtScan: 0,
   persistTimer: null,
   writers: 0,
+  writeFailed: false,   // 上一次没写成。它是可重建的缓存:写不进去(磁盘满、被占着)不能让备份一直等(13ag)
   writeChain: Promise.resolve(),
   sliceBytes: new WeakMap(),
   counters: { fullSourceScans: 0, nameDiffScans: 0, sliceBuilds: 0, persists: 0 },
@@ -113967,9 +113968,11 @@ async function writePretenderIndexFileNow(value) {
     pretenderIndexRuntime.workDataAuthRequired = sealedWrite;
     pretenderIndexRuntime.workDataAuthStamp = sealedWrite ? authStamp : '';
     pretenderIndexRuntime.counters.persists += 1;
+    pretenderIndexRuntime.writeFailed = false;
     pretenderIndexRuntime.diskStamp = await pretenderFileStamp(file);
     return true;
   } catch {
+    pretenderIndexRuntime.writeFailed = true;
     // A custom cleanup may fail after publication. Drop the warm projection on
     // any failed sealed write: the next request must inspect/authenticate disk.
     if (sealedWrite) { pretenderIndexRuntime.value = null; pretenderIndexRuntime.workDataAuthStamp = ''; }
@@ -122055,6 +122058,7 @@ const stewardRunnerRuntime = {
   queue: [],            // 待处理的收件箱事件(抢占时回排在这里)
   viewHeld: [],         // 2026-10:用户正看着的待决,先不起回合(见 STEWARD_VIEW_RECHECK_MS)
   viewHeldTimer: null,
+  inboxStuck: false,    // 3.2:上一次收件箱回合没成(模型连不上、预算到顶),队里的都得等;见 13q stewardQueuedWork
   debounceTimer: null,
   debounceMs: -1,       // 116-4:当前那个定时器排的是多久(用来判「该不该重排成更快的」)
   lastReply: null,      // 最近一次 steward_reply 的精简副本(供 /api/steward/state)
@@ -122082,6 +122086,7 @@ function stewardStopRunner() {
 }
 function stewardResumeRunner() {
   stewardRunnerRuntime.stopped = false;
+  stewardRunnerRuntime.inboxStuck = false;
   return { ok: true, stopped: false };
 }
 
@@ -124831,7 +124836,7 @@ async function runStewardTurn(input) {
     return stewardFail('steward.cancelled', '已开始新对话，这句没有送入新上下文');
   }
   if (circuit) {
-    if (trigger === 'inbox' && events.length) stewardRunnerRuntime.queue.push(...events);
+    if (trigger === 'inbox' && events.length) { stewardRunnerRuntime.queue.push(...events); stewardRunnerRuntime.inboxStuck = true; }
     stewardRunnerRuntime.circuit = { ...circuit, at: nowIso() };
     const reply = { trigger, say: circuit.detail, why: '熔断', acts: [], actions: [], parsed: false, circuit };
     stewardRunnerRuntime.lastReply = { ...reply, at: nowIso() };
@@ -125291,7 +125296,13 @@ function stewardRequeueFailedInboxBatch(events, reason) {
     if (!stewardRunnerRuntime.queue.includes(evt)) keep.push(evt);
   }
   if (keep.length) stewardRunnerRuntime.queue.unshift(...keep);
+  stewardRunnerRuntime.inboxStuck = true;
   logEvent({ kind: 'steward_inbox_requeued', reason: String(reason || ''), requeued: keep.length, dropped: 0 });
+}
+// 3.2:上一次没成(模型连不上、预算到顶)时,整个队都在等,最多一分钟试一次。那不是「正在进行的工作」:算进去的话,
+// 管家的模型一坏,备份和搬动就永远等不到空闲。每次重试都从队头取 30 条,所以只看「试过的那几条」不够。成一次就照常算。
+function stewardQueuedWork() {
+  return stewardRunnerRuntime.stopped || stewardRunnerRuntime.inboxStuck ? 0 : stewardRunnerRuntime.queue.length;
 }
 function stewardInboxRetryDelay(events) {
   const tries = Math.max(0, ...(Array.isArray(events) ? events : []).map(evt => stewardInboxRetryCounts.get(evt) || 0));
@@ -125375,16 +125386,18 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
   }
   stewardRunnerRuntime.debounceMs = delay;
   const timer = setTimeout(() => {
-    if (!stewardRunnerRuntime.queue.length) { stewardRunnerRuntime.debounceTimer = null; stewardRunnerRuntime.debounceMs = -1; return; }
-    const drain = () => {
     stewardRunnerRuntime.debounceTimer = null;
     stewardRunnerRuntime.debounceMs = -1;
+    if (!stewardRunnerRuntime.queue.length) return;
+    // 停收新活期间不再重试那些暂时做不了的;恢复时 13ag 的 resume 会重新排空。
+    if (!stewardQueuedWork() && typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.status && WorkDataMaintenanceHooks.status().phase !== 'open') return;
+    const drain = () => {
     if (stewardRunnerRuntime.stopped) return;
     const batch = stewardHoldViewedEvents(stewardRunnerRuntime.queue.splice(0, STEWARD_INBOX_EVENTS_PER_TURN));
     if (!batch.length) { stewardScheduleInboxDrain(); return; }
     void runStewardTurn({ trigger: 'inbox', events: batch }).then(
       // 用户预算暂时触顶时每分钟重判，预算恢复后继续处理积压；明确停机仍不排回合。
-      result => { stewardScheduleInboxDrain(result?.circuit ? 60000 : stewardInboxRetryDelay(batch)); },
+      result => { if (result?.ok) stewardRunnerRuntime.inboxStuck = false; stewardScheduleInboxDrain(result?.circuit ? 60000 : result?.ok ? 0 : stewardInboxRetryDelay(batch)); },
       () => {
         stewardRequeueFailedInboxBatch(batch, 'unexpected_error');
         stewardScheduleInboxDrain(stewardInboxRetryDelay(batch));
@@ -125402,6 +125415,7 @@ function stewardOnInboxBatch(rows) {
   if (!list.length) return;
   // 新事实代表新的处置机会，历史上几次「无需动作」不能把后来的线程交付和待决一起封死。
   stewardRunnerRuntime.noProgress = 0;
+  if (!stewardRunnerRuntime.queue.length) stewardRunnerRuntime.inboxStuck = false;   // 没有在等的了:新来的照常算工作
   stewardRunnerRuntime.queue.push(...list);
   stewardScheduleInboxDrain();
 }
@@ -142614,18 +142628,18 @@ const workDataMaintenance = WorkDataMaintenance.create({
       fileToolWriteChains, proxyModelsCacheChains, stewardArchiveChains, externalBotChains];
     const consumers = McpConsumers.maintenanceState();
     const fulltext = SessionFullTextHooks.maintenanceState ? SessionFullTextHooks.maintenanceState() : { pending: [], active: 0 };
-    return { pending: [...scalar, ...maps.flatMap(map => [...map.values()]), ...consumers.pending, ...fulltext.pending], dirty: pendingSessionIndex.size + Number(!!sessionIndexFlushTimer) + Number(!!pretenderIndexRuntime.persistTimer) + Number(!!pretenderIndexRuntime.value && !pretenderIndexRuntime.persisted && fs.existsSync(paths.sessions)) + (logStream?.writableLength || 0), busy: {
+    return { pending: [...scalar, ...maps.flatMap(map => [...map.values()]), ...consumers.pending, ...fulltext.pending], dirty: pendingSessionIndex.size + Number(!!sessionIndexFlushTimer) + Number(!!pretenderIndexRuntime.persistTimer) + Number(!!pretenderIndexRuntime.value && !pretenderIndexRuntime.persisted && !pretenderIndexRuntime.writeFailed && fs.existsSync(paths.sessions)) + (logStream?.writableLength || 0), busy: {
       turns: turnSettlers.size + activeChildren.size + turnOutcomePending.size,
       agentRuns: activeAgentRuns.size,
       scheduler: Number(schedulerRuntime.ticking) + schedulerRuntime.inFlightTaskIds.size,
       steward: Number(stewardRuntime.ticking) + Number(!!stewardRunnerRuntime.inflight) + stewardUserWaiters.length + Number(stewardArbiter.draining)
-        + stewardRuntime.carry.length + stewardRuntime.adopted.length + stewardRunnerRuntime.queue.length + stewardRunnerRuntime.viewHeld.length,
+        + (stewardRuntime.running ? stewardRuntime.carry.length + stewardRuntime.adopted.length : 0) + stewardQueuedWork() + stewardRunnerRuntime.viewHeld.length,
       externalBots: externalBotInflight + Number(externalBotWorkerBusy) + Number(externalBotDiscoveryBusy)
         + externalBotActiveActors.size + externalBotUnsettled.size + externalBotDeliveries.size,
       consumers: consumers.active, internalMcp: InternalMcpHooks.maintenanceState().active,
       index: fulltext.active + inflightSessionIndex.size + sessionIndexRebuildsActive + Number(!!pretenderIndexRuntime.building) + pretenderIndexRuntime.writers,
       shells: [...shellSessions.values()].filter(row => row.running).length,
-      services: [...toolboxServices.values()].filter(row => row.starting || row.stopping).length,
+      services: [...toolboxServices.values()].filter(row => row.starting || row.stopping && row.owned && row.child?.pid && row.child.exitCode === null && row.child.signalCode === null).length,
       helperRequests:Number(!!kimiBridgeState.starting)+kimiHttpControllers.size+kimiModelProbeChildren.size,
     } };
   },
@@ -142649,7 +142663,8 @@ const workDataMaintenance = WorkDataMaintenance.create({
   },
   async flush() {
     if (sessionIndexFlushTimer) { clearTimeout(sessionIndexFlushTimer); sessionIndexFlushTimer = null; }
-    await flushSessionIndex(); await flushPretenderPersist(); await flushWorkbenchLogs();
+    // 3.2:可重建的索引上一次没写成就不在暂停里反复写(每写一次都要从头等安静);日志写不进去也不能挡住备份。
+    await flushSessionIndex(); if (!pretenderIndexRuntime.writeFailed) await flushPretenderPersist(); await flushWorkbenchLogs({ allowFailure: true });
   },
   yield: () => new Promise(resolve => setTimeout(resolve, 25)),
   resume(saved) {
@@ -151555,7 +151570,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   // The list of the files is kept in memory: about 1.2 GB for this many. Far above what a data folder has; copied work
   // trees can come near it. Said right after listing, before anything is written.
   const MAX_FILES = 500000;
-  const QUIET_LIMIT_MS = 10 * 60000, CLOSE_LIMIT_MS = 60000;
+  const QUIET_LIMIT_MS = 10 * 60000, CLOSE_LIMIT_MS = 60000, OPEN_AGAIN_MS = 30000;
   const pause = (ms, signal) => new Promise((resolve, reject) => {
     const abort = () => { clearTimeout(timer); reject(signal.reason); }, timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, ms);
     if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
@@ -151661,15 +151676,26 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
     // Waits while everything still works, then closes intake. If running work does not end within a minute after that,
     // intake opens again and the waiting goes on: the interface is never closed for long. With `keep` a successful
     // `work` leaves intake closed; it has taken over the lease then.
+    // A request of the page can stay open for long without being in `busy`, for example while its question waits for the user,
+    // and with intake closed nobody could answer. So those that are open at the start are waited for first, and so is whatever
+    // made intake open again. Later ones do not count: a page that asks all the time must not hold this up.
+    // Something without a name (a write that never ends) can also keep the program from getting quiet. Then intake is open
+    // for half a minute between the attempts, and the time limit still counts.
     async function settle(ctx, work, { keep = false } = {}) {
+      const open = () => (host.maintenance.status().owners?.open || []).map(row => row.id); let held = new Set(open());
+      const waitsFor = () => { const busy = busyNow(), count = open().filter(id => held.has(id)).length; const rows = busy.length || !count ? busy : [{ kind: 'requests', count }], asks = rows.length && host.questions?.() || 0;
+        return asks ? [{ kind: 'questions', count: asks }, ...rows] : rows; };
+      const unnamed = () => { const now = host.maintenance.status(); return now.dirty ? [{ kind: 'pendingWrites', count: now.dirty }] : now.writers ? [{ kind: 'writes', count: now.writers }] : [{ kind: 'other', count: 1 }]; };
       const until = Date.now() + (host.quietLimitMs || QUIET_LIMIT_MS);
-      for (;;) {
-        for (let waiting = busyNow(); waiting.length || !host.maintenance.accepting(); waiting = busyNow()) {
-          ctx.phase('waiting', { blockers: waiting }); if (Date.now() > until) fail('still_busy', { blockers: waiting });
+      for (let stuck = null; ;) {
+        if (stuck) { ctx.phase('waiting', { blockers: stuck }); if (Date.now() > until) fail('still_busy', { blockers: stuck }); if (!waitsFor().length) await pause(host.openAgainMs || OPEN_AGAIN_MS, ctx.signal); }
+        for (let waiting = waitsFor(); waiting.length || !host.maintenance.accepting(); waiting = waitsFor()) {
+          const blockers = waiting.length ? waiting : [{ kind: 'other', count: 1 }];
+          ctx.phase('waiting', { blockers }); if (Date.now() > until) fail('still_busy', { blockers });
           await pause(500, ctx.signal);
         }
         ctx.phase('settling'); const closed = new AbortController(), signal = AbortSignal.any([ctx.signal, closed.signal]);
-        const lease = host.maintenance.begin({ signal }), timer = setTimeout(() => closed.abort(), host.closeLimitMs || CLOSE_LIMIT_MS);
+        const lease = host.maintenance.begin({ signal }), timer = setTimeout(() => { held = new Set(open()); stuck = waitsFor(); if (!stuck.length) stuck = unnamed(); closed.abort(); }, (host.closeLimitMs || CLOSE_LIMIT_MS) / (stuck ? 3 : 1));
         const reopen = () => { clearTimeout(timer); if (!signal.aborted) lease.resume(); };
         try { await lease.idle(); } catch (error) { reopen(); if (closed.signal.aborted && !ctx.signal.aborted) continue; throw error; }
         clearTimeout(timer);
@@ -152373,10 +152399,11 @@ const DataBackupHost = (() => {
   const preference = { inspect: () => startRecord().inspect(), write: (value, previous, options) => startRecord().write(value, previous, options), remove: receipt => startRecord().remove(receipt) };
   // Our own flush instead of the native helper of the old machinery (13au keeps an owner that is already there).
   try { if (!WorkDataMaintenanceRuntimeHooks.rootPreference) WorkDataMaintenanceRuntimeHooks.rootPreference = WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush }); } catch { /* asked again when it is needed */ }
-  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs(), desktop: () => desktopLifetimeBootstrap !== null,
+  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
     settle: (ctx, work, options) => backup.settle(ctx, work, options), converter, place: (target, place) => restore.place(target, place),
     async own(dirs) { try { const lease = await ServerOwnership.acquire(dirs); return () => lease.release(); } catch { return null; } } });
-  const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets });
+  const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets,
+    questions: () => pendingQuestions.size + pendingPermissions.size + pendingPlans.size });
   const restore = DataRestore.create({ where: home.where, alive: processAlive, locks });
 
   // What the page needs of a converter report. Everything that could not be taken along whole is in one list.
