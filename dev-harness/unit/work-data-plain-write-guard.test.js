@@ -58,6 +58,18 @@ test('a damaged plain record is still kept as .corrupt before it is replaced', a
   await fsp.writeFile(f.file, damaged); await VARIANTS.createJson(f.base, f.host, { schema: 1 });
   assert.equal(await fsp.readFile(f.file + '.corrupt', 'utf8'), damaged);
 });
+// 一个字符串最多约 5 亿字符:按字节摊开的旧记录不能整份变成一个字符串,否则超大的中文记录从此存不进去。
+test('the search for a container key works in windows and misses no key at a window edge', async t => {
+  const f = fixture(t), slice = Buffer.prototype.latin1Slice; let longest = 0;
+  Buffer.prototype.latin1Slice = function (start, end) { if (this.length > 1 << 20) longest = Math.max(longest, (end ?? this.length) - (start ?? 0)); return slice.call(this, start, end); };
+  t.after(() => { Buffer.prototype.latin1Slice = slice; });
+  await fsp.writeFile(f.file, JSON.stringify({ schema: 1, text: '长'.repeat(1 << 20) })); await VARIANTS.create(f.base, f.host, { schema: 1 });
+  assert.ok(longest > 0 && longest <= (1 << 20) + 4096, 'longest piece turned into one string: ' + longest);
+  for (let shift = 0; shift <= escapedKey.length + 1; shift++) {
+    const lead = '{"pad":"', gap = (1 << 20) - Buffer.byteLength(lead + '",') - shift, old = lead + 'x'.repeat(gap) + '",' + escapedKey + ':2}';
+    await fsp.writeFile(f.file, old); await assert.rejects(VARIANTS.create(f.base, f.host, { schema: 1 }), { code: REFUSED }, 'key starts ' + shift + ' bytes before the edge');
+  }
+});
 test('replacing an ordinary large record reads it once and never parses it only to look for a container', async t => {
   const parsed = []; const json = { stringify: JSON.stringify, parse: text => { if (String(text).includes('OLD-RECORD')) parsed.push(text.length); return JSON.parse(text); } };
   const reads = []; const io = { ...fsp, readFile: (file, ...rest) => { reads.push(String(file)); return fsp.readFile(file, ...rest); } };

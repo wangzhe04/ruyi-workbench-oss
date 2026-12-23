@@ -131,6 +131,29 @@ test('ciphertext added at the end, or a file swapped for another one, is noticed
   assert.equal(await fsp.readFile(g.file, 'utf8'), rows.join('\n'));
 });
 
+// 复审补的两条:换掉的那一行离首尾都超过 4 KiB,首尾原文一字不差,只有文件编号和时间戳能说出「不是原来那个文件」。
+const middle = f => { const sealed = f.seal('{"seq":41}', 40), rows = Array.from({ length: 80 }, (_, index) => index === 40
+  ? JSON.stringify({ seq: 41, pad: 'y'.repeat(Buffer.byteLength(sealed) - 19) }) : line(index + 1)), swapped = [...rows]; swapped[40] = sealed;
+  assert.equal(Buffer.byteLength(rows[40]), Buffer.byteLength(sealed)); return { rows, swapped }; };
+const exchange = async (file, text) => { await fsp.writeFile(file + '.new', text); await fsp.rename(file + '.new', file); };
+test('a row far from both ends that became ciphertext by a same-size exchange is noticed', async t => {
+  const f = fixture(t), { rows, swapped } = middle(f); await fsp.writeFile(f.file, rows.join('\n') + '\n'); await f.append([line(81)]);
+  const mixed = swapped.join('\n') + '\n' + line(81) + '\n'; await exchange(f.file, mixed);
+  await assert.rejects(f.append([line(82)]), { code: 'work_data_journal.downgrade_refused' }); assert.equal(await fsp.readFile(f.file, 'utf8'), mixed);
+});
+test('a file exchanged between the admission and our own append is not remembered as checked', async t => {
+  const f = fixture(t), { rows, swapped } = middle(f); await fsp.writeFile(f.file, rows.join('\n') + '\n');
+  await f.journal.append([line(81)], async () => { await exchange(f.file, swapped.join('\n') + '\n'); await fsp.appendFile(f.file, line(81) + '\n'); });
+  const mixed = await fsp.readFile(f.file, 'utf8');
+  await assert.rejects(f.append([line(82)]), { code: 'work_data_journal.downgrade_refused' }); assert.equal(await fsp.readFile(f.file, 'utf8'), mixed);
+});
+test('a stat that fails after the row was committed does not report the append as failed', async t => {
+  const f = fixture(t); await seed(f.file, 5); await f.append([line(6)]); let broken = false; const stat = f.io.stat;
+  f.io.stat = async (...args) => { if (broken) throw Object.assign(Error('stat failed'), { code: 'EIO' }); return stat(...args); };
+  await f.journal.append([line(7)], async () => { await fsp.appendFile(f.file, line(7) + '\n'); broken = true; }); broken = false;
+  await f.append([line(8)]); assert.equal((await fsp.readFile(f.file, 'utf8')).trimEnd().split('\n').length, 8);
+});
+
 test('a half-written last line is seen again after our own append, and rewriting always checks the whole file', async t => {
   const f = fixture(t); await seed(f.file, 5); await f.append([line(6)]);
   await fsp.appendFile(f.file, '{"seq":7,"to');

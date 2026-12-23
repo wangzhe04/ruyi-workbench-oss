@@ -99,6 +99,12 @@ const WorkDataStore = ((fsp, pathModule) => {
   // sequence contains it). JSON can spell this key only literally or with \uXXXX, so bytes without a
   // match hold no container of any version, complete or truncated: a superset of every check below.
   const containerKey = /"(?:w|\\u0077)(?:o|\\u006[fF])(?:r|\\u0072)(?:k|\\u006[bB])(?:D|\\u0044)(?:a|\\u0061)(?:t|\\u0074)(?:a|\\u0061)"/;
+  // One character per byte, so in windows: a single string cannot hold a record beyond about 512 MB. The overlap
+  // is longer than the longest spelling of the key (eight escapes and two quotes, 50 bytes).
+  const holdsContainerKey = bytes => {
+    for (let at = 0; at < bytes.length; at += 1 << 20) if (containerKey.test(bytes.latin1Slice(at, Math.min(bytes.length, at + (1 << 20) + 64)))) return true;
+    return false;
+  };
   // Opt-in Markdown may legitimately discuss the reserved JSON key in its body. An object,
   // array or quoted JSON-looking prefix retains the existing fail-closed container classifier.
   const markdownPlaintext = (host, rawText) => host.legacyText === 'markdown' && !/^[\s\ufeff]*[\{\["]/.test(rawText);
@@ -334,7 +340,7 @@ const WorkDataStore = ((fsp, pathModule) => {
     try {
       const bytes = await fsp.readFile(target);
       // 没开加密:旧文件里根本没有这个键名,就不可能是密文,不必为此解码、解析整份旧记录。
-      if (!enabled && !containerKey.test(bytes.latin1Slice(0, bytes.length))) { seen.plain = bytes; return enabled; }
+      if (!enabled && !holdsContainerKey(bytes)) { seen.plain = bytes; return enabled; }
       rawText = bytes.toString('utf8');
     }
     catch (error) { if (error && error.code !== 'ENOENT') fail('storage_unavailable'); return enabled; }

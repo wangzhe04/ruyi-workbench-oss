@@ -7,6 +7,8 @@
 // 样子(大小、两个纳秒时间戳、卷与文件编号,外加首尾各 4 KiB 的原文)。下次一项不差,就只核对首尾、
 // 不再从头扫一遍;有任何一项不同,回到整份检查。只有【追加】和【读取】用这条捷径;改写、归档、删除会
 // 毁掉旧内容,照旧逐字节检查。开着加密时整条捷径不参与。
+// 已知边界:Windows 的时间戳有粒度。别的程序若在我们追加后约 1 毫秒内、原地等长改写了中间的行,这几项可以
+// 全都不变,下一次追加就认不出来(只会在后面接着写,不会毁掉任何一行)。
 const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
   const MAX_RECORD_BYTES = 256 * 1024 * 1024;
   const MAX_CIPHER_RECORD_BYTES = WorkDataChunks.maxFileBytes(MAX_RECORD_BYTES) + 64;
@@ -14,6 +16,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
   const CACHE_MAX = 64, plainFiles = new Map(), recoveryGates = new Map(), pendingReservations = new Set(), recoveryTickets = new WeakMap();
   const fail = suffix => { throw Object.assign(new Error('work_data_journal.' + suffix), { code: 'work_data_journal.' + suffix, apiCode: 'work_data_journal.' + suffix, statusCode: 503 }); };
   const stampOf = stat => stat ? [stat.size, stat.mtimeNs, stat.ctimeNs, stat.dev, stat.ino].join('|') : 'missing';
+  const volumeAndFile = stamp => stamp.split('|').slice(3).join('|');
   const fileStamp = async file => {
     try { return stampOf(await fsp.stat(file, { bigint: true })); }
     catch (error) { if (error.code === 'ENOENT') return 'missing'; throw error; }
@@ -229,6 +232,9 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       if (!before || before.tornBytes || !rows.length) return;
       const added = Buffer.from(rows.join('\n') + '\n', 'utf8'), stamp = await fileStamp(target).catch(() => 'missing');   // the row is committed; a failed stat must not say otherwise
       if (stamp === 'missing' || Number(stamp.split('|')[0]) !== before.committedBytes + added.length) return;
+      // Still the file that was admitted (volume and file number), not another one renamed into its place meanwhile.
+      // A file that this append created had no stamp before.
+      if (before.stamp && before.stamp !== 'missing' && volumeAndFile(before.stamp) !== volumeAndFile(stamp)) return;
       // A plain row that itself carries the reserved key is refused by the next admission, as ever.
       for (const row of rows) { const probe = WorkDataRecords.lineProbe(); probe.feed(Buffer.from(row, 'utf8')); if (probe.reserved() || row.includes('\n')) return; }
       const join = (left, right) => Buffer.concat([left, right]);
