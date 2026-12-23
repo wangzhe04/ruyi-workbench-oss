@@ -1908,6 +1908,28 @@ function stewardExemptPendingSummary(iv) {
   return { categories, floor: verdict.hits.some(hit => hit.floor === true), commandExcerpt };
 }
 
+// 一条线程做出来的文件(绝对路径,新的在前)。与交付卡同一份清单:每一回合的摘要过 13aa stewardDeliveryFiles(产物与改动合并)。
+// 收件箱的文件名(给回合号,只取那一回合)与「读交付文件」(不给,取整条线程)都用它 —— 名字对得上,管家照着收件箱里的路径就能读。
+// 导入来的回合不是本机做的,不算。同一个文件在改动账里常有两行:工具写的相对写法与检查点记的绝对路径;有绝对的就不拿相对的去拼 ——
+// 线程换过文件夹之后,相对写法会拼到新文件夹里一个同名的、不是它做的文件上。
+const STEWARD_DELIVERABLE_FILES_MAX = 20, STEWARD_PRODUCED_FILES_MAX = 50;
+function stewardProducedFiles(session, turnSeq) {
+  const only = Math.max(0, Number(turnSeq) || 0), max = only ? STEWARD_DELIVERABLE_FILES_MAX : STEWARD_PRODUCED_FILES_MAX;
+  const absolute = p => path.isAbsolute(p) || path.win32.isAbsolute(p), fold = p => p.replace(/[\\/]+/g, '/').replace(/^(?:\.\/)+/, '').toLowerCase();
+  const out = [];
+  for (const row of [...(Array.isArray(session && session.messages) ? session.messages : [])].reverse()) {
+    const summary = row && row.role === 'assistant' && !row.meta?.imported && row.turnSummary;
+    if (!summary || only && Number(row.turnSeq) !== only) continue;
+    const rows = key => (Array.isArray(summary[key]) ? summary[key] : []).filter(one => one && typeof one.path === 'string' && one.path.trim());
+    const full = [...rows('artifacts'), ...rows('filesChanged')].filter(one => absolute(one.path)).map(one => fold(one.path));
+    const keep = one => absolute(one.path) || !full.some(known => known.endsWith('/' + fold(one.path)));
+    for (const file of stewardDeliveryFiles({ artifacts: rows('artifacts').filter(keep), filesChanged: rows('filesChanged').filter(keep) }, session.cwd)) {
+      if (out.length < max && !out.some(known => stewardSamePath(known, file.path))) out.push(file.path);
+    }
+  }
+  return out;
+}
+
 async function stewardEnrichInboxRows(rows) {
   const list = Array.isArray(rows) ? rows : [];
   const heads = new Map();
@@ -1947,7 +1969,7 @@ async function stewardEnrichInboxRows(rows) {
         chars: full.length,
         truncated: full.length > STEWARD_DELIVERABLE_CHARS,
         turnSeq,
-        files: stewardTurnFiles(session, turnSeq),
+        files: turnSeq > 0 ? stewardProducedFiles(session, turnSeq).map(file => stewardSanitizeText(file)) : [],
       };
     }
     // 速查线程的 `answer` 留着(老消费者与 116-2e 的收工判据都认它),但它现在与交付【同一份原文】,

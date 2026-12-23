@@ -95,6 +95,47 @@ console.log('── (A) 围栏 ──');
   ok(miss && Array.isArray(miss.files) && miss.files.length === 1,
     'A5b 拒的时候把它到底交付了哪些文件一并告诉模型(否则它只会继续猜路径)');
 }
+{
+  // 155 §3.1:没有验收账本的线程(管家开的都没有)认交付卡那一份清单 —— 回合摘要里的产物与改动。
+  const moved = path.join(WS, 'moved'), closed = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-eyes-closed-'));
+  fs.mkdirSync(moved);
+  const put = (file, text) => { fs.writeFileSync(file, text, 'utf8'); return file; };
+  const session = await srv.createSession({ title: '没有账本的线程', cwd: WS });
+  const made = put(path.join(WS, 'made.md'), '# 线程写的\n第三季度涨了 4%\n'), edited = put(path.join(WS, 'edited.csv'), 'a,b\n1,2\n');
+  const env = put(path.join(WS, '.env'), 'KEY=abc\n'), other = put(path.join(WS, 'never-made.md'), '线程没做过\n');
+  const imported = put(path.join(WS, 'imported.md'), '导入来的\n'), shut = put(path.join(closed, 'x.md'), '关了读权限\n');
+  put(path.join(moved, 'made.md'), '同名,不是它做的\n'); put(path.join(moved, 'never-made.md'), '也不是\n');
+  const turnOf = (seq, turnSummary, meta) => ({ role: 'assistant', content: '第 ' + seq + ' 回合', turnSeq: seq, createdAt: new Date().toISOString(), turnSummary: { turnSeq: seq, commands: 0, ...turnSummary }, ...(meta ? { meta } : {}) });
+  session.messages = [
+    turnOf(1, { filesChanged: [{ path: 'made.md', op: 'create' }, { path: made, op: 'create', revertible: true, entrySeq: 0 }], artifacts: [{ path: made, kind: 'md' }] }),
+    turnOf(2, { filesChanged: [{ path: edited, op: 'modify', revertible: true, entrySeq: 1 }, { path: env, op: 'create' }],
+      artifacts: [{ path: path.join(OUTSIDE, 'secret.txt'), kind: 'txt' }, { path: path.join(HOME, 'config.json'), kind: 'other' }, { path: shut, kind: 'md' }] }),
+    turnOf(3, { filesChanged: [{ path: imported, op: 'create' }], artifacts: [] }, { imported: true }),
+  ];
+  session.turnSeq = 3;
+  await srv.saveSession(session);
+  const read = (file, turn) => call('steward_thread_artifact_read', { sessionId: session.id, path: file }, turn || newTurn());
+  const hit = await read(made);
+  ok(hit && hit.ok === true && String(hit.content || '').includes('涨了 4%') && hit.tainted === true, `A6 没有账本的线程:它写的文件读得到,照样算外部内容(got ${hit && hit.error})`);
+  ok((await read(edited)).ok === true, 'A6b 它改过的文件也在清单里(与交付卡同一份)');
+  ok((await read('made.md')).ok === true, 'A6c 只给相对写法也认(按线程自己的文件夹)');
+  const miss = await read(other);
+  ok(miss.ok === false && miss.error === 'not_in_artifacts' && miss.files.includes(made) && !miss.files.includes('made.md'),
+    `A7 同一个文件夹里【不是它做的】文件照旧拒,并附清单(got ${miss.error} / ${JSON.stringify(miss.files)})`);
+  ok((await read(imported)).error === 'not_in_artifacts', 'A7b 导入来的回合不是本机做的,不算它的文件');
+  ok((await read(env)).error === 'sensitive_path', 'A8 凭据文件即使是它写的也不读');
+  ok((await read(path.join(OUTSIDE, 'secret.txt'))).error === 'outside_workspace', 'A8b 工具自报的输出路径指到工作区外 → 在清单里也不读');
+  ok((await read(path.join(HOME, 'config.json'))).ok === false, 'A8c 工具自报的输出路径指到应用自己的配置 → 不读');
+  const cfgFile = path.join(HOME, 'config.json'), before = fs.readFileSync(cfgFile, 'utf8'), parsed = JSON.parse(before);
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...parsed, workspaces: [...(parsed.workspaces || []), { path: closed, read: false, write: true, execute: true }] }), 'utf8');
+  ok((await read(shut)).error === 'read_disabled', 'A8d 用户关了读权限的工作区:不读');
+  fs.writeFileSync(cfgFile, before, 'utf8');
+  // 线程换了文件夹:旧文件照样是它的;新文件夹里同名的那个不是。
+  await srv.updateSessionMeta(session.id, { cwd: moved });
+  const same = await read(path.join(moved, 'made.md'));
+  ok(same.ok === false && same.error === 'not_in_artifacts', `A9 换过文件夹之后,新文件夹里同名的文件不算它做的(got ${same.ok ? '读到了' : same.error})`);
+  ok((await read(made)).ok === true, 'A9b 旧文件夹里它做的那个仍读得到');
+}
 
 /* ═════════ (B) 外部内容围栏 ═════════ */
 console.log('── (B) 外部内容围栏 ──');

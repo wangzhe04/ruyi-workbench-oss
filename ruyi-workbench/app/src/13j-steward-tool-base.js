@@ -125,26 +125,6 @@ function stewardTurnAssistantText(session, turnSeq) {
   return matched || last;
 }
 
-// 117s-H1:这一回合写过的文件。事实源是【既有的】改动账 —— 02-session-store.js:1513 foldTurnSummaries,
-// 也就是 13d:986 给 /api/missions 详情(「看改动」面板)算 filesChanged 的那一份,不新造任何跟踪器。
-// fold 按 path 后写胜去重,故同一路径被后面的回合又改过时它归属那个更新的回合 —— 本函数只在
-// 【刚跑完的那一回合】上调用,是 fold 里最新的那一层,不受这条影响。
-const STEWARD_DELIVERABLE_FILES_MAX = 20;
-function stewardTurnFiles(session, turnSeq) {
-  const want = Math.max(0, Number(turnSeq) || 0);
-  if (!want) return [];
-  let folded = null;
-  try { folded = foldTurnSummaries(session); } catch { return []; }
-  const files = [];
-  for (const f of ((folded && folded.filesChanged) || [])) {
-    if (!f || !f.path || Number(f.turnSeq) !== want) continue;
-    const p = stewardSanitizeText(f.path);
-    if (p && !files.includes(p)) files.push(p);
-    if (files.length >= STEWARD_DELIVERABLE_FILES_MAX) break;
-  }
-  return files;
-}
-
 function stewardEngineOf(head) {
   const route = (head && head.engineRoute && typeof head.engineRoute === 'object') ? head.engineRoute : null;
   if (!route) return { engine: '', model: '' };

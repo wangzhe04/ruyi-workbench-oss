@@ -2666,7 +2666,7 @@ function stewardRuyiOwnedPath(rawPath, config, dataRootPath, aliases = []) {
   const rows = Array.isArray(config && config.stewardManagedWorkspaces) ? config.stewardManagedWorkspaces : [];
   return rows.some(row => row && row.adopted !== true && norm(row.path) === target);
 }
-// 一条线程【自己在交付里列出来的】文件清单(02 的 mission.result.artifacts,封顶 50 条)。
+// 有验收账本的线程:它【自己在交付里列出来的】文件清单(02 的 mission.result.artifacts,封顶 50 条)。没有账本的走 13k stewardProducedFiles。
 // 不是「它 cwd 里的任何文件」—— 那等于把线程的工作目录整个开给管家看。
 function stewardThreadArtifactFiles(head) {
   const rows = (head && head.mission && head.mission.result && Array.isArray(head.mission.result.artifacts))

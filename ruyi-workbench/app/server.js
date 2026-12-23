@@ -62602,7 +62602,7 @@ function stewardRuyiOwnedPath(rawPath, config, dataRootPath, aliases = []) {
   const rows = Array.isArray(config && config.stewardManagedWorkspaces) ? config.stewardManagedWorkspaces : [];
   return rows.some(row => row && row.adopted !== true && norm(row.path) === target);
 }
-// 一条线程【自己在交付里列出来的】文件清单(02 的 mission.result.artifacts,封顶 50 条)。
+// 有验收账本的线程:它【自己在交付里列出来的】文件清单(02 的 mission.result.artifacts,封顶 50 条)。没有账本的走 13k stewardProducedFiles。
 // 不是「它 cwd 里的任何文件」—— 那等于把线程的工作目录整个开给管家看。
 function stewardThreadArtifactFiles(head) {
   const rows = (head && head.mission && head.mission.result && Array.isArray(head.mission.result.artifacts))
@@ -115512,26 +115512,6 @@ function stewardTurnAssistantText(session, turnSeq) {
   return matched || last;
 }
 
-// 117s-H1:这一回合写过的文件。事实源是【既有的】改动账 —— 02-session-store.js:1513 foldTurnSummaries,
-// 也就是 13d:986 给 /api/missions 详情(「看改动」面板)算 filesChanged 的那一份,不新造任何跟踪器。
-// fold 按 path 后写胜去重,故同一路径被后面的回合又改过时它归属那个更新的回合 —— 本函数只在
-// 【刚跑完的那一回合】上调用,是 fold 里最新的那一层,不受这条影响。
-const STEWARD_DELIVERABLE_FILES_MAX = 20;
-function stewardTurnFiles(session, turnSeq) {
-  const want = Math.max(0, Number(turnSeq) || 0);
-  if (!want) return [];
-  let folded = null;
-  try { folded = foldTurnSummaries(session); } catch { return []; }
-  const files = [];
-  for (const f of ((folded && folded.filesChanged) || [])) {
-    if (!f || !f.path || Number(f.turnSeq) !== want) continue;
-    const p = stewardSanitizeText(f.path);
-    if (p && !files.includes(p)) files.push(p);
-    if (files.length >= STEWARD_DELIVERABLE_FILES_MAX) break;
-  }
-  return files;
-}
-
 function stewardEngineOf(head) {
   const route = (head && head.engineRoute && typeof head.engineRoute === 'object') ? head.engineRoute : null;
   if (!route) return { engine: '', model: '' };
@@ -118468,6 +118448,28 @@ function stewardExemptPendingSummary(iv) {
   return { categories, floor: verdict.hits.some(hit => hit.floor === true), commandExcerpt };
 }
 
+// 一条线程做出来的文件(绝对路径,新的在前)。与交付卡同一份清单:每一回合的摘要过 13aa stewardDeliveryFiles(产物与改动合并)。
+// 收件箱的文件名(给回合号,只取那一回合)与「读交付文件」(不给,取整条线程)都用它 —— 名字对得上,管家照着收件箱里的路径就能读。
+// 导入来的回合不是本机做的,不算。同一个文件在改动账里常有两行:工具写的相对写法与检查点记的绝对路径;有绝对的就不拿相对的去拼 ——
+// 线程换过文件夹之后,相对写法会拼到新文件夹里一个同名的、不是它做的文件上。
+const STEWARD_DELIVERABLE_FILES_MAX = 20, STEWARD_PRODUCED_FILES_MAX = 50;
+function stewardProducedFiles(session, turnSeq) {
+  const only = Math.max(0, Number(turnSeq) || 0), max = only ? STEWARD_DELIVERABLE_FILES_MAX : STEWARD_PRODUCED_FILES_MAX;
+  const absolute = p => path.isAbsolute(p) || path.win32.isAbsolute(p), fold = p => p.replace(/[\\/]+/g, '/').replace(/^(?:\.\/)+/, '').toLowerCase();
+  const out = [];
+  for (const row of [...(Array.isArray(session && session.messages) ? session.messages : [])].reverse()) {
+    const summary = row && row.role === 'assistant' && !row.meta?.imported && row.turnSummary;
+    if (!summary || only && Number(row.turnSeq) !== only) continue;
+    const rows = key => (Array.isArray(summary[key]) ? summary[key] : []).filter(one => one && typeof one.path === 'string' && one.path.trim());
+    const full = [...rows('artifacts'), ...rows('filesChanged')].filter(one => absolute(one.path)).map(one => fold(one.path));
+    const keep = one => absolute(one.path) || !full.some(known => known.endsWith('/' + fold(one.path)));
+    for (const file of stewardDeliveryFiles({ artifacts: rows('artifacts').filter(keep), filesChanged: rows('filesChanged').filter(keep) }, session.cwd)) {
+      if (out.length < max && !out.some(known => stewardSamePath(known, file.path))) out.push(file.path);
+    }
+  }
+  return out;
+}
+
 async function stewardEnrichInboxRows(rows) {
   const list = Array.isArray(rows) ? rows : [];
   const heads = new Map();
@@ -118507,7 +118509,7 @@ async function stewardEnrichInboxRows(rows) {
         chars: full.length,
         truncated: full.length > STEWARD_DELIVERABLE_CHARS,
         turnSeq,
-        files: stewardTurnFiles(session, turnSeq),
+        files: turnSeq > 0 ? stewardProducedFiles(session, turnSeq).map(file => stewardSanitizeText(file)) : [],
       };
     }
     // 速查线程的 `answer` 留着(老消费者与 116-2e 的收工判据都认它),但它现在与交付【同一份原文】,
@@ -120060,7 +120062,8 @@ async function stewardImplFileRead(args, ctx, config) {
   return privacySourceMark({ ...stewardFileVisualResult(out), ok: true, path: stewardSanitizeText(raw).slice(0, 300), workspace: stewardSanitizeText(root).slice(0, 300), tainted: true, content }, ['/content'], privacySourceViews.get(out));
 }
 
-// 30) steward_thread_artifact_read —— 读一条线程【自己在交付里列出来的】那些文件。
+// 30) steward_thread_artifact_read —— 读一条线程【自己做出来的】那些文件。有验收账本的认它盖章时列的清单;没有账本的(管家开的线程都没有)
+// 认交付卡那一份(13k stewardProducedFiles)。修前只认账本,普通线程交付了文件管家也读不到,清单总是空的。
 async function stewardImplThreadArtifactRead(args, ctx, config) {
   const sessionId = safeSessionId(args && args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');
@@ -120068,15 +120071,30 @@ async function stewardImplThreadArtifactRead(args, ctx, config) {
   if (!want) return stewardFail('invalid_request', 'path is required');
   const head = await stewardReadSessionHead(sessionId);
   if (!head || !head.id) return stewardFail('not_found', `thread ${stewardSanitizeText(sessionId)} not found`);
-  // 判据是【那条线程自己写下的交付文件清单】,不是「它的 cwd 里的任何文件」——
-  // 后者等于把线程的工作目录整个开给管家看,而交付清单是线程自己声明「这就是我产出的东西」。
-  const files = stewardThreadArtifactFiles(head);
-  const hit = files.find(f => stewardSamePath(f, want));
+  // 判据是【那条线程自己做出来的文件】,不是「它的 cwd 里的任何文件」——
+  // 后者等于把线程的工作目录整个开给管家看。
+  const ledger = Boolean(head.mission && typeof head.mission === 'object');
+  const session = ledger ? null : await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
+  const files = ledger ? stewardThreadArtifactFiles(head) : stewardProducedFiles(session);
+  const hit = files.find(f => stewardSamePath(f, want) || !path.isAbsolute(want) && stewardSamePath(f, path.resolve(String(head.cwd || ''), want)));
   if (!hit) {
     return stewardFail('not_in_artifacts', 'that path is not in this thread\'s delivered files; only files the thread itself listed can be read here', { files: files.slice(0, 20) });
   }
   // 与 steward_file_read 同一道二进制判据(交付清单里的 .dat / 无扩展名文件同样会被当文本回成乱码)。
   const artifactAbs = path.isAbsolute(hit) ? hit : path.resolve(String(head.cwd || ''), hit);   // 清单里可能是相对线程 cwd 的写法
+  // 清单里有一部分是工具自报的输出路径,所以「在清单里」不等于「可以看」:凭据文件不读(与 steward_file_read 同一条),
+  // 用户关了读权限的工作区不读,交付卡判成不许看的(工作区外、应用内部数据、硬链接别名、网络路径)也不读。
+  if (stewardIsSecretFilePath(artifactAbs) || stewardIsSecretFilePath(await realpathForContainment(artifactAbs))) {
+    return stewardFail('sensitive_path', 'that looks like a credential file (.env / private key / .git/config / .ssh / token store); the steward does not read those', { path: stewardSanitizeText(hit).slice(0, 200) });
+  }
+  if (session) {
+    if (stewardWorkspaceRootFor(artifactAbs, config) && !stewardWorkspaceRootFor(artifactAbs, config, { requireRead: true })) {
+      return stewardFail('read_disabled', 'that workspace has reading turned off in settings; the steward does not read files there', { path: stewardSanitizeText(hit).slice(0, 200) });
+    }
+    if ((await StewardHooks.inspectDeliveryFile({ path: artifactAbs }, session, config, { bytes: 0 })).status === 'blocked') {
+      return stewardFail('outside_workspace', 'that file is outside the folders this thread may read; ask the user to open it from the delivery card', { path: stewardSanitizeText(hit).slice(0, 200) });
+    }
+  }
   const gate = stewardEyesTake(ctx, config, STEWARD_EYES_CHARS);
   if (gate) return gate;
   const out = await TOOL_HANDLERS.file_read.handler(

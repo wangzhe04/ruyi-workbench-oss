@@ -16,7 +16,8 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //
 // 覆盖:
 //  (A) 真链路:管家开一条线程 -> 回合跑完 -> 轮询入箱 -> done 行带 deliverable{text,chars,truncated,turnSeq,files}。
-//  (B) files 来自【既有的】改动账(02 foldTurnSummaries,也就是「看改动」面板那一份),按 turnSeq 过滤。
+//  (B) files 与交付卡同一份清单(回合摘要的产物 ＋ 改动,13aa stewardDeliveryFiles),给绝对路径,按 turnSeq 过滤;
+//      真写一个文件走一遍:收件箱里报的路径,拿去 steward_thread_artifact_read 就读得到。
 //  (C) 截断:全长 > 4000 时 text 恰好 4000、chars 是全长、truncated:true。
 //  (D) 收件箱回合的提示词里:400 字的事件行【仍在】(标题行),后面跟着受预算的交付引用块。
 //  (E) H4:落盘回执 message.steward.trigger 是对象 { kind:'inbox', sessionId, title, turnSeq, sessionIds }。
@@ -73,6 +74,15 @@ const providerServer = http.createServer(async (req, res) => {
   const isSteward = all.includes('我是如意');
   if (isSteward) stewardBodies.push(body); else threadHits += 1;
   const text = isSteward ? STEWARD_JSON : DELIVERABLE;
+  const users = ((body && body.messages) || []).map((m, i) => [m, i]).filter(([m]) => m.role === 'user'), last = users[users.length - 1];
+  if (!isSteward && last && JSON.stringify(last[0].content).includes('[WRITE]') && !body.messages.slice(last[1]).some(m => m.role === 'tool') && body.stream !== false) {
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+    const send = obj => res.write('data: ' + JSON.stringify(obj) + '\n\n');
+    send({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_w1', type: 'function', function: { name: 'file_write', arguments: JSON.stringify({ path: 'q3-report.md', content: '# 季度报告\n营收 1280 万\n' }) } }] } }] });
+    send({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] });
+    res.write('data: [DONE]\n\n');
+    return res.end();
+  }
   if (body && body.stream === false) {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: text } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }));
@@ -203,13 +213,35 @@ try {
     await srv.StewardHooks.enrichInboxRows(rows);
     const files = (rows[0].payload.deliverable || {}).files || [];
     ok(Array.isArray(files) && files.length === 2, `B1 files 有两条(got ${JSON.stringify(files)}）`);
-    ok(files.includes(DELIVERABLE_FILE) && files.includes('reports/raw.csv'), 'B2 files 就是改动账里那两个路径');
+    ok(files.includes(path.join(HOME, DELIVERABLE_FILE)) && files.includes(path.join(HOME, 'reports', 'raw.csv')), `B2 files 就是改动账里那两个文件(与交付卡一样给绝对路径;got ${JSON.stringify(files)})`);
     ok(rows[0].payload.summary === '线程第 1 回合跑完了', 'B3 原有 payload 字段只加不改');
     // 换一个回合号:同一份账里没有那一回合的文件 -> 空数组(不许把别的回合的账算到这一回合头上)。
     const other = [{ inboxSeq: 901, kind: 'done', sessionId: threadId, missionId: threadId, runId: '', seq: 7, at: new Date().toISOString(), payload: { source: 'session_turn', turnSeq: 7 } }];
     await srv.StewardHooks.enrichInboxRows(other);
     ok(!((other[0].payload.deliverable || {}).text), 'B4b 缺失回合不把最新助手正文递给管家');
     ok(JSON.stringify(((other[0].payload.deliverable || {}).files) || []) === '[]', 'B4 别的回合号 -> files 为空(按 turnSeq 过滤,不是整条会话的清单)');
+  }
+  {
+    // B5 真写一个文件:收件箱报的路径 = 读交付文件认的路径 = 交付卡的路径。
+    const wsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-deliverable-ws-')), cfgFile = path.join(HOME, 'config.json'), before = fs.readFileSync(cfgFile, 'utf8');
+    fs.writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(before), permissionMode: 'auto', workspaces: [{ path: wsDir, read: true, write: true, execute: true }] }), 'utf8');
+    const made = await call('steward_thread_new', { brief: { userText: '[WRITE] 写一份季度报告' }, title: '季度报告', cwd: wsDir }, stewardCtx(3));
+    let s = null;
+    for (let i = 0; i < 160; i++) {
+      s = await srv.loadSession(made.sessionId).catch(() => null);
+      if (s && s.stewardLastTurn && s.stewardLastTurn.seq === 1) break;
+      await sleep(100);
+    }
+    ok(made.ok === true && fs.existsSync(path.join(wsDir, 'q3-report.md')) && !s.mission, `B5.0 前提:线程真写了文件、没有验收账本(got ${made.error || 'ok'})`);
+    const rows = [{ inboxSeq: 910, kind: 'done', sessionId: made.sessionId, missionId: made.sessionId, runId: '', seq: 1, at: new Date().toISOString(), payload: { source: 'session_turn', turnSeq: 1 } }];
+    await srv.StewardHooks.enrichInboxRows(rows);
+    const files = (rows[0].payload.deliverable || {}).files || [];
+    ok(files.length === 1 && files[0] === path.join(wsDir, 'q3-report.md'), `B5.1 收件箱报一个文件、只报一次(got ${JSON.stringify(files)})`);
+    const read = await call('steward_thread_artifact_read', { sessionId: made.sessionId, path: files[0] }, stewardCtx(4));
+    ok(read.ok === true && String(read.content).includes('营收 1280 万'), `B5.2 拿收件箱里的路径就读得到(got ${read.error})`);
+    const card = await srv.StewardHooks.deliveryProjection(made.sessionId, 1, cfg());
+    ok(card.ok === true && JSON.stringify(card.files.map(f => f.path)) === JSON.stringify(files), `B5.3 与交付卡同一份清单(got ${JSON.stringify((card.files || []).map(f => f.path))})`);
+    fs.writeFileSync(cfgFile, before, 'utf8');
   }
   // 未被管家关心的普通会话:一条都不补(不为用户自己的几百条对话装载会话)。
   {
