@@ -214,10 +214,11 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       const key = keyFor(target); plainFiles.delete(key);
       if (edges && !state.sealed && !state.tornBytes) rememberPlain(key, { count: state.count, committedBytes: state.committedBytes, stamp: state.stamp, ...edges });
     };
-    // Same file, same stat tuple, same first and last bytes as when we last knew it.
-    const knownPlain = async target => {
+    // Same file, same stat tuple, same first and last bytes as when we last knew it. `seen`: the stamp the caller
+    // just took. If that already differs, the file is not opened for its edges first; the complete pass opens it anyway.
+    const knownPlain = async (target, seen = null) => {
       const key = keyFor(target), known = plainFiles.get(key);
-      if (!known) return null;
+      if (!known || seen !== null && seen !== known.stamp) return null;
       const edges = await readEdges(target, known.stamp);
       if (!edges || !edges.head.equals(known.head) || !edges.tail.equals(known.tail) || await fileStamp(target) !== known.stamp) return null;
       if (plainFiles.get(key) === known) rememberPlain(key, known);
@@ -284,7 +285,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     const readWindow = (fullBytes, tailBytes, visit, includeInvalidTorn = false, legacyRead = null, operation = null, digestSink = false) => within(operation, async owner => {
       const target = file(), before = await fileStamp(target), cacheKey = keyFor(target);
       const legacyWindow = !visit && !digestSink && legacyRead;
-      const learned = legacyWindow && !owner.enabled ? {} : null, known = learned && await knownPlain(target);
+      const learned = legacyWindow && !owner.enabled ? {} : null, known = learned && await knownPlain(target, before);
       const proof = known && known.stamp === before ? plainState(known) : await readMetadata(target, learned);
       if (!proof.sealed && !proof.tornReserved && legacyWindow) {
         const window = await legacyRead();
