@@ -335,7 +335,7 @@ const {
   agentCliMeta,
   activeTurnUserIsPersisted,
   appendToolOutput: (...args) => appendToolOutput(...args),
-  sayToThread, words: { begun: drafts.begun, sending: drafts.sending, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files) => { drafts.back(id, text); filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
+  sayToThread, words: { begun: drafts.begun, sending: drafts.sending, fly: drafts.fly, landed: drafts.landed, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files) => { drafts.back(id, text); filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
   autoGrow,
   cliMissingCard: (...args) => cliMissingCard(...args),
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),

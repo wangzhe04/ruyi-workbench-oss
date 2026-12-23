@@ -253,7 +253,7 @@ test('while the thread is at work nobody says that the words were not sent: they
     await fx.runtime.stopTurn(); await pending; await new Promise(go => setTimeout(go, 700)); same([fx.back, fx.toasts], [[], []], '还在忙:先不下结论');
     if (lands) fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }]; else fx.busy = {};
     await new Promise(go => setTimeout(go, 700));
-    same(fx.back, lands ? [] : [['A', '给 A 的', []]]); same(fx.toasts.map(toast => toast[0]), [lands ? 'chat.stopTooLate' : 'chat.notSent']);
+    same(fx.back, lands ? [] : [['A', '给 A 的', []]]); same(fx.landed, lands ? [['A', '给 A 的']] : []); same(fx.toasts.map(toast => toast[0]), [lands ? 'chat.stopTooLate' : 'chat.notSent']);
   }
 });
 
@@ -268,7 +268,7 @@ test('the turn ran and a read after it failed: that is no refusal, the words are
   const fx = fixture({ refreshSessions: async () => { throw refused(503, 'work_data.busy'); } }); fx.choose('A');
   const pending = fx.send('给 A 的'); await tick();
   fx.streams[0].resolve({ stream: { body: { getReader: () => ({ read: async () => ({ done: true }) }) } } }); await pending;
-  same(fx.back, []); same(fx.toasts.map(toast => toast[0]), ['toast.error']);
+  same(fx.back, []); same(fx.toasts.map(toast => toast[0]), ['toast.error']); same([fx.flown, fx.landed], [[['A', '给 A 的']], [['A', '给 A 的']]], '在路上的那句记在本机，收下了才放手');
 });
 
 // 3.2: a backup or a move of the data pauses the program for a moment. What it refuses then reached nobody.

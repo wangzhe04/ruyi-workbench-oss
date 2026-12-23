@@ -22,6 +22,8 @@ export function createComposerDrafts({
   later = run => setTimeout(run, 0),
 } = {}) {
   let drafts = {};
+  // 已经从框里拿走、服务端还没说收下的那句：框里看不见它，本机那份里一直有，这一页这时关掉或刷新也不会丢。
+  const flight = new Map();   // 线程 -> 还在路上的那几句，先发的在前
   const watchers = new Set();
   function load(raw) {
     drafts = {};
@@ -29,6 +31,7 @@ export function createComposerDrafts({
       const saved = JSON.parse(raw || '{}');
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
         for (const [id, text] of Object.entries(saved)) if (typeof text === 'string' && text) drafts[id] = text;
+        for (const [id, texts] of flight) for (const text of texts) if (drafts[id]?.startsWith(text) && !(drafts[id] = drafts[id].slice(text.length).trimStart())) delete drafts[id];
       }
     } catch { drafts = {}; }
   }
@@ -63,8 +66,13 @@ export function createComposerDrafts({
     if (!value.trim()) started.delete(id); else if (!started.has(id)) started.set(id, Date.now());
     const ids = Object.keys(drafts);
     for (const old of ids.slice(0, Math.max(0, ids.length - MAX_THREADS))) delete drafts[old];
-    try { if (Object.keys(drafts).length) storage?.setItem(KEY, JSON.stringify(drafts)); else storage?.removeItem(KEY); } catch { /* 本机存不下就只在这一页里记着 */ }
+    save();
     for (const tell of watchers) tell(id);
+  }
+  function save() {
+    const all = { ...drafts };
+    for (const [id, texts] of flight) all[id] = [...texts, ...(drafts[id] ? [drafts[id]] : [])].join('\n');
+    try { if (Object.keys(all).length) storage?.setItem(KEY, JSON.stringify(all)); else storage?.removeItem(KEY); } catch { /* 本机存不下就只在这一页里记着 */ }
   }
 
   // 框里的字由程序换掉：input 事件把高度、发送钮、开机恢复的那一份一起对上，也把草稿记下。
@@ -90,7 +98,10 @@ export function createComposerDrafts({
     const held = made ? box : rejoin();
     owner = id;
     creating = null;
-    if (!from && held) { keep(id, held); return; }   // 开线程之前写的（或开机恢复的）：跟着进来
+    if (!from && held) {   // 开线程之前写的（或开机恢复的）：跟着进来。开机恢复的那份只认得框里的字，这条线程自己存的更全就用它的
+      if (String(drafts[id] || '').endsWith(held)) put(drafts[id]); else keep(id, held);
+      return;
+    }
     if (made && (made.typed || box !== made.first)) { keep(from, made.text); keep(id, box); return; }   // 插入的引用、模板没有 input 事件，所以也比字
     if (held) keep(from, held);
     const next = id ? String(drafts[id] || '') : '';
@@ -130,7 +141,8 @@ export function createComposerDrafts({
     if (id !== owner || input.value === text) keep(id, text); else put(text);
   }
   // 发给一条线程的话，都按线程记，不看屏幕上此刻是谁：
-  //   sending  在路上（字还摆在框里的那种发法）。
+  //   sending  在路上，字还摆在框里（插话、右栏）。
+  //   fly      在路上，字已经从框里拿走（工作台起一回合）；landed = 服务端收下了。
   //   gone     到了：从那条线程的草稿里拿掉；它后面接着写的字留着。
   //   back     没有递给任何人：放回那条线程的草稿，排在后来写的字前面。
   function sending(id, text) { flying.set(String(id || ''), String(text || '').trim()); }
@@ -143,12 +155,25 @@ export function createComposerDrafts({
   });
   const back = settled((id, text) => {
     const words = String(text || '').trim(), now = draftOf(id);
-    flying.delete(id);
-    if (id && words) write(id, words + (now.trim() ? '\n' + now : ''));
+    flying.delete(id); settle(id, words);
+    if (id && words) { write(id, words + (now.trim() ? '\n' + now : '')); started.set(id, 0); }   // 它是从前写的，不是此刻动笔
   });
+  function fly(id, text) {
+    const words = String(text || '').trim();
+    if (!id || !words) return;
+    flight.set(id, [...(flight.get(id) || []), words]); gone(id, words); keep(id, draftOf(id));
+  }
+  // 只了结它自己那一句：同一条线程可能还有一句在路上。
+  function settle(id, words) {
+    const texts = flight.get(id) || [], at = texts.indexOf(words);
+    if (at < 0) return false;
+    if (texts.length === 1) flight.delete(id); else flight.set(id, texts.filter((_, index) => index !== at));
+    return true;
+  }
+  function landed(id, text) { if (settle(id, String(text || '').trim())) save(); }
 
   // 这一份是什么时候动笔的；没有草稿就是此刻。
   const begun = id => (started.has(id) ? started.get(id) : draftOf(id).trim() ? 0 : Date.now());
 
-  return Object.freeze({ show, write, sending, gone, back, draftOf, begun, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  return Object.freeze({ show, write, sending, fly, landed, gone, back, draftOf, begun, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
 }

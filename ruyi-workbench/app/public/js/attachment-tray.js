@@ -134,7 +134,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     const uploads = new Set(first ? first.uploads : pendingUploads), records = new Set(first ? first.records : state.attachments), mine = { id: owner, records, uploads };
     captures.add(mine);
     return () => {
-      captures.delete(mine);
+      for (const capture of [...captures]) if (capture.id === mine.id) captures.delete(capture);   // 连同被取代的那几次
       for (const slot of uploads) if (slot.record) records.add(slot.record);
       const newer = { attachments: state.attachments.filter(record => !records.has(record)), uploads: pendingUploads.filter(slot => !uploads.has(slot)) };
       state.attachments = state.attachments.filter(record => records.has(record));

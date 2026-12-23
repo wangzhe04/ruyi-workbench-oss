@@ -53,13 +53,13 @@ function unsentWords({ t, toast, words, threadId, title, message, files, typed, 
     toast(here() ? reason || t('chat.notSent') : t(kept ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title, reason }), 'err');
   };
   return {
-    drop: () => undo(),   // 它在跑或在等回答，话已经递进去了：只有先画的那个回合不作数
+    drop: () => { words.landed(threadId, message); undo(); },   // 它在跑或在等回答，话已经递进去了：只有先画的那个回合不作数
     refused: (reason, err) => back(reason, err),
     // 没等到回话。以线程里有没有这句为准；它还在忙就再等一等 —— 这句可能正在落进去。读不到、一直在忙，就如实说不知道。
     async unanswered(stopped) {
       for (const until = Date.now() + 8000; ; await new Promise(go => setTimeout(go, 300))) {
         const got = await read().catch(() => null);
-        if ((got?.session?.messages || []).some(m => m.role === 'user' && Number(m.turnSeq) > turnSeq && String(m.content).includes(message))) { if (stopped) toast(t('chat.stopTooLate'), 'err'); return; }
+        if ((got?.session?.messages || []).some(m => m.role === 'user' && Number(m.turnSeq) > turnSeq && String(m.content).includes(message))) { words.landed(threadId, message); if (stopped) toast(t('chat.stopTooLate'), 'err'); return; }
         const busy = got && !got.relay?.wait && (got.resumable?.live === true || Boolean(got.relay));   // wait：还排着队，没有哪一回合在收它
         if (busy && Date.now() < until) continue;
         return back(got && !busy ? '' : t('chat.sentUnknown'));
@@ -143,7 +143,7 @@ export function createChatStreamRuntime(deps = {}) {
     renderStaticMessage,
     renderStepBar, paintSessionMeta = () => {},   // 走查 #12:线程头下那一行(util.js 注入)
     safeStringify,
-    sayToThread, words,   // 对线程说话的唯一入口（js/thread-say.js）；words.sending / gone / back：话在路上、到了、没递给任何人时，按线程动它的草稿与附件
+    sayToThread, words,   // 对线程说话的唯一入口（js/thread-say.js）；words.sending / fly / landed / gone / back：话在路上、到了、没递给任何人时，按线程动它的草稿与附件
     scrollMessagesToBottom,
     settleLiveThinking,
     showAskUserModal,
@@ -804,7 +804,7 @@ export function createChatStreamRuntime(deps = {}) {
     // Slash-command/override turns (for example /compact) must neither consume nor inherit the visible toggle.
     const agentTeam = composerDraft != null && agentTeamTurnEnabled && agentTeamAvailable();
     if (agentTeam) { agentTeamTurnEnabled = false; updateAgentTeamButton(); }
-    if (composerDraft != null) { clearSentComposerDraft(composerDraft, message); words.gone(turnSessionId, message, []); }   // 接着写的字留着，在飞的这句不再是草稿
+    if (composerDraft != null) { clearSentComposerDraft(composerDraft, message); words.fly(turnSessionId, message); }   // 接着写的字留在框里，在飞的这句先记在本机，服务端收下才算完
 
     const box = $('messages');
     box.querySelector('.empty-state')?.remove();
@@ -875,7 +875,7 @@ export function createChatStreamRuntime(deps = {}) {
         ...(turnState.knownMessages ? { knownMessages: turnState.knownMessages } : {}),
       }, { signal: turnAbort.signal });
       if (!said.stream) throw Object.assign(new Error('said'), { said });   // 手上的快照旧了:它在跑或在等回答,话已经递进去了
-      turnState.waiting = false; const reader = said.stream.body.getReader(), decoder = new TextDecoder();
+      turnState.waiting = false; words.landed(turnSessionId, message); const reader = said.stream.body.getReader(), decoder = new TextDecoder();
       let buf = '';
       while (true) {
         const { done, value } = await reader.read();
