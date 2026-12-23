@@ -59,3 +59,11 @@ test('actual sealed Playbook errors propagate through registry and GET /api/skil
   assert.equal(locked.writableEnded, false, 'the route must not publish an incomplete successful skills list');
   assert.deepEqual(fs.readFileSync(file), before);
 });
+
+test('a note about where a skill was copied from, sealed with a key that is gone, does not take the skill list away', async () => {
+  // The converter opens such notes. One that it could not open, or a skill folder from elsewhere, still has it.
+  absent = false; const file = path.join(api.paths.playbooks, 'registry_private.json'), dir = path.join(api.paths.skills, 'copied_skill'); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: Copied skill\ndescription: x\n---\nbody'); fs.copyFileSync(file, path.join(dir, '.ruyi-import.json')); fs.rmSync(file);
+  absent = true; const rows = await registry('', await api.readConfig(), null), row = rows.find(item => /copied_skill$/.test(item.id));
+  assert.ok(row, JSON.stringify(rows.map(item => item.id))); assert.equal(row.copiedFrom ?? null, null);
+});
