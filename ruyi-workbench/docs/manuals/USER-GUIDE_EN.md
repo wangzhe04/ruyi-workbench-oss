@@ -813,3 +813,117 @@ Works that a turn made are listed at its end, on the steward's delivery card and
 Making motion needs Ruyi Motion Engine, which is installed separately, and speech recognition needs its own component.
 Without them, voice-overs, material and the other works still open. See the
 [panel guide](../../../docs/architecture/ruyi-hyperlink-project_EN.md).
+
+---
+
+## 11. Backup and restore
+
+Available from 3.2. Open **Settings → Permissions & safety → Backup and restore**. Everything happens on this computer;
+nothing is sent anywhere.
+
+Ruyi does not make backups by itself. Make one from time to time, and keep the file on another disk or a USB stick.
+
+### What is in a backup and what is not
+
+| In the backup | Not in the backup |
+|---|---|
+| Threads, memory, uploaded attachments | Files in your project folders (working folders) |
+| Settings, saved model keys, bot settings | The records that Claude Code and Kimi Code keep themselves |
+| Scheduled tasks, one-click tasks, skills | Ruyi itself; components you installed separately, and works that they keep in their own folders (for example the motion engine) |
+| Works made by components, for example local voice-overs; the HyperLink job records | Links to other places. The backup names them but does not take the files behind them |
+
+Two things are left out unless you tick them: the web cache, which is downloaded again when needed, and the working copies
+of agents, which hold changes that were not merged yet.
+
+"See what is saved" shows how many files there are and what is left out.
+
+### Make a backup
+
+1. Choose a folder. It cannot be inside the data folder of Ruyi.
+2. Decide about a password; see the next section.
+3. Press "Start backup". You can go on working; only at the end there is a pause of a few seconds.
+4. Wait until the page says "Backup finished and compared". After writing, the program reads the whole file again and
+   compares every entry.
+
+You can cancel. Closing the Ruyi window cancels a running backup too. A file that was not finished is never left behind as if
+it were a backup.
+
+### With or without a password
+
+**Without a password the backup is not encrypted.** Anyone who gets the file can read everything in it, including saved model
+keys. On your own disk that may be fine. For a USB stick, cloud storage or another person's computer, tick "Protect the backup
+with a password".
+
+- The password needs at least 8 characters. Ruyi does not store it. **If you forget it, nobody can open the backup.**
+- For a new computer or a new Windows installation, use a backup with a password. If you turned on credential encryption or
+  connected a bot, their keys are locked to the present Windows account, and only a backup with a password takes them along.
+- Files with a password end in `.ruyi-backup`, files without one in `.tar.gz`.
+
+### Restore
+
+Restoring does not touch your present data. The backup is unpacked into a **new folder**, and you decide whether to switch.
+
+1. Under "Restore from a backup", choose the file and enter its password if it has one. "Look at the backup" shows when it was
+   made.
+2. Choose a folder that is empty or does not exist yet, and press "Start restoring".
+3. When the page says that it is restored, press "Switch to the restored data".
+4. Close Ruyi and open it again. If you change your mind, press "Do not switch" before you close it.
+
+In the restored data, scheduled tasks and bots are switched off at first, so that nothing is done twice. Turn them on in the
+settings after switching. Connections to Ruyi that you set up in other programs have to be set up again.
+
+A backup can be restored by version 3.2 or newer. Version 3.1 cannot open it.
+
+### Move back to the usual place
+
+After you restored and switched, your data is in the new folder. It can stay there. To have it in its former place, press "Move
+back": the program copies the data there, compares every file and then switches. Ruyi cannot be used meanwhile and has to be
+opened again afterwards. Both earlier copies are kept.
+
+Sometimes the page does not offer this button, and says why:
+
+- the data, its works or the usual place is a link, or there are links to other places inside the data;
+- they are not all on one disk, or that disk is not connected;
+- another Ruyi is using the usual place;
+- the data is still in the folder of an older version, or its place is set by the environment variable `RUYI_HOME` and you
+  use the Ruyi window.
+
+Then you do not have to move it: the data works just as well where it is.
+
+### Old copies of the data
+
+After a switch or a move, the earlier data is not deleted. "Old copies of the data" at the bottom of the page lists where it
+is and how much space it takes.
+
+- **What you can tick** can be removed here. The program put it aside itself, and everything in it is in your present data too.
+- **What you cannot tick** has the reason next to it, for example a thread that exists only there, or something that cannot be
+  read now.
+- "Use this data" switches back to that copy, for example after you restored a backup that was too old.
+
+Work with the present data for a few days before you remove anything. It cannot be undone.
+
+### Data that 3.1 encrypted
+
+The previews and candidates of 3.1 had "work data encryption". It has been withdrawn. Encrypted data cannot be backed up
+directly; turn it into normal data first:
+
+- **Ruyi still opens**: press "Turn into normal data" on the same page.
+- **Ruyi does not open any more**, for example after Windows was installed again: quit Ruyi and run
+  `Convert-Encrypted-Data.cmd` in the program folder. You then need the "full recovery package" that you exported earlier, and
+  its password. Without that package nobody can open such data.
+- If all you have is an old recovery package, the same program opens it. "Restore from a backup" does not take old packages; it
+  tells you to use this program.
+
+The encrypted original is only read, never changed. The former limit of 120 MB does not apply.
+
+### When something cannot be read
+
+The program never calls a result complete when it is not.
+
+- **The backup stops because files cannot be read**: usually another program has them open. Close it and try again. If that does
+  not help, tick "Skip files that cannot be read and back up the rest".
+- **The result says "with gaps"**: what is missing is listed below it. Restoring such a backup says so again.
+- **A conversion has gaps**: the complete list is in `conversion-report.txt` in the new folder. **Keep the former folder.** What
+  could not be taken along is there, and so is the only key.
+- **The backup file is damaged**: it was not copied completely, or the disk has a problem. Use another backup. Your present data
+  was not changed.

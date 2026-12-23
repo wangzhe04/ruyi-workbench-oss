@@ -122,8 +122,9 @@ $env:RUYI_HOME = "D:\workbench-data"
 ```
 
 Beside the data root there can be a folder `<data root>-components` with the files of components that come with the workbench,
-such as the lines and sounds of local voice. It is not encrypted and not part of the export and restore of work data. Back it
-up separately if you need it.
+such as the lines and sounds of local voice. It is not encrypted. The backup of 3.2 includes it (see
+"Backup, restore and where the data is"); old recovery packages do not, and when you copy the data root by hand, take this
+folder along.
 
 ### Port
 
@@ -136,6 +137,97 @@ Each data directory permits one service. Ownership is acquired before startup re
 Windows 10 / 11 (or Windows Server); Node ≥ 20 (a packaged exe carries its own runtime); no public internet and no
 `npm install` are required. Desktop control, OCR and visual matching also need the Python desktop MCP (see "Desktop MCP
 and honest metering").
+
+### Backup, restore and where the data is (3.2)
+
+Chapter 11 of the [user guide](USER-GUIDE_EN.md) explains the page. This section has what you need for deployment and
+troubleshooting.
+
+**There is no automatic backup.** Somebody has to press the button, and there is no command for scripts. For a scheduled copy,
+quit Ruyi first and then copy two folders: `<data root>` and `<data root>-components`. Do not copy them while Ruyi is running;
+the files may not fit together.
+
+**The backup file**
+
+- Without a password: `Ruyi-<date>-<time>.tar.gz`, an ordinary archive. **Its content is plain text**, including the model keys in
+  `config.json` unless credential encryption is on.
+- With a password: `Ruyi-<date>-<time>.ruyi-backup`, AES-256-GCM with a key made from the password by scrypt (N=2^17). Only this
+  kind carries the credential vault and the bot secrets in a form that opens on another computer.
+- The time in the file name is UTC.
+- Inside: `data/` is the data, `components/` the works of components, and `ruyi-backup/index.ndjson` the list with path, size and
+  SHA-256 on each line. A path may occur twice; the later one counts. On a computer without a Chinese code page the `tar` that
+  comes with Windows leaves out files with Chinese names; use 7-Zip or the like when you unpack by hand.
+- Not included: `webcache` and `agent-worktrees` (both can be ticked), `desktop/EBWebView`, `.work-data`,
+  `gemma2-resident-owners`, `runtime.json`, `mcp-host-v1.json`, `generated/workbench.mcp*.json`, temporary files, and a
+  `work-data-key-v1.json` that is no longer used.
+- Limit: 500,000 files in one backup. Measured with 2 GB in 50,000 files: about 3 minutes to back up and 5.5 minutes to restore,
+  on a development computer that was busy with other work.
+
+**A new computer or a new Windows installation**
+
+1. Make a backup **with a password** on the old computer.
+2. Install 3.2 or newer on the new one and open it once.
+3. Restore into a new folder, switch, and open Ruyi again.
+4. Turn on scheduled tasks and bots in the settings. Do not keep Ruyi running on the old computer, or things are done twice.
+5. Set up connections to Ruyi in other programs (for example Claude Code) again. Project folders have to be copied separately.
+
+If a backup without a password is restored and the vault or the bot secrets are locked to the former Windows account, the files
+concerned go to `locked-from-backup`, and the keys have to be entered again. Otherwise the service would refuse to start.
+
+**Where the data really is**
+
+The top of the page shows the place in use. Without `RUYI_HOME`, a place that was switched to after a restore is recorded in
+`%USERPROFILE%\.ruyi\boot-root-v1.json`; without that file the default applies. With `RUYI_HOME` set, the program cannot switch by
+itself, and the page names the folder to put into the variable.
+
+| Name | What it is |
+|---|---|
+| `<place>-restored-<date>`, `<place>-plain-<date>` | targets that the page suggests for a restore or a conversion |
+| `<place>-old-<date>` and `…-components` next to it | earlier data that a move put aside, and its works |
+| `….incomplete`, `….incoming-<8 characters>`, `….partial` | a restore, a move or a backup that was not finished; not to be used as data |
+| `….removing` | an old copy whose removal was interrupted; remove it again on the page |
+| `%USERPROFILE%\.ruyi\data-old-copies-v1.json` | the list of old copies |
+| `%USERPROFILE%\.ruyi\data-move-<16 characters>.json` | a move in progress. **Do not delete it**; the next start needs it to finish |
+| `<data root>\data-origin-v1.json` | former places of the data; pictures in old threads are found with it |
+
+**Moving back to the usual place** is offered only in the simple case: no links, everything on one disk, no other Ruyi at work
+there, and not in the desktop window with `RUYI_HOME`. If the computer loses power or the program is ended, the next start
+finishes the move or takes everything back. If a program has one of the folders open, it may be unable to do either; then see
+the table below.
+
+**Three messages with which a start stops** (no data was changed and no folder was made)
+
+| The message says | What to do |
+|---|---|
+| The last move could not be finished; a program has files open | Close that program or restart the computer, then open Ruyi |
+| The record of the last move cannot be opened | The same |
+| The record of the last move is damaged and the data folder is not in its place | Give the latest `…-old-…` folder without `components` its former name, then open Ruyi |
+
+If the registered disk is not connected, Ruyi starts with the default place and says so at the top. Close Ruyi, connect the disk
+and open it again.
+
+**Data that 3.1 encrypted**
+
+`Convert-Encrypted-Data.cmd` is in the program folder. It does not need Ruyi to run, uses no network and only reads the original.
+Unattended use:
+
+```powershell
+.\Convert-Encrypted-Data.cmd --yes --from D:\old-data --to D:\new-data --switch
+.\Convert-Encrypted-Data.cmd --yes --package D:\package.ruyi-backup --to D:\new-data --password-file D:\password.txt
+```
+
+Exit code 0 = complete; 2 = finished with gaps, each listed in `conversion-report.txt` in the new folder; 1 = not done. If the key
+is locked to another Windows account, add `--key-package <package> --password-file <file>`. After exit code 2 keep the original
+folder: what could not be taken along is there, and so is the only key. Old recovery packages lack the HyperLink records, the
+working copies of agents and the works of components, so convert the folder rather than a package while you still have it.
+
+**Versions**
+
+3.1 cannot open a backup made by 3.2. Do not let an old and a new version take turns on the same data, least of all while a move
+is not finished.
+
+**Log entries**: `data_backup_job` (result and duration of each job), `data_backup_failed` and `data_converter_failed`, in
+`<data root>\logs`.
 
 ## 2. Engine integration
 
