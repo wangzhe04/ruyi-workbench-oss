@@ -2,13 +2,13 @@
   "id": "ocr-scan",
   "title": "扫描件 OCR 转文字",
   "icon": "🔍",
-  "desc": "把扫描件图片通过 OCR 识别成可编辑文字；带文字层的 PDF 直接提取文字",
+  "desc": "把扫描件图片识别成可编辑文字；PDF 有文字层就直接提取，扫描版由能看图的模型逐页转写",
   "service": "organize",
   "inputs": [
     { "key": "folder", "label": "扫描件所在文件夹", "type": "folder", "required": true },
     { "key": "output", "label": "识别结果保存文件名(.md)", "type": "text" }
   ],
-  "promptTemplate": "请对文件夹 {folder} 里的扫描件做 OCR 文字识别,结果写入 {output}。\n\n这个任务依赖桌面控制:识别用 ocr_image(只收图片文件)。桌面控制不可用时明确告诉我需要先启用,不要静默失败。\n\n步骤:\n1. 用 file_list(root 设为该文件夹)列出图片(png/jpg/jpeg/tiff/bmp)和 PDF,报告数量。\n2. 图片:逐个用 ocr_image(path 指向该文件)识别。不要用识别屏幕的 OCR 工具去处理文件。\n3. PDF:先用 pdf_read_pages(pages: '1' 拿到 total_pages,再读 '2-<total_pages>',truncated 时按 next_pages 续读)看有没有文字层。有文字就直接用提取出的文字,不必 OCR;没有文字层的是扫描版,目前没有把 PDF 页转成图片的工具,把它列进「需要先导出成图片」清单告诉我(可以在阅读器里另存为图片后再跑一次),不要硬识别。\n4. 尽量保留原文的段落与换行结构;识别不确定的地方用「[?]」标出,不要瞎猜。\n5. 每个文件的结果作为独立小节写入 {output},小节标题用原文件名;多页 PDF 按页标注(第 1 页 / 第 2 页……)。\n\n验收标准:每个图片都有对应的识别文本小节;识别失败的文件单独列出并说明原因(如图像太模糊);需要先导出成图片的 PDF 单独列出;输出是结构清晰的 Markdown。最后汇报:成功识别几个、失败几个、待导出几个、结果文件路径。",
+  "promptTemplate": "请对文件夹 {folder} 里的扫描件做 OCR 文字识别,结果写入 {output}。\n\n图片识别用桌面控制的 ocr_image(只收图片文件);桌面控制不可用时明确告诉我需要先启用,不要静默失败。PDF 用内置的 file_read。它返回 reader_unavailable 时,说明 Slim 包没有自带 Python、读不了 PDF:有桌面控制就改用 pdf_read_pages 取文字,否则把 PDF 单独列出来告诉我(换 Full 包,或装好 Python 后再跑)。\n\n步骤:\n1. 用 file_list(root 设为该文件夹)列出图片(png/jpg/jpeg/tiff/bmp)和 PDF,报告数量。\n2. 图片:逐个用 ocr_image(path 指向该文件)识别。不要用识别屏幕的 OCR 工具去处理文件。\n3. PDF:先用 file_read(as: 'text', pageLimit: 24)看有没有文字层;返回 nextPageOffset 就把它作为 pageOffset 接着读,同一段页里返回 nextOffset 就把它作为 offset 接着读。有文字就直接用提取出的文字,不必识别。几乎没有文字的是扫描版:再用 file_read(as: 'image', pageOffset: 起始页, pageLimit: 4)逐批取出页面图像,由你看图转写,并在该小节注明「看图转写,请核对数字」。当前模型看不了图、或返回里没有图像时,不要硬写,把它列进「需要先导出成图片」清单告诉我(可以在阅读器里另存为图片后再跑一次)。\n4. 尽量保留原文的段落与换行结构;识别不确定的地方用「[?]」标出,不要瞎猜。\n5. 每个文件的结果作为独立小节写入 {output},小节标题用原文件名;多页 PDF 按页标注(第 1 页 / 第 2 页……)。\n\n验收标准:每个图片都有对应的识别文本小节;扫描版 PDF 要么逐页转写完、要么在待导出清单里,没有只做了前几页的;识别失败的文件单独列出并说明原因(如图像太模糊);需要先导出成图片的 PDF 单独列出;输出是结构清晰的 Markdown。最后汇报:成功识别几个、失败几个、待导出几个、结果文件路径。",
   "requires": ["desktopMcp"],
   "engineHint": "",
   "uiMode": "both"

@@ -214,11 +214,11 @@ const DRAFT_JSON = JSON.stringify({
     const unitOcr = srv.normalizePlaybook({ id: 'u-ocr', title: 'T', promptTemplate: 'x', requires: ['desktopMcp'] });
     const unitEval = srv.evalPlaybookAvailability(unitOcr, { desktopMcp: { present: false }, network: { online: true }, provider: null });
     ok(unitEval.available === false && /桌面控制/.test(unitEval.unavailableReason), '② evalPlaybookAvailability(desktopMcp, present:false) → unavailable + reason (unit)');
-    // 2026-10:merge-excel / pdf-summarize 读写 Excel、PDF 要靠桌面控制(excel_read / pdf_read_pages),声明了 desktopMcp。
+    // merge-excel 写回 .xlsx 要靠桌面控制(write_excel),声明了 desktopMcp;pdf-summarize 用内置 file_read 读 PDF,不需要它(155 号文 TB-17)。
     const mergeSettled = byId.get('merge-excel');
     ok(mergeSettled && mergeSettled.requires.includes('desktopMcp') && mergeSettled.available === desktopPresent, '② merge-excel (requires desktopMcp) availability agrees with caps (' + desktopPresent + ')');
     const pdfSum = byId.get('pdf-summarize');
-    ok(pdfSum && pdfSum.requires.includes('desktopMcp') && pdfSum.available === desktopPresent, '② pdf-summarize (requires desktopMcp) availability agrees with caps');
+    ok(pdfSum && pdfSum.requires.length === 0 && pdfSum.available === true, '② pdf-summarize reads PDF with the built-in reader and needs no desktop control');
     // Non-requiring built-ins are available even offline (network:false only gates network-requiring ones).
     const rename = byId.get('batch-rename');
     ok(rename && rename.requires.length === 0 && rename.available === true, '② batch-rename (no requires) available');
