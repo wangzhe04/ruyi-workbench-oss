@@ -24,7 +24,7 @@ const native = new Set(Object.keys(TOOL_HANDLERS));
 const reader = read('ruyi-workbench/resources/native-file-read.py') + read('ruyi-workbench/app/src/11c-file-visual-io.js');
 // 写进做法里的不是工具名、而是返回字段或错误码的,在这里登记它属于谁;归属的源码里没有这个词就红。
 const FIELDS = { next_range: 'excel_read', next_start_row: 'excel_read', total_pages: 'pdf_read_pages', next_pages: 'pdf_read_pages', no_text_pages: 'pdf_read_pages',
-  next_offset: 'read_document', reader_unavailable: 'file_read', document_hidden_content: 'file_read', document_invalid: 'file_read', file_too_large: 'file_read' };
+  next_offset: 'read_document', reader_unavailable: 'file_read', document_hidden_content: 'file_read', document_invalid: 'file_read', file_too_large: 'file_read', document_read_failed: 'file_read' };
 const NOT_TOOLS = new Set(['node_modules']);   // 文件夹名
 const words = text => new Set([...String(text).replace(/\{[a-zA-Z0-9_]+\}/g, ' ').matchAll(/(?<![\w.-])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![\w-])/g)].map(match => match[0]));
 
@@ -58,12 +58,15 @@ test('③ a playbook that reads Office or PDF starts with file_read and says wha
     assert.ok(text.indexOf('file_read') < first, row.id + ' tries the built-in reader first');
     // 内置读取对带链接的 PDF、带批注的 Word / Excel、单个部件超过 8 MB 的表格是整份拒绝,而桌面控制读得出正文。
     // 只在 reader_unavailable 时换工具,等于把这些很常见的文件跳过去(复审时实测)。
-    for (const code of ['document_hidden_content', 'document_invalid', 'file_too_large']) {
+    for (const code of ['document_hidden_content', 'document_invalid', 'file_too_large', 'document_read_failed']) {
       assert.ok(text.includes(code), row.id + ' says what to do on ' + code);
       assert.ok(text.indexOf(code) < text.indexOf('改用', text.indexOf('reader_unavailable')), row.id + ': ' + code + ' leads to the other reader, not to a skip');
     }
     // read_document 会漏掉修订里新增的文字:要逐字对得上的做法必须先停下问人。
-    if (['compare-documents', 'translate-document'].includes(row.id)) assert.match(text, /tracked-changes[^。]*漏掉修订里新增的文字[^。]*停下请我接受或拒绝修订/, row.id);
+    if (['compare-documents', 'translate-document'].includes(row.id)) {
+      assert.match(text, /tracked-changes 或 tracked-changes-unchecked[^。]*漏掉修订里新增的文字[^。]*停下请我接受或拒绝修订/, row.id);
+      assert.match(text, /没有检查过修订/, row.id + ': a Word file the reader could not open at all was not checked for tracked changes either');
+    }
   }
 });
 test('④ a playbook declares desktop control only when it cannot finish without it', () => {
