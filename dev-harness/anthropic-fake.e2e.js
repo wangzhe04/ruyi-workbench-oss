@@ -153,6 +153,8 @@ async function waitFor(fn, tries = 150, gap = 100) {
     const html = await new Promise(resolve => http.get({ host: '127.0.0.1', port, path: '/' }, res => { let b = ''; res.on('data', c => { b += c; }); res.on('end', () => resolve(b)); }));
     const token = (html.match(/name="wcw-token"\s+content="([a-f0-9]+)"/) || [])[1];
     const headers = { 'x-wcw-token': token };
+    // The network probe has an answer first: a turn sent before that carries the provisional capability note, replaced once afterwards (unit turn-start-latency [G4]).
+    await request(port, 'GET', '/api/capabilities').catch(() => null);
     const created = await request(port, 'POST', '/api/sessions', { title: 'anthropic', cwd: WORK }, headers);
     const sessionId = created.session.id;
 
