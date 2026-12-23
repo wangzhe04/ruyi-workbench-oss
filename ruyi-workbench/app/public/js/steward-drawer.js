@@ -1074,15 +1074,20 @@ export function createStewardDrawer({
   }
   // 「作品」窗口属于哪条线程：编号、文件夹，与「让它去做」那几枚钮把话写进哪个框 —— 这条线程自己的直连输入框，只写不发。
   // 说的若不是此刻开着的这条（交付卡里点开的），先把话记在那条线程名下，再把它打开，换线程时照常放回来（见 stashDrafts）。
+  // 两种情形都走 switchToThread：看板要把这一条钉住，否则它下一拍就把右栏换回自己认的那条 —— 输入框换了主人、光标还在，
+  // 用户接着写的话会发给别的线程。右栏被用户收着时事件路不开抽屉（openGate），那就照旧由这里打开。
   function worksThread(id) {
     return { id, cwd: id === sessionId && session ? String(session.cwd || '') : '',
       draft(text) {
         const input = byId('stewardDrawerInput');
         if (!input || input.disabled || input.readOnly) return null;
-        if (id === sessionId) { input.value += (input.value ? '\n' : '') + text; return input; }
-        const kept = draftsBySession[id] || { direct: '', ask: '' };
-        draftsBySession[id] = { ...kept, direct: kept.direct + (kept.direct ? '\n' : '') + text };
-        void openThread(id, { focus: false });
+        if (id === sessionId) input.value += (input.value ? '\n' : '') + text;
+        else {
+          const kept = draftsBySession[id] || { direct: '', ask: '' };
+          draftsBySession[id] = { ...kept, direct: kept.direct + (kept.direct ? '\n' : '') + text };
+        }
+        switchToThread(id);
+        if (sessionId !== id) void openThread(id, { focus: false });
         return input;
       } };
   }
@@ -2347,6 +2352,8 @@ export function createStewardDrawer({
     // 117g/117h：三条迟绑定接线 + 挂法开关（构造调用那一行被 steward-drawer.static I3 逐字钉住，
     // 新依赖一律走 setter，不加构造参数）。
     worksThread,
+    // 用户正在这条线程的框里写（有字，或光标在里面）—— 看板据此不把它换走（steward-board.js currentFocusId）。
+    holdsWords: id => id === sessionId && isOpen() && ['stewardDrawerInput', 'stewardDrawerAskInput'].some(name => { const box = byId(name); return Boolean(box && (box.value || doc()?.activeElement === box)); }),
     setClassicWindow: handler => { openClassicWindow = typeof handler === 'function' ? handler : null; },
     // 155 F20：全局命令在管家视角里作用于本栏这条线程（steward-shell.js threadCommands）。
     stopThread, compactThread,
