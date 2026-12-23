@@ -37,10 +37,11 @@ const DataHome = ((io, p, cryptoApi) => {
       const state = await oldState(), used = []; for (const dir of dirs) { const stat = dir && await Folders.exists(dir); if (stat) used.push({ path: dir, ...Folders.identity(stat) }); }
       const items = state.items.filter(row => !used.some(dir => Folders.same(dir.path, row.path) || dir.dev === row.dev && dir.ino === row.ino)); if (items.length !== state.items.length) await saveOld({ ...state, items });
     }
+    const lateOf = plan => [].concat(plan?.late || []).filter(row => usable({ path: row?.from }) && usable({ path: row?.to }));
     // Other programs of the same user: the next start of the default one, and moves that are not finished.
     async function claims() {
       const out = [], add = dir => { if (typeof dir === 'string' && p.isAbsolute(dir)) out.push(dir); }, record = await host.preference.inspect(); if (record.present) add(record.value?.base);
-      for (const name of await io.readdir(control).catch(() => [])) if (/^data-move-[a-f0-9]{16}\.json$/.test(name)) { const plan = await readJson(p.join(control, name)); for (const pair of [plan?.data, plan?.works]) for (const key of ['usual', 'incoming', 'aside']) add(pair?.[key]); }
+      for (const name of await io.readdir(control).catch(() => [])) if (/^data-move-[a-f0-9]{16}\.json$/.test(name)) { const plan = await readJson(p.join(control, name)); for (const pair of [plan?.data, plan?.works]) for (const key of ['usual', 'incoming', 'aside']) add(pair?.[key]); for (const dir of [plan?.former, ...(Array.isArray(plan?.others) ? plan.others : []), ...lateOf(plan).map(row => row.from)]) add(dir); }
       return out;
     }
     // The works of a data folder lie next to it.
@@ -73,16 +74,19 @@ const DataHome = ((io, p, cryptoApi) => {
       return { removed, bytes };
     }
     // Works that a component finished after the copy was made: until the restart it still wrote into the former folder.
+    // Only the program that has them now does this. `only`: what a locked file left over at an earlier start.
     async function catchUp() {
-      const state = await oldState(); if (!state.late.length) return; const left = [];
-      for (const row of state.late) try {
-        if (!(await Folders.exists(row.from))?.isDirectory()) continue;
-        for (const [rel, info] of (await Folders.list(row.from)).files) {
-          const target = Folders.at(row.to, rel), there = await Folders.exists(target); if (there && (Number(there.mtimeNs / 1000n) / 1000 >= info.mtimeMs || !there.isFile())) continue;
+      const state = await oldState(), mine = await real(p.resolve(host.works())); if (!state.late.some(row => Folders.same(row.to, mine))) return; const left = state.late.filter(row => !Folders.same(row.to, mine));
+      for (const row of state.late) if (!left.includes(row)) {
+        const failed = []; let files; try { if (!(await Folders.exists(row.from))?.isDirectory()) continue; files = (await Folders.list(row.from)).files; } catch { left.push(row); continue; }
+        for (const [rel, info] of files) if (!Array.isArray(row.only) || row.only.includes(rel)) try {
+          // The copy has the time of the original, cut to milliseconds.
+          const target = Folders.at(row.to, rel), there = await Folders.exists(target); if (there && (!there.isFile() || Number(there.mtimeNs / 1000n) / 1000 >= info.mtimeMs - 5)) continue;
           await io.mkdir(p.dirname(target), { recursive: true }); const stage = target + '.' + process.pid + '.' + cryptoApi.randomBytes(4).toString('hex') + '.tmp';
           try { await Folders.patiently(() => io.copyFile(Folders.at(row.from, rel), stage)); await io.utimes(stage, new Date(info.mtimeMs), new Date(info.mtimeMs)); await Folders.rename(stage, target); } catch (error) { await io.unlink(stage).catch(() => {}); throw error; }
-        }
-      } catch { left.push(row); /* tried again at the next start; until then the former folder cannot be removed */ }
+        } catch { failed.push(rel); }
+        if (failed.length) left.push({ from: row.from, to: row.to, only: failed });     // tried again at the next start; until then the folder cannot be removed
+      }
       await saveOld({ ...await oldState(), late: left });
     }
 
@@ -123,18 +127,23 @@ const DataHome = ((io, p, cryptoApi) => {
     // ── the exchange ────────────────────────────────────────────────────────────────────────────────────────────
     const isIt = async (dir, id) => { const stat = await Folders.exists(dir); if (!stat) return false; const now = Folders.identity(stat); return now.dev === id.dev && now.ino === id.ino; };
     const idOf = async dir => Folders.identity(await io.lstat(dir, { bigint: true }));
+    const freeName = async base => { for (let n = 0; ; n++) { const name = n ? base + '-' + n : base; if (!await Folders.exists(name)) return name; } };
+    async function rememberLate(rows) { const state = await oldState(), more = rows.filter(row => !state.late.some(known => Folders.same(known.from, row.from))); if (more.length) await saveOld({ ...state, late: [...state.late, ...more] }); }
     // Puts the works back as they were before the exchange, from every half way state that a kill can leave.
     async function worksBack({ works }) {
       if (!works) return; if (await isIt(works.usual, works.id)) await Folders.rename(works.usual, works.incoming);
-      if (works.had && !await Folders.exists(works.usual) && await isIt(works.aside, works.had)) await Folders.rename(works.aside, works.usual);
+      if (!works.had || !await isIt(works.aside, works.had)) return;
+      // Something made the folder again meanwhile (a component that outlived the kill). What is in it is taken along.
+      if (await Folders.exists(works.usual)) { const stray = await freeName(works.aside); await Folders.rename(works.usual, stray); await remember([stray], 'moved'); await rememberLate([{ from: stray, to: works.usual }]); }
+      await Folders.rename(works.aside, works.usual);
     }
     async function exchange(place, incoming, incomingWorks, lease) {
-      const stamp = day(host.now()), usualWorks = await real(host.usual() + '-components'), free = async base => { for (let n = 0; ; n++) { const name = base + '-old-' + stamp + (n ? '-' + n : ''); if (!await Folders.exists(name)) return name; } };
-      const there = await Folders.exists(place.usualReal), thereWorks = await Folders.exists(usualWorks), file = journalFile(place.usual), asideWorks = await free(usualWorks);
-      const plan = { schema: 1, createdAt: new Date(host.now()).toISOString(), usual: place.usual, explicit: !!place.explicit,
+      const stamp = '-old-' + day(host.now()), usualWorks = await real(host.usual() + '-components'), worksNow = await real(place.works);
+      const there = await Folders.exists(place.usualReal), thereWorks = await Folders.exists(usualWorks), file = journalFile(place.usual), asideWorks = await freeName(usualWorks + stamp);
+      const plan = { schema: 1, createdAt: new Date(host.now()).toISOString(), usual: place.usual, explicit: !!place.explicit, former: place.start,
         works: incomingWorks ? { usual: usualWorks, incoming: incomingWorks, aside: asideWorks, id: await idOf(incomingWorks), had: thereWorks ? Folders.identity(thereWorks) : null } : null,
-        data: { usual: place.usualReal, incoming, aside: await free(place.usualReal), id: await idOf(incoming), had: there ? Folders.identity(there) : null }, others: [place.start, place.works].filter(dir => !Folders.same(dir, place.usualReal) && !Folders.same(dir, usualWorks)),
-        late: { from: !Folders.same(await real(place.works), usualWorks) ? place.works : incomingWorks ? asideWorks : null, to: usualWorks } };
+        data: { usual: place.usualReal, incoming, aside: await freeName(place.usualReal + stamp), id: await idOf(incoming), had: there ? Folders.identity(there) : null }, others: [place.start, place.works].filter(dir => !Folders.same(dir, place.usualReal) && !Folders.same(dir, usualWorks)),
+        worksPlace: usualWorks, late: !Folders.same(worksNow, usualWorks) ? [{ from: worksNow, to: usualWorks }] : incomingWorks ? [{ from: asideWorks, to: usualWorks }] : [] };
       const before = place.explicit ? null : await host.preference.inspect(), undo = []; let renaming = false;
       try {
         await remember(plan.others, 'moved');
@@ -156,12 +165,13 @@ const DataHome = ((io, p, cryptoApi) => {
       host.adopt(place.usual); closeUntilRestart(lease, 'moved', place.usual); await finish(plan, file).catch(() => {}); return { target: place.usual };
     }
     async function finish(plan, file) {
-      await Folders.flush([p.dirname(plan.data.usual)]); const link = plan.data.incoming + '-components'; if ((await Folders.exists(link))?.isSymbolicLink()) await io.unlink(link);
+      await Folders.flush([p.dirname(plan.data.usual)]); const beside = plan.data.incoming + '-components', stat = await Folders.exists(beside), late = lateOf(plan), others = [...plan.others];
+      // A program that ran from the copy meanwhile found or made its works next to it.
+      if (stat?.isSymbolicLink()) await io.unlink(beside); else if (stat && plan.worksPlace) { late.push({ from: beside, to: plan.worksPlace }); others.push(beside); }
       // The preference is removed last but one: without the journal nothing would tidy it up. It names a folder that is
       // gone by now, so leaving it would do no harm either.
       if (!plan.explicit) { const now = await host.preference.inspect(); if (now.present && Folders.same(now.value.base, plan.data.incoming)) await host.preference.remove(now.receipt); }
-      await remember([plan.data.had && plan.data.aside, plan.works?.had && plan.works.aside, ...plan.others], 'moved');
-      if (plan.late?.from) { const state = await oldState(); if (!state.late.some(row => Folders.same(row.from, plan.late.from))) await saveOld({ ...state, late: [...state.late, plan.late] }); }
+      await remember([plan.data.had && plan.data.aside, plan.works?.had && plan.works.aside, ...others], 'moved'); await rememberLate(late);
       await io.unlink(file); await Folders.flush([control]);
     }
     // Copies that a killed move left next to the usual place are listed like old copies, so that the user can remove them.
@@ -187,12 +197,20 @@ const DataHome = ((io, p, cryptoApi) => {
           await worksBack(plan); for (const pair of [plan.data, plan.works]) if (pair && await isIt(pair.incoming, pair.id)) await Folders.removeTree(pair.incoming).catch(() => {});
           await io.unlink(file); notice = { kind: 'move-cancelled', path: plan.data.usual }; return { cancelled: true };
         }
+        // The copy is gone (somebody deleted it), and nothing of the data was exchanged or it can be put back: then the
+        // former folder is the current data again. Otherwise the program would go on with the old data of the usual place.
+        if (!plan.explicit && !await isIt(plan.data.incoming, plan.data.id) && !await isIt(plan.data.usual, plan.data.id)) {
+          const former = plan.former || plan.others[0]; if (!former || !(await Folders.exists(former))?.isDirectory()) fail('move_lost', { path: plan.data.incoming });
+          await worksBack(plan); if (plan.data.had && !await Folders.exists(plan.data.usual) && await isIt(plan.data.aside, plan.data.had)) await Folders.rename(plan.data.aside, plan.data.usual);
+          if (Folders.same(former, plan.data.usual)) { const now = await host.preference.inspect(); if (now.present && Folders.same(now.value.base, plan.data.incoming)) await host.preference.remove(now.receipt); } else await setStart(former);
+          await io.unlink(file); host.adopt(Folders.same(former, plan.data.usual) ? usual : former); notice = { kind: 'move-cancelled', path: former }; return { cancelled: true };
+        }
         const undo = [], step = async (from, to) => { await Folders.rename(from, to); undo.push([to, from]); };
         try {
           for (const pair of [plan.works, plan.data]) {
             if (!pair || await isIt(pair.usual, pair.id)) continue;
             if (!await isIt(pair.incoming, pair.id)) { if (pair === plan.data) fail('move_lost', { path: pair.incoming }); continue; }
-            if (await Folders.exists(pair.usual)) { let aside = pair.aside; for (let n = 1; await Folders.exists(aside); n++) aside = pair.aside + '-' + n; await step(pair.usual, aside); if (aside !== pair.aside || !pair.had) plan.others.push(aside); }
+            if (await Folders.exists(pair.usual)) { let aside = pair.aside; for (let n = 1; await Folders.exists(aside); n++) aside = pair.aside + '-' + n; await step(pair.usual, aside); if (aside !== pair.aside || !pair.had) { plan.others.push(aside); if (pair === plan.works) plan.late = [...lateOf(plan), { from: aside, to: pair.usual }]; } }
             await step(pair.incoming, pair.usual);
           }
         } catch (error) {

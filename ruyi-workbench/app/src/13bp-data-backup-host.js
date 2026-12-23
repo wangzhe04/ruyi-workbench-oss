@@ -106,6 +106,8 @@ const DataBackupHost = (() => {
   Object.assign(DataBackupHooks, { handle, current: file => home.current(file),
     // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).
     guardRoots: () => home.known().map(dir => dir.replace(/-components$/i, '')),
+    // A works folder that was moved aside is private as a whole.
+    guardFolders: () => home.known().filter(dir => /-components(?:-old-[\d-]+)?(?:\.removing)?$/i.test(dir)),
     // Closing the window: a running job is given up; a switch or move that is done keeps its pause, which 13ax takes over.
     async closeForDesktop() { if (job?.state === 'running') { if (job.phase !== 'exchanging') job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
     takeLease: () => home.takeLease(),

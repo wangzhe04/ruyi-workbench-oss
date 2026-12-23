@@ -99,3 +99,10 @@ test('damaged settings are not replaced by nearly empty ones when tasks are swit
   const w = await world(t, { prepare: base => { fs.writeFileSync(path.join(base, 'config.json'), ''); fs.writeFileSync(path.join(base, 'config.json.prev'), '{"providers":[{"id":"p"}]}'); fs.writeFileSync(path.join(base, 'scheduler', 'tasks-v1.json'), '{"schema":1,"tasks":{"a":{}}}'); } });
   assert.deepEqual((await w.run()).paused, ['tasks']); assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))), { providers: [{ id: 'p' }], schedulerEnabledV1: false });
 });
+
+test('a mark that a killed restore left behind is no data, and a second key folder does not overwrite the first', async t => {
+  const mark = JSON.stringify({ kind: 'ruyi-incomplete', pid: 1 }), w = await world(t, { prepare: base => { fs.writeFileSync(path.join(base, DataRestore.MARK), mark); fs.writeFileSync(path.join(base + '-components', DataRestore.MARK), mark); } });
+  await w.run(); assert.ok(!fs.existsSync(path.join(w.target, DataRestore.MARK)) && !fs.existsSync(path.join(w.target + '-components', DataRestore.MARK)));
+  const v = await world(t, { prepare: base => { fs.writeFileSync(path.join(base, 'credential-vault-v1.json'), '{"second":true}'); fs.mkdirSync(path.join(base, 'privacy-scopes')); fs.writeFileSync(path.join(base, 'privacy-scopes', 'a.json'), '{}'); for (const name of ['credential-vault-v1.json', 'privacy-scopes/b.json']) { const file = path.join(base, DataRestore.LOCKED, ...name.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{"first":true}'); } }, locks: { vaultOpens: async () => false } });
+  const result = await v.run(); assert.equal(result.lockedIn, DataRestore.LOCKED + '-2'); assert.equal(fs.readFileSync(path.join(v.target, DataRestore.LOCKED, 'credential-vault-v1.json'), 'utf8'), '{"first":true}'); assert.equal(fs.readFileSync(path.join(v.target, result.lockedIn, 'credential-vault-v1.json'), 'utf8'), '{"second":true}'); assert.ok(fs.existsSync(path.join(v.target, result.lockedIn, 'privacy-scopes', 'a.json')));
+});

@@ -26,7 +26,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   // ── what is left out ───────────────────────────────────────────────────────────────────────────────────────────
   // OPTIONAL ones can be included on request. The others describe this run or this machine, or are older copies.
   const OPTIONAL = Object.freeze({ webcache: 'cache', 'agent-worktrees': 'worktrees' });
-  const TOP = Object.freeze({ ...OPTIONAL, '.work-data': 'old-copies', 'gemma2-resident-owners': 'runtime', 'runtime.json': 'runtime', 'mcp-host-v1.json': 'runtime', 'last-start-error.json': 'runtime' });
+  const TOP = Object.freeze({ ...OPTIONAL, '.work-data': 'old-copies', 'gemma2-resident-owners': 'runtime', 'runtime.json': 'runtime', 'mcp-host-v1.json': 'runtime', 'last-start-error.json': 'runtime', 'ruyi-incomplete.json': 'runtime' });
   const STAGE = /\.\d{1,10}\.[a-f0-9]{8}\.tmp$/;
   function omitReason(rel, include = []) {
     const low = rel.toLowerCase(), top = low.split('/')[0];

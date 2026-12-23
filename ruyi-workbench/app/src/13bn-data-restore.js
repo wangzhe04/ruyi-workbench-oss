@@ -3,7 +3,7 @@
 const DataRestore = ((io, p, cryptoApi) => {
   const Format = DataBackupFormat, Folders = DataFolders, fail = Format.fail;
   const MARK = 'ruyi-incomplete.json', SMALL = 8 * 1024 * 1024, WRITERS = 16, HELD = 64 * 1024 * 1024;
-  const LOCKED = 'locked-from-backup', ORIGIN = 'data-origin-v1.json';
+  const MARKS = ['data/' + MARK, 'components/' + MARK], LOCKED = 'locked-from-backup', ORIGIN = 'data-origin-v1.json';
   const sha = bytes => cryptoApi.createHash('sha256').update(bytes).digest('hex');
 
   function create(host) {
@@ -65,8 +65,10 @@ const DataRestore = ((io, p, cryptoApi) => {
     // What is locked to a Windows account: with the backup's password it is locked again to this one. Otherwise, if it
     // cannot be opened here, everything that hangs on it is set aside, because the server would refuse to start with it.
     async function locks(root, secrets) {
-      const result = { relocked: false, aside: [] }, at = name => p.join(root, name), move = async name => {
-        if (!await Folders.exists(at(name))) return; await io.mkdir(at(LOCKED), { recursive: true }); await Folders.rename(at(name), p.join(root, LOCKED, name)); result.aside.push(name); };
+      // The data can already have such a folder, from an earlier computer.
+      let folder = LOCKED; for (let n = 2; await Folders.exists(p.join(root, folder)); n++) folder = LOCKED + '-' + n;
+      const result = { relocked: false, aside: [], lockedIn: folder }, at = name => p.join(root, name), move = async name => {
+        if (!await Folders.exists(at(name))) return; await io.mkdir(at(folder), { recursive: true }); await Folders.rename(at(name), p.join(root, folder, name)); result.aside.push(name); };
       if (await Folders.exists(at('credential-vault-v1.json'))) {
         let open = false;
         if (secrets?.vault) { const state = await host.locks.relockVault(await readJson(at('credential-vault-v1.json')), Buffer.from(secrets.vault, 'base64')); if (state) { await Folders.writeDurable(at('credential-vault-v1.json'), JSON.stringify(state, null, 2)); open = result.relocked = true; } }
@@ -116,9 +118,11 @@ const DataRestore = ((io, p, cryptoApi) => {
       try {
         // First the whole file is read and checked, then it is unpacked: a damaged backup is refused before anything is written.
         ctx.phase('reading'); ctx.total(0, about.size); let before = 0; const proof = await Format.verify(file, { password, signal: ctx.signal, onBytes: at => { ctx.progress(0, at - before); before = at; } });
+        // Our own mark can only be in a backup of a folder whose restore was killed at the very end. It is none of the data.
+        for (const name of MARKS) proof.index.files.delete(name);
         ctx.phase('unpacking'); ctx.total(proof.index.files.size, proof.index.bytes);
         const { manifest, index, end, secrets } = await Format.walk(file, { password, visit: async row => { if (!row.directory && proof.index.files.has(row.name) && proof.last.get(row.name) === row.number) await out.visit(row); else await row.each(null); } }); await out.settle();
-        if (index.sha256 !== proof.index.sha256) fail('damaged', { where: 'changed' }); Format.compare(index, out.seen);
+        if (index.sha256 !== proof.index.sha256) fail('damaged', { where: 'changed' }); for (const name of MARKS) index.files.delete(name); Format.compare(index, out.seen);
         for (const name of index.directories) await out.folder(out.locate(name));
         ctx.phase('checking'); ctx.total(index.files.size, index.bytes); await checkOnDisk(index, out.locate, ctx);
         ctx.phase('finishing'); const hasWorks = [...index.files.keys(), ...index.directories].some(name => name.startsWith('components/')), locked = await locks(staging, secrets), paused = pauseAutomation ? await quiet(staging) : [];

@@ -37,7 +37,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
     add(await Folders.list(where.active, { omit, measure, signal, onCount }), where.active, 'data/');
     // Receipts that stayed behind when an older version switched to a new generation. What the active data has, counts.
     for (const root of where.receipts || []) if (await Folders.exists(root)) add(await Folders.list(root, { omit: rel => Folders.omitReason('hyperlink/' + rel), signal }), root, 'data/hyperlink/');
-    if (await Folders.exists(where.works)) add(await Folders.list(where.works, { omit: rel => Folders.omitReason('uploads/' + rel), signal }), where.works, 'components/');
+    if (await Folders.exists(where.works)) add(await Folders.list(where.works, { omit: rel => /^ruyi-incomplete\.json$/i.test(rel) ? { reason: 'runtime', scope: rel } : Folders.omitReason('uploads/' + rel), signal }), where.works, 'components/');
     const filled = new Set(); for (const name of rows.keys()) for (let end = name.lastIndexOf('/'); end > 0; end = name.lastIndexOf('/', end - 1)) { const dir = name.slice(0, end); if (filled.has(dir)) break; filled.add(dir); }
     return { rows, empty: [...new Set(empty)].filter(dir => !filled.has(dir)), links, unreadable, omitted, bytes };
   }

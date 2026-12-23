@@ -149,3 +149,31 @@ test('works on another disk are found from the copy as well', async t => {
   const me = w.boot(), real = fsp.rename; let dead; const killed = new Promise(resolve => { dead = resolve; }); fsp.rename = async (from, to) => { if (/-old-\d/.test(to)) { dead(); return new Promise(() => {}); } return real(from, to); }; await Promise.race([me.api.bringHome({}, ctx()), killed]); fsp.rename = real;
   assert.equal(read(path.join(w.resolve() + '-components', 'new.wav')), 'new', 'an older version that knows no journal finds them, too'); const next = w.boot(); await next.api.finishAtStart(); assert.equal(read(path.join(w.usual + '-components', 'new.wav')), 'new'); assert.ok(fs.lstatSync(w.usual + '-components').isSymbolicLink()); assert.ok(!fs.readdirSync(w.user).some(name => name.includes('incoming')));
 });
+
+test('works that appear while a move is half done are never left in a folder that nobody shows', { skip: process.platform !== 'win32' }, async t => {
+  const stopAt = async (w, me, hit) => { const real = fsp.rename; let dead; const killed = new Promise(resolve => { dead = resolve; }); fsp.rename = async (from, to) => { if (hit(from, to)) { dead(); return new Promise(() => {}); } return real(from, to); }; await Promise.race([me.api.bringHome({}, ctx()), killed]); fsp.rename = real; };
+  // No works before; made while the move waits for its next start.
+  const w = world(t); fs.rmSync(w.start + '-components', { recursive: true }); fs.rmSync(w.usual + '-components', { recursive: true }); await stopAt(w, w.boot(), (from, to) => /-old-\d/.test(to)); const fd = fs.openSync(path.join(w.usual, 'config.json'), 'r'), next = w.boot(); await next.api.finishAtStart();
+  put(path.join(next.root + '-components', 'voice', 'neu.wav'), 'new song'); fs.closeSync(fd); const third = w.boot(); await third.api.finishAtStart(); assert.equal(read(path.join(w.usual + '-components', 'voice', 'neu.wav')), 'new song');
+  // RUYI_HOME: a component makes its folder again after the kill.
+  const v = world(t, { setup: 'generation', explicit: true }); await stopAt(v, v.boot(), (from, to) => to === v.usual + '-components'); put(path.join(v.usual + '-components', 'voice', 'spät.wav'), 'late song'); const again = v.boot(); await again.api.finishAtStart();
+  assert.equal(read(path.join(v.usual + '-components', 'old.wav')), 'old'); assert.equal(read(path.join(v.usual + '-components', 'voice', 'spät.wav')), 'late song'); assert.equal(which((await again.api.where()).active), '{"which":"current"}');
+});
+
+test('late works wait for the program that has them now; what the user deleted meanwhile stays deleted', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), me = w.boot(); await me.api.bringHome({}, ctx()); const old = w.start + '-components';
+  // Another Ruyi of the user starts before the restart.
+  const second = path.join(w.user, 'zweites'); put(path.join(second, 'config.json'), '{}'); const other = DataHome.create({ home: w.user, now: Date.now, dataRoot: () => second, usual: () => second, explicit: () => 'RUYI_HOME', works: () => second + '-components', preference: { inspect: async () => ({ present: false }) }, adopt() {}, own: async () => async () => {}, desktop: () => false });
+  await other.finishAtStart(); put(path.join(old, 'voice', 'eins.wav'), 'late one'); put(path.join(old, 'voice', 'zwei.wav'), 'late two'); assert.equal((await other.oldCopies()).find(row => row.path === old).removable, false);
+  const lock = require('node:child_process').spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "$f=[IO.File]::Open($env:F,'Open','ReadWrite','None');'offen';[void][Console]::In.ReadLine();$f.Close()"], { env: { ...process.env, F: path.join(old, 'voice', 'zwei.wav') }, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); await new Promise(resolve => lock.stdout.once('data', resolve));
+  const next = w.boot(); await next.api.finishAtStart(); const works = w.usual + '-components'; assert.equal(read(path.join(works, 'voice', 'eins.wav')), 'late one'); assert.equal(read(path.join(works, 'voice', 'zwei.wav')), null); assert.equal((await next.api.oldCopies()).find(row => row.path === old).removable, false);
+  fs.rmSync(path.join(works, 'voice', 'eins.wav')); lock.stdin.end('\n'); await new Promise(resolve => lock.once('close', resolve)); const third = w.boot(); await third.api.finishAtStart(); assert.equal(read(path.join(works, 'voice', 'zwei.wav')), 'late two'); assert.equal(read(path.join(works, 'voice', 'eins.wav')), null, 'deleted by the user'); assert.equal((await third.api.oldCopies()).find(row => row.path === old).removable, true);
+});
+
+test('a copy that somebody deleted before the move was finished: the former folder is the data again', async t => {
+  for (const setup of ['restored', 'generation']) {
+    const w = world(t, { setup }), real = fsp.rename; let dead; const killed = new Promise(resolve => { dead = resolve; }); fsp.rename = async (from, to) => { if (/-old-\d/.test(to) && !/components/.test(to)) { dead(); return new Promise(() => {}); } return real(from, to); }; await Promise.race([w.boot().api.bringHome({}, ctx()), killed]); fsp.rename = real;
+    const copyDir = fs.readdirSync(w.user).find(name => /\.incoming-[a-f0-9]{8}$/.test(name)); fs.rmSync(path.join(w.user, copyDir), { recursive: true }); const next = w.boot(); await next.api.finishAtStart(); assert.equal(which((await next.api.where()).active), '{"which":"current"}', setup); assert.equal(next.api.notice().kind, 'move-cancelled'); assert.equal(read(path.join(next.root + '-components', setup === 'restored' ? 'new.wav' : 'old.wav')), setup === 'restored' ? 'new' : 'old');
+    assert.ok(!(await next.api.oldCopies()).some(row => row.path === next.root)); const third = w.boot(); await third.api.finishAtStart(); assert.equal(which((await third.api.where()).active), '{"which":"current"}'); await third.api.bringHome({}, ctx()); assert.equal(which(w.usual), '{"which":"current"}');
+  }
+});
