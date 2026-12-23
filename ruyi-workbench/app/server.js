@@ -2639,7 +2639,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       try { server.close(); } catch { /* unbound */ }
       if (error.code === 'EADDRINUSE' || error.code === 'EACCES') {
         const residual = endpoint.endsWith('.sock') ? ' 如确认没有实例运行，请核实并清理残留 socket：' + endpoint + '。' : '';
-        throw ownershipError('DATA_ROOT_IN_USE', '这个数据目录已有如意服务持有独占权，未启动第二个实例：' + canonical + '。请使用已打开的如意，或先退出它。 / Data directory already in use.' + residual);
+        throw Object.assign(ownershipError('DATA_ROOT_IN_USE', '这个数据目录已有如意服务持有独占权，未启动第二个实例：' + canonical + '。请使用已打开的如意，或先退出它。 / Data directory already in use.' + residual), { heldRoot: canonical });
       }
       throw error;
     }
@@ -2803,7 +2803,41 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     const pin = keeperStates.get(value);
     return !!pin && pin.lease === lease && pin.base === rootKey(base) && !pin.released && !pin.retained && owns(lease,base);
   }
-  async function acquire(roots, { preserveRuntime = false } = {}) {
+  // 155 §4.3: reopening right after closing. The server that was closed keeps its folder a moment longer: it has stopped
+  // answering and winds down, or Windows has reported it gone before it closed its handles. That is not a second instance,
+  // and a start may wait for it. The OS lock still decides; this only says whether asking again makes sense. A holder that
+  // answers /health is a running Ruyi, and one that nobody knows is treated like it: both are refused at once, as ever.
+  // An open port alone says nothing: a server blocked in its last cleanup still accepts connections and never answers.
+  function answers(port, host) {
+    return new Promise(resolve => {
+      const target = ['', '0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host, socket = netModule.connect({ port, host: target });
+      const done = value => { socket.destroy(); resolve(value); };
+      const limit = leaseClock.setTimeout(done, 1000, false); limit.unref?.();
+      socket.once('connect', () => socket.write('GET /health HTTP/1.1\r\nHost: 127.0.0.1:' + port + '\r\nConnection: close\r\n\r\n'));
+      socket.once('data', () => done(true)); socket.once('error', () => done(false)); socket.once('close', () => done(false));
+    });
+  }
+  async function leaving(root) {
+    let record; try { record = JSON.parse(await fsModule.promises.readFile(pathModule.join(root, 'runtime.json'), 'utf8')); } catch { return false; }
+    if (!Number.isInteger(record?.pid) || record.pid <= 0 || record.pid === process.pid) return false;
+    try { process.kill(record.pid, 0); } catch (error) { return error.code === 'ESRCH'; }
+    if (!Number.isInteger(record.port) || record.port <= 0 || record.port > 65535) return false;
+    return !await answers(record.port, typeof record.host === 'string' ? record.host : '');
+  }
+  // What is left of the 30 s a start may spend on this, counted from the start of the process: two askers share them.
+  const leavingBudget = () => Math.max(0, 30_000 - Math.round(process.uptime() * 1000));
+  async function acquire(roots, options = {}) {
+    const until = Date.now() + (options.leavingMs || 0); let told = false;
+    for (;;) {
+      try { return await acquireOnce(roots, options); }
+      catch (error) {
+        if (!error?.heldRoot || error.ownershipRetained === true || Date.now() >= until || !await leaving(error.heldRoot)) throw error;
+        if (!told) { told = true; console.log('[start] the previous Ruyi is still closing; waiting for it'); }
+      }
+      await new Promise(resolve => { leaseClock.setTimeout(resolve, 150); });
+    }
+  }
+  async function acquireOnce(roots, { preserveRuntime = false } = {}) {
     const canonical = [...new Set(await Promise.all(roots.map(canonicalRoot)))].sort();
     const handles = [], state = {roots:Object.freeze(canonical),handles,pins:new Set(),phase:'acquiring',uncertain:false,
       failureSet:false,failure:undefined,hold:null,releaseRequested:false,releasePromise:null,releaseSettled:false};
@@ -2826,7 +2860,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       release: () => requestRelease(state)});
     leaseStates.set(lease,state); return lease;
   }
-  return Object.freeze({ acquire, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
+  return Object.freeze({ acquire, leavingBudget, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));
 
 // 81-P1: Versioned offline rule extensions. Input and matching budgets are enforced by PrivacyCore;
@@ -108892,7 +108926,7 @@ async function startServer(opts) {
   if (migrate) roots.push(defaults.legacy, defaults.next);
   const ownership = typeof WorkDataMaintenanceRuntimeHooks.acquireServe === 'function'
     ? await WorkDataMaintenanceRuntimeHooks.acquireServe({base:dataRoot(),roots})
-    : await ServerOwnership.acquire(roots); // Refusal must not touch the owner's files.
+    : await ServerOwnership.acquire(roots, { leavingMs: ServerOwnership.leavingBudget() }); // Refusal must not touch the owner's files.
   // A pending-maintenance refusal must never enter the startup-error writer,
   // including a programmatic caller whose old root hook is already bound.
   try {
@@ -152500,7 +152534,7 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock,c) => {
           if(p.dirname(row.uploadRoot)!==parent||!p.basename(row.uploadRoot).startsWith(PREFIX)
             ||spelled.some(value=>inside(value,plainRoot)||inside(plainRoot,value))||!await absent(row.uploadRoot))throw fail('upload_root_not_fresh');
         }
-        row.ownership=await ownership.acquire(row.uploadRoot?[...originalRoots,row.uploadRoot]:originalRoots);
+        row.ownership=await ownership.acquire(row.uploadRoot?[...originalRoots,row.uploadRoot]:originalRoots,{leavingMs:ownership.leavingBudget?.()||0});
         if(!ownership.isLease(row.ownership)||!originalRoots.every(root=>ownership.owns(row.ownership,root))||row.uploadRoot&&!ownership.owns(row.ownership,row.uploadRoot))throw retain(row,fail('genuine_owner_required'));
         row.bootPin=ownership.createSourceKeeper(row.ownership,row.base);row.phase='acquired';
         if(!ownership.isSourceKeeper(row.bootPin,row.ownership,row.base))throw retain(row,fail('genuine_owner_required'));
@@ -152857,7 +152891,7 @@ async function recoverWorkDataBoot(error) {
 async function preflightWorkDataBoot() {
   if (typeof WorkDataMaintenanceRuntimeHooks.inspectBoot !== 'function') return false;
   let ownership, refusal = null;
-  try { ownership = await ServerOwnership.acquire([dataRoot()]); } catch { return false; }
+  try { ownership = await ServerOwnership.acquire([dataRoot()], { leavingMs: ServerOwnership.leavingBudget() }); } catch { return false; }
   try { await WorkDataMaintenanceRuntimeHooks.inspectBoot({ base: await ServerOwnership.canonicalRoot(dataRoot()), ownership }); }
   catch (error) { refusal = error; }
   if (refusal && workDataCliHelperUnknown(refusal)) { holdWorkDataCliOwner(); throw refusal; }

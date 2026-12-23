@@ -78,3 +78,34 @@ test('private Windows preserved acquisition still applies the legacy PID gate', 
     await assert.rejects(ownership.acquire([dir],{preserveRuntime:true}),{code:'DATA_ROOT_OWNER_UNKNOWN'});
   } finally { ownership.Hooks.readLegacyRuntimePreserved = saved; }
 });
+
+// 155 §4.3-5: "already in use" right after closing. The old server has stopped answering but still winds down, or Windows
+// has reported it gone before it closed its handles. Neither is a second instance.
+const net = require('node:net'), cp = require('node:child_process');
+const listening = answer => new Promise(resolve => { const server = net.createServer(socket => { socket.on('error', () => {}); if (answer) socket.once('data', () => socket.end('HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n')); }).listen(0, '127.0.0.1', () => resolve(server)); });
+const idle = () => { const child = cp.spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { windowsHide: true, stdio: 'ignore' }); after(() => child.kill()); return child; };
+const record = (dir, value) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'runtime.json'), typeof value === 'string' ? value : JSON.stringify(value)); };
+const timed = async work => { const from = Date.now(); let error = null; try { await (await work()).release(); } catch (caught) { error = caught; } return { ms: Date.now() - from, code: error?.code }; };
+test('a start waits for a holder that is leaving, and takes the folder the moment it lets go', async () => {
+  const gone = idle(), closing = idle(), free = await listening(), port = free.address().port;
+  await new Promise(resolve => free.close(resolve)); await new Promise(resolve => { gone.once('exit', resolve); gone.kill(); });
+  for (const [name, holder] of [['ended', { pid: gone.pid, port }], ['closing', { pid: closing.pid, port }]]) {
+    const dir = path.join(root, 'leaving-' + name); record(dir, holder); const held = net.createServer();
+    await new Promise(resolve => held.listen(ownership.endpointFor(require('node:fs').realpathSync.native(dir).toLowerCase()), resolve));
+    assert.equal((await timed(() => ownership.acquire([dir]))).code, 'DATA_ROOT_IN_USE', 'only a start asks for the wait');
+    let freed = 0; setTimeout(() => { record(dir, { pid: gone.pid, port }); freed = Date.now(); held.close(); }, 700);
+    const result = await timed(() => ownership.acquire([dir], { leavingMs: 15000 }));
+    assert.equal(result.code, undefined, name + ' ' + result.code); assert.ok(freed && result.ms >= 600 && result.ms < 6000, name + ' ' + result.ms);
+  }
+});
+test('a holder that answers, or that nobody knows, is refused at once; one that never leaves, after the wait', async () => {
+  const alive = idle(), web = await listening(true), stuck = await listening(false), silent = await listening(), port = silent.address().port; await new Promise(resolve => silent.close(resolve));
+  try {
+    for (const [name, value, least, most] of [['answers', { pid: alive.pid, port: web.address().port }, 0, 1500], ['no-record', null, 0, 1500], ['broken', '{x', 0, 1500], ['no-port', { pid: alive.pid }, 0, 1500], ['stays', { pid: alive.pid, port }, 900, 6000], ['accepts-but-never-answers', { pid: alive.pid, port: stuck.address().port }, 900, 6000]]) {
+      const dir = path.join(root, 'staying-' + name); if (value) record(dir, value); else fs.mkdirSync(dir);
+      const held = net.createServer(); await new Promise(resolve => held.listen(ownership.endpointFor(fs.realpathSync.native(dir).toLowerCase()), resolve));
+      try { const result = await timed(() => ownership.acquire([dir], { leavingMs: 1000 })); assert.equal(result.code, 'DATA_ROOT_IN_USE', name); assert.ok(result.ms >= least && result.ms < most, name + ' ' + result.ms); }
+      finally { await new Promise(resolve => held.close(resolve)); }
+    }
+  } finally { web.close(); stuck.close(); }
+});
