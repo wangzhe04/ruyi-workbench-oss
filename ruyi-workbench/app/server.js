@@ -10335,6 +10335,10 @@ const WorkDataStore = ((fsp, pathModule) => {
   // Do not decode the entire document: escaped quotation marks inside ordinary text
   // must not turn a JSON string example into a container header.
   const containerMarker = rawText => /"(?:w|\\u0077)(?:o|\\u006[fF])(?:r|\\u0072)(?:k|\\u006[bB])(?:D|\\u0044)(?:a|\\u0061)(?:t|\\u0074)(?:a|\\u0061)"\s*:/.test(rawText);
+  // The key token alone, on raw bytes viewed as latin1 (ASCII is identical in UTF-8, and no multi-byte
+  // sequence contains it). JSON can spell this key only literally or with \uXXXX, so bytes without a
+  // match hold no container of any version, complete or truncated: a superset of every check below.
+  const containerKey = /"(?:w|\\u0077)(?:o|\\u006[fF])(?:r|\\u0072)(?:k|\\u006[bB])(?:D|\\u0044)(?:a|\\u0061)(?:t|\\u0074)(?:a|\\u0061)"/;
   // Opt-in Markdown may legitimately discuss the reserved JSON key in its body. An object,
   // array or quoted JSON-looking prefix retains the existing fail-closed container classifier.
   const markdownPlaintext = (host, rawText) => host.legacyText === 'markdown' && !/^[\s\ufeff]*[\{\["]/.test(rawText);
@@ -10539,7 +10543,8 @@ const WorkDataStore = ((fsp, pathModule) => {
     }, host.maxPlaintextBytes);
     return validateSealed(host, plainText);
   };
-  const guardWrite = async (host, target, operation) => {
+  // `seen` optionally receives the old plain bytes, so the same write need not read them again.
+  const guardWrite = async (host, target, operation, seen = {}) => {
     // mkdir first: atomicWriteJson does not create directories (the old DurableJsonStore write chain did).
     await fsp.mkdir(pathModule.dirname(target), { recursive: true }).catch(() => {});
     // One switch snapshot owns both the downgrade guard and this write. Re-reading it after the
@@ -10566,7 +10571,12 @@ const WorkDataStore = ((fsp, pathModule) => {
       return enabled;
     }
     let rawText = '';
-    try { rawText = await fsp.readFile(target, 'utf8'); }
+    try {
+      const bytes = await fsp.readFile(target);
+      // 没开加密:旧文件里根本没有这个键名,就不可能是密文,不必为此解码、解析整份旧记录。
+      if (!enabled && !containerKey.test(bytes.latin1Slice(0, bytes.length))) { seen.plain = bytes; return enabled; }
+      rawText = bytes.toString('utf8');
+    }
     catch (error) { if (error && error.code !== 'ENOENT') fail('storage_unavailable'); return enabled; }
     if (markdownPlaintext(host, rawText)) return enabled;
     let parsed;
@@ -10640,10 +10650,10 @@ const WorkDataStore = ((fsp, pathModule) => {
       }
       return prepare(value);
     }
-    async function readWithin(operation) {
+    async function readWithin(operation, plainBytes = null) {
       const target = file();
       let rawText;
-      try { rawText = await fsp.readFile(target, 'utf8'); }
+      try { rawText = plainBytes ? plainBytes.toString('utf8') : await fsp.readFile(target, 'utf8'); }
       catch (error) { if (error && error.code === 'ENOENT') return fallback(); throw error; }
       let parsed;
       try { parsed = JSON.parse(rawText); } catch (error) {
@@ -10657,9 +10667,9 @@ const WorkDataStore = ((fsp, pathModule) => {
     }
     async function writeWithin(value, operation) {
       const prepared = prepare(value);
-      const target = file();
-      const enabled = await guardWrite(host, target, operation);
-      if (typeof host.validateSealedValue === 'function') await readWithin(operation);
+      const target = file(), seen = {};
+      const enabled = await guardWrite(host, target, operation, seen);
+      if (typeof host.validateSealedValue === 'function') await readWithin(operation, seen.plain);
       if (!enabled) { await host.writeJson(target, prepared); return prepared; }
       // Enabled: never create a key here. Key creation belongs to the explicit enable flow (M3-3).
       const plaintext = JSON.stringify(prepared);
@@ -10671,7 +10681,7 @@ const WorkDataStore = ((fsp, pathModule) => {
       await host.writeJson(target, { workData: CONTAINER, ...container });
       return prepared;
     }
-    const read = () => withOperation(host, readWithin);
+    const read = () => withOperation(host, operation => readWithin(operation));
     const write = value => withOperation(host, operation => writeWithin(value, operation));
     return Object.freeze({ read, write, filePath: file });
   }
