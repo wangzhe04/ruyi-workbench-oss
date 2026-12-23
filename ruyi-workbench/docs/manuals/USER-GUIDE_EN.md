@@ -788,7 +788,7 @@ It comes with Ruyi, works completely offline, downloads no model and uses no gra
   end of every word, usually within 20 ms, so that a character can raise a hand or turn on a certain word.
 - **Which voices**: ask Ruyi "which voices are there". To add one, open Windows Settings → Time & language → Speech; the
   installation needs the internet once.
-- **Where it is stored**: lines and sounds stay on this computer, without encryption, and only the project they were made for
+- **Where it is stored**: lines and sounds stay on this computer, without encryption. The project they were made for can read them, and a thread that changed its folder can still play its own. Nothing else
   can read them. Old jobs are not deleted by themselves.
 - **Not offered while work-data encryption or privacy protection is on.** It comes back when you turn them off.
 - **If you do not want it**: switch it off under Settings → Tools & integrations → Add-on components.

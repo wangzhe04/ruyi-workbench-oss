@@ -19388,7 +19388,9 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // an existing cwd). The turn engine reads `cwd || session.cwd`, so this becomes the working dir for the
   // next turn. No existence check — a stale/moved folder simply resolves at run time like any manual entry.
   if (typeof patch.cwd === 'string' && patch.cwd.trim()) {
-    session.cwd = path.resolve(patch.cwd.trim());
+    const moved = path.resolve(patch.cwd.trim());
+    rememberFormerFolder(session, moved);
+    session.cwd = moved;
     ThreadWorkspace.noteHead(session);
   }
   return session;
@@ -22179,6 +22181,16 @@ function sessionObjectIsStale(session) {
 function isUntitledSessionTitle(title) {
   const v = String(title || '').trim();
   return !v || v === 'New session' || v === '新会话' || v === 'New chat';
+}
+
+// Where the thread worked before, newest first. Its HyperLink works stay in the ledger of that folder, and the window finds them
+// there (13bk). Only a folder change writes this, and the folder it is in now is never on the list.
+const FORMER_FOLDERS_MAX = 8;
+function rememberFormerFolder(session, next) {
+  const key = dir => process.platform === 'win32' ? dir.toLowerCase() : dir, before = String(session.cwd || '');
+  if (!before || key(path.resolve(before)) === key(next)) return;
+  const rest = (Array.isArray(session.formerCwds) ? session.formerCwds : []).filter(dir => typeof dir === 'string');
+  session.formerCwds = [path.resolve(before), ...rest].filter((dir, i, all) => key(dir) !== key(next) && all.findIndex(other => key(other) === key(dir)) === i).slice(0, FORMER_FOLDERS_MAX);
 }
 
 const IMPORTED_MESSAGE_ROLE_MAX = 32;
@@ -45580,7 +45592,7 @@ Object.assign(RuyiHyperLink, (() => {
         if (await fsp.lstat(path.join(dir, short(name+'/'+id+suffix)+'.json')).catch(() => null)) return name;
       return (await records(dir, id))[0]?.identity || identity;
     }
-    return { module, entry, identity, root, names, owns, scan, settle, recognise, records, identityOf,
+    return { module, identity, root, names, owns, scan, settle, recognise, records, identityOf,
       runOf: async (dir, id, suffix = '') => short(await identityOf(dir, id)+'/'+id+suffix),
       read: async (dir, name) => {
         const row = await read(dir, name);
@@ -45597,13 +45609,16 @@ Object.assign(RuyiHyperLink, (() => {
       let entry = null, studio = null, identity = '';
       if (module.server) {
         entry = component && entryFor(module, config, ctx);
-        if (entry && (!module.statusTool || mcpToolAllowed(entry, module.statusTool))) {
-          studio = studioOf(module, entry);
+        // The person at the page sees what a component made also when this thread may not use it (13bk). Without entry
+        // nothing is asked, called or offered.
+        const known = entry || ctx?.viewer && component && entryFor(module, config, {...ctx, session:null});
+        if (known && (!module.statusTool || mcpToolAllowed(known, module.statusTool))) {
+          studio = studioOf(module, known);
           identity = studio.identity;
         }
       } else if (!module.component) identity = module.identity;
       else if (component && module.allowed?.(config) !== false) identity = short(JSON.stringify(component.run));
-      rows.set(module.id, {...found, entry, studio, identity});
+      rows.set(module.id, {...found, entry, studio, identity, limited:!entry && !!studio});
     }
     const get = id => rows.get(id);
     const of = id => rows.get(id)?.module || general;
@@ -45612,7 +45627,8 @@ Object.assign(RuyiHyperLink, (() => {
       // Transcripts and video references have no studio. They belong to the component in this project, whatever command
       // started it when they were made.
       visible: row => { const mine=row?.identity && rows.get(row.profile); return !!mine && !!mine.identity &&
-        (mine.studio ? mine.studio.owns(row) : !!mine.module.component || mine.identity === row.identity); },
+        (mine.studio ? mine.studio.owns(row) : !!mine.module.component || mine.identity === row.identity) &&
+        (!ctx?.only || ctx.only.has(row.run) || ctx.only.has(row.identity+'/'+row.jobId)); },
       read: async (dir, name) => {
         const row = await read(dir, name);
         if (row !== damaged) for (const studio of studios) await studio.recognise(dir, row);
@@ -45881,8 +45897,8 @@ Object.assign(RuyiHyperLink, (() => {
     const list = [...rows.values()].filter(row => row !== damaged && row.jobId && HyperLinkThreads.pending.includes(row.state) && open.visible(row))
       .sort((a,b) => (b.updated||0)-(a.updated||0)).slice(0, 64);
     return await Promise.all(list.map(async row => {
-      const {module,studio} = open.get(row.profile), {ended='',at=0} = studio ? await filesSay(module, studio.root, row.jobId) : {};
-      return {row, module, ended, quiet: !ended && (!module.localStatus && row.state !== 'submitting' || Date.now() - Math.max(at, row.updated||0) > staleMs)};
+      const {module,studio,limited} = open.get(row.profile), {ended='',at=0} = studio ? await filesSay(module, studio.root, row.jobId) : {};
+      return {row, module, ended, limited, quiet: !ended && (!module.localStatus && row.state !== 'submitting' || Date.now() - Math.max(at, row.updated||0) > staleMs)};
     }));
   }
   // The page looks at the project: a component whose own files say that a job ended is asked for the result, one whose
@@ -45897,7 +45913,7 @@ Object.assign(RuyiHyperLink, (() => {
     let questions = 0;
     for (const {row,module,ended,quiet} of waiting) {
       const {component,entry,studio} = open.get(row.profile), key = dir + row.run;
-      if (!studio || !ended && !quiet) continue;
+      if (!studio || !entry || !ended && !quiet) continue;
       const job = {dir,module,component,entry,id:row.jobId,part:partOf(module,row),ctx:{session:ctx.session,workingDir:ctx.workingDir,projectDir:ctx.projectDir},config};
       const since = underway(job), pause = ended || !module.localStatus ? askAgainMs : Math.max(askAgainMs, staleMs/3);
       const asked = since || questions < 8 && Date.now() - (lately.get(key)||0) >= pause ? learn(job) : null;
@@ -45915,11 +45931,12 @@ Object.assign(RuyiHyperLink, (() => {
     return {names, rows, waiting};
   }
   // How many jobs still work, and how many have ended without a checked result: those that will stand on this shelf.
+  // `unasked`: nobody asks for them from here, because this thread may not use the component.
   function countUnfinished({rows, waiting}, shown) {
     const out = {running:0, waiting:0}, seen = new Set();
     // One job can have two records, one of them about its main files alone.
-    for (const {row,module,ended} of waiting) if (!seen.has(row.profile + row.jobId) && seen.add(row.profile + row.jobId) && HyperLinkThreads.pending.includes(rows.get(row.run)?.state) && module.makes(row) && shown(row)) out[ended ? 'waiting' : 'running']++;
-    return out.running || out.waiting ? out : undefined;
+    for (const {row,module,ended,limited} of waiting) if (!seen.has(row.profile + row.jobId) && seen.add(row.profile + row.jobId) && HyperLinkThreads.pending.includes(rows.get(row.run)?.state) && module.makes(row) && shown(row)) { const kind = limited ? 'unasked' : ended ? 'waiting' : 'running'; out[kind] = (out[kind]||0)+1; }
+    return out.running || out.waiting || out.unasked ? out : undefined;
   }
   // One look at a job that a thread left behind. {ended, state, row} when it is over, {running} while the component says
   // so, {gone} when this thread may not know any more, and {} for no answer. Without a connection only the state file of
@@ -46375,7 +46392,7 @@ Object.assign(RuyiHyperLink, (() => {
         .map(({role,type})=>({role,type,kind:kindOf(module,{type})}));
       const missing=live && module.source==='declared'?[...module.tools.keys()].filter(name=>!live.some(t=>t.name===name))
         .map(name=>({field:'tools.'+name,code:'missing_tool',message:'The connected component has no tool with this name.'})):[];
-      return {id:module.id,name:module.name,nameEn:module.source==='declared'?component?.nameEn:undefined,source:module.source,available:!!row?.identity,component:module.component,version:component?.version||'',panel:module.panel,
+      return {id:module.id,name:module.name,nameEn:module.source==='declared'?component?.nameEn:undefined,source:module.source,available:!!row?.identity,...(row?.limited?{limited:true}:{}),component:module.component,version:component?.version||'',panel:module.panel,
         halves:module.halves,clock:module.clock||null,timeline:module.halves.includes('files') && (!!module.clock || roles.some(r=>['audio','video'].includes(r.kind))),roles,
         tools:[...tools.values()].map(t=>({name:t.name,role:t.role==='query'?'info':t.role,gpu:!!t.gpu,paid:!!t.paid,network:!!t.network,...(t.native?{native:true}:{}),offered:t.native?!!row?.identity:names.has(t.name)}))
           .sort((a,b)=>a.name.localeCompare(b.name)),
@@ -46807,10 +46824,10 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component
   // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
-  async function studioMedia(real, config, session) {
+  async function studioMedia(real, config) {
     if (config.workDataEncryptionV1 || !HyperLinkFiles.playable(real)) return false;
     for (const {module} of RuyiHyperLinkModules.list(enabledToolboxComponents(config))) {
-      const entry = module?.files && entryFor(module, config, {session});
+      const entry = module?.files && entryFor(module, config);   // whatever the thread may call: the file is there and belongs to the person
       try {
         const root = entry && module.studio?.(entry), relative = root && path.relative(await fsp.realpath(root), real);
         if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || !module.viewable(relative.split(path.sep))) continue;
@@ -46826,7 +46843,19 @@ Object.assign(RuyiHyperLink, (() => {
   const master=(args,ctx,config)=>artifactBytes(args,ctx,config,true);
   function scopeStamp(config,ctx) {
     return enabled(config) && !config.workDataEncryptionV1 ? sha(JSON.stringify([ctx.session.cwd,
-      ...[...access(config,ctx).rows.values()].map(row=>row.module.id+row.identity)])) : '';
+      ...[...access(config,ctx).rows.values()].map(row=>row.module.id+row.identity+(row.limited?'!':''))])) : '';
+  }
+  // The components a person may look at and this thread may not call, and the one whose library answers when none is named.
+  function limited(config,ctx) {
+    const rows=[...access(config,ctx).rows.values()];
+    return {ids:new Set(rows.filter(row=>row.limited).map(row=>row.module.id)),shelf:rows.find(row=>row.module.actions?.library)?.module.id};
+  }
+  // For the window of a person (13bk): where the records of a folder lie, and the jobs behind some runs in it. Both only read.
+  const ledger=real=>{ const key=sha(real); return {id:key.slice(0,16),dir:path.join(paths.data,'hyperlink',key)}; };
+  async function family(dir,runs) {
+    const only=new Set(runs);
+    for (const run of runs) { const row=await read(dir,run+'.json'); if (row && row!==damaged && row.jobId) only.add(row.identity+'/'+row.jobId); }
+    return only;
   }
   // A model gets short library rows, the page draws whole ones.
   function concise(args,reply) {
@@ -46962,7 +46991,7 @@ Object.assign(RuyiHyperLink, (() => {
       return {...row,late:!!named,...(named && !row.artifacts.length?{run:named}:{})};
     });
   }
-  return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+  return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
 })());
 
@@ -108388,7 +108417,7 @@ async function handleApi(req, res, pathname) {
       return send(res, apiFailure('file.internal_data', {}, '该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 403));
     }
     const realRoots = await Promise.all(roots.map(r => fsp.realpath(r).catch(() => r)));
-    if (!made && !pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config, session)) {
+    if (!made && !pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config)) {
       // 防任意文件读取:第二道闸(GET-token 之外)。不在任何允许根下 → 403。
       return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
     }
@@ -109696,6 +109725,169 @@ function parseArgs(argv) {
   return out;
 }
 
+// The HyperLink window of a person (155, 3.2). It belongs to one thread and shows the works that exist, which is more than
+// what this thread may do:
+//   - a thread that was told "use only these MCP servers" may not CALL another component. What that component has already
+//     made here is shown all the same. Nothing is asked of it, offered or chosen.
+//   - a thread that changed its folder still shows the works it made in the folders it worked in before. Only its own.
+// Session, folder and components come from the saved thread, never from the request. A model asks through its tools (04k
+// `call`), and nothing in this file is on that path.
+const HyperLinkPage = (() => {
+  // Actions that only read what was made. Everything else goes on answering as the thread itself: without the component.
+  const looking = new Set(['list','library','inspect','compare','observe','timeline','tracks','selected','graph','impact','media','file','export','modules']);
+  // In an earlier folder: what shows one work. A timeline, a choice or a plan there belongs to the threads that work there.
+  const lookingBack = new Set(['list','library','inspect','compare','observe','graph','media','file']);
+  const homePattern = /^[a-f0-9]{16}$/, runPattern = /^[a-f0-9]{32}$/, maxHomes = 8, patienceMs = 1500;
+  const own = message => message?.role === 'assistant' && !message.meta?.imported;
+  const worksOf = message => (own(message) && Array.isArray(message.turnSummary?.works) ? message.turnSummary.works : []).filter(work => runPattern.test(work?.run));
+  const patient = work => { let timer; return Promise.race([work.catch(() => null), new Promise(done => { timer = setTimeout(() => done(null), patienceMs); })]).finally(() => clearTimeout(timer)); };
+  const refRun = ref => /^rlink:([a-f0-9]{32}):/.exec(typeof ref === 'string' ? ref : '')?.[1] || '';
+
+  // The runs this thread named itself. A job can have two records: `family` (04k) adds the job to the names.
+  function ownRuns(session) {
+    return new Set((session.messages || []).flatMap(worksOf).map(work => work.run));
+  }
+  // Where the thread worked before, newest first. The head remembers it since 3.2 (02 rememberFormerFolder). Before that only the
+  // summary of a turn may know. An imported message says nothing about this computer.
+  function formerFolders(session) {
+    const seen = new Set([process.platform === 'win32' ? session.cwd.toLowerCase() : session.cwd]), out = [];
+    const told = [...(session.messages || [])].reverse().filter(own).map(message => message.turnSummary?.cwd);
+    for (const dir of [...(Array.isArray(session.formerCwds) ? session.formerCwds : []), ...told]) {
+      if (typeof dir !== 'string' || dir.length > 1024 || !path.isAbsolute(dir)) continue;
+      const key = process.platform === 'win32' ? path.resolve(dir).toLowerCase() : path.resolve(dir);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (out.push(path.resolve(dir)) === maxHomes) break;
+    }
+    return out;
+  }
+  // An earlier folder that can be looked into: allowed as a path, still there, with a ledger. Nothing is created or renamed.
+  async function home(dir, session, config, currentReal) {
+    if (await remoteUncDenialResolved([dir], session, config)) return null;
+    const real = await patient(fsp.realpath(dir));
+    if (!real || real === currentReal) return null;
+    const {id, dir: ledger} = RuyiHyperLink.ledger(real), st = await patient(fsp.lstat(ledger));
+    return st?.isDirectory() && !st.isSymbolicLink() ? {id, dir, real, ledger} : null;
+  }
+  async function homesOf(session, config, currentReal) {
+    const found = [], seen = new Set();
+    if (!ownRuns(session).size) return found;
+    for (const dir of formerFolders(session)) {
+      const at = await home(dir, session, config, currentReal);
+      if (at && !seen.has(at.id) && seen.add(at.id)) found.push(at);
+    }
+    return found;
+  }
+  const holds = async (at, run) => !!await patient(fsp.lstat(path.join(at.ledger, run + '.json')));
+  async function held(at, runs) {
+    const names = new Set(await patient(fsp.readdir(at.ledger)) || []);
+    return [...runs].filter(run => names.has(run + '.json'));
+  }
+  // The earlier folder this request is about: the one it names, or the one that has the record it names. A record in the current
+  // folder always wins, in whatever state it is: a damaged one must not be answered with an older copy.
+  async function chosen(body, session, config, currentReal) {
+    const named = [...new Set([body.run, refRun(body.ref), body.other, refRun(body.otherRef)].filter(run => runPattern.test(run)))], runs = ownRuns(session);
+    if (body.home === undefined) {
+      if (!named.length || !named.every(run => runs.has(run))) return {};
+      const here = {ledger: RuyiHyperLink.ledger(currentReal).dir};
+      for (const run of named) if (await holds(here, run)) return {};
+    } else if (!homePattern.test(body.home)) return {gone: true};
+    for (const at of await homesOf(session, config, currentReal)) {
+      if (body.home !== undefined ? at.id !== body.home : !(await held(at, named)).length) continue;
+      const mine = await held(at, runs);
+      if (!named.every(run => mine.includes(run))) return {gone: true};
+      return {home: {...at, only: await RuyiHyperLink.family(at.ledger, mine)}};
+    }
+    return {gone: body.home !== undefined};
+  }
+  // Everything one request rests on, read anew before and after the work.
+  async function standing(id, body, viewer, media) {
+    const session = await loadSession(id,0,0,SESSION_LOAD_OMIT_PROVIDER);
+    if (!session?.cwd || session.id !== id || !path.isAbsolute(session.cwd)) return null;
+    const config = await readConfig(), real = await fsp.realpath(session.cwd);
+    const {home: at, gone} = media || viewer && lookingBack.has(body.action) ? await chosen(body, session, config, real) : {gone: body.home !== undefined};
+    const cwd = at ? at.dir : session.cwd;
+    const ctx = {workingDir: cwd, session: at ? {...session, cwd} : session, config, ...(viewer || media ? {viewer: true} : {}), ...(at ? {only: at.only} : {})};
+    const editAllowed = !at && nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body) === 'allow';
+    return {ctx, config, session, editAllowed, at, gone, real, stamp: RuyiHyperLink.scopeStamp(config,ctx) + (at ? at.id + at.real : '')};
+  }
+  // What the answer may offer. A record of a component this thread may not call, or one in an earlier folder, is for looking.
+  function answer(result, before, body) {
+    const limited = RuyiHyperLink.limited(before.config, before.ctx), {shelf, ids} = limited;
+    const about = [result.receipt?.profile, result.profile, body.profile, ...(body.action === 'library' && body.profile === undefined ? [shelf] : []),
+      ...(Array.isArray(result.items) ? result.items.map(row => row?.profile) : [])];
+    const look = !!before.at || about.some(id => ids.has(id));
+    const {recheck, nextActions, ...rest} = result;
+    return {...(look ? rest : result), editAllowed: before.editAllowed && !look, ...(look ? {looking: true} : {}),
+      ...(before.at ? {home: {id: before.at.id, name: path.win32.basename(before.at.dir), path: before.at.dir}} : {})};
+  }
+  // The earlier folders that have works of this thread, for the window to offer.
+  async function homes({session, config, real}) {
+    const runs = ownRuns(session), out = [];
+    for (const at of await homesOf(session, config, real)) {
+      const works = (await held(at, runs)).length;
+      if (works) out.push({id: at.id, name: path.win32.basename(at.dir), path: at.dir, works});
+    }
+    return out;
+  }
+  // A choice for a record that is on the screen but belongs to a component this thread may not use: say that, not "not found".
+  async function onlyShown(id, body, code) {
+    if (code !== 'rlink.not_found') return false;
+    const seen = await standing(id, {run: body.run || refRun(body.ref), action: 'inspect'}, true, false);
+    if (!seen?.stamp || !runPattern.test(body.run || refRun(body.ref))) return false;
+    return (await RuyiHyperLink.inspect({action:'inspect', run: body.run || refRun(body.ref)}, seen.ctx, seen.config)).ok === true;
+  }
+  return Object.freeze({looking, standing, answer, homes, onlyShown});
+})();
+
+// 13b owns the three routes and finds this through the facade, so that the module stays outside the dependency cycle.
+RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
+  const body=await readJsonBody(req);
+  const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);
+  if (!id) return send(res,apiSessionIdInvalid());
+  const select=!media && body.action==='select';
+  if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
+      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release'].includes(body.action))
+    return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
+  if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
+  const viewer=!media && HyperLinkPage.looking.has(body.action), state=()=>HyperLinkPage.standing(id,body,viewer,!!media);
+  try {
+    const before=await state();
+    if (!before) return send(res,apiSessionNotFound());
+    const {ctx,config,editAllowed,stamp}=before;
+    if (!stamp) return send(res,apiFailure(config.workDataEncryptionV1?'rlink.protected':'rlink.disabled',{},'Project history unavailable.',403));
+    if (before.gone) return send(res,apiFailure('rlink.home',{},'This folder has no works of this thread that can be shown.',404));
+    if (select && !editAllowed) return send(res,apiFailure('rlink.denied',{},'Use the authorized selection tool in this session.',403));
+    ctx.recheckProject=async()=>{
+      const now=await state();
+      return !res.destroyed && now?.stamp===stamp && before.real===now.real && before.at?.id===now.at?.id && (!select||now.editAllowed);
+    };
+    const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
+      await RuyiHyperLink.inspect(body,ctx,config,select);
+    if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
+    if (media) {
+      if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));
+      const master=media==='master',{bytes}=result;
+      return send(res,{status:200,headers:{'content-type':master?'application/octet-stream':result.type,'content-length':bytes.length,
+        ...(master?{'content-disposition':'attachment; filename="'+result.name+'"'}:{}),
+        'cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'},body:bytes});
+    }
+    if (!result.ok) {
+      if (select && await HyperLinkPage.onlyShown(id,body,result.code)) return send(res,apiFailure('rlink.limited',{},'This thread may only look at the works of this component.',403));
+      const {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}=result;
+      const suggest=!select && body.action==='suggest';
+      const params=suggest && Array.isArray(conflicts) ?
+        {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}:
+        suggest && result.code==='rlink.timing' && Number.isInteger(result.beatIndex) ?
+          {beatIndex:result.beatIndex,reason:result.reason}:{};
+      return send(res,apiFailure(result.code||'rlink.unavailable',params,result.error,
+        result.code==='rlink.conflict'?409:400));
+    }
+    const shown=viewer?HyperLinkPage.answer(result,before,body):{...result,editAllowed};
+    return send(res,json(body.action==='modules'?{...shown,homes:await HyperLinkPage.homes(before)}:shown,200,{'cache-control':'no-store'}));
+  } catch { return send(res,apiFailure('rlink.unavailable',{},'Project or preview unavailable.',409)); }
+};
+
 // 第49波49f (A1): handleApi 域分组拆分第一批 —— MCP / checkpoint·storage / steer 三组域路由
 // 从 13-http-router.js 的 handleApi 原样抽出(共享作用域拼接,零 import 接线,行为不变)。
 // 每个函数:命中自己域的路由则处理并 return true,否则 return false(调用处 fallthrough)。
@@ -109742,62 +109934,11 @@ async function handleMigrationApiRoutes(req, res, pathname) {
 }
 
 // ── MCP 域:/api/mcp/import-folder、/api/mcp/import-config/scan|apply ─────────────────────────
-// Project review is local and never starts an engine. Engine operations still
-// use the authorized tool dispatcher. Session, workspace and registry come
-// from the host rather than request data.
-async function handleHyperLinkProject(req,res,media) {
-  const body=await readJsonBody(req);
-  const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);
-  if (!id) return send(res,apiSessionIdInvalid());
-  const select=!media && body.action==='select';
-  if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
-      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release'].includes(body.action))
-    return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
-  if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
-  const state=async()=>{
-    const session=await loadSession(id,0,0,SESSION_LOAD_OMIT_PROVIDER);
-    if (!session?.cwd || session.id!==id || !path.isAbsolute(session.cwd)) return null;
-    const config=await readConfig(), ctx={workingDir:session.cwd,session,config};
-    const editAllowed=nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body)==='allow';
-    return {ctx,config,editAllowed,stamp:RuyiHyperLink.scopeStamp(config,ctx),real:await fsp.realpath(session.cwd)};
-  };
-  try {
-    const before=await state();
-    if (!before) return send(res,apiSessionNotFound());
-    const {ctx,config,editAllowed,stamp}=before;
-    if (!stamp) return send(res,apiFailure(config.workDataEncryptionV1?'rlink.protected':'rlink.disabled',{},'Project history unavailable.',403));
-    if (select && !editAllowed) return send(res,apiFailure('rlink.denied',{},'Use the authorized selection tool in this session.',403));
-    ctx.recheckProject=async()=>{
-      const now=await state();
-      return !res.destroyed && now?.stamp===stamp && before.real===now.real && (!select||now.editAllowed);
-    };
-    const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
-      await RuyiHyperLink.inspect(body,ctx,config,select);
-    if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
-    if (media) {
-      if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));
-      const master=media==='master',{bytes}=result;
-      return send(res,{status:200,headers:{'content-type':master?'application/octet-stream':result.type,'content-length':bytes.length,
-        ...(master?{'content-disposition':'attachment; filename="'+result.name+'"'}:{}),
-        'cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'},body:bytes});
-    }
-    if (!result.ok) {
-      const {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}=result;
-      const suggest=!select && body.action==='suggest';
-      const params=suggest && Array.isArray(conflicts) ?
-        {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}:
-        suggest && result.code==='rlink.timing' && Number.isInteger(result.beatIndex) ?
-          {beatIndex:result.beatIndex,reason:result.reason}:{};
-      return send(res,apiFailure(result.code||'rlink.unavailable',params,result.error,
-        result.code==='rlink.conflict'?409:400));
-    }
-    return send(res,json({...result,editAllowed},200,{'cache-control':'no-store'}));
-  } catch { return send(res,apiFailure('rlink.unavailable',{},'Project or preview unavailable.',409)); }
-}
+// The HyperLink window (13bk): review is local and never starts an engine. Session, workspace and registry come from the host.
 async function handleMcpApiRoutes(req, res, pathname) {
-  if (req.method === 'POST' && pathname === '/api/hyperlink/project') return handleHyperLinkProject(req,res,false);
-  if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return handleHyperLinkProject(req,res,'preview');
-  if (req.method === 'POST' && pathname === '/api/hyperlink/master') return handleHyperLinkProject(req,res,'master');
+  if (req.method === 'POST' && pathname === '/api/hyperlink/project') return RuyiHyperLink.page(req,res,false);
+  if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return RuyiHyperLink.page(req,res,'preview');
+  if (req.method === 'POST' && pathname === '/api/hyperlink/master') return RuyiHyperLink.page(req,res,'master');
   if (await handleMigrationApiRoutes(req, res, pathname)) return true;
   // v1.0.2-S5: 从文件夹导入外部 MCP。POST /api/mcp/import-folder {path}(用户经 /api/pick-folder 选好的绝对
   // 路径)。读该文件夹下 ruyi-mcp.json 清单(≤32KB), 经 sanitizeExternalMcpServer 清洗, 尊重 externalMcpServers
@@ -118824,7 +118965,7 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
     ok: true, sessionId, cwd: String(session.cwd || want), previousCwd, undoRef,
     ...(worksStayedIn ? { worksStayedIn } : {}),
     note: '之前那些检查点仍然指向旧目录(没有迁移,也没有删除)。'
-      + (worksStayedIn ? '在旧文件夹里做的 HyperLink 作品(动作、配音等)也留在那边,在新文件夹里打开「作品」看不到;把这句告诉用户,要看就换回旧文件夹。' : ''),
+      + (worksStayedIn ? '在旧文件夹里做的 HyperLink 作品(动作、配音等)也留在那边:这条线程自己做的,用户在「作品」窗口里照样打得开;你在新文件夹里查不到,要接着改得换回旧文件夹。把这句告诉用户。' : ''),
   };
 }
 

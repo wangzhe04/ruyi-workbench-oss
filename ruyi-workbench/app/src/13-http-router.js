@@ -1459,7 +1459,7 @@ async function handleApi(req, res, pathname) {
       return send(res, apiFailure('file.internal_data', {}, '该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 403));
     }
     const realRoots = await Promise.all(roots.map(r => fsp.realpath(r).catch(() => r)));
-    if (!made && !pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config, session)) {
+    if (!made && !pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config)) {
       // 防任意文件读取:第二道闸(GET-token 之外)。不在任何允许根下 → 403。
       return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
     }

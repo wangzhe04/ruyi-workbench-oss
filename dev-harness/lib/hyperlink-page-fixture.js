@@ -59,12 +59,15 @@ function installPage(evaluate, work) {
           return new Response(bytes(f.data),{headers:{'content-type':url.endsWith('master')?'application/octet-stream':f.mime}}); }
         hl.calls.push(a);
         if(hl.hold) await hl.hold;
-        const page=l=>json({items:hl.none?[]:l,total:hl.none?0:l.length,editAllowed:true,...(a.action==='library'&&hl.unfinished?{unfinished:hl.unfinished}:{})});
-        if(a.action==='modules') return json({modules});
+        const page=l=>json({items:hl.none?[]:l,total:hl.none?0:l.length,editAllowed:!hl.looking&&!there,...(a.action==='library'&&hl.unfinished?{unfinished:hl.unfinished}:{}),
+          ...(hl.looking||there?{looking:true}:{}),...(there?{home:there}:{})});
+        // hl.looking: this thread may not use the component. hl.homes: earlier folders with works of it, hl.away: a run that is only there.
+        const there=(hl.homes||[]).find(h=>h.id===a.home||hl.away&&a.run===hl.away);
+        if(a.action==='modules') return json({modules:hl.looking?modules.map(m=>({...m,limited:true})):modules,homes:hl.homes||[]});
         if(a.action==='library') return page((a.profile==='asr'?[spoken]:a.profile==='my-voice' || !a.profile && !modules[0].available?voices:library).filter(x=>(!a.run||x.run===a.run)&&(!a.query||JSON.stringify(x).includes(a.query))));
         if(a.action==='list') return page(jobs);
         if(a.action==='release'){ const j=jobs.find(j=>j.run===a.run); const released=!!j?.holdsGpu; if(j) delete j.holdsGpu; return json({run:a.run,released}); }
-        if(a.action==='inspect') return json({receipt:jobs.find(j=>j.run===a.run)});
+        if(a.action==='inspect') return json({receipt:jobs.find(j=>j.run===a.run),...(there?{looking:true,home:there}:{})});
         if(a.action==='compare') return json({candidates:[a.ref,a.otherRef].map(r=>all.find(x=>x.ref===r))});
         if(a.action==='tracks') return json({tracks:[...tracks.values()],total:tracks.size,editAllowed:true});
         if(a.action==='selected'){ const tr=tracks.get(a.track); return json(tr?{...tr,latestRevision:tr.revision,state:'done',editAllowed:true}:{revision:0,latestRevision:0,editAllowed:true}); }

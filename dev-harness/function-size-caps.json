@@ -37,7 +37,6 @@
     "public/js/prompt-queue.js#createPromptQueue": 519,
     "src/01k-credential-vault.js#create": 507,
     "public/js/steward-chips.js#createQuickSwitchChips": 492,
-    "public/js/artifact-changes.js#createArtifactChangesDomain": 482,
     "src/06hc-memory-semantic.js#create": 451,
     "src/01ad-work-data-migration-host.js#create": 450,
     "src/13ak-work-data-cold-operations.js#create": 449,

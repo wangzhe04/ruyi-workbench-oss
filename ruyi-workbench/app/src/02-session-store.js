@@ -2305,7 +2305,9 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // an existing cwd). The turn engine reads `cwd || session.cwd`, so this becomes the working dir for the
   // next turn. No existence check — a stale/moved folder simply resolves at run time like any manual entry.
   if (typeof patch.cwd === 'string' && patch.cwd.trim()) {
-    session.cwd = path.resolve(patch.cwd.trim());
+    const moved = path.resolve(patch.cwd.trim());
+    rememberFormerFolder(session, moved);
+    session.cwd = moved;
     ThreadWorkspace.noteHead(session);
   }
   return session;
@@ -5096,6 +5098,16 @@ function sessionObjectIsStale(session) {
 function isUntitledSessionTitle(title) {
   const v = String(title || '').trim();
   return !v || v === 'New session' || v === '新会话' || v === 'New chat';
+}
+
+// Where the thread worked before, newest first. Its HyperLink works stay in the ledger of that folder, and the window finds them
+// there (13bk). Only a folder change writes this, and the folder it is in now is never on the list.
+const FORMER_FOLDERS_MAX = 8;
+function rememberFormerFolder(session, next) {
+  const key = dir => process.platform === 'win32' ? dir.toLowerCase() : dir, before = String(session.cwd || '');
+  if (!before || key(path.resolve(before)) === key(next)) return;
+  const rest = (Array.isArray(session.formerCwds) ? session.formerCwds : []).filter(dir => typeof dir === 'string');
+  session.formerCwds = [path.resolve(before), ...rest].filter((dir, i, all) => key(dir) !== key(next) && all.findIndex(other => key(other) === key(dir)) === i).slice(0, FORMER_FOLDERS_MAX);
 }
 
 const IMPORTED_MESSAGE_ROLE_MAX = 32;

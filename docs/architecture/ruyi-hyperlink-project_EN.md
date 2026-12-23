@@ -8,7 +8,7 @@ You can also open it without changing the view. The works of a turn are listed i
 
 When the works tab is empty but jobs are not finished, it says how many are still being made and how many are finished and not checked yet. **Open the records** shows how far each one is.
 
-When you open an empty project for the first time, you can select **Check that it works**, confirm the content, then send it. You can also switch directly to **New motion** to plan motions. The project view uses the components and project records that the current thread has been granted access to. Opening a list does not trigger generation, import, or preview decoding. For project scope and component integration, see [Workbench integration guide](./ruyi-hyperlink_EN.md).
+When you open an empty project for the first time, you can select **Check that it works**, confirm the content, then send it. You can also switch directly to **New motion** to plan motions. The project view shows the works and records this project has. When a thread is set to use only certain MCP servers, works made by other components can be viewed and downloaded, but the thread cannot give those components new work. When a thread has changed its working folder, the works it made in the old folder open from here as well, also for viewing only. Opening a list does not trigger generation, import, or preview decoding. For project scope and component integration, see [Workbench integration guide](./ruyi-hyperlink_EN.md).
 
 Use Tab or Shift+Tab to move within the window. Press Enter or Space to expand a group or activate a button. After a search, focus remains in the search box. After manually loading a review, press Space to play directly. Press Esc to close the window and return to the entry point.
 
@@ -312,7 +312,7 @@ For example, two subtitles are at 600–950 and 1200–1500 ms; the time differe
 2. In the target project, open **Restore a timeline from a file** and select that JSON. The browser checks the format and checksum. The server matches only against records already registered in the current project. If assets are missing, register them first or re-verify the deliverables by the original job ID. If there are multiple matches, explicitly select a local reference before matching.
 3. Check the target tracks. The interface suggests a track name with a `_copy` suffix by default. Selecting an existing track explicitly lists its current version before saving. On confirmation, the server checks every reference, layer and anchor again and creates a new version only on success. The selection checksum is used to detect content changes. If a file digest does not match, dependencies are incomplete or there is a version conflict, check the reason and verify again.
 
-When the current thread lacks edit permission, saving a motion changes to drafting a request. After switching project, permission scope or exiting the window, the current page releases preview resources. If protected history cannot be read, first check the work data protection status and the current component scope. Do not turn off security settings to view motions.
+When the current thread lacks edit permission, saving a motion changes to drafting a request. After switching project, permission scope or exiting the window, the current page releases preview resources. If protected history cannot be read, first check the work data protection status and whether the component is switched on. Do not turn off security settings to view motions.
 
 ## Local verification
 

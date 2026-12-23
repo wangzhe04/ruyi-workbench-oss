@@ -49,6 +49,7 @@ import { describePermission, stewardExemptCategoryLabel } from './permission-sum
 import { createPressGuard } from './prompt-press.js';
 // 作品（动作、配音……）的那几行与它们的窗口：工作台的回合卡、交付卡、这里三处同一份。
 import { openWorks, warmWorks, worksList, worksOf } from './turn-works.js';
+import { createThreadPages, mountResultPages } from './steward-thread-pages.js';
 // 121-K7（§2.6 末条「接下来：定时任务最近两条」）：读口与排序判据只有 js/rail-pocket.js 那一份
 // —— 口袋上的那个计数与这里的两行读同一发 GET /api/scheduler/tasks、按同一条规则排序。抽屉
 // 【不自己拼那条请求】，也不写第二份「哪两条才算接下来」（同一件事一处判据的老规矩）。
@@ -496,7 +497,7 @@ export function createStewardDrawer({
   // 不许把抽屉以覆盖式开出来。缺省恒开；判据只住看板一处（sideCollapsedActive），这里只问。
   let openGate = () => true;
   let openClassicWindow = null;   // 117g/121-K5：统一的「在工作台打开」入口（切视角＋选中会话；返回带已退役）
-  let openDelivery = null, openChangesPage = null, highlightIn = null;
+  let openDelivery = null, highlightIn = null;
   // 3.1 走查（「它最后说」把 `- 要点一` 原样印出来）：全仓唯一那条 markdown＋净化路径（chat-render-primitives.js 的
   // renderMarkdownInto，经典壳与管家对话流拿的是同一份），由组合根迟绑定注入（构造那一行被 I3 逐字钉着）。
   // 本文件因此仍然零 innerHTML；缺席时（Node 里 import、注入前那一帧）回落 textContent。
@@ -1627,6 +1628,7 @@ export function createStewardDrawer({
     renderActivity();
     renderAcceptance();
     renderFoot(sections);   // W4b：「停止」的显隐要读它算好的 queued，不在 renderFoot 里再判一遍排队
+    pages.sync();
   }
 
   // ── 直连发话（§8.13「不经管家」）────────────────────────────────────────────
@@ -1708,22 +1710,18 @@ export function createStewardDrawer({
   // sessionStorage 返回标记整段退役。注入缺席时的回落（切视角 ＋ 选中）与它逐字同义，留着不动。
   // 常驻的右栏不在这里收：在管家视角里收起它＝用户按了「收起」，会记成本机偏好，回来右栏就没了（停止、压缩也跟着说没有线程）。
   // 切过去那一下本模块的视角观察者自己会收摊。只有盖在上面的抽屉要先让开。
-  const leaveForWorkbench = () => { if (mountMode !== 'docked') closeDrawer(); };
   async function openClassicView() {
     const id = sessionId;
-    leaveForWorkbench();
+    if (mountMode !== 'docked') closeDrawer();
     if (typeof openClassicWindow === 'function') { try { await openClassicWindow(id); } catch (error) { failNote(error); } return; }
     if (typeof applyShellMode === 'function') applyShellMode('classic');
     if (id) { try { await openSession(id); } catch (error) { failNote(error); } }
   }
 
-  // 155 F10：「看改动」＝在工作台打开这条线程，并停在右侧「改动」页。修前与「在工作台打开」做同一件事，改动还得自己去找。
-  async function openChanges() {
-    const id = sessionId;
-    if (!id || !openChangesPage) return openClassicView();
-    leaveForWorkbench();
-    try { await openChangesPage(id); } catch (error) { failNote(error); }
-  }
+  // 3.2：产物与改动就在本栏打开（steward-thread-pages.js），与工作台右栏同一份面板。
+  const pageThread = { id: () => sessionId, session: () => session, live: () => isLive(), reload: () => refreshOnce() };
+  const pages = createThreadPages({ byId, thread: pageThread });
+  const openThreadWorks = () => { if (sessionId) void openWorks({ thread: worksThread(sessionId) }); };
 
   // 已完成回合来自会话消息；不依赖管家到访历史是否仍保留。
   function latestDeliverySource() {
@@ -2247,8 +2245,9 @@ export function createStewardDrawer({
     on('stewardDrawerHandBackBtn', () => closeDrawer({ focusComposer: true }));
     on('stewardDrawerClassicBtn', () => { openClassicView(); });
     on('stewardDrawerFullTextBtn', () => { void openLatestDelivery(); });
-    on('stewardDrawerChangesBtn', () => { void openChanges(); });
-    on('stewardDrawerWorksBtn', () => { if (sessionId) void openWorks({ thread: worksThread(sessionId) }); });
+    pages.bind();
+    on('stewardDrawerChangesBtn', () => { pages.show('changes'); });
+    on('stewardDrawerWorksBtn', openThreadWorks);
     warmWorks(byId('stewardDrawerWorksBtn'));
     on('stewardDrawerSendBtn', () => { submitDirect(); });
     on('stewardDrawerAskSendBtn', () => { submitAsk(); });
@@ -2367,7 +2366,7 @@ export function createStewardDrawer({
     setClassicWindow: handler => { openClassicWindow = typeof handler === 'function' ? handler : null; },
     // 155 F20：全局命令在管家视角里作用于本栏这条线程（steward-shell.js threadCommands）。
     stopThread, compactThread,
-    setChangesPage: handler => { openChangesPage = typeof handler === 'function' ? handler : null; },
+    setResultViews: views => mountResultPages(pages, { byId, thread: pageThread, views, openWorks: openThreadWorks }),
     setHighlighter: handler => { highlightIn = typeof handler === 'function' ? handler : null; quoteShown = ''; if (sessionId) renderLastSay(); },
     setOpenDelivery: handler => { openDelivery = typeof handler === 'function' ? handler : null; },
     // 3.1 走查：「它最后说」的 markdown 渲染器（同一条迟绑定纪律；注入后立刻按新渲染器重画那一段）。

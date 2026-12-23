@@ -35,7 +35,7 @@ const API_ERROR_I18N = {
 const CODE_COPY = new Set([
   'rlink.brief',
   'rlink.manifest', 'rlink.binding', 'rlink.cycle',
-  'rlink.action', 'rlink.changed', 'rlink.denied', 'rlink.limit', 'rlink.unavailable',
+  'rlink.action', 'rlink.changed', 'rlink.denied', 'rlink.home', 'rlink.limited', 'rlink.limit', 'rlink.unavailable',
   'rlink.stale', 'rlink.disabled', 'rlink.protected', 'rlink.conflict', 'rlink.anchor',
   'rlink.dependency', 'rlink.timing', 'rlink.damaged', 'rlink.not_found', 'rlink.layers',
   'rlink.candidate', 'rlink.layer', 'rlink.precision', 'rlink.range', 'rlink.replacement',
