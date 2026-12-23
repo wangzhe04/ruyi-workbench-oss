@@ -7607,7 +7607,7 @@
   ,"dataBackup.facts": "{{time}} 备份，来自 {{source}}（版本 {{app}}）。{{files}} 个文件，{{bytes}}；备份文件 {{size}}。"
   ,"dataBackup.factsLocked": "这个备份有口令（文件 {{size}}）。输入口令后可以看到内容。"
   ,"dataBackup.copiesTitle": "旧的数据副本"
-  ,"dataBackup.copiesHelp": "切换或搬动后留下的旧数据。确认现在的数据没有问题，再删除它们。"
+  ,"dataBackup.copiesHelp": "切换或搬动后留下的旧数据。能勾选的，里面的内容现在的数据里都有；设置和密钥不在比较之内。请先确认现在的数据、设置和密钥都没有问题，再删除。"
   ,"dataBackup.copyRow": "{{path}}（{{files}} 个文件，{{bytes}}，{{time}} 留下）"
   ,"dataBackup.copyWhy.held": "现在不能删除：有如意在用它，或者要先重新打开一次如意。"
   ,"dataBackup.copyWhy.only": "里面有现在的数据里没有的内容，例如 {{name}}，所以不在这里删除。请先看一看。"
