@@ -129,6 +129,13 @@ test('nothing is overwritten, nothing is written into the source, and a full or 
   await assert.rejects(w.convert({}, { onProgress: row => { if (row.phase === 'checking' && !row.files) fs.writeFileSync(path.join(w.to + '.incomplete', 'skills', 'one', 'SKILL.md'), 'other'); } }), code('written_differs')); assert.deepEqual(fs.readdirSync(w.dir), ['data 数据']);
 });
 
+test('a list of chats that the program makes anew meanwhile is left out; a chat that changes stops the job', async t => {
+  // The program makes sessions/index.json from the chats whenever it is missing or does not fit.
+  const w = world(t), at = name => path.join(w.root, 'sessions', name); let once = true; const during = name => ({ onProgress: row => { if (row.phase === 'checking' && once) { once = false; fs.writeFileSync(at(name), '[{"id":"another"}]'); } } });
+  const report = await w.convert({}, during('index.json')); assert.equal(report.complete, true); assert.ok(!fs.existsSync(path.join(w.to, 'sessions', 'index.json'))); same(w, w.to, { except: ['sessions/index.json'] });
+  once = true; const v = world(t); await assert.rejects(run({ from: v.base, to: v.to }, { unprotect: M.unprotect, onProgress: row => { if (row.phase === 'checking' && once) { once = false; fs.writeFileSync(path.join(v.root, 'sessions', 'sess_one.json'), '{}'); } } }), code('source_changed'));
+});
+
 test('killed or cancelled at any time, the source is whole, nothing has the final name, and the next run works', async t => {
   const w = world(t, { big: 60 * 1024 * 1024 }), lock = path.join(w.root, 'work-data-key-v1.json'); fs.rmSync(lock); w.mark(); const file = path.join(w.dir, 'p'); fs.writeFileSync(file, M.packageOf(w.base)); let killed = 0;
   for (const wait of [0, 60, 150, 300, 500]) {
