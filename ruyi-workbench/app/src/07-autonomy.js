@@ -1857,8 +1857,10 @@ function webSafeDecode(s) {
   try { return decodeURIComponent(raw); } catch { return raw; }
 }
 // 返回 '' = 不像载荷;否则是命中的判据名(进日志 / 子代理拒绝文案)。纯函数,不碰网络、不做 DNS。
+// 模型给的参数什么形状都有:{"toString":"x"} 这种 String() 会抛,抛在权限判定里整个回合就断了。读不成文字的,工具也发不出去。
+const webArgText = value => { try { return String(value ?? ''); } catch { return ''; } };
 function webUrlPayloadReason(url) {
-  const s = String(url == null ? '' : url).trim();
+  const s = webArgText(url).trim();
   if (!s) return '';
   const hashAt = s.indexOf('#');
   const frag = hashAt >= 0 ? s.slice(hashAt + 1) : '';
@@ -1897,8 +1899,12 @@ function webUrlPayloadReason(url) {
 function webPayloadReason(toolName, input) {
   const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
   if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (bare.startsWith('tool_invoke_')) {   // 代叫的按真正要跑的那个工具判(02f):修前 tool_invoke_read {name:'web_fetch', …} 一声不问就发出去
+    const target = unwrapToolInvokeCall({ name: bare, input });
+    return target.name === bare ? '' : webPayloadReason(target.name, target.input);
+  }
   if (WEB_PAYLOAD_QUERY_TOOLS.includes(bare)) {
-    const q = String(input.query == null ? '' : input.query);
+    const q = webArgText(input.query);
     if (q.length > WEB_PAYLOAD_LIMITS.searchQueryChars) return 'search_query_long';
     if (q.split(/\s+/).some(webLooksEncoded)) return 'search_encoded_run';
     return '';

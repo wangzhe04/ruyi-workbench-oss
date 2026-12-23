@@ -89,7 +89,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将这一层替回 28fe140fe 复现前值 9848e79b…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.1.0 首屏定形闸：css/views/steward-shell.css 加一条容器查询，≤1180 关着的滑出层不归兜底动画露出来（屏外的「允许」不许拿到焦点）。
 // 将这一层替回 a2c2167ca 复现前值 1426859f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = 'e0a139fedb787083d56560bdc488f5b26d458d7e2d300cc906d05c1e6a8eaba9';
+// 3.2：views/settings.css 加「备份与恢复」的卡片、列表与忙时进度条，并让隐藏的旧加密面板真的不占位。
+// 将该层替回 release/3.1.0（a75f503a2）的样子，复现前值 e0a139fe…（算法自证已做）。
+const LEGACY_STYLES_SHA256 = '2e32283a91ba598ca801ac8aba6402a0353ec978e8fdfc92b71cb2eb99e583f3';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

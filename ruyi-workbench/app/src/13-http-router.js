@@ -283,6 +283,17 @@ async function readCheckpointDiffCurrent(file, limit) {
   } finally { if (handle) await handle.close(); }
 }
 
+// The file a preview asks for, or nothing if the path is not complete.
+// 3.2:恢复或搬过数据之后,旧对话里写的仍是图片从前的完整路径;换成现在数据文件夹里的同一个文件(13bo current)。
+// 先按原样问:从前的路径可能是另一种系统的写法(Linux 上的 C:\…),本机的规则认不出它是完整路径。
+async function previewTarget(rawPath, relativeToSession, session, config) {
+  // 回答里写的相对路径按这条会话的工作文件夹算(与 /api/file/reveal 的 relativeToSession 同一口径)。
+  const base = relativeToSession && !/^[a-z]:/i.test(rawPath) ? session?.cwd || (session && config.defaultWorkspace) || '' : '';
+  const former = await DataBackupHooks.current?.(rawPath);
+  if (former || !path.isAbsolute(rawPath) && !path.isAbsolute(base)) return former || '';
+  const asked = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(base, rawPath);
+  return await DataBackupHooks.current?.(asked) || asked;
+}
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -299,6 +310,8 @@ async function handleApi(req, res, pathname) {
     return send(res, apiFailure(code, {}, authErr, 403));
   }
 
+  // 3.2:备份的进度与取消在停收新活时也要答得上来,所以排在维护闸之前(13bp 自己不进闸)。
+  if (typeof DataBackupHooks.handle === 'function' && await DataBackupHooks.handle(req, res, pathname)) return;
   if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.handle && await WorkDataSetupHooks.handle(req, res, pathname)) return;
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.closing?.()&&typeof WorkDataSetupHooks.bypasses==='function'&&!WorkDataSetupHooks.bypasses(req,pathname))DesktopLifetimeHooks.admit();
   if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.runHttp && !WorkDataSetupHooks.bypasses(req, pathname) && !WorkDataMaintenanceHooks.entered('http')) return WorkDataSetupHooks.runHttp(req, pathname, () => handleApi(req, res, pathname));
@@ -1436,10 +1449,8 @@ async function handleApi(req, res, pathname) {
     const sessionId = safeSessionId(q.get('sessionId')); // may be null (session-less preview still allowed if in a global root)
     const session = sessionId ? await loadSession(sessionId) : null;
     const config = await readConfig();
-    // 回答里写的相对路径按这条会话的工作文件夹算(与 /api/file/reveal 的 relativeToSession 同一口径)。
-    const base = q.get('relativeToSession') === '1' && !/^[a-z]:/i.test(rawPath) ? session?.cwd || (session && config.defaultWorkspace) || '' : '';
-    if (!path.isAbsolute(rawPath) && !path.isAbsolute(base)) return send(res, apiFailure('file.path_not_absolute', {}, 'path must be absolute', 400));
-    const target = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(base, rawPath);
+    const target = await previewTarget(rawPath, q.get('relativeToSession') === '1', session, config);
+    if (!target) return send(res, apiFailure('file.path_not_absolute', {}, 'path must be absolute', 400));
     const roots = fileAllowedRoots(session, config);
     // 安全走查 W1:非本机 UNC 在 realpath(会去连对方主机)之前拒,除非落在用户配置的 UNC 工作区里。
     if (await remoteUncDenialResolved([rawPath, target], session, config)) return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
@@ -1825,10 +1836,11 @@ async function startServer(opts) {
   if (migrate) roots.push(defaults.legacy, defaults.next);
   const ownership = typeof WorkDataMaintenanceRuntimeHooks.acquireServe === 'function'
     ? await WorkDataMaintenanceRuntimeHooks.acquireServe({base:dataRoot(),roots})
-    : await ServerOwnership.acquire(roots, { reopening: true }); // Refusal must not touch the owner's files.
+    : await ServerOwnership.acquire(roots); // Refusal must not touch the owner's files.
   // A pending-maintenance refusal must never enter the startup-error writer,
   // including a programmatic caller whose old root hook is already bound.
   try {
+    confirmDataRoot(); // 3.2: now that the lock is held, the folder chosen at load time must still be the data.
     if (typeof WorkDataMaintenanceRuntimeHooks.inspectBoot === 'function') await WorkDataMaintenanceRuntimeHooks.inspectBoot({base:await ServerOwnership.canonicalRoot(dataRoot()),ownership});
   } catch (error) {
     if(typeof WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe==='function')await WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe({ownership});
@@ -2055,6 +2067,8 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // 桥接子进程的回调、能力探测因此偶发失败。这是本刀第一版真实踩到的坑(capabilities e2e 稳定复现)。
   START_NOTICE.lastError = await consumeStartError();
   if (START_NOTICE.lastError) console.log(`[start] previous launch failed (${START_NOTICE.lastError.kind}): ${START_NOTICE.lastError.message}`);
+  // 3.2:数据搬到一半、登记的磁盘没接上,也用同一条提示说(没有失败记录时才说)。
+  else if ((START_NOTICE.lastError = DataBackupHooks.startNotice?.() || null)) console.log(`[start] ${START_NOTICE.lastError.message}`);
   // 3.0 数据目录改名(00-boot migrateLegacyDataRoot):搬了、或该搬没搬成,都在启动行与日志里留一笔。
   if (DATA_ROOT_MIGRATION && (DATA_ROOT_MIGRATION.moved || !['next-exists', 'no-legacy', 'env', 'boot-root-preference'].includes(DATA_ROOT_MIGRATION.reason))) {
     console.log(`[start] data dir ${DATA_ROOT_MIGRATION.moved ? `migrated ${DATA_ROOT_MIGRATION.from} -> ${DATA_ROOT_MIGRATION.to}${DATA_ROOT_MIGRATION.junction ? ' (old path kept as a junction)' : ''}` : `migration skipped (${DATA_ROOT_MIGRATION.reason}); still using ${paths.data}`}`);

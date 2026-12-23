@@ -181,17 +181,18 @@ const CARD = `(() => {
       const toggle = card.querySelector('.boot-diag');
       if (toggle && card.querySelector('.boot-failure-diag').hidden) toggle.click();
       const expanded = toggle ? toggle.getAttribute('aria-expanded') : '';
-      const got = [];
+      const got = [], idle = btn.textContent;
+      // 等按钮文字真的变了再判,不等固定时长:机器刚热身时读一个 Blob 会超过 100 ms,第一次的「已复制」就会盖掉第二次的结果。
+      const settled = async (...old) => { for (const end = Date.now() + 8000; Date.now() < end && old.includes(btn.textContent);) await new Promise(r => setTimeout(r, 20)); return btn.textContent; };
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: async items => { got.push(await (await items[0].getType('text/plain')).text()); } } });
       btn.click();
-      await new Promise(r => setTimeout(r, 100));
-      const okLabel = btn.textContent;
+      const okLabel = await settled(idle);
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { write: async () => { throw new Error('denied (stub)'); } } });
       getSelection().removeAllRanges();
       btn.click();
-      await new Promise(r => setTimeout(r, 100));
+      const failLabel = await settled(idle, okLabel);
       let safe; try { safe = JSON.parse(got[0].slice(0, got[0].lastIndexOf('}') + 1)); } catch {}
-      return { expanded, okLabel, got, safe, origin: location.origin, failLabel: btn.textContent, selected: String(getSelection()), text: pre.textContent };
+      return { expanded, okLabel, got, safe, origin: location.origin, failLabel, selected: String(getSelection()), text: pre.textContent };
     })()`);
     ok(Boolean(copied) && copied.expanded === 'true', `B6c 「查看诊断」展开面板(aria-expanded=${copied && copied.expanded})`);
     ok(Boolean(copied) && copied.okLabel === zh['common.copied'] && copied.got.length === 1 && copied.got[0] !== copied.text

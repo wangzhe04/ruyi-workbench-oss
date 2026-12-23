@@ -205,7 +205,7 @@ test('startup diagnostic retains its schema, size limit and original error while
       journalResumeRetirements: async () => {}, // Already-admitted journal owner is outside this diagnostic case.
       path, resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ legacy: 'synthetic-old', next: 'synthetic-new' }),
       lstatOrNull: () => null, isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => ({ portable: false }) },
-      startServerInner: async () => { throw error; }, finishBootCliPathProbes: () => { finished++; },
+      startServerInner: async () => { throw error; }, confirmDataRoot() {}, finishBootCliPathProbes: () => { finished++; },
       START_ERROR_KINDS: ['port-unavailable', 'data-dir-unwritable', 'startup-failed'], LAST_START_ERROR_FILE: 'last-start-error.json',
       fsp: { mkdir: async () => {} }, atomicWriteJson: async (_file, value) => records.push(value), nowIso: () => '2026-10-20T00:00:00.000Z',
     });

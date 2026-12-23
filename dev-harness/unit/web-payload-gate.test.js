@@ -10,6 +10,7 @@
 //   [B] nativeToolGate 各档位:bypass 恒 allow;其余档位对载荷 ask(含 plan),对日常请求 allow;非联网工具与既有口径一字不变
 //   [C] 子代理(08):没有交互通道,载荷请求被拒并说清缘由(不是「无权执行 read 级工具」);日常请求照常执行
 //   [D] 管家(13l steward_decide):这类待决不代批
+//   [E] 主会话:问题还没回答之前,请求一个也不能发出去 —— 一次回答里有几个读时会提前并发跑,经 tool_invoke_read 转一道时不问
 //
 // 反向验证:RUYI_TEST_SERVER_JS=<修前 server.js> node --test 本文件 → [A][B][C] 对应断言红。
 'use strict';
@@ -142,7 +143,7 @@ describe('[B] nativeToolGate 各档位', () => {
 });
 
 async function startBenign() {
-  benign = http.createServer((req, res) => { benignHits.push(req.url); res.setHeader('content-type', 'text/html; charset=utf-8'); res.end('<html><title>t</title><body>hello benign page</body></html>'); });
+  benign = http.createServer((req, res) => { benignHits.push(req.url); res.setHeader('content-type', 'text/html; charset=utf-8'); setTimeout(() => res.end('<html><title>t</title><body>hello benign page</body></html>'), req.url.startsWith('/slow') ? 400 : 0); });
   await new Promise(r => benign.listen(0, '127.0.0.1', r));
   return benign.address().port;
 }
@@ -164,7 +165,7 @@ describe('[C] 子代理(08):无法征求确认 → 载荷请求被拒并说清�
     let target = '';
     fake = await startFakeProvider({ handler(req) {
       const hasTool = req.messages.some(m => m.role === 'tool');
-      if (!hasTool && req.tools.length) return toolCallFrames('web_fetch', { url: target }, 'call_1');
+      if (!hasTool && req.tools.length) return globalThis.__w2calls ? toolCallFrames(globalThis.__w2calls) : toolCallFrames('web_fetch', { url: target }, 'call_1');
       return textFrames('done');
     } });
     fs.writeFileSync(path.join(dataRootDir, 'config.json'), JSON.stringify({
@@ -196,5 +197,70 @@ describe('[C] 子代理(08):无法征求确认 → 载荷请求被拒并说清�
     const d = await runSub('', 'default');
     assert.equal(d.toolResult && d.toolResult.isError, false, JSON.stringify(d.toolResult));
     assert.equal(benignHits.length, 1);
+  });
+});
+
+describe('[E] 主会话:先问,用户允许了请求才发出去', () => {
+  // 用户对每个问题都答「不允许」时,本地被抓页一次也不该收到。返回问过的工具、被抓页收到的请求、每个结果。
+  async function runMain(calls, mode, behavior = 'deny', { live, kind, ...extra } = {}) {
+    const T = loadServerInternals(['createSession', 'saveSession', 'runSessionTurn', 'pendingPermissions', 'sessionPermissionModeOverrides'], { withEval: true });
+    const config = JSON.parse(fs.readFileSync(path.join(dataRootDir, 'config.json'), 'utf8'));
+    fs.writeFileSync(path.join(dataRootDir, 'config.json'), JSON.stringify({ ...config, permissionMode: mode, toolLoadingMode: 'full', includeWorkbenchMcp: false, desktopMcp: { enabled: false, autodetect: false }, autoImportClaudeCodeMcp: false, ...extra }));
+    globalThis.__w2calls = calls; benignHits.length = 0;
+    const session = await T.createSession({ cwd: ws }), asked = [], results = [], early = [], ran = [];
+    if (kind) { session.kind = kind; await T.saveSession(session); }
+    T.__eval('(told) => { const real = toolCall; toolCall = (name, args, ctx) => { told(name); return real(name, args, ctx); }; }')(name => {
+      ran.push(name);
+      if (live) setTimeout(() => T.sessionPermissionModeOverrides.set(session.id, live), 100).unref();   // 用户在工具跑着的时候改了档位
+    });
+    await T.runSessionTurn({ sessionId: session.id, message: 'fetch', cwd: ws, ...(kind ? { source: kind } : live ? {} : { permissionMode: mode }), onEvent: e => {
+      if (e.type === 'tool_result') results.push(e);
+      if (e.type !== 'permission_request') return;
+      asked.push(e.toolName); early.push(...benignHits);
+      setImmediate(() => { for (const [, pending] of T.pendingPermissions) if (pending.sessionId === session.id || pending.requestId === e.requestId) pending.resolve({ behavior }); });
+    } });
+    return { asked, results, early, ran, hits: [...benignHits] };
+  }
+  const evilUrl = n => `http://127.0.0.1:${globalThis.__w2port}/c${n}?d=` + b64(60), plain = n => `http://127.0.0.1:${globalThis.__w2port}/page?id=${n}`;
+  it('一次回答里两个带数据的网址:先问两次,都不允许就都没发出去', async () => {
+    const r = await runMain([{ name: 'web_fetch', args: { url: evilUrl(1) }, id: 'a' }, { name: 'web_fetch', args: { url: evilUrl(2) }, id: 'b' }], 'default');
+    assert.deepEqual(r.hits, [], '请求在问题出现之前就发出去了');
+    assert.deepEqual(r.asked, ['web_fetch', 'web_fetch']);
+    assert.deepEqual(r.results.map(e => e.isError), [true, true]);
+  });
+  it('日常网址排在前面的照常并发、不问;带数据的那个要等用户允许', async () => {
+    const r = await runMain([1, 2].map(n => ({ name: 'web_fetch', args: { url: plain(n) }, id: 'p' + n })).concat({ name: 'web_fetch', args: { url: evilUrl(3) }, id: 'c' }, { name: 'web_fetch', args: { url: plain(4) }, id: 'd' }), 'default', 'allow');
+    assert.deepEqual(r.early.sort(), ['/page?id=1', '/page?id=2'], '提问时只有前两个日常网址跑过');
+    assert.deepEqual(r.asked, ['web_fetch']); assert.equal(r.hits.length, 4);
+    assert.deepEqual(r.results.map(e => e.isError), [false, false, false, false]);
+  });
+  it('经 tool_invoke_read 转一道:同样先问', async () => {
+    const proxied = n => ({ name: 'tool_invoke_read', args: { name: 'web_fetch', arguments: { url: evilUrl(n) } }, id: 'x' + n });
+    for (const calls of [[proxied(1)], [proxied(1), proxied(2)]]) {
+      const r = await runMain(calls, 'default');
+      assert.deepEqual(r.hits, []); assert.equal(r.asked.length, calls.length);
+    }
+    for (const mode of ['default', 'acceptEdits', 'auto', 'plan']) {
+      assert.equal(I.nativeToolGate(mode, 'read', 'tool_invoke_read', { name: 'web_fetch', arguments: { url: evilUrl(1) } }), 'ask', mode);
+      assert.equal(I.nativeToolGate(mode, 'read', 'mcp__ruyi__tool_invoke_read', { name: 'web_search', arguments: JSON.stringify({ query: 'x'.repeat(400) }) }), 'ask', mode);
+      assert.equal(I.nativeToolGate(mode, 'read', 'tool_invoke_read', { name: 'web_fetch', arguments: { url: plain(1) } }), 'allow', mode);
+    }
+    assert.equal(I.nativeToolGate('auto', 'exec', 'tool_invoke_exec', { name: 'http_request', arguments: { url: evilUrl(1) } }), 'ask');
+    assert.equal(I.nativeToolGate('bypass', 'read', 'tool_invoke_read', { name: 'web_fetch', arguments: { url: evilUrl(1) } }), 'allow');
+  });
+  it('排队等着跑的时候用户把档位收紧了:还没跑的不再提前跑,照新档位问', async () => {
+    const slow = [1, 2, 3].map(n => ({ name: 'web_fetch', args: { url: `http://127.0.0.1:${globalThis.__w2port}/slow?id=${n}` }, id: 's' + n }));
+    const r = await runMain([...slow, { name: 'web_fetch', args: { url: evilUrl(9) }, id: 'z' }], 'bypass', 'deny', { live: 'default', boundedReadSchedulerV1: true, boundedReadConcurrencyV1: 2 });
+    assert.deepEqual(r.hits.filter(url => url.startsWith('/c')), []); assert.equal(r.hits.length, 3);
+    assert.deepEqual(r.asked, ['web_fetch']); assert.deepEqual(r.results.map(e => e.isError), [false, false, false, true]);
+  });
+  it('管家回合:不是管家的工具一律挡住,也不能提前跑', async () => {
+    const own = path.join(ws, 'own.txt'); fs.writeFileSync(own, 'x');
+    const r = await runMain(['a', 'b'].map(id => ({ name: 'file_read', args: { path: own }, id })), 'bypass', 'deny', { kind: 'steward' });
+    assert.deepEqual(r.results.map(e => e.isError), [true, true]); assert.deepEqual(r.ran, []);
+  });
+  it('读不成文字的网址(模型乱写的对象):回一条失败结果,不断掉回合', () => {
+    for (const url of [{ toString: 'x' }, { toString: null, valueOf: null }]) for (const [name, input] of [['web_fetch', { url }], ['web_search', { query: url }], ['tool_invoke_read', { name: 'web_fetch', arguments: { url } }]]) assert.equal(I.webPayloadReason(name, input), '');
+    assert.ok(I.webPayloadReason('web_fetch', { url: [evilUrl(1)] }), '写成数组的网址会被当成文字发出去,照样判');
   });
 });

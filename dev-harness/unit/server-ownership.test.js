@@ -117,6 +117,23 @@ test('closing for a while, then gone, then free: the patience for the handles be
   let result; try { result = await timed(() => ownership.acquire([dir], { leavingMs: 15000 })); } finally { if (held.listening) held.close(); }
   assert.equal(result.code, undefined, 'after ' + result.ms); assert.ok(result.ms >= 4200 && result.ms < 9000, String(result.ms));
 });
+// The one that closes may still be exchanging the data folder. A start that looks for an unfinished move first finds the
+// folder taken, skips it, waits, and would then open a half-moved or empty folder.
+test('a start waits for the one that closes before it looks for an unfinished move of the data', async () => {
+  const { functionBlock } = require('../lib/source-slice'), source = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/14-main.js'), 'utf8');
+  {
+    const events = [], context = { dataRoot: () => 'D', console, DesktopLifetimeHooks: { connect: async () => events.push('connect') }, DataBackupHooks: { finishAtStart: async () => events.push('finish') },
+      ServerOwnership: { waitForClosing: async roots => { events.push('wait ' + roots); } },
+      preflightWorkDataBoot: async () => events.push('preflight'), startWorkbenchServe: async () => events.push('serve') };
+    await require('node:vm').runInNewContext(functionBlock(source, 'serveWithWorkDataBootRecovery') + '\nserveWithWorkDataBootRecovery', context)({});
+    assert.deepEqual(events, ['connect', 'wait D', 'finish', 'preflight', 'serve']);
+  }
+  const dir = path.join(root, 'first'); fs.mkdirSync(dir); const held = net.createServer(socket => { socket.on('error', () => {}); socket.end('closing'); });
+  await new Promise(resolve => held.listen(ownership.endpointFor(fs.realpathSync.native(dir).toLowerCase()), resolve)); setTimeout(() => held.close(), 700);
+  const from = Date.now(); assert.equal(await ownership.waitForClosing([dir]), undefined); assert.ok(Date.now() - from >= 600); await (await ownership.acquire([dir])).release();
+  const lease = await ownership.acquire([dir]); try { const at = Date.now(); await ownership.waitForClosing([dir]); assert.ok(Date.now() - at < 900, 'one that does not close is not waited for, and refused by the start itself'); } finally { await lease.release(); }
+  for (const name of ['13-http-router', '13au-work-data-runtime-host']) assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', name + '.js'), 'utf8'), /leavingMs|waitForClosing/, 'only there');
+});
 // Two starts meet: one asks while the other lets go. Seen once as a start that ended without a word, exit code 0.
 test('whoever asks and never hangs up does not hold up the release', async () => {
   const dir = path.join(root, 'asked'); fs.mkdirSync(dir); const lease = await ownership.acquire([dir]);

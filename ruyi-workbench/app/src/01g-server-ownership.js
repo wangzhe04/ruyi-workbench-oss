@@ -256,10 +256,11 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     if (!Number.isInteger(record.port) || record.port <= 0 || record.port > 65535) return 0;
     return await answers(record.port, typeof record.host === 'string' ? record.host : '') ? 0 : LEAVING_MS;
   }
-  // reopening: this is a start and may wait, 30 s in all from the load of this file (two callers share them).
-  const loadedAt = Date.now();
+  // The very beginning of a start (14 serveWithWorkDataBootRecovery), and only that: the one that closes may still move the
+  // data. Whatever is wrong with the folder is found, and said, when the start takes the lock itself.
+  async function waitForClosing(roots) { try { await (await acquire(roots, { leavingMs: LEAVING_MS })).release(); } catch { /* see above */ } }
   async function acquire(roots, options = {}) {
-    const since = Date.now(), until = options.reopening === true ? loadedAt + LEAVING_MS : since + (options.leavingMs || 0); let told = false, gone = 0;
+    const since = Date.now(), until = since + (options.leavingMs || 0); let told = false, gone = 0;
     const over = async held => {
       const patience = await leaving(held);
       gone = patience === HANDLES_MS ? gone || Date.now() : 0;
@@ -297,5 +298,5 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       release: () => requestRelease(state)});
     leaseStates.set(lease,state); return lease;
   }
-  return Object.freeze({ acquire, announceClosing, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
+  return Object.freeze({ acquire, waitForClosing, announceClosing, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));

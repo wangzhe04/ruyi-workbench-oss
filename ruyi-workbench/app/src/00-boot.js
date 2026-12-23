@@ -61,6 +61,7 @@ const RuyiHyperLink = {};
 const ExternalBotHooks = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
+const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
 const WorkDataAttachmentUploadHooks = {};
 const WorkDataMaintenanceWorkerHooks = {};
 const WorkDataMaintenanceRuntimeHooks = {};
@@ -320,6 +321,21 @@ function dataRoot() {
   const root = resolveDataRootUncached();
   _dataRootMemo = { key, root, aliases: null };
   return root;
+}
+// 3.2 搬家(13bo)用:数据文件夹换了位置之后,根、别名、偏好与 paths 必须一起换 —— 只改 paths 的话,runtime.json、
+// 组件作品、给子进程的 RUYI_HOME 仍会落到旧位置。只在「还没有任何读写」的启动最前面,或「已经停收新活、之后只等重启」时调用。
+function adoptDataRoot(root) {
+  const from = paths.data;
+  for (const name of Object.keys(paths)) paths[name] = path.join(root, path.relative(from, paths[name]));
+  _bootRootPreferenceRead = true; _bootRootPreferenceValue = null; _bootRootPreferenceReason = 'moved';
+  _dataRootMemo = { key: dataRootMemoKey(), root, aliases: null }; _dataRootSource = process.env.RUYI_HOME || process.env.WIN_CLAUDE_WORKBENCH_HOME ? 'env' : 'default';
+  if (_workDataStableBase !== null) { _workDataStableBase = root; _workDataStableAliases = Object.freeze([]); }
+}
+// 记录里登记了别的数据位置、这次却没用上(文件夹不见了、被换掉了)时,给出原因与那个位置,供启动提示说清楚。
+function missedDataRoot() {
+  if (dataRootSource() === 'env' || ['active', 'absent', 'moved', 'unread'].includes(_bootRootPreferenceReason)) return null;
+  let base = ''; try { base = decodeBootRootPreference(fs.readFileSync(bootRootPreferenceFile()))?.base || ''; } catch { /* 记录读不出:只报原因 */ }
+  return { reason: _bootRootPreferenceReason, path: base };
 }
 // 迁移闸与单测读的来源:先确保解析过(模块加载时 paths 已经解析过,这里只是兜底)。
 function dataRootSource() {
@@ -785,7 +801,16 @@ function hashArgs(args) {
   }
 }
 
+// The start record is read once, when the program loads. Until this process holds the lock of the folder it names, another
+// one can have moved the data to its usual place. Going on would make an empty folder under the old name and show no chats.
+function confirmDataRoot() {
+  if (dataRootSource() !== 'preference') return; const mine = _bootRootPreferenceValue; let now = null;
+  try { now = decodeBootRootPreference(fs.readFileSync(bootRootPreferenceFile())); } catch { /* gone */ }
+  if (now && now.base === mine.base && bootRootPreferenceTargetMatches(mine.base, mine.baseIdentity)) return;
+  throw Object.assign(new Error(`数据文件夹刚刚换了位置，这次没有启动，也没有新建任何文件夹：${mine.base}。请重新打开如意。 / The data folder has just been moved. Nothing was created; please open Ruyi again.`), { code: 'data_backup.place_changed', ruyiStartErrorKind: 'data-dir-owned' });
+}
 async function ensureDirs() {
+  if (dataRootSource() === 'preference' && !lstatOrNull(dataRoot())) confirmDataRoot();
   await Promise.all([
     fsp.mkdir(paths.data, { recursive: true }),
     fsp.mkdir(paths.sessions, { recursive: true }),

@@ -38,7 +38,7 @@ These are fixed synthetic component facts, not production HTTP/full17 delivery,
 general OCR/linear recall, source-license acceptance or release qualification.
 
 The exact bounded index is
-[m4-linear-support-r1-20261030.json](../evidence/m4-linear-support-r1-20261030.json),
+[m4-linear-support-r1-20261030.json](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/m4-linear-support-r1-20261030.json),
 SHA `9ebebb2cf78adbca8b1e1940d80f9a7bf594ec9598b4967ded0da2b4c38ecdf3`.
 Its223 references/204 unique gzip objects preserve4,760,842 raw bytes in
 1,177,874 packed bytes. Every artifact.blob is relative to this index's
