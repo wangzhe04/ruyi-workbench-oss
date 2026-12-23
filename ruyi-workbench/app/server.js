@@ -70670,9 +70670,10 @@ ConfigPatchHooks.applyConfigPatch = applyConfigPatch;
 // each in their own way (permissions, cards, hooks), but the rules of a batch are the same and live here, as plain state:
 //   ids     every call of a conversation has an id of its own,
 //   ledger  every call gets exactly one answer, right behind the request. A strict provider refuses a conversation for good otherwise,
+//   checks  arguments that cannot be read, and a result that is fetched again because a compaction dropped it,
 //   loops   the same call again and again, and results that bring nothing new.
 // Whatever can be seen from outside (events, cards, hooks, logs) stays with the two loops.
-// Filled by 07, so that this module stays outside the ring of modules that need each other.
+// Filled by 07 and 10, so that this module stays outside the ring of modules that need each other.
 const ToolBatchHooks = {};
 
 // Some services start at call_1 with every answer, a few even repeat an id inside one. Then a card would show the result of
@@ -70716,6 +70717,34 @@ function closeLastToolBatch(history, content) {
   if (asked?.role !== 'assistant' || !Array.isArray(asked.tool_calls)) return;
   const answered = new Set(history.slice(end).map(row => String(row.tool_call_id)));
   for (const tc of asked.tool_calls) if (tc?.id != null && !answered.has(String(tc.id))) history.push(toolResultRow(tc.id, content));
+}
+
+// Arguments that are not a whole JSON object were cut off on the way, most often because the answer reached its limit. Such a call
+// does not run: with {} in their place todo_write once emptied the list of tasks.
+const TOOL_ARGS_CONTEXT_FULL = Object.freeze({
+  turn: '请先压缩上下文或新开线程后重试',
+  subagent: '请写短一点再试,或者直接根据已有的信息给出结论',   // it can neither compact nor open a thread
+});
+function toolArgsRefusal(tc, finishReason, kind) {
+  if (tc.privacyError) return tc.privacyError;
+  if (ToolBatchHooks.isProviderToolArgsObject(tc.rawArgs)) return null;
+  const error = providerWireOutputLimited(finishReason) ? '工具调用参数被截断(模型输出达到上限),该调用未执行;请把内容拆小(分几次写入)后重试'
+    : providerWireContextExceeded(finishReason) ? '工具调用参数被截断(上下文窗口已满),该调用未执行;' + TOOL_ARGS_CONTEXT_FULL[kind]
+      : '工具调用参数不是完整的 JSON 对象,该调用未执行;请按工具的参数格式给出完整参数后重试';
+  return { ok: false, argsInvalid: true, error };
+}
+// What speaks against a call before it runs. refusal: it does not run, and how says why; reminder: it runs, and its result carries this;
+// refetch: what the compaction guard saw (10), for the log.
+function createToolCallCheck(kind) {
+  const fetchedAgain = ToolBatchHooks.createCompactionRefetchGuard();
+  return (tc, step, history, finishReason) => {
+    const refusal = toolArgsRefusal(tc, finishReason, kind);
+    if (refusal) return { refusal, how: 'args_invalid' };
+    if (step.exempt || step.waits) return {};   // asked again on purpose, and the answer differs each time
+    const refetch = fetchedAgain(history, tc.name, tc.rawArgs, tc.wire);
+    if (refetch.action === 'refuse') return { refetch, refusal: ToolBatchHooks.compactionRefetchRefusal(refetch.count), how: 'compaction_refetch_refused' };
+    return refetch.action ? { refetch, reminder: ToolBatchHooks.compactionRefetchWarning(refetch.count) } : {};
+  };
 }
 
 // The same call again and again: a word at the third time, no run at the fifth. The model then gets two chances to change its way.
@@ -71776,7 +71805,7 @@ function loopRlinkWaited(result) {
 function loopWarnOnly(name) { return nativeToolTier(String(name || '').replace(/^.+?__/, '')) === 'read'; } // 无副作用只读: 只 warn 不 abort
 
 // 护栏本身(连击计数、无新信息计数、两边各自的措辞)在 06x createLoopGuard,主回合与子代理共用。
-Object.assign(ToolBatchHooks, { loopAbortExempt, loopRlinkResume, loopRlinkWaited, loopWarnOnly, resultFingerprint, EXPLORATORY_TOOLS });
+Object.assign(ToolBatchHooks, { loopAbortExempt, loopRlinkResume, loopRlinkWaited, loopWarnOnly, resultFingerprint, EXPLORATORY_TOOLS, isProviderToolArgsObject });
 
 // v0.8-S0: risk tiers for BRIDGED (external/desktop MCP) tools, keyed by the UNPREFIXED tool name
 // (the bridged name is `serverId__tool`; look up bridge.toolName). Replaces the old flat 'exec' so ACC's
@@ -75701,7 +75730,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // Same guard as the main conversation (06x). Without it a wedged sub-agent repeating one failing tool burns its whole
   // iteration budget (including adaptive extensions).
   const loopGuard = createLoopGuard('subagent');
-  const subCompactionRefetch = createCompactionRefetchGuard(); // 压缩后重取守卫(与主回合同一个,10)
+  const checkToolCall = createToolCallCheck('subagent');
   const claimUniqueToolCallIds = createToolCallIds(subHistory);   // 06x
   const runFinalizerWithoutTools = async () => {
     refreshResourceInstruction();
@@ -75969,7 +75998,6 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         };
         const textReadMax = modelTextReadMax(config, provider, subModel, localToolCalls.length);
         const contextWindow = providerConversationContextWindow(config, provider, subModel);   // 本批工具结果的预算口径(同主回合)
-        const subOutputLimited = providerWireOutputLimited(call.finishReason);
         const subToolImages = [];
         for (const tc of localToolCalls) {
           let args = {}; try { args = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { args = {}; }
@@ -75992,22 +76020,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           // Forward the sub-turn's tool_use TAGGED with subagentId so the UI nests it (additive field).
           onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: args, subagentId });
           let resultObj, delegationBlocked = false;
-          // 参数不是完整的 JSON 对象(多半是输出触顶被截断):不按 {} 执行,回配对的失败结果让子代理重来(与主回合同)。
-          if (tc.privacyError) {
-            await settle(tc, tc.privacyError);
-            continue;
-          }
-          if (!isProviderToolArgsObject(tc.rawArgs)) {
-            resultObj = { ok: false, argsInvalid: true, error: subOutputLimited ? '工具调用参数被截断(模型输出达到上限),该调用未执行;请把内容拆小后重试' : '工具调用参数不是完整的 JSON 对象,该调用未执行;请给出完整参数后重试' };
-            await settle(tc, resultObj);
-            continue;
-          }
-          // 压缩后重取守卫(与主回合同):同一调用本回合被压缩省略后反复重取,第 2 次提醒、第 3 次起不执行。
-          const refetch = loopStep.exempt || loopStep.waits ? null : subCompactionRefetch(subHistory, tc.name, tc.rawArgs, tc.wire);
-          if (refetch && refetch.action) logEvent({ kind: 'compaction_refetch', action: refetch.action, scope: 'subagent', ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}), tool: loopStep.bare, count: refetch.count });
-          if (refetch && refetch.action === 'refuse') {
-            resultObj = compactionRefetchRefusal(refetch.count);
-            await settle(tc, resultObj);
+          // Arguments that cannot be read, or a result fetched again and again after a compaction: the call does not run (06x).
+          const check = checkToolCall(tc, loopStep, subHistory, call.finishReason);
+          if (check.refetch) logEvent({ kind: 'compaction_refetch', ...check.refetch, scope: 'subagent', ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}), tool: loopStep.bare });
+          if (check.refusal) {
+            await settle(tc, check.refusal);
             continue;
           }
           // 团队模式 v2 (A1/B1): propose_task/send_to_agent 是编排元工具,经 runSubAgent 注入的闭包分发(不走全局
@@ -76186,7 +76203,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           }
           // A reminder inside the result, so that the sub-agent can correct itself before the hard end (06x).
           const { warning, stale, moving } = loopGuard.after(loopStep, resultObj);
-          remindInResult(resultObj, { loopWarning: warning, compactionWarning: refetch?.action === 'warn' && compactionRefetchWarning(refetch.count) });
+          remindInResult(resultObj, { loopWarning: warning, compactionWarning: check.reminder });
           // G2: the watchdog of the node ends it when the model ignores the reminders and goes on without anything new.
           // It hears every fourth such result, and once when things move again.
           if (moving || stale > 0 && stale % NO_PROGRESS_WARN_AT === 0) onEvent({ type: 'subagent_no_progress', subagentId, count: stale });
@@ -82044,8 +82061,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let selfCheckDone = false; // O3 (hb360): 产物完成前自检只跑一次,防无限循环
   // 本回合已经给过一次完整的最终回答,之后才被产物自检 / 插话续了一轮。续的那一轮回空不是「没有最终回答」(见回合收尾处)。
   let finalAnswerGiven = false;
-  // 压缩后重取守卫(10 createCompactionRefetchGuard):抓工作集装不下预算时的交替重读抖动 —— 上面两条守卫都只看相邻调用。
-  const compactionRefetch = createCompactionRefetchGuard();
+  // 执行前的把关(06x):参数读得全不全;结果被压缩掉后又来重取的抖动 —— 死循环守卫只看相邻的调用,看不出这一种。
+  const checkToolCall = createToolCallCheck('turn');
   // v0.9-S5 (真流程 plan mode) turn-local state. `planApproved` is the CLOSURE approval flag — set true only
   // after the user approves this turn's plan. It NEVER touches config.permissionMode (防止一次批准永久放权):
   // approval is scoped to this single turn's closure and vanishes when the turn ends. `planPhase` guards the
@@ -82773,19 +82790,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const serverToolCalls = call.toolCalls.filter(tc => tc && tc.serverSide);
         routeCalls(call);
         let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide);
-        const outputLimited = providerWireOutputLimited(call.finishReason);
         const textReadMax = modelTextReadMax(config, requestProvider, model, localToolCalls.length);
         // 本批工具结果的预算口径 = 这次请求实际生效的窗口(本机小窗口模型 < 128K 时各站点同比例缩,见 10 toolResultBudgetChars)。
         const contextWindow = providerConversationContextWindow(config, requestProvider, model);
-        const contextLimited = providerWireContextExceeded(call.finishReason);   // 上下文窗口满了而被截断:同样不执行,但建议不同
-        const toolArgsRefusal = tc => tc.privacyError || (isProviderToolArgsObject(tc.rawArgs) ? null : {
-          ok: false, argsInvalid: true,
-          error: outputLimited
-            ? '工具调用参数被截断(模型输出达到上限),该调用未执行;请把内容拆小(分几次写入)后重试'
-            : (contextLimited
-              ? '工具调用参数被截断(上下文窗口已满),该调用未执行;请先压缩上下文或新开线程后重试'
-              : '工具调用参数不是完整的 JSON 对象,该调用未执行;请按工具的参数格式给出完整参数后重试'),
-        });
         // 21-E0: 一次模型响应 = 一个 assistant batch(serverToolCalls 不参与本地工具批,只占 batch 总宽度)。
         if (econThisIter && localToolCalls.length) {
           if (econLog('assistant_tool_batch', {
@@ -82888,20 +82895,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             break; // 只结束本批:外层带着恢复指令续跑
           }
           onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: args });
-          // 参数不是完整的 JSON 对象(多半是输出触顶、流被截断):不执行,回一条配对的失败结果让模型重来。
-          // 修前按 {} 执行 —— todo_write({}) 当场清空任务清单、file_write 之类拿空参数乱跑。
-          const argsRefused = toolArgsRefusal(tc);
-          if (argsRefused) {
-            await settleToolCall(batch, tc, args, argsRefused, iter, 'args_invalid');
-            if (stoppedMeanwhile()) break;
-            continue;
-          }
-          // 同一调用本回合被压缩省略后又重取:第 2 次在结果上附提醒(见下方 compactionWarning),第 3 次起不执行。
-          // 轮询原语(loopAbortExempt)本来就是反复调、结果被压掉也无妨,不计。
-          const refetch = loopStep.exempt || loopStep.waits ? null : compactionRefetch(session.providerHistory, tc.name, tc.rawArgs, tc.wire);
-          if (refetch && refetch.action) logEvent({ kind: 'compaction_refetch', action: refetch.action, sessionId: session.id, turnSeq: session.turnSeq, tool: loopStep.bare, count: refetch.count });
-          if (refetch && refetch.action === 'refuse') {
-            await settleToolCall(batch, tc, args, compactionRefetchRefusal(refetch.count), iter, 'compaction_refetch_refused');
+          // 参数读不全、或结果被压缩掉后反复整份重取:不执行,回一条配对的失败结果让模型换做法(06x)。
+          const check = checkToolCall(tc, loopStep, session.providerHistory, call.finishReason);
+          if (check.refetch) logEvent({ kind: 'compaction_refetch', ...check.refetch, sessionId: session.id, turnSeq: session.turnSeq, tool: loopStep.bare });
+          if (check.refusal) {
+            await settleToolCall(batch, tc, args, check.refusal, iter, check.how);
             if (stoppedMeanwhile()) break;
             continue;
           }
@@ -83219,7 +83217,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             }
           }
           // 连着第 3 次同样的调用、或连着几次没有新信息:在结果里提醒模型换做法(06x)。成功但原样重复也是循环。
-          remindInResult(resultObj, { loopWarning: loopGuard.after(loopStep, resultObj).warning, compactionWarning: refetch?.action === 'warn' && compactionRefetchWarning(refetch.count) });
+          remindInResult(resultObj, { loopWarning: loopGuard.after(loopStep, resultObj).warning, compactionWarning: check.reminder });
           if (tc.ignoredArguments) resultObj = preparedToolMedia.transfer(resultObj, withIgnoredArguments(tc, resultObj));
           if (tc.wire) resultObj = preparedToolMedia.transfer(resultObj, afterToolCall(tc.name, resultObj));
           // v0.9-S7 视觉回路: a screenshot in the result (image/image_base64/screenshot.image, or an image of a native file or document
@@ -86087,6 +86085,7 @@ function compactionRefetchRefusal(count) {
 function compactionRefetchWarning(count) {
   return `这份结果本回合已第 ${count} 次在被上下文压缩省略后重新获取。若还要同时参考多份大结果,请先把要点记下来或缩小读取范围;再整份重取将被拒绝。`;
 }
+Object.assign(ToolBatchHooks, { createCompactionRefetchGuard, compactionRefetchRefusal, compactionRefetchWarning });
 // 每回合配额的回合键(observation_recall 与管家深读预算共用):优先 turnSeq(09 在回合开始时定好,回合内稳定,
 // 压缩不动它)。修前用「providerHistory 里 user 消息条数」—— L2 重播种把历史换成「摘要 user + 尾部」,条数一变
 // 配额桶就换了一个,回合内的配额随每次压缩清零,恰好让「recall → 压掉 → 再 recall」绕过配额。

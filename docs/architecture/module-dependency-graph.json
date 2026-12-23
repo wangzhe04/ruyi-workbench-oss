@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 186,
-    "providedSymbols": 5665,
-    "requiredSymbols": 5386,
-    "edges": 1200,
+    "providedSymbols": 5668,
+    "requiredSymbols": 5384,
+    "edges": 1202,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -11276,15 +11276,33 @@
         "LOOP_GUARD_KINDS",
         "LOOP_GUARD_LIMITS",
         "NO_PROGRESS_WARN_AT",
+        "TOOL_ARGS_CONTEXT_FULL",
         "ToolBatchHooks",
         "closeLastToolBatch",
         "createLoopGuard",
         "createToolBatchLedger",
+        "createToolCallCheck",
         "createToolCallIds",
         "remindInResult",
+        "toolArgsRefusal",
         "toolResultRow"
       ],
-      "requires": []
+      "requires": [
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "providerWireContextExceeded",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "providerWireOutputLimited",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
     },
     {
       "file": "06y-tool-directory.js",
@@ -11901,6 +11919,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "BRIDGED_WRITE_PATH_ARGS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "isProviderToolArgsObject",
           "kinds": [
             "read"
           ]
@@ -13017,13 +13042,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "isProviderToolArgsObject",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "MISSION_STALL_SIGNAL_WINDOW_MS",
           "kinds": [
             "read"
@@ -13360,13 +13378,6 @@
         },
         {
           "provider": "04i-provider-wire.js",
-          "symbol": "providerWireOutputLimited",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04i-provider-wire.js",
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
@@ -13529,6 +13540,13 @@
         {
           "provider": "06x-tool-batch.js",
           "symbol": "createToolBatchLedger",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createToolCallCheck",
           "kinds": [
             "call"
           ]
@@ -13857,28 +13875,7 @@
         },
         {
           "provider": "10-context-governance.js",
-          "symbol": "compactionRefetchRefusal",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "compactionRefetchWarning",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
           "symbol": "contextRecoveryReason",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "createCompactionRefetchGuard",
           "kinds": [
             "call"
           ]
@@ -14542,13 +14539,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "captureWorkspaceTurnBaseline",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "isProviderToolArgsObject",
           "kinds": [
             "call"
           ]
@@ -15508,6 +15498,13 @@
         },
         {
           "provider": "06x-tool-batch.js",
+          "symbol": "createToolCallCheck",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
           "symbol": "createToolCallIds",
           "kinds": [
             "call"
@@ -15516,6 +15513,13 @@
         {
           "provider": "06x-tool-batch.js",
           "symbol": "remindInResult",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "toolArgsRefusal",
           "kinds": [
             "call"
           ]
@@ -16532,20 +16536,6 @@
         },
         {
           "provider": "10-context-governance.js",
-          "symbol": "compactionRefetchRefusal",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "compactionRefetchWarning",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
           "symbol": "contextObservationKey",
           "kinds": [
             "call"
@@ -16554,13 +16544,6 @@
         {
           "provider": "10-context-governance.js",
           "symbol": "contextRecoveryReason",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "createCompactionRefetchGuard",
           "kinds": [
             "call"
           ]
@@ -18317,6 +18300,13 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "SchedulerHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "ToolBatchHooks",
           "kinds": [
             "read"
           ]
@@ -48828,6 +48818,15 @@
       "direction": "backward"
     },
     {
+      "from": "06x-tool-batch.js",
+      "to": "04i-provider-wire.js",
+      "symbols": [
+        "providerWireContextExceeded",
+        "providerWireOutputLimited"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "06y-tool-directory.js",
       "to": "02f-turn-effect-kinds.js",
       "symbols": [
@@ -48946,6 +48945,7 @@
       "to": "02-session-store.js",
       "symbols": [
         "BRIDGED_WRITE_PATH_ARGS",
+        "isProviderToolArgsObject",
         "registerIntervention",
         "repairProviderHistoryPairing",
         "repairProviderHistoryToolArgs",
@@ -49248,7 +49248,6 @@
       "symbols": [
         "MISSION_STALL_SIGNAL_WINDOW_MS",
         "bridgedWriteRelativePathArg",
-        "isProviderToolArgsObject",
         "missionSignalThrottleAllow",
         "providerHistoryToolCalls",
         "readInterventions",
@@ -49359,7 +49358,6 @@
         "forgetReplayBlocks",
         "providerDroppedNotices",
         "providerServerSearchCard",
-        "providerWireOutputLimited",
         "providerWireProtocol",
         "rememberToolsUnsupported",
         "toolsKnownUnsupported"
@@ -49421,6 +49419,7 @@
         "NO_PROGRESS_WARN_AT",
         "createLoopGuard",
         "createToolBatchLedger",
+        "createToolCallCheck",
         "createToolCallIds",
         "remindInResult"
       ],
@@ -49502,10 +49501,7 @@
         "appendPromptToLastUserMessage",
         "boundToolResultForDisplay",
         "calibratedEstimate",
-        "compactionRefetchRefusal",
-        "compactionRefetchWarning",
         "contextRecoveryReason",
-        "createCompactionRefetchGuard",
         "encodeModelToolResult",
         "isContextOverflowError",
         "maybeCompactSubHistory",
@@ -49638,7 +49634,6 @@
         "applyMissionUpdate",
         "bridgedWriteRelativePathArg",
         "captureWorkspaceTurnBaseline",
-        "isProviderToolArgsObject",
         "journalRevertNoticesAck",
         "journalRevertNoticesPeek",
         "loadSession",
@@ -49915,8 +49910,10 @@
         "closeLastToolBatch",
         "createLoopGuard",
         "createToolBatchLedger",
+        "createToolCallCheck",
         "createToolCallIds",
         "remindInResult",
+        "toolArgsRefusal",
         "toolResultRow"
       ],
       "direction": "backward"
@@ -50111,11 +50108,8 @@
         "buildSessionNotesInjectPrompt",
         "buildSessionScratchpadInjectPrompt",
         "calibratedEstimate",
-        "compactionRefetchRefusal",
-        "compactionRefetchWarning",
         "contextObservationKey",
         "contextRecoveryReason",
-        "createCompactionRefetchGuard",
         "encodeModelToolResult",
         "maybeAutoCompact",
         "maybeWriteSessionNotes",
@@ -50622,6 +50616,14 @@
       "to": "06j-scheduler-core.js",
       "symbols": [
         "SchedulerHooks"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10-context-governance.js",
+      "to": "06x-tool-batch.js",
+      "symbols": [
+        "ToolBatchHooks"
       ],
       "direction": "backward"
     },

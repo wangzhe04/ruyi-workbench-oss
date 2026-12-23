@@ -2,9 +2,10 @@
 // each in their own way (permissions, cards, hooks), but the rules of a batch are the same and live here, as plain state:
 //   ids     every call of a conversation has an id of its own,
 //   ledger  every call gets exactly one answer, right behind the request. A strict provider refuses a conversation for good otherwise,
+//   checks  arguments that cannot be read, and a result that is fetched again because a compaction dropped it,
 //   loops   the same call again and again, and results that bring nothing new.
 // Whatever can be seen from outside (events, cards, hooks, logs) stays with the two loops.
-// Filled by 07, so that this module stays outside the ring of modules that need each other.
+// Filled by 07 and 10, so that this module stays outside the ring of modules that need each other.
 const ToolBatchHooks = {};
 
 // Some services start at call_1 with every answer, a few even repeat an id inside one. Then a card would show the result of
@@ -48,6 +49,34 @@ function closeLastToolBatch(history, content) {
   if (asked?.role !== 'assistant' || !Array.isArray(asked.tool_calls)) return;
   const answered = new Set(history.slice(end).map(row => String(row.tool_call_id)));
   for (const tc of asked.tool_calls) if (tc?.id != null && !answered.has(String(tc.id))) history.push(toolResultRow(tc.id, content));
+}
+
+// Arguments that are not a whole JSON object were cut off on the way, most often because the answer reached its limit. Such a call
+// does not run: with {} in their place todo_write once emptied the list of tasks.
+const TOOL_ARGS_CONTEXT_FULL = Object.freeze({
+  turn: '请先压缩上下文或新开线程后重试',
+  subagent: '请写短一点再试,或者直接根据已有的信息给出结论',   // it can neither compact nor open a thread
+});
+function toolArgsRefusal(tc, finishReason, kind) {
+  if (tc.privacyError) return tc.privacyError;
+  if (ToolBatchHooks.isProviderToolArgsObject(tc.rawArgs)) return null;
+  const error = providerWireOutputLimited(finishReason) ? '工具调用参数被截断(模型输出达到上限),该调用未执行;请把内容拆小(分几次写入)后重试'
+    : providerWireContextExceeded(finishReason) ? '工具调用参数被截断(上下文窗口已满),该调用未执行;' + TOOL_ARGS_CONTEXT_FULL[kind]
+      : '工具调用参数不是完整的 JSON 对象,该调用未执行;请按工具的参数格式给出完整参数后重试';
+  return { ok: false, argsInvalid: true, error };
+}
+// What speaks against a call before it runs. refusal: it does not run, and how says why; reminder: it runs, and its result carries this;
+// refetch: what the compaction guard saw (10), for the log.
+function createToolCallCheck(kind) {
+  const fetchedAgain = ToolBatchHooks.createCompactionRefetchGuard();
+  return (tc, step, history, finishReason) => {
+    const refusal = toolArgsRefusal(tc, finishReason, kind);
+    if (refusal) return { refusal, how: 'args_invalid' };
+    if (step.exempt || step.waits) return {};   // asked again on purpose, and the answer differs each time
+    const refetch = fetchedAgain(history, tc.name, tc.rawArgs, tc.wire);
+    if (refetch.action === 'refuse') return { refetch, refusal: ToolBatchHooks.compactionRefetchRefusal(refetch.count), how: 'compaction_refetch_refused' };
+    return refetch.action ? { refetch, reminder: ToolBatchHooks.compactionRefetchWarning(refetch.count) } : {};
+  };
 }
 
 // The same call again and again: a word at the third time, no run at the fifth. The model then gets two chances to change its way.

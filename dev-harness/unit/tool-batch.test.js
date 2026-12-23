@@ -5,8 +5,8 @@ require('../lib/self-isolate-home');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadServerInternals } = require('../lib/server-internals');
-const { createToolCallIds, createToolBatchLedger, closeLastToolBatch, createLoopGuard, remindInResult } =
-  loadServerInternals(['createToolCallIds', 'createToolBatchLedger', 'closeLastToolBatch', 'createLoopGuard', 'remindInResult']);
+const { createToolCallIds, createToolBatchLedger, closeLastToolBatch, createLoopGuard, createToolCallCheck, remindInResult } =
+  loadServerInternals(['createToolCallIds', 'createToolBatchLedger', 'closeLastToolBatch', 'createLoopGuard', 'createToolCallCheck', 'remindInResult']);
 
 const call = (name, args = {}, id = 'c') => ({ id, name, rawArgs: JSON.stringify(args) });
 const ids = calls => calls.map(tc => tc.id).join(' ');
@@ -96,4 +96,34 @@ test('a reminder goes into an object; a list, a text or a frozen result stays as
   assert.deepEqual(result, { ok: true, loopWarning: 'a' });
   const list = [1]; remindInResult(list, { loopWarning: 'a' }); assert.equal(list.loopWarning, undefined);
   for (const other of [null, undefined, 'text', Object.freeze({ ok: true })]) assert.doesNotThrow(() => remindInResult(other, { loopWarning: 'a' }));
+});
+
+test('arguments that cannot be read: the call does not run, and the model hears what to do about it', () => {
+  const said = (kind, rawArgs, finish, extra) => createToolCallCheck(kind)({ name: 'file_write', rawArgs, ...extra }, {}, [], finish);
+  for (const kind of ['turn', 'subagent']) {
+    assert.deepEqual(said(kind, '{"path":"a"}', 'length'), {}, 'whole arguments run, however the answer ended');
+    for (const [rawArgs, finish, words] of [['{"path": "C:/wor', 'length', /模型输出达到上限.*分几次写入/], ['[1]', 'tool_calls', /不是完整的 JSON 对象/], ['', '', /不是完整的 JSON 对象/]]) {
+      const { refusal, how } = said(kind, rawArgs, finish);
+      assert.equal(how, 'args_invalid'); assert.equal(refusal.ok, false); assert.equal(refusal.argsInvalid, true); assert.match(refusal.error, words);
+    }
+    const privacyError = { ok: false, code: 'privacy.arguments_invalid', error: 'x' };
+    assert.equal(said(kind, '{', 'length', { privacyError }).refusal, privacyError);
+  }
+  const full = kind => said(kind, '{"a', 'model_context_window_exceeded').refusal.error;
+  assert.match(full('turn'), /上下文窗口已满.*新开线程/);
+  assert.match(full('subagent'), /上下文窗口已满.*已有的信息/, 'a sub-agent can neither compact nor open a thread');
+});
+
+test('a result fetched again after a compaction: a word at the second time, refused at the third, and waiting does not count', () => {
+  for (const kind of ['turn', 'subagent']) {
+    const check = createToolCallCheck(kind), read = call('file_read', { path: 'a' });
+    const kept = [{ role: 'assistant', tool_calls: [{ id: 'c', function: { name: 'file_read', arguments: read.rawArgs } }] }, { role: 'tool', tool_call_id: 'c', content: '{"ok":true}' }];
+    assert.deepEqual(check(read, {}, [], ''), {});
+    assert.deepEqual(check(read, {}, kept, ''), {}, 'the result is still there');
+    assert.deepEqual(check(read, {}, [], ''), {});
+    const second = check(read, {}, [], ''), third = check(read, {}, [], '');
+    assert.equal(second.refetch.action, 'warn'); assert.equal(second.refusal, undefined); assert.match(second.reminder, /第 2 次/);
+    assert.equal(third.refusal.error, 'compaction_refetch_refused'); assert.equal(third.how, 'compaction_refetch_refused');
+    for (const step of [{ exempt: true }, { waits: true }]) assert.deepEqual(check(read, step, [], ''), {});
+  }
 });

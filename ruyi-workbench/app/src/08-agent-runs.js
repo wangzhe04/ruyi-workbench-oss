@@ -1153,7 +1153,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // Same guard as the main conversation (06x). Without it a wedged sub-agent repeating one failing tool burns its whole
   // iteration budget (including adaptive extensions).
   const loopGuard = createLoopGuard('subagent');
-  const subCompactionRefetch = createCompactionRefetchGuard(); // 压缩后重取守卫(与主回合同一个,10)
+  const checkToolCall = createToolCallCheck('subagent');
   const claimUniqueToolCallIds = createToolCallIds(subHistory);   // 06x
   const runFinalizerWithoutTools = async () => {
     refreshResourceInstruction();
@@ -1421,7 +1421,6 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         };
         const textReadMax = modelTextReadMax(config, provider, subModel, localToolCalls.length);
         const contextWindow = providerConversationContextWindow(config, provider, subModel);   // 本批工具结果的预算口径(同主回合)
-        const subOutputLimited = providerWireOutputLimited(call.finishReason);
         const subToolImages = [];
         for (const tc of localToolCalls) {
           let args = {}; try { args = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { args = {}; }
@@ -1444,22 +1443,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           // Forward the sub-turn's tool_use TAGGED with subagentId so the UI nests it (additive field).
           onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: args, subagentId });
           let resultObj, delegationBlocked = false;
-          // 参数不是完整的 JSON 对象(多半是输出触顶被截断):不按 {} 执行,回配对的失败结果让子代理重来(与主回合同)。
-          if (tc.privacyError) {
-            await settle(tc, tc.privacyError);
-            continue;
-          }
-          if (!isProviderToolArgsObject(tc.rawArgs)) {
-            resultObj = { ok: false, argsInvalid: true, error: subOutputLimited ? '工具调用参数被截断(模型输出达到上限),该调用未执行;请把内容拆小后重试' : '工具调用参数不是完整的 JSON 对象,该调用未执行;请给出完整参数后重试' };
-            await settle(tc, resultObj);
-            continue;
-          }
-          // 压缩后重取守卫(与主回合同):同一调用本回合被压缩省略后反复重取,第 2 次提醒、第 3 次起不执行。
-          const refetch = loopStep.exempt || loopStep.waits ? null : subCompactionRefetch(subHistory, tc.name, tc.rawArgs, tc.wire);
-          if (refetch && refetch.action) logEvent({ kind: 'compaction_refetch', action: refetch.action, scope: 'subagent', ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}), tool: loopStep.bare, count: refetch.count });
-          if (refetch && refetch.action === 'refuse') {
-            resultObj = compactionRefetchRefusal(refetch.count);
-            await settle(tc, resultObj);
+          // Arguments that cannot be read, or a result fetched again and again after a compaction: the call does not run (06x).
+          const check = checkToolCall(tc, loopStep, subHistory, call.finishReason);
+          if (check.refetch) logEvent({ kind: 'compaction_refetch', ...check.refetch, scope: 'subagent', ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}), tool: loopStep.bare });
+          if (check.refusal) {
+            await settle(tc, check.refusal);
             continue;
           }
           // 团队模式 v2 (A1/B1): propose_task/send_to_agent 是编排元工具,经 runSubAgent 注入的闭包分发(不走全局
@@ -1638,7 +1626,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           }
           // A reminder inside the result, so that the sub-agent can correct itself before the hard end (06x).
           const { warning, stale, moving } = loopGuard.after(loopStep, resultObj);
-          remindInResult(resultObj, { loopWarning: warning, compactionWarning: refetch?.action === 'warn' && compactionRefetchWarning(refetch.count) });
+          remindInResult(resultObj, { loopWarning: warning, compactionWarning: check.reminder });
           // G2: the watchdog of the node ends it when the model ignores the reminders and goes on without anything new.
           // It hears every fourth such result, and once when things move again.
           if (moving || stale > 0 && stale % NO_PROGRESS_WARN_AT === 0) onEvent({ type: 'subagent_no_progress', subagentId, count: stale });

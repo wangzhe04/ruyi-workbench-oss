@@ -3320,8 +3320,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let selfCheckDone = false; // O3 (hb360): 产物完成前自检只跑一次,防无限循环
   // 本回合已经给过一次完整的最终回答,之后才被产物自检 / 插话续了一轮。续的那一轮回空不是「没有最终回答」(见回合收尾处)。
   let finalAnswerGiven = false;
-  // 压缩后重取守卫(10 createCompactionRefetchGuard):抓工作集装不下预算时的交替重读抖动 —— 上面两条守卫都只看相邻调用。
-  const compactionRefetch = createCompactionRefetchGuard();
+  // 执行前的把关(06x):参数读得全不全;结果被压缩掉后又来重取的抖动 —— 死循环守卫只看相邻的调用,看不出这一种。
+  const checkToolCall = createToolCallCheck('turn');
   // v0.9-S5 (真流程 plan mode) turn-local state. `planApproved` is the CLOSURE approval flag — set true only
   // after the user approves this turn's plan. It NEVER touches config.permissionMode (防止一次批准永久放权):
   // approval is scoped to this single turn's closure and vanishes when the turn ends. `planPhase` guards the
@@ -4049,19 +4049,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const serverToolCalls = call.toolCalls.filter(tc => tc && tc.serverSide);
         routeCalls(call);
         let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide);
-        const outputLimited = providerWireOutputLimited(call.finishReason);
         const textReadMax = modelTextReadMax(config, requestProvider, model, localToolCalls.length);
         // 本批工具结果的预算口径 = 这次请求实际生效的窗口(本机小窗口模型 < 128K 时各站点同比例缩,见 10 toolResultBudgetChars)。
         const contextWindow = providerConversationContextWindow(config, requestProvider, model);
-        const contextLimited = providerWireContextExceeded(call.finishReason);   // 上下文窗口满了而被截断:同样不执行,但建议不同
-        const toolArgsRefusal = tc => tc.privacyError || (isProviderToolArgsObject(tc.rawArgs) ? null : {
-          ok: false, argsInvalid: true,
-          error: outputLimited
-            ? '工具调用参数被截断(模型输出达到上限),该调用未执行;请把内容拆小(分几次写入)后重试'
-            : (contextLimited
-              ? '工具调用参数被截断(上下文窗口已满),该调用未执行;请先压缩上下文或新开线程后重试'
-              : '工具调用参数不是完整的 JSON 对象,该调用未执行;请按工具的参数格式给出完整参数后重试'),
-        });
         // 21-E0: 一次模型响应 = 一个 assistant batch(serverToolCalls 不参与本地工具批,只占 batch 总宽度)。
         if (econThisIter && localToolCalls.length) {
           if (econLog('assistant_tool_batch', {
@@ -4164,20 +4154,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             break; // 只结束本批:外层带着恢复指令续跑
           }
           onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: args });
-          // 参数不是完整的 JSON 对象(多半是输出触顶、流被截断):不执行,回一条配对的失败结果让模型重来。
-          // 修前按 {} 执行 —— todo_write({}) 当场清空任务清单、file_write 之类拿空参数乱跑。
-          const argsRefused = toolArgsRefusal(tc);
-          if (argsRefused) {
-            await settleToolCall(batch, tc, args, argsRefused, iter, 'args_invalid');
-            if (stoppedMeanwhile()) break;
-            continue;
-          }
-          // 同一调用本回合被压缩省略后又重取:第 2 次在结果上附提醒(见下方 compactionWarning),第 3 次起不执行。
-          // 轮询原语(loopAbortExempt)本来就是反复调、结果被压掉也无妨,不计。
-          const refetch = loopStep.exempt || loopStep.waits ? null : compactionRefetch(session.providerHistory, tc.name, tc.rawArgs, tc.wire);
-          if (refetch && refetch.action) logEvent({ kind: 'compaction_refetch', action: refetch.action, sessionId: session.id, turnSeq: session.turnSeq, tool: loopStep.bare, count: refetch.count });
-          if (refetch && refetch.action === 'refuse') {
-            await settleToolCall(batch, tc, args, compactionRefetchRefusal(refetch.count), iter, 'compaction_refetch_refused');
+          // 参数读不全、或结果被压缩掉后反复整份重取:不执行,回一条配对的失败结果让模型换做法(06x)。
+          const check = checkToolCall(tc, loopStep, session.providerHistory, call.finishReason);
+          if (check.refetch) logEvent({ kind: 'compaction_refetch', ...check.refetch, sessionId: session.id, turnSeq: session.turnSeq, tool: loopStep.bare });
+          if (check.refusal) {
+            await settleToolCall(batch, tc, args, check.refusal, iter, check.how);
             if (stoppedMeanwhile()) break;
             continue;
           }
@@ -4495,7 +4476,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             }
           }
           // 连着第 3 次同样的调用、或连着几次没有新信息:在结果里提醒模型换做法(06x)。成功但原样重复也是循环。
-          remindInResult(resultObj, { loopWarning: loopGuard.after(loopStep, resultObj).warning, compactionWarning: refetch?.action === 'warn' && compactionRefetchWarning(refetch.count) });
+          remindInResult(resultObj, { loopWarning: loopGuard.after(loopStep, resultObj).warning, compactionWarning: check.reminder });
           if (tc.ignoredArguments) resultObj = preparedToolMedia.transfer(resultObj, withIgnoredArguments(tc, resultObj));
           if (tc.wire) resultObj = preparedToolMedia.transfer(resultObj, afterToolCall(tc.name, resultObj));
           // v0.9-S7 视觉回路: a screenshot in the result (image/image_base64/screenshot.image, or an image of a native file or document
