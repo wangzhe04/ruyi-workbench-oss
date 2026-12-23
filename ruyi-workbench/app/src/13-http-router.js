@@ -1713,11 +1713,10 @@ async function handleApi(req, res, pathname) {
     return send(res, { status: 206, headers: { ...baseHeaders, 'content-range': `bytes ${start}-${end}/${buffer.length}`, 'content-length': String(slice.length) }, body: slice });
   }
   if (req.method === 'POST' && pathname === '/api/chat/stream') return openTurn(res, () => streamChat(req, res));
-  // 3.2:人对线程说话的唯一入口(13bl)。/api/steward/relay 是 3.1 的右栏发话口,更新后没刷新的旧网页还往那里发(只留 3.2 这一版),它从不说空着时怎么办。
-  if (req.method === 'POST' && (pathname === '/api/chat/say' || pathname === '/api/steward/relay')) return openTurn(res, () => ThreadHooks.say(req, res, pathname === '/api/chat/say' ? undefined : { whenIdle: 'run' }));
+  if (req.method === 'POST' && pathname === '/api/chat/say') return openTurn(res, () => ThreadHooks.say(req, res));   // 3.2:人对线程说话的唯一入口(13bl)
+  if (req.method === 'POST' && pathname === '/api/steward/relay') return openTurn(res, () => ThreadHooks.say(req, res, { whenIdle: 'run' }));   // 3.1 的右栏发话口:更新后没刷新的旧网页还往这里发,只留 3.2 这一版
   if (req.method === 'POST' && pathname.startsWith('/api/tools/')) {
-    const body = await readJsonBody(req);
-    const name = pathname.split('/').pop();
+    const body = await readJsonBody(req), name = pathname.split('/').pop();
     // v0.8-S4a: a direct tool call may carry `sessionId` (and optionally `turnSeq`) so file mutations
     // checkpoint under that session. With sessionId only, turnSeq is read from the session file; an explicit
     // turnSeq pins the entry to a specific turn (used by e2e to exercise cross-turn rollback). Absent →
