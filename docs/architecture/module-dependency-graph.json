@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5699,
-    "requiredSymbols": 5476,
-    "edges": 1234,
+    "providedSymbols": 5702,
+    "requiredSymbols": 5480,
+    "edges": 1235,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -3776,7 +3776,8 @@
       "layer": "foundation",
       "note": "3.2(155 号文 §4.3): 组件在登记里声明的规矩只在这里读 —— 存不存用户的文字、会不会外传、需要的工作台版本与约定版本、程序与模型的许可；没写按「会存、可能外传」算；零出边",
       "provides": [
-        "ComponentRules"
+        "ComponentRules",
+        "PublishedComponents"
       ],
       "requires": []
     },
@@ -3913,6 +3914,7 @@
         "componentWithheld",
         "componentWorkDir",
         "componentWorkRoot",
+        "componentsWaiting",
         "configureMcpFromTool",
         "conformingSchemaNode",
         "conformingToolSchema",
@@ -4042,6 +4044,7 @@
         "tailLinesFromBuffer",
         "threadResourceInstruction",
         "toolboxComponentsDir",
+        "toolboxMcpEntry",
         "turnOutcomePending",
         "turnSettlers",
         "validateBrowserTargetPatch",
@@ -4417,6 +4420,13 @@
         {
           "provider": "03c-component-rules.js",
           "symbol": "ComponentRules",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03c-component-rules.js",
+          "symbol": "PublishedComponents",
           "kinds": [
             "read"
           ]
@@ -6233,6 +6243,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "componentsWaiting",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "componentUpdateNote",
           "kinds": [
             "call"
@@ -6311,6 +6328,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "scanToolboxComponents",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "toolboxMcpEntry",
           "kinds": [
             "call"
           ]
@@ -41112,6 +41136,13 @@
           ]
         },
         {
+          "provider": "01g-server-ownership.js",
+          "symbol": "ServerOwnership",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01j-local-crypto.js",
           "symbol": "LocalSecretCrypto",
           "kinds": [
@@ -47232,7 +47263,8 @@
       "from": "04-permission-runtime.js",
       "to": "03c-component-rules.js",
       "symbols": [
-        "ComponentRules"
+        "ComponentRules",
+        "PublishedComponents"
       ],
       "direction": "backward"
     },
@@ -47996,6 +48028,7 @@
         "bridgedToolFunctionName",
         "bundledComponentOf",
         "componentUpdateNote",
+        "componentsWaiting",
         "enabledToolboxComponents",
         "isNativeToolName",
         "mcpClientFingerprints",
@@ -48006,7 +48039,8 @@
         "normalizeMcpToolResult",
         "resolveExternalMcpServers",
         "sanitizeServerId",
-        "scanToolboxComponents"
+        "scanToolboxComponents",
+        "toolboxMcpEntry"
       ],
       "direction": "backward"
     },
@@ -54825,6 +54859,14 @@
         "WorkDataSetupHooks",
         "desktopLifetimeBootstrap",
         "fs"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ax-desktop-lifetime.js",
+      "to": "01g-server-ownership.js",
+      "symbols": [
+        "ServerOwnership"
       ],
       "direction": "backward"
     },

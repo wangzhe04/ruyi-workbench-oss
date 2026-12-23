@@ -23,7 +23,7 @@ export function componentLines(component, t) {
   if (component?.withheld) lines.push(componentUpdateText(component, t) || t(WITHHELD[component.withheld] || WITHHELD.declaration));
   if (!rules) return lines;
   const words = !rules.stated?.storesText ? 'settings.toolbox.rules.wordsUnknown' : rules.storesText ? 'settings.toolbox.rules.wordsKept' : 'settings.toolbox.rules.wordsNotKept';
-  const sends = !rules.stated?.sendsOut ? 'settings.toolbox.rules.sendsUnknown' : rules.sendsOut ? 'settings.toolbox.rules.sendsYes' : 'settings.toolbox.rules.sendsNo';
+  const sends = rules.known ? 'settings.toolbox.rules.sendsKnown' : !rules.stated?.sendsOut ? 'settings.toolbox.rules.sendsUnknown' : rules.sendsOut ? 'settings.toolbox.rules.sendsYes' : 'settings.toolbox.rules.sendsNo';
   lines.push(sentences([t(words), t(sends)]));
   if (rules.sendsOut && (component.provides || []).some(type => type === 'asr' || type === 'asr-stream')) lines.push(t('settings.toolbox.rules.noRecordings'));
   const { code = [], libraries = [], weights = [] } = rules.licences || {};

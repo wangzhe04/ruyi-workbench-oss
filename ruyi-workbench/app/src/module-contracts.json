@@ -3670,7 +3670,8 @@
       "file": "03c-component-rules.js",
       "layer": "foundation",
       "provides": [
-        "ComponentRules"
+        "ComponentRules",
+        "PublishedComponents"
       ],
       "requires": []
     },
@@ -3801,6 +3802,7 @@
         "componentWithheld",
         "componentWorkDir",
         "componentWorkRoot",
+        "componentsWaiting",
         "configureMcpFromTool",
         "conformingSchemaNode",
         "conformingToolSchema",
@@ -3930,6 +3932,7 @@
         "tailLinesFromBuffer",
         "threadResourceInstruction",
         "toolboxComponentsDir",
+        "toolboxMcpEntry",
         "turnOutcomePending",
         "turnSettlers",
         "validateBrowserTargetPatch",
@@ -4305,6 +4308,13 @@
         {
           "provider": "03c-component-rules.js",
           "symbol": "ComponentRules",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03c-component-rules.js",
+          "symbol": "PublishedComponents",
           "kinds": [
             "read"
           ]
@@ -6053,6 +6063,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "componentsWaiting",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "componentUpdateNote",
           "kinds": [
             "call"
@@ -6131,6 +6148,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "scanToolboxComponents",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "toolboxMcpEntry",
           "kinds": [
             "call"
           ]
@@ -40715,6 +40739,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "WorkDataSetupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01g-server-ownership.js",
+          "symbol": "ServerOwnership",
           "kinds": [
             "read"
           ]
