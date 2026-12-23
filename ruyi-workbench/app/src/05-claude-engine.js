@@ -1167,11 +1167,10 @@ async function runClaudeTurn({
   // A CLI can exit non-zero normally (auth/quota/invalid model), in which case `exit.error` is empty and the
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
   // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
-  const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoise.trim();
-  const said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
+  const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoise.trim(), said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
     : String(exit.error && exit.error.message || stderrTrimmed || noise || `${agentCliLabel} CLI failed`)).slice(0, 2000);
-  // Without a word of the model there may still be one of the program. Of a failed turn it is the error, and said as such.
-  const finalText = assistantText.trim() || (failed ? '' : noise || (stderrTrimmed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : ''));
+  // Without a word of the model there may still be one of the program. What stands in the error of a failed turn is not said twice.
+  const finalText = assistantText.trim() || (failed && !exit.error && !stderrTrimmed ? '' : noise) || (stderrTrimmed && !failed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : '');
   // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
   // baseline (revertible:false), and each counts as a command. todo_write and mission_update of the MCP child reach the
   // conversation on disk through the loopback, so the end reads them back from there.

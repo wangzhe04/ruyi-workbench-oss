@@ -49697,11 +49697,10 @@ async function runClaudeTurn({
   // A CLI can exit non-zero normally (auth/quota/invalid model), in which case `exit.error` is empty and the
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
   // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
-  const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoise.trim();
-  const said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
+  const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoise.trim(), said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
     : String(exit.error && exit.error.message || stderrTrimmed || noise || `${agentCliLabel} CLI failed`)).slice(0, 2000);
-  // Without a word of the model there may still be one of the program. Of a failed turn it is the error, and said as such.
-  const finalText = assistantText.trim() || (failed ? '' : noise || (stderrTrimmed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : ''));
+  // Without a word of the model there may still be one of the program. What stands in the error of a failed turn is not said twice.
+  const finalText = assistantText.trim() || (failed && !exit.error && !stderrTrimmed ? '' : noise) || (stderrTrimmed && !failed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : '');
   // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
   // baseline (revertible:false), and each counts as a command. todo_write and mission_update of the MCP child reach the
   // conversation on disk through the loopback, so the end reads them back from there.
@@ -64867,14 +64866,19 @@ const MEMORY_LASTING_HABIT_RE = /(?:(?:以后|今后|往后|从今以后)(?![^�
 const MEMORY_PERSONAL_PREFERENCE_RE = /(?:我(?:更|比较|一直|总是|还是)?(?:喜欢|偏好|习惯|希望|倾向|想要|爱用|讨厌|不喜欢)|\bI (?:prefer|like|love|hate|dislike|usually|always|want)\b|\bmy (?:preference|habit|style)\b)/i;
 const MEMORY_PROJECT_ONLY_RE = /(?:(?:这个|本|当前|该)(?:项目|仓库?|工作区|工程|文件夹|目录)|在这里|这里(?:以后|都)|\bthis (?:project|repo|repository|workspace|codebase|folder|directory)\b|\bin the current (?:project|repo)\b)/i;
 
-// 最近 limit 条(新→旧)非插话、非后台唤醒的用户消息原文。
+// 一条 user 消息是不是用户自己提的诉求。管家递的话(meta.origin:'steward',那是它写的或改写过的)、唤醒与收件箱的通知、接力、任务驱动器的
+// 自动续跑,都以 user 行落在对话里,却不是他说的:不能当成「用户说过以后都这样」。绑定账号从外面发来的(external-owner)是他说的。
+// 插话也是他说的,但属于已经在跑的那个诉求,不单独算一条。
+function memoryUsersWords(m) {
+  return !!m && m.role === 'user' && !m.steered && m.source !== 'mission-driver' && (!m.meta?.origin || m.meta.origin === 'external-owner');
+}
+// 最近 limit 条(新→旧)用户自己说的话的原文。
 function memoryRecentUserTexts(session, limit = 3) {
   const msgs = Array.isArray(session && session.messages) ? session.messages : [];
   const out = [];
   for (let i = msgs.length - 1; i >= 0 && out.length < limit; i--) {
     const m = msgs[i];
-    if (!m || m.role !== 'user' || m.steered) continue;
-    if (m.meta && m.meta.origin === 'agent_wake') continue;   // 工作台替模型起回合的系统通知,不是用户的话
+    if (!memoryUsersWords(m)) continue;
     const text = String(m.content || '').slice(0, 4000);
     if (text.trim()) out.push(text);
   }
@@ -65309,7 +65313,7 @@ async function draftMemoryFromSession(sessionId) {
   if (!session) return { ok: false, error: 'session not found' };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
   const recent = msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(m => {   // 后台代理唤醒通知不是用户的话
-    const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? '用户' : '');
+    const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered || memoryUsersWords(m) ? '用户' : '管家') : '');
     if (!role) return '';
     return role + ': ' + String((m && m.content) || '').replace(/\s+/g, ' ').trim().slice(0, 800);
   }).filter(Boolean).join('\n');
@@ -65385,8 +65389,8 @@ function memoryProposalPrefilter(session) {
     if (messages[i] && messages[i].role === 'user' && !messages[i].steered) { user = messages[i]; break; }
   }
   if (!user) return { eligible: false, reason: 'no_user' };
-  // 这一回合是后台代理唤醒起的:「用户消息」是工作台的系统通知,不是用户说的话 —— 没有可提炼的用户诉求。
-  if (user.meta && user.meta.origin === 'agent_wake') return { eligible: false, reason: 'agent_wake_turn' };
+  // 这一回合不是用户说话起的(后台代理唤醒、管家递话……):没有可提炼的用户诉求。
+  if (!memoryUsersWords(user)) return { eligible: false, reason: user.meta?.origin === 'agent_wake' ? 'agent_wake_turn' : 'not_the_users_words' };
   const userText = String(user.content || '').replace(/\s+/g, ' ').trim();
   const assistantText = String(assistant.content || '').replace(/\s+/g, ' ').trim();
   const turnSeq = Math.max(0, Math.floor(Number(assistant.turnSeq != null ? assistant.turnSeq : session && session.turnSeq) || 0));
@@ -65557,13 +65561,14 @@ async function readMemoryReviewSession(sid) {
     const { head, messages, complete } = tail;
     const view = { id: head.id, turnSeq: head.turnSeq, cwd: head.cwd, messages };
     const assistant = messages.findLastIndex(m => m?.role === 'assistant');
-    if (complete || (assistant >= 0 && messages.slice(0, assistant).some(m => m?.role === 'user' && !m.steered)
-        && memoryRecentUserTexts(view, 3).length === 3)) return view;
+    const asked = assistant >= 0 && messages.slice(0, assistant).findLast(m => m?.role === 'user' && !m.steered);
+    // 不是用户说话起的回合,预筛只看到这里就会说「不」,不必为它把整条长线程读进来。
+    if (complete || asked && (!memoryUsersWords(asked) || memoryRecentUserTexts(view, 3).length === 3)) return view;
   }
   return loadSession(sid, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
 }
 
-async function proposeMemoryFromSessionUnlocked(sessionId) {
+async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   if (activeChildren.has(String(sessionId || ''))) return { ok: true, proposal: null, reason: 'turn_active' };
   let session;
   try { session = await readMemoryReviewSession(String(sessionId || '')); } catch { return { ok: true, proposal: null, reason: 'session_unavailable' }; }
@@ -65584,6 +65589,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
     if (!await memoryProposalTargetsAllowed(state.current.proposal, session.id, session.cwd)) return unavailableMemoryReview(state.current.id);
     return { ok: true, proposal: state.current.proposal, proposalId: state.current.id, replayed: true, reason: 'tool_proposal' };
   }
+  if (!judge) return { ok: true, proposal: null, reason: 'nobody_spoke' };
   const gate = memoryProposalPrefilter(session);
   if (!gate.eligible) return { ok: true, proposal: null, reason: gate.reason };
   // 用户说过「记住」、还没确认的卡不给自动候选让位(修前下一回合的冷却就把它清空了)。放了 10 回合没人理才让。
@@ -65603,9 +65609,10 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
     return { ok: true, proposal: null, reason: 'cooldown' };
   }
   const config = await readConfig();
-  const provider = activeOpenAiProvider(config);
-  // 不把 Claude 会话内容悄悄转发到另一个供应商。当前仅在同一活动 provider 可做辅助判断时启用；否则静默跳过。
+  // 不把会话内容悄悄转发到另一个供应商:只由答这一回合的那个 provider(连同那个模型)判断,不管设置里此刻选着谁。
+  // Claude Code / Kimi Code 的回合没有这样一个端点可问,静默跳过;模型自己提的候选(上面 source:'tool')不受影响。
   const latestAssistant = session.messages.findLast(m => m && m.role === 'assistant');
+  const provider = latestAssistant?.engine === 'openai' ? activeOpenAiProvider(configForSessionEngineRoute(config, { engineRoute: { engine: 'openai', providerId: latestAssistant.providerId, model: latestAssistant.model } })) : null;
   if (!provider || !latestAssistant || latestAssistant.engine !== 'openai' || String(latestAssistant.providerId || '') !== String(provider.id || '')) return { ok: true, proposal: null, reason: 'same_engine_judge_unavailable' };
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   const registry = await loadMemoryRegistry(cwd).catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; return []; });
@@ -65661,19 +65668,24 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
   return { ok: true, proposalId: id, proposal: safeProposal };
 }
 
-async function proposeMemoryFromSession(sessionId) {
+// 回合收尾时由 10b 起(每条线程一样,不管谁在看)。judge:false = 这一回合没有用户说话,只认模型自己提的候选。
+async function proposeMemoryFromSession(sessionId, { judge = true } = {}) {
   const sid = safeSessionId(sessionId);
   if (!sid) return { ok: true, proposal: null, reason: 'invalid_session' };
   if (memoryProposalInFlight.has(sid)) return memoryProposalInFlight.get(sid);
-  const work = proposeMemoryFromSessionUnlocked(sid).catch(() => ({ ok: true, proposal: null, reason: 'proposal_failed' }));
+  const work = proposeMemoryFromSessionUnlocked(sid, judge).catch(() => ({ ok: true, proposal: null, reason: 'proposal_failed' }));
   memoryProposalInFlight.set(sid, work);
   try { return await work; }
   finally { if (memoryProposalInFlight.get(sid) === work) memoryProposalInFlight.delete(sid); }
 }
 
-// 只读回放:线程打开 / 页面刷新后,前端用它把「服务端仍待确认」的候选卡画回来(修前卡片只在回合刚结束那一刻画一次,
-// 刷新、切线程、回合被中断之后就没了,候选却一直 pending 到下一回合被顶掉)。与 proposeMemoryFromSession 的区别:
-// 不跑自动审稿(零辅助调用、零 token)、不写任何状态、不看回合序号 —— 只要还是这个项目的 pending 就原样给回去。
+// 页面要的那张卡:回合刚结束、打开线程、刷新之后都走这里。回合收尾起的检查还没完就等它一下。不跑自动审稿(零辅助调用、零 token)、
+// 不写任何状态、不看回合序号 —— 只要还是这个项目的 pending 就原样给回去。
+async function waitingMemoryProposal(sessionId) {
+  const running = memoryProposalInFlight.get(safeSessionId(sessionId));
+  if (running) await running;
+  return replayPendingMemoryProposal(sessionId);
+}
 function unavailableMemoryReview(id) {
   return { ok: true, proposal: { kind: 'unavailable' }, proposalId: id, replayed: true, reason: 'selection_changed' };
 }
@@ -89452,19 +89464,14 @@ async function runSessionTurn(input) {
       }
     }
     await outcome.write();
+    SessionExecutionHooks.proposeMemory({ session, source, result: lastResult, stillOwned: turnStillOwned });
     // 116-5a(§11.8.4)收工这一刻做两件事,都在 06 的 settleThreadBrief 里:
     //   ① **补写** —— 回合期间主代理用 thread_title_update 给过的名字可能刚被回合自己的收尾 saveSession
     //      盖掉(它手里那份内存副本不含 brief,谁后写谁赢)。补写不调模型,幂等。
     //   ② 补写没东西可写才起名:此刻主回合已经收工、有助手回复,概括更准(150 U6:这是唯一的一次机会,
     //      模型回了但不是合法名字就放弃,只有端点没回话才退避重试)。
     if (briefSettleCandidate) {
-      void settleThreadBrief({
-        sessionId: session.id,
-        message: String(body.message || ''),
-        replyText: lastAssistantTextOf(session),
-        config,
-        threadProvider: briefSettleProvider,
-      });
+      void settleThreadBrief({ sessionId: session.id, message: String(body.message || ''), replyText: lastAssistantTextOf(session), config, threadProvider: briefSettleProvider });
     }
   }
   return {
@@ -89805,7 +89812,7 @@ if(typeof SemanticPolicyConsumers!=='undefined'){SemanticPolicyConsumers.add('ob
 // its works and the delivery evidence, the message, the title, what the page changed meanwhile, the result of the task, the
 // last save, and then the notices. An engine keeps no copy of a step. dev-harness/unit/turn-end.test.js runs the same turn
 // through all three and pins what is left behind.
-// The record of the outcome in the session head is written here as well, for 10 runSessionTurn.
+// The record of the outcome in the session head and the look for something worth remembering are here as well, for 10 runSessionTurn.
 // Nobody calls this file by name: it binds what it offers to SessionExecutionHooks, and so stays outside the ring of modules.
 const TurnEnd = (() => {
   // Who answered, as the hooks and the log want it. `who` is what also stands on the message, for the badge.
@@ -89992,12 +89999,25 @@ const TurnEnd = (() => {
     }
     return { write };
   }
-  return Object.freeze({ finish, refuse, planAtStart, outcome });
+
+  // ── What is worth remembering beyond this thread ───────────────────────────────────────────────────────────────────────
+  // The same for every thread, whether or not a page shows it. A card that the model itself asked for is announced. When the
+  // user has spoken, 06d looks at their words, and only then asks the provider of this turn. Nothing is stored without the
+  // user's click: the card waits on the server, and a page that shows the thread fetches it.
+  const NOBODY_SPOKE = new Set(['agent_wake', 'scheduler', 'thread_relay']);
+  function proposeMemory({ session, source, result, stillOwned }) {
+    if (!stillOwned || session.kind === 'steward' || result?.ok !== true || result.aborted || result.errorClass || result.superseded) return;
+    void proposeMemoryFromSession(session.id, { judge: !NOBODY_SPOKE.has(source) })
+      .then(card => { if (card.proposal && card.proposalId) RUYI_EVENTS.emit('memory.proposal', { sessionId: session.id, proposalId: card.proposalId }); })
+      .catch(() => { /* a missing suggestion is no fault of the turn */ });
+  }
+  return Object.freeze({ finish, refuse, planAtStart, outcome, proposeMemory });
 })();
 SessionExecutionHooks.endTurn = TurnEnd.finish;
 SessionExecutionHooks.refuseTurn = TurnEnd.refuse;
 SessionExecutionHooks.planAtStart = TurnEnd.planAtStart;
 SessionExecutionHooks.turnOutcome = TurnEnd.outcome;
+SessionExecutionHooks.proposeMemory = TurnEnd.proposeMemory;
 
 // ===================================================================================================
 // v0.8-S2 — persistent PowerShell shell sessions (provider engine only).
@@ -107715,15 +107735,13 @@ async function handleApi(req, res, pathname) {
     const item = await readMemoryItem(String(sp.get('id') || ''), scope, cwd);
     return send(res, json(item, item.ok ? 200 : 404));
   }
-  // POST /api/memory/proposal {sessionId} —— 高门槛自动候选：确定性预筛后才让同一 provider 模型裁决；
-  // 只返回候选，不写记忆。模型否决、冷却、重复、敏感或不可用都静默返回 proposal:null。
+  // POST /api/memory/proposal {sessionId} —— 等用户确认的那张记忆候选卡,没有就是 proposal:null。只读:不起审稿、不写状态。
+  // 审稿在回合收尾时由服务端起(10b),这里只等它做完。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/proposal') {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body && body.sessionId);
     if (!sessionId) return send(res, apiSessionIdInvalid());
-    // replay:true = 只读回放(线程打开/页面刷新后把仍待确认的候选卡画回来),不跑自动审稿、不写状态。
-    if (body && body.replay === true) return send(res, json(await replayPendingMemoryProposal(sessionId)));
-    return send(res, json(await proposeMemoryFromSession(sessionId)));
+    return send(res, json(await waitingMemoryProposal(sessionId)));
   }
   // POST /api/memory/proposal/decision —— 只有用户在卡片上保存/忽略时落候选状态；仍不替用户写记忆。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/proposal/decision') {
@@ -127284,6 +127302,12 @@ RUYI_EVENTS.subscribe((name, payload) => {
       })).filter(o => o.id && o.label);
     }
     eventStreamPublish('inbox.appended', frame);
+    return;
+  }
+  // 一张记忆候选卡在等用户确认(10b,回合收尾之后)。只带标识;开着这条线程的页面自己去取卡。
+  if (name === 'memory.proposal') {
+    const sessionId = safeSessionId(data.sessionId);
+    if (sessionId && !eventStreamIsStewardSession(sessionId)) eventStreamPublish(name, { sessionId, proposalId: String(data.proposalId || '') });
     return;
   }
   if (name === 'steward.say') {

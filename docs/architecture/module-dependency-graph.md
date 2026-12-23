@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 185 | 5655 | 5381 | 1195 | 74 | 0 | 1 |
+| 185 | 5657 | 5382 | 1197 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -114,7 +114,7 @@
 | 96 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 97 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 98 | `06i-steward-core.js` | engine | 225 | 2 | 2 |
-| 99 | `06d-memory-domain.js` | engine | 225 | 53 | 13 |
+| 99 | `06d-memory-domain.js` | engine | 227 | 54 | 14 |
 | 100 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 7 |
 | 101 | `06e-mission-domain.js` | engine | 3 | 14 | 5 |
 | 102 | `06f-autonomy-grants.js` | engine | 25 | 12 | 5 |
@@ -131,7 +131,7 @@
 | 113 | `09-workflow.js` | orchestration | 51 | 365 | 33 |
 | 114 | `09c-thread-relay.js` | orchestration | 1 | 50 | 13 |
 | 115 | `10-context-governance.js` | orchestration | 289 | 148 | 28 |
-| 116 | `10b-turn-end.js` | orchestration | 1 | 33 | 5 |
+| 116 | `10b-turn-end.js` | orchestration | 1 | 34 | 6 |
 | 117 | `11-native-tools.js` | tools | 320 | 63 | 12 |
 | 118 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 119 | `11c-file-visual-io.js` | tools | 1 | 1 | 1 |
@@ -142,7 +142,7 @@
 | 124 | `12-tool-dispatch.js` | tools | 179 | 261 | 31 |
 | 125 | `12b-agent-sub-workspaces.js` | tools | 157 | 52 | 13 |
 | 126 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
-| 127 | `13-http-router.js` | transport | 76 | 294 | 38 |
+| 127 | `13-http-router.js` | transport | 76 | 293 | 38 |
 | 128 | `13b-api-domain-routes.js` | transport | 43 | 78 | 13 |
 | 129 | `13c-overlay-routes.js` | transport | 11 | 13 | 3 |
 | 130 | `13d-core-domain-routes.js` | transport | 43 | 152 | 15 |
@@ -517,6 +517,7 @@
 | `06d-memory-domain.js` | `01c-runtime-flags.js` | backward | `coreMemoryCharBudget`, `coreMemoryMaxItems`, `memoryFixedSelectionMax`, `memoryIndexCharCap`, `memoryRelevanceMax`, `memoryVectorRecallEnabled` |
 | `06d-memory-domain.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `06d-memory-domain.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `loadSession`, `normalizeSession`, `readCommittedSessionMessageTail`, `readSessionRouteHead`, `sessionObjectIsStale` |
+| `06d-memory-domain.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute` |
 | `06d-memory-domain.js` | `03-bridge-guard.js` | backward | `normalizeCwd` |
 | `06d-memory-domain.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `06d-memory-domain.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `revalidateSessionExecutionPermission` |
@@ -698,6 +699,7 @@
 | `10b-turn-end.js` | `02-session-store.js` | backward | `buildTurnSummary`, `bumpMissionChangeSeq`, `finalizeMissionAfterTurn`, `isUntitledSessionTitle`, `loadSession`, `mergeMissionBeforeSave`, `reconcileWorkspaceTurnBaseline`, `saveSession`, `saveTurnFinalSession`, `sessionAutoSummary`, `sessionAutoTitle`, `sessionMissionId`, `sessionSchedulerTurnMatches`, `sessionSchedulerTurnReceipt`, `sessionTodosSignature`, `turnEffectsApplied`, `turnJournalEntries`, `updateSessionMeta` |
 | `10b-turn-end.js` | `04-permission-runtime.js` | backward | `logEvent`, `redact`, `turnOutcomePending` |
 | `10b-turn-end.js` | `06c-agent-loop-hooks.js` | backward | `AgentLoopHooks` |
+| `10b-turn-end.js` | `06d-memory-domain.js` | backward | `proposeMemoryFromSession` |
 | `10b-turn-end.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardWatchedThread`, `turnResultStopped` |
 | `11-native-tools.js` | `00-boot.js` | backward | `EventStreamHooks`, `PS_UTF8_OUTPUT_PREAMBLE`, `RUYI_EVENTS`, `RUYI_PATH_BEFORE_VENDOR`, `SharedResources`, `URL`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `cp`, `createConsoleLineDecoder`, `crypto`, `dataRoot`, `dataRootAliases`, `decodeConsoleText`, `fs`, `fsp`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `ruyiVendorBinDir`, `safeJsonParse`, `samePathEntry`, `zlib` |
 | `11-native-tools.js` | `01-config.js` | backward | `RUNTIME`, `atomicWriteJson`, `readConfig`, `safeSessionId`, `sessionPath` |
@@ -790,7 +792,7 @@
 | `13-http-router.js` | `05-claude-engine.js` | backward | `CLAUDE_ENDPOINT_PRESETS`, `PROVIDER_PRESETS`, `activeOpenAiProvider`, `agentCliAdapter`, `maskProviders`, `maskedSecretConflictMessage`, `maskedSecretConflicts`, `sanitizeProvider`, `unmaskProviders` |
 | `13-http-router.js` | `05b-kimi-bridge.js` | backward | `applyKimiStatusToSession`, `kimiSessionStatus`, `kimiStatusFingerprint`, `kimiUsageFromStatus` |
 | `13-http-router.js` | `06-provider-engine.js` | backward | `ERROR_CLASSES`, `buildMetricsPayload`, `buildOpsMetrics`, `collectAudit`, `collectStorageStats`, `deleteUserPlaybook`, `draftPlaybookFromSession`, `getCapabilities`, `listPlaybooksNonBlocking`, `listPlaybooksWithAvailability`, `matchServiceEntry`, `maybeRecordStorageTrend`, `normalizePlaybook`, `playbookReuseSources`, `recordRequestMetric`, `saveUserPlaybook`, `storageSweep` |
-| `13-http-router.js` | `06d-memory-domain.js` | backward | `MEMORY_EXCLUSION_MAX`, `analyzeMemoryMaintenance`, `applyMemoryRelationProposal`, `confirmMemoryRelation`, `decideMemoryProposal`, `deleteMemory`, `deleteMemoryRelation`, `draftMemoryFromSession`, `listMemoryProjectGroups`, `listMemoryRelations`, `loadMemoryRegistry`, `memoryFailureResponse`, `migrateLegacyAccMemory`, `migrateMemory`, `moveMemoryScope`, `projectKeyForCwd`, `proposeMemoryFromSession`, `proposeMemoryRelation`, `readMemoryItem`, `replayPendingMemoryProposal`, `resolveCoreMemoryState`, `saveConfirmedNewMemory`, `saveMemory`, `syncAgentInstructionImports` |
+| `13-http-router.js` | `06d-memory-domain.js` | backward | `MEMORY_EXCLUSION_MAX`, `analyzeMemoryMaintenance`, `applyMemoryRelationProposal`, `confirmMemoryRelation`, `decideMemoryProposal`, `deleteMemory`, `deleteMemoryRelation`, `draftMemoryFromSession`, `listMemoryProjectGroups`, `listMemoryRelations`, `loadMemoryRegistry`, `memoryFailureResponse`, `migrateLegacyAccMemory`, `migrateMemory`, `moveMemoryScope`, `projectKeyForCwd`, `proposeMemoryRelation`, `readMemoryItem`, `resolveCoreMemoryState`, `saveConfirmedNewMemory`, `saveMemory`, `syncAgentInstructionImports`, `waitingMemoryProposal` |
 | `13-http-router.js` | `06f-autonomy-grants.js` | backward | `activeDriverRuns`, `autonomyGrants`, `dryRunGrantFiles`, `listGrantsView`, `normalizeGrant`, `revokeAllGrants`, `revokeGrant` |
 | `13-http-router.js` | `06ha-semantic-retrieval.js` | backward | `SemanticPolicyConsumers`, `SemanticWindowPolicy` |
 | `13-http-router.js` | `06hb-semantic-runtime.js` | backward | `SemanticRuntimeCore` |

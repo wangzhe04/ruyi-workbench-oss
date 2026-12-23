@@ -302,6 +302,12 @@ RUYI_EVENTS.subscribe((name, payload) => {
     eventStreamPublish('inbox.appended', frame);
     return;
   }
+  // 一张记忆候选卡在等用户确认(10b,回合收尾之后)。只带标识;开着这条线程的页面自己去取卡。
+  if (name === 'memory.proposal') {
+    const sessionId = safeSessionId(data.sessionId);
+    if (sessionId && !eventStreamIsStewardSession(sessionId)) eventStreamPublish(name, { sessionId, proposalId: String(data.proposalId || '') });
+    return;
+  }
   if (name === 'steward.say') {
     eventStreamPublish('steward.say', { turnSeq: Math.max(0, Number(data.turnSeq) || 0), trigger: String(data.trigger || '') });
     return;

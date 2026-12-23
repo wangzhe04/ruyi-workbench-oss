@@ -126,7 +126,7 @@ export function createChatStreamRuntime(deps = {}) {
     // 135:事件流里看到结果(permission_decision / question_answer)就把队列里那一条撤掉。
     settlePrompt = () => {},
     state,
-    suggestMemoryFromTurn = async () => {},
+    restoreMemoryProposalCard = async () => {},
     syncContextWindowManual = async () => {},
     waitForSkillSelection = async () => true, threadCommands = () => null,   // 155 F20：管家视角里停止 / 压缩落到右栏那条（null = 工作台视角）
     switchSettingsTab,
@@ -903,11 +903,8 @@ export function createChatStreamRuntime(deps = {}) {
           renderResumeBanner();
         }
       }
-      // 不阻塞回合解锁：两引擎都可能通过 workbench_memory_propose 提交待确认候选；provider 还会
-      // 运行自动审稿。服务端通常静默返回 proposal:null，只有真正的 pending 才追加卡片。
-      if (turnState.live && turnState.live.resultOk === true && state.currentSession?.id === turnSessionId) {
-        Promise.resolve().then(() => suggestMemoryFromTurn(turnSessionId, turnState.live.narrative || turnState.main)).catch(() => {});
-      }
+      // 不阻塞回合解锁：服务端在回合收尾时看过有没有值得长期记住的（通常没有），这里取回它在等确认的那张卡。
+      if (state.currentSession?.id === turnSessionId) void Promise.resolve(restoreMemoryProposalCard(turnSessionId)).catch(() => {});
     } catch (err) {
       // C6: aborts read as a neutral note (.msg-note), real failures as a red .msg-error block — not
       // stuffed into the markdown buffer. finalizeLive still renders whatever text streamed before this.

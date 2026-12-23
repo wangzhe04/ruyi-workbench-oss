@@ -9613,6 +9613,7 @@
         "memoryUsageStore",
         "memoryUsageWriteChain",
         "memoryUsageWriteGeneration",
+        "memoryUsersWords",
         "memoryValidSupersededBy",
         "migrateLegacyAccMemory",
         "migrateMemory",
@@ -9666,6 +9667,7 @@
         "toolMemoryProposalAlreadyPending",
         "touchMemoryUsage",
         "unavailableMemoryReview",
+        "waitingMemoryProposal",
         "writeAgentInstructionEntries",
         "writeAgentInstructionState",
         "writeMemoryMeta",
@@ -9949,6 +9951,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionObjectIsStale",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -18364,6 +18373,13 @@
           ]
         },
         {
+          "provider": "06d-memory-domain.js",
+          "symbol": "proposeMemoryFromSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "STEWARD_SESSION_ID",
           "kinds": [
@@ -23572,13 +23588,6 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "proposeMemoryFromSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "proposeMemoryRelation",
           "kinds": [
             "call"
@@ -23587,13 +23596,6 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "readMemoryItem",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "replayPendingMemoryProposal",
           "kinds": [
             "call"
           ]
@@ -23622,6 +23624,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "syncAgentInstructionImports",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "waitingMemoryProposal",
           "kinds": [
             "call"
           ]

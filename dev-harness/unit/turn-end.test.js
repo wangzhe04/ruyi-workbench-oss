@@ -9,7 +9,7 @@ const { ENGINES, ANSWER, startEngines } = require('../lib/turn-end-fixture');
 
 let engines, app;
 before(async () => {
-  engines = await startEngines(['HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
+  engines = await startEngines(['HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'waitingMemoryProposal', 'memoryRecentUserTexts', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
   app = engines.app;
 });
 after(() => engines.close());
@@ -236,6 +236,41 @@ test('a woken turn goes on with the plan of the turn before it, and the next wor
   // A record of an older turn says nothing about the one before this: not every turn of a thread nobody watches has one.
   assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 4, todosStartSig: 'x' } }, true), 'x');
   assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 3, todosStartSig: 'x' } }, true), app.sessionTodosSignature(plan));
+});
+
+test('what is worth remembering is looked for once at the end of a turn, and only in what the user said', async () => {
+  const judged = [], card = { decision: 'propose', confidence: 0.95, durability: 'durable', name: 'Reports as Markdown', description: 'When a report is written', type: 'preference', scope: 'project', body: 'Reports are written as Markdown files with a short summary first.', reason: 'The user said so.' };
+  const { textFrames } = require('../lib/fake-openai-provider');
+  engines.state.judge = req => { if (!/记忆候选/.test(req.raw)) return textFrames('no'); judged.push(req.body.model); return textFrames(JSON.stringify(card)); };
+  const cards = [], stop = app.RUYI_EVENTS.subscribe((name, data) => { if (name === 'memory.proposal') cards.push(data); });
+  const message = 'From now on reports are always written as Markdown with a short summary first.', answer = 'Reports are written as Markdown files with a short summary first from now on. '.repeat(4).trim();
+  const after = async turn => { await app.memoryProposalInFlight.get(turn.id); return app.waitingMemoryProposal(turn.id); };
+  try {
+    for (const [who, input, asks] of [
+      ['the user on the page', { source: 'http' }, true], ['the user in the column of the steward', { source: 'steward' }, true],
+      ['the steward, in its own words', { source: 'steward', messageMeta: { origin: 'steward', tool: 'steward_thread_continue' } }, false],
+      ['a schedule', { source: 'scheduler' }, false], ['the workbench', { source: 'agent_wake', messageMeta: { origin: 'agent_wake' } }, false],
+    ]) {
+      judged.length = cards.length = 0;
+      const turn = await engines.run('provider', { message, answer, script: { file: false }, input }), waits = await after(turn);
+      assert.deepEqual([judged, cards.map(row => row.sessionId), waits.proposal?.name], asks ? [['fake-model'], [turn.id], card.name] : [[], [], undefined], who);
+    }
+    // Words of the steward that a later turn of the user finds in the thread do not make a rule for every project.
+    const told = { id: 'x', messages: [{ role: 'user', content: 'All my projects use tabs.', meta: { origin: 'steward' } }, { role: 'user', content: 'Go on.', source: 'mission-driver' }, { role: 'user', content: 'Thanks.' }] };
+    assert.deepEqual(app.memoryRecentUserTexts(told, 3), ['Thanks.']);
+    // A failed turn is not looked at. A turn of a command-line engine has nobody to ask, but the card that its model asked for is announced.
+    judged.length = cards.length = 0;
+    await after(await engines.run('provider', { message, script: { file: false }, end: 'fail' }));
+    for (const engine of ['claude', 'kimi']) {
+      const turn = await engines.run(engine, { message, answer, script: { file: false }, atGate: async id => {
+        const out = await app.proposeWorkbenchMemory({ name: card.name, description: card.description, type: card.type, body: card.body, reason: card.reason }, { sessionId: id, session: await app.loadSession(id) });
+        assert.equal(out.ok, true, JSON.stringify(out));
+      } });
+      assert.deepEqual([(await after(turn)).proposal?.name, cards.map(row => row.sessionId)], [card.name, [turn.id]], engine);
+      cards.length = 0;
+    }
+    assert.deepEqual(judged, []);
+  } finally { engines.state.judge = null; stop(); }
 });
 
 test('a turn that cannot start says why, and ends once', async () => {

@@ -1409,14 +1409,15 @@ function bindLiveEventStream() {
   eventStream.on('presence.ack', () => {
     if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
   });
+  // 别处起的回合（管家、另一个页面）收尾后有了待确认的记忆候选：开着这条线程就画出来。自己的回合还没收完时不抢，流收完会取。
+  eventStream.on('memory.proposal', data => { if (data && !activeTurns.has(data.sessionId) && !liveTurnVisible()) void restoreMemoryProposalCard(data.sessionId); });
   eventStream.on('background.completed', data => {
     if (!data || !data.sessionId) return;
     const outcome = backgroundToastOutcome(data.status);
     toast(t(outcome.key), outcome.kind);
     // Fetch only on completion push, never a polling timer. Do not replace a streaming message tree.
     void (async () => {
-      const id = data.sessionId;
-      if (state.currentSession?.id !== id) return;
+      const id = data.sessionId; if (state.currentSession?.id !== id) return;
       const response = await api(`/api/sessions/${encodeURIComponent(id)}`);
       if (!response?.ok || state.currentSession?.id !== id) return;
       const fresh = (response.session.messages || []).filter(m => m.backgroundJobId);

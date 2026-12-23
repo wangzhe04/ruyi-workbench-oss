@@ -5343,19 +5343,14 @@ async function runSessionTurn(input) {
       }
     }
     await outcome.write();
+    SessionExecutionHooks.proposeMemory({ session, source, result: lastResult, stillOwned: turnStillOwned });
     // 116-5a(§11.8.4)收工这一刻做两件事,都在 06 的 settleThreadBrief 里:
     //   ① **补写** —— 回合期间主代理用 thread_title_update 给过的名字可能刚被回合自己的收尾 saveSession
     //      盖掉(它手里那份内存副本不含 brief,谁后写谁赢)。补写不调模型,幂等。
     //   ② 补写没东西可写才起名:此刻主回合已经收工、有助手回复,概括更准(150 U6:这是唯一的一次机会,
     //      模型回了但不是合法名字就放弃,只有端点没回话才退避重试)。
     if (briefSettleCandidate) {
-      void settleThreadBrief({
-        sessionId: session.id,
-        message: String(body.message || ''),
-        replyText: lastAssistantTextOf(session),
-        config,
-        threadProvider: briefSettleProvider,
-      });
+      void settleThreadBrief({ sessionId: session.id, message: String(body.message || ''), replyText: lastAssistantTextOf(session), config, threadProvider: briefSettleProvider });
     }
   }
   return {

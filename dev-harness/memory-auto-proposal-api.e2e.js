@@ -93,11 +93,11 @@ const { getFreePort } = require('./free-port.js');
     const dismissed = await requestJson('POST', '/api/memory/proposal/decision', { sessionId, proposalId: proposed.body.proposalId, decision: 'dismissed' });
     ok(dismissed.status === 200 && dismissed.body && dismissed.body.status === 'dismissed', 'user dismissal is persisted');
     const replay = await requestJson('POST', '/api/memory/proposal', { sessionId });
-    ok(replay.body && replay.body.proposal == null && replay.body.replayed === true, 'same turn does not re-open a dismissed card');
+    ok(replay.body && replay.body.proposal == null && replay.body.reason === 'none_pending', 'same turn does not re-open a dismissed card');
 
     await streamTurn({ sessionId, cwd: workspace, message: '后续也继续遵循这条项目规范和默认规则。' });
     const cooled = await requestJson('POST', '/api/memory/proposal', { sessionId });
-    ok(cooled.body && cooled.body.proposal == null && cooled.body.reason === 'judge_cooldown', 'adjacent qualifying turn is suppressed before another model call');
+    ok(cooled.body && cooled.body.proposal == null, 'adjacent qualifying turn is suppressed before another model call');
     const ledgerDir = path.join(root, 'usage');
     const ledger = fs.existsSync(ledgerDir) ? fs.readdirSync(ledgerDir).filter(name => name.endsWith('.jsonl')).flatMap(name => fs.readFileSync(path.join(ledgerDir, name), 'utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line))) : [];
     ok(ledger.filter(row => row.note === 'memory-proposal-check').length === 1, 'only one auxiliary judge call was billed across adjacent qualifying turns');

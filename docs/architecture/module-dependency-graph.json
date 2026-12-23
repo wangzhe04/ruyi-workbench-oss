@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 185,
-    "providedSymbols": 5655,
-    "requiredSymbols": 5381,
-    "edges": 1195,
+    "providedSymbols": 5657,
+    "requiredSymbols": 5382,
+    "edges": 1197,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -9823,6 +9823,7 @@
         "memoryUsageStore",
         "memoryUsageWriteChain",
         "memoryUsageWriteGeneration",
+        "memoryUsersWords",
         "memoryValidSupersededBy",
         "migrateLegacyAccMemory",
         "migrateMemory",
@@ -9876,6 +9877,7 @@
         "toolMemoryProposalAlreadyPending",
         "touchMemoryUsage",
         "unavailableMemoryReview",
+        "waitingMemoryProposal",
         "writeAgentInstructionEntries",
         "writeAgentInstructionState",
         "writeMemoryMeta",
@@ -10159,6 +10161,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionObjectIsStale",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -18608,6 +18617,13 @@
           ]
         },
         {
+          "provider": "06d-memory-domain.js",
+          "symbol": "proposeMemoryFromSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06i-steward-core.js",
           "symbol": "STEWARD_SESSION_ID",
           "kinds": [
@@ -23838,13 +23854,6 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "proposeMemoryFromSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "proposeMemoryRelation",
           "kinds": [
             "call"
@@ -23853,13 +23862,6 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "readMemoryItem",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "replayPendingMemoryProposal",
           "kinds": [
             "call"
           ]
@@ -23888,6 +23890,13 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "syncAgentInstructionImports",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "waitingMemoryProposal",
           "kinds": [
             "call"
           ]
@@ -48322,6 +48331,14 @@
     },
     {
       "from": "06d-memory-domain.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "configForSessionEngineRoute"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "06d-memory-domain.js",
       "to": "03-bridge-guard.js",
       "symbols": [
         "normalizeCwd"
@@ -50643,6 +50660,14 @@
     },
     {
       "from": "10b-turn-end.js",
+      "to": "06d-memory-domain.js",
+      "symbols": [
+        "proposeMemoryFromSession"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10b-turn-end.js",
       "to": "06i-steward-core.js",
       "symbols": [
         "STEWARD_SESSION_ID",
@@ -51912,14 +51937,13 @@
         "migrateMemory",
         "moveMemoryScope",
         "projectKeyForCwd",
-        "proposeMemoryFromSession",
         "proposeMemoryRelation",
         "readMemoryItem",
-        "replayPendingMemoryProposal",
         "resolveCoreMemoryState",
         "saveConfirmedNewMemory",
         "saveMemory",
-        "syncAgentInstructionImports"
+        "syncAgentInstructionImports",
+        "waitingMemoryProposal"
       ],
       "direction": "backward"
     },

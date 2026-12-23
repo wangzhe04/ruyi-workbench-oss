@@ -3,7 +3,7 @@
 // its works and the delivery evidence, the message, the title, what the page changed meanwhile, the result of the task, the
 // last save, and then the notices. An engine keeps no copy of a step. dev-harness/unit/turn-end.test.js runs the same turn
 // through all three and pins what is left behind.
-// The record of the outcome in the session head is written here as well, for 10 runSessionTurn.
+// The record of the outcome in the session head and the look for something worth remembering are here as well, for 10 runSessionTurn.
 // Nobody calls this file by name: it binds what it offers to SessionExecutionHooks, and so stays outside the ring of modules.
 const TurnEnd = (() => {
   // Who answered, as the hooks and the log want it. `who` is what also stands on the message, for the badge.
@@ -190,9 +190,22 @@ const TurnEnd = (() => {
     }
     return { write };
   }
-  return Object.freeze({ finish, refuse, planAtStart, outcome });
+
+  // ── What is worth remembering beyond this thread ───────────────────────────────────────────────────────────────────────
+  // The same for every thread, whether or not a page shows it. A card that the model itself asked for is announced. When the
+  // user has spoken, 06d looks at their words, and only then asks the provider of this turn. Nothing is stored without the
+  // user's click: the card waits on the server, and a page that shows the thread fetches it.
+  const NOBODY_SPOKE = new Set(['agent_wake', 'scheduler', 'thread_relay']);
+  function proposeMemory({ session, source, result, stillOwned }) {
+    if (!stillOwned || session.kind === 'steward' || result?.ok !== true || result.aborted || result.errorClass || result.superseded) return;
+    void proposeMemoryFromSession(session.id, { judge: !NOBODY_SPOKE.has(source) })
+      .then(card => { if (card.proposal && card.proposalId) RUYI_EVENTS.emit('memory.proposal', { sessionId: session.id, proposalId: card.proposalId }); })
+      .catch(() => { /* a missing suggestion is no fault of the turn */ });
+  }
+  return Object.freeze({ finish, refuse, planAtStart, outcome, proposeMemory });
 })();
 SessionExecutionHooks.endTurn = TurnEnd.finish;
 SessionExecutionHooks.refuseTurn = TurnEnd.refuse;
 SessionExecutionHooks.planAtStart = TurnEnd.planAtStart;
 SessionExecutionHooks.turnOutcome = TurnEnd.outcome;
+SessionExecutionHooks.proposeMemory = TurnEnd.proposeMemory;
