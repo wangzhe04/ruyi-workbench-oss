@@ -7607,7 +7607,7 @@
   ,"dataBackup.facts": "Made {{time}} from {{source}} (version {{app}}). {{files}} files, {{bytes}}; the backup file has {{size}}."
   ,"dataBackup.factsLocked": "This backup has a password (file size {{size}}). Enter it to see more."
   ,"dataBackup.copiesTitle": "Old copies of the data"
-  ,"dataBackup.copiesHelp": "Data that was left behind by a switch or a move. Remove it when you are sure that the present data is fine."
+  ,"dataBackup.copiesHelp": "Data that was left behind by a switch or a move. What you can tick is in your present data too, except settings and keys, which are not compared. Check your present data, settings and keys before you remove anything."
   ,"dataBackup.copyRow": "{{path}} ({{files}} files, {{bytes}}, left on {{time}})"
   ,"dataBackup.copyWhy.held": "It cannot be removed now: a Ruyi uses it, or Ruyi has to be opened again first."
   ,"dataBackup.copyWhy.only": "It holds something that the present data does not have, for example {{name}}, so it is not removed here. Please look into it first."

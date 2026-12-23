@@ -170,6 +170,14 @@ function nextStart(home) {
   const done = cp.spawnSync(process.execPath, ['-e', `const fs=require('fs');new Function('require','process','__dirname','module','exports',fs.readFileSync(${JSON.stringify(boot)},'utf8').replace(/^#!.*/,'')+';console.log(JSON.stringify(resolveDataRootUncached()))')(require,process,${JSON.stringify(path.dirname(path.dirname(boot)))},{exports:{}},{})`], { env, encoding: 'utf8', windowsHide: true }); assert.equal(done.status, 0, done.stderr); return JSON.parse(done.stdout.trim().split('\n').at(-1));
 }
 
+test('after a double click an old recovery package can be named instead of a folder', async t => {
+  // The page sends everybody who has only such a package to this program.
+  const w = world(t), file = path.join(w.dir, 'alt es paket.ruyi-backup'), to = path.join(w.dir, 'aus dem paket'), home = path.join(w.dir, 'heim'); fs.mkdirSync(home); fs.writeFileSync(file, M.packageOf(w.base));
+  const child = cp.spawn(process.execPath, [CONVERT], { env: { ...process.env, USERPROFILE: home, HOME: home, RUYI_HOME: '', WIN_CLAUDE_WORKBENCH_HOME: '' }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }), closed = new Promise(resolve => child.once('close', resolve)); let out = '', asked = 0; const answers = [[/数据文件夹，或者旧的恢复包文件/, '"' + file + '"'], [/转换到哪个新文件夹/, to], [/恢复包口令/, M.PASSWORD], [/下次打开如意时就用新的数据/, 'n']];
+  child.stdout.setEncoding('utf8'); child.stdout.on('data', part => { out += part; while (asked < answers.length && answers[asked][0].test(out)) child.stdin.write(answers[asked++][1] + '\n'); });
+  assert.equal(await closed, 0, out); assert.equal(asked, 4); same(w, to); assert.ok(!fs.existsSync(path.join(home, '.ruyi')), 'not switched');
+});
+
 test('the .cmd converts with options only, and the next start uses the new folder', { skip: process.platform !== 'win32' }, async t => {
   const w = world(t), file = path.join(w.dir, 'paket 1.ruyi-backup'), secret = path.join(w.dir, 'pw.txt'); fs.writeFileSync(file, M.packageOf(w.base)); fs.writeFileSync(secret, M.PASSWORD + '\r\n'); fs.writeFileSync(path.join(w.root, 'work-data-key-v1.json'), '{"schema":1'); w.mark();
   const broken = await launch(w, ['--yes', '--from', w.base, '--to', w.to]); assert.equal(broken.exit, 1, broken.out); assert.match(broken.out, /密钥文件损坏。请提供/); assert.ok(!fs.existsSync(w.to));
@@ -178,7 +186,7 @@ test('the .cmd converts with options only, and the next start uses the new folde
 
 test('the .cmd asks for everything it needs, step by step', { skip: process.platform !== 'win32' }, async t => {
   const w = world(t), file = path.join(w.dir, 'paket 1.ruyi-backup'); fs.writeFileSync(file, M.packageOf(w.base)); fs.writeFileSync(path.join(w.root, 'work-data-key-v1.json'), '{"schema":1'); w.mark();
-  const done = await launch(w, [], [['数据文件夹（', w.base], ['转换到哪个新文件夹', w.to], ['完整恢复包文件（', `"${file}"`], ['恢复包口令（', 'falsch falsch'], ['恢复包口令（', M.PASSWORD], ['下次打开如意时就用新的数据', '']]);
+  const done = await launch(w, [], [['数据文件夹，或者旧的恢复包文件（', w.base], ['转换到哪个新文件夹', w.to], ['完整恢复包文件（', `"${file}"`], ['恢复包口令（', 'falsch falsch'], ['恢复包口令（', M.PASSWORD], ['下次打开如意时就用新的数据', '']]);
   assert.equal(done.exit, 0, done.out); assert.deepEqual(done.unasked, []); assert.ok(!done.out.includes(M.PASSWORD)); same(w); w.untouched(); assert.equal(nextStart(done.home), w.to);
 });
 
@@ -298,7 +306,7 @@ test('data behind a link to another disk is found under the name that the progra
 
 test('the .cmd says that there are gaps, keeps the old start folder and takes passwords as they are', { skip: process.platform !== 'win32' }, async t => {
   const w = world(t), secret = ' mit Leerzeichen 2026 ', file = path.join(w.dir, 'paket.ruyi-backup'); fs.writeFileSync(path.join(w.root, 'work-data-key-v1.json'), '{"schema":1'); const chat = path.join(w.root, 'sessions', 'sess_one.messages.ndjson'), rows = fs.readFileSync(chat, 'utf8').split('\n'); fs.writeFileSync(chat, rows.slice(1).join('\n')); fs.writeFileSync(file, M.packageOf(w.base, { password: secret }));
-  const done = await launch(w, [], [['数据文件夹（', w.base], ['转换到哪个新文件夹', w.to], ['完整恢复包文件（', file], ['恢复包口令（', secret], ['下次打开如意时就用新的数据？（y/N）', '']]); assert.equal(done.exit, 2, done.out); assert.deepEqual(done.unasked, []); assert.match(done.out, /转换做完了，但有缺口/); assert.match(done.out, /sess_one\.messages\.ndjson（缺了几行/); assert.match(done.out, /请留着原来的文件夹/); assert.ok(!done.out.includes('转换完成')); assert.equal(nextStart(done.home), path.join(done.home, '.ruyi-workbench'));
+  const done = await launch(w, [], [['数据文件夹，或者旧的恢复包文件（', w.base], ['转换到哪个新文件夹', w.to], ['完整恢复包文件（', file], ['恢复包口令（', secret], ['下次打开如意时就用新的数据？（y/N）', '']]); assert.equal(done.exit, 2, done.out); assert.deepEqual(done.unasked, []); assert.match(done.out, /转换做完了，但有缺口/); assert.match(done.out, /sess_one\.messages\.ndjson（缺了几行/); assert.match(done.out, /请留着原来的文件夹/); assert.ok(!done.out.includes('转换完成')); assert.equal(nextStart(done.home), path.join(done.home, '.ruyi-workbench'));
   // Password files as Windows programs write them.
   for (const bytes of [Buffer.from('\ufeff' + secret + '\r\n'), Buffer.from('\ufeff' + secret + '\r\n', 'utf16le')]) { const pw = path.join(w.dir, 'pw.txt'); fs.writeFileSync(pw, bytes); fs.rmSync(w.to, { recursive: true, force: true }); const quiet = await launch(w, ['--yes', '--from', w.base, '--to', w.to, '--key-package', file, '--password-file', pw]); assert.equal(quiet.exit, 2, quiet.out); }
 });
