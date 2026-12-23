@@ -151,11 +151,13 @@ async function stewardDeliveryProjection(sessionId, turnSeq, config, options = {
   const fileStamp = crypto.createHash('sha256').update(JSON.stringify(files.map(file => [file.path, file.status, file.fingerprint || '', file.size]))).digest('hex');
   const checks = recorded ? recorded.checks.map(item => ({ ...item,
     applicable: item.currentTurn === true && allFilesSame && !inProgress && Number(session.turnSeq) === turnSeq })) : [];
+  // 作品(动作、配音……)的文件在组件自己的目录里,不在 files 里。回合当时记下的几条按现在的记录刷新:还在做的可能已经做好。
+  const works = await RuyiHyperLink.worksNow(turnSummaryWorks([], (Array.isArray(source.summary.works) ? source.summary.works : [])), { session, workingDir: session.cwd }, config);
   const relayCompletion = options.skipRelayCompletion || typeof ThreadRelayHooks.completion !== 'function' ? 'unknown'
     : (await ThreadRelayHooks.completion(sessionId, { turnSeq, latestTurnSeq: Number(session.turnSeq) || 0, sourceStamp: source.stamp, fileStamp })).status;
   return { ok: true, sessionId, title: sessionDisplayTitle(session), turnSeq, latestTurnSeq: Number(session.turnSeq) || 0,
     sourceStamp: source.stamp, fileStamp, capturedAt: recorded?.capturedAt || '', evidenceRecorded: !!recorded,
-    files, filesTruncated: all.length > files.length, checks, checksRecorded: recorded?.checksRecorded === true,
+    files, filesTruncated: all.length > files.length, works, checks, checksRecorded: recorded?.checksRecorded === true,
     unfinished: checks.filter(item => item.status !== 'done').map(item => ({ id: item.id, desc: item.desc, status: item.status })),
     outdated: Number(session.turnSeq) > turnSeq, inProgress, relayCompletion };
 }

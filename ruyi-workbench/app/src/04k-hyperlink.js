@@ -300,14 +300,14 @@ Object.assign(RuyiHyperLink, (() => {
   function learn({module, component, entry, id, part, ctx, config}) {
     const client = connection(module, entry), key = [module.server, id, JSON.stringify(part||0)].join('|');
     if (!client) return null;
-    if (!asking.has(key)) asking.set(key, (async () => {
+    if (!asking.has(key)) asking.set(key, HyperLinkThreads.outside(async () => {
       const asked = Date.now(), result = await ask(client, module, id, part).catch(() => null);
       if (!result) return null;
       const toolRow = tool => toolOf(module, tool, {component,tools:client.tools}), status = toolRow(module.statusTool);
       if (over(result) || ['running','cancelling'].includes(result.state)) heard(studioOf(module, entry).identity + '/' + id, result);
       const row = await note({module,entry,toolRow,name:module.statusTool,args:{[status.id]:id,...part},result,ctx,config,asked,own:true});
       return {result, row, client};
-    })().finally(() => asking.delete(key)));
+    }).finally(() => asking.delete(key)));
     return asking.get(key);
   }
   // The arguments that ask about the part of a job this record stands for.
@@ -650,7 +650,7 @@ Object.assign(RuyiHyperLink, (() => {
     const id = result.id;
     await file(id);
     // Whatever cuts the wait short from here on, the job is accepted and belongs to this thread.
-    if (submits && ['running','cancelling'].includes(result.state)) threadHeard(ctx, module, {run:runFor(id),jobId:id,profile:module.id,operation:name,state:result.state}, {submits, client});
+    if (dir && submits && ['running','cancelling'].includes(result.state)) threadHeard(ctx, module, {run:runFor(id),jobId:id,profile:module.id,operation:name,state:result.state}, {submits, client});
     const waitingSince = Date.now(), stop = waitingSince + budget * 1000;
     let lastStage, lastQueue, lastProgress, polled = false;
     let reason = 'wait_budget';
@@ -703,7 +703,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (done && delivered(row)) Object.assign(row,module.verdict(row,result.result));
     const received = row.state, reread = !!row.verifiedAt;
     row = await save(row);
-    threadHeard(ctx, module, row, {submits, args:part?.args, client});
+    if (dir) threadHeard(ctx, module, row, {submits, args:part?.args, client});
     // Older builds recorded a job again after each change of its launch command. A changed file holds for all of them.
     if (dir && received === 'invalid' && module.adopts) for (const copy of await studio.records(dir, id).catch(() => []))
       if (copy.run !== row.run && delivered(copy) && !!copy.scope === !!part)
@@ -1322,7 +1322,25 @@ Object.assign(RuyiHyperLink, (() => {
   // Modules build on the same helpers instead of reaching into the core.
   const kit={...HyperLinkReceipts,...HyperLinkTasks,...HyperLinkTimeline,capture,launchIdentity,files:HyperLinkFiles,projectRoots,enabled};
   RuyiHyperLinkModules.start(kit);
+  // The works that a turn wrote down (02 buildTurnSummary), as the records say now: a job may have ended since, a file may
+  // have been changed. What cannot be looked up stays as it was written.
+  async function worksNow(works, ctx, config) {
+    const list = (Array.isArray(works) ? works : []).filter(work => idPattern.test(work?.run)).slice(0, 12);
+    if (!list.length || !enabled(config) || config.workDataEncryptionV1) return list;
+    try {
+      const open = access(config, ctx), dir = await project(ctx);
+      return await Promise.all(list.map(async work => {
+        const row = await open.read(dir, work.run + '.json');
+        if (!row || row === damaged || row.run !== work.run || !open.visible(row)) return work;
+        const base = { run: work.run, component: work.component, title: work.title };
+        if (!delivered(row)) return { ...base, state: HyperLinkThreads.pending.includes(row.state) ? 'running' : row.state };
+        const mains = row.artifacts.filter(a => open.of(row.profile).isMain(a));
+        return mains.length ? { ...base, state: row.state, main: { ref: mains[0].ref, type: mains[0].type }, ...(mains.length > 1 ? { files: mains.length } : {}),
+          ...(row.quality_gate ? { verdict: row.quality_gate } : {}) } : work;
+      }));
+    } catch { return list; }
+  }
   const openJobs=thread=>HyperLinkThreads.open(thread), takeResults=thread=>HyperLinkThreads.take(thread);
-  return { call, inspect, openJobs, takeResults, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+  return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
 })());

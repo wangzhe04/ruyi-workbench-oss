@@ -4,6 +4,10 @@
 const HyperLinkThreads=(()=>{
   const pending=['submitting','running','cancelling'], maxThreads=512, maxRows=64;
   const waiting=new Map(), results=new Map();
+  // A turn and a request carry what they may do along with every timer and promise they start, and it ends with them.
+  // Work that goes on after them starts from here instead, with nothing of theirs.
+  const plain=new (require('node:async_hooks').AsyncResource)('ruyi-hyperlink');
+  const outside=work=>plain.runInAsyncScope(work);
   // The steward has a runner of its own and no turn that could be woken.
   const threadOf=ctx=>ctx?.session?.id && ctx.session.kind!=='steward'?String(ctx.session.id):'';
   const keyOf=(profile,id)=>profile+'/'+id;
@@ -51,5 +55,5 @@ const HyperLinkThreads=(()=>{
     return rows?[...rows.values()]:[];
   }
   const listeners=[];
-  return Object.freeze({pending,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),result,take,onWait:fn=>{ listeners.push(fn); }});
+  return Object.freeze({pending,outside,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),result,take,onWait:fn=>{ listeners.push(fn); }});
 })();

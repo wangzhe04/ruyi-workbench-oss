@@ -3817,7 +3817,39 @@ function asResultObject(result) {
   if (typeof result === 'string') { try { return JSON.parse(result); } catch { return null; } }
   return null;
 }
-function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir) {
+// 作品:这一轮交给组件(动作、配音、视频……)做出来的东西。它们的文件在组件自己的目录里,不进 filesChanged / artifacts,
+// 所以另列一份,从工具结果的 rlink 里收;links 是 04k 替这条线程记着的那几条(工作流里助手做的、回合结束后才做完的),
+// 形状与 rlink 相同。只记编号、组件、状态、哪种作业、主文件引用与检查结论 —— 不记路径,也不记用户写的字。
+// 收「做好的」和「还在做的」;没做成的不列(那是模型正文和「记录」页要说的事)。同一个作业只留一条。
+const TURN_WORKS_MAX = 12;
+function turnSummaryWork(link) {
+  const token = (value, re) => typeof value === 'string' && re.test(value) ? value : '';
+  const run = token(link && link.run, /^[a-f0-9]{32}$/), component = token(link && (link.component || link.profile), /^[a-z0-9][a-z0-9_.-]{0,47}$/);
+  if (!run || !component) return null;
+  const title = token(link.title || link.operation, /^[A-Za-z][\w.-]{0,63}$/), verdict = token(link.verdict || link.quality_gate, /^(?:pass|fail|not_evaluated)$/);
+  const mains = (link.main ? [link.main] : Array.isArray(link.artifacts) ? link.artifacts.filter(a => a && a.role === 'master' && a.type !== 'transcript') : [])
+    .map(a => ({ ref: token(a.ref, /^rlink:[a-f0-9]{32}:\d{1,3}$/), type: token(a.type, /^[a-z][a-z0-9_.-]{0,47}$/) })).filter(a => a.ref);
+  const base = { run, component, title };
+  if (['submitting', 'running', 'cancelling'].includes(link.state)) return { ...base, state: 'running' };
+  if (!['done', 'partial'].includes(link.state) || !mains.length) return { ...base, state: token(link.state, /^[a-z_]{1,24}$/) || 'unknown' };
+  const files = link.main ? Math.max(1, Math.min(128, Number(link.files) || 1)) : mains.length;
+  return { ...base, state: link.state, main: mains[0], ...(files > 1 ? { files } : {}), ...(verdict ? { verdict } : {}) };
+}
+function turnSummaryWorks(toolCalls, links) {
+  const works = new Map(), results = (Array.isArray(toolCalls) ? toolCalls : []).map(tc => asResultObject(tc && tc.result)?.rlink);
+  for (const link of [...results, ...(Array.isArray(links) ? links : [])]) {
+    const work = link && typeof link === 'object' ? turnSummaryWork(link) : null;
+    if (!work) continue;
+    const key = work.component + '/' + (typeof link.jobId === 'string' && link.jobId || work.run), old = works.get(key);
+    // 只核对主文件的那次续查(scope:masters)和原作业是同一件东西;晚到的「还在做」不盖掉已经做好的。
+    if (old && old.main && (work.state === 'running' || work.main && link.scope)) continue;
+    works.delete(key);
+    if (work.main || work.state === 'running') works.set(key, work);
+  }
+  const rows = [...works.values()];
+  return [...rows.filter(w => w.main), ...rows.filter(w => !w.main)].slice(0, TURN_WORKS_MAX);
+}
+function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links) {
   const byPath = new Map(); // path → {path, op, revertible} — journal entries take precedence over records
   let commands = 0;
   const irreversible = []; // 第72波:不可逆操作正向账(收录判据见 IRREVERSIBLE_*_KIND 头注)
@@ -3923,6 +3955,8 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   }
   const artifacts = [...artByPath.values()];
   const summary = { turnSeq: Number(turnSeq) || 0, filesChanged, commands, artifacts, irreversible };
+  const works = turnSummaryWorks(toolCalls, links);
+  if (works.length) summary.works = works;
   // Relative tool output can outlive the thread's current folder. Keep the
   // original execution directory only for summaries that need this context.
   if (workingDir && path.isAbsolute(workingDir) &&

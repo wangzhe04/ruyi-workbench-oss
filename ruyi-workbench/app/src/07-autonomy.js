@@ -3170,6 +3170,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     // 重复被 max 天然去重). Across API calls this max is a deliberate CONSERVATIVE lower bound (取最大一次调用) —
     // mirrors the main turn's maxCtxInput semantics.
     let resultUsage = null, resultCostUsd = NaN;
+    const toolInputs = new Map(); // tool_use id → 调用,等结果到了交给 HyperLink 记账(见下)
     let msgBillInMax = 0, msgBillOutMax = 0;
     // No --include-partial-messages here (a DAG node's aggregated result is all runAgentWorkflow consumes),
     // so parseClaudeEvent only ever emits whole (non-partial) text - no delta/whole dedup needed.
@@ -3188,8 +3189,14 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
             onEvent({ type: 'subagent_progress', subagentId, chars: assistantText.length, note: `生成中 · ${assistantText.length} 字`, noteCode: 'generating' });   // 第三波 M4:note 是写日志的中文,noteCode 让前端按界面语言出字
           }
         }
-        else if (ev.kind === 'tool_use') { toolCallCount += 1; onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input, subagentId }); }
-        else if (ev.kind === 'tool_result') onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError, subagentId });
+        else if (ev.kind === 'tool_use') { toolCallCount += 1; toolInputs.set(ev.id, ev); onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input, subagentId }); }
+        else if (ev.kind === 'tool_result') {
+          onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError, subagentId });
+          // 助手的 CLI 自己接着组件的 MCP:它提交的作业只有这里听得到(与 05 主回合同一句),记在主会话的文件夹名下。
+          const call = toolInputs.get(ev.id);
+          toolInputs.delete(ev.id);
+          if (call && !ev.isError && parentSession) RuyiHyperLink.overheard([call.name], call.input, ev.content, { session: parentSession, config, workingDir: parentSession.cwd }).catch(() => {});
+        }
         else if (ev.kind === 'result') {
           gotResult = true; resultOk = ev.ok !== false; if (ev.result) resultText = ev.result;
           if (ev.usage && typeof ev.usage === 'object') resultUsage = ev.usage;

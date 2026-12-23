@@ -490,6 +490,10 @@
       "note": "Optional offline motion worker and local motion library search"
     },
     {
+      "file": "11g-hyperlink-wake.js",
+      "note": "HyperLink core: a component job that outlives its turn wakes its thread once, over the ledger of background work"
+    },
+    {
       "file": "12-tool-dispatch.js",
       "note": "invokeAdaptiveMcpTool/TOOL_DISPATCH 注册表/toolCall"
     },
