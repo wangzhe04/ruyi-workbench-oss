@@ -163,7 +163,7 @@ const {
   playbookStatusText,
   renderSkillList,
   saveAsMemory,
-  settingsSkillsApi, suggestMemoryFromTurn, restoreMemoryProposalCard, renderMemoryProposalResult,
+  settingsSkillsApi, restoreMemoryProposalCard, renderMemoryProposalResult,
   updateSkillBadge,
   waitForSkillSelection,
 } = createSkillsMemoryDomain({
@@ -398,7 +398,7 @@ const {
   showAskUserModal: (...args) => showAskUserModal(...args),
   settlePrompt: (...args) => settlePrompt(...args),
   state,
-  suggestMemoryFromTurn: (...args) => suggestMemoryFromTurn(...args),
+  restoreMemoryProposalCard: (...args) => restoreMemoryProposalCard(...args),
   switchSettingsTab: (...args) => switchSettingsTab(...args),
   t,
   thinkingPanel,

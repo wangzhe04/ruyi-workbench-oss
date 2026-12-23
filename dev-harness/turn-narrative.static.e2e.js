@@ -70,8 +70,9 @@ ok(stateSegments.map(segment => segment.type).join(',') === 'permission,question
 ok(stateSegments[0].status === 'allowed' && stateSegments[1].status === 'answered'
   && stateSegments[2].status === 'done' && stateSegments[3].status === 'done', 'N4d 低频过程事件最终状态可静态复原');
 
-ok(/segments:\s*turnSegments\.snapshot\(\)/.test(claude), 'N5 Claude CLI 持久化 segments');
-ok(/segments:\s*turnSegments\.snapshot\(\)/.test(provider), 'N6 OpenAI 兼容引擎持久化 segments');
+const turnEnd = read('ruyi-workbench/app/src/10b-turn-end.js');
+ok(/segments:\s*turn\.segments\.snapshot\(\)/.test(turnEnd) && /segments:\s*turnSegments\b/.test(claude), 'N5 Claude CLI 持久化 segments');
+ok(/segments:\s*turnSegments\b/.test(provider), 'N6 OpenAI 兼容引擎持久化 segments');
 ok(/activeProviderBatchId\s*=\s*call\.toolCalls/.test(provider), 'N7 OpenAI 同响应批次标识');
 ok(/function renderStaticTurnNarrative\(/.test(app) && /validTurnSegments\(msg\)/.test(app), 'N8 静态重进走同一有序叙事渲染器');
 ok(/registerNarrativeTool\(live, evt, card\)/.test(app) && /sealLiveTextSegment\(live\)/.test(app), 'N9 流式工具边界封存当前文本段');

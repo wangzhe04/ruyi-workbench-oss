@@ -165,7 +165,9 @@ async function desktopLifetimeStop() {
   // Setup serializes a pending submit/upload before cancelling its own uncommitted job.
   if (await WorkDataSetupHooks.closeForDesktop() === false) { desktopLifetimeDeferredForMaintenance = true; return false; }
   DesktopLifetimeDiagnostic.stage('begin');
-  const lease = WorkDataMaintenanceHooks.begin();
+  // 3.2:备份一类作业在这里让路;已经切换或搬完的那一次握着停收新活的租约,直接接过来,不再要第二份(13bo takeLease)。
+  if (typeof DataBackupHooks.closeForDesktop === 'function') await DataBackupHooks.closeForDesktop();
+  const lease = DataBackupHooks.takeLease?.() || WorkDataMaintenanceHooks.begin();
   const settlers = [...turnSettlers.values()];
   DesktopLifetimeDiagnostic.stage('cancel');
   for (const row of settlers) if (typeof row.cancel === 'function') row.cancel('shutdown');

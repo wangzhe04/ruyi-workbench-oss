@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-23T21:07:02.733Z",
+  "generatedAt": "2026-12-23T21:30:39.044Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -18,14 +18,15 @@
       "ruyi-workbench/app/src/13ab-privacy-api.js",
       "ruyi-workbench/app/src/13ac-mcp-consumer.js",
       "ruyi-workbench/app/src/13ah-work-data-setup.js",
-      "ruyi-workbench/app/src/13be-media-image-host.js"
+      "ruyi-workbench/app/src/13be-media-image-host.js",
+      "ruyi-workbench/app/src/13bp-data-backup-host.js"
     ]
   },
   "summary": {
-    "routeAuthEntries": 192,
-    "decisionPoints": 206,
+    "routeAuthEntries": 199,
+    "decisionPoints": 213,
     "byKind": {
-      "exact": 179,
+      "exact": 186,
       "prefix": 15,
       "regex": 12
     },
@@ -40,11 +41,53 @@
       "token",
       "token-browser"
     ],
-    "uncoveredPoints": 4,
+    "uncoveredPoints": 5,
     "problems": 0,
     "warnings": 0
   },
   "routeAuth": [
+    {
+      "m": "GET",
+      "p": "/api/data-backup/status",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/data-backup/scan",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/data-backup/inspect",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/data-backup/jobs",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/data-backup/cancel",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/data-backup/undo-switch",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/data-backup/exit",
+      "auth": "token",
+      "prefix": false
+    },
     {
       "m": "GET",
       "p": "/api/work-data/status",
@@ -1315,6 +1358,7 @@
         "dev-harness\\config-read-safety.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",
         "dev-harness\\context-window.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\data-root-migration.e2e.js",
         "dev-harness\\desktop-lifetime.e2e.js",
         "dev-harness\\desktop-probe-follow.browser.e2e.js",
@@ -1656,6 +1700,8 @@
         "dev-harness\\config-providers-guard.e2e.js",
         "dev-harness\\config-read-safety.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",
+        "dev-harness\\data-backup-locks.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\dom-contract.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
         "dev-harness\\failover.e2e.js",
@@ -2551,6 +2597,7 @@
         "dev-harness\\anthropic-fake.e2e.js",
         "dev-harness\\autonomy-durability.e2e.js",
         "dev-harness\\batch-output-discipline.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\interventions-pool.e2e.js",
         "dev-harness\\judge-json-repair.e2e.js",
         "dev-harness\\memory-subagent.e2e.js",
@@ -2818,6 +2865,7 @@
       "coveredBy": [
         "dev-harness\\artifacts.e2e.js",
         "dev-harness\\audit-w23.e2e.js",
+        "dev-harness\\data-backup.e2e.js",
         "dev-harness\\file-text-encoding.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\i18n.e2e.js",
@@ -3080,6 +3128,7 @@
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
+        "dev-harness\\memory-card.browser.e2e.js",
         "dev-harness\\memory-recall-injection.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
         "dev-harness\\mermaid-viewer.browser.e2e.js",
@@ -3328,6 +3377,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\agent-workspace-changes.e2e.js",
+        "dev-harness\\composer-voice-stream.browser.e2e.js",
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
@@ -3374,6 +3424,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\agent-workspace-changes.e2e.js",
+        "dev-harness\\composer-voice-stream.browser.e2e.js",
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
@@ -4188,6 +4239,7 @@
         "dev-harness\\composer-voice-stream.browser.e2e.js",
         "dev-harness\\composer-voice-warmup.browser.e2e.js",
         "dev-harness\\composer-voice.browser.e2e.js",
+        "dev-harness\\privacy-local-recognition.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js",
         "dev-harness\\voice-lexicon.e2e.js"
       ]
@@ -4209,6 +4261,7 @@
         "dev-harness\\composer-voice-warmup.browser.e2e.js",
         "dev-harness\\privacy-channels.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
+        "dev-harness\\privacy-local-recognition.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js",
         "dev-harness\\voice-lexicon.e2e.js"
       ]
@@ -4227,6 +4280,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\privacy-channels.e2e.js",
+        "dev-harness\\privacy-local-recognition.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js",
         "dev-harness\\voice-lexicon.e2e.js"
       ]
@@ -4245,6 +4299,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\privacy-channels.e2e.js",
+        "dev-harness\\privacy-local-recognition.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js",
         "dev-harness\\voice-lexicon.e2e.js"
       ]
@@ -4264,6 +4319,7 @@
       "coveredBy": [
         "dev-harness\\asr-config-ui.static.e2e.js",
         "dev-harness\\composer-voice-stream.browser.e2e.js",
+        "dev-harness\\privacy-local-recognition.e2e.js",
         "dev-harness\\voice-lexicon.e2e.js"
       ]
     },
@@ -4282,7 +4338,8 @@
       "coveredBy": [
         "dev-harness\\asr-warmup.e2e.js",
         "dev-harness\\composer-voice-warmup.browser.e2e.js",
-        "dev-harness\\privacy-failure.browser.e2e.js"
+        "dev-harness\\privacy-failure.browser.e2e.js",
+        "dev-harness\\privacy-local-recognition.e2e.js"
       ]
     },
     {
@@ -4299,6 +4356,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\data-root-migration.e2e.js",
+        "dev-harness\\privacy-local-recognition.e2e.js",
         "dev-harness\\unit\\voice-learn-front.test.js",
         "dev-harness\\voice-learn.browser.e2e.js",
         "dev-harness\\voice-learn.e2e.js",
@@ -4319,6 +4377,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\data-root-migration.e2e.js",
+        "dev-harness\\privacy-local-recognition.e2e.js",
         "dev-harness\\unit\\voice-learn-front.test.js",
         "dev-harness\\voice-learn.browser.e2e.js",
         "dev-harness\\voice-learn.e2e.js",
@@ -4338,6 +4397,7 @@
       "domain": "mcp/checkpoint-storage/steer",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\privacy-local-recognition.e2e.js",
         "dev-harness\\unit\\voice-learn-front.test.js",
         "dev-harness\\voice-learn.browser.e2e.js",
         "dev-harness\\voice-learn.e2e.js"
@@ -4407,6 +4467,122 @@
         "dev-harness\\unit\\media-image-timing.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\work-data-root-authority.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/status",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\data-backup.browser.e2e.js",
+        "dev-harness\\data-backup.e2e.js",
+        "dev-harness\\data-home-starts.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/scan",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\data-backup.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/inspect",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\data-backup.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/jobs",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\data-backup.browser.e2e.js",
+        "dev-harness\\data-home-starts.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/cancel",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": []
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/undo-switch",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\data-backup.e2e.js",
+        "dev-harness\\data-home-starts.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/data-backup/exit",
+      "file": "13bp-data-backup-host.js",
+      "handler": "handle",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "data-backup",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\data-backup-locks.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
+        "dev-harness\\data-backup.e2e.js"
       ]
     },
     {
@@ -4563,6 +4739,9 @@
         "dev-harness\\compaction-refetch-guard.e2e.js",
         "dev-harness\\composer-session-races.browser.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
+        "dev-harness\\data-backup.e2e.js",
+        "dev-harness\\data-home-starts.e2e.js",
         "dev-harness\\data-root-migration.e2e.js",
         "dev-harness\\dns-rebind.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
@@ -4616,6 +4795,7 @@
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
+        "dev-harness\\memory-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
         "dev-harness\\memory-subagent.e2e.js",
         "dev-harness\\mermaid-viewer.browser.e2e.js",
@@ -4927,6 +5107,9 @@
         "dev-harness\\compaction-refetch-guard.e2e.js",
         "dev-harness\\composer-session-races.browser.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
+        "dev-harness\\data-backup.e2e.js",
+        "dev-harness\\data-home-starts.e2e.js",
         "dev-harness\\data-root-migration.e2e.js",
         "dev-harness\\dns-rebind.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
@@ -4980,6 +5163,7 @@
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
+        "dev-harness\\memory-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
         "dev-harness\\memory-subagent.e2e.js",
         "dev-harness\\mermaid-viewer.browser.e2e.js",
@@ -5292,6 +5476,7 @@
         "dev-harness\\claude-resume-recovery.e2e.js",
         "dev-harness\\compaction-refetch-guard.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\e3-engine-switch-continuity.e2e.js",
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-replay.browser.e2e.js",
@@ -5907,6 +6092,7 @@
         "dev-harness\\agent-resume-by-model.e2e.js",
         "dev-harness\\agent-workflow-replan-approve.e2e.js",
         "dev-harness\\agent-workflow-replan-review.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-replay.browser.e2e.js",
         "dev-harness\\focus-rail.browser.e2e.js",
@@ -6066,6 +6252,7 @@
         "dev-harness\\claude-binary-live.e2e.js",
         "dev-harness\\claude-cli-bridged-read-guard.e2e.js",
         "dev-harness\\claude-permission-bridge-mode.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\intervention-mission-gate.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
@@ -6165,6 +6352,7 @@
         "dev-harness\\autonomy-durability.e2e.js",
         "dev-harness\\autonomy-resume.e2e.js",
         "dev-harness\\crew-experience.browser.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\i18n.e2e.js",
         "dev-harness\\interventions-pool.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
@@ -6226,6 +6414,7 @@
         "dev-harness\\autonomy-durability.e2e.js",
         "dev-harness\\autonomy-resume.e2e.js",
         "dev-harness\\crew-experience.browser.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\i18n.e2e.js",
         "dev-harness\\interventions-pool.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
@@ -6277,6 +6466,7 @@
         "dev-harness\\autonomy-durability.e2e.js",
         "dev-harness\\autonomy-resume.e2e.js",
         "dev-harness\\crew-experience.browser.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\i18n.e2e.js",
         "dev-harness\\interventions-pool.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
@@ -6328,6 +6518,7 @@
         "dev-harness\\autonomy-durability.e2e.js",
         "dev-harness\\autonomy-resume.e2e.js",
         "dev-harness\\crew-experience.browser.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\i18n.e2e.js",
         "dev-harness\\interventions-pool.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
@@ -6379,6 +6570,7 @@
         "dev-harness\\autonomy-durability.e2e.js",
         "dev-harness\\autonomy-resume.e2e.js",
         "dev-harness\\crew-experience.browser.e2e.js",
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\i18n.e2e.js",
         "dev-harness\\interventions-pool.e2e.js",
         "dev-harness\\interventions-snapshot.e2e.js",
@@ -6434,6 +6626,7 @@
       "domain": "steward",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\steward-events.static.e2e.js",
         "dev-harness\\steward-inbox.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
@@ -6453,6 +6646,7 @@
       "domain": "steward",
       "auth": "token",
       "coveredBy": [
+        "dev-harness\\data-backup-waiting.e2e.js",
         "dev-harness\\mission-index-late-materialize.e2e.js",
         "dev-harness\\rail-pocket.browser.e2e.js",
         "dev-harness\\steward-deliverable.e2e.js",

@@ -90,11 +90,11 @@ test('close-time heartbeats renew the bounded close window; silence after them s
  const f=fixture(),broker=await f.make(),child=f.children[0];try{
   const done=observe(broker.command({cmd:'capture',root:'SYNTHETIC'}));line(child,{ok:true,value:{}});await done.promise;
   const closing=observe(broker.close());child.emit('exit',0,null);await tick();
-  const windowOf=()=>[...f.timers.values()].filter(value=>value.ms===2000);assert.equal(windowOf().length,1);const first=windowOf()[0];
+  const windowOf=()=>[...f.timers.values()].filter(value=>value.ms===20000);assert.equal(windowOf().length,1);const first=windowOf()[0];
   for(let n=10;n<13;n++){line(child,{progress:n});await tick();assert.equal(windowOf().length,1);assert.equal(closing.done,false);}
   assert.notEqual(windowOf()[0],first,'the close window was renewed by heartbeats');
   line(child,{progress:5});line(child,{other:1});await tick();
-  f.fire(2000);await closing.promise;assert.equal(closing.error.helperMayStillRun,true);assert.equal(closing.error.cause.code,'work_data_backup.native_close_timeout');
+  f.fire(20000);await closing.promise;assert.equal(closing.error.helperMayStillRun,true);assert.equal(closing.error.cause.code,'work_data_backup.native_close_timeout');
   assert.equal(f.unknown(),true,'a helper that stops reporting during close is still uncertain');
  }finally{await f.finish();}
 });

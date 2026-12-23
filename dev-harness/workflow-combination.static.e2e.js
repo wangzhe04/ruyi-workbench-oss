@@ -27,7 +27,7 @@ async function combined() {
     sessionEngineRouteFromConfig: () => null, rememberLastUsedEngineRoute() {}, activeOpenAiProvider: () => ({ id: 'inert' }), sessionMessagesStamp: () => 'inert-transport-stamp',
     makeId: prefix => prefix + '_' + ++ids, bindDriverRun: (sid, id) => box.activeDriverRuns.set(sid, id), revokeGrantsForRun() {},
     nowIso: () => '2026-10-30T12:00:00Z', EventStreamHooks: {}, sessionMissionId: s => s.missionId,
-    maybeWriteThreadBrief() { throw Error('unexpected first-turn auxiliary execution'); }, settleThreadBrief() {}, logEvent() {},
+    maybeWriteThreadBrief() { throw Error('unexpected first-turn auxiliary execution'); }, settleThreadBrief() {}, proposeMemoryFromSession: async () => ({}), logEvent() {},
     runClaudeTurn() { throw Error('no CLI capability'); }, runMissionDriver() { throw Error('no mission driver capability'); },
     updateSessionMeta: async (sid, patch, options) => {
       order.push('publish:' + (patch.stewardLastTurn?.scheduler?.state || 'ordinary'));
@@ -54,7 +54,7 @@ async function combined() {
     + '\n' + ['sessionTodosSignature', 'sessionSchedulerTurnReceipt', 'sessionSchedulerTurnMatches', 'sessionStampSchedulerTurn', 'applySessionMetaPatch'].map(n => functionBlock(store, n)).join('\n')
     + '\n' + constBlock(read('06i-steward-core.js'), 'STEWARD_PERMISSION_RANK') + '\n' + functionBlock(read('06i-steward-core.js'), 'stewardPermissionRank')
     + '\n' + functionBlock(read('13s-scheduler.js'), 'schedulerPermissionModeFor') + '\n' + functionBlock(read('13s-scheduler.js'), 'schedulerTurnOutcome')
-    + '\n' + functionBlock(read('10-context-governance.js'), 'runSessionTurn') + '\nSessionExecutionHooks.runTurn=runSessionTurn;';
+    + '\n' + functionBlock(read('10-context-governance.js'), 'runSessionTurn') + '\nSessionExecutionHooks.runTurn=runSessionTurn;\n' + read('10b-turn-end.js');
   vm.runInNewContext(code, box, { timeout: 1000 });
   return { f, box, order, engineOwners, publications, authorities, setBefore: fn => { beforeEngine = fn; }, setAdmission: fn => { admission = fn; } };
 }

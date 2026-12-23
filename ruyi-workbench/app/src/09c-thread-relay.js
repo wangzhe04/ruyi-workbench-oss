@@ -44,7 +44,7 @@ const ThreadRelay = (() => {
     const projected = await StewardHooks.deliveryProjection(sessionId, Number(completed.turnSeq), config, { skipRelayCompletion: true });
     if (!projected.ok || turnSettlers.get(sessionId) !== owner) return { status: 'unknown' };
     const ref = reference(projected), receiptId = completionId(sessionId, ref);
-    const status = stopped || owner.cancelRequested || result?.aborted ? 'stopped'
+    const status = stopped || owner.cancelRequested || turnResultStopped(result) ? 'stopped'
       : !error && result?.ok === true ? 'succeeded' : result ? 'failed' : 'unknown';
     const receipt = { schema: 1, status, reference: ref, at: nowIso(),
       execution: sessionExecutionSnapshot(sessionId), error: String(error || result?.errorClass || '') };

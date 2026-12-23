@@ -61,6 +61,7 @@ const RuyiHyperLink = {};
 const ExternalBotHooks = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
+const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
 const WorkDataAttachmentUploadHooks = {};
 const WorkDataMaintenanceWorkerHooks = {};
 const WorkDataMaintenanceRuntimeHooks = {};
@@ -320,6 +321,21 @@ function dataRoot() {
   const root = resolveDataRootUncached();
   _dataRootMemo = { key, root, aliases: null };
   return root;
+}
+// 3.2 搬家(13bo)用:数据文件夹换了位置之后,根、别名、偏好与 paths 必须一起换 —— 只改 paths 的话,runtime.json、
+// 组件作品、给子进程的 RUYI_HOME 仍会落到旧位置。只在「还没有任何读写」的启动最前面,或「已经停收新活、之后只等重启」时调用。
+function adoptDataRoot(root) {
+  const from = paths.data;
+  for (const name of Object.keys(paths)) paths[name] = path.join(root, path.relative(from, paths[name]));
+  _bootRootPreferenceRead = true; _bootRootPreferenceValue = null; _bootRootPreferenceReason = 'moved';
+  _dataRootMemo = { key: dataRootMemoKey(), root, aliases: null }; _dataRootSource = process.env.RUYI_HOME || process.env.WIN_CLAUDE_WORKBENCH_HOME ? 'env' : 'default';
+  if (_workDataStableBase !== null) { _workDataStableBase = root; _workDataStableAliases = Object.freeze([]); }
+}
+// 记录里登记了别的数据位置、这次却没用上(文件夹不见了、被换掉了)时,给出原因与那个位置,供启动提示说清楚。
+function missedDataRoot() {
+  if (dataRootSource() === 'env' || ['active', 'absent', 'moved', 'unread'].includes(_bootRootPreferenceReason)) return null;
+  let base = ''; try { base = decodeBootRootPreference(fs.readFileSync(bootRootPreferenceFile()))?.base || ''; } catch { /* 记录读不出:只报原因 */ }
+  return { reason: _bootRootPreferenceReason, path: base };
 }
 // 迁移闸与单测读的来源:先确保解析过(模块加载时 paths 已经解析过,这里只是兜底)。
 function dataRootSource() {
@@ -785,7 +801,16 @@ function hashArgs(args) {
   }
 }
 
+// The start record is read once, when the program loads. Until this process holds the lock of the folder it names, another
+// one can have moved the data to its usual place. Going on would make an empty folder under the old name and show no chats.
+function confirmDataRoot() {
+  if (dataRootSource() !== 'preference') return; const mine = _bootRootPreferenceValue; let now = null;
+  try { now = decodeBootRootPreference(fs.readFileSync(bootRootPreferenceFile())); } catch { /* gone */ }
+  if (now && now.base === mine.base && bootRootPreferenceTargetMatches(mine.base, mine.baseIdentity)) return;
+  throw Object.assign(new Error(`数据文件夹刚刚换了位置，这次没有启动，也没有新建任何文件夹：${mine.base}。请重新打开如意。 / The data folder has just been moved. Nothing was created; please open Ruyi again.`), { code: 'data_backup.place_changed', ruyiStartErrorKind: 'data-dir-owned' });
+}
 async function ensureDirs() {
+  if (dataRootSource() === 'preference' && !lstatOrNull(dataRoot())) confirmDataRoot();
   await Promise.all([
     fsp.mkdir(paths.data, { recursive: true }),
     fsp.mkdir(paths.sessions, { recursive: true }),
@@ -1762,6 +1787,14 @@ function canonicalRuyiMcpServerId(id) {
 
 // 01b-route-auth.js - 110-2a: 从 01-config.js 搬出的 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)。
 const ROUTE_AUTH = [
+  // 3.2:备份、恢复与数据位置(13bp)。整棵都要接口令牌:读得到本机路径,写得动整份数据。
+  { m: 'GET', p: '/api/data-backup/status', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/scan', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/inspect', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/jobs', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/cancel', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/undo-switch', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/exit', auth: 'token' },
   { m: 'GET', p: '/api/work-data/status', auth: 'token' },
   { m: 'POST', p: '/api/work-data/jobs', auth: 'token' },
   { m: 'POST', p: '/api/work-data/uploads', auth: 'token' },
@@ -2623,10 +2656,19 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   function ownershipError(code, message) {
     return Object.assign(new Error(message), { code, ruyiStartErrorKind: 'data-dir-owned' });
   }
+  // Whoever finds the folder taken may ask the lock: `holds` (a server, one that still starts, a command, the maintenance
+  // worker) or `closing`, said from the moment on when an ordinary shutdown begins.
+  let closing = false;
+  const announceClosing = () => { closing = true; };
   async function bind(canonical, onUnknown) {
     const endpoint = endpointFor(canonical);
-    const server = netModule.createServer(socket => { socket.on('error', () => {}); socket.destroy(); });
-    let bound = false, released = false, uncertain = false, closing = null;
+    // Release waits until every connection is closed, so an open question must not outlive the lock or hold it up.
+    const asking = new Set();
+    const server = netModule.createServer(socket => {
+      asking.add(socket); socket.on('error', () => {}); socket.once('close', () => asking.delete(socket));
+      socket.end(closing ? 'closing' : 'holds'); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
+    });
+    let bound = false, released = false, uncertain = false, ending = null;
     server.on('error', error => { uncertain = true; if (bound) onUnknown(error); });
     server.on('close', () => { if (bound && !released) { uncertain = true; onUnknown(ownershipError('DATA_ROOT_OWNER_CLOSED', 'Ownership handle closed unexpectedly.')); } });
     try {
@@ -2638,21 +2680,21 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       try { server.close(); } catch { /* unbound */ }
       if (error.code === 'EADDRINUSE' || error.code === 'EACCES') {
         const residual = endpoint.endsWith('.sock') ? ' 如确认没有实例运行，请核实并清理残留 socket：' + endpoint + '。' : '';
-        throw ownershipError('DATA_ROOT_IN_USE', '这个数据目录已有如意服务持有独占权，未启动第二个实例：' + canonical + '。请使用已打开的如意，或先退出它。 / Data directory already in use.' + residual);
+        throw Object.assign(ownershipError('DATA_ROOT_IN_USE', '这个数据目录已有如意服务持有独占权，未启动第二个实例：' + canonical + '。请使用已打开的如意，或先退出它。 / Data directory already in use.' + residual), { held: { root: canonical, endpoint } });
       }
       throw error;
     }
     return Object.freeze({canonical, endpoint,
       held: () => bound && !released && !uncertain && server.listening === true,
       release() {
-        if (closing) return closing;
+        if (ending) return ending;
         released = true; // Only this captured server can be closed; no endpoint unlink/rebind.
-        closing = new Promise((resolve, reject) => {
+        ending = new Promise((resolve, reject) => {
           const failed = error => { uncertain = true; onUnknown(error); reject(error); };
-          try { server.close(error => { if (error) failed(error); else resolve(); }); }
+          try { server.close(error => { if (error) failed(error); else resolve(); }); for (const socket of asking) socket.destroy(); }
           catch (error) { failed(error); }
         });
-        closing.catch(() => {}); return closing;
+        ending.catch(() => {}); return ending;
       },
     });
   }
@@ -2802,7 +2844,58 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     const pin = keeperStates.get(value);
     return !!pin && pin.lease === lease && pin.base === rootKey(base) && !pin.released && !pin.retained && owns(lease,base);
   }
-  async function acquire(roots, { preserveRuntime = false } = {}) {
+  // 155 §4.3: reopening right after closing. The server that was closed keeps its folder a moment longer: it winds down, or
+  // Windows has reported it gone before it closed its handles. That is not a second instance, and a start may wait for it.
+  // The OS lock still decides; this only says how long asking again makes sense, in ms. A holder that says `holds` is refused
+  // at once, whatever it is: a start that waits for the maintenance worker would take the folder from its successor.
+  // No word at all: a version from before 3.2, one that is blocked in its last cleanup, or a process that is just ending.
+  // Then the record of the last server helps. It stays on the disk after a normal end, so "that process is gone" alone
+  // proves little and is worth a few seconds only: Windows needs less to close the handles.
+  // An open port alone says nothing: a blocked server still accepts connections and never answers.
+  const LEAVING_MS = 30_000, HANDLES_MS = 3000;
+  function word(endpoint) {
+    return new Promise(resolve => {
+      const socket = netModule.connect(endpoint); let said = '';
+      const done = value => { leaseClock.clearTimeout(limit); socket.destroy(); resolve(value); };
+      const limit = leaseClock.setTimeout(done, 1000, '');
+      socket.on('data', part => { said = (said + part).slice(0, 16); });
+      // A socket file that nobody listens on was left by a crash. It does not go away by waiting.
+      socket.once('error', error => done(endpoint.endsWith('.sock') && error.code === 'ECONNREFUSED' ? 'holds' : ''));
+      socket.once('close', () => done(said));
+    });
+  }
+  function answers(port, host) {
+    return new Promise(resolve => {
+      const target = ['', '0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host, socket = netModule.connect({ port, host: target });
+      const done = value => { socket.destroy(); resolve(value); };
+      const limit = leaseClock.setTimeout(done, 1000, false); limit.unref?.();
+      socket.once('connect', () => socket.write('GET /health HTTP/1.1\r\nHost: 127.0.0.1:' + port + '\r\nConnection: close\r\n\r\n'));
+      socket.once('data', () => done(true)); socket.once('error', () => done(false)); socket.once('close', () => done(false));
+    });
+  }
+  async function leaving({ root, endpoint }) {
+    const said = await word(endpoint);
+    if (said) return said === 'closing' ? LEAVING_MS : 0;
+    let record; try { record = JSON.parse(await fsModule.promises.readFile(pathModule.join(root, 'runtime.json'), 'utf8')); } catch { return 0; }
+    if (!Number.isInteger(record?.pid) || record.pid <= 0 || record.pid === process.pid) return 0;
+    try { process.kill(record.pid, 0); } catch (error) { return error.code === 'ESRCH' ? HANDLES_MS : 0; }
+    if (!Number.isInteger(record.port) || record.port <= 0 || record.port > 65535) return 0;
+    return await answers(record.port, typeof record.host === 'string' ? record.host : '') ? 0 : LEAVING_MS;
+  }
+  // reopening: this is a start and may wait, 30 s in all from the load of this file (two callers share them).
+  const loadedAt = Date.now();
+  async function acquire(roots, options = {}) {
+    const since = Date.now(), until = options.reopening === true ? loadedAt + LEAVING_MS : since + (options.leavingMs || 0); let told = false;
+    for (;;) {
+      try { return await acquireOnce(roots, options); }
+      catch (error) {
+        if (!error?.held || error.ownershipRetained === true || Date.now() >= until || Date.now() - since >= await leaving(error.held)) throw error;
+        if (!told) { told = true; console.log('[start] the previous Ruyi is still closing; waiting for it'); }
+      }
+      await new Promise(resolve => { leaseClock.setTimeout(resolve, 150); });
+    }
+  }
+  async function acquireOnce(roots, { preserveRuntime = false } = {}) {
     const canonical = [...new Set(await Promise.all(roots.map(canonicalRoot)))].sort();
     const handles = [], state = {roots:Object.freeze(canonical),handles,pins:new Set(),phase:'acquiring',uncertain:false,
       failureSet:false,failure:undefined,hold:null,releaseRequested:false,releasePromise:null,releaseSettled:false};
@@ -2825,7 +2918,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       release: () => requestRelease(state)});
     leaseStates.set(lease,state); return lease;
   }
-  return Object.freeze({ acquire, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
+  return Object.freeze({ acquire, announceClosing, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));
 
 // 81-P1: Versioned offline rule extensions. Input and matching budgets are enforced by PrivacyCore;
@@ -20938,7 +21031,9 @@ function turnSummaryWorks(toolCalls, links) {
     if (work.main || work.state === 'running' || link.late) works.set(key, work);
   }
   const rows = [...works.values()];
-  return [...rows.filter(w => w.main), ...rows.filter(w => !w.main)].slice(0, TURN_WORKS_MAX);
+  const all = [...rows.filter(w => w.main), ...rows.filter(w => !w.main)], shown = all.slice(0, TURN_WORKS_MAX);
+  // 放不下的不算说过,留给下一回合(04k takeResults 读 cut;不落盘)。
+  return all.length > shown.length ? Object.defineProperty(shown, 'cut', { value: all.slice(shown.length).map(w => w.run) }) : shown;
 }
 function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links) {
   const byPath = new Map(); // path → {path, op, revertible} — journal entries take precedence over records
@@ -22433,6 +22528,9 @@ function journalObservationOwnersValid(value,sid) {
 }
 async function journalReadObservationOwners(sessionId,operation=null) {
   if(!operation)return withJournalArtifactOperation(scope=>journalReadObservationOwners(sessionId,scope));
+  // The proof in this file is made with the work data key. Plain data that was encrypted once can still have the file, but
+  // no key: the list is ignored then, as if it had never been written (the owners of this run are kept in memory).
+  if(!operation.enabled)return null;
   let raw;try{raw=await journalJsonStore(sessionId,'observation-owners-v1',operation).read();}catch(error){if(error.code==='ENOENT')return null;throw error;}
   const value=safeJsonParse(raw,null);if(!journalObservationOwnersValid(value,sessionId))throw journalArtifactFailure('observation_owners_invalid');
   const expected=await journalObservationOwnerMac(value,operation),actual=Buffer.from(value.mac,'hex');if(!crypto.timingSafeEqual(expected,actual))throw journalArtifactFailure('observation_owners_auth');return value;
@@ -25737,13 +25835,15 @@ function isSensitiveDataPath(p) {
   // 【有意不进】checkpoints/:检查点的 before 快照内容本来就是模型自己改过的文件(用户让模型「看一下改之前长什么样」是合法读),
   // 且只在写侧受保护(WRITE_PROTECTED_DATA_DIRS);unit/write-guard-autoload.test.js 钉着「检查点内容仍可 file_read」。
   const names = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink',
-    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups'];
+    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted'];
   // 3.0:迁移后旧目录名是指回数据根的联接(00-boot dataRootAliases),经它的词法路径同样要命中。
   const bases = [...new Set([root, ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
-    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : [])])];
+    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : []),
+    ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardRoots ? DataBackupHooks.guardRoots() : [])])];
   for (const b of bases) for (const n of names) if (pathWithinRoot(p, path.join(b, n))) return true;
   // 随包组件的作品(04 componentWorkDir)在数据根旁边:里面有各个项目的台词。本项目自己的结果由 guardFileToolPath 单独放行。
   for (const b of bases) if (pathWithinRoot(p, path.resolve(b) + '-components')) return true;
+  if (typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardFolders) for (const b of DataBackupHooks.guardFolders()) if (pathWithinRoot(p, b)) return true;
   // 151 阶段 3A(150 号文 W7):冷端演练是每个数据根(及其别名)【同级】的 .ruyi-work-data-rehearsal-<id> —— 明文模式下
   // 是整根明文副本(凭据库、config.json 都在里面)。它不在数据根内,上面的名单管不到;崩溃留下时也绝不让文件工具读到。
   try {
@@ -29211,7 +29311,34 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function assertSupported(config, kind) { assertPolicyAvailable(config); if (enabled(config) && kind !== 'native') fail('engine_not_supported'); }
   const assertCliAllowed = () => assertSupported({ privacyModeV1: currentPolicy.mode }, 'cli');
   function assertToolChannel() { assertPolicyAvailable(); if (!active() && currentPolicy.mode !== 'off') fail('tool_channel_not_supported'); }
-  function assertMediaAllowed(config) { assertPolicyAvailable(config); if (enabled(config) || currentPolicy.mode !== 'off') fail('media_not_supported'); }
+  const protectedNow = config => { assertPolicyAvailable(config); return enabled(config) || currentPolicy.mode !== 'off'; };
+  function assertMediaAllowed(config) { if (protectedNow(config)) fail('media_not_supported'); }
+  // 155 §4.3: a recording cannot be rewritten the way text is. With protection on it goes only where it cannot leave this
+  // computer from. Two questions, both answered by the host (04f) and never by an address alone: a program on this computer
+  // can pass on what it gets.
+  // First, before anything is read or started: does the recipient say that nothing leaves?
+  const mediaMayStay = (providerId, config) => !protectedNow(config) || host.staysHere?.(providerId, config) === true;
+  function assertMediaProvider(providerId, config) { if (!mediaMayStay(providerId, config)) fail('media_not_supported'); }
+  // Then, right before every send: is the program that said so the one behind exactly this address? What the workbench
+  // remembers is checked at once; `send` then asks the program itself who it is, checks everything again and sends over the
+  // same connection. null = protection is off. Otherwise the recipient with its own direct way to send.
+  function mediaRecipient(url, providerId) {
+    if (!protectedNow()) return null;
+    const local = host.localRecipient?.(url);
+    if (typeof local?.send !== 'function') fail(host.staysHere?.(providerId) === true ? 'recognizer_not_ready' : 'media_not_supported');
+    return Object.freeze({ send: async init => {
+      try {
+        const known = await local.confirm();
+        assertPolicyAvailable();   // from here to the send nothing is awaited
+        if (!known || host.localRecipient(url)?.key !== local.key) fail('recognizer_not_ready');
+        init.signal?.throwIfAborted();
+        return await local.send(init);
+      } catch (error) {
+        if (error?.anotherProgram) fail('recognizer_not_ready');
+        throw error;
+      } finally { local.close(); }
+    } });
+  }
   function captureMediaPolicy() {
     assertPolicyAvailable();
     if (!['off', 'basic', 'enhanced', 'strict'].includes(currentPolicy.mode)) fail('policy_unavailable');
@@ -29238,7 +29365,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -29479,6 +29606,69 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     });
   }
   return Object.freeze({ query, stopSync, setHost: hooks => Object.assign(host, hooks) });
+})();
+
+// What every component says about itself, read in one place (155 号文 §4.3). It says so in its registration; the text for
+// authors is "Rules every component states" in docs/architecture/ruyi-hyperlink-components.md (both languages).
+//   storesText  does it keep words of the user on the disk of this computer
+//   sendsOut    can anything it is given leave this computer
+//   needs       {"workbench":"3.2.0","contract":[1,1]}: the oldest workbench, and the HyperLink contracts it can speak
+//   licences    [{"part":"code|library|embedded|weights","name":"…","licence":"…"}]
+// What is not stated, or not stated properly, counts as the careful answer: it keeps words and may send them. Nobody else
+// reads these fields. Who asks: the list of offered components (04), the gate for sound under protection (04f for 03a),
+// the settings page (04f statusView). Pure functions without a dependency.
+const ComponentRules = (() => {
+  const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const line = (v, max) => typeof v === 'string' ? v.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '';
+  // A preview of 3.2.0 has what a component needs from 3.2.0, so only the three numbers count.
+  const numbers = v => { const m = /^(\d{1,5})\.(\d{1,5})\.(\d{1,5})(?:[-+][0-9A-Za-z.+-]{1,40})?$/.exec(typeof v === 'string' ? v.trim() : ''); return m && m.slice(1).map(Number); };
+  function older(a, b) {
+    const x = numbers(a), y = numbers(b);
+    if (!x || !y) return false;
+    const at = x.findIndex((n, i) => n !== y[i]);
+    return at >= 0 && x[at] < y[at];
+  }
+  function read(raw) {
+    const said = plain(raw) ? raw : {}, faults = [], stated = {};
+    const flag = name => {
+      if (typeof said[name] === 'boolean') stated[name] = true;
+      else { stated[name] = false; if (said[name] !== undefined) faults.push(name); }
+      return said[name] !== false;
+    };
+    const storesText = flag('storesText');
+    let sendsOut = flag('sendsOut');
+    // A tool that goes online and a component from which nothing leaves cannot both be true.
+    if (!sendsOut && plain(said.hyperlink?.tools) && Object.values(said.hyperlink.tools).some(tool => plain(tool) && tool.network === true)) { sendsOut = true; faults.push('sendsOut'); }
+    const needs = { workbench: '', contract: null };
+    if (said.needs !== undefined && !plain(said.needs)) faults.push('needs');
+    if (plain(said.needs)) {
+      const { workbench, contract } = said.needs;
+      if (numbers(workbench)) needs.workbench = workbench.trim();
+      else if (workbench !== undefined) faults.push('needs.workbench');
+      if (Array.isArray(contract) && contract.length === 2 && contract.every(n => Number.isInteger(n) && n >= 1 && n <= 999) && contract[0] <= contract[1]) needs.contract = Object.freeze(contract.slice());
+      else if (contract !== undefined) faults.push('needs.contract');
+    }
+    const licences = { code: [], libraries: [], weights: [] };   // the component itself, what it is built from, the model
+    if (said.licences !== undefined && !Array.isArray(said.licences)) faults.push('licences');
+    for (const row of Array.isArray(said.licences) ? said.licences : []) {
+      const name = line(row?.name, 80), licence = line(row?.licence, 160), part = row?.part;
+      if (!name || !licence || !['code', 'library', 'embedded', 'weights'].includes(part)) { if (!faults.includes('licences')) faults.push('licences'); continue; }
+      licences[part === 'library' || part === 'embedded' ? 'libraries' : part].push(Object.freeze({ name, licence }));
+    }
+    stated.licences = licences.code.length > 0;
+    return Object.freeze({ storesText, sendsOut, stated: Object.freeze(stated), needs: Object.freeze(needs),
+      licences: Object.freeze({ code: Object.freeze(licences.code), libraries: Object.freeze(licences.libraries), weights: Object.freeze(licences.weights) }), faults: Object.freeze(faults) });
+  }
+  // null = they fit. Otherwise which of the two has to be updated first, so the user reads a sentence instead of a failure later.
+  // host: {version, contract:[oldest, newest]} of this workbench.
+  function update(rules, host) {
+    const { workbench, contract } = rules.needs;
+    if (workbench && older(host.version, workbench)) return Object.freeze({ first: 'workbench', needs: workbench, have: host.version });
+    if (contract && contract[0] > host.contract[1]) return Object.freeze({ first: 'workbench', needs: '', have: host.version });
+    if (contract && contract[1] < host.contract[0]) return Object.freeze({ first: 'component', needs: '', have: '' });
+    return null;
+  }
+  return Object.freeze({ read, update, older });
 })();
 
 const VisualMediaHooks = {};
@@ -32210,6 +32400,7 @@ function sanitizeToolboxComponent(raw, fileId) {
     ...(typeof raw.nameEn === 'string' && raw.nameEn.trim() ? { nameEn: raw.nameEn.trim().slice(0, 80) } : {}),   // 英文界面用的名字
     version: (typeof raw.version === 'string' ? raw.version : '').trim().slice(0, 40),
     run: { command, args: rawArgs.slice(), cwd, env },
+    rules: ComponentRules.read(raw),   // 组件自己声明的规矩,只有 03c 读这些字段
     // HyperLink 声明原样带着走(04ja 校验)。写错了只是没有回执,组件照常当普通 MCP 用。
     ...(raw.hyperlink !== undefined ? { hyperlink: raw.hyperlink } : {}),
   };
@@ -32256,7 +32447,7 @@ function sanitizeToolboxComponent(raw, fileId) {
 // <安装目录>/components/<id>/component.json,和登记文件同一种格式、同一套校验,进同一张清单,也用同一个 toolbox.disabled 停用。
 // 只有四处不同:command 写 "node" = 工作台自带的 Node;没写 cwd = 组件自己的文件夹;platforms 限定系统;
 // hyperlink.studio 写相对名字 = 组件的作品文件夹下面(componentWorkDir)。用户主目录里不登记任何东西。
-// storesText:它把用户的文字(例如台词)明文存盘,所以工作数据加密或隐私保护开着时不提供(componentWithheld)。
+// rules.storesText:它把用户的文字(例如台词)明文存盘(没声明也这样算),所以工作数据加密或隐私保护开着时不提供(componentWithheld)。
 // 用户登记了同一个 id 的组件时用用户那份。RUYI_BUNDLED_COMPONENTS:'0' = 不带,绝对路径 = 换一个文件夹(测试)。
 function bundledComponentsDir() {
   const override = String(process.env.RUYI_BUNDLED_COMPONENTS || '').trim();
@@ -32269,8 +32460,22 @@ function bundledComponentsDir() {
 // 按 dataRoot()(稳定的根)算,不随加密代际变。文件工具当应用内部数据拦,只放行本项目自己做出来的结果(03 guardFileToolPath)。
 function componentWorkRoot() { return path.resolve(dataRoot()) + '-components'; }
 function componentWorkDir(id) { return path.join(componentWorkRoot(), id); }
+// 版本对不上的先不接:等用起来才失败,不如现在就说清先更新哪一个(statusView 的 update,设置页照着写成一句话)。
+// 用户自己登记的组件,存不存文字是用户自己的决定;只有随安装包来的那几个,在保护开着时替用户收起来。
+const OLDEST_COMPONENT_CONTRACT = 1;   // 还认得的最老的 HyperLink 约定;最新的由 HyperLink 自己说
+function componentUpdate(component) { return ComponentRules.update(component.rules, { version: VERSION, contract: [OLDEST_COMPONENT_CONTRACT, RuyiHyperLink.contract] }); }
+// The same for the model, which otherwise reads "not installed" and tells the user to install what is there. '' = not the reason.
+// A component that the user switched off waits for nothing.
+function componentUpdateNote(id, config) {
+  const component = scanToolboxComponents().find(c => c.id === id), update = component && componentUpdate(component), tb = config?.toolbox || {};
+  if (!update || tb.autoDiscover === false || Array.isArray(tb.disabled) && tb.disabled.includes(id)) return '';
+  const name = (component.nameEn || component.name || id) + ' ' + component.version;
+  return update.first === 'component' ? name + ' is too old for this Ruyi. The component has to be updated first.'
+    : name + ' is installed but needs ' + (update.needs ? 'Ruyi ' + update.needs + ' or later' : 'a later Ruyi') + ', and this is ' + update.have + '. Ruyi has to be updated first.';
+}
 function componentWithheld(component, config) {
-  if (!component.bundled || !component.storesText || !config) return '';
+  if (componentUpdate(component)) return 'version';
+  if (!component.bundled || !component.rules.storesText || !config) return '';
   if (config.workDataEncryptionV1) return 'encryption';
   if (config.privacyModeV1 && config.privacyModeV1 !== 'off') return 'privacy';
   // 声明没通过 = 没有作品记录,也就分不清一段配音属于哪个项目:不提供。数据目录是盘符根时,旁边没有地方放作品。
@@ -32288,7 +32493,6 @@ function bundledComponent(folder, id) {
   if (!verdict.component) return verdict;
   if (link && typeof link === 'object') verdict.component.hyperlink = { ...link, ...(typeof link.studio === 'string' && /^[a-z0-9_-]+$/i.test(link.studio) ? { studio: path.join(data, link.studio) } : {}) };
   verdict.component.bundled = true;
-  if (raw.storesText === true) verdict.component.storesText = true;
   return verdict;
 }
 function bundledComponents(taken) {
@@ -34750,21 +34954,24 @@ const TOOLBOX_HEALTH_DEADLINE_MS = (() => {
 const TOOLBOX_HEALTH_POLL_MS = 400;
 const TOOLBOX_PROBE_TIMEOUT_MS = 1500;
 const TOOLBOX_STDERR_TAIL = 2000;
-const toolboxServices = new Map();          // id → { component, state, port, owned, child, pid, error, stderrTail, starting, stopping, startedAt }
+const toolboxServices = new Map();          // id → { component, state, port, owned, child, pid, error, stderrTail, starting, stopping, startedAt, program }
 
 function toolboxProviderId(componentId) { return 'toolbox-' + componentId; }
 
-// 'ours' = 端口上站着的就是这个组件;'other' = 有人占着但不是它;'down' = 端口空着。
-async function toolboxProbe(port, healthPath, componentTag) {
+// 'ours' = 端口上站着的就是这个组件;'other' = 有人报了【别的】组件名;'busy' = 有人占着、说不清是谁(可能就是它:正忙、还在加载);'down' = 端口空着。
+async function toolboxAsk(port, healthPath, componentTag, seen = {}) {
   try {
     const res = await fetch('http://127.0.0.1:' + port + healthPath, { signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
-    const text = (await res.text()).slice(0, 4096);
+    const text = (await res.text()).slice(0, 262144);
     const body = safeJsonParse(text, null);
-    if (res.ok && body && typeof body === 'object' && body.component === componentTag) return 'ours';
-    return 'other';
-  } catch {
-    return (await toolboxPortFree(port)) ? 'down' : 'other';
-  }
+    if (res.ok && body && typeof body === 'object' && body.component === componentTag) { seen.version = body.version; return 'ours'; }
+    return typeof body?.component === 'string' && body.component && body.component !== componentTag ? 'other' : 'busy';
+  } catch { return ''; }
+}
+// 没人答的时候,端口空不空要自己监听一下才知道。等组件起来的那段不许用它(只用 toolboxAsk):组件恰好在那一瞬间去监听,
+// 拿到的就是「端口被占」,当场退出 —— 占着的正是我们自己。忙的电脑上几十次里就有一次「没有启动成功」。
+async function toolboxProbe(port, healthPath, componentTag, seen) {
+  return await toolboxAsk(port, healthPath, componentTag, seen) || ((await toolboxPortFree(port)) ? 'down' : 'busy');
 }
 function toolboxListenOnce(port) {
   return new Promise(resolve => {
@@ -34786,10 +34993,76 @@ function toolboxKillTree(child) {
   killChildTree(child.pid);
 }
 
+// ── 录音只留在这台电脑上(155 号文 §4.3)──
+// 发送前保护开着时,03a 的闸在每一次发送前问这里:这个地址是不是一个【正在跑的、声明了东西不出这台电脑】的组件。
+// 都要成立,少一条就不发:地址就是它自己的端口(不认名字,不认别的本机程序 —— 本机地址本身什么也证明不了,本机程序照样能转发);
+// 它在跑;跑着的程序和现在的登记是同一份(声明跟着程序走:登记换成了新版、或只改了声明,而旧程序还在跑,旧程序没说过这话);声明是「不外传」。
+// 两份登记可以写同一个端口、同一个程序,所以这个端口上的每一份都得这样声明。
+// 记着的状态不等于此刻谁在听(识别程序死了、启动器还在,端口已被别的程序拿走):每次发送前先问一声 /health,名字和版本都对才发,
+// 而且只用这一条连接接着发 —— 答话的和收录音的是同一个程序;它答完就挂断的话不另连,下一个来接的没被问过。没答上来也不发。
+const TOOLBOX_CONFIRM_TIMEOUT_MS = 5000;
+// 接管来的不是我们起的,登记里的启动命令说明不了它,不算在内。
+function toolboxProgram(component, adopted = false) { return JSON.stringify([component.id, component.version, adopted ? null : component.run, component.service.component, component.rules.sendsOut]); }
+const toolboxChildAlive = entry => Boolean(entry.child && entry.child.exitCode === null && !entry.child.signalCode);
+function toolboxLocalRecipient(address) {
+  let url; try { url = new URL(address); } catch { return null; }
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password) return null;
+  const registered = scanToolboxComponents().filter(c => c.kind === 'service');
+  const there = [...toolboxServices.values()].filter(entry => String(entry.port) === url.port && (entry.state === 'running' || toolboxChildAlive(entry)));
+  const states = entry => {
+    const now = registered.find(c => c.id === entry.component.id);
+    return entry.state === 'running' && (!entry.owned || toolboxChildAlive(entry)) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now, !entry.owned)
+      && !registered.some(c => c.rules.sendsOut && c.service.component === now.service.component && String(c.service.port) === url.port);
+  };
+  if (!there.length || !there.every(states)) return null;
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 }), connect = agent.createConnection;
+  let connected = false;
+  agent.createConnection = function (options, done) {
+    if (connected) return void done(Object.assign(new Error('the component hung up'), { anotherProgram: true }));
+    connected = true; return connect.call(this, options, done);
+  };
+  return Object.freeze({
+    key: JSON.stringify(there.map(entry => [entry.program, entry.pid, entry.startedAt])),
+    async confirm() {
+      try {
+        const res = await toolboxSend(new URL(there[0].component.service.health, url), { method: 'GET', signal: AbortSignal.timeout(TOOLBOX_CONFIRM_TIMEOUT_MS) }, agent);
+        const body = safeJsonParse(await res.text(), null);
+        return res.ok && there.every(entry => body?.component === entry.component.service.component && body.version === entry.component.version);
+      } catch { return false; }
+    },
+    async send(init) {   // 记着有几段正在识别:换程序要等它们做完
+      for (const entry of there) entry.sending = (entry.sending || 0) + 1;
+      try { return await toolboxSend(url, init, agent); } finally { for (const entry of there) entry.sending -= 1; }
+    },
+    close: () => agent.destroy(),
+  });
+}
+// 还没起它的时候先问登记:没登记、停用了、没声明或声明会外传的,都不必起。
+function toolboxStaysHere(providerId, config) {
+  return (config ? enabledToolboxComponents(config) : scanToolboxComponents()).some(c => c.kind === 'service' && toolboxProviderId(c.id) === String(providerId || '') && !c.rules.sendsOut);
+}
+// 直连它的端口:不认环境里的代理(NODE_USE_ENV_PROXY 开着时 fetch 连 127.0.0.1 也走代理),也不跟着重定向走。
+// 回一个只有 { ok, status, text() } 的回体,调用方读法与 fetch 相同。
+const TOOLBOX_REPLY_MAX = 8 * 1024 * 1024;
+function toolboxSend(url, { method = 'POST', headers = {}, body, signal }, agent = new http.Agent()) {   // 绝不落到全局那个 agent:它认环境里的代理
+  return new Promise((resolve, reject) => {
+    const bytes = body === undefined ? null : Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8');
+    const req = http.request({ host: '127.0.0.1', port: Number(url.port), path: url.pathname + url.search, method, signal, agent,
+      headers: { ...headers, 'content-length': bytes ? bytes.length : 0 } }, res => {
+      const parts = []; let size = 0;
+      res.on('data', part => { size += part.length; if (size > TOOLBOX_REPLY_MAX) req.destroy(new Error('the answer of the component is too long')); else parts.push(part); });
+      res.on('error', reject);
+      res.on('end', () => { const text = Buffer.concat(parts).toString('utf8'); resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text: async () => text }); });
+    });
+    req.on('error', reject);
+    req.end(bytes || undefined);
+  });
+}
+
 function toolboxEntry(component) {
   let entry = toolboxServices.get(component.id);
   if (!entry) {
-    entry = { component, state: 'idle', port: component.service.port, owned: false, child: null, pid: 0, error: '', stderrTail: '', starting: null, stopping: false, startedAt: 0 };
+    entry = { component, state: 'idle', port: component.service.port, owned: false, child: null, pid: 0, error: '', stderrTail: '', starting: null, stopping: false, startedAt: 0, program: '' };
     toolboxServices.set(component.id, entry);
   }
   entry.component = component;
@@ -34805,24 +35078,36 @@ function startToolboxService(component) {
     const svc = component.service;
     const t0 = Date.now();
     // 还活着就不动:自己起的看子进程,接管来的再探一次。
+    let moved = false;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
+    const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component, true) : '';
     if (entry.state === 'running') {
-      if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component)) === 'ours') return entry;
+      if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') {
+        // 接管来的只认得出版本:版本没变就当还是那个程序,接管时它没声明过的,事后改登记不算它说的。
+        if (!entry.program || seen.version !== entry.adoptedVersion) Object.assign(entry, { program: adopted(), adoptedVersion: seen.version });
+        return entry;
+      }
       // 自己起的:子进程还在【且端口上真有人】才算活着。Windows 上 venv 的 python.exe 是启动器,真解释器(/health 报的
       // 那个 pid)死了之后启动器的 exit 要晚一拍才到 —— 修前这一拍里只看 exitCode,认定「还活着」不去重起,转写被转发到
       // 一个没人听的端口(toolbox-discovery I1 在 Windows CI 上偶发 502 的根)。只认「端口已经空了」这一种死法:
       // 端口还被占着、只是探活没及时回(可能正忙着转写)的,照旧当活着,绝不误杀。
+      // 155 §4.3 起再认一种死法:端口上答话的报的是【别的组件】(真解释器死了、端口被人拿走)。
+      // 登记换了(更新、改了声明)而跑着的还是旧的:照旧让它跑,下次启动如意才换 —— 换掉会打断正在识别的录音,新的还可能起不来。
+      // 只有发送前保护开着时才当场换:那时旧程序反正收不到录音了(它没说过新登记里的话)。正在识别的那段先做完。
       if (entry.owned && entry.child && entry.child.exitCode === null) {
-        if ((await toolboxProbe(entry.port, svc.health, svc.component)) !== 'down') return entry;
+        const there = await toolboxProbe(entry.port, svc.health, svc.component), current = entry.program === toolboxProgram(component);
+        const stays = current || entry.sending > 0 || !(typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow());
+        if (stays && (there === 'ours' || there === 'busy')) return entry;
+        moved = there !== 'down';
         const stale = entry.child;
         logEvent({ kind: 'toolbox_service', action: 'stale-child', id: component.id, pid: entry.pid, port: entry.port });
         entry.child = null;                 // 旧子进程的 exit 回调据此认出自己已不是现任,不再改状态
         toolboxKillTree(stale);      // 残留的启动器连同它的树一起收掉,别留孤儿
       }
     }
-    entry.error = ''; entry.stderrTail = ''; entry.stopping = false;
-    const first = await toolboxProbe(svc.port, svc.health, svc.component);
+    entry.error = ''; entry.stderrTail = ''; entry.stopping = false; entry.program = '';
+    const first = moved ? 'other' : await toolboxProbe(svc.port, svc.health, svc.component, seen);
     if (first === 'ours') {
-      Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now() });
+      Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), program: adopted(), adoptedVersion: seen.version });
       logEvent({ kind: 'toolbox_service', action: 'adopt', id: component.id, port: svc.port });
       return entry;
     }
@@ -34841,7 +35126,7 @@ function startToolboxService(component) {
       logEvent({ kind: 'toolbox_service', action: 'fail', id: component.id, reason: 'spawn' });
       return entry;
     }
-    Object.assign(entry, { state: 'starting', port, owned: true, child, pid: child.pid || 0 });
+    Object.assign(entry, { state: 'starting', port, owned: true, child, pid: child.pid || 0, program: toolboxProgram(component) });
     let spawnError = '';
     let gaveUp = false;   // 健康窗口内没起来、这一趟由我们杀掉 —— 见下面「没起来」那段
     child.on('error', err => { spawnError = String(err && err.message || err).slice(0, 200); });
@@ -34862,7 +35147,7 @@ function startToolboxService(component) {
     while (Date.now() < deadline) {
       if (spawnError || child.exitCode !== null || child.signalCode) break;
       if (entry.stopping) return entry;
-      if ((await toolboxProbe(port, svc.health, svc.component)) === 'ours') {
+      if ((await toolboxAsk(port, svc.health, svc.component)) === 'ours') {
         Object.assign(entry, { state: 'running', startedAt: Date.now() });
         logEvent({ kind: 'toolbox_service', action: 'ready', id: component.id, pid: entry.pid, port, ms: Date.now() - t0 });
         return entry;
@@ -34936,17 +35221,21 @@ async function syncToolboxProviders() {
   return mutateConfig(current => {
     const desired = toolboxDesiredProviders(current);
     const wanted = new Map(desired.map(d => [d.provider.id, d.provider]));
+    // 等更新(先更新如意或先更新它)不是卸载:条目和用户的选择都留着,更新完接着用。用的时候 05 resolveAsr* 会说清要先更新哪一个。
+    const waiting = new Set(scanToolboxComponents().filter(c => c.kind === 'service' && componentUpdateNote(c.id, current)).map(c => toolboxProviderId(c.id)));
     let changed = false;
     const providers = [];
     for (const p of (Array.isArray(current.providers) ? current.providers : [])) {
       if (!p || !String(p.id || '').startsWith('toolbox-')) { providers.push(p); continue; }
       const want = wanted.get(p.id);
+      if (!want && waiting.has(p.id)) { providers.push(p); continue; }
       if (!want) { changed = true; continue; }   // 组件被停用／卸载 → 条目跟着撤(01 的归一化会把指向它的语音识别选择一并清空)
       wanted.delete(p.id);
       const sameModels = JSON.stringify(Array.isArray(p.models) ? p.models : []) === JSON.stringify(want.models);
-      if (p.baseUrl !== want.baseUrl || p.label !== want.label || !sameModels || (p.asrProtocol || '') !== (want.asrProtocol || '')) {
+      if (p.baseUrl !== want.baseUrl || p.audioBaseUrl || p.label !== want.label || !sameModels || (p.asrProtocol || '') !== (want.asrProtocol || '')) {
         const next = { ...p, label: want.label, baseUrl: want.baseUrl, model: want.model, models: want.models };
         if (want.asrProtocol) next.asrProtocol = want.asrProtocol; else delete next.asrProtocol;
+        delete next.audioBaseUrl;   // 地址只来自登记:录音地址另写了一个的话,那不是这个组件
         providers.push(next); changed = true;
       } else providers.push(p);
     }
@@ -35019,9 +35308,10 @@ async function ensureToolboxServiceForProvider(providerId) {
   if (!component) return;
   const before = toolboxServices.get(component.id);
   if (before && before.state === 'failed' && before.failures > 0 && Date.now() - (before.failedAt || 0) < toolboxRetryCooldownMs(before.failures)) return;
-  const portBefore = before ? before.port : component.service.port;
   const entry = await startToolboxService(component).catch(() => null);
-  if (entry && entry.state === 'running' && entry.port !== portBefore) await syncToolboxProviders().catch(() => {});
+  // 与配置里写着的地址比,不与起之前的端口比:几个请求同时等同一趟启动,晚到的看见的已经是新端口,就会拿着旧地址发出去。
+  const listed = config.providers.find(p => p.id === id);
+  if (entry && entry.state === 'running' && listed && String(listed.baseUrl || '').split('/')[2] !== '127.0.0.1:' + entry.port) await syncToolboxProviders().catch(() => {});
 }
 
 // 133(用户 2026-09-21「如果语音识别切换剔掉了大模型,那么立马把模型从显存里卸载」):整段识别的选择从某个 toolbox 组件
@@ -35082,7 +35372,7 @@ function toolboxStatusView(config) {
     const entry = toolboxServices.get(c.id);
     const off = tb.autoDiscover === false || disabled.has(c.id), withheld = off ? '' : componentWithheld(c, config);
     return {
-      id: c.id, kind: c.kind, name: c.name, ...(c.nameEn ? { nameEn: c.nameEn } : {}), version: c.version, enabled: !off, ...(c.bundled ? { bundled: true } : {}), ...(withheld ? { withheld } : {}), ...(c.bundled && fs.existsSync(componentWorkDir(c.id)) ? { folder: componentWorkDir(c.id) } : {}),
+      id: c.id, kind: c.kind, name: c.name, ...(c.nameEn ? { nameEn: c.nameEn } : {}), version: c.version, enabled: !off, ...(c.bundled ? { bundled: true } : {}), ...(withheld ? { withheld } : {}), ...(withheld === 'version' ? { update: componentUpdate(c) } : {}), rules: c.rules, ...(c.bundled && fs.existsSync(componentWorkDir(c.id)) ? { folder: componentWorkDir(c.id) } : {}),
       provides: c.kind === 'service' ? c.provides.map(p => p.type) : [c.kind === 'worker' ? 'motion' : 'mcp'],
       state: off ? 'disabled' : withheld ? 'withheld' : (c.kind !== 'service' ? 'registered' : (entry ? entry.state : 'idle')),
       ...(c.kind === 'service' ? { port: entry ? entry.port : c.service.port, owned: Boolean(entry && entry.owned) } : {}),
@@ -35113,6 +35403,7 @@ ToolboxHooks.ensureForProvider = ensureToolboxServiceForProvider;
 ToolboxHooks.statusView = toolboxStatusView;
 ToolboxHooks.asrSelectionChanged = onAsrSelectionChanged;
 ToolboxHooks.healthForProvider = toolboxHealthForProvider;
+if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.setHost({ localRecipient: toolboxLocalRecipient, staysHere: toolboxStaysHere });
 
 // ── 架构还债批 2 · A:OpenAI 兼容服务商 HTTP 路径的原语只有这一个住处 ─────────────────────────────────────
 const ProviderMediaHooks = {};
@@ -35219,6 +35510,20 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
   return typeof PrivacyGateway !== 'undefined'
     ? PrivacyGateway.withPolicy(PrivacyGateway.active()?.scopeId || 'auxiliary', postPreparedBody)
     : postPreparedBody();
+}
+// The only way a recording goes to a recognizer. Protection off: an ordinary fetch, as ever. Protection on: only to a
+// recipient the gate accepts for exactly this address, and then over that recipient's own direct connection. A form is
+// turned into bytes first, so nothing is awaited between the check and the send.
+async function sendRecording(url, providerId, init) {
+  if (typeof PrivacyGateway === 'undefined') return fetch(url, init);
+  let direct = init;
+  if (PrivacyGateway.protectedNow() && init.body instanceof FormData) {
+    const form = new Response(init.body);
+    direct = { ...init, headers: { ...init.headers, 'content-type': form.headers.get('content-type') }, body: Buffer.from(await form.arrayBuffer()) };
+  }
+  const local = PrivacyGateway.mediaRecipient(url, providerId);
+  init.signal?.throwIfAborted();
+  return local ? local.send(direct) : fetch(url, init);
 }
 // Hosted video belongs to the exact Responses endpoint that receives its reference.
 // Expiry also bounds retention if the process stops before DELETE or loses the upload receipt.
@@ -41058,10 +41363,11 @@ const HyperLinkTickets=(()=>{
 
 // Ruyi HyperLink: which thread still waits for a job, and what a thread got since its last turn ended.
 // Receipts belong to a project folder and name no thread. That link lives in this process only: nothing here is written
-// to disk, asks a component or starts a turn. After a restart it is empty, the records of the project are not.
+// to disk, asks a component or starts a turn. After a restart it is empty, the records of the project are not. The end of a
+// job that outlived its turn is kept with its news in the ledger of background work (11g), so that one survives.
 const HyperLinkThreads=(()=>{
   const pending=['submitting','running','cancelling'], maxThreads=512, maxRows=64;
-  const waiting=new Map(), results=new Map();
+  const waiting=new Map(), results=new Map(), hearing=new Map();
   // A turn and a request carry what they may do along with every timer and promise they start, and it ends with them.
   // Work that goes on after them starts from here instead, with nothing of theirs.
   const plain=new (require('node:async_hooks').AsyncResource)('ruyi-hyperlink');
@@ -41103,19 +41409,40 @@ const HyperLinkThreads=(()=>{
     .map(job=>({run:job.run,jobId:job.id,component:job.module.id,name:job.module.name,state:job.state,...(job.stage?{stage:job.stage}:{}),since:job.since}));
   // What a card of the turn needs of a receipt. No path, no name a component gave, no words of the user. A job that will
   // leave nothing to open (module.makes), such as a review, is no work at any time.
-  function result(ctx,module,row) {
+  function work(ctx,module,row) {
     const thread=threadOf(ctx);
     const job=waiting.get(thread)?.get(keyOf(module.id,row?.jobId)), operation=row?.operation || job?.operation;
-    if (!thread || !row?.run || !row.jobId || module.makes({...row,operation})===false) return;
+    if (!thread || !row?.run || !row.jobId || module.makes({...row,operation})===false) return null;
     const {run,profile,identity=job?.identity,jobId,state,scope,quality_gate}=row, turn=turnOf(ctx);
-    keep(results,thread,run,{run,profile,identity,jobId,operation,state,scope,quality_gate,turn,
-      artifacts:pending.includes(state)?[]:(row.artifacts||[]).filter(a=>a.role==='master').map(({ref,role,type})=>({ref,role,type}))});
+    return {run,profile,identity,jobId,operation,state,scope,quality_gate,turn,
+      artifacts:pending.includes(state)?[]:(row.artifacts||[]).filter(a=>a.role==='master').map(({ref,role,type})=>({ref,role,type}))};
   }
-  // For the summary of the turn that ends now. The next turn starts empty.
-  function take(thread) {
-    const rows=results.get(String(thread||''));
-    results.delete(String(thread||''));
-    return rows?[...rows.values()]:[];
+  function result(ctx,module,row) {
+    const heard=work(ctx,module,row);
+    if (heard) keep(results,threadOf(ctx),heard.run,heard);
+  }
+  // For the summary of the turn that ends now: what was heard in it or before, and never what a newer turn has heard while
+  // this one took its time. The rows stay until that turn is saved (told). One that is not saved leaves them to the next.
+  const heard=(thread,turn)=>[...(results.get(String(thread||''))?.values()||[])].filter(row=>!(row.turn>turn));
+  function told(thread,rows) {
+    const mine=results.get(String(thread||''));
+    // The same job may have been heard of again meanwhile. That row is for the next turn.
+    for (const row of rows) if (mine?.get(row.run)===row) mine.delete(row.run);
+    if (mine && !mine.size) results.delete(String(thread));
+  }
+  // An answer that is still being written down (04k overheard) belongs to the turn in which it came. Its end waits for it,
+  // but not for ever: what comes later is told by the next turn.
+  function hear(thread,writing) {
+    const id=String(thread||''), all=hearing.get(id)||new Set(); hearing.set(id,all);
+    const over=writing.catch(()=>{}).finally(()=>{ all.delete(over); if (!all.size && hearing.get(id)===all) hearing.delete(id); });
+    all.add(over);
+    return over;
+  }
+  async function quiet(thread,limit) {
+    const all=hearing.get(String(thread||''));
+    if (!all?.size) return;
+    let timer; const late=new Promise(resolve=>{ timer=setTimeout(resolve,limit); });
+    await Promise.race([Promise.all(all),late]); clearTimeout(timer);
   }
   // These turns were taken back: the conversation no longer knows what it submitted there. A job of an earlier turn that
   // was only asked about there stays. The jobs go on and their
@@ -41128,8 +41455,10 @@ const HyperLinkThreads=(()=>{
       if (rows && !rows.size) map.delete(String(thread));
     }
   }
-  const listeners=[];
-  return Object.freeze({pending,outside,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),result,take,forget,onWait:fn=>{ listeners.push(fn); }});
+  const listeners=[], ledger={news:async()=>[]};
+  return Object.freeze({pending,outside,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),work,result,heard,told,hear,quiet,forget,onWait:fn=>{ listeners.push(fn); },
+    // The ends that came after their turn: [{id, work}] (11g fills this in).
+    ledger});
 })();
 
 // Host-side bounds match the 2.0 worker. Keep executable planning parameters
@@ -45788,7 +46117,8 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // Claude Code and Kimi Code can also run a component themselves. Then only the events of their session show what it
   // answered. names: how the tool may be called there (mcp__<server>__<tool>).
-  async function overheard(names, input, content, {session, config, workingDir}) {
+  const overheard=(names,input,content,ctx)=>HyperLinkThreads.hear(ctx.session?.id,writeOverheard(names,input,content,ctx));
+  async function writeOverheard(names, input, content, {session, config, workingDir}) {
     if (!session || !enabled(config) || config.workDataEncryptionV1) return;
     const m = names.map(name => /^mcp__(toolbox-[a-z0-9-]{1,40})__([A-Za-z0-9_.-]{1,64})$/.exec(String(name||''))).find(Boolean);
     const found = m && moduleFor(m[1], config), ctx = {session, workingDir}, entry = found && entryFor(found.module, config, ctx);
@@ -46146,7 +46476,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!['submit','status','cancel'].includes(role)) return direct(input);
     // A component that keeps the user's own words answers only the project it worked for. An id from elsewhere leaves no
     // record here either: a record opens the files of the job, see made().
-    if (!submits && found.component.bundled && found.component.storesText && enabled(ctx.config)) {
+    if (!submits && found.component.bundled && found.component.rules.storesText && enabled(ctx.config)) {
       const id = args[toolRow(name).id];
       const ours = async () => (await studio.records(await project(ctx), id)).some(row => row.state !== 'not_submitted');
       if (module.jobId(id) && !await ours().catch(() => false))
@@ -46403,18 +46733,25 @@ Object.assign(RuyiHyperLink, (() => {
       status:row.module.statusTool||undefined,files:row.module.files?.master,clock:row.module.clock?.unit})),
       componentHelp:'Call submit tools directly, the host waits. Resume a pending job by the status tool with rlinkWait. List work with action=library profile=<component>. action=file ref=<ref> gives the local path. An answer with segmentCount left its times out: action=observe run=<run> startMs endMs reads them. Place files with hyperlink_select layers.'}:{};
   }
+  // Installed components that cannot be used until one side is updated: said here, so that nobody goes looking for them.
+  function waitingForUpdate(config) {
+    const waiting=scanToolboxComponents().map(c=>componentUpdateNote(c.id,config)).filter(Boolean);
+    return waiting.length?{waitingForUpdate:waiting}:{};
+  }
   function capabilities(args,open,config) {
     const persistence=!config.workDataEncryptionV1, version='2.0.0';
     const profiles=[...open.rows.values()].filter(row=>row.identity && !row.module.quiet?.(config)).map(row=>row.module.id);
     const about={schema,version,persistence,profiles,help,open,offered};
     const all=[...open.rows.values()].filter(row=>row.module.guides), guides=all.filter(row=>row.identity);
     const query=typeof args.query==='string' && args.query.trim()?args.query:'';
-    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?declaredHelp(open):{})};
+    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?{...declaredHelp(open),...waitingForUpdate(config)}:{})};
     const absent=query && all.find(row=>Object.hasOwn(row.module.guides,query));
+    const waits=absent && componentUpdateNote(absent.module.component,config);
+    if (waits) return problem('disabled',waits,{profiles});
     if (absent) return problem('disabled',absent.module.name+' is not available here. It is not installed, switched off or not allowed in this thread.',{profiles});
     if (query) return problem('query','There is no guide with this name. Use one of queries, or omit query for the full guide.',
       {queries:guides.flatMap(row=>Object.keys(row.module.guides)).filter(Boolean)});
-    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open)};
+    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open),...waitingForUpdate(config)};
   }
   // The table itself, for the page.
   function modules(open) {
@@ -47009,24 +47346,34 @@ Object.assign(RuyiHyperLink, (() => {
     } catch { return list; }
   }
   const openJobs=thread=>HyperLinkThreads.open(thread);
-  // What a thread heard since its last turn ended, for the summary of the one that ends now. `late`: the last word of the
-  // conversation about this job is that it goes on. Then its end is told whatever it was, or that word stays for ever. The
-  // conversation says so and not the memory of this process, which knows nothing of the time before a restart.
-  function takeResults(session) {
-    const rows=HyperLinkThreads.take(session.id), said=new Map();
-    if (rows.length) for (const message of [...(session.messages||[])].reverse()) {
-      const works=message?.meta?.imported?null:message?.turnSummary?.works;
+  // What a thread heard since its last turn ended, for the summary of the one that ends now (10b): the answers of its tools,
+  // and the ends that came after their turn with the news of them. `late`: the last word of the conversation about this job is
+  // that it goes on. Then its end is told whatever it was, or that word stays for ever. The conversation says so and not the
+  // memory of this process, which knows nothing of the time before a restart. In the same way `news`, kept with the summary,
+  // says which news it has named. Nothing is taken away before `told()`: only a turn that was saved has told anybody. Both get
+  // the works of the summary: it has room for twelve, and what it had to cut (02 turnSummaryWorks) waits for the next turn.
+  // `hurry`: the user has pressed Stop.
+  async function takeResults(session,{hurry=false}={}) {
+    await HyperLinkThreads.quiet(session.id,hurry?500:5000);
+    const heard=HyperLinkThreads.heard(session.id,Number(session.turnSeq)||0), ended=await HyperLinkThreads.ledger.news(session).catch(()=>[]), said=new Map(), named=new Set();
+    if (heard.length || ended.length) for (const message of [...(session.messages||[])].reverse()) {
+      const {works,news}=!message?.meta?.imported && message?.turnSummary || {};
       for (const work of Array.isArray(works)?works:[]) if (work && !said.has(work.run)) said.set(work.run,work.state);
+      for (const id of Array.isArray(news)?news:[]) named.add(id);
     }
-    return rows.map(row=>{
+    const fresh=ended.filter(({id})=>!named.has(id));
+    // What this process heard of a job came after the news of it (11g), so it stands behind them.
+    const links=[...fresh.map(({work})=>work),...heard].map(row=>{
       // The main files of a job have a record of their own (module.suffixes). The conversation has named one of the two, and
       // the end has to come under that name. A finished work goes by the record that has its files.
       const runs=row.identity?['',...(RuyiHyperLinkModules.builtin(row.profile)?.suffixes||[])].map(suffix=>short(row.identity+'/'+row.jobId+suffix)):[row.run];
       const named=runs.find(run=>said.get(run)==='running');
       return {...row,late:!!named,...(named && !row.artifacts.length?{run:named}:{})};
     });
+    const fits=works=>row=>!works?.cut?.includes(row.run);
+    return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
-  return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+  return { contract: RuyiHyperLinkModules.contract, call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
 })());
 
@@ -48590,7 +48937,7 @@ Object.assign(RuyiHyperLink,{
 //   parseEvent(evt)                 一行 stdout JSON → 内部事件表(init/text/thinking/tool_use/…)
 //   isResumeMissingError(stderr)    非零退出且 stderr 表明续接目标丢失 → 去掉续接自动重试一次
 //   syncPostTurnUsage(session, config, onEvent)  null | async 回合后向 CLI 取权威用量(替换流内用量)
-//   recordTurnUsage(ctx)            回合用量记账(月度用量看板)
+//   turnUsageRows(ctx)              回合用量记账的行(月度用量看板;10b 记)
 // 回合外能力(05 之后的模块经 agentCliAdapter(type) 取):
 //   nativeAskUserQuestion           原生提问工具经协议落到如意的提问卡(环境说明据此不再教它走 MCP 提问)
 //   modelCatalog.offline(config)    设置页模型下拉的即时离线清单(/api/status)
@@ -48683,7 +49030,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     // BOTH direct + third-party endpoints); (2) else, for Anthropic-direct only, the CLI's notional USD; (3) else
     // (third-party, unpriced) tokens with cost null + costTrusted false (its CLI total_cost_usd is Anthropic-
     // priced and wrong for that vendor, and it is often a flat monthly plan not billed per token).
-    recordTurnUsage({ session, config, usage, billInMax, billOutMax }) {
+    turnUsageRows({ session, config, usage, billInMax, billOutMax }) {
       if (usage && usage.usage) {
         const rawInTok = Number(usage.usage.input_tokens) || 0, outTok = usage.usage.output_tokens;
         // P2-18(30号文§3 总表): cachedInTok —— 读(cache_read_input_tokens)+ 创建(cache_creation_input_tokens)
@@ -48701,10 +49048,10 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
         const inTok = rawInTok + cachedInTok;
         // v1.4-OSS 用量看板(补): cost precedence extracted into claudeCostFields (shared with the Claude sub-agent path).
         const { provider: claudeProvider, cost, currency, costTrusted } = claudeCostFields(config, rawInTok, outTok, usage.costUsd);
-        appendUsageLedger({
+        return [{
           sessionId: session.id, engine: 'claude', provider: claudeProvider, model: config.model || '',
           inTok, outTok, cachedInTok, cost, currency, costTrusted, estimated: false, turnSeq: session.turnSeq,
-        });
+        }];
       } else if (billInMax > 0 || billOutMax > 0) {
         // v1.4-OSS 用量看板(补): NO result frame (Stop / idle-kill) — the turn still burned real tokens. Record a
         // conservative ESTIMATED row from the per-message billing max (与子代理兜底对称). There is no CLI cost frame
@@ -48712,11 +49059,12 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
         // P2-18: 这条估算兜底路径没有 result 帧,拿不到 cache_read/cache_creation 字段,cachedInTok 缺失按 0
         // (与上面「读+创建两项相加,缺失按 0」同一口径,费用计算同样不受影响 —— 见上面那条注释)。
         const { provider: claudeProvider, cost, currency, costTrusted } = claudeCostFields(config, billInMax, billOutMax, NaN);
-        appendUsageLedger({
+        return [{
           sessionId: session.id, engine: 'claude', provider: claudeProvider, model: config.model || '',
           inTok: billInMax, outTok: billOutMax, cachedInTok: 0, cost, currency, costTrusted, estimated: true, turnSeq: session.turnSeq,
-        });
+        }];
       }
+      return [];
     },
   }),
   kimi: Object.freeze({
@@ -48753,7 +49101,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     // Kimi's stream-json result has no usage frame. Pull the session's exact post-turn occupancy and persist
     // it on the assistant row so reopening Ruyi cannot fall back to a stale Claude reading.
     syncPostTurnUsage: (session, config, onEvent) => (session.claudeSessionId ? syncKimiSessionUsage(session, config, onEvent) : Promise.resolve(null)),
-    recordTurnUsage: () => {},
+    turnUsageRows: () => [],
     // Kimi 的原生提问经 ACP 落到如意的提问卡。
     nativeAskUserQuestion: true,
     // Kimi's `--model` values are aliases from `kimi provider list --json`; the offline form never lists Claude knownModels.
@@ -48921,20 +49269,8 @@ async function runClaudeTurn({
       `已保存你的输入到会话 ${session.id}。`,
       `工作目录:${workingDir}`,
     ].join('\n');
-    session.messages.push({ role: 'assistant', content: fallback, segments: [{ id: 'segment-1', type: 'text', text: fallback }], traceId: activeTraceId, createdAt: nowIso(), source: 'fallback' });
-    await saveSession(session, { executionOwner });
-    onEvent({ type: 'assistant_delta', text: fallback });
-    await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-      model: currentClaudeModel || 'default', errorClass: 'cli_missing', error: `${agentCliLabel} CLI not found`,
-    });
-    await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-      model: currentClaudeModel || 'default', ok: false, aborted: false, errorClass: 'cli_missing',
-      durationMs: Date.now() - turnStartedAt, toolCalls: 0,
-    });
-    onEvent({ type: 'result', ok: false, reason: 'claude_not_found', code: 'cli-missing' });
-    return;
+    return SessionExecutionHooks.refuseTurn({ session, executionOwner, onEvent, startedAt: turnStartedAt, traceId: activeTraceId, who: { engine: 'claude', model: currentClaudeModel },
+      text: fallback, errorClass: 'cli_missing', error: `${agentCliLabel} CLI not found`, result: { reason: 'claude_not_found', code: 'cli-missing' } });
   }
 
   // Capture before the CLI receives the prompt. Native Claude Edit/Write/Bash bypasses Ruyi's file tool
@@ -49205,7 +49541,7 @@ async function runClaudeTurn({
     }
     return adapter.runPreparedTurn({
       executionOwner,
-      session, message, attachments, onEvent, config, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
+      session, message, attachments, onEvent, toPage: downstreamEvent, config, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
       additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
       currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
       resumeResetReason, promptTaskContext, workspaceTurnBaseline, agentRecoverySummary, kimiNativeSlashCommand,
@@ -49340,6 +49676,7 @@ async function runClaudeTurn({
     if (hasPendingQuestionForSession(session.id)) return; // 提问挂起豁免:回答窗口由提问自身超时(+UI 心跳续时)兜底,此处杀子会吞掉用户正在写的回答
     if (hasPendingPermissionForSession(session.id)) return; // 128f-⑪:权限挂着同样豁免 —— 窗口由它自己的计时器兜底(到点必拒)
     if (Date.now() - reg.lastEventAt > idleLimitMs) {
+      reg.state = 'watchdog-timeout';
       onEvent({ type: 'stderr', text: `[watchdog] turn idle >${Math.round(idleLimitMs / 1000)}s — terminating` });
       try { reg.child.stdin.end(); } catch { /* ignore */ }
       killChildTree(reg.pid);
@@ -49349,7 +49686,7 @@ async function runClaudeTurn({
   let assistantText = '';
   let thinkingText = '';
   const toolCalls = [];
-  let stderrText = '';   // 子进程关闭后由 stderrCapture 定稿(hunt2-engines#17:头尾截断,不无限累积)
+  let frameError = '', stderrText = '';   // 子进程关闭后由 stderrCapture 定稿(hunt2-engines#17:头尾截断,不无限累积)
   const stderrCapture = createCappedDiagnosticText();
   let rawSeq = 0;
   // Per-MESSAGE delta dedup: partials for a message set these; the following whole `assistant`
@@ -49591,7 +49928,7 @@ async function runClaudeTurn({
       } else {
         onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError });
         // The CLI runs a local component by itself in full tool mode. The project still keeps a receipt of the job.
-        if (tc && !ev.isError) RuyiHyperLink.overheard([tc.name], tc.input, ev.content, { session, config, workingDir: session.cwd }).catch(() => {});
+        if (tc && !ev.isError) RuyiHyperLink.overheard([tc.name], tc.input, ev.content, { session, config, workingDir: session.cwd });
       }
     } else if (ev.kind === 'subagent_notification') {
       const nativeAgent = nativeAgentFor(ev.toolUseId, ev.taskId);
@@ -49656,6 +49993,7 @@ async function runClaudeTurn({
       return;
     }
     reg.lastEventAt = Date.now();
+    if (evt.type === 'result' && evt.is_error === true) frameError = String(evt.result || '').trim();   // the CLI may give its reason here and nowhere else
     for (const ev of adapter.parseEvent(evt)) handleNormalized(ev);
     // Reset per-message delta dedup after each whole assistant message so a later whole-only
     // message isn't suppressed by an earlier message's partials.
@@ -49677,7 +50015,6 @@ async function runClaudeTurn({
   stdoutFeeder.flush();
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));   // hunt2-engines#8:冲出流尾的残字节
   stderrText = stderrCapture.toString();
-  const stdoutNoise = stdoutNoiseCapture.toString();
   // Never leave a native child card permanently "running" after its owning CLI process has exited.
   // A clean exit here still means Ruyi can no longer observe that background process, so surface the
   // interruption honestly instead of inventing a completion.
@@ -49736,114 +50073,26 @@ async function runClaudeTurn({
     const postTurnUsage = await adapter.syncPostTurnUsage(session, config, onEvent).catch(() => null);
     if (postTurnUsage) usage = postTurnUsage;
   }
-  const finalText = assistantText.trim() || (stdoutNoise.trim()) || (stderrTrimmed ? (cmdLineOverflow
-    ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${redact(stderrTrimmed)}`
-    : `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}`) : '');
-  // v0.8-S3/S4a: turn_summary from the CLI turn's tool records + this turn's checkpoint journal. Workbench
-  // file_* tools (run in the MCP child) checkpointed their `before` to dataRoot/checkpoints/<sid>/ — read
-  // those index rows by turnSeq for accurate op + revertible:true. The CLI's native Edit/Write/Bash never
-  // reach toolCall (no journal entry) → they stay revertible:false and count as commands. todo_write in the
-  // child looped back to /api/todo, which already persisted session.todos + emitted the `todo` event.
-  await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
-  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'claude', turnJournal, workingDir, RuyiHyperLink.takeResults(session));
-  if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
-  if (agentRecoverySummary && exit.code === 0 && !wasStopped) {
-    delete session.agentRecoverySummary;
-    delete session.agentRecoverySource;
-  }
-  // 47b/86: 回合收尾前把仍在 'running' 的 tool/subagent/workflow 段标终态,防「卡在运行中」落盘。
-  turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
-  session.messages.push({
-    role: 'assistant',
-    content: finalText,
-    turnSeq: session.turnSeq,
-    thinking: thinkingText.trim() || undefined,
-    toolCalls: toolCalls.length ? toolCalls : undefined,
-    segments: turnSegments.snapshot(),
-    nativeAgents: nativeClaudeAgentRecords.length ? nativeClaudeAgentRecords : undefined,
-    turnSummary, // v0.8-S3
-    usage: usage || undefined,
-    traceId: activeTraceId,
-    createdAt: nowIso(),
-    source: wasStopped ? 'aborted' : `${agentCliType}-cli`,
-    // Engine identity so the UI can render a per-message source badge (§5.1). The claude engine is
-    // always Anthropic; model is the configured CLI model ('' means the CLI default).
-    engine: 'claude',
-    agentCliType,
-    agentCliLabel,
-    model: config.model || '',
-    exitCode: exit.code,
-  });
-  if (stderrText.trim()) {
-    session.messages.push({ role: 'system', content: redact(stderrText.trim()), createdAt: nowIso(), source: 'stderr' });
-  }
-  // Local, offline session title/summary (no extra CLI call).
-  // 50-fix(标题卡死):前端曾把本地化占位名(新会话)当标题落库,旧的 `=== 'New session'` 判定永不
-  // 匹配 → 所有会话标题卡死。未命名判定拓宽为中英占位集,历史会话下一轮自动补名。
-  if (isUntitledSessionTitle(session.title)) {
-    session.title = sessionAutoTitle(message) || 'Session';   // 150 P1:截断边界不切开敏感值(02 sessionTextPrefix)
-  }
-  session.summary = sessionAutoSummary(finalText) || session.summary || '';
-  // v0.8-S3 cross-process reconcile: todo_write in the MCP child looped back to /api/todo, which wrote
-  // session.todos to DISK. Our in-memory `session` predates that write; re-read the persisted todos before
-  // the final save so we don't clobber them (the child never writes session files itself — double-write
-  // race avoided; only serve-process saveSession is authoritative for everything else).
-  // P2-3: same cross-process reconcile applies to session.skills — a mid-turn POST /api/session/skills wrote
-  // the new enable set to DISK; re-read both before the final save so the turn's stale in-memory copy doesn't
-  // clobber a skill toggle the user made while this turn was running (identical pattern to todos above).
-  // P2-3(记忆): 同理回读 session.memories + memoriesExplicit —— 否则回合边缘窗口(reg 未注册/已删时)用户「全部停用」
-  // 会被本回合陈旧内存副本回滚,下一回合默认策略又自动全启,直接违背用户意图。memoriesExplicit 仅当磁盘为 boolean 才覆盖。
-  // 第72波: mission 一并回读 —— claude 引擎的 mission_update 经 MCP 子进程 loopback POST /api/mission 落【磁盘】
-  // (12-tool-dispatch),本回合内存副本是旧的;不回读则收尾 save 把 loopback 的里程碑更新与结果章整份盖回
-  // (与 todos 完全同型,此前 mission 不在回读清单是漏项)。
-  // 122-§2.4:mission 这一项改走三引擎共用的 mergeMissionBeforeSave —— 原地的「磁盘有就整份换」是它的
-  // ①③两支,新增的是②「同一本账本、磁盘更新时把本回合内存增量重放上去」(09 那一路必需)与 kind 接回。
-  try { const onDisk = await loadSession(session.id); if (onDisk && Array.isArray(onDisk.todos)) session.todos = onDisk.todos; if (onDisk && Array.isArray(onDisk.skills)) session.skills = onDisk.skills; if (onDisk && Array.isArray(onDisk.memories)) session.memories = onDisk.memories; if (onDisk && typeof onDisk.memoriesExplicit === 'boolean') session.memoriesExplicit = onDisk.memoriesExplicit; if (onDisk && Array.isArray(onDisk.memoryExclusions)) session.memoryExclusions = onDisk.memoryExclusions; mergeMissionBeforeSave(session, onDisk); } catch { /* keep in-memory */ }
-  if (session.__missionFinalizeHow) {
-    const how = session.__missionFinalizeHow; delete session.__missionFinalizeHow;
-    try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* 盖章失败不阻断回合 */ }
-  }
-  // 回合代数闸(与 09 同一个 02 saveTurnFinalSession):被更新的回合顶替过的收尾存丢弃,不派 thread.done / 任务进度。
-  const turnSuperseded = !(await saveTurnFinalSession(session, 'claude-turn-final', { executionOwner }));
-  // 121-K2a(§6.3 指标 b):回合收尾。summary 这一刻已经是本回合的话(上面那行刚写),摘要/标题仍异步。
-  if (!turnSuperseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
-  // v1.4-OSS 用量看板:本回合记账(计价优先级与无结果帧的估算兜底见适配器 recordTurnUsage)。
-  adapter.recordTurnUsage({ session, config, usage, billInMax, billOutMax });
-  const claudeTurnOk = exit.code === 0 && !wasStopped;
-  if (session.mission && !turnSuperseded) await bumpMissionChangeSeq(session.id, {
-    type: claudeTurnOk || wasStopped ? 'progress' : 'failure',
-    cursor: { turnSeq: session.turnSeq, engine: 'claude' },
-    detail: {
-      ok: claudeTurnOk, aborted: Boolean(wasStopped), errorClass: claudeTurnOk || wasStopped ? '' : 'claude_cli_error',
-      filesChanged: Array.isArray(turnSummary.filesChanged) ? turnSummary.filesChanged.length : 0,
-      artifacts: Array.isArray(turnSummary.artifacts) ? turnSummary.artifacts.length : 0,
-      commands: Array.isArray(turnSummary.commands) ? turnSummary.commands.length : (Number(turnSummary.commands) || 0),
-    },
-  });
-  if (!claudeTurnOk && !wasStopped) {
-    await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-      model: currentClaudeModel || 'default', exitCode: exit.code, errorClass: 'claude_cli_error',
-      error: redact(String(exit.error && exit.error.message || stderrTrimmed || `${agentCliLabel} CLI failed`)).slice(0, 1000),
-    });
-  }
-  await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-    traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-    model: currentClaudeModel || 'default', ok: claudeTurnOk, aborted: wasStopped, exitCode: exit.code,
-    durationMs: Date.now() - turnStartedAt, replyLength: finalText.length, toolCalls: toolCalls.length,
-    usage: usage && usage.usage ? { ...usage.usage } : undefined,
-  });
-  logEvent({ kind: 'turn_end', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude', ok: claudeTurnOk, exitCode: exit.code, replyLen: finalText.length, tools: toolCalls.length, aborted: wasStopped, durationMs: Date.now() - turnStartedAt });
-  onEvent({ type: 'turn_summary', ...turnSummary });
-  onEvent({ type: 'process', state: wasStopped ? 'stopped' : 'idle' });
   // A CLI can exit non-zero normally (auth/quota/invalid model), in which case `exit.error` is empty and the
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
-  // exactly the message users need. Keep the redacted, bounded stderr as the result error for failed turns.
-  const cliResultError = !claudeTurnOk && !wasStopped
-    ? redact(String(exit.error && exit.error.message || stderrTrimmed || finalText || `${agentCliLabel} CLI failed`)).slice(0, 2000)
-    : undefined;
-  onEvent({ type: 'result', ok: exit.code === 0 && !wasStopped, exitCode: exit.code, aborted: wasStopped, error: cliResultError });
+  // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
+  const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoiseCapture.toString().trim(), said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
+    : String(exit.error && exit.error.message || stderrTrimmed || noise || frameError || `${agentCliLabel} CLI failed`)).slice(0, 2000);
+  // Without a word of the model there may still be one of the program. What stands in the error of a failed turn is not said twice.
+  const finalText = assistantText.trim() || (failed && !exit.error && !stderrTrimmed ? '' : noise) || (stderrTrimmed && !failed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : '');
+  // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
+  // baseline (revertible:false), and each counts as a command. todo_write and mission_update of the MCP child reach the
+  // conversation on disk through the loopback, so the end reads them back from there.
+  await SessionExecutionHooks.endTurn({
+    session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'claude-turn-final',
+    // Engine identity so the UI can render a per-message source badge (§5.1). The claude engine is
+    // always Anthropic; model is the configured CLI model ('' means the CLI default).
+    who: { engine: 'claude', agentCliType, agentCliLabel, model: currentClaudeModel }, source: `${agentCliType}-cli`,
+    text: finalText, unheard: !assistantText.trim(), thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
+    ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
+    error: failed ? said : undefined, reasonInText: Boolean(frameError) && said === redact(frameError).slice(0, 2000) && assistantText.includes(frameError), idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
+    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
+  });
 }
 
 // ============================================================================
@@ -50642,6 +50891,11 @@ function activeOpenAiProvider(config) {
 // 保守估算标 estimated,这套纪律抄第二份迟早分叉(一边补了超时一边没补)。落在 05 是因为两个消费面
 // (12 工具派发、13b 域路由)都【已有】到 05 的依赖边 —— 落这里零新增模块边(12→13b 反而是一条新增
 // 前向边);且 resolveProvider 本就住本文件(providerBaseWithV1 在 04h,更早加载)。两函数不碰 req/res,失败回 { failure }。
+// 选着的本机组件在等更新(155 §4.3):选择留着,用的时候说清要先更新哪一个,不去打一个没人听的端口。
+function asrComponentWaits(providerId, config) {
+  const note = providerId.startsWith('toolbox-') ? componentUpdateNote(providerId.slice(8), config) : '';
+  return note ? { failure: { code: 'asr.component_waiting', params: {}, message: note, status: 409 } } : null;
+}
 function resolveAsrProvider(config) {
   const asrProviderId = String(config.asrProviderId || '').trim();
   const asrModel = String(config.asrModel || '').trim();
@@ -50653,6 +50907,8 @@ function resolveAsrProvider(config) {
   if (!provider) {
     return { failure: { code: 'asr.provider_missing', params: { providerId: asrProviderId }, message: '语音识别所选服务商不存在', status: 409 } };
   }
+  const waits = asrComponentWaits(asrProviderId, config);
+  if (waits) return waits;
   return { provider, asrModel };
 }
 // 130(51 号文 §2.3):实时识别端点 —— 与 resolveAsrProvider 同口径,只是键不同、且模型必须带 asr-stream 标记
@@ -50667,6 +50923,8 @@ function resolveAsrStreamProvider(config) {
   if (!provider) {
     return { failure: { code: 'asr.provider_missing', params: { providerId }, message: '实时识别所选服务商不存在', status: 409 } };
   }
+  const waits = asrComponentWaits(providerId, config);
+  if (waits) return waits;
   const marked = (Array.isArray(provider.models) ? provider.models : []).some(m => m && m.id === model && Array.isArray(m.caps) && m.caps.includes('asr-stream'));
   if (!marked) {
     return { failure: { code: 'asr.stream_not_configured', params: { providerId, model }, message: '所选模型不是流式识别端点', status: 409 } };
@@ -50845,6 +51103,9 @@ async function providerFixCompletion(provider, model, messages, options) {
   const signal = options && options.signal;
   const build = plain => wire.encodeQuick({ model, messages, plain, provider });
   const once = async bodyObj => {
+    // 两个调用方送来的都是刚说出口的话(句尾改错、从修改里学)。发送前保护开着时一概不问模型:听错的写法和代号并排,就把被藏起来的名字说出来了。
+    // 每一发之前现问;这里到 04h 绑定当前策略之间没有 await,之后再开保护由那边拦。
+    if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow()) return { status: 0, ok: false, j: null, error: 'protected' };
     // 20 s 超时;有的端点／代理不理 stream:false 照样回 SSE —— 由 04h 拼成一份非流式回体(sseFallback)。
     // 调用方的 signal(回合/请求取消)与那个 20 s 超时在 04h 合流,但取消不报成超时。
     const r = await providerPostJsonOnce({ url, headers, body: bodyObj, timeoutMs: 20000, sseFallback: true, signal });
@@ -51003,7 +51264,7 @@ function asrHyperlinkReceipt(wire, audio, text) {
 // 133f:warmup=true 是 /api/audio/warmup 装模型用的静音探针 —— 走的就是这一条出站路径(所以「预热好了」＝「真请求不会再等加载」),
 // 但它不是用户的一次转写:成功时不记账、不记 asr_transcribe_ok(调用方自己记 asr_warmup);失败照记,并标 warmup。
 async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal }) {
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(provider.id, await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
   //   chat-audio    :application/json + input_audio data URI → {base}/chat/completions。
@@ -51090,24 +51351,25 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   }
   // Toolbox startup/config refresh can await after the initial media check. Commit
   // against the current process policy, with no await or stale config before fetch.
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.mediaRecipient(target, provider.id);
   signal?.throwIfAborted();
   let slot = provider.id === 'toolbox-asr-shim' ? RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot) : null;
   // A job of another component may have ended unseen. Ask once, then check the media policy again before anything is sent.
   if (slot?.busy && await RuyiHyperLink.askHolders()) {
-    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.mediaRecipient(target, provider.id);
     signal?.throwIfAborted();
     slot = RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot);
   }
   if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
-    upstream = await fetch(target, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
+    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();
     const bodyCap = upstream.ok ? 4 * 1024 * 1024 : 8192;
     if (upstreamText.length > bodyCap) upstreamText = upstreamText.slice(0, bodyCap);
   } catch (err) {
+    if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
     return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? 'ASR 上游超时(120s)' : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
   } finally { slot?.release(); }
@@ -53511,7 +53773,7 @@ function prepareKimiAcpSpawn(command) {
 
 async function runKimiAcpTurnPrepared(context) {
   const {
-    session, message, onEvent, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
+    session, message, onEvent, toPage, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
     additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
     currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
     resumeResetReason, promptTaskContext, agentRecoverySummary, attachments, kimiNativeSlashCommand,
@@ -53542,6 +53804,7 @@ async function runKimiAcpTurnPrepared(context) {
   const stderrDecodeStream = {};   // hunt2-engines#8:同 05,一条 stderr 一个解码状态
   let nativeSessionId = '';
   let stopKimiWireWatch = () => {};
+  const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs);
   let watchdog = null;
   let child = null;
   let rpc = null;
@@ -53598,7 +53861,7 @@ async function runKimiAcpTurnPrepared(context) {
           ? terminalResult
           : (update.rawOutput !== undefined ? update.rawOutput : kimiAcpContentText(update.content));
         onEvent({ type: 'tool_result', id, content: record.result, isError: status === 'failed' });
-        if (status === 'completed') RuyiHyperLink.overheard([record.nativeName, record.name], record.input, record.result, { session, config, workingDir }).catch(() => {});
+        if (status === 'completed') RuyiHyperLink.overheard([record.nativeName, record.name], record.input, record.result, { session, config, workingDir });
       }
     } else if (type === 'usage_update') {
       const used = Number(update.used) || 0;
@@ -53852,7 +54115,6 @@ async function runKimiAcpTurnPrepared(context) {
       if (nativeSessionId) rpc.notify('session/cancel', { sessionId: nativeSessionId });
       setTimeout(() => { if (child && child.exitCode == null) killChildTree(child.pid); }, 1200);
     };
-    const idleLimitMs = Math.max(1000, Number(process.env.WCW_TURN_IDLE_MS) || config.turnIdleTimeoutMs);
     watchdog = setInterval(() => {
       if (reg.exited || reg.pausePending || Date.now() - reg.lastEventAt <= idleLimitMs) return;
       if (hasPendingPermissionForSession(session.id)) return;   // 128f-⑪:权限挂着豁免(见 04 的 hasPendingPermissionForSession)
@@ -54108,68 +54370,17 @@ async function runKimiAcpTurnPrepared(context) {
     };
   }
   // hunt2-engines#12:用户 Stop(或看门狗)中止后,ACP 子进程被杀,挂着的 session/prompt 以「Kimi ACP process exited」
-  // 拒绝 —— 那是中止的【结果】,不是失败原因。修前它被写成「ACP 调用失败」进了正文;被停的回合只按「已停止」收尾。
+  // 拒绝 —— 那是中止的【结果】,不是失败原因。修前它被写成失败进了正文;被停的回合只按「已停止」收尾。
   const errorText = state.error && !wasStopped ? friendlyKimiAcpError(state.error) : '';
-  const finalText = state.assistantText.trim() || (errorText ? `${agentCliLabel} ACP 调用失败：\n${errorText}` : '');
-  await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
-  const cleanToolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
-  const turnSummary = buildTurnSummary(session.turnSeq, cleanToolCalls, 'claude', turnJournal, workingDir, RuyiHyperLink.takeResults(session));
-  // 与 05 / 09 同一句、同一时机(RH-01):少了它,交付卡只能说「无法确认历史验证状态」。
-  if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
-  const turnOk = !state.error && !wasStopped;
-  if (agentRecoverySummary && turnOk && kimiNativeSlashCommand !== true) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
-  turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
-  session.messages.push({
-    role: 'assistant', content: finalText, turnSeq: session.turnSeq, thinking: state.thinkingText.trim() || undefined,
-    toolCalls: cleanToolCalls.length ? cleanToolCalls : undefined, segments: turnSegments.snapshot(), turnSummary,
-    usage: state.usage || undefined, traceId: activeTraceId, createdAt: nowIso(),
-    source: wasStopped ? 'aborted' : 'kimi-acp', engine: 'claude', agentCliType: 'kimi', agentCliLabel,
-    model: state.model || config.model || '', exitCode: turnOk ? 0 : 1,
-  });
   stderrCapture.append(decodeClaudeCliText(null, stderrDecodeStream));
-  const stderrText = stderrCapture.toString();
-  if (stderrText.trim()) session.messages.push({ role: 'system', content: redact(stderrText.trim()), createdAt: nowIso(), source: 'stderr' });
-  if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(message) || 'Session';   // 150 P1
-  session.summary = sessionAutoSummary(finalText) || session.summary || '';
-  try {
-    const onDisk = await loadSession(session.id);
-    if (!state.planTouched && onDisk && Array.isArray(onDisk.todos)) session.todos = onDisk.todos;
-    if (onDisk && Array.isArray(onDisk.skills)) session.skills = onDisk.skills;
-    if (onDisk && Array.isArray(onDisk.memories)) session.memories = onDisk.memories;
-    if (onDisk && typeof onDisk.memoriesExplicit === 'boolean') session.memoriesExplicit = onDisk.memoriesExplicit;
-    if (onDisk && Array.isArray(onDisk.memoryExclusions)) session.memoryExclusions = onDisk.memoryExclusions;
-    // 122-§2.4:mission 走三引擎共用的落盘前合并(原地那句「磁盘有就整份换」是它的①③两支)。
-    mergeMissionBeforeSave(session, onDisk);
-  } catch { /* keep in-memory */ }
-  if (session.__missionFinalizeHow) {
-    const how = session.__missionFinalizeHow; delete session.__missionFinalizeHow;
-    try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* ignore */ }
-  }
-  // 回合代数闸(与 09 同一个 02 saveTurnFinalSession):被更新的回合顶替过的收尾存丢弃,不派 thread.done / 任务进度。
-  const turnSuperseded = !(await saveTurnFinalSession(session, 'kimi-turn-final', { executionOwner }));
-  // 121-K3(§13.4 登记项①的另一半):收尾帧。与 05/09 同位置(紧跟本回合最后一次 saveSession ——
-  // summary 这一刻已经是本回合的话)、同载荷。收尾形状与那两路不同(Kimi 这一路没有 result 早退,
-  // 整段 finally 之后才走到这里),但【派帧的时机语义】一致:回合真的结束了才派。
-  if (!turnSuperseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });   // §6.3 指标 b
-  if (session.mission && !turnSuperseded) await bumpMissionChangeSeq(session.id, {
-    type: turnOk || wasStopped ? 'progress' : 'failure', cursor: { turnSeq: session.turnSeq, engine: 'claude' },
-    detail: { ok: turnOk, aborted: wasStopped, errorClass: turnOk || wasStopped ? '' : 'kimi_acp_error', filesChanged: turnSummary.filesChanged.length, artifacts: turnSummary.artifacts.length, commands: Number(turnSummary.commands) || 0 },
+  const turnOk = !state.error && !wasStopped, toolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
+  await SessionExecutionHooks.endTurn({
+    session, message, executionOwner, onEvent, toPage, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'kimi-turn-final',
+    who: { engine: 'claude', agentCliType: 'kimi', agentCliLabel, model: state.model || config.model || '' }, source: 'kimi-acp', log: { agentDriver: 'kimi-acp' },
+    text: state.assistantText.trim(), thinking: state.thinkingText.trim(), toolCalls, usage: state.usage, usageOf: state.usage && state.usage.usage ? { ...state.usage.usage } : undefined, stderr: stderrCapture.toString().trim(),
+    ok: turnOk, stopped: wasStopped, exitCode: turnOk ? 0 : 1, errorClass: turnOk || wasStopped ? undefined : 'kimi_acp_error', error: turnOk || wasStopped ? undefined : redact(errorText).slice(0, 2000),
+    idleMs: reg && reg.state === 'watchdog-timeout' ? idleLimitMs : 0, ownTodos: state.planTouched, recovered: Boolean(agentRecoverySummary && kimiNativeSlashCommand !== true),
   });
-  if (!turnOk && !wasStopped) await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-    traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-    model: state.model || currentClaudeModel || 'default', exitCode: 1, errorClass: 'kimi_acp_error', error: redact(errorText).slice(0, 1000),
-  });
-  await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-    traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude',
-    model: state.model || currentClaudeModel || 'default', ok: turnOk, aborted: wasStopped, exitCode: turnOk ? 0 : 1,
-    durationMs: Date.now() - turnStartedAt, replyLength: finalText.length, toolCalls: cleanToolCalls.length,
-    usage: state.usage && state.usage.usage ? { ...state.usage.usage } : undefined,
-  });
-  logEvent({ kind: 'turn_end', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'claude', agentDriver: 'kimi-acp', ok: turnOk, exitCode: turnOk ? 0 : 1, replyLen: finalText.length, tools: cleanToolCalls.length, aborted: wasStopped, durationMs: Date.now() - turnStartedAt });
-  onEvent({ type: 'turn_summary', ...turnSummary });
-  onEvent({ type: 'process', state: wasStopped ? 'stopped' : 'idle' });
-  onEvent({ type: 'result', ok: turnOk, exitCode: turnOk ? 0 : 1, aborted: wasStopped, error: !turnOk && !wasStopped ? redact(errorText).slice(0, 2000) : undefined });
 }
 
 // Narrow ACP fast-path policy for Kimi 0.37.x native Glob/Grep ripgrep calls.
@@ -65052,14 +65263,19 @@ const MEMORY_LASTING_HABIT_RE = /(?:(?:以后|今后|往后|从今以后)(?![^�
 const MEMORY_PERSONAL_PREFERENCE_RE = /(?:我(?:更|比较|一直|总是|还是)?(?:喜欢|偏好|习惯|希望|倾向|想要|爱用|讨厌|不喜欢)|\bI (?:prefer|like|love|hate|dislike|usually|always|want)\b|\bmy (?:preference|habit|style)\b)/i;
 const MEMORY_PROJECT_ONLY_RE = /(?:(?:这个|本|当前|该)(?:项目|仓库?|工作区|工程|文件夹|目录)|在这里|这里(?:以后|都)|\bthis (?:project|repo|repository|workspace|codebase|folder|directory)\b|\bin the current (?:project|repo)\b)/i;
 
-// 最近 limit 条(新→旧)非插话、非后台唤醒的用户消息原文。
+// 一条 user 消息是不是用户自己提的诉求。管家递的话(meta.origin:'steward',那是它写的或改写过的)、唤醒与收件箱的通知、接力、任务驱动器的
+// 自动续跑,都以 user 行落在对话里,却不是他说的:不能当成「用户说过以后都这样」。绑定账号从外面发来的(external-owner)是他说的。
+// 插话也是他说的,但属于已经在跑的那个诉求,不单独算一条。
+function memoryUsersWords(m) {
+  return !!m && m.role === 'user' && !m.steered && m.source !== 'mission-driver' && (!m.meta?.origin || m.meta.origin === 'external-owner');
+}
+// 最近 limit 条(新→旧)用户自己说的话的原文。
 function memoryRecentUserTexts(session, limit = 3) {
   const msgs = Array.isArray(session && session.messages) ? session.messages : [];
   const out = [];
   for (let i = msgs.length - 1; i >= 0 && out.length < limit; i--) {
     const m = msgs[i];
-    if (!m || m.role !== 'user' || m.steered) continue;
-    if (m.meta && m.meta.origin === 'agent_wake') continue;   // 工作台替模型起回合的系统通知,不是用户的话
+    if (!memoryUsersWords(m)) continue;
     const text = String(m.content || '').slice(0, 4000);
     if (text.trim()) out.push(text);
   }
@@ -65494,7 +65710,7 @@ async function draftMemoryFromSession(sessionId) {
   if (!session) return { ok: false, error: 'session not found' };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
   const recent = msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(m => {   // 后台代理唤醒通知不是用户的话
-    const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? '用户' : '');
+    const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered || memoryUsersWords(m) ? '用户' : '管家') : '');
     if (!role) return '';
     return role + ': ' + String((m && m.content) || '').replace(/\s+/g, ' ').trim().slice(0, 800);
   }).filter(Boolean).join('\n');
@@ -65570,8 +65786,8 @@ function memoryProposalPrefilter(session) {
     if (messages[i] && messages[i].role === 'user' && !messages[i].steered) { user = messages[i]; break; }
   }
   if (!user) return { eligible: false, reason: 'no_user' };
-  // 这一回合是后台代理唤醒起的:「用户消息」是工作台的系统通知,不是用户说的话 —— 没有可提炼的用户诉求。
-  if (user.meta && user.meta.origin === 'agent_wake') return { eligible: false, reason: 'agent_wake_turn' };
+  // 这一回合不是用户说话起的(后台代理唤醒、管家递话……):没有可提炼的用户诉求。
+  if (!memoryUsersWords(user)) return { eligible: false, reason: user.meta?.origin === 'agent_wake' ? 'agent_wake_turn' : 'not_the_users_words' };
   const userText = String(user.content || '').replace(/\s+/g, ' ').trim();
   const assistantText = String(assistant.content || '').replace(/\s+/g, ' ').trim();
   const turnSeq = Math.max(0, Math.floor(Number(assistant.turnSeq != null ? assistant.turnSeq : session && session.turnSeq) || 0));
@@ -65742,13 +65958,14 @@ async function readMemoryReviewSession(sid) {
     const { head, messages, complete } = tail;
     const view = { id: head.id, turnSeq: head.turnSeq, cwd: head.cwd, messages };
     const assistant = messages.findLastIndex(m => m?.role === 'assistant');
-    if (complete || (assistant >= 0 && messages.slice(0, assistant).some(m => m?.role === 'user' && !m.steered)
-        && memoryRecentUserTexts(view, 3).length === 3)) return view;
+    const asked = assistant >= 0 && messages.slice(0, assistant).findLast(m => m?.role === 'user' && !m.steered);
+    // 不是用户说话起的回合,预筛只看到这里就会说「不」,不必为它把整条长线程读进来。
+    if (complete || asked && (!memoryUsersWords(asked) || memoryRecentUserTexts(view, 3).length === 3)) return view;
   }
   return loadSession(sid, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
 }
 
-async function proposeMemoryFromSessionUnlocked(sessionId) {
+async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   if (activeChildren.has(String(sessionId || ''))) return { ok: true, proposal: null, reason: 'turn_active' };
   let session;
   try { session = await readMemoryReviewSession(String(sessionId || '')); } catch { return { ok: true, proposal: null, reason: 'session_unavailable' }; }
@@ -65769,6 +65986,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
     if (!await memoryProposalTargetsAllowed(state.current.proposal, session.id, session.cwd)) return unavailableMemoryReview(state.current.id);
     return { ok: true, proposal: state.current.proposal, proposalId: state.current.id, replayed: true, reason: 'tool_proposal' };
   }
+  if (!judge) return { ok: true, proposal: null, reason: 'nobody_spoke' };
   const gate = memoryProposalPrefilter(session);
   if (!gate.eligible) return { ok: true, proposal: null, reason: gate.reason };
   // 用户说过「记住」、还没确认的卡不给自动候选让位(修前下一回合的冷却就把它清空了)。放了 10 回合没人理才让。
@@ -65788,9 +66006,10 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
     return { ok: true, proposal: null, reason: 'cooldown' };
   }
   const config = await readConfig();
-  const provider = activeOpenAiProvider(config);
-  // 不把 Claude 会话内容悄悄转发到另一个供应商。当前仅在同一活动 provider 可做辅助判断时启用；否则静默跳过。
+  // 不把会话内容悄悄转发到另一个供应商:只由答这一回合的那个 provider(连同那个模型)判断,不管设置里此刻选着谁。
+  // Claude Code / Kimi Code 的回合没有这样一个端点可问,静默跳过;模型自己提的候选(上面 source:'tool')不受影响。
   const latestAssistant = session.messages.findLast(m => m && m.role === 'assistant');
+  const provider = latestAssistant?.engine === 'openai' ? activeOpenAiProvider(configForSessionEngineRoute(config, { engineRoute: { engine: 'openai', providerId: latestAssistant.providerId, model: latestAssistant.model } })) : null;
   if (!provider || !latestAssistant || latestAssistant.engine !== 'openai' || String(latestAssistant.providerId || '') !== String(provider.id || '')) return { ok: true, proposal: null, reason: 'same_engine_judge_unavailable' };
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   const registry = await loadMemoryRegistry(cwd).catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; return []; });
@@ -65821,7 +66040,9 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
     || Number(latestCompletedAssistant && latestCompletedAssistant.turnSeq) !== Number(gate.turnSeq)) {
     return { ok: true, proposal: null, reason: latestSession ? 'conversation_advanced' : 'session_deleted' };
   }
-  const proposal = sc && sc.ok ? parseMemoryProposalDecision(sc.content) : null;
+  // 没问成(断网、超时、隐私拦下)不算「模型看过了说不要」:这一回合不记账,等着的卡也不动。
+  if (!sc || !sc.ok) return { ok: true, proposal: null, reason: 'judge_unavailable' };
+  const proposal = parseMemoryProposalDecision(sc.content);
   state.lastEvaluatedTurn = gate.turnSeq;
   state.current = null;
   const sourceText = gate.userText + ' ' + gate.assistantText;
@@ -65846,19 +66067,25 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
   return { ok: true, proposalId: id, proposal: safeProposal };
 }
 
-async function proposeMemoryFromSession(sessionId) {
+// 回合收尾时由 10b 起(每条线程一样,不管谁在看)。judge:false = 这一回合没有用户说话,只认模型自己提的候选。
+async function proposeMemoryFromSession(sessionId, { judge = true } = {}) {
   const sid = safeSessionId(sessionId);
   if (!sid) return { ok: true, proposal: null, reason: 'invalid_session' };
   if (memoryProposalInFlight.has(sid)) return memoryProposalInFlight.get(sid);
-  const work = proposeMemoryFromSessionUnlocked(sid).catch(() => ({ ok: true, proposal: null, reason: 'proposal_failed' }));
+  // 这是一段脱离回合的后台活,与起名(06 threadBriefOnce)同一做法:自己领一张新的维护准入 —— 回合那一张此刻已经用完,沿用它会被判成
+  // stale continuation(隐私模式下发不出请求),维护也不会等它;正在维护就不看,绝不绕过维护闸门。隐私策略按这条线程自己绑。
+  const hooks = WorkDataMaintenanceHooks;
+  if (typeof hooks.accepting === 'function' && !hooks.accepting()) return { ok: true, proposal: null, reason: 'maintenance' };
+  const look = () => PrivacyGateway.withPolicy(sid, () => proposeMemoryFromSessionUnlocked(sid, judge));
+  const work = (async () => typeof hooks.fresh === 'function' ? hooks.fresh('memory-proposal', look) : look())().catch(() => ({ ok: true, proposal: null, reason: 'proposal_failed' }));
   memoryProposalInFlight.set(sid, work);
   try { return await work; }
   finally { if (memoryProposalInFlight.get(sid) === work) memoryProposalInFlight.delete(sid); }
 }
 
-// 只读回放:线程打开 / 页面刷新后,前端用它把「服务端仍待确认」的候选卡画回来(修前卡片只在回合刚结束那一刻画一次,
-// 刷新、切线程、回合被中断之后就没了,候选却一直 pending 到下一回合被顶掉)。与 proposeMemoryFromSession 的区别:
-// 不跑自动审稿(零辅助调用、零 token)、不写任何状态、不看回合序号 —— 只要还是这个项目的 pending 就原样给回去。
+// 页面要的那张卡:回合刚结束、打开线程、刷新之后都走这里。不跑自动审稿(零辅助调用、零 token)、不写任何状态、不看回合序号 ——
+// 只要还是这个项目的 pending 就原样给回去。回合收尾起的检查还没完时不等它(本机慢模型可能要一分钟,页面的连接数有限):
+// 有了卡由 memory.proposal 推送。
 function unavailableMemoryReview(id) {
   return { ok: true, proposal: { kind: 'unavailable' }, proposalId: id, replayed: true, reason: 'selection_changed' };
 }
@@ -71430,7 +71657,7 @@ function hyperlinkComponentEnabled(config) {
 function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
   const cfg = config || {};
   if (['hyperlink','hyperlink_select'].includes(name) && (process.env.RUYI_HYPERLINK === '0' || cfg.toolbox?.autoDiscover === false)) return 'hyperlink=off';
-  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return 'motion-reference=off';
+  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return componentUpdateNote('motion-reference', cfg) ? 'motion-reference=update' : 'motion-reference=off';
   if (['motion_search', 'motion_build', 'media_generate', 'hyperlink', 'hyperlink_select'].includes(name) && cfg.privacyModeV1 && cfg.privacyModeV1 !== 'off') return 'privacyModeV1';
   if (name === 'media_generate' && !Object.keys(cfg.mediaGeneration || {}).length) return 'mediaGeneration=off';
   if (NATIVE_COMMAND_TOOL_NAMES.has(name) && cfg.allowCommandTools === false) return 'allowCommandTools=false';
@@ -71512,6 +71739,8 @@ function dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOver
   });
 }
 function toolDisabledResult(name, reason) {
+  // 装着,但要先更新如意或组件:不是哪个开关关掉的,别让模型叫用户去开开关。
+  if (reason === 'motion-reference=update') return { ok: false, code: 'component-waiting', error: componentUpdateNote('motion-reference') };
   return { ok: false, code: 'tool-disabled', error: `tool '${name}' is disabled by settings (${reason})`, hint: '该工具已被设置关闭;请改用其它已提供的工具,或让用户在设置里开启后再试。' };
 }
 // 审计 N5:按名字取原生工具自己的 JSON schema(13f MCP_TOOLS),供分发前的入参校验(12 validateNativeToolArgs)。
@@ -73103,8 +73332,10 @@ function webSafeDecode(s) {
   try { return decodeURIComponent(raw); } catch { return raw; }
 }
 // 返回 '' = 不像载荷;否则是命中的判据名(进日志 / 子代理拒绝文案)。纯函数,不碰网络、不做 DNS。
+// 模型给的参数什么形状都有:{"toString":"x"} 这种 String() 会抛,抛在权限判定里整个回合就断了。读不成文字的,工具也发不出去。
+const webArgText = value => { try { return String(value ?? ''); } catch { return ''; } };
 function webUrlPayloadReason(url) {
-  const s = String(url == null ? '' : url).trim();
+  const s = webArgText(url).trim();
   if (!s) return '';
   const hashAt = s.indexOf('#');
   const frag = hashAt >= 0 ? s.slice(hashAt + 1) : '';
@@ -73143,8 +73374,12 @@ function webUrlPayloadReason(url) {
 function webPayloadReason(toolName, input) {
   const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
   if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (bare.startsWith('tool_invoke_')) {   // 代叫的按真正要跑的那个工具判(02f):修前 tool_invoke_read {name:'web_fetch', …} 一声不问就发出去
+    const target = unwrapToolInvokeCall({ name: bare, input });
+    return target.name === bare ? '' : webPayloadReason(target.name, target.input);
+  }
   if (WEB_PAYLOAD_QUERY_TOOLS.includes(bare)) {
-    const q = String(input.query == null ? '' : input.query);
+    const q = webArgText(input.query);
     if (q.length > WEB_PAYLOAD_LIMITS.searchQueryChars) return 'search_query_long';
     if (q.split(/\s+/).some(webLooksEncoded)) return 'search_encoded_run';
     return '';
@@ -74440,7 +74675,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
           // 助手的 CLI 自己接着组件的 MCP:它提交的作业只有这里听得到(与 05 主回合同一句),记在主会话的文件夹名下。
           const call = toolInputs.get(ev.id);
           toolInputs.delete(ev.id);
-          if (call && !ev.isError && parentSession) RuyiHyperLink.overheard([call.name], call.input, ev.content, { session: parentSession, config, workingDir: parentSession.cwd }).catch(() => {});
+          if (call && !ev.isError && parentSession) RuyiHyperLink.overheard([call.name], call.input, ev.content, { session: parentSession, config, workingDir: parentSession.cwd });
         }
         else if (ev.kind === 'result') {
           gotResult = true; resultOk = ev.ok !== false; if (ev.result) resultText = ev.result;
@@ -74483,7 +74718,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // 与 05-claude-engine.js 的主回合读法对齐(cache_read_input_tokens + cache_creation_input_tokens);只在
   // 「信任 result 帧」分支累加(与 ledgerIn/ledgerOut 同一 FIELD-LEVEL source select,msg_usage 兜底帧没有
   // cache 字段)。费用计算不受影响(claudeCostFields 走 CLI costUsd,不经 cachedInTok 定价路径)。
-  // hunt2-engines#2:ledgerIn 记账本口径(输入 + 缓存读 + 缓存创建,与 05 主回合 recordTurnUsage 同一归一),
+  // hunt2-engines#2:ledgerIn 记账本口径(输入 + 缓存读 + 缓存创建,与 05 主回合 turnUsageRows 同一归一),
   // ledgerRawIn 留 CLI 原始 input_tokens 只给 claudeCostFields 定价(费用算法不变)。
   let ledgerIn = 0, ledgerRawIn = 0, ledgerOut = 0, ledgerCachedIn = 0, ledgerCostUsd = NaN, ledgerEstimated = false;
   try {
@@ -80960,22 +81195,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const msg = getPromptPack(config && config.locale) === PROMPT_EN
       ? `Cannot start a ${providerName} turn: ${why}. Open Settings → Models & Services → Model providers to fix it.`
       : `无法发起「${providerName}」这一轮对话：${!chatUrl ? '服务商的接口地址没填' : (!model ? '还没有选定模型' : '当前运行环境不支持 fetch')}。请到「设置 → 服务商」补全后再试。`;
-    session.messages.push({ role: 'assistant', content: msg, segments: [{ id: 'segment-1', type: 'text', text: msg }], createdAt: nowIso(), source: 'fallback' });
-    session.providerHistoryCursor = session.messages.length;
-    await saveSession(session, { executionOwner });
-    onEvent({ type: 'assistant_delta', text: msg });
-    await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-      providerId: provider.id, model, errorClass: 'provider_misconfigured', error: why,
-    });
-    await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-      providerId: provider.id, model, ok: false, aborted: false, errorClass: 'provider_misconfigured',
-      durationMs: Date.now() - turnStartedAt, toolCalls: 0,
-    });
     // v0.8-S6: attach errorClass (§C6 seed) so the v0.9 error-humanization UI can render 人话 + 下一步.
-    onEvent({ type: 'result', ok: false, reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' });
-    return;
+    return SessionExecutionHooks.refuseTurn({ session, executionOwner, onEvent, startedAt: turnStartedAt, traceId: activeTraceId, who: { engine: 'openai', providerId: provider.id, model }, ownHistory: true,
+      text: msg, errorClass: 'provider_misconfigured', error: why, result: { reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' } });
   }
 
   // The in-process file tools already checkpoint themselves. This baseline is the symmetric backstop for
@@ -82941,7 +83163,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         let poolStrategy = null, parallelWorkers = 1;
         let poolQueueWaitMs = 0;   // 21-E2: pool 内资源锁排队总时长(串行/全量路径恒 0)
         if (localToolCalls.length > 1) {
-          const isSafeRead = tc => Boolean(tc && !toolArgsRefusal(tc) && isParallelNativeRead(tc, bridgedRoute));
+          // 要先问用户(网址带着大段数据)或被挡住的读不能提前跑:修前两个这样的 web_fetch 同批,问题还没出现,请求就已经发出去了。
+          const isSafeRead = tc => Boolean(tc && !toolArgsRefusal(tc) && isParallelNativeRead(tc, bridgedRoute) && (isStewardTurn ? isStewardToolName(tc.name) : gateWithLiveMode('read', tc.name, PrivacyGateway.executionArgs(tc)) === 'allow'));
           // N9: 只读岛(见 planParallelReadIsland):整批全是安全只读时 = 整批(与修前逐字节等价);混批时 = 第一个阻塞调用之前的只读。
           const islandCalls = planParallelReadIsland(localToolCalls, isSafeRead, tc => toolArgsRefusal(tc));
           let simSig = loopSig, simCount = loopCount, loopTrip = false;
@@ -82962,7 +83185,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             let poolNext = 0;
             await Promise.all(Array.from({ length: parallelWorkers }, async () => {
               while (poolNext < width) {
-                const tc = islandCalls[poolNext++];
+                const tc = islandCalls[poolNext++]; if (!isSafeRead(tc)) { poolNext = width; break; }   // 排队时用户收紧了档位:剩下的不再提前跑,交给下面照常问
                 let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
                 let res, tWait0 = Date.now();
                 if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
@@ -83725,20 +83948,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     else if (/^(?:HTTP \d{3}\b|Provider (?:stream )?error\b|Anthropic (?:stream )?error\b|Anthropic refusal\b|Responses failed\b)/.test(errorMsg)) errorClass = 'provider_error';
     else errorClass = 'tool_error';
   }
-  // 失败文案【总是】进落盘助手消息:修前只在「本回合没有任何正文」时才写 —— 多迭代回合中途失败(前面已有文字 / 工具卡)时,落盘消息
-  // 没有任何失败痕迹,刷新后像正常结束;空闲看门狗中止同理(它没有 errorMsg,更是什么都不留)。用户自己点的停止不算失败。
-  // 有正文时前面空一行;同一段文字再作为一个 error 段写进 segments(带 errorClass),经典壳静态重绘时按现成的 msg-error 样式画出来
-  // (live 仍是这句话作为正文 + 回合结束的错误卡,所以实时那一发绕开叙事账本,免得静态重绘时同一句话出两遍)。
-  let failureNote = '';
-  if (idleAborted) failureNote = `[${provider.label || provider.id} 空闲超时] 本回合超过 ${Math.round(idleLimitMs / 1000)} 秒没有任何进展(没有流式输出、工具心跳或子代理事件),已自动中止;可以重新发送。时长可在「设置 → 工作流与时限 → 一个回合多久没动静算卡住」调大`;
-  else if (!ok && !aborted && errorMsg) failureNote = `[${provider.label || provider.id} 请求失败] ${redact(stripUrlUserinfo(errorMsg))}`;
-  if (failureNote) {
-    const failureText = iterationTextGap(assistantText, failureNote) + failureNote;
-    assistantText += failureText;
-    downstreamEvent({ type: 'assistant_delta', text: failureText, traceId: activeTraceId });
-    turnSegments.consume({ type: 'result', ok: false, error: failureNote, errorClass: errorClass || '', ...(privacyFailureInfo || {}) });
-  }
-
   if (activeChildren.get(session.id) === reg) {
     activeChildren.delete(session.id);
     clearPendingPermissions(session.id, 'turn ended');
@@ -83771,61 +83980,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }
     }
   }
-  // v0.8-S3/S4a: turn_summary — 「本轮变更」. Data source = tool records + this turn's checkpoint journal
-  // entries (journal supplies the accurate op + revertible:true). Emitted before `result`, and stashed on
-  // the assistant message so a reload can re-render the card. Journal entries are read from the on-disk
-  // index filtered by turnSeq (the same journal the tool loop wrote; no in-memory duplication needed).
-  await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
-  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'openai', turnJournal, workingDir, RuyiHyperLink.takeResults(session));
-  if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
-  // 47b/86: 回合收尾前把仍在 'running' 的 tool/subagent/workflow 段标终态,防「卡在运行中」落盘。
-  turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
-  session.messages.push({
-    role: 'assistant', content: finalText, thinking: thinkingText.trim() || undefined,
-    turnSeq: session.turnSeq,
-    toolCalls: toolCalls.length ? toolCalls : undefined,
-    segments: turnSegments.snapshot(),
-    turnSummary, // v0.8-S3
-    usage: usageObj || undefined, createdAt: nowIso(), source: wasStopped ? 'aborted' : ('provider:' + provider.id),
-    // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
-    // providerLabel + model lets the badge label a message even after the provider list changes.
-    engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model, traceId: activeTraceId,
-  });
-  session.providerHistoryCursor = session.messages.length;
-  if (isUntitledSessionTitle(session.title)) { // 50-fix:中英占位集判定(同 05-claude-engine)
-    session.title = sessionAutoTitle(message) || 'Session';   // 150 P1:先对完整原文识别再截(02 sessionTextPrefix)
-  }
-  // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
-  // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
-  session.summary = sessionAutoSummary(resourceFailure ? failureNote : lastIterationText || finalText) || session.summary || '';   // 150 P6:不截半个代号
-  // P2-3: a mid-turn POST /api/session/skills wrote the new enable set to DISK (and updated reg.session in place);
-  // re-read it before the final save so the turn's stale in-memory copy can't clobber a mid-turn skill toggle.
-  // P2-3(记忆): 同款回读 session.memories + memoriesExplicit —— 免得回合边缘窗口用户「全部停用」被陈旧内存副本回滚,
-  // 下一回合默认策略又自动全启。memoriesExplicit 仅当磁盘为 boolean 才覆盖。
-  // 122-§2.4: mission 也要落盘前合并 —— 回合的这段窗口里到达的 POST /api/mission 落了盘却同步不进
-  // 活回合内存(C4 只在 activeChildren 命中时生效),不合并则收尾这一存把整本账本盖掉。见 mergeMissionBeforeSave。
-  try { const onDisk = await loadSession(session.id); if (onDisk && Array.isArray(onDisk.skills)) session.skills = onDisk.skills; if (onDisk && Array.isArray(onDisk.memories)) session.memories = onDisk.memories; if (onDisk && typeof onDisk.memoriesExplicit === 'boolean') session.memoriesExplicit = onDisk.memoriesExplicit; if (onDisk && Array.isArray(onDisk.memoryExclusions)) session.memoryExclusions = onDisk.memoryExclusions; mergeMissionBeforeSave(session, onDisk); } catch { /* keep in-memory */ }
-  // 第72波:回合内 mission_update 推迟的 complete 章在此刻盖 —— 本回合 turnSummary 已入 messages,
-  // 结果快照的不可逆账/变更/验收才能包含完成它的这个回合;盖章随下方 saveSession 一并落盘。
-  // 122-§2.4:这一段从「摘要之前」挪到了【落盘前合并之后】—— 章必须盖在合并后的那一本账本上,否则
-  // 合并会把刚盖好的 complete 章连同 mission 整份换掉(05/05b 的回读本来就排在盖章之前,这里补齐对齐)。
-  if (session.__missionFinalizeHow) {
-    const how = session.__missionFinalizeHow; delete session.__missionFinalizeHow;
-    try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* 盖章失败不阻断回合 */ }
-  }
-  // 回合代数闸:本回合已被同会话更新的回合顶替(见 02 saveTurnFinalSession)时收尾存被丢弃,也不派 thread.done、
-  // 不记任务进度 —— 过期回合不能把自己当成「最新一回合」宣布。用量账照记(token 确实花了)。
-  const turnSuperseded = !(await saveTurnFinalSession(session, 'openai-turn-final', { executionOwner }));
-  // 121-K2a(§6.3 指标 b):回合收尾。summary 这一刻已经是本回合的话(上面那行刚写),摘要/标题仍异步。
-  if (!turnSuperseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
-  // v1.4-OSS 用量看板: append this turn to the monthly cost ledger (fire-and-forget; skips zero-token turns).
+  // v1.4-OSS 用量看板: this turn's row of the monthly cost ledger (zero-token turns have none).
   // Cost comes from the provider's optional pricing (null when unpriced); estimated turns are flagged.
+  const ledger = [];
   if (usageObj && usageObj.usage) {
     const inTok = usageObj.usage.input_tokens, outTok = usageObj.usage.output_tokens;
     const cachedInTok = usageObj.usage.cached_input_tokens || 0;
     const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
-    appendUsageLedger({
+    ledger.push({
       sessionId: session.id, engine: 'openai', provider: provider.id, model,
       inTok, outTok, cachedInTok, cost, currency, estimated: usageObj.estimated === true, turnSeq: session.turnSeq,
       // 116f: 管家回合不是用户的聊天回合 —— 按 aux 记账并打 note:'steward'。日费用熔断
@@ -83833,67 +83995,44 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       ...(isStewardTurn ? { kind: 'aux', note: 'steward' } : {}),
     });
   }
-  onEvent({ type: 'turn_summary', ...turnSummary });
-  onEvent({ type: 'process', state: wasStopped ? 'stopped' : 'idle' });
-  if (session.mission && !turnSuperseded) await bumpMissionChangeSeq(session.id, {
-    type: errorClass || (!ok && !wasStopped) ? 'failure' : 'progress',
-    cursor: { turnSeq: session.turnSeq, engine: 'openai' },
-    detail: {
-      ok: Boolean(ok && !wasStopped), aborted: Boolean(wasStopped), errorClass: errorClass || '',
-      filesChanged: Array.isArray(turnSummary.filesChanged) ? turnSummary.filesChanged.length : 0,
-      artifacts: Array.isArray(turnSummary.artifacts) ? turnSummary.artifacts.length : 0,
-      commands: Array.isArray(turnSummary.commands) ? turnSummary.commands.length : (Number(turnSummary.commands) || 0),
-    },
-  });
-  if (errorClass || (!ok && !wasStopped)) {
-    await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-      providerId: provider.id, model, aborted: wasStopped, errorClass,
-      error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined,
-    });
-  }
-  await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-    traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-    providerId: provider.id, model, ok: ok && !wasStopped, aborted: wasStopped, errorClass,
-    durationMs: Date.now() - turnStartedAt, replyLength: finalText.length, toolCalls: toolCalls.length,
-    usage: usageObj && usageObj.usage ? { ...usageObj.usage, calls: usageObj.calls, estimated: usageObj.estimated === true } : undefined,
-  });
-  logEvent({ kind: 'turn_end', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai', provider: provider.id, ok: ok && !wasStopped, replyLen: finalText.length, tools: toolCalls.length, aborted: wasStopped, errorClass, durationMs: Date.now() - turnStartedAt, ...(turnSuperseded ? { superseded: true } : {}) });
   // 22-§4.2 第0步: 回合级「不抽样总量」账目 —— E1 报表口径的事实源。本体不受采样与事件上限约束,
   // sampledLogged/eventsDropped 字段让报表能对账明细完整性(截断→标 unknown,不推算)。缺此行的引擎
   // 路径(claude/kimi 桥接回合、playbook 草拟/JSON 修复等非摘要辅助调用)由报表显式标记未覆盖。
-  if (econOn && (econTotals.modelCallAttempts > 0 || econTotals.toolActions > 0)) {
-    try {
-      logEvent({
-        kind: 'econ_call_totals', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq,
-        engine: 'openai', apiStyle, provider: provider.id, model,
-        cacheUsage: { ...cacheUsage, usageCalls,
-          route: !routes.length ? 'initial' : routes[0]?.key === freezeRoute ? 'same' : restoredNames ? 'return' : 'switch' },
-        modelCallAttempts: econTotals.modelCallAttempts,
-        modelCallsLogged: econTotals.modelCallsLogged,
-        toolActions: econTotals.toolActions,
-        toolCallsLogged: econTotals.toolCallsLogged,
-        batchesLogged: econTotals.batchesLogged,
-        phasesLogged: econTotals.phasesLogged,
-        failoverAttempts: econTotals.failoverAttempts,
-        eventsEmitted: econTurnEvents, eventsDropped: econDropped, eventCap: ECON_EVENT_CAP,
-        state: wasStopped ? 'stopped' : (ok ? 'completed' : 'error'),
-        durationMs: Date.now() - turnStartedAt,
-      });
-    } catch { /* calibration accounting must never break the turn finish */ }
-  }
-  // v1.0 收官安全加固:result 错误经 redact + 剥 URL userinfo 再回显(与显示路径一致);transportError 原文
-  // 可能含带 basic-auth 的端点 URL,不加处理会漏进前端与审计。
-  // 没有完整答复的回合再带一位「此前已经成功执行过有副作用的操作」(02 turnEffectsApplied:回合摘要 + 权限分档),
-  // 调度器据此把「操作可能已经生效」与「什么都没做成」分开记账。分档与分发点同一口径(桥接按本次入参抬档)。
-  const reportIncomplete = Boolean(ok && !wasStopped && !turnSuperseded && incompleteReason);
-  const incompleteEffects = reportIncomplete && turnEffectsApplied(turnSummary, toolCalls, tc => {
-    const bridge = resolveBridge(bridgedRoute, tc.name);
-    return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
+  const logRows = econOn && (econTotals.modelCallAttempts > 0 || econTotals.toolActions > 0) ? [{
+    kind: 'econ_call_totals', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq,
+    engine: 'openai', apiStyle, provider: provider.id, model,
+    cacheUsage: { ...cacheUsage, usageCalls,
+      route: !routes.length ? 'initial' : routes[0]?.key === freezeRoute ? 'same' : restoredNames ? 'return' : 'switch' },
+    modelCallAttempts: econTotals.modelCallAttempts,
+    modelCallsLogged: econTotals.modelCallsLogged,
+    toolActions: econTotals.toolActions,
+    toolCallsLogged: econTotals.toolCallsLogged,
+    batchesLogged: econTotals.batchesLogged,
+    phasesLogged: econTotals.phasesLogged,
+    failoverAttempts: econTotals.failoverAttempts,
+    eventsEmitted: econTurnEvents, eventsDropped: econDropped, eventCap: ECON_EVENT_CAP,
+    state: wasStopped ? 'stopped' : (ok ? 'completed' : 'error'),
+  }] : [];
+  await SessionExecutionHooks.endTurn({
+    session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
+    // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
+    // providerLabel + model lets the badge label a message even after the provider list changes.
+    who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
+    // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
+    // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
+    text: finalText, summaryText: lastIterationText, failureSaysAll: resourceFailure, thinking: thinkingText.trim(), toolCalls, usage: usageObj,
+    usageOf: usageObj && usageObj.usage ? { ...usageObj.usage, calls: usageObj.calls, estimated: usageObj.estimated === true } : undefined,
+    // v1.0 收官安全加固:错误经 redact + 剥 URL userinfo 再给出(与显示路径一致);transportError 原文
+    // 可能含带 basic-auth 的端点 URL,不加处理会漏进前端与审计。
+    ok, stopped: wasStopped, idleMs: idleAborted ? idleLimitMs : 0, errorClass, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, failure: privacyFailureInfo,
+    // 没有完整答复的回合再带一位「此前已经成功执行过有副作用的操作」(02 turnEffectsApplied:回合摘要 + 权限分档),
+    // 调度器据此把「操作可能已经生效」与「什么都没做成」分开记账。分档与分发点同一口径(桥接按本次入参抬档)。
+    incomplete: { reason: incompleteReason, tierOf: tc => {
+      const bridge = resolveBridge(bridgedRoute, tc.name);
+      return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
+    } },
+    ownTodos: true, ownHistory: true, ledger, logRows,
   });
-  onEvent({ type: 'result', ok: ok && !wasStopped, aborted: wasStopped, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, errorClass,
-    ...(reportIncomplete ? { incompleteReason, ...(incompleteEffects ? { effectsApplied: true } : {}) } : {}),
-    ...(privacyFailureInfo || {}), ...(turnSuperseded ? { superseded: true } : {}) });
 }
 
 // 110-4b: token 估算与分桶簇(fmtTokensServer/setEstimateBucketsV1/estimateTextTokens/classifyTextForEstimate/estimateContentTokens/estimateHistoryTokens/CONTEXT_WINDOW_FALLBACK/EVAPORATED_PREFIX)抽至 09d-token-estimation.js。
@@ -83944,7 +84083,7 @@ const ThreadRelay = (() => {
     const projected = await StewardHooks.deliveryProjection(sessionId, Number(completed.turnSeq), config, { skipRelayCompletion: true });
     if (!projected.ok || turnSettlers.get(sessionId) !== owner) return { status: 'unknown' };
     const ref = reference(projected), receiptId = completionId(sessionId, ref);
-    const status = stopped || owner.cancelRequested || result?.aborted ? 'stopped'
+    const status = stopped || owner.cancelRequested || turnResultStopped(result) ? 'stopped'
       : !error && result?.ok === true ? 'succeeded' : result ? 'failed' : 'unknown';
     const receipt = { schema: 1, status, reference: ref, at: nowIso(),
       execution: sessionExecutionSnapshot(sessionId), error: String(error || result?.errorClass || '') };
@@ -89314,7 +89453,7 @@ async function runSessionTurn(input) {
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
   // 回合开头的计划条指纹:收尾时随成败账一起落(stewardLastTurn.todosStartSig),管家据此分辨「这一回合推进过的计划」
   // 与「早就搁下的旧计划」(见 02 sessionTodosSignature)。
-  const todosStartSig = sessionTodosSignature(session.todos);
+  const todosStartSig = SessionExecutionHooks.planAtStart(session, source === AGENT_WAKE_SOURCE);
   // 116-3 A2(会话/权限口径子审查):管家会话【只能】由管家运行器发起回合。任何别的调用面
   // (直连 POST /api/chat/stream 打 sessionId=steward 是最直接的一条)都会拿到 core/shell/steward
   // 三个工具包整份offer,并且完全绕开 13h 的编排、熔断、预算、抢占与决策日志 —— 那等于用普通会话
@@ -89457,7 +89596,7 @@ async function runSessionTurn(input) {
       usageTotals.cache_creation_input_tokens += Number(u.cache_creation_input_tokens) || 0;
       usageTotals.frames += 1;
     }
-    if (evt && evt.type === 'process' && evt.state === 'stopped') turnStopped = true;
+    if (evt && evt.type === 'process' && evt.state === 'stopped' && !evt.gaveUp) turnStopped = true;   // gaveUp:太久没动静被掐掉的,没有人按停止(10b)
     if (evt && evt.type === 'result') lastResult = evt;
     // 151 阶段 1E:本回合记忆检查(三个引擎的 meta 都带 memoryCheck)。修前它只活在流里,重载后尾标消失。这里只在内存会话上
     // 记一个不可枚举的待落标记(连同此刻的 turnSeq),由 02 saveTurnFinalSession 在回合收尾那一存里盖到本回合助手消息上 ——
@@ -89709,56 +89848,9 @@ async function runSessionTurn(input) {
     try { revokeGrantsForRun(session.id, driverRunId); } catch { /* best-effort */ }
     if (activeDriverRuns.get(session.id) === driverRunId) activeDriverRuns.delete(session.id);
     if (settleResolve) { try { settleResolve(); } catch { /* best-effort */ } }
-    // 回合成败账(会话头 stewardLastTurn):【每条】线程的回合,不管是谁发起的都要落这一笔。修前只有管家/调度器
-    // 发起的回合会写,用户自己在界面上发起的回合没有 —— 收件箱第四源读不到
-    // 成败账就按「账缺席 = done」报,于是 ok:false 的 network_down 回合被管家说成「已收工」、「失败自动重试」也
-    // 永远等不到 failed 事件;五态两张表读的 lastTurnFailed 同样读不到。判据取回合自己发出的 result 事件(ok/aborted/
-    // errorClass,三引擎同形)。调度器把精确结果/quiet 交本收尾屏障发布;被新回合顶掉的不写(新回合会写)。
-    // 管家派的回合也在这里写,与用户发起的同一笔、同样带计划指纹;13k 只经 body.outcomeMeta 附上属于管家的那一格
-    // (launchedBy),和账同一次落盘 —— 收件箱读到账时出身已经在头上。修前由 13k 另写一份、没有指纹,管家开的线程停在半路不会被接着做。
-    // 第二轮工具走查(F5):这里原先还要求 stewardWatchedThread(只给「被盯」的线程落账),于是没标 stewardWatch 的
-    // 普通线程失败了也没有账,steward_thread_status / threads_search / missions 一律读成「已收工 done」,而它最后
-    // 一句其实是错误信息。账本只是事实记录,【不】等于「管家要为它动手」—— 后者仍由收件箱第四源自己的
-    // stewardWatchedThread 判据把关(13i stewardCollectSessionTurn 末尾 `!watched` 直接 return null),所以对
-    // 未被盯的线程多写这一笔账不会多出任何收件箱事件。
-    const outcomeId = session.id;
     const turnStillOwned = turnSettlers.get(session.id) === settleEntry;   // 收尾时线程还归本回合
-    const turnAdvanced = Number(session.turnSeq) > (Number(settleEntry.turnSeqAtStart) || 0);
-    const schedulerPublishes = source === 'scheduler' && turnStillOwned && !lastResult?.superseded && turnAdvanced;
-    let outcomePatch = null;
-    let outcomePublicationError = null;
-    try {
-      if (source === 'scheduler' && turnStillOwned && !schedulerPublishes && typeof body.schedulerOutcome === 'function') {
-        // No real turn was admitted (for example provider unavailable / queue
-        // cancelled). Stop its dispatch timer without stamping an older turn.
-        body.schedulerOutcome({ ok: !turnError, turnSeq: Number(session.turnSeq) || 0, result: lastResult, stopped: turnStopped });
-      }
-      if (schedulerPublishes) {
-        const turn = { ok: !turnError, turnSeq: Number(session.turnSeq) || 0, result: lastResult, stopped: turnStopped, error: turnError || undefined };
-        outcomePatch = typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
-          : { seq: turn.turnSeq, ok: !turnError && lastResult?.ok === true, aborted: lastResult ? turnResultStopped(lastResult) : turnStopped, errorClass: String(lastResult?.errorClass || turnError || ''), at: nowIso(), todosStartSig };
-      } else if (turnStillOwned && turnAdvanced && outcomeId !== STEWARD_SESSION_ID && source !== 'scheduler'
-          && !(lastResult && lastResult.superseded)) {
-        // 分步任务的协调回合不带指纹:步骤失败就停在那里等人看(有意保留的不同),不因为它顺手写过计划而自动往下做。
-        const planSig = body.delegationPlan ? '' : todosStartSig;
-        if (lastResult) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: lastResult.ok === true, aborted: turnResultStopped(lastResult), errorClass: String(lastResult.errorClass || ''), at: nowIso(), todosStartSig: planSig };
-        else if (turnError) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: false, aborted: false, errorClass: '', at: nowIso(), todosStartSig: planSig };
-        // 没被盯的线程只记【没成】的回合:成功回合的账缺席本来就读成 done(stewardCoveringLastTurn 只认 seq 覆盖到当前回合的那笔,
-        // 旧的失败账不会被误读),而每个成功回合都多一次收尾后的会话头写盘,会让前端刚拿到的 ETag 立刻过期
-        // (Windows CI session-get-etag 实测 304 变 200)。被盯的线程照旧每回合都记(todosStartSig 要用)。
-        // 3.1 复审:有验收账本(session.mission)的线程也每回合都记。五态的 ledger_delivered 只认【盖得住当前回合、
-        // 明说成功】的那笔账(有账本的线程不靠「缺席按成功」推断),不记的话:一条交办出去、正说「待验收」的线程,
-        // 用户按了「别盯了」再自己回一句,回合跑成功了,旧账被新回合号盖过 —— 线程反而从「待验收」翻成红色「已停工」。
-        // 代价只落在有账本的线程上(每个成功回合多一次会话头写盘),普通聊天仍不多写。
-        // 管家派的回合(带 outcomeMeta)每回合都记:出身要跟着落盘。
-        if (outcomePatch && outcomePatch.ok === true && !body.outcomeMeta && !stewardWatchedThread(session, outcomeId, sessionMissionId(session) || outcomeId)
-            && !(session.mission && typeof session.mission === 'object')) outcomePatch = null;
-      }
-    } catch (error) { outcomePatch = null; if (schedulerPublishes) outcomePublicationError = error; }
-    if (outcomePatch || outcomePublicationError) {
-      settleEntry.outcomeSeq = Number(outcomePatch?.seq ?? session.turnSeq) || 0;
-      turnOutcomePending.set(outcomeId, settleEntry);
-    }
+    // 成败账(会话头 stewardLastTurn,10b):这里先定下要记什么、立好「账在路上」的标记,等线程让出来、唤醒排好之后再写。
+    const outcome = SessionExecutionHooks.turnOutcome({ session, owner: settleEntry, body, source, result: lastResult, error: turnError, stopped: turnStopped, stillOwned: turnStillOwned, todosStartSig });
     if (turnStillOwned) {
       turnSettlers.delete(session.id); // 只删自己的条目;supersede 的新回合条目不动
       // thread.done 比这里早,那时算出的状态还是「在跑」。登记摘掉之后再推一次。
@@ -89783,48 +89875,15 @@ async function runSessionTurn(input) {
         try { if ((await EventStreamHooks.pendingAgentWakeJobs(session)).length) scheduleAgentWake(session.id, 'turn_end'); } catch { /* 旁路,不反噬收尾 */ }
       }
     }
-    if (schedulerPublishes && (outcomePatch || outcomePublicationError)) {
-      try {
-        if (outcomePublicationError) throw outcomePublicationError;
-        const receipt = sessionSchedulerTurnReceipt(outcomePatch.scheduler);
-        const committed = await updateSessionMeta(outcomeId, { launchedBy: 'steward', stewardLastTurn: outcomePatch }, { waitForCommit: true,
-          ...(receipt ? { expectedSchedulerOutcome: { ...receipt, state: ['pending', 'unknown'], seq: Number(outcomePatch.seq) } } : {}),
-        });
-        if (!committed || !(Number(committed.stewardLastTurn?.seq) >= Number(outcomePatch.seq))) throw new Error('Scheduler outcome was not committed');
-        if (receipt && !sessionSchedulerTurnMatches(committed.stewardLastTurn, { ...receipt, seq: Number(outcomePatch.seq) })) throw new Error('Scheduler outcome identity changed before commit');
-        if (turnOutcomePending.get(outcomeId) === settleEntry) turnOutcomePending.delete(outcomeId);
-      } catch (cause) {
-        // Keep this owner's pending fence and the scheduler's durable in-flight
-        // occurrence. Recovery reports unknown; it must never replay the work.
-        throw Object.assign(new Error('Scheduler outcome publication is uncertain'), { code: 'SCHEDULER_OUTCOME_UNCERTAIN', cause });
-      }
-      try { if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled(); } catch { /* notification is a side channel */ }
-    } else if (outcomePatch) {
-      // 不 await:成败账是旁路,回合的收尾(brief 补写、返回值)不该排在一次会话头写盘后面;读侧在
-      // turnOutcomePending 挂着期间按「账在路上」处理(04),落盘或失败后摘掉。
-      // 管家派的回合要等它落盘:13k 的派活登记与维护准入都覆盖到这笔账写完为止。
-      const written = Promise.resolve()
-        .then(() => updateSessionMeta(outcomeId, { ...(body.outcomeMeta || {}), stewardLastTurn: outcomePatch }, source === 'steward' ? { waitForCommit: true } : {}))
-        .catch(() => { /* 旁路:少一笔账只是退回「账缺席」,不反噬回合 */ })
-        .finally(() => {
-          if (turnOutcomePending.get(outcomeId) === settleEntry) turnOutcomePending.delete(outcomeId);
-          if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled();
-        });
-      if (source === 'steward') await written;
-    }
+    await outcome.write();
+    SessionExecutionHooks.proposeMemory({ session, source, result: lastResult, stillOwned: turnStillOwned });
     // 116-5a(§11.8.4)收工这一刻做两件事,都在 06 的 settleThreadBrief 里:
     //   ① **补写** —— 回合期间主代理用 thread_title_update 给过的名字可能刚被回合自己的收尾 saveSession
     //      盖掉(它手里那份内存副本不含 brief,谁后写谁赢)。补写不调模型,幂等。
     //   ② 补写没东西可写才起名:此刻主回合已经收工、有助手回复,概括更准(150 U6:这是唯一的一次机会,
     //      模型回了但不是合法名字就放弃,只有端点没回话才退避重试)。
     if (briefSettleCandidate) {
-      void settleThreadBrief({
-        sessionId: session.id,
-        message: String(body.message || ''),
-        replyText: lastAssistantTextOf(session),
-        config,
-        threadProvider: briefSettleProvider,
-      });
+      void settleThreadBrief({ sessionId: session.id, message: String(body.message || ''), replyText: lastAssistantTextOf(session), config, threadProvider: briefSettleProvider });
     }
   }
   return {
@@ -90159,6 +90218,221 @@ async function streamChat(req, res) {
 }
 
 if(typeof SemanticPolicyConsumers!=='undefined'){SemanticPolicyConsumers.add('observation-snapshot');SemanticPolicyConsumers.add('observation-message');}
+
+// The end of a turn. The provider engine (09), Claude Code (05) and Kimi Code (05b) hand over what they know as plain data.
+// Everything that has to happen once when a turn is over happens here, in one order: the files that changed, the summary with
+// its works and the delivery evidence, the message, the title, what the page changed meanwhile, the result of the task, the
+// last save, and then the notices. An engine keeps no copy of a step. dev-harness/unit/turn-end.test.js runs the same turn
+// through all three and pins what is left behind.
+// The record of the outcome in the session head and the look for something worth remembering are here as well, for 10 runSessionTurn.
+// Nobody calls this file by name: it binds what it offers to SessionExecutionHooks, and so stays outside the ring of modules.
+const TurnEnd = (() => {
+  // Who answered, as the hooks and the log want it. `who` is what also stands on the message, for the badge.
+  const idsOf = turn => ({ traceId: turn.traceId, sessionId: turn.session.id, turnSeq: turn.session.turnSeq, engine: turn.who.engine });
+  async function tellHooks(turn, { ok, stopped, errorClass, error, exitCode, replyLength, toolCalls, usage }) {
+    const about = { ...idsOf(turn), providerId: turn.who.providerId, model: turn.who.model || 'default' };
+    if (errorClass || !ok && !stopped) await AgentLoopHooks.dispatchAgentLoopHooks('onError', { ...about, aborted: stopped, exitCode, errorClass, error });
+    await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', { ...about, ok, aborted: stopped, exitCode, errorClass, durationMs: Date.now() - turn.startedAt, replyLength, toolCalls, usage });
+  }
+
+  // The page and the programs of a command-line engine write to disk while the turn runs, and this copy of the conversation is
+  // older. What they changed is read again before the last save, or that save would take it back. todos: a provider turn
+  // (todo_write runs in this process) and a Kimi turn that wrote a plan have the newer ones here (`ownTodos`).
+  async function readChanges(session, ownTodos) {
+    try {
+      const disk = await loadSession(session.id);
+      if (!disk) return;
+      if (!ownTodos && Array.isArray(disk.todos)) session.todos = disk.todos;
+      for (const key of ['skills', 'memories', 'memoryExclusions']) if (Array.isArray(disk[key])) session[key] = disk[key];
+      if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
+      mergeMissionBeforeSave(session, disk);
+    } catch { /* keep what is in memory */ }
+  }
+
+  // A turn that failed or went silent says so in its own message too, or it would look finished after a reload. The page
+  // takes this sentence out of the live text again and shows it once, on the card (chat-stream-runtime takeFailureNote).
+  function failureNote({ who, idleMs, ok, stopped, error, reasonInText }) {
+    const label = who.providerLabel || who.agentCliLabel;
+    if (idleMs) return `[${label} 空闲超时] 本回合超过 ${Math.round(idleMs / 1000)} 秒没有任何进展(没有流式输出、工具心跳或子代理事件),已自动中止;可以重新发送。时长可在「设置 → 工作流与时限 → 一个回合多久没动静算卡住」调大`;
+    return !ok && !stopped && error ? `[${label} 请求失败] ${reasonInText ? '程序没有正常结束,它说的原因就在上面' : error}` : '';
+  }
+
+  // session, message, executionOwner, onEvent, segments, workingDir, baseline, startedAt, traceId: the turn as it was started.
+  // toPage: like onEvent, but what it says does not become part of the segments.
+  // who: { engine, model, … } as it stands on the message; source: where the message came from; writer: name of the save in the log.
+  // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
+  // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. reasonInText: error stands in text already. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
+  // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
+  // ownTodos, ownHistory (provider history kept here), recovered (the summary that replaced a lost native history was used),
+  // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
+  async function finish(turn) {
+    const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
+    const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
+    if (turn.unheard && turn.text) turn.segments.consume({ type: 'assistant_delta', text: turn.text });   // a reload draws the segments
+    if (note) {
+      turn.toPage({ type: 'assistant_delta', text: gap + note, traceId: turn.traceId });
+      // Claude Code may give the reason as its answer. The message does not say it twice, the card after a reload does.
+      turn.segments.consume({ type: 'result', ok: false, error: failureNote({ ...turn, reasonInText: false }), errorClass, ...(turn.failure || {}) });
+    }
+    await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
+    const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
+    const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
+    const news = works.news(summary.works);
+    if (news.length) summary.news = news;
+    if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
+    if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
+    // Nothing of an ended turn may be stored as still running.
+    turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
+    session.messages.push({
+      role: 'assistant', content: text, turnSeq: session.turnSeq, thinking: turn.thinking || undefined,
+      toolCalls: toolCalls.length ? toolCalls : undefined, segments: turn.segments.snapshot(), nativeAgents: turn.nativeAgents?.length ? turn.nativeAgents : undefined,
+      turnSummary: summary, usage: usage || undefined, traceId: turn.traceId, createdAt: nowIso(), source: stopped ? 'aborted' : turn.source, ...who, exitCode,
+    });
+    if (turn.stderr) session.messages.push({ role: 'system', content: redact(turn.stderr), createdAt: nowIso(), source: 'stderr' });
+    if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
+    if (isUntitledSessionTitle(session.title)) session.title = sessionAutoTitle(turn.message) || 'Session';
+    session.summary = sessionAutoSummary(turn.failureSaysAll && note || turn.summaryText || text) || session.summary || '';
+    await readChanges(session, turn.ownTodos);
+    // A task that this turn completed gets its result here: after the message, which the result quotes, and after the ledger
+    // on disk was merged, which would replace the result again.
+    const how = session.__missionFinalizeHow;
+    if (how) {
+      delete session.__missionFinalizeHow;
+      try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* the turn ends all the same */ }
+    }
+    // A newer turn may own the conversation by now. Then nothing is saved over it and this turn is not announced as its last.
+    const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner })), overtaken = superseded ? { superseded } : {};
+    if (!superseded) works.told(summary.works);
+    if (!superseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
+    // The tokens are spent either way.
+    for (const row of turn.ledger || []) appendUsageLedger(row);
+    onEvent({ type: 'turn_summary', ...summary });
+    onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle', ...(turn.idleMs ? { gaveUp: true } : {}) });
+    if (session.mission && !superseded) await bumpMissionChangeSeq(session.id, {
+      type: errorClass || !ok && !stopped ? 'failure' : 'progress', cursor: { turnSeq: session.turnSeq, engine: who.engine },
+      detail: { ok, aborted: stopped, errorClass: errorClass || '', filesChanged: summary.filesChanged.length, artifacts: summary.artifacts.length, commands: Number(summary.commands) || 0 },
+    });
+    await tellHooks(turn, { ok, stopped, errorClass, error, exitCode, replyLength: text.length, toolCalls: toolCalls.length, usage: turn.usageOf });
+    logEvent({ kind: 'turn_end', ...idsOf(turn), provider: who.providerId, ...turn.log, ok, exitCode, replyLen: text.length, tools: toolCalls.length, aborted: stopped, errorClass, durationMs: Date.now() - turn.startedAt, ...overtaken });
+    for (const row of turn.logRows || []) logEvent({ ...row, durationMs: Date.now() - turn.startedAt });
+    // No complete answer, but the turn ran through: the scheduler has to know whether something was already done (13s).
+    const { reason = '', tierOf } = ok && !superseded && turn.incomplete || {};
+    onEvent({ type: 'result', ok, exitCode, aborted: stopped, error, errorClass,
+      ...(reason ? { incompleteReason: reason, ...(turnEffectsApplied(summary, toolCalls, tierOf) ? { effectsApplied: true } : {}) } : {}), ...(turn.failure || {}), ...overtaken });
+  }
+
+  // A turn that could not even start: no program, no address or no model. It says so in the conversation. It has done nothing,
+  // so there is nothing to sum up, and what the thread was still to be told waits for the next turn.
+  async function refuse(turn) {
+    const { session, onEvent, text, errorClass, error } = turn;
+    session.messages.push({ role: 'assistant', content: text, segments: [{ id: 'segment-1', type: 'text', text }], traceId: turn.traceId, createdAt: nowIso(), source: 'fallback' });
+    if (turn.ownHistory) session.providerHistoryCursor = session.messages.length;
+    await saveSession(session, { executionOwner: turn.executionOwner });
+    onEvent({ type: 'assistant_delta', text });
+    await tellHooks(turn, { ok: false, stopped: false, errorClass, error, toolCalls: 0 });
+    onEvent({ type: 'result', ok: false, ...turn.result });
+  }
+
+  // ── What the thread remembers of its last turn: `stewardLastTurn` in the session head ──────────────────────────────────
+  // 10 runSessionTurn calls this once at the end of each run, also when the engine never got to an end of its own. The inbox of
+  // the steward and the state of a thread (06i) read it: without a record a turn counts as done, so every turn that failed
+  // needs one, whoever started it and whether or not the steward watches the thread (F5). It only states a fact. Whether the
+  // steward acts on it is decided in 13i.
+  //
+  // todosStartSig: the plan as it stood when the work on it began. Different at the end = this turn has worked on the plan, and
+  // the steward may have it carried on (13p stewardUnfinishedFacts). A turn that the workbench woke goes on with the work of
+  // the turn before it, so it takes over that value. With a fresh one it would say of a plan left at 0 of 3 that nobody has
+  // touched it, and the thread would stand still.
+  function planAtStart(session, woken) {
+    const before = session.stewardLastTurn;
+    return woken && before?.todosStartSig && Number(before.seq) === (Number(session.turnSeq) || 0) ? before.todosStartSig : sessionTodosSignature(session.todos);
+  }
+  function recordOf(run, seq) {
+    const { session, body, source, result, error, stopped, todosStartSig } = run;
+    if (source === 'scheduler') {
+      const turn = { ok: !error, turnSeq: seq, result, stopped, error: error || undefined };
+      return typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
+        : { seq, ok: !error && result?.ok === true, aborted: result ? turnResultStopped(result) : stopped, errorClass: String(result?.errorClass || error || ''), at: nowIso(), todosStartSig };
+    }
+    if (!result && !error) return null;
+    // 分步任务的协调回合不带指纹:步骤失败就停在那里等人看(有意保留的不同),不因为它顺手写过计划而自动往下做。
+    const row = { seq, ok: result?.ok === true, aborted: turnResultStopped(result), errorClass: String(result?.errorClass || ''), at: nowIso(), todosStartSig: body.delegationPlan ? '' : todosStartSig };
+    // 没被盯的线程只记【没成】的回合:成功回合的账缺席本来就读成 done(stewardCoveringLastTurn 只认 seq 覆盖到当前回合的那笔,
+    // 旧的失败账不会被误读),而每个成功回合都多一次收尾后的会话头写盘,会让前端刚拿到的 ETag 立刻过期
+    // (Windows CI session-get-etag 实测 304 变 200)。被盯的线程照旧每回合都记(todosStartSig 要用)。
+    // 3.1 复审:有验收账本(session.mission)的线程也每回合都记。五态的 ledger_delivered 只认【盖得住当前回合、
+    // 明说成功】的那笔账(有账本的线程不靠「缺席按成功」推断),不记的话:一条交办出去、正说「待验收」的线程,
+    // 用户按了「别盯了」再自己回一句,回合跑成功了,旧账被新回合号盖过 —— 线程反而从「待验收」翻成红色「已停工」。
+    // 管家派的回合(带 outcomeMeta)每回合都记:出身(launchedBy)和账同一次落盘,收件箱读到账时已经在头上。
+    return row.ok && !body.outcomeMeta && !stewardWatchedThread(session, session.id, sessionMissionId(session) || session.id) && !(session.mission && typeof session.mission === 'object') ? null : row;
+  }
+  // First step, while the run still holds the thread: decide on the record and mark it as on its way (turnOutcomePending, read by
+  // 04 and 13i), so that nobody reads "no record" in between. Second step, `write()`, when the thread is free again.
+  function outcome(run) {
+    const { session, owner, body, source, result, error, stopped, stillOwned } = run, id = session.id, seq = Number(session.turnSeq) || 0;
+    const over = () => { if (turnOutcomePending.get(id) === owner) turnOutcomePending.delete(id); };
+    // One that a newer turn has overtaken leaves the record to that one. The steward's own conversation has none.
+    const mine = stillOwned && !result?.superseded && seq > (Number(owner.turnSeqAtStart) || 0) && (source === 'scheduler' || id !== STEWARD_SESSION_ID);
+    let row = null, broken = null;
+    try {
+      // No real turn was admitted (for example provider unavailable / queue
+      // cancelled). Stop its dispatch timer without stamping an older turn.
+      if (source === 'scheduler' && stillOwned && !mine && typeof body.schedulerOutcome === 'function') body.schedulerOutcome({ ok: !error, turnSeq: seq, result, stopped });
+      if (mine) row = recordOf(run, seq);
+    } catch (cause) { row = null; if (mine && source === 'scheduler') broken = cause; }
+    if (row || broken) {
+      owner.outcomeSeq = Number(row?.seq ?? seq) || 0;
+      turnOutcomePending.set(id, owner);
+    }
+    async function publishScheduled() {
+      try {
+        if (broken) throw broken;
+        const receipt = sessionSchedulerTurnReceipt(row.scheduler);
+        const committed = await updateSessionMeta(id, { launchedBy: 'steward', stewardLastTurn: row }, { waitForCommit: true,
+          ...(receipt ? { expectedSchedulerOutcome: { ...receipt, state: ['pending', 'unknown'], seq: Number(row.seq) } } : {}),
+        });
+        if (!committed || !(Number(committed.stewardLastTurn?.seq) >= Number(row.seq))) throw new Error('Scheduler outcome was not committed');
+        if (receipt && !sessionSchedulerTurnMatches(committed.stewardLastTurn, { ...receipt, seq: Number(row.seq) })) throw new Error('Scheduler outcome identity changed before commit');
+        over();
+      } catch (cause) {
+        // Keep this owner's pending fence and the scheduler's durable in-flight
+        // occurrence. Recovery reports unknown; it must never replay the work.
+        throw Object.assign(new Error('Scheduler outcome publication is uncertain'), { code: 'SCHEDULER_OUTCOME_UNCERTAIN', cause });
+      }
+      try { if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled(); } catch { /* notification is a side channel */ }
+    }
+    async function write() {
+      if (!row && !broken) return;
+      if (source === 'scheduler') return publishScheduled();
+      // 不 await:成败账是旁路,回合的收尾(brief 补写、返回值)不该排在一次会话头写盘后面。
+      // 管家派的回合要等它落盘:13k 的派活登记与维护准入都覆盖到这笔账写完为止。
+      const written = Promise.resolve()
+        .then(() => updateSessionMeta(id, { ...(body.outcomeMeta || {}), stewardLastTurn: row }, source === 'steward' ? { waitForCommit: true } : {}))
+        .catch(() => { /* 旁路:少一笔账只是退回「账缺席」,不反噬回合 */ })
+        .finally(() => { over(); if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled(); });
+      if (source === 'steward') await written;
+    }
+    return { write };
+  }
+
+  // ── What is worth remembering beyond this thread ───────────────────────────────────────────────────────────────────────
+  // The same for every thread, whether or not a page shows it. A card that the model itself asked for is announced. When the
+  // user has spoken, 06d looks at their words, and only then asks the provider of this turn. Nothing is stored without the
+  // user's click: the card waits on the server, and a page that shows the thread fetches it.
+  const NOBODY_SPOKE = new Set(['agent_wake', 'scheduler', 'thread_relay']);
+  function proposeMemory({ session, source, result, stillOwned }) {
+    if (!stillOwned || session.kind === 'steward' || result?.ok !== true || result.aborted || result.errorClass || result.superseded) return;
+    void proposeMemoryFromSession(session.id, { judge: !NOBODY_SPOKE.has(source) })
+      .then(card => { if (card.proposal && card.proposalId) RUYI_EVENTS.emit('memory.proposal', { sessionId: session.id, proposalId: card.proposalId }); })
+      .catch(() => { /* a missing suggestion is no fault of the turn */ });
+  }
+  return Object.freeze({ finish, refuse, planAtStart, outcome, proposeMemory });
+})();
+SessionExecutionHooks.endTurn = TurnEnd.finish;
+SessionExecutionHooks.refuseTurn = TurnEnd.refuse;
+SessionExecutionHooks.planAtStart = TurnEnd.planAtStart;
+SessionExecutionHooks.turnOutcome = TurnEnd.outcome;
+SessionExecutionHooks.proposeMemory = TurnEnd.proposeMemory;
 
 // ===================================================================================================
 // v0.8-S2 — persistent PowerShell shell sessions (provider engine only).
@@ -92098,7 +92372,7 @@ function sensitiveGlobsForRg(base) {
     const roots = [...new Set([dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
       ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots() : [])])];
     for (const r of roots) {
-      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups']) {
+      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted']) {
         const rel = path.relative(base, path.join(r, n));
         if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) globs.push('!/' + rel.split(path.sep).join('/'));
         const generationRel = path.relative(base, path.join(r, '.work-data', 'generations'));
@@ -98547,7 +98821,9 @@ const HyperLinkWake=(()=>{
     if (!fs.existsSync(sessionPath(job.thread))) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     const {row}=said, state=said.running?'running':said.state||'unknown', {statusTool}=job.module;
     const mains=(row?.artifacts||[]).filter(a=>job.module.isMain(a));
-    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn ?? job.first},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,operation:job.operation,state:'unknown'});
+    // What the next card needs stands in the same row as the news, so neither comes without the other, also after a restart.
+    const caller={...job.ctx,turnSeq:job.turn ?? job.first}, end=row||{run:job.run,profile:job.module.id,jobId:job.id,operation:job.operation,state:'unknown'};
+    const work=HyperLinkThreads.work(caller,job.module,end);
     const report={component:job.module.id,job:job.id,state,...(row?{run:row.run,...(row.quality_gate?{quality_gate:row.quality_gate}:{}),...(row.reason?{reason:row.reason}:{})}:{}),
       ...(mains.length?{files:mains.length,main:{ref:mains[0].ref,type:mains[0].type}}:{}),
       next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};
@@ -98555,10 +98831,18 @@ const HyperLinkWake=(()=>{
     // Each piece of news has an id of its own. After "no answer" the thread may ask and wait for the same job again, and
     // the real end must not count as already delivered.
     const saved=await persistBackgroundJob({id:'component:'+job.run+'@'+Date.now().toString(36),kind:'component',sessionId:job.thread,name:job.module.name,job:job.id,status,exitCode:null,
-      output:JSON.stringify(report),truncated:false,completedAt:nowIso(),wakeParent:true});
-    // A ledger that cannot be written is tried again a few times, then the thread is let go.
-    if (saved || (job.tries=(job.tries||0)+1)>=5) HyperLinkThreads.settle(job.thread,job.module.id,job.id);
+      output:JSON.stringify(report),truncated:false,completedAt:nowIso(),wakeParent:true,...(work?{work}:{})});
+    // A ledger that cannot be written is tried again a few times, then the thread is let go. Its card hears it all the same.
+    const over=saved || (job.tries=(job.tries||0)+1)>=5;
+    if (saved) HyperLinkThreads.told(job.thread,HyperLinkThreads.heard(job.thread).filter(old=>old.run===job.run));
+    else if (over) HyperLinkThreads.result(caller,job.module,end);
+    if (over) HyperLinkThreads.settle(job.thread,job.module.id,job.id);
   }
+  // The news that this conversation has been told (11 marks it as seen), with the work of each.
+  HyperLinkThreads.ledger.news=async session=>{
+    const seen=new Set((session.backgroundJobSeen||[]).filter(id=>String(id).startsWith('component:')));
+    return seen.size?(await readBackgroundJobs(session.id)).filter(row=>row.kind==='component' && row.work && seen.has(row.id)).map(({id,work})=>({id,work})):[];
+  };
   HyperLinkThreads.onWait(arm);
   return Object.freeze({look});
 })();
@@ -103096,7 +103380,8 @@ async function readSkillDir(baseDir, source, caps) {
     const requires = parseSkillRequires(parseFrontmatter(raw).requires);
     const avail = evalPlaybookAvailability({ requires }, caps); // 复用 playbook 能力矩阵门控
     // W8:user 源的技能若是从外部复制来的,带上「复制自哪里」(只读显示用,不影响优先级与任何判定)。
-    const copied = source === 'user' ? await readSkillImportRecord(dir) : null;
+    // Where a skill was copied from is only shown. A note that cannot be opened must not take the whole list away.
+    const copied = source === 'user' ? await readSkillImportRecord(dir).catch(error => { logEvent({ kind: 'skill_import_note_unreadable', skill: id, code: String(error?.code || '') }); return null; }) : null;
     out.set(id, {
       id, name: (meta.name || id).slice(0, 120), description: (meta.description || '').slice(0, 400), detail: docBody(raw),
       kind: 'skill', source, dir, insert: '/' + id, requires,
@@ -107284,6 +107569,17 @@ async function readCheckpointDiffCurrent(file, limit) {
   } finally { if (handle) await handle.close(); }
 }
 
+// The file a preview asks for, or nothing if the path is not complete.
+// 3.2:恢复或搬过数据之后,旧对话里写的仍是图片从前的完整路径;换成现在数据文件夹里的同一个文件(13bo current)。
+// 先按原样问:从前的路径可能是另一种系统的写法(Linux 上的 C:\…),本机的规则认不出它是完整路径。
+async function previewTarget(rawPath, relativeToSession, session, config) {
+  // 回答里写的相对路径按这条会话的工作文件夹算(与 /api/file/reveal 的 relativeToSession 同一口径)。
+  const base = relativeToSession && !/^[a-z]:/i.test(rawPath) ? session?.cwd || (session && config.defaultWorkspace) || '' : '';
+  const former = await DataBackupHooks.current?.(rawPath);
+  if (former || !path.isAbsolute(rawPath) && !path.isAbsolute(base)) return former || '';
+  const asked = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(base, rawPath);
+  return await DataBackupHooks.current?.(asked) || asked;
+}
 // runSessionTurn 在 onStart 前拒绝策略未确认、管家专用会话（116-3 A2）和其他入口持有的回合（117s-G）：响应头还没发，回一条正经的 4xx。
 async function openTurn(res, open) {
   try { return await open(); } catch (error) {
@@ -107313,6 +107609,8 @@ async function handleApi(req, res, pathname) {
     return send(res, apiFailure(code, {}, authErr, 403));
   }
 
+  // 3.2:备份的进度与取消在停收新活时也要答得上来,所以排在维护闸之前(13bp 自己不进闸)。
+  if (typeof DataBackupHooks.handle === 'function' && await DataBackupHooks.handle(req, res, pathname)) return;
   if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.handle && await WorkDataSetupHooks.handle(req, res, pathname)) return;
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.closing?.()&&typeof WorkDataSetupHooks.bypasses==='function'&&!WorkDataSetupHooks.bypasses(req,pathname))DesktopLifetimeHooks.admit();
   if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.runHttp && !WorkDataSetupHooks.bypasses(req, pathname) && !WorkDataMaintenanceHooks.entered('http')) return WorkDataSetupHooks.runHttp(req, pathname, () => handleApi(req, res, pathname));
@@ -107879,15 +108177,13 @@ async function handleApi(req, res, pathname) {
     const item = await readMemoryItem(String(sp.get('id') || ''), scope, cwd);
     return send(res, json(item, item.ok ? 200 : 404));
   }
-  // POST /api/memory/proposal {sessionId} —— 高门槛自动候选：确定性预筛后才让同一 provider 模型裁决；
-  // 只返回候选，不写记忆。模型否决、冷却、重复、敏感或不可用都静默返回 proposal:null。
+  // POST /api/memory/proposal {sessionId} —— 等用户确认的那张记忆候选卡,没有就是 proposal:null。只读:不起审稿、不写状态。
+  // 审稿在回合收尾时由服务端起(10b),做完由 memory.proposal 推送;这里从不等它。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/proposal') {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body && body.sessionId);
     if (!sessionId) return send(res, apiSessionIdInvalid());
-    // replay:true = 只读回放(线程打开/页面刷新后把仍待确认的候选卡画回来),不跑自动审稿、不写状态。
-    if (body && body.replay === true) return send(res, json(await replayPendingMemoryProposal(sessionId)));
-    return send(res, json(await proposeMemoryFromSession(sessionId)));
+    return send(res, json(await replayPendingMemoryProposal(sessionId)));
   }
   // POST /api/memory/proposal/decision —— 只有用户在卡片上保存/忽略时落候选状态；仍不替用户写记忆。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/proposal/decision') {
@@ -108450,10 +108746,8 @@ async function handleApi(req, res, pathname) {
     const sessionId = safeSessionId(q.get('sessionId')); // may be null (session-less preview still allowed if in a global root)
     const session = sessionId ? await loadSession(sessionId) : null;
     const config = await readConfig();
-    // 回答里写的相对路径按这条会话的工作文件夹算(与 /api/file/reveal 的 relativeToSession 同一口径)。
-    const base = q.get('relativeToSession') === '1' && !/^[a-z]:/i.test(rawPath) ? session?.cwd || (session && config.defaultWorkspace) || '' : '';
-    if (!path.isAbsolute(rawPath) && !path.isAbsolute(base)) return send(res, apiFailure('file.path_not_absolute', {}, 'path must be absolute', 400));
-    const target = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(base, rawPath);
+    const target = await previewTarget(rawPath, q.get('relativeToSession') === '1', session, config);
+    if (!target) return send(res, apiFailure('file.path_not_absolute', {}, 'path must be absolute', 400));
     const roots = fileAllowedRoots(session, config);
     // 安全走查 W1:非本机 UNC 在 realpath(会去连对方主机)之前拒,除非落在用户配置的 UNC 工作区里。
     if (await remoteUncDenialResolved([rawPath, target], session, config)) return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
@@ -108823,10 +109117,11 @@ async function startServer(opts) {
   if (migrate) roots.push(defaults.legacy, defaults.next);
   const ownership = typeof WorkDataMaintenanceRuntimeHooks.acquireServe === 'function'
     ? await WorkDataMaintenanceRuntimeHooks.acquireServe({base:dataRoot(),roots})
-    : await ServerOwnership.acquire(roots); // Refusal must not touch the owner's files.
+    : await ServerOwnership.acquire(roots, { reopening: true }); // Refusal must not touch the owner's files.
   // A pending-maintenance refusal must never enter the startup-error writer,
   // including a programmatic caller whose old root hook is already bound.
   try {
+    confirmDataRoot(); // 3.2: now that the lock is held, the folder chosen at load time must still be the data.
     if (typeof WorkDataMaintenanceRuntimeHooks.inspectBoot === 'function') await WorkDataMaintenanceRuntimeHooks.inspectBoot({base:await ServerOwnership.canonicalRoot(dataRoot()),ownership});
   } catch (error) {
     if(typeof WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe==='function')await WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe({ownership});
@@ -109053,6 +109348,8 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // 桥接子进程的回调、能力探测因此偶发失败。这是本刀第一版真实踩到的坑(capabilities e2e 稳定复现)。
   START_NOTICE.lastError = await consumeStartError();
   if (START_NOTICE.lastError) console.log(`[start] previous launch failed (${START_NOTICE.lastError.kind}): ${START_NOTICE.lastError.message}`);
+  // 3.2:数据搬到一半、登记的磁盘没接上,也用同一条提示说(没有失败记录时才说)。
+  else if ((START_NOTICE.lastError = DataBackupHooks.startNotice?.() || null)) console.log(`[start] ${START_NOTICE.lastError.message}`);
   // 3.0 数据目录改名(00-boot migrateLegacyDataRoot):搬了、或该搬没搬成,都在启动行与日志里留一笔。
   if (DATA_ROOT_MIGRATION && (DATA_ROOT_MIGRATION.moved || !['next-exists', 'no-legacy', 'env', 'boot-root-preference'].includes(DATA_ROOT_MIGRATION.reason))) {
     console.log(`[start] data dir ${DATA_ROOT_MIGRATION.moved ? `migrated ${DATA_ROOT_MIGRATION.from} -> ${DATA_ROOT_MIGRATION.to}${DATA_ROOT_MIGRATION.junction ? ' (old path kept as a junction)' : ''}` : `migration skipped (${DATA_ROOT_MIGRATION.reason}); still using ${paths.data}`}`);
@@ -109229,7 +109526,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // 继续占着数据目录,下一次启动被拒。它的子进程在我们退出后读到 stdin 断开会自己收尾。
   const SHUTDOWN_CONFIRM_MS = 10000;
   const exitAfterCleanup = async code => {
-    cleanupMcp(); server.close();
+    ServerOwnership.announceClosing(); cleanupMcp(); server.close();
     const limit = new Promise(resolve => setTimeout(resolve, SHUTDOWN_CONFIRM_MS, false));
     const observed = shutdownSemanticRuntime().then(result => !result || (result.cleanupStatus === 'observed' && result.workerExited === true), () => false);
     process.exit(await Promise.race([observed, limit]) ? code : 1);
@@ -110585,8 +110882,8 @@ async function handleAudioLexiconObserve(req, res) {
   const ask = VoiceLearn.judgeMessages(plan, before);
   let verdicts = null, judge = 'none';
   if (ask) {
-    const llmRes = resolveAsrFixProvider(await readConfig());
-    if (llmRes.failure) judge = 'off';
+    const config = await readConfig(), llmRes = resolveAsrFixProvider(config);
+    if (llmRes.failure || spokenStays(config)) judge = 'off';   // 发送前保护开着:只靠读音规则与次数
     else {
       const r = await providerFixCompletion(llmRes.provider, llmRes.model, ask.messages);
       judge = r.ok ? 'ok' : 'failed';
@@ -110645,13 +110942,17 @@ async function runAudioWarmup(provider, asrModel) {
   logEvent({ kind: 'asr_warmup', provider: provider.id, model: asrModel, warm: false, ok: !r.failure, ...(r.failure ? { code: r.failure.code } : {}), durationMs: Date.now() - t0 });
   return r.failure ? { failure: r.failure } : { ok: true, warm: false };
 }
+// 刚说出口的话在发送前保护开着时不交给模型(出站那一下 05 providerFixCompletion 还会现问一次)。
+const spokenStays = config => typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow(config);
+const recordingMayGoTo = (provider, config) => typeof PrivacyGateway === 'undefined' || PrivacyGateway.mediaMayStay(provider.id, config);
 async function handleAudioWarmup(req, res) {
   try { await readAudioBody(req, 4096); } catch { /* 请求体没用(前端发 {}),读不读得完都不影响 */ }
   const t0 = Date.now();
-  const resolved = resolveAsrProvider(await readConfig());
+  const config = await readConfig(), resolved = resolveAsrProvider(config);
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
   const { provider, asrModel } = resolved;
   if (!String(provider.id || '').startsWith('toolbox-')) return send(res, json({ ok: true, ready: true, skipped: 'remote', durationMs: 0 }));
+  if (!recordingMayGoTo(provider, config)) return send(res, json({ ok: true, ready: true, skipped: 'protected', durationMs: 0 }));
   const key = provider.id + '|' + asrModel;
   let job = audioWarmups.get(key);
   if (!job) { job = runAudioWarmup(provider, asrModel).finally(() => { audioWarmups.delete(key); }); audioWarmups.set(key, job); }
@@ -110702,8 +111003,9 @@ async function handleAudioCorrect(req, res) {
   if (mode === 'off') return send(res, apiFailure('asr.fix_disabled', { mode }, '句尾改错已关闭', 409));
   const audioRes = (mode !== 'llm' && audioB64) ? resolveAsrProvider(config) : null;
   const llmRes = mode !== 'audio' ? resolveAsrFixProvider(config) : null;
-  const canAudio = Boolean(audioRes && !audioRes.failure);
-  const canLlm = Boolean(llmRes && !llmRes.failure);
+  // 发送前保护开着:重听只交给声明了不外传的本机组件;大模型改字不走 —— 这句话用户还没按发送,而且送出去的会是代号,改回来的字里也是代号。
+  const canAudio = Boolean(audioRes && !audioRes.failure && recordingMayGoTo(audioRes.provider, config));
+  const canLlm = Boolean(llmRes && !llmRes.failure && !spokenStays(config));
   if (!canAudio && !canLlm) {
     return send(res, apiFailure('asr.fix_not_configured', { mode }, '句尾改错没有可用的端点(整段识别与大模型都没配)', 409));
   }
@@ -110763,12 +111065,12 @@ function audioStreamReap() {
 }
 async function audioStreamUpstream(s, method, suffix, body, contentType) {
   // Re-read at every outbound chunk: the session may predate enabling protection.
-  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(s.providerId, await readConfig());
   const headers = body ? { 'content-type': contentType || 'application/json' } : {};
-  // readConfig's await can resume after a newer policy was committed. DELETE is
-  // cleanup only; preserve it while rejecting original PCM under the current policy.
-  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
-  const res = await fetch(s.upstream + '/stream/sessions' + suffix, { method, headers, body, signal: AbortSignal.timeout(AUDIO_STREAM_UPSTREAM_TIMEOUT_MS) });
+  // readConfig's await can resume after a newer policy was committed; sendRecording asks the gate again under the current
+  // one. DELETE is cleanup only and carries nothing, so it stays possible under every policy.
+  const init = { method, headers, body, signal: AbortSignal.timeout(AUDIO_STREAM_UPSTREAM_TIMEOUT_MS) }, address = s.upstream + '/stream/sessions' + suffix;
+  const res = await (method === 'DELETE' ? fetch(address, init) : sendRecording(address, s.providerId, init));
   const text = await res.text();
   return { status: res.status, body: safeJsonParse(text, null), text };
 }
@@ -110778,8 +111080,8 @@ function audioStreamFailure(up) {
 }
 async function handleAudioStreamOpen(req, res) {
   const config = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
   let resolved = resolveAsrStreamProvider(config);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
   // 指着 toolbox 组件而它这会儿没在跑 → 就地再起(与 transcribeAudioViaProvider 同一条路);端口若变了配置已改写,重取一次。
   if (String(resolved.provider.id || '').startsWith('toolbox-') && typeof ToolboxHooks.ensureForProvider === 'function') {
@@ -110802,6 +111104,7 @@ async function handleAudioStreamOpen(req, res) {
   let up;
   try { up = await audioStreamUpstream(s, 'POST', '', JSON.stringify({ hotwords }), 'application/json'); }
   catch (err) {
+    if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     logEvent({ kind: 'asr_stream', action: 'open-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
     return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
   }
@@ -110827,7 +111130,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     logEvent({ kind: 'asr_stream', action: 'delete', provider: s.providerId });
     return send(res, json({ ok: true }));
   }
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(s.providerId, await readConfig());
   if (action === 'audio') {
     const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     if (contentType !== 'audio/l16' && contentType !== 'application/octet-stream') {
@@ -110841,6 +111144,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     let up;
     try { up = await audioStreamUpstream(s, 'POST', '/' + s.upstreamId + '/audio', pcm, 'audio/L16; rate=16000'); }
     catch (err) {
+      if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
       audioStreamSessions.delete(id);
       logEvent({ kind: 'asr_stream', action: 'audio-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
       return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
@@ -110855,6 +111159,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     let up;
     try { up = await audioStreamUpstream(s, 'POST', '/' + s.upstreamId + '/finish', '', 'application/octet-stream'); }
     catch (err) {
+      if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
       logEvent({ kind: 'asr_stream', action: 'finish-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
       return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
     }
@@ -110958,8 +111263,8 @@ async function maybeCompressImageAttachment(file) {
 }
 async function handleAudioTranscribe(req, res) {
   const config = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
   const resolved = resolveAsrProvider(config);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
   if (resolved.failure) {
     const f = resolved.failure;
     return send(res, apiFailure(f.code, f.params, f.message, f.status));
@@ -113687,6 +113992,7 @@ const pretenderIndexRuntime = {
   ownMarksAtScan: 0,
   persistTimer: null,
   writers: 0,
+  writeFailed: false,   // 上一次没写成。它是可重建的缓存:写不进去(磁盘满、被占着)不能让备份一直等(13ag)
   writeChain: Promise.resolve(),
   sliceBytes: new WeakMap(),
   counters: { fullSourceScans: 0, nameDiffScans: 0, sliceBuilds: 0, persists: 0 },
@@ -114079,9 +114385,11 @@ async function writePretenderIndexFileNow(value) {
     pretenderIndexRuntime.workDataAuthRequired = sealedWrite;
     pretenderIndexRuntime.workDataAuthStamp = sealedWrite ? authStamp : '';
     pretenderIndexRuntime.counters.persists += 1;
+    pretenderIndexRuntime.writeFailed = false;
     pretenderIndexRuntime.diskStamp = await pretenderFileStamp(file);
     return true;
   } catch {
+    pretenderIndexRuntime.writeFailed = true;
     // A custom cleanup may fail after publication. Drop the warm projection on
     // any failed sealed write: the next request must inspect/authenticate disk.
     if (sealedWrite) { pretenderIndexRuntime.value = null; pretenderIndexRuntime.workDataAuthStamp = ''; }
@@ -122159,6 +122467,7 @@ const stewardRunnerRuntime = {
   queue: [],            // 待处理的收件箱事件(抢占时回排在这里)
   viewHeld: [],         // 2026-10:用户正看着的待决,先不起回合(见 STEWARD_VIEW_RECHECK_MS)
   viewHeldTimer: null,
+  inboxStuck: false,    // 3.2:上一次收件箱回合没成(模型连不上、预算到顶),队里的都得等;见 13q stewardQueuedWork
   debounceTimer: null,
   debounceMs: -1,       // 116-4:当前那个定时器排的是多久(用来判「该不该重排成更快的」)
   lastReply: null,      // 最近一次 steward_reply 的精简副本(供 /api/steward/state)
@@ -122186,6 +122495,7 @@ function stewardStopRunner() {
 }
 function stewardResumeRunner() {
   stewardRunnerRuntime.stopped = false;
+  stewardRunnerRuntime.inboxStuck = false;
   return { ok: true, stopped: false };
 }
 
@@ -124935,7 +125245,7 @@ async function runStewardTurn(input) {
     return stewardFail('steward.cancelled', '已开始新对话，这句没有送入新上下文');
   }
   if (circuit) {
-    if (trigger === 'inbox' && events.length) stewardRunnerRuntime.queue.push(...events);
+    if (trigger === 'inbox' && events.length) { stewardRunnerRuntime.queue.push(...events); stewardRunnerRuntime.inboxStuck = true; }
     stewardRunnerRuntime.circuit = { ...circuit, at: nowIso() };
     const reply = { trigger, say: circuit.detail, why: '熔断', acts: [], actions: [], parsed: false, circuit };
     stewardRunnerRuntime.lastReply = { ...reply, at: nowIso() };
@@ -125395,7 +125705,13 @@ function stewardRequeueFailedInboxBatch(events, reason) {
     if (!stewardRunnerRuntime.queue.includes(evt)) keep.push(evt);
   }
   if (keep.length) stewardRunnerRuntime.queue.unshift(...keep);
+  stewardRunnerRuntime.inboxStuck = true;
   logEvent({ kind: 'steward_inbox_requeued', reason: String(reason || ''), requeued: keep.length, dropped: 0 });
+}
+// 3.2:上一次没成(模型连不上、预算到顶)时,整个队都在等,最多一分钟试一次。那不是「正在进行的工作」:算进去的话,
+// 管家的模型一坏,备份和搬动就永远等不到空闲。每次重试都从队头取 30 条,所以只看「试过的那几条」不够。成一次就照常算。
+function stewardQueuedWork() {
+  return stewardRunnerRuntime.stopped || stewardRunnerRuntime.inboxStuck ? 0 : stewardRunnerRuntime.queue.length;
 }
 function stewardInboxRetryDelay(events) {
   const tries = Math.max(0, ...(Array.isArray(events) ? events : []).map(evt => stewardInboxRetryCounts.get(evt) || 0));
@@ -125479,16 +125795,18 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
   }
   stewardRunnerRuntime.debounceMs = delay;
   const timer = setTimeout(() => {
-    if (!stewardRunnerRuntime.queue.length) { stewardRunnerRuntime.debounceTimer = null; stewardRunnerRuntime.debounceMs = -1; return; }
-    const drain = () => {
     stewardRunnerRuntime.debounceTimer = null;
     stewardRunnerRuntime.debounceMs = -1;
+    if (!stewardRunnerRuntime.queue.length) return;
+    // 停收新活期间不再重试那些暂时做不了的;恢复时 13ag 的 resume 会重新排空。
+    if (!stewardQueuedWork() && typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.status && WorkDataMaintenanceHooks.status().phase !== 'open') return;
+    const drain = () => {
     if (stewardRunnerRuntime.stopped) return;
     const batch = stewardHoldViewedEvents(stewardRunnerRuntime.queue.splice(0, STEWARD_INBOX_EVENTS_PER_TURN));
     if (!batch.length) { stewardScheduleInboxDrain(); return; }
     void runStewardTurn({ trigger: 'inbox', events: batch }).then(
       // 用户预算暂时触顶时每分钟重判，预算恢复后继续处理积压；明确停机仍不排回合。
-      result => { stewardScheduleInboxDrain(result?.circuit ? 60000 : stewardInboxRetryDelay(batch)); },
+      result => { if (result?.ok) stewardRunnerRuntime.inboxStuck = false; stewardScheduleInboxDrain(result?.circuit ? 60000 : result?.ok ? 0 : stewardInboxRetryDelay(batch)); },
       () => {
         stewardRequeueFailedInboxBatch(batch, 'unexpected_error');
         stewardScheduleInboxDrain(stewardInboxRetryDelay(batch));
@@ -125506,6 +125824,7 @@ function stewardOnInboxBatch(rows) {
   if (!list.length) return;
   // 新事实代表新的处置机会，历史上几次「无需动作」不能把后来的线程交付和待决一起封死。
   stewardRunnerRuntime.noProgress = 0;
+  if (!stewardRunnerRuntime.queue.length) stewardRunnerRuntime.inboxStuck = false;   // 没有在等的了:新来的照常算工作
   stewardRunnerRuntime.queue.push(...list);
   stewardScheduleInboxDrain();
 }
@@ -127584,6 +127903,12 @@ RUYI_EVENTS.subscribe((name, payload) => {
       })).filter(o => o.id && o.label);
     }
     eventStreamPublish('inbox.appended', frame);
+    return;
+  }
+  // 一张记忆候选卡在等用户确认(10b,回合收尾之后)。只带标识;开着这条线程的页面自己去取卡。
+  if (name === 'memory.proposal') {
+    const sessionId = safeSessionId(data.sessionId);
+    if (sessionId && !eventStreamIsStewardSession(sessionId)) eventStreamPublish(name, { sessionId, proposalId: String(data.proposalId || '') });
     return;
   }
   if (name === 'steward.say') {
@@ -133311,6 +133636,9 @@ async function migrationCapsuleBroker() {
     resolveClosed(error);
   };
   const kill = () => { try { child.kill(); } catch (cause) { firstError ||= failure('native_unavailable', cause); } };
+  // 155 §4.3:助手做完事要走掉,忙的电脑上进程退出、管道关上就要好几秒。原来只等 2 s,等不到就永久记成「可能还在跑」,
+  // 备份与导出一直锁到重启如意。正常关闭几十毫秒就好,多给的时间只有真卡住时才用得上。
+  const MIGRATION_NATIVE_CLOSE_MS = 20000;
   const boundClose = () => {
     if (settled || settleTimer !== null) return;
     settleTimer = timers.setTimeout(() => {
@@ -133318,10 +133646,10 @@ async function migrationCapsuleBroker() {
       migrationCapsuleBroker.helperMayStillRun = true; // permanent, even after late close
       firstError ||= failure('native_close_timeout'); kill();
       finish(failure('native_helper_uncertain', firstError, true));
-    }, 2000);
+    }, MIGRATION_NATIVE_CLOSE_MS);
   };
   // 151 阶段 3D(W12):正常关闭时助手要逐个释放全部句柄(1 万个对象在负载下要好几秒)。关闭期间助手的心跳行
-  // (只认递增的 {"progress":n})给这 2 s 的关闭窗口续期;2 s 内没有任何心跳才判关不掉、助手不确定。
+  // (只认递增的 {"progress":n})给这个关闭窗口续期;窗口内没有任何心跳才判关不掉、助手不确定。
   let closeProgress = 0;
   const renewClose = progress => {
     if (settled || stopping || settleTimer === null || !Number.isSafeInteger(progress) || progress <= closeProgress) return;
@@ -134280,11 +134608,20 @@ async function migrationCopySkills(body) {
   });
 }
 
+// 3.2:数据转换、恢复或搬动过之后,日志里写的还是从前的位置。从前有过哪些位置,记在 data-origin-v1.json(13bn/13bo/转换工具写);
+// 换成现在数据文件夹里的同一处,后面的核对(位置、内容、留底)一项不少。
+async function migrationPresentPath(file) {
+  if (typeof file !== 'string' || !path.isAbsolute(file) || migrationPathInside(samePathKey(file), samePathKey(paths.data)) && !/[\\/]\.work-data[\\/]/i.test(file.slice(paths.data.length))) return file;
+  const origin = safeJsonParse(await fsp.readFile(path.join(paths.data, 'data-origin-v1.json'), 'utf8').catch(() => ''), null);
+  const roots = (Array.isArray(origin?.roots) ? origin.roots : []).filter(root => typeof root === 'string' && path.isAbsolute(root)).sort((a, b) => b.length - a.length);
+  const root = roots.find(item => migrationPathInside(samePathKey(file), samePathKey(item))); if (!root) return file;
+  return path.join(paths.data, path.relative(root, path.resolve(file)).replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''));
+}
 // 撤销一条技能复制:副本自复制后没被改过才动 —— 新建的删掉,更新的换回旧副本;改过的原样保留并说明。
 async function migrationUndoSkillCopy(f, logId) {
   const item = (f.items || [])[0] || {};
   const dest = migrationSkillTarget(item.id);
-  const fileKey = samePathKey(String(f.file || ''));
+  const fileKey = samePathKey(await migrationPresentPath(String(f.file || '')));
   const legacyFile = migrationBackupAuthority?.legacySkillRoots.some(root => fileKey === samePathKey(path.join(root, String(item.id || ''))));
   if (!dest || fileKey !== samePathKey(dest) && !legacyFile) return { id: String(item.id || ''), outcome: 'kept', reason: 'invalid-log' };
   const historical = f.backupRef === undefined
@@ -134293,7 +134630,11 @@ async function migrationUndoSkillCopy(f, logId) {
   if (!historical) {
     const backupRoot = samePathKey(migrationBackupRoot());
     const requestedBackup = migrationBackupAuthority && f.backupRef ? await migrationBackupAuthority.resolveRef(f.backupRef) : migrationBackupAuthority && f.backup ? await migrationBackupAuthority.resolveLegacy(f.backup) : f.backup;
-    backup = requestedBackup && migrationPathInside(samePathKey(requestedBackup), backupRoot) ? requestedBackup : '';
+    const present = migrationBackupAuthority ? requestedBackup : await migrationPresentPath(requestedBackup);
+    backup = present && migrationPathInside(samePathKey(present), backupRoot) ? present : '';
+    // The converter puts every earlier version where plain data has them, whatever store it was in before. With two different
+    // ones of the same time (the second under <time>~2) nobody knows which it was: then nothing is replaced.
+    if (!backup && !migrationBackupAuthority && item.action === 'updated') { const kept = path.join(migrationBackupRoot(), String(logId || ''), item.id); if (/^[0-9TZ-]+$/.test(String(logId || '')) && (await migrationLstat(kept))?.isDirectory() && !await migrationLstat(path.join(migrationBackupRoot(), logId + '~2', item.id))) backup = kept; }
   }
   if (backup) {
     const descriptor = historical || migrationCapsuleDescriptor(backup);
@@ -142748,18 +143089,18 @@ const workDataMaintenance = WorkDataMaintenance.create({
       fileToolWriteChains, proxyModelsCacheChains, stewardArchiveChains, externalBotChains];
     const consumers = McpConsumers.maintenanceState();
     const fulltext = SessionFullTextHooks.maintenanceState ? SessionFullTextHooks.maintenanceState() : { pending: [], active: 0 };
-    return { pending: [...scalar, ...maps.flatMap(map => [...map.values()]), ...consumers.pending, ...fulltext.pending], dirty: pendingSessionIndex.size + Number(!!sessionIndexFlushTimer) + Number(!!pretenderIndexRuntime.persistTimer) + Number(!!pretenderIndexRuntime.value && !pretenderIndexRuntime.persisted && fs.existsSync(paths.sessions)) + (logStream?.writableLength || 0), busy: {
+    return { pending: [...scalar, ...maps.flatMap(map => [...map.values()]), ...consumers.pending, ...fulltext.pending], dirty: pendingSessionIndex.size + Number(!!sessionIndexFlushTimer) + Number(!!pretenderIndexRuntime.persistTimer) + Number(!!pretenderIndexRuntime.value && !pretenderIndexRuntime.persisted && !pretenderIndexRuntime.writeFailed && fs.existsSync(paths.sessions)) + (logStream?.writableLength || 0), busy: {
       turns: turnSettlers.size + activeChildren.size + turnOutcomePending.size,
       agentRuns: activeAgentRuns.size,
       scheduler: Number(schedulerRuntime.ticking) + schedulerRuntime.inFlightTaskIds.size,
       steward: Number(stewardRuntime.ticking) + Number(!!stewardRunnerRuntime.inflight) + stewardUserWaiters.length + Number(stewardArbiter.draining)
-        + stewardRuntime.carry.length + stewardRuntime.adopted.length + stewardRunnerRuntime.queue.length + stewardRunnerRuntime.viewHeld.length,
+        + (stewardRuntime.running ? stewardRuntime.carry.length + stewardRuntime.adopted.length : 0) + stewardQueuedWork() + stewardRunnerRuntime.viewHeld.length,
       externalBots: externalBotInflight + Number(externalBotWorkerBusy) + Number(externalBotDiscoveryBusy)
         + externalBotActiveActors.size + externalBotUnsettled.size + externalBotDeliveries.size,
       consumers: consumers.active, internalMcp: InternalMcpHooks.maintenanceState().active,
       index: fulltext.active + inflightSessionIndex.size + sessionIndexRebuildsActive + Number(!!pretenderIndexRuntime.building) + pretenderIndexRuntime.writers,
       shells: [...shellSessions.values()].filter(row => row.running).length,
-      services: [...toolboxServices.values()].filter(row => row.starting || row.stopping).length,
+      services: [...toolboxServices.values()].filter(row => row.starting || row.stopping && row.owned && row.child?.pid && row.child.exitCode === null && row.child.signalCode === null).length,
       helperRequests:Number(!!kimiBridgeState.starting)+kimiHttpControllers.size+kimiModelProbeChildren.size,
     } };
   },
@@ -142783,7 +143124,8 @@ const workDataMaintenance = WorkDataMaintenance.create({
   },
   async flush() {
     if (sessionIndexFlushTimer) { clearTimeout(sessionIndexFlushTimer); sessionIndexFlushTimer = null; }
-    await flushSessionIndex(); await flushPretenderPersist(); await flushWorkbenchLogs();
+    // 3.2:可重建的索引上一次没写成就不在暂停里反复写(每写一次都要从头等安静);日志写不进去也不能挡住备份。
+    await flushSessionIndex(); if (!pretenderIndexRuntime.writeFailed) await flushPretenderPersist(); await flushWorkbenchLogs({ allowFailure: true });
   },
   yield: () => new Promise(resolve => setTimeout(resolve, 25)),
   resume(saved) {
@@ -150926,12 +151268,12 @@ const WorkDataVerifierEntry = (() => {
 // single-handoff state and are never read or promoted here.
 //
 // Writes are create-or-swap with an exact previous sha/dev/ino receipt, an
-// independent wx 0600 stage, file sync, native directory flush, rename and a
+// independent wx 0600 stage, file sync, directory flush, rename and a
 // strict single-link readback. A bad, replaced or non-canonical record is never
 // repaired or overwritten by a read; it only falls back to the default root.
 const WorkDataRootPreference = ((io, p, c) => {
   const DIR = '.ruyi', NAME = 'boot-root-v1.json', STAGE = '.boot-root-v1.stage-';
-  const LIMIT = 16 * 1024, SHA = /^[a-f0-9]{64}$/;
+  const LIMIT = 16 * 1024, SHA = /^[a-f0-9]{64}$/, STAGE_AGE_MS = 60000;
   const fail = (suffix, cause) => Object.assign(Error('work_data_boot_root.' + suffix), {
     code: 'work_data_boot_root.' + suffix, apiCode: 'work_data_boot_root.' + suffix, statusCode: 409, retry: false,
     ...(cause === undefined ? {} : { cause }),
@@ -151052,12 +151394,24 @@ const WorkDataRootPreference = ((io, p, c) => {
       if (expected && !sameIdentity(current, expected)) throw fail('base_changed');
       return current;
     }
+    // A stage is this module's own unfinished write and never authority. One left behind by a killed process is
+    // removed; it must not block every later read, switch and removal. A fresh one can belong to a living writer.
+    async function sweep(loc, names) {
+      let pending = false;
+      for (const name of names) {
+        if (!fold(name).startsWith(STAGE)) continue;
+        const file = p.join(loc.dir, name), stat = await io.lstat(file).catch(() => null); if (!stat) continue;
+        if (/^\.boot-root-v1\.stage-[a-f0-9]{48}$/.test(name) && stat.isFile() && !alias(stat) && stat.nlink === 1 && Date.now() - stat.mtimeMs > STAGE_AGE_MS) await io.unlink(file).catch(() => { pending = true; });
+        else pending = true;
+      }
+      if (pending) throw fail('stage_pending');
+    }
     async function locate() {
       const loc = location();
       await homeDirectory(loc.home);
       if (!await recordDirectory(loc, true)) return null;
       const names = await io.readdir(loc.dir);
-      if (names.some(name => fold(name).startsWith(STAGE))) throw fail('stage_pending');
+      await sweep(loc, names);
       if (!names.some(name => fold(name) === NAME)) return null;
       const found = await currentRecord(loc);
       if (!found) throw fail('record_changed');
@@ -151086,7 +151440,10 @@ const WorkDataRootPreference = ((io, p, c) => {
         throw fail('inspect_failed', error);
       }
     }
-    async function write(value, previous = null) {
+    // `back`: this very record was there before and is put back. Its folder can be away (a disk that is not connected);
+    // the boot says so then.
+    async function write(value, previous = null, { back = false } = {}) {
+      const target = back ? async () => {} : baseRow;
       let bytes, selected, expected;
       try {
         if (!codec().validate(value)) throw fail('record_invalid');
@@ -151115,7 +151472,7 @@ const WorkDataRootPreference = ((io, p, c) => {
       try {
         const loc = location();
         await homeDirectory(loc.home);
-        await baseRow(selected.base, selected.baseIdentity);
+        await target(selected.base, selected.baseIdentity);
         const observed = await locate();
         if (observed) {
           // Byte-identical (same sha256) is already the desired durable state: never rewrite it.
@@ -151129,7 +151486,7 @@ const WorkDataRootPreference = ((io, p, c) => {
         } else if (previous !== null && previous !== undefined) {
           throw fail('record_changed');
         }
-        await baseRow(selected.base, selected.baseIdentity);
+        await target(selected.base, selected.baseIdentity);
         await ensureDir(loc);
         stage = p.join(loc.dir, STAGE + c.randomBytes(24).toString('hex'));
         const handle = await io.open(stage, 'wx', 0o600);
@@ -151142,7 +151499,7 @@ const WorkDataRootPreference = ((io, p, c) => {
         } finally { await handle.close(); }
         await flush([loc.dir, loc.home]);
         // The target may have been replaced while this write was in flight.
-        await baseRow(selected.base, selected.baseIdentity);
+        await target(selected.base, selected.baseIdentity);
         const actual = await currentRecord(loc);
         if (observed) {
           if (!actual || actual.captured.sha256 !== observed.captured.sha256
@@ -151174,7 +151531,7 @@ const WorkDataRootPreference = ((io, p, c) => {
         await homeDirectory(loc.home);
         if (!await recordDirectory(loc, true)) return true;
         const names = await io.readdir(loc.dir);
-        if (names.some(name => fold(name).startsWith(STAGE))) throw fail('stage_pending');
+        await sweep(loc, names);
         if (!names.some(name => fold(name) === NAME)) return true;
         const found = await currentRecord(loc);
         if (!found) throw fail('record_changed');
@@ -151195,6 +151552,1404 @@ const WorkDataRootPreference = ((io, p, c) => {
   return Object.freeze({ DIR, NAME, STAGE, LIMIT, validate: value => codec().validate(value),
     decode: bytes => codec().decode(bytes), create });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
+
+// The backup file of 3.2 (docs/architecture/data-backup.md): a normal tar in gzip, optionally wrapped in frames that
+// are encrypted with a password. This module knows bytes only: no data folder, no maintenance gate, no routes.
+// Everything is streamed; memory is bounded by one frame, one small file and the index.
+const DataBackupFormat = ((io, nodeStream, zip, cryptoApi, textModule) => {
+  const FORMAT = 1, KIND = 'ruyi-data-backup', MAGIC = 'RUYI-BACKUP-1 ';
+  const MANIFEST = 'ruyi-backup/manifest.json', README = 'ruyi-backup/README.txt', INDEX = 'ruyi-backup/index.ndjson', END = 'ruyi-backup/end.json', SECRETS = 'ruyi-backup/secrets.json';
+  const FRAME = 1024 * 1024, HEADER_MAX = 4096, SMALL_ENTRY = 64 * 1024 * 1024;
+  const KDF = Object.freeze({ name: 'scrypt', N: 131072, r: 8, p: 1 });
+  const fail = (suffix, details = {}, cause) => { const code = 'data_backup.' + suffix;
+    throw Object.assign(new Error(code, cause === undefined ? undefined : { cause }), { code, apiCode: code, statusCode: 409, params: details }); };
+  const known = error => String(error?.code || '').startsWith('data_backup.');
+  const passwordOk = value => typeof value === 'string' && value.length >= 8 && Buffer.byteLength(value) <= 1024 && Buffer.from(value).toString('utf8') === value;
+
+  // ── names ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  // A path from a backup file is foreign input: it must stay below the folder it is unpacked into on Windows too.
+  // Only what could leave it is refused. Names like aux.md are legal files here (Node opens them by the long form),
+  // and a rule that is stricter than the file system would make a backup that cannot be restored.
+  function safeName(value) {
+    return typeof value === 'string' && value.length > 0 && value.length <= 4096 && !/[\x00-\x1f<>:"|?*\\]/.test(value)
+      && value.split('/').every(part => part && part !== '.' && part !== '..');
+  }
+  const foldName = value => value.toLowerCase();       // Windows keeps composed and decomposed letters apart
+
+  // ── tar ────────────────────────────────────────────────────────────────────────────────────────────────────────
+  const octal = (value, width) => value.toString(8).padStart(width - 1, '0') + '\0';
+  function block(name, size, mtimeMs, type) {
+    const head = Buffer.alloc(512);
+    head.write(name, 0, 100, 'utf8'); head.write(octal(type === '5' ? 0o755 : 0o644, 8), 100); head.write(octal(0, 8), 108); head.write(octal(0, 8), 116);
+    head.write(octal(size > 0o77777777777 ? 0 : size, 12), 124); head.write(octal(Math.max(0, Math.floor(mtimeMs / 1000)), 12), 136);
+    head.write('        ', 148); head.write(type, 156); head.write('ustar\0' + '00', 257);
+    let sum = 0; for (const byte of head) sum += byte;
+    head.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+    return head;
+  }
+  const padding = size => Buffer.alloc((512 - size % 512) % 512);
+  function paxRecord(key, value) {
+    const rest = ' ' + key + '=' + value + '\n', bytes = Buffer.byteLength(rest);
+    let length = bytes + 1; while (String(length).length + bytes !== length) length = String(length).length + bytes;
+    return length + rest;
+  }
+  function header(name, size, mtimeMs, type = '0') {
+    const full = type === '5' ? name + '/' : name, wide = Buffer.byteLength(full) > 100 || /[^\x20-\x7e]/.test(full), big = size > 0o77777777777;
+    if (!wide && !big) return block(full, size, mtimeMs, type);
+    const pax = Buffer.from((wide ? paxRecord('path', full) : '') + (big ? paxRecord('size', String(size)) : ''));
+    return Buffer.concat([block('PaxHeaders/entry', pax.length, mtimeMs, 'x'), pax, padding(pax.length), block(wide ? 'entry' : full, size, mtimeMs, type)]);
+  }
+  const entry = (name, body, mtimeMs) => { const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body); return Buffer.concat([header(name, bytes.length, mtimeMs), bytes, padding(bytes.length)]); };
+  const tarEnd = () => Buffer.alloc(1024);
+
+  // Reads whole blocks from any chunked source. take(n) returns exactly n bytes; each(n, visit) does not collect them.
+  function reader(source) {
+    const iterator = source[Symbol.asyncIterator](); let rest = Buffer.alloc(0), ended = false;
+    const more = async () => { while (!rest.length && !ended) { const next = await iterator.next(); if (next.done) ended = true; else rest = next.value; } return rest.length > 0; };
+    async function each(size, visit) {
+      while (size > 0) {
+        if (!await more()) fail('truncated');
+        const part = rest.subarray(0, Math.min(size, rest.length)); rest = rest.subarray(part.length); size -= part.length;
+        if (visit) await visit(part);
+      }
+    }
+    async function take(size) { const parts = []; await each(size, part => { parts.push(part); }); return parts.length === 1 ? Buffer.from(parts[0]) : Buffer.concat(parts, size); }
+    return { each, take, more, async drain() { while (await more()) rest = Buffer.alloc(0); }, async close() { await iterator.return?.(); } };
+  }
+  const text = (bytes, start, length) => { const end = bytes.indexOf(0, start); return bytes.toString('utf8', start, end < 0 || end > start + length ? start + length : end); };
+  async function* readTar(source) {
+    const input = reader(source); let pax = {};
+    try {
+      for (;;) {
+        const head = await input.take(512);
+        if (head.every(byte => byte === 0)) { await input.drain(); return; }
+        const stored = parseInt(text(head, 148, 8).trim(), 8); let sum = 0;
+        for (let n = 0; n < 512; n++) sum += n >= 148 && n < 156 ? 32 : head[n];
+        if (sum !== stored) fail('damaged', { where: 'tar-header' });
+        const type = String.fromCharCode(head[156] || 48), sizeField = text(head, 124, 12).trim();
+        if (!/^[0-7]{1,12}$/.test(sizeField)) fail('damaged', { where: 'tar-size' });
+        if (type === 'x') {
+          const size = parseInt(sizeField, 8); if (size > 64 * 1024) fail('damaged', { where: 'tar-extension' });
+          const bytes = await input.take(size); await input.each((512 - size % 512) % 512); pax = {};
+          for (let at = 0; at < bytes.length;) {
+            const space = bytes.indexOf(32, at), length = Number(bytes.toString('ascii', at, space));
+            if (space < 0 || !Number.isSafeInteger(length) || length < 5 || at + length > bytes.length) fail('damaged', { where: 'tar-extension' });
+            const record = bytes.toString('utf8', space + 1, at + length - 1), equals = record.indexOf('=');
+            pax[record.slice(0, equals)] = record.slice(equals + 1); at += length;
+          }
+          continue;
+        }
+        if (type !== '0' && type !== '5') fail('damaged', { where: 'tar-type' });
+        const name = pax.path || text(head, 0, 100), size = pax.size === undefined ? parseInt(sizeField, 8) : Number(pax.size); pax = {};
+        if (!Number.isSafeInteger(size) || size < 0 || type === '5' && size) fail('damaged', { where: 'tar-size' });
+        let used = false;
+        const once = work => async (...args) => { if (used) fail('damaged', { where: 'reader' }); used = true; const value = await work(...args); await input.each((512 - size % 512) % 512); return value; };
+        const row = { name: type === '5' ? name.replace(/\/$/, '') : name, directory: type === '5', size,
+          bytes: once(() => { if (size > SMALL_ENTRY) fail('damaged', { where: 'entry-size' }); return input.take(size); }), each: once(visit => input.each(size, visit)) };
+        yield row;
+        if (!used) await row.each(null);
+      }
+    } finally { await input.close(); }
+  }
+
+  // ── password ───────────────────────────────────────────────────────────────────────────────────────────────────
+  async function derive(password, salt, kdf) {
+    const master = await new Promise((resolve, reject) => cryptoApi.scrypt(password, salt, 32, { N: kdf.N, r: kdf.r, p: kdf.p, maxmem: 256 * kdf.N * kdf.r },
+      (error, key) => error ? reject(error) : resolve(key)));
+    const part = (label, size) => Buffer.from(cryptoApi.hkdfSync('sha256', master, salt, 'ruyi-backup-1:' + label, size));
+    try { return { key: part('data', 32), check: part('check', 16).toString('hex') }; } finally { master.fill(0); }
+  }
+  // Nonce = frame number, and a different first byte for the last frame. The key is new for every file (random salt).
+  const nonceOf = (number, last) => { const nonce = Buffer.alloc(12); nonce[0] = last ? 1 : 0; nonce.writeBigUInt64BE(BigInt(number), 4); return nonce; };
+  async function sealer(password) {
+    if (!passwordOk(password)) fail('password_invalid');
+    const salt = cryptoApi.randomBytes(32), { key, check } = await derive(password, salt, KDF);
+    const line = Buffer.from(MAGIC + JSON.stringify({ kind: KIND, format: FORMAT, kdf: { ...KDF, salt: salt.toString('hex') }, cipher: 'aes-256-gcm', frame: FRAME, check }) + '\n');
+    let number = 0;
+    const frame = (plain, last) => {
+      const cipher = cryptoApi.createCipheriv('aes-256-gcm', key, nonceOf(number++, last)); cipher.setAAD(line);
+      const size = Buffer.alloc(4); size.writeUInt32BE(plain.length);
+      return Buffer.concat([size, cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
+    };
+    return async function* (source) {
+      try {
+        yield line; let held = [], used = 0;
+        for await (const chunk of source) {
+          held.push(chunk); used += chunk.length;
+          while (used > FRAME) { const all = Buffer.concat(held, used); yield frame(all.subarray(0, FRAME), false); held = [all.subarray(FRAME)]; used -= FRAME; }
+        }
+        yield frame(Buffer.concat(held, used), true);
+      } finally { key.fill(0); }
+    };
+  }
+  function parseHeader(line) {
+    let value; try { value = JSON.parse(line.slice(MAGIC.length)); } catch { fail('damaged', { where: 'header' }); }
+    const kdf = value?.kdf;
+    if (value?.kind !== KIND || value.cipher !== 'aes-256-gcm' || kdf?.name !== 'scrypt' || !/^[a-f0-9]{64}$/.test(kdf.salt || '') || !/^[a-f0-9]{32}$/.test(value.check || '')) fail('damaged', { where: 'header' });
+    if (value.format !== FORMAT) fail('format_newer', { format: String(value.format) });
+    // Bounds before the expensive derivation: a foreign file must not choose gigabytes of memory.
+    if (!Number.isSafeInteger(kdf.N) || kdf.N < 16384 || kdf.N > 1048576 || (kdf.N & (kdf.N - 1)) || kdf.r !== 8 || kdf.p !== 1 || value.frame !== FRAME) fail('damaged', { where: 'header' });
+    return value;
+  }
+  async function* unseal(source, line, value, password) {
+    if (!passwordOk(password)) fail('password_wrong');
+    const { key, check } = await derive(password, Buffer.from(value.kdf.salt, 'hex'), value.kdf), aad = Buffer.from(line + '\n');
+    if (!cryptoApi.timingSafeEqual(Buffer.from(check), Buffer.from(value.check))) { key.fill(0); fail('password_wrong'); }
+    const input = reader(source);
+    try {
+      for (let number = 0; ; number++) {
+        if (!await input.more()) fail('truncated');
+        const size = (await input.take(4)).readUInt32BE(0); if (size > FRAME) fail('damaged', { where: 'frame' });
+        const body = await input.take(size + 16), last = !await input.more();
+        const open = end => { const decipher = cryptoApi.createDecipheriv('aes-256-gcm', key, nonceOf(number, end)); decipher.setAAD(aad); decipher.setAuthTag(body.subarray(size));
+          try { return Buffer.concat([decipher.update(body.subarray(0, size)), decipher.final()]); } catch { return null; } };
+        const plain = open(last); if (!plain) fail(last && open(false) ? 'truncated' : 'damaged', { where: 'frame' });
+        yield plain; if (last) return;
+      }
+    } finally { key.fill(0); await input.close(); }
+  }
+
+  // ── files ──────────────────────────────────────────────────────────────────────────────────────────────────────
+  // Writes the tar produced by `body` (an async generator of buffers) into a new file and flushes it.
+  async function write(file, body, { password, signal } = {}) {
+    const wrap = password === undefined ? null : await sealer(password);
+    const handle = await io.open(file, 'wx', 0o600);
+    try {
+      const sink = async source => { for await (const chunk of source) for (let at = 0; at < chunk.length;) at += (await handle.write(chunk, at, chunk.length - at, null)).bytesWritten; };
+      await nodeStream.pipeline([body, zip.createGzip({ level: 1, chunkSize: 256 * 1024 }), ...(wrap ? [wrap] : []), sink], { signal });
+      await handle.sync();
+    } finally { await handle.close(); }
+  }
+  // The first bytes say what a file is, without a password and without reading the rest.
+  async function probe(file) {
+    const handle = await io.open(file, 'r');
+    try {
+      const stat = await handle.stat(); if (!stat.isFile()) fail('not_a_backup');
+      const bytes = Buffer.alloc(HEADER_MAX), { bytesRead } = await handle.read(bytes, 0, HEADER_MAX, 0), start = bytes.subarray(0, bytesRead);
+      if (start.toString('latin1', 0, MAGIC.length) === MAGIC) {
+        const end = start.indexOf(10); if (end < 0) fail('damaged', { where: 'header' });
+        const line = start.toString('utf8', 0, end); return { encrypted: true, size: stat.size, line, value: parseHeader(line), skip: end + 1 };
+      }
+      if (start[0] === 0x1f && start[1] === 0x8b) return { encrypted: false, size: stat.size, skip: 0 };
+      if (start.toString('utf8').includes('"ruyi-work-data-recovery"')) fail('old_package');
+      return fail('not_a_backup');
+    } finally { await handle.close(); }
+  }
+  async function* readFile(file, start, onBytes) {
+    const handle = await io.open(file, 'r');
+    try {
+      for (let at = start; ;) {
+        const bytes = Buffer.allocUnsafe(FRAME), { bytesRead } = await handle.read(bytes, 0, FRAME, at);
+        if (!bytesRead) return; at += bytesRead; onBytes?.(at); yield bytes.subarray(0, bytesRead);
+      }
+    } finally { await handle.close(); }
+  }
+  async function* unzip(source) {
+    // Fed by hand: a consumer that stops early must also end the file read behind this, without waiting for more input.
+    const gunzip = zip.createGunzip({ chunkSize: 256 * 1024 }); let stop = false, wake = () => {};
+    gunzip.on('drain', () => wake()); gunzip.on('close', () => wake());
+    const feeding = (async () => {
+      for await (const chunk of source) {
+        if (stop) return;
+        if (!gunzip.write(chunk) && !gunzip.destroyed) await new Promise(resolve => { wake = resolve; });
+        if (stop) return;
+      }
+      gunzip.end();
+    })().catch(error => { gunzip.destroy(error); });
+    try { for await (const chunk of gunzip) yield chunk; }
+    catch (error) { if (known(error)) throw error; if (error?.code === 'Z_BUF_ERROR') fail('truncated', {}, error); if (/^Z_/.test(error?.code || '')) fail('damaged', { where: 'gzip' }, error); throw error; }
+    finally { stop = true; gunzip.destroy(); await feeding; }
+  }
+  // Walks a whole backup. visit(entry) sees every entry between manifest and index and may consume its bytes once.
+  // Returns only when manifest, index and end agree; anything else throws, so a caller can never take half a backup.
+  async function walk(file, { password, onManifest, visit, onBytes, stopAfterManifest = false } = {}) {
+    const start = await probe(file), raw = readFile(file, start.skip, onBytes);
+    if (start.encrypted && password === undefined) fail('password_needed');
+    const source = unzip(start.encrypted ? unseal(raw, start.line, start.value, password) : raw);
+    let manifest = null, index = null, end = null, secrets = null, number = 0;
+    const json = async row => { try { return JSON.parse((await row.bytes()).toString('utf8')); } catch (error) { if (known(error)) throw error; return fail('damaged', { where: row.name }); } };
+    for await (const row of readTar(source)) {
+      if (end) fail('damaged', { where: 'after-end' });
+      if (!manifest) {
+        if (row.name !== MANIFEST) fail('not_a_backup');
+        manifest = await json(row); if (manifest?.kind !== KIND) fail('not_a_backup'); if (manifest.format !== FORMAT) fail('format_newer', { format: String(manifest.format) });
+        await onManifest?.(manifest); if (stopAfterManifest) return { manifest };
+      } else if (row.name === README) { await row.each(null); }
+      else if (row.name === END) { end = await json(row); }
+      else if (row.name === INDEX) { if (index) fail('damaged', { where: 'index' }); const reader = indexReader(); await row.each(part => { reader.push(part); }); index = reader.end(); }
+      else if (row.name === SECRETS && start.encrypted) { secrets = await json(row); }
+      else {
+        if (index || !safeName(row.name) || !/^(?:data|components)\//.test(row.name)) fail('damaged', { where: 'name' });
+        row.number = number++; await visit?.(row);
+      }
+    }
+    if (!manifest) fail('not_a_backup');
+    if (!index || !end) fail('truncated');
+    if (end.index !== index.sha256 || end.files !== index.files.size || end.bytes !== index.bytes) fail('damaged', { where: 'end' });
+    return { manifest, index, end, secrets };
+  }
+  // Index rows: {p,s,h,m} a file, {d} an empty folder, {x} a path that was deleted while the backup was made.
+  const indexText = (files, directories, dropped) => [...files].map(([p, row]) => JSON.stringify({ p, s: row.size, h: row.sha256, m: row.mtimeMs }))
+    .concat(directories.map(d => JSON.stringify({ d })), dropped.map(x => JSON.stringify({ x }))).map(line => line + '\n').join('');
+  // Read line by line: the index of some hundred thousand files is larger than what other entries may be.
+  function indexReader() {
+    const files = new Map(), directories = [], dropped = new Set(), names = new Set(), hash = cryptoApi.createHash('sha256'), decoder = new textModule.StringDecoder('utf8'); let total = 0, rest = '';
+    const damaged = () => fail('damaged', { where: 'index' });
+    function take(line) {
+      if (!line) return;
+      let row; try { row = JSON.parse(line); } catch { damaged(); }
+      const name = row.p ?? row.d ?? row.x; if (!safeName(name) || !/^(?:data|components)\//.test(name)) damaged();
+      if (row.x !== undefined) { dropped.add(name); return; }
+      const folded = foldName(name); if (names.has(folded)) fail('names_collide', { name }); names.add(folded);
+      if (row.d !== undefined) { directories.push(name); return; }
+      if (!Number.isSafeInteger(row.s) || row.s < 0 || !/^[a-f0-9]{64}$/.test(row.h || '') || !Number.isFinite(row.m)) damaged();
+      files.set(name, { size: row.s, sha256: row.h, mtimeMs: row.m }); total += row.s;
+    }
+    const push = part => { hash.update(part); const lines = (rest + decoder.write(part)).split('\n'); rest = lines.pop(); if (rest.length > 1024 * 1024) damaged(); lines.forEach(take); };
+    function end() {
+      take(rest + decoder.end());
+      // A name cannot be a file and a folder at once; such a backup could not be unpacked.
+      const folded = new Set([...files.keys()].map(foldName)), clear = new Set();
+      for (const name of names) for (let end = name.lastIndexOf('/'); end > 0; end = name.lastIndexOf('/', end - 1)) { const dir = name.slice(0, end); if (clear.has(dir)) break; if (folded.has(dir)) fail('names_collide', { name: dir }); clear.add(dir); }
+      return { files, directories, dropped, bytes: total, sha256: hash.digest('hex') };
+    }
+    return { push, end };
+  }
+  const parseIndex = bytes => { const reader = indexReader(); reader.push(bytes); return reader.end(); };
+  // Every entry that counts was seen with exactly this size and content, and nothing unexplained was in the file.
+  function compare(index, seen) {
+    for (const [name, row] of index.files) { const got = seen.get(name); if (!got || got.size !== row.size || got.sha256 !== row.sha256) fail('damaged', { where: 'content', name }); }
+    for (const name of seen.keys()) if (!index.files.has(name) && !index.dropped.has(name)) fail('damaged', { where: 'unlisted', name });
+  }
+  // Read the finished file back completely and compare every hash with its own index. `last` tells which entry of a name
+  // counts (the later one), so that whoever unpacks writes only those.
+  async function verify(file, options = {}) {
+    const seen = new Map(), last = new Map();
+    const result = await walk(file, { ...options, visit: async row => {
+      if (row.directory) return;
+      const hash = cryptoApi.createHash('sha256'); await row.each(part => { options.signal?.throwIfAborted(); hash.update(part); });
+      seen.set(row.name, { size: row.size, sha256: hash.digest('hex') }); last.set(row.name, row.number);
+    } });
+    compare(result.index, seen); return { ...result, last };
+  }
+  return Object.freeze({ FORMAT, KIND, MANIFEST, README, INDEX, END, SECRETS, fail, passwordOk, safeName, foldName, header, padding, entry, tarEnd, readTar, write, probe, walk, verify, compare, indexText, parseIndex });
+})(require('node:fs/promises'), require('node:stream/promises'), require('node:zlib'), require('node:crypto'), require('node:string_decoder'));
+
+// Folders of the user's data, for backup, restore and moving (docs/architecture/data-backup.md): what belongs to the
+// data and what is left out, listing without following links, copying with a check, and removing only what we own.
+const DataFolders = ((io, p, cryptoApi) => {
+  const win = process.platform === 'win32', Format = DataBackupFormat, fail = Format.fail;
+  const key = value => win ? p.resolve(value).toLowerCase() : p.resolve(value);
+  const same = (a, b) => key(a) === key(b);
+  const contains = (outer, inner) => { const rel = p.relative(key(outer), key(inner)); return rel === '' || rel !== '..' && !rel.startsWith('..' + p.sep) && !p.isAbsolute(rel); };
+  const overlap = (a, b) => contains(a, b) || contains(b, a);
+  const at = (root, rel) => p.join(root, ...rel.split('/'));
+  const missing = error => error?.code === 'ENOENT' || error?.code === 'ENOTDIR';
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  // Windows refuses for a moment while another program (virus scanner, indexer, our own writer) has the file open.
+  const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES', 'EMFILE', 'ENFILE']);
+  async function patiently(work, tries = 8) {
+    for (let attempt = 0; ; attempt++) { try { return await work(); } catch (error) { if (!BUSY.has(error?.code) || attempt >= tries) throw error; await pause(20 + attempt * 40); } }
+  }
+  // Side by side, at most `limit` at a time. After an error it waits for the others: nobody writes any more when it is told.
+  async function each(rows, limit, work) {
+    const iterator = rows[Symbol.iterator](); let failed = null;
+    await Promise.all(Array.from({ length: limit }, async () => {
+      for (;;) { const next = iterator.next(); if (next.done || failed) return; try { await work(next.value); } catch (error) { failed ||= { error }; } }
+    }));
+    if (failed) throw failed.error;
+  }
+
+  // ── what is left out ───────────────────────────────────────────────────────────────────────────────────────────
+  // OPTIONAL ones can be included on request. The others describe this run or this machine, or are older copies.
+  const OPTIONAL = Object.freeze({ webcache: 'cache', 'agent-worktrees': 'worktrees' });
+  const TOP = Object.freeze({ ...OPTIONAL, '.work-data': 'old-copies', 'gemma2-resident-owners': 'runtime', 'runtime.json': 'runtime', 'mcp-host-v1.json': 'runtime', 'last-start-error.json': 'runtime', 'ruyi-incomplete.json': 'runtime' });
+  const STAGE = /\.\d{1,10}\.[a-f0-9]{8}\.tmp$/;
+  function omitReason(rel, include = []) {
+    const low = rel.toLowerCase(), top = low.split('/')[0];
+    if (Object.hasOwn(TOP, top)) return include.includes(top) && Object.hasOwn(OPTIONAL, top) ? null : { reason: TOP[top], scope: rel.split('/')[0] };
+    if (/^desktop\/ebwebview(?:\/|$)/.test(low)) return { reason: 'browser', scope: rel.split('/').slice(0, 2).join('/') };
+    // Rebuilt at every start; it holds the access data of connected tools in plain text.
+    if (/^generated\/workbench\.mcp[^/]*\.json$/.test(low)) return { reason: 'runtime', scope: 'generated/workbench.mcp*.json' };
+    if (top !== 'uploads' && top !== 'skills' && STAGE.test(low) || /^\.write-probe-/.test(low)) return { reason: 'unfinished', scope: '*.tmp' };
+    return null;
+  }
+
+  // ── listing ────────────────────────────────────────────────────────────────────────────────────────────────────
+  const stamp = stat => ({ size: Number(stat.size), mtimeMs: Number(stat.mtimeNs / 1000n) / 1000, id: [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':') });
+  // files: relative path -> {size, mtimeMs, id}. Links are named, never followed. With measure:false the left out
+  // folders are not walked (the paused pass only needs what goes into the backup).
+  async function list(root, { omit = () => null, measure = true, signal, onCount } = {}) {
+    const files = new Map(), empty = [], links = [], unreadable = [], omitted = new Map(); let bytes = 0;
+    const leftOut = (hit, size) => { const id = hit.reason + '\0' + hit.scope, row = omitted.get(id) || { path: hit.scope, reason: hit.reason, files: 0, bytes: 0 }; row.files++; row.bytes += size; omitted.set(id, row); };
+    // Windows allows names that are no valid text (half an emoji). They cannot be opened by the name that is listed, which
+    // looks as if the file had just been deleted. Those that are still listed then are named, not forgotten.
+    const stillThere = async rel => { const cut = rel.lastIndexOf('/'); return (await io.readdir(at(root, rel.slice(0, Math.max(0, cut)) || '.')).catch(() => [])).includes(rel.slice(cut + 1)); };
+    let level = [''];
+    while (level.length) {
+      const next = [];
+      await each(level, 24, async dir => {
+        signal?.throwIfAborted();
+        let entries; try { entries = await io.readdir(at(root, dir || '.'), { withFileTypes: true }); }
+        catch (error) { if (missing(error) && dir) { if (await stillThere(dir)) unreadable.push({ path: dir, code: 'NAME' }); return; } if (!dir) throw error; unreadable.push({ path: dir, code: error.code }); return; }
+        let kept = 0;
+        for (const entry of entries) {
+          const rel = dir ? dir + '/' + entry.name : entry.name, hit = omit(rel), file = at(root, rel);
+          if (entry.isSymbolicLink()) { if (!hit) { kept++; links.push({ path: rel, target: await io.readlink(file).catch(() => '') }); } continue; }
+          if (entry.isDirectory()) { if (!hit) { kept++; next.push(rel); } else if (measure) next.push(rel); else leftOut(hit, 0); continue; }
+          let stat; try { stat = await io.lstat(file, { bigint: true }); }
+          catch (error) { if (!missing(error) || await stillThere(rel)) { kept++; if (!hit) unreadable.push({ path: rel, code: missing(error) ? 'NAME' : error.code }); } continue; }
+          if (hit) { leftOut(hit, Number(stat.size)); continue; }
+          kept++;
+          if (!stat.isFile() || !Format.safeName(rel)) { unreadable.push({ path: rel, code: stat.isFile() ? 'NAME' : 'KIND' }); continue; }
+          files.set(rel, stamp(stat)); bytes += Number(stat.size);
+        }
+        if (!kept && dir && !omit(dir)) empty.push(dir);
+        onCount?.(files.size, bytes);
+      });
+      level = next;
+    }
+    return { files: new Map([...files].sort((a, b) => a[0] < b[0] ? -1 : 1)), empty: empty.sort(), links, unreadable, omitted: [...omitted.values()].sort((a, b) => b.bytes - a.bytes), bytes };
+  }
+  const exists = async file => { try { return await io.lstat(file, { bigint: true }); } catch (error) { if (missing(error)) return null; throw error; } };
+  const identity = stat => ({ dev: String(stat.dev), ino: String(stat.ino) });
+  async function isEmptyOrMissing(dir) { const stat = await exists(dir); return !stat || stat.isDirectory() && (await io.readdir(dir)).length === 0; }
+  async function freeBytes(dir) {
+    for (let cursor = p.resolve(dir); ; cursor = p.dirname(cursor)) {
+      try { const value = await io.statfs(cursor); return Number(value.bavail) * Number(value.bsize); }
+      catch (error) { if (!missing(error) || p.dirname(cursor) === cursor) return null; }
+    }
+  }
+
+  // ── does another folder have everything that is in this one ────────────────────────────────────────────────────
+  // What a program writes by itself at every start does not count, nor do settings and key stores, which a restore writes anew.
+  const MACHINE = /^(?:logs|webcache|desktop|gemma2-resident-owners|sessions\/_fulltext-index-v1)\/|^\.work-data\/(?!skill-backups\/)|^generated\/(?:workbench[^/]*$|scripts\/)|^sessions\/(?:index\.json$|_|\.pretender)|^(?:runtime|mcp-host-v1|last-start-error|storage-trend|proxy-models-cache|install-registry|claude-settings-sync|kimi-mcp-sync|data-origin-v1|ruyi-incomplete)\.json$|^memory\/(?:_usage-v1\.json$|\.)|^checkpoints\/[^/]+\/observation-owners-v1\.json$|^conversion-report\.txt$|\.tmp$/i;
+  const SETTINGS = /^(?:config\.json|credential-|external-bot-credentials|external-bots\/state-v1|privacy-scopes\/)/i;
+  const plainName = rel => rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, '');
+  // A listing as one value. Whatever is new, gone or written again makes another one; the clock does not matter.
+  function fingerprint(listing) {
+    const hash = cryptoApi.createHash('sha256'), rows = [...listing.links, ...listing.unreadable].map(row => JSON.stringify([row.path, row.target ?? row.code])).sort();
+    for (const [rel, row] of listing.files) if (!MACHINE.test(plainName(rel))) rows.push(JSON.stringify([rel, row.size, row.mtimeMs])); for (const row of rows) hash.update(row + '\n'); return hash.digest('hex');
+  }
+  // Is `file` (size bytes) still there in `whole`: the same, or its beginning, because rows were added since?
+  async function beginsWith(file, whole, size) {
+    const a = await patiently(() => io.open(file, 'r')); let b;
+    try {
+      b = await patiently(() => io.open(whole, 'r')); const one = Buffer.allocUnsafe(Math.min(size, 1024 * 1024) || 1), two = Buffer.allocUnsafe(one.length);
+      const fill = async (handle, bytes, want, at) => { let used = 0; while (used < want) { const { bytesRead } = await handle.read(bytes, used, want - used, at + used); if (!bytesRead) break; used += bytesRead; } return used; };
+      for (let at = 0; at < size;) { const want = Math.min(one.length, size - at); if (await fill(a, one, want, at) !== want || await fill(b, two, want, at) !== want || one.compare(two, 0, want, 0, want)) return false; at += want; }
+      return true;
+    } finally { await a.close(); await b?.close(); }
+  }
+  // The first thing in `root` that `other` does not have: {path, why}, or null. The same size and time count as the same
+  // file (copies keep the time); everything else is compared by content. A name alone says nothing: after an older backup
+  // was restored, both folders can have gone on in the same chat. 'unread': something here could not be looked at.
+  async function onlyHere(root, listing, other, there) {
+    if (listing.unreadable.length) return { path: listing.unreadable[0].path, why: 'unread' };
+    for (const row of listing.links) if (!there.links.some(item => item.path === plainName(row.path) && item.target === row.target)) return { path: row.path, why: 'only' };
+    for (const [rel, row] of listing.files) {
+      const name = plainName(rel); if (MACHINE.test(name) || SETTINGS.test(name)) continue; const its = there.files.get(name);
+      if (its && its.size === row.size && Math.abs(its.mtimeMs - row.mtimeMs) <= 5) continue;
+      if (!its || its.size < row.size || !await beginsWith(at(root, rel), at(other, name), row.size)) return { path: name, why: 'only' };
+    }
+    return null;
+  }
+
+  // ── sealed data of the withdrawn encryption ────────────────────────────────────────────────────────────────────
+  // Only folders that the program itself writes can hold sealed records. A user's file that looks like one is not touched.
+  const MANAGED = /^(?:sessions|checkpoints|missions|memory|steward|scheduler|external-bots|agent-workflows|playbooks|agent-runs|migrations|logs|media-derived-v1)\/|^uploads\/_catalog-|^skills\/[^/]+\/\.ruyi-import\.json$|^(?:engine-transcripts|voice-lexicon)\.json$/i;
+  const SEALED = /^\s*\{\s*(?:"workData"\s*:\s*[23]\b|"w"\s*:\s*[23]\s*,\s*")/;
+  // `text` is a file's content (latin1 is enough). Rows can be mixed, so every row start is looked at.
+  const managed = rel => MANAGED.test(rel), looksSealed = (rel, text) => managed(rel) && (SEALED.test(text.slice(0, 400)) || /\.ndjson(?:\.prevbody)?$/i.test(rel) && /\n\{"w":[23],"/.test(text));
+  // The two lists of sealed attachments. Leaving encryption (3.1) left them as they were when they named none any more. In data
+  // with a plain manifest they are no sign of sealed data: plain data needs nothing from them, and what they named is gone.
+  const SPENT_LISTS = /^uploads\/_catalog-(?:attachments|tool-images)-v1\.json$/i;
+  // The four signs of encrypted data (3.3 refuses to start on them and offers the converter). `written`: records are
+  // written sealed now. `leftovers`: it was encrypted once; there may be sealed records or only an unused key file.
+  async function encryptionSigns(start) {
+    const readJson = async file => { try { return JSON.parse((await io.readFile(file, 'utf8')).replace(/^\uFEFF/, '')); } catch (error) { return missing(error) ? null : undefined; } };
+    const pointer = await readJson(p.join(start, '.work-data', 'active-v1.json')), id = /^[a-f0-9]{48}$/.test(pointer?.id || '') ? pointer.id : null;
+    const active = id ? p.join(start, '.work-data', 'generations', id) : start, config = await readJson(p.join(active, 'config.json'));
+    const signs = { manifest: pointer?.mode === 'encrypted', config: config?.workDataEncryptionV1 === true, keyFile: !!await exists(p.join(active, 'work-data-key-v1.json')) || !!await exists(p.join(start, 'work-data-key-v1.json')), marker: false };
+    // A look at the newest records of each place is enough to know; the converter reads everything.
+    for (const place of ['sessions', 'memory/global', 'steward', 'scheduler', 'missions', 'uploads', 'agent-runs', 'logs', '']) {
+      if (signs.marker) break;
+      let names; try { names = (await io.readdir(at(active, place || '.'), { withFileTypes: true })).filter(entry => entry.isFile()).map(entry => entry.name); } catch { continue; }
+      for (const name of names.slice(-60)) {
+        const rel = place ? place + '/' + name : name; if (!MANAGED.test(rel) || pointer?.mode === 'plain' && SPENT_LISTS.test(rel)) continue;
+        let handle; try { handle = await io.open(at(active, rel), 'r'); const bytes = Buffer.alloc(65536), { bytesRead } = await handle.read(bytes, 0, bytes.length, 0); if (looksSealed(rel, bytes.toString('latin1', 0, bytesRead))) { signs.marker = true; break; } }
+        catch { /* not readable now: the other signs and the converter decide */ } finally { await handle?.close(); }
+      }
+    }
+    const written = pointer ? signs.manifest : signs.config, unfinished = !!await exists(p.join(start, '.work-data', 'maintenance-v1.json'));
+    return { signs, written, leftovers: !written && (signs.keyFile || signs.marker), pointerDamaged: pointer === undefined || !!pointer && !id, unfinished, active, generation: id };
+  }
+
+  // ── writing ────────────────────────────────────────────────────────────────────────────────────────────────────
+  // Our own flush of a folder's entries. Windows needs a writable handle for it, which 'r+' gives. A file system that
+  // cannot do it is no error: the worst case after a power cut is the state before the rename, and that is intact.
+  async function flush(directories) {
+    for (const dir of directories) {
+      let handle; try { handle = await io.open(dir, win ? 'r+' : 'r'); await handle.sync(); }
+      catch (error) { if (missing(error)) throw error; } finally { await handle?.close(); }
+    }
+  }
+  async function writeDurable(file, bytes) {
+    const stage = file + '.' + process.pid + '.' + cryptoApi.randomBytes(4).toString('hex') + '.tmp', handle = await io.open(stage, 'wx', 0o600);
+    try { await handle.writeFile(bytes); await handle.sync(); } finally { await handle.close(); }
+    try { await patiently(() => io.rename(stage, file)); } catch (error) { await io.unlink(stage).catch(() => {}); throw error; }
+    await flush([p.dirname(file)]);
+  }
+  async function hashFile(file, { signal, onBytes } = {}) {
+    const handle = await patiently(() => io.open(file, 'r')), hash = cryptoApi.createHash('sha256'), buffer = Buffer.allocUnsafe(1024 * 1024); let size = 0;
+    try { for (;;) { signal?.throwIfAborted(); const { bytesRead } = await handle.read(buffer, 0, buffer.length, null); if (!bytesRead) break; hash.update(buffer.subarray(0, bytesRead)); size += bytesRead; onBytes?.(bytesRead); } }
+    finally { await handle.close(); }
+    return { size, sha256: hash.digest('hex') };
+  }
+  const rename = (from, to) => patiently(() => io.rename(from, to), 12);
+  // Removes a folder tree without ever following a link out of it. last: the name of a file that goes at the very end,
+  // so that a half removed folder can still be recognised by it.
+  async function removeTree(dir, last) {
+    const stat = await exists(dir); if (!stat) return;
+    if (!stat.isDirectory() || stat.isSymbolicLink()) { await patiently(() => io.unlink(dir)); return; }
+    const entries = await io.readdir(dir, { withFileTypes: true }), remove = async entry => { const file = p.join(dir, entry.name); if (entry.isDirectory() && !entry.isSymbolicLink()) await removeTree(file); else await patiently(() => io.unlink(file)).catch(error => { if (!missing(error)) throw error; }); };
+    await each(entries.filter(entry => entry.name !== last), 16, remove); for (const entry of entries) if (entry.name === last) await remove(entry);
+    await patiently(() => io.rmdir(dir));
+  }
+  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
+})(require('node:fs/promises'), require('node:path'), require('node:crypto'));
+
+// Makes one backup file while the program keeps running (docs/architecture/data-backup.md, "Backup").
+// First pass: everything is copied while work goes on. Second pass: intake is paused for a moment and only what
+// changed since is copied again. The finished file is read back completely before it gets its final name.
+const DataBackup = ((io, p, cryptoApi, streams, zip) => {
+  const Format = DataBackupFormat, Folders = DataFolders, fail = Format.fail;
+  // Larger files are read in pieces and closed in between: Windows refuses to replace a file that is open.
+  const SMALL = 8 * 1024 * 1024, AHEAD = 16, AHEAD_BYTES = 48 * 1024 * 1024;
+  // Two writes can carry one timestamp: a file that was changed less than this before it was read is read again.
+  const RACY_MS = 3000;
+  // The list of the files is kept in memory: about 1.2 GB for this many. Far above what a data folder has; copied work
+  // trees can come near it. Said right after listing, before anything is written.
+  const MAX_FILES = 500000;
+  const QUIET_LIMIT_MS = 10 * 60000, CLOSE_LIMIT_MS = 60000, OPEN_AGAIN_MS = 30000;
+  const pause = (ms, signal) => new Promise((resolve, reject) => {
+    const abort = () => { clearTimeout(timer); reject(signal.reason); }, timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, ms);
+    if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
+  });
+  const stampName = date => date.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  const PARTIAL = /^Ruyi-\d{8}-\d{6}(?:-\d+)?\.(?:tar\.gz|ruyi-backup)\.(\d{1,10})\.partial$/;
+
+  const README = '\uFEFF' + ['这是如意工作台的数据备份。请在如意里打开：设置 → 备份与恢复 → 从备份恢复。',
+    '如果要手工解压：data 是数据文件夹，components 是组件作品。同一个文件可能出现两次，以后一份为准；',
+    'index.ndjson 里列出的才是完整清单，每行有路径、大小和 SHA-256。', '在没有中文代码页的 Windows 上，系统自带的 tar 会漏掉中文名的文件；请用 7-Zip 之类的程序。', '',
+    'Backup of Ruyi workbench. Restore it in the program. When unpacking by hand, a later entry replaces an earlier one with',
+    'the same path, and only the files listed in index.ndjson (path, size, SHA-256) belong to the backup.',
+    'The tar that comes with Windows leaves out names that the code page of the computer cannot show; use 7-Zip or the like.', ''].join('\r\n');
+
+  // Everything that belongs into a backup: name in the backup -> { file, size, mtimeMs, id }.
+  async function census(where, { include = [], measure = true, signal, onCount } = {}) {
+    const rows = new Map(), empty = [], links = [], unreadable = [], omitted = []; let bytes = 0;
+    const add = (listing, root, prefix) => {
+      for (const [rel, row] of listing.files) { const name = prefix + rel; if (rows.has(name)) continue; rows.set(name, { file: Folders.at(root, rel), ...row }); bytes += row.size; }
+      for (const dir of listing.empty) empty.push(prefix + dir);
+      for (const row of listing.links) links.push({ path: prefix + row.path, target: row.target });
+      for (const row of listing.unreadable) unreadable.push({ path: prefix + row.path, code: row.code });
+      for (const row of listing.omitted) omitted.push({ ...row, path: prefix + row.path });
+    };
+    // The key file and the sealed owner list of data that left encryption open nothing any more (sealed leftovers are
+    // refused below); in a backup they would only make plain data look encrypted.
+    const omit = rel => Folders.omitReason(rel, include) || (/^(?:work-data-key-v1\.json|migrations\/skill-backup-bindings-v2\.sealed)$/i.test(rel) || where.generation && where.mode === 'plain' && Folders.SPENT_LISTS.test(rel) ? { reason: 'old-key', scope: rel } : null);
+    add(await Folders.list(where.active, { omit, measure, signal, onCount }), where.active, 'data/');
+    // Receipts that stayed behind when an older version switched to a new generation. What the active data has, counts.
+    for (const root of where.receipts || []) if (await Folders.exists(root)) add(await Folders.list(root, { omit: rel => Folders.omitReason('hyperlink/' + rel), signal }), root, 'data/hyperlink/');
+    // A folder of works that is there and cannot be opened (a link to a disk that is not connected) counts as not read.
+    if (await Folders.exists(where.works)) {
+      const listing = await Folders.list(where.works, { omit: rel => /^ruyi-incomplete\.json$/i.test(rel) ? { reason: 'runtime', scope: rel } : Folders.omitReason('uploads/' + rel), signal }).catch(error => { if (!error?.syscall) throw error; unreadable.push({ path: 'components', code: error.code }); });
+      if (listing) add(listing, where.works, 'components/');
+    }
+    const filled = new Set(); for (const name of rows.keys()) for (let end = name.lastIndexOf('/'); end > 0; end = name.lastIndexOf('/', end - 1)) { const dir = name.slice(0, end); if (filled.has(dir)) break; filled.add(dir); }
+    return { rows, empty: [...new Set(empty)].filter(dir => !filled.has(dir)), links, unreadable, omitted, bytes };
+  }
+
+  // The program's own log goes on while everything else is paused. It only grows, so what was there at the beginning counts.
+  const grows = name => /^data\/logs\/[^/]+\.ndjson$/i.test(name);
+  // Rows that are still sealed inside a packed journal of an agent run.
+  async function sealedInside(file) {
+    const source = streams.createReadStream(file), text = source.pipe(zip.createGunzip()); source.on('error', error => text.destroy(error)); let carry = '\n';
+    try { for await (const part of text) { const now = carry + part.toString('latin1'); if (/\n\{"w":[23],"/.test(now)) return true; carry = now.slice(-16); } return false; } catch { return false; /* no archive of ours */ } finally { source.destroy(); text.destroy(); }
+  }
+  const stampOf = stat => [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+  // One small file: read at once and closed, so that no writer of ours has to wait for the archive.
+  async function readSmall(file, growing) {
+    const startedAt = Date.now(), handle = await Folders.patiently(() => io.open(file, 'r'), 5);
+    try {
+      const before = await handle.stat({ bigint: true }), bytes = Buffer.allocUnsafe(Number(before.size)); let used = 0;
+      while (used < bytes.length) { const { bytesRead } = await handle.read(bytes, used, bytes.length - used, used); if (!bytesRead) break; used += bytesRead; }
+      const after = await handle.stat({ bigint: true }), body = bytes.subarray(0, used);
+      return { body, size: used, mtimeMs: Number(after.mtimeNs / 1000n) / 1000, sha256: cryptoApi.createHash('sha256').update(body).digest('hex'),
+        id: growing && used === bytes.length ? stampOf(before) : stampOf(before) === stampOf(after) && used === Number(after.size) ? stampOf(after) : null, startedAt };
+    } finally { await handle.close(); }
+  }
+  // Yields the archive entries of `names` in order, small files read ahead. `done(name, record)` is told what went in,
+  // `lost(name, error)` what could not be read at all.
+  async function piece(file, at, length, id) {
+    const handle = await Folders.patiently(() => io.open(file, 'r'), 5);
+    try {
+      const stat = await handle.stat({ bigint: true }), bytes = Buffer.allocUnsafe(length); let used = 0;
+      if (id !== undefined && stampOf(stat) !== id) return { bytes: bytes.fill(0), whole: false };
+      while (used < length) { const { bytesRead } = await handle.read(bytes, used, length - used, at + used); if (!bytesRead) break; used += bytesRead; }
+      bytes.fill(0, used); return { bytes, stat, whole: used === length };
+    } finally { await handle.close(); }
+  }
+  async function* pack(names, rows, { done, lost, progress, signal, inspect }) {
+    const queue = []; let next = 0, ahead = 0;
+    const fill = () => {
+      while (next < names.length && queue.length < AHEAD && (ahead < AHEAD_BYTES || !queue.length)) {
+        const name = names[next++], row = rows.get(name), small = row.size <= SMALL; ahead += small ? row.size : 0;
+        const job = { name, row, small, reading: small ? readSmall(row.file, grows(name)) : null }; job.reading?.catch(() => {}); queue.push(job);
+      }
+    };
+    for (fill(); queue.length; fill()) {
+      signal?.throwIfAborted(); const job = queue.shift(); if (job.small) ahead -= job.row.size;
+      let record;
+      try { record = job.small ? await job.reading : null; }
+      catch (error) { if (!Folders.missing(error)) lost(job.name, error); continue; }
+      if (record) inspect?.(job.name, record.body, true);
+      if (record) { yield Buffer.concat([Format.header(job.name, record.size, record.mtimeMs), record.body, Format.padding(record.size)]); done(job.name, record); progress(1, record.size); continue; }
+      // The size is written first, so exactly that many bytes follow. A file that changes half way is filled up; its
+      // record then has no stamp and the second pass copies it again.
+      const startedAt = Date.now(); let first; try { first = await piece(job.row.file, 0, 0); } catch (error) { if (!Folders.missing(error)) lost(job.name, error); continue; }
+      const size = Number(first.stat.size), id = stampOf(first.stat), mtimeMs = Number(first.stat.mtimeNs / 1000n) / 1000, hash = cryptoApi.createHash('sha256');
+      yield Format.header(job.name, size, mtimeMs); let whole = true, trouble = null;
+      for (let at = 0; at < size;) {
+        signal?.throwIfAborted(); const length = Math.min(SMALL, size - at); let part = null;
+        if (whole) try { part = await piece(job.row.file, at, length, grows(job.name) ? undefined : id); } catch (error) { if (!Folders.missing(error)) trouble = error; }
+        if (!part?.whole) whole = false;
+        const body = part ? part.bytes : Buffer.alloc(length); if (whole) inspect?.(job.name, body, at === 0); hash.update(body); at += length; yield body; progress(0, length);
+      }
+      yield Format.padding(size); if (whole && !grows(job.name)) try { whole = stampOf(await io.stat(job.row.file, { bigint: true })) === id; } catch { whole = false; }
+      done(job.name, { size, mtimeMs, sha256: hash.digest('hex'), id: whole ? id : null, startedAt }); if (trouble) lost(job.name, trouble); progress(1, 0);
+    }
+  }
+
+  function create(host) {
+    const busyNow = () => Object.entries(host.maintenance.status().busy || {}).filter(([, count]) => count > 0).map(([kind, count]) => ({ kind, count }));
+    // Waits while everything still works, then closes intake. If running work does not end within a minute after that,
+    // intake opens again and the waiting goes on: the interface is never closed for long. With `keep` a successful
+    // `work` leaves intake closed; it has taken over the lease then.
+    // A request of the page can stay open for long without being in `busy`, for example while its question waits for the user,
+    // and with intake closed nobody could answer. So those that are open at the start are waited for first, and so is whatever
+    // made intake open again. Later ones do not count: a page that asks all the time must not hold this up.
+    // Something without a name (a write that never ends) can also keep the program from getting quiet. Then intake is open
+    // for half a minute between the attempts, and the time limit still counts.
+    async function settle(ctx, work, { keep = false } = {}) {
+      const open = () => (host.maintenance.status().owners?.open || []).map(row => row.id); let held = new Set(open());
+      const waitsFor = () => { const busy = busyNow(), count = open().filter(id => held.has(id)).length; const rows = busy.length || !count ? busy : [{ kind: 'requests', count }], asks = rows.length && host.questions?.() || 0;
+        return asks ? [{ kind: 'questions', count: asks }, ...rows] : rows; };
+      const unnamed = () => { const now = host.maintenance.status(); return now.dirty ? [{ kind: 'pendingWrites', count: now.dirty }] : now.writers ? [{ kind: 'writes', count: now.writers }] : [{ kind: 'other', count: 1 }]; };
+      const until = Date.now() + (host.quietLimitMs || QUIET_LIMIT_MS);
+      for (let stuck = null; ;) {
+        if (stuck) { ctx.phase('waiting', { blockers: stuck }); if (Date.now() > until) fail('still_busy', { blockers: stuck }); if (!waitsFor().length) await pause(host.openAgainMs || OPEN_AGAIN_MS, ctx.signal); }
+        for (let waiting = waitsFor(); waiting.length || !host.maintenance.accepting(); waiting = waitsFor()) {
+          const blockers = waiting.length ? waiting : [{ kind: 'other', count: 1 }];
+          ctx.phase('waiting', { blockers }); if (Date.now() > until) fail('still_busy', { blockers });
+          await pause(500, ctx.signal);
+        }
+        ctx.phase('settling'); const closed = new AbortController(), signal = AbortSignal.any([ctx.signal, closed.signal]);
+        const lease = host.maintenance.begin({ signal }), timer = setTimeout(() => { held = new Set(open()); stuck = waitsFor(); if (!stuck.length) stuck = unnamed(); closed.abort(); }, (host.closeLimitMs || CLOSE_LIMIT_MS) / (stuck ? 3 : 1));
+        const reopen = () => { clearTimeout(timer); if (!signal.aborted) lease.resume(); };
+        try { await lease.idle(); } catch (error) { reopen(); if (closed.signal.aborted && !ctx.signal.aborted) continue; throw error; }
+        clearTimeout(timer);
+        try { const value = await work(lease); if (!keep) reopen(); return value; } catch (error) { reopen(); throw error; }
+      }
+    }
+    async function checkDirectory(directory, where) {
+      if (typeof directory !== 'string' || !p.isAbsolute(directory) || directory.length > 1024) fail('directory_invalid');
+      directory = p.resolve(directory);
+      if ([where.start, where.active, where.works, where.worksReal || where.works].some(root => Folders.contains(root, directory))) fail('directory_inside_data');
+      await io.mkdir(directory, { recursive: true }).catch(error => fail('directory_unusable', { code: error.code }, error));
+      const real = await io.realpath(directory); if ([where.start, where.active, where.works, where.worksReal || where.works].some(root => Folders.contains(root, real))) fail('directory_inside_data');
+      return directory;
+    }
+    // Leftovers of a backup that was killed. The name carries the process that wrote it; a living one is left alone.
+    async function sweep(directory) {
+      for (const name of await io.readdir(directory)) { const found = PARTIAL.exec(name); if (found && Number(found[1]) !== process.pid && !host.alive(Number(found[1]))) await io.unlink(p.join(directory, name)).catch(() => {}); }
+    }
+    // Two programs can finish a backup of the same second in one folder. A rename would replace the other one's file.
+    async function nameIt(partial, target) {
+      const cut = target.endsWith('.tar.gz') ? target.length - 7 : target.length - p.extname(target).length;
+      for (let n = 0; ; n++) {
+        const name = n ? target.slice(0, cut) + '-' + n + target.slice(cut) : target;
+        try { await io.link(partial, name); await Folders.patiently(() => io.unlink(partial)).catch(() => {}); return name; }
+        catch (error) { if (error?.code === 'EEXIST' || await Folders.exists(name) && await Folders.exists(partial) && error?.syscall === 'link') continue; if (error?.syscall !== 'link') throw error; await Folders.rename(partial, name); return name; }     // a disk without hard links
+      }
+    }
+    async function run({ directory, password, include = [], skipUnreadable = false }, ctx) {
+      const where = await host.where();
+      if (where.mode !== 'plain') fail('encrypted_first');
+      const sealed = new Set();
+      if (password !== undefined && !Format.passwordOk(password)) fail('password_invalid');
+      directory = await checkDirectory(directory, where); await sweep(directory);
+      ctx.phase('listing'); const first = await census(where, { include, signal: ctx.signal });
+      const limit = host.maxFiles || MAX_FILES; if (first.rows.size > limit) fail('too_many_files', { count: first.rows.size, limit });
+      ctx.total(first.rows.size, first.bytes);
+      const created = new Date(host.now()), extension = password === undefined ? '.tar.gz' : '.ruyi-backup';
+      let target; for (let n = 0; ; n++) { target = p.join(directory, 'Ruyi-' + stampName(created) + (n ? '-' + n : '') + extension); if (!await Folders.exists(target)) break; }
+      const partial = target + '.' + process.pid + '.partial', records = new Map(), lost = new Map(), seen = new Set(); let last = first, summary = null, carry = '', keysMissing = [];
+      // Whatever ends the writing (cancel, full disk) must also end the quiet pass, or intake would stay closed.
+      const broken = new AbortController(), signal = AbortSignal.any([ctx.signal, broken.signal]);
+      const options = { signal, progress: ctx.progress, done: (name, record) => { delete record.body; records.set(name, record); seen.add(name); lost.delete(name); }, lost: (name, error) => { records.delete(name); lost.set(name, error.code || 'EIO'); },
+        inspect: (name, bytes, first) => { if (!name.startsWith('data/') || !Folders.managed(name.slice(5))) return; if (first) { sealed.delete(name); carry = ''; } const text = carry + bytes.toString('latin1'); if (Folders.looksSealed(name.slice(5), text)) sealed.add(name); carry = text.slice(-16); } };
+      async function* body() {
+        yield Format.entry(Format.MANIFEST, JSON.stringify({ kind: Format.KIND, format: Format.FORMAT, createdAt: created.toISOString(), app: host.version, source: where.start,
+          planned: { files: first.rows.size, bytes: first.bytes }, include, omitted: first.omitted }), created.getTime());
+        yield Format.entry(Format.README, README, created.getTime());
+        ctx.phase('copying'); yield* pack([...first.rows.keys()], first.rows, options);
+        // The second pass is part of the same stream: the archive waits here until the program is quiet.
+        const queue = [], signals = []; let finished = false, failure = null;
+        const wake = () => { while (signals.length) signals.shift()(); }, turn = async () => { signal.throwIfAborted(); await new Promise(resolve => signals.push(resolve)); signal.throwIfAborted(); };
+        signal.addEventListener('abort', wake, { once: true });
+        const settled = settle({ ...ctx, signal, phase: ctx.phase.bind(ctx) }, async lease => {
+          // Intake is closed, but a write that was already queued can still land. Then the list is read once more. The
+          // program's log goes on (refused requests are noted there); one row more or less does not matter.
+          const admitted = () => { const now = host.maintenance.status(); return [now.owners?.admittedTotal, now.admitted, now.writers].join(); };
+          for (let round = 0; ; round++) { const before = admitted(); await pass(); if (before === admitted()) break; if (round === 4) fail('still_busy', { blockers: busyNow() }); await lease.idle(); }
+          const secrets = password === undefined ? null : await host.secrets(); if (secrets) { keysMissing = secrets.problems || []; queue.push(Format.entry(Format.SECRETS, JSON.stringify(secrets), created.getTime())); }
+        }).then(() => { finished = true; wake(); }, error => { failure = error || Error('aborted'); wake(); });
+        async function pass() {
+          last = await census(where, { include, measure: false, signal });
+          const changed = [...last.rows].filter(([name, row]) => { const record = records.get(name); return !record || record.id !== row.id || record.startedAt - row.mtimeMs < RACY_MS; }).map(([name]) => name);
+          for (const row of last.unreadable) lost.set(row.path, row.code);
+          for await (const part of pack(changed, last.rows, options)) { queue.push(part); wake(); while (queue.length > 8) await turn(); }
+        }
+        while (!finished || queue.length) { if (failure) throw failure; if (queue.length) { yield queue.shift(); wake(); } else await turn(); }
+        await settled; if (failure) throw failure;
+        // A record without a stamp changed while it was read even in the quiet pass: another program writes to it. What
+        // was read is a mixture (a large file even has gaps), so it does not count.
+        for (const [name, record] of records) if (!last.rows.has(name)) records.delete(name); else if (!record.id) { records.delete(name); lost.set(name, 'CHANGING'); }
+        const gone = [...lost].map(([path, code]) => ({ path, code }));
+        if (gone.length && !skipUnreadable) fail('unreadable', { count: gone.length, files: gone.slice(0, 20) });
+        // A sealed record needs a key that stays on this computer. Such a backup could not be read anywhere else.
+        for (const name of sealed) if (!records.has(name)) sealed.delete(name);
+        if (where.leftovers || first.omitted.some(row => row.reason === 'old-key')) for (const name of records.keys()) if (/^data\/agent-runs\/.+\.events\.ndjson\.gz$/i.test(name) && await sealedInside(last.rows.get(name).file)) sealed.add(name);
+        if (sealed.size) fail('sealed_leftovers', { count: sealed.size, files: [...sealed].slice(0, 20) });
+        const text = Format.indexText(records, last.empty, [...seen].filter(name => !records.has(name)));
+        const bytes = [...records.values()].reduce((sum, row) => sum + row.size, 0); summary = { files: records.size, bytes, unreadable: gone, links: last.links, omitted: first.omitted, keysMissing, keysHere: password === undefined && ['data/credential-vault-v1.json', 'data/external-bot-credentials.json'].some(name => records.has(name)), complete: !gone.length && !last.links.length && !keysMissing.length };
+        yield Format.entry(Format.INDEX, text, created.getTime());
+        yield Format.entry(Format.END, JSON.stringify({ files: records.size, bytes, index: cryptoApi.createHash('sha256').update(text).digest('hex'), complete: summary.complete, unreadable: gone, links: last.links }), created.getTime());
+        yield Format.tarEnd();
+      }
+      try {
+        await Format.write(partial, body(), { password, signal });
+        ctx.phase('checking'); const size = (await io.stat(partial)).size; ctx.total(0, size);
+        let before = 0; await Format.verify(partial, { password, signal: ctx.signal, onBytes: at => { ctx.progress(0, at - before); before = at; } });
+        target = await nameIt(partial, target); await Folders.flush([directory]);
+        return { file: target, size, encrypted: password !== undefined, ...summary };
+      } catch (error) { broken.abort(error); await io.unlink(partial).catch(() => {}); if (error?.code === 'ENOSPC') fail('disk_full', {}, error); throw error; }
+    }
+    const scan = async ({ include = [], signal } = {}) => { const where = await host.where(), found = await census(where, { include, signal });
+      return { files: found.rows.size, bytes: found.bytes, omitted: found.omitted, links: found.links.slice(0, 50), linkCount: found.links.length, unreadable: found.unreadable.slice(0, 20) }; };
+    return Object.freeze({ run, scan, settle, census });
+  }
+  return Object.freeze({ create, PARTIAL });
+})(require('node:fs/promises'), require('node:path'), require('node:crypto'), require('node:fs'), require('node:zlib'));
+
+// Unpacks a backup into a new, empty folder and checks every file there (docs/architecture/data-backup.md, "Restore").
+// The current data is not read, not changed and not paused. Switching to the restored folder is a separate step (13bo).
+const DataRestore = ((io, p, cryptoApi) => {
+  const Format = DataBackupFormat, Folders = DataFolders, fail = Format.fail;
+  const MARK = 'ruyi-incomplete.json', SMALL = 8 * 1024 * 1024, WRITERS = 16, HELD = 64 * 1024 * 1024;
+  const MARKS = ['data/' + MARK, 'components/' + MARK], LOCKED = 'locked-from-backup', ORIGIN = 'data-origin-v1.json';
+  const sha = bytes => cryptoApi.createHash('sha256').update(bytes).digest('hex');
+
+  function create(host) {
+    // Everything the switch will ask for later is asked here, before the long work: a real path without links, a free
+    // name, not inside the data in use and not around it.
+    async function place(target, where) {
+      if (typeof target !== 'string' || !p.isAbsolute(target) || target.length > 1000 || /[\x00-\x1f]/.test(target)) fail('target_invalid');
+      target = p.resolve(target); let parent;
+      try { parent = await io.realpath(p.dirname(target)); } catch (error) { fail('target_parent_missing', {}, error); }
+      const real = p.join(parent, p.basename(target)); if (p.parse(real).root === real || !p.basename(real)) fail('target_invalid');
+      if ([where.start, where.active, where.works, where.worksReal || where.works].some(root => Folders.overlap(root, real) || Folders.overlap(root, real + '-components'))) fail('target_in_use');
+      for (const dir of [real, real + '-components']) if (!await Folders.isEmptyOrMissing(dir)) fail('target_not_empty', { path: dir });
+      return real;
+    }
+    // A staging folder is ours only if our mark is in it. One that belongs to a living process is left alone.
+    async function clearStaging(dir) {
+      if (!await Folders.exists(dir)) return;
+      let mark = null; try { mark = JSON.parse(await io.readFile(p.join(dir, MARK), 'utf8')); } catch { /* not ours, or killed while it was written */ }
+      if (mark?.kind !== 'ruyi-incomplete' && (await io.readdir(dir)).some(name => name !== MARK)) fail('target_not_empty', { path: dir });
+      if (mark && mark.pid !== process.pid && host.alive(mark.pid)) fail('target_busy', { path: dir });
+      await Folders.removeTree(dir, MARK);
+    }
+    async function openStaging(dir) { await io.mkdir(dir); await io.writeFile(p.join(dir, MARK), JSON.stringify({ kind: 'ruyi-incomplete', pid: process.pid }), { flag: 'wx' }); }
+
+    // Writes entries as they come out of the archive, small files side by side. Only the entries that count are asked for
+    // here: an earlier entry of a file that was renamed since could get in the way (Readme.md and README.md are one file).
+    function writer(roots, ctx) {
+      const seen = new Map(), made = new Map(), running = new Set(); let held = 0, broken = null;
+      const locate = name => { const cut = name.indexOf('/'); return Folders.at(roots[name.slice(0, cut)], name.slice(cut + 1)); };
+      const folder = dir => { if (!made.has(dir)) made.set(dir, io.mkdir(dir, { recursive: true })); return made.get(dir); };
+      const still = async () => { while (running.size) await Promise.race(running); }, settle = async () => { await still(); if (broken) throw broken; };
+      async function visit(row) {
+        ctx.signal.throwIfAborted(); if (row.directory) { await folder(locate(row.name)); return; }
+        const file = locate(row.name); await folder(p.dirname(file));
+        if (row.size > SMALL) {
+          const handle = await io.open(file, 'wx'), hash = cryptoApi.createHash('sha256'); let at = 0;
+          try { await row.each(async part => { ctx.signal.throwIfAborted(); hash.update(part); for (let done = 0; done < part.length;) done += (await handle.write(part, done, part.length - done, at + done)).bytesWritten; at += part.length; ctx.progress(0, part.length); }); await handle.sync(); }
+          finally { await handle.close(); }
+          seen.set(row.name, { size: row.size, sha256: hash.digest('hex') }); ctx.progress(1, 0); return;
+        }
+        const bytes = await row.bytes(); seen.set(row.name, { size: row.size, sha256: sha(bytes) }); held += bytes.length;
+        const job = (async () => { const handle = await Folders.patiently(() => io.open(file, 'wx')); try { await handle.writeFile(bytes); } finally { await handle.close(); } })()
+          .catch(error => { broken ||= error; }).finally(() => { running.delete(job); held -= bytes.length; });
+        running.add(job); ctx.progress(1, row.size);
+        while (running.size >= WRITERS || held > HELD) { await Promise.race(running); if (broken) throw broken; }
+      }
+      return { visit, still, settle, seen, locate, folder };
+    }
+    // Flushes and reads back from the disk what was written; the times are set first.
+    async function checkOnDisk(index, locate, ctx) {
+      await Folders.each(index.files, 12, async ([name, row]) => {
+        ctx.signal.throwIfAborted(); const file = locate(name), time = new Date(row.mtimeMs), handle = await Folders.patiently(() => io.open(file, 'r+'));
+        try { await handle.sync(); await handle.utimes(time, time); } finally { await handle.close(); }
+        const got = await Folders.hashFile(file, { signal: ctx.signal }); if (got.size !== row.size || got.sha256 !== row.sha256) fail('written_differs', { name }); ctx.progress(1, row.size);
+      });
+    }
+    const readJson = async file => { try { return JSON.parse((await io.readFile(file, 'utf8')).replace(/^\uFEFF/, '')); } catch { return null; } };
+
+    // What is locked to a Windows account: with the backup's password it is locked again to this one. Otherwise, if it
+    // cannot be opened here, everything that hangs on it is set aside, because the server would refuse to start with it.
+    async function locks(root, secrets) {
+      // The data can already have such a folder, from an earlier computer.
+      let folder = LOCKED; for (let n = 2; await Folders.exists(p.join(root, folder)); n++) folder = LOCKED + '-' + n;
+      const result = { relocked: false, aside: [], lockedIn: folder }, at = name => p.join(root, name), move = async name => {
+        if (!await Folders.exists(at(name))) return; await io.mkdir(at(folder), { recursive: true }); await Folders.rename(at(name), p.join(root, folder, name)); result.aside.push(name); };
+      if (await Folders.exists(at('credential-vault-v1.json'))) {
+        let open = false;
+        if (secrets?.vault) { const state = await host.locks.relockVault(await readJson(at('credential-vault-v1.json')), Buffer.from(secrets.vault, 'base64')); if (state) { await Folders.writeDurable(at('credential-vault-v1.json'), JSON.stringify(state, null, 2)); open = result.relocked = true; } }
+        if (!open) open = await host.locks.vaultOpens(at('credential-vault-v1.json'));
+        if (!open) {
+          const config = await readJson(at('config.json'));
+          for (const name of ['credential-vault-v1.json', 'credential-import-v1.json', 'privacy-scopes', ...(await io.readdir(root)).filter(name => /^config\.json\../i.test(name))]) await move(name);
+          if (config) { for (const key of ['credentialRefsV1', 'credentialWithheldRefsV1']) delete config[key]; await Folders.writeDurable(at('config.json'), JSON.stringify(config, null, 2)); }
+        }
+      }
+      if (await Folders.exists(at('external-bot-credentials.json'))) {
+        let open = false; const state = secrets?.bots ? await host.locks.relockBots(await readJson(at('external-bot-credentials.json')), Buffer.from(secrets.bots, 'base64')) : null;
+        if (state) { await Folders.writeDurable(at('external-bot-credentials.json'), JSON.stringify(state)); open = result.relocked = true; }
+        if (!open && !await host.locks.botsOpen(at('external-bot-credentials.json'))) await move('external-bot-credentials.json');
+      }
+      return result;
+    }
+    // The first start of a restored copy must not run missed tasks again, nor answer for a robot that another computer runs.
+    async function quiet(root) {
+      // The program takes the previous settings while the present ones are damaged; so does this.
+      const settings = async name => { const value = await readJson(p.join(root, name)); return value && typeof value === 'object' && !Array.isArray(value) ? value : null; };
+      const config = await settings('config.json') || await settings('config.json.prev') || {}, paused = [], tasks = await readJson(p.join(root, 'scheduler', 'tasks-v1.json')), bots = await readJson(p.join(root, 'external-bots', 'state-v1.json'));
+      if (config.schedulerEnabledV1 !== false && Object.keys(tasks?.tasks || {}).length) {
+        config.schedulerEnabledV1 = false; if (Array.isArray(config.configExplicitKeysV1)) config.configExplicitKeysV1 = [...new Set([...config.configExplicitKeysV1, 'schedulerEnabledV1'])].sort();
+        await Folders.writeDurable(p.join(root, 'config.json'), JSON.stringify(config, null, 2)); paused.push('tasks');
+      }
+      if (Array.isArray(bots?.connections) && bots.connections.some(row => row?.enabled)) {
+        for (const row of bots.connections) if (row?.enabled) row.enabled = false;
+        await Folders.writeDurable(p.join(root, 'external-bots', 'state-v1.json'), JSON.stringify(bots, null, 2)); paused.push('robots');
+      }
+      return paused;
+    }
+
+    async function inspect({ file, password } = {}) {
+      if (typeof file !== 'string' || !p.isAbsolute(file)) fail('file_invalid');
+      let start; try { start = await Format.probe(file); } catch (error) { if (Folders.missing(error)) fail('file_missing', {}, error); throw error; }
+      if (start.encrypted && !password) return { encrypted: true, size: start.size, needsPassword: true };
+      const { manifest } = await Format.walk(file, { password: start.encrypted ? password : undefined, stopAfterManifest: true });
+      return { encrypted: start.encrypted, size: start.size, createdAt: String(manifest.createdAt || ''), app: String(manifest.app || ''), source: String(manifest.source || ''), files: manifest.planned?.files || 0, bytes: manifest.planned?.bytes || 0, omitted: manifest.omitted || [] };
+    }
+    async function run({ file, password, target, pauseAutomation = true }, ctx) {
+      const where = await host.where(), about = await inspect({ file, password }); if (about.needsPassword) fail('password_needed');
+      if (!about.encrypted) password = undefined;
+      const place_ = await place(target, where), staging = place_ + '.incomplete', works = place_ + '-components.incomplete';
+      const free = await Folders.freeBytes(place_); if (free !== null && free < about.bytes * 1.02 + 64 * 1024 * 1024) fail('disk_space', { required: about.bytes, available: free });
+      await clearStaging(staging); await clearStaging(works); await openStaging(staging); await openStaging(works); const out = writer({ data: staging, components: works }, ctx);
+      try {
+        // First the whole file is read and checked, then it is unpacked: a damaged backup is refused before anything is written.
+        ctx.phase('reading'); ctx.total(0, about.size); let before = 0; const proof = await Format.verify(file, { password, signal: ctx.signal, onBytes: at => { ctx.progress(0, at - before); before = at; } });
+        // Our own mark can only be in a backup of a folder whose restore was killed at the very end. It is none of the data.
+        for (const name of MARKS) proof.index.files.delete(name);
+        ctx.phase('unpacking'); ctx.total(proof.index.files.size, proof.index.bytes);
+        const { manifest, index, end, secrets } = await Format.walk(file, { password, visit: async row => { if (!row.directory && proof.index.files.has(row.name) && proof.last.get(row.name) === row.number) await out.visit(row); else await row.each(null); } }); await out.settle();
+        if (index.sha256 !== proof.index.sha256) fail('damaged', { where: 'changed' }); for (const name of MARKS) index.files.delete(name); Format.compare(index, out.seen);
+        for (const name of index.directories) await out.folder(out.locate(name));
+        ctx.phase('checking'); ctx.total(index.files.size, index.bytes); await checkOnDisk(index, out.locate, ctx);
+        ctx.phase('finishing'); const hasWorks = [...index.files.keys(), ...index.directories].some(name => name.startsWith('components/')), locked = await locks(staging, secrets), paused = pauseAutomation ? await quiet(staging) : [];
+        // Chats name pictures by their full path. The list of places the data lived in lets the program find them again.
+        const origin = await readJson(p.join(staging, ORIGIN)), roots = [...new Set([...(Array.isArray(origin?.roots) ? origin.roots : []), manifest.source].filter(root => typeof root === 'string' && root))].slice(-20);
+        await Folders.writeDurable(p.join(staging, ORIGIN), JSON.stringify({ schema: 1, roots }));
+        // The marks go after the renames: a folder that still has the unfinished name always has its mark.
+        const settle = async (from, to) => { if (await Folders.exists(to)) await io.rmdir(to); await Folders.rename(from, to); };
+        if (hasWorks) await settle(works, place_ + '-components'); else await Folders.removeTree(works, MARK);
+        await settle(staging, place_); for (const dir of [place_, place_ + '-components']) await io.rm(p.join(dir, MARK), { force: true, maxRetries: 5 }).catch(() => {}); await Folders.flush([p.dirname(place_)]);
+        return { target: place_, works: hasWorks ? place_ + '-components' : null, files: index.files.size, bytes: index.bytes, createdAt: about.createdAt, source: about.source, indexSha256: index.sha256, complete: end.complete !== false && !(end.links || []).length && !locked.aside.length, links: end.links || [],
+          unreadable: end.unreadable || [], paused, ...locked };
+      } catch (error) {
+        // Nobody may still be writing while the folders are removed.
+        await out.still(); for (const dir of [staging, works]) await Folders.removeTree(dir, MARK).catch(() => {});
+        if (error?.code === 'ENOSPC') fail('disk_full', {}, error); throw error;
+      }
+    }
+    return Object.freeze({ inspect, run, place });
+  }
+  return Object.freeze({ create, MARK, LOCKED, ORIGIN });
+})(require('node:fs/promises'), require('node:path'), require('node:crypto'));
+
+// Where the data lives, and moving it (docs/architecture/data-backup.md, "Back to the usual place", "Old copies"). The
+// copying itself is done by the converter program; this module only exchanges complete, checked folders.
+//
+// Moving back is offered in the plain case only: no links, everything on one disk, nobody else at work there. The former
+// folder stays the current data until the exchange is complete, and nobody ever works in the copy. So a start after a
+// kill has two ways only: finish the exchange, or take everything back.
+const DataHome = ((io, p, cryptoApi, fs) => {
+  const Format = DataBackupFormat, Folders = DataFolders, fail = Format.fail;
+  const day = now => new Date(now).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
+  const readJson = async file => { try { return JSON.parse(await io.readFile(file, 'utf8')); } catch (error) { if (Folders.missing(error)) return null; return undefined; } };
+  const WORKS = '-components';
+  // Folders that were the data in use until this program put another one in their place. Only these can be offered for removal.
+  const REPLACED = new Set(['moved', 'switched', 'converted']);
+
+  // Plain data that can be used (again). What a conversion left is encrypted.
+  const USABLE = new Set(['restored', 'moved', 'switched', 'between']);
+
+  function create(host) {
+    const control = p.join(host.home, '.ruyi'), oldFile = p.join(control, 'data-old-copies-v1.json');
+    // One journal for each usual place: several installations of one user must not touch each other's.
+    const journalFile = usual => p.join(control, 'data-move-' + cryptoApi.createHash('sha256').update(Folders.key(usual)).digest('hex').slice(0, 16) + '.json');
+    let held = null, locks = null, restart = null, notice = null, previous = null;
+    const real = async dir => { try { return await io.realpath(dir); } catch (error) { if (!Folders.missing(error)) throw error; const link = await io.readlink(dir).catch(() => null); return link ? p.resolve(p.dirname(dir), link) : p.join(await real(p.dirname(dir)), p.basename(dir)); } };
+
+    // A folder that the program can start from. The settings can lie in a generation (.work-data), as 3.1 left them.
+    const holdsData = async dir => { const id = String((await readJson(p.join(dir, '.work-data', 'active-v1.json')))?.id || ''); return !!await Folders.exists(p.join(dir, ...(/^[a-f0-9]{48}$/.test(id) ? ['.work-data', 'generations', id] : []), 'config.json')); };
+
+    // Asked of the folder and not of the list: the converter on the command line writes nothing into it. Data that is still
+    // sealed may not open here, and then no start would work any more. Remembered for a moment, because the page asks often.
+    const plainSeen = new Map();
+    async function holdsPlainData(dir, fresh = false) {
+      if (!await holdsData(dir)) return false; const id = Folders.identity(await io.stat(dir, { bigint: true })), name = id.dev + ':' + id.ino, seen = plainSeen.get(name); if (seen && !fresh && Math.abs(host.now() - seen.at) < 30000) return seen.plain;
+      const found = await Folders.encryptionSigns(dir), plain = !found.written && !found.signs.marker && !found.pointerDamaged && !found.unfinished; plainSeen.set(name, { at: host.now(), plain }); return plain;
+    }
+
+    async function where() {
+      const start = await real(host.dataRoot()), found = await Folders.encryptionSigns(start), usual = p.resolve(host.usual()), usualReal = await real(usual), works = p.resolve(host.works());
+      const generations = found.generation ? (await io.readdir(p.join(start, '.work-data', 'generations')).catch(() => [])).filter(name => /^[a-f0-9]{48}$/.test(name) && name !== found.generation).map(name => p.join(start, '.work-data', 'generations', name)) : [];
+      const place = { start, active: found.active, generation: found.generation, works, worksReal: await real(works), usual, usualReal, explicit: host.explicit(), mode: found.written ? 'encrypted' : 'plain', leftovers: found.leftovers, signs: found.signs, unfinished: found.unfinished,
+        receipts: found.generation ? [start, ...generations].map(root => p.join(root, 'hyperlink')) : [], atHome: Folders.same(start, usualReal) && !found.generation };
+      return { ...place, obstacle: await obstacleOf(place) };
+    }
+
+    // ── what stands in the way of moving back ───────────────────────────────────────────────────────────────────
+    // Seen with a look at four folders, so the page can say it before anybody tries. null: nothing.
+    // `encrypted` tells which other way there is: a backup and its restore, or converting into a new folder.
+    async function obstacleOf({ start, works, usual, explicit, mode, leftovers }) {
+      const encrypted = mode === 'encrypted' || leftovers, because = (suffix, path) => ({ code: 'data_backup.' + suffix, params: { path, encrypted } });
+      if (host.legacy()) return because('move_legacy', start); if (explicit && host.desktop()) return because('move_window', usual);
+      let disk = null;
+      for (const dir of [p.resolve(host.dataRoot()), works, usual, usual + WORKS]) {
+        const stat = await Folders.exists(dir); if (stat && (stat.isSymbolicLink() || !stat.isDirectory())) return because('move_link', dir);
+        const on = (stat || await io.stat(p.dirname(dir), { bigint: true }).catch(() => null))?.dev; if (on === undefined || disk !== null && on !== disk) return because('move_volume', dir); disk = on;
+      }
+      return null;
+    }
+    // Links inside what would be moved or merged: whether one leads to another disk, to one that is away or back into the
+    // data, moving it right is guesswork. The user is told its name.
+    async function refuseLinks(place) {
+      for (const root of [place.start, place.works, p.join(place.usualReal, 'hyperlink'), p.join(place.usualReal, 'agent-worktrees'), place.usualReal + WORKS]) {
+        const stat = await Folders.exists(root); if (!stat) continue; const links = stat.isSymbolicLink() ? [{ path: '' }] : (await Folders.list(root)).links; if (links.length) fail('move_links_inside', { path: p.join(root, links[0].path), count: links.length, encrypted: place.mode === 'encrypted' || place.leftovers });
+      }
+    }
+
+    // ── old copies ──────────────────────────────────────────────────────────────────────────────────────────────
+    // items: the copies. late: works folders that a component could still write into until the restart after a move.
+    let known = [];
+    const usable = row => typeof row?.path === 'string' && p.isAbsolute(row.path);
+    async function oldState() { const value = await readJson(oldFile), items = Array.isArray(value?.items) ? value.items.filter(usable) : [], late = Array.isArray(value?.late) ? value.late.filter(row => usable({ path: row?.from }) && usable({ path: row?.to })) : []; known = items.map(row => row.path); return { items, late }; }
+    async function saveOld({ items, late }) { await io.mkdir(control, { recursive: true }); await Folders.writeDurable(oldFile, JSON.stringify({ schema: 1, items, late }, null, 2)); known = items.map(row => row.path); }
+    // into: the data folder (its id) that had everything in it when it had the fingerprint `seen`. What is missing there now
+    // was deleted by the user. Without them, or when something was written since, a copy is compared file by file.
+    async function remember(dirs, reason, { into = null, seen = null } = {}) {
+      const state = await oldState(), rows = state.items, now = new Date(host.now()).toISOString();
+      for (const dir of dirs) {
+        const stat = dir && await Folders.exists(dir); if (!stat?.isDirectory() || stat.isSymbolicLink()) continue; const id = Folders.identity(stat), row = rows.find(item => item.dev === id.dev && item.ino === id.ino);
+        // What is known about a folder is not overwritten by a guess from its name, and gaps stay gaps.
+        if (!row) rows.push({ path: dir, ...id, reason, createdAt: now, into, seen }); else { row.path = dir; if (reason !== 'unfinished' && reason !== 'restored') Object.assign(row, { reason: row.reason === 'gaps' ? 'gaps' : reason, createdAt: now, ...(into ? { into, seen } : {}) }); }
+        // What went into this folder is in the new one too, if the new one has everything of it.
+        if (into && seen && reason !== 'gaps') for (const item of rows) if (item.into?.dev === id.dev && item.into.ino === id.ino) item.into = into;
+      }
+      await saveOld(state);
+    }
+    // A folder that is in use (again) is no old copy, for no program of this user.
+    async function forget(dirs) {
+      const state = await oldState(), used = []; for (const dir of dirs) { const stat = dir && await Folders.exists(dir); if (stat) used.push({ path: dir, ...Folders.identity(stat) }); }
+      const items = state.items.filter(row => !used.some(dir => Folders.same(dir.path, row.path) || dir.dev === row.dev && dir.ino === row.ino)); if (items.length !== state.items.length) await saveOld({ ...state, items });
+    }
+    // What the next start of the default program and moves that are not finished still need.
+    async function claims() {
+      const out = [], add = dir => { if (typeof dir === 'string' && p.isAbsolute(dir)) out.push(dir); }, record = await host.preference.inspect(); if (record.present) add(record.value?.base);
+      for (const name of await io.readdir(control).catch(() => [])) if (/^data-move-[a-f0-9]{16}\.json$/.test(name)) { const plan = await readJson(p.join(control, name)); add(plan?.former); for (const pair of [plan?.data, plan?.works]) for (const key of ['usual', 'incoming', 'aside']) add(pair?.[key]); }
+      return out;
+    }
+    // The works of a data folder lie next to it.
+    const baseOf = dir => /-components$/i.test(dir) ? dir.slice(0, -WORKS.length) : dir, isWorks = dir => /-components(?:-old-[\d-]+)?(?:\.removing(?:-\d+)?)?$/i.test(dir), REMOVING = /\.removing(?:-\d+)?$/;
+    const claimed = (dir, list) => list.some(root => Folders.overlap(root, dir) || Folders.overlap(root, baseOf(dir)));
+    const inUse = (dir, place) => [place.start, place.active, place.works, place.worksReal, place.usual, place.usualReal, place.usualReal + WORKS].some(root => Folders.overlap(root, dir));
+    // `why` a copy is only shown: 'kind' (no replaced data: restored, unfinished, …), 'changed' (another folder by now),
+    // 'held' (in use, or needed until the next start), 'only' (`only` names something that the data in use does not have),
+    // 'unread' (something in it cannot be looked at now), 'unmeasured'. In doubt a copy cannot be removed here; the user
+    // sees its path and can look into it. `usable`: plain data that is not in use; the page offers to switch to it.
+    async function oldCopies({ measure = false, just } = {}) {
+      const place = await where(), state = await oldState(), rows = [], listings = {}, mine = await idOf(place.start); let list = null; try { list = await claims(); } catch { /* unreadable: then nothing is offered */ }
+      const present = async root => listings[root] ||= await Folders.exists(root) ? await Folders.list(root) : { files: new Map(), links: [] };
+      // Older data in the usual place while the data in use is elsewhere: no old copy, but the way back to it.
+      if (!Folders.same(place.start, place.usualReal) && !place.explicit && !restart && !just) try { if (await holdsData(place.usual)) { const size = measure ? await Folders.list(place.usual) : null, id = await idOf(place.usualReal), before = state.items.find(row => row.dev === id?.dev && row.ino === id?.ino)?.reason; rows.push({ path: place.usual, reason: before === 'gaps' ? 'gaps' : 'usual', createdAt: null, removable: false, why: 'kind', changed: false, usable: !['gaps', 'converted'].includes(before) && await holdsPlainData(place.usual), ...(size ? { files: size.files.size, bytes: size.bytes } : {}) }); } } catch { /* cannot be looked at now */ }
+      for (const row of state.items) try {
+        // A removal that was interrupted, before or after the list was written: the same folder under its last name.
+        let dir = row.path, stat = await Folders.exists(dir); for (let n = 0; !stat && n < 10; n++) { dir = row.path + '.removing' + (n ? '-' + n : ''); if (await isIt(dir, row)) stat = await Folders.exists(dir); }
+        if (!stat || just && dir !== just || [place.start, place.works, place.worksReal, place.usual, place.usualReal].some(used => Folders.same(used, dir))) continue; const same = stat.isDirectory() && !stat.isSymbolicLink() && await isIt(dir, row);
+        let why = null, only = null, size = null;
+        if (!same) why = 'changed'; else if (!REPLACED.has(row.reason)) why = 'kind';
+        else if (restart || !list || inUse(dir, place) || claimed(dir, list) || state.late.some(item => Folders.overlap(item.from, dir))) why = 'held';
+        if (measure && same) try {
+          size = await Folders.list(dir); const root = isWorks(dir) ? place.works : place.active, taken = row.into && row.seen && mine && row.into.dev === mine.dev && row.into.ino === mine.ino && Folders.fingerprint(size) === row.seen && !size.unreadable.length;
+          if (!why && !taken && !REMOVING.test(dir)) { only = await Folders.onlyHere(dir, size, root, await present(root)); why = only?.why || null; }
+        } catch { why ||= 'unread'; }
+        else why ||= 'unmeasured';
+        rows.push({ path: dir, reason: row.reason, createdAt: row.createdAt, removable: why === null, why, changed: !same, usable: same && why !== 'held' && USABLE.has(row.reason) && !isWorks(dir) && !REMOVING.test(dir) && !place.explicit && !restart && await holdsPlainData(dir), ...(only ? { only: only.path } : {}), ...(size ? { files: size.files.size, bytes: size.bytes } : {}) });
+      } catch { if (!just) rows.push({ path: row.path, reason: row.reason, createdAt: row.createdAt, removable: false, why: 'unread', changed: false, usable: false }); /* its disk answers with an error: the others are shown all the same */ }
+      return rows;
+    }
+    // Removes exactly the named folders, and only if they are the very folders that were recorded and no Ruyi, also none
+    // that was started with RUYI_HOME, works in them now.
+    async function removeOld({ paths }, ctx) {
+      if (!Array.isArray(paths) || !paths.length) fail('nothing_chosen'); const listed = await oldCopies({ measure: true }), removed = []; let bytes = 0;
+      const refuse = dir => fail('old_copy_not_removable', { path: String(dir) }); for (const dir of paths) if (!listed.find(item => item.path === dir)?.removable) refuse(dir);
+      // The present data can use a folder of an old copy through a link (attachments on another disk, for example).
+      const place = await where(); for (const named of [place.active, place.works]) { const root = await real(named); if (await Folders.exists(root)) for (const link of (await Folders.list(root)).links) {
+        const file = Folders.at(root, link.path), leads = [await io.realpath(file).catch(() => null), link.target && p.resolve(p.dirname(file), link.target)], hit = paths.find(dir => leads.some(to => to && Folders.contains(dir, to))); if (hit) fail('old_copy_linked', { path: hit, name: link.path });
+      } }
+      for (const dir of paths) {
+        const base = baseOf(dir), release = await Folders.exists(base) ? await host.own([base]) : async () => {}; if (!release) refuse(dir);
+        try {
+          ctx?.phase('removing', { path: dir }); const [row] = await oldCopies({ measure: true, just: dir }); if (!row?.removable) refuse(dir); const id = await idOf(dir);
+          // On a full disk the list cannot be written now. The name says enough, and the list is written when there is room.
+          let doomed = dir; if (!REMOVING.test(dir)) { doomed = await freeName(dir + '.removing'); try { await Folders.rename(dir, doomed); } catch (error) { fail('folder_busy', { path: dir }, error); } }
+          const update = async change => { const state = await oldState(); await saveOld({ ...state, items: change(state.items, item => item.dev === id.dev && item.ino === id.ino) }); };
+          await update((items, isRow) => items.map(item => isRow(item) ? { ...item, path: doomed } : item)).catch(() => {});
+          try { await Folders.removeTree(doomed); } catch (error) { fail('folder_busy', { path: error?.path ? String(error.path) : doomed }, error); }
+          await update((items, isRow) => items.filter(item => !isRow(item))).catch(() => {}); removed.push(dir); bytes += row.bytes;
+        } finally { await release(); }
+      }
+      return { removed, bytes };
+    }
+
+    // ── works that come late ────────────────────────────────────────────────────────────────────────────────────
+    // Copies the files that `to` does not have, or has in an older state. Returns the names that could not be read.
+    async function bringAlong(from, to, only) {
+      if (!(await Folders.exists(from))?.isDirectory()) return []; const listing = await Folders.list(from), wanted = rel => !Array.isArray(only) || only.some(name => rel === name || rel.startsWith(name + '/')), failed = listing.unreadable.map(row => row.path).filter(wanted);
+      for (const [rel, info] of listing.files) if (wanted(rel)) try {
+        // The copy has the time of the original, cut to milliseconds.
+        const target = Folders.at(to, rel), there = await Folders.exists(target); if (there && (!there.isFile() || Number(there.mtimeNs / 1000n) / 1000 >= info.mtimeMs - 5)) continue;
+        await io.mkdir(p.dirname(target), { recursive: true });
+        const stage = target + '.' + process.pid + '.' + cryptoApi.randomBytes(4).toString('hex') + '.tmp';
+        try { await Folders.patiently(() => io.copyFile(Folders.at(from, rel), stage)); await io.utimes(stage, new Date(info.mtimeMs), new Date(info.mtimeMs)); await Folders.rename(stage, target); } catch (error) { await io.unlink(stage).catch(() => {}); throw error; }
+      } catch { failed.push(rel); }
+      return failed;
+    }
+    // A component that was at work during the move still wrote into the former works folder until the restart. The next
+    // start of the program that has these works takes them along. `only`: what a locked file left over at an earlier start.
+    async function catchUp() {
+      const state = await oldState(), mine = await real(p.resolve(host.works())), into = await idOf(await real(host.dataRoot())); if (!state.late.some(row => Folders.same(row.to, mine))) return; const left = [];
+      for (const row of state.late) {
+        if (!Folders.same(row.to, mine)) { left.push(row); continue; } let failed; try { failed = await bringAlong(row.from, row.to, row.only); } catch { left.push(row); continue; }
+        if (failed.length) { left.push({ from: row.from, to: row.to, only: failed }); continue; } const seen = await everythingIn(row.from, row.to);
+        if (seen) for (const item of state.items) if (Folders.same(item.path, row.from)) Object.assign(item, { into, seen });
+      }
+      await saveOld({ items: state.items, late: left });
+    }
+    // The fingerprint of `dir` if `other` has everything that is in it now, else null.
+    async function everythingIn(dir, other) {
+      try { if (!await Folders.exists(dir)) return null; const listing = await Folders.list(dir); return await Folders.onlyHere(dir, listing, other, await Folders.exists(other) ? await Folders.list(other) : { files: new Map(), links: [] }) ? null : Folders.fingerprint(listing); } catch { return null; }
+    }
+
+    // ── closing until restart ───────────────────────────────────────────────────────────────────────────────────
+    const closeUntilRestart = (lease, reason, target, release) => { held = lease; locks = release; restart = { reason, target }; };
+    // The desktop's normal shutdown wants the pause for itself. The one held here is handed over, not asked for twice.
+    const takeLease = () => { const lease = held; held = null; return lease; };
+    const noMoveWaiting = async place => { if (await readPlan(journalFile(place.usual)).catch(() => true)) fail('restart_first'); };
+    // From here on the job cannot be cancelled any more (13bp): a cancel would open the program again in the middle of it.
+    const pointOfNoReturn = ctx => { ctx.signal.throwIfAborted(); ctx.phase('exchanging'); };
+    // Takes the locks of folders that are about to become the data, so that no other Ruyi can start there. They are kept
+    // until this program ends, or until everything is taken back.
+    async function own(dirs, code, params) { const release = await host.own(dirs); if (!release) fail(code, { path: dirs[0], ...params }); return release; }
+
+    async function switchTo({ target }, ctx) {
+      const place = await where(); if (place.explicit) fail('place_is_set', { path: target }); if (restart) fail('restart_first'); await noMoveWaiting(place);
+      // The usual place itself can be a link to another disk; the program starts through it, without a start record.
+      const usual = Folders.same(target, place.usual) || Folders.same(target, place.usualReal), dir = usual ? place.usualReal : target; if (usual) target = place.usual;
+      const stat = await Folders.exists(dir).catch(() => null); if (!stat?.isDirectory() || stat.isSymbolicLink() || !Folders.same(await io.realpath(dir), dir) || Folders.overlap(dir, place.start)) fail('target_invalid');
+      if (!await holdsData(dir)) fail('target_invalid'); if (!await holdsPlainData(dir, true)) fail('target_encrypted', { path: target });
+      const release = await own([dir], 'folder_in_use');
+      try { return await host.settle(ctx, async lease => { pointOfNoReturn(ctx); const dirs = [place.start, place.works];
+        // Noted before the start record changes: a kill in between must not make the former folder unknown.
+        await remember(dirs, 'switched').catch(() => {}); try { previous = { ...await (usual ? setUsual(target) : setStart(target)), dirs }; } catch (error) { await forget(dirs).catch(() => {}); throw error; } closeUntilRestart(lease, 'switched', target, release);
+        // Now is the moment to see whether the new data has everything of the former: nobody has worked in it yet.
+        const into = await idOf(dir); for (const [former, now] of [[place.start, dir], [place.works, target + WORKS]]) await remember([former], 'switched', { into, seen: await everythingIn(former, now) }).catch(() => {});
+        await rememberAway(previous.before.value, place.start).catch(() => {}); return { target }; }, { keep: true }); }
+      catch (error) { await release(); throw error; }
+    }
+    async function undoSwitch() {
+      if (restart?.reason !== 'switched' || !previous) fail('nothing_to_undo');
+      await startBack(previous.target, previous.before); await forget(previous.dirs).catch(() => {}); if (previous.made) await remember(previous.made, 'restored').catch(() => {}); previous = null; restart = null; const release = locks; locks = null; await release?.(); takeLease()?.resume(); return { start: (await where()).start };
+    }
+    // The start record named a folder that is away (a disk that is not connected), so the program ran elsewhere. After the
+    // switch nothing else names it any more; when it is back, the page shows it.
+    async function rememberAway(value, start) {
+      if (!value?.base || !value.baseIdentity || Folders.same(value.base, start)) return; const state = await oldState(), { dev, ino } = value.baseIdentity; if (state.items.some(row => row.dev === dev && row.ino === ino)) return;
+      await saveOld({ ...state, items: [...state.items, { path: value.base, dev, ino, reason: 'switched', createdAt: new Date(host.now()).toISOString(), into: null, seen: null }] });
+    }
+    // The start preference is the record of 13aw; its writer checks folder and record again before and after.
+    async function setStart(target) {
+      const before = await host.preference.inspect(), stat = await io.lstat(target, { bigint: true });
+      try {
+        await host.preference.write({ schema: 1, kind: 'restored-boot-root', base: target, baseIdentity: Folders.identity(stat), authority: { generation: 0, id: null, mode: 'plain', sha256: null },
+          resultId: cryptoApi.randomBytes(24).toString('hex'), resultSha256: cryptoApi.createHash('sha256').update(target).digest('hex'), createdAt: new Date(host.now()).toISOString() }, before.present ? before.receipt : null);
+      } catch (error) { await startBack(target, before); throw error; }     // the record can be written although its writer reports an error
+      return { target, before };
+    }
+    // The usual place needs no record: without one the program starts there.
+    async function setUsual(target) {
+      const before = await host.preference.inspect(); if (before.present) try { await host.preference.remove(before.receipt); } catch (error) { await startBack(target, before).catch(() => {}); throw error; }
+      return { target, before };
+    }
+    // Looks what the record says now: whoever asks for this does not know how far the writing got.
+    async function startBack(target, before) {
+      const now = await host.preference.inspect(); if (now.present && !Folders.same(now.value.base, target)) return;
+      if (before.present) await host.preference.write(before.value, now.present ? now.receipt : null, { back: true }); else if (now.present) await host.preference.remove(now.receipt);
+    }
+
+    // ── the exchange ────────────────────────────────────────────────────────────────────────────────────────────
+    // The plan lies in the journal from before the first rename until everything is tidy. Each pair is a folder at the
+    // usual place: `incoming` is the complete copy (known by its id), `aside` where the present one goes (`had` is its id).
+    const isIt = async (dir, id) => { const stat = id && await Folders.exists(dir); if (!stat) return false; const now = Folders.identity(stat); return now.dev === id.dev && now.ino === id.ino; };
+    const idOf = async dir => { const stat = await Folders.exists(dir); return stat ? Folders.identity(stat) : null; };
+    // beside: the name with this ending has to be free too.
+    async function freeName(base, beside = '') { for (let n = 0; ; n++) { const name = n ? base + '-' + n : base; if (!await Folders.exists(name) && !(beside && await Folders.exists(name + beside))) return name; } }
+    const pairs = plan => [plan.works, plan.data].filter(Boolean);
+    // gaps: something of the former folder could not be taken along. Then it is never offered for removal: what is missing,
+    // and for encrypted data the only key, are in it.
+    // seen: the former data as it was before the copy began. A file that came after that is not in the copy.
+    async function draw(place, incoming, seen, { worksTarget, complete }) {
+      // The works are put aside next to their data and under its name. So that folder can be used again with its own works.
+      const old = await freeName(place.usualReal + '-old-' + day(host.now()), WORKS), pair = async (usual, copy, aside) => ({ usual, incoming: copy, aside, id: await idOf(copy), had: await idOf(usual), seen: Folders.fingerprint(await Folders.list(copy)) });
+      return { schema: 2, at: host.now(), usual: place.usual, former: place.start, formerId: await idOf(place.start), seen, gaps: complete === false, data: await pair(place.usualReal, incoming, old), works: worksTarget ? await pair(place.usualReal + WORKS, incoming + WORKS, old + WORKS) : null };
+    }
+    // Something that is neither the copy nor the folder of the plan: only an older version, or a component that outlived a
+    // kill, can have made it in between. It is never thrown away.
+    async function setStrayAside(pair) {
+      const works = pair.aside.endsWith(WORKS); let stray; for (let n = 0; !stray || await Folders.exists(stray); n++) stray = baseOf(pair.aside) + '-between' + (n ? '-' + n : '') + (works ? WORKS : '');
+      await Folders.rename(pair.usual, stray); await remember([stray], 'between'); return stray;
+    }
+    // Every step is a rename that is skipped when it is done already, so this can be repeated from every half way state.
+    async function forward(plan) {
+      for (const pair of pairs(plan)) {
+        if (await isIt(pair.usual, pair.id)) continue; if (!await isIt(pair.incoming, pair.id)) fail('move_lost', { path: pair.incoming });
+        let stray = null; if (await Folders.exists(pair.usual)) { if (await isIt(pair.usual, pair.had)) await Folders.rename(pair.usual, pair.aside); else stray = await setStrayAside(pair); }
+        await Folders.rename(pair.incoming, pair.usual); if (stray && pair === plan.works) await bringAlong(stray, pair.usual);
+      }
+    }
+    // The same in reverse. Afterwards the former data and works are where they were and the copy is gone, except if somebody
+    // saved something in it: then it stays and is shown.
+    async function takeBack(plan) {
+      for (const pair of pairs(plan).reverse()) {
+        if (await isIt(pair.usual, pair.id)) await Folders.rename(pair.usual, pair.incoming);
+        if (!await isIt(pair.aside, pair.had)) continue; const stray = await Folders.exists(pair.usual) ? await setStrayAside(pair) : null;
+        await Folders.rename(pair.aside, pair.usual); if (stray && pair === plan.works) await bringAlong(stray, pair.usual);
+      }
+      // Did somebody save something in the copy? (An older version, while it was in the usual place already.)
+      const written = async pair => Folders.fingerprint(await Folders.list(pair.incoming)) !== pair.seen;
+      if (plan.works) { const own = plan.former + WORKS; if (await isIt(plan.works.incoming, plan.works.id) && await written(plan.works) && (await bringAlong(plan.works.incoming, own)).length) await remember([plan.works.incoming], 'between'); }
+      for (const pair of pairs(plan)) if (await isIt(pair.incoming, pair.id)) {
+        const kept = (await oldState()).items.some(row => Folders.same(row.path, pair.incoming)) || pair === plan.data && await written(pair);
+        if (kept) await remember([pair.incoming], 'between'); else await Folders.removeTree(pair.incoming).catch(() => {});
+      }
+    }
+    async function finish(plan, file) {
+      await Folders.flush([p.dirname(plan.data.usual)]);
+      const now = await host.preference.inspect(); if (now.present && Folders.same(now.value.base, plan.former)) await host.preference.remove(now.receipt);
+      const elsewhere = !Folders.same(plan.former, plan.data.usual), usualWorks = plan.data.usual + WORKS, from = elsewhere ? plan.former + WORKS : plan.works?.aside;
+      const asides = [plan.data.had && plan.data.aside, plan.works?.had && plan.works.aside], formers = [plan.former, plan.former + WORKS]; if (elsewhere) await remember(asides, 'moved');
+      // The former data as it was copied. Its works are looked at when the late ones have been taken along (catchUp).
+      const [formerData, formerWorks] = elsewhere ? formers : asides, reason = plan.gaps ? 'gaps' : 'moved'; await remember([formerData], reason, { into: plan.data.id, seen: plan.seen }); await remember([formerWorks], reason);
+      if (from) { const state = await oldState(); if (!state.late.some(row => Folders.same(row.from, from))) await saveOld({ ...state, late: [...state.late, { from, to: usualWorks }] }); }
+      await io.unlink(file); await Folders.flush([control]);
+    }
+
+    // Another program can write into the folder although this one pauses. The converter looks for that while it copies; this
+    // is the last look before the exchange. What comes even later makes the fingerprint wrong, and the copy is kept.
+    async function unchanged(place, seen) { if (Folders.fingerprint(await Folders.list(place.start)) !== seen) throw Object.assign(new Error('converter.source_changed'), { code: 'converter.source_changed', apiCode: 'converter.source_changed', statusCode: 409, params: {} }); }
+    // Copies the active data (opening what is still sealed) next to the usual place, compares it and exchanges the two.
+    async function bringHome({ keyPackage, password, acceptUnreadable = false } = {}, ctx) {
+      const place = await where(); if (restart) fail('restart_first'); if (place.atHome && place.mode === 'plain' && !place.leftovers) fail('already_home');
+      if (place.obstacle) fail(place.obstacle.code.replace('data_backup.', ''), place.obstacle.params); await noMoveWaiting(place); await refuseLinks(place);
+      const incoming = place.usualReal + '.incoming-' + cryptoApi.randomBytes(4).toString('hex'), away = !Folders.same(place.start, place.usualReal);
+      // This program holds the lock of its own folder already.
+      const release = await own(away ? [place.usualReal, incoming] : [incoming], 'move_in_use', { encrypted: place.mode === 'encrypted' || place.leftovers });
+      try {
+        return await host.settle(ctx, async lease => {
+          const file = journalFile(place.usual); let plan = null;
+          try {
+            await refuseLinks(place);      // once more: waiting for the pause can take minutes
+            // Works and receipts that an earlier restore left in the usual place are taken along; the current ones win.
+            const seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: incoming, works: incoming + WORKS, worksFrom: place.works, extra: away ? [place.usualReal] : [], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: place.mode === 'encrypted' || place.leftovers ? 'convert' : 'move' }, ctx);
+            await unchanged(place, seen); pointOfNoReturn(ctx); plan = await draw(place, incoming, seen, report);
+            await io.mkdir(control, { recursive: true }); await Folders.writeDurable(file, JSON.stringify(plan, null, 2)); await host.flushLogs();
+            await forward(plan);
+            // The data is in its place now. What is left is tidying up, which the next start repeats if it fails here.
+            host.adopt(place.usual); closeUntilRestart(lease, 'moved', place.usual, release); await finish(plan, file).catch(() => {}); return { target: place.usual, report };
+          } catch (error) {
+            if (!plan) { for (const dir of [incoming, incoming + WORKS]) await Folders.removeTree(dir).catch(() => {}); throw error; }
+            // If even the way back is refused, the journal stays: the next start goes on, and until then nothing is written.
+            try { await takeBack(plan); await io.unlink(file).catch(gone => { if (!Folders.missing(gone)) throw gone; }); }
+            catch { closeUntilRestart(lease, 'moving', place.usual, release); return { target: place.usual, finishAtStart: true }; }
+            if (error?.code === 'ENOSPC') fail('disk_full', {}, error); if (String(error?.code || '').startsWith('data_backup.')) throw error; fail('folder_busy', { path: error?.path ? String(error.path) : place.usualReal }, error);
+          }
+        }, { keep: true });
+      } catch (error) { await release(); throw error; }
+    }
+    // Into a new folder instead: always possible, also where moving back is not. The former folder is only read.
+    async function convertTo({ target, keyPackage, password, acceptUnreadable = false }, ctx) {
+      const place = await where(); if (restart) fail('restart_first'); await noMoveWaiting(place); const chosen = await host.place(target, place), release = await own([chosen], 'folder_in_use');
+      try {
+        return await host.settle(ctx, async lease => {
+          const reasonOf = made => made.complete === false ? 'gaps' : 'converted', formers = [place.start, place.worksReal], seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: chosen, works: chosen + WORKS, worksFrom: place.worksReal, extra: [], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: 'convert' }, ctx);
+          // The former folder is noted before the start record changes: a kill in between must not make it unknown.
+          try { await unchanged(place, seen); pointOfNoReturn(ctx); await remember(formers, reasonOf(report)).catch(() => {}); if (!place.explicit) previous = { ...await setStart(chosen), dirs: [place.start, place.works], made: [chosen, chosen + WORKS] }; } catch (error) { await forget(formers).catch(() => {}); for (const dir of [chosen, chosen + WORKS]) await Folders.removeTree(dir).catch(() => {}); throw error; }
+          await remember([place.start], reasonOf(report), { into: await idOf(chosen), seen }).catch(() => {}); closeUntilRestart(lease, place.explicit ? 'set-place' : 'switched', chosen, release); return { target: chosen, report };
+        }, { keep: true });
+      } catch (error) { await release(); throw error; }
+    }
+
+    // ── at the start, before a data folder is chosen, locked or read ────────────────────────────────────────────
+    // Copies that a killed move left next to the usual place are shown, so that the user knows of them.
+    const fsHas = file => { try { fs.lstatSync(file); return true; } catch { return false; } };
+    // null: there is none. undefined: damaged. One that cannot be opened now stops the start: without it a folder that is
+    // missing for the moment would be made anew.
+    async function readPlan(file) {
+      let bytes; try { bytes = await Folders.patiently(() => io.readFile(file, 'utf8'), 12); } catch (error) { if (Folders.missing(error)) return null; return fail('move_journal_busy', { path: file }, error); }
+      try { return JSON.parse(bytes) ?? undefined; } catch { return undefined; }
+    }
+    // Folders next to the usual place that a move left: its copies, and with `more` also what it put aside.
+    async function leftOvers(usual, more) {
+      const base = await real(usual), out = []; for (const name of (await io.readdir(p.dirname(base)).catch(() => [])).sort().reverse()) { const rest = name.startsWith(p.basename(base)) ? name.slice(p.basename(base).length) : ''; if (/^\.incoming-[a-f0-9]{8}(?:-components)?(?:\.incomplete)?$/.test(rest) || more?.test(rest.replace(/^-components/, ''))) out.push(p.join(p.dirname(base), name)); }
+      return out;
+    }
+    async function noticeOrphans(usual, file, more) {
+      const names = await io.readdir(control).catch(() => []); for (const name of names) if (name.startsWith(p.basename(file) + '.') && name.endsWith('.tmp')) await io.unlink(p.join(control, name)).catch(() => {});
+      const found = await leftOvers(usual, more); if (found.length) await remember(found, 'unfinished');
+    }
+    async function finishAtStart() {
+      const result = await finishMove(); await forget([await real(host.dataRoot()), await real(p.resolve(host.works()))]).catch(() => {}); await catchUp().catch(() => {}); return result;
+    }
+    async function finishMove() {
+      // While a move is open the usual place can be missing for a moment. A folder of the former product name counts as the
+      // usual place then, so the present name is asked first.
+      const usual = [...(host.legacy() ? [host.next()] : []), host.usual()].map(dir => p.resolve(dir)).find((dir, n, all) => n === all.length - 1 || fsHas(journalFile(dir))), file = journalFile(usual), plan = await readPlan(file); if (plan === null) { await noticeOrphans(usual, file).catch(() => {}); return null; }
+      const absolute = dir => typeof dir === 'string' && p.isAbsolute(dir), valid = plan?.schema === 2 && Folders.same(plan.usual, usual) && Number.isFinite(plan.at) && absolute(plan.former) && plan.formerId && plan.data?.id
+        && pairs(plan).every(pair => pair.id && ['usual', 'incoming', 'aside'].every(name => absolute(pair[name]) && Folders.same(p.dirname(pair[name]), p.dirname(pair.usual))));
+      if (!valid) {
+        // Damaged. Nobody can finish that move any more, so its folders are shown. A missing data folder is not made anew.
+        await noticeOrphans(usual, file, /^-old-[\d-]+(?:-components)?$/).catch(() => {}); if (!await Folders.exists(usual) && Folders.same(await real(host.dataRoot()), await real(host.legacy() ? host.usual() : usual))) { const names = await leftOvers(usual, /^-old-[\d-]+(?:-components)?$/); if (names.length) fail('move_journal_damaged', { path: file, usual, names: names.map(name => p.basename(name)) }); }
+        notice = { kind: 'move-unreadable', path: file }; return null;
+      }
+      // Another Ruyi is at it, or works in one of these folders. This start checks its folder again when it has the lock.
+      const stays = Folders.same(plan.former, plan.data.usual), release = await host.own([...new Set([plan.data.usual, plan.data.incoming, ...(stays ? [] : [plan.former])])]); if (!release) return null;
+      try {
+        // Where the former data is now, and whether somebody (an older version) worked in it since the copy was made.
+        const place = stays && !await isIt(plan.data.usual, plan.data.had) ? plan.data.aside : plan.former, there = await isIt(place, plan.formerId);
+        let onward = !there || Folders.fingerprint(await Folders.list(place)) === plan.seen; for (const pair of pairs(plan)) if (!await isIt(pair.incoming, pair.id) && !await isIt(pair.usual, pair.id)) onward = false;
+        if (onward) try { await forward(plan); } catch { onward = false; }
+        // Tidying up is repeated by the next start if it fails here; the data itself is in its place.
+        if (onward) { host.adopt(usual); await finish(plan, file).catch(() => {}); return { finished: true, target: usual }; }
+        await takeBack(plan); await io.unlink(file); if (host.legacy()) host.adopt(usual); notice = { kind: 'move-cancelled', path: plan.former }; return { cancelled: true };
+      } catch (error) {
+        // Neither forward nor back: a program has one of the folders open. The former data and its works are complete if
+        // they are where they were; then this start uses them, and the next one takes the rest back. Otherwise it stops:
+        // going on would open an empty folder.
+        const path = error?.path ? String(error.path) : plan.data.usual, works = plan.former + WORKS;
+        if (await isIt(plan.former, plan.formerId) && (!stays || !plan.works?.had || await isIt(works, plan.works.had) || await isIt(works, plan.works.id))) { if (host.legacy()) host.adopt(plan.former); notice = { kind: 'move-waits', path }; return { waits: true }; }
+        return fail('move_unfinished', { path }, error);
+      } finally { await release(); }
+    }
+
+    // ── pictures and files that chats name by a former place ────────────────────────────────────────────────────
+    let former = null;
+    // Chats keep the paths of the computer that wrote them: a drive letter means Windows rules, whatever this one is.
+    const rulesOf = path => /^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? p.win32 : p;
+    async function current(file) {
+      if (typeof file !== 'string') return null; const rules = rulesOf(file); if (!rules.isAbsolute(file)) return null;
+      if (!former || former.root !== host.dataRoot()) { const active = (await where()).active, value = await readJson(p.join(active, 'data-origin-v1.json')); former = { root: host.dataRoot(), active, roots: Array.isArray(value?.roots) ? value.roots.filter(root => typeof root === 'string' && rulesOf(root).isAbsolute(root)) : [] }; }
+      for (const root of former.roots) {
+        if (rulesOf(root) !== rules) continue; let rel = rules.relative(root, rules.resolve(file)); if (!rel || rel === '..' || rel.startsWith('..' + rules.sep) || rules.isAbsolute(rel)) continue;
+        rel = rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''); if (!/^uploads[\\/]/i.test(rel)) continue;
+        const now = p.join(former.active, ...rel.split(rules.sep)); if (!Folders.same(now, file) && await Folders.exists(now)) return now;
+      }
+      return null;
+    }
+    return Object.freeze({ where, oldCopies, removeOld, switchTo, undoSwitch, bringHome, convertTo, finishAtStart, takeLease, current, noteRestored: dirs => remember(dirs, 'restored'), known: () => known, restart: () => restart, notice: () => notice, setNotice: value => { notice = value; } });
+  }
+  return Object.freeze({ create });
+})(require('node:fs/promises'), require('node:path'), require('node:crypto'), require('node:fs'));
+
+// Connects backup, restore and moving (13bk–13bo) with the running program: one job at a time, the routes
+// /api/data-backup/*, the converter as a child process, and what 13ax and 14 need for closing and starting.
+const DataBackupHost = (() => {
+  const fail = DataBackupFormat.fail, KINDS = Object.freeze(['backup', 'restore', 'switch', 'home', 'convert', 'remove']);
+  const explicitName = () => ['RUYI_HOME', 'WIN_CLAUDE_WORKBENCH_HOME'].find(name => process.env[name]) || '';
+  const usualRoot = () => dataRootSource() === 'legacy' ? dataRoot() : explicitName() ? path.resolve(process.env[explicitName()]) : defaultDataRoots().next;
+  const converterFile = () => path.join(externalRoot(), 'converter', 'convert.cjs');
+  const processAlive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error?.code === 'EPERM'; } };
+
+  // ── secrets that are locked to the Windows account ──────────────────────────────────────────────────────────────
+  async function secrets() {
+    const out = { vault: null, bots: null, problems: [] };
+    try { const snap = await PrivacyCore.configHooks.snapshotForWorkDataRecovery(); if (snap) try { out.vault = snap.lease.key.toString('base64'); } finally { snap.lease.release(); } } catch (error) { if (await DataFolders.exists(path.join(paths.data, 'credential-vault-v1.json'))) out.problems.push('vault'); }
+    try { const snap = await ExternalBotCredentials.snapshotForWorkDataRecovery(); try { if (snap.present) out.bots = snap.portable.toString('base64'); } finally { snap.release(); } } catch { out.problems.push('bots'); }
+    return out;
+  }
+  // Only a definite "this account cannot open it" counts as locked. A slow or blocked helper says nothing.
+  const refused = error => ['credential_vault.unlock_failed', 'external_credentials.decrypt_failed'].includes(error?.code);
+  const vaultAt = file => CredentialVault.create({ core: PrivacyCore, protector: LocalSecretCrypto, size: async () => 0, store: { read: async () => JSON.parse(await fsp.readFile(file, 'utf8')), write: async () => { throw Error('read only'); }, invalidate() {} } });
+  const locks = {
+    async vaultOpens(file) { try { const snap = await vaultAt(file).snapshotForWorkDataRecovery(); snap?.lease.release(); return true; } catch (error) { return !refused(error); } },
+    async relockVault(state, key) { try { const staged = await PrivacyCore.configHooks.stageRecoveredForWorkData({ state, key }); staged.lease.release(); return staged.state; } catch { return null; } finally { key.fill(0); } },
+    async botsOpen(file) { try { (await ExternalBotCredentials.create({ file }).snapshotForWorkDataRecovery()).release(); return true; } catch (error) { return !refused(error); } },
+    async relockBots(state, portable) { try { return (await ExternalBotCredentials.create({ file: path.join(paths.data, 'external-bot-credentials.json') }).stageRecoveredForWorkData({ state, portable })).state; } catch { return null; } finally { portable.fill(0); } },
+  };
+
+  // ── the converter program ───────────────────────────────────────────────────────────────────────────────────────
+  // It only reads the data and writes new folders. Closing its input ends it; what it had begun it removes itself.
+  function converter(request, ctx) {
+    const node = bundledNodeExe(), file = converterFile(); if (!node || !fs.existsSync(file)) fail('converter_missing');
+    return new Promise((resolve, reject) => {
+      const env = { ...process.env }; for (const name of Object.keys(env)) if (/^(?:NODE_OPTIONS|NODE_PATH|RUYI_DESKTOP_CONTROL_V1)$/i.test(name)) delete env[name];
+      const child = cp.spawn(node, [file, '--job'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env }); let buffer = '', errors = '', last = null, killer = null;
+      const stop = () => { child.stdin.end(); killer = setTimeout(() => child.kill(), 15000); }; ctx.signal.addEventListener('abort', stop, { once: true });
+      child.stdin.on('error', () => {}); child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8'); child.stderr.on('data', part => { errors = (errors + part).slice(-2000); });
+      child.stdout.on('data', part => { buffer += part; for (let end = buffer.indexOf('\n'); end >= 0; end = buffer.indexOf('\n')) { let row = null; try { row = JSON.parse(buffer.slice(0, end)); } catch { /* not ours */ } buffer = buffer.slice(end + 1);
+        if (row?.type === 'progress') { ctx.phase(row.phase === 'checking' ? 'checking' : 'copying'); ctx.set({ files: row.files || 0, bytes: row.bytes || 0, totalFiles: row.totalFiles || 0, totalBytes: row.totalBytes || 0 }); } else if (row) last = row; } });
+      child.on('error', error => { last ||= { type: 'error', code: 'converter.not_started', message: String(error.message) }; });
+      child.on('close', code => { clearTimeout(killer); ctx.signal.removeEventListener('abort', stop); if (last?.type === 'done') { resolve(last.report); return; } if (ctx.signal.aborted) { reject(ctx.signal.reason); return; }
+        const reason = String(last?.code || 'converter.failed'); logEvent({ kind: 'data_converter_failed', code: reason, exit: code, message: String(last?.message || errors).slice(0, 500) }); reject(Object.assign(new Error(reason), { code: reason, apiCode: reason, statusCode: 409, params: last?.params || {} })); });
+      child.stdin.write(JSON.stringify(request) + '\n');
+    });
+  }
+
+  // ── composition ─────────────────────────────────────────────────────────────────────────────────────────────────
+  const maintenance = { status: () => WorkDataMaintenanceHooks.status(), accepting: () => WorkDataMaintenanceHooks.accepting(), begin: options => WorkDataMaintenanceHooks.begin(options) };
+  // The home folder can be given in any spelling (C:/x, a trailing slash). Nothing here may stop the server from loading.
+  const userHome = path.resolve(os.homedir());
+  let owner = null;
+  const startRecord = () => owner ||= WorkDataMaintenanceRuntimeHooks.rootPreference || WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush });
+  const preference = { inspect: () => startRecord().inspect(), write: (value, previous, options) => startRecord().write(value, previous, options), remove: receipt => startRecord().remove(receipt) };
+  // Our own flush instead of the native helper of the old machinery (13au keeps an owner that is already there).
+  try { if (!WorkDataMaintenanceRuntimeHooks.rootPreference) WorkDataMaintenanceRuntimeHooks.rootPreference = WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush }); } catch { /* asked again when it is needed */ }
+  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
+    settle: (ctx, work, options) => backup.settle(ctx, work, options), converter, place: (target, place) => restore.place(target, place),
+    async own(dirs) { try { const lease = await ServerOwnership.acquire(dirs); return () => lease.release(); } catch { return null; } } });
+  const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets,
+    questions: () => pendingQuestions.size + pendingPermissions.size + pendingPlans.size });
+  const restore = DataRestore.create({ where: home.where, alive: processAlive, locks });
+
+  // What the page needs of a converter report. Everything that could not be taken along whole is in one list.
+  const brief = made => { if (!made?.report) return made; const { files = 0, bytes = 0, complete, locked = [], lockedIn, unreadable = [], gaps = [], purpose } = made.report, missing = [...unreadable, ...gaps].map(row => ({ path: row.path, reason: row.reason || row.kind }));
+    return { ...made, report: { files, bytes, complete: complete !== false, locked, lockedIn, purpose, missingCount: missing.length, missing: missing.slice(0, 50) } }; };
+
+  // ── jobs ────────────────────────────────────────────────────────────────────────────────────────────────────────
+  let job = null;
+  const view = row => row && { id: row.id, kind: row.kind, state: row.state, phase: row.phase, blockers: row.blockers, progress: row.progress, startedAt: row.startedAt, seconds: Math.round(((row.endedAt || Date.now()) - Date.parse(row.startedAt)) / 1000), cancellable: row.state === 'running' && row.phase !== 'exchanging', error: row.error, result: row.result };
+  const failure = error => {
+    if (error?.name === 'AbortError' || error?.code === 'ABORT_ERR' || error?.code === 'work_data.maintenance_cancelled') return { code: 'data_backup.cancelled', params: {} };
+    const code = String(error?.code || ''); if (/^(?:data_backup|converter|work_data_boot_root)\.[a-z_]+$/.test(code)) return { code, params: error.params || {} };
+    logEvent({ kind: 'data_backup_failed', code, message: String(error?.message || error).slice(0, 500) }); return { code: 'data_backup.failed', params: { reason: /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? code : '' } };
+  };
+  function start(kind, args) {
+    if (!KINDS.includes(kind)) fail('request_invalid'); if (job?.state === 'running') fail('job_running'); if (home.restart()) fail('restart_first'); if (!WorkDataMaintenanceHooks.accepting()) fail('busy');
+    const row = { id: crypto.randomBytes(12).toString('hex'), kind, state: 'running', phase: 'starting', blockers: [], progress: { files: 0, bytes: 0, totalFiles: 0, totalBytes: 0 }, startedAt: nowIso(), error: null, result: null, abort: new AbortController() };
+    const ctx = { signal: row.abort.signal, phase(name, detail = {}) { row.phase = name; row.blockers = detail.blockers || []; }, total(totalFiles, totalBytes) { row.progress = { files: 0, bytes: 0, totalFiles, totalBytes }; }, progress(files, bytes) { row.progress.files += files; row.progress.bytes += bytes; }, set(progress) { row.progress = progress; } };
+    const work = { backup: () => backup.run(args, ctx), restore: async () => { const made = await restore.run(args, ctx); await home.noteRestored([made.target, made.works]).catch(() => {}); return made; }, switch: () => home.switchTo(args, ctx), home: async () => brief(await home.bringHome(args, ctx)), convert: async () => brief(await home.convertTo(args, ctx)), remove: () => home.removeOld(args, ctx) }[kind];
+    job = row; placeSeen = null;
+    row.done = (async () => { try { row.result = await work(); row.state = 'done'; } catch (error) { row.error = failure(error); row.state = row.error.code === 'data_backup.cancelled' ? 'cancelled' : 'failed'; } finally { row.endedAt = Date.now(); delete args.password; placeSeen = null; } logEvent({ kind: 'data_backup_job', job: kind, state: row.state, code: row.error?.code || '', seconds: Math.round((row.endedAt - Date.parse(row.startedAt)) / 1000) }); })();
+    return view(row);
+  }
+  // In its last step (13bo pointOfNoReturn) a job is not cancelled: that would open the program in the middle of the exchange.
+  function cancel(id) { if (!job || job.id !== id) fail('job_unknown'); if (job.state === 'running' && job.phase === 'exchanging') fail('too_late'); if (job.state === 'running') job.abort.abort(new DOMException('cancelled', 'AbortError')); return view(job); }
+
+  // ── what the page shows ─────────────────────────────────────────────────────────────────────────────────────────
+  let placeSeen = null;
+  async function status({ measure = false } = {}) {
+    if (!placeSeen || Date.now() - placeSeen.at > 15000) placeSeen = { at: Date.now(), value: await home.where() };
+    const place = placeSeen.value, day = new Date().toISOString().slice(0, 10).replace(/-/g, ''), documents = path.join(userHome, 'Documents');
+    // A name that is taken, by an earlier try of the same day for example, would only be refused.
+    const free = base => { for (let n = 1; ; n++) { const dir = n > 1 ? base + '-' + n : base; if (n > 99 || ![dir, dir + '-components'].some(name => fs.existsSync(name))) return dir; } };
+    return { ok: true, place: { start: place.start, active: place.active, usual: place.usual, atHome: place.atHome, variable: place.explicit, mode: place.mode, leftovers: place.leftovers, unfinished: place.unfinished, obstacle: place.obstacle, desktop: desktopLifetimeBootstrap !== null },
+      suggested: { directory: path.join(fs.existsSync(documents) ? documents : userHome, '如意备份'), target: free(place.usual + '-restored-' + day), plain: free(place.usual + '-plain-' + day) }, job: view(job), restart: home.restart(), notice: home.notice(), converter: fs.existsSync(converterFile()), oldCopies: await home.oldCopies({ measure }) };
+  }
+  const text = (value, limit = 1024) => { if (value === undefined || value === null || value === '') return undefined; if (typeof value !== 'string' || value.length > limit) fail('request_invalid'); return value; };
+  const argsFor = body => ({ backup: { directory: text(body.directory), password: text(body.password), include: Array.isArray(body.include) ? body.include.filter(name => Object.hasOwn(DataFolders.OPTIONAL, name)) : [], skipUnreadable: body.skipUnreadable === true },
+    restore: { file: text(body.file), password: text(body.password), target: text(body.target), pauseAutomation: body.pauseAutomation !== false }, switch: { target: text(body.target) }, remove: { paths: Array.isArray(body.paths) ? body.paths.slice(0, 50) : [] },
+    home: { keyPackage: text(body.keyPackage), password: text(body.password), acceptUnreadable: body.acceptUnreadable === true }, convert: { target: text(body.target), keyPackage: text(body.keyPackage), password: text(body.password), acceptUnreadable: body.acceptUnreadable === true } })[body.kind];
+  async function handle(req, res, pathname) {
+    try {
+      if (req.method === 'GET' && pathname === '/api/data-backup/status') { send(res, json(await status({ measure: /[?&]measure=1\b/.test(req.url) }))); return true; }
+      if (req.method === 'POST' && pathname === '/api/data-backup/scan') { const body = await readJsonBody(req) || {}; send(res, json({ ok: true, ...await backup.scan({ include: argsFor({ kind: 'backup', include: body.include }).include }) })); return true; }
+      if (req.method === 'POST' && pathname === '/api/data-backup/inspect') { const body = await readJsonBody(req) || {}; send(res, json({ ok: true, ...await restore.inspect({ file: text(body.file), password: text(body.password) }) })); return true; }
+      if (req.method === 'POST' && pathname === '/api/data-backup/jobs') { const body = await readJsonBody(req) || {}, args = argsFor(body); if (!args) fail('request_invalid'); send(res, json({ ok: true, job: start(body.kind, args) }, 202)); return true; }
+      if (req.method === 'POST' && pathname === '/api/data-backup/cancel') { const body = await readJsonBody(req) || {}; send(res, json({ ok: true, job: cancel(body.id) })); return true; }
+      if (req.method === 'POST' && pathname === '/api/data-backup/undo-switch') { const result = await home.undoSwitch(); placeSeen = null; send(res, json({ ok: true, ...result })); return true; }
+      // Without the desktop window nobody else can end the server; the page asks for it after a switch or move.
+      if (req.method === 'POST' && pathname === '/api/data-backup/exit') { if (!home.restart() || desktopLifetimeBootstrap !== null) fail('request_invalid'); send(res, json({ ok: true })); setTimeout(() => process.emit('SIGTERM'), 400); return true; }
+    } catch (error) { const known = failure(error); send(res, json({ ok: false, error: { code: known.code, params: known.params, message: known.code } }, error?.statusCode || 409)); return true; }
+    return false;
+  }
+
+  // A start that stops because of a move that is not finished. The page cannot open then, so the reason and the way out are
+  // in the message; the console and the window of the desktop program show it.
+  function stopped(error) {
+    const { path: at = '', usual = '', names = [] } = error?.params || {}, words = {
+      'data_backup.move_unfinished': [`上次把数据搬回普通位置没有做完，现在收不了尾：有程序正开着这里的文件：${at}。你的数据没有丢，也没有新建任何文件夹。请关掉那个程序（例如资源管理器窗口、正在使用如意工具的 Claude Code），或者重新启动电脑，再打开如意。`, `The last move of your data could not be finished: a program has files open here: ${at}. No data is lost and no folder was made. Close that program or restart the computer, then open Ruyi again.`],
+      'data_backup.move_journal_busy': [`上次搬动数据的记录现在打不开：${at}。你的数据没有改动，也没有新建任何文件夹。请关掉正开着它的程序，或者重新启动电脑，再打开如意。`, `The record of the last move of your data cannot be opened now: ${at}. Your data was not changed and no folder was made. Close the program that has it open or restart the computer, then open Ruyi again.`],
+      'data_backup.move_journal_damaged': [`上次搬动数据的记录损坏了：${at}，数据文件夹也不在原处：${usual}。没有改动任何数据。你的数据在旁边的文件夹里：${names.join('、')}。请把不带 components 的那个名字最新的 old 文件夹改名为 ${path.basename(usual)}，再打开如意。`, `The record of the last move of your data is damaged: ${at}, and the data folder is not in its place: ${usual}. Nothing was changed. Your data is in the folders next to it: ${names.join(', ')}. Rename the latest "old" folder without "components" to ${path.basename(usual)}, then open Ruyi again.`],
+    }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;
+  }
+
+  Object.assign(DataBackupHooks, { handle, current: file => home.current(file),
+    // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).
+    guardRoots: () => home.known().map(dir => dir.replace(/-components$/i, '')),
+    // A works folder that was moved aside is private as a whole.
+    guardFolders: () => home.known().filter(dir => /-components(?:-old-[\d-]+)?(?:\.removing(?:-\d+)?)?$/i.test(dir)),
+    // Closing the window: a running job is given up; a switch or move that is done keeps its pause, which 13ax takes over.
+    async closeForDesktop() { if (job?.state === 'running') { if (job.phase !== 'exchanging') job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
+    takeLease: () => home.takeLease(),
+    // The start was refused. For data of the withdrawn encryption the converter is the way that always remains.
+    async failedStartHelp(error) {
+      if (process.argv[2] !== 'serve' || !/^work_data/.test(String(error?.code || error?.message || ''))) return '';
+      const root = dataRoot(), found = await DataFolders.encryptionSigns(root); if (!found.written && !found.leftovers && !found.unfinished && !found.pointerDamaged) return '';
+      return `\n如意没有改动数据。${root} 里的数据用已经停止的实验功能「工作数据加密」保存过，现在打不开。请完全退出如意，然后双击 ${path.join(externalRoot(), 'Convert-Encrypted-Data.cmd')}，按提示把它转成普通数据；原来的数据只读取，不改动。\n`
+        + `Ruyi did not change your data. The data in ${root} was saved with the withdrawn experimental encryption and cannot be opened now. Quit Ruyi completely and run Convert-Encrypted-Data.cmd in the program folder: it turns the data into normal data and only reads the original.`;
+    },
+    async finishAtStart() { const missed = missedDataRoot(), result = await home.finishAtStart().catch(error => { throw stopped(error); }); if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result; },
+    // Shown once in the bar at the top; the settings page keeps showing it.
+    startNotice() { const row = home.notice(); if (!row) return null; const message = { 'place-missing': `登记的数据位置现在打不开${row.path ? '：' + row.path : ''}。可能是移动硬盘没有接上。现在用的是普通位置的数据；如果不对，请先关闭如意，接好硬盘再打开。`,
+      'move-cancelled': `上次把数据搬回普通位置没有做完，已经取消，数据仍在原处：${row.path}`, 'move-waits': `上次把数据搬回普通位置没有做完，有程序正开着文件夹 ${row.path}，暂时收不了尾。你的数据完整可用；关掉那个程序后重新打开一次如意。`, 'move-unreadable': `上次搬动数据的记录损坏了：${row.path}。没有改动任何数据。相关的文件夹列在「设置 → 备份与恢复 → 旧的数据副本」里。` }[row.kind]; return message ? { kind: 'data-place', message } : null; } });
+  return Object.freeze({ home, backup, restore, start, cancel, status, converter });
+})();
 
 // Bounded diagnostic metadata only. No lifecycle authority or control message.
 const DesktopLifetimeDiagnostic = (() => {
@@ -151363,7 +153118,9 @@ async function desktopLifetimeStop() {
   // Setup serializes a pending submit/upload before cancelling its own uncommitted job.
   if (await WorkDataSetupHooks.closeForDesktop() === false) { desktopLifetimeDeferredForMaintenance = true; return false; }
   DesktopLifetimeDiagnostic.stage('begin');
-  const lease = WorkDataMaintenanceHooks.begin();
+  // 3.2:备份一类作业在这里让路;已经切换或搬完的那一次握着停收新活的租约,直接接过来,不再要第二份(13bo takeLease)。
+  if (typeof DataBackupHooks.closeForDesktop === 'function') await DataBackupHooks.closeForDesktop();
+  const lease = DataBackupHooks.takeLease?.() || WorkDataMaintenanceHooks.begin();
   const settlers = [...turnSettlers.values()];
   DesktopLifetimeDiagnostic.stage('cancel');
   for (const row of settlers) if (typeof row.cancel === 'function') row.cancel('shutdown');
@@ -152571,7 +154328,7 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock,c) => {
           if(p.dirname(row.uploadRoot)!==parent||!p.basename(row.uploadRoot).startsWith(PREFIX)
             ||spelled.some(value=>inside(value,plainRoot)||inside(plainRoot,value))||!await absent(row.uploadRoot))throw fail('upload_root_not_fresh');
         }
-        row.ownership=await ownership.acquire(row.uploadRoot?[...originalRoots,row.uploadRoot]:originalRoots);
+        row.ownership=await ownership.acquire(row.uploadRoot?[...originalRoots,row.uploadRoot]:originalRoots,{reopening:true});
         if(!ownership.isLease(row.ownership)||!originalRoots.every(root=>ownership.owns(row.ownership,root))||row.uploadRoot&&!ownership.owns(row.ownership,row.uploadRoot))throw retain(row,fail('genuine_owner_required'));
         row.bootPin=ownership.createSourceKeeper(row.ownership,row.base);row.phase='acquired';
         if(!ownership.isSourceKeeper(row.bootPin,row.ownership,row.base))throw retain(row,fail('genuine_owner_required'));
@@ -152928,7 +154685,7 @@ async function recoverWorkDataBoot(error) {
 async function preflightWorkDataBoot() {
   if (typeof WorkDataMaintenanceRuntimeHooks.inspectBoot !== 'function') return false;
   let ownership, refusal = null;
-  try { ownership = await ServerOwnership.acquire([dataRoot()]); } catch { return false; }
+  try { ownership = await ServerOwnership.acquire([dataRoot()], { reopening: true }); } catch { return false; }
   try { await WorkDataMaintenanceRuntimeHooks.inspectBoot({ base: await ServerOwnership.canonicalRoot(dataRoot()), ownership }); }
   catch (error) { refusal = error; }
   if (refusal && workDataCliHelperUnknown(refusal)) { holdWorkDataCliOwner(); throw refusal; }
@@ -152939,6 +154696,8 @@ async function serveWithWorkDataBootRecovery(argv) {
   // The preflight takes a data-root IPC lease and can launch a recovery doctor.
   // Settle any declared desktop host first. startServer reuses this connection.
   await DesktopLifetimeHooks.connect();
+  // 3.2: a move of the data that was interrupted between two renames is finished before anything reads the data.
+  if (typeof DataBackupHooks.finishAtStart === 'function') await DataBackupHooks.finishAtStart();
   await preflightWorkDataBoot();
   return startWorkbenchServe(argv);
 }
@@ -153319,6 +155078,8 @@ if (require.main === module) {
     }
     const recoveryHelp = (typeof workDataKeyGuidance === 'function' ? workDataKeyGuidance(err) : '') || PrivacyCore.configHooks.startupGuidance?.(err);
     console.error(recoveryHelp || err.stack || err.message || String(err));
+    // 3.2: encrypted data that does not open names the program that can turn it into normal data.
+    try { const help = await DataBackupHooks.failedStartHelp?.(err); if (help) console.error(help); } catch { /* the reason above stays */ }
     if (err?.code === 'credential_vault.reference_collision') {
       // Acknowledge this pre-listen refusal on the private desktop channel before exiting.
       // Any other failure stays on the existing unexpected-exit path.

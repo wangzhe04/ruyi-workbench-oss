@@ -3851,7 +3851,9 @@ function turnSummaryWorks(toolCalls, links) {
     if (work.main || work.state === 'running' || link.late) works.set(key, work);
   }
   const rows = [...works.values()];
-  return [...rows.filter(w => w.main), ...rows.filter(w => !w.main)].slice(0, TURN_WORKS_MAX);
+  const all = [...rows.filter(w => w.main), ...rows.filter(w => !w.main)], shown = all.slice(0, TURN_WORKS_MAX);
+  // 放不下的不算说过,留给下一回合(04k takeResults 读 cut;不落盘)。
+  return all.length > shown.length ? Object.defineProperty(shown, 'cut', { value: all.slice(shown.length).map(w => w.run) }) : shown;
 }
 function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links) {
   const byPath = new Map(); // path → {path, op, revertible} — journal entries take precedence over records
@@ -5346,6 +5348,9 @@ function journalObservationOwnersValid(value,sid) {
 }
 async function journalReadObservationOwners(sessionId,operation=null) {
   if(!operation)return withJournalArtifactOperation(scope=>journalReadObservationOwners(sessionId,scope));
+  // The proof in this file is made with the work data key. Plain data that was encrypted once can still have the file, but
+  // no key: the list is ignored then, as if it had never been written (the owners of this run are kept in memory).
+  if(!operation.enabled)return null;
   let raw;try{raw=await journalJsonStore(sessionId,'observation-owners-v1',operation).read();}catch(error){if(error.code==='ENOENT')return null;throw error;}
   const value=safeJsonParse(raw,null);if(!journalObservationOwnersValid(value,sessionId))throw journalArtifactFailure('observation_owners_invalid');
   const expected=await journalObservationOwnerMac(value,operation),actual=Buffer.from(value.mac,'hex');if(!crypto.timingSafeEqual(expected,actual))throw journalArtifactFailure('observation_owners_auth');return value;

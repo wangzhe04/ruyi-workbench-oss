@@ -4531,7 +4531,8 @@ async function readSkillDir(baseDir, source, caps) {
     const requires = parseSkillRequires(parseFrontmatter(raw).requires);
     const avail = evalPlaybookAvailability({ requires }, caps); // 复用 playbook 能力矩阵门控
     // W8:user 源的技能若是从外部复制来的,带上「复制自哪里」(只读显示用,不影响优先级与任何判定)。
-    const copied = source === 'user' ? await readSkillImportRecord(dir) : null;
+    // Where a skill was copied from is only shown. A note that cannot be opened must not take the whole list away.
+    const copied = source === 'user' ? await readSkillImportRecord(dir).catch(error => { logEvent({ kind: 'skill_import_note_unreadable', skill: id, code: String(error?.code || '') }); return null; }) : null;
     out.set(id, {
       id, name: (meta.name || id).slice(0, 120), description: (meta.description || '').slice(0, 400), detail: docBody(raw),
       kind: 'skill', source, dir, insert: '/' + id, requires,

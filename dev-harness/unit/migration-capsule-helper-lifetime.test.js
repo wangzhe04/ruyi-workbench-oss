@@ -42,13 +42,20 @@ test('runtime error on an issued PID cannot reject pending work or close before 
   assert.equal(pending.error.code,'work_data_backup.native_unavailable');assert.equal(pending.error.cause,cause);assert.equal(pending.error.helperMayStillRun,undefined);assert.equal(pending.error.message,pending.error.code);assert.equal(f.unknown(),false);
  }finally{await f.finish();}
 });
+// 155 §4.3-5: on a busy computer a finished helper needs seconds to go. Calling it lost keeps every export locked until Ruyi is started again.
+test('a helper that takes some seconds to go is a normal close: nothing gives up on it before twenty',async()=>{
+ const f=fixture(),broker=await f.make(),child=f.children[0];try{const pending=broker.command({cmd:'capture'});respond(child);await pending;
+  const closing=observe(broker.close());assert.deepEqual([...f.timers.values()].map(value=>value.ms),[20000]);child.emit('exit',0,null);await tick();assert.deepEqual([...f.timers.values()].map(value=>value.ms),[20000]);
+  child.emit('close',0,null);await closing.promise;assert.equal(closing.error,null);assert.equal(f.unknown(),false);assert.equal(f.timers.size,0);const next=await f.make();assert.ok(next,'the next export starts');
+ }finally{await f.finish();}
+});
 test('close without exit event is actual lifetime proof',async()=>{
  const f=fixture(),broker=await f.make(),child=f.children[0];try{const pending=broker.command({cmd:'capture'});respond(child);await pending;
   const closing=observe(broker.close());child.emit('close',0,null);await tick();assert.equal(closing.done,true);await closing.promise;assert.equal(closing.error,null);assert.equal(child.exitCode,null);assert.equal(f.timers.size,0);
  }finally{await f.finish();}
 });
 test('normal close missing actualclose becomes bounded permanent uncertainty and blocks respawn',async()=>{
- const f=fixture(),broker=await f.make(),child=f.children[0];try{const closing=observe(broker.close());child.emit('exit',0,null);await tick();assert.equal(closing.done,false);f.fire(2000);await closing.promise;
+ const f=fixture(),broker=await f.make(),child=f.children[0];try{const closing=observe(broker.close());child.emit('exit',0,null);await tick();assert.equal(closing.done,false);f.fire(20000);await closing.promise;
   assert.equal(closing.error.helperMayStillRun,true);assert.equal(closing.error.cause.code,'work_data_backup.native_close_timeout');assert.equal(f.unknown(),true);child.emit('close',0,null);assert.equal(f.unknown(),true);await assert.rejects(f.make(),error=>error.helperMayStillRun===true);assert.equal(f.children.length,1);assert.equal(f.timers.size,0);
  }finally{await f.finish();}
 });
@@ -58,7 +65,7 @@ for(const mode of ['timeout','kill-throws','stdin-event','stdout-event','stderr-
   if(mode==='timeout'||mode==='kill-throws')f.fire(120000);
   if(mode==='stdin-event')child.stdin.emit('error',failure);if(mode==='stdout-event')child.stdout.emit('error',failure);if(mode==='stderr-event')child.stderr.emit('error',failure);
   if(mode==='output-limit')child.stdout.emit('data',Buffer.alloc(1025,97));
-  await tick();assert.equal(pending.done,false);assert.equal(child.kills,1);f.fire(2000);await pending.promise;
+  await tick();assert.equal(pending.done,false);assert.equal(child.kills,1);f.fire(20000);await pending.promise;
   assert.equal(pending.error.helperMayStillRun,true);assert.equal(f.unknown(),true);assert.equal(pending.error.message,pending.error.code);assert.equal(pending.error.message.includes('private'),false);
   const expected=mode==='timeout'||mode==='kill-throws'?'native_timeout':mode==='output-limit'?'native_limit':'native_pipe';assert.equal(pending.error.cause.code,'work_data_backup.'+expected);
   const closing=observe(broker.close());await closing.promise;assert.equal(closing.error.helperMayStillRun,true);child.emit('close',0,null);assert.equal(f.unknown(),true);assert.equal(f.timers.size,0);
@@ -71,7 +78,7 @@ test('confirmed noPID spawn failure and synchronous spawn throw have no unknown 
 });
 test('queued migration and future skill read admission cannot continue after global helper uncertainty',async()=>{
  const f=fixture();let release,entered=0;const gate=new Promise(resolve=>release=resolve),first=observe(f.serial(async()=>{entered++;await gate;}));await tick();const queued=observe(f.context.MigrationHooks.withSkillRead(async()=>{entered++;}));
- const broker=await f.make(),closing=observe(broker.close());f.fire(2000);await closing.promise;release();await first.promise;await queued.promise;
+ const broker=await f.make(),closing=observe(broker.close());f.fire(20000);await closing.promise;release();await first.promise;await queued.promise;
  assert.equal(first.error.helperMayStillRun,true);assert.equal(queued.error.helperMayStillRun,true);assert.equal(entered,1);await assert.rejects(f.serial(async()=>entered++),error=>error.helperMayStillRun===true);assert.equal(entered,1);await f.finish();
 });
 test('cold-operation exact release function refuses a washed cause through global capsule latch',async()=>{

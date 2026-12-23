@@ -156,7 +156,7 @@ const NPM_RUN = process.platform === 'win32'
   try {
     const stageDir = path.join(WB, 'dist', 'Ruyi-slim-dryrun');
     cleanupStage(stageDir, 'Slim');
-    const keyFiles = ['app/server.js', 'app/public/app.js', 'package.json', 'Start-Workbench.cmd', 'docs', ...RELEASE_DOCUMENTS];
+    const keyFiles = ['app/server.js', 'app/public/app.js', 'package.json', 'Start-Workbench.cmd', 'Convert-Encrypted-Data.cmd', 'converter/convert.cjs', 'converter/lib/formats.cjs', 'docs', ...RELEASE_DOCUMENTS];
     packageAndCheck({ stage: stageDir, zip: stageDir + '.zip', keys: keyFiles, listArchive,
       invoke: () => run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(WB, 'tools', 'package-offline.ps1'), '-SkipExeBuild', '-Variant', 'slim-dryrun', ...gemmaArgs], WB, { quiet: true, timeout: 600000, env: packageEnv }) });
     ok(true, 'A1 Slim 构包成功且实际 ZIP 清单可读取');
@@ -171,7 +171,7 @@ const NPM_RUN = process.platform === 'win32'
     } else {
       const fullStage = path.join(WB, 'dist', 'Ruyi-full-dryrun');
       cleanupStage(fullStage, 'Full');
-      const fullKeys = ['app/server.js', 'app/public/app.js', 'package.json', 'Start-Workbench.cmd', 'runtime/node/node.exe',
+      const fullKeys = ['app/server.js', 'app/public/app.js', 'package.json', 'Start-Workbench.cmd', 'Convert-Encrypted-Data.cmd', 'converter/convert.cjs', 'converter/lib/formats.cjs', 'runtime/node/node.exe',
         'mcp/ai-computer-control/install.py', 'mcp/ai-computer-control/offline-manifest.json', 'mcp/ai-computer-control/python_embed/python.exe', ...RELEASE_DOCUMENTS];
       packageAndCheck({ stage: fullStage, zip: fullStage + '.zip', keys: fullKeys, listArchive,
         invoke: () => run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(WB, 'tools', 'package-offline.ps1'), '-SkipExeBuild', '-IncludeAcc', '-AccOfflineSource', accOffline, '-Variant', 'full-dryrun', ...gemmaArgs], WB, { quiet: true, timeout: 600000, env: packageEnv }) });

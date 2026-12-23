@@ -7,6 +7,7 @@ let tap = '';
 try { tap = fs.readFileSync(process.argv[2] || 'unit.tap', 'utf8'); } catch { /* the step ended before a test started */ }
 const lines = tap.split(/\r?\n/), found = [];
 for (let i = 0; i < lines.length; i++) {
+  if (/UNIT FILE DOES NOT END/.test(lines[i])) found.unshift(lines[i].replace(/^#\s*/, '').trim());   // lib/unit-watchdog.cjs
   if (!/^\s*not ok \d+/.test(lines[i]) || /# (SKIP|TODO)/.test(lines[i])) continue;
   const block = lines.slice(i + 1, i + 25), at = block.find(line => /location:/.test(line)) || '';
   const why = block.findIndex(line => /^\s*error:/.test(line));

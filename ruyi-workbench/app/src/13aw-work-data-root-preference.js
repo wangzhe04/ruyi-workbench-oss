@@ -6,12 +6,12 @@
 // single-handoff state and are never read or promoted here.
 //
 // Writes are create-or-swap with an exact previous sha/dev/ino receipt, an
-// independent wx 0600 stage, file sync, native directory flush, rename and a
+// independent wx 0600 stage, file sync, directory flush, rename and a
 // strict single-link readback. A bad, replaced or non-canonical record is never
 // repaired or overwritten by a read; it only falls back to the default root.
 const WorkDataRootPreference = ((io, p, c) => {
   const DIR = '.ruyi', NAME = 'boot-root-v1.json', STAGE = '.boot-root-v1.stage-';
-  const LIMIT = 16 * 1024, SHA = /^[a-f0-9]{64}$/;
+  const LIMIT = 16 * 1024, SHA = /^[a-f0-9]{64}$/, STAGE_AGE_MS = 60000;
   const fail = (suffix, cause) => Object.assign(Error('work_data_boot_root.' + suffix), {
     code: 'work_data_boot_root.' + suffix, apiCode: 'work_data_boot_root.' + suffix, statusCode: 409, retry: false,
     ...(cause === undefined ? {} : { cause }),
@@ -132,12 +132,24 @@ const WorkDataRootPreference = ((io, p, c) => {
       if (expected && !sameIdentity(current, expected)) throw fail('base_changed');
       return current;
     }
+    // A stage is this module's own unfinished write and never authority. One left behind by a killed process is
+    // removed; it must not block every later read, switch and removal. A fresh one can belong to a living writer.
+    async function sweep(loc, names) {
+      let pending = false;
+      for (const name of names) {
+        if (!fold(name).startsWith(STAGE)) continue;
+        const file = p.join(loc.dir, name), stat = await io.lstat(file).catch(() => null); if (!stat) continue;
+        if (/^\.boot-root-v1\.stage-[a-f0-9]{48}$/.test(name) && stat.isFile() && !alias(stat) && stat.nlink === 1 && Date.now() - stat.mtimeMs > STAGE_AGE_MS) await io.unlink(file).catch(() => { pending = true; });
+        else pending = true;
+      }
+      if (pending) throw fail('stage_pending');
+    }
     async function locate() {
       const loc = location();
       await homeDirectory(loc.home);
       if (!await recordDirectory(loc, true)) return null;
       const names = await io.readdir(loc.dir);
-      if (names.some(name => fold(name).startsWith(STAGE))) throw fail('stage_pending');
+      await sweep(loc, names);
       if (!names.some(name => fold(name) === NAME)) return null;
       const found = await currentRecord(loc);
       if (!found) throw fail('record_changed');
@@ -166,7 +178,10 @@ const WorkDataRootPreference = ((io, p, c) => {
         throw fail('inspect_failed', error);
       }
     }
-    async function write(value, previous = null) {
+    // `back`: this very record was there before and is put back. Its folder can be away (a disk that is not connected);
+    // the boot says so then.
+    async function write(value, previous = null, { back = false } = {}) {
+      const target = back ? async () => {} : baseRow;
       let bytes, selected, expected;
       try {
         if (!codec().validate(value)) throw fail('record_invalid');
@@ -195,7 +210,7 @@ const WorkDataRootPreference = ((io, p, c) => {
       try {
         const loc = location();
         await homeDirectory(loc.home);
-        await baseRow(selected.base, selected.baseIdentity);
+        await target(selected.base, selected.baseIdentity);
         const observed = await locate();
         if (observed) {
           // Byte-identical (same sha256) is already the desired durable state: never rewrite it.
@@ -209,7 +224,7 @@ const WorkDataRootPreference = ((io, p, c) => {
         } else if (previous !== null && previous !== undefined) {
           throw fail('record_changed');
         }
-        await baseRow(selected.base, selected.baseIdentity);
+        await target(selected.base, selected.baseIdentity);
         await ensureDir(loc);
         stage = p.join(loc.dir, STAGE + c.randomBytes(24).toString('hex'));
         const handle = await io.open(stage, 'wx', 0o600);
@@ -222,7 +237,7 @@ const WorkDataRootPreference = ((io, p, c) => {
         } finally { await handle.close(); }
         await flush([loc.dir, loc.home]);
         // The target may have been replaced while this write was in flight.
-        await baseRow(selected.base, selected.baseIdentity);
+        await target(selected.base, selected.baseIdentity);
         const actual = await currentRecord(loc);
         if (observed) {
           if (!actual || actual.captured.sha256 !== observed.captured.sha256
@@ -254,7 +269,7 @@ const WorkDataRootPreference = ((io, p, c) => {
         await homeDirectory(loc.home);
         if (!await recordDirectory(loc, true)) return true;
         const names = await io.readdir(loc.dir);
-        if (names.some(name => fold(name).startsWith(STAGE))) throw fail('stage_pending');
+        await sweep(loc, names);
         if (!names.some(name => fold(name) === NAME)) return true;
         const found = await currentRecord(loc);
         if (!found) throw fail('record_changed');

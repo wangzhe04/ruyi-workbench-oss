@@ -191,6 +191,10 @@
       "note": "隐私本地接收方盘类型固定行查询;无引用/off不启动"
     },
     {
+      "file": "03c-component-rules.js",
+      "note": "3.2(155 号文 §4.3): 组件在登记里声明的规矩只在这里读 —— 存不存用户的文字、会不会外传、需要的工作台版本与约定版本、程序与模型的许可；没写按「会存、可能外传」算；零出边"
+    },
+    {
       "file": "04-visual-pipeline.js",
       "note": "第104波：Provider 附件与桌面截图视觉历史管线（隔离命名空间）"
     },
@@ -467,6 +471,10 @@
       "note": "上下文窗口三级/摘要内核/L1 蒸发/L2 重播种"
     },
     {
+      "file": "10b-turn-end.js",
+      "note": "The end of a turn, once for all three engines: summary, works, delivery evidence, message, last save, notices; bound late to SessionExecutionHooks, no inbound edges"
+    },
+    {
       "file": "11-native-tools.js",
       "note": "shell 会话/git 族/web_search/归档族/桌面桥"
     },
@@ -728,6 +736,30 @@
     {
       "file": "13aw-work-data-root-preference.js",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted"
+    },
+    {
+      "file": "13bk-data-backup-format.js",
+      "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes"
+    },
+    {
+      "file": "13bl-data-folders.js",
+      "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data"
+    },
+    {
+      "file": "13bm-data-backup.js",
+      "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name"
+    },
+    {
+      "file": "13bn-data-restore.js",
+      "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here"
+    },
+    {
+      "file": "13bo-data-home.js",
+      "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill"
+    },
+    {
+      "file": "13bp-data-backup-host.js",
+      "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting"
     },
     {
       "file": "13ax-desktop-lifetime.js",

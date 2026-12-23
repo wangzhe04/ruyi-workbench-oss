@@ -19,13 +19,14 @@ const codeLines = text => text.split('\n').map(l => l.replace(/\/\/.*$/, ''));
 const CENSUS = {
   '02-session-store.js': 11,     // 回合外的存储层自身:updateSessionMeta ×2、loadSession 自愈 ×2、v1 回退、createSession、openThread(补齐之后那一存)、撤回、mutateSession、任务控制;
                                  // + saveTurnFinalSession(三个引擎回合收尾那一存的共用出口,带回合代数闸 —— 被更新的回合顶替过就丢,审计 t4)
-  '05-claude-engine.js': 3,      // runClaudeTurn 自存(收尾那一存改走 02 saveTurnFinalSession)
-  '05b-kimi-bridge.js': 2,       // Kimi 回合自存(runKimiCompact 已改走 mutateSession;收尾那一存改走 02 saveTurnFinalSession)
+  '05-claude-engine.js': 2,      // runClaudeTurn 自存(收尾与「没能开始」都在 10b)
+  '05b-kimi-bridge.js': 2,       // Kimi 回合自存(runKimiCompact 已改走 mutateSession;收尾在 10b)
   '06e-mission-domain.js': 6,    // 驱动器自存(拿着聊天流那份对象;撤回后由 sessionObjectIsStale 收手);hunt2-steward ⑤ 收手时降 supervised 那一存同属回合自存(仍归本回合、不陈旧才存)
   '07-autonomy.js': 1,           // steer 排空(回合自存)
-  '09-workflow.js': 11,          // runOpenAiTurn 自存(收尾走 02 saveTurnFinalSession);新增协调图执行前/信封后两处也是回合自存，均带 turnSaveOpts 的 executionOwner + dropIfTurnSuperseded，迟到回归证明不盖新回合
+  '09-workflow.js': 10,          // runOpenAiTurn 自存(收尾与「没能开始」都在 10b);新增协调图执行前/信封后两处也是回合自存，均带 turnSaveOpts 的 executionOwner + dropIfTurnSuperseded，迟到回归证明不盖新回合
   '10-context-governance.js': 2, // maybeAutoCompact回合自存；observationCommitBeforeCompact保存当前executionOwner持有的原history，带ifUnwrittenSince/throwIfStale/throwIfTurnSuperseded并复核完整digest；不是后台读改写。两个手动压缩仍走mutateSession。
   // 13-http-router.js 0:Kimi 状态那个 GET 回写用量读数(2026-10 走查 W1 #4)已改走 mutateSession + keepUpdatedAt,见下面 ② 的 kimi/status 一行。
+  '10b-turn-end.js': 1,          // 「没能开始」的回合自存那一句说明;正常收尾走 02 saveTurnFinalSession
   '13ac-mcp-consumer.js': 1, // withAuditWrite owns an admitted execution turn: keyed consumer audit admission, load/writeSeq CAS, live execution owner and turnSeq increment before conditional save; not background read-modify-write.
   '13b-api-domain-routes.js': 1, // 插话路由往活回合那份对象里追加(回合自存)
   '13ae-cli-business-services.js': 1, // 原13d权限暂停计时器的纯重写；同一owner服务提取，save总数不变

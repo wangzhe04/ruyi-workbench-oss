@@ -33,6 +33,19 @@ const API_ERROR_I18N = {
 // unit/api-error-copy.test.js 钉住每枚码在两份 locale 都有非空译文、推出的键互不冲突。
 // 隐私网关与凭据库的码不在这里：它们走 privacy-failure.js 的 FAILURES（同一张表也给聊天里的隐私卡片用）。
 const CODE_COPY = new Set([
+  'data_backup.truncated', 'data_backup.damaged', 'data_backup.not_a_backup', 'data_backup.old_package', 'data_backup.format_newer', 'data_backup.names_collide',
+  'data_backup.password_invalid', 'data_backup.password_wrong', 'data_backup.password_needed', 'data_backup.still_busy', 'data_backup.directory_invalid',
+  'data_backup.directory_inside_data', 'data_backup.directory_unusable', 'data_backup.encrypted_first', 'data_backup.unreadable', 'data_backup.sealed_leftovers',
+  'data_backup.disk_full', 'data_backup.disk_space', 'data_backup.target_invalid', 'data_backup.target_parent_missing', 'data_backup.target_in_use',
+  'data_backup.target_not_empty', 'data_backup.target_busy', 'data_backup.written_differs', 'data_backup.file_invalid', 'data_backup.file_missing',
+  'data_backup.nothing_chosen', 'data_backup.old_copy_not_removable', 'data_backup.folder_busy', 'data_backup.place_is_set', 'data_backup.restart_first',
+  'data_backup.nothing_to_undo', 'data_backup.already_home', 'data_backup.move_lost', 'data_backup.move_unfinished',
+  'data_backup.converter_missing', 'data_backup.request_invalid', 'data_backup.job_running', 'data_backup.too_late', 'data_backup.move_link', 'data_backup.move_links_inside', 'data_backup.move_volume', 'data_backup.move_legacy', 'data_backup.move_window', 'data_backup.move_in_use', 'data_backup.folder_in_use', 'data_backup.place_changed', 'data_backup.too_many_files', 'data_backup.target_encrypted', 'data_backup.old_copy_linked', 'data_backup.busy', 'data_backup.job_unknown', 'data_backup.cancelled',
+  'data_backup.failed', 'converter.folder_missing', 'converter.folder_in_use', 'converter.lock_failed', 'converter.manifest_damaged', 'converter.generation_missing',
+  'converter.key_locked', 'converter.key_file_damaged', 'converter.key_missing', 'converter.key_other', 'converter.key_helper', 'converter.windows_only',
+  'converter.password_needed', 'converter.password_or_package', 'converter.package_damaged', 'converter.package_unknown', 'converter.package_newer',
+  'converter.package_other_folder', 'converter.target_not_empty', 'converter.target_busy', 'converter.target_in_source', 'converter.disk_space', 'converter.disk_full',
+  'converter.unreadable', 'converter.written_differs', 'converter.source_changed', 'converter.not_started', 'converter.failed',
   'rlink.brief',
   'rlink.manifest', 'rlink.binding', 'rlink.cycle',
   'rlink.action', 'rlink.changed', 'rlink.denied', 'rlink.home', 'rlink.limited', 'rlink.limit', 'rlink.unavailable',
@@ -60,7 +73,7 @@ const CODE_COPY = new Set([
   'work_data.encryption_requires_setup', 'work_data.maintenance_busy', 'credential_recovery.busy',
   'credential_recovery.capacity', 'credential_recovery.configuration_changed', 'credential_recovery.empty', 'credential_recovery.journal_invalid',
   'credential_recovery.journal_unreadable', 'credential_recovery.recovery_required', 'credential_recovery.ticket_expired', 'work_data_setup.busy',
-  'work_data_setup.worker_unavailable', 'work_data_setup.restore_unavailable', 'work_data_setup.password_invalid',
+  'work_data_setup.receipt_owner_unavailable', 'work_data_setup.worker_unavailable', 'work_data_setup.restore_unavailable', 'work_data_setup.password_invalid',
   'work_data_setup.plaintext_confirmation_required', 'work_data_setup.mode_conflict', 'work_data_setup.mode_unchanged',
   'work_data_setup.authority_changed', 'work_data_setup.cancel_too_late', 'work_data_setup.cancelled', 'work_data_setup.job_not_found',
   'work_data_setup.takeover_committed', 'work_data_setup.status_unavailable', 'work_data_setup.status_invalid', 'work_data_setup.job_failed',

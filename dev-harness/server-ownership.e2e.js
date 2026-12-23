@@ -131,6 +131,23 @@ function pending(root) {
     ok(fs.readFileSync(pendingFile, 'utf8').includes('cancelled_restart'), 'after a real process crash a new owner acquires and reconciles the residual pending journal');
     await stop(restarted);
 
+    // Reopening right after closing. The old server runs its real shutdown; its end is drawn out by 4 s, like on a busy
+    // computer. The new one is started as soon as the old one stops answering and has to come up, not to say "in use".
+    const reopenRoot = data('reopen'), preload = path.join(ROOT, 'slow-exit.js'), close = path.join(ROOT, 'close-now');
+    fs.writeFileSync(preload, "const fs=require('fs'),exit=process.exit;process.exit=code=>{fs.writeFileSync(" + JSON.stringify(close + '-begun') + ",'');setTimeout(()=>exit.call(process,code),4000);};const t=setInterval(()=>{if(process.listenerCount('SIGINT')&&fs.existsSync(" + JSON.stringify(close) + ")){clearInterval(t);process.emit('SIGINT');}},50);t.unref();");
+    const first = spawn(reopenRoot, await getFreePort(), 'serve', ['--require', preload]), firstRecord = await ready(first, reopenRoot);
+    fs.writeFileSync(close, ''); await until(() => fs.existsSync(close + '-begun'), 20000); ok(first.exitCode === null && !(await request(firstRecord.port)), 'the closed server still winds down and holds its folder');
+    const reopened = spawn(reopenRoot, await getFreePort()); let reopenedRecord = null; try { reopenedRecord = await until(() => { const r = runtime(reopenRoot); return r && r.pid === reopened.pid ? r : null; }, 40000); } catch { /* below */ }
+    ok(Boolean(reopenedRecord) && (await request(reopenedRecord.port))?.ok === true, 'reopened right after closing: it waits for the old one and starts' + (reopenedRecord ? '' : ' — ' + reopened.output.slice(-300)));
+    ok(first.exitCode !== null && !fs.existsSync(path.join(reopenRoot, 'last-start-error.json')), 'the old one has ended by then, and no start error is left behind');
+    await stop(reopened); await stop(first);
+
+    // The folder was used before: its record names a server that has ended. Two starts at once are still two starts.
+    const again = [spawn(reopenRoot, await getFreePort()), spawn(reopenRoot, await getFreePort())], from = Date.now();
+    const second = await until(() => again.find(child => child.exitCode !== null), 15000), firstOne = again.find(child => child !== second);
+    ok(Boolean(second) && second.exitCode === 1 && /DATA_ROOT_IN_USE|数据目录已有/.test(second.output), 'two starts on a used folder: the second is refused, it does not wait half a minute (' + (Date.now() - from) + ' ms)');
+    ok(Boolean(await until(() => runtime(reopenRoot)?.pid === firstOne.pid)), 'and the first one serves'); await stop(firstOne); if (second) await stop(second);
+
     const raceRoot = data('race'); const ports = await getFreePorts(2);
     const racers = [spawn(raceRoot, ports[0]), spawn(raceRoot, ports[1])];
     const winnerRecord = await until(() => runtime(raceRoot));

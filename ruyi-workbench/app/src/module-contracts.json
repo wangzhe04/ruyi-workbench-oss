@@ -24,6 +24,7 @@
         "CliBusinessHooks",
         "DATA_ROOT_MIGRATION",
         "DEFAULT_PORT",
+        "DataBackupHooks",
         "DeliveryHooks",
         "DesktopLifetimeHooks",
         "EventStreamHooks",
@@ -85,6 +86,7 @@
         "_dataRootSource",
         "_workDataStableAliases",
         "_workDataStableBase",
+        "adoptDataRoot",
         "agentCliHomes",
         "apiFailure",
         "apiSessionIdInvalid",
@@ -108,6 +110,7 @@
         "claudeLedgerSource",
         "computeCostFromPricing",
         "computeProviderCost",
+        "confirmDataRoot",
         "consoleIncompleteTail",
         "cp",
         "createCappedDiagnosticText",
@@ -144,6 +147,7 @@
         "lstatOrNull",
         "makeId",
         "migrateLegacyDataRoot",
+        "missedDataRoot",
         "neutralizeFenceTag",
         "normalizeApiErrorPayload",
         "normalizePricing",
@@ -3342,6 +3346,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "dataRoot",
           "kinds": [
             "call"
@@ -3656,6 +3667,14 @@
       "requires": []
     },
     {
+      "file": "03c-component-rules.js",
+      "layer": "foundation",
+      "provides": [
+        "ComponentRules"
+      ],
+      "requires": []
+    },
+    {
       "file": "04-visual-pipeline.js",
       "layer": "foundation",
       "provides": [
@@ -3710,6 +3729,7 @@
         "McpHttpClient",
         "McpStdioClient",
         "NATIVE_CLAUDE_AGENT_RESULT_MAX_CHARS",
+        "OLDEST_COMPONENT_CONTRACT",
         "OWN_TREE_KILL_PS",
         "PROMPT_DEADLINE_HORIZON_MS",
         "PROMPT_WAIT_UNLIMITED_MS",
@@ -3776,6 +3796,8 @@
         "collectBridgedTools",
         "collectBridgedToolsForTurn",
         "collectBridgedToolsScan",
+        "componentUpdate",
+        "componentUpdateNote",
         "componentWithheld",
         "componentWorkDir",
         "componentWorkRoot",
@@ -4281,6 +4303,13 @@
           ]
         },
         {
+          "provider": "03c-component-rules.js",
+          "symbol": "ComponentRules",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "03c-model-dispatch-context.js",
           "symbol": "ModelDispatchContext",
           "kinds": [
@@ -4428,9 +4457,11 @@
       "file": "04f-toolbox-services.js",
       "layer": "foundation",
       "provides": [
+        "TOOLBOX_CONFIRM_TIMEOUT_MS",
         "TOOLBOX_HEALTH_DEADLINE_MS",
         "TOOLBOX_HEALTH_POLL_MS",
         "TOOLBOX_PROBE_TIMEOUT_MS",
+        "TOOLBOX_REPLY_MAX",
         "TOOLBOX_STDERR_TAIL",
         "ensureToolboxServiceForProvider",
         "onAsrSelectionChanged",
@@ -4439,19 +4470,25 @@
         "stopAllToolboxServicesSync",
         "stopToolboxService",
         "syncToolboxProviders",
+        "toolboxAsk",
+        "toolboxChildAlive",
         "toolboxDesiredProviders",
         "toolboxEntry",
         "toolboxFreePort",
         "toolboxHealthForProvider",
         "toolboxKillTree",
         "toolboxListenOnce",
+        "toolboxLocalRecipient",
         "toolboxPortFree",
         "toolboxProbe",
+        "toolboxProgram",
         "toolboxProviderId",
         "toolboxReconcileChain",
         "toolboxRetryCooldownMs",
+        "toolboxSend",
         "toolboxServices",
         "toolboxStatusView",
+        "toolboxStaysHere",
         "toolboxUnloadForProvider",
         "toolboxUnloadTargets"
       ],
@@ -4500,6 +4537,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "WorkDataMaintenanceHooks",
           "kinds": [
             "read"
@@ -4515,6 +4559,34 @@
         {
           "provider": "01-config.js",
           "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdateNote",
           "kinds": [
             "call"
           ]
@@ -4615,6 +4687,7 @@
         "providerSseAsCompletion",
         "providerThrownErrorText",
         "providerUploadVideo",
+        "sendRecording",
         "withTransientRetry"
       ],
       "requires": [
@@ -5980,6 +6053,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdateNote",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "enabledToolboxComponents",
           "kinds": [
             "call"
@@ -6392,6 +6472,7 @@
         "agentCliAdapter",
         "asrAudioFormat",
         "asrChatContentText",
+        "asrComponentWaits",
         "asrDashscopeNativeText",
         "asrDashscopeNativeUrl",
         "asrFixContextTail",
@@ -6510,13 +6591,6 @@
           "symbol": "dataRoot",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "DeliveryHooks",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -6822,20 +6896,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "buildTurnSummary",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "bumpMissionChangeSeq",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "captureWorkspaceTurnBaseline",
           "kinds": [
             "call"
@@ -6843,70 +6903,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "finalizeMissionAfterTurn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "isUntitledSessionTitle",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "loadSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "mergeMissionBeforeSave",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "reconcileWorkspaceTurnBaseline",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "saveSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "saveTurnFinalSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionAutoSummary",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionAutoTitle",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "turnJournalEntries",
           "kinds": [
             "call"
           ]
@@ -7027,6 +7024,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "clearPendingQuestions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdateNote",
           "kinds": [
             "call"
           ]
@@ -7195,6 +7199,13 @@
         {
           "provider": "04h-provider-http.js",
           "symbol": "providerPostJsonOnce",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "sendRecording",
           "kinds": [
             "call"
           ]
@@ -7746,13 +7757,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "DeliveryHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "externalRoot",
           "kinds": [
             "call"
@@ -7963,20 +7967,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "buildTurnSummary",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "bumpMissionChangeSeq",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "captureWorkspaceTurnBaseline",
           "kinds": [
             "call"
@@ -7984,28 +7974,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "finalizeMissionAfterTurn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "isUntitledSessionTitle",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "loadSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "mergeMissionBeforeSave",
           "kinds": [
             "call"
           ]
@@ -8026,42 +7995,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "reconcileWorkspaceTurnBaseline",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "saveSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "saveTurnFinalSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionAutoSummary",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionAutoTitle",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "turnJournalEntries",
           "kinds": [
             "call"
           ]
@@ -9788,6 +9722,7 @@
         "memoryUsageStore",
         "memoryUsageWriteChain",
         "memoryUsageWriteGeneration",
+        "memoryUsersWords",
         "memoryValidSupersededBy",
         "migrateLegacyAccMemory",
         "migrateMemory",
@@ -9990,6 +9925,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "WorkDataRootHooks",
           "kinds": [
             "read"
@@ -10124,6 +10066,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionObjectIsStale",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -11457,6 +11406,7 @@
         "toolSchemaFreezeBySessionMap",
         "toolSchemaFreezeFor",
         "toolSchemaSearchText",
+        "webArgText",
         "webLooksEncoded",
         "webPayloadReason",
         "webSafeDecode",
@@ -11911,6 +11861,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "captureInterventionConsumer",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdateNote",
           "kinds": [
             "call"
           ]
@@ -14081,13 +14038,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "appendUsageLedger",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "cachedInputTokensFromUsage",
           "kinds": [
             "call"
@@ -14103,13 +14053,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "DeliveryHooks",
           "kinds": [
             "read"
           ]
@@ -14187,6 +14130,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "SessionExecutionHooks",
           "kinds": [
             "read"
           ]
@@ -14431,20 +14381,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "buildTurnSummary",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "bumpMissionChangeSeq",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "captureWorkspaceTurnBaseline",
           "kinds": [
             "call"
@@ -14452,21 +14388,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "finalizeMissionAfterTurn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "isProviderToolArgsObject",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "isUntitledSessionTitle",
           "kinds": [
             "call"
           ]
@@ -14488,13 +14410,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "loadSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "mergeMissionBeforeSave",
           "kinds": [
             "call"
           ]
@@ -14543,13 +14458,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "reconcileWorkspaceTurnBaseline",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "recordMissionBudgetTrippedChange",
           "kinds": [
             "call"
@@ -14592,27 +14500,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "saveTurnFinalSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionAutoSummary",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionAutoTitle",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "sessionHeadIsWorkDataError",
           "kinds": [
             "call"
@@ -14635,20 +14522,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "settleIntervention",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "turnEffectsApplied",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "turnJournalEntries",
           "kinds": [
             "call"
           ]
@@ -16997,6 +16870,13 @@
           ]
         },
         {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnResultStopped",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
@@ -17893,13 +17773,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "sessionMissionId",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "sessionObjectIsStale",
           "kinds": [
             "call"
@@ -17907,35 +17780,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "sessionSchedulerTurnMatches",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionSchedulerTurnReceipt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionTodosSignature",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "toolImageSessionTag",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "updateSessionMeta",
           "kinds": [
             "call"
           ]
@@ -18078,13 +17923,6 @@
           "symbol": "stopSession",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "turnOutcomePending",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -18314,13 +18152,6 @@
         },
         {
           "provider": "06i-steward-core.js",
-          "symbol": "stewardWatchedThread",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
           "symbol": "turnResultStopped",
           "kinds": [
             "call"
@@ -18455,6 +18286,253 @@
         {
           "provider": "09d-token-estimation.js",
           "symbol": "tokensFromTextCounts",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "10b-turn-end.js",
+      "layer": "orchestration",
+      "provides": [
+        "TurnEnd"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "appendUsageLedger",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DeliveryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RuyiHyperLink",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "SessionExecutionHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "buildTurnSummary",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "bumpMissionChangeSeq",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "finalizeMissionAfterTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "isUntitledSessionTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "mergeMissionBeforeSave",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "reconcileWorkspaceTurnBaseline",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "saveTurnFinalSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionAutoSummary",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionAutoTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionMissionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSchedulerTurnMatches",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSchedulerTurnReceipt",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionTodosSignature",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnEffectsApplied",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "turnJournalEntries",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "updateSessionMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "redact",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "turnOutcomePending",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06c-agent-loop-hooks.js",
+          "symbol": "AgentLoopHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
+          "symbol": "proposeMemoryFromSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_SESSION_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "StewardHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardWatchedThread",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnResultStopped",
           "kinds": [
             "call"
           ]
@@ -19438,6 +19516,13 @@
         {
           "provider": "11-native-tools.js",
           "symbol": "persistBackgroundJob",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "readBackgroundJobs",
           "kinds": [
             "call"
           ]
@@ -22067,6 +22152,7 @@
         "openPathTargetDir",
         "openTurn",
         "parseArgs",
+        "previewTarget",
         "proxyModelsCacheChains",
         "proxyModelsCacheFailure",
         "proxyModelsCacheMemo",
@@ -22163,6 +22249,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "confirmDataRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "cp",
           "kinds": [
             "read"
@@ -22178,6 +22271,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DATA_ROOT_MIGRATION",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -23641,13 +23741,6 @@
         },
         {
           "provider": "06d-memory-domain.js",
-          "symbol": "proposeMemoryFromSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
           "symbol": "proposeMemoryRelation",
           "kinds": [
             "call"
@@ -24329,8 +24422,10 @@
         "maybeTranscribeAudioAttachment",
         "normalizeSteerText",
         "readAudioBody",
+        "recordingMayGoTo",
         "runAudioWarmup",
         "silentWav16k",
+        "spokenStays",
         "steerAttachments",
         "steerRefusal",
         "steerSessionCore"
@@ -24691,6 +24786,13 @@
           "symbol": "VisualPipeline",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
+          "symbol": "sendRecording",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -32682,6 +32784,7 @@
         "stewardPendingList",
         "stewardQueueHasBlockingAsk",
         "stewardQueueHasQuickAnswer",
+        "stewardQueuedWork",
         "stewardRecheckViewHeld",
         "stewardRelayChannelFor",
         "stewardRelayDeliver",
@@ -35213,6 +35316,7 @@
         "migrationPackageRunning",
         "migrationPathInside",
         "migrationPidAlive",
+        "migrationPresentPath",
         "migrationPromptKeys",
         "migrationReadBackupHistory",
         "migrationRecoverSkillBackup",
@@ -38529,6 +38633,13 @@
         },
         {
           "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardQueuedWork",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardScheduleInboxDrain",
           "kinds": [
             "call"
@@ -40138,6 +40249,389 @@
       ]
     },
     {
+      "file": "13bk-data-backup-format.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataBackupFormat"
+      ],
+      "requires": []
+    },
+    {
+      "file": "13bl-data-folders.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataFolders"
+      ],
+      "requires": [
+        {
+          "provider": "13bk-data-backup-format.js",
+          "symbol": "DataBackupFormat",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bm-data-backup.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataBackup"
+      ],
+      "requires": [
+        {
+          "provider": "13bk-data-backup-format.js",
+          "symbol": "DataBackupFormat",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bl-data-folders.js",
+          "symbol": "DataFolders",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bn-data-restore.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataRestore"
+      ],
+      "requires": [
+        {
+          "provider": "13bk-data-backup-format.js",
+          "symbol": "DataBackupFormat",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bl-data-folders.js",
+          "symbol": "DataFolders",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bo-data-home.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataHome"
+      ],
+      "requires": [
+        {
+          "provider": "13bk-data-backup-format.js",
+          "symbol": "DataBackupFormat",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bl-data-folders.js",
+          "symbol": "DataFolders",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bp-data-backup-host.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataBackupHost"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "adoptDataRoot",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "cp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRoot",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRootSource",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "defaultDataRoots",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "desktopLifetimeBootstrap",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "json",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "missedDataRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "os",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "paths",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "VERSION",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceRuntimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "bundledNodeExe",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01g-server-ownership.js",
+          "symbol": "ServerOwnership",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01h-privacy-core.js",
+          "symbol": "PrivacyCore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01j-local-crypto.js",
+          "symbol": "LocalSecretCrypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01k-credential-vault.js",
+          "symbol": "CredentialVault",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentWorkRoot",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "flushWorkbenchLogs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPlans",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingQuestions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13aw-work-data-root-preference.js",
+          "symbol": "WorkDataRootPreference",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bk-data-backup-format.js",
+          "symbol": "DataBackupFormat",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bl-data-folders.js",
+          "symbol": "DataFolders",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bm-data-backup.js",
+          "symbol": "DataBackup",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bn-data-restore.js",
+          "symbol": "DataRestore",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bo-data-home.js",
+          "symbol": "DataHome",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13y-external-bot-credentials.js",
+          "symbol": "ExternalBotCredentials",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13ax-desktop-lifetime.js",
       "layer": "unclassified",
       "provides": [
@@ -40155,6 +40649,13 @@
         "desktopLifetimeStopping"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "desktopLifetimeBootstrap",
@@ -40566,6 +41067,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]

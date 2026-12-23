@@ -397,7 +397,7 @@ try {
     const autoTurn = async message => {
       const sid = await newSession();
       const out = await turn(sid, message);
-      const r = await requestJson('POST', '/api/memory/proposal', { sessionId: sid });
+      let r; for (let i = 0; i < 200; i++) { r = await requestJson('POST', '/api/memory/proposal', { sessionId: sid }); if (r.body?.proposal) break; await new Promise(done => setTimeout(done, 100)); }   // 收尾时由服务端审,审完才有卡
       return { sid, out, body: r.body || {} };
     };
     const keepAuto = await autoTurn('以后所有项目的回答语言都用简洁中文 [AUTO-KEEP]');
