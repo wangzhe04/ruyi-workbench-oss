@@ -44,7 +44,7 @@ jobs:
         env:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
-        run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=unit.tap "dev-harness/unit/*.test.js"
+        run: node --test --require ./dev-harness/lib/unit-watchdog.cjs --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=unit.tap "dev-harness/unit/*.test.js"
       - name: Name the failed unit tests
         if: failure()
         working-directory: ${{ github.workspace }}
@@ -150,7 +150,7 @@ jobs:
         run: node ruyi-workbench/app/build.js --check
       - name: Unit tests (node --test)
         working-directory: ${{ github.workspace }}
-        run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=unit.tap "dev-harness/unit/*.test.js"
+        run: node --test --require ./dev-harness/lib/unit-watchdog.cjs --test-reporter=spec --test-reporter-destination=stdout --test-reporter=tap --test-reporter-destination=unit.tap "dev-harness/unit/*.test.js"
       - name: Name the failed unit tests
         if: failure()
         working-directory: ${{ github.workspace }}
