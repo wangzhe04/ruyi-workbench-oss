@@ -117,8 +117,8 @@ const HyperLinkReceipts=(()=>{
   function fewer(module, artifacts) {
     let room = 80 * 1024;
     const bare = artifacts.map(({ name, ...a }) => a), kept = new Set();
-    for (const main of [true, false]) for (const [i, a] of bare.entries()) {
-      if (module.isMain(a) !== main) continue;
+    for (const mainFiles of [true, false]) for (const [i, a] of bare.entries()) {
+      if (module.isMain(a) !== mainFiles) continue;
       room -= Buffer.byteLength(JSON.stringify(a));
       if (room >= 0) kept.add(i);
     }

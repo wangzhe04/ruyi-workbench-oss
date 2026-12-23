@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 184 | 5649 | 5373 | 1187 | 75 | 0 | 1 |
+| 184 | 5649 | 5372 | 1186 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -76,7 +76,7 @@
 | 58 | `04j-voice-learn.js` | foundation | 1 | 2 | 2 |
 | 59 | `04ja-hyperlink-modules.js` | unclassified | 2 | 4 | 1 |
 | 60 | `04jb-hyperlink-index.js` | unclassified | 1 | 2 | 1 |
-| 61 | `04jc-hyperlink-receipts.js` | unclassified | 1 | 9 | 5 |
+| 61 | `04jc-hyperlink-receipts.js` | unclassified | 1 | 8 | 4 |
 | 62 | `04jd-hyperlink-tasks.js` | unclassified | 1 | 2 | 2 |
 | 63 | `04je-hyperlink-files.js` | unclassified | 1 | 4 | 2 |
 | 64 | `04jf-hyperlink-timeline.js` | unclassified | 1 | 2 | 2 |
@@ -350,7 +350,6 @@
 | `04jc-hyperlink-receipts.js` | `01-config.js` | backward | `atomicWriteJson` |
 | `04jc-hyperlink-receipts.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
 | `04jc-hyperlink-receipts.js` | `04jb-hyperlink-index.js` | backward | `HyperLinkIndex` |
-| `04jc-hyperlink-receipts.js` | `14-main.js` | forward | `main` |
 | `04jd-hyperlink-tasks.js` | `04ja-hyperlink-modules.js` | backward | `RuyiHyperLinkModules` |
 | `04jd-hyperlink-tasks.js` | `04jc-hyperlink-receipts.js` | backward | `HyperLinkReceipts` |
 | `04je-hyperlink-files.js` | `00-boot.js` | backward | `crypto`, `fsp`, `path` |

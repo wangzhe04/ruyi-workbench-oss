@@ -5222,13 +5222,6 @@
           "kinds": [
             "read"
           ]
-        },
-        {
-          "provider": "14-main.js",
-          "symbol": "main",
-          "kinds": [
-            "read"
-          ]
         }
       ]
     },

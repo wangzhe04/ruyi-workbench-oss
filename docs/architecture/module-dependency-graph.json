@@ -5,9 +5,9 @@
   "summary": {
     "modules": 184,
     "providedSymbols": 5649,
-    "requiredSymbols": 5373,
-    "edges": 1187,
-    "forwardEdges": 75,
+    "requiredSymbols": 5372,
+    "edges": 1186,
+    "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
   },
@@ -5353,13 +5353,6 @@
         {
           "provider": "04jb-hyperlink-index.js",
           "symbol": "HyperLinkIndex",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "14-main.js",
-          "symbol": "main",
           "kinds": [
             "read"
           ]
@@ -46595,14 +46588,6 @@
       "direction": "backward"
     },
     {
-      "from": "04jc-hyperlink-receipts.js",
-      "to": "14-main.js",
-      "symbols": [
-        "main"
-      ],
-      "direction": "forward"
-    },
-    {
       "from": "04jd-hyperlink-tasks.js",
       "to": "04ja-hyperlink-modules.js",
       "symbols": [
@@ -59137,7 +59122,6 @@
     "04-permission-runtime.js->06d-memory-domain.js",
     "04-permission-runtime.js->13d-core-domain-routes.js",
     "04-permission-runtime.js->13f-native-tool-schemas.js",
-    "04jc-hyperlink-receipts.js->14-main.js",
     "05-claude-engine.js->05b-kimi-bridge.js",
     "05-claude-engine.js->06-provider-engine.js",
     "05-claude-engine.js->06b-prompt-registry.js",
