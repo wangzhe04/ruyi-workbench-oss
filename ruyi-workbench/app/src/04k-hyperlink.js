@@ -307,7 +307,6 @@ Object.assign(RuyiHyperLink, (() => {
   // may be dead. Then the component is asked, at this pace. Without a connection the file is believed ten times as long.
   const staleMs = span('RUYI_HYPERLINK_STALE_MS', 3*60000);
   const asking = new Map(), noting = new Map(), lately = new Map();
-  const folderOf = ctx => ctx.projectDir || ctx.workingDir || ctx.session.cwd;
   function connection(module, entry) {
     const client = mcpClients.get(module.server);
     return client && !client.dead && mcpClientFingerprints.get(module.server) === mcpEntryFingerprint(entry) && module.statusTool &&
@@ -316,24 +315,31 @@ Object.assign(RuyiHyperLink, (() => {
   // One at a time for each key, for everybody who wants it meanwhile. It goes on when the request or the turn that wanted
   // it has ended, so it runs apart from them, and announced: while work data is moved nothing is written behind its back.
   function shared(map, key, work) {
-    if (!map.has(key)) map.set(key, HyperLinkThreads.outside(async () => {
+    if (!map.has(key)) map.set(key, {since: Date.now(), end: HyperLinkThreads.outside(async () => {
       const hooks = typeof WorkDataMaintenanceHooks !== 'undefined' ? WorkDataMaintenanceHooks : {};
       try { return hooks.fresh ? await hooks.fresh('hyperlink-ask', work) : await work(); } catch { return null; }
-    }).finally(() => map.delete(key)));
-    return map.get(key);
+    }).finally(() => map.delete(key))});
+    return map.get(key).end;
   }
-  // Resolves to {result, row, client}: what the component said and the record of it in the project of `ctx`. The same job
-  // can have a record in two projects: one question, two records.
-  function learn({module, component, entry, id, part, ctx, config}) {
-    const client = connection(module, entry), key = [module.server, id, JSON.stringify(part||0)].join('|');
+  const questionOf = ({module, id, part}) => [module.server, id, JSON.stringify(part||0)].join('|');
+  const recordOf = job => questionOf(job) + '|' + job.dir;
+  // Since when somebody asks about this job, or writes the answer down, right now. To join them costs no further question.
+  const underway = job => (noting.get(recordOf(job)) || asking.get(questionOf(job)))?.since;
+  // Resolves to {result, row, client}: what the component said and the record of it in this project. `dir` is the folder of
+  // its records, two threads may spell the project itself differently. The same job can have a record in two projects: one
+  // question, two records. While an answer is being written down the question is over already, and the record is what
+  // everybody waits for.
+  function learn(job) {
+    const {module, component, entry, id, part, ctx, config} = job, client = connection(module, entry), told = noting.get(recordOf(job));
+    if (told) return told.end;
     if (!client) return null;
-    const question = shared(asking, key, async () => {
+    const question = shared(asking, questionOf(job), async () => {
       const asked = Date.now(), said = await ask(client, module, id, part), {root, identity} = studioOf(module, entry);
       const result = said && await unknownJob(module, root, id, said) ? {...said, code: 'unknown_job'} : said;
       if (result && (over(result) || ['running','cancelling'].includes(result.state))) heard(identity + '/' + id, result);
       return result && {result, asked};
     });
-    return shared(noting, key + '|' + folderOf(ctx), async () => {
+    return shared(noting, recordOf(job), async () => {
       const said = await question;
       if (!said) return null;
       const toolRow = tool => toolOf(module, tool, {component,tools:client.tools}), status = toolRow(module.statusTool);
@@ -364,18 +370,30 @@ Object.assign(RuyiHyperLink, (() => {
   // The page looks at the project: a component whose own files say that a job ended is asked for the result, one whose
   // files are silent is asked now and then. The page waits a moment, a later answer is still written down. Returns what
   // was read, so the page reads the folder once.
+  // Several pages look at the same time. The one that comes second asks nothing, but it waits for the question of the
+  // first until the answer is written down. The moment counts from the question, so a component that hangs does not hold
+  // every look again. And the rows are older than all this: another page, the thread or a model may have written down an
+  // end since the scan. So at last every record that was open then is read again, asked about or not.
   async function catchUp(open, dir, ctx, config) {
     const names = await fsp.readdir(dir), rows = await open.scan(dir, names), waiting = await unfinished(open, rows), due = [];
+    let questions = 0;
     for (const {row,module,ended,quiet} of waiting) {
       const {component,entry,studio} = open.get(row.profile), key = dir + row.run;
-      if (!studio || due.length >= 8 || !ended && !quiet || Date.now() - (lately.get(key)||0) < (ended || !module.localStatus ? askAgainMs : Math.max(askAgainMs, staleMs/3))) continue;
-      const asked = learn({module,component,entry,id:row.jobId,part:partOf(module,row),ctx:{session:ctx.session,workingDir:ctx.workingDir,projectDir:ctx.projectDir},config});
+      if (!studio || !ended && !quiet) continue;
+      const job = {dir,module,component,entry,id:row.jobId,part:partOf(module,row),ctx:{session:ctx.session,workingDir:ctx.workingDir,projectDir:ctx.projectDir},config};
+      const since = underway(job), pause = ended || !module.localStatus ? askAgainMs : Math.max(askAgainMs, staleMs/3);
+      const asked = since || questions < 8 && Date.now() - (lately.get(key)||0) >= pause ? learn(job) : null;
       if (!asked) continue;
+      if (!since) questions++;
       if (lately.size >= 4096) lately.clear();
       lately.set(key, Date.now());
-      due.push(asked.then(async () => { const now = await open.read(dir, row.run + '.json').catch(() => null); if (now && now !== damaged) rows.set(row.run, now); }));
+      due.push(since ? Promise.race([asked, wait(Math.max(0, since + askWaitMs - Date.now()))]) : asked);
     }
     if (due.length) await Promise.race([Promise.allSettled(due), wait(askWaitMs)]);
+    await Promise.all(waiting.map(async ({row:{run}}) => {
+      const now = await open.read(dir, run + '.json').catch(() => null);
+      if (now && now !== damaged) rows.set(run, now);
+    }));
     return {names, rows, waiting};
   }
   // How many jobs still work, and how many have ended without a checked result: those that will stand on this shelf.
@@ -401,7 +419,8 @@ Object.assign(RuyiHyperLink, (() => {
       if (client === job.client && (fresh || now - (job.asked||0) < staleMs)) return job.mute ? {} : {running:true, words};
       job.asked = now;
     }
-    const said = await learn({module,component,entry,id:job.id,part:job.args,ctx:job.ctx,config}), result = said?.result;
+    const dir = await project(job.ctx).catch(() => '');
+    const said = await learn({dir,module,component,entry,id:job.id,part:job.args,ctx:job.ctx,config}), result = said?.result;
     if (over(result)) return {ended:true, state: said.row?.state || result.state || 'unknown', row:said.row};
     if (['running','cancelling'].includes(result?.state)) {
       Object.assign(job, {client:said.client, mute:0});
