@@ -1812,7 +1812,7 @@ async function draftMemoryFromSessionBound(sessionId) {
       }
     } catch { /* 记账绝不可影响起草 */ }
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
-    const drafted = parseMemoryDraft(sc.content), draft = drafted && await PrivacyGateway.restoreHistory(session.id, drafted, false);
+    const draft = parseMemoryDraft(await memoryAnswerInWords(session.id, sc.content));
     if (draft) return { ok: true, draft: { ...draft, sourceSessionId: session.id } };
   }
   return { ok: false, error: '模型未能产出合法的记忆 JSON,请稍后再试或手动编辑' };
@@ -1822,13 +1822,22 @@ async function draftMemoryFromSessionBound(sessionId) {
 function parseMemoryDraft(text) {
   // 已经是对象(工具入参)就直接用:修前 workbench_memory_propose 把 args 先 JSON.stringify 再按自由文本解析,
   // 正文里带 ``` 代码块时围栏正则在 JSON 串里截出半截,报「name and body are required」。
-  if (text && typeof text === 'object') return memoryDraftFromObject(text);
+  return memoryDraftFromObject(text && typeof text === 'object' ? text : memoryAnswerJson(text));
+}
+function memoryAnswerJson(text) {
   let s = String(text || '').trim();
   const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence) s = fence[1].trim();
   const first = s.indexOf('{'), last = s.lastIndexOf('}');
   if (first >= 0 && last > first) s = s.slice(first, last + 1);
-  return memoryDraftFromObject(safeJsonParse(s, null));
+  return safeJsonParse(s, null);
+}
+// 模型写回来的 JSON,代号换回用户的原话。隐私保护开着时模型看到的、写回来的都是代号,代号只在这条线程里认得:原样存成记忆,同一个
+// 文件夹的其它线程就每一句话都发不出去。先换再按字段裁长度(一个代号 54 个字,裁掉半截就谁也认不出来);模型自己编的代号换不回来,
+// 当作没写出合法的 JSON。
+async function memoryAnswerInWords(sessionId, text) {
+  const raw = memoryAnswerJson(text);
+  return raw && typeof raw === 'object' ? PrivacyGateway.restoreHistory(sessionId, raw, false).catch(() => null) : null;
 }
 function memoryDraftFromObject(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -1886,12 +1895,7 @@ function memoryProposalPrefilter(session) {
 }
 
 function parseMemoryProposalDecision(text) {
-  let s = String(text || '').trim();
-  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence) s = fence[1].trim();
-  const first = s.indexOf('{'), last = s.lastIndexOf('}');
-  if (first >= 0 && last > first) s = s.slice(first, last + 1);
-  const raw = safeJsonParse(s, null);
+  const raw = text && typeof text === 'object' ? text : memoryAnswerJson(text);
   if (!raw || typeof raw !== 'object' || raw.decision !== 'propose') return null;
   const confidence = Number(raw.confidence);
   if (!Number.isFinite(confidence) || confidence < 0.82) return null;
@@ -2117,8 +2121,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   }
   // 没问成(断网、超时、隐私拦下)不算「模型看过了说不要」:这一回合不记账,等着的卡也不动。
   if (!sc || !sc.ok) return { ok: true, proposal: null, reason: 'judge_unavailable' };
-  // 隐私保护开着时模型看到的、写回来的都是代号。代号只在这条线程里认得:原样存成记忆,同一个文件夹的其它线程就每一句话都发不出去。
-  const decided = parseMemoryProposalDecision(sc.content), proposal = decided && await PrivacyGateway.restoreHistory(session.id, decided, false);
+  const proposal = parseMemoryProposalDecision(await memoryAnswerInWords(session.id, sc.content));
   state.lastEvaluatedTurn = gate.turnSeq;
   state.current = null;
   const sourceText = gate.userText + ' ' + gate.assistantText;

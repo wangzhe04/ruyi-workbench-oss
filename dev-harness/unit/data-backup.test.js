@@ -115,9 +115,10 @@ test('a request that waits for an answer is waited for with the interface open; 
 
 test('a small question to a model beside the turns is waited for with the interface open, also one that comes later', async t => {
   for (const kind of ['memory-proposal', 'thread-brief', 'hyperlink-wake']) {
-    const seen = [], w = world(t, { phase: (name, base) => { if (name === 'waiting') seen.push(name); } });
-    w.setRequests([7]); setTimeout(() => w.setRequests([{ id: 8, kind }]), 300); setTimeout(() => { seen.push(w.log.join()); w.setRequests([]); }, 1600);
-    await w.run({}); assert.ok(seen.filter(name => name === 'waiting').length >= 2, kind); assert.ok(seen.includes(''), kind + ': still open when the question had its answer'); assert.deepEqual(w.log, ['closed', 'open'], kind);
+    // The question comes while the backup waits already, and has its answer after two more looks.
+    const seen = [], w = world(t, { phase: name => { if (name !== 'waiting' || seen.push(name) > 3) return; if (seen.length === 1) w.setRequests([{ id: 8, kind }]); if (seen.length === 3) { seen.push(w.log.join()); w.setRequests([]); } } });
+    w.setRequests([7]);
+    await w.run({}); assert.deepEqual(seen, ['waiting', 'waiting', 'waiting', ''], kind + ': still open when the question had its answer'); assert.deepEqual(w.log, ['closed', 'open'], kind);
   }
 });
 
