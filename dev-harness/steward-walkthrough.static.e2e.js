@@ -523,7 +523,7 @@ const ok = (condition, label) => {
       && drawerOpenBody.includes(currentOpenReady),
       'H5 抽屉有「读取中」闸：数据到之前不画占位事实');
     const drawerRefreshAt = drawerOpenBody.indexOf('try { await refreshOnce(); }');
-    const requestFocusAt = drawerOpenBody.indexOf("pendingAskFocus = wantFocus ? id : '';");
+    const requestFocusAt = drawerOpenBody.indexOf("pendingAskFocus = wantFocus || emptiesAskBox ? id : '';");
     ok(requestFocusAt >= 0 && drawerRefreshAt > requestFocusAt && drawerOpenBody.indexOf(currentOpenReady) > drawerRefreshAt
       && !drawerOpenBody.includes('focusAsk()'),
       'H5d 打开线程只登记待交付的焦点；首次刷新结束时仅当前代际可以撤下占位');
@@ -578,7 +578,8 @@ const ok = (condition, label) => {
     const acceptRead = loadThread.indexOf('if (id !== sessionId || generation !== drawerReadGeneration || seq !== threadReadSeq) return;');
     ok(drawerOpenBody.includes('const openGeneration = drawerReadGeneration;') && acceptRead >= 0
       && loadThread.indexOf('if (sessionRes?.ok === true') > acceptRead
-      && functionBlock(drawer, 'renderAll').includes("pendingAskFocus === sessionId && sessionId && drawerReadQuality.session.state === 'ok'")
+      && functionBlock(drawer, 'renderAll').includes('deliverAskFocus();')
+      && functionBlock(drawer, 'deliverAskFocus').includes("if (!sessionId || pendingAskFocus !== sessionId || drawerReadQuality.session.state !== 'ok' || drawerReadQuality.pending.state !== 'ok') return;")
       && functionBlock(drawer, 'closeDrawer').includes("pendingAskFocus = '';"),
       'I3b 打开线程、同代际数据到齐才聚焦问答框；旧进程/旧打开请求不得抢当前输入焦点');
 

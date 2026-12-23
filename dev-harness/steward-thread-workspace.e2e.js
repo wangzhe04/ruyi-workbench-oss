@@ -115,6 +115,19 @@ console.log('── (D) 落定 ══');
   ok(r && r.undoRef && r.undoRef.kind === 'cwd' && r.undoRef.previousCwd === WS_A, 'D3 undoRef 指得回旧目录');
   ok(r && /检查点/.test(String(r.note || '')) && /没有迁移/.test(String(r.note || '')),
     'D4 返回里明说旧目录上的检查点没搬也没删(悄悄搬走比不搬更难解释)');
+  ok(r && !r.worksStayedIn && !/HyperLink/.test(String(r.note || '')), 'D4b 旧文件夹里没有 HyperLink 作品:一个字不提');
+  {
+    // 155 §3.1 cwd-change:作品按文件夹记账,换了文件夹「作品」窗口就看不到之前做的 —— 回执要说,而且只在真有的时候说。
+    const account = path.join(HOME, 'hyperlink', require('crypto').createHash('sha256').update(fs.realpathSync.native(WS_A)).digest('hex'));
+    fs.mkdirSync(account, { recursive: true }); fs.writeFileSync(path.join(account, 'a'.repeat(32) + '.json'), '{}');
+    const other = await mkThread('auto');
+    const moved = await call({ sessionId: other, cwd: WS_B });
+    ok(moved && moved.ok === true && moved.worksStayedIn === WS_A && /HyperLink/.test(String(moved.note)) && /没有迁移/.test(String(moved.note)),
+      `D4c 旧文件夹里有作品:回执说它们留在那边(got ${moved && JSON.stringify([moved.worksStayedIn, moved.note])})`);
+    const again = await call({ sessionId: other, cwd: WS_B });
+    ok(again && again.error === 'not_changed' && !again.worksStayedIn, 'D4d 没换成就不说');
+    fs.rmSync(account, { recursive: true, force: true });
+  }
   ok((await headOf(id)).cwd === WS_B, 'D5 真的落到会话头上了(下一回合就按新目录算)');
   // 决策日志是即发即忘的,等它落盘。
   let rows = [];

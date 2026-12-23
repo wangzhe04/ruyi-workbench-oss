@@ -202,24 +202,6 @@ const SessionFullTextIndex = ((io,p,c) => {
   // Default uppercase has no word-final lowercase context. Normalize after
   // expansion as well, so composed/decomposed case-equivalent inputs agree.
   const canonicalText=text=>text.normalize('NFKC').toUpperCase().normalize('NFKC');
-  function folded(text){
-    let value='';const from=[],to=[];
-    // ASCII has no compatibility expansion or grapheme joins except CRLF.
-    // Compute its complete canonical string once, then only map raw ranges.
-    if(/^[\x00-\x7f]*$/.test(text)){
-      value=text.toUpperCase().replace(/\s+/g,' ');from.length=value.length;to.length=value.length;
-      if(!/[\t\n\v\f\r ]/.test(text)){for(let index=0;index<text.length;index++){from[index]=index;to[index]=index+1;}return {value,from,to};}
-      let output=0,space=false;for(let index=0;index<text.length;){const start=index,code=text.charCodeAt(index),width=code===13&&text.charCodeAt(index+1)===10?2:1;index+=width;
-        const whitespace=code===32||code>=9&&code<=13;if(whitespace&&space)continue;space=whitespace;from[output]=start;to[output++]=index;
-      }
-      return {value,from,to};
-    }
-    for(const part of segmenter.segment(text))for(const letter of canonicalText(part.segment)){
-      const normalized=/\s/.test(letter)?' ':letter;if(normalized===' '&&value.endsWith(' '))continue;
-      value+=normalized;for(let n=0;n<normalized.length;n++){from.push(part.index);to.push(part.index+part.segment.length);}
-    }
-    return {value,from,to};
-  }
   const normalize=text=>canonicalText(text).replace(/\s+/g,' ');
   // 语义窗口:shard 行里每 96 码元一窗、相邻重叠 16(不切开代理对)。检索与后台编码共用这一个生成器,窗口坐标逐个相同。
   function* semanticWindows(text){for(let at=0;at<text.length;){let next=Math.min(text.length,at+96);if(next<text.length&&text.charCodeAt(next)>=0xdc00&&text.charCodeAt(next)<=0xdfff)next--;yield {at,next};

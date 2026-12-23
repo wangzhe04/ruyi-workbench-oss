@@ -94,25 +94,10 @@ async function runActual(argv = process.argv.slice(2)) {
       const after = state(f), previous = new Set(before.side.otherTemp.map(row => row.name));
       assert.deepEqual(after.source, before.source); assert.deepEqual(after.claim, before.claim);
       assert.deepEqual({ ...after.side, otherTemp: after.side.otherTemp.filter(row => previous.has(row.name)) }, before.side);
-      // acquireServe allocates custody before jointly acquiring source+upload;
-      // inspectBoot refusal deliberately leaves that never-configured empty root.
-      // Existing TEMP trees stay exact. This allowance belongs only to serve:
-      // the explicit doctor below bypasses bootstrap and still permits no change.
+      // 155 BS-03: a refused start reserves only the custody name, so TEMP gains nothing.
       const additions = after.side.otherTemp.filter(row => !previous.has(row.name));
-      assert.ok(additions.length <= 1, 'refused serve may retain at most its one empty custody allocation');
-      for (const added of additions) {
-        assert.match(added.name, /^ruyi-work-data-upload-[A-Za-z0-9]{6}$/);
-        const directory = path.join(f.temp, added.name), stat = fs.lstatSync(directory, { bigint: true });
-        assert.equal(path.dirname(directory).toLowerCase(), path.resolve(f.temp).toLowerCase());
-        assert.equal(stat.isDirectory(), true); assert.equal(stat.isSymbolicLink(), false);
-        assert.equal(stat.reparsePoint === true || typeof stat.reparseTag === 'number' && stat.reparseTag !== 0, false);
-        assert.equal(fs.realpathSync.native(directory).toLowerCase(), directory.toLowerCase());
-        assert.deepEqual(added.tree.files, []); assert.equal(added.tree.directories.length, 1);
-        assert.equal(added.tree.directories[0].file, directory); assert.deepEqual(added.tree.directories[0].entries, []);
-        assert.equal(added.tree.directories[0].dev, String(stat.dev)); assert.equal(added.tree.directories[0].ino, String(stat.ino));
-        assert.deepEqual(core.inventory(directory, { directoryMetadata: true }), added.tree);
-      }
-      world.checkpoint(label + '-refused-serve-custody', { kind: 'existing-startup-empty-allocation-residue',
+      assert.deepEqual(additions.map(row => row.name), [], 'a refused serve leaves nothing in TEMP');
+      world.checkpoint(label + '-refused-serve-custody', { kind: 'refused-start-temp-additions',
         allocations: additions, scope: 'Refused normal serve only; source doctor still requires exact complete side state.' });
     });
     assert.ok(fs.readFileSync(path.join(evidence, label + '-stderr.log'), 'utf8').includes('work_data_setup.handoff_pending'));
@@ -143,10 +128,7 @@ async function runActual(argv = process.argv.slice(2)) {
     assert.equal((await world.claimApi(f.temp).inspect({ base: produced.canonical })).present, false, label + ': the pending owned name is retired');
     const after = state(f), previous = new Set(before.side.otherTemp.map(row => row.name));
     assert.deepEqual({ ...after.side, otherTemp: after.side.otherTemp.filter(row => previous.has(row.name)) }, before.side, label + ': backups, targets, preference and existing TEMP controls are unchanged');
-    for (const added of after.side.otherTemp.filter(row => !previous.has(row.name))) {
-      assert.match(added.name, /^ruyi-work-data-upload-[A-Za-z0-9]{6}$/);
-      assert.deepEqual(fs.readdirSync(path.join(f.temp, added.name)), ['restore-upload-owner.json'], label + ': only the running serve\'s own custody marker is new');
-    }
+    assert.deepEqual(after.side.otherTemp.filter(row => !previous.has(row.name)).map(row => row.name), [], label + ': a serve without an upload adds nothing to TEMP');
     const added = after.claim.files.filter(row => !before.claim.files.some(old => old.file.toLowerCase() === row.file.toLowerCase()));
     assert.equal(added.length, 1); assert.match(path.basename(added[0].file), /^unknown-source-v1-[a-f0-9]{48}\.json$/);
     assert.equal(after.claim.files.some(row => row.file.toLowerCase() === world.claimFile(f).toLowerCase()), false);

@@ -1255,7 +1255,7 @@ export function createStewardConversation({
         if (btn) btn.disabled = false;
         if (act.sessionId) openThread(act.sessionId);
       } else {
-        settleAct(actsRow, btn, stopReceipt ? stewardStopReceiptText(stopReceipt, t) : receiptFor(act));
+        settleAct(actsRow, btn, stopReceipt ? stewardStopReceiptText(stopReceipt, t) : receiptFor(act, result));
       }
       if (!isNavigationAct(act) && settingsReceiptOf(result)) {
         appendSettingsReceipt(receiptHost, result, { t, api });
@@ -1369,7 +1369,7 @@ export function createStewardConversation({
     note.textContent = message;
   }
 
-  function receiptFor(act) {
+  function receiptFor(act, result = null) {
     if (!act) return t('stewardShell.chat.acked');
     if (act.kind === 'dismiss') return t('stewardShell.chat.acked');
     // 117j UX-F5：回执要说【线程的名字】，不是按钮上那句话。act.label 是「打开「X」」，直接套进
@@ -1382,7 +1382,9 @@ export function createStewardConversation({
     if (act.kind === 'tool' && act.tool === 'steward_thread_continue') {
       return t('stewardShell.chat.handedOff', { title: stewardShortTitle(act.about || (act.args && act.args.sessionId) || act.sessionId) });
     }
-    return t('stewardShell.chat.actDone', { label: actLabel(act) });
+    const done = t('stewardShell.chat.actDone', { label: actLabel(act) });
+    // 换了工作文件夹、旧文件夹里有 HyperLink 作品（服务端 worksStayedIn）：说一句它们留在那边。
+    return result && result.worksStayedIn ? done + ' ' + t('workspace.switch.worksStay', { directory: String(result.worksStayedIn) }) : done;
   }
 
   // 2026-09-24（用户：「打开线程点击了会像没有反应一样……有按钮的话默认直接打开工作台里的对应线程」）：
@@ -1623,7 +1625,7 @@ export function createStewardConversation({
       const payload = await api('/api/sessions/' + encodeURIComponent(sessionId));
       const original = payload && payload.session;
       const messages = ((original && original.messages) || []).filter(row => Number(row.turnSeq) === Number(turnSeq));
-      const hasArtifacts = messages.some(row => row.turnSummary && ((row.turnSummary.artifacts || []).length || (row.turnSummary.filesChanged || []).length));
+      const hasArtifacts = messages.some(row => row.turnSummary && ((row.turnSummary.artifacts || []).length || (row.turnSummary.filesChanged || []).length || (row.turnSummary.works || []).length));
       return { envelope: payload, hasArtifacts, deliverable: stewardDeliverableFrom({ messages }, turnSeq) };
     })().then(got => ({ envelope: stewardThreadEnvelopeLite(got.envelope), deliverable: got.deliverable, hasArtifacts: got.hasArtifacts }));   // 整份信封到此为止，不进缓存
     deliverableCache.set(key, task);
@@ -1660,7 +1662,7 @@ export function createStewardConversation({
       body.textContent = t('stewardShell.chat.deliverableMissing');
       if (hasArtifacts) paintSay(body, t('delivery.noNarrative'));
       block.appendChild(deliverableActs(body, source, false, hasArtifacts));
-      if (hasArtifacts) attachStewardDeliveryPanel(block, source, { api, t, renderFilePreviewInto, prepareRevision: prepareDeliveryRevision });
+      if (hasArtifacts) attachStewardDeliveryPanel(block, source, { api, t, renderFilePreviewInto, prepareRevision: prepareDeliveryRevision, threadOf: threadOfWorks });
       return null;
     }
     paintSay(body, found.text);   // 与管家的话【同一条】渲染＋净化路径（highlightIn 只在这里跑一次）
@@ -1668,7 +1670,7 @@ export function createStewardConversation({
     // F4 之后这一段搬进 clampIfLong；117y-S3 撤掉管家正文那一路之后，这里是它【唯一】的调用方。
     const longEnough = clampIfLong(body, found.text);
     block.appendChild(deliverableActs(body, source, longEnough));
-    attachStewardDeliveryPanel(block, source, { api, t, renderFilePreviewInto, prepareRevision: prepareDeliveryRevision });
+    attachStewardDeliveryPanel(block, source, { api, t, renderFilePreviewInto, prepareRevision: prepareDeliveryRevision, threadOf: threadOfWorks });
     return body;
   }
 
@@ -2101,6 +2103,10 @@ export function createStewardConversation({
   // 迟绑定一个回调（组合根在两个子域都建好之后注入），避免 conversation ↔ composer 互相 import。
   let pickTarget = () => {};
   function setPickTargetHandler(handler) { if (typeof handler === 'function') pickTarget = handler; }
+  // 交付卡「作品」行打开的窗口要一条明确的线程（编号、文件夹、把话写到哪个输入框）——那是右栏的事，迟绑定。
+  let worksThread = null;
+  const threadOfWorks = id => (worksThread ? worksThread(id) : { id, cwd: '' });
+  function setWorksThread(handler) { worksThread = typeof handler === 'function' ? handler : null; }
   let visitSettledHandler = null;
   function setVisitSettledHandler(handler) { visitSettledHandler = typeof handler === 'function' ? handler : null; }
   const handoffRecovery = createHandoffRecoveryStore();
@@ -2975,6 +2981,7 @@ export function createStewardConversation({
   return Object.freeze({
     bindStewardConversation,
     setPickTargetHandler,
+    setWorksThread,
     setVisitSettledHandler,   // 150 U8：首屏定形闸（steward-shell.js armStewardBoot）
     setHandOffDraftHandler,
     prepareHandOff,

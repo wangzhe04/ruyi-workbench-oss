@@ -97,12 +97,14 @@ test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread ac
   assert.match(navigation, /newSession:\s*startFromRail,/);
   let handle, created = 0, fresh = 0, cleared = 0, mode = 'steward';
   const input = { value: 'working draft' };
+  const state = { currentSession: { id: 'sess_open' } };
   const ctx = {
+    state,
     $: id => id === 'promptInput' ? input : null,
     window: { addEventListener: (_, listener) => { handle = listener; } },
     document: { documentElement: { getAttribute: () => mode }, dispatchEvent: () => { fresh++; } },
     CustomEvent: Event, STEWARD_NEW_THREAD_EVENT: 'steward:new-thread',
-    newSession: async options => { created++; options?.onSelected(); },
+    newSession: async options => { created++; options?.onSelected?.(); },
     captureAttachmentCleanup: () => () => { cleared++; }, autoGrow() {},
   };
   vm.runInNewContext(newThread + keyboard.slice(0, keyboard.lastIndexOf('});') + 3), ctx);
@@ -111,6 +113,10 @@ test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread ac
   mode = 'classic';
   handle({ key: 'N', metaKey: true, preventDefault() {} });
   assert.deepEqual([fresh, created, cleared, input.value], [1, 1, 1, '']);
+  state.currentSession = null;
+  input.value = 'words before the first thread';
+  handle({ key: 'n', ctrlKey: true, preventDefault() {} });
+  assert.deepEqual([fresh, created, cleared, input.value], [1, 2, 1, 'words before the first thread'], 'without an open thread the draft belongs to the new one');
 });
 
 test('thread state updates the streaming title without replacing conversation messages', () => {

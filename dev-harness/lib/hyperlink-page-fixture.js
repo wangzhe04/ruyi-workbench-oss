@@ -1,7 +1,7 @@
 'use strict';
 // HyperLink without a server: a few takes, sounds, jobs and modules made of formulas, and a page that answers from them.
 // In the page `hl` tells what was asked (calls, reads, contexts) and changes the answers: hold (a promise), slow (ms per file),
-// broken, lost, noGl, timeline (what the timeline action returns).
+// broken, lost, noGl, none (empty lists), unfinished (what an empty library says about jobs), timeline (what the timeline action returns).
 const { createHash } = require('node:crypto');
 const { viewFile, motionFile } = require('./motion-stage-fixture');
 const sha = data => createHash('sha256').update(data).digest('hex');
@@ -59,7 +59,7 @@ function installPage(evaluate, work) {
           return new Response(bytes(f.data),{headers:{'content-type':url.endsWith('master')?'application/octet-stream':f.mime}}); }
         hl.calls.push(a);
         if(hl.hold) await hl.hold;
-        const page=l=>json({items:hl.none?[]:l,total:hl.none?0:l.length,editAllowed:true});
+        const page=l=>json({items:hl.none?[]:l,total:hl.none?0:l.length,editAllowed:true,...(a.action==='library'&&hl.unfinished?{unfinished:hl.unfinished}:{})});
         if(a.action==='modules') return json({modules});
         if(a.action==='library') return page((a.profile==='asr'?[spoken]:a.profile==='my-voice' || !a.profile && !modules[0].available?voices:library).filter(x=>(!a.run||x.run===a.run)&&(!a.query||JSON.stringify(x).includes(a.query))));
         if(a.action==='list') return page(jobs);

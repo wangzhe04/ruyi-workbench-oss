@@ -2234,7 +2234,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
   //     （另两个是 stewardQuick 与「线程在别人的事项里」）。只认 'steward' 这一个字面量：
   //     其它值一律当没写，不让 PATCH /api/sessions/:id 的调用方拿它给自己的普通会话
   //     挂上管家的注意力。
-  //   · stewardLastTurn —— 管家发起的那一回合 settle 之后的成败（13g stewardLaunchTurn 写）。
+  //   · stewardLastTurn —— 回合 settle 之后的成败（10 runSessionTurn 收尾写，不分谁发起）。
   //     会话头上本来【没有】任何回合成败字段（116-4 实测：回合失败后头上只有 summary
   //     里那句人话，那是渲染不是信号），而收件箱只读磁盘 —— 所以第四源要分得出
   //     done / failed，就必须有这一条落盘的账。严格归一成固定五字段，与 stewardQuick 同纪律。
@@ -2353,7 +2353,7 @@ function stewardWatchNoteFrom(p) {
 
 // 107-F7b:元数据补丁撞上撤回时的重放上限。updateSessionMeta 是读改写 —— 它 load 落在撤回之前、save 落在
 // 撤回之后时,那份副本带着撤回删掉的消息,代数闸会整份丢掉它(否则就是把撤回盖回去,F7b 那条缺陷本身:
-// 13k stewardRecordLaunchOutcome 在回合 settle 那一刻发的正是这一发 —— 负载复现里被闸丢掉的那一存
+// 10 runSessionTurn 收尾写成败账在回合 settle 那一刻发的正是这一发 —— 负载复现里被闸丢掉的那一存
 // 日志为 writer:'session_meta'、keys:[launchedBy, stewardLastTurn])。丢掉的是正文,补丁本身
 // (改名、权限档、stewardLastTurn、threadBrief……)是真数据,不能跟着丢:在【新读】的副本上重放一次。
 // 有界:连着撞上三次撤回才会放弃,那时把 SESSION_STALE_SAVE 如实抛给调用方(与 save 失败同一条语义)。
@@ -3817,7 +3817,41 @@ function asResultObject(result) {
   if (typeof result === 'string') { try { return JSON.parse(result); } catch { return null; } }
   return null;
 }
-function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir) {
+// 作品:这一轮交给组件(动作、配音、视频……)做出来的东西。它们的文件在组件自己的目录里,不进 filesChanged / artifacts,
+// 所以另列一份,从工具结果的 rlink 里收;links 是 04k 替这条线程记着的那几条(工作流里助手做的、回合结束后才做完的),
+// 形状与 rlink 相同。只记编号、组件、状态、哪种作业、主文件引用与检查结论 —— 不记路径,也不记用户写的字。
+// 收「做好的」和「还在做的」(后者只认 links:哪种作业会留下东西,04k 才知道)。没做成的不列,那是模型正文和「记录」页要说的事;
+// 只有前面某一轮已经写过「还在做」的那几件(late)例外,结局不管是什么都写一条,不然界面上它永远停在「还在做」。同一个作业只留一条。
+const TURN_WORKS_MAX = 12;
+function turnSummaryWork(link) {
+  const token = (value, re) => typeof value === 'string' && re.test(value) ? value : '';
+  const run = token(link && link.run, /^[a-f0-9]{32}$/), component = token(link && (link.component || link.profile), /^[a-z0-9][a-z0-9_.-]{0,47}$/);
+  if (!run || !component) return null;
+  const title = token(link.title || link.operation, /^[A-Za-z][\w.-]{0,63}$/), verdict = token(link.verdict || link.quality_gate, /^(?:pass|fail|not_evaluated)$/);
+  const mains = (link.main ? [link.main] : Array.isArray(link.artifacts) ? link.artifacts.filter(a => a && a.role === 'master' && a.type !== 'transcript') : [])
+    .map(a => ({ ref: token(a.ref, /^rlink:[a-f0-9]{32}:\d{1,3}$/), type: token(a.type, /^[a-z][a-z0-9_.-]{0,47}$/) })).filter(a => a.ref);
+  const base = { run, component, title };
+  if (['submitting', 'running', 'cancelling'].includes(link.state)) return { ...base, state: 'running' };
+  if (!['done', 'partial'].includes(link.state) || !mains.length) return { ...base, state: token(link.state, /^[a-z_]{1,24}$/) || 'unknown' };
+  const files = link.main ? Math.max(1, Math.min(128, Number(link.files) || 1)) : mains.length;
+  return { ...base, state: link.state, main: mains[0], ...(files > 1 ? { files } : {}), ...(verdict ? { verdict } : {}) };
+}
+function turnSummaryWorks(toolCalls, links) {
+  const works = new Map(), results = (Array.isArray(toolCalls) ? toolCalls : []).map(tc => asResultObject(tc && tc.result)?.rlink);
+  const told = (Array.isArray(links) ? links : []).map(link => ({ told: true, ...link }));
+  for (const link of [...results, ...told]) {
+    const work = link && typeof link === 'object' ? turnSummaryWork(link) : null;
+    if (!work || work.state === 'running' && !link.told) continue;
+    const key = work.component + '/' + (typeof link.jobId === 'string' && link.jobId || work.run), old = works.get(key);
+    // 只核对主文件的那次续查(scope:masters)和原作业是同一件东西;晚到的「还在做」不盖掉已经做好的。
+    if (old && old.main && (work.state === 'running' || work.main && link.scope)) continue;
+    works.delete(key);
+    if (work.main || work.state === 'running' || link.late) works.set(key, work);
+  }
+  const rows = [...works.values()];
+  return [...rows.filter(w => w.main), ...rows.filter(w => !w.main)].slice(0, TURN_WORKS_MAX);
+}
+function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir, links) {
   const byPath = new Map(); // path → {path, op, revertible} — journal entries take precedence over records
   let commands = 0;
   const irreversible = []; // 第72波:不可逆操作正向账(收录判据见 IRREVERSIBLE_*_KIND 头注)
@@ -3923,6 +3957,8 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   }
   const artifacts = [...artByPath.values()];
   const summary = { turnSeq: Number(turnSeq) || 0, filesChanged, commands, artifacts, irreversible };
+  const works = turnSummaryWorks(toolCalls, links);
+  if (works.length) summary.works = works;
   // Relative tool output can outlive the thread's current folder. Keep the
   // original execution directory only for summaries that need this context.
   if (workingDir && path.isAbsolute(workingDir) &&
@@ -7203,7 +7239,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // steward-conversation.e2e G4,负载下 4/20):管家递话后立刻撤回 —— 前端先 /api/stop,它把 activeChildren
   // 删了,所以这里 activeChildren.has 为假(日志里没有 rewind_autostop);settler 在,照常等到了(也没有
   // rewind_settle_timeout)。闸的两个前提都成立,消息却还是回来了:盖回撤回的那一存【不是回合的】。回合
-  // settle 的同一刻还有别的写者起跑(13k stewardRecordLaunchOutcome → updateSessionMeta 是读改写;首回合
+  // settle 的同一刻还有别的写者起跑(10 收尾的成败账 → updateSessionMeta 是读改写;首回合
   // 还有 settleThreadBrief 的补写),它们在 settle 之后才 load,load 落在撤回那一存之前、save 落在之后 ——
   // 等 settle 管不到回合之外的人。代数闸不看是谁写:撤回之前读出来的副本,谁拿着都写不回去。
   if (!options.guarded && (activeChildren.has(sessionId) || observedExecution)) {

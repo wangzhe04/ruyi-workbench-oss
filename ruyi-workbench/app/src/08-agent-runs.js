@@ -53,7 +53,7 @@ async function agentRunEventWindow(sessionId, runId, fullBytes, tailBytes, opera
 EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(agentRunEventChains, runId, () => {
   const journal = agentRunEventsJournal(sessionId, runId), file = agentRunEventsFile(sessionId, runId);
   return journal.withOperation(async operation => {
-    const state = await journal.preflight(operation);
+    const state = await journal.preflight(operation, { complete: true });
     if (state.stamp === 'missing' || state.committedBytes + state.tornBytes === 0) return false;
     const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
     let archiveExists = true;
@@ -128,14 +128,16 @@ function appendAgentRunEvent(run, evt) {
       if (sessionAssociatedSaveIsTombstoned(run.sessionId)) return;
       const journal = agentRunEventsJournal(run.sessionId, run.id);
       await journal.withOperation(async operation => {
-        const recoveredSeq = await syncRunEventSeqWithin(run, journal, operation);
+        // 没开加密、且文件还是我们上次追加完的样子:最大序号就是上次写的那个,不必再读一遍尾巴。
+        const tip = await journal.plainTip(operation);
+        const recoveredSeq = Number.isSafeInteger(tip) ? tip : await syncRunEventSeqWithin(run, journal, operation);
         await journal.preflight(operation);
         const seq = Math.max(Number(run.eventSeq) || 0, recoveredSeq) + 1;
         const rec = JSON.stringify({ seq, ts, runId: run.id, ...event });
         await journal.append([rec], async () => {
           await fsp.mkdir(agentRunDir(run.sessionId), { recursive: true });
           await fsp.appendFile(agentRunEventsFile(run.sessionId, run.id), rec + '\n', 'utf8');
-        }, operation);
+        }, operation, seq);
         run.eventSeq = seq;
       });
     }).catch(error => { try { logEvent({ kind: 'agent_run_event_append_failed', runId: run.id, code: String(error && error.code || 'io') }); } catch { /* diagnostics */ } });

@@ -4,7 +4,10 @@ import { apiErrorCopyKey } from './api-error-i18n.js';
 import { fmtBytes } from './util.js';
 
 const panels = new WeakMap();
-const OPERATIONS = ['enable', 'disable', 'export', 'restore'];
+// 155 号文拍板 1：工作数据加密分版本退出，面板不再提供「启用加密」（后台同样拒绝）。旧版本已经在跑的启用作业仍可能出现在
+// 状态里，所以 JOB_OPERATIONS 仍认得它；能选的只有下面三项。
+const OPERATIONS = ['disable', 'export', 'restore'];
+const JOB_OPERATIONS = ['enable', ...OPERATIONS];
 const STATES = ['queued', 'draining', 'preparing', 'ready', 'handoff', 'uncertain', 'cancel_requested', 'cancelled', 'failed'];
 const TERMINAL = new Set(['cancelled', 'failed']);
 // 151 阶段 1 · W10/U3：任务说明按【状态】选，不按 takeover。冷端只读服务对交接后的作业一律报 takeover:true，
@@ -23,12 +26,6 @@ export function workDataRestartRequired(status, job) {
   if (!status || status.processRestartRequired !== true || !job) return false;
   if (job.state === 'uncertain' || (job.state === 'failed' && job.takeover === true)) return true;
   return status.maintenance?.phase === 'retired' && job.state !== 'handoff';
-}
-// 151 阶段 3H（150 §9.2 拍板）：3.1.0 的工作数据加密是实验性功能，「启用加密」默认不出现。只有后台状态
-// （/api/work-data/status，13ah 当场读 config.json 原文）同时说「当前是明文」且「实验开关已打开」才提供启用；状态还没读到、
-// 读不懂或开关关着一律不提供。它只管启用：转明文、导出、恢复、进行中的作业与恢复提示都不看这个开关。
-export function workDataEnableOffered(status) {
-  return !!status && status.authority?.mode === 'plain' && status.experimentalEncryption === true;
 }
 // 151 阶段 1E（150 号文 W10 子项）：外层失败码（如 preparation_failed）只说「哪一段没做完」，冷端在 job.reason 里带上
 // cause 链里更具体的那一枚码（13am failureReason），空间不足时另带需要/可用字节数。这里把它说成人话；没有专属文案的
@@ -118,11 +115,10 @@ export function workDataHygieneVerdictText(verdict) {
   const paths = hygienePaths(Array.isArray(params.paths) ? params.paths : areaPaths, Number.isSafeInteger(params.count) ? params.count : undefined);
   return paths ? text + ' ' + paths : text;
 }
-// 预计能否启用/导出/停用：只按体检时的规模与形状判断，措辞是「预计」，实际以操作时冷端的检查为准。
-// 151 阶段 3H：明文数据根上没有提供「启用加密」（实验开关关着）时，预计只说导出，不再提启用（enableOffered === false）。
-export function workDataHygienePrediction(inspection, mode, enableOffered) {
+// 预计能否导出/转为明文：只按体检时的规模与形状判断，措辞是「预计」，实际以操作时冷端的检查为准。
+export function workDataHygienePrediction(inspection, mode) {
   if (!inspection || typeof inspection !== 'object' || inspection.schema !== 1) return '';
-  const which = mode === 'encrypted' ? 'Encrypted' : mode === 'plain' ? (enableOffered === false ? 'PlainExport' : 'Plain') : 'Unknown';
+  const which = mode === 'encrypted' ? 'Encrypted' : mode === 'plain' ? 'PlainExport' : 'Unknown';
   return t((inspection.ok === true ? 'workData.hygiene.predictOk' : 'workData.hygiene.predictBlocked') + which);
 }
 const HYGIENE_UNDOABLE = new Set(['moving', 'moved', 'partial', 'partially-restored']);
@@ -165,11 +161,12 @@ export function mountWorkDataSettings() {
   const summary = node('div', null, 'work-data-summary'); summary.id = 'workDataSummary'; summary.setAttribute('role', 'status'); summary.setAttribute('aria-live', 'polite');
   const scope = node('details', null, 'work-data-scope'); scope.append(node('summary', 'scopeTitle'), node('p', 'scopeIncluded', 'field-help'), node('p', 'scopeExcluded', 'field-help'));
   const retained = node('p', 'retainedPlaintext', 'field-help work-data-retained');
-  // 151 阶段 3H：实验性说明。明文且已打开实验开关时写明限制；已加密时说明转明文、导出与恢复与实验开关无关（仍受规模上限约束）。
-  const experimental = node('p', null, 'field-help work-data-experimental'); experimental.id = 'workDataExperimental'; experimental.hidden = true;
+  // 155 号文拍板 1：只对已加密的用户说一句 —— 这个功能会停用，数据照常可用，随时可以转回明文。
+  const withdrawal = node('p', 'withdrawalNotice', 'field-help work-data-withdrawal'); withdrawal.id = 'workDataWithdrawal'; withdrawal.hidden = true;
   const form = node('form'); form.noValidate = true;
   const operation = node('select'); operation.id = 'workDataOperation';
   for (const value of OPERATIONS) { const option = node('option', 'operation.' + value); option.value = value; operation.append(option); }
+  operation.value = 'export';   // 默认停在不改动数据的那一项
   // 151 阶段 3G · U13：这两栏只能由「选择文件夹…」填写。修前它们长得和可输入的框一样、点进去却打不了字；现在画成只读样式、
   // 空着时写明「请点选择文件夹」，点它（或在它上面按 Enter/空格）就打开同一个选择器。
   const pathField = (id, help) => {
@@ -205,39 +202,20 @@ export function mountWorkDataSettings() {
   const unavailable = node('p', null, 'field-help work-data-unavailable'); unavailable.id = 'workDataUnavailable'; unavailable.setAttribute('role', 'status');
   const notice = node('p', null, 'work-data-notice'); notice.id = 'workDataNotice'; notice.tabIndex = -1; notice.setAttribute('role', 'status'); notice.setAttribute('aria-live', 'polite');
   const progress = node('div', null, 'work-data-progress'); progress.id = 'workDataProgress'; progress.tabIndex = -1; progress.setAttribute('role', 'status'); progress.setAttribute('aria-live', 'polite');
-  const submit = button('operation.enable', 'workDataSubmit', event => { event.preventDefault(); void submitJob(); }); submit.type = 'submit';
+  const submit = button('operation.export', 'workDataSubmit', event => { event.preventDefault(); void submitJob(); }); submit.type = 'submit';
   const reconnect = button('refresh', 'workDataRefresh', () => void refresh());
   const cancel = button('cancel', 'workDataCancel', () => void cancelJob());
   const download = button('downloadPackage', 'workDataDownload', () => void savePackage());
   const clear = button('clearDraft', 'workDataClearDraft', () => { if (clear.disabled) return; clearSecrets(); upload.value = ''; confirmRestore.checked = false; notice.textContent = ''; render(); });
   const actions = node('div', null, 'work-data-actions'); actions.append(submit, cancel, reconnect, download, clear);
   const restartNotice = node('p', 'restartNotice', 'field-help work-data-restart-notice'); restartNotice.id = 'workDataRestartNotice'; restartNotice.hidden = true;
-  // 151 阶段 3B · W14：启用加密前的二次确认。点「启用加密」只打开这一段；口令留在输入框里直到「确认启用」才提交并清空。
-  // 键盘：打开时焦点落在「返回修改」（按住或连按 Enter 只会退回，不会误启用），Tab 可到「确认启用」，Esc 等同返回并把焦点还给提交按钮。
-  const confirmBox = node('div', null, 'work-data-confirm'); confirmBox.id = 'workDataConfirm'; confirmBox.hidden = true;
-  confirmBox.setAttribute('role', 'alertdialog'); confirmBox.setAttribute('aria-labelledby', 'workDataConfirmTitle'); confirmBox.setAttribute('aria-describedby', 'workDataConfirmBody');
-  const confirmTitle = node('strong', 'confirmEnableTitle'); confirmTitle.id = 'workDataConfirmTitle';
-  const confirmBody = node('ul', null, 'field-help'); confirmBody.id = 'workDataConfirmBody';
-  for (const key of ['confirmEnablePause', 'confirmEnablePassword', 'confirmEnableRetained']) confirmBody.append(node('li', key));
-  // 确认后这段收起：焦点交给提示行（它马上报「正在提交」，之后报回执或错误），不掉到 body 上。
-  const confirmGo = button('confirmEnableGo', 'workDataConfirmGo', () => { if (!confirming) return; closeConfirm(false); void submitJob(true); focus(notice); });
-  const confirmBack = button('confirmEnableBack', 'workDataConfirmBack', () => closeConfirm(true));
-  const confirmActions = node('div', null, 'work-data-actions'); confirmActions.append(confirmGo, confirmBack);
-  confirmBox.append(confirmTitle, confirmBody, confirmActions);
-  // Esc 只关这一段确认，不能冒泡上去把整个设置弹窗也关掉（设置弹窗自己也听 Esc）。
-  confirmBox.addEventListener('keydown', event => {
-    if (!event || event.key !== 'Escape' || !confirming) return;
-    if (typeof event.preventDefault === 'function') event.preventDefault();
-    if (typeof event.stopPropagation === 'function') event.stopPropagation();
-    closeConfirm(true);
-  });
   // 151 阶段 3G · U13：提交按钮灰着时，在按钮上方说清楚还差什么（只说第一条）。
   const submitReason = node('p', null, 'field-help work-data-submit-reason'); submitReason.id = 'workDataSubmitReason'; submitReason.hidden = true;
   submit.setAttribute('aria-describedby', submitReason.id);
-  form.append(field('operationLabel', operation), backupRow, restoreFields, secretFields, passwordHelp, plaintextRow, restartNotice, unavailable, notice, progress, confirmBox, submitReason, actions);
+  form.append(field('operationLabel', operation), backupRow, restoreFields, secretFields, passwordHelp, plaintextRow, restartNotice, unavailable, notice, progress, submitReason, actions);
   // ── 151 阶段 3G（150 W3/W4）：数据根体检与残留文件 ─────────────────────────────────────────────
   // 「检查数据根」只读（13ah → 01ac inspect）；「移入隔离区…」先取计划、列出将移动的文件，用户在确认段里再确认一次才执行；
-  // 每个隔离区有「撤销」。确认段的键盘行为与启用加密的确认一致：打开时焦点在「返回」，Esc 只关这一段并把焦点还给触发按钮。
+  // 每个隔离区有「撤销」。确认段打开时焦点在「返回」（按住或连按 Enter 只会退回），Esc 只关这一段、不冒泡去关整个设置弹窗，并把焦点还给触发按钮。
   const hygiene = node('section', null, 'work-data-hygiene'); hygiene.id = 'workDataHygiene'; hygiene.setAttribute('aria-labelledby', 'workDataHygieneTitle');
   const hygieneTitle = node('h5', 'hygiene.title', 'settings-subhead'); hygieneTitle.id = 'workDataHygieneTitle';
   const hygieneHelp = node('p', 'hygiene.help', 'field-help');
@@ -264,20 +242,15 @@ export function mountWorkDataSettings() {
     closeQuarantine(true);
   });
   hygiene.append(hygieneTitle, hygieneHelp, hygieneActions, hygieneReason, hygieneResult, moveBox, hygieneNotice);
-  host.append(heading, summary, experimental, scope, retained, form, hygiene);
+  host.append(heading, summary, withdrawal, scope, retained, form, hygiene);
   let current = null, job = null, lastResult = null, loading = false, writing = false, picking = false, downloading = false, unknownSubmission = false, stale = false, disposed = false, timer = null, reading = null, revision = 0, submittedAuthority = null, trackedId = null;
-  let pendingRestore = null, restoreServing = null, confirming = false;
+  let pendingRestore = null, restoreServing = null;
   let inspection = null, inspectedAuthority = '', hygieneBusy = false, movePlan = null, undoButtons = [];
-  // 151 阶段 3H：operationChosen = 用户亲手选过操作；defaultApplied = 第一次读到后台状态时已按它定过默认操作（之后不再替用户换）。
-  let operationChosen = false, defaultApplied = false, inspectedEnable = null;
   const active = () => !!job && !TERMINAL.has(job.state);
   const focus = element => { try { if (element && typeof element.focus === 'function') element.focus(); } catch { /* focus is a convenience */ } };
-  const confirmOpenForUser = () => { try { return typeof document.activeElement !== 'undefined' && !!document.activeElement && confirmBox.contains(document.activeElement); } catch { return false; } };
-  function openConfirm() { confirming = true; render(); focus(confirmBack); }
-  function closeConfirm(returnFocus) { const was = confirming; confirming = false; render(); if (was && returnFocus) focus(submit); }
   const validAuthority = value => value && Number.isSafeInteger(value.generation) && value.generation >= 0 && ['plain', 'encrypted'].includes(value.mode)
     && (value.id === null || /^[a-f0-9]{48}$/.test(value.id || '')) && (value.sha256 === null || /^[a-f0-9]{64}$/.test(value.sha256 || ''));
-  const validJob = value => value && /^[a-f0-9]{48}$/.test(value.id || '') && OPERATIONS.includes(value.operation) && STATES.includes(value.state)
+  const validJob = value => value && /^[a-f0-9]{48}$/.test(value.id || '') && JOB_OPERATIONS.includes(value.operation) && STATES.includes(value.state)
     && typeof value.cancellable === 'boolean' && typeof value.takeover === 'boolean' && value.retry === false;
   const retireRestore = candidate => {
     if (pendingRestore && candidate && (candidate.id !== pendingRestore.id || candidate.operation !== 'restore' || TERMINAL.has(candidate.state))) pendingRestore = null;
@@ -325,30 +298,21 @@ export function mountWorkDataSettings() {
     summary.replaceChildren(node('span', stale ? 'lastKnownMode' : 'currentMode', 'work-data-eyebrow'));
     const mode = current?.authority?.mode, label = node('strong'); label.textContent = t('workData.mode.' + (mode || 'unknown')); summary.append(label);
     const saved = node('p', null, 'field-help'); saved.textContent = t('workData.' + (mode === 'encrypted' ? 'encryptedHelp' : mode === 'plain' ? 'plainHelp' : 'unknownHelp')); summary.append(saved); summary.dataset.mode = mode || 'unknown';
-    // 151 阶段 3G · U13：已是明文时不再提供「转为明文存储」，已加密时不再提供「启用加密」。当前选中的那项不适用了就换到「导出」
-    // （不替用户选一个会改动数据的操作），并清掉为旧选项填的口令。
-    // 151 阶段 3H：启用另需后台确认实验开关已打开（workDataEnableOffered）；状态未知时也不提供启用。
-    const enable = workDataEnableOffered(current);
-    const offered = value => !(value === 'enable' && !enable || value === 'disable' && mode === 'plain');
-    // 后台确认是明文且没有提供启用时，这一段只是「备份与恢复」：标题换成备份与恢复，加密范围与首次启用保留明文的说明不出现。
-    // 3H v2：模式未知（状态还没读到或第一次就读失败）不按明文根处理 —— 保持原来的标题与说明，已加密的用户不会因一次读失败被改口。
-    // 一个启用作业还挂在面板上（进行中、结果待确认或刚失败）时同样按加密流程说话，哪怕开关已经被关掉。
-    const enableJob = job?.operation === 'enable';
-    const backupOnly = mode === 'plain' && !enable && !enableJob;
+    // 151 阶段 3G · U13：已是明文时不再提供「转为明文存储」。当前选中的那项不适用了就换到「导出」（不替用户选一个会改动数据的操作），
+    // 并清掉为旧选项填的口令。
+    const offered = value => !(value === 'disable' && mode === 'plain');
+    // 后台确认是明文时，这一段只是「备份与恢复」：标题换成备份与恢复，加密范围与保留旧明文的说明不出现。
+    // 模式未知（状态还没读到或第一次就读失败）不按明文根处理 —— 保持原来的标题与说明，已加密的用户不会因一次读失败被改口。
+    // 旧版本开始的启用作业还挂在面板上时，同样按加密流程说话。
+    const backupOnly = mode === 'plain' && job?.operation !== 'enable';
     heading.dataset.i18n = 'workData.' + (backupOnly ? 'titleBackup' : 'title'); heading.textContent = t(heading.dataset.i18n);
     scope.hidden = backupOnly; retained.hidden = backupOnly;
-    const experimentalKey = mode === 'encrypted' ? 'workData.experimentalEncrypted' : enable || enableJob ? 'workData.experimentalNotice' : '';
-    experimental.hidden = !experimentalKey; experimental.textContent = experimentalKey ? t(experimentalKey) : ''; experimental.dataset.state = experimentalKey ? (mode === 'encrypted' ? 'encrypted' : 'offered') : '';
+    withdrawal.hidden = mode !== 'encrypted';
     for (const option of operation.children) { const off = !offered(option.value); option.disabled = off; option.hidden = off; }
     if (!offered(operation.value)) { operation.value = 'export'; clearSecrets(); confirmRestore.checked = false; }
     backup.placeholder = t('workData.pathPlaceholder'); parent.placeholder = t('workData.pathPlaceholder');
     const blocked = blockedByCapability(), busy = !current || stale || writing || picking || active() || unknownSubmission;
-    // The confirmation belongs to the form exactly as it stood when it opened: any state that would refuse the submit closes it.
-    // 151 阶段 3B 复审建议 5：表单变忙而自动收起确认段时，焦点若还在段里，挪到看得见的状态区（进度区，否则提示行），不掉到 body。
-    let refocus = false;
-    if (confirming && (busy || operation.value !== 'enable' || !enable)) { refocus = confirmOpenForUser(); confirming = false; }
-    confirmBox.hidden = !confirming; confirmGo.disabled = !confirming || loading; confirmBack.disabled = !confirming;
-    const disabled = busy || loading || confirming;
+    const disabled = busy || loading;
     for (const control of [operation, backup, pickBackup, parent, pickParent, name, password, confirmation, plaintext, confirmRestore]) control.disabled = disabled;
     // Only the ordinary disabled state disables the file picker: the selected
     // File is a user-owned draft, and capability refusals are surfaced (and
@@ -370,7 +334,7 @@ export function mountWorkDataSettings() {
       || operation.value === 'restore' && !targetDirectory()
       || operation.value === 'restore' && !selectedFile()
       || operation.value === 'restore' && !confirmRestore.checked
-      || operation.value === 'enable' && (mode === 'encrypted' || !enable) || operation.value === 'disable' && mode === 'plain' || hygieneBusy;
+      || operation.value === 'disable' && mode === 'plain' || hygieneBusy;
     const reasonKey = submit.disabled ? submitReasonKey(mode, blocked) : '';
     submitReason.hidden = !reasonKey; submitReason.textContent = reasonKey ? t(reasonKey) : ''; submitReason.dataset.reason = reasonKey;
     cancel.hidden = !active(); cancel.disabled = writing || !job?.cancellable || job?.takeover === true;
@@ -426,17 +390,15 @@ export function mountWorkDataSettings() {
       progress.append(line);
     }
     progress.hidden = progress.children.length === 0;
-    if (refocus) focus(progress.hidden ? notice : progress);
     renderHygiene();
   }
-  // U13：灰着的提交按钮说第一条还差什么。连接读取中、能力不可用（另有一行说明）、选择器或确认段打开时不说。
+  // U13：灰着的提交按钮说第一条还差什么。连接读取中、能力不可用（另有一行说明）、选择器打开时不说。
   function submitReasonKey(mode, blocked) {
     if (!current || loading || blocked) return '';
     if (stale) return 'workData.reason.stale';
     if (writing || active() || unknownSubmission || hygieneBusy) return 'workData.reason.busy';
-    if (picking || confirming) return '';
+    if (picking) return '';
     const value = operation.value;
-    if (value === 'enable' && mode === 'encrypted') return 'workData.reason.alreadyEncrypted';
     if (value === 'disable' && mode === 'plain') return 'workData.reason.alreadyPlain';
     if (!backup.value) return 'workData.reason.backup';
     if (value === 'restore' && !selectedFile()) return 'workData.reason.restoreFile';
@@ -452,7 +414,7 @@ export function mountWorkDataSettings() {
   // 体检只在面板空闲时可用；维护作业在准备/交接、提交结果待确认、连接待恢复或答话的是冷端维护进程时一律不可用（后台也会拒）。
   // hygieneHeld：真正不该再动数据根的状态（打开着的确认段会因此收起）；hygieneBlocked 另加「正在读状态」—— 一次后台刷新只让按钮
   // 暂时变灰，不该把用户正在看的确认段收掉（3G v2：修前设置页的后台 refresh 会关掉确认段）。
-  const hygieneHeld = () => !current || stale || writing || picking || downloading || active() || unknownSubmission || confirming
+  const hygieneHeld = () => !current || stale || writing || picking || downloading || active() || unknownSubmission
     || current?.maintenance?.phase === 'retired';
   const hygieneBlocked = () => hygieneHeld() || loading;
   const moveOpenForUser = () => { try { return !!document.activeElement && moveBox.contains(document.activeElement); } catch { return false; } };
@@ -460,8 +422,6 @@ export function mountWorkDataSettings() {
   function renderHygiene() {
     // 数据根换了（启用/停用/恢复之后），上一次的体检结果不再属于它。
     if (inspection && current && inspectedAuthority !== JSON.stringify(current.authority)) { inspection = null; drawInspection(); }
-    // 151 阶段 3H：实验开关变了，预计结论的措辞（提不提启用）跟着变。
-    if (inspection && inspectedEnable !== workDataEnableOffered(current)) drawInspection();
     let refocus = false;
     if (movePlan && (hygieneHeld() || movePlan.authority !== JSON.stringify(current.authority))) { refocus = moveOpenForUser(); movePlan = null; }
     const blocked = hygieneBlocked() || hygieneBusy;
@@ -486,8 +446,7 @@ export function mountWorkDataSettings() {
     hygieneResult.hidden = false;
     const line = (text, className, id) => { const element = node('p', null, className || 'field-help'); element.textContent = text; if (id) element.id = id; hygieneResult.append(element); return element; };
     const census = inspection.census, mode = current?.authority?.mode;
-    inspectedEnable = workDataEnableOffered(current);
-    const prediction = line(workDataHygienePrediction(inspection, mode, inspectedEnable), 'work-data-hygiene-prediction', 'workDataHygienePrediction'); prediction.dataset.state = inspection.ok ? 'ok' : 'blocked';
+    const prediction = line(workDataHygienePrediction(inspection, mode), 'work-data-hygiene-prediction', 'workDataHygienePrediction'); prediction.dataset.state = inspection.ok ? 'ok' : 'blocked';
     line(t('workData.hygiene.summary', { files: count(census.files), directories: count(census.directories), bytes: Number.isSafeInteger(census.bytes) ? fmtBytes(census.bytes) : '?' }), null, 'workDataHygieneSummary');
     const included = inspection.scope && inspection.scope.included;
     if (included && Number.isSafeInteger(included.files) && Number.isSafeInteger(included.bytes)) line(t('workData.hygiene.package', { files: count(included.files), bytes: fmtBytes(included.bytes) }));
@@ -634,9 +593,6 @@ export function mountWorkDataSettings() {
         if (version !== revision || disposed) return;
         if (!result?.ok || !validAuthority(result.authority) || result.job !== null && !validJob(result.job)) throw { code: 'work_data_setup.status_invalid' };
         current = result; lastResult = result.lastResult;
-        // 151 阶段 3H：第一次读到状态时定默认操作 —— 提供启用（明文且实验开关已开）就照旧默认「启用加密」，否则留在「导出」。
-        // 只做这一次，且用户亲手选过就不动：之后开关被打开或关掉，都不替用户换掉正在填的操作。
-        if (!defaultApplied) { defaultApplied = true; if (!operationChosen && workDataEnableOffered(result)) operation.value = 'enable'; }
         retireRestore(result.job);
         // The successor's selected base proves that this submitted target is
         // serving. Its lastResult can be absent or package history: neither is
@@ -715,10 +671,8 @@ export function mountWorkDataSettings() {
     } catch (error) { report(error); }
     finally { downloading = false; render(); }
   }
-  async function submitJob(confirmed = false) {
+  async function submitJob() {
     render(); if (submit.disabled || writing) return;
-    // 151 阶段 3B · W14：启用加密先过二次确认；确认这一下才真正提交，取消/Esc 不发任何请求、不清空口令。
-    if (operation.value === 'enable' && confirmed !== true) { openConfirm(); return; }
     const restoring = operation.value === 'restore', file = restoring ? selectedFile() : null;
     if (restoring && !file) return;
     writing = true; revision++; submittedAuthority = JSON.stringify(current.authority); trackedId = null;
@@ -761,15 +715,13 @@ export function mountWorkDataSettings() {
     finally { writing = false; render(); schedule(); }
   }
   form.addEventListener('submit', event => { event.preventDefault(); void submitJob(); });
-  for (const control of [operation, password, confirmation, plaintext, name, confirmRestore]) control.addEventListener('input', () => { if (control === name) confirmRestore.checked = false; if (control === operation) operationChosen = true; notice.textContent = ''; render(); });
+  for (const control of [operation, password, confirmation, plaintext, name, confirmRestore]) control.addEventListener('input', () => { if (control === name) confirmRestore.checked = false; notice.textContent = ''; render(); });
   // File pickers fire change, not input: without this the submit gate would keep
   // the state it rendered before the package was chosen.
   upload.addEventListener('change', () => { confirmRestore.checked = false; notice.textContent = ''; render(); });
-  operation.addEventListener('change', () => { operationChosen = true; clearSecrets(); confirmRestore.checked = false; render(); });
+  operation.addEventListener('change', () => { clearSecrets(); confirmRestore.checked = false; render(); });
   const translate = () => { for (const element of host.querySelectorAll('[data-i18n]')) element.textContent = t(element.dataset.i18n); drawInspection(); if (movePlan) drawPlan(movePlan.plan); render(); };
   window.addEventListener('i18n:change', translate);
-  // 设置页的后台刷新（refreshStatus → fillSettings → mountWorkDataSettings）也走这里：用户正在答（焦点在确认段里）时不打断；
-  // 焦点已不在确认段（弹窗被整体关掉后重新打开）才收起上一次没答的确认，并把焦点还给提交按钮。
-  const controller = Object.freeze({ refresh() { if (confirming && !confirmOpenForUser()) closeConfirm(true); return refresh(); }, dispose() { disposed = true; if (timer) clearTimeout(timer); clearSecrets(); upload.value = ''; confirmRestore.checked = false; window.removeEventListener('i18n:change', translate); } });
+  const controller = Object.freeze({ refresh, dispose() { disposed = true; if (timer) clearTimeout(timer); clearSecrets(); upload.value = ''; confirmRestore.checked = false; window.removeEventListener('i18n:change', translate); } });
   panels.set(host, controller); void refresh(); return controller;
 }

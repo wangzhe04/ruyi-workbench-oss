@@ -128,7 +128,7 @@ export function createChatStreamRuntime(deps = {}) {
     state,
     suggestMemoryFromTurn = async () => {},
     syncContextWindowManual = async () => {},
-    waitForSkillSelection = async () => true,
+    waitForSkillSelection = async () => true, threadCommands = () => null,   // 155 F20：管家视角里停止 / 压缩落到右栏那条（null = 工作台视角）
     switchSettingsTab,
     t,
     thinkingPanel,
@@ -674,6 +674,7 @@ export function createChatStreamRuntime(deps = {}) {
   // Provider mode: POST /api/provider/compact (server makes one non-streaming summary call and collapses
   // providerHistory), then reload the session and show the before/after estimate.
   async function compactContext() {
+    const elsewhere = threadCommands(); if (elsewhere) return elsewhere.compact();
     if (compactState.active) return; // F3⑥ 进行中再点=忽略
     if (state.streaming) { toast(t("toast.compactWaitTurn"), ''); return; }
     if (!state.currentSession || !(state.currentSession.messages || []).length) { toast(t("toast.compactEmpty"), ''); return; }
@@ -1207,6 +1208,7 @@ export function createChatStreamRuntime(deps = {}) {
   }
 
   async function stopTurn() {
+    const elsewhere = threadCommands(); if (elsewhere) return elsewhere.stop();
     const sid = state.currentSession?.id || '';
     const turn = sid ? activeTurns.get(sid) || null : null;
     const expectedExecution = turn ? turn.execution : state.sessionExecution?.sessionId === sid ? state.sessionExecution.execution : undefined;

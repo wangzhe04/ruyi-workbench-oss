@@ -267,6 +267,10 @@
       "note": "HyperLink core: plans in bounded steps. Budget counters, one-time tickets and an immutable journal per plan"
     },
     {
+      "file": "04jh-hyperlink-threads.js",
+      "note": "HyperLink core: which thread waits for which job and what it got since its last turn. Memory of this process only"
+    },
+    {
       "file": "04js-motion-policy.js",
       "note": "Typed bounds for Motion 2 audition, biomechanics, object and space requests"
     },
@@ -484,6 +488,10 @@
     {
       "file": "11f-motion-reference.js",
       "note": "Optional offline motion worker and local motion library search"
+    },
+    {
+      "file": "11g-hyperlink-wake.js",
+      "note": "HyperLink core: a component job that outlives its turn wakes its thread once, over the ledger of background work"
     },
     {
       "file": "12-tool-dispatch.js",

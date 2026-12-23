@@ -553,7 +553,7 @@ async function stewardRecoveryEvents(config) {
   const events = [];
   for (const row of (await stewardThreadDigestRows(config)).filter(row => row.watched)) {
     const facts = await stewardUnfinishedFacts(row.sessionId);
-    if (!facts || facts.active || facts.missionDone || facts.driverOwns
+    if (!facts || facts.active || facts.missionDone || facts.driverOwns || stewardQuickThread(facts.head)   // 速查线程只答一次,不替它往下做(收件箱那条路也不续)
         || !stewardWatchedThread(facts.head, row.sessionId, row.missionId)
         || stewardStoppedTarget(facts.head, null)) continue;
     const planOpen = facts.todosTouched && facts.todos.open > 0;
@@ -570,13 +570,13 @@ async function stewardContinueUnfinishedGate(plan, config) {
   const sid = plan.sessionId;
   const rt = stewardRunnerRuntime.continueUnfinished;
   const facts = await stewardUnfinishedFacts(sid);
-  if (!facts || facts.active || stewardWatchOf(facts.head) === false) return silent;
+  if (!facts || facts.active || stewardWatchOf(facts.head) === false || stewardQuickThread(facts.head)) return silent;
   const now = Date.now();
   // 上限与「计划有没有往前走」。账只认【连续】的自动续跑:中间若有别人(用户)插进来说了话 —— 当前回合号不是
   // 「上次续跑前的回合号 + 1」—— 或者隔了太久,就当这是一次全新的没做完,从 0 数。
   let prev = rt.get(sid) || null;
   if (prev && (facts.turnSeq !== prev.turnSeq + 1 || now - prev.at > STEWARD_CONTINUE_FRESH_MS)) { rt.delete(sid); prev = null; }
-  // 计划证据:上一回合动过计划,或者这本就是管家续跑链上的一环(续跑回合由 13k 记账、不带指纹)。
+  // 计划证据:上一回合动过计划,或者这本就是管家续跑链上的一环(那一轮没动计划也接着数,由下面「连续三轮无变化」收住)。
   const planOpen = facts.todos.open > 0 && (facts.todosTouched || !!prev || facts.continuationRequested);
   if ((!facts.dangling && !planOpen && !facts.continuationRequested) || facts.missionDone) { rt.delete(sid); return silent; }
   facts.planOpen = planOpen;

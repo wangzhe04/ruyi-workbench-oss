@@ -1142,6 +1142,7 @@ function stewardThreadBackgroundBusy(sid) {
     const shells = EventStreamHooks.backgroundShells;
     if (shells && typeof shells.rows === 'function' && shells.rows(sid).length) return true;
   } catch { /* 读不到按没有:这道门管的是打扰纪律,fail-open 回到修前行为 */ }
+  try { if (RuyiHyperLink.openJobs(sid).length) return true; } catch { /* 同上 */ }   // 交给组件的作业还没做完(11g 做完会叫醒它)
   for (const [, live] of activeAgentRuns) {
     const run = live && live.run;
     if (run && run.sessionId === sid && !STEWARD_RUN_TERMINAL.has(String(run.status || ''))) return true;
@@ -1207,7 +1208,7 @@ async function stewardCollectSessionTurn(sid, missionId, row, now) {
     // activeChildren.set(1381)之间隔着 captureWorkspaceTurnBaseline(大工作区要好几秒)。首见正好
     // 落在这个窗口里时,backfill 会当场报一条「这回合跑完了」(其实还在跑),并把基线推到当前
     // turnSeq —— 真跑完时反而再也报不出来。判据用确定性落盘证据,不猜时间/心跳:管家发起的线程由
-    // 13g 的 stewardRecordLaunchOutcome 在 settle 之后写 stewardLastTurn,last.seq >= turnSeq 才算
+    // 10 runSessionTurn 的收尾在 settle 之后写 stewardLastTurn,last.seq >= turnSeq 才算
     // 这一回合真的结束了。只在 known == null 这一次用它:之后 known != null,普通的
     // turnSeq > baseline 就够了 —— 否则用户在 2.0 视窗里自己接着聊的那些回合(它们不写
     // stewardLastTurn)会被永久判成「还没结束」,那是把一个洞换成另一个洞。

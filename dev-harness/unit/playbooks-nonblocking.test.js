@@ -37,7 +37,12 @@ async function guard(promise, ms = 15000) {
   finally { clearTimeout(timer); }
 }
 
-const DESKTOP_BUILTINS = ['desktop-open-app', 'merge-excel', 'ocr-scan', 'pdf-summarize', 'web-form-fill'];
+// Read from the shipped playbooks: a list written by hand went stale when one of them stopped needing the desktop component.
+const PLAYBOOK_DIR = require('node:path').join(__dirname, '../../ruyi-workbench/resources/playbooks');
+const DESKTOP_BUILTINS = require('node:fs').readdirSync(PLAYBOOK_DIR).filter(name => name.endsWith('.json'))
+  .map(name => JSON.parse(require('node:fs').readFileSync(require('node:path').join(PLAYBOOK_DIR, name), 'utf8')))
+  .filter(row => (row.requires || []).includes('desktopMcp')).map(row => row.id).sort();
+if (DESKTOP_BUILTINS.length < 3) throw new Error('too few playbooks need the desktop component: ' + DESKTOP_BUILTINS);
 const NO_OPTIONAL = { ocr: false, uia: false, cv2: false, playwright: false };
 const ACC_PRESENT = { present: true, toolCount: 3, optional: NO_OPTIONAL };
 const ACC_STARTING = { present: false, toolCount: 0, optional: NO_OPTIONAL, pending: true };

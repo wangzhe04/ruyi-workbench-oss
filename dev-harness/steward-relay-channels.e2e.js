@@ -368,6 +368,20 @@ try {
     const bad = await request('POST', '/api/steward/relay', { sessionId: 'not a session', message: 'x' }, hdr);
     ok(bad.status >= 400, `E3 非法 sessionId → 4xx(got ${bad.status})`);
 
+    // 155 §3:抽屉里亲手打的就是用户自己说的话 —— 与在工作台里发一句落成同一个样子。
+    const mine = await request('POST', '/api/sessions', { title: '用户自己开的', cwd: HOME }, hdr);
+    const mineId = mine.json && mine.json.session && mine.json.session.id;
+    const spoken = await request('POST', '/api/steward/relay', { sessionId: mineId, message: '这句是我亲手打的' }, hdr);
+    let mineSession = null;
+    for (let i = 0; i < 60; i++) {
+      mineSession = ((await request('GET', '/api/sessions/' + mineId, undefined, hdr)).json || {}).session || null;
+      if (mineSession && (mineSession.messages || []).some(m => m.role === 'assistant')) break;
+      await sleep(150);
+    }
+    const mineSaid = ((mineSession && mineSession.messages) || []).find(m => m.role === 'user') || {};
+    ok(spoken.status === 200 && /这句是我亲手打的/.test(String(mineSaid.content)) && !(mineSaid.meta && mineSaid.meta.origin) && !mineSession.launchedBy,
+      `E3b 右栏亲手打的话不带管家出身标,用户自己的线程不标 launchedBy(got ${JSON.stringify([spoken.status, mineSaid.meta, mineSession && mineSession.launchedBy])})`);
+
     // answer 通道也走同一条 HTTP 面。
     const sid2 = await newThread('抽屉答问');
     fireTurn(sid2, 'ASK 走哪条');
