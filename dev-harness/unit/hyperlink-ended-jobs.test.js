@@ -11,16 +11,16 @@ const { releaseEnvironment } = require('../lib/release-checks');
 const temp = path.resolve(os.tmpdir()), root = fs.realpathSync.native(fs.mkdtempSync(path.join(temp, 'ruyi-rlink-ended-')));
 const [data, components, engine, projects] = ['data', 'components', 'engine', 'projects'].map(name => path.join(root, name));
 for (const dir of [data, components, engine, projects]) fs.mkdirSync(dir);
-Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), data), { RUYI_TOOLBOX_HOME: root, RUYI_HYPERLINK: '1', RUYI_HYPERLINK_ASK_WAIT_MS: '1500', RUYI_HYPERLINK_ASK_AGAIN_MS: '60000', RUYI_HYPERLINK_STALE_MS: '120000' });
+Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), data), { RUYI_TOOLBOX_HOME: root, RUYI_HYPERLINK: '1', RUYI_HYPERLINK_ASK_WAIT_MS: '6000', RUYI_HYPERLINK_ASK_AGAIN_MS: '60000', RUYI_HYPERLINK_STALE_MS: '120000' });
 const config = { privacyModeV1: 'off', toolbox: { autoDiscover: true, disabled: [] }, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [], autoImportMcpServers: false };
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config));
-const app = loadServerInternals(['RuyiHyperLink', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'mcpClients', 'mcpEntryFingerprint', 'mcpClientFingerprints', 'flushWorkbenchLogs']);
+const app = loadServerInternals(['RuyiHyperLink', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'mcpClients', 'mcpEntryFingerprint', 'mcpClientFingerprints', 'flushWorkbenchLogs', 'WorkDataMaintenanceHooks']);
 const link = app.RuyiHyperLink, schema = 'ruyi.hyperlink.v1', server = 'toolbox-kimodo';
 after(async () => { app.mcpClients.clear(); await app.flushWorkbenchLogs(); await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 const sha = value => crypto.createHash('sha256').update(value).digest('hex'), jobOf = name => sha(name).slice(0, 32);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-let calls, slow, wrong, client;
+let calls, gate, wrong, client;
 const statusFile = id => path.join(engine, 'studio', 'jobs', id, 'status.json');
 const stored = id => { try { return JSON.parse(fs.readFileSync(statusFile(id), 'utf8')); } catch { return null; } };
 const write = (id, status) => { fs.mkdirSync(path.dirname(statusFile(id)), { recursive: true }); fs.writeFileSync(statusFile(id), JSON.stringify(status)); };
@@ -31,7 +31,7 @@ function finish(id, bytes = 'npz ' + id) {
     artifacts: [{ path: file, role: 'master', type: 'motion.clip', frames: 60, fps: 30, joints: 77, skeleton: 'somaskel77', bytes: Buffer.byteLength(bytes), sha256: sha(bytes) }] } });
 }
 beforeEach(() => {
-  calls = []; slow = 0; wrong = null; app.mcpClients.clear();
+  calls = []; gate = null; wrong = null; app.mcpClients.clear();
   for (const name of fs.readdirSync(components)) fs.rmSync(path.join(components, name));
   fs.writeFileSync(path.join(components, 'kimodo.json'), JSON.stringify({ schema: 1, id: 'kimodo', kind: 'mcp', version: '2.1.0', run: { cwd: engine, command: process.execPath, args: ['--version'] } }));
   app.invalidateToolboxCache();
@@ -39,12 +39,29 @@ beforeEach(() => {
     async callTool(name, args) {
       calls.push([name, args]);
       if (['motion_compose', 'kimodo_review'].includes(name)) { write(args.job, { id: args.job, state: 'running', stage: 'queued' }); return { ok: true, id: args.job, state: 'running', stage: 'queued' }; }
-      if (slow) await sleep(slow);
+      if (gate && (!gate.job || gate.job === args.id)) await gate.opened;
       return wrong || { ok: true, ...(stored(args.id) || { ok: false, text: 'No job has this ID. Nothing was submitted under it.' }) };
     } };
   app.mcpClients.set(server, client);
   app.mcpClientFingerprints.set(server, app.mcpEntryFingerprint(app.resolveExternalMcpServers(config).find(e => e.id === server)));
 });
+// Something that waits until the test lets it go on, so that the order of two callers is chosen and not hoped for.
+function barrier(job) { let open; const opened = new Promise(resolve => { open = resolve; }); return { opened, open, job }; }
+// Stops the next caller that opens (or renames to) a file like this, before it does. fs.promises is the object the server uses.
+async function stopAt(t, call, matches, start) {
+  const real = fs.promises[call], came = barrier(), go = barrier();
+  let first = true;
+  fs.promises[call] = async (...args) => {
+    if (first && matches(String(args[call === 'rename' ? 1 : 0]))) { first = false; came.open(); await go.opened; }
+    return real.apply(fs.promises, args);
+  };
+  t.after(() => { go.open(); fs.promises[call] = real; });
+  const running = start();
+  assert.equal(await Promise.race([came.opened.then(() => 'stopped'), running]), 'stopped', 'the caller comes by such a file');
+  return { running, go: go.open };
+}
+const recordFile = file => /[\\/]hyperlink[\\/].*[\\/][0-9a-f]{32}\.json$/.test(file);
+const until = async (what, ready) => { for (const since = Date.now(); !await ready();) { assert.ok(Date.now() - since < 60000, what); await sleep(20); } };
 let count = 0;
 function thread(cwd) {
   if (!cwd) { cwd = path.join(projects, 'p' + ++count); fs.mkdirSync(cwd); }
@@ -72,20 +89,81 @@ test('a job that ended after its turn is asked about once when the page looks, a
   assert.equal(calls.filter(c => c[0] === 'motion_compose').length, 1);
 });
 
-test('two pages at the same time share one question', async () => {
-  const ctx = thread(), id = jobOf('shared');
-  await submit(ctx, id); finish(id); slow = 120;
-  const [a, b] = await Promise.all([page(ctx, 'library'), page(ctx, 'list')]);
-  assert.deepEqual([a.total, b.items[0].state, asked(id)], [1, 'done', 1]);
+// The orders in which a second page can meet the question of a first one. In each the shelf has to show the checked
+// record, and 'list' too: its state alone may come from the file of the component (awaitingVerification).
+const checked = (shelf, list) => [shelf.total, shelf.unfinished, list.items.map(row => [row.state, row.awaitingVerification])];
+const both = [1, undefined, [['done', undefined]]];
+for (const [early, late] of [['list', 'library'], ['library', 'list']]) test('a page (' + late + ') that comes while another one asks waits for the stored result', async t => {
+  const ctx = thread(), id = jobOf('under way ' + late), replies = {};
+  await submit(ctx, id); finish(id); gate = barrier(); t.after(gate.open);
+  const first = page(ctx, early).then(reply => { replies[early] = reply; });
+  await until('the first page asks', () => asked(id) === 1);
+  // The second one has read the records, with the job still open, when it comes to the file of the component.
+  const { running, go } = await stopAt(t, 'open', file => file === statusFile(id), () => page(ctx, late).then(reply => { replies[late] = reply; }));
+  go(); await Promise.race([running, sleep(300)]);
+  assert.equal(replies[late], undefined, 'nobody answered yet, so there is nothing to show');
+  gate.open(); await Promise.all([first, running]);
+  assert.deepEqual([...checked(replies.library, replies.list), asked(id)], [...both, 1]);
 });
 
-test('a slow component does not hold the page, and its late answer still counts', async () => {
+test('a page that read the records before another one stored the result reads that one again', async t => {
+  const ctx = thread(), id = jobOf('before');
+  await submit(ctx, id); finish(id);
+  const { running, go } = await stopAt(t, 'open', file => file === statusFile(id), () => page(ctx, 'library'));
+  const list = await page(ctx, 'list');
+  go();
+  assert.deepEqual([...checked(await running, list), asked(id)], [...both, 1]);
+});
+
+// The answer is there and the record is not. The second thread may name the same folder in another way.
+for (const [how, spelled] of [['', cwd => cwd], [', of a thread that names the folder in another way', cwd => { const other = cwd + '-link'; fs.symlinkSync(cwd, other, 'junction'); return other; }]])
+  test('a page that comes while the answer is written down waits for that and does not ask again' + how, async t => {
+    const ctx = thread(), id = jobOf('writing' + how), other = thread(spelled(ctx.workingDir));
+    await submit(ctx, id); finish(id);
+    const { running, go } = await stopAt(t, 'rename', recordFile, () => page(ctx, 'list'));
+    let shelf;
+    // The second one has read the records, with the job still open, when it comes to the file of the component.
+    const { running: second, go: goOn } = await stopAt(t, 'open', file => file === statusFile(id), () => page(other, 'library').then(reply => { shelf = reply; }));
+    goOn(); await Promise.race([second, sleep(600)]);
+    assert.deepEqual([shelf, asked(id)], [undefined, 1], 'nothing is stored yet, and the component has answered already');
+    go();
+    const list = await running; await second;
+    assert.deepEqual([...checked(shelf, list), asked(id)], [...both, 1]);
+  });
+
+test('what is stored while a page waits for another job stands on that page', async t => {
+  const ctx = thread(), held = jobOf('held'), quick = jobOf('quick');
+  await submit(ctx, held); await submit(ctx, quick); finish(held); gate = barrier(held); t.after(gate.open);
+  const running = page(ctx, 'library');
+  // The page has read every state file before it asks: the quick job was still running then.
+  await until('the page asks', () => asked(held) === 1);
+  finish(quick);
+  assert.equal((await link.call(client, { serverId: server, toolName: 'kimodo_status' }, { id: quick, rlinkWait: 0 }, ctx)).state, 'done');
+  gate.open();
+  const shelf = await running;
+  assert.deepEqual([shelf.total, shelf.unfinished, asked(held), asked(quick)], [2, undefined, 1, 1]);
+});
+
+test('a record that is replaced while a page opens it is no damaged one', async t => {
+  const ctx = thread(), id = jobOf('replaced');
+  await submit(ctx, id); finish(id);
+  const { running, go } = await stopAt(t, 'open', recordFile, () => page(ctx, 'library'));
+  const list = await page(ctx, 'list');
+  go();
+  const shelf = await running;
+  assert.deepEqual([...checked(shelf, list), shelf.unreadable, asked(id)], [...both, undefined, 1]);
+});
+
+test('a slow component does not hold the page, and its late answer still counts', async t => {
   const ctx = thread(), id = jobOf('slow');
-  await submit(ctx, id); finish(id); slow = 5000;
-  const since = Date.now(), shown = await page(ctx, 'library');
-  assert.ok(Date.now() - since < 4500, 'the page waited ' + (Date.now() - since));
-  assert.deepEqual([shown.total, shown.unfinished], [0, { running: 0, waiting: 1 }]);
-  await sleep(5000);
+  await submit(ctx, id); finish(id); gate = barrier(); t.after(gate.open);
+  const shown = await page(ctx, 'library');
+  assert.deepEqual([shown.total, shown.unfinished, asked(id)], [0, { running: 0, waiting: 1 }, 1], 'the page came back without an answer');
+  const since = Date.now();
+  assert.deepEqual([(await page(ctx, 'library')).unfinished, asked(id)], [{ running: 0, waiting: 1 }, 1]);
+  assert.ok(Date.now() - since < 5000, 'the same question held a second look for ' + (Date.now() - since) + ' ms');
+  gate.open();
+  await until('the late answer is written down', async () => (await model(ctx, 'library')).total === 1);
   assert.deepEqual([(await page(ctx, 'library')).total, asked(id)], [1, 1]);
 });
 
@@ -154,12 +232,23 @@ test('a job with a second record about its main files is one job', async () => {
   assert.deepEqual([(await model(ctx, 'list')).items.length, (await page(ctx, 'library')).unfinished], [2, { running: 1, waiting: 0 }]);
 });
 
-test('two projects with a record of the same job: one question, and both records learn it', async () => {
+test('two projects with a record of the same job: one question, and both records learn it', async t => {
   const one = thread(), two = thread(), id = jobOf('both');
   await submit(one, id);
   await link.call(client, { serverId: server, toolName: 'kimodo_status' }, { id, rlinkWait: 0 }, two);
-  finish(id); slow = 60; calls.length = 0;
-  const [a, b] = await Promise.all([page(one, 'library'), page(two, 'library')]);
+  finish(id); gate = barrier(); t.after(gate.open); calls.length = 0;
+  // Every question and every record of an answer is announced to the maintenance of the work data. The component answers
+  // when there are three of them: the question of the first page, and a record for each of the two projects.
+  const hooks = app.WorkDataMaintenanceHooks, real = hooks.fresh;
+  let announced = 0;
+  hooks.fresh = (name, ...rest) => { if (name === 'hyperlink-ask') announced++; return real(name, ...rest); };
+  t.after(() => { hooks.fresh = real; });
+  const first = page(one, 'library');
+  await until('the first page asks', () => asked(id) === 1);
+  const second = page(two, 'library');
+  await until('the second project joins', () => announced === 3);
+  gate.open();
+  const [a, b] = await Promise.all([first, second]);
   assert.deepEqual([a.total, b.total, asked(id)], [1, 1, 1]);
 });
 

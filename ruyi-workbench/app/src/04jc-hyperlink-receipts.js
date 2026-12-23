@@ -51,7 +51,15 @@ const HyperLinkReceipts=(()=>{
   // non-files, oversized files and empty revision claims are never copied.
   // Transient I/O errors still propagate.
   const damaged = Object.freeze({ damaged: true });
+  // A record is replaced as a whole, by another file under its name. When that happens between the look at the file and
+  // its last byte, nothing is damaged: it is looked at again. A file that is itself changed meanwhile counts as damaged.
+  const moved = Symbol();
   async function read(dir, name, known) {
+    let value = await readOnce(dir, name, known);
+    for (let again = 0; value === moved && again < 4; again++) value = await readOnce(dir, name);
+    return value === moved ? damaged : value;
+  }
+  async function readOnce(dir, name, known) {
     const file = path.join(dir, name);
     let text;
     let handle;
@@ -61,7 +69,9 @@ const HyperLinkReceipts=(()=>{
       handle=await fsp.open(file,'r');
       const compare=s=>s.isFile() && s.nlink===1n && s.dev===st.dev && s.ino===st.ino && s.size===st.size &&
         s.mtimeNs===st.mtimeNs && s.ctimeNs===st.ctimeNs;
-      if (!compare(await handle.stat({bigint:true}))) return damaged;
+      const judge=s=>compare(s)?null:s.dev!==st.dev || s.ino!==st.ino || s.nlink===0n?moved:damaged;
+      let fault=judge(await handle.stat({bigint:true}));
+      if (fault) return fault;
       const buf=Buffer.alloc(Number(st.size));
       let pos=0;
       while (pos<buf.length) {
@@ -69,7 +79,8 @@ const HyperLinkReceipts=(()=>{
         if (!count) return damaged;
         pos+=count;
       }
-      if (!compare(await handle.stat({bigint:true}))) return damaged;
+      fault=judge(await handle.stat({bigint:true}));
+      if (fault) return fault;
       text=buf.toString('utf8');
     } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
     finally { if (handle) await handle.close(); }
