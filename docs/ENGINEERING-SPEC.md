@@ -153,7 +153,7 @@
 2. 新建目标模块（首行顶格、全 LF），把要搬的代码块**逐字节**剪切搬入，不改任何标识符、注释与内部顺序；
    源文件原位置留一行注释指向新模块。
 3. 在 `manifest.json` 插入新模块条目（插入位置决定该模块与既有模块的前向/后向边方向，见第 1 节）；
-   跑 `node ruyi-workbench/app/build.js` 重建产物并回填行区间。
+   跑 `node ruyi-workbench/app/build.js` 重建产物。
 4. 跑 `node dev-harness/module-dependency-graph.js --write` 再 `--check`：确认零新增前向边／环边；
    若无法避免，停下来做架构评审，且不在本 commit 内改 `module-dependency-policy.json`（见第 3 节）。
 5. 按第 8 节的固定顺序跑完剩余生成器；`git diff docs/architecture/` 只允许出现「符号归属的文件名变化」，

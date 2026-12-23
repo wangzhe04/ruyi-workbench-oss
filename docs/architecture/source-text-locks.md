@@ -171,7 +171,7 @@ thinking-boundary 和 desktop-dpi 用的是 `assert`，不打 PASS 行。thinkin
 以下各件不在本清册的转换范围内：
 
 - 生成物对账（跑生成器再和提交物比较）：`route-inventory.static`、`module-dependency-graph.static`、
-  `architecture-contract-snapshots.static`、`durable-state-inventory.static`、`facts.static`、`manifest-ranges.static`。
+  `architecture-contract-snapshots.static`、`durable-state-inventory.static`、`facts.static`、`manifest-files.static`。
 - 仓库卫生与数据文件：`eol-policy.static`、`i18n-en-terms.static`（扫语言包的值）、
   `acc-offline-installer.static`（发布契约）、`fixture-home.static`（扫 dev-harness 自己的 spawn 调用）。
 

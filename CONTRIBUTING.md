@@ -31,7 +31,7 @@ node dev-harness\repo-hygiene.e2e.js
 
 - **断言计数与判定行**:`dev-harness/lib/harness.js` 的 `createRunner('NAME')` → `ok(cond, label)` / `fail(label)` / `done()`。打印口径就是 `run-all.js` 解析的那一套(`PASS <label>`、`FAIL <label>`、末行 `NAME E2E: ALL PASS` 或 `FAIL (n)`、退出码)。
 - **假 OpenAI 兼容 provider**:`dev-harness/lib/fake-openai-provider.js` 的 `startFakeProvider({ handler })`,配 `textFrames` / `toolCallFrames` / `usageFrame` 造 SSE 帧;返回 `{ port, url, requests, close() }`。默认由系统分配端口(不占 8700–9199 审计带);沿用写死端口时把字面量留在 `*.e2e.js` 里经 `{ port }` 传入。按环境变量切模式的独立进程版仍是 `dev-harness/fake-openai.js`。
-- 参考件:`agent-node-wrapup.e2e.js`、`agent-parent-heartbeat.e2e.js`、`agent-workflow-budget-finalizer.e2e.js`、`agent-workflow-transient-repro.e2e.js`(两者都用)、`manifest-ranges.static.e2e.js`、`theme-default.browser.e2e.js`(只用 harness)。
+- 参考件:`agent-node-wrapup.e2e.js`、`agent-parent-heartbeat.e2e.js`、`agent-workflow-budget-finalizer.e2e.js`、`agent-workflow-transient-repro.e2e.js`(两者都用)、`manifest-files.static.e2e.js`、`theme-default.browser.e2e.js`(只用 harness)。
 
 ## ai-computer-control(桌面控制 MCP)开发
 
