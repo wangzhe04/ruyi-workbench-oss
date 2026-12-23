@@ -26,7 +26,8 @@ for (const reply of ['success', 'failure', 'no-live', 'network']) {
       fx.choose('B'); if (back) fx.choose('A');
       fx.nodes.promptInput.value = 'new draft';
       if (reply === 'network') fx.response.reject(new TypeError('Failed to fetch'));
-      else fx.response.resolve(reply === 'success' ? { ok: true, queued: 1 } : { ok: false, error: { code: reply === 'no-live' ? 'steer.no_live_turn' : 'steer.queue_full' } });
+      else if (reply === 'failure') fx.response.reject(Object.assign(new Error('full'), { code: 'steer.queue_full' }));
+      else fx.response.resolve(reply === 'success' ? { ok: true, channel: 'steer', queued: 1 } : { ok: true, channel: 'turn', started: false });
       await pending;
       assert.equal(fx.calls[0].body.sessionId, 'A');
       assert.equal(fx.nodes.promptInput.value, 'new draft');
@@ -43,7 +44,7 @@ test('same-session steer success preserves edits and their saved draft', async (
   const fx = fixture();
   const pending = fx.send('  original  ');
   fx.nodes.promptInput.value = 'new draft'; fx.store.set('wcw.draft', 'new draft');
-  fx.response.resolve({ ok: true, queued: 1 }); await pending;
+  fx.response.resolve({ ok: true, channel: 'steer', queued: 1 }); await pending;
   assert.equal(fx.nodes.promptInput.value, 'new draft');
   assert.equal(fx.store.get('wcw.draft'), 'new draft');
   assert.equal(fx.rows[0].content, 'original');
@@ -55,7 +56,7 @@ for (const network of [false, true]) {
     const fx = fixture(); const pending = fx.send('original');
     fx.nodes.promptInput.value = 'edited';
     if (network) fx.response.reject(new TypeError('Failed to fetch'));
-    else fx.response.resolve({ ok: false, error: { code: 'steer.queue_full' } });
+    else fx.response.reject(Object.assign(new Error('full'), { code: 'steer.queue_full' }));
     await pending;
     assert.equal(fx.nodes.promptInput.value, 'edited');
     assert.equal(fx.nodes.promptInput.events.length, 0);
@@ -65,13 +66,14 @@ for (const network of [false, true]) {
 }
 
 for (const changed of [false, true]) {
-  test(`no_live_turn retries captured text, ${changed ? 'preserving edited' : 'consuming unchanged'} draft`, async () => {
+  test(`the thread is idle after all: captured text becomes a turn, ${changed ? 'preserving edited' : 'consuming unchanged'} draft`, async () => {
     const fx = fixture();
     void fx.send('original');
     if (changed) { fx.nodes.promptInput.value = 'new draft'; fx.store.set('wcw.draft', 'new draft'); }
-    fx.response.resolve({ ok: false, error: { code: 'steer.no_live_turn' } });
+    fx.response.resolve({ ok: true, channel: 'turn', started: false });
     await tick();
     assert.equal(fx.streams.length, 1);
+    assert.deepEqual([fx.calls[0].body.whenIdle, fx.streams[0].body.whenIdle], ['tell', 'stream']);
     assert.equal(fx.streams[0].body.sessionId, 'A');
     assert.equal(fx.streams[0].body.message, 'original');
     assert.equal(fx.nodes.promptInput.value, changed ? 'new draft' : '');
@@ -83,7 +85,7 @@ for (const changed of [false, true]) {
 
 test('successful unchanged steer fires the voice-learning event before clearing', async () => {
   const fx = fixture(); const pending = fx.send('original');
-  fx.response.resolve({ ok: true, queued: 1 }); await pending;
+  fx.response.resolve({ ok: true, channel: 'steer', queued: 1 }); await pending;
   assert.deepEqual(fx.nodes.promptInput.events, [{ type: 'ruyi:composer-sent', text: 'original', before: 'original', bubbles: true }]);
   assert.equal(fx.nodes.promptInput.value, '');
   assert.equal(fx.store.has('wcw.draft'), false);
@@ -97,7 +99,7 @@ test('override steer does not consume or learn the composer draft', async () => 
 
 test('steer fallback consumes the normal composer team preference; override turns leave it for the next send', async () => {
   const normal = fixture(); normal.state.config.subagentMaxPerTurn = 1; normal.runtime.toggleAgentTeamTurn();
-  void normal.send('original'); normal.response.resolve({ ok: false, error: { code: 'steer.no_live_turn' } });
+  void normal.send('original'); normal.response.resolve({ ok: true, channel: 'turn', started: false });
   await tick(); assert.equal(normal.streams[0].body.agentTeam, true);
 
   const override = fixture(); override.state.config.subagentMaxPerTurn = 1; override.runtime.toggleAgentTeamTurn(); override.state.sessionRelay = null;

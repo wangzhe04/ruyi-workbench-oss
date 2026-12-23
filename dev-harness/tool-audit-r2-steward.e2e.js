@@ -21,8 +21,8 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //      静默归一进 notes;到点目标线程没了记 failed 而不是悄悄新开。
 //  R16 schedule_run_now:无人值守(inbox)→ propose_required;暂停中的任务能跑但如实带 wasPaused。
 //  R17 管家发起的用户消息带 meta.origin:'steward',steward_memory_write 拒以它为来源。
-//  R18 用户在管家右栏亲手打的话(ctx.verbatim,POST /api/steward/relay)是他自己说的:不带出身标、清「读过外部内容」、
-//      不把他自己的线程标成管家派的、能当记忆来源;管家自己递的话照旧带标、不清。
+//  R18 管家自己递进用户线程的话:带出身标、不清「读过外部内容」、线程记成管家派过。用户亲手打的那一半走 /api/chat/say,
+//      在 unit/steward-drawer-words 与 thread-say.e2e。
 //
 // 判定行:`TOOL AUDIT R2 STEWARD E2E: ALL PASS`。
 (async () => {
@@ -364,31 +364,12 @@ try {
     // 账(连同 launchedBy)在助手消息之后才落盘:等到它,否则机器一忙就读到半截。
     const settled = async seq => { for (let i = 0; i < 600; i += 1) { const s = await srv.loadSession(own); if (s && s.turnSeq >= seq && Number(s.stewardLastTurn?.seq) >= seq && (s.messages || []).some(m => m.role === 'assistant' && m.turnSeq === seq) && srv.StewardHooks.relayChannel(own).channel === 'turn') return s; await sleep(50); } return srv.loadSession(own); };
     const say = (s, seq) => (s.messages || []).find(m => m.role === 'user' && m.turnSeq === seq);
-    await plant();
-    const typed = await srv.StewardHooks.threadContinue({ sessionId: own, message: '我亲手在右栏打的这句话' }, stewardCtx({ verbatim: true }));
-    ok(typed.ok === true && typed.channel === 'turn', `R18a 前提:右栏那句递进去了(got ${typed.error || typed.channel})`);
-    const s2 = await settled(2), m2 = say(s2, 2);
-    ok(m2 && m2.content.startsWith('我亲手在右栏打的这句话') && !(m2.meta && m2.meta.origin), `R18b 消息不带管家的出身标(got ${JSON.stringify(m2 && m2.meta)})`);
-    ok(!s2.stewardTaint, `R18c 「读过外部内容」的标记清掉,与在工作台里说一句相同(got ${JSON.stringify(s2.stewardTaint)})`);
-    ok(!s2.launchedBy, `R18d 用户自己的线程不标成管家派的(got ${s2.launchedBy})`);
-    const mem = await S('steward_memory_write', { kind: 'preference', text: '用户喜欢在右栏亲手打字说话', sourceRef: { sessionId: own, turnSeq: 2, quote: '我亲手在右栏打的这句话' } });
-    ok(mem.ok === true, `R18e 这句话能当记忆来源(got ${mem.error})`);
-    // 对照:同一条线程,管家自己递的话 —— 带标、标记不清、线程记成管家派过
+    // 管家自己递的话 —— 带标、标记不清、线程记成管家派过
     await plant();
     const byModel = await srv.StewardHooks.threadContinue({ sessionId: own, message: '管家自己想补充的另一句' }, stewardCtx({}));
-    const s3 = await settled(3), m3 = say(s3, 3);
+    const s3 = await settled(2), m3 = say(s3, 2);
     ok(byModel.ok === true && m3 && m3.meta && m3.meta.origin === 'steward' && s3.stewardTaint && s3.stewardTaint.by === 'web_fetch' && s3.launchedBy === 'steward',
       `R18f 对照:管家递的话照旧带标、不清标记、launchedBy 照旧(got ${JSON.stringify([byModel.error, m3 && m3.meta, s3.stewardTaint, s3.launchedBy])})`);
-    // 递不进去就明说(界面据此把话留在输入框里),而且不改上一回合的账 —— 修前回「已送达」,话不在线程里,做完的线程还翻成「已停工」。
-    await sleep(200);
-    const before = await srv.loadSession(own), lost = '端点没了的时候亲手打的一句';
-    await srv.updateSessionMeta(own, { engineRoute: { engine: 'openai', providerId: 'gone', model: 'x' } });
-    const failed = await srv.StewardHooks.threadContinue({ sessionId: own, message: lost }, stewardCtx({ verbatim: true }));
-    await sleep(200);
-    const after = await srv.loadSession(own);
-    ok(failed.ok === false && failed.error === 'relay_failed' && /没有递进去/.test(failed.message) && !after.messages.some(m => String(m.content).includes(lost)),
-      `R18g 没跑成回合:当场说没递进去(got ${JSON.stringify([failed.ok, failed.error, failed.message])})`);
-    ok(JSON.stringify(after.stewardLastTurn) === JSON.stringify(before.stewardLastTurn), `R18h 上一回合的账不动(got ${JSON.stringify(after.stewardLastTurn)})`);
   }
 
   /* ═════════ R15 / R16 schedule ═════════ */

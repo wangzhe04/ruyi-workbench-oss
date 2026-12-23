@@ -3360,6 +3360,17 @@
   "error.code.rlinkAction": "当前版本不支持这项项目操作，请刷新工作台后重试。",
   "error.code.rlinkChanged": "项目或访问权限已变化。请重新打开项目并核对当前状态。",
   "error.code.rlinkDenied": "当前线程无权直接保存，请通过 Agent 申请授权。",
+  "error.code.rlinkHome": "那个文件夹里没有这条线程能看的作品了。回到现在的文件夹再试。",
+  "error.code.threadWaitsPermission": "它在等你批准一个动作，这句话还没发出去。先在那张卡片上允许或拒绝，再跟它说。",
+  "error.code.threadQueued": "它还在排队等着开跑，这句话还没发出去。等它开跑后再发一次。",
+  "error.code.threadAnswerTextOnly": "它在等你回答一个问题，回答里不能带附件，所以还没发出去。先去掉附件回答它，附件等它接着做时再发。",
+  "error.code.threadNotStarted": "这一回合没有开跑，这句话没有发出去。",
+  "error.code.steerQueueFull": "插话已经排满了，这句话还没发出去。等它往下做一步再发。",
+  "error.code.steerKimiSettling": "这一回合正在收尾，这句话还没发出去。等几秒再发一次。",
+  "error.code.steerEngineUnsupported": "这一回合用的程序不支持中途插话，这句话还没发出去。等它做完再发。",
+  "error.code.steerInjectFailed": "没能递进正在跑的回合，这句话还没发出去。再发一次；还是不行，就先停下这一回合。",
+  "error.code.steerNoLiveTurn": "它刚好停下来，这句话还没发出去。再按一次发送。",
+  "error.code.rlinkLimited": "这条线程不能用这个组件，只能看它做好的作品。",
   "error.code.rlinkLimit": "本次项目请求过大。请减少所选记录或图层后重试。",
   "error.code.rlinkUnavailable": "暂时无法读取项目或预览，请刷新后重试。",
   "error.code.rlinkStale": "之前的文件已更改或缺失。使用前请重新核验。",
@@ -3665,6 +3676,15 @@
   "hl.unfinished.waiting.other": "{{count}} 个做完了，还没核对",
   "hl.unfinished.help": "做好并核对过文件后，会出现在这里。每一个做到哪一步，看「记录」。",
   "hl.unfinished.open": "看记录",
+  "hl.unfinished.unasked.one": "{{count}} 个还没核对：这条线程不能问它",
+  "hl.unfinished.unasked.other": "{{count}} 个还没核对：这条线程不能问它",
+  "hl.looking": "这条线程只用指定的 MCP，不能让这个组件做事。已有的作品照常能看、能下载。",
+  "hl.lookingDraft": "这条线程不能用这个组件，写了它也做不了。换一条能用的线程再说。",
+  "hl.home.other.one": "以前的文件夹「{{name}}」里还有 {{count}} 件",
+  "hl.home.other.other": "以前的文件夹「{{name}}」里还有 {{count}} 件",
+  "hl.home.here": "这些作品留在以前的文件夹「{{name}}」里，只能看和下载。",
+  "hl.home.back": "回到现在的文件夹",
+  "hl.home.draft": "这些作品在以前的文件夹里。要接着改，先把线程换回那个文件夹。",
   "works.title": "作品",
   "works.count.one": "{{count}} 个作品",
   "works.count.other": "{{count}} 个作品",
@@ -3752,6 +3772,7 @@
   "hl.module.title": "已接入的组件",
   "hl.module.ready": "可用",
   "hl.module.off": "未启用",
+  "hl.module.limited": "只能看",
   "hl.module.wrong": "接入说明有误",
   "hl.generated": "生成媒体",
   "hl.precision.word": "逐词时间",
@@ -4343,7 +4364,7 @@
   "stewardShell.compose.imagePrivacy": "隐私保护已开启。请到工作台的目标线程添加并确认图片，或移除图片后继续发送。",
   "workspace.switch.failed": "切换工作目录失败：{{reason}}",
   "workspace.switch.success": "工作目录已切换到 {{directory}}",
-  "workspace.switch.worksStay": "在旧文件夹「{{directory}}」里做的 HyperLink 作品留在那边，在新文件夹里看不到；换回去就能看到。",
+  "workspace.switch.worksStay": "在旧文件夹「{{directory}}」里做的 HyperLink 作品留在那边。这条线程自己做的，在「作品」窗口里照样能打开；要接着改，换回旧文件夹。",
   "workspace.switchTitle": "切换工作文件夹",
   "workspace.switchConfirmQuestion": "将工作目录切换到「{{name}}」？",
   "workspace.multipleMatches": "找到多个名为「{{name}}」的文件夹，请选择：",
@@ -5211,6 +5232,12 @@
   ,"stewardShell.drawer.provenanceSelfCheckFailed": "自报完成 · 机器检查没通过"
   ,"stewardShell.drawer.provenanceCheckedAt": "机器检查 {{when}}：{{detail}}"
   ,"stewardShell.drawer.scene": "现场"
+  ,"stewardShell.drawer.pagesLabel": "这条线程的内容"
+  ,"stewardShell.drawer.pageOverview": "概览"
+  ,"stewardShell.drawer.pageProcess": "过程"
+  ,"threadPages.unread": "这条线程这一次没有读出来。读到之后这里会自己补上。"
+  ,"threadProcess.empty": "这条线程还没有内容。"
+  ,"threadProcess.running": "这一轮还在做，做完会接在这里。"
   ,"stewardShell.drawer.viewChanges": "看改动"
   ,"stewardShell.drawer.footSection": "直接对它说"
   ,"stewardShell.drawer.composerLabel": "直接对这条线程说"

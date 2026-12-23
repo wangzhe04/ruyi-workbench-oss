@@ -294,6 +294,19 @@ async function previewTarget(rawPath, relativeToSession, session, config) {
   const asked = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(base, rawPath);
   return await DataBackupHooks.current?.(asked) || asked;
 }
+// runSessionTurn 在 onStart 前拒绝策略未确认、管家专用会话（116-3 A2）和其他入口持有的回合（117s-G）：响应头还没发，回一条正经的 4xx。
+async function openTurn(res, open) {
+  try { return await open(); } catch (error) {
+    if (!res.headersSent && error?.code === 'privacy.policy_unavailable') return send(res, apiFailure(error.code, {}, error.code, 409));
+    if (error?.code === 'STEWARD_SESSION_FORBIDDEN') return send(res, apiFailure('steward.forbidden', {}, String(error.message || 'forbidden'), 403));
+    if (error?.code === 'SESSION_TURN_BUSY_ELSEWHERE') {
+      return send(res, apiFailure('session.turn_busy_elsewhere', { turnSource: String(error.turnSource || '') },
+        String(error.message || 'the session is running a turn started elsewhere'), 409));
+    }
+    throw error;
+  }
+}
+
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -1468,7 +1481,7 @@ async function handleApi(req, res, pathname) {
       return send(res, apiFailure('file.internal_data', {}, '该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 403));
     }
     const realRoots = await Promise.all(roots.map(r => fsp.realpath(r).catch(() => r)));
-    if (!made && !pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config, session)) {
+    if (!made && !pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config)) {
       // 防任意文件读取:第二道闸(GET-token 之外)。不在任何允许根下 → 403。
       return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
     }
@@ -1699,24 +1712,8 @@ async function handleApi(req, res, pathname) {
     const slice = buffer.subarray(start, end + 1);
     return send(res, { status: 206, headers: { ...baseHeaders, 'content-range': `bytes ${start}-${end}/${buffer.length}`, 'content-length': String(slice.length) }, body: slice });
   }
-  if (req.method === 'POST' && pathname === '/api/chat/stream') {
-    // runSessionTurn 在 onStart 前拒绝策略未确认、管家专用会话（116-3 A2）和其他入口持有的回合（117s-G）。
-    try {
-      return await streamChat(req, res);
-    } catch (error) {
-      if (!res.headersSent && error?.code === 'privacy.policy_unavailable') {
-        return send(res, apiFailure(error.code, {}, error.code, 409));
-      }
-      if (error && error.code === 'STEWARD_SESSION_FORBIDDEN') {
-        return send(res, apiFailure('steward.forbidden', {}, String(error.message || 'forbidden'), 403));
-      }
-      if (error && error.code === 'SESSION_TURN_BUSY_ELSEWHERE') {
-        return send(res, apiFailure('session.turn_busy_elsewhere', { turnSource: String(error.turnSource || '') },
-          String(error.message || 'the session is running a turn started elsewhere'), 409));
-      }
-      throw error;
-    }
-  }
+  if (req.method === 'POST' && pathname === '/api/chat/stream') return openTurn(res, () => streamChat(req, res));
+  if (req.method === 'POST' && pathname === '/api/chat/say') return openTurn(res, () => ThreadHooks.say(req, res));   // 3.2:人对线程说话的唯一入口(13bl)
   if (req.method === 'POST' && pathname.startsWith('/api/tools/')) {
     const body = await readJsonBody(req);
     const name = pathname.split('/').pop();

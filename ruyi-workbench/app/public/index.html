@@ -795,10 +795,23 @@
           <!-- ③ 线程页签：同事项兄弟线程 ＋「＋ 线程」 -->
           <div id="stewardDrawerTabs" class="steward-drawer-tabs" role="tablist"
                aria-label="同事项的线程" data-i18n-attr="aria-label:stewardShell.drawer.tabsLabel"></div>
+          <!-- 3.2：这条线程的几页内容（js/steward-thread-pages.js）。「概览」就是下面 ⑤–⑧ 那几块；「过程」是对话本身；「产物」「改动」与工作台右栏
+               是同一份面板（js/artifact-changes.js），只是线程换成本栏这一条。④「它在问你」在哪一页都留着。 -->
+          <div id="stewardDrawerPages" class="steward-drawer-pages" role="tablist"
+               aria-label="这条线程的内容" data-i18n-attr="aria-label:stewardShell.drawer.pagesLabel">
+            <button type="button" role="tab" id="stewardPageTabOverview" data-page="overview" aria-selected="true"
+                    data-i18n="stewardShell.drawer.pageOverview">概览</button>
+            <button type="button" role="tab" id="stewardPageTabProcess" data-page="process" aria-selected="false" tabindex="-1"
+                    aria-controls="stewardDrawerPage" data-i18n="stewardShell.drawer.pageProcess">过程</button>
+            <button type="button" role="tab" id="stewardPageTabArtifacts" data-page="artifacts" aria-selected="false" tabindex="-1"
+                    aria-controls="stewardDrawerPage" data-i18n="tool.artifacts">产物</button>
+            <button type="button" role="tab" id="stewardPageTabChanges" data-page="changes" aria-selected="false" tabindex="-1"
+                    aria-controls="stewardDrawerPage" data-i18n="tool.changes">改动</button>
+          </div>
           <!-- ④ 117l D4「它在问你」（用户第四轮走查①：线程提问弹出来了，却没有 2.0 那种问答框）。
                只在 asksYou 非空时显示（[hidden] 由 JS 写，样式层配 .steward-drawer-ask[hidden]）。
                正式待决 question 走 /api/chat/answer（选项按钮＋自由回答的 otherText）；
-               软问句（原话末尾是问号）走 POST /api/steward/relay，由服务端判通道。 -->
+               软问句（原话末尾是问号）走 POST /api/chat/say，由服务端判通道。 -->
           <section id="stewardDrawerAsk" class="steward-drawer-ask" hidden
                    aria-label="它在问你" data-i18n-attr="aria-label:stewardShell.drawer.asksYou">
             <!-- 117m-A2：标题按【哪一类在等你】说话（它在问你／它等你放行／等你批），文案由
@@ -823,6 +836,27 @@
               </div>
             </div>
           </section>
+          <section id="stewardDrawerPage" class="steward-drawer-page" role="tabpanel" hidden>
+            <!-- 过程：工作台那一份消息渲染器，只读（js/thread-transcript.js）。 -->
+            <div data-page="process" hidden><div id="stewardProcessList" class="thread-transcript"></div></div>
+            <div data-page="artifacts" hidden>
+              <div class="debug-head">
+                <button type="button" id="stewardArtifactsWorksBtn" class="steward-drawer-btn" aria-haspopup="dialog"
+                        data-icon="open" data-icon-size="13"><span data-i18n="hl.title">HyperLink 作品</span></button>
+                <button type="button" id="stewardArtifactsRefreshBtn" class="mini" data-i18n="common.refresh">刷新</button>
+              </div>
+              <div id="stewardArtifactsList" class="artifacts-list"></div>
+              <div id="stewardArtifactPreview" class="file-preview hidden"></div>
+            </div>
+            <div data-page="changes" hidden>
+              <div class="debug-head">
+                <span class="changes-hint muted" data-i18n="tool.revertibleChanges">可回撤的文件变更</span>
+                <button type="button" id="stewardChangesRefreshBtn" class="mini" data-i18n="common.refresh">刷新</button>
+              </div>
+              <div id="stewardChangesList" class="changes-list"></div>
+              <div id="stewardChangesPreview" class="changes-preview hidden"></div>
+            </div>
+          </section>
           <!-- ⑤ 快切 chip：权限／模型／引擎（同一组控件在看板行与 2.0 顶栏复用，见 js/steward-chips.js） -->
           <div id="stewardDrawerChips" class="steward-drawer-chips"
                aria-label="快切" data-i18n-attr="aria-label:stewardShell.drawer.chipsSection"></div>
@@ -840,6 +874,8 @@
             <!-- 作品（动作、配音……）：它们的文件在组件自己的目录里，不在「改动」里。没有就不出。 -->
             <div id="stewardDrawerWorks" hidden></div>
           </section>
+          <!-- 「值得记住吗」那张卡：与工作台对话末尾那一张同一份（js/skills-memory.js）；过程页里它跟在最后一句后面。 -->
+          <div id="stewardDrawerMemory"></div>
           <!-- ⑦ 你可以说：≤3 条快捷回复，来源是确定性优先级（quickRepliesFor 纯函数）。
                ④ 已经把同一批选项按钮摆出来时本区隐藏，避免一屏两排一样的按钮 -->
           <section id="stewardDrawerQuickReplies" class="steward-drawer-block">
@@ -886,7 +922,7 @@
               <h3 class="steward-drawer-h" data-i18n="stewardShell.drawer.acceptanceSection">验收项</h3>
               <ol id="stewardDrawerAcceptanceList" class="steward-drawer-list"></ol>
             </section>
-            <!-- ⑧-4 现场：「看改动」→ 在工作台打开（changes 面板归工作台视角）；「作品」→ 就地打开这条线程自己的窗口 -->
+            <!-- ⑧-4 现场：「看改动」→ 本栏的「改动」页；「作品」→ 就地打开这条线程自己的窗口 -->
             <section id="stewardDrawerScene" class="steward-drawer-block">
               <h3 class="steward-drawer-h" data-i18n="stewardShell.drawer.scene">现场</h3>
               <button type="button" id="stewardDrawerChangesBtn" class="steward-drawer-btn"

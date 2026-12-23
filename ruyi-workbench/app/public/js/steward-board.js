@@ -1689,7 +1689,7 @@ export function createStewardBoard({
   // F3「就地回答」：等你的那条小行按下去 = 把这条线程变成【抽屉本体】，并把光标送进抽屉自己
   // 那个回答口 —— 有问答卡就是卡里的输入框（focusAsk，117m-A2 就有；「N 条等你」那条路也是这么
   // 点的），没有卡就落到底部「直接对这条线程说」（focusComposer）。于是答案仍然走抽屉那唯一一条
-  // 递话路径（POST /api/steward/relay ／ /api/chat/answer），本模块一个字节的发送逻辑都没有，
+  // 递话路径（POST /api/chat/say ／ /api/chat/answer），本模块一个字节的发送逻辑都没有，
   // 也就不可能长出第二条发送路径 —— 这是「就地回答」在零重复前提下的唯一诚实形状。
   function answerHere(sessionId) {
     const id = openThread(sessionId);

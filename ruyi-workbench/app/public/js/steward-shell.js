@@ -112,7 +112,7 @@ export function createStewardShellDomain({
   renderMarkdownInto = null,
   renderFilePreviewInto = null,
   highlightIn = null,
-  openChangesPage = () => {},   // 右栏「看改动」：工作台打开那条线程之后，切到右侧「改动」页
+  resultViews = null, transcript = null,   // 产物与改动面板（artifact-changes.js）、过程（thread-transcript.js）：右栏的三页用它们
   // 122-L1b（36 号文 §2.13）：首跑向导。组合根手里那一个（session-experience.js 的
   // openOnboardingWizard，工作台空态那枚「开始引导」点的也是它），本文件只做转注入。
   openOnboardingWizard = null,
@@ -565,14 +565,10 @@ export function createStewardShellDomain({
   // 40 号文 P0③：设置页的定时任务块也订同一条流（只听 schedule.changed）—— 口袋与焦点栏早就订了，
   // 独独这一块要手动按刷新才看得见别处的改动。同一条迟绑定纪律：构造那一行被 F4 逐字钉着。
   settings.setEventStream(eventStream);
-  // 117g：抽屉的「2.0 视窗」「看全文」「看改动」改走统一入口（构造那一行被 steward-drawer.static I3
+  // 117g：抽屉的「2.0 视窗」「看全文」改走统一入口（构造那一行被 steward-drawer.static I3
   // 逐字钉住，新依赖一律走 setter —— 与 conversation.setPickTargetHandler 同一条迟绑定纪律）。
   drawer.setClassicWindow(sessionId => openInWorkbench(sessionId));
-  // 155 F10：「看改动」要落到那条线程的「改动」页。线程没打开成（已删、断线）就停在工作台 —— 不拿另一条线程的改动充数。
-  drawer.setChangesPage(async sessionId => {
-    await openInWorkbench(sessionId);
-    if (String(state.currentSession?.id || '') === String(sessionId)) openChangesPage();
-  });
+  if (resultViews) drawer.setResultViews(resultViews, transcript);
   drawer.setOpenDelivery(source => conversation.openDelivery(source));
   conversation.setWorksThread(sessionId => drawer.worksThread(sessionId));   // 交付卡与右栏的「作品」用同一条线程
   // 3.1 走查：「它最后说」与对话流交付卡走同一条 markdown＋净化路径（本文件只转注入，不 import 渲染器）。
@@ -719,7 +715,7 @@ export function createStewardShellDomain({
     // 117g/117h：看板与 2.0 视窗子域（组合根一行不加；它们的依赖全在本文件内注入）。
     board,
     threadHead,
-    visibleThreadId, threadCommands,
+    visibleThreadId, threadCommands, worksThread: id => drawer.worksThread(id),
     // 121-K6a：安静卡（真夹具直接问 cardCount()/cardFor() 断言，不必解析卡片文案）。放在 drawer
     // 之前——steward-drawer.static I7 锚着「drawer 是导出对象的末项」，新导出一律插在它前面。
     quietCard,

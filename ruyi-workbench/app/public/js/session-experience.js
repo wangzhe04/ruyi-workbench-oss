@@ -32,6 +32,7 @@ import {
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 import { turnErrorView } from './turn-error.js';
+import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
@@ -1832,56 +1833,6 @@ function expandMessageWindowFully() {
   state.searchMessageWindow = null;
   renderCurrentSession();
 }
-// 132a（53 号文 §1；用户 2026-09-21 反馈后重设计）：委托书线程的【第一条】消息 ——
-// 气泡正文只印【用户原话】（它本来就是用户说的话），管家补充收进气泡里一个 <details>，
-// `<steward-brief …>` 围栏标签不上屏。开合按线程记在内存，刷新回默认合上。
-// 三条纪律：① 只认 session.brief（用户自己开的线程没有委托书，一个字不动）；② 幂等（行按 renderSignature 复用）；
-// ③ 改的是显示不是数据 —— session.messages[0].content 仍是整段原件，回退／检查点／复制读的都是它。
-// （2026-09-22：线程头下那条委托书横幅已按用户拍板整条退役 —— 委托内容本就留在历史第一条消息里，
-// 这个折叠块就是它现在的唯一界面形态。）
-const COMMISSION_FENCE_OPEN = '<steward-brief added-by="steward">';
-const originalOpenIn = new Set();   // 哪几条线程上用户把管家补充展开着（sessionId 表，不是单个游标）
-function threadCommissionOriginalText(session) {
-  const brief = (session && session.brief && typeof session.brief === 'object') ? session.brief : null;
-  return String((brief && brief.userText) || '').trim();
-}
-function commissionedFirstMessage(message, index, session) {
-  if (index !== 0 || !message || message.role !== 'user') return null;
-  const userText = threadCommissionOriginalText(session);
-  const content = String(message.content || '');
-  if (!userText || !content.startsWith(userText) || !content.includes(COMMISSION_FENCE_OPEN)) return null;
-  const brief = session.brief;
-  const fields = (brief && brief.fields && typeof brief.fields === 'object') ? brief.fields : null;
-  const count = fields ? ['acceptance', 'context', 'preferences', 'constraints'].reduce((n, k) => n + (Array.isArray(fields[k]) ? fields[k].length : 0), 0) : 0;
-  return { userText, supplement: String(brief.supplement || ''), count };
-}
-function decorateCommissionedFirstMessage(row, message, index, session) {
-  const info = commissionedFirstMessage(message, index, session);
-  const bubble = row && row.querySelector('.bubble');
-  if (!info || !bubble) return false;
-  const open = originalOpenIn.has(String((session && session.id) || ''));
-  let fence = bubble.querySelector('details.brief-fence');
-  if (!fence) {
-    bubble.textContent = info.userText;
-    fence = document.createElement('details');
-    fence.className = 'brief-fence';
-    const summary = document.createElement('summary');
-    summary.textContent = info.count ? t('threadCommission.fenceSummary', { count: info.count }) : t('threadCommission.fenceSummaryPlain');
-    const pre = document.createElement('pre');
-    pre.className = 'brief-fence-body';
-    pre.textContent = info.supplement;
-    fence.append(summary, pre);
-    fence.addEventListener('toggle', () => {
-      const id = String((state.currentSession && state.currentSession.id) || '');
-      if (fence.open) originalOpenIn.add(id); else originalOpenIn.delete(id);
-    });
-    bubble.appendChild(fence);
-    row.classList.add('is-commissioned');
-  }
-  if (fence.open !== open) fence.open = open;
-  return true;
-}
-
 // v1.0-S3 (A): 首跑引导触发条件 —— 会话列表为空 && config.recentWorkspaces 为空数组。纯派生状态，无持久化
 // 标记；一旦选了文件夹（recentWorkspaces 非空）或建了会话，条件不再满足，自动回到常规空状态。
 function isFirstRun() {

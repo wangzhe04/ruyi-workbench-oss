@@ -17,7 +17,7 @@ const codeLines = text => text.split('\n').map(l => l.replace(/\/\/.*$/, ''));
 
 // ① 普查:各模块 saveSession( 的调用个数(128b 之后)。
 const CENSUS = {
-  '02-session-store.js': 10,     // 回合外的存储层自身:updateSessionMeta ×2、loadSession 自愈 ×2、v1 回退、createSession、撤回、mutateSession、任务控制;
+  '02-session-store.js': 11,     // 回合外的存储层自身:updateSessionMeta ×2、loadSession 自愈 ×2、v1 回退、createSession、openThread(补齐之后那一存)、撤回、mutateSession、任务控制;
                                  // + saveTurnFinalSession(三个引擎回合收尾那一存的共用出口,带回合代数闸 —— 被更新的回合顶替过就丢,审计 t4)
   '05-claude-engine.js': 2,      // runClaudeTurn 自存(收尾与「没能开始」都在 10b)
   '05b-kimi-bridge.js': 2,       // Kimi 回合自存(runKimiCompact 已改走 mutateSession;收尾在 10b)
@@ -30,9 +30,7 @@ const CENSUS = {
   '13ac-mcp-consumer.js': 1, // withAuditWrite owns an admitted execution turn: keyed consumer audit admission, load/writeSeq CAS, live execution owner and turnSeq increment before conditional save; not background read-modify-write.
   '13b-api-domain-routes.js': 1, // 插话路由往活回合那份对象里追加(回合自存)
   '13ae-cli-business-services.js': 1, // 原13d权限暂停计时器的纯重写；同一owner服务提取，save总数不变
-  '13k-steward-threads.js': 2,   // 建会话
   '13m-steward-runner-base.js': 2, // ensureStewardSession(建/补管家会话)
-  '13s-scheduler.js': 1,         // 定时触发建会话
 };
 const actual = {};
 for (const n of fs.readdirSync(SRC).filter(x => x.endsWith('.js')).sort()) {

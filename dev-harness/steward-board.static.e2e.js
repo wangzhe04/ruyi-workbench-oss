@@ -51,7 +51,7 @@ const stripComments = source => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(
 const boardCode = stripComments(board);
 const classicCode = stripComments(classicWindow);
 // F3（M 组）：抽屉那一侧也要剥注释再比对 —— 「递话原语只有一个调用点」这种计数断言，
-// 撞上注释里那几处 /api/steward/relay 的说明文字就会假红。
+// 撞上注释里那几处发话入口的说明文字就会假红。
 const drawerCode = stripComments(drawer);
 const cssCode = css.replace(/\/\*[\s\S]*?\*\//g, '');
 const count = (source, pattern) => (source.match(pattern) || []).length;
@@ -781,9 +781,9 @@ ok(renderNowBody.length > 0 && count(renderNowBody, /\bsort\(/g) === 0
   && /rows\.forEach\(\(row, at\) =>/.test(renderNowBody)
   && count(renderNowBody, /appendChild\(renderNowThread\(row\)\)/g) === 1,
   `M2 右栏的行序【原样取 GET /api/missions】：renderNow 里零 sort（实测 ${count(renderNowBody, /\bsort\(/g)} 处），一次遍历一处出行 —— 117s-A 的状态优先序只在 13d 排一次，看板／抽屉页签／右栏消费同一份`);
-ok(count(boardCode, /steward\/relay/g) === 0 && count(boardCode, /chat\/answer/g) === 0
-  && count(drawerCode, /api\('\/api\/steward\/relay'/g) === 1,
-  `M3 「就地回答」零第二条发送路径：看板里零递话／答复端点，递话原语在抽屉里恰好一个调用点（实测 ${count(drawerCode, /api\('\/api\/steward\/relay'/g)} 处）`);
+ok(count(boardCode, /chat\/say|sayToThread/g) === 0 && count(boardCode, /chat\/answer/g) === 0
+  && count(drawerCode, /createThreadComposer\(\{/g) === 1,
+  'M3 「就地回答」零第二条发送路径：看板里零发话／答复端点，发话那一处在抽屉里恰好建一个');
 ok(!/stewardDrawerInput/.test(boardCode) && !/stewardDrawerAskInput/.test(boardCode)
   && /drawer\.focusAsk === 'function' && drawer\.focusAsk\(\)/.test(boardCode)
   && /drawer\.focusComposer/.test(boardCode) && /focusComposer,/.test(drawer),

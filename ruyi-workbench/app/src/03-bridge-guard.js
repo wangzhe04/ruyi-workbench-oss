@@ -1762,9 +1762,11 @@ async function probeGitCliAsync() {   // 128f-⑬:能力矩阵过期重算时用
 
 // Keep the user's words intact in the transcript. Only the model's first
 // turn gets this receipt, including when reconstructing provider history.
+// The tools of a thread are chosen by the words of its first message (07 classifyToolPacks), and this note is part of what is
+// looked at: it must not contain a word that loads tools (「执行」 did). unit/thread-one-entry.test.js compares both threads.
 function stewardAssignmentReceipt(session, seq) {
   if (seq !== 1 || session?.createdBy !== 'steward' || !(session.brief?.by === 'steward' || session.stewardQuick)) return '';
-  return '\n\n[如意交办回执 / Assignment received] 你就是管家已经建好并收到本次任务的执行线程。原话中让管家开线程、交办、转交本轮附件的步骤已执行，不要再为这些步骤查工具或重复派单。直接完成实质任务，遵守用户约束。已有材料足够就直接作答，缺少必需附件才说明缺口。';
+  return '\n\n[如意交办回执 / Assignment received] 你就是管家已经建好并收到这件事的线程。原话中让管家开线程、交办、转交本轮附件，都已经做完，不要再为这些步骤查工具或重复派单。直接完成实质任务，遵守用户约束。已有材料足够就直接作答，缺少必需附件才说明缺口。';
 }
 
 function buildDeliveryRevisionPrompt(meta) {

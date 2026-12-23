@@ -362,7 +362,7 @@ async function run({ full, apiStyle = 'chat' }) {
       await until(() => fx.evaluate(`(${retained}) && document.getElementById('promptInput').value===${JSON.stringify(sendText)} &&
         document.getElementById('toastTray').textContent.includes(${JSON.stringify(strings['mediaImage.reviewRequired'])})`),
         'failed Send preserves composer with review guidance');
-      assert.equal(observed.writes.filter(route => route === '/api/chat/stream' || route === '/api/steer').length, 0);
+      assert.equal(observed.writes.filter(route => route === '/api/chat/say').length, 0);
       assert.equal(wires.length, 0);
       t.ok(true, 'browser Send refuses missing Full components without dispatch or raw-image fallback');
       return;
@@ -383,7 +383,7 @@ async function run({ full, apiStyle = 'chat' }) {
     assertWire(sendWire, exact, sendBytes, sendName, sendText);
     await until(() => fx.evaluate(`!state.streaming && document.getElementById('messages').textContent.includes(${JSON.stringify(doneText)})`),
       'Send rendered provider result');
-    assert.equal(observed.writes.filter(route => route === '/api/chat/stream').length, 1);
+    assert.equal(observed.writes.filter(route => route === '/api/chat/say').length, 1);
     t.ok(true, 'actual Browser Send delivers the exact reviewed PNG with no original bytes, filename or private reference');
     await selectSession(fx, steerSession);
     await send(fx, holdText);
@@ -397,8 +397,7 @@ async function run({ full, apiStyle = 'chat' }) {
     assert.notEqual(steer.base64, exact.base64);
     await send(fx, '');
     await until(() => fx.evaluate('state.streaming && !state.attachments.length'), 'browser Steer acknowledged and clears only the sent draft');
-    assert.equal(observed.writes.filter(route => route === '/api/steer').length, 1);
-    assert.equal(observed.writes.filter(route => route === '/api/chat/stream').length, 2);
+    assert.equal(observed.writes.filter(route => route === '/api/chat/say').length, 3);
     releaseHold();
     const steerWire = await until(() => wires.find(body => JSON.stringify(wireMessages(body)).includes(steer.base64)), 'Steer wire receipt');
     assertWire(steerWire, steer, steerBytes, steerName, 'protected.png');

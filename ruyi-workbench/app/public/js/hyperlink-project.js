@@ -8,6 +8,7 @@ import { icon } from './icons.js';
 import { count, positive, runId, refRun, rows } from './hyperlink-core.js';
 import { text, note, heading, button, opName, date, feedback, badge, statusText } from './hyperlink-controls.js';
 import * as general from './hyperlink-cards.js';
+import { createHome } from './hyperlink-home.js';
 
 // Module panels that ship with the workbench. A declared module has none and gets the general cards.
 const rich={motion:()=>import('./hyperlink-motion.js')};
@@ -20,6 +21,20 @@ async function panelOf(id) {
 const stale=()=>Object.assign(new Error('stale'),{detail:{code:'rlink.stale'}});
 const limit=20;
 
+// What is installed, and what of it this thread may use.
+function moduleList(section,offered) {
+  const list=el('ul','hl-jobs hl-modules');
+  for (const m of offered.values()) {
+    const line=el('li','hl-stack'), top=el('div','hl-line'), wrong=rows(m.errors,20);
+    top.append(el('strong','',[general.moduleName(m),general.plain(m.version,20)].filter(Boolean).join(' · ')),
+      badge(text(wrong.length?'module.wrong':m.limited?'module.limited':m.available?'module.ready':'module.off'),wrong.length?'warn':''));
+    line.append(top);
+    for (const e of wrong) line.append(note(general.plain(e?.field,80)+'  '+general.plain(e?.message,240)));
+    list.append(line);
+  }
+  if (list.childElementCount) section.append(heading(text('module.title')),list);
+}
+
 export function mountProject(frame,{run,history=false}={}) {
   const {sessionId,thread,body,foot}=frame, root=frame.backdrop;
   const cwd=thread.cwd || '', toolbar=el('div','hl-tools hl-nav'), stage=el('div','hl-stage');
@@ -28,7 +43,10 @@ export function mountProject(frame,{run,history=false}={}) {
   folder.title=cwd;
   message.setAttribute('role','status');
   foot.append(folder,message);
-  body.append(toolbar,stage);
+  // The records show one job at a time, of any component. Every other page than the library is about motion.
+  const home=createHome({module:()=>view==='library'?shelf:view==='history'?recorded:'motion',refresh:()=>{ shelf='motion'; filters={}; shell.pinned=null; return showTab('library'); },
+    moved:()=>{ totals.clear(); learned=null; }});
+  body.append(toolbar,home.bar,stage);
   const lifetime=new AbortController();
   const context=()=>JSON.stringify([thread.stamp?.(),state.config?.privacyModeV1,state.config?.privacyPolicyRecoveryRequiredV1,
     state.config?.workDataEncryptionV1,state.config?.toolbox?.autoDiscover]);
@@ -58,23 +76,26 @@ export function mountProject(frame,{run,history=false}={}) {
   window.addEventListener('i18n:change',event=>{ if (event.detail?.changed) close(); },{signal:lifetime.signal});
   async function query(action,params,signal) {
     if (!current() || signal.aborted) throw new DOMException('','AbortError');
-    const data=await api('/api/hyperlink/project',{method:'POST',signal,cache:'no-store',body:JSON.stringify({...params,action,sessionId})});
+    const data=await api('/api/hyperlink/project',{method:'POST',signal,cache:'no-store',body:JSON.stringify({...(action==='modules'?{}:home.params()),...params,action,sessionId})});
     if (!current() || signal.aborted) throw new DOMException('','AbortError');
     if (data?.ok!==true) throw Object.assign(new Error(),{detail:data});
+    if (action==='inspect') recorded=data.receipt?.profile || '';
+    home.heard(data,{...params,action});
+    fitTabs();
     return data;
   }
   // Every wish to the agent ends in the message box. Nothing is sent before the person sends it.
   function draft(value) {
     if (!current()) return;
-    const input=thread.draft?.(value);
-    if (!input) { message.textContent=text('draftBusy'); return; }
+    const input=home.refusal()?null:thread.draft?.(value);
+    if (!input) { message.textContent=home.refusal() || text('draftBusy'); return; }
     close();
     input.focus();
     input.setSelectionRange(input.value.length,input.value.length);
   }
 
   const tabs=new Map(), totals=new Map(), offered=new Map();
-  let view=history?'history':'library', shelf='motion', offset=0, filterRun=runId(run)?run:'', focusRun=history?filterRun:'';
+  let view=history?'history':'library', shelf='motion', recorded='', learned=null, offset=0, filterRun=runId(run)?run:'', focusRun=history?filterRun:'';
   if (history) filterRun='';
   let activeRef='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map();
   const shell={
@@ -136,22 +157,24 @@ export function mountProject(frame,{run,history=false}={}) {
   }
 
   // ---- modules: which ones exist and which have results here --------------------------------------------------------
-  let learned=null;
+  // The components belong to the thread, the number of their works to the folder the window looks into. A failure is asked again.
   function learn() {
-    learned ??= (async()=>{
-      const {signal}=lifetime, data=await query('modules',{},signal);
+    if (learned) return learned;
+    const mine=learned=(async()=>{
+      const {signal}=lifetime, at=home.params().home, tell=(m,n)=>{ if (home.params().home===at) totals.set(m.id,n); }, data=await query('modules',{},signal);
       for (const m of rows(data.modules,32)) if (typeof m?.id==='string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(m.id)) offered.set(m.id,m);
       await Promise.all([...offered.values()].filter(m=>m.id!=='motion' && rows(m.halves,4).includes('files')).map(async m=>{
-        if (count(m.files)) { totals.set(m.id,m.files); return; }
-        try { totals.set(m.id,(await query('library',{profile:m.id,limit:1},signal)).total); } catch { /* shown without results */ }
+        if (!at && count(m.files)) { tell(m,m.files); return; }
+        try { tell(m,(await query('library',{profile:m.id,limit:1},signal)).total); } catch { /* shown without results */ }
       }));
-    })().catch(()=>{});
-    return learned;
+    })().catch(()=>{ if (learned===mine) learned=null; });
+    return mine;
   }
   // Known only after the modules were asked. An installation without the motion component is an ordinary one.
   const noMotion=()=>offered.get('motion')?.available===false;
   function fitTabs() {
-    for (const key of ['brief','plans']) { const tab=tabs.get(key); if (tab) tab.hidden=noMotion() && view!==key; }
+    home.paint();
+    for (const [key,tab] of tabs) tab.hidden=view!==key && (home.hides(key) || noMotion() && ['brief','plans'].includes(key));
   }
   function motionMissing() {
     const box=el('div','hl-stack');
@@ -172,19 +195,6 @@ export function mountProject(frame,{run,history=false}={}) {
       bar.append(b);
     }
   }
-  function moduleList(section) {
-    const list=el('ul','hl-jobs hl-modules');
-    for (const m of offered.values()) {
-      const line=el('li','hl-stack'), top=el('div','hl-line'), wrong=rows(m.errors,20);
-      top.append(el('strong','',[general.moduleName(m),general.plain(m.version,20)].filter(Boolean).join(' · ')),
-        badge(text(wrong.length?'module.wrong':m.available?'module.ready':'module.off'),wrong.length?'warn':''));
-      line.append(top);
-      for (const e of wrong) line.append(note(general.plain(e?.field,80)+'  '+general.plain(e?.message,240)));
-      list.append(line);
-    }
-    if (list.childElementCount) section.append(heading(text('module.title')),list);
-  }
-
   // ---- one page -----------------------------------------------------------------------------------------------------
   async function refresh() {
     if (!current()) return;
@@ -210,7 +220,7 @@ export function mountProject(frame,{run,history=false}={}) {
         await learn();
         if (signal.aborted) return;
         // What is connected comes first. It is true whatever the motion component answers.
-        moduleList(setup);
+        moduleList(setup,offered);
         if (noMotion()) setup.append(motionMissing());
         else try { await motion.studio(setup,shell,signal); } catch (e) {
           if (signal.aborted || !offered.size) throw e;
@@ -258,7 +268,7 @@ export function mountProject(frame,{run,history=false}={}) {
   }
 
   // Works that are not here yet: still being made, or made and not checked. Their records tell how far they are.
-  const unfinishedOf=data=>count(data?.unfinished?.running) && count(data.unfinished.waiting) && data.unfinished.running+data.unfinished.waiting?data.unfinished:null;
+  const unfinishedOf=data=>count(data?.unfinished?.running) && count(data.unfinished.waiting) && data.unfinished.running+data.unfinished.waiting+(positive(data.unfinished.unasked)?data.unfinished.unasked:0)?data.unfinished:null;
   function empty(section,search,data) {
     const box=el('div','hl-empty'), missing=noMotion() && view==='library' && shelf==='motion' && !filterRun;
     const still=view==='library' && !Object.keys(filters).length && unfinishedOf(data);
@@ -266,18 +276,18 @@ export function mountProject(frame,{run,history=false}={}) {
       const go=button(t('hl.unfinished.open'),()=>filterRun?record(filterRun):showTab('history'),'primary');
       go.dataset.go='history';
       box.dataset.unfinished=still.running+'/'+still.waiting;
-      box.append(heading(['running','waiting'].filter(k=>still[k]).map(k=>tCount('hl.unfinished.'+k,still[k])).join(' · ')),note(t('hl.unfinished.help')),go);
+      box.append(heading(['running','waiting','unasked'].filter(k=>still[k]).map(k=>tCount('hl.unfinished.'+k,still[k])).join(' · ')),note(t('hl.unfinished.help')),go);
     } else if (missing) box.append(motionMissing());
     else if (view==='library' && !filterRun && Object.keys(filters).length) {
       box.append(heading(text('noMatch')),button(text('clear'),()=>search({})));
     } else {
       const actions=el('div','hl-tools'), motion=view!=='library' || shelf==='motion';
-      if (!filterRun && view==='library' && motion) {
+      if (!filterRun && view==='library' && motion && !home.only()) {
         const plan=button(text('planFirst'),()=>{ shell.memory.mode='single'; showTab('brief'); },'primary');
         plan.dataset.go='brief';
         actions.append(plan);
       }
-      if (motion) actions.append(button(text('checkSetup'),()=>draft(text('setupDraft'))),button(text('scanJobs'),()=>showTab('studio')));
+      if (motion && !home.only()) actions.append(button(text('checkSetup'),()=>draft(text('setupDraft'))),button(text('scanJobs'),()=>showTab('studio')));
       box.append(heading(text(filterRun?'missing':view==='history'?'emptyHistory':motion?'emptyLibrary':'emptyShelf')),note(text(motion?'emptyHelp':'emptyShelfHelp')),actions);
     }
     section.append(box);
@@ -343,7 +353,7 @@ export function mountProject(frame,{run,history=false}={}) {
     resultCount?.(total);
     if (!list.length && !(view==='history' && focusRun)) {
       empty(section,search,data);
-      if (library && unfinishedOf(data)) awaitWorks(signal,{...(motion?{}:{profile:id}),limit:1,...(filterRun?{run:filterRun}:{})},data.unfinished);
+      if (library && unfinishedOf(data)?.running+unfinishedOf(data)?.waiting) awaitWorks(signal,{...(motion?{}:{profile:id}),limit:1,...(filterRun?{run:filterRun}:{})},data.unfinished);
       return;
     }
     const split=el('div','hl-split'), rail=el('div','hl-rail'), sidebar=el('div','hl-list'), pane=el('div','hl-pane');
@@ -503,5 +513,7 @@ export function mountProject(frame,{run,history=false}={}) {
       if (!signal.aborted && current()) feedback(pane,e.detail || e);
     }
   }
-  refresh();
+  // Opened for one work: where it lies comes first, then the list around it.
+  const wanted=filterRun || focusRun;
+  (wanted?query('inspect',{run:wanted},lifetime.signal).catch(()=>{}):Promise.resolve()).then(refresh);
 }

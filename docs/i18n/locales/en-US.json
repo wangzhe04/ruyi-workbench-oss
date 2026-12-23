@@ -3360,6 +3360,17 @@
   "error.code.rlinkAction": "This project operation is unsupported. Refresh the workbench and try again.",
   "error.code.rlinkChanged": "Project access changed. Reopen the project and check its current state.",
   "error.code.rlinkDenied": "This thread cannot save directly. Request approval through the agent.",
+  "error.code.rlinkHome": "That folder no longer has works of this thread to show. Go back to the current folder.",
+  "error.code.threadWaitsPermission": "It is waiting for your permission, so this message was not sent. Allow or deny the action on its card first, then write to it.",
+  "error.code.threadQueued": "It is still waiting for its turn to start, so this message was not sent. Send it again once it has started.",
+  "error.code.threadAnswerTextOnly": "It is waiting for your answer, and an answer cannot carry files, so nothing was sent. Remove the files and answer first; send them once it goes on.",
+  "error.code.threadNotStarted": "The turn did not start, and this message was not sent.",
+  "error.code.steerQueueFull": "Too many messages are already waiting for this turn, so this one was not sent. Send it again after its next step.",
+  "error.code.steerKimiSettling": "This turn is just finishing, so the message was not sent. Send it again in a few seconds.",
+  "error.code.steerEngineUnsupported": "The program running this turn does not take messages in between, so this one was not sent. Send it when the turn is done.",
+  "error.code.steerInjectFailed": "The message could not reach the running turn and was not sent. Send it again; if that fails too, stop the turn first.",
+  "error.code.steerNoLiveTurn": "It has just stopped, so this message was not sent. Press Send again.",
+  "error.code.rlinkLimited": "This thread may not use this component. It can only view its finished works.",
   "error.code.rlinkLimit": "This project request is too large. Select fewer records or layers and try again.",
   "error.code.rlinkUnavailable": "The project or preview is unavailable. Refresh and try again.",
   "error.code.rlinkStale": "Files changed or went missing. Verify them before reuse.",
@@ -3665,6 +3676,15 @@
   "hl.unfinished.waiting.other": "{{count}} are finished and not checked yet",
   "hl.unfinished.help": "They show up here once they are finished and their files are checked. The records tell how far each one is.",
   "hl.unfinished.open": "Open the records",
+  "hl.unfinished.unasked.one": "{{count}} is not checked yet: this thread may not ask about it",
+  "hl.unfinished.unasked.other": "{{count}} are not checked yet: this thread may not ask about them",
+  "hl.looking": "This thread only uses certain MCP servers and cannot give work to this component. Works that exist can still be viewed and downloaded.",
+  "hl.lookingDraft": "This thread cannot use this component, so it could not do that. Ask in a thread that may use it.",
+  "hl.home.other.one": "{{count}} more in the earlier folder “{{name}}”",
+  "hl.home.other.other": "{{count}} more in the earlier folder “{{name}}”",
+  "hl.home.here": "These works stayed in the earlier folder “{{name}}”. You can view and download them.",
+  "hl.home.back": "Back to the current folder",
+  "hl.home.draft": "These works are in an earlier folder. To go on with them, switch the thread back to that folder first.",
   "works.title": "Works",
   "works.count.one": "{{count}} work",
   "works.count.other": "{{count}} works",
@@ -3752,6 +3772,7 @@
   "hl.module.title": "Connected components",
   "hl.module.ready": "Ready",
   "hl.module.off": "Off",
+  "hl.module.limited": "View only",
   "hl.module.wrong": "Declaration has a mistake",
   "hl.generated": "Generated media",
   "hl.precision.word": "Word by word",
@@ -4343,7 +4364,7 @@
   "stewardShell.compose.imagePrivacy": "Privacy protection is on. Add and review images in the target Workbench thread, or remove them here to send this message.",
   "workspace.switch.failed": "Could not change workspace: {{reason}}",
   "workspace.switch.success": "Workspace changed to {{directory}}",
-  "workspace.switch.worksStay": "Works made with HyperLink in the old folder “{{directory}}” stay there. They do not show in the new folder; switch back to see them.",
+  "workspace.switch.worksStay": "Works made with HyperLink in the old folder “{{directory}}” stay there. The ones this thread made still open from the works window. To go on with them, switch back.",
   "workspace.switchTitle": "Switch workspace",
   "workspace.switchConfirmQuestion": "Switch the workspace to “{{name}}”?",
   "workspace.multipleMatches": "Found several folders named “{{name}}”. Choose one:",
@@ -5211,6 +5232,12 @@
   ,"stewardShell.drawer.provenanceSelfCheckFailed": "Self-reported · last check failed"
   ,"stewardShell.drawer.provenanceCheckedAt": "Machine check {{when}}: {{detail}}"
   ,"stewardShell.drawer.scene": "Worksite"
+  ,"stewardShell.drawer.pagesLabel": "Contents of this thread"
+  ,"stewardShell.drawer.pageOverview": "Overview"
+  ,"stewardShell.drawer.pageProcess": "Process"
+  ,"threadPages.unread": "This thread could not be read this time. The page fills in once it can be."
+  ,"threadProcess.empty": "Nothing has been said in this thread yet."
+  ,"threadProcess.running": "This turn is still running. It is added here when it is done."
   ,"stewardShell.drawer.viewChanges": "See the changes"
   ,"stewardShell.drawer.footSection": "Talk to it directly"
   ,"stewardShell.drawer.composerLabel": "Say it straight to this thread"

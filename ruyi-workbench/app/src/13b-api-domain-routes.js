@@ -44,62 +44,11 @@ async function handleMigrationApiRoutes(req, res, pathname) {
 }
 
 // ── MCP 域:/api/mcp/import-folder、/api/mcp/import-config/scan|apply ─────────────────────────
-// Project review is local and never starts an engine. Engine operations still
-// use the authorized tool dispatcher. Session, workspace and registry come
-// from the host rather than request data.
-async function handleHyperLinkProject(req,res,media) {
-  const body=await readJsonBody(req);
-  const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);
-  if (!id) return send(res,apiSessionIdInvalid());
-  const select=!media && body.action==='select';
-  if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
-      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release'].includes(body.action))
-    return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
-  if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
-  const state=async()=>{
-    const session=await loadSession(id,0,0,SESSION_LOAD_OMIT_PROVIDER);
-    if (!session?.cwd || session.id!==id || !path.isAbsolute(session.cwd)) return null;
-    const config=await readConfig(), ctx={workingDir:session.cwd,session,config};
-    const editAllowed=nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body)==='allow';
-    return {ctx,config,editAllowed,stamp:RuyiHyperLink.scopeStamp(config,ctx),real:await fsp.realpath(session.cwd)};
-  };
-  try {
-    const before=await state();
-    if (!before) return send(res,apiSessionNotFound());
-    const {ctx,config,editAllowed,stamp}=before;
-    if (!stamp) return send(res,apiFailure(config.workDataEncryptionV1?'rlink.protected':'rlink.disabled',{},'Project history unavailable.',403));
-    if (select && !editAllowed) return send(res,apiFailure('rlink.denied',{},'Use the authorized selection tool in this session.',403));
-    ctx.recheckProject=async()=>{
-      const now=await state();
-      return !res.destroyed && now?.stamp===stamp && before.real===now.real && (!select||now.editAllowed);
-    };
-    const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
-      await RuyiHyperLink.inspect(body,ctx,config,select);
-    if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
-    if (media) {
-      if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));
-      const master=media==='master',{bytes}=result;
-      return send(res,{status:200,headers:{'content-type':master?'application/octet-stream':result.type,'content-length':bytes.length,
-        ...(master?{'content-disposition':'attachment; filename="'+result.name+'"'}:{}),
-        'cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'},body:bytes});
-    }
-    if (!result.ok) {
-      const {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}=result;
-      const suggest=!select && body.action==='suggest';
-      const params=suggest && Array.isArray(conflicts) ?
-        {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}:
-        suggest && result.code==='rlink.timing' && Number.isInteger(result.beatIndex) ?
-          {beatIndex:result.beatIndex,reason:result.reason}:{};
-      return send(res,apiFailure(result.code||'rlink.unavailable',params,result.error,
-        result.code==='rlink.conflict'?409:400));
-    }
-    return send(res,json({...result,editAllowed},200,{'cache-control':'no-store'}));
-  } catch { return send(res,apiFailure('rlink.unavailable',{},'Project or preview unavailable.',409)); }
-}
+// The HyperLink window (13bk): review is local and never starts an engine. Session, workspace and registry come from the host.
 async function handleMcpApiRoutes(req, res, pathname) {
-  if (req.method === 'POST' && pathname === '/api/hyperlink/project') return handleHyperLinkProject(req,res,false);
-  if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return handleHyperLinkProject(req,res,'preview');
-  if (req.method === 'POST' && pathname === '/api/hyperlink/master') return handleHyperLinkProject(req,res,'master');
+  if (req.method === 'POST' && pathname === '/api/hyperlink/project') return RuyiHyperLink.page(req,res,false);
+  if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return RuyiHyperLink.page(req,res,'preview');
+  if (req.method === 'POST' && pathname === '/api/hyperlink/master') return RuyiHyperLink.page(req,res,'master');
   if (await handleMigrationApiRoutes(req, res, pathname)) return true;
   // v1.0.2-S5: 从文件夹导入外部 MCP。POST /api/mcp/import-folder {path}(用户经 /api/pick-folder 选好的绝对
   // 路径)。读该文件夹下 ruyi-mcp.json 清单(≤32KB), 经 sanitizeExternalMcpServer 清洗, 尊重 externalMcpServers

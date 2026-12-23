@@ -9,7 +9,7 @@ import { downloadPrivacyExport, copyDisclosureSource } from './js/privacy-export
 // index.html 的 <script src="/app.js"> 已加 type="module" 以启用 import(head 内预绘脚本不受影响)。
 import { state, MSG_WINDOW_THRESHOLD, MSG_WINDOW_TAIL, MSG_WINDOW_STEP } from './js/state.js';
 import { $, el, escapeHtml, fileBasename, fmtBytes, fmtTime, fmtTokens, toast, setStatus, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
-import { wcwToken, authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, initToken, setNetworkErrorMessage } from './js/net.js';
+import { sayToThread, saidToNobody } from './js/thread-say.js'; import { wcwToken, authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
 import { getLocale, initI18n, setLocale, t, tCount } from './js/i18n.js';
 import { activeTurnUserIsPersisted, captureScrollAnchor, messageDomKey, messageRenderSignature, normalizeTurnSegments, restoreScrollAnchor, turnToolAnchorId } from './js/turn-narrative.js';
@@ -19,6 +19,7 @@ import { mountReference } from './js/reference-player.js';
 import { openHyperLinkProject, warmHyperLink } from './js/hyperlink-open.js'; // the panel itself loads when it is opened
 import { createFileBrowserDomain } from './js/file-browser.js';
 import { ARTIFACT_KIND_ICON, createArtifactChangesDomain } from './js/artifact-changes.js';
+import { createThreadTranscript } from './js/thread-transcript.js';
 import { createOperationsObservabilityDomain } from './js/operations-observability.js';
 import { createUsageDashboardDomain } from './js/usage-dashboard.js';
 import { createAgentRolesDomain } from './js/agent-roles.js';
@@ -36,7 +37,7 @@ import { createInteractionPromptsDomain } from './js/interaction-prompts.js';
 import { createToolRuntimeDomain } from './js/tool-runtime.js';
 import { createWorkspacePreferencesDomain } from './js/workspace-preferences.js';
 import { createChatRenderPrimitives } from './js/chat-render-primitives.js';
-import { createAttachmentTray } from './js/attachment-tray.js'; // 附件托盘:渲染 / 上传(上传中占位)/ 预览 URL 释放(F13)
+import { createAttachmentTray, prepareProtectedImages } from './js/attachment-tray.js'; // 附件托盘:渲染 / 上传(上传中占位)/ 预览 URL 释放(F13)
 // Agent CLI 登记表（ENGINEERING-SPEC §11.1）：两个零 import 工厂（渲染原语／流运行时）经 deps.agentCliMeta 拿它。
 import { agentCliMeta } from './js/agent-cli-registry.js';
 import { providerBaseIsLocalOrLan } from './js/provider-api-styles.js';   // 电量表最后兜底:本机端点按表原值猜窗口
@@ -115,11 +116,12 @@ const {
   openChangeDiff,
   refreshLocalizedArtifactChanges,
   renderArtifactsGallery,
+  artifactsView, changesView,
 } = createArtifactChangesDomain({
   apiErrText,
-  renderFilePreviewInto: (box, fullPath) => renderFilePreviewInto(box, fullPath),
+  renderFilePreviewInto: (...args) => renderFilePreviewInto(...args),
   runTool: (name, body) => runTool(name, body),
-  rollbackTurn: (turnSeq, entrySeq, button, label) => rollbackTurn(turnSeq, entrySeq, button, label),
+  rollbackTurn: (...args) => rollbackTurn(...args),
   buildModal: (title, body, foot, onCancel) => buildModal(title, body, foot, onCancel),
 });
 
@@ -161,7 +163,7 @@ const {
   playbookStatusText,
   renderSkillList,
   saveAsMemory,
-  settingsSkillsApi, restoreMemoryProposalCard,
+  settingsSkillsApi, restoreMemoryProposalCard, renderMemoryProposalResult,
   updateSkillBadge,
   waitForSkillSelection,
 } = createSkillsMemoryDomain({
@@ -233,7 +235,7 @@ function attachReferenceFrame(file, sessionId) {
   if (sessionId && sessionId !== state.currentSession?.id) return;
   return uploadFiles([file]);
 }
-const { renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
+const { trayAt, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
 const {
   buildStaticToolGroup,
   ctxTokensOf,
@@ -266,11 +268,11 @@ const {
   usageLine,
   wrapPreWithCopy,
 } = createChatRenderPrimitives({
-  openHyperLinkProject, warmHyperLink,
+  openHyperLinkProject, warmHyperLink, worksThread: id => stewardShellGuard?.worksThread(id),
   bindDisclosureSource, copyDisclosure: (node, options) => copyDisclosureSource(node, { ...options, renderMarkdownInto }),
   $,
   api,
-  mountReference: (host, path, sessionId, lazy, motion) => mountReference(host, path, sessionId, lazy, attachReferenceFrame, motion),
+  mountReference: (host, path, sessionId, lazy, motion) => mountReference(host, path, sessionId, { lazy, attach: attachReferenceFrame, motion }),
   fetchAttachmentImage: att => attachmentImageUrl(att), // N11: 落盘截图走既有 /api/upload/content(带鉴权头 fetch → objectURL)
   apiErrText,
   agentCliMeta,
@@ -333,7 +335,7 @@ const {
   agentCliMeta,
   activeTurnUserIsPersisted,
   appendToolOutput: (...args) => appendToolOutput(...args),
-  authHeaders,
+  sayToThread, saidToNobody,
   autoGrow,
   cliMissingCard: (...args) => cliMissingCard(...args),
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),
@@ -781,7 +783,8 @@ function chooseWorkspaceMatch(name, matches) {
 // file list when the entry API is unavailable (older/edge browsers).
 async function handleDrop(e) {
   // 在异步读取文件条目之前确定托盘，切换视角不能把文件转投到另一个输入框。
-  const attach = document.documentElement.getAttribute('data-shell-mode') === 'steward' ? stewardShellDomain.composer.addFiles : uploadFiles;
+  const attach = document.documentElement.getAttribute('data-shell-mode') !== 'steward' ? uploadFiles
+    : e.target?.closest?.('#stewardDrawer') ? stewardShellDomain.drawer.addFiles : stewardShellDomain.composer.addFiles;
   const items = e.dataTransfer && e.dataTransfer.items ? [...e.dataTransfer.items] : [];
   const entries = items.map(item => ({ item, entry: item.webkitGetAsEntry?.() })).filter(pair => pair.entry);
   if (!entries.length) {
@@ -957,7 +960,7 @@ const stewardShellDomain = createStewardShellDomain({
   // 117s-C（走查⑦「输出要支持 markdown、制图」）：全仓唯一的 markdown＋XSS 净化路径（trusted innerHTML
   // 只住在 chat-render-primitives 的 renderMarkdownInto 里）每个消费者都在【这里】注入拿到；管家壳接上
   renderMarkdownInto, highlightIn,   // 同一根线（shell 转注入 conversation），不另起第二个 markdown 通道
-  renderFilePreviewInto, openChangesPage: () => { openToolPane(); switchTab('changes'); },   // 155 F10：右栏「看改动」的落点
+  renderFilePreviewInto, resultViews: { artifactsView, changesView }, transcript: createThreadTranscript({ renderStaticMessage, highlightIn }),
   openOnboardingWizard,              // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」＝工作台空态那一个入口
 });
 bindConversationFileLinks({ revealArtifact, currentSessionId: () => state.currentSession?.id, t });
@@ -1083,7 +1086,7 @@ function bindEvents() {
 
   // composer
   const ta = $('promptInput');
-  ta.addEventListener('input', () => { composerEditSequence++; autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); createComposerDrafts({ input: ta, currentId: () => state.currentSession?.id || '' }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
+  ta.addEventListener('input', () => { composerEditSequence++; autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); stewardShellDomain.drawer.connectThread({ drawMemory: renderMemoryProposalResult, drafts: createComposerDrafts({ input: ta, currentId: () => state.currentSession?.id || '' }), trayAt, prepareImages: prepareProtectedImages }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendPrompt(); }
   });
@@ -1115,6 +1118,7 @@ function bindEvents() {
   }
   ta.addEventListener('paste', e => pasteImages(e, uploadFiles));
   $('stewardComposerInput')?.addEventListener('paste', e => pasteImages(e, stewardShellDomain.composer.addFiles));
+  $('stewardDrawerInput')?.addEventListener('paste', e => pasteImages(e, stewardShellDomain.drawer.addFiles));
 
   // full-window dropzone
   const shell = document.body;

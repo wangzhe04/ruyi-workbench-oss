@@ -64,9 +64,9 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
     return body.execution === null && body.resumable?.live !== true ? body : false;
   }, 'driver settlement');
   const relay = async (id, message) => {
-    const r = await request('POST', '/api/steward/relay', { sessionId: id, message });
-    if (r.json.ok !== true) throw new Error('relay failed: ' + JSON.stringify(r.json));
-    return r.json.undoRef;
+    const r = await request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: id, message } } });
+    if (r.json.result?.ok !== true) throw new Error('relay failed: ' + JSON.stringify(r.json));
+    return r.json.result.undoRef;
   };
   const rewind = (id, ref, extra = {}) => request('POST', '/api/session/rewind', {
     sessionId: id, targetTurnSeq: ref.rewindTargetTurnSeq, rollbackFiles: true,
