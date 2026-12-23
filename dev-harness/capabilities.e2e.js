@@ -15,7 +15,7 @@ process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR = '1'; // 2026-10:本机假 provider 
 //   d) PROJECT LAYER: cwd's CLAUDE.md (with a marker) → system contains <project-memory> fence + marker;
 //      a >16KB file → truncation note.
 //   e) TOOL_REQUIRES pipeline: probe→dead port (offline) → buildOpenAiTools drops
-//      http_request AND system carries a 「当前不可用」 line naming it. (With the flag OFF the entry is inert.)
+//      web_fetch AND system carries a 「当前不可用」 line naming it.
 //   f) FAKE_REJECT_TOOLS: the tools-rejected retry branch fires (meta reports tools>0, but the turn still
 //      completes ok and the second captured request carries no `tools`).
 'use strict';
@@ -291,9 +291,10 @@ function systemOf(body) {
       const body0 = capsE[0];
       const toolNames = (body0 && Array.isArray(body0.tools)) ? body0.tools.map(t => t.function && t.function.name) : [];
       ok(toolNames.length > 0, '(E) tools were sent (' + toolNames.length + ')');
-      ok(!toolNames.includes('web_fetch') && toolNames.includes('http_request'), '(E) web_fetch FILTERED out of the tool list (requires network, offline); http_request stays for local endpoints');
+      ok(!toolNames.includes('web_fetch'), '(E) web_fetch FILTERED out of the tool list (requires network, offline)');
       const sysE = systemOf(body0);
       ok(/当前不可用：.*web_fetch/.test(sysE), '(E) system 「当前不可用」 line names web_fetch (' + (sysE.match(/当前不可用：[^\n]*/) || ['<none>'])[0] + ')');
+      ok(!/当前不可用：.*http_request/.test(sysE), '(E) http_request works on local endpoints, so being offline never lists it as unavailable');
     } catch (e) { console.log('ERROR(E) ' + (e && e.stack || e)); fail++; }
     finally { for (const c of [wbE, fakeE]) { if (c && c.pid) { try { killOwnTree(c); } catch { /* ignore */ } } } await sleep(300); fs.rmSync(HOME_E, { recursive: true, force: true }); }
   }
