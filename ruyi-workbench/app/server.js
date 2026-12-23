@@ -41040,7 +41040,7 @@ const HyperLinkThreads=(()=>{
     // `turn`: the one that submitted it, also when a later turn asked again. Unknown when this process only heard of the
     // job by a question, as after a restart. `first`: the turn since which the thread waits.
     keep(waiting,thread,key,{thread,key,module,server:module.server,id:row.jobId,run:row.run,args,client,ctx:callerOf(ctx),turn:old?old.turn:submits?turnOf(ctx):undefined,first:old?.first ?? turnOf(ctx),
-      operation:row.operation || old?.operation,mute:0,      state:row.state,stage:row.stage,since:old?.since||now,heard:now,moved:now});
+      operation:row.operation || old?.operation,identity:row.identity || old?.identity,mute:0,state:row.state,stage:row.stage,since:old?.since||now,heard:now,moved:now});
     for (const wake of listeners) wake();
   }
   function settle(thread,profile,id) {
@@ -41055,14 +41055,13 @@ const HyperLinkThreads=(()=>{
   const open=thread=>[...(waiting.get(String(thread||''))||new Map()).values()]
     .map(job=>({run:job.run,jobId:job.id,component:job.module.id,name:job.module.name,state:job.state,...(job.stage?{stage:job.stage}:{}),since:job.since}));
   // What a card of the turn needs of a receipt. No path, no name a component gave, no words of the user. A job that will
-  // leave nothing to open (module.makes), such as a review, is no work at any time. `late`: an earlier turn already named
-  // this job as unfinished, so its end is told whatever it was. Otherwise the card of that turn would be the last word.
-  function result(ctx,module,row,late=false) {
+  // leave nothing to open (module.makes), such as a review, is no work at any time.
+  function result(ctx,module,row) {
     const thread=threadOf(ctx);
     const job=waiting.get(thread)?.get(keyOf(module.id,row?.jobId)), operation=row?.operation || job?.operation;
     if (!thread || !row?.run || !row.jobId || module.makes({...row,operation})===false) return;
-    const {run,profile,jobId,state,scope,quality_gate}=row, turn=turnOf(ctx);
-    keep(results,thread,run,{run,profile,jobId,operation,state,scope,quality_gate,turn,late:late || !!job && job.first!==turn,
+    const {run,profile,identity=job?.identity,jobId,state,scope,quality_gate}=row, turn=turnOf(ctx);
+    keep(results,thread,run,{run,profile,identity,jobId,operation,state,scope,quality_gate,turn,
       artifacts:pending.includes(state)?[]:(row.artifacts||[]).filter(a=>a.role==='master').map(({ref,role,type})=>({ref,role,type}))});
   }
   // For the summary of the turn that ends now. The next turn starts empty.
@@ -45709,10 +45708,12 @@ Object.assign(RuyiHyperLink, (() => {
   const unknownJob = async (module, root, id, result) => result?.ok === false && result.executed !== false &&
     (/(?:^|[._])unknown_job$/.test(String(result.code||'')) || !!await module.disowns?.(result, root, id));
   // The component does not know this job (any more). A record that waits for its end stops waiting. 'unknown' is no end:
-  // should the component find the job again, its answer still counts.
+  // should the component find the job again, its answer still counts. A record that failed or was cancelled keeps its end,
+  // and that is what the thread hears. A delivery is not repeated on the word of a component that knows nothing of it.
   async function forgotten(module, dir, row) {
     const old = await read(dir, row.run + '.json');
-    return old && old !== damaged && HyperLinkThreads.pending.includes(old.state) ? await put(module, dir, { ...row, state: 'unknown' }) : undefined;
+    if (!old || old === damaged || delivered(old)) return undefined;
+    return HyperLinkThreads.pending.includes(old.state) ? await put(module, dir, { ...row, state: 'unknown' }) : old;
   }
   // Whether the files of a receipt really lie in this studio.
   async function proven(module, root, row) {
@@ -46249,7 +46250,7 @@ Object.assign(RuyiHyperLink, (() => {
     const id = result.id;
     await file(id);
     // Whatever cuts the wait short from here on, the job is accepted and belongs to this thread.
-    if (dir && submits && ['running','cancelling'].includes(result.state)) threadHeard(ctx, module, {run:runFor(id),jobId:id,profile:module.id,operation:name,state:result.state}, {submits, client});
+    if (dir && submits && ['running','cancelling'].includes(result.state)) threadHeard(ctx, module, {run:runFor(id),jobId:id,profile:module.id,identity:ownerOf(id),operation:name,state:result.state}, {submits, client});
     const waitingSince = Date.now(), stop = waitingSince + budget * 1000;
     let lastStage, lastQueue, lastProgress, polled = false;
     let reason = 'wait_budget';
@@ -46943,7 +46944,24 @@ Object.assign(RuyiHyperLink, (() => {
       }));
     } catch { return list; }
   }
-  const openJobs=thread=>HyperLinkThreads.open(thread), takeResults=thread=>HyperLinkThreads.take(thread);
+  const openJobs=thread=>HyperLinkThreads.open(thread);
+  // What a thread heard since its last turn ended, for the summary of the one that ends now. `late`: the last word of the
+  // conversation about this job is that it goes on. Then its end is told whatever it was, or that word stays for ever. The
+  // conversation says so and not the memory of this process, which knows nothing of the time before a restart.
+  function takeResults(session) {
+    const rows=HyperLinkThreads.take(session.id), said=new Map();
+    if (rows.length) for (const message of [...(session.messages||[])].reverse()) {
+      const works=message?.meta?.imported?null:message?.turnSummary?.works;
+      for (const work of Array.isArray(works)?works:[]) if (work && !said.has(work.run)) said.set(work.run,work.state);
+    }
+    return rows.map(row=>{
+      // The main files of a job have a record of their own (module.suffixes). The conversation has named one of the two, and
+      // the end has to come under that name. A finished work goes by the record that has its files.
+      const runs=row.identity?['',...(RuyiHyperLinkModules.builtin(row.profile)?.suffixes||[])].map(suffix=>short(row.identity+'/'+row.jobId+suffix)):[row.run];
+      const named=runs.find(run=>said.get(run)==='running');
+      return {...row,late:!!named,...(named && !row.artifacts.length?{run:named}:{})};
+    });
+  }
   return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
 })());
@@ -49664,7 +49682,7 @@ async function runClaudeTurn({
   // child looped back to /api/todo, which already persisted session.todos + emitted the `todo` event.
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
   const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
-  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'claude', turnJournal, workingDir, RuyiHyperLink.takeResults(session.id));
+  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'claude', turnJournal, workingDir, RuyiHyperLink.takeResults(session));
   if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   if (agentRecoverySummary && exit.code === 0 && !wasStopped) {
     delete session.agentRecoverySummary;
@@ -54032,7 +54050,7 @@ async function runKimiAcpTurnPrepared(context) {
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
   const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
   const cleanToolCalls = state.toolCalls.map(({ __settled, ...toolCall }) => toolCall);
-  const turnSummary = buildTurnSummary(session.turnSeq, cleanToolCalls, 'claude', turnJournal, workingDir, RuyiHyperLink.takeResults(session.id));
+  const turnSummary = buildTurnSummary(session.turnSeq, cleanToolCalls, 'claude', turnJournal, workingDir, RuyiHyperLink.takeResults(session));
   // 与 05 / 09 同一句、同一时机(RH-01):少了它,交付卡只能说「无法确认历史验证状态」。
   if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   const turnOk = !state.error && !wasStopped;
@@ -83687,7 +83705,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // index filtered by turnSeq (the same journal the tool loop wrote; no in-memory duplication needed).
   await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
   const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
-  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'openai', turnJournal, workingDir, RuyiHyperLink.takeResults(session.id));
+  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'openai', turnJournal, workingDir, RuyiHyperLink.takeResults(session));
   if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
   // 47b/86: 回合收尾前把仍在 'running' 的 tool/subagent/workflow 段标终态,防「卡在运行中」落盘。
   turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
@@ -98457,7 +98475,7 @@ const HyperLinkWake=(()=>{
     if (!fs.existsSync(sessionPath(job.thread))) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     const {row}=said, state=said.running?'running':said.state||'unknown', {statusTool}=job.module;
     const mains=(row?.artifacts||[]).filter(a=>job.module.isMain(a));
-    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn ?? job.first},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,operation:job.operation,state:'unknown'},true);
+    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn ?? job.first},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,operation:job.operation,state:'unknown'});
     const report={component:job.module.id,job:job.id,state,...(row?{run:row.run,...(row.quality_gate?{quality_gate:row.quality_gate}:{}),...(row.reason?{reason:row.reason}:{})}:{}),
       ...(mains.length?{files:mains.length,main:{ref:mains[0].ref,type:mains[0].type}}:{}),
       next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};

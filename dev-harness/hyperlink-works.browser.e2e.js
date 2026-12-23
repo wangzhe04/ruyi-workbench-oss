@@ -4,7 +4,7 @@
 // has open, and a wish from that window lands in the message box of that thread.
 require('./lib/self-isolate-home.js');
 const fs = require('node:fs'), path = require('node:path');
-const { startBrowserFixture } = require('./lib/browser-fixture');
+const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
 const { loadServerInternals } = require('./lib/server-internals');
 const { sampleWork, installPage } = require('./lib/hyperlink-page-fixture');
@@ -40,9 +40,11 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
 
     // ---- the workbench ----------------------------------------------------------------------------------------------
     await fx.setLens('classic');
+    // The page opens its last thread by itself. A click before that would be overtaken.
+    await wait('!!state?.currentSession?.id', 100);
     await evaluate(`(async()=>{ const m=await import('/js/session-experience.js'); document.querySelector('[data-session-id=${q(sid)}]')?.click(); return 1; })()`);
     if (!await wait(`state?.currentSession?.id===${q(sid)}`, 40)) { await evaluate(`location.hash='';window.openSession?.(${q(sid)});1`); await wait(`state?.currentSession?.id===${q(sid)}`); }
-    ok(await wait("document.querySelectorAll('.turn-summary .turn-work').length===4"), 'the card at the end of each turn names its works');
+    ok(await wait("document.querySelectorAll('.turn-summary .turn-work').length===4"), 'the card at the end of each turn names its works (open: ' + await evaluate('state?.currentSession?.id') + ', wanted: ' + sid + ')');
     const shown = await rows('.turn-summary');
     ok(shown[0][2] === '这一轮结束时还在做' && shown[1][1] === '动作 · 动作生成' && shown[1][2] === '做好了 · 2 个文件 · 检查通过', 'a row says what it is and how it stands: ' + q(shown));
     ok(shown[2][1] === '本地配音' && shown[2][2] === '做好了 · 有检查没通过' && shown[3][1] === 'my own tool', 'other components go by their names, tool names are not shown');
@@ -78,9 +80,79 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
     ok(await wait("document.querySelector('.hl-nav [data-section=history]').getAttribute('aria-pressed')==='true' && document.querySelectorAll('.hl-entry').length>1"), 'its button leads to the records');
     await evaluate("([...document.querySelectorAll('.hl-entry')].find(n=>/line-7|working|waiting/.test(n.textContent)||true).click())");
     ok(await wait("!!document.querySelector('.hl-dialog [data-draft=run]')"), 'a running job offers a wish');
+    await evaluate("(window.focused=[],document.addEventListener('steward:focus-thread',e=>focused.push(e.detail.sessionId)),1)");
     await click('.hl-dialog [data-draft=run]');
     ok(await wait("!document.querySelector('.hl-dialog') && document.querySelector('#stewardDrawerInput').value.startsWith('先等等\\n') && document.activeElement.id==='stewardDrawerInput'"), 'the wish stands in the box of this thread, after what was there');
     ok(await evaluate("!document.querySelector('#promptInput').value"), 'the message box of the workbench stays empty');
+    ok(await evaluate(`focused.join()===${q(sid)}`), 'and the column stays with this thread from now on, also when it had been chosen by itself');
+
+    // ---- a wish for a thread that is not in the column ---------------------------------------------------------------------
+    const at = thread => `document.querySelector('#stewardDrawer').dataset.sessionId===${q(thread)}`, typed = "document.querySelector('#stewardDrawerInput').value";
+    const look = async thread => { await click(`#railList [data-session-id="${thread}"] .steward-board-thread-title`); return wait(at(thread)); };
+    const wish = async () => {
+      await click(card + ' .turn-work-open');
+      await wait("!!document.querySelector('.hl-dialog .hl-entry')");
+      await click('.hl-dialog .hl-nav [data-section=history]');
+      await wait("document.querySelectorAll('.hl-dialog .hl-entry').length>1");
+      await evaluate("([...document.querySelectorAll('.hl-dialog .hl-entry')].find(n=>/line-7|working|waiting/.test(n.textContent)||true).click())");
+      await wait("!!document.querySelector('.hl-dialog [data-draft=run]')");
+      await click('.hl-dialog [data-draft=run]');
+      return wait("!document.querySelector('.hl-dialog')");
+    };
+    // The board reads its rows again as after every change of the window, and then sets the column to the thread it knows.
+    const refreshed = async () => {
+      const reads = "performance.getEntriesByType('resource').filter(e=>/\\/api\\/missions(\\?|$)/.test(e.name)).length";
+      await evaluate("performance.setResourceTimingBufferSize(5000)");
+      const before = await evaluate(reads);
+      await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+      const read = await wait(`${reads}>${before}`);
+      await sleep(700);
+      return read;
+    };
+    await evaluate("document.querySelector('#stewardDrawerInput').value=''");
+    ok(await look(other), 'the column shows another thread');
+    await evaluate("document.querySelector('#stewardDrawerInput').value='给另一条的话'");
+    ok(await wish() && await wait(`${at(sid)} && ${typed}.length>0 && !${typed}.includes('给另一条的话') && document.activeElement.id==='stewardDrawerInput'`), 'a wish from a delivery card brings its own thread into the column');
+    const words = await evaluate(typed);
+    ok(await refreshed() && await evaluate(`${at(sid)} && ${typed}===${q(words)}`), 'and it stays there when the board reads its rows again');
+    ok(await look(other) && await evaluate(`${typed}==='给另一条的话'`), 'what was typed for the other thread is still there');
+    // The board reads the newest rows only. The thread of an older card is not among them.
+    await evaluate(`(()=>{const real=window.fetch;window.unlisted='';window.fetch=async(url,options={})=>{
+      if(!unlisted || !/\\/api\\/missions\\?/.test(String(url))) return real(url,options);
+      const headers=new Headers(options.headers);headers.delete('if-none-match');
+      const reply=await real(url,{...options,headers}),data=await reply.json();
+      window.cut=(window.cut||0)+1;
+      return new Response(JSON.stringify({...data,missions:data.missions.filter(row=>row.sessionId!==unlisted)}),{status:200,headers:{'content-type':'application/json'}});};return 1})()`);
+    await evaluate(`(unlisted=${q(sid)},document.querySelector('#stewardDrawerInput').value='',document.activeElement.blur(),1)`);
+    ok(await refreshed() && await wait(`!document.querySelector('#railList [data-session-id="${sid}"]')`), 'a thread that is not among the rows of the board');
+    ok(await wish() && await wait(`${at(sid)} && ${typed}.length>0`), 'its card can write a wish as well');
+    const cut = await evaluate('window.cut');
+    ok(await refreshed() && await evaluate(`window.cut>${cut} && ${at(sid)} && ${typed}.length>0`), 'and the column does not leave it while the words stand in the box');
+    await evaluate("(document.querySelector('#stewardDrawerInput').value='',document.activeElement.blur(),1)");
+    ok(await refreshed() && await evaluate('!(' + at(sid) + ')'), 'without words the column is free again');
+    // A thread that was there and is gone, such as a deleted one, does not stay because of words.
+    await evaluate("unlisted='',1");
+    ok(await refreshed() && await look(other), 'a thread of the board');
+    await evaluate(`(document.querySelector('#stewardDrawerInput').value='半句话',unlisted=${q(other)},1)`);
+    ok(await refreshed() && await evaluate('!(' + at(other) + ')'), 'is let go when its row goes, also with words in the box');
+    await evaluate("unlisted='',1");
+    ok(await refreshed() && await look(sid) && await look(other), 'the row is back');
+    // Folded by the user: the column does not unfold for events, but a wish must be seen.
+    await evaluate("document.querySelector('#stewardDrawerInput').value=''");
+    await click('#stewardSideToggleBtn');
+    ok(await wait("!document.querySelector('#stewardSideStrip').hidden"), 'the column is folded');
+    ok(await wish() && await wait(`${at(sid)} && ${typed}===${q(words)} && document.querySelector('#stewardDrawerInput').checkVisibility()`), 'then the wish is shown as well');
+    ok(await refreshed() && await evaluate(`${at(sid)} && document.querySelector('#stewardDrawerInput').checkVisibility()`), 'and stays');
+    await click('#stewardSideStrip');
+    ok(await wait("document.querySelector('#stewardSideStrip').hidden"), 'unfolded again');
+
+    // ---- the view changes behind the window --------------------------------------------------------------------------------
+    const lens = mode => evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'`',ctrlKey:true,bubbles:true}))").then(() => wait(`document.documentElement.dataset.shellMode===${q(mode)}`));
+    for (const [from, to, open] of [['steward', 'classic', card + ' .turn-work-open'], ['classic', 'steward', '.turn-summary .turn-work-open']]) {
+      await click(open);
+      ok(await wait("!!document.querySelector('.hl-dialog .hl-entry')") && await lens(to) && await wait("!document.querySelector('.hl-dialog')", 50), 'a window opened in the view "' + from + '" closes when the view changes, so no wish goes into a box out of sight');
+      if (await evaluate("!!document.querySelector('.hl-dialog')")) await close();
+    }
 
     // ---- another language -------------------------------------------------------------------------------------------------
     await evaluate("import('/js/i18n.js').then(m=>m.setLocale('en-US'))");

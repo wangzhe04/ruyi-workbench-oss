@@ -19,14 +19,15 @@ let fake, app, config, steward;
 before(async () => {
   fake = await startFakeProvider({ handler: req => /SLOW/.test(textOf(req.messages.findLast(m => m.role === 'user')))
     ? { frames: Array.from({ length: 600 }, () => textFrames('x', { finish: null })[0]).concat(textFrames('end')), delayMs: 100 } : [...textFrames('fine.'), usageFrame(8, 4)] });
-  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 7, activeProvider: 'f', permissionMode: 'auto', includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, subagentMaxPerTurn: 0,
+  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 7, activeProvider: 'f', permissionMode: 'auto', includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false, autodetect: false }, subagentMaxPerTurn: 0,
     defaultWorkspace: work, workspaces: [{ path: work, write: true }], stewardEnabledV1: true, stewardPollMs: 120000, stewardThreadBriefV1: false, stewardMaxParallelThreads: 1,
     providers: [{ id: 'f', label: 'F', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', models: [{ id: 'm', label: 'M' }] }] }));
   app = loadServerInternals(['StewardHooks', 'readConfig', 'ensureStewardSession', 'loadSession', 'createSession', 'runSessionTurn', 'turnSettlers', 'turnOutcomePending', 'stewardLaunchingTurns',
-    'stewardArbiterWait', 'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'stewardThreadStateFromHead', 'flushWorkbenchLogs'], { withEval: true });
+    'stewardArbiterWait', 'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'stewardThreadStateFromHead', 'killAllMcpClients', 'flushWorkbenchLogs'], { withEval: true });
   config = await app.readConfig(); steward = (await app.ensureStewardSession(config)).session;
 });
-after(async () => { await app?.StewardHooks.stopInbox?.(); await app?.flushWorkbenchLogs(); await fake?.close(); if (path.dirname(root) === temp) fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); });
+// See steward-continue-scope.test.js: the server of the desktop component keeps this process alive.
+after(async () => { await app?.StewardHooks.stopInbox?.(); app?.killAllMcpClients(); await app?.flushWorkbenchLogs(); await fake?.close(); if (path.dirname(root) === temp) fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); });
 
 async function quiet(id) {
   for (let i = 0; i < 1200 && (app.turnSettlers.has(id) || app.turnOutcomePending.has(id) || app.stewardLaunchingTurns.has(id)); i++) await sleep(25);
