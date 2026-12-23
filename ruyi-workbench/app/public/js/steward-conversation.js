@@ -1255,8 +1255,7 @@ export function createStewardConversation({
         if (btn) btn.disabled = false;
         if (act.sessionId) openThread(act.sessionId);
       } else {
-        const stayed = act.tool === 'steward_thread_workspace' && result && result.worksStayedIn;
-        settleAct(actsRow, btn, stopReceipt ? stewardStopReceiptText(stopReceipt, t) : receiptFor(act) + (stayed ? ' ' + t('workspace.switch.worksStay', { directory: String(stayed) }) : ''));
+        settleAct(actsRow, btn, stopReceipt ? stewardStopReceiptText(stopReceipt, t) : receiptFor(act, result));
       }
       if (!isNavigationAct(act) && settingsReceiptOf(result)) {
         appendSettingsReceipt(receiptHost, result, { t, api });
@@ -1370,7 +1369,7 @@ export function createStewardConversation({
     note.textContent = message;
   }
 
-  function receiptFor(act) {
+  function receiptFor(act, result = null) {
     if (!act) return t('stewardShell.chat.acked');
     if (act.kind === 'dismiss') return t('stewardShell.chat.acked');
     // 117j UX-F5：回执要说【线程的名字】，不是按钮上那句话。act.label 是「打开「X」」，直接套进
@@ -1383,7 +1382,9 @@ export function createStewardConversation({
     if (act.kind === 'tool' && act.tool === 'steward_thread_continue') {
       return t('stewardShell.chat.handedOff', { title: stewardShortTitle(act.about || (act.args && act.args.sessionId) || act.sessionId) });
     }
-    return t('stewardShell.chat.actDone', { label: actLabel(act) });
+    const done = t('stewardShell.chat.actDone', { label: actLabel(act) });
+    // 换了工作文件夹、旧文件夹里有 HyperLink 作品（服务端 worksStayedIn）：说一句它们留在那边。
+    return result && result.worksStayedIn ? done + ' ' + t('workspace.switch.worksStay', { directory: String(result.worksStayedIn) }) : done;
   }
 
   // 2026-09-24（用户：「打开线程点击了会像没有反应一样……有按钮的话默认直接打开工作台里的对应线程」）：
