@@ -20,7 +20,7 @@
     "src/13ap-session-fulltext-index.js#create": 905,
     "public/js/onboarding-wizard.js#createOnboardingWizardDomain": 822,
     "src/04kb-motion-module.js#RuyiMotionModule": 749,
-    "src/08-agent-runs.js#runSubAgentCoreBody": 729,
+    "src/08-agent-runs.js#runSubAgentCoreBody": 728,
     "public/js/composer-voice.js#createComposerVoice": 724,
     "src/13au-work-data-runtime-host.js#create": 723,
     "src/05-claude-engine.js#runClaudeTurn": 719,

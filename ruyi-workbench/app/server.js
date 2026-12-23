@@ -75443,6 +75443,19 @@ function resolveSubAgentIterationBudget(maxIters, role, task, config) {
 
 // Main and delegated provider turns must acquire the same resources as the direct target. Resolve
 // after permission edits, without replacing the proxy call that the permission and privacy gates check.
+// A call that a user would have to confirm, or that the permission mode does not allow. A sub-agent has nobody to ask, so it is refused, and
+// the model hears why.
+function subAgentGateRefusal(name, args, tier, mode) {
+  // 安全走查 S1:联网请求带疑似载荷(超长查询串 / 编码串)在除 bypass 外的档位要用户确认,子代理没有交互通道 —— 拒绝并说清缘由,别说成「无权执行 read 级工具」。
+  const webWhy = webPayloadReason(name, args);
+  if (webWhy) return { ok: false, error: `这个联网请求的网址 / 查询看起来带了大段数据(${webWhy}),需要用户确认,子代理无法征求确认,已拒绝;请缩短后重试,或让主线程发起` };
+  // 智能自动档对 exec 只在命中高风险判据(网络外发 / 递归删除 / 推送发布 / 改系统 / 读数据根密钥 / 拼接编码求值)时问人,子代理无法征求确认。
+  // 第三波(复核 #9):说清【这一条】具体命中了哪一类(06i stewardAutoAskReason:删数据 / 推送远端 / 会访问外部网络 / 会读数据目录密钥 / 拼接编码 / 命令过长未能完整检查),
+  // 模型才知道换哪种写法;认不出具体类别时仍回整张清单。
+  if (mode === 'auto' && tier === 'exec') return { ok: false, error: `子代理在「智能自动」档下不能执行这条命令:它命中了需要用户确认的高风险判据(${stewardAutoAskReason(name, args) || '网络外发、递归删除、推送 / 发布、改系统设置、读如意数据目录密钥,或命令是拼接 / 编码出来的'}),子代理无法征求确认,已拒绝;请改用更安全的写法,或让主线程发起` };
+  return { ok: false, error: `子代理无权执行 ${tier} 级工具(权限模式 '${mode}')` };
+}
+
 function providerToolLease(name, args, bridgedRoute, cwd, tier, config) {
   const target = unwrapToolInvokeCall({ name, input: args });
   const bridge = target.name !== name ? resolveBridge(bridgedRoute, target.name) : null;
@@ -75510,9 +75523,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   };
   // 工具心跳的句柄与停止函数提前到这里声明(启动函数仍在下面、紧挨它用到的流式节流):外壳的 finally 可能在
   // 本体跑到那一行之前就调停止函数,不能落进 const 的暂时性死区。
-  let toolBeat = null;
-  const stopToolBeat = () => { if (toolBeat) { clearInterval(toolBeat); toolBeat = null; } };
-  if (lifecycle) lifecycle.stopBeats = () => { stopInitBeat(); stopToolBeat(); };
+  let toolBeat = null, toolBeats = 0;   // several tools can run at the same time: the last one to end stops it
+  const stopToolBeat = () => { if (--toolBeats > 0) return; toolBeats = 0; if (toolBeat) { clearInterval(toolBeat); toolBeat = null; } };
+  if (lifecycle) lifecycle.stopBeats = () => { stopInitBeat(); toolBeats = 0; stopToolBeat(); };
   startInitBeat();
   // 禁嵌套 double-guard: a sub-turn must have depth ≥ 1 and can never itself launch agents.
   if (Number(depth) >= 1) { /* expected — this IS the sub-turn; the tool set below excludes the agent tools */ }
@@ -75700,6 +75713,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 除 tool_use/tool_result 外不发任何事件,会被节点级/工作流级看门狗误判卡死而 abort。
   // 工具执行(含资源租约等待)期间以 streamActivityEventMs 节流发 progress 事件刷新看门狗时钟;一执行完立即停。
   const startToolBeat = () => {
+    toolBeats += 1;
     if (toolBeat) return;
     toolBeat = setInterval(() => { try { touchSubagentStream(); } catch { /* 心跳失败不阻断 */ } }, Math.max(1000, streamActivityEventMs));
     if (toolBeat && toolBeat.unref) toolBeat.unref();
@@ -76080,6 +76094,58 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         const textReadMax = modelTextReadMax(config, provider, subModel, localToolCalls.length);
         const contextWindow = providerConversationContextWindow(config, provider, subModel);   // 本批工具结果的预算口径(同主回合)
         const subToolImages = [];
+        // 安全走查 S3:角色自带档(项目来源的先夹到不高于父档)排在 permModeOverride / 父线程实时档前面的优先级逐字不变 —— 只是项目角色那一档不再能比父档宽。
+        const currentParentMode = () => interactivePermissions && config.permissionModeFromRequest !== true
+          ? (liveSessionPermissionMode(parentSession && parentSession.id) || permModeOverride || config.permissionMode)
+          : (permModeOverride || liveParentPermissionMode() || config.permissionMode);
+        const modeNow = () => { const mode = currentParentMode(); return mode === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, mode).permissionMode || mode); };
+        const routeOf = name => resolveBridge(bridgedRoute, name);
+        // One call and its permissions, judged again when it waited. state: the mode that counted, whether the user approved it, and
+        // whether the permissions took it back (blocked).
+        const recheckPermission = (tc, ntier, args, state) => {
+          if (!interactivePermissions) return;
+          if (ctrl && ctrl.signal.aborted) { state.blocked = true; throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' }); }
+          state.mode = modeNow();
+          const now = nativeToolGate(state.mode, ntier, tc.name, args, routeOf);
+          if (now === 'block' || (now === 'ask' && !state.approved)) { state.blocked = true; throw new Error('delegation permission changed before execution'); }
+        };
+        // 几个代理共用的程序、设备、端口(06ga):轮到了才往下走。等的时候档位可能变了,轮到时再判一次。
+        const enterShared = (tc, ntier, args, state, target) => SharedResources.enter({ group: resourceGroup || subagentId, ...target, config, cwd: workingDir, projectRoot, beforeHold: subWorkspace && mergeBeforeShared,
+          signal: ctrl && ctrl.signal, slot: resourceSlot, actor: { subagentId, agentKey }, onEvent, recheck: () => {
+            recheckPermission(tc, ntier, args, state);
+            const mode = modeNow();
+            if (!state.approved && nativeToolGate(mode, ntier, tc.name, args, routeOf) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${mode}')`);
+          } });
+        // A tool of the workbench itself, in the folder that place names.
+        const runNative = async (tc, ntier, args, place, state) => {
+          // Same journal ctx as the parent → sub-agent file mutations checkpoint under the parent turnSeq.
+          // v1.1-W2 (T1): thread parentSession+config so a sub-agent's http_download guards its dest too.
+          let toolLease = '', shared, result;
+          try {
+            startToolBeat();
+            const target = providerToolLease(tc.name, args, bridgedRoute, place.dir, ntier, config);
+            shared = await enterShared(tc, ntier, args, state, { name: target.name, args: target.args, bridge: target.bridge });
+            toolLease = await acquireToolResourceLease(resourceGroup || subagentId, target.resources.concat(shared.specs), ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
+            recheckPermission(tc, ntier, args, state);
+            shared.begin();
+            // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
+            result = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: state.mode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
+          }
+          catch (e) { result = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
+          finally { stopToolBeat(); releaseResourceLease(toolLease); if (shared) result = shared.leave(result); }
+          return result;
+        };
+        // Reads do not wait for each other (06x): those in front of the first call that changes something or asks somebody run now, and the
+        // loop takes their results in the old order. A read that this agent may not do, or that has to be asked about, never runs ahead.
+        const early = await readAhead(localToolCalls, {
+          config, guard: loopGuard, wontRun: tc => tc.problem || toolArgsRefusal(tc),
+          safe: tc => isParallelNativeRead(tc, bridgedRoute) && !MEMORY_WRITE_TOOL_NAMES.has(tc.name) && allows(tc.name, null)
+            && nativeToolGate(modeNow(), 'read', tc.name, PrivacyGateway.executionArgs(tc), routeOf) === 'allow',
+          read: async tc => {
+            const state = { mode: modeNow(), approved: false, blocked: false }, place = await enterSubWorkspace(tc.name, PrivacyGateway.executionArgs(tc), null, 'read');
+            return { state, place, result: place.refusal || await runNative(tc, 'read', place.args, place, state) };
+          },
+        });
         for (const tc of localToolCalls) {
           let args = {}; try { args = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { args = {}; }
           // The fifth identical call in a row does not run, and neither does the rest of the batch. While there are chances left
@@ -76100,7 +76166,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           toolCallCount += 1;
           // Forward the sub-turn's tool_use TAGGED with subagentId so the UI nests it (additive field).
           onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: args, subagentId });
-          let resultObj, delegationBlocked = false;
+          let resultObj; const state = { mode: '', approved: false, blocked: false };
           // Arguments that cannot be read, or a result fetched again and again after a compaction: the call does not run (06x).
           const check = checkToolCall(tc, loopStep, subHistory, call.finishReason);
           if (check.refetch) logEvent({ kind: 'compaction_refetch', ...check.refetch, scope: 'subagent', ...(parentSession && parentSession.id ? { sessionId: String(parentSession.id) } : {}), ...(subagentId ? { subagentId: String(subagentId) } : {}), tool: loopStep.bare });
@@ -76137,23 +76203,17 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           } else {
             const bridge = resolveBridge(bridgedRoute, tc.name);
             const ntier = bridge ? bridgedToolTier(bridge, config, args) : nativeToolTier(tc.name);   // 审计 A③:按本次入参抬档
-            if (!allows(tc.name, bridge)) {
-              resultObj = { ok: false, error: `Agent 角色 '${role && role.id || ''}' 未授权工具 ${tc.name}` };
-              recordToolBlock(tc, args, resultObj, true);
-              await settle(tc, resultObj);
-              continue;
-            }
+            const refused = !allows(tc.name, bridge) ? { ok: false, error: `Agent 角色 '${role && role.id || ''}' 未授权工具 ${tc.name}` }
             // v0.9-S6 tierFilter enforcement (defense-in-depth): the tool set was already filtered to `tier`,
             // but a misbehaving model could still emit a tool_call above its tier (e.g. a read-tier sub calling
             // file_write). Refuse it at execution time — independent of permission mode — so a read sub can
             // NEVER mutate the filesystem even under bypass. Ranks: read<edit<exec.
-            const tierRank = TOOL_TIER_RANK; // P2-9: 单一事实源见 00-boot.js(117q-B7 从 07-autonomy.js 移出)
-            const allowedRank = tierRank[tier] != null ? tierRank[tier] : 0;
-            if ((tierRank[ntier] != null ? tierRank[ntier] : 2) > allowedRank) {
-              if (interactivePermissions) throw new Error(`delegation permission denied: ${tc.name} exceeds ${tier}`);
-              resultObj = { ok: false, code: 'tool_tier_exceeded', error: `${tc.name} 需要 toolTier '${ntier}',本代理启动时只给了 '${tier}',已拒绝。这不是会话权限问题:换别的办法能做完就照常做完;在最后的结论里说一句(不要写进交付的文件),需要它时由主线程以更高的 toolTier 重新启动。` };
-              recordToolBlock(tc, args, resultObj, true);
-              await settle(tc, resultObj);
+            // P2-9: 单一事实源见 00-boot.js 的 TOOL_TIER_RANK
+              : (TOOL_TIER_RANK[ntier] ?? 2) > (TOOL_TIER_RANK[tier] ?? 0) ? { ok: false, code: 'tool_tier_exceeded', error: `${tc.name} 需要 toolTier '${ntier}',本代理启动时只给了 '${tier}',已拒绝。这不是会话权限问题:换别的办法能做完就照常做完;在最后的结论里说一句(不要写进交付的文件),需要它时由主线程以更高的 toolTier 重新启动。` } : null;
+            if (refused) {
+              if (refused.code && interactivePermissions) throw new Error(`delegation permission denied: ${tc.name} exceeds ${tier}`);
+              recordToolBlock(tc, args, refused, true);
+              await settle(tc, refused);
               continue;
             }
             // Sub-turns run under the parent's permissionMode. In bypass (the common provider default) all
@@ -76163,30 +76223,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             // v0.9 F4: gate on the effective per-turn mode (permModeOverride) — the parent passes 'default'
             // ONLY when the plan was approved this turn, else the parent's own config.permissionMode.
             // 安全走查 S3:角色自带档(项目来源的先夹到不高于父档)排在 permModeOverride / 父线程实时档前面的优先级逐字不变 —— 只是项目角色那一档不再能比父档宽。
-            const currentParentMode = () => interactivePermissions && config.permissionModeFromRequest !== true
-              ? (liveSessionPermissionMode(parentSession && parentSession.id) || permModeOverride || config.permissionMode)
-              : (permModeOverride || liveParentPermissionMode() || config.permissionMode);
-            const parentModeNow = currentParentMode();
-            const roleMode = clampAgentRoleToParent(role, tier, parentModeNow).permissionMode;
-            let effMode = parentModeNow === 'plan' ? 'plan' : (roleMode || parentModeNow);
-            const routeOf = name => resolveBridge(bridgedRoute, name);
-            let gate = nativeToolGate(effMode, ntier, tc.name, args, routeOf);
-            let permissionApproved = false;
-            const recheckDelegationPermission = () => {
-              if (!interactivePermissions) return;
-              if (ctrl && ctrl.signal.aborted) { delegationBlocked = true; throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' }); }
-              const currentMode = currentParentMode();
-              effMode = currentMode === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, currentMode).permissionMode || currentMode);
-              const currentGate = nativeToolGate(effMode, ntier, tc.name, args, routeOf);
-              if (currentGate === 'block' || (currentGate === 'ask' && !permissionApproved)) { delegationBlocked = true; throw new Error('delegation permission changed before execution'); }
-            };
-            // 几个代理共用的程序、设备、端口(06ga):轮到了才往下走。等的时候档位可能变了,轮到时再判一次。
-            const enterShared = (name, input, target) => SharedResources.enter({ group: resourceGroup || subagentId, name, args: input, bridge: target, config, cwd: workingDir, projectRoot, beforeHold: subWorkspace && mergeBeforeShared,
-              signal: ctrl && ctrl.signal, slot: resourceSlot, actor: { subagentId, agentKey }, onEvent, recheck: () => {
-                recheckDelegationPermission();
-                const modeNow = currentParentMode(), modeForRole = modeNow === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, modeNow).permissionMode || modeNow);
-                if (!permissionApproved && nativeToolGate(modeForRole, ntier, tc.name, args, routeOf) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${modeForRole}')`);
-              } });
+            state.mode = modeNow();
+            let gate = nativeToolGate(state.mode, ntier, tc.name, args, routeOf);
+            const recheck = () => recheckPermission(tc, ntier, args, state);
             // 2026-10 能力总闸补桥接面:内置桌面 MCP 里被设置关掉的工具在分发点拒绝(原生工具由下面的 toolCall 按 ctx 判,
             // 会话覆盖取 parentSession —— 这里取同一个,两边同口径)。
             const bridgedPolicyOff = bridge || interactivePermissions ? toolDisabledByPolicy(tc.name, config, sessionDesktopToolsOf(parentSession), bridge) : '';
@@ -76195,36 +76234,25 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               let decision;
               if (typeof onPermissionWait === 'function') onPermissionWait(true);
-              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => {
-                const now = currentParentMode();
-                return nativeToolGate(now === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, now).permissionMode || now), ntier, tc.name, args, routeOf) !== 'allow';
-              } }); }
+              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { bridge: routeOf(unwrapToolInvokeCall({ name: tc.name, input: args }).name),
+                stillAsks: () => nativeToolGate(modeNow(), ntier, tc.name, args, routeOf) !== 'allow' }); }
               finally { if (typeof onPermissionWait === 'function') onPermissionWait(false); }
               if (ctrl && ctrl.signal.aborted) throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' });
               if (decision && decision.behavior === 'allow') {
                 gate = 'allow';
-                permissionApproved = true;
+                state.approved = true;
                 if (decision.updatedInput && typeof decision.updatedInput === 'object') args = typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.updateExecutionInput(args, decision.updatedInput, tc.name) : decision.updatedInput;
-                recheckDelegationPermission();
+                recheck();
               }
             }
             let place = null;   // 子工作区:从这里起用它的目录、会话与换过路径的参数
             if (bridgedPolicyOff) {
               resultObj = toolDisabledResult(tc.name, bridgedPolicyOff);
-              delegationBlocked = true;
+              state.blocked = true;
             } else if (gate !== 'allow') {
-              delegationBlocked = true;
-              // 安全走查 S1:联网请求带疑似载荷(超长查询串 / 编码串)在除 bypass 外的档位要用户确认,子代理没有交互通道 —— 拒绝并说清缘由,别说成「无权执行 read 级工具」。
-              const webWhy = webPayloadReason(tc.name, args);
-              resultObj = webWhy
-                ? { ok: false, error: `这个联网请求的网址 / 查询看起来带了大段数据(${webWhy}),需要用户确认,子代理无法征求确认,已拒绝;请缩短后重试,或让主线程发起` }
-                : (effMode === 'auto' && ntier === 'exec'
-                  // 智能自动档对 exec 只在命中高风险判据(网络外发 / 递归删除 / 推送发布 / 改系统 / 读数据根密钥 / 拼接编码求值)时问人,子代理无法征求确认。
-                  // 第三波(复核 #9):说清【这一条】具体命中了哪一类(06i stewardAutoAskReason:删数据 / 推送远端 / 会访问外部网络 / 会读数据目录密钥 / 拼接编码 / 命令过长未能完整检查),
-                  // 模型才知道换哪种写法;认不出具体类别时仍回整张清单。
-                  ? { ok: false, error: `子代理在「智能自动」档下不能执行这条命令:它命中了需要用户确认的高风险判据(${stewardAutoAskReason(tc.name, args) || '网络外发、递归删除、推送 / 发布、改系统设置、读如意数据目录密钥,或命令是拼接 / 编码出来的'}),子代理无法征求确认,已拒绝;请改用更安全的写法,或让主线程发起` }
-                  : { ok: false, error: `子代理无权执行 ${ntier} 级工具(权限模式 '${effMode}')` });
-            } else if ((place = await enterSubWorkspace(tc.name, args, bridge, ntier)).refusal) {
+              state.blocked = true;
+              resultObj = subAgentGateRefusal(tc.name, args, ntier, state.mode);
+            } else if ((place = early.results.get(tc)?.place || await enterSubWorkspace(tc.name, args, bridge, ntier)).refusal) {
               resultObj = place.refusal;
             } else if (bridge) {
               args = place.args;
@@ -76233,7 +76261,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               else {
                 // v1.2: Office 软闸(工具层)——终端命令内联手写 Office 在分发前拦截(force 泄压)。
                 const subGateRefusal = bridgedOfficeScriptGate(tc.name, args)
-                  || await bridgedReadPathGate(tc.name, args, { sessionId: parentSession.id, session: place.session, config, workingDir: place.dir, effectivePermissionMode: effMode });   // 审计 A②:桥接读文件过读边界
+                  || await bridgedReadPathGate(tc.name, args, { sessionId: parentSession.id, session: place.session, config, workingDir: place.dir, effectivePermissionMode: state.mode });   // 审计 A②:桥接读文件过读边界
                 const subRelArg = subGateRefusal ? null : bridgedWriteRelativePathArg(tc.name, args); // v1.4.1 audit #9
                 if (subGateRefusal) { resultObj = subGateRefusal; }
                 else if (subRelArg) { resultObj = { ok: false, error: `桌面控制写文件必须用【绝对路径】。参数「${subRelArg}」是相对路径,无法建立检查点/回撤。请用完整绝对路径(如 盘符:\\文件夹\\文件.xlsx)重试。` }; }
@@ -76244,16 +76272,16 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                   let checkpoint, shared;
                   try {
                     startToolBeat();
-                    shared = await enterShared(tc.name, args, bridge);
+                    shared = await enterShared(tc, ntier, args, state, { name: tc.name, args, bridge });
                     const toolResources = inferToolResources(tc.name, args, bridge, place.dir, ntier).concat(shared.specs);
                     toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
-                    recheckDelegationPermission();
+                    recheck();
                     shared.begin();
                     checkpoint = await journalBridgedWrite(tc.name, args, place.session, config, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq });
-                    recheckDelegationPermission();
+                    recheck();
                     if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session: place.session, config, workingDir: place.dir, signal: ctrl && ctrl.signal });
                     resultObj = await RuyiHyperLink.call(client, bridge, args, {
-                      session: place.session, config, workingDir: place.dir, signal: ctrl?.signal, recheck: recheckDelegationPermission,
+                      session: place.session, config, workingDir: place.dir, signal: ctrl?.signal, recheck,
                       canPoll: (cfg = config) => !rlinkDenied.includes(bridge.serverId) && TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})]
                     });
                     recordThreadResource(parentSession, 'mcpServers', bridge.serverId, resultObj);
@@ -76264,21 +76292,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               }
             } else {
               args = place.args;
-              // Same journal ctx as the parent → sub-agent file mutations checkpoint under the parent turnSeq.
-              // v1.1-W2 (T1): thread parentSession+config so a sub-agent's http_download guards its dest too.
-              let toolLease = '', shared;
-              try {
-                startToolBeat();
-                const target = providerToolLease(tc.name, args, bridgedRoute, place.dir, ntier, config);
-                shared = await enterShared(target.name, target.args, target.bridge);
-                toolLease = await acquireToolResourceLease(resourceGroup || subagentId, target.resources.concat(shared.specs), ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
-                recheckDelegationPermission();
-                shared.begin();
-                // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
-              }
-              catch (e) { resultObj = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
-              finally { stopToolBeat(); releaseResourceLease(toolLease); if (shared) resultObj = shared.leave(resultObj); }
+              const ahead = early.results.get(tc);
+              if (ahead) { Object.assign(state, ahead.state); resultObj = ahead.result; } else resultObj = await runNative(tc, ntier, args, place, state);
             }
             if (place?.note && resultObj && typeof resultObj === 'object' && !Array.isArray(resultObj)) { try { resultObj.workspace = place.note; } catch { /* frozen */ } }
           }
@@ -76289,11 +76304,11 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
           // It hears every fourth such result, and once when things move again.
           if (moving || stale > 0 && stale % NO_PROGRESS_WARN_AT === 0) onEvent({ type: 'subagent_no_progress', subagentId, count: stale });
           if (tc.ignoredArguments) resultObj = preparedToolMedia.transfer(resultObj, withIgnoredArguments(tc, resultObj));
-          if (tc.wire && !delegationBlocked) resultObj = preparedToolMedia.transfer(resultObj, finishToolCall(tc.name, resultObj, toolLoading, estimateHistoryTokens(subHistory, '') < TOOL_LOAD_CHEAP_TOKENS).result);
+          if (tc.wire && !state.blocked) resultObj = preparedToolMedia.transfer(resultObj, finishToolCall(tc.name, resultObj, toolLoading, estimateHistoryTokens(subHistory, '') < TOOL_LOAD_CHEAP_TOKENS).result);
           tools = toolLoading.current();
-          if (resultObj) recordToolBlock(tc, args, resultObj, delegationBlocked);
-          if (!delegationBlocked) iterations.record(tc, resultObj, iter);
-          if (interactivePermissions && delegationBlocked) { subOk = false; subErr = 'delegation permission denied: ' + String(resultObj.error || 'capability unavailable'); }
+          if (resultObj) recordToolBlock(tc, args, resultObj, state.blocked);
+          if (!state.blocked) iterations.record(tc, resultObj, iter);
+          if (interactivePermissions && state.blocked) { subOk = false; subErr = 'delegation permission denied: ' + String(resultObj.error || 'capability unavailable'); }
           const imgs = VisualPipeline.extractToolImages(resultObj);
           const toolReply = await settle(tc, resultObj, {
             shown: await boundToolResultForDisplay(tc.name, resultObj, { sessionId: parentSession && parentSession.id }),   // N3: 同样只发有界的展示副本(大图落附件)

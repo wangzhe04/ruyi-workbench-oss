@@ -12531,6 +12531,7 @@
         "stewardThreadLastRunIncomplete",
         "structuredJsonCandidates",
         "structuredOfNode",
+        "subAgentGateRefusal",
         "summarizeAgentWorkflowRun",
         "syncRunEventSeq",
         "syncRunEventSeqWithin",
@@ -13354,7 +13355,21 @@
         },
         {
           "provider": "06x-tool-batch.js",
+          "symbol": "readAhead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
           "symbol": "remindInResult",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "toolArgsRefusal",
           "kinds": [
             "call"
           ]
@@ -13600,6 +13615,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "webPayloadReason",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "isParallelNativeRead",
           "kinds": [
             "call"
           ]

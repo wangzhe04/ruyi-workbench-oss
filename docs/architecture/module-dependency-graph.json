@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 192,
-    "providedSymbols": 5681,
-    "requiredSymbols": 5434,
+    "providedSymbols": 5682,
+    "requiredSymbols": 5437,
     "edges": 1223,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -12765,6 +12765,7 @@
         "stewardThreadLastRunIncomplete",
         "structuredJsonCandidates",
         "structuredOfNode",
+        "subAgentGateRefusal",
         "summarizeAgentWorkflowRun",
         "syncRunEventSeq",
         "syncRunEventSeqWithin",
@@ -13588,7 +13589,21 @@
         },
         {
           "provider": "06x-tool-batch.js",
+          "symbol": "readAhead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
           "symbol": "remindInResult",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "toolArgsRefusal",
           "kinds": [
             "call"
           ]
@@ -13834,6 +13849,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "webPayloadReason",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
+          "symbol": "isParallelNativeRead",
           "kinds": [
             "call"
           ]
@@ -49845,7 +49867,9 @@
         "createToolBatchLedger",
         "createToolCallCheck",
         "createToolCallIds",
-        "remindInResult"
+        "readAhead",
+        "remindInResult",
+        "toolArgsRefusal"
       ],
       "direction": "backward"
     },
@@ -49902,6 +49926,7 @@
       "from": "08-agent-runs.js",
       "to": "09-workflow.js",
       "symbols": [
+        "isParallelNativeRead",
         "launchPersistedAgentRun"
       ],
       "direction": "forward"
