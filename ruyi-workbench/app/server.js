@@ -29213,7 +29213,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     if (!protectedNow()) return null;
     const local = host.localRecipient?.(url);
     if (typeof local?.send !== 'function') fail(host.staysHere?.(providerId) === true ? 'recognizer_not_ready' : 'media_not_supported');
-    return Object.freeze({ async send(init) {
+    return Object.freeze({ send: async init => {
       try {
         const known = await local.confirm();
         assertPolicyAvailable();   // from here to the send nothing is awaited

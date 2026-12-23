@@ -3772,6 +3772,7 @@
         "collectBridgedToolsForTurn",
         "collectBridgedToolsScan",
         "componentUpdate",
+        "componentUpdateNote",
         "componentWithheld",
         "componentWorkDir",
         "componentWorkRoot",
@@ -4431,6 +4432,7 @@
       "file": "04f-toolbox-services.js",
       "layer": "foundation",
       "provides": [
+        "TOOLBOX_CONFIRM_TIMEOUT_MS",
         "TOOLBOX_HEALTH_DEADLINE_MS",
         "TOOLBOX_HEALTH_POLL_MS",
         "TOOLBOX_PROBE_TIMEOUT_MS",
@@ -4443,6 +4445,8 @@
         "stopAllToolboxServicesSync",
         "stopToolboxService",
         "syncToolboxProviders",
+        "toolboxAsk",
+        "toolboxChildAlive",
         "toolboxDesiredProviders",
         "toolboxEntry",
         "toolboxFreePort",
@@ -4530,6 +4534,13 @@
         {
           "provider": "01-config.js",
           "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
           "kinds": [
             "call"
           ]
@@ -6004,6 +6015,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "bundledComponentOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdateNote",
           "kinds": [
             "call"
           ]
@@ -11948,6 +11966,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "captureInterventionConsumer",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdateNote",
           "kinds": [
             "call"
           ]
@@ -24240,6 +24265,7 @@
         "recordingMayGoTo",
         "runAudioWarmup",
         "silentWav16k",
+        "spokenStays",
         "steerAttachments",
         "steerRefusal",
         "steerSessionCore"

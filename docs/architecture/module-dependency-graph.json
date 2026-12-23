@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 185,
-    "providedSymbols": 5664,
-    "requiredSymbols": 5395,
+    "providedSymbols": 5669,
+    "requiredSymbols": 5398,
     "edges": 1193,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -3884,6 +3884,7 @@
         "collectBridgedToolsForTurn",
         "collectBridgedToolsScan",
         "componentUpdate",
+        "componentUpdateNote",
         "componentWithheld",
         "componentWorkDir",
         "componentWorkRoot",
@@ -4547,6 +4548,7 @@
       "layer": "foundation",
       "note": "ruyi-toolbox 服务类组件：拉起／探活／接成能力端点／回收（登记读取与 MCP 并入住 04）",
       "provides": [
+        "TOOLBOX_CONFIRM_TIMEOUT_MS",
         "TOOLBOX_HEALTH_DEADLINE_MS",
         "TOOLBOX_HEALTH_POLL_MS",
         "TOOLBOX_PROBE_TIMEOUT_MS",
@@ -4559,6 +4561,8 @@
         "stopAllToolboxServicesSync",
         "stopToolboxService",
         "syncToolboxProviders",
+        "toolboxAsk",
+        "toolboxChildAlive",
         "toolboxDesiredProviders",
         "toolboxEntry",
         "toolboxFreePort",
@@ -4646,6 +4650,13 @@
         {
           "provider": "01-config.js",
           "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "send",
           "kinds": [
             "call"
           ]
@@ -6184,6 +6195,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "bundledComponentOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdateNote",
           "kinds": [
             "call"
           ]
@@ -12180,6 +12198,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "captureInterventionConsumer",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdateNote",
           "kinds": [
             "call"
           ]
@@ -24508,6 +24533,7 @@
         "recordingMayGoTo",
         "runAudioWarmup",
         "silentWav16k",
+        "spokenStays",
         "steerAttachments",
         "steerRefusal",
         "steerSessionCore"
@@ -46606,7 +46632,8 @@
       "to": "01-config.js",
       "symbols": [
         "mutateConfig",
-        "readConfig"
+        "readConfig",
+        "send"
       ],
       "direction": "backward"
     },
@@ -47299,6 +47326,7 @@
       "symbols": [
         "bridgedToolFunctionName",
         "bundledComponentOf",
+        "componentUpdateNote",
         "enabledToolboxComponents",
         "isNativeToolName",
         "mcpClientFingerprints",
@@ -49075,6 +49103,7 @@
         "PermissionWaitHooks",
         "assertSessionExecutionOwner",
         "captureInterventionConsumer",
+        "componentUpdateNote",
         "enabledToolboxComponents",
         "killChildTree",
         "logEvent",
