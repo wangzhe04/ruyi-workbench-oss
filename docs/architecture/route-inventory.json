@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-23T21:37:23.394Z",
+  "generatedAt": "2026-12-23T21:39:02.802Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -23,10 +23,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 199,
-    "decisionPoints": 213,
+    "routeAuthEntries": 200,
+    "decisionPoints": 214,
     "byKind": {
-      "exact": 186,
+      "exact": 187,
       "prefix": 15,
       "regex": 12
     },
@@ -505,6 +505,12 @@
     {
       "m": "POST",
       "p": "/api/chat/say",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/steward/relay",
       "auth": "token",
       "prefix": false
     },
@@ -3292,6 +3298,23 @@
         "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\tool-audit-r2-steward.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/steward/relay",
+      "file": "13-http-router.js",
+      "handler": "handleApi",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "core-inline",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\steward-drawer.static.e2e.js",
+        "dev-harness\\thread-say.e2e.js"
       ]
     },
     {

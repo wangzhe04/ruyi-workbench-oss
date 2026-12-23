@@ -1713,7 +1713,8 @@ async function handleApi(req, res, pathname) {
     return send(res, { status: 206, headers: { ...baseHeaders, 'content-range': `bytes ${start}-${end}/${buffer.length}`, 'content-length': String(slice.length) }, body: slice });
   }
   if (req.method === 'POST' && pathname === '/api/chat/stream') return openTurn(res, () => streamChat(req, res));
-  if (req.method === 'POST' && pathname === '/api/chat/say') return openTurn(res, () => ThreadHooks.say(req, res));   // 3.2:人对线程说话的唯一入口(13bl)
+  // 3.2:人对线程说话的唯一入口(13bl)。/api/steward/relay 是 3.1 的右栏发话口,更新后没刷新的旧网页还往那里发(只留 3.2 这一版),它从不说空着时怎么办。
+  if (req.method === 'POST' && ['/api/chat/say', '/api/steward/relay'].includes(pathname)) return openTurn(res, () => ThreadHooks.say(req, res, pathname === '/api/chat/say' ? undefined : { whenIdle: 'run' }));
   if (req.method === 'POST' && pathname.startsWith('/api/tools/')) {
     const body = await readJsonBody(req);
     const name = pathname.split('/').pop();
