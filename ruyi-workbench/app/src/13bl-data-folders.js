@@ -184,7 +184,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   // drive letter means Windows, whatever this one is.
   const rulesOf = value => /^(?:[a-z]:[\\/]|\\\\)/i.test(value) ? p.win32 : p;
   function former(origin) {
-    const full = rows => (Array.isArray(rows) ? rows : []).filter(row => typeof row === 'string' && rulesOf(row).isAbsolute(row)), roots = new Set();
+    const full = rows => (Array.isArray(rows) ? rows.slice(0, 200) : []).filter(row => typeof row === 'string' && rulesOf(row).isAbsolute(row)), roots = new Set();
     // Until 3.0 the usual folder had another name, and a link of that name was left behind: older chats still name it.
     for (const root of full(origin?.roots)) { const rules = rulesOf(root); roots.add(root); if (rules.basename(root).toLowerCase() === '.ruyi-workbench') roots.add(rules.join(rules.dirname(root), '.win-claude-workbench')); }
     return { roots: [...roots], works: [...new Set([...full(origin?.works), ...[...roots].map(root => root + '-components')])] };

@@ -128,7 +128,9 @@ const DataBackupHost = (() => {
     try { const stat = fs.statSync(file, { throwIfNoEntry: false }); if (stat) stamp += '|' + stat.mtimeMs + '|' + stat.size; if (formerly?.stamp === stamp) return formerly;
       return formerly = { stamp, ...DataFolders.former(stat && safeJsonParse(fs.readFileSync(file, 'utf8'), null)) }; } catch { return formerly || DataFolders.former(null); }
   }
-  Object.assign(DataBackupHooks, { handle, current: file => home.current(file), former,
+  Object.assign(DataBackupHooks, { handle, former,
+    // A folder that cannot be looked at (a network share that is away) must not keep every file from being read.
+    current: file => home.current(file).catch(() => null),
     // The present place of a file or folder below `area` of a former place, '' for anything else. Whether it is there is not looked at.
     present(file, area) { const parts = DataFolders.below(file, former().roots).find(row => row.length > 1 && row[0].toLowerCase() === area); return parts ? path.join(paths.data, ...parts) : ''; },
     // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).

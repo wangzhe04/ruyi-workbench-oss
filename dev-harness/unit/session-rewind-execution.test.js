@@ -449,3 +449,12 @@ test('decision history failed or malformed rewind never announces success or rel
     assert.equal(f.reloads(), 0);
   }
 });
+
+test('from the look whether a thread is busy to the entry of the turn nothing waits, or two turns start in one thread', () => {
+  const body = functionBlock(read('src/10-context-governance.js'), 'runSessionTurn');
+  const from = body.indexOf('const busySettler = turnSettlers.get(session.id)'), to = body.indexOf('recordSessionExecutionOwner(session.id', from);   // 04: puts it into turnSettlers
+  assert.ok(from > 0 && to > from);
+  const between = body.slice(from, to).replace(/\/\*[^]*?\*\//g, '').replace(/(^|[^:'"`])\/\/[^\n]*/g, '$1');
+  // Functions that are only defined there run later.
+  assert.deepEqual(between.split('\n').filter(line => /\bawait\b/.test(line)).map(line => line.trim().slice(0, 120)), []);
+});

@@ -89585,6 +89585,7 @@ async function runSessionTurn(input) {
   // 不是某个人在同一扇窗口里改口。两条定时任务同刻指向同一条既有线程时,修前后一个把前一个当「同源」顶掉
   // (09/05 的 supersede):前一个的消息丢了,它的记账却还是 succeeded。现在后来者拿 409,13s 按 target_busy 记 skipped
   // (不计连败),唤醒侧(runAgentWake)则把账退回去等那一回合收尾时补唤醒。
+  const attachments = await presentAttachments(body.attachments);   // 要等文件,所以在忙不忙的检查之前:从检查到登记不许有 await
   const relayAdmission = source === 'thread_relay' && body.relayLifecycle ? await body.relayLifecycle.prepareAdmission() : null;
   const busySettler = turnSettlers.get(session.id) || null;
   const busySource = busySettler ? String(busySettler.source || '') : '';
@@ -89640,7 +89641,6 @@ async function runSessionTurn(input) {
   // 「起后台代理 → 被唤醒 → 再起」这一个闭环,修前只认 'http',纯管家 / 定时驱动的线程唤醒满 6 次后进程内再也不唤醒。
   // 同一个起手点也清「用户叫停过」表:用户重新说话了(或系统起了别的回合),此后后台代理收尾才可以再唤醒这条线程。
   if (source !== AGENT_WAKE_SOURCE) { agentWakeChain.delete(session.id); commandWakeChain.delete(session.id); agentWakeSuppressed.delete(session.id); dropAgentWakeRetry(session.id); }
-  const attachments = await presentAttachments(body.attachments);
 
   let finished = false;
   // Kill only when the streaming RESPONSE is actually disconnected. IncomingMessage's `close`
@@ -152121,7 +152121,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   // drive letter means Windows, whatever this one is.
   const rulesOf = value => /^(?:[a-z]:[\\/]|\\\\)/i.test(value) ? p.win32 : p;
   function former(origin) {
-    const full = rows => (Array.isArray(rows) ? rows : []).filter(row => typeof row === 'string' && rulesOf(row).isAbsolute(row)), roots = new Set();
+    const full = rows => (Array.isArray(rows) ? rows.slice(0, 200) : []).filter(row => typeof row === 'string' && rulesOf(row).isAbsolute(row)), roots = new Set();
     // Until 3.0 the usual folder had another name, and a link of that name was left behind: older chats still name it.
     for (const root of full(origin?.roots)) { const rules = rulesOf(root); roots.add(root); if (rules.basename(root).toLowerCase() === '.ruyi-workbench') roots.add(rules.join(rules.dirname(root), '.win-claude-workbench')); }
     return { roots: [...roots], works: [...new Set([...full(origin?.works), ...[...roots].map(root => root + '-components')])] };
@@ -153059,7 +153059,9 @@ const DataBackupHost = (() => {
     try { const stat = fs.statSync(file, { throwIfNoEntry: false }); if (stat) stamp += '|' + stat.mtimeMs + '|' + stat.size; if (formerly?.stamp === stamp) return formerly;
       return formerly = { stamp, ...DataFolders.former(stat && safeJsonParse(fs.readFileSync(file, 'utf8'), null)) }; } catch { return formerly || DataFolders.former(null); }
   }
-  Object.assign(DataBackupHooks, { handle, current: file => home.current(file), former,
+  Object.assign(DataBackupHooks, { handle, former,
+    // A folder that cannot be looked at (a network share that is away) must not keep every file from being read.
+    current: file => home.current(file).catch(() => null),
     // The present place of a file or folder below `area` of a former place, '' for anything else. Whether it is there is not looked at.
     present(file, area) { const parts = DataFolders.below(file, former().roots).find(row => row.length > 1 && row[0].toLowerCase() === area); return parts ? path.join(paths.data, ...parts) : ''; },
     // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).
