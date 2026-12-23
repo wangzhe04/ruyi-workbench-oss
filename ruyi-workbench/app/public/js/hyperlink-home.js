@@ -8,10 +8,12 @@ import { button } from './hyperlink-controls.js';
 // In an earlier folder only the works and their records are left.
 const elsewhere=['brief','plans','studio','timeline'], calls=['brief','plans'];
 
-export function createHome({refresh}) {
-  const bar=el('div','hl-home');
-  let homes=[], at=null, looking=false;
-  function go(next) { at=next; looking=false; paint(); refresh(); }
+//   module()  the component on the screen: one may be out of reach for this thread while the next one is not
+//   moved()   the window looks into another folder now, so what was counted no longer holds
+export function createHome({module,refresh,moved}) {
+  const bar=el('div','hl-home'), limited=new Map(), looking=()=>!at && limited.size>0 && limited.get(module())===true;
+  let homes=[], at=null;
+  function go(next) { at=next; moved(); paint(); refresh(); }
   function paint() {
     const parts=[];
     if (at) {
@@ -19,7 +21,7 @@ export function createHome({refresh}) {
       back.dataset.home='back';
       parts.push(el('span','',t('hl.home.here',{name:at.name})),back);
     } else {
-      if (looking) parts.push(el('span','',t('hl.looking')));
+      if (looking()) parts.push(el('span','',t('hl.looking')));
       for (const home of homes) {
         const open=button(tCount('hl.home.other',home.works,{name:home.name}),()=>go(home),'mini');
         open.title=home.path;
@@ -33,18 +35,19 @@ export function createHome({refresh}) {
   }
   paint();
   return Object.freeze({
-    bar,
+    bar, paint,
     params:()=>at?{home:at.id}:{},
     // A row in the conversation names its work and not the folder. The answer says where it was found, and the window stays there.
-    heard(data,action) {
+    heard(data,{action,profile='motion'}) {
       if (Array.isArray(data.homes)) homes=data.homes.filter(home=>/^[a-f0-9]{16}$/.test(home?.id) && home.works>0).slice(0,8);
-      if (/^[a-f0-9]{16}$/.test(data.home?.id)) at=data.home;
-      if (action==='library') looking=data.looking===true && !data.home;
-      if (data.homes || data.home || action==='library') paint();
+      if (/^[a-f0-9]{16}$/.test(data.home?.id) && data.home.id!==at?.id) { at=data.home; moved(); }
+      if (action==='library' && !data.home) limited.set(profile,data.looking===true);
+      if (action==='inspect' && !data.home && data.receipt?.profile) limited.set(data.receipt.profile,data.looking===true);
+      if (action==='modules' && Array.isArray(data.modules)) for (const m of data.modules) limited.set(m?.id,m?.limited===true);
     },
     // Why no wish can be written from here, or nothing.
-    refusal:()=>at?t('hl.home.draft'):looking?t('hl.lookingDraft'):'',
-    hides:(key,limited)=>at?elsewhere.includes(key):!!limited && calls.includes(key),
-    only:()=>!!at || looking,
+    refusal:()=>at?t('hl.home.draft'):looking()?t('hl.lookingDraft'):'',
+    hides:key=>at?elsewhere.includes(key):limited.get('motion')===true && calls.includes(key),
+    only:()=>!!at || looking(),
   });
 }

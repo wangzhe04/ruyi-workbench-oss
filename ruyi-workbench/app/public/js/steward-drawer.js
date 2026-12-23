@@ -471,7 +471,7 @@ export function createStewardDrawer({
   openSession = async () => {},
 } = {}) {
   let sessionId = '';
-  let pendingAskFocus = '';
+  let pendingAskFocus = '', titleFocusFor = '';
   let session = null;             // GET /api/sessions/:id 的 session
   let sessionExecution;           // undefined = unknown, null = explicitly observed idle, object = execution owner.
   let sessionExecutionObservation;
@@ -1609,8 +1609,14 @@ export function createStewardDrawer({
 
   // At startup this column stays invisible until the first screen has settled (steward-shell.js armStewardBoot), and an
   // invisible box takes no focus. When the data was there first, the focus waited for the next poll, about five seconds.
-  // The shell calls this when the column appears.
-  const columnShown = () => deliverAskFocus();
+  // The shell calls this when a part of the view appears, the column being the last. The title had the
+  // focus and lost it when the start-up gate hid the column: it gets it back, if nobody took it.
+  function columnShown() {
+    const title = byId('stewardDrawerTitle'), idle = [byId('stewardShell'), doc().body].includes(doc().activeElement);
+    if (titleFocusFor && titleFocusFor === sessionId && idle) title?.focus({ preventScroll: true });
+    if (!idle || doc().activeElement === title) titleFocusFor = '';
+    deliverAskFocus();
+  }
 
   function renderAll() {
     renderHealth();
@@ -1719,7 +1725,8 @@ export function createStewardDrawer({
   }
 
   // 3.2：产物与改动就在本栏打开（steward-thread-pages.js），与工作台右栏同一份面板。
-  const pageThread = { id: () => sessionId, session: () => session, live: () => isLive(), reload: () => refreshOnce() };
+  const pageThread = { id: () => sessionId, session: () => session, live: () => isLive(), reload: () => refreshOnce(),
+    failed: () => drawerReadQuality.session.state === 'failed', compose: () => worksThread(sessionId) };
   const pages = createThreadPages({ byId, thread: pageThread });
   const openThreadWorks = () => { if (sessionId) void openWorks({ thread: worksThread(sessionId) }); };
 
@@ -2160,6 +2167,7 @@ export function createStewardDrawer({
     // 在，焦点就落进那个回答框 —— 这才是「打开线程回答」按下去该发生的事（open_thread act →
     // steward:focus-thread → 抽屉）。闸落之前不抢焦点：那时候还不知道它到底有没有在问你。
     pendingAskFocus = wantFocus || emptiesAskBox ? id : '';
+    titleFocusFor = wantFocus ? id : '';
     try { await refreshOnce(); } finally {
       if (sessionId === id && drawerReadGeneration === openGeneration) { loading = false; renderAll(); }
     }
@@ -2173,6 +2181,7 @@ export function createStewardDrawer({
     if (drawer) { drawer.hidden = true; drawer.removeAttribute('aria-modal'); delete drawer.dataset.sessionId; }
     if (shell) delete shell.dataset.drawer;
     chips.closeMenu();
+    for (const media of drawer?.querySelectorAll?.('video, audio') || []) media.pause();   // 收起来的一栏不该还在出声
     // 128f-④：记下收摊前这一帧，重开同一条时先画它（见 openThread 头注）。离开管家视角时收摊会连来两次（看板的
     // syncNow 一次、本模块的视角观察者一次），第二次手上已经没有线程了 —— 【不许】拿空值把刚记下的那一帧冲掉。
     { const frame = captureFrame(); if (frame) lastFrame = frame; }

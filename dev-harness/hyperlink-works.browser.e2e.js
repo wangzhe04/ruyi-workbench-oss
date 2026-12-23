@@ -85,6 +85,25 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
     await click('.hl-dialog [data-draft=run]');
     ok(await wait("document.querySelector('.hl-footer [role=status]').textContent.includes('不能用这个组件')") && await evaluate("!!document.querySelector('.hl-dialog') && document.querySelector('#stewardDrawerInput').value===''"), 'a wish it could not carry out is not written into its box');
     await close();
+    // Out of reach is one component, not the window: what the others answer afterwards changes nothing for it.
+    const bar = "document.querySelector('.hl-home')", counted = "document.querySelector('.hl-shelves [data-module=my-voice] .hl-id') && document.querySelector('.hl-shelves [data-module=asr] .hl-id')";
+    const wants = async () => { await click('.hl-dialog .hl-nav [data-section=studio]'); await wait("!!document.querySelector('.hl-dialog .hl-modules')"); await click('.hl-dialog .hl-nav [data-section=library]'); return wait("!!document.querySelector('.hl-dialog .hl-entry')"); };
+    await evaluate("(hl.looking=['motion'],1)");
+    ok(await openWorks() && await wait(counted) && await wants() && await evaluate(bar + ".textContent.includes('只用指定的 MCP')") && await hidden() === 'brief,plans', 'motion out of reach: the window goes on saying so after it has counted the works of the others');
+    await click('.hl-shelves [data-module=my-voice]');
+    ok(await wait(bar + '.hidden') && await wait("document.querySelector('.hl-shelves [data-module=my-voice]').getAttribute('aria-pressed')==='true'"), 'on the shelf of a component it may use, it does not');
+    await close();
+    await evaluate("(hl.looking=['my-voice'],1)");
+    ok(await openWorks() && await wait(counted) && await evaluate(bar + '.hidden') && await hidden() === '', 'the voice out of reach: nothing is said about motion, and nothing of it is gone');
+    await click('.hl-shelves [data-module=my-voice]');
+    ok(await wait('!' + bar + '.hidden && ' + bar + ".textContent.includes('只用指定的 MCP')"), 'its own shelf says it');
+    await close();
+    // The components could not be asked once: they are asked again.
+    await evaluate("(hl.looking=false,hl.deaf=true,1)");
+    ok(await openWorks() && await wait("hl.calls.some(c=>c.action==='modules')") && !await evaluate("!!document.querySelector('.hl-shelves [data-module=asr]')"), 'control: no answer about the components, no shelves');
+    await evaluate("(hl.deaf=false,1)");
+    ok(await wants() && await wait(counted), 'the next page asks again');
+    await close();
     await evaluate("(hl.looking=false,hl.homes=[{id:'ab12ab12ab12ab12',name:'旧文件夹',path:'C:\\\\旧文件夹',works:2}],1)");
     ok(await openWorks() && await wait("document.querySelector('.hl-home button')?.textContent==='以前的文件夹「旧文件夹」里还有 2 件'"), 'a thread that changed its folder is told what stayed behind');
     await click('.hl-home button');
@@ -95,6 +114,17 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
     await close();
     await evaluate(`(hl.away=${q(voiceRun)},hl.calls.length=0,document.querySelector('#stewardPageTabOverview').click(),document.querySelector('#stewardDrawerWorks .turn-work[data-run="${voiceRun}"] .turn-work-open').click())`);
     ok(await wait("document.querySelector('.hl-home [data-home=back]')?.previousSibling.textContent.includes('旧文件夹')"), 'a row whose work stayed in the old folder opens it there');
+    ok(await wait("hl.calls.some(c=>c.action==='modules')") && await evaluate("hl.calls.filter(c=>c.action==='modules').every(c=>c.home===undefined)"), 'the components belong to the thread: that question names no folder');
+    await click('.hl-home [data-home=back]');
+    ok(await wait("!document.querySelector('.hl-home [data-home=back]')") && await wait(counted), 'back in the folder of today the shelves are there');
+    await close();
+    // Only a transcript stayed behind. The motion shelf is empty there, so the window shows the one that is not.
+    await evaluate("(hl.away='',hl.awayHas=['asr'],1)");
+    ok(await openWorks() && await wait("!!document.querySelector('.hl-home [data-home=ab12ab12ab12ab12]')"), 'the window offers the folder');
+    await click('.hl-home [data-home=ab12ab12ab12ab12]');
+    ok(await wait("document.querySelector('.hl-shelves [data-module=asr]')?.getAttribute('aria-pressed')==='true' && !!document.querySelector('.hl-dialog .hl-entry')"), 'and goes to the shelf that has something');
+    ok(await evaluate("!document.querySelector('.hl-shelves [data-module=my-voice] .hl-id')"), 'the numbers are those of that folder');
+    await evaluate("(hl.awayHas=null,1)");
     await close();
     await evaluate("(hl.homes=[],hl.away='',1)");
     // A wish of the window goes into the box of that thread and is not sent.

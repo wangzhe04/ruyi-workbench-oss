@@ -143,11 +143,16 @@ function png(w, h) {
     ok(await ev(`document.querySelector('#stewardDrawerPages [aria-selected="true"]').dataset.page === 'changes' && getComputedStyle(document.getElementById('stewardDrawerLastSay')).display === 'none'`), 'V4b 页签跟着走,概览那几块让位');
     await focusOther();
     ok(Boolean(await until(`document.getElementById('stewardDrawerTitle').textContent.trim() === '另一条' && document.querySelector('#stewardDrawerPages [aria-selected="true"]').dataset.page === 'overview' ? 1 : null`)), 'V4c 换一条线程先看它的概览');
+    // 「在工作台打开」:中栏换成这条;从那边回来,右栏还开着它(切视角不等于收起右栏,不许记成偏好)。
+    await focusShown(); await until(`document.getElementById('stewardDrawerTitle').textContent.trim() === '眼前这条' ? 1 : null`);
+    await ev(`document.getElementById('stewardDrawerClassicBtn').click(), true`);
+    ok(Boolean(await until(`document.documentElement.getAttribute('data-shell-mode') === 'classic' && window.state.currentSession?.id === '${ids.shown}' ? 1 : null`)), 'V4d 「在工作台打开」:中栏就是这条线程');
+    await fx.setLens('steward');
+    ok(Boolean(await until(`!document.getElementById('stewardDrawer').hidden && document.getElementById('stewardDrawerTitle').textContent.trim() === '眼前这条' ? 1 : null`)),
+      `V4e 从工作台回来,右栏还开着这条线程(got ${JSON.stringify(await ev(`localStorage.getItem('wcw.stewardSideCollapsed')`))})`);
     await fx.setLens('classic');
 
-    /* ── V6 换文件夹(中栏先回到那条线程:看改动不再替人换中栏) ── */
-    await ev(`document.querySelector('#railList [data-session-id="${ids.shown}"] .steward-board-thread-title').click(), true`);
-    await until(`window.state.currentSession?.id === '${ids.shown}' ? 1 : null`);
+    /* ── V6 换文件夹 ── */
     const account = path.join(fx.home, 'hyperlink', crypto.createHash('sha256').update(fs.realpathSync.native(folder)).digest('hex'));
     fs.mkdirSync(account, { recursive: true }); fs.writeFileSync(path.join(account, 'a'.repeat(32) + '.json'), '{}');
     const move = async dir => {

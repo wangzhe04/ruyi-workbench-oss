@@ -5225,6 +5225,7 @@
   ,"stewardShell.drawer.pagesLabel": "Contents of this thread"
   ,"stewardShell.drawer.pageOverview": "Overview"
   ,"stewardShell.drawer.pageProcess": "Process"
+  ,"threadPages.unread": "This thread could not be read this time. The page fills in once it can be."
   ,"threadProcess.empty": "Nothing has been said in this thread yet."
   ,"threadProcess.running": "This turn is still running. It is added here when it is done."
   ,"stewardShell.drawer.viewChanges": "See the changes"

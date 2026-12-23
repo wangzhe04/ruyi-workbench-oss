@@ -16,7 +16,8 @@ const temp=path.resolve(os.tmpdir()), root=fs.mkdtempSync(path.join(temp,'ruyi-r
 const [home,cwd,moved,registry,engine]=['home','work','moved','components','engine'].map(f=>path.join(root,f));
 for (const d of [home,cwd,moved,registry,engine]) fs.mkdirSync(d);
 Object.assign(process.env,releaseEnvironment(path.join(root,'profile'),home),{RUYI_TOOLBOX_HOME:root,RUYI_TOOLBOX_COMPONENTS_DIR:registry,RUYI_HYPERLINK:'1',
-  RUYI_HYPERLINK_STALE_MS:'1',RUYI_HYPERLINK_ASK_AGAIN_MS:'1'});   // a job counts as silent at once
+  RUYI_HYPERLINK_STALE_MS:'1',RUYI_HYPERLINK_ASK_AGAIN_MS:'1',   // a job counts as silent at once
+  RUYI_HYPERLINK_JOB_CHECK_MS:'3600000'});   // calls are counted here: the server itself asks for no running job meanwhile
 fs.writeFileSync(path.join(registry,'kimodo.json'),JSON.stringify({schema:1,id:'kimodo',kind:'mcp',version:'2.0.0',run:{cwd:engine,command:process.execPath,args:['--version']}}));
 const configFile=path.join(home,'config.json');
 const base={privacyModeV1:'off',toolbox:{autoDiscover:true},desktopMcp:{enabled:false,autodetect:false},autoImportMcpServers:false,externalMcpServers:[],stewardEnabledV1:false,
@@ -136,7 +137,7 @@ function motion(id,text) {
     const byRun=await ask(mine.id,{action:'library',run});
     ok(byRun.total===1 && byRun.home?.id===table.homes[0].id,'B5 a row in the conversation finds its work without knowing the folder');
     ok((await post(mine.id,preview,'preview')).ok && (await post(mine.id,master,'master')).ok,'B6 its film and master are served');
-    for (const body of [{action:'select',ref:item.ref,run,digest:item.digest,expectedRevision:0,track:'walk',home:table.homes[0].id},{action:'timeline',home:table.homes[0].id},{action:'studio',home:table.homes[0].id},{action:'library',home:'0'.repeat(16)},{action:'library',home:cwd},{action:'library',home:['x']}])
+    for (const body of [{action:'select',ref:item.ref,run,digest:item.digest,expectedRevision:0,track:'walk',home:table.homes[0].id},{action:'timeline',home:table.homes[0].id},{action:'studio',home:table.homes[0].id},{action:'modules',home:table.homes[0].id},{action:'library',home:'0'.repeat(16)},{action:'library',home:cwd},{action:'library',home:['x']}])
       ok([403,404].includes((await ask(mine.id,body)).status),`B7 refused: ${body.action} with home ${String(body.home).slice(0,20)}`);
     const untouched=names()===here;
     const elsewhere=await app.createSession({title:'stranger',cwd:engine});

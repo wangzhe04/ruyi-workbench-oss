@@ -43,7 +43,9 @@ export function mountProject(frame,{run,history=false}={}) {
   folder.title=cwd;
   message.setAttribute('role','status');
   foot.append(folder,message);
-  const home=createHome({refresh:()=>showTab('library')});
+  // The records show one job at a time, of any component. Every other page than the library is about motion.
+  const home=createHome({module:()=>view==='library'?shelf:view==='history'?recorded:'motion',refresh:()=>{ shelf='motion'; filters={}; shell.pinned=null; return showTab('library'); },
+    moved:()=>{ totals.clear(); learned=null; }});
   body.append(toolbar,home.bar,stage);
   const lifetime=new AbortController();
   const context=()=>JSON.stringify([thread.stamp?.(),state.config?.privacyModeV1,state.config?.privacyPolicyRecoveryRequiredV1,
@@ -74,10 +76,11 @@ export function mountProject(frame,{run,history=false}={}) {
   window.addEventListener('i18n:change',event=>{ if (event.detail?.changed) close(); },{signal:lifetime.signal});
   async function query(action,params,signal) {
     if (!current() || signal.aborted) throw new DOMException('','AbortError');
-    const data=await api('/api/hyperlink/project',{method:'POST',signal,cache:'no-store',body:JSON.stringify({...home.params(),...params,action,sessionId})});
+    const data=await api('/api/hyperlink/project',{method:'POST',signal,cache:'no-store',body:JSON.stringify({...(action==='modules'?{}:home.params()),...params,action,sessionId})});
     if (!current() || signal.aborted) throw new DOMException('','AbortError');
     if (data?.ok!==true) throw Object.assign(new Error(),{detail:data});
-    home.heard(data,action);
+    if (action==='inspect') recorded=data.receipt?.profile || '';
+    home.heard(data,{...params,action});
     fitTabs();
     return data;
   }
@@ -92,7 +95,7 @@ export function mountProject(frame,{run,history=false}={}) {
   }
 
   const tabs=new Map(), totals=new Map(), offered=new Map();
-  let view=history?'history':'library', shelf='motion', offset=0, filterRun=runId(run)?run:'', focusRun=history?filterRun:'';
+  let view=history?'history':'library', shelf='motion', recorded='', learned=null, offset=0, filterRun=runId(run)?run:'', focusRun=history?filterRun:'';
   if (history) filterRun='';
   let activeRef='', activeTrack='', linked='', linkedSha='', linkedRange=null, focusPlan='', filters={}, entries=new Map();
   const shell={
@@ -154,22 +157,24 @@ export function mountProject(frame,{run,history=false}={}) {
   }
 
   // ---- modules: which ones exist and which have results here --------------------------------------------------------
-  let learned=null;
+  // The components belong to the thread, the number of their works to the folder the window looks into. A failure is asked again.
   function learn() {
-    learned ??= (async()=>{
-      const {signal}=lifetime, data=await query('modules',{},signal);
+    if (learned) return learned;
+    const mine=learned=(async()=>{
+      const {signal}=lifetime, at=home.params().home, tell=(m,n)=>{ if (home.params().home===at) totals.set(m.id,n); }, data=await query('modules',{},signal);
       for (const m of rows(data.modules,32)) if (typeof m?.id==='string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(m.id)) offered.set(m.id,m);
       await Promise.all([...offered.values()].filter(m=>m.id!=='motion' && rows(m.halves,4).includes('files')).map(async m=>{
-        if (count(m.files)) { totals.set(m.id,m.files); return; }
-        try { totals.set(m.id,(await query('library',{profile:m.id,limit:1},signal)).total); } catch { /* shown without results */ }
+        if (!at && count(m.files)) { tell(m,m.files); return; }
+        try { tell(m,(await query('library',{profile:m.id,limit:1},signal)).total); } catch { /* shown without results */ }
       }));
-    })().catch(()=>{});
-    return learned;
+    })().catch(()=>{ if (learned===mine) learned=null; });
+    return mine;
   }
   // Known only after the modules were asked. An installation without the motion component is an ordinary one.
   const noMotion=()=>offered.get('motion')?.available===false;
   function fitTabs() {
-    for (const [key,tab] of tabs) tab.hidden=view!==key && (home.hides(key,offered.get('motion')?.limited) || noMotion() && ['brief','plans'].includes(key));
+    home.paint();
+    for (const [key,tab] of tabs) tab.hidden=view!==key && (home.hides(key) || noMotion() && ['brief','plans'].includes(key));
   }
   function motionMissing() {
     const box=el('div','hl-stack');

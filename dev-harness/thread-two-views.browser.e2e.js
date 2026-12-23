@@ -116,6 +116,10 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       const here = await until(acting('#stewardProcessList'));
       ok(here && here.bad.length === 0, `T4 右栏的「过程」里一个会动线程的按钮都没有(got ${JSON.stringify(here?.bad)})`);
       ok(here && ['第一句', '第二句', '写到一半', '第三句', '等你'].every(line => here.text.includes(line)), 'T4b 话一句不少');
+      // 队列晚一步才知道那个申请时,工作台那张卡会就地补一次按钮;读的那一份不补。
+      await ev(`(document.dispatchEvent(new CustomEvent('ruyi:prompt-offered', { detail: { id: 'perm_x' } })), true)`);
+      const later = await ev(acting('#stewardProcessList'));
+      ok(later && later.bad.length === 0, `T4c 申请晚到也不长出按钮(got ${JSON.stringify(later?.bad)})`);
       await ev('(window.__said = null, true)');
       await places.workbench.open(threads.steward); await places.workbench.open(threads.user);
     }

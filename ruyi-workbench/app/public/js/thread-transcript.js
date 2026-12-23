@@ -11,7 +11,16 @@ import { getLocale, t } from './i18n.js';
 import { messageDomKey, messageRenderSignature, visibleSessionMessageEntries, weightedMessageTailStart } from './turn-narrative.js';
 
 export const HARMLESS_BUTTONS = Object.freeze(['.copy-code', '.chat-file-link', '.hl-card-open', '.turn-record-jump', '.msg-attachment-thumb', '.diff-expand',
-  '.tc-res-more', '.tool-image-toggle', '.load-earlier']);
+  '.tc-res-more', '.tool-image-toggle', '.load-earlier', '.privacy-copy-options > button', '.reference-start']);
+
+// A reload brings every message as a new object. What a row was drawn from is compared by its words: no copy, no text of a
+// large result written out, and the first difference ends it.
+function sameWords(a, b) {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameWords(a[key], b[key]));
+}
 
 // 132a（53 号文 §1；用户 2026-09-21 反馈后重设计）：委托书线程的【第一条】消息 ——
 // 气泡正文只印【用户原话】（它本来就是用户说的话），管家补充收进气泡里一个 <details>，
@@ -64,7 +73,7 @@ export function decorateCommissionedFirstMessage(row, message, index, session) {
 }
 
 export function createThreadTranscript({ renderStaticMessage, highlightIn = () => {} }) {
-  let shownFor = '', from = null, host = null;
+  let shownFor = '', from = null, host = null, drawnFrom = new Map(), current = null;
   const rows = () => new Map([...(host?.children || [])].filter(node => node.dataset.messageKey).map(node => [node.dataset.messageKey, node]));
   // A window over a long thread: the end of it, and more on request.
   function windowStart(messages) {
@@ -78,20 +87,25 @@ export function createThreadTranscript({ renderStaticMessage, highlightIn = () =
     return more;
   }
   function drawn(message, index, session, key, signature) {
-    const row = renderStaticMessage(message, key, signature, { sessionId: session.id, messageIndex: index, readonly: true, idScope: 'reading' });
+    const row = renderStaticMessage(message, key, signature, { sessionId: session.id, messageIndex: index, readonly: true, reading: true, idScope: 'reading', shown: () => current });
     for (const button of row.querySelectorAll('button')) if (!button.matches(HARMLESS_BUTTONS.join())) button.remove();
     decorateCommissionedFirstMessage(row, message, index, session);
     return row;
   }
   // `running`: the turn that is being worked on is not among the messages yet. A line says so.
   function paint(target, session, { running = false } = {}) {
-    if (host !== target || shownFor !== session.id) { host = target; shownFor = session.id; from = null; host.replaceChildren(); }
-    const messages = Array.isArray(session.messages) ? session.messages : [], start = windowStart(messages), known = rows(), nodes = [];
+    if (host !== target || shownFor !== session.id) { host = target; shownFor = session.id; from = null; drawnFrom = new Map(); host.replaceChildren(); }
+    host.dataset.reading = '';
+    current = session;
+    const messages = Array.isArray(session.messages) ? session.messages : [], start = windowStart(messages), known = rows(), nodes = [], words = new Map();
     if (start > 0) nodes.push(earlier(start, () => paint(target, session, { running })));
-    for (const { message, index } of visibleSessionMessageEntries(messages, start, { activeTurnSeq: session.turnSeq, hasLiveTurn: false, gap: null })) {
-      const key = messageDomKey(message, index, session.id), signature = messageRenderSignature(message, getLocale()), old = known.get(key);
+    for (const { message: fresh, index } of visibleSessionMessageEntries(messages, start, { activeTurnSeq: session.turnSeq, hasLiveTurn: false, gap: null })) {
+      const key = messageDomKey(fresh, index, session.id), was = drawnFrom.get(key), message = was && sameWords(was, fresh) ? was : fresh;
+      words.set(key, message);
+      const signature = messageRenderSignature(message, getLocale()), old = known.get(key);
       nodes.push(old && old.dataset.renderSignature === signature ? old : drawn(message, index, session, key, signature));
     }
+    drawnFrom = words;
     if (!messages.length && !running) nodes.push(el('p', 'transcript-note muted', t('threadProcess.empty')));
     if (running) nodes.push(el('p', 'transcript-note muted', t('threadProcess.running')));
     // Rows that stay are not taken out: a selection and an opened card survive a new answer below them.
@@ -100,5 +114,10 @@ export function createThreadTranscript({ renderStaticMessage, highlightIn = () =
     nodes.forEach((node, i) => { if (host.children[i] !== node) host.insertBefore(node, host.children[i] || null); });
     highlightIn(host);
   }
-  return Object.freeze({ paint });
+  // Another thread, or this one could not be read: nothing of the thread before stays on the screen.
+  function clear(target, text = '') {
+    host = target; shownFor = ''; current = null; drawnFrom = new Map();
+    host?.replaceChildren(...(text ? [el('p', 'transcript-note muted', text)] : []));
+  }
+  return Object.freeze({ paint, clear });
 }

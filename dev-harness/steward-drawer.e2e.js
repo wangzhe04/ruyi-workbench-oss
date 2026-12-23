@@ -662,10 +662,10 @@ try {
     `B17 ⑧「更多」默认收起（走查③「线程页内容还是太多太杂」；实测 open=${openedA.moreOpen}）`);
   const focusedA = await waitForEval(cdp, `(() => (${DRAWER}).askFocused ? { ok: 1 } : null)()`);
   ok(Boolean(focusedA), 'B18 打开线程、数据到齐之后焦点落进问答框（走查①「打开线程回答」按下去该发生的事）');
-  const reopen = async name => {
+  const reopen = async (name, id = idA) => {
     await cdp.evaluate(`window.__old = 1; window.name = ${JSON.stringify(name)}; location.reload(); true`);
     await waitForEval(cdp, `window.__old ? null : (${READY})`);
-    await cdp.evaluate(`document.dispatchEvent(new CustomEvent('steward:open-thread', { detail: { sessionId: '${idA}' } })), true`);
+    await cdp.evaluate(`document.dispatchEvent(new CustomEvent('steward:open-thread', { detail: { sessionId: '${id}' } })), true`);
   };
   // 这条线程的数据都到了(提问卡已画出来),右栏还藏着。
   const arrivedHidden = () => waitForEval(cdp, `(() => { const s = ${DRAWER}; const card = document.getElementById('stewardDrawerAsk');
@@ -681,6 +681,13 @@ try {
     ok(Boolean(early && !early.focused), `B18${name}:前提,数据到齐时光标还没进回答框(实测 ${JSON.stringify(early)})`);
     ok(Boolean(late) && late.gap < 1000, `B18${name},光标当场落进回答框(露出来之后 ${late && late.gap} ms;修前约 3–5 秒)`);
   }
+  // 没有在问你的线程:光标本来就该在标题上。藏着的时候给不了,露出来那一刻补给它(修前一直停在外框上)。
+  await reopen('hold:visit', idB);
+  const titleAt = `(() => { const n = document.getElementById('stewardDrawerTitle'); return n.textContent.trim() === ${JSON.stringify(THREAD_B)} ? { hidden: getComputedStyle(n).visibility === 'hidden', focused: document.activeElement === n } : null; })()`;
+  const titleEarly = await waitForEval(cdp, `(() => { const at = ${titleAt}; return at && at.hidden ? at : window.__shown ? { late: true } : null; })()`);
+  await cdp.evaluate('window.__go(); true');
+  const titleLate = await waitForEval(cdp, `(() => { const at = ${titleAt}; return at && !at.hidden && window.__shown ? at : null; })()`);
+  ok(Boolean(titleEarly) && !titleEarly.focused && Boolean(titleLate && titleLate.focused), `B18j 藏着时打开的线程,露出来那一刻光标在它的标题上(实测 ${JSON.stringify([titleEarly, titleLate])})`);
   // 同样的时刻摆着一张权限卡:光标不许落在「允许」上 —— 卡片刚露出来,那一下回车多半是冲着别的去的。
   await reopen('hold:visit permission');
   const cardEarly = await arrivedHidden();

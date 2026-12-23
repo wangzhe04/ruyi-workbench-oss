@@ -7,7 +7,7 @@
 import { state } from './state.js';
 import { $, el, fileBasename, fmtBytes, toast } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
-import { t, tCount, hasTranslation } from './i18n.js';
+import { getLocale, t, tCount, hasTranslation } from './i18n.js';
 
 export const ARTIFACT_KIND_ICON = {
   img: '🖼',
@@ -228,25 +228,42 @@ function changeKindIcon(pathValue) {
 // 155 号文 3.2：同一条线程在工作台右栏和管家右栏里打开的是【同一份】产物与改动。每一处摆放各要一个视图：自己的节点、
 // 自己的线程。这里不看工作台此刻开着谁 —— 管家视角里那一条屏幕上根本没有。
 //   list／preview  取节点的函数（节点可能还没进页面）
-//   thread         { id(), session(), reload?() }：编号、手上的会话、要不要先取一份新的
+//   thread         { id(), session(), reload?(), compose?() }：编号、手上的会话、要不要先取一份新的、预览里写话写进谁的输入框
 // 换了线程之后才回来的那一发一律作废（seq ＋ 编号两道）。
+// 每个视图有三个口：paint／load 整页重画（预览收起来）；follow 是线程往前走了一步：内容没变就什么都不动，变了只换那几行，
+// 打开着的预览留着；clear 是换了线程：上一条的东西当场拿走（正在放的片子也停）。
+
+// 换线程时预览要真的拿掉，不能只藏起来：里面的播放器离开页面才会停。
+function emptyPreview(box) {
+  if (!box) return;
+  box.replaceChildren();
+  box.classList.add('hidden');
+}
+function noteInto(list, cls, text) {
+  if (list) list.replaceChildren(...(text ? [el('div', cls, text)] : []));
+}
 
 function createArtifactsView({ renderFilePreviewInto, runTool }, { list: listOf, preview: previewOf, thread }) {
-  let seq = 0;
+  let seq = 0, painted = { id: '', content: '' };
   async function refresh() {
     if (thread.id() && thread.reload) {
       try { await thread.reload(); } catch { /* 拉取失败静默沿用旧数据，不清空已有产物。 */ }
     }
     await paint();
   }
-  async function paint() {
+  const paint = () => draw(false);
+  const follow = () => draw(true);
+  async function draw(quiet) {
     const list = listOf();
     if (!list) return;
     const mine = ++seq, sessionId = thread.id(), session = thread.session();
     const groups = await artifactGroupsOf(session);
     if (mine !== seq || thread.id() !== sessionId) return;
+    const content = JSON.stringify([getLocale(), groups]), same = painted.id === sessionId;
+    if (quiet && same && content === painted.content) return;
+    if (!quiet || !same) emptyPreview(previewOf());
+    painted = { id: sessionId, content };
     list.textContent = '';
-    previewOf()?.classList.add('hidden');
     if (!groups.some(group => group.items.length)) {
       list.appendChild(el('div', 'artifacts-empty', t('tool.artifacts.empty')));
       return;
@@ -265,28 +282,41 @@ function createArtifactsView({ renderFilePreviewInto, runTool }, { list: listOf,
     row.querySelector('.artifact-name').title = artifact.path;
     const actions = el('span', 'artifact-actions');
     const preview = el('button', 'mini', t('common.preview'));
-    preview.onclick = () => renderFilePreviewInto(previewOf(), artifact.path, { sessionId });
+    preview.onclick = () => renderFilePreviewInto(previewOf(), artifact.path, { sessionId, thread: thread.compose?.() });
     const open = el('button', 'mini', t('common.open'));
     open.onclick = () => runTool('office_open', { path: artifact.path });
     actions.append(preview, open);
     row.appendChild(actions);
     return row;
   }
-  return Object.freeze({ refresh, paint });
+  function clear(text = '') {
+    seq += 1;
+    painted = { id: '', content: '' };
+    noteInto(listOf(), 'artifacts-empty', text);
+    emptyPreview(previewOf());
+  }
+  return Object.freeze({ refresh, paint, follow, clear });
 }
 
 function createChangesView(services, { list: listOf, preview: previewOf, thread }) {
   const { apiErrText, rollbackTurn, buildModal, runTool, diffs } = services;
-  let seq = 0;
-  // 这一屏还是不是这条线程的：撤销、恢复之前都要再问一次。
+  let seq = 0, painted = { id: '', content: '' };
+  // 这一屏还是不是这条线程的：按下撤销、恢复的那一刻都要再问一次。确认框里那一下除外：框上写着是哪个文件，它归打开它的那条线程。
   const still = sessionId => thread.id() === sessionId;
-  const say = text => { const list = listOf(); if (list) { list.textContent = ''; list.appendChild(el('div', 'changes-empty', text)); } };
+  const say = text => { painted = { id: '', content: '' }; noteInto(listOf(), 'changes-empty', text); };
+  function clear(text = '') {
+    seq += 1;
+    say(text);
+    emptyPreview(previewOf());
+  }
 
-  async function load() {
+  const load = () => fetchInto(false);
+  const follow = () => fetchInto(true);
+  async function fetchInto(quiet) {
     if (!listOf()) return;
     const mine = ++seq, sessionId = thread.id();
     if (!sessionId) { say(t('changes.emptyHint')); return; }
-    say(t('common.loading'));
+    if (!quiet || painted.id !== sessionId) say(t('common.loading'));
     let entries = [];
     try {
       const result = await api('/api/checkpoints?sessionId=' + encodeURIComponent(sessionId));
@@ -295,14 +325,17 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
       if (mine === seq && still(sessionId)) say(t('changes.loadFailed') + apiErrText(error));
       return;
     }
-    if (mine === seq && still(sessionId)) render(entries, sessionId);
+    if (mine === seq && still(sessionId)) render(entries, sessionId, quiet);
   }
 
-  function render(entries, sessionId = thread.id()) {
+  function render(entries, sessionId = thread.id(), quiet = false) {
     const list = listOf();
     if (!list) return;
+    const content = JSON.stringify([getLocale(), entries]), same = painted.id === sessionId;
+    if (quiet && same && content === painted.content) return;
+    if (!quiet || !same) emptyPreview(previewOf());
+    painted = { id: sessionId, content };
     list.textContent = '';
-    previewOf()?.classList.add('hidden');
     const valid = (entries || []).filter(entry => entry && entry.path);
     if (!valid.length) {
       list.appendChild(el('div', 'changes-empty', t('changes.emptyHint')));
@@ -329,7 +362,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     const roundActions = el('span', 'change-round-actions');
     if (items.some(entry => !entry.skipped)) {
       const undoAll = el('button', 'mini change-undo-all', t('changes.revertTurn'));
-      undoAll.onclick = async () => { await rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); if (still(sessionId)) load(); };
+      undoAll.onclick = async () => { if (!still(sessionId)) return; await rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); if (still(sessionId)) load(); };
       roundActions.append(undoAll);
     }
     if (items.some(entry => !entry.skipped && isTextishPath(entry.path))) {
@@ -355,7 +388,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
       } else {
         const undo = el('button', 'mini change-undo', t('changes.revert'));
         undo.title = t('changes.revertTitle');
-        undo.onclick = () => confirmRollbackEntry(entry, pathValue, undo, sessionId);
+        undo.onclick = () => { if (still(sessionId)) confirmRollbackEntry(entry, pathValue, undo, sessionId); };
         rowHead.append(undo);
       }
       row.append(rowHead);
@@ -442,7 +475,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     }
   }
 
-  return Object.freeze({ load, render, shows: still });
+  return Object.freeze({ load, follow, clear, render, shows: still });
 }
 
 // 一处改动的前后对比：独立窗口，被浏览器拦下时就地画在 preview 里。回合卡、两个视角的「改动」都用它。

@@ -2,20 +2,26 @@
 // the same one for the thread it shows. "Overview" is the column as it was. A card that waits for an answer stays above
 // every page.
 //
-//   thread    { id(), session(), live(), reload() } of the thread in the column, asked anew every time
-//   page      what a page draws into its own part of index.html: { refresh() }, given by the owner of that content
+//   thread    { id(), session(), live(), reload(), failed(), compose() } of the thread in the column, asked anew every time
+//   page      what a page draws into its own part of index.html, given by the owner of that content:
+//             { refresh(), clear(text), fromEnd? }
 //
-// A page is drawn when it is opened and when the thread has moved on, never behind the overview.
+// A page is drawn when it is opened and when the thread has moved on, never behind the overview. Nothing of a thread stays
+// when the column goes to another one: the buttons on these pages act (undo, restore), and they must never stand under the
+// name of a thread they do not belong to.
+import { getLocale, t } from './i18n.js';
+
 export const THREAD_PAGES = Object.freeze(['overview', 'process', 'artifacts', 'changes']);
 
 export function createThreadPages({ byId, thread }) {
   const pages = new Map();
-  let shown = 'overview', owner = '', drawn = '';
+  let shown = 'overview', owner = '', drawn = '', places = new Map();
   const tabs = () => [...(byId('stewardDrawerPages')?.querySelectorAll('[role="tab"]') || [])];
+  const scroller = () => byId('stewardDrawerPages')?.parentElement;
   // What a page rests on: another turn, more words, a turn that ended. The same thread at rest is not drawn twice.
   function stamp() {
     const session = thread.session();
-    return JSON.stringify([thread.id(), shown, session?.turnSeq, session?.updatedAt, session?.messages?.length, thread.live()]);
+    return JSON.stringify([thread.id(), shown, getLocale(), session?.turnSeq, session?.updatedAt, session?.messages?.length, thread.live()]);
   }
   function paint() {
     const drawer = byId('stewardDrawer'), body = byId('stewardDrawerPage');
@@ -30,25 +36,37 @@ export function createThreadPages({ byId, thread }) {
     body.hidden = shown === 'overview';
     for (const part of body.children) part.hidden = part.dataset.page !== shown;
   }
+  // A thread that is not read yet, or could not be read, has no page: the page says so.
   function draw() {
-    if (shown === 'overview' || !thread.session()) return;
-    const now = stamp();
+    if (shown === 'overview') return;
+    const read = Boolean(thread.session()), now = read ? stamp() : JSON.stringify([thread.id(), shown, getLocale(), thread.failed()]);
     if (now === drawn) return;
     drawn = now;
-    pages.get(shown)?.refresh();
+    if (read) pages.get(shown)?.refresh();
+    else pages.get(shown)?.clear(t(thread.failed() ? 'threadPages.unread' : 'stewardShell.drawer.loading'));
+  }
+  // Every page keeps its place. What was said last is at the end, so that page opens there.
+  function place() {
+    const box = scroller();
+    if (box) places.set(shown, pages.get(shown)?.fromEnd && box.scrollHeight - box.scrollTop - box.clientHeight < 48 ? undefined : box.scrollTop);
   }
   function show(page) {
     if (!THREAD_PAGES.includes(page) || !thread.id()) return false;
-    const moved = shown !== page, scroller = byId('stewardDrawerPages')?.parentElement;
+    const moved = shown !== page, box = scroller();
+    if (moved) place();
     shown = page;
     paint();
-    if (moved && scroller) scroller.scrollTop = 0;
     draw();
+    if (moved && box) box.scrollTop = places.get(page) ?? (pages.get(page)?.fromEnd ? box.scrollHeight : 0);
     return true;
   }
   // Every repaint of the column passes here. Another thread starts with its overview.
   function sync() {
-    if (owner !== thread.id()) { owner = thread.id(); drawn = ''; shown = 'overview'; paint(); }
+    if (owner !== thread.id()) {
+      owner = thread.id(); drawn = ''; shown = 'overview'; places = new Map();
+      for (const page of pages.values()) page.clear();
+      paint();
+    }
     draw();
   }
   function bind() {
@@ -75,9 +93,9 @@ export function mountResultPages(pages, { byId, thread, views, transcript, openW
   const place = (list, preview) => ({ list: () => byId(list), preview: () => byId(preview), thread });
   const artifacts = views.artifactsView(place('stewardArtifactsList', 'stewardArtifactPreview'));
   const changes = views.changesView(place('stewardChangesList', 'stewardChangesPreview'));
-  if (transcript) pages.set('process', { refresh: () => drawProcess(byId, thread, transcript) });
-  pages.set('artifacts', { refresh: artifacts.paint });
-  pages.set('changes', { refresh: changes.load });
+  if (transcript) pages.set('process', { fromEnd: true, refresh: () => drawProcess(byId, thread, transcript), clear: text => transcript.clear(byId('stewardProcessList'), text) });
+  pages.set('artifacts', { refresh: artifacts.follow, clear: artifacts.clear });
+  pages.set('changes', { refresh: changes.follow, clear: changes.clear });
   const on = (id, handler) => { const node = byId(id); if (node) node.onclick = handler; };
   on('stewardArtifactsRefreshBtn', artifacts.refresh);
   on('stewardChangesRefreshBtn', changes.load);
@@ -88,8 +106,7 @@ export function mountResultPages(pages, { byId, thread, views, transcript, openW
 function drawProcess(byId, thread, transcript) {
   const host = byId('stewardProcessList'), scroller = byId('stewardDrawerPages')?.parentElement, session = thread.session();
   if (!host || !session) return;
-  const fresh = host.dataset.sessionId !== session.id, atEnd = scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
-  host.dataset.sessionId = session.id;
+  const first = !host.querySelector('[data-message-key]'), atEnd = scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
   transcript.paint(host, session, { running: thread.live() });
-  if (scroller && (fresh || atEnd)) scroller.scrollTop = scroller.scrollHeight;
+  if (scroller && (first || atEnd)) scroller.scrollTop = scroller.scrollHeight;
 }

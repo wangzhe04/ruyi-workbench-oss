@@ -272,7 +272,7 @@ const {
   bindDisclosureSource, copyDisclosure: (node, options) => copyDisclosureSource(node, { ...options, renderMarkdownInto }),
   $,
   api,
-  mountReference: (host, path, sessionId, lazy, motion) => mountReference(host, path, sessionId, lazy, attachReferenceFrame, motion),
+  mountReference: (host, path, sessionId, lazy, motion) => mountReference(host, path, sessionId, { lazy, attach: attachReferenceFrame, motion }),
   fetchAttachmentImage: att => attachmentImageUrl(att), // N11: 落盘截图走既有 /api/upload/content(带鉴权头 fetch → objectURL)
   apiErrText,
   agentCliMeta,

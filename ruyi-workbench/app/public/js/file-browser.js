@@ -214,7 +214,7 @@ export function createFileBrowserDomain({
     try {
       if (!options.load && canPlayReference(fullPath)) {
         body.textContent = '';
-        mountReference(body, fullPath, sessionId, false, attachReference);
+        mountReference(body, fullPath, sessionId, { attach: attachReference, thread: options.thread });
         return;
       }
       const query = '?path=' + encodeURIComponent(fullPath)

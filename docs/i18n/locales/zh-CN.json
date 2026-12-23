@@ -5225,6 +5225,7 @@
   ,"stewardShell.drawer.pagesLabel": "这条线程的内容"
   ,"stewardShell.drawer.pageOverview": "概览"
   ,"stewardShell.drawer.pageProcess": "过程"
+  ,"threadPages.unread": "这条线程这一次没有读出来。读到之后这里会自己补上。"
   ,"threadProcess.empty": "这条线程还没有内容。"
   ,"threadProcess.running": "这一轮还在做，做完会接在这里。"
   ,"stewardShell.drawer.viewChanges": "看改动"

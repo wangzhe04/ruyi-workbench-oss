@@ -545,7 +545,9 @@ const openForFocus = functionBlock(drawerCode, 'openThread');
 const paintForFocus = functionBlock(drawerCode, 'renderAll');
 const deliverForFocus = functionBlock(drawerCode, 'deliverAskFocus');
 ok(openForFocus.includes("pendingAskFocus = wantFocus || emptiesAskBox ? id : '';")
-  && /const columnShown = \(\) => deliverAskFocus\(\);/.test(drawerCode)
+  // 露出来那一刻:没人把光标拿走才还给标题(行为由 steward-drawer.e2e B18j 量),回答框仍走同一个交付口。
+  && /idle = \[byId\('stewardShell'\), doc\(\)\.body\]\.includes\(doc\(\)\.activeElement\);\s*if \(titleFocusFor && titleFocusFor === sessionId && idle\)/.test(functionBlock(drawerCode, 'columnShown'))
+  && /deliverAskFocus\(\);\s*\}$/.test(functionBlock(drawerCode, 'columnShown').trim())
   && openForFocus.includes("const emptiesAskBox = !keep && sessionId === id && doc().activeElement === byId('stewardDrawerAskInput');")
   && /renderAsk\(\);\s*deliverAskFocus\(\);/.test(paintForFocus)
   && /if \(!sessionId \|\| pendingAskFocus !== sessionId \|\| drawerReadQuality\.session\.state !== 'ok' \|\| drawerReadQuality\.pending\.state !== 'ok'\) return;\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(deliverForFocus)

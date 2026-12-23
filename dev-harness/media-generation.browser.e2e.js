@@ -112,8 +112,8 @@ const t = createRunner('MEDIA GENERATION BROWSER'), { ok } = t;
     await run(`(async () => {
       const { mountReference } = await import('./js/reference-player.js');
       const review = document.createElement('div'); review.id = 'review-test'; document.body.appendChild(review);
-      mountReference(review, ${JSON.stringify(path.join(fx.work, 'demo.mp4'))}, window.state.currentSession.id, false, null,
-        {frameCount: 12, fps:24, worstFrames:[{frame:3,poseErrorPx:5,worstJoint:'wrist.L'}]});
+      mountReference(review, ${JSON.stringify(path.join(fx.work, 'demo.mp4'))}, window.state.currentSession.id,
+        {motion: {frameCount: 12, fps:24, worstFrames:[{frame:3,poseErrorPx:5,worstJoint:'wrist.L'}]}});
       const { createFileBrowserDomain } = await import('./js/file-browser.js');
       const box = document.createElement('div'); box.id = 'audio-test'; document.body.appendChild(box);
       await createFileBrowserDomain().renderFilePreviewInto(box, ${JSON.stringify(path.join(fx.work, 'sound.mp3'))});
