@@ -222,6 +222,18 @@ const children = [], NAME = 'fake-local-recognizer-' + path.basename(root).slice
       for (let i = 0; i < 3; i++) assert.equal((await clip()).status, 200); await app.ToolboxHooks.reconcile(); assert.equal(app.toolboxServices.get('odd').pid, old);
       forget('odd'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
     });
+    await check('B6g a component that is known by its files: what somebody else started was never compared with them', async () => {
+      const port = await getFreePort('127.0.0.1'), child = cp.spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_REC_NAME: NAME, FAKE_REC_PORT: String(port), FAKE_REC_LEDGER: ledger('by-hand'), FAKE_REC_TEXT: HEARD }, stdio: 'ignore', windowsHide: true }); children.push(child);
+      for (let i = 0; i < 100; i++) { if (await fetch('http://127.0.0.1:' + port + '/health').then(r => r.ok, () => false)) break; await new Promise(r => setTimeout(r, 100)); }
+      app.__eval("{ const scan = scanToolboxComponents; scanToolboxComponents = () => scan().map(c => c.id === 'published' ? { ...c, rules: Object.freeze({ ...c.rules, sendsOut: false, known: true }) } : c); }");
+      await mode('off'); await register('published', { storesText: false }, { port }); await app.ToolboxHooks.reconcile(); await choose('toolbox-published'); const entry = app.toolboxServices.get('published');
+      assert.deepEqual([entry.state, entry.owned], ['running', false], 'without protection it is taken over, as ever'); assert.equal((await clip()).status, 200); assert.equal(arrived('by-hand').length, 1);
+      const cache = path.join(root, 'app', 'tool', '__pycache__'); fs.mkdirSync(cache, { recursive: true }); fs.writeFileSync(path.join(cache, 'server.cpython-312.pyc'), 'other code'); fs.writeFileSync(path.join(root, 'app', 'tool', 'server.py'), 'serve');
+      await mode('strict'); assert.equal((await clip()).status, 200, 'with protection the program from the checked files is started beside it');
+      assert.deepEqual(fs.readdirSync(path.join(root, 'app', 'tool')), ['server.py'], 'compiled code that nobody compared is gone before the start'); fs.rmSync(path.join(root, 'app'), { recursive: true }); assert.deepEqual([entry.owned, entry.port !== port], [true, true]);
+      assert.equal(arrived('by-hand').length, 1, 'the other one got nothing more'); assert.equal(arrived('published').length, 1);
+      forget('published'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
+    });
     await check('B7 a proxy in the environment: fetch would hand it the recording, the protected way does not', async () => {
       // Its own process: Node reads the proxy settings when it starts.
       const seen = []; const proxy = http.createServer((req, res) => { const parts = []; req.on('data', p => parts.push(p)); req.on('end', () => { seen.push(Buffer.concat(parts).includes('SYNTHETIC-SPOKEN-BYTES')); res.writeHead(200); res.end('{"text":"proxy"}'); }); });
