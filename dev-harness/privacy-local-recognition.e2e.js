@@ -16,7 +16,7 @@ Object.assign(process.env, require('./lib/release-checks').releaseEnvironment(pa
 const registry = path.join(process.env.RUYI_TOOLBOX_HOME, 'components'), FAKE = path.join(__dirname, 'lib', 'fake-local-recognizer.js');
 fs.mkdirSync(registry, { recursive: true });
 const app = require('./lib/server-internals').loadServerInternals(['PrivacyCore', 'PrivacyGateway', 'ToolboxHooks', 'toolboxServices', 'invalidateToolboxCache', 'handleAudioApiRoutes', 'maybeTranscribeAudioAttachment',
-  'transcribeAudioViaProvider', 'audioStreamSessions', 'resolveAsrProvider', 'createRecordingTurn', 'providerUploadVideo', 'toolCall', 'runSessionTurn', 'createSession', 'readConfig', 'mutateConfig'], { withEval: true });
+  'transcribeAudioViaProvider', 'audioStreamSessions', 'resolveAsrProvider', 'voiceLexiconUpdate', 'VoiceLexicon', 'createRecordingTurn', 'providerUploadVideo', 'toolCall', 'runSessionTurn', 'createSession', 'readConfig', 'mutateConfig'], { withEval: true });
 const vault = require('./lib/privacy-test-fixture').fixture().vault;
 app.PrivacyCore.configHooks.sealLocal = vault.sealLocal; app.PrivacyCore.configHooks.openLocal = vault.openLocal;
 app.__eval("detectClaudePath = () => ''; detectKimiPath = () => ''; maybeWriteThreadBrief = async () => {};");
@@ -25,7 +25,7 @@ const check = async (label, body) => { try { await body(); t.ok(true, label); } 
 const SPOKEN = Buffer.concat([Buffer.from('RIFF'), Buffer.from('SYNTHETIC-SPOKEN-BYTES'), crypto.randomBytes(4000)]);
 const HEARD = 'Call me at 13800138000 tomorrow';   // made up; the phone number is what protection has to replace
 const refusedCode = 'privacy.media_not_supported';
-const children = [];
+const children = [], NAME = 'fake-local-recognizer-' + path.basename(root).slice(-6);
 
 (async () => {
   const outside = [];   // every request to a place that is not a stated local component
@@ -43,8 +43,8 @@ const children = [];
   const arrived = id => fs.existsSync(ledger(id)) ? fs.readFileSync(ledger(id), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
   const said = { storesText: false, sendsOut: false, licences: [{ part: 'code', name: 'fixture', licence: 'Apache-2.0' }] };
   async function register(id, rules, { env = {}, version = '1.0.0', port } = {}) {
-    const record = { schema: 1, id, kind: 'service', name: id, version, ...rules, run: { command: process.execPath, args: [FAKE], cwd: root, env: { FAKE_REC_LEDGER: ledger(id), FAKE_REC_TEXT: HEARD, ...env } },
-      service: { port: port || await getFreePort('127.0.0.1'), portEnv: 'FAKE_REC_PORT', health: '/health', component: 'fake-local-recognizer' },
+    const record = { schema: 1, id, kind: 'service', name: id, version, ...rules, run: { command: process.execPath, args: [FAKE], cwd: root, env: { FAKE_REC_NAME: NAME, FAKE_REC_LEDGER: ledger(id), FAKE_REC_TEXT: HEARD, ...env } },
+      service: { port: port || await getFreePort('127.0.0.1'), portEnv: 'FAKE_REC_PORT', health: '/health', component: NAME },
       provides: [{ type: 'asr', basePath: '/v1', model: id + '-clip' }, { type: 'asr-stream', basePath: '/v1', model: id + '-live' }] };
     fs.writeFileSync(path.join(registry, id + '.json'), JSON.stringify(record)); app.invalidateToolboxCache(); return record;
   }
@@ -78,7 +78,7 @@ const children = [];
     for (const level of ['basic', 'enhanced', 'strict']) await check('A1 ' + level + ': a clip goes to the stated local recognizer, whole, and nothing else happens', async () => {
       await mode(level); const before = outside.length, answer = await clip();
       assert.equal(answer.status, 200, JSON.stringify(answer)); assert.equal(answer.body.text, HEARD);
-      const last = arrived('stays').at(-1); assert.equal(last.url, '/v1/audio/transcriptions'); assert.equal(last.marker, true); assert.match(last.type, /^multipart\/form-data; boundary=/); assert.ok(last.bytes > SPOKEN.length);
+      const last = arrived('stays').at(-1); assert.equal(last.url, '/v1/audio/transcriptions'); assert.equal(last.marker, true); assert.equal(last.asked, true, 'the one that said who it is got it, on the same connection'); assert.match(last.type, /^multipart\/form-data; boundary=/); assert.ok(last.bytes > SPOKEN.length);
       assert.equal(outside.length, before); assert.equal(fake.requests.length, 0);
     });
     await check('A2 live recognition: open, sound, finish', async () => {
@@ -135,10 +135,12 @@ const children = [];
       fs.writeFileSync(path.join(registry, 'stays.json'), JSON.stringify({ ...record, sendsOut: true })); app.invalidateToolboxCache();
       await closed(() => call('POST', base + '/audio', SPOKEN.subarray(0, 400), 'audio/l16'), 'stays'); await closed(() => call('POST', base + '/finish', '', 'application/octet-stream'), 'stays');
       // An update on the disk while the old program still runs: the old one never said this.
-      fs.writeFileSync(path.join(registry, 'stays.json'), JSON.stringify({ ...record, version: '2.0.0' })); app.invalidateToolboxCache();
-      await closed(clip, 'stays', 'privacy.recognizer_not_ready');
-      fs.writeFileSync(path.join(registry, 'stays.json'), JSON.stringify(record)); app.invalidateToolboxCache(); assert.equal((await clip()).status, 200);
+      const update = { ...record, version: '2.0.0', run: { ...record.run, env: { ...record.run.env, FAKE_REC_VERSION: '2.0.0' } } }, entry = app.toolboxServices.get('stays'), old = entry.pid;
+      fs.writeFileSync(path.join(registry, 'stays.json'), JSON.stringify(update)); app.invalidateToolboxCache();
+      await closed(() => call('POST', base + '/audio', SPOKEN.subarray(0, 400), 'audio/l16'), 'stays', 'privacy.recognizer_not_ready');
       assert.equal((await call('DELETE', base)).status, 200, 'closing carries nothing and always works');
+      assert.equal((await clip()).status, 200, 'the next recording starts the new version'); assert.notEqual(entry.pid, old);
+      fs.writeFileSync(path.join(registry, 'stays.json'), JSON.stringify(record)); app.invalidateToolboxCache(); assert.equal((await clip()).status, 200);
     });
     await check('B5 a component that answers with a redirect: the recording does not follow it', async () => {
       await mode('off'); await register('bounces', said, { env: { FAKE_REC_REDIRECT: AWAY } }); await app.ToolboxHooks.reconcile(); await choose('toolbox-bounces'); await mode('enhanced');
@@ -149,12 +151,43 @@ const children = [];
     await check('B6 a program that was already running: only the version that made the statement counts', async () => {
       for (const [running, status] of [['1.0.0', 200], ['0.9.0', 409]]) {
         const port = await getFreePort('127.0.0.1'), id = 'adopted-' + status;
-        const child = cp.spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_REC_PORT: String(port), FAKE_REC_VERSION: running, FAKE_REC_LEDGER: ledger(id), FAKE_REC_TEXT: HEARD }, stdio: 'ignore', windowsHide: true }); children.push(child);
+        const child = cp.spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_REC_NAME: NAME, FAKE_REC_PORT: String(port), FAKE_REC_VERSION: running, FAKE_REC_LEDGER: ledger(id), FAKE_REC_TEXT: HEARD }, stdio: 'ignore', windowsHide: true }); children.push(child);
         for (let i = 0; i < 100; i++) { if (await fetch('http://127.0.0.1:' + port + '/health').then(r => r.ok, () => false)) break; await new Promise(r => setTimeout(r, 100)); }
         await register(id, said, { port }); await app.ToolboxHooks.reconcile(); await choose('toolbox-' + id);
         const entry = app.toolboxServices.get(id); assert.deepEqual([entry.state, entry.owned], ['running', false]);
         assert.equal((await clip()).status, status); assert.equal(arrived(id).length, status === 200 ? 1 : 0); forget(id); await app.ToolboxHooks.reconcile();
       }
+    });
+    await check('B6b somebody else answers at the address of the component: nothing is sent, whoever started the component', async () => {
+      const other = version => new Promise(resolve => { const got = []; const server = http.createServer((req, res) => { const parts = []; req.on('data', p => parts.push(p)); req.on('end', () => { got.push([req.url, Buffer.concat(parts).length]); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(req.url === '/health' ? version ? { ok: true, component: NAME, version } : { ok: true, component: 'other' } : { text: 'other', id: 'c'.repeat(32), partial: 'other', finals: [] })); }); }); server.got = got; resolve(server); });
+      await mode('enhanced'); await choose('toolbox-stays'); assert.equal((await clip()).status, 200); const entry = app.toolboxServices.get('stays'), real = entry.port;
+      for (const version of ['', '0.1.0']) {
+        const server = await other(version); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        // The recognizer has died and another program sits on its port; the process we started is still there, as with a launcher.
+        const opened = await open(); assert.equal(opened.status, 200); entry.port = server.address().port;
+        await app.mutateConfig(config => { config.providers.find(p => p.id === 'toolbox-stays').baseUrl = 'http://127.0.0.1:' + entry.port + '/v1'; }); app.audioStreamSessions.get(opened.body.id).upstream = 'http://127.0.0.1:' + entry.port + '/v1';
+        const ensure = app.ToolboxHooks.ensureForProvider; app.ToolboxHooks.ensureForProvider = async () => {};
+        try { await closed(clip, 'stays', 'privacy.recognizer_not_ready'); await closed(() => call('POST', '/api/audio/stream/sessions/' + opened.body.id + '/audio', SPOKEN.subarray(0, 400), 'audio/l16'), 'stays', 'privacy.recognizer_not_ready'); }
+        finally { app.ToolboxHooks.ensureForProvider = ensure; entry.port = real; }
+        assert.ok(server.got.length && server.got.every(row => row[0] === '/health' && row[1] === 0), JSON.stringify(server.got)); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await app.ToolboxHooks.reconcile();
+      }
+      // Two registrations for one port: the one that is running says that it may send.
+      const port = await getFreePort('127.0.0.1'); await register('one', { ...said, sendsOut: true }, { port }); await app.ToolboxHooks.reconcile(); await register('two', said, { port }); await app.ToolboxHooks.reconcile(); await choose('toolbox-two');
+      const two = app.toolboxServices.get('two'); assert.equal(two.owned, false, 'the control: the second one is taken for the first'); await closed(clip, 'one', 'privacy.recognizer_not_ready');
+      // The first one is switched off but somebody started its program: the workbench only knows that both describe it.
+      const one = app.toolboxServices.get('one'); app.toolboxServices.delete('one'); try { await closed(clip, 'one', 'privacy.recognizer_not_ready'); } finally { app.toolboxServices.set('one', one); }
+      // The first one had to take another port, and that is the port the second one names.
+      forget('two'); const busy = http.createServer((req, res) => { res.writeHead(404); res.end(); }); await new Promise(resolve => busy.listen(0, '127.0.0.1', resolve));
+      await register('three', { ...said, sendsOut: true }, { port: busy.address().port }); await app.ToolboxHooks.reconcile(); const three = app.toolboxServices.get('three'); assert.notEqual(three.port, busy.address().port);
+      await register('four', said, { port: three.port }); await app.ToolboxHooks.reconcile(); await choose('toolbox-four'); assert.equal(app.toolboxServices.get('four').state + app.toolboxServices.get('four').owned, 'runningfalse');
+      await closed(clip, 'three', 'privacy.recognizer_not_ready'); busy.close(); forget('three'); forget('four');
+      forget('one'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
+    });
+    await check('B6c only the statement in the registration has changed: the program that is running never said it', async () => {
+      await mode('off'); const record = await register('turns', { ...said, sendsOut: true }); await app.ToolboxHooks.reconcile(); await choose('toolbox-turns'); const entry = app.toolboxServices.get('turns'), old = entry.pid;
+      await mode('enhanced'); fs.writeFileSync(path.join(registry, 'turns.json'), JSON.stringify({ ...record, sendsOut: false })); app.invalidateToolboxCache();
+      const ensure = app.ToolboxHooks.ensureForProvider; app.ToolboxHooks.ensureForProvider = async () => {}; try { await closed(clip, 'turns', 'privacy.recognizer_not_ready'); } finally { app.ToolboxHooks.ensureForProvider = ensure; }
+      assert.equal((await clip()).status, 200); assert.notEqual(entry.pid, old, 'it was started again under its new statement'); forget('turns'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
     });
     await check('B7 a proxy in the environment: fetch would hand it the recording, the protected way does not', async () => {
       // Its own process: Node reads the proxy settings when it starts.
@@ -162,12 +195,13 @@ const children = [];
       proxy.on('connect', (req, socket, head) => { socket.write('HTTP/1.1 200 OK\r\n\r\n'); let all = Buffer.from(head); socket.on('error', () => {}); socket.on('data', part => { all = Buffer.concat([all, part]); if (all.includes('SYNTHETIC-SPOKEN-BYTES')) { seen.push(true); socket.end('HTTP/1.1 200 OK\r\ncontent-length: 16\r\nconnection: close\r\n\r\n{"text":"proxy"}'); } }); });
       await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
       const script = path.join(root, 'proxy-child.js'), port = app.toolboxServices.get('stays').port;
-      fs.writeFileSync(script, `const app = require(${JSON.stringify(path.join(__dirname, 'lib', 'server-internals'))}).loadServerInternals(['toolboxSend']);
+      fs.writeFileSync(script, `const app = require(${JSON.stringify(path.join(__dirname, 'lib', 'server-internals'))}).loadServerInternals(['toolboxServices', 'toolboxLocalRecipient', 'toolboxProgram', 'scanToolboxComponents']);
         const url = new URL('http://127.0.0.1:${port}/v1/audio/transcriptions'), body = Buffer.from('SYNTHETIC-SPOKEN-BYTES'), once = work => Promise.resolve().then(work).then(r => r.text(), e => 'failed ' + e.message);
-        (async () => { console.log(JSON.stringify({ fetch: await once(() => fetch(url, { method: 'POST', body })), direct: await once(() => app.toolboxSend(url, { body })) })); process.exit(0); })();`);
+        const component = app.scanToolboxComponents().find(c => c.id === 'stays'); app.toolboxServices.set('stays', { component, state: 'running', port: ${port}, owned: false, program: app.toolboxProgram(component) });
+        (async () => { const local = app.toolboxLocalRecipient(String(url)); console.log(JSON.stringify({ known: await local.confirm(), fetch: await once(() => fetch(url, { method: 'POST', body })), direct: await once(() => local.send({ body })) })); process.exit(0); })();`);
       const run = await new Promise(resolve => { const child = cp.spawn(process.execPath, [script], { env: { ...process.env, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: 'http://127.0.0.1:' + proxy.address().port, http_proxy: 'http://127.0.0.1:' + proxy.address().port, NO_PROXY: '', no_proxy: '' }, windowsHide: true }); let out = ''; child.stdout.on('data', d => { out += d; }); child.on('close', () => resolve(out)); });
       proxy.closeAllConnections(); await new Promise(resolve => proxy.close(resolve)); const result = JSON.parse(run.trim().split('\n').at(-1));
-      assert.match(result.fetch, /proxy/, 'the control: ' + run); assert.deepEqual(seen, [true]); assert.match(result.direct, /Call me at/);
+      assert.match(result.fetch, /proxy/, 'the control: ' + run); assert.deepEqual(seen, [true]); assert.equal(result.known, true); assert.match(result.direct, /Call me at/);
     });
     await check('B8 protection switched on while the component is being started stops the recording', async () => {
       await mode('off'); await register('silent', {}); await app.ToolboxHooks.reconcile(); await choose('toolbox-silent'); const before = arrived('silent').length, ensure = app.ToolboxHooks.ensureForProvider;
@@ -178,6 +212,31 @@ const children = [];
     await check('B9 the stated component is not running: it says so instead of blaming protection', async () => {
       await mode('enhanced'); await choose('toolbox-stays'); const entry = app.toolboxServices.get('stays'), ensure = app.ToolboxHooks.ensureForProvider; app.ToolboxHooks.ensureForProvider = async () => {};
       const state = entry.state; entry.state = 'failed'; try { await closed(clip, 'stays', 'privacy.recognizer_not_ready'); } finally { entry.state = state; app.ToolboxHooks.ensureForProvider = ensure; }
+    });
+
+    // What was spoken is also text. Nobody has sent it yet, or only a corrected form of it, and the difference tells what is hidden.
+    const observe = () => call('POST', '/api/audio/lexicon/observe', JSON.stringify({ sentences: [{ first: '明天请张伟来面试', text: '明天请张伟来面试' }], final: '明天请张玮来面试' }), 'application/json');
+    await check('B10 learning from a correction asks no model: the misheard form next to a code would tell the name', async () => {
+      await app.mutateConfig(config => { config.privacyRulesV1 = [{ id: 'name', kind: 'literal', value: '张玮', category: 'INTERNAL' }]; });
+      // A word that has been learned is not asked about again, so every round starts with an empty memory and ends with its control.
+      const empty = () => app.voiceLexiconUpdate(() => app.VoiceLexicon.defaultState());
+      for (const level of ['basic', 'enhanced', 'strict']) {
+        await empty(); await mode(level); let before = fake.requests.length; const answer = await observe(); assert.equal(answer.body.ok, true, JSON.stringify(answer)); assert.equal(fake.requests.length, before, level);
+        await empty(); await mode('off'); before = fake.requests.length; await observe(); assert.equal(fake.requests.length, before + 1, 'the control: without protection it asks');
+      }
+    });
+    await check('B11 protection switched on while the correction listens again: the model is not asked any more', async () => {
+      await mode('off'); await choose('toolbox-stays'); const before = fake.requests.length, ensure = app.ToolboxHooks.ensureForProvider;
+      app.ToolboxHooks.ensureForProvider = async id => { await ensure(id); await mode('strict'); };
+      try { const answer = await correct(); assert.equal(answer.body.used?.llm ?? false, false, JSON.stringify(answer)); } finally { app.ToolboxHooks.ensureForProvider = ensure; }
+      assert.equal(fake.requests.length, before);
+    });
+    await check('B12 a refusal in the last moment is told as what it is, not as "unreachable"', async () => {
+      await mode('enhanced'); await choose('toolbox-stays'); const real = app.toolboxServices.get('stays'), arrayBuffer = Response.prototype.arrayBuffer, there = arrived('stays').length;
+      Response.prototype.arrayBuffer = async function () { const bytes = await arrayBuffer.call(this); real.program = 'changed'; return bytes; };
+      const ensure = app.ToolboxHooks.ensureForProvider; app.ToolboxHooks.ensureForProvider = async () => {}; const program = real.program;
+      try { assert.equal(codeOf(await clip()), 'privacy.recognizer_not_ready'); } finally { Response.prototype.arrayBuffer = arrayBuffer; real.program = program; app.ToolboxHooks.ensureForProvider = ensure; }
+      assert.equal(arrived('stays').length, there);
     });
 
     // C: the other channels, with a stated local component present. It opens nothing for them.

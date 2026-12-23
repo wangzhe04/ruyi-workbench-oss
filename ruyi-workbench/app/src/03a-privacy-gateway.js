@@ -2220,13 +2220,22 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   // First, before anything is read or started: does the recipient say that nothing leaves?
   const mediaMayStay = (providerId, config) => !protectedNow(config) || host.staysHere?.(providerId, config) === true;
   function assertMediaProvider(providerId, config) { if (!mediaMayStay(providerId, config)) fail('media_not_supported'); }
-  // Then, synchronously and right before every send: is the program that said so the one behind exactly this address?
-  // null = protection is off. Otherwise the recipient with its own direct way to send.
+  // Then, right before every send: is the program that said so the one behind exactly this address? What the workbench
+  // remembers is checked at once; `send` then asks the program itself who it is, checks everything again and sends over the
+  // same connection. null = protection is off. Otherwise the recipient with its own direct way to send.
   function mediaRecipient(url, providerId) {
     if (!protectedNow()) return null;
     const local = host.localRecipient?.(url);
     if (typeof local?.send !== 'function') fail(host.staysHere?.(providerId) === true ? 'recognizer_not_ready' : 'media_not_supported');
-    return local;
+    return Object.freeze({ async send(init) {
+      try {
+        const known = await local.confirm();
+        assertPolicyAvailable();   // from here to the send nothing is awaited
+        if (!known || host.localRecipient(url)?.key !== local.key) fail('recognizer_not_ready');
+        init.signal?.throwIfAborted();
+        return await local.send(init);
+      } finally { local.close(); }
+    } });
   }
   function captureMediaPolicy() {
     assertPolicyAvailable();

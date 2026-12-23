@@ -706,8 +706,8 @@ async function handleAudioLexiconObserve(req, res) {
   const ask = VoiceLearn.judgeMessages(plan, before);
   let verdicts = null, judge = 'none';
   if (ask) {
-    const llmRes = resolveAsrFixProvider(await readConfig());
-    if (llmRes.failure) judge = 'off';
+    const config = await readConfig(), llmRes = resolveAsrFixProvider(config);
+    if (llmRes.failure || spokenStays(config)) judge = 'off';   // 发送前保护开着:只靠读音规则与次数
     else {
       const r = await providerFixCompletion(llmRes.provider, llmRes.model, ask.messages);
       judge = r.ok ? 'ok' : 'failed';
@@ -766,6 +766,8 @@ async function runAudioWarmup(provider, asrModel) {
   logEvent({ kind: 'asr_warmup', provider: provider.id, model: asrModel, warm: false, ok: !r.failure, ...(r.failure ? { code: r.failure.code } : {}), durationMs: Date.now() - t0 });
   return r.failure ? { failure: r.failure } : { ok: true, warm: false };
 }
+// 刚说出口的话在发送前保护开着时不交给模型(出站那一下 05 providerFixCompletion 还会现问一次)。
+const spokenStays = config => typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow(config);
 const recordingMayGoTo = (provider, config) => typeof PrivacyGateway === 'undefined' || PrivacyGateway.mediaMayStay(provider.id, config);
 async function handleAudioWarmup(req, res) {
   try { await readAudioBody(req, 4096); } catch { /* 请求体没用(前端发 {}),读不读得完都不影响 */ }
@@ -827,7 +829,7 @@ async function handleAudioCorrect(req, res) {
   const llmRes = mode !== 'audio' ? resolveAsrFixProvider(config) : null;
   // 发送前保护开着:重听只交给声明了不外传的本机组件;大模型改字不走 —— 这句话用户还没按发送,而且送出去的会是代号,改回来的字里也是代号。
   const canAudio = Boolean(audioRes && !audioRes.failure && recordingMayGoTo(audioRes.provider, config));
-  const canLlm = Boolean(llmRes && !llmRes.failure && !(typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow(config)));
+  const canLlm = Boolean(llmRes && !llmRes.failure && !spokenStays(config));
   if (!canAudio && !canLlm) {
     return send(res, apiFailure('asr.fix_not_configured', { mode }, '句尾改错没有可用的端点(整段识别与大模型都没配)', 409));
   }

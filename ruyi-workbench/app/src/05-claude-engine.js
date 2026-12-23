@@ -2283,6 +2283,9 @@ async function providerFixCompletion(provider, model, messages, options) {
   const signal = options && options.signal;
   const build = plain => wire.encodeQuick({ model, messages, plain, provider });
   const once = async bodyObj => {
+    // 两个调用方送来的都是刚说出口的话(句尾改错、从修改里学)。发送前保护开着时一概不问模型:听错的写法和代号并排,就把被藏起来的名字说出来了。
+    // 每一发之前现问;这里到 04h 绑定当前策略之间没有 await,之后再开保护由那边拦。
+    if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow()) return { status: 0, ok: false, j: null, error: 'protected' };
     // 20 s 超时;有的端点／代理不理 stream:false 照样回 SSE —— 由 04h 拼成一份非流式回体(sseFallback)。
     // 调用方的 signal(回合/请求取消)与那个 20 s 超时在 04h 合流,但取消不报成超时。
     const r = await providerPostJsonOnce({ url, headers, body: bodyObj, timeoutMs: 20000, sseFallback: true, signal });
@@ -2546,6 +2549,7 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
     const bodyCap = upstream.ok ? 4 * 1024 * 1024 : 8192;
     if (upstreamText.length > bodyCap) upstreamText = upstreamText.slice(0, bodyCap);
   } catch (err) {
+    if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
     return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? 'ASR 上游超时(120s)' : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
   } finally { slot?.release(); }

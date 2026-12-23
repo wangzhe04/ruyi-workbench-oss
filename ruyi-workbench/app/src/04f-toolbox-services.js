@@ -29,16 +29,16 @@ const toolboxServices = new Map();          // id → { component, state, port, 
 
 function toolboxProviderId(componentId) { return 'toolbox-' + componentId; }
 
-// 'ours' = 端口上站着的就是这个组件;'other' = 有人占着但不是它;'down' = 端口空着。
+// 'ours' = 端口上站着的就是这个组件;'other' = 有人答了,答的不是它;'busy' = 有人占着、没答上来(可能就是它,正忙);'down' = 端口空着。
 async function toolboxProbe(port, healthPath, componentTag, seen = {}) {
   try {
     const res = await fetch('http://127.0.0.1:' + port + healthPath, { signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
     const text = (await res.text()).slice(0, 4096);
     const body = safeJsonParse(text, null);
     if (res.ok && body && typeof body === 'object' && body.component === componentTag) { seen.version = body.version; return 'ours'; }
-    return 'other';
+    return res.status >= 500 || res.status === 429 || res.status === 408 ? 'busy' : 'other';
   } catch {
-    return (await toolboxPortFree(port)) ? 'down' : 'other';
+    return (await toolboxPortFree(port)) ? 'down' : 'busy';
   }
 }
 function toolboxListenOnce(port) {
@@ -63,19 +63,38 @@ function toolboxKillTree(child) {
 
 // ── 录音只留在这台电脑上(155 号文 §4.3)──
 // 发送前保护开着时,03a 的闸在每一次发送前问这里:这个地址是不是一个【正在跑的、声明了东西不出这台电脑】的组件。
-// 四条都要成立,少一条就不发:地址就是它自己的端口(不认名字,不认别的本机程序 —— 本机地址本身什么也证明不了,本机程序照样能转发);
-// 它在跑;跑着的程序和现在的登记是同一份(声明跟着程序走:登记换成了新版而旧程序还在跑,旧程序没说过这话);声明是「不外传」。
-// 接管来的(不是我们起的)程序没见过它的启动命令,只能靠它在 /health 里报的版本和登记的一致。
-function toolboxProgram(component) { return JSON.stringify([component.id, component.version, component.run, component.service.component]); }
+// 都要成立,少一条就不发:地址就是它自己的端口(不认名字,不认别的本机程序 —— 本机地址本身什么也证明不了,本机程序照样能转发);
+// 它在跑;跑着的程序和现在的登记是同一份(声明跟着程序走:登记换成了新版、或只改了声明,而旧程序还在跑,旧程序没说过这话);声明是「不外传」。
+// 两份登记可以写同一个端口、同一个程序,所以这个端口上的每一份都得这样声明。
+// 记着的状态不等于此刻谁在听(识别程序死了、启动器还在,端口已被别的程序拿走):每次发送前先问一声 /health,名字和版本都对才发,
+// 而且用同一条连接接着发 —— 答话的和收录音的是同一个程序。没答上来也不发。
+const TOOLBOX_CONFIRM_TIMEOUT_MS = 5000;
+function toolboxProgram(component) { return JSON.stringify([component.id, component.version, component.run, component.service.component, component.rules.sendsOut]); }
+const toolboxChildAlive = entry => Boolean(entry.child && entry.child.exitCode === null && !entry.child.signalCode);
 function toolboxLocalRecipient(address) {
   let url; try { url = new URL(address); } catch { return null; }
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password) return null;
-  for (const entry of toolboxServices.values()) {
-    if (entry.state !== 'running' || String(entry.port) !== url.port || entry.owned && (!entry.child || entry.child.exitCode !== null || entry.child.signalCode)) continue;
-    const now = scanToolboxComponents().find(c => c.id === entry.component.id && c.kind === 'service');
-    if (now && !now.rules.sendsOut && entry.program === toolboxProgram(now)) return Object.freeze({ send: init => toolboxSend(url, init) });
-  }
-  return null;
+  const registered = scanToolboxComponents().filter(c => c.kind === 'service');
+  const there = [...toolboxServices.values()].filter(entry => String(entry.port) === url.port && (entry.state === 'running' || toolboxChildAlive(entry)));
+  const states = entry => {
+    const now = registered.find(c => c.id === entry.component.id);
+    return entry.state === 'running' && (!entry.owned || toolboxChildAlive(entry)) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now)
+      && !registered.some(c => c.rules.sendsOut && c.service.component === now.service.component && String(c.service.port) === url.port);
+  };
+  if (!there.length || !there.every(states)) return null;
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+  return Object.freeze({
+    key: JSON.stringify(there.map(entry => [entry.program, entry.pid, entry.startedAt])),
+    async confirm() {
+      try {
+        const res = await toolboxSend(new URL(there[0].component.service.health, url), { method: 'GET', signal: AbortSignal.timeout(TOOLBOX_CONFIRM_TIMEOUT_MS) }, agent);
+        const body = safeJsonParse(await res.text(), null);
+        return res.ok && there.every(entry => body?.component === entry.component.service.component && body.version === entry.component.version);
+      } catch { return false; }
+    },
+    send: init => toolboxSend(url, init, agent),
+    close: () => agent.destroy(),
+  });
 }
 // 还没起它的时候先问登记:没登记、停用了、没声明或声明会外传的,都不必起。
 function toolboxStaysHere(providerId, config) {
@@ -84,10 +103,10 @@ function toolboxStaysHere(providerId, config) {
 // 直连它的端口:不认环境里的代理(NODE_USE_ENV_PROXY 开着时 fetch 连 127.0.0.1 也走代理),也不跟着重定向走。
 // 回一个只有 { ok, status, text() } 的回体,调用方读法与 fetch 相同。
 const TOOLBOX_REPLY_MAX = 8 * 1024 * 1024;
-function toolboxSend(url, { method = 'POST', headers = {}, body, signal }) {
+function toolboxSend(url, { method = 'POST', headers = {}, body, signal }, agent = new http.Agent()) {   // 绝不落到全局那个 agent:它认环境里的代理
   return new Promise((resolve, reject) => {
     const bytes = body === undefined ? null : Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8');
-    const req = http.request({ host: '127.0.0.1', port: Number(url.port), path: url.pathname + url.search, method, signal, agent: new http.Agent({ keepAlive: false }),
+    const req = http.request({ host: '127.0.0.1', port: Number(url.port), path: url.pathname + url.search, method, signal, agent,
       headers: { ...headers, 'content-length': bytes ? bytes.length : 0 } }, res => {
       const parts = []; let size = 0;
       res.on('data', part => { size += part.length; if (size > TOOLBOX_REPLY_MAX) req.destroy(new Error('the answer of the component is too long')); else parts.push(part); });
@@ -118,6 +137,7 @@ function startToolboxService(component) {
     const svc = component.service;
     const t0 = Date.now();
     // 还活着就不动:自己起的看子进程,接管来的再探一次。
+    let moved = false;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
     const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component) : '';
     if (entry.state === 'running') {
       if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') { entry.program = adopted(); return entry; }
@@ -125,8 +145,11 @@ function startToolboxService(component) {
       // 那个 pid)死了之后启动器的 exit 要晚一拍才到 —— 修前这一拍里只看 exitCode,认定「还活着」不去重起,转写被转发到
       // 一个没人听的端口(toolbox-discovery I1 在 Windows CI 上偶发 502 的根)。只认「端口已经空了」这一种死法:
       // 端口还被占着、只是探活没及时回(可能正忙着转写)的,照旧当活着,绝不误杀。
+      // 155 §4.3 起再认两种:端口上答话的是【别的程序】(真解释器死了、端口被人拿走);登记换了(更新、改了声明)而跑着的还是旧的。
       if (entry.owned && entry.child && entry.child.exitCode === null) {
-        if ((await toolboxProbe(entry.port, svc.health, svc.component)) !== 'down') return entry;
+        const there = await toolboxProbe(entry.port, svc.health, svc.component), current = entry.program === toolboxProgram(component);
+        if (current && (there === 'ours' || there === 'busy')) return entry;
+        moved = there !== 'down';
         const stale = entry.child;
         logEvent({ kind: 'toolbox_service', action: 'stale-child', id: component.id, pid: entry.pid, port: entry.port });
         entry.child = null;                 // 旧子进程的 exit 回调据此认出自己已不是现任,不再改状态
@@ -134,7 +157,7 @@ function startToolboxService(component) {
       }
     }
     entry.error = ''; entry.stderrTail = ''; entry.stopping = false; entry.program = '';
-    const first = await toolboxProbe(svc.port, svc.health, svc.component, seen);
+    const first = moved ? 'other' : await toolboxProbe(svc.port, svc.health, svc.component, seen);
     if (first === 'ours') {
       Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), program: adopted() });
       logEvent({ kind: 'toolbox_service', action: 'adopt', id: component.id, port: svc.port });
