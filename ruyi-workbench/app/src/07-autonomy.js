@@ -1850,8 +1850,10 @@ function webSafeDecode(s) {
   try { return decodeURIComponent(raw); } catch { return raw; }
 }
 // 返回 '' = 不像载荷;否则是命中的判据名(进日志 / 子代理拒绝文案)。纯函数,不碰网络、不做 DNS。
+// 模型给的参数什么形状都有:{"toString":"x"} 这种 String() 会抛,抛在权限判定里整个回合就断了。读不成文字的,工具也发不出去。
+const webArgText = value => { try { return String(value ?? ''); } catch { return ''; } };
 function webUrlPayloadReason(url) {
-  const s = String(url == null ? '' : url).trim();
+  const s = webArgText(url).trim();
   if (!s) return '';
   const hashAt = s.indexOf('#');
   const frag = hashAt >= 0 ? s.slice(hashAt + 1) : '';
@@ -1895,7 +1897,7 @@ function webPayloadReason(toolName, input) {
     return target.name === bare ? '' : webPayloadReason(target.name, target.input);
   }
   if (WEB_PAYLOAD_QUERY_TOOLS.includes(bare)) {
-    const q = String(input.query == null ? '' : input.query);
+    const q = webArgText(input.query);
     if (q.length > WEB_PAYLOAD_LIMITS.searchQueryChars) return 'search_query_long';
     if (q.split(/\s+/).some(webLooksEncoded)) return 'search_encoded_run';
     return '';

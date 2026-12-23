@@ -11345,6 +11345,7 @@
         "toolSchemaFreezeBySessionMap",
         "toolSchemaFreezeFor",
         "toolSchemaSearchText",
+        "webArgText",
         "webLooksEncoded",
         "webPayloadReason",
         "webSafeDecode",

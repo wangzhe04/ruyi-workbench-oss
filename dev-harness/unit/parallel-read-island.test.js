@@ -72,3 +72,11 @@ test('readAhead: runs the island at the same time and keeps each result with its
   const write = { ...c('file_write', 'w'), rawArgs: '{}' };
   assert.deepEqual(await run([...reads(2), ...Array(5).fill(write)]), none, 'a batch that runs into the loop guard: a refused call must not have run');
 });
+
+test('readAhead: a read that waited is judged again, and when it may no longer run, nothing behind it runs ahead either', async () => {
+  let allowed = true;
+  const calls = Array.from({ length: 5 }, (_, i) => c('file_read', 'r' + i)), ran = [];
+  const early = await readAhead(calls, { config: { boundedReadSchedulerV1: true, boundedReadConcurrencyV1: 2 }, guard: createLoopGuard('turn'), wontRun: isRefused, safe: () => allowed,
+    read: async tc => { ran.push(tc.id); await new Promise(resolve => setTimeout(resolve, 5)); allowed = false; return 'x'; } });
+  assert.deepEqual(ran, ['r0', 'r1']); assert.equal(early.results.size, 2);
+});

@@ -199,7 +199,11 @@ async function readAhead(calls, { config, guard, wontRun, safe, read }) {
   Object.assign(early, { workers, strategy: island.length > workers ? 'pool_read' : 'parallel' });
   let next = 0;
   await Promise.all(Array.from({ length: workers }, async () => {
-    while (next < island.length) { const tc = island[next++]; early.results.set(tc, await read(tc)); }
+    while (next < island.length) {
+      const tc = island[next++];
+      if (!safe(tc)) { next = island.length; break; }   // the user tightened the permission mode while it waited: the loop asks, as always
+      early.results.set(tc, await read(tc));
+    }
   }));
   return early;
 }
