@@ -95,6 +95,87 @@ console.log('── (A) 围栏 ──');
   ok(miss && Array.isArray(miss.files) && miss.files.length === 1,
     'A5b 拒的时候把它到底交付了哪些文件一并告诉模型(否则它只会继续猜路径)');
 }
+{
+  // 155 §3.1:没有验收账本的线程(管家开的都没有)认交付卡那一份清单 —— 回合摘要里的产物与改动。
+  const moved = path.join(WS, 'moved'), closed = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-eyes-closed-'));
+  fs.mkdirSync(moved);
+  const UNC = '\\\\ruyi-no-such-host.invalid\\share\\x.md';
+  const put = (file, text) => { fs.writeFileSync(file, text, 'utf8'); return file; };
+  const session = await srv.createSession({ title: '没有账本的线程', cwd: WS });
+  const made = put(path.join(WS, 'made.md'), '# 线程写的\n第三季度涨了 4%\n'), edited = put(path.join(WS, 'edited.csv'), 'a,b\n1,2\n');
+  const env = put(path.join(WS, '.env'), 'KEY=abc\n'), other = put(path.join(WS, 'never-made.md'), '线程没做过\n');
+  const imported = put(path.join(WS, 'imported.md'), '导入来的\n'), shut = put(path.join(closed, 'x.md'), '关了读权限\n');
+  put(path.join(moved, 'made.md'), '同名,不是它做的\n'); put(path.join(moved, 'never-made.md'), '也不是\n');
+  const turnOf = (seq, turnSummary, meta) => ({ role: 'assistant', content: '第 ' + seq + ' 回合', turnSeq: seq, createdAt: new Date().toISOString(), turnSummary: { turnSeq: seq, commands: 0, ...turnSummary }, ...(meta ? { meta } : {}) });
+  session.messages = [
+    turnOf(1, { filesChanged: [{ path: 'made.md', op: 'create' }, { path: made, op: 'create', revertible: true, entrySeq: 0 }], artifacts: [{ path: made, kind: 'md' }] }),
+    turnOf(2, { filesChanged: [{ path: edited, op: 'modify', revertible: true, entrySeq: 1 }, { path: env, op: 'create' }],
+      artifacts: [{ path: UNC, kind: 'md' }, { path: path.join(OUTSIDE, 'secret.txt'), kind: 'txt' }, { path: path.join(HOME, 'config.json'), kind: 'other' }, { path: shut, kind: 'md' }] }),
+    turnOf(3, { filesChanged: [{ path: imported, op: 'create' }], artifacts: [] }, { imported: true }),
+  ];
+  session.turnSeq = 3;
+  await srv.saveSession(session);
+  const read = (file, turn) => call('steward_thread_artifact_read', { sessionId: session.id, path: file }, turn || newTurn());
+  const hit = await read(made);
+  ok(hit && hit.ok === true && String(hit.content || '').includes('涨了 4%') && hit.tainted === true, `A6 没有账本的线程:它写的文件读得到,照样算外部内容(got ${hit && hit.error})`);
+  ok((await read(edited)).ok === true, 'A6b 它改过的文件也在清单里(与交付卡同一份)');
+  ok((await read('made.md')).ok === true, 'A6c 只给相对写法也认(按线程自己的文件夹)');
+  const miss = await read(other);
+  ok(miss.ok === false && miss.error === 'not_in_artifacts' && miss.files.includes(made) && !miss.files.includes('made.md'),
+    `A7 同一个文件夹里【不是它做的】文件照旧拒,并附清单(got ${miss.error} / ${JSON.stringify(miss.files)})`);
+  ok((await read(imported)).error === 'not_in_artifacts', 'A7b 导入来的回合不是本机做的,不算它的文件');
+  ok((await read(env)).error === 'sensitive_path', 'A8 凭据文件即使是它写的也不读');
+  ok((await read(path.join(OUTSIDE, 'secret.txt'))).error === 'outside_workspace', 'A8b 工具自报的输出路径指到工作区外 → 在清单里也不读');
+  ok((await read(path.join(HOME, 'config.json'))).ok === false, 'A8c 工具自报的输出路径指到应用自己的配置 → 不读');
+  if (process.platform === 'win32') {
+    // 解析真实落点这一步自己就会去连那台机器:网络路径要在它之前拒掉。
+    const real = fs.promises.realpath, asked = [];
+    fs.promises.realpath = (target, ...rest) => { asked.push(String(target)); return real(target, ...rest); };
+    try {
+      const unc = await read(UNC);
+      ok(unc.ok === false && unc.error === 'outside_workspace' && !asked.some(target => /ruyi-no-such-host/.test(target)), `A8e 工具自报的网络路径:不读,也不去碰那台机器(got ${unc.error} / ${JSON.stringify(asked.filter(target => /ruyi-no-such/.test(target)))})`);
+    } finally { fs.promises.realpath = real; }
+  }
+  const cfgFile = path.join(HOME, 'config.json'), before = fs.readFileSync(cfgFile, 'utf8'), parsed = JSON.parse(before);
+  fs.writeFileSync(cfgFile, JSON.stringify({ ...parsed, workspaces: [...(parsed.workspaces || []), { path: closed, read: false, write: true, execute: true }] }), 'utf8');
+  ok((await read(shut)).error === 'read_disabled', 'A8d 用户关了读权限的工作区:不读');
+  fs.writeFileSync(cfgFile, before, 'utf8');
+  // 线程换了文件夹:旧文件照样是它的;新文件夹里同名的那个不是。
+  await srv.updateSessionMeta(session.id, { cwd: moved });
+  const same = await read(path.join(moved, 'made.md'));
+  ok(same.ok === false && same.error === 'not_in_artifacts', `A9 换过文件夹之后,新文件夹里同名的文件不算它做的(got ${same.ok ? '读到了' : same.error})`);
+  ok((await read(made)).ok === true, 'A9b 旧文件夹里它做的那个仍读得到');
+  // 只有相对写法的产物(连接器只回 output_path:"r.md"):按【那一回合的文件夹】认,摘要上记着;换过文件夹之后不拿新的去拼。
+  const rel = await srv.createSession({ title: '只回相对写法', cwd: WS });
+  put(path.join(WS, 'rel.md'), '它做的\n'); put(path.join(moved, 'rel.md'), '你自己写的\n'); put(path.join(WS, 'gone.md'), '后来别人放的\n'); put(path.join(moved, 'legacy.md'), '不是它做的\n');
+  rel.messages = [
+    turnOf(1, { filesChanged: [], artifacts: [{ path: 'legacy.md', kind: 'md' }] }),
+    turnOf(2, { cwd: WS, filesChanged: [{ path: path.join(WS, 'gone.md'), op: 'create', revertible: true }], artifacts: [{ path: 'rel.md', kind: 'md' }, { path: path.join(WS, 'gone.md'), kind: 'md' }] }),
+    turnOf(3, { cwd: WS, filesChanged: [{ path: 'gone.md', op: 'delete' }], artifacts: [] }),
+  ];
+  rel.turnSeq = 3; rel.cwd = moved; await srv.saveSession(rel);
+  const relRead = file => call('steward_thread_artifact_read', { sessionId: rel.id, path: file }, newTurn());
+  const mineRel = await relRead(path.join(WS, 'rel.md')), yours = await relRead(path.join(moved, 'rel.md'));
+  ok(mineRel.ok === true && /它做的/.test(mineRel.content) && yours.error === 'not_in_artifacts', `A9c 相对写法按做出它的文件夹认:旧的读得到,新文件夹里同名的拒(got ${JSON.stringify([mineRel.error, yours.error])})`);
+  ok((await relRead(path.join(WS, 'gone.md'))).error === 'not_in_artifacts', 'A9d 做完又删掉的不算:那个位置后来放的是别的东西');
+  ok((await relRead(path.join(moved, 'legacy.md'))).error === 'not_in_artifacts', 'A9e 老摘要没记文件夹、又只有相对写法:不猜');
+  // 先删旧报告、同一回合里又由连接器写了一份:它还是这条线程做的。收尾时已经不在的那种不算。
+  const rebuilt = put(path.join(WS, 'rebuilt.md'), '新的一份\n'), away = put(path.join(WS, 'away.md'), '后来别人放的\n');
+  rel.messages.push(turnOf(4, { cwd: WS, filesChanged: [{ path: rebuilt, op: 'delete' }, { path: away, op: 'delete' }], artifacts: [{ path: rebuilt, kind: 'md' }, { path: away, kind: 'md' }],
+    deliveryEvidence: { schema: 1, files: [{ path: rebuilt, status: 'available' }, { path: away, status: 'missing' }], checks: [] } })); rel.turnSeq = 4; await srv.saveSession(rel);
+  ok((await relRead(rebuilt)).ok === true && (await relRead(away)).error === 'not_in_artifacts', 'A9d2 同一回合删了又重做的读得到;做完又删掉、收尾时不在的读不到');
+  // 「关了读权限」按真实落点也判一次,有账本的线程同样判。
+  const closedCfg = JSON.stringify({ ...parsed, recentWorkspaces: [closed], workspaces: [...(parsed.workspaces || []), { path: closed, read: false, write: true, execute: true }] });
+  fs.symlinkSync(closed, path.join(WS, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+  const viaLink = path.join(WS, 'link', 'x.md');
+  rel.messages.push(turnOf(5, { cwd: WS, filesChanged: [], artifacts: [{ path: viaLink, kind: 'md' }] })); rel.turnSeq = 5; await srv.saveSession(rel);
+  const led = await srv.createSession({ title: '有账本', cwd: WS });
+  led.mission = { result: { status: 'complete', artifacts: [{ path: shut, kind: 'md', turnSeq: 1 }] } }; await srv.saveSession(led);
+  fs.writeFileSync(cfgFile, closedCfg, 'utf8');
+  ok((await relRead(viaLink)).error === 'read_disabled', 'A9f 经联接指进关了读权限的工作区:也不读');
+  ok((await call('steward_thread_artifact_read', { sessionId: led.id, path: shut }, newTurn())).error === 'read_disabled', 'A9g 有验收账本的线程同样不读关了读权限的工作区');
+  fs.writeFileSync(cfgFile, before, 'utf8');
+}
 
 /* ═════════ (B) 外部内容围栏 ═════════ */
 console.log('── (B) 外部内容围栏 ──');

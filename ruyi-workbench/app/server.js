@@ -19236,7 +19236,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
   //     （另两个是 stewardQuick 与「线程在别人的事项里」）。只认 'steward' 这一个字面量：
   //     其它值一律当没写，不让 PATCH /api/sessions/:id 的调用方拿它给自己的普通会话
   //     挂上管家的注意力。
-  //   · stewardLastTurn —— 管家发起的那一回合 settle 之后的成败（13g stewardLaunchTurn 写）。
+  //   · stewardLastTurn —— 回合 settle 之后的成败（10 runSessionTurn 收尾写，不分谁发起）。
   //     会话头上本来【没有】任何回合成败字段（116-4 实测：回合失败后头上只有 summary
   //     里那句人话，那是渲染不是信号），而收件箱只读磁盘 —— 所以第四源要分得出
   //     done / failed，就必须有这一条落盘的账。严格归一成固定五字段，与 stewardQuick 同纪律。
@@ -19355,7 +19355,7 @@ function stewardWatchNoteFrom(p) {
 
 // 107-F7b:元数据补丁撞上撤回时的重放上限。updateSessionMeta 是读改写 —— 它 load 落在撤回之前、save 落在
 // 撤回之后时,那份副本带着撤回删掉的消息,代数闸会整份丢掉它(否则就是把撤回盖回去,F7b 那条缺陷本身:
-// 13k stewardRecordLaunchOutcome 在回合 settle 那一刻发的正是这一发 —— 负载复现里被闸丢掉的那一存
+// 10 runSessionTurn 收尾写成败账在回合 settle 那一刻发的正是这一发 —— 负载复现里被闸丢掉的那一存
 // 日志为 writer:'session_meta'、keys:[launchedBy, stewardLastTurn])。丢掉的是正文,补丁本身
 // (改名、权限档、stewardLastTurn、threadBrief……)是真数据,不能跟着丢:在【新读】的副本上重放一次。
 // 有界:连着撞上三次撤回才会放弃,那时把 SESSION_STALE_SAVE 如实抛给调用方(与 save 失败同一条语义)。
@@ -24205,7 +24205,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // steward-conversation.e2e G4,负载下 4/20):管家递话后立刻撤回 —— 前端先 /api/stop,它把 activeChildren
   // 删了,所以这里 activeChildren.has 为假(日志里没有 rewind_autostop);settler 在,照常等到了(也没有
   // rewind_settle_timeout)。闸的两个前提都成立,消息却还是回来了:盖回撤回的那一存【不是回合的】。回合
-  // settle 的同一刻还有别的写者起跑(13k stewardRecordLaunchOutcome → updateSessionMeta 是读改写;首回合
+  // settle 的同一刻还有别的写者起跑(10 收尾的成败账 → updateSessionMeta 是读改写;首回合
   // 还有 settleThreadBrief 的补写),它们在 settle 之后才 load,load 落在撤回那一存之前、save 落在之后 ——
   // 等 settle 管不到回合之外的人。代数闸不看是谁写:撤回之前读出来的副本,谁拿着都写不回去。
   if (!options.guarded && (activeChildren.has(sessionId) || observedExecution)) {
@@ -62602,7 +62602,7 @@ function stewardRuyiOwnedPath(rawPath, config, dataRootPath, aliases = []) {
   const rows = Array.isArray(config && config.stewardManagedWorkspaces) ? config.stewardManagedWorkspaces : [];
   return rows.some(row => row && row.adopted !== true && norm(row.path) === target);
 }
-// 一条线程【自己在交付里列出来的】文件清单(02 的 mission.result.artifacts,封顶 50 条)。
+// 有验收账本的线程:它【自己在交付里列出来的】文件清单(02 的 mission.result.artifacts,封顶 50 条)。没有账本的走 13k stewardProducedFiles。
 // 不是「它 cwd 里的任何文件」—— 那等于把线程的工作目录整个开给管家看。
 function stewardThreadArtifactFiles(head) {
   const rows = (head && head.mission && head.mission.result && Array.isArray(head.mission.result.artifacts))
@@ -63067,6 +63067,7 @@ function threadVisible(head, input) {
 //           skillToggle(args,ctx)(tier exec,与 POST /api/session/skills 共用 setSessionSkillsCore,须确认)、
 //           quickAsk(args,ctx)(tier exec,开一条 kind:'quick_ask' 速查线程,每回合 2 次)、
 //           enrichInboxRows(rows)(基础设施:13i 每轮落盘前调,给速查会话的 done 行补 quick/answer)
+//   线程文件夹: worksStayedIn(from,to)(13j 挂,13d 改会话头时调:旧文件夹有 HyperLink 作品就回它的路径,没有回空串)
 //   记忆族(tier edit): memoryWrite(args,ctx)、memoryVeto(args,ctx)、memorySearch(args,ctx)
 //   定时任务族(123-M2,37 号文 §3.5;归「如意设置」族,list 是 tier read、其余五个 edit):
 //           scheduleCreate(args,ctx)、scheduleList(args,ctx)、schedulePause(args,ctx)、
@@ -88808,7 +88809,9 @@ async function runSessionTurn(input) {
   // 位置:两道 4xx 闸门之后(被挡回去的那一发没有跑成任何回合),引擎分派之前 —— 清的是内存里这一份会话,
   // 随回合起手那一次 saveSession 落盘(09 runOpenAiTurn 推入用户消息之后、第一次调模型之前),所以这一回合里任何一条权限待决
   // 出现时,盘上与活回合里读到的都已经是清过的。插话(/api/steer)不清:它进的是正在跑的那一回合。
-  if (source === 'http' && session.stewardTaint) delete session.stewardTaint;
+  // 用户在管家右栏亲手打给这条线程的话(13k 的 ctx.verbatim → body.byUser)也是他亲口说的,同样清。来源仍是 'steward':撞上别处正跑的回合
+  // 照旧 409,不顶替。body.byUser 只由进程内的 13k 给,HTTP 壳不转这个字段。
+  if ((source === 'http' || source === 'steward' && body.byUser === true) && session.stewardTaint) delete session.stewardTaint;
   if (source === 'steward' && input.carriedTaint && !session.stewardTaint) session.stewardTaint = input.carriedTaint;   // 13j stewardCarryTaint
   // 后台代理唤醒的连续计数(见 scheduleAgentWake):不是唤醒自己起的回合(用户亲发、管家派、定时任务)都清零 —— 上限防的是
   // 「起后台代理 → 被唤醒 → 再起」这一个闭环,修前只认 'http',纯管家 / 定时驱动的线程唤醒满 6 次后进程内再也不唤醒。
@@ -89119,11 +89122,12 @@ async function runSessionTurn(input) {
     if (activeDriverRuns.get(session.id) === driverRunId) activeDriverRuns.delete(session.id);
     if (settleResolve) { try { settleResolve(); } catch { /* best-effort */ } }
     // 回合成败账(会话头 stewardLastTurn):【每条】线程的回合,不管是谁发起的都要落这一笔。修前只有管家/调度器
-    // 发起的回合会写(13k stewardRecordLaunchOutcome / 13s),用户自己在界面上发起的回合没有 —— 收件箱第四源读不到
+    // 发起的回合会写,用户自己在界面上发起的回合没有 —— 收件箱第四源读不到
     // 成败账就按「账缺席 = done」报,于是 ok:false 的 network_down 回合被管家说成「已收工」、「失败自动重试」也
     // 永远等不到 failed 事件;五态两张表读的 lastTurnFailed 同样读不到。判据取回合自己发出的 result 事件(ok/aborted/
-    // errorClass,三引擎同形),与 13k 同口径。调度器把精确结果/quiet 交本收尾屏障发布;
-    // 管家发起的回合由它自己写;被新回合顶掉的不写(新回合会写)。
+    // errorClass,三引擎同形)。调度器把精确结果/quiet 交本收尾屏障发布;被新回合顶掉的不写(新回合会写)。
+    // 管家派的回合也在这里写,与用户发起的同一笔、同样带计划指纹;13k 只经 body.outcomeMeta 附上属于管家的那一格
+    // (launchedBy),和账同一次落盘 —— 收件箱读到账时出身已经在头上。修前由 13k 另写一份、没有指纹,管家开的线程停在半路不会被接着做。
     // 第二轮工具走查(F5):这里原先还要求 stewardWatchedThread(只给「被盯」的线程落账),于是没标 stewardWatch 的
     // 普通线程失败了也没有账,steward_thread_status / threads_search / missions 一律读成「已收工 done」,而它最后
     // 一句其实是错误信息。账本只是事实记录,【不】等于「管家要为它动手」—— 后者仍由收件箱第四源自己的
@@ -89145,10 +89149,12 @@ async function runSessionTurn(input) {
         const turn = { ok: !turnError, turnSeq: Number(session.turnSeq) || 0, result: lastResult, stopped: turnStopped, error: turnError || undefined };
         outcomePatch = typeof body.schedulerOutcome === 'function' ? body.schedulerOutcome(turn)
           : { seq: turn.turnSeq, ok: !turnError && lastResult?.ok === true, aborted: lastResult ? turnResultStopped(lastResult) : turnStopped, errorClass: String(lastResult?.errorClass || turnError || ''), at: nowIso(), todosStartSig };
-      } else if (turnStillOwned && turnAdvanced && outcomeId !== STEWARD_SESSION_ID && source !== 'steward' && source !== 'scheduler'
+      } else if (turnStillOwned && turnAdvanced && outcomeId !== STEWARD_SESSION_ID && source !== 'scheduler'
           && !(lastResult && lastResult.superseded)) {
-        if (lastResult) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: lastResult.ok === true, aborted: turnResultStopped(lastResult), errorClass: String(lastResult.errorClass || ''), at: nowIso(), todosStartSig };
-        else if (turnError) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: false, aborted: false, errorClass: '', at: nowIso(), todosStartSig };
+        // 分步任务的协调回合不带指纹:步骤失败就停在那里等人看(有意保留的不同),不因为它顺手写过计划而自动往下做。
+        const planSig = body.delegationPlan ? '' : todosStartSig;
+        if (lastResult) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: lastResult.ok === true, aborted: turnResultStopped(lastResult), errorClass: String(lastResult.errorClass || ''), at: nowIso(), todosStartSig: planSig };
+        else if (turnError) outcomePatch = { seq: Number(session.turnSeq) || 0, ok: false, aborted: false, errorClass: '', at: nowIso(), todosStartSig: planSig };
         // 没被盯的线程只记【没成】的回合:成功回合的账缺席本来就读成 done(stewardCoveringLastTurn 只认 seq 覆盖到当前回合的那笔,
         // 旧的失败账不会被误读),而每个成功回合都多一次收尾后的会话头写盘,会让前端刚拿到的 ETag 立刻过期
         // (Windows CI session-get-etag 实测 304 变 200)。被盯的线程照旧每回合都记(todosStartSig 要用)。
@@ -89156,7 +89162,8 @@ async function runSessionTurn(input) {
         // 明说成功】的那笔账(有账本的线程不靠「缺席按成功」推断),不记的话:一条交办出去、正说「待验收」的线程,
         // 用户按了「别盯了」再自己回一句,回合跑成功了,旧账被新回合号盖过 —— 线程反而从「待验收」翻成红色「已停工」。
         // 代价只落在有账本的线程上(每个成功回合多一次会话头写盘),普通聊天仍不多写。
-        if (outcomePatch && outcomePatch.ok === true && !stewardWatchedThread(session, outcomeId, sessionMissionId(session) || outcomeId)
+        // 管家派的回合(带 outcomeMeta)每回合都记:出身要跟着落盘。
+        if (outcomePatch && outcomePatch.ok === true && !body.outcomeMeta && !stewardWatchedThread(session, outcomeId, sessionMissionId(session) || outcomeId)
             && !(session.mission && typeof session.mission === 'object')) outcomePatch = null;
       }
     } catch (error) { outcomePatch = null; if (schedulerPublishes) outcomePublicationError = error; }
@@ -89207,13 +89214,15 @@ async function runSessionTurn(input) {
     } else if (outcomePatch) {
       // 不 await:成败账是旁路,回合的收尾(brief 补写、返回值)不该排在一次会话头写盘后面;读侧在
       // turnOutcomePending 挂着期间按「账在路上」处理(04),落盘或失败后摘掉。
-      Promise.resolve()
-        .then(() => updateSessionMeta(outcomeId, { stewardLastTurn: outcomePatch }))
+      // 管家派的回合要等它落盘:13k 的派活登记与维护准入都覆盖到这笔账写完为止。
+      const written = Promise.resolve()
+        .then(() => updateSessionMeta(outcomeId, { ...(body.outcomeMeta || {}), stewardLastTurn: outcomePatch }, source === 'steward' ? { waitForCommit: true } : {}))
         .catch(() => { /* 旁路:少一笔账只是退回「账缺席」,不反噬回合 */ })
         .finally(() => {
           if (turnOutcomePending.get(outcomeId) === settleEntry) turnOutcomePending.delete(outcomeId);
           if (typeof StewardHooks.onThreadSettled === 'function') StewardHooks.onThreadSettled();
         });
+      if (source === 'steward') await written;
     }
     // 116-5a(§11.8.4)收工这一刻做两件事,都在 06 的 settleThreadBrief 里:
     //   ① **补写** —— 回合期间主代理用 thread_title_update 给过的名字可能刚被回合自己的收尾 saveSession
@@ -89234,6 +89243,7 @@ async function runSessionTurn(input) {
     ok: !turnError,
     sessionId: session.id,
     turnSeq: Number(session.turnSeq) || 0,
+    ran: Number(session.turnSeq) > (Number(settleEntry.turnSeqAtStart) || 0),   // false = 没跑成回合(排队时叫停、端点没了),上面不写成败账
     result: lastResult,
     usage: { ...usageTotals, lastTurnTokens },
     stopped: turnStopped,
@@ -110853,6 +110863,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         return send(res, apiFailure('permission.confirm_required', { desktopTools: true },
           'giving a thread desktop tools requires an explicit confirm:true (it can see your screen and press keys while you are away)', 409));
       }
+      const movedFrom = body && typeof body.cwd === 'string' ? String((await readSessionHeadResilient(id).catch(() => null))?.cwd || '') : '';
       const session = await updateSessionMeta(id, body, { external: true });
       if (!session) return send(res, apiSessionNotFound());
       const patchedConfig = await readConfig();
@@ -110876,7 +110887,9 @@ async function handleSessionApiRoutes(req, res, pathname) {
       }
       // 既有形状只加不改:`session` 原样保留(既有断言与前端都读它),额外带一份 sessionMeta —— 它是
       // 权限 chip 要的两个字段(会话级 permissionMode / 派生 effectivePermissionMode)的唯一读形。
-      return send(res, json({ ok: true, session, sessionMeta: sessionMeta(session, patchedConfig) }));
+      // 换了文件夹,而旧文件夹那本 HyperLink 的账里有东西:带上旧文件夹,界面据此说「之前的作品留在那边」。
+      const worksStayedIn = movedFrom && typeof StewardHooks.worksStayedIn === 'function' ? await StewardHooks.worksStayedIn(movedFrom, session.cwd) : '';
+      return send(res, json({ ok: true, session, sessionMeta: sessionMeta(session, patchedConfig), ...(worksStayedIn ? { worksStayedIn } : {}) }));
     }
     if (req.method === 'DELETE' || (req.method === 'POST' && req.headers['x-http-method'] === 'DELETE')) {
       // 列表只发布 safeSessionId 合法的 id(02 重建索引的判据),不合法的 id 不可能是一条会话:先回 400,
@@ -114965,7 +114978,7 @@ async function stewardCollectSessionTurn(sid, missionId, row, now) {
     // activeChildren.set(1381)之间隔着 captureWorkspaceTurnBaseline(大工作区要好几秒)。首见正好
     // 落在这个窗口里时,backfill 会当场报一条「这回合跑完了」(其实还在跑),并把基线推到当前
     // turnSeq —— 真跑完时反而再也报不出来。判据用确定性落盘证据,不猜时间/心跳:管家发起的线程由
-    // 13g 的 stewardRecordLaunchOutcome 在 settle 之后写 stewardLastTurn,last.seq >= turnSeq 才算
+    // 10 runSessionTurn 的收尾在 settle 之后写 stewardLastTurn,last.seq >= turnSeq 才算
     // 这一回合真的结束了。只在 known == null 这一次用它:之后 known != null,普通的
     // turnSeq > baseline 就够了 —— 否则用户在 2.0 视窗里自己接着聊的那些回合(它们不写
     // stewardLastTurn)会被永久判成「还没结束」,那是把一个洞换成另一个洞。
@@ -115501,26 +115514,6 @@ function stewardTurnAssistantText(session, turnSeq) {
     if (want > 0 && Number(m.turnSeq) === want) matched = text;
   }
   return matched || last;
-}
-
-// 117s-H1:这一回合写过的文件。事实源是【既有的】改动账 —— 02-session-store.js:1513 foldTurnSummaries,
-// 也就是 13d:986 给 /api/missions 详情(「看改动」面板)算 filesChanged 的那一份,不新造任何跟踪器。
-// fold 按 path 后写胜去重,故同一路径被后面的回合又改过时它归属那个更新的回合 —— 本函数只在
-// 【刚跑完的那一回合】上调用,是 fold 里最新的那一层,不受这条影响。
-const STEWARD_DELIVERABLE_FILES_MAX = 20;
-function stewardTurnFiles(session, turnSeq) {
-  const want = Math.max(0, Number(turnSeq) || 0);
-  if (!want) return [];
-  let folded = null;
-  try { folded = foldTurnSummaries(session); } catch { return []; }
-  const files = [];
-  for (const f of ((folded && folded.filesChanged) || [])) {
-    if (!f || !f.path || Number(f.turnSeq) !== want) continue;
-    const p = stewardSanitizeText(f.path);
-    if (p && !files.includes(p)) files.push(p);
-    if (files.length >= STEWARD_DELIVERABLE_FILES_MAX) break;
-  }
-  return files;
 }
 
 function stewardEngineOf(head) {
@@ -116351,6 +116344,111 @@ async function stewardRepeatedMessage(sessionId, message, channel, ctx) {
 
 // 11) steward_thread_continue —— 原话直递。undoRef 锚在递话【前】的 turnSeq(rewindSession 的主键)。
 
+// ── 给管家开的线程挑一个文件夹 ──────────────────────────────────────────────────────────────
+// 把一个工作区路径字符串折成可逐字比较的规范形;非绝对路径一律折成 ''(相对路径会被 path.resolve
+// 按【服务进程的 cwd】补全,那是一条无声的越权路,所以在这里就掐掉)。
+function stewardCanonWorkspacePath(stewardWsPathRaw) {
+  const cleaned = normalizeWorkspacePathString(stewardWsPathRaw);
+  if (!cleaned || !path.isAbsolute(cleaned)) return '';
+  return path.resolve(cleaned);
+}
+
+// win32 忽略大小写比较,其余平台逐字比较。理由两条:(1) NTFS/ReFS 默认不区分大小写,`C:\Work` 与
+// `c:\work` 就是同一个目录,放行一个拒掉另一个是任意的;(2) 01-config 自己的 workspaces 去重键就是
+// `p.toLowerCase()`,配置层已经把两种写法当成【同一行】—— 这里再做区分大小写就比表本身还严,会出现
+// 「表里加不进第二份、传进来又被拒」的死角。非 win32 上文件系统真区分大小写,所以不折。
+function stewardFoldWorkspacePath(stewardWsPathCanon) {
+  return process.platform === 'win32' ? String(stewardWsPathCanon).toLowerCase() : String(stewardWsPathCanon);
+}
+
+const STEWARD_WORKSPACE_SLUG_MAX = 64;          // 目录名截到 64 字符(保留中文,只做文件系统安全处理)
+const STEWARD_WORKSPACE_DERIVE_TRIES = 50;      // 撞名后缀上限:slug、slug-2 … slug-50
+
+// 标题 → 目录名。非法字符表【复用 04 的 sanitizeFsSegmentName】(提交② 把 makeAttachmentRecord 里
+// 那条内联正则抽成了函数),这里不另写第二份 —— 两处分叉的后果是「附件名安全、目录名不安全」。
+function stewardWorkspaceSlug(stewardSlugTitle, stewardSlugSessionId) {
+  const safe = sanitizeFsSegmentName(stewardSlugTitle)
+    .replace(/\s+/g, ' ')                        // 制表/换行已被上面的控制字符档换成 '_',这里只并空格
+    .replace(/_+/g, '_')                         // 连续替身并成一个:`<>:"` 不该变成四道下划线
+    .slice(0, STEWARD_WORKSPACE_SLUG_MAX)
+    // 首尾的替身/点/空格全剥掉。两个理由:Windows 目录名不许以点或空格【结尾】;而「"报告"」这种
+    // 带引号的标题被替换后是 `_报告_`,首尾那两道下划线只是噪声。剥完为空 = 这条标题里没有任何
+    // 可用作目录名的字符(整条都是非法字符),走下面的 id 回落。
+    .replace(/^[_.\s]+/, '')
+    .replace(/[_.\s]+$/, '');
+  if (safe) return safe;
+  // 标题为空,或整条被非法字符替换后只剩替身/点/空格 → 回落到线程 id。
+  // 【与设计页的一处出入,如实记】§11.19.2 写「thread-<id 前 8 位>」,而 id 形如 sess_+16 位十六进制,
+  // 直接切前 8 位得到的是 'sess_' + 3 位,几乎必然撞名;这里按【去掉 sess_ 前缀之后】的 8 位取。
+  const short = String(stewardSlugSessionId || '').replace(/^sess_/, '').slice(0, 8);
+  return 'thread-' + (short || 'unnamed');
+}
+
+// 这个文件夹归不归另一条线程。看两处:会话头上登记的 cwd(线程还在),和本进程刚分出去、还没落到会话头上的那几个
+// (两条同名线程一前一后开,前一条的 cwd 要到它自己存盘那一刻才看得见)。线程删掉之后不再占着。
+const stewardFolderClaims = new Map();   // 折叠后的路径 -> 分到它的线程 id
+// 定时任务记着的文件夹也占着(13t taskWorkdirs):它的线程都删了,下一次触发还要回到那里。
+async function stewardFolderTaken(dir, stewardOwnId, metas) {
+  const key = stewardFoldWorkspacePath(stewardCanonWorkspacePath(dir));
+  if (typeof SchedulerHooks.taskWorkdirs === 'function' && SchedulerHooks.taskWorkdirs().some(kept => stewardFoldWorkspacePath(stewardCanonWorkspacePath(kept)) === key)) return true;
+  if (metas.some(meta => meta && meta.id !== stewardOwnId && !sessionMetaIsSteward(meta) && stewardFoldWorkspacePath(stewardCanonWorkspacePath(meta.cwd)) === key)) return true;
+  const owner = stewardFolderClaims.get(key);
+  return Boolean(owner && owner !== stewardOwnId && await stewardReadSessionHead(owner));
+}
+// 这个文件夹有没有 HyperLink 的账(作品、选用、还在做的)。账按文件夹的真实路径记在数据目录里(04jc project),组件的作品也不写进
+// 工作文件夹,所以光看文件夹看不出来。只读,不替它建账本目录;文件夹没了按没有算,别的查不清按有算。
+const hyperlinkRecordsIn = async dir => (await fsp.readdir(path.join(paths.data, 'hyperlink', HyperLinkReceipts.sha(await fsp.realpath(dir))))).length;
+async function folderHasHyperLinkRecords(dir) {
+  try { return await hyperlinkRecordsIn(dir) > 0; }
+  catch (error) { return !(error && error.code === 'ENOENT'); }
+}
+// 线程从 from 换到 to:旧文件夹那本账里有东西就回旧文件夹,调用方(13d 改会话头、13k 管家改目录)据此说「旧文件夹里的作品留在那边」。
+// 没有、查不清、或者查得太久(旧文件夹在断开的网络盘上)都回空串:不为一句提醒拖住换文件夹,也不说没把握的话。
+async function hyperlinkWorksStayedIn(from, to) {
+  if (!from || stewardSamePath(from, to)) return '';
+  let timer;
+  const late = new Promise(resolve => { timer = setTimeout(() => resolve(0), 1500); });
+  try { return await Promise.race([hyperlinkRecordsIn(from).catch(() => 0), late]) > 0 ? String(from) : ''; } finally { clearTimeout(timer); }
+}
+StewardHooks.worksStayedIn = hyperlinkWorksStayedIn;
+// 撞名规则(§11.19.2):不存在 → 建它;已存在且【没人用过】(空的、没有别的线程登记、没有 HyperLink 的账)→ 直接复用
+// (同一件事重开线程不该长出第二个空壳);否则试 -2、-3…。同名的是文件、或读不动 → 换下一个后缀(开线程不该因为
+// 用户在 Ruyi 根下放了个同名文件就失败)。数字用完了用线程 id 兜底;还不行返回 dir:'' = 「没派生成」,调用方保持修前的回落链。
+// 定时任务不走这里认回自己的文件夹:它记着 task.workdir(13t),每次触发都用同一个。
+// 返回值带 created(117w-W1④ 小刀):建目录在 mutateConfig 的串行段里,失败回滚时只许删【本次新建】
+// 的那个目录 —— 复用来的空目录可能是用户自己建的,删它就是删用户的东西。
+// keptDir:调用方(定时任务)自己记着的那个文件夹。登记它的那一行没了、它又是空的,就还给它,不当成被别人占着。
+async function stewardDeriveWorkspaceDir(stewardDeriveRoot, stewardDeriveSlug, stewardOwnId, metas, keptDir) {
+  const names = Array.from({ length: STEWARD_WORKSPACE_DERIVE_TRIES }, (_, i) => i ? `${stewardDeriveSlug}-${i + 1}` : stewardDeriveSlug);
+  names.push(stewardDeriveSlug + '-' + String(stewardOwnId || '').replace(/^sess_/, '').slice(0, 8));
+  for (const name of names) {
+    const dir = path.join(stewardDeriveRoot, name);
+    const mine = stewardSamePath(dir, keptDir);
+    if (!mine && await stewardFolderTaken(dir, stewardOwnId, metas)) continue;
+    let entries = null;
+    try {
+      entries = await fsp.readdir(dir);
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        try { await fsp.mkdir(dir, { recursive: true }); } catch { continue; }
+        if (mine || !await folderHasHyperLinkRecords(dir)) return { dir, created: true };
+        await stewardDiscardDerivedWorkspaceDir(dir);   // 文件夹被人删过,账还在
+      }
+      continue;
+    }
+    if (entries.length === 0 && (mine || !await folderHasHyperLinkRecords(dir))) return { dir, created: false };
+  }
+  return { dir: '', created: false };
+}
+
+// 回滚:只删【本次新建】的空目录(stewardDeriveWorkspaceDir 的 created 那一支)。非空就留着 ——
+// 说明已经有别的东西写进去了,强删会毁用户数据。失败吞掉:回滚是尽力而为,它自己再抛出去会把
+// 「派生没成」这件正事盖掉。
+async function stewardDiscardDerivedWorkspaceDir(stewardDiscardDir) {
+  if (!stewardDiscardDir) return;
+  try { await fsp.rmdir(stewardDiscardDir); } catch { /* 非空,或已经被别人删了 */ }
+}
+
 // 3.x 第四轮：只读交付投影。证据随既有 turnSummary 保存，不另建成果或验收账本。
 // 引擎及工具通过 StewardHooks 迟绑定，避免给既有依赖环增加成员。
 const STEWARD_DELIVERY_LIMITS = Object.freeze({ files: 20, checks: 50, fileBytes: 8 * 1024 * 1024, totalBytes: 32 * 1024 * 1024 });
@@ -116555,7 +116653,7 @@ StewardHooks.handleDeliveryApiRoutes = handleStewardDeliveryApiRoutes;
 // 落点(transport 层,manifest 中位于 13j-steward-tool-base.js 之后、13l-steward-ops.js 之前)。
 // 收录九个工具的实现:steward_threads_search / thread_status / thread_read / thread_new /
 //   thread_continue / thread_rename / thread_permission / thread_note / quick_ask;
-//   派活原语(stewardLaunchTurn / stewardRecordLaunchOutcome / stewardTriggerOf /
+//   派活原语(stewardLaunchTurn / stewardRecordFailedLaunch / stewardTriggerOf /
 //   stewardUnattendedByModel / stewardRelayAutoAllowed)也在这里 —— 它们的消费者全在本文件内;
 //   外加两个基础设施实现 —— stewardEnrichInboxRows(给收件箱行补交付摘要,消费者是 13i 的轮询器)
 //   与 stewardQuickClose(速查线程收工,消费者是 13h 的回合收尾),它们都只经 StewardHooks 露面。
@@ -116598,21 +116696,7 @@ StewardHooks.handleDeliveryApiRoutes = handleStewardDeliveryApiRoutes;
 // 函数、同一个顺序】,否则表里的 `C:\a\` 与传入的 `C:/a` 会被判成两个东西。
 // 候选上限【读 06i 的 STEWARD_WORKSPACE_TABLE_MAX】,与 13o 的清单投影同一个数字(§11.19.7 裁决)。
 
-// 把一个工作区路径字符串折成可逐字比较的规范形;非绝对路径一律折成 ''(相对路径会被 path.resolve
-// 按【服务进程的 cwd】补全,那是一条无声的越权路,所以在这里就掐掉)。
-function stewardCanonWorkspacePath(stewardWsPathRaw) {
-  const cleaned = normalizeWorkspacePathString(stewardWsPathRaw);
-  if (!cleaned || !path.isAbsolute(cleaned)) return '';
-  return path.resolve(cleaned);
-}
-
-// win32 忽略大小写比较,其余平台逐字比较。理由两条:(1) NTFS/ReFS 默认不区分大小写,`C:\Work` 与
-// `c:\work` 就是同一个目录,放行一个拒掉另一个是任意的;(2) 01-config 自己的 workspaces 去重键就是
-// `p.toLowerCase()`,配置层已经把两种写法当成【同一行】—— 这里再做区分大小写就比表本身还严,会出现
-// 「表里加不进第二份、传进来又被拒」的死角。非 win32 上文件系统真区分大小写,所以不折。
-function stewardFoldWorkspacePath(stewardWsPathCanon) {
-  return process.platform === 'win32' ? String(stewardWsPathCanon).toLowerCase() : String(stewardWsPathCanon);
-}
+// 折路径的两个小函数(stewardCanonWorkspacePath / stewardFoldWorkspacePath)在 13j,与挑文件夹的那几个函数放在一起。
 
 // W7:已知工作区(同步、纯读配置)。用户的常用工作区在前(顺序即优先级),如意自己开的在后(新开的在前)。
 // 每行 { path(规范形), label, user, isDefault, write, note, owned }:owned = 如意自己开的、用户还没收编。
@@ -116782,58 +116866,7 @@ async function stewardRecordMissionWorkspace(stewardRecordMissionId, stewardReco
 // 文件夹被占着」:出厂 defaultWorkspace 就是主目录,十几条线程全挤在主目录根上 —— 而仓里自己的
 // 03 cwdWarning 恰恰把「cwd 落在主目录根」判成最高风险目标。
 // W7:派生出来的目录登记进如意自己那张表(stewardManagedWorkspaces),不再进常用工作区。
-const STEWARD_WORKSPACE_SLUG_MAX = 64;          // 目录名截到 64 字符(保留中文,只做文件系统安全处理)
-const STEWARD_WORKSPACE_DERIVE_TRIES = 50;      // 撞名后缀上限:slug、slug-2 … slug-50
-
-// 标题 → 目录名。非法字符表【复用 04 的 sanitizeFsSegmentName】(提交② 把 makeAttachmentRecord 里
-// 那条内联正则抽成了函数),这里不另写第二份 —— 两处分叉的后果是「附件名安全、目录名不安全」。
-function stewardWorkspaceSlug(stewardSlugTitle, stewardSlugSessionId) {
-  const safe = sanitizeFsSegmentName(stewardSlugTitle)
-    .replace(/\s+/g, ' ')                        // 制表/换行已被上面的控制字符档换成 '_',这里只并空格
-    .replace(/_+/g, '_')                         // 连续替身并成一个:`<>:"` 不该变成四道下划线
-    .slice(0, STEWARD_WORKSPACE_SLUG_MAX)
-    // 首尾的替身/点/空格全剥掉。两个理由:Windows 目录名不许以点或空格【结尾】;而「"报告"」这种
-    // 带引号的标题被替换后是 `_报告_`,首尾那两道下划线只是噪声。剥完为空 = 这条标题里没有任何
-    // 可用作目录名的字符(整条都是非法字符),走下面的 id 回落。
-    .replace(/^[_.\s]+/, '')
-    .replace(/[_.\s]+$/, '');
-  if (safe) return safe;
-  // 标题为空,或整条被非法字符替换后只剩替身/点/空格 → 回落到线程 id。
-  // 【与设计页的一处出入,如实记】§11.19.2 写「thread-<id 前 8 位>」,而 id 形如 sess_+16 位十六进制,
-  // 直接切前 8 位得到的是 'sess_' + 3 位,几乎必然撞名;这里按【去掉 sess_ 前缀之后】的 8 位取。
-  const short = String(stewardSlugSessionId || '').replace(/^sess_/, '').slice(0, 8);
-  return 'thread-' + (short || 'unnamed');
-}
-
-// 撞名规则(§11.19.2):不存在 → 建它;已存在且【空】→ 直接复用(同一件事重开线程不该长出第二个
-// 空壳);已存在且【非空】→ 试 -2、-3…。同名的是文件、或读不动 → 换下一个后缀(开线程不该因为
-// 用户在 Ruyi 根下放了个同名文件就失败)。试满上限返回 dir:'' = 「没派生成」,调用方保持修前的回落链。
-// 返回值带 created(117w-W1④ 小刀):建目录在 mutateConfig 的串行段里,失败回滚时只许删【本次新建】
-// 的那个目录 —— 复用来的空目录可能是用户自己建的,删它就是删用户的东西。
-async function stewardDeriveWorkspaceDir(stewardDeriveRoot, stewardDeriveSlug) {
-  for (let attempt = 1; attempt <= STEWARD_WORKSPACE_DERIVE_TRIES; attempt++) {
-    const dir = path.join(stewardDeriveRoot, attempt === 1 ? stewardDeriveSlug : `${stewardDeriveSlug}-${attempt}`);
-    let entries = null;
-    try {
-      entries = await fsp.readdir(dir);
-    } catch (error) {
-      if (error && error.code === 'ENOENT') {
-        try { await fsp.mkdir(dir, { recursive: true }); return { dir, created: true }; } catch { continue; }
-      }
-      continue;
-    }
-    if (entries.length === 0) return { dir, created: false };
-  }
-  return { dir: '', created: false };
-}
-
-// 回滚:只删【本次新建】的空目录(stewardDeriveWorkspaceDir 的 created 那一支)。非空就留着 ——
-// 说明已经有别的东西写进去了,强删会毁用户数据。失败吞掉:回滚是尽力而为,它自己再抛出去会把
-// 「派生没成」这件正事盖掉。
-async function stewardDiscardDerivedWorkspaceDir(stewardDiscardDir) {
-  if (!stewardDiscardDir) return;
-  try { await fsp.rmdir(stewardDiscardDir); } catch { /* 非空,或已经被别人删了 */ }
-}
+// 目录名与「这个文件夹有没有人用」的判定在 13j(stewardWorkspaceSlug / stewardDeriveWorkspaceDir)。
 
 // 把派生出来的目录【建目录 + 登记】做成一件事,整件坐在 mutateConfig 的串行段里(01-config 的
 // mutateConfig 是「读 -> mutator -> 写」的唯一临界区),口径只有一句:【要么行落盘,要么不算派生成】。
@@ -116844,7 +116877,8 @@ async function stewardDiscardDerivedWorkspaceDir(stewardDiscardDir) {
 // 不占常用工作区的行;如意那张表满了由 01-config 从最老的一行起丢(STEWARD_MANAGED_WORKSPACES_CAP),
 // 新登记的这一行永远在尾部,不会被丢。
 // 返回:派生好的绝对路径,或 ''(撞名试满/写失败)。返回 '' 时调用方保持修前的回落链。
-async function stewardClaimDerivedWorkspace(stewardClaimRoot, stewardClaimSlug) {
+async function stewardClaimDerivedWorkspace(stewardClaimRoot, stewardClaimSlug, stewardOwnId, keptDir) {
+  const metas = await listSessions().catch(() => []);
   let builtDir = '';       // 本次 mkdir 出来的目录(回滚目标);复用已有空目录时永远留空
   let claimedDir = '';
   let claimedKey = '';
@@ -116853,12 +116887,14 @@ async function stewardClaimDerivedWorkspace(stewardClaimRoot, stewardClaimSlug) 
   try {
     outcome = await mutateConfig(async current => {
       // ① 占目录。占不到(撞名试满)= 不派生,不留任何东西。
-      const claimed = await stewardDeriveWorkspaceDir(stewardClaimRoot, stewardClaimSlug);
+      const claimed = await stewardDeriveWorkspaceDir(stewardClaimRoot, stewardClaimSlug, stewardOwnId, metas, keptDir);
       if (!claimed.dir) return { abort: 'no_dir' };
       claimedDir = claimed.dir;
       if (claimed.created) builtDir = claimed.dir;
       claimedKey = stewardFoldWorkspacePath(stewardCanonWorkspacePath(claimed.dir));
       if (!claimedKey) return { abort: 'no_dir' };
+      stewardFolderClaims.set(claimedKey, String(stewardOwnId || ''));
+      while (stewardFolderClaims.size > 200) stewardFolderClaims.delete(stewardFolderClaims.keys().next().value);
       // ② 已经登记过(同一件事重开线程复用了空目录;或用户早把它加进了常用)-> 不写盘,那一行在盘上。
       const userRows = Array.isArray(current.workspaces) ? current.workspaces : [];
       const managed = Array.isArray(current.stewardManagedWorkspaces) ? current.stewardManagedWorkspaces : [];
@@ -116888,12 +116924,12 @@ async function stewardClaimDerivedWorkspace(stewardClaimRoot, stewardClaimSlug) 
 
 // 选择顺序第 ④ 步的入口。返回派生好的绝对路径,或 ''(根不可用/撞名试满/写失败)—— 返回 '' 时调用方
 // 保持修前的回落链(createSession 的 `cwd || defaultWorkspace || homedir`),绝不拿一个假路径去跑。
-async function stewardDeriveThreadCwd(stewardDeriveTitle, stewardDeriveSessionId, stewardDeriveConfig) {
+async function stewardDeriveThreadCwd(stewardDeriveTitle, stewardDeriveSessionId, stewardDeriveConfig, stewardKeptDir) {
   const root = stewardCanonWorkspacePath(stewardDeriveConfig && stewardDeriveConfig.stewardWorkspaceRoot);
   if (!root) return '';
   // 建目录与登记是【一件事】(见 stewardClaimDerivedWorkspace):中间任何一步没成,都不会留下
   // 「目录建了、行没了」。这两件事不再拆成两次调用 —— 拆开就又把窗口打开了。
-  return await stewardClaimDerivedWorkspace(root, stewardWorkspaceSlug(stewardDeriveTitle, stewardDeriveSessionId));
+  return await stewardClaimDerivedWorkspace(root, stewardWorkspaceSlug(stewardDeriveTitle, stewardDeriveSessionId), stewardDeriveSessionId, stewardKeptDir);
 }
 
 // One ephemeral metadata grouping per lookup/overview; no history scan or separate store.
@@ -117319,25 +117355,23 @@ async function stewardImplThreadRead(args, ctx, config) {
 
 // 后台回合:fire-and-forget(不 await)。管家回合不能被线程回合的时长绑住 —— 它要立刻回一句
 // 「已经交给线程 X 去做了」。异常只写 logEvent,绝不冒泡到工具返回值(那会让模型以为没交出去)。
-// 116-4(27 号文 §11.7「第四源 sessionTurns」):回合 settle 之后把【身份与成败】落到会话头上。
-// 为什么必须落盘:收件箱只读磁盘上的账,而会话头本来没有任何回合成败字段(实测:回合失败后头上只有
-// summary 里那句人话,那是渲染不是信号),runSessionTurn 的返回值只活在这一个进程的这一个闭包里。
-// 不落盘 = 第四源永远只能报「跑完了」,报不出「挂了」。
-//   · launchedBy 在这里补写,是为了覆盖 thread_continue(递话给用户自己的会话,它没经过 createSession)；
-//     quick_ask / thread_new 已经在建会话时就地写过了,这里重复写是幂等的。
-//   · 成败取【内层】result.result.ok —— 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层
-//     仍然是 ok:true(116-4 实测),拿外层判会把每一条失败回合都说成收工。
-//   · 走 updateSessionMeta 而不是 loadSession+saveSession:settle 那一刻会话可能还在收尾窗口里,
-//     这条通道会延后到 settle 之后在【重新装载的副本】上重放,不会用陈旧正文盖掉回合刚写的消息。
-//   · 旁路纪律:写失败只是少一条账(第四源退化成报 done),绝不反噬回合本身。
-function stewardRecordLaunchOutcome(sessionId, result) {
+// 116-4(27 号文 §11.7「第四源 sessionTurns」):回合的【身份与成败】要落到会话头上,收件箱只读磁盘上的账。
+// 跑成了的回合由回合核心写(10 runSessionTurn 收尾,每种来源同一笔,带计划指纹),本文件只交一格属于管家的 outcomeMeta:
+// launchedBy —— 它覆盖 thread_continue(递话给用户自己的会话,没经过 createSession);quick_ask / thread_new 建会话时就写过,重复写幂等。
+// 这里补记的只有【没跑成回合】的派活(闸门挡回、排队时被叫停、端点没了):turnSeq 没前进,回合核心不写,而这句话是管家递的、
+// 没有人看着那条流 —— 不记就读成「做完了」。
+//   · 成败取【内层】result.result.ok —— 外层 ok 只表示「这次调用完成了」(116-4 实测 HTTP 500 的回合外层仍是 ok:true)。
+//   · 走 updateSessionMeta:收尾窗口里会延后到 settle 之后在【重新装载的副本】上重放,不会用陈旧正文盖掉刚写的消息。
+//   · 旁路纪律:写失败只是少一条账,绝不反噬回合本身。
+const STEWARD_LAUNCH_META = Object.freeze({ launchedBy: 'steward' });
+function stewardRecordFailedLaunch(sessionId, result, outcomeMeta) {
   const sid = safeSessionId(sessionId);
   if (!sid) return Promise.resolve(null);
   const inner = (result && typeof result === 'object' && result.result && typeof result.result === 'object') ? result.result : null;
   const aborted = inner ? turnResultStopped(inner) : !!(result && result.stopped);
   const ok = inner ? inner.ok === true : !!(result && result.ok);
   return updateSessionMeta(sid, {
-    launchedBy: 'steward',
+    ...outcomeMeta,
     stewardLastTurn: {
       seq: Math.max(0, Number(result && result.turnSeq) || 0),
       ok,
@@ -117357,6 +117391,9 @@ function stewardRecordLaunchOutcome(sessionId, result) {
 const stewardLaunchingTurns = new Set();
 function stewardLaunchTurn(input, tool) {
   const launchSid = String(input.sessionId || '');
+  // byUser:用户在管家右栏亲手打给这条线程的话(ctx.verbatim)。它是用户自己说的 —— 不盖管家的出身标、不写 launchedBy,
+  // 「读过外部内容」的标记也按用户亲发清掉(10)。别的都是管家转述或自己写的,照旧盖。
+  const outcomeMeta = input.byUser === true ? null : STEWARD_LAUNCH_META;
   if (launchSid) stewardLaunchingTurns.add(launchSid);
   let registered;
   const registration = new Promise(resolve => { registered = resolve; });
@@ -117366,15 +117403,24 @@ function stewardLaunchTurn(input, tool) {
   // 「用户本人说的」和「管家自己转发过去的」—— 管家能把自己写的委托书引成「用户说过」记进记忆。
   // 只覆盖 Provider 引擎的线程(09 runOpenAiTurn 才接 messageMeta;CLI 引擎的回合不接,与收件箱标同一个边界)。
   // input 里调用方自己给的 messageMeta 优先(目前没有)。
-  const drive = () => runSessionTurn({ messageMeta: { origin: 'steward', tool: String(tool || '') }, ...input, onEvent: event => {
+  // told:登记交出去的是什么(null = 还没交)。earlyError:用户亲手打的话,登记之后头一个事件就是报错。
+  let own = null, told = null, earlyError = false;
+  const tell = value => { if (!told) told = { value }; registered(told.value); };
+  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
-      registered(execution && typeof execution === 'object' ? {
+      own = execution && typeof execution === 'object' ? {
         execution: { ...execution }, rewindTargetTurnSeq: (Number(event.session.turnSeq) || 0) + 1,
-      } : null);
-    }
+      } : null;
+      // 用户亲手打的话再等一个事件:端点没了这类起不来的,紧跟着就报错。要么真递进去了,要么明说没递进去、话留在输入框里 ——
+      // 修前先回「已送达」,那句话却不在线程里。后面的事件来得慢(排队、准备工作)就照旧算递进去了。
+      if (input.byUser !== true || !own) tell(own);
+      else { const late = setTimeout(() => { if (!earlyError) tell(own); }, 1500); if (late.unref) late.unref(); }
+    } else if (own && !told) { if (event && event.type === 'error') earlyError = true; else if (!earlyError) tell(own); }
   } });
+  // 已经当场告诉用户「没递进去」的,不改上一回合的账(与在工作台里发一句没发成相同);回过「已送达」的必须留下一笔,否则那句话没了也没人知道。
+  const refusedInPerson = () => input.byUser === true && !(told && told.value);
   // A delegated turn can outlive the request that launched it. Hold its own
   // maintenance admission through both the driver and its outcome write.
   const run = async () => {
@@ -117383,11 +117429,16 @@ function stewardLaunchTurn(input, tool) {
       result = await drive();
     } catch (error) {
       logEvent({ kind: 'steward_turn_error', tool, sessionId: launchSid, message: String(error?.message || error).slice(0, 400) });
-      await stewardRecordLaunchOutcome(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } });
+      if (!refusedInPerson()) await stewardRecordFailedLaunch(launchSid, { result: { ok: false, aborted: false, errorClass: 'launch_error' } }, outcomeMeta);
       throw error;
     }
     logEvent({ kind: 'steward_turn_done', tool, sessionId: launchSid, ok: !!result?.ok, stopped: !!result?.stopped });
-    await stewardRecordLaunchOutcome(launchSid, result);
+    if (earlyError) {
+      // 报了错不等于没递进去:那句话可能已经落进线程、之后的准备步骤才出的错。看线程里有没有它 —— 有就算递到了,再说「没递进去」他会发第二遍。
+      const saved = result?.ran === true ? await loadSession(launchSid, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null) : null;
+      tell(saved && (saved.messages || []).some(m => m && m.role === 'user' && Number(m.turnSeq) === Number(result.turnSeq)) ? own : null);
+    }
+    if ((!result || result.ran !== true) && !refusedInPerson()) await stewardRecordFailedLaunch(launchSid, result, outcomeMeta);
     return result;
   };
   const promise = typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run
@@ -117979,12 +118030,14 @@ async function stewardImplThreadContinue(args, ctx, config) {
     beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
     launch: async () => {
       const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
+        ...(ctx?.verbatim === true ? { byUser: true } : {}),
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
       if (!registration) {
-        await launched;
-        return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
+        const failed = await launched;
+        return stewardFail('relay_failed', ctx?.verbatim === true && failed && failed.ran !== true && failed.error
+          ? '这句话没有递进去：' + stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '目标回合未登记,这句话和附件尚未确认递送');
       }
       if (registration) undoRef = { kind: 'turn', sessionId, turnSeq: beforeTurnSeq, ...registration };
       return { undoRef };
@@ -118151,6 +118204,7 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
   const session = await updateSessionMeta(sessionId, { cwd: want });
   if (!session) return stewardFail('not_found', `thread ${sessionId} not found`);
   const undoRef = { kind: 'cwd', sessionId, previousCwd };
+  const worksStayedIn = await hyperlinkWorksStayedIn(previousCwd, want);
   stewardAppendDecision({
     tool: 'steward_thread_workspace',
     args: { cwd: want, previousCwd },
@@ -118162,7 +118216,9 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
   });
   return {
     ok: true, sessionId, cwd: String(session.cwd || want), previousCwd, undoRef,
-    note: '之前那些检查点仍然指向旧目录(没有迁移,也没有删除)。',
+    ...(worksStayedIn ? { worksStayedIn } : {}),
+    note: '之前那些检查点仍然指向旧目录(没有迁移,也没有删除)。'
+      + (worksStayedIn ? '在旧文件夹里做的 HyperLink 作品(动作、配音等)也留在那边,在新文件夹里打开「作品」看不到;把这句告诉用户,要看就换回旧文件夹。' : ''),
   };
 }
 
@@ -118457,6 +118513,37 @@ function stewardExemptPendingSummary(iv) {
   return { categories, floor: verdict.hits.some(hit => hit.floor === true), commandExcerpt };
 }
 
+// 一条线程做出来的文件(绝对路径,新的在前)。与交付卡同一份清单:每一回合的摘要过 13aa stewardDeliveryFiles(产物与改动合并)。
+// 收件箱的文件名(给回合号,只取那一回合)与「读交付文件」(不给,取整条线程)都用它 —— 名字对得上,管家照着收件箱里的路径就能读。
+// 导入来的回合不是本机做的,不算。同一个文件在改动账里常有两行:工具写的相对写法与检查点记的绝对路径;有绝对的就不拿相对的去拼。
+// 只有相对写法时按【那一回合自己的文件夹】拼(摘要上的 cwd,02 buildTurnSummary 记):线程换过文件夹之后,拿现在的文件夹去拼会指到
+// 一个同名的、不是它做的文件上。读文件那一路更严:老摘要没记文件夹的不认,做完又删掉的也不认(那个位置后来放的是别的东西)。
+const STEWARD_DELIVERABLE_FILES_MAX = 20, STEWARD_PRODUCED_FILES_MAX = 50;
+function stewardProducedFiles(session, turnSeq) {
+  const only = Math.max(0, Number(turnSeq) || 0), max = only ? STEWARD_DELIVERABLE_FILES_MAX : STEWARD_PRODUCED_FILES_MAX;
+  const absolute = p => path.isAbsolute(p) || path.win32.isAbsolute(p), fold = p => p.replace(/[\\/]+/g, '/').replace(/^(?:\.\/)+/, '').toLowerCase();
+  const out = [], gone = new Set();
+  for (const row of [...(Array.isArray(session && session.messages) ? session.messages : [])].reverse()) {
+    const summary = row && row.role === 'assistant' && !row.meta?.imported && row.turnSummary;
+    if (!summary || only && Number(row.turnSeq) !== only) continue;
+    const rows = key => (Array.isArray(summary[key]) ? summary[key] : []).filter(one => one && typeof one.path === 'string' && one.path.trim());
+    const full = [...rows('artifacts'), ...rows('filesChanged')].filter(one => absolute(one.path)).map(one => fold(one.path));
+    const base = String(summary.cwd || (only ? session.cwd : '') || '');
+    const keep = one => absolute(one.path) || base && !full.some(known => known.endsWith('/' + fold(one.path)));
+    const list = (artifacts, filesChanged) => stewardDeliveryFiles({ artifacts: artifacts.filter(keep), filesChanged: filesChanged.filter(keep) }, base);
+    if (!only) for (const file of list([], rows('filesChanged').filter(one => one.op === 'delete'))) {
+      // 同一回合里删了又重新做出来的(先删旧报告,再由连接器写一份):产物里有它、收尾时也还在,就不算删掉。
+      const again = list(rows('artifacts'), []).some(one => stewardSamePath(one.path, file.path));
+      const seen = (summary.deliveryEvidence?.files || []).find(one => stewardSamePath(one && one.path, file.path));
+      if (!again || seen && seen.status === 'missing') gone.add(fold(file.path));
+    }
+    for (const file of list(rows('artifacts'), rows('filesChanged'))) {
+      if (out.length < max && !gone.has(fold(file.path)) && !out.some(known => stewardSamePath(known, file.path))) out.push(file.path);
+    }
+  }
+  return out;
+}
+
 async function stewardEnrichInboxRows(rows) {
   const list = Array.isArray(rows) ? rows : [];
   const heads = new Map();
@@ -118496,7 +118583,7 @@ async function stewardEnrichInboxRows(rows) {
         chars: full.length,
         truncated: full.length > STEWARD_DELIVERABLE_CHARS,
         turnSeq,
-        files: stewardTurnFiles(session, turnSeq),
+        files: turnSeq > 0 ? stewardProducedFiles(session, turnSeq).map(file => stewardSanitizeText(file)) : [],
       };
     }
     // 速查线程的 `answer` 留着(老消费者与 116-2e 的收工判据都认它),但它现在与交付【同一份原文】,
@@ -120049,7 +120136,8 @@ async function stewardImplFileRead(args, ctx, config) {
   return privacySourceMark({ ...stewardFileVisualResult(out), ok: true, path: stewardSanitizeText(raw).slice(0, 300), workspace: stewardSanitizeText(root).slice(0, 300), tainted: true, content }, ['/content'], privacySourceViews.get(out));
 }
 
-// 30) steward_thread_artifact_read —— 读一条线程【自己在交付里列出来的】那些文件。
+// 30) steward_thread_artifact_read —— 读一条线程【自己做出来的】那些文件。有验收账本的认它盖章时列的清单;没有账本的(管家开的线程都没有)
+// 认交付卡那一份(13k stewardProducedFiles)。修前只认账本,普通线程交付了文件管家也读不到,清单总是空的。
 async function stewardImplThreadArtifactRead(args, ctx, config) {
   const sessionId = safeSessionId(args && args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');
@@ -120057,15 +120145,33 @@ async function stewardImplThreadArtifactRead(args, ctx, config) {
   if (!want) return stewardFail('invalid_request', 'path is required');
   const head = await stewardReadSessionHead(sessionId);
   if (!head || !head.id) return stewardFail('not_found', `thread ${stewardSanitizeText(sessionId)} not found`);
-  // 判据是【那条线程自己写下的交付文件清单】,不是「它的 cwd 里的任何文件」——
-  // 后者等于把线程的工作目录整个开给管家看,而交付清单是线程自己声明「这就是我产出的东西」。
-  const files = stewardThreadArtifactFiles(head);
-  const hit = files.find(f => stewardSamePath(f, want));
+  // 判据是【那条线程自己做出来的文件】,不是「它的 cwd 里的任何文件」——
+  // 后者等于把线程的工作目录整个开给管家看。
+  const ledger = Boolean(head.mission && typeof head.mission === 'object');
+  const session = await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
+  const files = ledger ? stewardThreadArtifactFiles(head) : stewardProducedFiles(session);
+  const hit = files.find(f => stewardSamePath(f, want) || !path.isAbsolute(want) && stewardSamePath(f, path.resolve(String(head.cwd || ''), want)));
   if (!hit) {
     return stewardFail('not_in_artifacts', 'that path is not in this thread\'s delivered files; only files the thread itself listed can be read here', { files: files.slice(0, 20) });
   }
   // 与 steward_file_read 同一道二进制判据(交付清单里的 .dat / 无扩展名文件同样会被当文本回成乱码)。
-  const artifactAbs = path.isAbsolute(hit) ? hit : path.resolve(String(head.cwd || ''), hit);   // 清单里可能是相对线程 cwd 的写法
+  // 清单里可能是相对写法:按做出它的那一回合的文件夹拼,不按线程现在的(换过文件夹就指错了)。
+  const madeIn = path.isAbsolute(hit) ? null : (session?.messages || []).findLast(m => m?.turnSummary?.cwd && [...(m.turnSummary.artifacts || []), ...(m.turnSummary.filesChanged || [])].some(row => row?.path === hit));
+  const artifactAbs = path.isAbsolute(hit) ? hit : path.resolve(String(madeIn?.turnSummary.cwd || head.cwd || ''), hit);
+  // 清单里有一部分是工具自报的输出路径,所以「在清单里」不等于「可以看」:凭据文件不读(与 steward_file_read 同一条),
+  // 用户关了读权限的工作区不读,交付卡判成不许看的(工作区外、应用内部数据、硬链接别名)也不读。
+  // 网络路径最先拒:解析真实落点那一步自己就会去连对方的机器(03 guardFileToolPath 的 W1 同一条)。
+  const shown = { path: stewardSanitizeText(hit).slice(0, 200) };
+  const outside = () => stewardFail('outside_workspace', 'that file is outside the folders this thread may read; ask the user to open it from the delivery card', shown);
+  if (await remoteUncDenialResolved([artifactAbs], { id: sessionId, cwd: String(head.cwd || '') }, config)) return outside();
+  const real = await realpathForContainment(artifactAbs);   // 链接按真实落点再判一次
+  if (stewardIsSecretFilePath(artifactAbs) || stewardIsSecretFilePath(real)) {
+    return stewardFail('sensitive_path', 'that looks like a credential file (.env / private key / .git/config / .ssh / token store); the steward does not read those', shown);
+  }
+  if ([artifactAbs, real].some(file => stewardWorkspaceRootFor(file, config) && !stewardWorkspaceRootFor(file, config, { requireRead: true }))) {
+    return stewardFail('read_disabled', 'that workspace has reading turned off in settings; the steward does not read files there', shown);
+  }
+  if (!ledger && session && (await StewardHooks.inspectDeliveryFile({ path: artifactAbs }, session, config, { bytes: 0 })).status === 'blocked') return outside();
   const gate = stewardEyesTake(ctx, config, STEWARD_EYES_CHARS);
   if (gate) return gate;
   const out = await TOOL_HANDLERS.file_read.handler(
@@ -123323,7 +123429,7 @@ async function stewardRecoveryEvents(config) {
   const events = [];
   for (const row of (await stewardThreadDigestRows(config)).filter(row => row.watched)) {
     const facts = await stewardUnfinishedFacts(row.sessionId);
-    if (!facts || facts.active || facts.missionDone || facts.driverOwns
+    if (!facts || facts.active || facts.missionDone || facts.driverOwns || stewardQuickThread(facts.head)   // 速查线程只答一次,不替它往下做(收件箱那条路也不续)
         || !stewardWatchedThread(facts.head, row.sessionId, row.missionId)
         || stewardStoppedTarget(facts.head, null)) continue;
     const planOpen = facts.todosTouched && facts.todos.open > 0;
@@ -123340,13 +123446,13 @@ async function stewardContinueUnfinishedGate(plan, config) {
   const sid = plan.sessionId;
   const rt = stewardRunnerRuntime.continueUnfinished;
   const facts = await stewardUnfinishedFacts(sid);
-  if (!facts || facts.active || stewardWatchOf(facts.head) === false) return silent;
+  if (!facts || facts.active || stewardWatchOf(facts.head) === false || stewardQuickThread(facts.head)) return silent;
   const now = Date.now();
   // 上限与「计划有没有往前走」。账只认【连续】的自动续跑:中间若有别人(用户)插进来说了话 —— 当前回合号不是
   // 「上次续跑前的回合号 + 1」—— 或者隔了太久,就当这是一次全新的没做完,从 0 数。
   let prev = rt.get(sid) || null;
   if (prev && (facts.turnSeq !== prev.turnSeq + 1 || now - prev.at > STEWARD_CONTINUE_FRESH_MS)) { rt.delete(sid); prev = null; }
-  // 计划证据:上一回合动过计划,或者这本就是管家续跑链上的一环(续跑回合由 13k 记账、不带指纹)。
+  // 计划证据:上一回合动过计划,或者这本就是管家续跑链上的一环(那一轮没动计划也接着数,由下面「连续三轮无变化」收住)。
   const planOpen = facts.todos.open > 0 && (facts.todosTouched || !!prev || facts.continuationRequested);
   if ((!facts.dangling && !planOpen && !facts.continuationRequested) || facts.missionDone) { rt.delete(sid); return silent; }
   facts.planOpen = planOpen;
@@ -124302,7 +124408,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
 
   // 回合本身失败(端点不通/被停/装载抛错)时【不能】去读「最后一条助手消息」—— 那是【上一个】回合
   // 的话,拿它当本回合的回答就是把旧答复冒充成新答复。如实回一条稳定信封,say 留给界面说人话。
-  // hunt2-steward ③:成败还要看【内层】 result.ok(与 13k stewardRecordLaunchOutcome 同一口径)——
+  // hunt2-steward ③:成败还要看【内层】 result.ok(与 10 写成败账同一口径)——
   // 端点回 HTTP 500 时 runSessionTurn 外层照样 ok:true(「这次调用完成了」),修前据此把一个失败回合
   // 当成功解析,say 为空、收件箱那一批事件已经从队列里拿走,就此蒸发。
   const turnInner = (turn && turn.result && typeof turn.result === 'object') ? turn.result : null;
@@ -127912,7 +128018,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         // 表里那一格是它正在用的无人值守等待窗口(两边写进去的值相同)—— 在这里删掉,它后面的批准就退回 120 秒的默认窗口。
         if (!(targetBusy && targetBusySource === 'scheduler')) schedulerAskWaitSessions.delete(sessionId);
       }
-      // 成败口径与 13k stewardRecordLaunchOutcome 逐字同源:取【内层】 result.result.ok ——
+      // 成败口径与 10 写成败账同源:取【内层】 result.result.ok ——
       // 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层仍然是 ok:true(116-4 实测)。
       ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied }));
       if (targetBusy || queueTimedOut) {
@@ -129070,7 +129176,7 @@ async function schedulerPrepareThread(schedRow) {
     }
     // W7:派生登记进如意自己那张表(不占常用工作区的行),「常用工作区表满」那道回落随之退役。
     if (!stewardCanonWorkspacePath(config.stewardWorkspaceRoot)) return fallback('no_root');
-    const derived = await stewardDeriveThreadCwd(task.title, session.id, config);
+    const derived = await stewardDeriveThreadCwd(task.title, session.id, config, kept);
     if (!derived) return fallback('derive_failed');
     session.cwd = derived;
     task.workdir = derived;
@@ -129094,6 +129200,8 @@ Object.assign(StewardHooks, {
 // 06j 的两个旁路口(M1 只调用、不实现)在这里落地;第三个键是 13q 的承诺三项读口;
 // 第四个键是 127 波 2-ter 的开线程前置(档位 + 任务自己的工作文件夹),消费者是 13s 的触发分支。
 Object.assign(SchedulerHooks, {
+  // 每条任务固定用的文件夹(13j 给别的线程挑文件夹时避开)。只读内存里那张表:这里也会从触发链里被问到,不能再去等装载。
+  taskWorkdirs: () => (Array.isArray(schedulerRuntime.tasks) ? schedulerRuntime.tasks : []).map(task => String(task && task.workdir || '')).filter(Boolean),
   onReminderDue: schedulerOnReminderDue,
   onSchedulerNotice: schedulerOnSchedulerNotice,
   commitmentsSince: schedulerCommitmentsSince,

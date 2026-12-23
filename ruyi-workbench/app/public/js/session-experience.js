@@ -1107,7 +1107,7 @@ async function createThread(options, making) {
   return res.session;
 }
 async function patchSession(id, patch) {
-  await api(`/api/sessions/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-http-method': 'PATCH' }, body: JSON.stringify(patch) });
+  const saved = await api(`/api/sessions/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-http-method': 'PATCH' }, body: JSON.stringify(patch) });
   if (state.currentSession?.id === id) Object.assign(state.currentSession, patch);
   if (patch && typeof patch.title === 'string') {   // 人起的名字压过一切（与服务端展示名同一规则）
     const named = patch.title.trim();
@@ -1115,6 +1115,7 @@ async function patchSession(id, patch) {
   }
   await refreshSessions();
   renderCurrentSession();
+  return saved;
 }
 // 128f-⑫（用户 2026-09-19「删除线程没有及时的界面反馈，要点别处才刷新消失」）：删除要有三拍反馈 ——
 // 点下去这一行立刻变灰（请求在飞）；服务端删完立刻不画（不等 /api/missions）；删不掉就恢复原样并说清原因。

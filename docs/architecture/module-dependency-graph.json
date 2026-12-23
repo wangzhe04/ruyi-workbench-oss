@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 182,
-    "providedSymbols": 5644,
-    "requiredSymbols": 5352,
-    "edges": 1178,
+    "providedSymbols": 5651,
+    "requiredSymbols": 5367,
+    "edges": 1181,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -26870,7 +26870,6 @@
         "STEWARD_DECISIONS_LIMIT_MAX",
         "STEWARD_DECISIONS_MASK",
         "STEWARD_DECISIONS_TAIL_BYTES",
-        "STEWARD_DELIVERABLE_FILES_MAX",
         "STEWARD_GO_ON_RE",
         "STEWARD_KEEP_WATCH_RE",
         "STEWARD_MEMORY_FILE",
@@ -26899,15 +26898,21 @@
         "STEWARD_TITLE_MAX",
         "STEWARD_UNWATCH_RE",
         "STEWARD_WATCH_RE",
+        "STEWARD_WORKSPACE_DERIVE_TRIES",
+        "STEWARD_WORKSPACE_SLUG_MAX",
         "_stewardReadBudget",
         "_stewardTurnQuota",
         "_stewardTurnTaint",
         "_stewardTurnThreadReads",
+        "folderHasHyperLinkRecords",
+        "hyperlinkRecordsIn",
+        "hyperlinkWorksStayedIn",
         "stewardAngleNote",
         "stewardAnswerAsOwn",
         "stewardAppendDecision",
         "stewardAttachmentNames",
         "stewardBasisOf",
+        "stewardCanonWorkspacePath",
         "stewardCarryTaint",
         "stewardClampInt",
         "stewardContinueAttachments",
@@ -26917,6 +26922,8 @@
         "stewardDecisionSeq",
         "stewardDecisionsPath",
         "stewardDecisionsRead",
+        "stewardDeriveWorkspaceDir",
+        "stewardDiscardDerivedWorkspaceDir",
         "stewardDisplayKind",
         "stewardEmptyMemoryStore",
         "stewardEngineOf",
@@ -26928,6 +26935,9 @@
         "stewardFail",
         "stewardFillQuestionIds",
         "stewardFoldMessage",
+        "stewardFoldWorkspacePath",
+        "stewardFolderClaims",
+        "stewardFolderTaken",
         "stewardLastAssistantText",
         "stewardLaunchReceipt",
         "stewardLiveTurnPermissionMode",
@@ -26978,7 +26988,6 @@
         "stewardToolCallText",
         "stewardToolCallVerdict",
         "stewardTurnAssistantText",
-        "stewardTurnFiles",
         "stewardTurnKeyOf",
         "stewardTurnQuotaRefund",
         "stewardTurnQuotaTake",
@@ -26987,7 +26996,8 @@
         "stewardTurnsHolding",
         "stewardUserAskedWatch",
         "stewardUserNamed",
-        "stewardUserViewingAsk"
+        "stewardUserViewingAsk",
+        "stewardWorkspaceSlug"
       ],
       "requires": [
         {
@@ -27069,6 +27079,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "normalizeWorkspacePathString",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "readConfig",
           "kinds": [
             "call"
@@ -27125,13 +27142,6 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "foldTurnSummaries",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "listSessions",
           "kinds": [
             "call"
@@ -27180,6 +27190,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "sessionMetaIsSteward",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02d-session-overrides.js",
           "symbol": "applySessionPermissionModeOverride",
           "kinds": [
@@ -27219,6 +27236,13 @@
           "symbol": "sanitizeFsSegmentName",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04jc-hyperlink-receipts.js",
+          "symbol": "HyperLinkReceipts",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -27300,6 +27324,13 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "stewardSamePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeBlock",
           "kinds": [
             "call"
@@ -27317,6 +27348,13 @@
           "symbol": "stewardTurnTaint",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SchedulerHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -27628,25 +27666,22 @@
       "layer": "transport",
       "note": "第117波 T1(32 号文 §2.1 拆分):管家线程族工具 thread_*/quick_ask/threads_search 与收件箱行增强(零行为搬家自 13g)",
       "provides": [
+        "STEWARD_DELIVERABLE_FILES_MAX",
+        "STEWARD_LAUNCH_META",
         "STEWARD_MEDIATED_PERMISSION_WAIT_MS",
-        "STEWARD_WORKSPACE_DERIVE_TRIES",
-        "STEWARD_WORKSPACE_SLUG_MAX",
+        "STEWARD_PRODUCED_FILES_MAX",
         "prepareModelThreadBatch",
         "stewardAnswerBasisOf",
         "stewardAnswerGate",
         "stewardAnswerQuestionText",
         "stewardBriefTextOf",
-        "stewardCanonWorkspacePath",
         "stewardClaimDerivedWorkspace",
         "stewardCreateThreadSession",
         "stewardDelegationSteps",
         "stewardDeriveThreadCwd",
-        "stewardDeriveWorkspaceDir",
-        "stewardDiscardDerivedWorkspaceDir",
         "stewardEnrichInboxRows",
         "stewardErrorDetail",
         "stewardExemptPendingSummary",
-        "stewardFoldWorkspacePath",
         "stewardImplQuickAsk",
         "stewardImplThreadBatchProposal",
         "stewardImplThreadContinue",
@@ -27669,9 +27704,10 @@
         "stewardNotHandedOver",
         "stewardPendingExecutionSummary",
         "stewardPendingRecord",
+        "stewardProducedFiles",
         "stewardQuickClose",
         "stewardRecentUserRequest",
-        "stewardRecordLaunchOutcome",
+        "stewardRecordFailedLaunch",
         "stewardRecordMissionWorkspace",
         "stewardRelayAutoAllowed",
         "stewardResolveAnswerBasis",
@@ -27686,7 +27722,6 @@
         "stewardValidateCwd",
         "stewardViewedAskFail",
         "stewardWorkspaceNameOf",
-        "stewardWorkspaceSlug",
         "threadRelatedThreads",
         "threadRelationsIndex"
       ],
@@ -27882,6 +27917,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "SESSION_RECENT_REQUEST_CHARS",
           "kinds": [
             "read"
@@ -28023,13 +28065,6 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "resolveExternalMcpServers",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "sanitizeFsSegmentName",
           "kinds": [
             "call"
           ]
@@ -28413,6 +28448,13 @@
           ]
         },
         {
+          "provider": "13aa-steward-delivery.js",
+          "symbol": "stewardDeliveryFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "13b-api-domain-routes.js",
           "symbol": "steerSessionCore",
           "kinds": [
@@ -28478,6 +28520,13 @@
         {
           "provider": "13i-steward-inbox.js",
           "symbol": "stewardThreadHandedOver",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "hyperlinkWorksStayedIn",
           "kinds": [
             "call"
           ]
@@ -28617,6 +28666,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardCanonWorkspacePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardCarryTaint",
           "kinds": [
             "call"
@@ -28645,6 +28701,20 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardDeriveWorkspaceDir",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardDiscardDerivedWorkspaceDir",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardDisplayKind",
           "kinds": [
             "call"
@@ -28660,6 +28730,20 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardFail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardFolderClaims",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardFoldWorkspacePath",
           "kinds": [
             "call"
           ]
@@ -28841,13 +28925,6 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
-          "symbol": "stewardTurnFiles",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardTurnKeyOf",
           "kinds": [
             "call"
@@ -28891,6 +28968,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardUserViewingAsk",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardWorkspaceSlug",
           "kinds": [
             "call"
           ]
@@ -29108,6 +29192,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "SESSION_LOAD_OMIT_PROVIDER",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
@@ -29144,6 +29235,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "realpathForContainment",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "remoteUncDenialResolved",
           "kinds": [
             "call"
           ]
@@ -30166,6 +30264,13 @@
         {
           "provider": "13k-steward-threads.js",
           "symbol": "stewardNotHandedOver",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardProducedFiles",
           "kinds": [
             "call"
           ]
@@ -31575,6 +31680,20 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardCanonWorkspacePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardFoldWorkspacePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardMemoryScopeLabel",
           "kinds": [
             "call"
@@ -31611,20 +31730,6 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardThreadPermissionMode",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
-          "symbol": "stewardCanonWorkspacePath",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
-          "symbol": "stewardFoldWorkspacePath",
           "kinds": [
             "call"
           ]
@@ -32128,6 +32233,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardLastAssistantText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardQuickThread",
           "kinds": [
             "call"
           ]
@@ -34697,6 +34809,13 @@
         },
         {
           "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardCanonWorkspacePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
           "symbol": "stewardCarryTaint",
           "kinds": [
             "call"
@@ -34726,13 +34845,6 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardThreadPermissionMode",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "13k-steward-threads.js",
-          "symbol": "stewardCanonWorkspacePath",
           "kinds": [
             "call"
           ]
@@ -54949,6 +55061,7 @@
       "to": "01-config.js",
       "symbols": [
         "atomicWriteJson",
+        "normalizeWorkspacePathString",
         "readConfig",
         "readFileTail",
         "safeSessionId",
@@ -54986,13 +55099,13 @@
       "symbols": [
         "SESSION_LOAD_OMIT_PROVIDER",
         "detectDanglingTurn",
-        "foldTurnSummaries",
         "listSessions",
         "loadSession",
         "mutateSession",
         "readSessionHeadResilient",
         "repairMissionChangeTornTail",
-        "sessionDisplayTitle"
+        "sessionDisplayTitle",
+        "sessionMetaIsSteward"
       ],
       "direction": "backward"
     },
@@ -55025,6 +55138,14 @@
     },
     {
       "from": "13j-steward-tool-base.js",
+      "to": "04jc-hyperlink-receipts.js",
+      "symbols": [
+        "HyperLinkReceipts"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13j-steward-tool-base.js",
       "to": "06d-memory-domain.js",
       "symbols": [
         "cleanMemoryDate",
@@ -55045,9 +55166,18 @@
         "stewardClipSay",
         "stewardForeignProjection",
         "stewardMemoryTerms",
+        "stewardSamePath",
         "stewardSanitizeBlock",
         "stewardSanitizeText",
         "stewardTurnTaint"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13j-steward-tool-base.js",
+      "to": "06j-scheduler-core.js",
+      "symbols": [
+        "SchedulerHooks"
       ],
       "direction": "backward"
     },
@@ -55128,6 +55258,7 @@
         "SESSION_AUTO_SUMMARY_CHARS",
         "SESSION_AUTO_TITLE_CHARS",
         "SESSION_BRIEF_TITLE_CHARS",
+        "SESSION_LOAD_OMIT_PROVIDER",
         "SESSION_RECENT_REQUEST_CHARS",
         "ThreadBatchProposals",
         "createSession",
@@ -55185,7 +55316,6 @@
         "logEvent",
         "redact",
         "resolveExternalMcpServers",
-        "sanitizeFsSegmentName",
         "sessionExecutionSnapshot"
       ],
       "direction": "backward"
@@ -55308,6 +55438,14 @@
     },
     {
       "from": "13k-steward-threads.js",
+      "to": "13aa-steward-delivery.js",
+      "symbols": [
+        "stewardDeliveryFiles"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13k-steward-threads.js",
       "to": "13b-api-domain-routes.js",
       "symbols": [
         "steerSessionCore"
@@ -55362,18 +55500,24 @@
         "STEWARD_SEARCH_LIMIT_DEFAULT",
         "STEWARD_SEARCH_LIMIT_MAX",
         "STEWARD_TITLE_MAX",
+        "hyperlinkWorksStayedIn",
         "stewardAngleNote",
         "stewardAnswerAsOwn",
         "stewardAppendDecision",
         "stewardAttachmentNames",
         "stewardBasisOf",
+        "stewardCanonWorkspacePath",
         "stewardCarryTaint",
         "stewardClampInt",
         "stewardContinueAttachments",
         "stewardCurrentUserMessage",
+        "stewardDeriveWorkspaceDir",
+        "stewardDiscardDerivedWorkspaceDir",
         "stewardDisplayKind",
         "stewardEngineOf",
         "stewardFail",
+        "stewardFoldWorkspacePath",
+        "stewardFolderClaims",
         "stewardLastAssistantText",
         "stewardLaunchReceipt",
         "stewardOtherThreadTitles",
@@ -55399,14 +55543,14 @@
         "stewardToolCallText",
         "stewardToolCallVerdict",
         "stewardTurnAssistantText",
-        "stewardTurnFiles",
         "stewardTurnKeyOf",
         "stewardTurnQuotaTake",
         "stewardTurnTaintedBy",
         "stewardTurnsHolding",
         "stewardUserAskedWatch",
         "stewardUserNamed",
-        "stewardUserViewingAsk"
+        "stewardUserViewingAsk",
+        "stewardWorkspaceSlug"
       ],
       "direction": "backward"
     },
@@ -55459,6 +55603,7 @@
       "to": "02-session-store.js",
       "symbols": [
         "SESSION_AUTO_TITLE_CHARS",
+        "SESSION_LOAD_OMIT_PROVIDER",
         "loadSession",
         "readInterventions",
         "sessionTextPrefix"
@@ -55487,7 +55632,8 @@
       "to": "03-bridge-guard.js",
       "symbols": [
         "pathWithinRoot",
-        "realpathForContainment"
+        "realpathForContainment",
+        "remoteUncDenialResolved"
       ],
       "direction": "backward"
     },
@@ -55760,6 +55906,7 @@
         "stewardKnownWorkspaces",
         "stewardMissionExists",
         "stewardNotHandedOver",
+        "stewardProducedFiles",
         "stewardResolveThreadCwd",
         "stewardSkillWorkspace",
         "stewardUserDirected",
@@ -56110,6 +56257,8 @@
       "from": "13o-steward-runner-prompt.js",
       "to": "13j-steward-tool-base.js",
       "symbols": [
+        "stewardCanonWorkspacePath",
+        "stewardFoldWorkspacePath",
         "stewardMemoryScopeLabel",
         "stewardQuickThread",
         "stewardRawKind",
@@ -56123,8 +56272,6 @@
       "from": "13o-steward-runner-prompt.js",
       "to": "13k-steward-threads.js",
       "symbols": [
-        "stewardCanonWorkspacePath",
-        "stewardFoldWorkspacePath",
         "stewardKnownWorkspaces",
         "stewardThreadDisplayTitle"
       ],
@@ -56287,6 +56434,7 @@
         "stewardAppendDecision",
         "stewardFail",
         "stewardLastAssistantText",
+        "stewardQuickThread",
         "stewardReadSessionHead",
         "stewardThreadPermissionMode",
         "stewardTurnTaintedBy"
@@ -57000,6 +57148,7 @@
       "to": "13j-steward-tool-base.js",
       "symbols": [
         "stewardAppendDecision",
+        "stewardCanonWorkspacePath",
         "stewardCarryTaint",
         "stewardFail",
         "stewardRawKind",
@@ -57012,7 +57161,6 @@
       "from": "13t-steward-schedule.js",
       "to": "13k-steward-threads.js",
       "symbols": [
-        "stewardCanonWorkspacePath",
         "stewardDeriveThreadCwd",
         "stewardNotHandedOver",
         "stewardThreadResources",

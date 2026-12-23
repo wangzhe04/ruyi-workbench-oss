@@ -36,10 +36,13 @@ function exportFailure(error) {
 // One click prepares the final file. A deliberate plaintext action is per copy.
 export async function downloadPrivacyExport(request) {
   const sessionId = state.currentSession?.id;
-  const sourceSnapshot = request.kind === 'session' ? JSON.stringify(state.currentSession) : null;
+  // The thread in the right column of the steward view is not the workbench's current one. The page holds no copy of it to
+  // compare, so the host's validate step answers for the source; what happens in the current thread has no bearing on it.
+  const elsewhere = request.kind === 'session' && request.sessionId !== sessionId;
+  const sourceSnapshot = request.kind === 'session' && !elsewhere ? JSON.stringify(state.currentSession) : null;
   const configSnapshot = JSON.stringify(state.config);
   const unchanged = () => {
-    if (sessionId !== state.currentSession?.id || configSnapshot !== JSON.stringify(state.config)
+    if (!elsewhere && sessionId !== state.currentSession?.id || configSnapshot !== JSON.stringify(state.config)
       || (sourceSnapshot !== null && sourceSnapshot !== JSON.stringify(state.currentSession))) throw new Error(t('privacy.export.changed'));
   };
   try {

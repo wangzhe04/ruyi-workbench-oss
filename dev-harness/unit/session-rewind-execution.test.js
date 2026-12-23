@@ -336,7 +336,7 @@ test('launch registration captures only its own event and resolves unavailable i
   const done = deferred();
   const ctx = vm.createContext({
     stewardLaunchingTurns: new Set(), runSessionTurn: value => { input = value; return done.promise; },
-    logEvent() {}, stewardRecordLaunchOutcome: async () => {},
+    logEvent() {}, stewardRecordFailedLaunch: async () => {}, STEWARD_LAUNCH_META: { launchedBy: 'steward' },
   });
   const launch = vm.runInContext(functionBlock(source, 'stewardLaunchTurn') + '\nstewardLaunchTurn', ctx);
   const running = launch({ sessionId: 's' }, 'test');
@@ -356,14 +356,14 @@ test('delegated turn and outcome keep their admission after the calling turn set
   const { WorkDataMaintenance } = require('../lib/server-internals').loadServerInternals(['WorkDataMaintenance']);
   const gate = WorkDataMaintenance.create({ owns: () => true, pause() {}, resume() {}, snapshot: () => ({ dirty: 0, busy: {} }) });
   const done = deferred();
-  let running, recorded = false;
+  let running, recorded = 0, ran = false;
   const ctx = vm.createContext({
-    WorkDataMaintenanceHooks: gate, stewardLaunchingTurns: new Set(), logEvent() {},
+    WorkDataMaintenanceHooks: gate, stewardLaunchingTurns: new Set(), logEvent() {}, STEWARD_LAUNCH_META: { launchedBy: 'steward' },
     runSessionTurn: async () => {
       await done.promise;
-      return gate.run('delegate-write', () => ({ ok: true }));
+      return gate.run('delegate-write', () => ({ ok: true, ran }));
     },
-    stewardRecordLaunchOutcome: () => gate.run('outcome-write', () => { recorded = true; }),
+    stewardRecordFailedLaunch: () => gate.run('outcome-write', () => { recorded++; }),
   });
   const launch = vm.runInContext(functionBlock(read('src/13k-steward-threads.js'), 'stewardLaunchTurn') + '\nstewardLaunchTurn', ctx);
   const caller = deferred();
@@ -377,9 +377,28 @@ test('delegated turn and outcome keep their admission after the calling turn set
   assert.equal(gate.status().owners.open.length, 1);
   done.resolve();
   assert.equal((await running).ok, true);
-  assert.equal(recorded, true);
+  assert.equal(recorded, 1);
   assert.equal(gate.status().owners.open.length, 0);
   lease.resume();
+  ran = true;   // the turn core already recorded a turn that ran; the launcher must not write it again
+  await launch({ sessionId: 's' }, 'test');
+  assert.equal(recorded, 1);
+});
+
+test('words the user typed in the drawer are launched without the steward marks; relayed words keep them', async () => {
+  const inputs = [];
+  const ctx = vm.createContext({
+    stewardLaunchingTurns: new Set(), runSessionTurn: async value => { inputs.push(value); return { ok: true, ran: true }; },
+    logEvent() {}, stewardRecordFailedLaunch: async () => {}, STEWARD_LAUNCH_META: { launchedBy: 'steward' },
+  });
+  const launch = vm.runInContext(functionBlock(read('src/13k-steward-threads.js'), 'stewardLaunchTurn') + '\nstewardLaunchTurn', ctx);
+  await launch({ sessionId: 's', byUser: true, source: 'steward' }, 'steward_thread_continue');
+  await launch({ sessionId: 's', source: 'steward' }, 'steward_thread_continue');
+  assert.equal(inputs[0].messageMeta, undefined);
+  assert.equal(inputs[0].outcomeMeta, null);
+  assert.equal(inputs[0].source, 'steward', 'a user turn that is running elsewhere is still never superseded');
+  assert.equal(inputs[1].messageMeta.origin, 'steward');
+  assert.equal(inputs[1].outcomeMeta.launchedBy, 'steward');
 });
 
 async function decisionFixture(response) {

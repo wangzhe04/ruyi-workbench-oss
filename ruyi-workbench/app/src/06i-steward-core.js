@@ -2666,7 +2666,7 @@ function stewardRuyiOwnedPath(rawPath, config, dataRootPath, aliases = []) {
   const rows = Array.isArray(config && config.stewardManagedWorkspaces) ? config.stewardManagedWorkspaces : [];
   return rows.some(row => row && row.adopted !== true && norm(row.path) === target);
 }
-// 一条线程【自己在交付里列出来的】文件清单(02 的 mission.result.artifacts,封顶 50 条)。
+// 有验收账本的线程:它【自己在交付里列出来的】文件清单(02 的 mission.result.artifacts,封顶 50 条)。没有账本的走 13k stewardProducedFiles。
 // 不是「它 cwd 里的任何文件」—— 那等于把线程的工作目录整个开给管家看。
 function stewardThreadArtifactFiles(head) {
   const rows = (head && head.mission && head.mission.result && Array.isArray(head.mission.result.artifacts))
@@ -3131,6 +3131,7 @@ function threadVisible(head, input) {
 //           skillToggle(args,ctx)(tier exec,与 POST /api/session/skills 共用 setSessionSkillsCore,须确认)、
 //           quickAsk(args,ctx)(tier exec,开一条 kind:'quick_ask' 速查线程,每回合 2 次)、
 //           enrichInboxRows(rows)(基础设施:13i 每轮落盘前调,给速查会话的 done 行补 quick/answer)
+//   线程文件夹: worksStayedIn(from,to)(13j 挂,13d 改会话头时调:旧文件夹有 HyperLink 作品就回它的路径,没有回空串)
 //   记忆族(tier edit): memoryWrite(args,ctx)、memoryVeto(args,ctx)、memorySearch(args,ctx)
 //   定时任务族(123-M2,37 号文 §3.5;归「如意设置」族,list 是 tier read、其余五个 edit):
 //           scheduleCreate(args,ctx)、scheduleList(args,ctx)、schedulePause(args,ctx)、

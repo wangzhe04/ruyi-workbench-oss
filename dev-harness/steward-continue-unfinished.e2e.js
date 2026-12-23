@@ -26,6 +26,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //      B11 计划是之前回合留下的、上一回合(用户换了话题)没碰它 → 不续(旧计划不算「没做完」);
 //      B12 同一批里同一线程既有收工(续跑候选被 silent)又有失败 → 失败那条照样自理重试(收工那条不占位);
 //      B13 成败账只进不退:旧回合的那笔晚到也盖不掉新回合的。
+//      B14 管家自己开的线程(steward_thread_new)停在 1/5 → 与用户开的一样自动续;B15 没跑成回合的派活由派活那一侧补记。
 //
 // 判定行:`STEWARD CONTINUE UNFINISHED E2E: ALL PASS`。
 (async () => {
@@ -468,6 +469,33 @@ try {
     ok(h1.stewardLastTurn.seq === 5 && h1.stewardLastTurn.ok === false, `B13 旧回合的账晚到不覆盖(got ${JSON.stringify(h1.stewardLastTurn)})`);
     await srv.updateSessionMeta(th.sid, { stewardLastTurn: { seq: 5, ok: true, aborted: false, errorClass: '', at: 'z' } });
     ok((await srv.loadSession(th.sid)).stewardLastTurn.ok === true, 'B13b 同号可覆盖');
+  }
+  {
+    // B14 管家自己开的线程(steward_thread_new):与用户开的同一条规矩。修前成败账由 13k 另写一份、不带计划指纹,停在 1/5 被当成收工。
+    const config = await srv.readConfig();
+    const steward = (await srv.ensureStewardSession(config)).session;
+    const made = await srv.StewardHooks.threadNew({ title: 'B14 管家开的', brief: { userText: '[S1] 做五步' }, cwd: HOME },
+      { session: steward, sessionId: steward.id, config, trigger: 'user', userPressed: true });
+    ok(made && made.ok === true, `B14.0 前置:管家开了线程(got ${made && (made.error || made.ok)})`);
+    const s1 = await waitFor(async () => { const s = await srv.loadSession(made.sessionId); return s && s.stewardLastTurn && s.stewardLastTurn.seq === 1 && idle(made.sessionId) ? s : null; }, 20000, 50);
+    ok(!!s1 && doneCount(s1) === 1 && s1.stewardLastTurn.ok === true && !!s1.stewardLastTurn.todosStartSig && s1.launchedBy === 'steward',
+      `B14.1 成败账带着回合开头的计划指纹,出身标照旧(got ${JSON.stringify(s1 && s1.stewardLastTurn)})`);
+    const a = autoRow(await visit(made.sessionId, 1));
+    ok(!!a && a.result && a.result.ok === true, `B14.2 计划 1/5 → 管家自己开的线程也自动续(got ${a && JSON.stringify(a.result && (a.result.error || a.result.ok))})`);
+    const s2 = await waitTurn(made.sessionId, 2);
+    ok(!!s2 && doneCount(s2) === 5 && s2.stewardLastTurn && s2.stewardLastTurn.seq === 2, 'B14.3 第二回合做完了计划(5/5),账跟到第二回合');
+    ok(!autoRow(await visit(made.sessionId, 2)), 'B14.4 做完之后不再续');
+  }
+  {
+    // B15 没跑成回合的派活(端点没了):回合核心不写账(turnSeq 没前进),由派活那一侧补记,线程不会看起来像做完了。
+    const config = await srv.readConfig();
+    const steward = (await srv.ensureStewardSession(config)).session;
+    const th = await mkThread('B15 端点没了');
+    await runTurn(th, '[S0] 做五步');
+    await srv.updateSessionMeta(th.sid, { engineRoute: { engine: 'openai', providerId: 'gone', model: 'gone-model' } });
+    await srv.StewardHooks.threadContinue({ sessionId: th.sid, message: '再做一遍,这次换个角度' }, { session: steward, sessionId: steward.id, config, trigger: 'user', userPressed: true });
+    const s1 = await waitFor(async () => { const s = await srv.loadSession(th.sid); return s && s.stewardLastTurn && s.stewardLastTurn.ok === false ? s : null; }, 10000, 50);
+    ok(!!s1 && s1.turnSeq === 1 && srv.stewardThreadStateFromHead(s1).state === 'stopped', `B15 没跑成的派活记成没成功,不显示「做完了」(got ${JSON.stringify(s1 && s1.stewardLastTurn)})`);
   }
 } catch (e) {
   t.fail('fatal: ' + (e && e.stack || e));

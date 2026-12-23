@@ -2234,7 +2234,7 @@ function applySessionMetaPatch(session, patch, options = {}) {
   //     （另两个是 stewardQuick 与「线程在别人的事项里」）。只认 'steward' 这一个字面量：
   //     其它值一律当没写，不让 PATCH /api/sessions/:id 的调用方拿它给自己的普通会话
   //     挂上管家的注意力。
-  //   · stewardLastTurn —— 管家发起的那一回合 settle 之后的成败（13g stewardLaunchTurn 写）。
+  //   · stewardLastTurn —— 回合 settle 之后的成败（10 runSessionTurn 收尾写，不分谁发起）。
   //     会话头上本来【没有】任何回合成败字段（116-4 实测：回合失败后头上只有 summary
   //     里那句人话，那是渲染不是信号），而收件箱只读磁盘 —— 所以第四源要分得出
   //     done / failed，就必须有这一条落盘的账。严格归一成固定五字段，与 stewardQuick 同纪律。
@@ -2353,7 +2353,7 @@ function stewardWatchNoteFrom(p) {
 
 // 107-F7b:元数据补丁撞上撤回时的重放上限。updateSessionMeta 是读改写 —— 它 load 落在撤回之前、save 落在
 // 撤回之后时,那份副本带着撤回删掉的消息,代数闸会整份丢掉它(否则就是把撤回盖回去,F7b 那条缺陷本身:
-// 13k stewardRecordLaunchOutcome 在回合 settle 那一刻发的正是这一发 —— 负载复现里被闸丢掉的那一存
+// 10 runSessionTurn 收尾写成败账在回合 settle 那一刻发的正是这一发 —— 负载复现里被闸丢掉的那一存
 // 日志为 writer:'session_meta'、keys:[launchedBy, stewardLastTurn])。丢掉的是正文,补丁本身
 // (改名、权限档、stewardLastTurn、threadBrief……)是真数据,不能跟着丢:在【新读】的副本上重放一次。
 // 有界:连着撞上三次撤回才会放弃,那时把 SESSION_STALE_SAVE 如实抛给调用方(与 save 失败同一条语义)。
@@ -7203,7 +7203,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // steward-conversation.e2e G4,负载下 4/20):管家递话后立刻撤回 —— 前端先 /api/stop,它把 activeChildren
   // 删了,所以这里 activeChildren.has 为假(日志里没有 rewind_autostop);settler 在,照常等到了(也没有
   // rewind_settle_timeout)。闸的两个前提都成立,消息却还是回来了:盖回撤回的那一存【不是回合的】。回合
-  // settle 的同一刻还有别的写者起跑(13k stewardRecordLaunchOutcome → updateSessionMeta 是读改写;首回合
+  // settle 的同一刻还有别的写者起跑(10 收尾的成败账 → updateSessionMeta 是读改写;首回合
   // 还有 settleThreadBrief 的补写),它们在 settle 之后才 load,load 落在撤回那一存之前、save 落在之后 ——
   // 等 settle 管不到回合之外的人。代数闸不看是谁写:撤回之前读出来的副本,谁拿着都写不回去。
   if (!options.guarded && (activeChildren.has(sessionId) || observedExecution)) {
