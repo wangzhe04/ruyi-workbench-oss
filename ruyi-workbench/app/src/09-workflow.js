@@ -2442,7 +2442,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let turnVolatile, budgetPrompt, budgetPromptFull, stateNotes = [];
   const countKeptNotes = () => {
     const own = memoryTurnTail ? budgetPrompt + '\n\n' + memoryTurnTail : budgetPrompt;
-    budgetPromptFull = [own, keptTurnNotesText(session.id, session.providerHistory, own)].filter(Boolean).join('\n\n');
+    budgetPromptFull = [own, keptTurnNotesText(session.id, session.providerHistory, own, stateNotes)].filter(Boolean).join('\n\n');
   };
   const renderPromptLayers = () => {
     const parts = stewardVolatile ? null : buildVolatileParts(provider, initialTools, caps, promptConfig(), currentProjectMemory,

@@ -423,7 +423,7 @@ UI 的 Gemma 检索保留有界的前台续算。曾试验禁止 UI 为普通正
 
 ### L0 分段实测与 L6 设计
 
-同一量具在基线提交 9c0e1d8f 上对 128 条合成短记忆头进行了计时。一次冷发送 9.73 秒，第二个会话的首发 9.88 秒，两次各编 128 个文档分片。八次暖查询的总时长中位 213 ms、p95 224 ms。其中回验中位 138 ms、p95 148 ms，每次暖查询都记录到 525 次 check。历史发布包的 16.3–16.7 秒来自另一轮负载与夹具，两组原始读数分别保留。[当前源码基线](evidence/semantic-retrieval-20261116/152-memory-baseline.json)
+同一量具在基线提交 9c0e1d8f 上对 128 条合成短记忆头进行了计时。一次冷发送 9.73 秒，第二个会话的首发 9.88 秒，两次各编 128 个文档分片。八次暖查询的总时长中位 213 ms、p95 224 ms。其中回验中位 138 ms、p95 148 ms，每次暖查询都记录到 525 次 check。历史发布包的 16.3–16.7 秒来自另一轮负载与夹具，两组原始读数分别保留。[当前源码基线](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-memory-baseline.json)
 
 回验已超过 L0 约定的 100 ms，单独登记 L6。先用量具区分一次源检查、每字段验证、最终披露三个调用点，再验证能否在同一阶段将同一个来源的重复文件检查合为一批。任何跨越异步授权边界、配置更新、密钥变化、文件版本变化或时间边界的复核均须重新执行。候选实现须有独立设计和审查，验证相同大小与 mtime 的外部改写、密钥在批次中撤回、选项过期和取消，最后再测冷暖两条路径。
 
@@ -433,9 +433,9 @@ L6 原型限定为 D1 自动重排。先在同一请求内只去重底层文件�
 
 ### 开发集与容量观测
 
-20 个合成记忆头的名称各 20 字、描述从 150 至 400 字，去重后窗口总数从 155 降至 84。[逐条计数](evidence/semantic-retrieval-20261116/152-header-fragments.json)
+20 个合成记忆头的名称各 20 字、描述从 150 至 400 字，去重后窗口总数从 155 降至 84。[逐条计数](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-header-fragments.json)
 
-S1 只读统计了本机一个数据根。167 个合法会话头中有 1 个管家会话，余下 166 个均能读取其已提交文本。按产品的消息过滤、字段投影、分块和语义切窗推算，共 21,337 个分片行、322,762 个窗口；单会话中位 576、p95 8,233、最大 21,676。40 个会话超过单文件约 1,938 窗，25 个单独就超过全池 4,096 窗。该根未建会话索引，结果不含附件解包后的文本，也未应用每次请求的会话授权或项目筛选。23 个可读记忆头共 49 窗，5 个项目含全局记忆后最多 33 窗。[仅含计数的结果](evidence/semantic-retrieval-20261116/152-library-counts.json)
+S1 只读统计了本机一个数据根。167 个合法会话头中有 1 个管家会话，余下 166 个均能读取其已提交文本。按产品的消息过滤、字段投影、分块和语义切窗推算，共 21,337 个分片行、322,762 个窗口；单会话中位 576、p95 8,233、最大 21,676。40 个会话超过单文件约 1,938 窗，25 个单独就超过全池 4,096 窗。该根未建会话索引，结果不含附件解包后的文本，也未应用每次请求的会话授权或项目筛选。23 个可读记忆头共 49 窗，5 个项目含全局记忆后最多 33 窗。[仅含计数的结果](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-library-counts.json)
 
 ### S2 设计草案
 
@@ -446,9 +446,9 @@ S1 只读统计了本机一个数据根。167 个合法会话头中有 1 个管�
 
 ### Q1 开发与独立验收
 
-Q1 的工作矩阵比较了 48 组判据。128 字段开发库的闲聊误报从 6/16 降到 0/16，但 V7 的中文同语种前五命中从 20/24 降至 17/24。缺数值与错实体两组仍各误报 12/12。随后在同一开发集补查保留原绝对底线的区间。0.70 加参照差值 ≥ 0.070 保留了中文前五 20/24、V7 整体前五 126/136，V7 无答案误报从 42 降至 39，记忆池闲聊仍为 0/16。无人值守发送继续执行 D1。[Q1 开发集报告](evidence/semantic-retrieval-20261116/152-admission-dev/README.md)
+Q1 的工作矩阵比较了 48 组判据。128 字段开发库的闲聊误报从 6/16 降到 0/16，但 V7 的中文同语种前五命中从 20/24 降至 17/24。缺数值与错实体两组仍各误报 12/12。随后在同一开发集补查保留原绝对底线的区间。0.70 加参照差值 ≥ 0.070 保留了中文前五 20/24、V7 整体前五 126/136，V7 无答案误报从 42 降至 39，记忆池闲聊仍为 0/16。无人值守发送继续执行 D1。[Q1 开发集报告](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-admission-dev/README.md)
 
-D6 已独立冻结一份 112 题的小池补充集，四种语言组合各 28 题。在中文开发题召回恢复后，独立评测者一次性执行了预登记对照。两条规则首位命中均为 77/80，前五均为 80/80。中文同语种首位 19/20、前五 20/20。无答案误报从 28/32 减至 26/32，改善均来自中查英的闲聊。中文同语种 8 道空题全部误报，所有语言的近主题空题仍误报 25/26。该判据达到继续研究的预登记条件，未到产品放行阶段。此题集已消费，Q3 各阶段仍需新的独立冻结题和产品链路验收。[独立验收协议与分组结果](evidence/semantic-retrieval-20261116/152-independent-admission/README.md) 清单 SHA-256 为 `1c7cff34316678f109efee82d1968118d32b46afd3fd7b8dbc2feae97d7c57c9`。
+D6 已独立冻结一份 112 题的小池补充集，四种语言组合各 28 题。在中文开发题召回恢复后，独立评测者一次性执行了预登记对照。两条规则首位命中均为 77/80，前五均为 80/80。中文同语种首位 19/20、前五 20/20。无答案误报从 28/32 减至 26/32，改善均来自中查英的闲聊。中文同语种 8 道空题全部误报，所有语言的近主题空题仍误报 25/26。该判据达到继续研究的预登记条件，未到产品放行阶段。此题集已消费，Q3 各阶段仍需新的独立冻结题和产品链路验收。[独立验收协议与分组结果](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-independent-admission/README.md) 清单 SHA-256 为 `1c7cff34316678f109efee82d1968118d32b46afd3fd7b8dbc2feae97d7c57c9`。
 
 ### 真实模型和串行产品路径
 
@@ -460,9 +460,9 @@ L4 补测跨进程停用：新服务启动后尚未进行任何搜索，在正�
 
 第一批已于 2026-11-27 快进合入本机 3.1 统一分支，产品和测试提交截至 `9ddd6df9`。Node 24 快速门共运行 6,215 个单测，6,179 通过、36 跳过、0 失败；100 个静态检查全部通过。Windows 迁移历史、工具描述与统一分支陈旧的静态契约均单独修复。与本批相关的源码服务会话检索、发送预检、生成物和语法检查通过。
 
-同机把进程亲和性限制为两个逻辑处理器，各量具串行运行。冷发送 183 ms、前台文档编码 0 次。后台预热后八次暖查询只有一次完成重排，七次部分覆盖；总耗时中位 423 ms、p95 432 ms，超过 250 ms 目标。回验合计中位 296 ms，其中每次查询中位有 250 次字段取源检查（158 ms）和 250 次字段解析后的策略检查（127 ms），最终披露仅约 0.8 ms。各阶段已计入回验总时长。L6 优先调查相邻的字段检查；最终披露继续独立回验。[逐次计时](evidence/semantic-retrieval-20261116/152-memory-two-logical-cpus.json)
+同机把进程亲和性限制为两个逻辑处理器，各量具串行运行。冷发送 183 ms、前台文档编码 0 次。后台预热后八次暖查询只有一次完成重排，七次部分覆盖；总耗时中位 423 ms、p95 432 ms，超过 250 ms 目标。回验合计中位 296 ms，其中每次查询中位有 250 次字段取源检查（158 ms）和 250 次字段解析后的策略检查（127 ms），最终披露仅约 0.8 ms。各阶段已计入回验总时长。L6 优先调查相邻的字段检查；最终披露继续独立回验。[逐次计时](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-memory-two-logical-cpus.json)
 
-同样的两核限制下，25 个加密会话在 172.2 秒内完成 1,000 个窗口的后台编码。重启首查完整，20 次查询全部发送了一个查询向量请求、零个文档向量请求，worker 回收 0 次。后续 4 次超时，整组 16/20 完整，中位 768.5 ms，p95 5,416 ms。计时使用索引检索入口。首轮完整及文档复用达标，两核暖预检和重启查询的尾延迟尚未稳定，D5 保持原 worker 指纹。[重启明细与工作进程计数](evidence/semantic-retrieval-20261116/152-restart-two-logical-cpus.json)
+同样的两核限制下，25 个加密会话在 172.2 秒内完成 1,000 个窗口的后台编码。重启首查完整，20 次查询全部发送了一个查询向量请求、零个文档向量请求，worker 回收 0 次。后续 4 次超时，整组 16/20 完整，中位 768.5 ms，p95 5,416 ms。计时使用索引检索入口。首轮完整及文档复用达标，两核暖预检和重启查询的尾延迟尚未稳定，D5 保持原 worker 指纹。[重启明细与工作进程计数](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-restart-two-logical-cpus.json)
 
 ### 后续完整 SR2 冻结件
 
@@ -470,7 +470,7 @@ L4 补测跨进程停用：新服务启动后尚未进行任何搜索，在正�
 
 ### Q2 原文证据开发实验
 
-维护者同意先用开发集验证数值、实体和属性证据。经过独立复核的原型在全池重新排前五时，把 V7 空题误报从 39/132 降至 14/132，编号错配从 12/12 降到 0/12，缺数值从 12/12 降到 4/12。中文同语种前五维持 20/24，整体维持 126/136，但中查英和混合查英各少命中一题。固定原首窗且不补位时，首位命中从 91/136 降至 90/136。独立编写的 16 组开发对照中，首版仅有 4 组同时正确保留真证据和排除近似反例。原文出现数字仍不足以判断它属于哪个对象。保留现有自动发送策略和完整冻结题；下一轮研究需验证问题、属性与数值在原文中的归属关系及否定范围。[规则、消融与限制](evidence/semantic-retrieval-20261116/152-admission-dev/README.md)
+维护者同意先用开发集验证数值、实体和属性证据。经过独立复核的原型在全池重新排前五时，把 V7 空题误报从 39/132 降至 14/132，编号错配从 12/12 降到 0/12，缺数值从 12/12 降到 4/12。中文同语种前五维持 20/24，整体维持 126/136，但中查英和混合查英各少命中一题。固定原首窗且不补位时，首位命中从 91/136 降至 90/136。独立编写的 16 组开发对照中，首版仅有 4 组同时正确保留真证据和排除近似反例。原文出现数字仍不足以判断它属于哪个对象。保留现有自动发送策略和完整冻结题；下一轮研究需验证问题、属性与数值在原文中的归属关系及否定范围。[规则、消融与限制](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-admission-dev/README.md)
 
 ### L6 两核复测与后台编码故障
 
@@ -478,17 +478,17 @@ L4 补测跨进程停用：新服务启动后尚未进行任何搜索，在正�
 
 单独复现了两种故障。其一，工作进程已按时向管道写入回包，但宿主线程停顿到硬期限后，定时器可能先于读取回包执行。现在回收前让管道获得一次处理机会，并再次比对请求和进程。其二，单条文档编码的成本估计超过 1 秒时，固定 1 秒的后台预算会让请求在写入之前不断失败。后台现在按测得成本为一个不可再分的窗口留出预算，最多 8 秒，仍然不排队。前台可以在两批之间优先取得 worker；若单窗推理已开始，前台仍可能在自己的期限内降级。独立评审复跑队列和后台索引测试 35/35 通过，补丁合计相关测试 60/60 通过。
 
-两项修复一起运行时，两个独立进程分别在 189 和 187 秒内写完 25 个加密会话的 1,000 窗。首轮发生一次软超时且成功重试，第二轮无超时；两个后台 worker 均只启动一次，强制回收为零。再次重启后，两轮各 20/20 次查询从首查起完整，查询进程也均无超时或回收，文档重编为零。各轮查询 p95 仍为 1,063、846 ms，超过 500 ms 的热查询目标。两核亲和性与 L6 相同。[首轮超时事件和计数](evidence/semantic-retrieval-20261116/152-background-retry-two-cpus-1.json) · [第二轮](evidence/semantic-retrieval-20261116/152-background-retry-two-cpus-2.json)
+两项修复一起运行时，两个独立进程分别在 189 和 187 秒内写完 25 个加密会话的 1,000 窗。首轮发生一次软超时且成功重试，第二轮无超时；两个后台 worker 均只启动一次，强制回收为零。再次重启后，两轮各 20/20 次查询从首查起完整，查询进程也均无超时或回收，文档重编为零。各轮查询 p95 仍为 1,063、846 ms，超过 500 ms 的热查询目标。两核亲和性与 L6 相同。[首轮超时事件和计数](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-background-retry-two-cpus-1.json) · [第二轮](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-background-retry-two-cpus-2.json)
 
-同一成品的首次补测出现暖发送退化。128 头中 3/8 次完成重排，总时长中位 195 ms、p95 539 ms；5 个超时中有 3 个甚至未进入运行时查询编码调用。两核冷发送 189 ms，全部前台文档编码及强制回收均为零。先前两轮 8/8 成功使用的是 L6 刚合成的服务端。此次计时在全量语法检查结束后、下一轮单测开始前单独运行。[逐次计时与状态](evidence/semantic-retrieval-20261116/152-background-retry-memory-two-cpus.json)
+同一成品的首次补测出现暖发送退化。128 头中 3/8 次完成重排，总时长中位 195 ms、p95 539 ms；5 个超时中有 3 个甚至未进入运行时查询编码调用。两核冷发送 189 ms，全部前台文档编码及强制回收均为零。先前两轮 8/8 成功使用的是 L6 刚合成的服务端。此次计时在全量语法检查结束后、下一轮单测开始前单独运行。[逐次计时与状态](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-background-retry-memory-two-cpus.json)
 
-同机两核交替执行当前版、L6 对照版、当前版，每次从新进程开始，同时记录来源检查与 worker 写入、回包及推理时间。三轮各 8/8 次暖发送完成重排，总时长 p95 依次为 166、164、179 ms。实际回包在写入后 74–112 ms 内返回。首次补测出现的超时未在这三轮复现，原有记录不足以区分当时的宿主停顿和工作进程延迟。[当前版首轮](evidence/semantic-retrieval-20261116/152-memory-crossover-candidate-1.json) · [L6 对照](evidence/semantic-retrieval-20261116/152-memory-crossover-control.json) · [当前版第二轮](evidence/semantic-retrieval-20261116/152-memory-crossover-candidate-2.json)
+同机两核交替执行当前版、L6 对照版、当前版，每次从新进程开始，同时记录来源检查与 worker 写入、回包及推理时间。三轮各 8/8 次暖发送完成重排，总时长 p95 依次为 166、164、179 ms。实际回包在写入后 74–112 ms 内返回。首次补测出现的超时未在这三轮复现，原有记录不足以区分当时的宿主停顿和工作进程延迟。[当前版首轮](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-memory-crossover-candidate-1.json) · [L6 对照](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-memory-crossover-control.json) · [当前版第二轮](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-memory-crossover-candidate-2.json)
 
 Node 24.14.0 全量单测共 6,218 项，6,182 通过、36 跳过、0 失败；快速门 100/100 通过，语法门检查 1,652 个文件，生成物一致性和两项服务端端到端验收通过。已单独修复两项受宿主计时或端口竞争影响的测试。慢单窗前台续编测试显式拒绝后台预编码，防止预热掩盖它要验证的冷缓存条件；慢单窗后台索引另有落盘测试。
 
-关闭额外事件标记，按先对照再当前版的顺序复测，两版也是 8/8，总时长 p95 为 165、166 ms。将当前版的首次补测、交替两轮及这一轮全部计入，32 次中 27 次完成重排，29 次总耗时不超过 250 ms，中位 149 ms，按最近秩计算的合并 p95 为 396 ms。三个后续成功样本组没有解释首次出现的五次超时。D5 的稳定性条件仍待验证。[对照](evidence/semantic-retrieval-20261116/152-memory-plain-control.json) · [当前版](evidence/semantic-retrieval-20261116/152-memory-plain-candidate.json)
+关闭额外事件标记，按先对照再当前版的顺序复测，两版也是 8/8，总时长 p95 为 165、166 ms。将当前版的首次补测、交替两轮及这一轮全部计入，32 次中 27 次完成重排，29 次总耗时不超过 250 ms，中位 149 ms，按最近秩计算的合并 p95 为 396 ms。三个后续成功样本组没有解释首次出现的五次超时。D5 的稳定性条件仍待验证。[对照](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-memory-plain-control.json) · [当前版](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-memory-plain-candidate.json)
 
-为复现异常轮的运行顺序，重新串行检查 1,652 个文件的语法，随后立即限制为两核，重启进程运行同一组暖发送并记录分段。8/8 完成重排，p95 155 ms。当前产品的五轮共 40 次暖发送，35 次完成重排，37 次在 250 ms 内返回，中位 149 ms、合并 p95 288 ms，强制回收 0 次。四轮成功无法定位异常轮的五次超时；单凭语法门在前的运行顺序未能复现。保留原 worker 指纹，以逐次估计、派发、回包和核验计时捕获再次出现的超时。[运行顺序复验](evidence/semantic-retrieval-20261116/152-memory-post-syntax-two-cpus.json)
+为复现异常轮的运行顺序，重新串行检查 1,652 个文件的语法，随后立即限制为两核，重启进程运行同一组暖发送并记录分段。8/8 完成重排，p95 155 ms。当前产品的五轮共 40 次暖发送，35 次完成重排，37 次在 250 ms 内返回，中位 149 ms、合并 p95 288 ms，强制回收 0 次。四轮成功无法定位异常轮的五次超时；单凭语法门在前的运行顺序未能复现。保留原 worker 指纹，以逐次估计、派发、回包和核验计时捕获再次出现的超时。[运行顺序复验](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-memory-post-syntax-two-cpus.json)
 
 ### 两核暖发送的预算归因与修复
 
@@ -496,33 +496,33 @@ Node 24.14.0 全量单测共 6,218 项，6,182 通过、36 跳过、0 失败；�
 
 在生产评分器上用虚拟时钟复现了连续拒绝。一次 405 ms 超时令本地成本估计触及 250 ms 上限，再加安全余量，后续请求至少需剩 329 ms。此时即使常驻编码器测得只需 125 ms、请求还剩 280 ms，评分器也会拒绝提交。修复后，仅对已有可信 codec 且文档全命中的自动发送查询，以运行时编码估计预留预算，保留 64 ms 下限。若估计为 350 ms，剩 280 ms 仍拒绝派发。全链路用例覆盖一次超时后下一次发送恢复重排，并继续核验关键词及最终披露。历史末三次与该机制相容。独立评审复核了修前失败、修后通过以及计时证据的归因边界。
 
-使用同一模型和两核亲和性，预定连续五个新进程，每轮八个不同查询。40/40 全部完成重排，轮内 p95 依次为 156、165、167、163、171 ms，合并中位 145 ms、p95 165 ms；前台文档编码、软超时、worker 回收均为零。250 ms 验收通过，300 ms 备选未使用。[第一轮](evidence/semantic-retrieval-20261116/152-warm-query-budget-1.json) · [第二轮](evidence/semantic-retrieval-20261116/152-warm-query-budget-2.json) · [第三轮](evidence/semantic-retrieval-20261116/152-warm-query-budget-3.json) · [第四轮](evidence/semantic-retrieval-20261116/152-warm-query-budget-4.json) · [第五轮](evidence/semantic-retrieval-20261116/152-warm-query-budget-5.json)
+使用同一模型和两核亲和性，预定连续五个新进程，每轮八个不同查询。40/40 全部完成重排，轮内 p95 依次为 156、165、167、163、171 ms，合并中位 145 ms、p95 165 ms；前台文档编码、软超时、worker 回收均为零。250 ms 验收通过，300 ms 备选未使用。[第一轮](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-warm-query-budget-1.json) · [第二轮](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-warm-query-budget-2.json) · [第三轮](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-warm-query-budget-3.json) · [第四轮](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-warm-query-budget-4.json) · [第五轮](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-warm-query-budget-5.json)
 
 ### Q2 数值归属和否定范围的复验结果
 
-同分句关系规则使已消费开发集的误报从 14/132 降至 10/132，中文前五仍为 20/24。独立评测者另写了 32 对只有证据归属或否定关系不同的短句；三种规则均未能在任意一对上同时保留正例并排除反例。当前规则不足以启用新的产品准入。自动发送继续只重排关键词候选，完整 224 题保持封存。[逐对结果与可复现的开发矩阵](evidence/semantic-retrieval-20261116/152-admission-dev/README.md)
+同分句关系规则使已消费开发集的误报从 14/132 降至 10/132，中文前五仍为 20/24。独立评测者另写了 32 对只有证据归属或否定关系不同的短句；三种规则均未能在任意一对上同时保留正例并排除反例。当前规则不足以启用新的产品准入。自动发送继续只重排关键词候选，完整 224 题保持封存。[逐对结果与可复现的开发矩阵](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-admission-dev/README.md)
 
 ### D5 线程、向量空间与分片复核（2026-11-27）
 
-旧图、分词器和输出校验固定后，在五个新进程分别使用 1、2、3、4、6 个线程。96 条文档与 112 条查询共 208 条样本，长度 16–397 token，五组 float32 输出逐字节相同。两线程单条推理中位 83.49 ms、p95 121.67 ms，四线程为 50.69、71.77 ms。新 worker 随可用逻辑核数选择线程，少于 8 核用 2，8–11 核用 3，12 核及以上用 4。宿主同时校验 ready 和编码回包中的线程数及向量空间。[逐线程对照](evidence/semantic-retrieval-20261116/152-d5-threads.json)
+旧图、分词器和输出校验固定后，在五个新进程分别使用 1、2、3、4、6 个线程。96 条文档与 112 条查询共 208 条样本，长度 16–397 token，五组 float32 输出逐字节相同。两线程单条推理中位 83.49 ms、p95 121.67 ms，四线程为 50.69、71.77 ms。新 worker 随可用逻辑核数选择线程，少于 8 核用 2，8–11 核用 3，12 核及以上用 4。宿主同时校验 ready 和编码回包中的线程数及向量空间。[逐线程对照](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-d5-threads.json)
 
 当前冻结版本的模型指纹为 `sha256:1e27f73137a2b2a0b92582d1755352952bcd296da4648d6c99017ca110d56e73`，向量空间为 `sha256:e761ff886bb020cf113fd75b6ce37d0a9f3ec1bd9824db788597d6d8830e8f64`。持久化格式 3 绑定空间、768 维和原文摘要。旧版本写出的向量由后台重新编码一次。以后经验证且映射到同一空间的 worker 可以复用格式 3；运行时来源证明继续校验完整模型指纹。冻结工具重新核验图、依赖清单、源码和许可证。独立复核覆盖旧指纹、错误空间、缺失或重复许可证及 Windows 盘符大小写。
 
-在已消费的 V7-R3 上比较三种分片。96、192、320 字的前五命中都是 126/136，首位分别命中 91、89、90 道。中查英前五从 24 降为 23、23，无答案误报从 42/132 降为 40/132、39/132。保留 96 字窗口、16 字重叠及 512 token 上限。此次比较只用于分片选择，独立 224 题继续封存。[按语种与题型的回放](evidence/semantic-retrieval-20261116/152-d5-geometry.json)
+在已消费的 V7-R3 上比较三种分片。96、192、320 字的前五命中都是 126/136，首位分别命中 91、89、90 道。中查英前五从 24 降为 23、23，无答案误报从 42/132 降为 40/132、39/132。保留 96 字窗口、16 字重叠及 512 token 上限。此次比较只用于分片选择，独立 224 题继续封存。[按语种与题型的回放](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-d5-geometry.json)
 
-最终冻结件再次限定到两个逻辑处理器。五个独立进程每轮八次暖发送，40/40 完成重排，轮内 p95 分别为 152.85、164.83、161.95、165.43、157.85 ms。合并中位 145.18 ms、最近秩 p95 161.95 ms、最大 165.43 ms，软超时、前台文档编码和 worker 回收均为零。[轮一](evidence/semantic-retrieval-20261116/152-d5-warm-1.json) · [轮二](evidence/semantic-retrieval-20261116/152-d5-warm-2.json) · [轮三](evidence/semantic-retrieval-20261116/152-d5-warm-3.json) · [轮四](evidence/semantic-retrieval-20261116/152-d5-warm-4.json) · [轮五](evidence/semantic-retrieval-20261116/152-d5-warm-5.json)
+最终冻结件再次限定到两个逻辑处理器。五个独立进程每轮八次暖发送，40/40 完成重排，轮内 p95 分别为 152.85、164.83、161.95、165.43、157.85 ms。合并中位 145.18 ms、最近秩 p95 161.95 ms、最大 165.43 ms，软超时、前台文档编码和 worker 回收均为零。[轮一](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-d5-warm-1.json) · [轮二](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-d5-warm-2.json) · [轮三](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-d5-warm-3.json) · [轮四](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-d5-warm-4.json) · [轮五](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-d5-warm-5.json)
 
-Full-local ZIP 在带空格的新目录解压后，包内 Node 和 EXE 的会话搜索分别通过 42/42。桌面 Job 的关闭回收、生产 CLI 正常退出和 Ctrl+C、打包 EXE 维护退出及 Ctrl+C 均通过。直接 CLI 首轮两种退出场景均在冷启动时报 unavailable，同一最终 profile 重跑后均通过；首轮没有足以区分校验和加载的分段计时。显式指定无效的开发 profile 时有四项包内模型断言失败，清除该覆盖并走正常产品入口后，两种入口均通过。[发布回执及 ZIP 摘要](evidence/semantic-retrieval-20261116/152-d5-release.json)
+Full-local ZIP 在带空格的新目录解压后，包内 Node 和 EXE 的会话搜索分别通过 42/42。桌面 Job 的关闭回收、生产 CLI 正常退出和 Ctrl+C、打包 EXE 维护退出及 Ctrl+C 均通过。直接 CLI 首轮两种退出场景均在冷启动时报 unavailable，同一最终 profile 重跑后均通过；首轮没有足以区分校验和加载的分段计时。显式指定无效的开发 profile 时有四项包内模型断言失败，清除该覆盖并走正常产品入口后，两种入口均通过。[发布回执及 ZIP 摘要](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-d5-release.json)
 
-共享主机上，25 个加密会话、1,000 个窗口在 177.39 秒内完成后台建库。重启后首查完整，20/20 完整，前台文档编码和 worker 回收均为零。另一次按 151 §8.36 采样，249 次串行 HTTP 搜索逐条对应原 worker 的 768 维回包；空闲段 67.83 秒和恢复段 67.19 秒均无编码。资源采集器曾把首份 CPU 快照前的两次启动回填计入空闲；审计以相同首末快照窗口对齐 CPU 和请求计数。负载窗口的 HTTP 搜索 p95 为 259.47 ms。[重启逐笔记录](evidence/semantic-retrieval-20261116/152-d5-stored-restart.json) · [资源审计](evidence/semantic-retrieval-20261116/152-d5-resources.json)
+共享主机上，25 个加密会话、1,000 个窗口在 177.39 秒内完成后台建库。重启后首查完整，20/20 完整，前台文档编码和 worker 回收均为零。另一次按 151 §8.36 采样，249 次串行 HTTP 搜索逐条对应原 worker 的 768 维回包；空闲段 67.83 秒和恢复段 67.19 秒均无编码。资源采集器曾把首份 CPU 快照前的两次启动回填计入空闲；审计以相同首末快照窗口对齐 CPU 和请求计数。负载窗口的 HTTP 搜索 p95 为 259.47 ms。[重启逐笔记录](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-d5-stored-restart.json) · [资源审计](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-d5-resources.json)
 
-旧 V7-R3 的产品入口回放完成 268/268，256 次 ready/complete、12 次 empty/partial，无执行异常。正例命中 97/136，无答案题仍有 30/132 返回结果。现行关键词重排策略保留，独立冻结的 224 题等待后续准入评测。[产品逐题回执](evidence/semantic-retrieval-20261116/152-d5-sr2-replay.json)
+旧 V7-R3 的产品入口回放完成 268/268，256 次 ready/complete、12 次 empty/partial，无执行异常。正例命中 97/136，无答案题仍有 30/132 返回结果。现行关键词重排策略保留，独立冻结的 224 题等待后续准入评测。[产品逐题回执](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-d5-sr2-replay.json)
 
 **2026-11-27 交接。** 暖发送修复已合入 3.1 统一分支 `b50917d4`，其全量单测 6,182 项通过、36 项跳过，静态门 100/100。D5 已提交到 `codex/3.1-gemma-d5`，构建新鲜度和语法门（1,653 个文件）通过。D5 的全量合并门尚待取回结果。第一次误把真实模型 profile 传给普通单测，三个无关夹具各自保留了常驻 worker；已终止该轮，在标准环境从头运行。下次先查本机 `%TEMP%/ruyi152-warm-gate-r1/d5-clean-fast.log` 的单测及静态汇总，另查 D5 工作树 `dev-harness/last-unit-run.log`。若中途退出或没有最终汇总，在 D5 工作树的干净终端执行 `node dev-harness/run-all.js --fast --parallel 4`，不要给该单测命令设置真实 Gemma profile。通过后再将 D5 快进合入统一分支。
 
 ### Windows 原生备份与 D5 全量回归（2026-11-30）
 
-在事务锁定源根目录期间，新建的 VSS 快照仍能按原路径读取两个目录和两个文件。创建、访问、写入和变更时间逐项精确一致。产品读取器接受与活动源一致的清单，并拒绝文件正文、文件备用数据流、目录备用数据流的等长改动，以及相差 100 纳秒的访问时间。快照均已释放。[验证及回归回执](evidence/semantic-retrieval-20261116/152-d5-windows-backup-gate.json)
+在事务锁定源根目录期间，新建的 VSS 快照仍能按原路径读取两个目录和两个文件。创建、访问、写入和变更时间逐项精确一致。产品读取器接受与活动源一致的清单，并拒绝文件正文、文件备用数据流、目录备用数据流的等长改动，以及相差 100 纳秒的访问时间。快照均已释放。[验证及回归回执](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-d5-windows-backup-gate.json)
 
 清理和替换前继续独立复核活动源。目录身份查询已改用只读句柄，过期的父目录或源目录身份会在清理前被拦住。中断恢复先探测封存清单中仍存在的路径，再核对整棵源树。实测快照后改动的文件保留下来。
 
@@ -555,8 +555,8 @@ Windows、Node.js 24.14.0，`node dev-harness/run-all.js --parallel 3` 最终退
 | 实验 | 观测 | 对自动注入的启示 |
 |---|---|---|
 | 解压发布包，显式搜索 7 条合成记忆 | 3 个双答案问题从命中 3/6 提高到 6/6，2 个无答案问题均返回空。 | 多提名有机会找全相关项；这个规模不足以估计自动发送的误注入率。[发布包实测](151-3.1-pre-release-master-plan-20261118.md#842-默认-embeddinggemma-与显式记忆多条召回2026-11-26) |
-| 独立冻结的 112 道小池题，真实 Gemma 离线评分 | 80 道正例有 77 道排第一、80 道进前五。绝对余弦 0.70 再加中性参照差值 0.070，空题误放仅从 28/32 降至 26/32，近主题空题仍误放 25/26。 | 单靠相似度很难排除“主题相同、所问事实缺失”。这些数字衡量字段放行，实际提示词需单独验收。[独立准入报告](evidence/semantic-retrieval-20261116/152-independent-admission/README.md) |
-| 已消费 V7-R3 开发矩阵及另编正反例 | 加入原文证据及分句规则后，空题误报从 39/132 降至 14/132，再降至 10/132，前五命中维持 126/136。另编的 32 对短句只测原文过滤，三种规则各自同时答对正反两侧的都是 0/32。 | 开发集上的改善尚不足以启用自动注入。后续重点检验主体、属性、数量归属和否定范围。[开发回放与对照](evidence/semantic-retrieval-20261116/152-admission-dev/README.md) |
+| 独立冻结的 112 道小池题，真实 Gemma 离线评分 | 80 道正例有 77 道排第一、80 道进前五。绝对余弦 0.70 再加中性参照差值 0.070，空题误放仅从 28/32 降至 26/32，近主题空题仍误放 25/26。 | 单靠相似度很难排除“主题相同、所问事实缺失”。这些数字衡量字段放行，实际提示词需单独验收。[独立准入报告](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-independent-admission/README.md) |
+| 已消费 V7-R3 开发矩阵及另编正反例 | 加入原文证据及分句规则后，空题误报从 39/132 降至 14/132，再降至 10/132，前五命中维持 126/136。另编的 32 对短句只测原文过滤，三种规则各自同时答对正反两侧的都是 0/32。 | 开发集上的改善尚不足以启用自动注入。后续重点检验主体、属性、数量归属和否定范围。[开发回放与对照](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-admission-dev/README.md) |
 
 **拟评估的发送流程**
 
@@ -587,7 +587,7 @@ Windows、Node.js 24.14.0，`node dev-harness/run-all.js --parallel 3` 最终退
 2. 补入时能否保持整批回验；
 3. SR2 的 ≤5% 是否覆盖整条路径。若覆盖，现行基线的关键词误召回要先处理。
 
-三件事定下后再预登记参数，交给独立评测者使用封存题。[量具、逐题结果与限制](evidence/semantic-retrieval-20261116/152-auto-recall-dev/README.md)
+三件事定下后再预登记参数，交给独立评测者使用封存题。[量具、逐题结果与限制](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-auto-recall-dev/README.md)
 
 ### 拍板后的评估：整批回验、参照差值与专用门槛（2026-12-01）
 
@@ -623,7 +623,7 @@ Windows、Node.js 24.14.0，`node dev-harness/run-all.js --parallel 3` 最终退
 4. 参照差值 0.11，32 条参照向量按模型指纹缓存；
 5. 竞态组（补上请求内编码）和补入质量转成常规测试。
 
-[门槛表、逐项读数与复核记录](evidence/semantic-retrieval-20261116/152-auto-recall-dev/README.md#第三轮维护者拍板后的两项评估2026-12-01)
+[门槛表、逐项读数与复核记录](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-auto-recall-dev/README.md#第三轮维护者拍板后的两项评估2026-12-01)
 
 ### 纯语义自动补入的产品实现（2026-12-01，默认关）
 
@@ -637,7 +637,7 @@ Windows、Node.js 24.14.0，`node dev-harness/run-all.js --parallel 3` 最终退
 
 用真实 Gemma 在三种库上复现第三轮 0.11 档的读数。128 条库：有答案命中 43 → 68/83，挤掉 0，有答案错补 1，无答案误注入 5/68，回退次数与基线持平，发送延迟 p95 比基线多 9.7 ms。新增常规 e2e 覆盖开关、参照缓存、选择规则、预算和六种改动竞态。
 
-打开默认值之前，仍须由独立出题者冻结记忆形态验收集，按上一节的专用门槛一次性验收。[实现说明与复现数据](evidence/semantic-retrieval-20261116/152-auto-recall-dev/README.md#产品实现2026-12-01)
+打开默认值之前，仍须由独立出题者冻结记忆形态验收集，按上一节的专用门槛一次性验收。[实现说明与复现数据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-auto-recall-dev/README.md#产品实现2026-12-01)
 
 ### 默认开启与本机实测（2026-12-01）
 
@@ -649,15 +649,15 @@ Windows、Node.js 24.14.0，`node dev-harness/run-all.js --parallel 3` 最终退
 - 发送延迟比关闭时中位多 0.9 ms、p95 多 3.8 ms；
 - 3 次补入里 2 次明显无关、1 次勉强相关。样本太少，不足以估计比例，记忆形态验收集仍建议冻结，用于事后核对。
 
-回放还暴露一个与开关无关的已有问题：同一条 876 字消息连续 3 次查询编码超时后，语义层约 30 秒内都报 `overloaded`，期间的发送全部退回基线；单条长消息本身也超出 400 ms 发送预算。前一个问题已在下一节修复，长消息预算仍待定。[实测方法与读数](evidence/semantic-retrieval-20261116/152-auto-recall-dev/README.md#默认开启与本机实测2026-12-01)
+回放还暴露一个与开关无关的已有问题：同一条 876 字消息连续 3 次查询编码超时后，语义层约 30 秒内都报 `overloaded`，期间的发送全部退回基线；单条长消息本身也超出 400 ms 发送预算。前一个问题已在下一节修复，长消息预算仍待定。[实测方法与读数](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-auto-recall-dev/README.md#默认开启与本机实测2026-12-01)
 
 ### 长消息连续软超时后语义层 30 秒 overloaded（2026-12-01 修复）
 
-**现象。** 自动召回本机回放里，开关开或关都有 34/150 次发送在一条长消息超时后连续返回 `overloaded`。用 D5 Gemma 在隔离家目录复现：128 条合成记忆头，同一会话连发 3 次单条查询编码约 430 ms 的长消息（发送预算 400 ms，查询写入 worker 时只剩约 335–386 ms），随后每 0.5 s 发一条短消息。3 次 `timeout` 之后 37 次短消息全是 `overloaded`，每次白等约 285 ms 才退回关键词基线；最后一次在第一条长消息后 30.6 s，31.4 s 才恢复重排。只超时 1 次时下一条短消息立即重排。全程 worker 回收为 0。[修前](evidence/semantic-retrieval-20261116/152-soft-timeout-breaker-before.json)
+**现象。** 自动召回本机回放里，开关开或关都有 34/150 次发送在一条长消息超时后连续返回 `overloaded`。用 D5 Gemma 在隔离家目录复现：128 条合成记忆头，同一会话连发 3 次单条查询编码约 430 ms 的长消息（发送预算 400 ms，查询写入 worker 时只剩约 335–386 ms），随后每 0.5 s 发一条短消息。3 次 `timeout` 之后 37 次短消息全是 `overloaded`，每次白等约 285 ms 才退回关键词基线；最后一次在第一条长消息后 30.6 s，31.4 s 才恢复重排。只超时 1 次时下一条短消息立即重排。全程 worker 回收为 0。[修前](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-soft-timeout-breaker-before.json)
 
 **根因。** 来自 L5b 的软超时断路器（`06hb`）：连续 3 次软超时后固定暂停准入 30 s，暂停期间一发都不放行。长消息的超时是请求体量超过发送预算，每次都会确定性复现，并不说明 worker 变慢；但断路器分不出这两种情况，暂停期间又没有任何请求能证明 worker 健康，只能干等 30 s。worker 本身没有卡住：被放弃的长查询约 430 ms 内编完并释放租约，下一条请求在前一条软超时后约 60 ms 就发出了。`06ha` 的 `overloaded` 轮询在暂停期间一直重试到发送期限，所以每次发送多等约 285 ms。`callMsPerText`/暖查询预算与本问题无关：358e5a14 之后，暖发送查询只看运行时估计，长消息超时不会抬高后续短消息的预算。
 
-**修法。** 断路器改为半开。连续 3 次软超时后只暂停 `softTimeoutProbeMs`（默认 1 s），之后照常放行，租约仍保证一次只有一发。第一次成功即合闸；合闸前每再软超时一次，暂停翻倍，上限仍是 `softTimeoutCooldownMs`（30 s），所以持续变慢时仍会收敛到原来的 30 s 保护。暂停中的 `overloaded` 带 `retryAfterMs`：`06ha` 在剩余预算内等得到就等到暂停结束再试一次，等不到就立即退回基线，不再空转。独立复核又补了三处：worker 意外退出时，继任 worker 从合闸状态开始；半开状态闲置超过一个封顶暂停后自动合闸，闲置时间从请求准入时算起，探测请求自身的耗时不算闲置；等待加 5 ms 余量。同一复现序列修后只有 2 次短消息落在 1 s 暂停内（各 14–27 ms 即返回），第一条长消息后 2.3 s 恢复重排；单次超时仍不暂停。[修后](evidence/semantic-retrieval-20261116/152-soft-timeout-breaker-after.json) · [单次超时](evidence/semantic-retrieval-20261116/152-soft-timeout-breaker-after-once.json) · 复现脚本 `dev-harness/semantic/gemma-soft-timeout-breaker.cjs`（AMD Ryzen 5 5500，12 逻辑核；`--long-chars` 须按机器选到单条约 420 ms 且不超 512 token）
+**修法。** 断路器改为半开。连续 3 次软超时后只暂停 `softTimeoutProbeMs`（默认 1 s），之后照常放行，租约仍保证一次只有一发。第一次成功即合闸；合闸前每再软超时一次，暂停翻倍，上限仍是 `softTimeoutCooldownMs`（30 s），所以持续变慢时仍会收敛到原来的 30 s 保护。暂停中的 `overloaded` 带 `retryAfterMs`：`06ha` 在剩余预算内等得到就等到暂停结束再试一次，等不到就立即退回基线，不再空转。独立复核又补了三处：worker 意外退出时，继任 worker 从合闸状态开始；半开状态闲置超过一个封顶暂停后自动合闸，闲置时间从请求准入时算起，探测请求自身的耗时不算闲置；等待加 5 ms 余量。同一复现序列修后只有 2 次短消息落在 1 s 暂停内（各 14–27 ms 即返回），第一条长消息后 2.3 s 恢复重排；单次超时仍不暂停。[修后](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-soft-timeout-breaker-after.json) · [单次超时](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-soft-timeout-breaker-after-once.json) · 复现脚本 `dev-harness/semantic/gemma-soft-timeout-breaker.cjs`（AMD Ryzen 5 5500，12 逻辑核；`--long-chars` 须按机器选到单条约 420 ms 且不超 512 token）
 
 **测试。** `unit/semantic-lease-queue.test.js` 新增 5 件：请求体量超时只暂停探测间隔、首个短请求合闸；失败探测翻倍到封顶，成功后连同三振计数清零；意外退出后继任 worker 合闸；闲置超过封顶自动合闸；探测耗时超过封顶仍不被宽恕。`unit/semantic-budget-progress.test.js` 新增 1 件：暂停超出期限立即放弃，在期限内则等到恢复后重试一次。6 件在修前源码上均为红。两轮独立复核未发现缺陷，第一轮提出的 3 项风险与 1 项细节、第二轮提出的 1 项配置相关风险均已修复并补测。
 
@@ -723,7 +723,7 @@ Windows、Node.js 24.14.0，`node dev-harness/run-all.js --parallel 3` 最终退
 | 1,400 字 | 0/5，全部 `timeout` | 5/5 重排 | 1,130–1,166 ms | 651 / 673 ms |
 | 短消息 | 20/20 重排，88 / 129 ms | 20/20 重排，81 / 90 ms | 400 ms | — |
 
-修前整段 14 次软超时，修后 0 次；两边 worker 回收都是 0。预算是上限而不是固定等待：1,400 字的预算接近上限，实际耗时约为预算的 57%。[修前](evidence/semantic-retrieval-20261116/152-send-length-budget-before.json) · [修后](evidence/semantic-retrieval-20261116/152-send-length-budget-after.json)
+修前整段 14 次软超时，修后 0 次；两边 worker 回收都是 0。预算是上限而不是固定等待：1,400 字的预算接近上限，实际耗时约为预算的 57%。[修前](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-send-length-budget-before.json) · [修后](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-send-length-budget-after.json)
 
 **测试。**
 - 新增 `unit/semantic-query-length-budget.test.js`，18 件。假 worker 按 token 报耗时，并且和现行 worker 一样，过了期限只答 `EG2_DEADLINE`。覆盖：
@@ -778,7 +778,7 @@ Windows、Node.js 24.14.0，`node dev-harness/run-all.js --parallel 3` 最终退
 
 ### 开发候选与冻结决定（2026-12-02）
 
-十字段候选在已消费 V7 R3 的正例前五从 97/136 提高到 126/136，空题误报从 30/132 降至 13/132。另用同主题、不同事实的 32 对既有开发对照，同一候选在空题池仍误报 27/32，两侧同时正确 0/32。本轮保留实验结果，正式题继续封存。两核 1,000 窗的当前产品端到端 p95 为 840 ms，查询编码 p95 为 188 ms。编号错配的 12 次空结果覆盖状态已单独修复并复测。[开发协议、分组结果及原始回执](evidence/semantic-retrieval-20261116/152-sr2-development-20261202/README.md)
+十字段候选在已消费 V7 R3 的正例前五从 97/136 提高到 126/136，空题误报从 30/132 降至 13/132。另用同主题、不同事实的 32 对既有开发对照，同一候选在空题池仍误报 27/32，两侧同时正确 0/32。本轮保留实验结果，正式题继续封存。两核 1,000 窗的当前产品端到端 p95 为 840 ms，查询编码 p95 为 188 ms。编号错配的 12 次空结果覆盖状态已单独修复并复测。[开发协议、分组结果及原始回执](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-sr2-development-20261202/README.md)
 
 ### 十字段搜索候选的冻结与一次性验收（2026-12-02）
 
@@ -786,30 +786,30 @@ Windows、Node.js 24.14.0，`node dev-harness/run-all.js --parallel 3` 最终退
 
 ### 关键词分流与混合检索开发实验（2026-12-02）
 
-短关键词走单字段，带有明确约束的查询及自然问句走十字段。在已消费的 268 道开发题上，分流版与冻结候选的结果摘要逐题一致，前五命中 126/136、空题误报 13/132。修正版 Slim 的开发副本使用重新编译的 EXE，包内 Node 与 EXE 各通过 43 项搜索断言，覆盖原六项回归。[路由差异、包内回执与复现方法](evidence/semantic-retrieval-20261116/sr2-natural-question-route-dev-20261202/README.md)
+短关键词走单字段，带有明确约束的查询及自然问句走十字段。在已消费的 268 道开发题上，分流版与冻结候选的结果摘要逐题一致，前五命中 126/136、空题误报 13/132。修正版 Slim 的开发副本使用重新编译的 EXE，包内 Node 与 EXE 各通过 43 项搜索断言，覆盖原六项回归。[路由差异、包内回执与复现方法](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-natural-question-route-dev-20261202/README.md)
 
-八种离线组合中，十字段加中性参照分差把普通开发集的空题误报降至 10/132，前五仍为 126/136；32 道同主题缺事实题的误报仍为 27/32。冻结候选在同一批文本的不同布局下，正确消息引用从分开会话的 24/32 降至同一会话的 13/32。下一轮优先比较在同一会话内复核两处摘录再选引用，按问句的对象、属性和状态评分。3.1 的 SR2 保留既有正式判定。[八种组合对照](evidence/semantic-retrieval-20261116/sr2-hybrid-fields-dev-20261202/README.md) · [同一会话的引用和拒答实验](evidence/semantic-retrieval-20261116/152-hybrid-layout-20261202/README.md)
+八种离线组合中，十字段加中性参照分差把普通开发集的空题误报降至 10/132，前五仍为 126/136；32 道同主题缺事实题的误报仍为 27/32。冻结候选在同一批文本的不同布局下，正确消息引用从分开会话的 24/32 降至同一会话的 13/32。下一轮优先比较在同一会话内复核两处摘录再选引用，按问句的对象、属性和状态评分。3.1 的 SR2 保留既有正式判定。[八种组合对照](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-hybrid-fields-dev-20261202/README.md) · [同一会话的引用和拒答实验](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-hybrid-layout-20261202/README.md)
 
 ### 同会话双摘录的产品验证（2026-12-02）
 
-在授权与隐私投影的原预算内，为同一会话比较最多两条消息，仍向用户显示一条引用。问句分流对照、整段确认状态、按属性子句、按已定或待定意图四版的同会话正确引用分别为 13、16、13、14 道（共 32 道），混合属性正确引用分别为 12、10、14、12 道（共 16 道）。两组指标的收益没有集中在同一版。独立中英状态对照中，问句分流、子句和意图三版均为 29/32，逐题相同。三个实验版本的常规开发回放均保留原结果，近主题空题仍误报 27/32。已生成子句和意图两个 Slim 开发 ZIP 并经解包验证。冻结候选保留原状。[完整结果、分支及包验证](evidence/semantic-retrieval-20261116/152-two-source-20261202/README.md)
+在授权与隐私投影的原预算内，为同一会话比较最多两条消息，仍向用户显示一条引用。问句分流对照、整段确认状态、按属性子句、按已定或待定意图四版的同会话正确引用分别为 13、16、13、14 道（共 32 道），混合属性正确引用分别为 12、10、14、12 道（共 16 道）。两组指标的收益没有集中在同一版。独立中英状态对照中，问句分流、子句和意图三版均为 29/32，逐题相同。三个实验版本的常规开发回放均保留原结果，近主题空题仍误报 27/32。已生成子句和意图两个 Slim 开发 ZIP 并经解包验证。冻结候选保留原状。[完整结果、分支及包验证](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/152-two-source-20261202/README.md)
 
 ### 单模型弱匹配过滤（2026-12-02）
 
-按维护者决定，显式会话搜索沿用包内已有 Gemma，避免独立重排模型的下载、装载和常驻开销。开发候选 `6f8d22f3` 在已有查询向量上增加一次固定参照点积，弱匹配低于门槛时从结果列表滤去。268 题实测从 13/132 道空题误报降到 10/132，正例仍命中 126/136，逐题查询编码调用数相同；32 道同主题缺事实题仍误报 27 道。Slim 开发包搜索和升级演练通过，普通主动搜索 P95 794 ms，查询编码 P95 192 ms。正式候选与发布判定保留既有记录。[实现、资源与可复算数据](evidence/semantic-retrieval-20261116/sr2-answer-support-20261202/centroid-product.md)
+按维护者决定，显式会话搜索沿用包内已有 Gemma，避免独立重排模型的下载、装载和常驻开销。开发候选 `6f8d22f3` 在已有查询向量上增加一次固定参照点积，弱匹配低于门槛时从结果列表滤去。268 题实测从 13/132 道空题误报降到 10/132，正例仍命中 126/136，逐题查询编码调用数相同；32 道同主题缺事实题仍误报 27 道。Slim 开发包搜索和升级演练通过，普通主动搜索 P95 794 ms，查询编码 P95 192 ms。正式候选与发布判定保留既有记录。[实现、资源与可复算数据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-answer-support-20261202/centroid-product.md)
 
 维护者随后接受这版显式搜索的当前表现。3.1 本地集成沿用该单模型实现，已完成 SR3 四入口验收，并进入连续压缩后的原文恢复测试。[3.1 总计划 §8.54–8.56](151-3.1-pre-release-master-plan-20261118.md#854-接受单模型显式搜索进入-sr32026-12-02)
 
 ### 自动补入独立实包验收（2026-12-02）
 
-独立记忆题集现已消费。四库合计增量误注入 20/288 个无答案回合。36 条和 128 条稀疏库的近主题误注入分别为 25.0% 和 16.7%，两种稠密库的命中收益均为零。按本计划分库判门，当前默认补入未通过 SR5。[首次出站证据与专用门槛](evidence/semantic-retrieval-20261116/sr5-independent-wire-20261202/README.md)
+独立记忆题集现已消费。四库合计增量误注入 20/288 个无答案回合。36 条和 128 条稀疏库的近主题误注入分别为 25.0% 和 16.7%，两种稠密库的命中收益均为零。按本计划分库判门，当前默认补入未通过 SR5。[首次出站证据与专用门槛](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261202/README.md)
 
 ### 修正版与旧包在新题上的配对复测（2026-12-03）
 
-修正版按真实可见记忆头检查可识别的事实提问，并给真实命中和新增行保留发送空间。稠密库的正确命中由 74/160 提升至 127/160，稠密库误注入也从 1/144 增至 25/144。稀疏库误注入从 30/144 降至 25/144。当前改动未通过预登记门槛，保留为单独候选。后续准入仍须区分同主题的不同属性、对象与角色。[同题实包结果与出站行](evidence/semantic-retrieval-20261116/sr5-independent-wire-20261203/README.md)
+修正版按真实可见记忆头检查可识别的事实提问，并给真实命中和新增行保留发送空间。稠密库的正确命中由 74/160 提升至 127/160，稠密库误注入也从 1/144 增至 25/144。稀疏库误注入从 30/144 降至 25/144。当前改动未通过预登记门槛，保留为单独候选。后续准入仍须区分同主题的不同属性、对象与角色。[同题实包结果与出站行](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-independent-wire-20261203/README.md)
 
 ### 跨语言属性核验的独立复测（2026-12-03）
 
-修正分支的 `6013d1a4` 按所问属性及其取值核验可见记忆。在另外 152 道独立新题的 2,432 次首次发送中，相对同分支上一版，跨语言近主题误注入从 54/96 降到 29/96，有答案命中从 274/320 降到 242/320。少掉的 25 次跨语错补中，11 次在预检中明确记为缺少所问事实，14 次发生在检索回退期间。新版 36 条稀疏库默认臂回退 147/152 次，另三库仍超过近主题门槛。SR5 未通过，修正版留在原分支。[复测、出站实例和回退分析](evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/README.md)
+修正分支的 `6013d1a4` 按所问属性及其取值核验可见记忆。在另外 152 道独立新题的 2,432 次首次发送中，相对同分支上一版，跨语言近主题误注入从 54/96 降到 29/96，有答案命中从 274/320 降到 242/320。少掉的 25 次跨语错补中，11 次在预检中明确记为缺少所问事实，14 次发生在检索回退期间。新版 36 条稀疏库默认臂回退 147/152 次，另三库仍超过近主题门槛。SR5 未通过，修正版留在原分支。[复测、出站实例和回退分析](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-attribute-wire-20261203/README.md)
 
 维护者在这轮独立实测后接受 `6013d1a4` 的当前表现，作为 3.1 的默认自动补入实现。集成提交为 `ce81e385`。原有验收门槛和回退记录继续保留，下一项为 SR6。[3.1 总计划 §8.63](151-3.1-pre-release-master-plan-20261118.md#863-接受-sr5-当前表现进入-sr62026-12-03)

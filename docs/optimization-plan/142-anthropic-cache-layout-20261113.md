@@ -34,7 +34,7 @@ reference只改请求副本，不写providerHistory，也不改原用户正文�
 
 四个断点依次覆盖基础system、reference末尾、最新真实用户正文末尾、请求末尾；重合对象去重。多模态用户边界显式捕获，reference不会占用原文定位。URL图片不附加cache_control，以保持受保护图片引用要求的精确字段形状；缓存周围的文本/工具结果，base64图片仍可作为边界。
 
-非Claude兼容模型、非流式摘要、Chat/Responses和管家自定义提示保持原路径。完整构造器与基线函数在32种组合、64项字节级比较中一致，见[兼容比较](evidence/anthropic-cache-layers-legacy-20261113.json)。
+非Claude兼容模型、非流式摘要、Chat/Responses和管家自定义提示保持原路径。完整构造器与基线函数在32种组合、64项字节级比较中一致，见[兼容比较](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/anthropic-cache-layers-legacy-20261113.json)。
 
 ## 真实测量
 
@@ -50,11 +50,11 @@ reference只改请求副本，不写providerHistory，也不改原用户正文�
 
 最终三轮总费用下降20.51%，跨用户回合缓存写入由5,837降至1,169 token。与141号尚未开启缓存的更早基线不同，不能把两轮优化的下降百分比直接相加。网关报告费用逐桶复算通过，但未把该报告等同供应商最终账单。不同模型的token分词与价格不相同，DeepSeek列只作同任务缓存比例参考。
 
-候选阶段原始记录：[before](evidence/sonnet-cache-layers-before-20261113.json)、[初版仅部分分层](evidence/sonnet-cache-layers-first-20261113.json)、[分层候选三轮](evidence/sonnet-cache-layers-after-20261113.json)、[adaptive候选六轮](evidence/sonnet-cache-layers-thinking-20261113.json)。每个报告记录独立server SHA；候选证据不得冒充之后修订源码的最终资格。adaptive六轮12发热命中97.41%，但网关未返回thinking块，故只证明adaptive配置的真实调用与缓存，签名回放仍须由离线有签名反例验证。
+候选阶段原始记录：[before](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-cache-layers-before-20261113.json)、[初版仅部分分层](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-cache-layers-first-20261113.json)、[分层候选三轮](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-cache-layers-after-20261113.json)、[adaptive候选六轮](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-cache-layers-thinking-20261113.json)。每个报告记录独立server SHA；候选证据不得冒充之后修订源码的最终资格。adaptive六轮12发热命中97.41%，但网关未返回thinking块，故只证明adaptive配置的真实调用与缓存，签名回放仍须由离线有签名反例验证。
 
 复现：`node dev-harness/probe-anthropic-agent-loop.js --live --report <path>`；基线加`--baseline-head`（只冻结HEAD的server，辅助资源仍共享工作树）；长样本加`--turns 6 --thinking adaptive`，可用`--effort high`显式指定强度。默认不带live只打印SKIP。
 
-最终源码SHA `428428f390124cacd363884f0a8d86cd527738488d674007ee7d9b318ba0ca0d` 的[三轮复测](evidence/sonnet-cache-layers-final-20261113.json)与[六轮adaptive/high](evidence/sonnet-cache-layers-high-final-20261113.json)均通过，原始计数与账本精确一致。六轮共312,912输入token、280,574缓存读token，含冷命中89.67%、热命中97.40%，费用0.1162044 USD。实际发出adaptive和high，但仍未返回thinking块，继续保留真实签名回放未验的限制。[统一计算比较](evidence/anthropic-cache-layers-comparison-20261113.json)。
+最终源码SHA `428428f390124cacd363884f0a8d86cd527738488d674007ee7d9b318ba0ca0d` 的[三轮复测](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-cache-layers-final-20261113.json)与[六轮adaptive/high](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-cache-layers-high-final-20261113.json)均通过，原始计数与账本精确一致。六轮共312,912输入token、280,574缓存读token，含冷命中89.67%、热命中97.40%，费用0.1162044 USD。实际发出adaptive和high，但仍未返回thinking块，继续保留真实签名回放未验的限制。[统一计算比较](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/anthropic-cache-layers-comparison-20261113.json)。
 
 探针旧版误把字符串`low`写进布尔`reasoning`，没有设置有效的reasoningEffort。上述基线和候选均未实际指定强度，A/B口径一致；新版使用正确字段并记录实际出站effort与返回thinking块计数，不把旧值追认为低强度验收。
 
@@ -64,6 +64,6 @@ reference只改请求副本，不写providerHistory，也不改原用户正文�
 
 验证首红如实保留：旧source-slice夹具缺少新闭包变量；新mission夹具缺少里程碑；模型目录夹具缺少已有offlineModelList入口seed；真实URL图片严格形状测试揭示了cache_control兼容缺陷并已修正。最终检查结果与独立只读审查记录见本批validation证据。未执行全642件E2E或安装包/GUI验收，不替代3.1整体收口。
 
-完整fast首轮unit为5,306 PASS／0 FAIL／33 SKIP；static为99 PASS／1 FAIL，失败是prompt-snapshot的D9/D10b仍锁旧预算初始化表达式。更新为执行生产renderPromptLayers，同时验证旧路径精确预算和分层路径全部规则/引用后，100 static另行串行复验全绿。该次完整fast仍记为RED，不用分步绿覆盖。[首红记录](evidence/anthropic-cache-layers-fast-first-red-20261113.json)、[最终static](evidence/anthropic-cache-layers-static-final-20261113.json)、[独立只读审查](evidence/anthropic-cache-layers-review-20261113.json)。
+完整fast首轮unit为5,306 PASS／0 FAIL／33 SKIP；static为99 PASS／1 FAIL，失败是prompt-snapshot的D9/D10b仍锁旧预算初始化表达式。更新为执行生产renderPromptLayers，同时验证旧路径精确预算和分层路径全部规则/引用后，100 static另行串行复验全绿。该次完整fast仍记为RED，不用分步绿覆盖。[首红记录](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/anthropic-cache-layers-fast-first-red-20261113.json)、[最终static](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/anthropic-cache-layers-static-final-20261113.json)、[独立只读审查](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/anthropic-cache-layers-review-20261113.json)。
 
-最终定向单测36/36、相关E2E七件7/7通过；完整unit及分步100 static、原RED、独审和实测身份汇总见[validation](evidence/anthropic-cache-layers-validation-20261113.json)。本批无运行时npm依赖增加。
+最终定向单测36/36、相关E2E七件7/7通过；完整unit及分步100 static、原RED、独审和实测身份汇总见[validation](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/anthropic-cache-layers-validation-20261113.json)。本批无运行时npm依赖增加。

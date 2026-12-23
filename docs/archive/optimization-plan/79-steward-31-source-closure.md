@@ -64,7 +64,7 @@
 
 首次试验完成一个基线后，第二题模型调用 Decimal 脚本等待 exec 权限，已终止并清除隔离凭据，不把这批当成完整对照。完整 32 旅程在隔离目录允许本地计算后重新独立运行，原配置逐字节不变；最后发送边界修复由离线竞态测试验证，没有为它重复付费语义批次。可复验脚本为 `memory-adoption-live.js`，无 reasoning 落证据；两份隔离配置均已移除 provider。
 
-脱敏汇总、原始证据文件 SHA-256 与采用决定见 [本机固定样本证据](../../optimization-plan/evidence/steward-31-local-evaluation.json)。原始响应保留本机临时产物，汇总不包含配置、凭据或真实用户材料。
+脱敏汇总、原始证据文件 SHA-256 与采用决定见 [本机固定样本证据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/steward-31-local-evaluation.json)。原始响应保留本机临时产物，汇总不包含配置、凭据或真实用户材料。
 
 ## 独立复核与验证
 

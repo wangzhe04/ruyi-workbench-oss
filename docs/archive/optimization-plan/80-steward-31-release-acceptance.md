@@ -59,7 +59,7 @@ Full 单独核对离线载荷完整性、第一次 `--ensure`、第二次幂等�
 
 收尾测试也经交叉复核：独立 reviewer 核实真实 steer 前置、运行中 supersede 审计阶段、HTTP/core provider 会合及完整抢占断言；另一名 reviewer 核实计划卡静态终态的正文、原因和零操作控件，确认没有以空数组或宽松结果放行。第三轮原统计与后续单件记录分开存证，包验收后应用与桌面源码 hash 再核对一致。
 
-脱敏汇总、产物身份与原始报告/日志 SHA-256 见 [验收证据](../../optimization-plan/evidence/steward-31-release-acceptance.json)。本机原始报告和隔离副本另行保留，不提交真实用户路径或凭据。
+脱敏汇总、产物身份与原始报告/日志 SHA-256 见 [验收证据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/steward-31-release-acceptance.json)。本机原始报告和隔离副本另行保留，不提交真实用户路径或凭据。
 
 完整回归原始结果、修订后的定向补测及被用户中止的 Full 桌面交互分别记录，未完成项不计通过。正式版本号、发布签名、发布上传与外部平台联调不在本次已验证结果中。
 

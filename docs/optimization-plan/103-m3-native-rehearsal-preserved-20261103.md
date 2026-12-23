@@ -45,7 +45,7 @@ L 轮沿用用户对 cold-operations 单件的独立240秒授权；原命令120�
 
 ## 证据、集成与下一片
 
-[有限安全证据索引](evidence/m3-native-rehearsal-preserved-20261103.json)包含显式安全元数据、Root/独审锚、canonical 派生日志及原失败摘要。原始 unit/HOME provenance、fixture DATA、恢复包、key/config/stdin/env 内容、DLL/cache 不公开归档，不跟随任意传递引用。原场景与旧未知 actor 不清除。批次签署记录保留签署时尚待归档/尾门/集成的历史状态；最终暂存、尾门及本地提交/快进由后续独审、Git和源外集成收据定位，不虚构自引用 commit。
+[有限安全证据索引](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/m3-native-rehearsal-preserved-20261103.json)包含显式安全元数据、Root/独审锚、canonical 派生日志及原失败摘要。原始 unit/HOME provenance、fixture DATA、恢复包、key/config/stdin/env 内容、DLL/cache 不公开归档，不跟随任意传递引用。原场景与旧未知 actor 不清除。批次签署记录保留签署时尚待归档/尾门/集成的历史状态；最终暂存、尾门及本地提交/快进由后续独审、Git和源外集成收据定位，不虚构自引用 commit。
 
 用户要求持续完成 M3。下一片继续 migrationFactory 的 genuine/sync/preserved 接线及实际 codec 源读取；只读解码 scope 与目标写入分离，目标写后比较另取新证明，不能把旧完整 capture 穿过合法 candidate/intent 写入。随后完成非空 special 覆盖、精确 owner delta、同 producer 恢复证明到清理/激活、全部 family、附件、retention sealed-fault 与完整索引组合验收。
 

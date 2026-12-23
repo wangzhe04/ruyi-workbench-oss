@@ -1,6 +1,6 @@
 # 140 · M4-M6 命令行收口与交接（2026-11-12）
 
-按用户要求保存进度、交接并commit/push；本批不继续长诊断。**不是全绿收尾：原631范围RED、19失败；其中1项静态数量锁随后单独修复并复验，余18项待查。** 详见[92 §12.75](92-3.1-implementation-handoff.md#1275--2026-11-12-m4-m6-命令行收口与交接)和[本批证据](evidence/m4-m6-command-line-handoff-20261112.json)。
+按用户要求保存进度、交接并commit/push；本批不继续长诊断。**不是全绿收尾：原631范围RED、19失败；其中1项静态数量锁随后单独修复并复验，余18项待查。** 详见[92 §12.75](92-3.1-implementation-handoff.md#1275--2026-11-12-m4-m6-命令行收口与交接)和[本批证据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/m4-m6-command-line-handoff-20261112.json)。
 
 当前生成服务6bf65669…7a099，安装器f16d0650…3439e；第一唯一合格服务商默认行为、copied-only60s安装探针、M5组合及包来源已实现并有各自有限实测。版本仍3.0.1，3.1未发布。用户禁止Computer Use：两个新Desktop GUI以及artifacts、desktop-mcp-smoke、privacy-clipboard-copy、privacy-mermaid-export四个默认件未执行，不能以旧D879 GUI或额外skip冒充。
 
@@ -51,7 +51,7 @@ node dev-harness/run-all.js --parallel 1 config-read-safety.e2e.js
 
 若以后获准重跑原631范围，使用已审外部run-full-supervisor.command-line-4.cjs（dc4b9d44…）与全新job/输出路径、固定selection-review-631名单SHA56ab1a95…1ec1c05f；原runner1808e69e…不改。或从权威compact结果生成余18显式列表后经原runner逐件复验，不能把未来focused PASS回写原631。保存修改前后fixture/source/inputStage、原CP exit/close双EOF和详细HTTP/error.code／阶段；先定位后选最小产品或夹具修复，失败/UNKNOWN也落盘。
 
-证据入口：[本批JSON及原件映射](evidence/m4-m6-command-line-handoff-20261112.json)／[15份原件gzip归档](evidence/m4-m6-command-line-20261112/)。另见[独立证据审查收据](evidence/m4-m6-command-line-handoff-review-20261112.json)。仓库已携带日志、原held收据和freeze原件；解压后按JSON的原bytes／sha校验，不从摘要补造原始输出。本机外部原现场仍在C:/r31-1111/m5-m6-local：
+证据入口：[本批JSON及原件映射](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/m4-m6-command-line-handoff-20261112.json)／[15份原件gzip归档](https://github.com/wangzhe04/ruyi-workbench-oss/tree/v3.1.0/docs/optimization-plan/evidence/m4-m6-command-line-20261112)。另见[独立证据审查收据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/m4-m6-command-line-handoff-review-20261112.json)。仓库已携带日志、原held收据和freeze原件；解压后按JSON的原bytes／sha校验，不从摘要补造原始输出。本机外部原现场仍在C:/r31-1111/m5-m6-local：
 
 - command-line-default-4-results.log：唯一权威631状态/19FAIL/13FLAKY名单；command-line-default-4.log：末尾同名“=== case (状态) ===”完整错误节，不能按交错进度邻接行归名。
 - command-line-default-4-receipt.json及-root-exit.json：原held对象终态；-unit.log：实际unit5331；inputs-before/after-command-line-default-4.json：原1924/4183。
