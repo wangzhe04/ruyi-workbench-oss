@@ -4,7 +4,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 // 155 §3.1(附录 F20 / F10 / F19 / F17 与「换文件夹」):管家视角里的命令作用在【屏幕上】那条线程。真浏览器。
 //   现场:工作台里「看不见的那条」正在跑;切到管家视角,右栏开着「眼前这条」(已收工,回答以一张图开头,写过一个文件)。
 //   V1 右栏那条的回答:图画出来了(修前是空白小方块 / 一条链接);读会话用 view=transcript(不再带发给模型的历史)。
-//   V2 命令面板「停止 / 压缩 / 导出」都落到右栏那条;看不见的那条照跑。
+//   V2 命令面板「停止 / 压缩 / 导出」都落到右栏那条;看不见的那条照跑。换引擎那一组改的是中栏那条，这个视角里不列。
 //   V3 右栏没有线程时:同样三条命令与 Esc 只说一句,什么都不做 —— 一个停止请求都不发,看不见的那条照跑。
 //   V4 「看改动」落到那条线程的「改动」页,列着它写的那个文件。
 //   V5 工作台视角照旧:命令面板的「停止」停的是中栏那条。
@@ -62,8 +62,10 @@ function png(w, h) {
     const clear = () => ev('(window.__calls = [], [...document.querySelectorAll("#toastTray .toast")].forEach(n => n.remove()), true)');
     const toasted = text => until(`[...document.querySelectorAll('#toastTray .toast')].some(n => n.textContent.includes(${JSON.stringify(text)})) ? 1 : null`, 150);
     const zh = await ev(`(async () => (await fetch('/locales/zh-CN.json')).json())()`);
+    const openPalette = () => ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })), true`);
+    const engineRows = () => ev(`[...document.querySelectorAll('#paletteList .p-label')].filter(n => n.textContent.startsWith(${JSON.stringify(zh['palette.engine'].split('{{')[0])})).length`);
     const palette = async label => {
-      await ev(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true })), true`);
+      await openPalette();
       const row = `[...document.querySelectorAll('#paletteList .palette-item')].find(n => n.querySelector('.p-label')?.textContent === ${JSON.stringify(label)})`;
       ok(Boolean(await until(`${row} ? 1 : null`)), `  命令面板里有「${label}」`);
       await ev(`${row}.click(), true`);
@@ -103,6 +105,9 @@ function png(w, h) {
     await clear(); await palette(zh['palette.exportMarkdown']);
     ok(Boolean(await toasted(zh['privacy.export.saved'])), 'V2.3 「导出」成功 —— 看不见的那条正在变,不妨碍它');
     const exported = (await calls('/api/privacy/export')).filter(call => call.body?.kind === 'session');
+    await openPalette(); await until(`document.querySelector('#paletteList .p-label') ? 1 : null`);
+    ok(await engineRows() === 0, 'V2.5 管家视角的命令面板不列「引擎 → …」');
+    await fx.escape();
     ok(exported.length === 1 && exported[0].body.sessionId === ids.shown, `V2.4 导出的是右栏那条(got ${JSON.stringify(exported.map(c => c.body.sessionId))})`);
 
     /* ── V3 屏幕上没有线程 ── */
@@ -144,6 +149,9 @@ function png(w, h) {
     /* ── V5 工作台视角照旧 ── */
     await ev(`document.querySelector('#railList [data-session-id="${ids.hidden}"] .steward-board-thread-title').click(), true`);
     await until(`window.state.currentSession?.id === '${ids.hidden}' && window.state.streaming ? 1 : null`);
+    await openPalette(); await until(`document.querySelector('#paletteList .p-label') ? 1 : null`);
+    ok(await engineRows() > 0, 'V5.0 工作台视角的命令面板照旧列「引擎 → …」');
+    await fx.escape();
     await clear(); await palette(zh['palette.stopCurrentTurn']);
     let stopped = false;
     for (let i = 0; i < 60 && !stopped; i++) { stopped = !(await running()); if (!stopped) await sleep(150); }

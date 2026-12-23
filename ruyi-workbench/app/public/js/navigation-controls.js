@@ -153,13 +153,14 @@ function paletteActions() {
   const curPid = isProviderMode() ? String(currentEngineMeta().providerId || '') : '';
   const curModel = currentModelId();
   const cliGroupLabel = String(currentEngineMeta().agentCliLabel || '') || engineLabel();
-  const claudeModels = (state.status && state.status.models) || [{ id: '', label: t('palette.defaultModel') }];
+  // 155 F20：这一组改的是工作台中栏那条线程的引擎。管家视角里它看不见，所以不列；右栏那条的模型在它自己的「模型」「引擎」里换。
+  const claudeModels = steward ? [] : (state.status && state.status.models) || [{ id: '', label: t('palette.defaultModel') }];
   for (const m of claudeModels) {
     // /api/status.models[0] 是 {id:'',label:'默认 (CLI 配置)'}(服务端中文):id 为空就是「默认」,名字走本地化键,别用服务端的 label。
     const isCur = curPid === '' && (m.id || '') === (curModel || '');
     acts.push({ label: t('palette.engine', { engine: cliGroupLabel, model: m.id ? (m.label || m.id) : t('palette.defaultModel') }), hint: isCur ? t('palette.current') : '', group: 'models', run: () => setEngineModel('', m.id || '') });
   }
-  for (const { provider: p, model: m } of providerModelChoices(chatProviders(state.config))) {
+  for (const { provider: p, model: m } of steward ? [] : providerModelChoices(chatProviders(state.config))) {
     const isCur = curPid === p.id && m.id === curModel;
     acts.push({ label: t('palette.engine', { engine: p.label || p.id, model: m.label || m.id }), hint: isCur ? t('palette.current') : '', group: 'models', run: () => setEngineModel(p.id, m.id) });
   }

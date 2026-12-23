@@ -99,6 +99,7 @@ console.log('── (A) 围栏 ──');
   // 155 §3.1:没有验收账本的线程(管家开的都没有)认交付卡那一份清单 —— 回合摘要里的产物与改动。
   const moved = path.join(WS, 'moved'), closed = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-eyes-closed-'));
   fs.mkdirSync(moved);
+  const UNC = '\\\\ruyi-no-such-host.invalid\\share\\x.md';
   const put = (file, text) => { fs.writeFileSync(file, text, 'utf8'); return file; };
   const session = await srv.createSession({ title: '没有账本的线程', cwd: WS });
   const made = put(path.join(WS, 'made.md'), '# 线程写的\n第三季度涨了 4%\n'), edited = put(path.join(WS, 'edited.csv'), 'a,b\n1,2\n');
@@ -109,7 +110,7 @@ console.log('── (A) 围栏 ──');
   session.messages = [
     turnOf(1, { filesChanged: [{ path: 'made.md', op: 'create' }, { path: made, op: 'create', revertible: true, entrySeq: 0 }], artifacts: [{ path: made, kind: 'md' }] }),
     turnOf(2, { filesChanged: [{ path: edited, op: 'modify', revertible: true, entrySeq: 1 }, { path: env, op: 'create' }],
-      artifacts: [{ path: path.join(OUTSIDE, 'secret.txt'), kind: 'txt' }, { path: path.join(HOME, 'config.json'), kind: 'other' }, { path: shut, kind: 'md' }] }),
+      artifacts: [{ path: UNC, kind: 'md' }, { path: path.join(OUTSIDE, 'secret.txt'), kind: 'txt' }, { path: path.join(HOME, 'config.json'), kind: 'other' }, { path: shut, kind: 'md' }] }),
     turnOf(3, { filesChanged: [{ path: imported, op: 'create' }], artifacts: [] }, { imported: true }),
   ];
   session.turnSeq = 3;
@@ -126,6 +127,15 @@ console.log('── (A) 围栏 ──');
   ok((await read(env)).error === 'sensitive_path', 'A8 凭据文件即使是它写的也不读');
   ok((await read(path.join(OUTSIDE, 'secret.txt'))).error === 'outside_workspace', 'A8b 工具自报的输出路径指到工作区外 → 在清单里也不读');
   ok((await read(path.join(HOME, 'config.json'))).ok === false, 'A8c 工具自报的输出路径指到应用自己的配置 → 不读');
+  if (process.platform === 'win32') {
+    // 解析真实落点这一步自己就会去连那台机器:网络路径要在它之前拒掉。
+    const real = fs.promises.realpath, asked = [];
+    fs.promises.realpath = (target, ...rest) => { asked.push(String(target)); return real(target, ...rest); };
+    try {
+      const unc = await read(UNC);
+      ok(unc.ok === false && unc.error === 'outside_workspace' && !asked.some(target => /ruyi-no-such-host/.test(target)), `A8e 工具自报的网络路径:不读,也不去碰那台机器(got ${unc.error} / ${JSON.stringify(asked.filter(target => /ruyi-no-such/.test(target)))})`);
+    } finally { fs.promises.realpath = real; }
+  }
   const cfgFile = path.join(HOME, 'config.json'), before = fs.readFileSync(cfgFile, 'utf8'), parsed = JSON.parse(before);
   fs.writeFileSync(cfgFile, JSON.stringify({ ...parsed, workspaces: [...(parsed.workspaces || []), { path: closed, read: false, write: true, execute: true }] }), 'utf8');
   ok((await read(shut)).error === 'read_disabled', 'A8d 用户关了读权限的工作区:不读');

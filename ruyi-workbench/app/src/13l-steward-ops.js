@@ -1536,17 +1536,19 @@ async function stewardImplThreadArtifactRead(args, ctx, config) {
   // 与 steward_file_read 同一道二进制判据(交付清单里的 .dat / 无扩展名文件同样会被当文本回成乱码)。
   const artifactAbs = path.isAbsolute(hit) ? hit : path.resolve(String(head.cwd || ''), hit);   // 清单里可能是相对线程 cwd 的写法
   // 清单里有一部分是工具自报的输出路径,所以「在清单里」不等于「可以看」:凭据文件不读(与 steward_file_read 同一条),
-  // 用户关了读权限的工作区不读,交付卡判成不许看的(工作区外、应用内部数据、硬链接别名、网络路径)也不读。
+  // 用户关了读权限的工作区不读,交付卡判成不许看的(工作区外、应用内部数据、硬链接别名)也不读。
+  // 网络路径最先拒:解析真实落点那一步自己就会去连对方的机器(03 guardFileToolPath 的 W1 同一条)。
+  const shown = { path: stewardSanitizeText(hit).slice(0, 200) };
+  const outside = () => stewardFail('outside_workspace', 'that file is outside the folders this thread may read; ask the user to open it from the delivery card', shown);
+  if (await remoteUncDenialResolved([artifactAbs], { id: sessionId, cwd: String(head.cwd || '') }, config)) return outside();
   if (stewardIsSecretFilePath(artifactAbs) || stewardIsSecretFilePath(await realpathForContainment(artifactAbs))) {
-    return stewardFail('sensitive_path', 'that looks like a credential file (.env / private key / .git/config / .ssh / token store); the steward does not read those', { path: stewardSanitizeText(hit).slice(0, 200) });
+    return stewardFail('sensitive_path', 'that looks like a credential file (.env / private key / .git/config / .ssh / token store); the steward does not read those', shown);
   }
   if (session) {
     if (stewardWorkspaceRootFor(artifactAbs, config) && !stewardWorkspaceRootFor(artifactAbs, config, { requireRead: true })) {
-      return stewardFail('read_disabled', 'that workspace has reading turned off in settings; the steward does not read files there', { path: stewardSanitizeText(hit).slice(0, 200) });
+      return stewardFail('read_disabled', 'that workspace has reading turned off in settings; the steward does not read files there', shown);
     }
-    if ((await StewardHooks.inspectDeliveryFile({ path: artifactAbs }, session, config, { bytes: 0 })).status === 'blocked') {
-      return stewardFail('outside_workspace', 'that file is outside the folders this thread may read; ask the user to open it from the delivery card', { path: stewardSanitizeText(hit).slice(0, 200) });
-    }
+    if ((await StewardHooks.inspectDeliveryFile({ path: artifactAbs }, session, config, { bytes: 0 })).status === 'blocked') return outside();
   }
   const gate = stewardEyesTake(ctx, config, STEWARD_EYES_CHARS);
   if (gate) return gate;

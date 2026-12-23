@@ -445,7 +445,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
         return send(res, apiFailure('permission.confirm_required', { desktopTools: true },
           'giving a thread desktop tools requires an explicit confirm:true (it can see your screen and press keys while you are away)', 409));
       }
-      const movedFrom = typeof body.cwd === 'string' ? String((await readSessionHeadResilient(id).catch(() => null))?.cwd || '') : '';
+      const movedFrom = body && typeof body.cwd === 'string' ? String((await readSessionHeadResilient(id).catch(() => null))?.cwd || '') : '';
       const session = await updateSessionMeta(id, body, { external: true });
       if (!session) return send(res, apiSessionNotFound());
       const patchedConfig = await readConfig();
