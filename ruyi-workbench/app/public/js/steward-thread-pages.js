@@ -5,6 +5,7 @@
 //   thread    { id(), session(), live(), reload(), failed(), compose() } of the thread in the column, asked anew every time
 //   page      what a page draws into its own part of index.html, given by the owner of that content:
 //             { refresh(), clear(text), fromEnd? }
+//   moved     told which page is shown, whenever that changes
 //
 // A page is drawn when it is opened and when the thread has moved on, never behind the overview. Nothing of a thread stays
 // when the column goes to another one: the buttons on these pages act (undo, restore), and they must never stand under the
@@ -13,7 +14,7 @@ import { getLocale, t } from './i18n.js';
 
 export const THREAD_PAGES = Object.freeze(['overview', 'process', 'artifacts', 'changes']);
 
-export function createThreadPages({ byId, thread }) {
+export function createThreadPages({ byId, thread, moved = () => {} }) {
   const pages = new Map();
   let shown = 'overview', owner = '', drawn = '', places = new Map();
   const tabs = () => [...(byId('stewardDrawerPages')?.querySelectorAll('[role="tab"]') || [])];
@@ -35,6 +36,7 @@ export function createThreadPages({ byId, thread }) {
     if (!body) return;
     body.hidden = shown === 'overview';
     for (const part of body.children) part.hidden = part.dataset.page !== shown;
+    moved(shown);
   }
   // A thread that is not read yet, or could not be read, has no page: the page says so.
   function draw() {
@@ -52,12 +54,12 @@ export function createThreadPages({ byId, thread }) {
   }
   function show(page) {
     if (!THREAD_PAGES.includes(page) || !thread.id()) return false;
-    const moved = shown !== page, box = scroller();
-    if (moved) place();
+    const other = shown !== page, box = scroller();
+    if (other) place();
     shown = page;
     paint();
     draw();
-    if (moved && box) box.scrollTop = places.get(page) ?? (pages.get(page)?.fromEnd ? box.scrollHeight : 0);
+    if (other && box) box.scrollTop = places.get(page) ?? (pages.get(page)?.fromEnd ? box.scrollHeight : 0);
     return true;
   }
   // Every repaint of the column passes here. Another thread starts with its overview.

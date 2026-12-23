@@ -1138,8 +1138,8 @@ function memoryScopeNoteText(item, chosen) {
   if (chosen === 'global') return t('memory.proposal.scopeRestored', { requested: memoryScopeText('global') });
   return t('memory.proposal.scopeAdjusted', { requested: memoryScopeText('global'), final: memoryScopeText(item.scope) });
 }
-// 画一张候选卡(回合刚结束与回放共用)。同一会话界面最多保留一张候选卡；跨多轮未处理的旧卡不会和新卡堆叠。
-function renderMemoryProposalResult(sessionId, host, result) {
+// 画一张候选卡(回合刚结束与回放共用;摆在管家右栏时带 place:{ cwd, again },见 steward-thread-memory.js)。同一会话界面最多保留一张候选卡；跨多轮未处理的旧卡不会和新卡堆叠。
+function renderMemoryProposalResult(sessionId, host, result, place = {}) {
   const messages = host.closest && host.closest('#messages');
   for (const old of (messages ? messages.querySelectorAll('.memory-proposal-card') : [])) old.remove();
   const proposal = result.proposal;
@@ -1161,7 +1161,7 @@ function renderMemoryProposalResult(sessionId, host, result) {
     host.append(card);
     return;
   }
-  if (kind === 'memory_batch') { host.appendChild(buildMemoryBatchProposalCard(sessionId, result)); return; }
+  if (kind === 'memory_batch') { host.appendChild(buildMemoryBatchProposalCard(sessionId, result, place)); return; }
   const card = el('section', 'memory-proposal-card');
   card.dataset.proposalId = String(result.proposalId);
   card.setAttribute('aria-label', t('memory.proposal.aria'));
@@ -1228,12 +1228,12 @@ function renderMemoryProposalResult(sessionId, host, result) {
     if (review.disabled) return;
     review.disabled = true;
     if (kind === 'memory') {
-      openMemoryEditModal({ ...proposal, scope: scopeSelect ? scopeSelect.value : (proposal.scope || 'project'), _isDraft: true, _proposalId: result.proposalId, _onProposalSaved: removeCard, _onProposalEditCancelled: () => { if (card.isConnected) review.disabled = false; } });
+      openMemoryEditModal({ ...proposal, scope: scopeSelect ? scopeSelect.value : (proposal.scope || 'project'), _isDraft: true, _cwd: place.cwd, _proposalId: result.proposalId, _onProposalSaved: removeCard, _onProposalEditCancelled: () => { if (card.isConnected) review.disabled = false; } });
       return;
     }
     // 维护提议(改记忆/建边/撤边)：确认后由后端 apply 落盘，模型不直接写。
     try {
-      const r = await api('/api/memory/proposal/apply', { method: 'POST', body: JSON.stringify({ sessionId, proposalId: result.proposalId, cwd: currentWorkspace() || '' }) });
+      const r = await api('/api/memory/proposal/apply', { method: 'POST', body: JSON.stringify({ sessionId, proposalId: result.proposalId, cwd: place.cwd || currentWorkspace() || '' }) });
       if (!r || !r.ok) throw new Error(apiErrText(r && r.error) || t('common.unknownError'));
       if (r.applied && r.applied.moved) toast(memoryMovedToast(r.applied), 'ok');
       else toast(t('memory.proposal.applied'), 'ok');
@@ -1255,7 +1255,7 @@ function memoryMovedToast(res) {
   return dropped ? tCount('memory.proposal.movedDropped', dropped, { scope }) : t('memory.proposal.moved', { scope });
 }
 // Review all selected memory changes in one request.
-function buildMemoryBatchProposalCard(sessionId, result) {
+function buildMemoryBatchProposalCard(sessionId, result, place = {}) {
   const proposal = result.proposal || {};
   const items = Array.isArray(proposal.items) ? proposal.items : [];
   // 回放时可能已有几条存/忽略过(部分保存后失败):只画还待确认的,下标仍是 proposal.items 里的原位置(apply 的 accept 按它)。
@@ -1349,7 +1349,7 @@ function buildMemoryBatchProposalCard(sessionId, result) {
       if (r.core() !== r.core0) change.core = r.core();
       if (Object.keys(change).length) overrides[r.index] = change;
     }
-    const body = { sessionId, proposalId: result.proposalId, cwd: currentWorkspace() || '', accept };
+    const body = { sessionId, proposalId: result.proposalId, cwd: place.cwd || currentWorkspace() || '', accept };
     if (Object.keys(overrides).length) body.overrides = overrides;
     try {
       const r = await api('/api/memory/proposal/apply', { method: 'POST', body: JSON.stringify(body) });
@@ -1360,7 +1360,7 @@ function buildMemoryBatchProposalCard(sessionId, result) {
     } catch (error) {
       toast(t('memory.proposal.applyFailed', { err: apiErrText(error) }), 'err');
       busy = false;
-      if (card.isConnected) { sync(); await restoreMemoryProposalCard(sessionId, true); }
+      if (card.isConnected) { sync(); await (place.again ? place.again() : restoreMemoryProposalCard(sessionId, true)); }
     }
   };
   return card;
@@ -1454,7 +1454,7 @@ async function openMemoryEditModal(m) {
     save.disabled = true; save.textContent = t('common.saving');
     const restoreSave = () => { save.disabled = false; save.textContent = t('common.save'); };
     try {
-      const payload = { memory, cwd: currentWorkspace() || '' };
+      const payload = { memory, cwd: full?._cwd || currentWorkspace() || '' };
       if (editing && scopeSel.value !== originalScope) payload.moveFromScope = originalScope;
       if (full && full._proposalId && full.sourceSessionId) { payload.proposalId = full._proposalId; payload.sourceSessionId = full.sourceSessionId; }
       const r = await api('/api/memory', { method: 'POST', body: JSON.stringify(payload) });
@@ -1529,7 +1529,7 @@ async function openMemoryEditModal(m) {
     playbookInputLabel,
     playbookStatusText,
     renderSkillList,
-    restoreMemoryProposalCard,
+    restoreMemoryProposalCard, renderMemoryProposalResult,
     saveAsMemory,
     suggestMemoryFromTurn,
     updateSkillBadge,

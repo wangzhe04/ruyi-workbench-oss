@@ -49,6 +49,7 @@ import { createPressGuard } from './prompt-press.js';
 import { openWorks, warmWorks, worksList, worksOf } from './turn-works.js';
 import { createThreadPages, mountResultPages } from './steward-thread-pages.js';
 import { createThreadComposer } from './steward-thread-composer.js';
+import { createThreadMemory } from './steward-thread-memory.js';
 import { apiErrorCopyKey } from './api-error-i18n.js';
 // 121-K7（§2.6 末条「接下来：定时任务最近两条」）：读口与排序判据只有 js/rail-pocket.js 那一份
 // —— 口袋上的那个计数与这里的两行读同一发 GET /api/scheduler/tasks、按同一条规则排序。抽屉
@@ -1621,7 +1622,7 @@ export function createStewardDrawer({
     renderActivity();
     renderAcceptance();
     renderFoot(sections);   // W4b：「停止」的显隐要读它算好的 queued，不在 renderFoot 里再判一遍排队
-    pages.sync();
+    pages.sync(); memory.sync();
   }
 
   // ── 直连发话（§8.13「不经管家」）：steward-thread-composer.js。话往哪儿走由服务端一处定（13bl），本栏与工作台同一个入口。
@@ -1695,7 +1696,7 @@ export function createStewardDrawer({
   // 3.2：产物与改动就在本栏打开（steward-thread-pages.js），与工作台右栏同一份面板。
   const pageThread = { id: () => sessionId, session: () => session, live: () => isLive(), reload: () => refreshOnce(),
     failed: () => drawerReadQuality.session.state === 'failed', compose: () => worksThread(sessionId) };
-  const pages = createThreadPages({ byId, thread: pageThread });
+  const memory = createThreadMemory({ byId, thread: pageThread }), pages = createThreadPages({ byId, thread: pageThread, moved: memory.place });
   const openThreadWorks = () => { if (sessionId) void openWorks({ thread: worksThread(sessionId) }); };
 
   // 已完成回合来自会话消息；不依赖管家到访历史是否仍保留。
@@ -1948,7 +1949,7 @@ export function createStewardDrawer({
       stewardStopServerInstanceId = knownInstance;
       stewardPaintStopControls();
     }
-    drawerEventStream = stream;   // 128f-⑫：停掉一条之后页内广播用（见 stopThread）
+    memory.listen(stream); drawerEventStream = stream;   // 128f-⑫：停掉一条之后页内广播用（见 stopThread）
     streamConnected = typeof stream.isConnected === 'function' ? stream.isConnected() === true : false;
     stream.on('connection', payload => { streamConnected = Boolean(payload && payload.connected); });
     let refreshAfterInstance = false;
@@ -2103,7 +2104,7 @@ export function createStewardDrawer({
     drawerReadGeneration += 1; threadReadSeq += 1; missionReadSeq += 1;
     const openGeneration = drawerReadGeneration;
     sessionId = id;
-    if (changed) composer.show(id);
+    if (changed) { composer.show(id); memory.clear(); }
     drawer.dataset.sessionId = id;   // 2026-10：在场信号 viewing 读它（js/interaction-prompts.js：用户正看着的待决，管家不插手）
     if (keep) {
       ({ session, resumable, snapshot, pendingForThread, displayTitle, missionRow, missionRows } = keep);
@@ -2328,7 +2329,7 @@ export function createStewardDrawer({
     // 新依赖一律走 setter，不加构造参数）。
     worksThread,
     // 用户正在这条线程的框里写（有字，或光标在里面）—— 看板据此不把它换走（steward-board.js currentFocusId）。
-    connectComposer: parts => composer.connect(parts), addFiles: files => composer.addFiles(files),
+    connectThread: ({ drawMemory, ...parts }) => { composer.connect(parts); memory.connect(drawMemory); }, addFiles: files => composer.addFiles(files),
     holdsWords: id => id === sessionId && isOpen() && (composer.holds() || ['stewardDrawerInput', 'stewardDrawerAskInput'].some(name => { const box = byId(name); return Boolean(box && (box.value || doc()?.activeElement === box)); })),
     setClassicWindow: handler => { openClassicWindow = typeof handler === 'function' ? handler : null; },
     // 155 F20：全局命令在管家视角里作用于本栏这条线程（steward-shell.js threadCommands）。

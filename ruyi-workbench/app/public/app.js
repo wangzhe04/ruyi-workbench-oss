@@ -163,7 +163,7 @@ const {
   playbookStatusText,
   renderSkillList,
   saveAsMemory,
-  settingsSkillsApi, suggestMemoryFromTurn, restoreMemoryProposalCard,
+  settingsSkillsApi, suggestMemoryFromTurn, restoreMemoryProposalCard, renderMemoryProposalResult,
   updateSkillBadge,
   waitForSkillSelection,
 } = createSkillsMemoryDomain({
@@ -1086,7 +1086,7 @@ function bindEvents() {
 
   // composer
   const ta = $('promptInput');
-  ta.addEventListener('input', () => { composerEditSequence++; autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); stewardShellDomain.drawer.connectComposer({ drafts: createComposerDrafts({ input: ta, currentId: () => state.currentSession?.id || '' }), trayAt, prepareImages: prepareProtectedImages }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
+  ta.addEventListener('input', () => { composerEditSequence++; autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); stewardShellDomain.drawer.connectThread({ drawMemory: renderMemoryProposalResult, drafts: createComposerDrafts({ input: ta, currentId: () => state.currentSession?.id || '' }), trayAt, prepareImages: prepareProtectedImages }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendPrompt(); }
   });

@@ -57,6 +57,7 @@ const PAYLOAD_FILES = [
   'app/public/js/turn-works.js',
   'app/public/js/thread-say.js',
   'app/public/js/steward-thread-composer.js',
+  'app/public/js/steward-thread-memory.js',
   'app/public/js/steward-thread-pages.js',
   'app/public/js/thread-transcript.js',
   'app/public/js/hyperlink-home.js',
