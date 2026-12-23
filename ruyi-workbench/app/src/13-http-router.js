@@ -1825,7 +1825,7 @@ async function startServer(opts) {
   if (migrate) roots.push(defaults.legacy, defaults.next);
   const ownership = typeof WorkDataMaintenanceRuntimeHooks.acquireServe === 'function'
     ? await WorkDataMaintenanceRuntimeHooks.acquireServe({base:dataRoot(),roots})
-    : await ServerOwnership.acquire(roots, { leavingMs: ServerOwnership.leavingBudget() }); // Refusal must not touch the owner's files.
+    : await ServerOwnership.acquire(roots, { reopening: true }); // Refusal must not touch the owner's files.
   // A pending-maintenance refusal must never enter the startup-error writer,
   // including a programmatic caller whose old root hook is already bound.
   try {
@@ -2231,7 +2231,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // 继续占着数据目录,下一次启动被拒。它的子进程在我们退出后读到 stdin 断开会自己收尾。
   const SHUTDOWN_CONFIRM_MS = 10000;
   const exitAfterCleanup = async code => {
-    cleanupMcp(); server.close();
+    ServerOwnership.announceClosing(); cleanupMcp(); server.close();
     const limit = new Promise(resolve => setTimeout(resolve, SHUTDOWN_CONFIRM_MS, false));
     const observed = shutdownSemanticRuntime().then(result => !result || (result.cleanupStatus === 'observed' && result.workerExited === true), () => false);
     process.exit(await Promise.race([observed, limit]) ? code : 1);

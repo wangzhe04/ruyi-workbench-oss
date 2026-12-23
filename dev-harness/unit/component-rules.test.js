@@ -25,6 +25,10 @@ test('licences of the program and of the model weights are kept apart', () => {
   assert.equal(rules.stated.licences, true); assert.deepEqual(plain(rules.faults), ['licences']);
   assert.equal(Rules.read({ licences: [{ part: 'weights', name: 'm', licence: 'MIT' }] }).stated.licences, false, 'weights alone say nothing about the program');
 });
+test('many libraries do not push the licence of the model out', () => {
+  const rules = Rules.read({ licences: [{ part: 'code', name: 'app', licence: 'MIT' }, ...Array.from({ length: 70 }, (_, i) => ({ part: 'library', name: 'lib' + i, licence: 'MIT' })), { part: 'weights', name: 'model', licence: 'CC-BY-NC-4.0' }] });
+  assert.deepEqual([rules.licences.libraries.length, plain(rules.licences.weights)], [70, [{ name: 'model', licence: 'CC-BY-NC-4.0' }]]);
+});
 test('which of the two has to be updated first', () => {
   const host = { version: '3.2.0', contract: [2, 3] }, ask = needs => plain(Rules.update(Rules.read({ needs }), host));
   for (const needs of [undefined, {}, { workbench: '3.2.0' }, { workbench: '3.1.9', contract: [1, 2] }, { contract: [3, 9] }, { workbench: 'soon', contract: [4, 1] }]) assert.equal(ask(needs), null, JSON.stringify(needs));
@@ -43,10 +47,12 @@ test('the settings page says all of it in both languages, and the wait for an up
     const table = JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', locale + '.json'), 'utf8'));
     const t = (key, params = {}) => { assert.equal(typeof table[key], 'string', key); return table[key].replace(/\{\{(\w+)\}\}/g, (_, name) => { assert.ok(name in params, key + ' ' + name); return params[name]; }); };
     const waiting = { withheld: 'version', update: { first: 'workbench', needs: '3.3.0', have: '3.2.0' }, rules: Rules.read({}) }, lines = componentLines(waiting, t);
-    assert.match(lines[0], order); assert.match(lines[0], /3\.3\.0.*3\.2\.0/); assert.match(lines[1], unknown); assert.match(lines[2], none); assert.equal(componentNews(waiting, 'X', t).kind, '');
+    assert.match(lines[0], order); assert.match(lines[0], /3\.3\.0.*3\.2\.0/); assert.match(lines[1], unknown); assert.match(lines[2], none); assert.equal(componentNews(waiting, 'X', t).kind, 'warn');
     assert.equal(componentNews({ rules: Rules.read({}) }, 'X', t).kind, 'ok'); assert.ok(componentLines({ withheld: 'version', update: { first: 'component', needs: '', have: '' } }, t)[0]); assert.ok(componentLines({ withheld: 'version', update: { first: 'workbench', needs: '', have: '3.2.0' } }, t)[0]);
     const full = componentLines({ rules: Rules.read({ storesText: true, sendsOut: true, licences: [{ part: 'code', name: 'a', licence: 'MIT' }, { part: 'library', name: 'b', licence: 'BSD' }, { part: 'weights', name: 'c', licence: 'FunASR' }], needs: { workbench: 'x' } }) }, t);
     assert.equal(full.length, 3); assert.match(full[1], /a \(MIT\).*c \(FunASR\)/); assert.match(full[2], /needs\.workbench/);
+    // That it gets no recordings matters for a recognizer only.
+    for (const [provides, sendsOut, count] of [[['asr'], undefined, 1], [['asr-stream'], true, 1], [['asr'], false, 0], [['mcp'], undefined, 0]]) assert.equal(componentLines({ provides, rules: Rules.read({ sendsOut }) }, t).filter(line => line === table['settings.toolbox.rules.noRecordings']).length, count, JSON.stringify(provides));
     for (const reason of ['encryption', 'privacy', 'place', 'declaration']) assert.ok(componentLines({ withheld: reason }, t)[0]);
     if (locale === 'zh-CN') assert.doesNotMatch(lines[1], /。 /);
   }

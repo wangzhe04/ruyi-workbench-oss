@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 185,
-    "providedSymbols": 5669,
-    "requiredSymbols": 5398,
+    "providedSymbols": 5670,
+    "requiredSymbols": 5400,
     "edges": 1193,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -4677,6 +4677,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdateNote",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "componentWithheld",
           "kinds": [
             "call"
@@ -6628,6 +6635,7 @@
         "agentCliAdapter",
         "asrAudioFormat",
         "asrChatContentText",
+        "asrComponentWaits",
         "asrDashscopeNativeText",
         "asrDashscopeNativeUrl",
         "asrFixContextTail",
@@ -7263,6 +7271,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "clearPendingQuestions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdateNote",
           "kinds": [
             "call"
           ]
@@ -46651,6 +46666,7 @@
       "symbols": [
         "ToolboxHooks",
         "componentUpdate",
+        "componentUpdateNote",
         "componentWithheld",
         "componentWorkDir",
         "dropStrayToolboxClients",
@@ -47784,6 +47800,7 @@
         "claudeResumeRouteKey",
         "clearPendingPermissions",
         "clearPendingQuestions",
+        "componentUpdateNote",
         "formatQuestionGuidance",
         "hasPendingPermissionForSession",
         "hasPendingQuestionForSession",

@@ -25,6 +25,7 @@ export function componentLines(component, t) {
   const words = !rules.stated?.storesText ? 'settings.toolbox.rules.wordsUnknown' : rules.storesText ? 'settings.toolbox.rules.wordsKept' : 'settings.toolbox.rules.wordsNotKept';
   const sends = !rules.stated?.sendsOut ? 'settings.toolbox.rules.sendsUnknown' : rules.sendsOut ? 'settings.toolbox.rules.sendsYes' : 'settings.toolbox.rules.sendsNo';
   lines.push(sentences([t(words), t(sends)]));
+  if (rules.sendsOut && (component.provides || []).some(type => type === 'asr' || type === 'asr-stream')) lines.push(t('settings.toolbox.rules.noRecordings'));
   const { code = [], libraries = [], weights = [] } = rules.licences || {};
   if (!code.length) lines.push(t('settings.toolbox.rules.licenceUnknown'));
   else {
@@ -42,5 +43,5 @@ export const componentNewsMark = component => component.id + (component.withheld
 // The one sentence when a component is seen for the first time, or when it starts to wait.
 export function componentNews(component, name, t) {
   const update = component?.withheld === 'version' ? componentUpdateText(component, t) : null;
-  return update ? { text: t('settings.toolbox.discoveredWaiting', { name, reason: update }), kind: '' } : { text: t('settings.toolbox.discovered', { name }), kind: 'ok' };
+  return update ? { text: t('settings.toolbox.discoveredWaiting', { name, reason: update }), kind: 'warn' } : { text: t('settings.toolbox.discovered', { name }), kind: 'ok' };
 }

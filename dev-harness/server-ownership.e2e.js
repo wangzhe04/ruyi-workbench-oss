@@ -142,6 +142,12 @@ function pending(root) {
     ok(first.exitCode !== null && !fs.existsSync(path.join(reopenRoot, 'last-start-error.json')), 'the old one has ended by then, and no start error is left behind');
     await stop(reopened); await stop(first);
 
+    // The folder was used before: its record names a server that has ended. Two starts at once are still two starts.
+    const again = [spawn(reopenRoot, await getFreePort()), spawn(reopenRoot, await getFreePort())], from = Date.now();
+    const second = await until(() => again.find(child => child.exitCode !== null), 15000), firstOne = again.find(child => child !== second);
+    ok(Boolean(second) && second.exitCode === 1 && /DATA_ROOT_IN_USE|数据目录已有/.test(second.output), 'two starts on a used folder: the second is refused, it does not wait half a minute (' + (Date.now() - from) + ' ms)');
+    ok(Boolean(await until(() => runtime(reopenRoot)?.pid === firstOne.pid)), 'and the first one serves'); await stop(firstOne); if (second) await stop(second);
+
     const raceRoot = data('race'); const ports = await getFreePorts(2);
     const racers = [spawn(raceRoot, ports[0]), spawn(raceRoot, ports[1])];
     const winnerRecord = await until(() => runtime(raceRoot));

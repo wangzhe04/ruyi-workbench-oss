@@ -237,7 +237,7 @@ async function recoverWorkDataBoot(error) {
 async function preflightWorkDataBoot() {
   if (typeof WorkDataMaintenanceRuntimeHooks.inspectBoot !== 'function') return false;
   let ownership, refusal = null;
-  try { ownership = await ServerOwnership.acquire([dataRoot()], { leavingMs: ServerOwnership.leavingBudget() }); } catch { return false; }
+  try { ownership = await ServerOwnership.acquire([dataRoot()], { reopening: true }); } catch { return false; }
   try { await WorkDataMaintenanceRuntimeHooks.inspectBoot({ base: await ServerOwnership.canonicalRoot(dataRoot()), ownership }); }
   catch (error) { refusal = error; }
   if (refusal && workDataCliHelperUnknown(refusal)) { holdWorkDataCliOwner(); throw refusal; }

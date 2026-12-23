@@ -98,10 +98,29 @@ test('a start waits for a holder that is leaving, and takes the folder the momen
     assert.equal(result.code, undefined, name + ' ' + result.code); assert.ok(freed && result.ms >= 600 && result.ms < 6000, name + ' ' + result.ms);
   }
 });
+// The record of the last server stays on the disk after a normal end, so nearly every folder names a process that is gone.
+test('the lock says who holds it: only one that is closing is waited for, whatever the record says', async () => {
+  const gone = idle(); await new Promise(resolve => { gone.once('exit', resolve); gone.kill(); });
+  const dir = path.join(root, 'says'); record(dir, { pid: gone.pid, port: 1 });
+  const lease = await ownership.acquire([dir]); let refused; try { refused = await timed(() => ownership.acquire([dir], { leavingMs: 15000 })); } finally { await lease.release(); }
+  assert.equal(refused.code, 'DATA_ROOT_IN_USE'); assert.ok(refused.ms < 900, 'a Ruyi that still starts, a command or the maintenance worker: at once, not after ' + refused.ms);
+  for (const [said, freeAt] of [['closing', 700], ['closing', 0], ['', 0]]) {
+    const held = net.createServer(socket => { socket.on('error', () => {}); socket.end(said); }); await new Promise(resolve => held.listen(ownership.endpointFor(fs.realpathSync.native(dir).toLowerCase()), resolve));
+    if (freeAt) setTimeout(() => held.close(), freeAt); let result; try { result = await timed(() => ownership.acquire([dir], { leavingMs: said ? 4000 : 15000 })); } finally { if (held.listening) held.close(); }
+    if (freeAt) assert.equal(result.code, undefined, 'one that says so is waited for'); else { assert.equal(result.code, 'DATA_ROOT_IN_USE'); assert.ok(said ? result.ms >= 3900 : result.ms >= 2900 && result.ms < 7000, JSON.stringify([said, result])); }
+  }
+});
+// Two starts meet: one asks while the other lets go. Seen once as a start that ended without a word, exit code 0.
+test('whoever asks and never hangs up does not hold up the release', async () => {
+  const dir = path.join(root, 'asked'); fs.mkdirSync(dir); const lease = await ownership.acquire([dir]);
+  const socket = net.connect({ path: ownership.endpointFor(fs.realpathSync.native(dir).toLowerCase()), allowHalfOpen: true }); socket.on('error', () => {});
+  try { assert.equal(String(await new Promise(resolve => socket.once('data', resolve))), 'holds'); const from = Date.now(); await lease.release(); assert.ok(Date.now() - from < 700, String(Date.now() - from)); }
+  finally { socket.destroy(); }
+});
 test('a holder that answers, or that nobody knows, is refused at once; one that never leaves, after the wait', async () => {
   const alive = idle(), web = await listening(true), stuck = await listening(false), silent = await listening(), port = silent.address().port; await new Promise(resolve => silent.close(resolve));
   try {
-    for (const [name, value, least, most] of [['answers', { pid: alive.pid, port: web.address().port }, 0, 1500], ['no-record', null, 0, 1500], ['broken', '{x', 0, 1500], ['no-port', { pid: alive.pid }, 0, 1500], ['stays', { pid: alive.pid, port }, 900, 6000], ['accepts-but-never-answers', { pid: alive.pid, port: stuck.address().port }, 900, 6000]]) {
+    for (const [name, value, least, most] of [['answers', { pid: alive.pid, port: web.address().port }, 0, 2600], ['no-record', null, 0, 2600], ['broken', '{x', 0, 2600], ['no-port', { pid: alive.pid }, 0, 2600], ['stays', { pid: alive.pid, port }, 900, 6000], ['accepts-but-never-answers', { pid: alive.pid, port: stuck.address().port }, 900, 6000]]) {
       const dir = path.join(root, 'staying-' + name); if (value) record(dir, value); else fs.mkdirSync(dir);
       const held = net.createServer(); await new Promise(resolve => held.listen(ownership.endpointFor(fs.realpathSync.native(dir).toLowerCase()), resolve));
       try { const result = await timed(() => ownership.acquire([dir], { leavingMs: 1000 })); assert.equal(result.code, 'DATA_ROOT_IN_USE', name); assert.ok(result.ms >= least && result.ms < most, name + ' ' + result.ms); }

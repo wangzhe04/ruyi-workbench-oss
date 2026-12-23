@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 185 | 5669 | 5398 | 1193 | 74 | 0 | 1 |
+| 185 | 5670 | 5400 | 1193 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -67,7 +67,7 @@
 | 49 | `03c-model-dispatch-context.js` | foundation | 1 | 0 | 0 |
 | 50 | `04-permission-runtime.js` | foundation | 241 | 62 | 14 |
 | 51 | `04-desktop-shell.js` | foundation | 1 | 10 | 3 |
-| 52 | `04f-toolbox-services.js` | foundation | 34 | 23 | 4 |
+| 52 | `04f-toolbox-services.js` | foundation | 34 | 24 | 4 |
 | 53 | `04h-provider-http.js` | foundation | 22 | 2 | 2 |
 | 54 | `04ha-provider-history-fit.js` | unclassified | 43 | 0 | 0 |
 | 55 | `04i-provider-anthropic.js` | foundation | 65 | 2 | 2 |
@@ -103,7 +103,7 @@
 | 85 | `04ka-motion-library.js` | unclassified | 1 | 6 | 5 |
 | 86 | `04kb-motion-module.js` | unclassified | 1 | 17 | 12 |
 | 87 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
-| 88 | `05-claude-engine.js` | engine | 81 | 161 | 27 |
+| 88 | `05-claude-engine.js` | engine | 82 | 162 | 27 |
 | 89 | `05b-kimi-bridge.js` | engine | 130 | 87 | 14 |
 | 90 | `05c-kimi-search-policy.js` | engine | 42 | 11 | 2 |
 | 91 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
@@ -337,7 +337,7 @@
 | `04f-toolbox-services.js` | `00-boot.js` | backward | `RuyiHyperLink`, `URL`, `WorkDataMaintenanceHooks`, `cp`, `fs`, `http`, `path`, `safeJsonParse` |
 | `04f-toolbox-services.js` | `01-config.js` | backward | `mutateConfig`, `readConfig`, `send` |
 | `04f-toolbox-services.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `04f-toolbox-services.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `componentUpdate`, `componentWithheld`, `componentWorkDir`, `dropStrayToolboxClients`, `enabledToolboxComponents`, `invalidateToolboxCache`, `killChildTree`, `logEvent`, `redact`, `scanToolboxComponents` |
+| `04f-toolbox-services.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `componentUpdate`, `componentUpdateNote`, `componentWithheld`, `componentWorkDir`, `dropStrayToolboxClients`, `enabledToolboxComponents`, `invalidateToolboxCache`, `killChildTree`, `logEvent`, `redact`, `scanToolboxComponents` |
 | `04h-provider-http.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `04h-provider-http.js` | `03c-model-dispatch-context.js` | backward | `ModelDispatchContext` |
 | `04i-provider-anthropic.js` | `04h-provider-http.js` | backward | `providerBaseWithV1` |
@@ -460,7 +460,7 @@
 | `05-claude-engine.js` | `02d-session-overrides.js` | backward | `sessionDesktopToolsOf` |
 | `05-claude-engine.js` | `03-bridge-guard.js` | backward | `buildAttachmentPrompt`, `buildDeliveryRevisionPrompt`, `cwdWarning`, `normalizeCwd`, `stewardAssignmentReceipt` |
 | `05-claude-engine.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `05-claude-engine.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `activeChildren`, `appendLiveTail`, `assertSessionExecutionOwner`, `buildClaudeRecoveryHistory`, `claudeProviderTailSince`, `claudeResumeRouteKey`, `clearPendingPermissions`, `clearPendingQuestions`, `formatQuestionGuidance`, `hasPendingPermissionForSession`, `hasPendingQuestionForSession`, `installActiveChildEventFanout`, `isClaudeResumeMissingError`, `killChildTree`, `lastAssistantEngine`, `lastSuccessfulClaudeModel`, `logEvent`, `nativeClaudeAgentResultInfo`, `parseClaudeEvent`, `parseKimiStreamJsonEvent`, `permissionWaitMs`, `redact`, `registerSessionExecutionChild`, `registerUserQuestion`, `revalidateSessionExecutionPermission`, `safeUrlForDisplay`, `sameClaudeResumeCwd`, `stopSession`, `turnSettlers` |
+| `05-claude-engine.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `activeChildren`, `appendLiveTail`, `assertSessionExecutionOwner`, `buildClaudeRecoveryHistory`, `claudeProviderTailSince`, `claudeResumeRouteKey`, `clearPendingPermissions`, `clearPendingQuestions`, `componentUpdateNote`, `formatQuestionGuidance`, `hasPendingPermissionForSession`, `hasPendingQuestionForSession`, `installActiveChildEventFanout`, `isClaudeResumeMissingError`, `killChildTree`, `lastAssistantEngine`, `lastSuccessfulClaudeModel`, `logEvent`, `nativeClaudeAgentResultInfo`, `parseClaudeEvent`, `parseKimiStreamJsonEvent`, `permissionWaitMs`, `redact`, `registerSessionExecutionChild`, `registerUserQuestion`, `revalidateSessionExecutionPermission`, `safeUrlForDisplay`, `sameClaudeResumeCwd`, `stopSession`, `turnSettlers` |
 | `05-claude-engine.js` | `04h-provider-http.js` | backward | `providerBaseWithV1`, `providerPostJsonOnce`, `sendRecording` |
 | `05-claude-engine.js` | `04i-provider-anthropic.js` | backward | `normalizeAnthropicAuth`, `normalizeAnthropicFallbacks`, `normalizeAnthropicThinking` |
 | `05-claude-engine.js` | `04i-provider-wire.js` | backward | `normalizeProviderApiStyle`, `providerReasoningEffort`, `providerWireProtocol` |

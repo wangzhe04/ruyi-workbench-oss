@@ -104,7 +104,7 @@ A component that ships with the workbench and keeps words (`storesText` is true)
 
 ### When the versions do not fit
 
-If the workbench or the component is too old, the component is not started and its tools do not appear. The settings page and the model both say which of the two has to be updated first. After the update nothing else has to be done.
+If the workbench or the component is too old, the component is not started and its tools do not appear. The settings page says which of the two has to be updated first, and the model reads the same when it looks at what components there are. After the update nothing else has to be done, and the choices of the user are still there.
 
 Only the three numbers of a version count. So a preview of 3.2.0 can use a component that needs 3.2.0.
 

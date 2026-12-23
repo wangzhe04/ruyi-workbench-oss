@@ -1695,7 +1695,7 @@ function announceNewToolboxComponents() {
   // 随工作台一起装的组件不是「新发现」,不打招呼。
   const fresh = components.filter(c => c.enabled !== false && !c.bundled && (c.state === 'running' || c.state === 'registered' || c.withheld === 'version') && !told.includes(componentNewsMark(c)));
   if (!fresh.length) return;
-  for (const c of fresh) { const news = componentNews(c, ownName(c) || c.id, t); toast(news.text, news.kind); }
+  for (const c of fresh) { const news = componentNews(c, ownName(c) || c.id, t); toast(news.text, news.kind, news.kind === 'warn' ? { label: t('common.gotIt'), onClick() {} } : null); }
   try { localStorage.setItem('wcw.toolbox.announced', JSON.stringify([...told, ...fresh.map(componentNewsMark)].slice(-50))); } catch { /* 隐私模式：下次再说一遍也无妨 */ }
 }
 // v1.0-S3 (B1): 按搜索服务类型联动显隐相关字段。searxng/custom → 显 Base URL；bing/brave → 显 API 密钥；

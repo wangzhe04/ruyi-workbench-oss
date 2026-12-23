@@ -12,7 +12,7 @@ for (const dir of [data, path.join(home, 'components'), shipped]) fs.mkdirSync(d
 Object.assign(process.env, { RUYI_HOME: data, WIN_CLAUDE_WORKBENCH_HOME: data, RUYI_TOOLBOX_HOME: home, RUYI_BUNDLED_COMPONENTS: shipped, RUYI_VOICE_HELPER: path.join(__dirname, '..', 'lib', 'fake-speech-helper.js') });
 const { loadServerInternals } = require('../lib/server-internals');
 const app = loadServerInternals(['scanToolboxComponents', 'invalidateToolboxCache', 'enabledToolboxComponents', 'resolveExternalMcpServers', 'defaultConfig', 'ToolboxHooks', 'collectBridgedTools', 'mcpClients',
-  'bridgedToolTier', 'isAutoLoadedLaunchConfigPath', 'createToolLoadingState', 'buildOpenAiTools', 'sanitizeToolboxComponent', 'killAllMcpClients', 'guardFileToolPath', 'isSensitiveDataPath', 'buildMcpConnectorInventory', 'getBridgedClient', 'permissionCardFacts', 'RuyiHyperLink', 'classifyAgentMcpCandidate', 'mcpConnectorMutateError', 'toolCall', 'VERSION', 'toolboxServices']);
+  'bridgedToolTier', 'isAutoLoadedLaunchConfigPath', 'createToolLoadingState', 'buildOpenAiTools', 'sanitizeToolboxComponent', 'killAllMcpClients', 'guardFileToolPath', 'isSensitiveDataPath', 'buildMcpConnectorInventory', 'getBridgedClient', 'permissionCardFacts', 'RuyiHyperLink', 'classifyAgentMcpCandidate', 'mcpConnectorMutateError', 'toolCall', 'VERSION', 'toolboxServices', 'resolveAsrProvider', 'readConfig', 'mutateConfig']);
 after(async () => { await app.killAllMcpClients(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 }); });
 
 const REAL = path.join(__dirname, '..', '..', 'ruyi-workbench', 'components');
@@ -225,7 +225,8 @@ test('a component that needs a later workbench is not started, and everybody who
     assert.deepEqual(app.resolveExternalMcpServers(config()).filter(e => names.includes(e.id.replace('toolbox-', ''))), []);
     const ctx = { config: config(), cwd: root, session: { id: 'sess_versions', cwd: root }, workingDir: root };
     const build = await app.toolCall('motion_build', { path: 'a', dest: 'b', description: 'c' }, ctx);
-    assert.match(build.error, /motion-reference 9\.0\.0 is installed but needs Ruyi 99\.0\.0 or later, and this is \d+\.\d+\.\d+\S*\. Ruyi has to be updated first/);
+    assert.match(build.error, /motion-reference 9\.0\.0 is installed but needs Ruyi 99\.0\.0 or later, and this is \d+\.\d+\.\d+\S*\. Ruyi has to be updated first/); assert.deepEqual([build.code, build.hint], ['component-waiting', undefined], 'no switch helps here');
+    const off = config({ toolbox: { autoDiscover: true, disabled: names } }); assert.equal((await app.RuyiHyperLink.inspect({ action: 'capabilities' }, { ...ctx, config: off }, off)).waitingForUpdate, undefined, 'a component that is switched off waits for nothing');
     assert.equal((await app.RuyiHyperLink.inspect({ action: 'capabilities' }, ctx, config())).waitingForUpdate.length, 3);
     all({ contract: [9, 9] }); scan(); assert.deepEqual(view().map(c => c.update), names.map(() => ({ first: 'workbench', needs: '', have: app.VERSION })));
     all({ workbench: app.VERSION, contract: [1, 9] }); scan();
@@ -234,6 +235,20 @@ test('a component that needs a later workbench is not started, and everybody who
   } finally { for (const id of names) fs.rmSync(path.join(home, 'components', id + '.json'), { force: true }); scan(); }
 });
 
+test('waiting for an update keeps what the user chose, also the choice to have no recognition', async () => {
+  const port = await require('../free-port').getFreePort(), ears = needs => { register('ears', { kind: 'service', version: '1.0.0', ...(needs ? { needs } : {}), service: { port, portEnv: 'FAKE_REC_PORT', health: '/health', component: 'ears' },
+    provides: [{ type: 'asr', basePath: '/v1', model: 'auto', models: [{ id: 'auto', label: 'auto' }, { id: 'big', label: 'big' }] }],
+    run: { command: process.execPath, args: [path.join(__dirname, '..', 'lib', 'fake-local-recognizer.js')], cwd: root, env: { FAKE_REC_NAME: 'ears', FAKE_REC_LEDGER: path.join(root, 'ears.ndjson') } } }); scan(); return app.ToolboxHooks.reconcile(); };
+  const chosen = async () => { const c = await app.readConfig(); return [c.asrProviderId, c.asrModel]; }, choose = (id, model) => app.mutateConfig(c => { c.asrProviderId = id; c.asrModel = model; });
+  try {
+    fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ desktopMcp: { enabled: false, autodetect: false }, autoImportMcpServers: false, autoImportClaudeCodeMcp: false }));
+    await ears(); assert.deepEqual(await chosen(), ['toolbox-ears', 'auto']); await choose('toolbox-ears', 'big');
+    await ears({ workbench: '99.0.0' }); assert.deepEqual(await chosen(), ['toolbox-ears', 'big']);
+    const { failure } = app.resolveAsrProvider(await app.readConfig()); assert.equal(failure.code, 'asr.component_waiting'); assert.match(failure.message, /needs Ruyi 99\.0\.0/, 'said when it is used, instead of a port where nobody listens');
+    await ears(); assert.deepEqual(await chosen(), ['toolbox-ears', 'big']); assert.equal(app.resolveAsrProvider(await app.readConfig()).failure, undefined);
+    await choose('', ''); await ears({ workbench: '99.0.0' }); await ears(); assert.deepEqual(await chosen(), ['', '']);
+  } finally { const child = app.toolboxServices.get('ears')?.child; fs.rmSync(path.join(home, 'components', 'ears.json'), { force: true }); scan(); await app.ToolboxHooks.reconcile(); for (let i = 0; child && child.exitCode === null && !child.signalCode && i < 200; i++) await new Promise(r => setTimeout(r, 50)); }
+});
 // It used to test whether the port was still free by listening on it, again and again while the component came up. A component
 // that wanted its port in that moment read "address already in use" and ended: "did not start", now and then, on a busy computer.
 test('while a component comes up, the workbench never takes its port', async () => {

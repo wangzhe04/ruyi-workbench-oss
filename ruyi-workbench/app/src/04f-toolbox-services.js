@@ -72,7 +72,8 @@ function toolboxKillTree(child) {
 // 记着的状态不等于此刻谁在听(识别程序死了、启动器还在,端口已被别的程序拿走):每次发送前先问一声 /health,名字和版本都对才发,
 // 而且只用这一条连接接着发 —— 答话的和收录音的是同一个程序;它答完就挂断的话不另连,下一个来接的没被问过。没答上来也不发。
 const TOOLBOX_CONFIRM_TIMEOUT_MS = 5000;
-function toolboxProgram(component) { return JSON.stringify([component.id, component.version, component.run, component.service.component, component.rules.sendsOut]); }
+// 接管来的不是我们起的,登记里的启动命令说明不了它,不算在内。
+function toolboxProgram(component, adopted = false) { return JSON.stringify([component.id, component.version, adopted ? null : component.run, component.service.component, component.rules.sendsOut]); }
 const toolboxChildAlive = entry => Boolean(entry.child && entry.child.exitCode === null && !entry.child.signalCode);
 function toolboxLocalRecipient(address) {
   let url; try { url = new URL(address); } catch { return null; }
@@ -81,7 +82,7 @@ function toolboxLocalRecipient(address) {
   const there = [...toolboxServices.values()].filter(entry => String(entry.port) === url.port && (entry.state === 'running' || toolboxChildAlive(entry)));
   const states = entry => {
     const now = registered.find(c => c.id === entry.component.id);
-    return entry.state === 'running' && (!entry.owned || toolboxChildAlive(entry)) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now)
+    return entry.state === 'running' && (!entry.owned || toolboxChildAlive(entry)) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now, !entry.owned)
       && !registered.some(c => c.rules.sendsOut && c.service.component === now.service.component && String(c.service.port) === url.port);
   };
   if (!there.length || !there.every(states)) return null;
@@ -149,7 +150,7 @@ function startToolboxService(component) {
     const t0 = Date.now();
     // 还活着就不动:自己起的看子进程,接管来的再探一次。
     let moved = false;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
-    const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component) : '';
+    const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component, true) : '';
     if (entry.state === 'running') {
       if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') {
         // 接管来的只认得出版本:版本没变就当还是那个程序,接管时它没声明过的,事后改登记不算它说的。
@@ -291,11 +292,14 @@ async function syncToolboxProviders() {
   return mutateConfig(current => {
     const desired = toolboxDesiredProviders(current);
     const wanted = new Map(desired.map(d => [d.provider.id, d.provider]));
+    // 等更新(先更新如意或先更新它)不是卸载:条目和用户的选择都留着,更新完接着用。用的时候 05 resolveAsr* 会说清要先更新哪一个。
+    const waiting = new Set(scanToolboxComponents().filter(c => c.kind === 'service' && componentUpdateNote(c.id, current)).map(c => toolboxProviderId(c.id)));
     let changed = false;
     const providers = [];
     for (const p of (Array.isArray(current.providers) ? current.providers : [])) {
       if (!p || !String(p.id || '').startsWith('toolbox-')) { providers.push(p); continue; }
       const want = wanted.get(p.id);
+      if (!want && waiting.has(p.id)) { providers.push(p); continue; }
       if (!want) { changed = true; continue; }   // 组件被停用／卸载 → 条目跟着撤(01 的归一化会把指向它的语音识别选择一并清空)
       wanted.delete(p.id);
       const sameModels = JSON.stringify(Array.isArray(p.models) ? p.models : []) === JSON.stringify(want.models);

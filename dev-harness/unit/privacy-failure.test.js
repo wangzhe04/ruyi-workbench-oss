@@ -27,7 +27,8 @@ test('voice known protected or paused state blocks capture while ordinary OFF re
   const status=row=>({toolbox:{components:[{id:'a',enabled:true,rules:{sendsOut:false},...row}]}});
   for(const config of [live,whole]){
     assert.equal(privacyVoiceFailure(config,status({})),null);
-    for(const row of [{id:'b'},{enabled:false},{withheld:'version'},{rules:{sendsOut:true}},{rules:{}},{rules:undefined}])assert.equal(privacyVoiceFailure(config,status(row)).key,'privacy.failure.voice',JSON.stringify(row));
+    for(const row of [{id:'b'},{enabled:false},{withheld:'privacy'},{rules:{sendsOut:true}},{rules:{}},{rules:undefined}])assert.equal(privacyVoiceFailure(config,status(row)).key,'privacy.failure.voice',JSON.stringify(row));
+    for(const mode of ['off','strict'])assert.equal(privacyVoiceFailure({...config,privacyModeV1:mode},status({withheld:'version'})).key,'composer.voice.error.componentWaiting','said before anybody speaks, with or without protection');
     for(const nothing of [undefined,{},{toolbox:{}}])assert.equal(privacyVoiceFailure(config,nothing).code,'privacy.media_not_supported','unknown means no');
   }
   assert.equal(privacyVoiceFailure({...live,asrStreamProviderId:'cloud',asrProviderId:'toolbox-a'},status({})).key,'privacy.failure.voice','the recognizer that gets the live sound counts');

@@ -93,6 +93,7 @@ const COMPOSER_VOICE_VAD_MIN_RMS = 0.012;                      // 判「在说�
 const TRANSCRIBE_ERROR_KEYS = Object.freeze({
   'asr.not_configured': 'composer.voice.error.notConfigured',
   'asr.provider_missing': 'composer.voice.error.notConfigured',
+  'asr.component_waiting': 'composer.voice.error.componentWaiting',
   'asr.too_large': 'composer.voice.error.tooLarge',
   'asr.upstream': 'composer.voice.error.upstream',
   'asr.upstream_unreachable': 'composer.voice.error.upstream',

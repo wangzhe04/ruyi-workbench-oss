@@ -2624,10 +2624,19 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   function ownershipError(code, message) {
     return Object.assign(new Error(message), { code, ruyiStartErrorKind: 'data-dir-owned' });
   }
+  // Whoever finds the folder taken may ask the lock: `holds` (a server, one that still starts, a command, the maintenance
+  // worker) or `closing`, said from the moment on when an ordinary shutdown begins.
+  let closing = false;
+  const announceClosing = () => { closing = true; };
   async function bind(canonical, onUnknown) {
     const endpoint = endpointFor(canonical);
-    const server = netModule.createServer(socket => { socket.on('error', () => {}); socket.destroy(); });
-    let bound = false, released = false, uncertain = false, closing = null;
+    // Release waits until every connection is closed, so an open question must not outlive the lock or hold it up.
+    const asking = new Set();
+    const server = netModule.createServer(socket => {
+      asking.add(socket); socket.on('error', () => {}); socket.once('close', () => asking.delete(socket));
+      socket.end(closing ? 'closing' : 'holds'); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
+    });
+    let bound = false, released = false, uncertain = false, ending = null;
     server.on('error', error => { uncertain = true; if (bound) onUnknown(error); });
     server.on('close', () => { if (bound && !released) { uncertain = true; onUnknown(ownershipError('DATA_ROOT_OWNER_CLOSED', 'Ownership handle closed unexpectedly.')); } });
     try {
@@ -2639,21 +2648,21 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       try { server.close(); } catch { /* unbound */ }
       if (error.code === 'EADDRINUSE' || error.code === 'EACCES') {
         const residual = endpoint.endsWith('.sock') ? ' 如确认没有实例运行，请核实并清理残留 socket：' + endpoint + '。' : '';
-        throw Object.assign(ownershipError('DATA_ROOT_IN_USE', '这个数据目录已有如意服务持有独占权，未启动第二个实例：' + canonical + '。请使用已打开的如意，或先退出它。 / Data directory already in use.' + residual), { heldRoot: canonical });
+        throw Object.assign(ownershipError('DATA_ROOT_IN_USE', '这个数据目录已有如意服务持有独占权，未启动第二个实例：' + canonical + '。请使用已打开的如意，或先退出它。 / Data directory already in use.' + residual), { held: { root: canonical, endpoint } });
       }
       throw error;
     }
     return Object.freeze({canonical, endpoint,
       held: () => bound && !released && !uncertain && server.listening === true,
       release() {
-        if (closing) return closing;
+        if (ending) return ending;
         released = true; // Only this captured server can be closed; no endpoint unlink/rebind.
-        closing = new Promise((resolve, reject) => {
+        ending = new Promise((resolve, reject) => {
           const failed = error => { uncertain = true; onUnknown(error); reject(error); };
-          try { server.close(error => { if (error) failed(error); else resolve(); }); }
+          try { server.close(error => { if (error) failed(error); else resolve(); }); for (const socket of asking) socket.destroy(); }
           catch (error) { failed(error); }
         });
-        closing.catch(() => {}); return closing;
+        ending.catch(() => {}); return ending;
       },
     });
   }
@@ -2803,11 +2812,26 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     const pin = keeperStates.get(value);
     return !!pin && pin.lease === lease && pin.base === rootKey(base) && !pin.released && !pin.retained && owns(lease,base);
   }
-  // 155 §4.3: reopening right after closing. The server that was closed keeps its folder a moment longer: it has stopped
-  // answering and winds down, or Windows has reported it gone before it closed its handles. That is not a second instance,
-  // and a start may wait for it. The OS lock still decides; this only says whether asking again makes sense. A holder that
-  // answers /health is a running Ruyi, and one that nobody knows is treated like it: both are refused at once, as ever.
-  // An open port alone says nothing: a server blocked in its last cleanup still accepts connections and never answers.
+  // 155 §4.3: reopening right after closing. The server that was closed keeps its folder a moment longer: it winds down, or
+  // Windows has reported it gone before it closed its handles. That is not a second instance, and a start may wait for it.
+  // The OS lock still decides; this only says how long asking again makes sense, in ms. A holder that says `holds` is refused
+  // at once, whatever it is: a start that waits for the maintenance worker would take the folder from its successor.
+  // No word at all: a version from before 3.2, one that is blocked in its last cleanup, or a process that is just ending.
+  // Then the record of the last server helps. It stays on the disk after a normal end, so "that process is gone" alone
+  // proves little and is worth a few seconds only: Windows needs less to close the handles.
+  // An open port alone says nothing: a blocked server still accepts connections and never answers.
+  const LEAVING_MS = 30_000, HANDLES_MS = 3000;
+  function word(endpoint) {
+    return new Promise(resolve => {
+      const socket = netModule.connect(endpoint); let said = '';
+      const done = value => { leaseClock.clearTimeout(limit); socket.destroy(); resolve(value); };
+      const limit = leaseClock.setTimeout(done, 1000, '');
+      socket.on('data', part => { said = (said + part).slice(0, 16); });
+      // A socket file that nobody listens on was left by a crash. It does not go away by waiting.
+      socket.once('error', error => done(endpoint.endsWith('.sock') && error.code === 'ECONNREFUSED' ? 'holds' : ''));
+      socket.once('close', () => done(said));
+    });
+  }
   function answers(port, host) {
     return new Promise(resolve => {
       const target = ['', '0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host, socket = netModule.connect({ port, host: target });
@@ -2817,21 +2841,23 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       socket.once('data', () => done(true)); socket.once('error', () => done(false)); socket.once('close', () => done(false));
     });
   }
-  async function leaving(root) {
-    let record; try { record = JSON.parse(await fsModule.promises.readFile(pathModule.join(root, 'runtime.json'), 'utf8')); } catch { return false; }
-    if (!Number.isInteger(record?.pid) || record.pid <= 0 || record.pid === process.pid) return false;
-    try { process.kill(record.pid, 0); } catch (error) { return error.code === 'ESRCH'; }
-    if (!Number.isInteger(record.port) || record.port <= 0 || record.port > 65535) return false;
-    return !await answers(record.port, typeof record.host === 'string' ? record.host : '');
+  async function leaving({ root, endpoint }) {
+    const said = await word(endpoint);
+    if (said) return said === 'closing' ? LEAVING_MS : 0;
+    let record; try { record = JSON.parse(await fsModule.promises.readFile(pathModule.join(root, 'runtime.json'), 'utf8')); } catch { return 0; }
+    if (!Number.isInteger(record?.pid) || record.pid <= 0 || record.pid === process.pid) return 0;
+    try { process.kill(record.pid, 0); } catch (error) { return error.code === 'ESRCH' ? HANDLES_MS : 0; }
+    if (!Number.isInteger(record.port) || record.port <= 0 || record.port > 65535) return 0;
+    return await answers(record.port, typeof record.host === 'string' ? record.host : '') ? 0 : LEAVING_MS;
   }
-  // What is left of the 30 s a start may spend on this, counted from the load of this file: two askers share them.
-  const loadedAt = Date.now(), leavingBudget = () => Math.min(30_000, Math.max(0, loadedAt + 30_000 - Date.now()));
+  // reopening: this is a start and may wait, 30 s in all from the load of this file (two callers share them).
+  const loadedAt = Date.now();
   async function acquire(roots, options = {}) {
-    const until = Date.now() + (options.leavingMs || 0); let told = false;
+    const since = Date.now(), until = options.reopening === true ? loadedAt + LEAVING_MS : since + (options.leavingMs || 0); let told = false;
     for (;;) {
       try { return await acquireOnce(roots, options); }
       catch (error) {
-        if (!error?.heldRoot || error.ownershipRetained === true || Date.now() >= until || !await leaving(error.heldRoot)) throw error;
+        if (!error?.held || error.ownershipRetained === true || Date.now() >= until || Date.now() - since >= await leaving(error.held)) throw error;
         if (!told) { told = true; console.log('[start] the previous Ruyi is still closing; waiting for it'); }
       }
       await new Promise(resolve => { leaseClock.setTimeout(resolve, 150); });
@@ -2860,7 +2886,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       release: () => requestRelease(state)});
     leaseStates.set(lease,state); return lease;
   }
-  return Object.freeze({ acquire, leavingBudget, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
+  return Object.freeze({ acquire, announceClosing, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));
 
 // 81-P1: Versioned offline rule extensions. Input and matching budgets are enforced by PrivacyCore;
@@ -29537,7 +29563,7 @@ const ComponentRules = (() => {
     }
     const licences = { code: [], libraries: [], weights: [] };   // the component itself, what it is built from, the model
     if (said.licences !== undefined && !Array.isArray(said.licences)) faults.push('licences');
-    for (const row of Array.isArray(said.licences) ? said.licences.slice(0, 64) : []) {
+    for (const row of Array.isArray(said.licences) ? said.licences : []) {
       const name = line(row?.name, 80), licence = line(row?.licence, 160), part = row?.part;
       if (!name || !licence || !['code', 'library', 'embedded', 'weights'].includes(part)) { if (!faults.includes('licences')) faults.push('licences'); continue; }
       licences[part === 'library' || part === 'embedded' ? 'libraries' : part].push(Object.freeze({ name, licence }));
@@ -32352,9 +32378,10 @@ function componentWorkDir(id) { return path.join(componentWorkRoot(), id); }
 const OLDEST_COMPONENT_CONTRACT = 1;   // 还认得的最老的 HyperLink 约定;最新的由 HyperLink 自己说
 function componentUpdate(component) { return ComponentRules.update(component.rules, { version: VERSION, contract: [OLDEST_COMPONENT_CONTRACT, RuyiHyperLink.contract] }); }
 // The same for the model, which otherwise reads "not installed" and tells the user to install what is there. '' = not the reason.
-function componentUpdateNote(id) {
-  const component = scanToolboxComponents().find(c => c.id === id), update = component && componentUpdate(component);
-  if (!update) return '';
+// A component that the user switched off waits for nothing.
+function componentUpdateNote(id, config) {
+  const component = scanToolboxComponents().find(c => c.id === id), update = component && componentUpdate(component), tb = config?.toolbox || {};
+  if (!update || tb.autoDiscover === false || Array.isArray(tb.disabled) && tb.disabled.includes(id)) return '';
   const name = (component.nameEn || component.name || id) + ' ' + component.version;
   return update.first === 'component' ? name + ' is too old for this Ruyi. The component has to be updated first.'
     : name + ' is installed but needs ' + (update.needs ? 'Ruyi ' + update.needs + ' or later' : 'a later Ruyi') + ', and this is ' + update.have + '. Ruyi has to be updated first.';
@@ -34887,7 +34914,8 @@ function toolboxKillTree(child) {
 // 记着的状态不等于此刻谁在听(识别程序死了、启动器还在,端口已被别的程序拿走):每次发送前先问一声 /health,名字和版本都对才发,
 // 而且只用这一条连接接着发 —— 答话的和收录音的是同一个程序;它答完就挂断的话不另连,下一个来接的没被问过。没答上来也不发。
 const TOOLBOX_CONFIRM_TIMEOUT_MS = 5000;
-function toolboxProgram(component) { return JSON.stringify([component.id, component.version, component.run, component.service.component, component.rules.sendsOut]); }
+// 接管来的不是我们起的,登记里的启动命令说明不了它,不算在内。
+function toolboxProgram(component, adopted = false) { return JSON.stringify([component.id, component.version, adopted ? null : component.run, component.service.component, component.rules.sendsOut]); }
 const toolboxChildAlive = entry => Boolean(entry.child && entry.child.exitCode === null && !entry.child.signalCode);
 function toolboxLocalRecipient(address) {
   let url; try { url = new URL(address); } catch { return null; }
@@ -34896,7 +34924,7 @@ function toolboxLocalRecipient(address) {
   const there = [...toolboxServices.values()].filter(entry => String(entry.port) === url.port && (entry.state === 'running' || toolboxChildAlive(entry)));
   const states = entry => {
     const now = registered.find(c => c.id === entry.component.id);
-    return entry.state === 'running' && (!entry.owned || toolboxChildAlive(entry)) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now)
+    return entry.state === 'running' && (!entry.owned || toolboxChildAlive(entry)) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now, !entry.owned)
       && !registered.some(c => c.rules.sendsOut && c.service.component === now.service.component && String(c.service.port) === url.port);
   };
   if (!there.length || !there.every(states)) return null;
@@ -34964,7 +34992,7 @@ function startToolboxService(component) {
     const t0 = Date.now();
     // 还活着就不动:自己起的看子进程,接管来的再探一次。
     let moved = false;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
-    const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component) : '';
+    const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component, true) : '';
     if (entry.state === 'running') {
       if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') {
         // 接管来的只认得出版本:版本没变就当还是那个程序,接管时它没声明过的,事后改登记不算它说的。
@@ -35106,11 +35134,14 @@ async function syncToolboxProviders() {
   return mutateConfig(current => {
     const desired = toolboxDesiredProviders(current);
     const wanted = new Map(desired.map(d => [d.provider.id, d.provider]));
+    // 等更新(先更新如意或先更新它)不是卸载:条目和用户的选择都留着,更新完接着用。用的时候 05 resolveAsr* 会说清要先更新哪一个。
+    const waiting = new Set(scanToolboxComponents().filter(c => c.kind === 'service' && componentUpdateNote(c.id, current)).map(c => toolboxProviderId(c.id)));
     let changed = false;
     const providers = [];
     for (const p of (Array.isArray(current.providers) ? current.providers : [])) {
       if (!p || !String(p.id || '').startsWith('toolbox-')) { providers.push(p); continue; }
       const want = wanted.get(p.id);
+      if (!want && waiting.has(p.id)) { providers.push(p); continue; }
       if (!want) { changed = true; continue; }   // 组件被停用／卸载 → 条目跟着撤(01 的归一化会把指向它的语音识别选择一并清空)
       wanted.delete(p.id);
       const sameModels = JSON.stringify(Array.isArray(p.models) ? p.models : []) === JSON.stringify(want.models);
@@ -46586,8 +46617,8 @@ Object.assign(RuyiHyperLink, (() => {
       componentHelp:'Call submit tools directly, the host waits. Resume a pending job by the status tool with rlinkWait. List work with action=library profile=<component>. action=file ref=<ref> gives the local path. An answer with segmentCount left its times out: action=observe run=<run> startMs endMs reads them. Place files with hyperlink_select layers.'}:{};
   }
   // Installed components that cannot be used until one side is updated: said here, so that nobody goes looking for them.
-  function waitingForUpdate() {
-    const waiting=scanToolboxComponents().map(c=>componentUpdateNote(c.id)).filter(Boolean);
+  function waitingForUpdate(config) {
+    const waiting=scanToolboxComponents().map(c=>componentUpdateNote(c.id,config)).filter(Boolean);
     return waiting.length?{waitingForUpdate:waiting}:{};
   }
   function capabilities(args,open,config) {
@@ -46596,14 +46627,14 @@ Object.assign(RuyiHyperLink, (() => {
     const about={schema,version,persistence,profiles,help,open,offered};
     const all=[...open.rows.values()].filter(row=>row.module.guides), guides=all.filter(row=>row.identity);
     const query=typeof args.query==='string' && args.query.trim()?args.query:'';
-    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?{...declaredHelp(open),...waitingForUpdate()}:{})};
+    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?{...declaredHelp(open),...waitingForUpdate(config)}:{})};
     const absent=query && all.find(row=>Object.hasOwn(row.module.guides,query));
-    const waits=absent && componentUpdateNote(absent.module.component);
+    const waits=absent && componentUpdateNote(absent.module.component,config);
     if (waits) return problem('disabled',waits,{profiles});
     if (absent) return problem('disabled',absent.module.name+' is not available here. It is not installed, switched off or not allowed in this thread.',{profiles});
     if (query) return problem('query','There is no guide with this name. Use one of queries, or omit query for the full guide.',
       {queries:guides.flatMap(row=>Object.keys(row.module.guides)).filter(Boolean)});
-    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open),...waitingForUpdate()};
+    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open),...waitingForUpdate(config)};
   }
   // The table itself, for the page.
   function modules(open) {
@@ -50819,6 +50850,11 @@ function activeOpenAiProvider(config) {
 // 保守估算标 estimated,这套纪律抄第二份迟早分叉(一边补了超时一边没补)。落在 05 是因为两个消费面
 // (12 工具派发、13b 域路由)都【已有】到 05 的依赖边 —— 落这里零新增模块边(12→13b 反而是一条新增
 // 前向边);且 resolveProvider 本就住本文件(providerBaseWithV1 在 04h,更早加载)。两函数不碰 req/res,失败回 { failure }。
+// 选着的本机组件在等更新(155 §4.3):选择留着,用的时候说清要先更新哪一个,不去打一个没人听的端口。
+function asrComponentWaits(providerId, config) {
+  const note = providerId.startsWith('toolbox-') ? componentUpdateNote(providerId.slice(8), config) : '';
+  return note ? { failure: { code: 'asr.component_waiting', params: {}, message: note, status: 409 } } : null;
+}
 function resolveAsrProvider(config) {
   const asrProviderId = String(config.asrProviderId || '').trim();
   const asrModel = String(config.asrModel || '').trim();
@@ -50830,6 +50866,8 @@ function resolveAsrProvider(config) {
   if (!provider) {
     return { failure: { code: 'asr.provider_missing', params: { providerId: asrProviderId }, message: '语音识别所选服务商不存在', status: 409 } };
   }
+  const waits = asrComponentWaits(asrProviderId, config);
+  if (waits) return waits;
   return { provider, asrModel };
 }
 // 130(51 号文 §2.3):实时识别端点 —— 与 resolveAsrProvider 同口径,只是键不同、且模型必须带 asr-stream 标记
@@ -50844,6 +50882,8 @@ function resolveAsrStreamProvider(config) {
   if (!provider) {
     return { failure: { code: 'asr.provider_missing', params: { providerId }, message: '实时识别所选服务商不存在', status: 409 } };
   }
+  const waits = asrComponentWaits(providerId, config);
+  if (waits) return waits;
   const marked = (Array.isArray(provider.models) ? provider.models : []).some(m => m && m.id === model && Array.isArray(m.caps) && m.caps.includes('asr-stream'));
   if (!marked) {
     return { failure: { code: 'asr.stream_not_configured', params: { providerId, model }, message: '所选模型不是流式识别端点', status: 409 } };
@@ -71603,7 +71643,7 @@ function hyperlinkComponentEnabled(config) {
 function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
   const cfg = config || {};
   if (['hyperlink','hyperlink_select'].includes(name) && (process.env.RUYI_HYPERLINK === '0' || cfg.toolbox?.autoDiscover === false)) return 'hyperlink=off';
-  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return componentUpdateNote('motion-reference') || 'motion-reference=off';
+  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return componentUpdateNote('motion-reference', cfg) ? 'motion-reference=update' : 'motion-reference=off';
   if (['motion_search', 'motion_build', 'media_generate', 'hyperlink', 'hyperlink_select'].includes(name) && cfg.privacyModeV1 && cfg.privacyModeV1 !== 'off') return 'privacyModeV1';
   if (name === 'media_generate' && !Object.keys(cfg.mediaGeneration || {}).length) return 'mediaGeneration=off';
   if (NATIVE_COMMAND_TOOL_NAMES.has(name) && cfg.allowCommandTools === false) return 'allowCommandTools=false';
@@ -71685,6 +71725,8 @@ function dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOver
   });
 }
 function toolDisabledResult(name, reason) {
+  // 装着,但要先更新如意或组件:不是哪个开关关掉的,别让模型叫用户去开开关。
+  if (reason === 'motion-reference=update') return { ok: false, code: 'component-waiting', error: componentUpdateNote('motion-reference') };
   return { ok: false, code: 'tool-disabled', error: `tool '${name}' is disabled by settings (${reason})`, hint: '该工具已被设置关闭;请改用其它已提供的工具,或让用户在设置里开启后再试。' };
 }
 // 审计 N5:按名字取原生工具自己的 JSON schema(13f MCP_TOOLS),供分发前的入参校验(12 validateNativeToolArgs)。
@@ -108999,7 +109041,7 @@ async function startServer(opts) {
   if (migrate) roots.push(defaults.legacy, defaults.next);
   const ownership = typeof WorkDataMaintenanceRuntimeHooks.acquireServe === 'function'
     ? await WorkDataMaintenanceRuntimeHooks.acquireServe({base:dataRoot(),roots})
-    : await ServerOwnership.acquire(roots, { leavingMs: ServerOwnership.leavingBudget() }); // Refusal must not touch the owner's files.
+    : await ServerOwnership.acquire(roots, { reopening: true }); // Refusal must not touch the owner's files.
   // A pending-maintenance refusal must never enter the startup-error writer,
   // including a programmatic caller whose old root hook is already bound.
   try {
@@ -109405,7 +109447,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // 继续占着数据目录,下一次启动被拒。它的子进程在我们退出后读到 stdin 断开会自己收尾。
   const SHUTDOWN_CONFIRM_MS = 10000;
   const exitAfterCleanup = async code => {
-    cleanupMcp(); server.close();
+    ServerOwnership.announceClosing(); cleanupMcp(); server.close();
     const limit = new Promise(resolve => setTimeout(resolve, SHUTDOWN_CONFIRM_MS, false));
     const observed = shutdownSemanticRuntime().then(result => !result || (result.cleanupStatus === 'observed' && result.workerExited === true), () => false);
     process.exit(await Promise.race([observed, limit]) ? code : 1);
@@ -152612,7 +152654,7 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock,c) => {
           if(p.dirname(row.uploadRoot)!==parent||!p.basename(row.uploadRoot).startsWith(PREFIX)
             ||spelled.some(value=>inside(value,plainRoot)||inside(plainRoot,value))||!await absent(row.uploadRoot))throw fail('upload_root_not_fresh');
         }
-        row.ownership=await ownership.acquire(row.uploadRoot?[...originalRoots,row.uploadRoot]:originalRoots,{leavingMs:ownership.leavingBudget?.()||0});
+        row.ownership=await ownership.acquire(row.uploadRoot?[...originalRoots,row.uploadRoot]:originalRoots,{reopening:true});
         if(!ownership.isLease(row.ownership)||!originalRoots.every(root=>ownership.owns(row.ownership,root))||row.uploadRoot&&!ownership.owns(row.ownership,row.uploadRoot))throw retain(row,fail('genuine_owner_required'));
         row.bootPin=ownership.createSourceKeeper(row.ownership,row.base);row.phase='acquired';
         if(!ownership.isSourceKeeper(row.bootPin,row.ownership,row.base))throw retain(row,fail('genuine_owner_required'));
@@ -152969,7 +153011,7 @@ async function recoverWorkDataBoot(error) {
 async function preflightWorkDataBoot() {
   if (typeof WorkDataMaintenanceRuntimeHooks.inspectBoot !== 'function') return false;
   let ownership, refusal = null;
-  try { ownership = await ServerOwnership.acquire([dataRoot()], { leavingMs: ServerOwnership.leavingBudget() }); } catch { return false; }
+  try { ownership = await ServerOwnership.acquire([dataRoot()], { reopening: true }); } catch { return false; }
   try { await WorkDataMaintenanceRuntimeHooks.inspectBoot({ base: await ServerOwnership.canonicalRoot(dataRoot()), ownership }); }
   catch (error) { refusal = error; }
   if (refusal && workDataCliHelperUnknown(refusal)) { holdWorkDataCliOwner(); throw refusal; }

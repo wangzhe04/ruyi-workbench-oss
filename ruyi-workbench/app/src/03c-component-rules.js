@@ -40,7 +40,7 @@ const ComponentRules = (() => {
     }
     const licences = { code: [], libraries: [], weights: [] };   // the component itself, what it is built from, the model
     if (said.licences !== undefined && !Array.isArray(said.licences)) faults.push('licences');
-    for (const row of Array.isArray(said.licences) ? said.licences.slice(0, 64) : []) {
+    for (const row of Array.isArray(said.licences) ? said.licences : []) {
       const name = line(row?.name, 80), licence = line(row?.licence, 160), part = row?.part;
       if (!name || !licence || !['code', 'library', 'embedded', 'weights'].includes(part)) { if (!faults.includes('licences')) faults.push('licences'); continue; }
       licences[part === 'library' || part === 'embedded' ? 'libraries' : part].push(Object.freeze({ name, licence }));

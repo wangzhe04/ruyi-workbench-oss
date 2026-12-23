@@ -4561,6 +4561,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdateNote",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "componentWithheld",
           "kinds": [
             "call"
@@ -6440,6 +6447,7 @@
         "agentCliAdapter",
         "asrAudioFormat",
         "asrChatContentText",
+        "asrComponentWaits",
         "asrDashscopeNativeText",
         "asrDashscopeNativeUrl",
         "asrFixContextTail",
@@ -7075,6 +7083,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "clearPendingQuestions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "componentUpdateNote",
           "kinds": [
             "call"
           ]

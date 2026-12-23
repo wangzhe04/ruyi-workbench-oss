@@ -2080,6 +2080,11 @@ function activeOpenAiProvider(config) {
 // 保守估算标 estimated,这套纪律抄第二份迟早分叉(一边补了超时一边没补)。落在 05 是因为两个消费面
 // (12 工具派发、13b 域路由)都【已有】到 05 的依赖边 —— 落这里零新增模块边(12→13b 反而是一条新增
 // 前向边);且 resolveProvider 本就住本文件(providerBaseWithV1 在 04h,更早加载)。两函数不碰 req/res,失败回 { failure }。
+// 选着的本机组件在等更新(155 §4.3):选择留着,用的时候说清要先更新哪一个,不去打一个没人听的端口。
+function asrComponentWaits(providerId, config) {
+  const note = providerId.startsWith('toolbox-') ? componentUpdateNote(providerId.slice(8), config) : '';
+  return note ? { failure: { code: 'asr.component_waiting', params: {}, message: note, status: 409 } } : null;
+}
 function resolveAsrProvider(config) {
   const asrProviderId = String(config.asrProviderId || '').trim();
   const asrModel = String(config.asrModel || '').trim();
@@ -2091,6 +2096,8 @@ function resolveAsrProvider(config) {
   if (!provider) {
     return { failure: { code: 'asr.provider_missing', params: { providerId: asrProviderId }, message: '语音识别所选服务商不存在', status: 409 } };
   }
+  const waits = asrComponentWaits(asrProviderId, config);
+  if (waits) return waits;
   return { provider, asrModel };
 }
 // 130(51 号文 §2.3):实时识别端点 —— 与 resolveAsrProvider 同口径,只是键不同、且模型必须带 asr-stream 标记
@@ -2105,6 +2112,8 @@ function resolveAsrStreamProvider(config) {
   if (!provider) {
     return { failure: { code: 'asr.provider_missing', params: { providerId }, message: '实时识别所选服务商不存在', status: 409 } };
   }
+  const waits = asrComponentWaits(providerId, config);
+  if (waits) return waits;
   const marked = (Array.isArray(provider.models) ? provider.models : []).some(m => m && m.id === model && Array.isArray(m.caps) && m.caps.includes('asr-stream'));
   if (!marked) {
     return { failure: { code: 'asr.stream_not_configured', params: { providerId, model }, message: '所选模型不是流式识别端点', status: 409 } };

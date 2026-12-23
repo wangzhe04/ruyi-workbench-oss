@@ -2362,9 +2362,10 @@ function componentWorkDir(id) { return path.join(componentWorkRoot(), id); }
 const OLDEST_COMPONENT_CONTRACT = 1;   // 还认得的最老的 HyperLink 约定;最新的由 HyperLink 自己说
 function componentUpdate(component) { return ComponentRules.update(component.rules, { version: VERSION, contract: [OLDEST_COMPONENT_CONTRACT, RuyiHyperLink.contract] }); }
 // The same for the model, which otherwise reads "not installed" and tells the user to install what is there. '' = not the reason.
-function componentUpdateNote(id) {
-  const component = scanToolboxComponents().find(c => c.id === id), update = component && componentUpdate(component);
-  if (!update) return '';
+// A component that the user switched off waits for nothing.
+function componentUpdateNote(id, config) {
+  const component = scanToolboxComponents().find(c => c.id === id), update = component && componentUpdate(component), tb = config?.toolbox || {};
+  if (!update || tb.autoDiscover === false || Array.isArray(tb.disabled) && tb.disabled.includes(id)) return '';
   const name = (component.nameEn || component.name || id) + ' ' + component.version;
   return update.first === 'component' ? name + ' is too old for this Ruyi. The component has to be updated first.'
     : name + ' is installed but needs ' + (update.needs ? 'Ruyi ' + update.needs + ' or later' : 'a later Ruyi') + ', and this is ' + update.have + '. Ruyi has to be updated first.';
