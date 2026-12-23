@@ -9,9 +9,9 @@ const alive = pid => { if (!Number.isInteger(pid) || pid < 1) return false; try 
 async function claim(dir, final) {
   for (const target of [final]) if (await D.exists(target) && !(await D.isDirectory(target) && !(await fs.readdir(target)).length)) fail('target_not_empty', { path: target });
   if (await D.exists(dir)) {
-    let mark = null; try { mark = JSON.parse(await fs.readFile(path.join(dir, MARK), 'utf8')); } catch { /* not ours */ }
-    if (mark?.kind !== 'ruyi-incomplete') fail('target_not_empty', { path: dir }); if (mark.pid !== process.pid && alive(mark.pid)) fail('target_busy', { path: dir });
-    await D.removeTree(dir);
+    let mark = null; try { mark = JSON.parse(await fs.readFile(path.join(dir, MARK), 'utf8')); } catch { /* not ours, or killed while it was written */ }
+    if (mark?.kind !== 'ruyi-incomplete' && (await fs.readdir(dir)).some(name => name !== MARK)) fail('target_not_empty', { path: dir }); if (mark && mark.pid !== process.pid && alive(mark.pid)) fail('target_busy', { path: dir });
+    await D.removeTree(dir, MARK);
   }
   await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, MARK), JSON.stringify({ kind: 'ruyi-incomplete', pid: process.pid }));
 }
@@ -152,11 +152,11 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
     await fs.rm(path.join(staging, 'data-origin-v1.json'), { force: true }); await D.writeNew(path.join(staging, 'data-origin-v1.json'), [Buffer.from(JSON.stringify({ schema: 1, roots: origin }))]);
     report.digest = F.sha(JSON.stringify(expect.map(([rel, row]) => [rel, row.sha256]).sort())); report.works = worksExpect.length;
     if (purpose === 'convert') { await fs.rm(path.join(staging, REPORT), { force: true }); await D.writeNew(path.join(staging, REPORT), [Buffer.from(describe(report, found))]); }
-    await fs.unlink(path.join(staging, MARK));
+    // The mark goes after the renames: a folder that still has the unfinished name always has it.
     const settle = async (from, to) => { if (await D.exists(to)) await fs.rmdir(to); await D.rename(from, to); };
-    if (worksRoots.length) { await fs.unlink(path.join(worksStaging, MARK)); await settle(worksStaging, works); }
-    await settle(staging, target); await D.flush(path.dirname(target)); return { ...report, target, worksTarget: worksRoots.length ? works : null };
-  } catch (error) { await D.removeTree(staging).catch(() => {}); if (worksRoots.length) await D.removeTree(worksStaging).catch(() => {}); if (error?.code === 'ENOSPC') fail('disk_full', {}, error); throw error; }
+    if (worksRoots.length) await settle(worksStaging, works);
+    await settle(staging, target); for (const dir of worksRoots.length ? [works, target] : [target]) await fs.rm(path.join(dir, MARK), { force: true, maxRetries: 5 }).catch(() => {}); await D.flush(path.dirname(target)); return { ...report, target, worksTarget: worksRoots.length ? works : null };
+  } catch (error) { await D.removeTree(staging, MARK).catch(() => {}); if (worksRoots.length) await D.removeTree(worksStaging, MARK).catch(() => {}); if (error?.code === 'ENOSPC') fail('disk_full', {}, error); throw error; }
 }
 // The old switch goes off in the settings and in every copy of them, or a later fallback would turn it on again.
 function switchOff(bytes) {

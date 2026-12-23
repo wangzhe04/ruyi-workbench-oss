@@ -46,8 +46,10 @@ function seed(root, { workspace = '', config = {}, sessions = 2, rows = 5, bigBy
   const skip = new Set(['session-head', 'session-index', 'web-cache', 'proxy-models-cache', 'pretender-index', 'session-search-index']);
   for (const [family, rel, shape] of wholeTextCases) {
     if (skip.has(family)) continue;
-    const value = shape === 'array' ? [{ id: family, text: '中文 ' + family }] : shape === 'markdown' ? '---\nname: note\ndescription: 说明\n---\n\n正文里提到 "workData": 2 也只是文字。\n'
-      : { schema: 1, id: family === 'agent-run-snapshot' ? 'run_one' : family, sessionId: 'sess_one', status: 'succeeded', text: '中文 ' + family };
+    const special = { 'migration-log': { schema: 1, id: '2026-10-24T12-00-00-000Z', createdAt: '2026-10-24T12:00:00.000Z', files: [] },
+      'skill-import-record': { schema: 1, source: 'claude-code', plugin: '', sourcePath: 'C:/旧/技能', importedAt: '2026-10-24T12:00:00.000Z', sourceTreeHash: 'a', copyTreeHash: 'b' } }[family];
+    const value = special || (shape === 'array' ? [{ id: family, text: '中文 ' + family }] : shape === 'markdown' ? '---\nname: note\ndescription: 说明\n---\n\n正文里提到 "workData": 2 也只是文字。\n'
+      : { schema: 1, id: family === 'agent-run-snapshot' ? 'run_one' : family, sessionId: 'sess_one', status: 'succeeded', text: '中文 ' + family });
     put(rel, typeof value === 'string' ? value : JSON.stringify(value, null, 1), !/scheduler|external-bots|steward|engine-transcripts|background-jobs|agent-instructions|agent-runs|_usage/.test(rel));
   }
   put('agent-runs/sess_one/run_one.events.ndjson', [0, 1, 2].map(seq => JSON.stringify({ seq, type: 'step', text: '事件 ' + seq }) + '\n').join(''), false);

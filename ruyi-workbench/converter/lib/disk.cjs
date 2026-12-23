@@ -11,9 +11,11 @@ const at = (root, rel) => rel ? path.join(root, ...rel.split('/')) : root;
 const missing = error => error?.code === 'ENOENT' || error?.code === 'ENOTDIR';
 const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES', 'EMFILE', 'ENFILE']);
 async function patiently(work, tries = 8) { for (let n = 0; ; n++) try { return await work(); } catch (error) { if (!BUSY.has(error?.code) || n >= tries) throw error; await new Promise(resolve => setTimeout(resolve, 20 + n * 40)); } }
+// Side by side, at most `limit` at a time. After an error it waits for the others: nobody writes any more when it is told.
 async function each(rows, limit, work) {
-  const iterator = rows[Symbol.iterator](); let failed = false;
-  await Promise.all(Array.from({ length: limit }, async () => { for (;;) { const next = iterator.next(); if (next.done || failed) return; try { await work(next.value); } catch (error) { failed = true; throw error; } } }));
+  const iterator = rows[Symbol.iterator](); let failed = null;
+  await Promise.all(Array.from({ length: limit }, async () => { for (;;) { const next = iterator.next(); if (next.done || failed) return; try { await work(next.value); } catch (error) { failed ||= { error }; } } }));
+  if (failed) throw failed.error;
 }
 const exists = async file => { try { return await fs.lstat(file, { bigint: true }); } catch (error) { if (missing(error)) return null; throw error; } };
 const isDirectory = async file => { const stat = await exists(file); return !!stat && stat.isDirectory() && !stat.isSymbolicLink(); };
@@ -55,10 +57,12 @@ async function* pieces(file) {
   const handle = await patiently(() => fs.open(file, 'r'));
   try { for (;;) { const buffer = Buffer.allocUnsafe(1024 * 1024), { bytesRead } = await handle.read(buffer, 0, buffer.length, null); if (!bytesRead) return; yield buffer.subarray(0, bytesRead); } } finally { await handle.close(); }
 }
-async function removeTree(dir) {
+// last: the name of a file that goes at the very end, so that a half removed folder can still be recognised by it.
+async function removeTree(dir, last) {
   const stat = await exists(dir); if (!stat) return;
   if (!stat.isDirectory() || stat.isSymbolicLink()) { await patiently(() => fs.unlink(dir)); return; }
-  await each(await fs.readdir(dir, { withFileTypes: true }), 16, async entry => { const file = path.join(dir, entry.name); if (entry.isDirectory() && !entry.isSymbolicLink()) await removeTree(file); else await patiently(() => fs.unlink(file)); });
+  const entries = await fs.readdir(dir, { withFileTypes: true }), remove = async entry => { const file = path.join(dir, entry.name); if (entry.isDirectory() && !entry.isSymbolicLink()) await removeTree(file); else await patiently(() => fs.unlink(file)); };
+  await each(entries.filter(entry => entry.name !== last), 16, remove); for (const entry of entries) if (entry.name === last) await remove(entry);
   await patiently(() => fs.rmdir(dir));
 }
 async function flush(dir) { let handle; try { handle = await fs.open(dir, win ? 'r+' : 'r'); await handle.sync(); } catch { /* a file system without this: the state before the rename is intact */ } finally { await handle?.close(); } }
