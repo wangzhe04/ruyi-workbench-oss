@@ -32348,6 +32348,14 @@ function componentWorkDir(id) { return path.join(componentWorkRoot(), id); }
 // 用户自己登记的组件,存不存文字是用户自己的决定;只有随安装包来的那几个,在保护开着时替用户收起来。
 const OLDEST_COMPONENT_CONTRACT = 1;   // 还认得的最老的 HyperLink 约定;最新的由 HyperLink 自己说
 function componentUpdate(component) { return ComponentRules.update(component.rules, { version: VERSION, contract: [OLDEST_COMPONENT_CONTRACT, RuyiHyperLink.contract] }); }
+// The same for the model, which otherwise reads "not installed" and tells the user to install what is there. '' = not the reason.
+function componentUpdateNote(id) {
+  const component = scanToolboxComponents().find(c => c.id === id), update = component && componentUpdate(component);
+  if (!update) return '';
+  const name = (component.nameEn || component.name || id) + ' ' + component.version;
+  return update.first === 'component' ? name + ' is too old for this Ruyi. The component has to be updated first.'
+    : name + ' is installed but needs ' + (update.needs ? 'Ruyi ' + update.needs + ' or later' : 'a later Ruyi') + ', and this is ' + update.have + '. Ruyi has to be updated first.';
+}
 function componentWithheld(component, config) {
   if (componentUpdate(component)) return 'version';
   if (!component.bundled || !component.rules.storesText || !config) return '';
@@ -46555,18 +46563,25 @@ Object.assign(RuyiHyperLink, (() => {
       status:row.module.statusTool||undefined,files:row.module.files?.master,clock:row.module.clock?.unit})),
       componentHelp:'Call submit tools directly, the host waits. Resume a pending job by the status tool with rlinkWait. List work with action=library profile=<component>. action=file ref=<ref> gives the local path. An answer with segmentCount left its times out: action=observe run=<run> startMs endMs reads them. Place files with hyperlink_select layers.'}:{};
   }
+  // Installed components that cannot be used until one side is updated: said here, so that nobody goes looking for them.
+  function waitingForUpdate() {
+    const waiting=scanToolboxComponents().map(c=>componentUpdateNote(c.id)).filter(Boolean);
+    return waiting.length?{waitingForUpdate:waiting}:{};
+  }
   function capabilities(args,open,config) {
     const persistence=!config.workDataEncryptionV1, version='2.0.0';
     const profiles=[...open.rows.values()].filter(row=>row.identity && !row.module.quiet?.(config)).map(row=>row.module.id);
     const about={schema,version,persistence,profiles,help,open,offered};
     const all=[...open.rows.values()].filter(row=>row.module.guides), guides=all.filter(row=>row.identity);
     const query=typeof args.query==='string' && args.query.trim()?args.query:'';
-    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?declaredHelp(open):{})};
+    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?{...declaredHelp(open),...waitingForUpdate()}:{})};
     const absent=query && all.find(row=>Object.hasOwn(row.module.guides,query));
+    const waits=absent && componentUpdateNote(absent.module.component);
+    if (waits) return problem('disabled',waits,{profiles});
     if (absent) return problem('disabled',absent.module.name+' is not available here. It is not installed, switched off or not allowed in this thread.',{profiles});
     if (query) return problem('query','There is no guide with this name. Use one of queries, or omit query for the full guide.',
       {queries:guides.flatMap(row=>Object.keys(row.module.guides)).filter(Boolean)});
-    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open)};
+    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open),...waitingForUpdate()};
   }
   // The table itself, for the page.
   function modules(open) {
@@ -71566,7 +71581,7 @@ function hyperlinkComponentEnabled(config) {
 function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
   const cfg = config || {};
   if (['hyperlink','hyperlink_select'].includes(name) && (process.env.RUYI_HYPERLINK === '0' || cfg.toolbox?.autoDiscover === false)) return 'hyperlink=off';
-  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return 'motion-reference=off';
+  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return componentUpdateNote('motion-reference') || 'motion-reference=off';
   if (['motion_search', 'motion_build', 'media_generate', 'hyperlink', 'hyperlink_select'].includes(name) && cfg.privacyModeV1 && cfg.privacyModeV1 !== 'off') return 'privacyModeV1';
   if (name === 'media_generate' && !Object.keys(cfg.mediaGeneration || {}).length) return 'mediaGeneration=off';
   if (NATIVE_COMMAND_TOOL_NAMES.has(name) && cfg.allowCommandTools === false) return 'allowCommandTools=false';

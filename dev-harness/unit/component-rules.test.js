@@ -35,7 +35,10 @@ test('which of the two has to be updated first', () => {
   assert.deepEqual(plain(Rules.read({ needs: { workbench: 'soon', contract: [4, 1] } }).faults), ['needs.workbench', 'needs.contract']);
 });
 test('the settings page says all of it in both languages, and the wait for an update comes first', async () => {
-  const { componentLines, componentNews } = await import(require('node:url').pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/component-rules.js')).href);
+  const { componentLines, componentNews, componentNewsMark } = await import(require('node:url').pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/component-rules.js')).href);
+  // It worked before the update, so its name was said long ago. The wait is news, and so is the end of it.
+  const marks = [{ id: 'a' }, { id: 'a', withheld: 'version', update: { first: 'workbench', needs: '3.3.0' } }, { id: 'a', withheld: 'version', update: { first: 'workbench', needs: '3.4.0' } }, { id: 'a', withheld: 'privacy' }].map(componentNewsMark);
+  assert.deepEqual([new Set(marks).size, marks[0], marks[3]], [3, 'a', 'a']);
   for (const [locale, order, unknown, none] of [['zh-CN', /请先更新如意/, /按「可能会」对待/, /没有写明许可/], ['en-US', /Update Ruyi first/, /assumes that it may/, /does not state a licence/]]) {
     const table = JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', locale + '.json'), 'utf8'));
     const t = (key, params = {}) => { assert.equal(typeof table[key], 'string', key); return table[key].replace(/\{\{(\w+)\}\}/g, (_, name) => { assert.ok(name in params, key + ' ' + name); return params[name]; }); };

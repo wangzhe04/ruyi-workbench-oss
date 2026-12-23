@@ -182,7 +182,7 @@ function hyperlinkComponentEnabled(config) {
 function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
   const cfg = config || {};
   if (['hyperlink','hyperlink_select'].includes(name) && (process.env.RUYI_HYPERLINK === '0' || cfg.toolbox?.autoDiscover === false)) return 'hyperlink=off';
-  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return 'motion-reference=off';
+  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return componentUpdateNote('motion-reference') || 'motion-reference=off';
   if (['motion_search', 'motion_build', 'media_generate', 'hyperlink', 'hyperlink_select'].includes(name) && cfg.privacyModeV1 && cfg.privacyModeV1 !== 'off') return 'privacyModeV1';
   if (name === 'media_generate' && !Object.keys(cfg.mediaGeneration || {}).length) return 'mediaGeneration=off';
   if (NATIVE_COMMAND_TOOL_NAMES.has(name) && cfg.allowCommandTools === false) return 'allowCommandTools=false';

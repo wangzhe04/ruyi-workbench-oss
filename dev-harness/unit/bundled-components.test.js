@@ -12,7 +12,7 @@ for (const dir of [data, path.join(home, 'components'), shipped]) fs.mkdirSync(d
 Object.assign(process.env, { RUYI_HOME: data, WIN_CLAUDE_WORKBENCH_HOME: data, RUYI_TOOLBOX_HOME: home, RUYI_BUNDLED_COMPONENTS: shipped, RUYI_VOICE_HELPER: path.join(__dirname, '..', 'lib', 'fake-speech-helper.js') });
 const { loadServerInternals } = require('../lib/server-internals');
 const app = loadServerInternals(['scanToolboxComponents', 'invalidateToolboxCache', 'enabledToolboxComponents', 'resolveExternalMcpServers', 'defaultConfig', 'ToolboxHooks', 'collectBridgedTools', 'mcpClients',
-  'bridgedToolTier', 'isAutoLoadedLaunchConfigPath', 'createToolLoadingState', 'buildOpenAiTools', 'sanitizeToolboxComponent', 'killAllMcpClients', 'guardFileToolPath', 'isSensitiveDataPath', 'buildMcpConnectorInventory', 'getBridgedClient', 'permissionCardFacts', 'RuyiHyperLink', 'classifyAgentMcpCandidate', 'mcpConnectorMutateError']);
+  'bridgedToolTier', 'isAutoLoadedLaunchConfigPath', 'createToolLoadingState', 'buildOpenAiTools', 'sanitizeToolboxComponent', 'killAllMcpClients', 'guardFileToolPath', 'isSensitiveDataPath', 'buildMcpConnectorInventory', 'getBridgedClient', 'permissionCardFacts', 'RuyiHyperLink', 'classifyAgentMcpCandidate', 'mcpConnectorMutateError', 'toolCall', 'VERSION', 'toolboxServices']);
 after(async () => { await app.killAllMcpClients(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 }); });
 
 const REAL = path.join(__dirname, '..', '..', 'ruyi-workbench', 'components');
@@ -208,6 +208,30 @@ test('a component that keeps spoken text in the open is not offered while encryp
   register('alpha', { storesText: true });
   assert.deepEqual(ids({ workDataEncryptionV1: true }), ['alpha', 'beta'], 'what the user registered stays the business of the user');
   fs.rmSync(path.join(home, 'components', 'alpha.json')); fs.rmSync(path.join(shipped, 'beta'), { recursive: true }); ship('alpha', {}); app.invalidateToolboxCache();
+});
+
+// 155 §4.3: said in words before anything is started, for each kind of component, to the user and to the model.
+test('a component that needs a later workbench is not started, and everybody who asks reads what to update first', async () => {
+  const started = path.join(root, 'started.txt'), run = { command: process.execPath, args: ['-e', "require('fs').appendFileSync(process.argv[1],'x')", started], cwd: root };
+  const kinds = { 'late-link': { kind: 'mcp', hyperlink: { schema: 1, tools: {} } }, 'late-ears': { kind: 'service', service: { port: 18999, portEnv: 'P', health: '/health', component: 'late' }, provides: [{ type: 'asr', basePath: '/v1', model: 'm' }] },
+    'motion-reference': { kind: 'worker', protocol: 'ruyi.motion.v1' } };
+  const all = needs => { for (const [id, body] of Object.entries(kinds)) register(id, { ...body, name: id, run, needs }); };
+  const names = Object.keys(kinds), view = () => app.ToolboxHooks.statusView(config()).components.filter(c => names.includes(c.id));
+  try {
+    fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ desktopMcp: { enabled: false, autodetect: false }, autoImportMcpServers: false, autoImportClaudeCodeMcp: false }));
+    all({ workbench: '99.0.0' }); scan(); await app.ToolboxHooks.reconcile();
+    assert.deepEqual(view().map(c => [c.state, c.withheld, c.update]), names.map(() => ['withheld', 'version', { first: 'workbench', needs: '99.0.0', have: app.VERSION }]));
+    assert.deepEqual([fs.existsSync(started), app.toolboxServices.has('late-ears')], [false, false], 'nothing was started');
+    assert.deepEqual(app.resolveExternalMcpServers(config()).filter(e => names.includes(e.id.replace('toolbox-', ''))), []);
+    const ctx = { config: config(), cwd: root, session: { id: 'sess_versions', cwd: root }, workingDir: root };
+    const build = await app.toolCall('motion_build', { path: 'a', dest: 'b', description: 'c' }, ctx);
+    assert.match(build.error, /motion-reference 9\.0\.0 is installed but needs Ruyi 99\.0\.0 or later, and this is \d+\.\d+\.\d+\S*\. Ruyi has to be updated first/);
+    assert.equal((await app.RuyiHyperLink.inspect({ action: 'capabilities' }, ctx, config())).waitingForUpdate.length, 3);
+    all({ contract: [9, 9] }); scan(); assert.deepEqual(view().map(c => c.update), names.map(() => ({ first: 'workbench', needs: '', have: app.VERSION })));
+    all({ workbench: app.VERSION, contract: [1, 9] }); scan();
+    assert.deepEqual(view().map(c => [c.withheld, c.update]), names.map(() => [undefined, undefined]), 'after the update they are there without another step');
+    assert.equal((await app.RuyiHyperLink.inspect({ action: 'capabilities' }, ctx, config())).waitingForUpdate, undefined);
+  } finally { for (const id of names) fs.rmSync(path.join(home, 'components', id + '.json'), { force: true }); scan(); }
 });
 
 test('file tools cannot rewrite what the workbench starts by itself', windowsOnly, () => {

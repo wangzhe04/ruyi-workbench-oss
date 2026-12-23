@@ -12,7 +12,7 @@ import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸
 import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
 import { canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
-import { componentLines, componentNews } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
+import { componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
 // 118b: 「怎么办」跳手册时复用经典壳登记的那一个阅读器实例(见 help-viewer.js 的登记处说明)。
@@ -1686,17 +1686,17 @@ function renderToolboxSettings() {
   block.appendChild(list);
   toolboxSettingsBlock.append(block);
 }
-// 第一次见到某个已经接好的组件 → 说一句。记在 localStorage(每个浏览器说一次就够,不值得为它开一条服务端路由)。
+// 第一次见到某个已经接好的组件、或它开始等更新(本来好好的,更新后要更新的如意)→ 说一句。记在 localStorage(每个浏览器说一次就够,不值得为它开一条服务端路由)。
 function announceNewToolboxComponents() {
   const components = (state.status && state.status.toolbox && state.status.toolbox.components) || [];
   let told = [];
   try { told = JSON.parse(localStorage.getItem('wcw.toolbox.announced') || '[]'); } catch { told = []; }
   if (!Array.isArray(told)) told = [];
   // 随工作台一起装的组件不是「新发现」,不打招呼。
-  const fresh = components.filter(c => c.enabled !== false && !c.bundled && (c.state === 'running' || c.state === 'registered' || c.withheld === 'version') && !told.includes(c.id));
+  const fresh = components.filter(c => c.enabled !== false && !c.bundled && (c.state === 'running' || c.state === 'registered' || c.withheld === 'version') && !told.includes(componentNewsMark(c)));
   if (!fresh.length) return;
   for (const c of fresh) { const news = componentNews(c, ownName(c) || c.id, t); toast(news.text, news.kind); }
-  try { localStorage.setItem('wcw.toolbox.announced', JSON.stringify([...told, ...fresh.map(c => c.id)].slice(-50))); } catch { /* 隐私模式：下次再说一遍也无妨 */ }
+  try { localStorage.setItem('wcw.toolbox.announced', JSON.stringify([...told, ...fresh.map(componentNewsMark)].slice(-50))); } catch { /* 隐私模式：下次再说一遍也无妨 */ }
 }
 // v1.0-S3 (B1): 按搜索服务类型联动显隐相关字段。searxng/custom → 显 Base URL；bing/brave → 显 API 密钥；
 // none → 都藏。不改任何值，只切 .hidden。

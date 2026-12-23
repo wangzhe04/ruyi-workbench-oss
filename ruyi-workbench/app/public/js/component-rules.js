@@ -36,7 +36,10 @@ export function componentLines(component, t) {
   return lines;
 }
 
-// The one sentence when a component is seen for the first time.
+// What this browser remembers as said. A component that worked and now waits for an update is news again.
+export const componentNewsMark = component => component.id + (component.withheld === 'version' ? ':' + (component.update?.first || '') + ':' + (component.update?.needs || '') : '');
+
+// The one sentence when a component is seen for the first time, or when it starts to wait.
 export function componentNews(component, name, t) {
   const update = component?.withheld === 'version' ? componentUpdateText(component, t) : null;
   return update ? { text: t('settings.toolbox.discoveredWaiting', { name, reason: update }), kind: '' } : { text: t('settings.toolbox.discovered', { name }), kind: 'ok' };

@@ -835,18 +835,25 @@ Object.assign(RuyiHyperLink, (() => {
       status:row.module.statusTool||undefined,files:row.module.files?.master,clock:row.module.clock?.unit})),
       componentHelp:'Call submit tools directly, the host waits. Resume a pending job by the status tool with rlinkWait. List work with action=library profile=<component>. action=file ref=<ref> gives the local path. An answer with segmentCount left its times out: action=observe run=<run> startMs endMs reads them. Place files with hyperlink_select layers.'}:{};
   }
+  // Installed components that cannot be used until one side is updated: said here, so that nobody goes looking for them.
+  function waitingForUpdate() {
+    const waiting=scanToolboxComponents().map(c=>componentUpdateNote(c.id)).filter(Boolean);
+    return waiting.length?{waitingForUpdate:waiting}:{};
+  }
   function capabilities(args,open,config) {
     const persistence=!config.workDataEncryptionV1, version='2.0.0';
     const profiles=[...open.rows.values()].filter(row=>row.identity && !row.module.quiet?.(config)).map(row=>row.module.id);
     const about={schema,version,persistence,profiles,help,open,offered};
     const all=[...open.rows.values()].filter(row=>row.module.guides), guides=all.filter(row=>row.identity);
     const query=typeof args.query==='string' && args.query.trim()?args.query:'';
-    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?declaredHelp(open):{})};
+    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?{...declaredHelp(open),...waitingForUpdate()}:{})};
     const absent=query && all.find(row=>Object.hasOwn(row.module.guides,query));
+    const waits=absent && componentUpdateNote(absent.module.component);
+    if (waits) return problem('disabled',waits,{profiles});
     if (absent) return problem('disabled',absent.module.name+' is not available here. It is not installed, switched off or not allowed in this thread.',{profiles});
     if (query) return problem('query','There is no guide with this name. Use one of queries, or omit query for the full guide.',
       {queries:guides.flatMap(row=>Object.keys(row.module.guides)).filter(Boolean)});
-    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open)};
+    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open),...waitingForUpdate()};
   }
   // The table itself, for the page.
   function modules(open) {
