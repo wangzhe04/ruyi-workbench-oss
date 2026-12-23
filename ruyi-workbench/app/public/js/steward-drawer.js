@@ -571,7 +571,7 @@ export function createStewardDrawer({
       note(label ? t('stewardShell.chat.errQueued', { wait: label }) : t('stewardShell.chat.errQueuedPlain'));
       return;
     }
-    // 对线程说的话没有递进去（13bl）：每个码有自己的一句，说清它在等什么；开不了跑的那个再带上原因。
+    // 对线程说的话没有递进去（13br）：每个码有自己的一句，说清它在等什么；开不了跑的那个再带上原因。
     const why = /^(?:thread|steer)\./.test(code) && apiErrorCopyKey(code);
     if (why) { note([t(why), code === 'thread.not_started' ? stewardPlainReason(stewardErrorText(info), t) : ''].filter(Boolean).join(' ')); return; }
     note(t('stewardShell.drawer.failed', { error: stewardPlainReason(stewardErrorText(info), t) }));
@@ -1625,7 +1625,7 @@ export function createStewardDrawer({
     pages.sync(); memory.sync();
   }
 
-  // ── 直连发话（§8.13「不经管家」）：steward-thread-composer.js。话往哪儿走由服务端一处定（13bl），本栏与工作台同一个入口。
+  // ── 直连发话（§8.13「不经管家」）：steward-thread-composer.js。话往哪儿走由服务端一处定（13br），本栏与工作台同一个入口。
   const composer = createThreadComposer({ byId, id: () => sessionId, title: () => displayTitle, note, fail: failNote, after: refreshOnce });
 
   async function runQuickReply(reply) {

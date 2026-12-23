@@ -1883,7 +1883,7 @@ const ROUTE_AUTH = [
   { m: 'GET', p: '/api/agent-workflows', auth: 'token-browser' },
   { m: 'GET', p: '/api/playbooks', auth: 'token-browser' },
   { m: 'POST', p: '/api/chat/stream', auth: 'token-browser' },
-  // 3.2:两个视角发话的唯一入口(13bl)。它也能插进正在跑的回合,所以与 /api/steer 同档(token),不比原来任何一条松。
+  // 3.2:两个视角发话的唯一入口(13br)。它也能插进正在跑的回合,所以与 /api/steer 同档(token),不比原来任何一条松。
   { m: 'POST', p: '/api/chat/say', auth: 'token' },
   // 第121波 K2a(34 号文 §6.1):服务端推送(SSE)。与上面那条写流【同档】—— 它下发的是同一批
   // 会话事实(哪条线程在跑、在调什么工具、有什么等你),只是方向反过来。浏览器须带 token;
@@ -22283,7 +22283,7 @@ function isUntitledSessionTitle(title) {
 }
 
 // Where the thread worked before, newest first. Its HyperLink works stay in the ledger of that folder, and the window finds them
-// there (13bk). Only a folder change writes this, and the folder it is in now is never on the list.
+// there (13bq). Only a folder change writes this, and the folder it is in now is never on the list.
 const FORMER_FOLDERS_MAX = 8;
 function rememberFormerFolder(session, next) {
   const key = dir => process.platform === 'win32' ? dir.toLowerCase() : dir, before = String(session.cwd || '');
@@ -22377,7 +22377,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
   return session;
 }
 
-// ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13bl 填(它要够到引擎、待决与仲裁器,路由在它前面)。
+// ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
 const ThreadHooks = {};
 
 // 3.2(155 号文 §3.2 第 3 条):开线程的唯一入口。线程是谁开的只决定下面这张表里的几格(谁替你做决定、收件箱管不管它),
@@ -45973,7 +45973,7 @@ Object.assign(RuyiHyperLink, (() => {
       let entry = null, studio = null, identity = '';
       if (module.server) {
         entry = component && entryFor(module, config, ctx);
-        // The person at the page sees what a component made also when this thread may not use it (13bk). Without entry
+        // The person at the page sees what a component made also when this thread may not use it (13bq). Without entry
         // nothing is asked, called or offered.
         const known = entry || ctx?.viewer && component && entryFor(module, config, {...ctx, session:null});
         if (known && (!module.statusTool || mcpToolAllowed(known, module.statusTool))) {
@@ -47222,7 +47222,7 @@ Object.assign(RuyiHyperLink, (() => {
     const rows=[...access(config,ctx).rows.values()];
     return {ids:new Set(rows.filter(row=>row.limited).map(row=>row.module.id)),shelf:rows.find(row=>row.module.actions?.library)?.module.id};
   }
-  // For the window of a person (13bk): where the records of a folder lie, and the jobs behind some runs in it. Both only read.
+  // For the window of a person (13bq): where the records of a folder lie, and the jobs behind some runs in it. Both only read.
   const ledger=real=>{ const key=sha(real); return {id:key.slice(0,16),dir:path.join(paths.data,'hyperlink',key)}; };
   async function family(dir,runs) {
     const only=new Set(runs);
@@ -108999,7 +108999,7 @@ async function handleApi(req, res, pathname) {
     return send(res, { status: 206, headers: { ...baseHeaders, 'content-range': `bytes ${start}-${end}/${buffer.length}`, 'content-length': String(slice.length) }, body: slice });
   }
   if (req.method === 'POST' && pathname === '/api/chat/stream') return openTurn(res, () => streamChat(req, res));
-  if (req.method === 'POST' && pathname === '/api/chat/say') return openTurn(res, () => ThreadHooks.say(req, res));   // 3.2:人对线程说话的唯一入口(13bl)
+  if (req.method === 'POST' && pathname === '/api/chat/say') return openTurn(res, () => ThreadHooks.say(req, res));   // 3.2:人对线程说话的唯一入口(13br)
   if (req.method === 'POST' && pathname.startsWith('/api/tools/')) {
     const body = await readJsonBody(req);
     const name = pathname.split('/').pop();
@@ -110271,7 +110271,7 @@ async function handleMigrationApiRoutes(req, res, pathname) {
 }
 
 // ── MCP 域:/api/mcp/import-folder、/api/mcp/import-config/scan|apply ─────────────────────────
-// The HyperLink window (13bk): review is local and never starts an engine. Session, workspace and registry come from the host.
+// The HyperLink window (13bq): review is local and never starts an engine. Session, workspace and registry come from the host.
 async function handleMcpApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/hyperlink/project') return RuyiHyperLink.page(req,res,false);
   if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return RuyiHyperLink.page(req,res,'preview');
@@ -117019,7 +117019,7 @@ function stewardMarkTurnReadThreads(ctx) {
 function stewardTurnReadThreads(ctx) { return _stewardTurnThreadReads.has(stewardTaintKeyOf(ctx)); }
 
 // 管家读过外部内容之后派出去的活:标记跟着线程走(与 10 的粘性污染位同一格、同一形状),代批闸据此把那条线程的对外发送、推送远端交回给用户。
-// 用户亲自敲给线程的话不经过这里(13bl),管家读过什么与它无关。
+// 用户亲自敲给线程的话不经过这里(13br),管家读过什么与它无关。
 function stewardCarryTaint(ctx) {
   // 管家上一条回复里读过网页、文件,用户接着回一句「好」:这一回合派的活多半就是那些内容引出来的,标记接着带。
   const last = (ctx?.session?.messages || []).findLast(m => m?.role === 'assistant' && Number(m.turnSeq) < Number(ctx.session.turnSeq));
@@ -117405,7 +117405,7 @@ function stewardTaintUndeliverable(ctx, sessionId) {
 // ── 同一句话不递第二遍 ──
 // 收件箱一来「做完了」,模型常把原来那句再递一次,线程就把同一题白答一遍。只比线程里最后一条用户消息(用户说的、管家递的都算),
 // 忽略空白、句读和大小写(数字里的符号算数:15 与 1.5 不是一句)。用户开口的回合里照递,要不要再做一遍听用户的;
-// 只拦模型在同一回合里递第二次。照递的还有:「继续」这类催办、上一回合没做完或失败。用户亲手打的话不经过这里(13bl)。
+// 只拦模型在同一回合里递第二次。照递的还有:「继续」这类催办、上一回合没做完或失败。用户亲手打的话不经过这里(13br)。
 const STEWARD_GO_ON_RE = /^(?:请|好的?|那|就|你)*(?:继续|接着|往下)|^(?:please)?(?:continue|goon|proceed|resume)/;
 function stewardFoldMessage(value) {
   return String(value || '').split('<steward-brief')[0].normalize('NFKC').toLowerCase()
@@ -118484,7 +118484,7 @@ function stewardRecordFailedLaunch(sessionId, result, outcomeMeta) {
 const stewardLaunchingTurns = new Set();
 function stewardLaunchTurn(input, tool) {
   const launchSid = String(input.sessionId || '');
-  // byUser:用户亲手打给这条线程的话(13bl,管家右栏那一种)。它是用户自己说的 —— 不盖管家的出身标、不写 launchedBy,
+  // byUser:用户亲手打给这条线程的话(13br,管家右栏那一种)。它是用户自己说的 —— 不盖管家的出身标、不写 launchedBy,
   // 「读过外部内容」的标记也按用户亲发清掉(10)。别的都是管家转述或自己写的,照旧盖。
   const outcomeMeta = input.byUser === true ? null : STEWARD_LAUNCH_META;
   if (launchSid) stewardLaunchingTurns.add(launchSid);
@@ -119068,7 +119068,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // 117l D2(§11.9;用户第四轮走查第 1、6 条):这里原本只有一道 activeChildren.has -> steward.busy,
   // 两头都错(等回答的线程也算「忙」;没命中时 stewardLaunchTurn 又会 supersede 掉它)。现在按
   // 【目标状态】选通道,判定与执行的单点在 13h(经 StewardHooks.relayDeliver 延迟绑定,零前向边;
-  // 四条通道各自的理由写在那里的头注),用户亲手打的话(13bl)走的是同一个实现。
+  // 四条通道各自的理由写在那里的头注),用户亲手打的话(13br)走的是同一个实现。
 
   // 125-P0(42 号文 §1 ①):上一回合是被【停】下来的,就别自动往里递话 —— 用户按的停也好、别处
   // 掐的也好,那是一次明确的意思表示。判据在 06i 一处(本文件不自己算),排在权限闸【之前】:
@@ -126277,7 +126277,7 @@ function stewardEnsureOpenAiRoute(session, config, tier) {
 //     `if (activeChildren.has) stopSession('superseded')`(09:1343,2.0 主输入框的既有语义)会把
 //     那个等回答的回合就地杀掉,`request_user_input` 变成 status:'failed',用户还没答的问题凭空消失。
 //
-// 单点判定 + 单点执行:13g 的 steward_thread_continue 与用户亲手打的话(13bl,POST /api/chat/say)都走这里,
+// 单点判定 + 单点执行:13g 的 steward_thread_continue 与用户亲手打的话(13br,POST /api/chat/say)都走这里,
 // 两个视角都不必再自己在 /api/steer 与 /api/chat/stream 之间猜。判定顺序固定:
 //   answer(在等回答)> permission(在等批准)> queued(在仲裁器队列里排着)> steer(在跑)> turn(空闲)。
 // 每一条都复用【既有】核心,不新造第二条通路:answer 走 decideIntervention(与 /api/chat/answer
@@ -126330,7 +126330,7 @@ function stewardRelayChannelFor(sessionId) {
 }
 
 // 执行单点。返回值就是工具/路由的稳定信封({ok:true,channel,…} 或 stewardFail(...))。
-// person(3.2,只有 13bl 给):这句话是用户亲手打的(工作台或管家右栏)。通道判定逐字相同;不同的只有三处 —— 附件也能进正在跑的
+// person(3.2,只有 13br 给):这句话是用户亲手打的(工作台或管家右栏)。通道判定逐字相同;不同的只有三处 —— 附件也能进正在跑的
 // 回合、可以带插话方式(queue | interrupt)、插不进去时原样交回引擎给的那个码(页面各有一句话)。
 // typed:false  = 这句话来自一枚按钮(重试、接着做、模板),不是他打的字:线程在等回答时不收,一枚按钮不是对那道题的回答。
 // gone()       = 等的这一会儿里,说话的那个页面已经不在了(或他按了停止):什么都不递,话还在他的框里。
@@ -126368,7 +126368,7 @@ async function stewardRelayDeliver(input) {
     // 129g(31 号文 §2.5):这一支是管家唯一一个【替用户说话】的出口 —— 递话时那句话是用户的原话,
     // 代答时那句话是管家自己编的,而线程分不出来(两者走同一条 decideIntervention,落到线程眼里
     // 都是「用户答了」)。所以闸咬在【通道】上,不咬在工具上:只要是管家说的(steward_thread_continue),
-    // 落到这一支就要过这道门;用户亲手打的(person,13bl)本来就是他自己在答,没有门。
+    // 落到这一支就要过这道门;用户亲手打的(person,13br)本来就是他自己在答,没有门。
     // 判据与执行不分家:门在这里、在通道已经定下来【之后】、在 decideIntervention 之前,于是
     // 「先探一次通道、再去投递」中间那个状态翻转的窗口(线程刚好这一刻才挂出提问)也盖得住。
     // guard 由调用方注入(13k 拿得到 config / 目标线程头 / 管家记忆库,13h 拿不到);没注入 = 既有行为。
@@ -126958,7 +126958,7 @@ Object.assign(StewardHooks, {
   // 117l D2(§11.9):递话通道的判定与执行。实现住本文件的理由与 threadPrioritize 同款 ——
   // 它要同时够到 04 的三张待决内存表、13b 的 steerSessionCore、13d 的 decideIntervention 与
   // 09 的 activeChildren,而 13g 在 13b/13d 之后、13h 之前,由 13h 来当这个汇合点边最少。
-  // 消费者:13g 的 steward_thread_continue(经 StewardHooks,零前向边)与 13bl(用户亲手打的话,两个视角同一个入口)。
+  // 消费者:13g 的 steward_thread_continue(经 StewardHooks,零前向边)与 13br(用户亲手打的话,两个视角同一个入口)。
   // 117s-G(27 号文 §11.13.1 ②):stewardRelayChannelFor 现在【也】上命名空间 —— 它有了第一个
   // 13h 之外的消费者:13d 的 GET /api/sessions/:id 要把「这条线程此刻该走哪条通道」下发给经典壳
   // (前端此前只认 activeTurns = 本页自己起的流,别处起的回合一律判成空闲,一发消息就把它顶掉)。

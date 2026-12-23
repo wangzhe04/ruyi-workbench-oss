@@ -741,7 +741,7 @@ export function createChatStreamRuntime(deps = {}) {
     if (creating) return await creating ? sendPrompt(overrideText, options) : undefined;
     const selectedId = state.currentSession?.id || '';
     const selectedSeq = sessionSelectionSeq();
-    // 3.2:走哪条路由服务端定(13bl)。快照只决定先画什么:像是空闲就先画一个回合,否则先问一声再画。
+    // 3.2:走哪条路由服务端定(13br)。快照只决定先画什么:像是空闲就先画一个回合,否则先问一声再画。
     if (selectedId && !options.skipSteer && (sessionAcceptsSteer(selectedId) || relayBlockNote(selectedId))) return steerPrompt(overrideText, options);
     // F13:托盘里还有附件在上传 —— 这一条会漏掉它们、附件反而挂到下一条消息上。话留在框里,等上传完再发。
     // (交办台经 options.attachments 显式给附件,不经托盘,不受这道门管。)

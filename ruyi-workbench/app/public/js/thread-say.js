@@ -1,4 +1,4 @@
-// What a person says to a thread, sent from either view (155, 3.2). The page does not choose the way: src/13bl-thread-say.js
+// What a person says to a thread, sent from either view (155, 3.2). The page does not choose the way: src/13br-thread-say.js
 // looks at the thread at that moment and answers what became of the words.
 //
 //   words     { sessionId, message, attachments?, mode?, typed?, whenIdle, ... }

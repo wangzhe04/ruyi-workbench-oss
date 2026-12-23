@@ -1,5 +1,5 @@
 'use strict';
-// POST /api/chat/say inside the process of a test: the handler itself (src/13bl), with a request that has a body and a
+// POST /api/chat/say inside the process of a test: the handler itself (src/13br), with a request that has a body and a
 // response that is remembered. `app` comes from loadServerInternals([..., 'ThreadHooks']). For words a person typed; the
 // steward's own words go through StewardHooks.threadContinue.
 const { Readable } = require('node:stream');

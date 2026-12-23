@@ -1092,7 +1092,7 @@ function stewardEnsureOpenAiRoute(session, config, tier) {
 //     `if (activeChildren.has) stopSession('superseded')`(09:1343,2.0 主输入框的既有语义)会把
 //     那个等回答的回合就地杀掉,`request_user_input` 变成 status:'failed',用户还没答的问题凭空消失。
 //
-// 单点判定 + 单点执行:13g 的 steward_thread_continue 与用户亲手打的话(13bl,POST /api/chat/say)都走这里,
+// 单点判定 + 单点执行:13g 的 steward_thread_continue 与用户亲手打的话(13br,POST /api/chat/say)都走这里,
 // 两个视角都不必再自己在 /api/steer 与 /api/chat/stream 之间猜。判定顺序固定:
 //   answer(在等回答)> permission(在等批准)> queued(在仲裁器队列里排着)> steer(在跑)> turn(空闲)。
 // 每一条都复用【既有】核心,不新造第二条通路:answer 走 decideIntervention(与 /api/chat/answer
@@ -1145,7 +1145,7 @@ function stewardRelayChannelFor(sessionId) {
 }
 
 // 执行单点。返回值就是工具/路由的稳定信封({ok:true,channel,…} 或 stewardFail(...))。
-// person(3.2,只有 13bl 给):这句话是用户亲手打的(工作台或管家右栏)。通道判定逐字相同;不同的只有三处 —— 附件也能进正在跑的
+// person(3.2,只有 13br 给):这句话是用户亲手打的(工作台或管家右栏)。通道判定逐字相同;不同的只有三处 —— 附件也能进正在跑的
 // 回合、可以带插话方式(queue | interrupt)、插不进去时原样交回引擎给的那个码(页面各有一句话)。
 // typed:false  = 这句话来自一枚按钮(重试、接着做、模板),不是他打的字:线程在等回答时不收,一枚按钮不是对那道题的回答。
 // gone()       = 等的这一会儿里,说话的那个页面已经不在了(或他按了停止):什么都不递,话还在他的框里。
@@ -1183,7 +1183,7 @@ async function stewardRelayDeliver(input) {
     // 129g(31 号文 §2.5):这一支是管家唯一一个【替用户说话】的出口 —— 递话时那句话是用户的原话,
     // 代答时那句话是管家自己编的,而线程分不出来(两者走同一条 decideIntervention,落到线程眼里
     // 都是「用户答了」)。所以闸咬在【通道】上,不咬在工具上:只要是管家说的(steward_thread_continue),
-    // 落到这一支就要过这道门;用户亲手打的(person,13bl)本来就是他自己在答,没有门。
+    // 落到这一支就要过这道门;用户亲手打的(person,13br)本来就是他自己在答,没有门。
     // 判据与执行不分家:门在这里、在通道已经定下来【之后】、在 decideIntervention 之前,于是
     // 「先探一次通道、再去投递」中间那个状态翻转的窗口(线程刚好这一刻才挂出提问)也盖得住。
     // guard 由调用方注入(13k 拿得到 config / 目标线程头 / 管家记忆库,13h 拿不到);没注入 = 既有行为。

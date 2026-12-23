@@ -1,6 +1,6 @@
 // Where the window looks, and whether it may only look. A thread keeps the works it made in a folder it has left, and a thread
 // that may only use other MCP servers still shows what is there. In both cases the server shows and nothing here is offered:
-// no brief, no choice, no wish put into the message box (src/13bk).
+// no brief, no choice, no wish put into the message box (src/13bq).
 import { el } from './util.js';
 import { t, tCount } from './i18n.js';
 import { button } from './hyperlink-controls.js';
