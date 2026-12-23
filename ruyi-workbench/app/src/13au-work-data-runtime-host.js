@@ -162,12 +162,14 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
       ensure(ctx);return ctx;
     }
     const cleanUploadError=error=>{try{if(!error||util.types.isProxy(error))return false;const d=Object.getOwnPropertyDescriptor(error,'code');return!!d&&Object.hasOwn(d,'value')&&/^(?:work_data_upload\.(?:sealed_required|capacity|grant_unavailable|grant_consumed|root_unavailable)|work_data_recovery\.invalid)$/.test(d.value);}catch{return false;}};
-    async function scoped(ctx,work,{newAdmission=false,cleanFailure=false}={}){
+    // The flush helper has ended normally and said no: nothing is still running and nothing was half done.
+    const settledFlushRefusal=error=>{try{return typeof WorkDataNativePublish!=='undefined'&&WorkDataNativePublish.classifyFlushFailure(error)!=='uncertain';}catch{return false;}};
+    async function scoped(ctx,work,{newAdmission=false,cleanFailure=false,cleanFlushRefusal=false}={}){
       ensure(ctx);if(!ctx.accepting&&newAdmission)throw fail('source_closing');let pin=null;
       if(newAdmission){pin=N.sourceKeeper({base:ctx.base,ownership:ctx.ownership});if(!O.isSourceKeeper(pin,ctx.ownership,ctx.base))throw retain(fail('keeper_invalid'));}
       let primary,failed=false;
       try{const value=await work();ensure(ctx);return value;}
-      catch(error){failed=true;primary=error;if(helperUnknown()||!cleanFailure||!cleanUploadError(error))throw retain(error);throw error;}
+      catch(error){failed=true;primary=error;if(helperUnknown()||!(cleanFailure&&cleanUploadError(error)||cleanFlushRefusal&&settledFlushRefusal(error)))throw retain(error);throw error;}
       finally{if(pin){if(unknown){try{pin.retainUnknown(failed?primary:undefined);}catch{}}else{try{await pin.releaseChecked(assertFinishSafe);ensure(ctx);}catch(error){throw retain(failed?new AggregateError([primary,error],'Source scope cleanup failed.',{cause:primary}):error);}}}}
     }
     function operation(ctx,work,options){let pending;pending=scoped(ctx,work,options);ctx.inflight.add(pending);pending.then(()=>ctx.inflight.delete(pending),()=>ctx.inflight.delete(pending));return pending;}
@@ -328,7 +330,7 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
       if(warm||cold||installed||warmOpening||coldOpening||configuredRole==='cold')throw fail('warm_already_bound');warmOpening=true;
       try{base=fold(await canonical(base));uploadRoot=fold(await canonical(uploadRoot));
       if(inside(base,uploadRoot)||inside(uploadRoot,base))throw fail('upload_root_invalid');const ctx=openContext(ownership,base,[base,uploadRoot],'warm');warm=ctx;
-      try{ctx.broker=await scoped(ctx,()=>bindings.uploads.create({base,root:uploadRoot,ownership,prepare:prepareUploadRoot,assertExclusive:value=>assertOwnership(value,base)&&O.owns(value,uploadRoot),flush:directories=>operation(ctx,()=>N.flush(directories))}));if(!bindings.uploads.isBroker(ctx.broker))throw retain(fail('broker_invalid'));ensure(ctx);}
+      try{ctx.broker=await scoped(ctx,()=>bindings.uploads.create({base,root:uploadRoot,ownership,prepare:prepareUploadRoot,assertExclusive:value=>assertOwnership(value,base)&&O.owns(value,uploadRoot),flush:(directories,{preparing=false}={})=>operation(ctx,()=>N.flush(directories),{cleanFlushRefusal:preparing})}));if(!bindings.uploads.isBroker(ctx.broker))throw retain(fail('broker_invalid'));ensure(ctx);}
       catch(error){throw unknown?error:retain(error);}
       const putUpload=bytes=>operation(ctx,()=>ctx.broker.put(bytes),{newAdmission:true,cleanFailure:true});
       const resolveUpload=(id,options)=>operation(ctx,()=>ctx.broker.resolveUpload(id,options),{newAdmission:true,cleanFailure:true});

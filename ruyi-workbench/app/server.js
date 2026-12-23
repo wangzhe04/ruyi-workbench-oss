@@ -142025,7 +142025,7 @@ const WorkDataRestoreUploads = ((io,p,c) => {
   async function directory(root){const parsed=p.parse(root);let cursor=parsed.root;const rows=[];for(const part of ['',...root.slice(cursor.length).split(p.sep).filter(Boolean)]){if(part)cursor=p.join(cursor,part);const st=await io.lstat(cursor,{bigint:true});if(!st.isDirectory()||alias(st)||fold(await io.realpath(cursor))!==fold(cursor))throw fail('path_alias');rows.push({path:cursor,...identity(st)});}return rows;}
   function ownerCheck({base,root,ownership,assertExclusive}){if(!absolute(base)||!absolute(root)||inside(base,root)||inside(root,base)||!ownership||!Array.isArray(ownership.roots)||![base,root].every(x=>ownership.roots.some(y=>fold(y)===fold(x)))||typeof assertExclusive!=='function')throw fail('owner_required');return async()=>{if(await assertExclusive(ownership)!==true)throw fail('owner_required');};}
   async function capture(file,maximum,admit){await admit();const before=await io.lstat(file,{bigint:true});if(!before.isFile()||alias(before)||before.nlink!==1n||before.size<1n||before.size>BigInt(maximum)||fold(await io.realpath(file))!==fold(file))throw fail('file_invalid');const handle=await io.open(file,'r');let raw;try{const opened=await handle.stat({bigint:true});if(!same(identity(before),identity(opened)))throw fail('file_changed');raw=Buffer.alloc(Number(before.size)+1);let used=0;while(used<raw.length){const result=await handle.read(raw,used,raw.length-used,null);if(!result.bytesRead)break;used+=result.bytesRead;}const after=await handle.stat({bigint:true}),visible=await io.lstat(file,{bigint:true});if(used!==Number(before.size)||!visible.isFile()||alias(visible)||[opened,after,visible].some(st=>st.nlink!==1n||['dev','ino','size','mtimeNs','ctimeNs'].some(k=>st[k]!==before[k])))throw fail('file_changed');await admit();const bytes=Buffer.from(raw.subarray(0,used));return{bytes,identity:identity(after),size:used,sha256:hash(bytes)};}finally{if(raw)raw.fill(0);await handle.close();}}
-  async function write(file,bytes,admit,flush){await admit();const handle=await io.open(file,'wx',0o600);try{await handle.writeFile(bytes);await handle.sync();}finally{await handle.close();}await admit();await flush([p.dirname(file)]);await admit();}
+  async function write(file,bytes,admit,flush,created=()=>{}){await admit();const handle=await io.open(file,'wx',0o600);created();try{await handle.writeFile(bytes);await handle.sync();}finally{await handle.close();}await admit();await flush([p.dirname(file)]);await admit();}
   function validateHandoff(value,{base,jobId,nonce}){if(!shape(value,'base,bytes,file,identity,jobId,marker,nonce,root,rootIdentity,rootNonce,schema,sha256,uploadId')||value.schema!==1||value.base!==base||value.jobId!==jobId||value.nonce!==nonce||!ID.test(jobId)||!SHA.test(nonce)||!ID.test(value.uploadId)||!SHA.test(value.rootNonce)||!SHA.test(value.sha256)||!absolute(value.root)||!absolute(value.file)||inside(base,value.root)||inside(value.root,base)||value.file!==p.join(value.root,'restore-upload-'+value.uploadId+'.sealed')||!Number.isSafeInteger(value.bytes)||value.bytes<1||value.bytes>WorkDataRecovery.LIMITS.serialized||!shape(value.rootIdentity,'dev,ino')||![value.rootIdentity.dev,value.rootIdentity.ino].every(x=>typeof x==='string'&&/^\d+$/.test(x))||!shape(value.identity,'dev,ino')||!shape(value.marker,'dev,ino,sha256')||![value.identity.dev,value.identity.ino,value.marker.dev,value.marker.ino].every(x=>typeof x==='string'&&/^\d+$/.test(x))||!SHA.test(value.marker.sha256))throw fail('handoff_invalid');return value;}
   async function verifyHandoff(value,host){validateHandoff(value,host);const check=ownerCheck({...host,root:value.root});await check();const original=await directory(value.root);if(!same(original.at(-1),value.rootIdentity))throw fail('root_changed');const admit=async()=>{await check();if(JSON.stringify(await directory(value.root))!==JSON.stringify(original))throw fail('root_changed');};await admit();const marker=await capture(p.join(value.root,OWNER),16384,admit);try{if(!same(marker.identity,value.marker)||marker.sha256!==value.marker.sha256)throw fail('owner_changed');const data=JSON.parse(marker.bytes.toString('utf8'));if(!shape(data,'base,nonce,root,schema')||data.schema!==1||data.base!==host.base||data.root!==value.root||data.nonce!==value.rootNonce)throw fail('owner_changed');}finally{marker.bytes.fill(0);}const receipt=await capture(p.join(value.root,'handoff-'+host.jobId+'-'+host.nonce+'.json'),32768,admit);try{if(receipt.bytes.toString('utf8')!==JSON.stringify(value))throw fail('handoff_changed');}finally{receipt.bytes.fill(0);}const file=await capture(value.file,WorkDataRecovery.LIMITS.serialized,admit);try{if(!same(file.identity,value.identity)||file.size!==value.bytes||file.sha256!==value.sha256)throw fail('upload_changed');const text=file.bytes.toString('utf8');if(!Buffer.from(text).equals(file.bytes)||WorkDataRecovery.inspectSealed(text)!==true)throw fail('sealed_required');}finally{file.bytes.fill(0);}return true;}
   // 退役一个上传文件夹(155 号文 BS-03)。只认自己写的东西:标记里登记的就是这个文件夹,其余每一项都是普通文件、
@@ -142058,22 +142058,23 @@ const WorkDataRestoreUploads = ((io,p,c) => {
   async function create({base,root,ownership,assertExclusive,flush,prepare=null,maxBytes=WorkDataRecovery.LIMITS.serialized}={}){if(typeof flush!=='function'||prepare!==null&&typeof prepare!=='function'||!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>WorkDataRecovery.LIMITS.serialized)throw fail('host_invalid');const check=ownerCheck({base,root,ownership,assertExclusive});await check();
     let original=null,nonce='',markerProof=null;
     const admit=async()=>{await check();if(!original||JSON.stringify(await directory(root))!==JSON.stringify(original))throw fail('root_changed');};
-    const occupy=async()=>{
+    const occupy=async(created,flushNew=flush)=>{
       original=await directory(root);if((await io.readdir(root)).length)throw fail('root_not_fresh');
       nonce=c.randomBytes(32).toString('hex');const markerFile=p.join(root,OWNER);
-      await write(markerFile,Buffer.from(JSON.stringify({schema:1,base,root,nonce})),admit,flush);
+      await write(markerFile,Buffer.from(JSON.stringify({schema:1,base,root,nonce})),admit,flushNew,created);
       const marker=await capture(markerFile,16384,admit);markerProof={...marker.identity,sha256:marker.sha256};marker.bytes.fill(0);
     };
     async function open(){
       if(markerProof)return;
       if(!prepare)return occupy();
-      let made=false;
-      try{await prepare();made=true;await occupy();}
+      let made=false,marked=false;
+      try{await prepare();made=true;await occupy(()=>{marked=true;},directories=>flush(directories,{preparing:true}));}
       catch(error){
         original=null;markerProof=null;
         if(error?.helperMayStillRun===true||error?.ownershipRetained===true)throw error;
-        // Nothing was accepted yet. Take back only what this call made, so a retry starts clean.
-        if(made){await retire(root).catch(()=>{});await io.rmdir(root).catch(()=>{});}
+        // Nothing was accepted yet. Take back only what this call made, so a retry starts clean: the folder
+        // (exclusive mkdir) and the marker (exclusive create), which a full disk leaves empty or half written.
+        if(made)try{await directory(root);if(marked)await io.unlink(p.join(root,OWNER));await io.rmdir(root);}catch{ /* anything else in it stays */ }
         throw Object.assign(fail('root_unavailable'),{cause:error});
       }
     }
@@ -150775,12 +150776,14 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
       ensure(ctx);return ctx;
     }
     const cleanUploadError=error=>{try{if(!error||util.types.isProxy(error))return false;const d=Object.getOwnPropertyDescriptor(error,'code');return!!d&&Object.hasOwn(d,'value')&&/^(?:work_data_upload\.(?:sealed_required|capacity|grant_unavailable|grant_consumed|root_unavailable)|work_data_recovery\.invalid)$/.test(d.value);}catch{return false;}};
-    async function scoped(ctx,work,{newAdmission=false,cleanFailure=false}={}){
+    // The flush helper has ended normally and said no: nothing is still running and nothing was half done.
+    const settledFlushRefusal=error=>{try{return typeof WorkDataNativePublish!=='undefined'&&WorkDataNativePublish.classifyFlushFailure(error)!=='uncertain';}catch{return false;}};
+    async function scoped(ctx,work,{newAdmission=false,cleanFailure=false,cleanFlushRefusal=false}={}){
       ensure(ctx);if(!ctx.accepting&&newAdmission)throw fail('source_closing');let pin=null;
       if(newAdmission){pin=N.sourceKeeper({base:ctx.base,ownership:ctx.ownership});if(!O.isSourceKeeper(pin,ctx.ownership,ctx.base))throw retain(fail('keeper_invalid'));}
       let primary,failed=false;
       try{const value=await work();ensure(ctx);return value;}
-      catch(error){failed=true;primary=error;if(helperUnknown()||!cleanFailure||!cleanUploadError(error))throw retain(error);throw error;}
+      catch(error){failed=true;primary=error;if(helperUnknown()||!(cleanFailure&&cleanUploadError(error)||cleanFlushRefusal&&settledFlushRefusal(error)))throw retain(error);throw error;}
       finally{if(pin){if(unknown){try{pin.retainUnknown(failed?primary:undefined);}catch{}}else{try{await pin.releaseChecked(assertFinishSafe);ensure(ctx);}catch(error){throw retain(failed?new AggregateError([primary,error],'Source scope cleanup failed.',{cause:primary}):error);}}}}
     }
     function operation(ctx,work,options){let pending;pending=scoped(ctx,work,options);ctx.inflight.add(pending);pending.then(()=>ctx.inflight.delete(pending),()=>ctx.inflight.delete(pending));return pending;}
@@ -150941,7 +150944,7 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
       if(warm||cold||installed||warmOpening||coldOpening||configuredRole==='cold')throw fail('warm_already_bound');warmOpening=true;
       try{base=fold(await canonical(base));uploadRoot=fold(await canonical(uploadRoot));
       if(inside(base,uploadRoot)||inside(uploadRoot,base))throw fail('upload_root_invalid');const ctx=openContext(ownership,base,[base,uploadRoot],'warm');warm=ctx;
-      try{ctx.broker=await scoped(ctx,()=>bindings.uploads.create({base,root:uploadRoot,ownership,prepare:prepareUploadRoot,assertExclusive:value=>assertOwnership(value,base)&&O.owns(value,uploadRoot),flush:directories=>operation(ctx,()=>N.flush(directories))}));if(!bindings.uploads.isBroker(ctx.broker))throw retain(fail('broker_invalid'));ensure(ctx);}
+      try{ctx.broker=await scoped(ctx,()=>bindings.uploads.create({base,root:uploadRoot,ownership,prepare:prepareUploadRoot,assertExclusive:value=>assertOwnership(value,base)&&O.owns(value,uploadRoot),flush:(directories,{preparing=false}={})=>operation(ctx,()=>N.flush(directories),{cleanFlushRefusal:preparing})}));if(!bindings.uploads.isBroker(ctx.broker))throw retain(fail('broker_invalid'));ensure(ctx);}
       catch(error){throw unknown?error:retain(error);}
       const putUpload=bytes=>operation(ctx,()=>ctx.broker.put(bytes),{newAdmission:true,cleanFailure:true});
       const resolveUpload=(id,options)=>operation(ctx,()=>ctx.broker.resolveUpload(id,options),{newAdmission:true,cleanFailure:true});

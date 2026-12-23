@@ -80,6 +80,14 @@ test('a folder that cannot be prepared is a clean refusal, leaves nothing behind
   fs.mkdirSync(other.root()); fs.writeFileSync(path.join(other.root(), 'theirs'), 'x');
   await assert.rejects(other.state.broker.put(SEALED), { code: 'work_data_upload.root_unavailable' }); assert.deepEqual(fs.readdirSync(other.root()), ['theirs']);
 });
+// 磁盘写满的真实样子:文件已经建出来,内容没写进去。提示让人腾出空间后重新上传,所以这条路必须走得通。
+test('a marker that could not be written is taken back, so the upload works once there is space again', windowsOnly, async t => {
+  const f = fixture(t), server = await f.serve().start(), broker = server.state.broker, open = fsp.open; let full = true; t.after(() => { fsp.open = open; });
+  fsp.open = async (file, ...rest) => { const handle = await open(file, ...rest);
+    if (full && String(file).endsWith(MARKER) && rest[0] === 'wx') handle.writeFile = async () => { throw Object.assign(Error('no space left on device'), { code: 'ENOSPC' }); }; return handle; };
+  for (let round = 0; round < 2; round++) { await assert.rejects(broker.put(SEALED), error => error.code === 'work_data_upload.root_unavailable' && error.cause.code === 'ENOSPC'); assert.deepEqual(f.folders(), []); }
+  full = false; assert.match(await broker.put(SEALED), /^[a-f0-9]{48}$/); assert.equal(f.folders().length, 1);
+});
 test('the sweep removes only folders with our marker whose owner is gone', windowsOnly, async t => {
   const f = fixture(t), sealedName = 'restore-upload-' + 'c'.repeat(48) + '.sealed', handoff = 'handoff-' + 'd'.repeat(48) + '-' + 'e'.repeat(64) + '.json';
   const gone = [f.leave(PREFIX + 'aaaaaa', { [MARKER]: f.marker }), f.leave(PREFIX + 'bbbbbb', { [MARKER]: f.marker, [sealedName]: SEALED })];
