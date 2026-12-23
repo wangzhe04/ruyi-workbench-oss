@@ -1,0 +1,2918 @@
+{
+  "libraries": {
+    "36-sparse": [
+      {
+        "id": "m0cdkpdn",
+        "name": "A spool for the moon model",
+        "description": "For the science café’s moon-phase model, Tara saved three handspans of thread for the orbit arm. A split pin lets the cardboard moon turn.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0u1rans",
+        "name": "When the lighthouse diorama goes dark",
+        "description": "On the quay’s miniature lighthouse, a single push of the brass button starts the dawn scene. Holding it down plays the fog scene until you let go.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m11n0rfg",
+        "name": "The wall map’s fold",
+        "description": "Our rambling group keeps the bus terminus on the outside fold of the wall map when we take it down for a walk.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m19v9582",
+        "name": "果园午休",
+        "description": "在南坡果园干活，我午休喜欢坐在空苹果箱上，背靠着砌了半截的矮墙。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0t33lio",
+        "name": "颁奖时换下的号码布",
+        "description": "山脚接力赛结束后，我们把冠军队的号码布交给村史室装框，其他队的布号交回裁判桌清点。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1dybism",
+        "name": "灯市里的约见点",
+        "description": "逛灯市时我习惯约在卖糖画的手推车旁见，那里抬头就能认出凤凰形的幌子。",
+        "type": "preference",
+        "scope": "global"
+      },
+      {
+        "id": "m1adjd58",
+        "name": "滩涂上的遮光布",
+        "description": "芦花湾数涉禽的观察棚朝东，日出那段时间只放下面河的帘子；正午轮到靠小路的帘子放下来挡反光。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0hrghyp",
+        "name": "Chalkboard at the skating shed",
+        "description": "At the canal skating shed, a zigzag on the board means the blade-grinding wheel is in use. A hollow oval means someone has taken the boot-stretching block.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1bpxj3s",
+        "name": "浮筒上的两道圈",
+        "description": "河道节布置参观浮筒时，我给装饮用水的那只绕了白棉绳，盛洗刷用水的那只套的是蓝橡皮圈，两只都停在鹅卵石滩。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0g7ratp",
+        "name": "蓝绸布帘的配重",
+        "description": "老放映厅换蓝绸帘时，我们在底边缝进一排铜垫圈让它垂直，侧边的短系带则从旧围裙上拆下来做。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m18m9qby",
+        "name": "带走的沙样",
+        "description": "地理小组外出收沙样时，往牛皮纸袋里再塞一张铅笔写的地名条，以防封皮受潮。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m03gtlaa",
+        "name": "石榴树下的录音",
+        "description": "给奶奶录口述史那天，她在石榴树下讲完了第一份工作；后来的一段迁居经历是进屋后在饭桌旁补录的。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0qz6xda",
+        "name": "蘑菇写生课的座位条",
+        "description": "松岭写生课给第一次画蘑菇的人留靠窗的长凳，来过几次的人围坐在房间中央的矮桌旁。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0ewqo5h",
+        "name": "What the print exchange paid for",
+        "description": "The Harbour Street print exchange covered the outward postage for my linocuts. I paid the return postage myself from the coins in my desk.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0r4zgrx",
+        "name": "Two loaves in the tasting club’s ballot",
+        "description": "In the Mill Street tasting club’s bread vote, the walnut loaf came first for aroma. The rye braid topped the separate ballot for crust.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1lvgy2h",
+        "name": "纸上的两个落款",
+        "description": "我给冬集刻了两方小印。月牙那枚印在自己留的木版画上，送给摊邻的那批用一枚朝左的小鱼。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0mx85jm",
+        "name": "New strings in the instrument drawer",
+        "description": "At the mandolin club we slip a fresh string back into its paper sleeve if we cut the set open for a different gauge.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m12y0l5n",
+        "name": "Elbow room in the puppet booth",
+        "description": "Mara works the heron from the left side of our puppet booth so its long neck clears the frame. Ellis works the mole from below the sill.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0qvrc40",
+        "name": "Whose handwriting is on the recipe leaves",
+        "description": "In the three-generation recipe album, Dad copied the noodle dough recipe by hand and his cousin Eve drew the fold sequence in the margin. The page numbers were stamped later at the bindery.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1qdpwbk",
+        "name": "A bell before the costumes arrive",
+        "description": "For the wardrobe parade at the textile hall, the door steward rings a handbell twice to admit the dressers. One long ring later brings the photographers in.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1uo57uw",
+        "name": "Tea at the hill hostel",
+        "description": "When we stop at the hill hostel I take my black tea in a glass, with the lemon slice on the saucer.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0bj1i8d",
+        "name": "Returning the chalk pastels",
+        "description": "In my drawing box I keep the soft chalk pastels on corrugated card so the sticks stay apart when I carry it.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1l2xvjw",
+        "name": "借宿客的枕套",
+        "description": "我给周末留宿的客人备素色枕套，家里人平常睡的那套有一条细细的棋盘格边。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1nstgtj",
+        "name": "茶盏的试釉样片",
+        "description": "工作室试烧那批茶盏时，外壁挑中灰蓝的“潮影”，杯底另刷透明釉，好让刻下的叶脉显出来。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0bbx07o",
+        "name": "点歌柜台的底单",
+        "description": "海风唱片行点歌时会留存底单。客人自己来的夹进黑皮册，托别人来点的压在玻璃镇纸下面，月底才一起归档。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0tt02o0",
+        "name": "The path through the listening garden",
+        "description": "In the listening garden, school walks start by the dripping cistern. The short family walk ends under the copper chimes, with room there to park a pram.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1xyi4oj",
+        "name": "The bakery window photograph",
+        "description": "For our bakery window portraits I ask sitters to look towards the street clock; the reflection catches their eyes that way.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0nr776g",
+        "name": "楼梯上的两串脚步",
+        "description": "排《雨巷》的时候，上阁楼的咚咚声是阿桐拿两半椰壳敲出来的；下楼那串碎响是她让一把干豌豆滚过木板录的。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m1jry2nz",
+        "name": "认领走失的猫",
+        "description": "街角寻猫栏登启事时，我们一向把猫的尾巴特征留到电话里核对，纸上先写毛色和身形。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m03u4n73",
+        "name": "Estimating the jam-jar order",
+        "description": "For the crabapple preserve swap, I budgeted six small jars for each kitchen that cooked and two for each person who brought only fruit. Lids came out of a separate stock.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1yejpw5",
+        "name": "修补摊的收件簿",
+        "description": "周六修补摊收衣服时，小满管针织衫，闻姐收牛仔裤。没缝完的衣服由摊主带走，放在她家楼下干洗店过夜。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0iw4ek5",
+        "name": "冷藏柜的借盘",
+        "description": "渡口的小食堂借盘时，洗净的搪瓷盘要送回切配台下层；没用过的纸托送回冷藏柜顶上的竹篮。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1azs8vl",
+        "name": "窗台上的扦插苗",
+        "description": "窗台育苗我习惯先给同一盆里最矮的扦插苗量高度，每次记在花盆朝屋里的一面。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1focn05",
+        "name": "The ribbon left at the survey peg",
+        "description": "During the hillside count, Bea tied a strip of calico to the last peg she had checked. Nico tied red wool to the peg where he stopped.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m037kidt",
+        "name": "Labels on the rug hooks",
+        "description": "For the rug circle we name hooks by the shape of the handle, which makes them easy to tell apart in the shared basket.",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m0k5qe7h",
+        "name": "Aunt Jo’s four-hand score",
+        "description": "For Aunt Jo’s birthday duet, the player on the low notes turns the pages. The player on the high notes cues the repeat before the final chord.",
+        "type": "reference",
+        "scope": "global"
+      }
+    ],
+    "36-dense": [
+      {
+        "id": "m0cdkpdn",
+        "name": "A spool for the moon model",
+        "description": "For the science café’s moon-phase model, Tara saved three handspans of thread for the orbit arm. A split pin lets the cardboard moon turn.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0u1rans",
+        "name": "When the lighthouse diorama goes dark",
+        "description": "On the quay’s miniature lighthouse, a single push of the brass button starts the dawn scene. Holding it down plays the fog scene until you let go.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m11n0rfg",
+        "name": "The wall map’s fold",
+        "description": "Our rambling group keeps the bus terminus on the outside fold of the wall map when we take it down for a walk.",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m19v9582",
+        "name": "果园午休",
+        "description": "在南坡果园干活，我午休喜欢坐在空苹果箱上，背靠着砌了半截的矮墙。",
+        "type": "preference",
+        "scope": "global"
+      },
+      {
+        "id": "m0t33lio",
+        "name": "颁奖时换下的号码布",
+        "description": "山脚接力赛结束后，我们把冠军队的号码布交给村史室装框，其他队的布号交回裁判桌清点。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1dybism",
+        "name": "灯市里的约见点",
+        "description": "逛灯市时我习惯约在卖糖画的手推车旁见，那里抬头就能认出凤凰形的幌子。",
+        "type": "preference",
+        "scope": "global"
+      },
+      {
+        "id": "m1adjd58",
+        "name": "滩涂上的遮光布",
+        "description": "芦花湾数涉禽的观察棚朝东，日出那段时间只放下面河的帘子；正午轮到靠小路的帘子放下来挡反光。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0hrghyp",
+        "name": "Chalkboard at the skating shed",
+        "description": "At the canal skating shed, a zigzag on the board means the blade-grinding wheel is in use. A hollow oval means someone has taken the boot-stretching block.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1bpxj3s",
+        "name": "浮筒上的两道圈",
+        "description": "河道节布置参观浮筒时，我给装饮用水的那只绕了白棉绳，盛洗刷用水的那只套的是蓝橡皮圈，两只都停在鹅卵石滩。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0g7ratp",
+        "name": "蓝绸布帘的配重",
+        "description": "老放映厅换蓝绸帘时，我们在底边缝进一排铜垫圈让它垂直，侧边的短系带则从旧围裙上拆下来做。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m18m9qby",
+        "name": "带走的沙样",
+        "description": "地理小组外出收沙样时，往牛皮纸袋里再塞一张铅笔写的地名条，以防封皮受潮。",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m03gtlaa",
+        "name": "石榴树下的录音",
+        "description": "给奶奶录口述史那天，她在石榴树下讲完了第一份工作；后来的一段迁居经历是进屋后在饭桌旁补录的。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0qz6xda",
+        "name": "蘑菇写生课的座位条",
+        "description": "松岭写生课给第一次画蘑菇的人留靠窗的长凳，来过几次的人围坐在房间中央的矮桌旁。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0ewqo5h",
+        "name": "What the print exchange paid for",
+        "description": "The Harbour Street print exchange covered the outward postage for my linocuts. I paid the return postage myself from the coins in my desk.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0r4zgrx",
+        "name": "Two loaves in the tasting club’s ballot",
+        "description": "In the Mill Street tasting club’s bread vote, the walnut loaf came first for aroma. The rye braid topped the separate ballot for crust.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1lvgy2h",
+        "name": "纸上的两个落款",
+        "description": "我给冬集刻了两方小印。月牙那枚印在自己留的木版画上，送给摊邻的那批用一枚朝左的小鱼。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0mx85jm",
+        "name": "New strings in the instrument drawer",
+        "description": "At the mandolin club we slip a fresh string back into its paper sleeve if we cut the set open for a different gauge.",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m12y0l5n",
+        "name": "Elbow room in the puppet booth",
+        "description": "Mara works the heron from the left side of our puppet booth so its long neck clears the frame. Ellis works the mole from below the sill.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0qvrc40",
+        "name": "Whose handwriting is on the recipe leaves",
+        "description": "In the three-generation recipe album, Dad copied the noodle dough recipe by hand and his cousin Eve drew the fold sequence in the margin. The page numbers were stamped later at the bindery.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1qdpwbk",
+        "name": "A bell before the costumes arrive",
+        "description": "For the wardrobe parade at the textile hall, the door steward rings a handbell twice to admit the dressers. One long ring later brings the photographers in.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1uo57uw",
+        "name": "Tea at the hill hostel",
+        "description": "When we stop at the hill hostel I take my black tea in a glass, with the lemon slice on the saucer.",
+        "type": "preference",
+        "scope": "global"
+      },
+      {
+        "id": "m0bj1i8d",
+        "name": "Returning the chalk pastels",
+        "description": "In my drawing box I keep the soft chalk pastels on corrugated card so the sticks stay apart when I carry it.",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m1l2xvjw",
+        "name": "借宿客的枕套",
+        "description": "我给周末留宿的客人备素色枕套，家里人平常睡的那套有一条细细的棋盘格边。",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m1nstgtj",
+        "name": "茶盏的试釉样片",
+        "description": "工作室试烧那批茶盏时，外壁挑中灰蓝的“潮影”，杯底另刷透明釉，好让刻下的叶脉显出来。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0bbx07o",
+        "name": "点歌柜台的底单",
+        "description": "海风唱片行点歌时会留存底单。客人自己来的夹进黑皮册，托别人来点的压在玻璃镇纸下面，月底才一起归档。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0tt02o0",
+        "name": "The path through the listening garden",
+        "description": "In the listening garden, school walks start by the dripping cistern. The short family walk ends under the copper chimes, with room there to park a pram.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1xyi4oj",
+        "name": "The bakery window photograph",
+        "description": "For our bakery window portraits I ask sitters to look towards the street clock; the reflection catches their eyes that way.",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m0nr776g",
+        "name": "楼梯上的两串脚步",
+        "description": "排《雨巷》的时候，上阁楼的咚咚声是阿桐拿两半椰壳敲出来的；下楼那串碎响是她让一把干豌豆滚过木板录的。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m1jry2nz",
+        "name": "认领走失的猫",
+        "description": "街角寻猫栏登启事时，我们一向把猫的尾巴特征留到电话里核对，纸上先写毛色和身形。",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m03u4n73",
+        "name": "Estimating the jam-jar order",
+        "description": "For the crabapple preserve swap, I budgeted six small jars for each kitchen that cooked and two for each person who brought only fruit. Lids came out of a separate stock.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1yejpw5",
+        "name": "修补摊的收件簿",
+        "description": "周六修补摊收衣服时，小满管针织衫，闻姐收牛仔裤。没缝完的衣服由摊主带走，放在她家楼下干洗店过夜。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0iw4ek5",
+        "name": "冷藏柜的借盘",
+        "description": "渡口的小食堂借盘时，洗净的搪瓷盘要送回切配台下层；没用过的纸托送回冷藏柜顶上的竹篮。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1azs8vl",
+        "name": "窗台上的扦插苗",
+        "description": "窗台育苗我习惯先给同一盆里最矮的扦插苗量高度，每次记在花盆朝屋里的一面。",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m1focn05",
+        "name": "The ribbon left at the survey peg",
+        "description": "During the hillside count, Bea tied a strip of calico to the last peg she had checked. Nico tied red wool to the peg where he stopped.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m037kidt",
+        "name": "Labels on the rug hooks",
+        "description": "For the rug circle we name hooks by the shape of the handle, which makes them easy to tell apart in the shared basket.",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m0k5qe7h",
+        "name": "Aunt Jo’s four-hand score",
+        "description": "For Aunt Jo’s birthday duet, the player on the low notes turns the pages. The player on the high notes cues the repeat before the final chord.",
+        "type": "reference",
+        "scope": "global"
+      }
+    ],
+    "128-sparse": [
+      {
+        "id": "m1nkuw6y",
+        "name": "A box of piano rolls",
+        "description": "The oldest roll in the hotel’s pianola box is wrapped in a sheet of pink newsprint from the local evening edition.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0cdkpdn",
+        "name": "A spool for the moon model",
+        "description": "For the science café’s moon-phase model, Tara saved three handspans of thread for the orbit arm. A split pin lets the cardboard moon turn.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m1leyqrf",
+        "name": "Two spares for the accordion",
+        "description": "The spare leather straps in the accordion case were cut from an old satchel by the village cobbler.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0yf8jxg",
+        "name": "壁柜里的鱼纹砖",
+        "description": "搬家时从灶台取下的青瓷鱼纹砖包在茶色毛巾里，塞在壁柜最上层。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0f86tt4",
+        "name": "新胡桃夹",
+        "description": "厨房抽屉里的胡桃夹是给左手用的，短柄上用烫笔画了一株蕨叶。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0hbstgw",
+        "name": "The bird in the kitchen mosaic",
+        "description": "The eye of the tiny swallow in our kitchen mosaic is a chip of bottle glass set on its edge.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0u1rans",
+        "name": "When the lighthouse diorama goes dark",
+        "description": "On the quay’s miniature lighthouse, a single push of the brass button starts the dawn scene. Holding it down plays the fog scene until you let go.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m11n0rfg",
+        "name": "The wall map’s fold",
+        "description": "Our rambling group keeps the bus terminus on the outside fold of the wall map when we take it down for a walk.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m19v9582",
+        "name": "果园午休",
+        "description": "在南坡果园干活，我午休喜欢坐在空苹果箱上，背靠着砌了半截的矮墙。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1m79fld",
+        "name": "The railway cottages’ lintels",
+        "description": "At the row of railway cottages the carved date is on the middle lintel, behind the pear tree.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0t33lio",
+        "name": "颁奖时换下的号码布",
+        "description": "山脚接力赛结束后，我们把冠军队的号码布交给村史室装框，其他队的布号交回裁判桌清点。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1fjvi9f",
+        "name": "The owl on the noticeboard",
+        "description": "The painted owl in the allotment noticeboard photograph is a decoy that usually sits on the strawberry net.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0fp95g4",
+        "name": "三折伞的花布袋",
+        "description": "我那把三折伞的袋子用碎花裙摆改的，袋口是从旧鞋上拆的棕鞋带。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0chbzbf",
+        "name": "火车站的袖珍本",
+        "description": "老站长随身的小蓝本记过各段路轨旁种的树，后面三页画着杨树叶子。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0po5i6g",
+        "name": "The bridge puzzle box",
+        "description": "At the puzzle library, pieces of the suspension bridge puzzle go back in a cloth bag with a drawstring.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0c4ly4j",
+        "name": "A handle from the fruit press",
+        "description": "We lent the detached crank from our little fruit press to the heritage centre for its cider display.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m1dybism",
+        "name": "灯市里的约见点",
+        "description": "逛灯市时我习惯约在卖糖画的手推车旁见，那里抬头就能认出凤凰形的幌子。",
+        "type": "preference",
+        "scope": "global"
+      },
+      {
+        "id": "m1adjd58",
+        "name": "滩涂上的遮光布",
+        "description": "芦花湾数涉禽的观察棚朝东，日出那段时间只放下面河的帘子；正午轮到靠小路的帘子放下来挡反光。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0hrghyp",
+        "name": "Chalkboard at the skating shed",
+        "description": "At the canal skating shed, a zigzag on the board means the blade-grinding wheel is in use. A hollow oval means someone has taken the boot-stretching block.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1bpxj3s",
+        "name": "浮筒上的两道圈",
+        "description": "河道节布置参观浮筒时，我给装饮用水的那只绕了白棉绳，盛洗刷用水的那只套的是蓝橡皮圈，两只都停在鹅卵石滩。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0g7ratp",
+        "name": "蓝绸布帘的配重",
+        "description": "老放映厅换蓝绸帘时，我们在底边缝进一排铜垫圈让它垂直，侧边的短系带则从旧围裙上拆下来做。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m1wb812y",
+        "name": "The bee painted on the pram",
+        "description": "The bee on our green pram was added after a stone chipped the paint beside the left wheel.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0zz0hmo",
+        "name": "The earthenware lemon dish",
+        "description": "A potter at the Sunday market gave us the yellow lemon dish in exchange for a ride back to the station.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m18m9qby",
+        "name": "带走的沙样",
+        "description": "地理小组外出收沙样时，往牛皮纸袋里再塞一张铅笔写的地名条，以防封皮受潮。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m01atb6a",
+        "name": "白驴的名字",
+        "description": "村里运柿饼的白驴叫银团，拉的是一辆右轮刷成橘色的独辕车。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m03gtlaa",
+        "name": "石榴树下的录音",
+        "description": "给奶奶录口述史那天，她在石榴树下讲完了第一份工作；后来的一段迁居经历是进屋后在饭桌旁补录的。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0ca46nb",
+        "name": "迎风坡的野花本",
+        "description": "生物老师那本迎风坡花册的封面压着一株干马兰，她记地点只用铅笔。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0rh1npw",
+        "name": "A knot in the red skipping rope",
+        "description": "My nephew put a knot halfway along the red skipping rope so it could mark the middle of the hopscotch court.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m18e0n2c",
+        "name": "A caliper in the shoe box",
+        "description": "The old caliper for measuring wooden lasts lies in a navy shoe box. One leg is engraved with the initials AM.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0lqbwi4",
+        "name": "A seam in the café awning",
+        "description": "The striped awning at Min’s coffee kiosk has one diagonal seam where the canvas had to fit round the old downpipe.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0098thl",
+        "name": "寄存的草帽",
+        "description": "凉粉铺门边那顶宽檐草帽是送冰的师傅寄放的，内侧缝了乳白色薄布。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1blcszx",
+        "name": "软木布告板",
+        "description": "宿管阿姨给布告板包了墨绿色边条，每一角都钉了一粒平头图钉。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0iemnvf",
+        "name": "卡在邮戳里的树叶",
+        "description": "旧信里那片小叶子并非寄信人夹的，是整理信袋时从院子里落进去的。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1s1gok6",
+        "name": "Tiles in the station café",
+        "description": "The tile depicting an otter in the station café sits low down behind the stool nearest the till.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m19b0x4a",
+        "name": "游客放大镜",
+        "description": "天文展厅借给游客看陨铁纹路的小放大镜套着海蓝色绒袋，绒袋得随镜归还。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m1w7jkzh",
+        "name": "给篾篮配提手",
+        "description": "南箱坊给采桑篮换提手用的是削圆的藤条，两端藏进篮帮的双层编纹里。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0u67zy6",
+        "name": "竹帘店的账页",
+        "description": "竹帘店的旧账按月穿成小册，卖到镇外的条目旁画一枚小小的三角形。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m139j7he",
+        "name": "大扫除收起的窗花",
+        "description": "槐树胡同搞大扫除时找出的旧窗花先夹进过期年历，等宣教室来收。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0qz6xda",
+        "name": "蘑菇写生课的座位条",
+        "description": "松岭写生课给第一次画蘑菇的人留靠窗的长凳，来过几次的人围坐在房间中央的矮桌旁。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m072fyqc",
+        "name": "炭笔柜的小抽斗",
+        "description": "镇上的炭笔师傅把柏木炭条单放在扁抽斗里，木纹方向跟柜面横着走。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0ewqo5h",
+        "name": "What the print exchange paid for",
+        "description": "The Harbour Street print exchange covered the outward postage for my linocuts. I paid the return postage myself from the coins in my desk.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1v3bxp2",
+        "name": "回到老邮局的椅背",
+        "description": "退下的邮局长椅有一截椅背送给了职工活动角，用来挂比赛拍的合照。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1t1p2n8",
+        "name": "Shade for the herb pots",
+        "description": "At Nan’s back door, the marjoram pots spend the afternoon under the step where the stone stays cool.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1i0dsgg",
+        "name": "The stamp collector’s loupe",
+        "description": "Roy stores his folding loupe in a little velvet pouch from a jeweller, with the hinge facing the flap.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m103x6f7",
+        "name": "The glassblower’s cup rest",
+        "description": "The glassblower at the autumn market put finished cups to cool on a bed of grey granules.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0hhlinv",
+        "name": "The side gate’s squeak",
+        "description": "The noise when we open the side gate comes from a loose enamel sign brushing the latch.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0ee4xj4",
+        "name": "Cards for the evening ferry",
+        "description": "The night crossing meal cards originally came in a pad with a cardboard backing printed with the tide table.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0r4zgrx",
+        "name": "Two loaves in the tasting club’s ballot",
+        "description": "In the Mill Street tasting club’s bread vote, the walnut loaf came first for aroma. The rye braid topped the separate ballot for crust.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1lvgy2h",
+        "name": "纸上的两个落款",
+        "description": "我给冬集刻了两方小印。月牙那枚印在自己留的木版画上，送给摊邻的那批用一枚朝左的小鱼。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0mx85jm",
+        "name": "New strings in the instrument drawer",
+        "description": "At the mandolin club we slip a fresh string back into its paper sleeve if we cut the set open for a different gauge.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m05d794f",
+        "name": "莲子壳做的门帘",
+        "description": "北屋门帘下半截串的是带孔莲子壳，线断过一回，后来换成了晒干的苎麻线。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1evrdoa",
+        "name": "转角的旧糖铺",
+        "description": "巷子拐弯处原先的糖铺只剩磨砂橱窗还在，铺面现在改成了改裤脚的店。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m12y0l5n",
+        "name": "Elbow room in the puppet booth",
+        "description": "Mara works the heron from the left side of our puppet booth so its long neck clears the frame. Ellis works the mole from below the sill.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m00jix68",
+        "name": "The coin with the hole",
+        "description": "The coin in Mum’s sewing tin was drilled by her brother to make a pendant, long before the tin was hers.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0qvrc40",
+        "name": "Whose handwriting is on the recipe leaves",
+        "description": "In the three-generation recipe album, Dad copied the noodle dough recipe by hand and his cousin Eve drew the fold sequence in the margin. The page numbers were stamped later at the bindery.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m09ik9ai",
+        "name": "九月的小票",
+        "description": "小姨的九月买菜票夹在一本国语字典里，封底粘着从前菜市用的花纸券。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0qck78n",
+        "name": "The wicker dog bed",
+        "description": "Pip’s wicker bed came from a florist’s window. I lined the base with an old check flannel shirt.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1pvjaf7",
+        "name": "玻璃瓶里的牙签花",
+        "description": "牙签搭的小花篮收在大口酱瓶里，原来用的玻璃罩送给了邻居。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0hf4xg9",
+        "name": "The dentist’s little fish tank",
+        "description": "The cobalt stones in the waiting-room aquarium are glass, saved from a display in the old toyshop.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1qdpwbk",
+        "name": "A bell before the costumes arrive",
+        "description": "For the wardrobe parade at the textile hall, the door steward rings a handbell twice to admit the dressers. One long ring later brings the photographers in.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0144d3a",
+        "name": "The lamp in the spinning room",
+        "description": "The tall reading lamp in the spinning room has a shade woven from strips of old survey maps.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m14ipf82",
+        "name": "沙盘边的小旗杆",
+        "description": "规划馆一层沙盘的旗杆是用竹签削的，河湾那片的旗子印着圆点。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m17ok8vy",
+        "name": "A missing key on the typewriter",
+        "description": "My portable typewriter lost its question mark keycap. The bare lever still prints the character.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1gzxcr4",
+        "name": "雨水量筒",
+        "description": "花圃东头那只量筒的刻度用红蜡描过，背光时也能看清。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1uo57uw",
+        "name": "Tea at the hill hostel",
+        "description": "When we stop at the hill hostel I take my black tea in a glass, with the lemon slice on the saucer.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0bj1i8d",
+        "name": "Returning the chalk pastels",
+        "description": "In my drawing box I keep the soft chalk pastels on corrugated card so the sticks stay apart when I carry it.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0n34e27",
+        "name": "The board game counter",
+        "description": "A single mustard-coloured disc in our parlour game came from another set; the rest have notched edges.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m04td655",
+        "name": "南岸的旧里程碑",
+        "description": "南岸堤上的花岗岩里程碑曾被粉刷成淡黄，石面裂缝处还能看到没褪干净的漆。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0jtdx6g",
+        "name": "换下来的薄被",
+        "description": "朝南的小旅馆换下的夏被统一叠在楼梯口的樟木长箱里。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0hoxjg1",
+        "name": "The edge of the orchard map",
+        "description": "A torn corner of the orchard owner’s old field map once showed the name of a brickyard beside the stream.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1iw03at",
+        "name": "The wicker trout creel",
+        "description": "A patch of lighter willow on the front of Dad’s trout creel was woven in when the original latch tore loose.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m1hbsdbm",
+        "name": "大坝健走签到簿",
+        "description": "周三健走队的签到簿由领走的林伯收着，封面贴了一道亮黄反光条。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1l2xvjw",
+        "name": "借宿客的枕套",
+        "description": "我给周末留宿的客人备素色枕套，家里人平常睡的那套有一条细细的棋盘格边。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0lp5wlq",
+        "name": "The baker’s flour scoop",
+        "description": "The flour scoop with the crooked handle in the cooperage display once belonged to a baker on Stag Lane.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1nstgtj",
+        "name": "茶盏的试釉样片",
+        "description": "工作室试烧那批茶盏时，外壁挑中灰蓝的“潮影”，杯底另刷透明釉，好让刻下的叶脉显出来。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1jjt5bh",
+        "name": "Crates for the pear harvest",
+        "description": "For the hill orchard’s first pear harvest, the crates came from the old greengrocer on Finch Lane.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m08udevx",
+        "name": "Labels at the hat archive",
+        "description": "The felt caps on the top shelf of the hat archive carry pencilled town names under their sweatbands.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0bi6ukr",
+        "name": "戏服的衣架",
+        "description": "县剧团退下的红木衣架比普通衣架宽，肩部裹了一层打过蜡的细麻。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m02qiwwx",
+        "name": "象棋谱的错字",
+        "description": "爷爷手抄棋谱卷尾的“渡”字原先漏了三点水，是邻桌席老师用蓝墨补的。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m142pw0q",
+        "name": "影壁边的铜铃草",
+        "description": "医务室院里的铜铃草是校友会送的，种下那天还留着一张盖章的寄件单。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m016hnp3",
+        "name": "A catch on the pantry cupboard",
+        "description": "The lower pantry cupboard still closes with a small wooden swivel catch carved by the previous tenant.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0yv586c",
+        "name": "A postcard of the cliff path",
+        "description": "Grandad’s cliff path postcard was hand-tinted, which is why the same yellow appears in both the gorse and the sky.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m08gv57w",
+        "name": "长街里的肥皂模",
+        "description": "长街作坊做蜂窝形的皂块，用的模子是从一块实心梨木上凿出来的。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1ad93pg",
+        "name": "百货店里的旧镜子",
+        "description": "外婆年轻时在百货店柜台用的圆镜后面嵌着一幅绣出来的小风车。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1ro9df7",
+        "name": "The ice cream tricycle",
+        "description": "When its front box is taken off, the old ice cream tricycle doubles as a prop for the village play.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m028iguz",
+        "name": "A cedar soap rack",
+        "description": "Our soap rack split along a knot in the cedar. The two halves still fit the recess behind the basin.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m05ueejw",
+        "name": "水仙盆的旧伤",
+        "description": "妈妈的矮脚水仙盆有一条细裂，翻过来能看见修盆师打进去的三枚锔钉。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m02bgebo",
+        "name": "滑稽画的底稿",
+        "description": "滑稽画作者把猞猁的耳朵从圆的改成尖的，早期那张铅稿还在她手里。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m16mm11v",
+        "name": "Tickets in the biscuit tin",
+        "description": "My uncle kept his first tram tickets in a biscuit tin with a painted polar bear on the lid.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1uj27ne",
+        "name": "A note from the brass band",
+        "description": "In the band’s box of letters there is a thank-you note written on the back of a grocer’s bill for satsumas.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0rhtgpt",
+        "name": "A scarf with a dark patch",
+        "description": "The square of darker wool in my red scarf marks where the first skein ran out. I kept knitting with a second batch.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1anbdyg",
+        "name": "The guesthouse teaspoons",
+        "description": "The teaspoons with oak leaves on their stems came with the guesthouse. The plain ones were bought in town.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0bbx07o",
+        "name": "点歌柜台的底单",
+        "description": "海风唱片行点歌时会留存底单。客人自己来的夹进黑皮册，托别人来点的压在玻璃镇纸下面，月底才一起归档。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0tt02o0",
+        "name": "The path through the listening garden",
+        "description": "In the listening garden, school walks start by the dripping cistern. The short family walk ends under the copper chimes, with room there to park a pram.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0ashv8x",
+        "name": "溪头的小地名",
+        "description": "溪头人嘴里的“扁担丘”指的是两块长形菜地中间的土坡。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1xyi4oj",
+        "name": "The bakery window photograph",
+        "description": "For our bakery window portraits I ask sitters to look towards the street clock; the reflection catches their eyes that way.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1vjf6z2",
+        "name": "A book balanced in the window",
+        "description": "The book standing open in the cobbler’s window is an old directory. A length of ribbon holds the yellowed pages back.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0eqthvq",
+        "name": "A slice of the rehearsal cake",
+        "description": "We kept the sugared pears from the dummy wedding cake in a shoebox. The foam cake itself went back to the baker.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1xs0lyv",
+        "name": "Floor polish at the hall",
+        "description": "The caretaker’s old polish tin was repurposed as a doorstop at the north entrance of the meeting hall.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1ul7jvp",
+        "name": "A sampler from the dyer",
+        "description": "The faded sampler I bought from the travelling dyer still has a sprig of weld sewn into its border.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0l5u8a0",
+        "name": "冬青树的挂牌",
+        "description": "公园门卫把掉下来的冬青树牌留在报箱顶上，等园丁巡园时领走。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1pqboj1",
+        "name": "Water at the ruin",
+        "description": "Visitors to the ruined mill find the drinking tap behind the information hut, just beyond the stone dog.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0nr776g",
+        "name": "楼梯上的两串脚步",
+        "description": "排《雨巷》的时候，上阁楼的咚咚声是阿桐拿两半椰壳敲出来的；下楼那串碎响是她让一把干豌豆滚过木板录的。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0vllgam",
+        "name": "The striped camp mug",
+        "description": "The striped mug in the camping gear belongs to Lila. There is a tiny lump of glaze inside the handle.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1jry2nz",
+        "name": "认领走失的猫",
+        "description": "街角寻猫栏登启事时，我们一向把猫的尾巴特征留到电话里核对，纸上先写毛色和身形。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m03u4n73",
+        "name": "Estimating the jam-jar order",
+        "description": "For the crabapple preserve swap, I budgeted six small jars for each kitchen that cooked and two for each person who brought only fruit. Lids came out of a separate stock.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0qtj7be",
+        "name": "复印件的笔迹",
+        "description": "旧读书会名单上的铅笔圈，是表哥后来凭记忆加上的，油墨印的名单本身没有这些圈。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0ddo68x",
+        "name": "The centre bead on the necklace",
+        "description": "My cousin made the centre bead on her glass necklace from a length of leftover turquoise cane.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0irvqzu",
+        "name": "梳篦铺的包装",
+        "description": "河西梳篦铺卖的篦子用一片薄竹壳包住齿尖，再用棉线绕紧。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1yejpw5",
+        "name": "修补摊的收件簿",
+        "description": "周六修补摊收衣服时，小满管针织衫，闻姐收牛仔裤。没缝完的衣服由摊主带走，放在她家楼下干洗店过夜。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m17c7ebo",
+        "name": "荞麦枕里的响声",
+        "description": "我那只荞麦枕洗后沙沙响，原来是枕芯里混进了一小片晒干的梧桐叶。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m094uvuh",
+        "name": "白瓷温度计架",
+        "description": "烧玻璃的工房把不用的温度计竖在一只缺口白瓷罐里，罐底铺了碎软木。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m11wwajy",
+        "name": "珊瑚色石砖",
+        "description": "舞蹈教室修补地面剩下的珊瑚色砖有一箱半，房东把它们摆在电表柜旁。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0p12n64",
+        "name": "宿舍里借来的书挡",
+        "description": "浅黄色的铁书挡是同宿舍的阿澈借我的，暑假回去时一起带上。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0y9fanl",
+        "name": "薄饼店的座钟",
+        "description": "薄饼店里的座钟到了整点只响半声，是店主故意把小锤垫了一层呢绒。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0b4b9e4",
+        "name": "游泳牌的孔眼",
+        "description": "旧游泳牌靠近边缘有两个并排的小孔，穿的是一根缠了绿丝的细绳。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m17rkasn",
+        "name": "讲解员的脚凳",
+        "description": "民俗馆讲解员站的栗木小凳，是修房梁时用截下的一小段料做的。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0iw4ek5",
+        "name": "冷藏柜的借盘",
+        "description": "渡口的小食堂借盘时，洗净的搪瓷盘要送回切配台下层；没用过的纸托送回冷藏柜顶上的竹篮。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1azs8vl",
+        "name": "窗台上的扦插苗",
+        "description": "窗台育苗我习惯先给同一盆里最矮的扦插苗量高度，每次记在花盆朝屋里的一面。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1owehni",
+        "name": "木桶上的竖线",
+        "description": "酱坊量豆子的木桶拦腰刷着桐油，靠近把手的竖线用来对齐量尺。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0a6soec",
+        "name": "A tin boat at the baths",
+        "description": "The clockwork tin boat on the bathhouse shelf was a leaving present for the swimming teacher.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1focn05",
+        "name": "The ribbon left at the survey peg",
+        "description": "During the hillside count, Bea tied a strip of calico to the last peg she had checked. Nico tied red wool to the peg where he stopped.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0cieifq",
+        "name": "Patches in the exercise sail",
+        "description": "The round patch on the sailing club’s practice sail is a square of ticking folded under at the corners.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1t6zoxt",
+        "name": "城西的磨刀摊凳",
+        "description": "城西摊主歇脚的长凳用麻绳捆在小车右边，凳腿有一截换成了柳木。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0at6tlh",
+        "name": "屋檐底的小水槽",
+        "description": "窄巷屋檐下那条陶槽只接洗画笔的水，雨水另走后院的铁皮管。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m037kidt",
+        "name": "Labels on the rug hooks",
+        "description": "For the rug circle we name hooks by the shape of the handle, which makes them easy to tell apart in the shared basket.",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m0k5qe7h",
+        "name": "Aunt Jo’s four-hand score",
+        "description": "For Aunt Jo’s birthday duet, the player on the low notes turns the pages. The player on the high notes cues the repeat before the final chord.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1hpzqws",
+        "name": "软靠垫的旧纽扣",
+        "description": "读报室的紫靠垫上钉着两颗椰子壳扣，是从已经破了的棉袄上拆的。",
+        "type": "reference",
+        "scope": "project"
+      }
+    ],
+    "128-dense": [
+      {
+        "id": "m1nkuw6y",
+        "name": "A box of piano rolls",
+        "description": "The oldest roll in the hotel’s pianola box is wrapped in a sheet of pink newsprint from the local evening edition.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0cdkpdn",
+        "name": "A spool for the moon model",
+        "description": "For the science café’s moon-phase model, Tara saved three handspans of thread for the orbit arm. A split pin lets the cardboard moon turn.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m1leyqrf",
+        "name": "Two spares for the accordion",
+        "description": "The spare leather straps in the accordion case were cut from an old satchel by the village cobbler.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0yf8jxg",
+        "name": "壁柜里的鱼纹砖",
+        "description": "搬家时从灶台取下的青瓷鱼纹砖包在茶色毛巾里，塞在壁柜最上层。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0f86tt4",
+        "name": "新胡桃夹",
+        "description": "厨房抽屉里的胡桃夹是给左手用的，短柄上用烫笔画了一株蕨叶。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0hbstgw",
+        "name": "The bird in the kitchen mosaic",
+        "description": "The eye of the tiny swallow in our kitchen mosaic is a chip of bottle glass set on its edge.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0u1rans",
+        "name": "When the lighthouse diorama goes dark",
+        "description": "On the quay’s miniature lighthouse, a single push of the brass button starts the dawn scene. Holding it down plays the fog scene until you let go.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m11n0rfg",
+        "name": "The wall map’s fold",
+        "description": "Our rambling group keeps the bus terminus on the outside fold of the wall map when we take it down for a walk.",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m19v9582",
+        "name": "果园午休",
+        "description": "在南坡果园干活，我午休喜欢坐在空苹果箱上，背靠着砌了半截的矮墙。",
+        "type": "preference",
+        "scope": "global"
+      },
+      {
+        "id": "m1m79fld",
+        "name": "The railway cottages’ lintels",
+        "description": "At the row of railway cottages the carved date is on the middle lintel, behind the pear tree.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0t33lio",
+        "name": "颁奖时换下的号码布",
+        "description": "山脚接力赛结束后，我们把冠军队的号码布交给村史室装框，其他队的布号交回裁判桌清点。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1fjvi9f",
+        "name": "The owl on the noticeboard",
+        "description": "The painted owl in the allotment noticeboard photograph is a decoy that usually sits on the strawberry net.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0fp95g4",
+        "name": "三折伞的花布袋",
+        "description": "我那把三折伞的袋子用碎花裙摆改的，袋口是从旧鞋上拆的棕鞋带。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0chbzbf",
+        "name": "火车站的袖珍本",
+        "description": "老站长随身的小蓝本记过各段路轨旁种的树，后面三页画着杨树叶子。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0po5i6g",
+        "name": "The bridge puzzle box",
+        "description": "At the puzzle library, pieces of the suspension bridge puzzle go back in a cloth bag with a drawstring.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0c4ly4j",
+        "name": "A handle from the fruit press",
+        "description": "We lent the detached crank from our little fruit press to the heritage centre for its cider display.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m1dybism",
+        "name": "灯市里的约见点",
+        "description": "逛灯市时我习惯约在卖糖画的手推车旁见，那里抬头就能认出凤凰形的幌子。",
+        "type": "preference",
+        "scope": "global"
+      },
+      {
+        "id": "m1adjd58",
+        "name": "滩涂上的遮光布",
+        "description": "芦花湾数涉禽的观察棚朝东，日出那段时间只放下面河的帘子；正午轮到靠小路的帘子放下来挡反光。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0hrghyp",
+        "name": "Chalkboard at the skating shed",
+        "description": "At the canal skating shed, a zigzag on the board means the blade-grinding wheel is in use. A hollow oval means someone has taken the boot-stretching block.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1bpxj3s",
+        "name": "浮筒上的两道圈",
+        "description": "河道节布置参观浮筒时，我给装饮用水的那只绕了白棉绳，盛洗刷用水的那只套的是蓝橡皮圈，两只都停在鹅卵石滩。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0g7ratp",
+        "name": "蓝绸布帘的配重",
+        "description": "老放映厅换蓝绸帘时，我们在底边缝进一排铜垫圈让它垂直，侧边的短系带则从旧围裙上拆下来做。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m1wb812y",
+        "name": "The bee painted on the pram",
+        "description": "The bee on our green pram was added after a stone chipped the paint beside the left wheel.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0zz0hmo",
+        "name": "The earthenware lemon dish",
+        "description": "A potter at the Sunday market gave us the yellow lemon dish in exchange for a ride back to the station.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m18m9qby",
+        "name": "带走的沙样",
+        "description": "地理小组外出收沙样时，往牛皮纸袋里再塞一张铅笔写的地名条，以防封皮受潮。",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m01atb6a",
+        "name": "白驴的名字",
+        "description": "村里运柿饼的白驴叫银团，拉的是一辆右轮刷成橘色的独辕车。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m03gtlaa",
+        "name": "石榴树下的录音",
+        "description": "给奶奶录口述史那天，她在石榴树下讲完了第一份工作；后来的一段迁居经历是进屋后在饭桌旁补录的。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0ca46nb",
+        "name": "迎风坡的野花本",
+        "description": "生物老师那本迎风坡花册的封面压着一株干马兰，她记地点只用铅笔。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0rh1npw",
+        "name": "A knot in the red skipping rope",
+        "description": "My nephew put a knot halfway along the red skipping rope so it could mark the middle of the hopscotch court.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m18e0n2c",
+        "name": "A caliper in the shoe box",
+        "description": "The old caliper for measuring wooden lasts lies in a navy shoe box. One leg is engraved with the initials AM.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0lqbwi4",
+        "name": "A seam in the café awning",
+        "description": "The striped awning at Min’s coffee kiosk has one diagonal seam where the canvas had to fit round the old downpipe.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0098thl",
+        "name": "寄存的草帽",
+        "description": "凉粉铺门边那顶宽檐草帽是送冰的师傅寄放的，内侧缝了乳白色薄布。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1blcszx",
+        "name": "软木布告板",
+        "description": "宿管阿姨给布告板包了墨绿色边条，每一角都钉了一粒平头图钉。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0iemnvf",
+        "name": "卡在邮戳里的树叶",
+        "description": "旧信里那片小叶子并非寄信人夹的，是整理信袋时从院子里落进去的。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1s1gok6",
+        "name": "Tiles in the station café",
+        "description": "The tile depicting an otter in the station café sits low down behind the stool nearest the till.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m19b0x4a",
+        "name": "游客放大镜",
+        "description": "天文展厅借给游客看陨铁纹路的小放大镜套着海蓝色绒袋，绒袋得随镜归还。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m1w7jkzh",
+        "name": "给篾篮配提手",
+        "description": "南箱坊给采桑篮换提手用的是削圆的藤条，两端藏进篮帮的双层编纹里。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0u67zy6",
+        "name": "竹帘店的账页",
+        "description": "竹帘店的旧账按月穿成小册，卖到镇外的条目旁画一枚小小的三角形。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m139j7he",
+        "name": "大扫除收起的窗花",
+        "description": "槐树胡同搞大扫除时找出的旧窗花先夹进过期年历，等宣教室来收。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0qz6xda",
+        "name": "蘑菇写生课的座位条",
+        "description": "松岭写生课给第一次画蘑菇的人留靠窗的长凳，来过几次的人围坐在房间中央的矮桌旁。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m072fyqc",
+        "name": "炭笔柜的小抽斗",
+        "description": "镇上的炭笔师傅把柏木炭条单放在扁抽斗里，木纹方向跟柜面横着走。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0ewqo5h",
+        "name": "What the print exchange paid for",
+        "description": "The Harbour Street print exchange covered the outward postage for my linocuts. I paid the return postage myself from the coins in my desk.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1v3bxp2",
+        "name": "回到老邮局的椅背",
+        "description": "退下的邮局长椅有一截椅背送给了职工活动角，用来挂比赛拍的合照。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1t1p2n8",
+        "name": "Shade for the herb pots",
+        "description": "At Nan’s back door, the marjoram pots spend the afternoon under the step where the stone stays cool.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1i0dsgg",
+        "name": "The stamp collector’s loupe",
+        "description": "Roy stores his folding loupe in a little velvet pouch from a jeweller, with the hinge facing the flap.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m103x6f7",
+        "name": "The glassblower’s cup rest",
+        "description": "The glassblower at the autumn market put finished cups to cool on a bed of grey granules.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0hhlinv",
+        "name": "The side gate’s squeak",
+        "description": "The noise when we open the side gate comes from a loose enamel sign brushing the latch.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0ee4xj4",
+        "name": "Cards for the evening ferry",
+        "description": "The night crossing meal cards originally came in a pad with a cardboard backing printed with the tide table.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0r4zgrx",
+        "name": "Two loaves in the tasting club’s ballot",
+        "description": "In the Mill Street tasting club’s bread vote, the walnut loaf came first for aroma. The rye braid topped the separate ballot for crust.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1lvgy2h",
+        "name": "纸上的两个落款",
+        "description": "我给冬集刻了两方小印。月牙那枚印在自己留的木版画上，送给摊邻的那批用一枚朝左的小鱼。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0mx85jm",
+        "name": "New strings in the instrument drawer",
+        "description": "At the mandolin club we slip a fresh string back into its paper sleeve if we cut the set open for a different gauge.",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m05d794f",
+        "name": "莲子壳做的门帘",
+        "description": "北屋门帘下半截串的是带孔莲子壳，线断过一回，后来换成了晒干的苎麻线。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1evrdoa",
+        "name": "转角的旧糖铺",
+        "description": "巷子拐弯处原先的糖铺只剩磨砂橱窗还在，铺面现在改成了改裤脚的店。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m12y0l5n",
+        "name": "Elbow room in the puppet booth",
+        "description": "Mara works the heron from the left side of our puppet booth so its long neck clears the frame. Ellis works the mole from below the sill.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m00jix68",
+        "name": "The coin with the hole",
+        "description": "The coin in Mum’s sewing tin was drilled by her brother to make a pendant, long before the tin was hers.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0qvrc40",
+        "name": "Whose handwriting is on the recipe leaves",
+        "description": "In the three-generation recipe album, Dad copied the noodle dough recipe by hand and his cousin Eve drew the fold sequence in the margin. The page numbers were stamped later at the bindery.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m09ik9ai",
+        "name": "九月的小票",
+        "description": "小姨的九月买菜票夹在一本国语字典里，封底粘着从前菜市用的花纸券。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0qck78n",
+        "name": "The wicker dog bed",
+        "description": "Pip’s wicker bed came from a florist’s window. I lined the base with an old check flannel shirt.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1pvjaf7",
+        "name": "玻璃瓶里的牙签花",
+        "description": "牙签搭的小花篮收在大口酱瓶里，原来用的玻璃罩送给了邻居。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0hf4xg9",
+        "name": "The dentist’s little fish tank",
+        "description": "The cobalt stones in the waiting-room aquarium are glass, saved from a display in the old toyshop.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1qdpwbk",
+        "name": "A bell before the costumes arrive",
+        "description": "For the wardrobe parade at the textile hall, the door steward rings a handbell twice to admit the dressers. One long ring later brings the photographers in.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0144d3a",
+        "name": "The lamp in the spinning room",
+        "description": "The tall reading lamp in the spinning room has a shade woven from strips of old survey maps.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m14ipf82",
+        "name": "沙盘边的小旗杆",
+        "description": "规划馆一层沙盘的旗杆是用竹签削的，河湾那片的旗子印着圆点。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m17ok8vy",
+        "name": "A missing key on the typewriter",
+        "description": "My portable typewriter lost its question mark keycap. The bare lever still prints the character.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1gzxcr4",
+        "name": "雨水量筒",
+        "description": "花圃东头那只量筒的刻度用红蜡描过，背光时也能看清。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1uo57uw",
+        "name": "Tea at the hill hostel",
+        "description": "When we stop at the hill hostel I take my black tea in a glass, with the lemon slice on the saucer.",
+        "type": "preference",
+        "scope": "global"
+      },
+      {
+        "id": "m0bj1i8d",
+        "name": "Returning the chalk pastels",
+        "description": "In my drawing box I keep the soft chalk pastels on corrugated card so the sticks stay apart when I carry it.",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m0n34e27",
+        "name": "The board game counter",
+        "description": "A single mustard-coloured disc in our parlour game came from another set; the rest have notched edges.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m04td655",
+        "name": "南岸的旧里程碑",
+        "description": "南岸堤上的花岗岩里程碑曾被粉刷成淡黄，石面裂缝处还能看到没褪干净的漆。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0jtdx6g",
+        "name": "换下来的薄被",
+        "description": "朝南的小旅馆换下的夏被统一叠在楼梯口的樟木长箱里。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0hoxjg1",
+        "name": "The edge of the orchard map",
+        "description": "A torn corner of the orchard owner’s old field map once showed the name of a brickyard beside the stream.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1iw03at",
+        "name": "The wicker trout creel",
+        "description": "A patch of lighter willow on the front of Dad’s trout creel was woven in when the original latch tore loose.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m1hbsdbm",
+        "name": "大坝健走签到簿",
+        "description": "周三健走队的签到簿由领走的林伯收着，封面贴了一道亮黄反光条。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1l2xvjw",
+        "name": "借宿客的枕套",
+        "description": "我给周末留宿的客人备素色枕套，家里人平常睡的那套有一条细细的棋盘格边。",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m0lp5wlq",
+        "name": "The baker’s flour scoop",
+        "description": "The flour scoop with the crooked handle in the cooperage display once belonged to a baker on Stag Lane.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1nstgtj",
+        "name": "茶盏的试釉样片",
+        "description": "工作室试烧那批茶盏时，外壁挑中灰蓝的“潮影”，杯底另刷透明釉，好让刻下的叶脉显出来。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1jjt5bh",
+        "name": "Crates for the pear harvest",
+        "description": "For the hill orchard’s first pear harvest, the crates came from the old greengrocer on Finch Lane.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m08udevx",
+        "name": "Labels at the hat archive",
+        "description": "The felt caps on the top shelf of the hat archive carry pencilled town names under their sweatbands.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0bi6ukr",
+        "name": "戏服的衣架",
+        "description": "县剧团退下的红木衣架比普通衣架宽，肩部裹了一层打过蜡的细麻。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m02qiwwx",
+        "name": "象棋谱的错字",
+        "description": "爷爷手抄棋谱卷尾的“渡”字原先漏了三点水，是邻桌席老师用蓝墨补的。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m142pw0q",
+        "name": "影壁边的铜铃草",
+        "description": "医务室院里的铜铃草是校友会送的，种下那天还留着一张盖章的寄件单。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m016hnp3",
+        "name": "A catch on the pantry cupboard",
+        "description": "The lower pantry cupboard still closes with a small wooden swivel catch carved by the previous tenant.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0yv586c",
+        "name": "A postcard of the cliff path",
+        "description": "Grandad’s cliff path postcard was hand-tinted, which is why the same yellow appears in both the gorse and the sky.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m08gv57w",
+        "name": "长街里的肥皂模",
+        "description": "长街作坊做蜂窝形的皂块，用的模子是从一块实心梨木上凿出来的。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1ad93pg",
+        "name": "百货店里的旧镜子",
+        "description": "外婆年轻时在百货店柜台用的圆镜后面嵌着一幅绣出来的小风车。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1ro9df7",
+        "name": "The ice cream tricycle",
+        "description": "When its front box is taken off, the old ice cream tricycle doubles as a prop for the village play.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m028iguz",
+        "name": "A cedar soap rack",
+        "description": "Our soap rack split along a knot in the cedar. The two halves still fit the recess behind the basin.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m05ueejw",
+        "name": "水仙盆的旧伤",
+        "description": "妈妈的矮脚水仙盆有一条细裂，翻过来能看见修盆师打进去的三枚锔钉。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m02bgebo",
+        "name": "滑稽画的底稿",
+        "description": "滑稽画作者把猞猁的耳朵从圆的改成尖的，早期那张铅稿还在她手里。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m16mm11v",
+        "name": "Tickets in the biscuit tin",
+        "description": "My uncle kept his first tram tickets in a biscuit tin with a painted polar bear on the lid.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1uj27ne",
+        "name": "A note from the brass band",
+        "description": "In the band’s box of letters there is a thank-you note written on the back of a grocer’s bill for satsumas.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0rhtgpt",
+        "name": "A scarf with a dark patch",
+        "description": "The square of darker wool in my red scarf marks where the first skein ran out. I kept knitting with a second batch.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1anbdyg",
+        "name": "The guesthouse teaspoons",
+        "description": "The teaspoons with oak leaves on their stems came with the guesthouse. The plain ones were bought in town.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0bbx07o",
+        "name": "点歌柜台的底单",
+        "description": "海风唱片行点歌时会留存底单。客人自己来的夹进黑皮册，托别人来点的压在玻璃镇纸下面，月底才一起归档。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0tt02o0",
+        "name": "The path through the listening garden",
+        "description": "In the listening garden, school walks start by the dripping cistern. The short family walk ends under the copper chimes, with room there to park a pram.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0ashv8x",
+        "name": "溪头的小地名",
+        "description": "溪头人嘴里的“扁担丘”指的是两块长形菜地中间的土坡。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1xyi4oj",
+        "name": "The bakery window photograph",
+        "description": "For our bakery window portraits I ask sitters to look towards the street clock; the reflection catches their eyes that way.",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m1vjf6z2",
+        "name": "A book balanced in the window",
+        "description": "The book standing open in the cobbler’s window is an old directory. A length of ribbon holds the yellowed pages back.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0eqthvq",
+        "name": "A slice of the rehearsal cake",
+        "description": "We kept the sugared pears from the dummy wedding cake in a shoebox. The foam cake itself went back to the baker.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1xs0lyv",
+        "name": "Floor polish at the hall",
+        "description": "The caretaker’s old polish tin was repurposed as a doorstop at the north entrance of the meeting hall.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1ul7jvp",
+        "name": "A sampler from the dyer",
+        "description": "The faded sampler I bought from the travelling dyer still has a sprig of weld sewn into its border.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0l5u8a0",
+        "name": "冬青树的挂牌",
+        "description": "公园门卫把掉下来的冬青树牌留在报箱顶上，等园丁巡园时领走。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1pqboj1",
+        "name": "Water at the ruin",
+        "description": "Visitors to the ruined mill find the drinking tap behind the information hut, just beyond the stone dog.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0nr776g",
+        "name": "楼梯上的两串脚步",
+        "description": "排《雨巷》的时候，上阁楼的咚咚声是阿桐拿两半椰壳敲出来的；下楼那串碎响是她让一把干豌豆滚过木板录的。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0vllgam",
+        "name": "The striped camp mug",
+        "description": "The striped mug in the camping gear belongs to Lila. There is a tiny lump of glaze inside the handle.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1jry2nz",
+        "name": "认领走失的猫",
+        "description": "街角寻猫栏登启事时，我们一向把猫的尾巴特征留到电话里核对，纸上先写毛色和身形。",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m03u4n73",
+        "name": "Estimating the jam-jar order",
+        "description": "For the crabapple preserve swap, I budgeted six small jars for each kitchen that cooked and two for each person who brought only fruit. Lids came out of a separate stock.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0qtj7be",
+        "name": "复印件的笔迹",
+        "description": "旧读书会名单上的铅笔圈，是表哥后来凭记忆加上的，油墨印的名单本身没有这些圈。",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0ddo68x",
+        "name": "The centre bead on the necklace",
+        "description": "My cousin made the centre bead on her glass necklace from a length of leftover turquoise cane.",
+        "type": "lesson",
+        "scope": "project"
+      },
+      {
+        "id": "m0irvqzu",
+        "name": "梳篦铺的包装",
+        "description": "河西梳篦铺卖的篦子用一片薄竹壳包住齿尖，再用棉线绕紧。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1yejpw5",
+        "name": "修补摊的收件簿",
+        "description": "周六修补摊收衣服时，小满管针织衫，闻姐收牛仔裤。没缝完的衣服由摊主带走，放在她家楼下干洗店过夜。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m17c7ebo",
+        "name": "荞麦枕里的响声",
+        "description": "我那只荞麦枕洗后沙沙响，原来是枕芯里混进了一小片晒干的梧桐叶。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m094uvuh",
+        "name": "白瓷温度计架",
+        "description": "烧玻璃的工房把不用的温度计竖在一只缺口白瓷罐里，罐底铺了碎软木。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m11wwajy",
+        "name": "珊瑚色石砖",
+        "description": "舞蹈教室修补地面剩下的珊瑚色砖有一箱半，房东把它们摆在电表柜旁。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0p12n64",
+        "name": "宿舍里借来的书挡",
+        "description": "浅黄色的铁书挡是同宿舍的阿澈借我的，暑假回去时一起带上。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0y9fanl",
+        "name": "薄饼店的座钟",
+        "description": "薄饼店里的座钟到了整点只响半声，是店主故意把小锤垫了一层呢绒。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0b4b9e4",
+        "name": "游泳牌的孔眼",
+        "description": "旧游泳牌靠近边缘有两个并排的小孔，穿的是一根缠了绿丝的细绳。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m17rkasn",
+        "name": "讲解员的脚凳",
+        "description": "民俗馆讲解员站的栗木小凳，是修房梁时用截下的一小段料做的。",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m0iw4ek5",
+        "name": "冷藏柜的借盘",
+        "description": "渡口的小食堂借盘时，洗净的搪瓷盘要送回切配台下层；没用过的纸托送回冷藏柜顶上的竹篮。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1azs8vl",
+        "name": "窗台上的扦插苗",
+        "description": "窗台育苗我习惯先给同一盆里最矮的扦插苗量高度，每次记在花盆朝屋里的一面。",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m1owehni",
+        "name": "木桶上的竖线",
+        "description": "酱坊量豆子的木桶拦腰刷着桐油，靠近把手的竖线用来对齐量尺。",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0a6soec",
+        "name": "A tin boat at the baths",
+        "description": "The clockwork tin boat on the bathhouse shelf was a leaving present for the swimming teacher.",
+        "type": "lesson",
+        "scope": "global"
+      },
+      {
+        "id": "m1focn05",
+        "name": "The ribbon left at the survey peg",
+        "description": "During the hillside count, Bea tied a strip of calico to the last peg she had checked. Nico tied red wool to the peg where he stopped.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m0cieifq",
+        "name": "Patches in the exercise sail",
+        "description": "The round patch on the sailing club’s practice sail is a square of ticking folded under at the corners.",
+        "type": "reference",
+        "scope": "project"
+      },
+      {
+        "id": "m1t6zoxt",
+        "name": "城西的磨刀摊凳",
+        "description": "城西摊主歇脚的长凳用麻绳捆在小车右边，凳腿有一截换成了柳木。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m0at6tlh",
+        "name": "屋檐底的小水槽",
+        "description": "窄巷屋檐下那条陶槽只接洗画笔的水，雨水另走后院的铁皮管。",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m037kidt",
+        "name": "Labels on the rug hooks",
+        "description": "For the rug circle we name hooks by the shape of the handle, which makes them easy to tell apart in the shared basket.",
+        "type": "convention",
+        "scope": "project"
+      },
+      {
+        "id": "m0k5qe7h",
+        "name": "Aunt Jo’s four-hand score",
+        "description": "For Aunt Jo’s birthday duet, the player on the low notes turns the pages. The player on the high notes cues the repeat before the final chord.",
+        "type": "reference",
+        "scope": "global"
+      },
+      {
+        "id": "m1hpzqws",
+        "name": "软靠垫的旧纽扣",
+        "description": "读报室的紫靠垫上钉着两颗椰子壳扣，是从已经破了的棉袄上拆的。",
+        "type": "reference",
+        "scope": "project"
+      }
+    ]
+  },
+  "questions": [
+    {
+      "id": "q160w7z3",
+      "text": "How do I find the interior angle of a regular octagon without a protractor?"
+    },
+    {
+      "id": "q0cost50",
+      "text": "冬集那批自留木版画盖的是什么形状的印？"
+    },
+    {
+      "id": "q1d4z7o5",
+      "text": "Where was Grandma’s story about her first day at school recorded for the oral history?"
+    },
+    {
+      "id": "q026t8qb",
+      "text": "The float with drinking water for the river festival — what capacity did we go for?"
+    },
+    {
+      "id": "q06t2l1n",
+      "text": "我要给河道节的洗刷水浮筒补个标，原来上面套着什么？"
+    },
+    {
+      "id": "q1p5sx20",
+      "text": "磨坊街试吃会那款香气第一的面包得了多少票？"
+    },
+    {
+      "id": "q0ibmvtn",
+      "text": "科学咖啡馆月相模型上的纸板月亮直径是多少？"
+    },
+    {
+      "id": "q13ee99z",
+      "text": "I know where the pupils set off. Where does their tour of the listening garden finish?"
+    },
+    {
+      "id": "q18oo55z",
+      "text": "海棠果酱交换会用的小罐，每只是多少毫升的规格？"
+    },
+    {
+      "id": "q0sktaql",
+      "text": "Which player gives the opening cue for the four-hand piece at Aunt Jo’s birthday?"
+    },
+    {
+      "id": "q0zmrq75",
+      "text": "冬集木版画里卖给散客的那些，盖的是哪一方印？"
+    },
+    {
+      "id": "q1jqo9hw",
+      "text": "松岭的蘑菇写生课一节收多少材料费？"
+    },
+    {
+      "id": "q1lk5lfr",
+      "text": "Which organisation took custody of the winners’ trophy after the foothill relay?"
+    },
+    {
+      "id": "q0rcymrm",
+      "text": "工作室那批试烧茶盏，最后给外壁挑的是哪种釉？"
+    },
+    {
+      "id": "q1l8n1qs",
+      "text": "Which mic did they put by the stairs to record the footsteps in Rain Alley?"
+    },
+    {
+      "id": "q18bkqgm",
+      "text": "家传食谱册里写面团做法的人当初是跟谁学的这个方子？"
+    },
+    {
+      "id": "q0j9ey6b",
+      "text": "How wide did we cut the blue silk curtain for the old screening room?"
+    },
+    {
+      "id": "q1imkh1q",
+      "text": "What did we salvage the short side ties from when we made that blue curtain for the screening room?"
+    },
+    {
+      "id": "q1odfxzl",
+      "text": "What little shape did I stamp on the woodcuts I kept for myself from the winter fair?"
+    },
+    {
+      "id": "q18hujq6",
+      "text": "码头微缩灯塔播一次黎明场景有多少秒？"
+    },
+    {
+      "id": "q150skcc",
+      "text": "I’ve washed the enamel plates we borrowed from the ferry canteen. Where do they belong?"
+    },
+    {
+      "id": "q0p81oj8",
+      "text": "Which player cues the repeat near the end of Aunt Jo’s birthday duet?"
+    },
+    {
+      "id": "q1809rrp",
+      "text": "How many seconds does the dawn sequence on the quayside lighthouse model last?"
+    },
+    {
+      "id": "q141axas",
+      "text": "周六我把掉针的毛衣拿到修补摊，该找谁接单？"
+    },
+    {
+      "id": "q0z37pg4",
+      "text": "木偶戏里那只鼹鼠的操偶人从布景的哪个位置伸手？"
+    },
+    {
+      "id": "q1m65ahh",
+      "text": "What is the difference between a bitmap and a vector graphic when I zoom in?"
+    },
+    {
+      "id": "q0dh5l4q",
+      "text": "我想让科学咖啡馆模型上的纸板月亮能转，当初用什么把它固定的？"
+    },
+    {
+      "id": "q1u0iku9",
+      "text": "Who handles raincoats with missing buttons at the Saturday mending stall?"
+    },
+    {
+      "id": "q1edpy9i",
+      "text": "I’ve never sketched mushrooms before. Where should I sit in the Pine Ridge drawing class?"
+    },
+    {
+      "id": "q1ez2ccj",
+      "text": "What handbell signal lets the photographers enter for the textile hall’s wardrobe parade?"
+    },
+    {
+      "id": "q05vv65h",
+      "text": "Which stamp identifies the winter-fair prints I gave the neighbouring stallholders?"
+    },
+    {
+      "id": "q1i2sdxi",
+      "text": "How far across did we cut the cardboard moon for the science café model?"
+    },
+    {
+      "id": "q1xcqeiv",
+      "text": "乔阿姨生日那首四手联弹，开头是谁给起拍的？"
+    },
+    {
+      "id": "q19v74xd",
+      "text": "科学咖啡馆那个月相模型，轨道臂所用的线预留了多长？"
+    },
+    {
+      "id": "q0sao1qo",
+      "text": "客人亲自点歌时，海风唱片行用什么收着底单？"
+    },
+    {
+      "id": "q1iak207",
+      "text": "纺织馆办服装巡展，听到什么铃声才轮到摄影师进场？"
+    },
+    {
+      "id": "q1c2rvwh",
+      "text": "山脚接力赛冠军队的奖杯是交给哪家单位保管的？"
+    },
+    {
+      "id": "q0dsg7xl",
+      "text": "芦花湾的观察棚刮北风时要把哪扇窗闩上？"
+    },
+    {
+      "id": "q1tbhsto",
+      "text": "一条消息经过两台用不同时区的服务器，怎样把日志时间换成同一时区？"
+    },
+    {
+      "id": "q16fyr8y",
+      "text": "Which window gets latched in a northerly wind at the Reed Bay bird hide?"
+    },
+    {
+      "id": "q0li4tvh",
+      "text": "为什么按键电话一个键会同时发出两个音高？"
+    },
+    {
+      "id": "q0hq58b9",
+      "text": "Who actually built the long-necked heron puppet we use in the booth?"
+    },
+    {
+      "id": "q1tel3ii",
+      "text": "Where do I meet the school walk at the listening garden for the very start of the route?"
+    },
+    {
+      "id": "q04acfs2",
+      "text": "Which stamp marked the winter-fair woodcuts sold to walk-in customers?"
+    },
+    {
+      "id": "q0v6muu7",
+      "text": "海风唱片行的点歌底单最后归档要留几年？"
+    },
+    {
+      "id": "q1xhh7lv",
+      "text": "Can you show how carrying works when adding two binary numbers by hand?"
+    },
+    {
+      "id": "q07vbizw",
+      "text": "The board in the canal skate shed has a hollow oval on it. Which item is out?"
+    },
+    {
+      "id": "q1qlrpup",
+      "text": "What fastener lets the cardboard moon turn on the science café model?"
+    },
+    {
+      "id": "q1jx4hmz",
+      "text": "磨坊街试吃会把外皮单独拿来投票时，最后谁赢了？"
+    },
+    {
+      "id": "q1sgcr69",
+      "text": "山脚接力赛冠军队的号码布最终送去了哪儿？"
+    },
+    {
+      "id": "q1wk60qm",
+      "text": "Where did we send the winning team’s bibs after the foothill relay?"
+    },
+    {
+      "id": "q0cqy1xn",
+      "text": "在字处理软件里，怎么把脚注编号按章节重新开始？"
+    },
+    {
+      "id": "q0mdc78n",
+      "text": "去渡口食堂借搪瓷盘，押金一只收多少？"
+    },
+    {
+      "id": "q1ucanur",
+      "text": "What volume were the small jars I ordered for the crabapple preserve swap?"
+    },
+    {
+      "id": "q11ki08g",
+      "text": "磨坊街试吃会只评香气的那轮，哪款面包票数最高？"
+    },
+    {
+      "id": "q13bug8s",
+      "text": "运河冰场棚子里修冰鞋的那把长钳被人拿走时，黑板画什么？"
+    },
+    {
+      "id": "q0w43z28",
+      "text": "我正在学手语诗，为什么有时两个动作的空间位置会形成押韵的感觉？"
+    },
+    {
+      "id": "q0kizu33",
+      "text": "I’m trying to copy the patter on the way back down the stairs in Rain Alley. What made it?"
+    },
+    {
+      "id": "q1uttfth",
+      "text": "给圆柱体设计一张展开图，侧面长边怎么从底面半径算？"
+    },
+    {
+      "id": "q059bx9s",
+      "text": "Who paid to have my linocuts posted back after the Harbour Street print exchange?"
+    },
+    {
+      "id": "q1rak8tk",
+      "text": "I need an example sentence in which a dangling modifier changes the apparent subject."
+    },
+    {
+      "id": "q19qwi3w",
+      "text": "运河冰场的小棚要写黑板了，磨冰刀的砂轮正有人用该画什么？"
+    },
+    {
+      "id": "q0nx84lp",
+      "text": "奶奶讲起搬家的那段口述史，是在哪儿录下来的？"
+    },
+    {
+      "id": "q0xs7byr",
+      "text": "Who drew the little folding diagrams beside the noodle dough recipe in our family album?"
+    },
+    {
+      "id": "q0lwkxev",
+      "text": "Can you give an example of a message that a spam filter would call a false positive?"
+    },
+    {
+      "id": "q19kclf3",
+      "text": "What went around the washing-water float as its marker for the river festival?"
+    },
+    {
+      "id": "q1n72ynv",
+      "text": "How many aroma votes did the winning loaf get at the Mill Street tasting club?"
+    },
+    {
+      "id": "q04edbrj",
+      "text": "放映厅蓝绸帘两边的系带是从哪里找来的？"
+    },
+    {
+      "id": "q1mhjezk",
+      "text": "I made my request in person at the Sea Breeze record shop. Where would the clerk file their copy at first?"
+    },
+    {
+      "id": "q1egio2v",
+      "text": "新做的播客片头想用三个押韵的粤语短句，能帮我起草吗？"
+    },
+    {
+      "id": "q0ww2do9",
+      "text": "If I roll two ordinary dice, what are the odds that their sum is exactly five?"
+    },
+    {
+      "id": "q0kp1h9w",
+      "text": "Where do the unfinished clothes spend the night after the Saturday mending stall closes?"
+    },
+    {
+      "id": "q1bgpukn",
+      "text": "Why do video captions sometimes drift when a clip is played at a different frame rate?"
+    },
+    {
+      "id": "q1exc5h5",
+      "text": "给“春水初生”这四个字各写一行藏头诗，我想放进春游邀请函里。"
+    },
+    {
+      "id": "q0dbmgci",
+      "text": "乔阿姨生日合奏，最后一个和弦前面那次反复是哪个声部给信号？"
+    },
+    {
+      "id": "q1b2oqe5",
+      "text": "At Sea Breeze Records, where does the counter copy go when a friend requests the song on somebody’s behalf?"
+    },
+    {
+      "id": "q0u8lrdv",
+      "text": "帮我想一句谜面，让答案是“回声”，适合小学生猜。"
+    },
+    {
+      "id": "q0fdcmf0",
+      "text": "Could you draft a plain-language welcome message for a newly launched online forum?"
+    },
+    {
+      "id": "q0wanabq",
+      "text": "How do we mark the skating-shed board when someone is using the blade grinder?"
+    },
+    {
+      "id": "q025gby5",
+      "text": "学校组参观声音花园，带队的人从哪个地方开始领走？"
+    },
+    {
+      "id": "q0gagbbe",
+      "text": "What number was on the peg where Nico stopped during the hillside count?"
+    },
+    {
+      "id": "q16gm62v",
+      "text": "What was my per-kitchen jar allowance for the cooks at the crabapple preserve swap?"
+    },
+    {
+      "id": "q0b72bjx",
+      "text": "山坡清点标桩时，妮科用什么给自己停下的那根做记号？"
+    },
+    {
+      "id": "q0nucbj7",
+      "text": "海棠果酱交换会里，只送果子没下厨的人，每个人预留几只小罐？"
+    },
+    {
+      "id": "q0nv4ds8",
+      "text": "乔阿姨生日那首钢琴四手联弹，是弹哪个声部的人来翻谱？"
+    },
+    {
+      "id": "q0qelg4g",
+      "text": "工作室试烧茶盏的内壁选了哪种釉？"
+    },
+    {
+      "id": "q1x9dex9",
+      "text": "Which scene runs for as long as you hold the brass button on the little quayside lighthouse?"
+    },
+    {
+      "id": "q06enkkk",
+      "text": "我们的木偶戏里谁负责操纵那只长脖子的苍鹭？"
+    },
+    {
+      "id": "q096bs2a",
+      "text": "学校组在声音花园走完全程，终点定在哪儿？"
+    },
+    {
+      "id": "q1kp2x73",
+      "text": "In a spreadsheet formula, how do I count cells containing a word but ignore empty cells?"
+    },
+    {
+      "id": "q1u9on13",
+      "text": "我想认出冬集送给隔壁摊主的版画，那些画上盖的是什么印？"
+    },
+    {
+      "id": "q0x3vq0q",
+      "text": "天刚亮，芦花湾观鸟棚该把哪边的帘子落下来？"
+    },
+    {
+      "id": "q17zufxz",
+      "text": "How many years are the song-request slips kept on file at Sea Breeze Records?"
+    },
+    {
+      "id": "q09wjgwu",
+      "text": "一周有七个晚上，安排四次线上讨论且不连着两晚，有几种排法？"
+    },
+    {
+      "id": "q0vcp4ud",
+      "text": "我以前没画过蘑菇，到松岭的写生课该坐哪儿？"
+    },
+    {
+      "id": "q10p2xw7",
+      "text": "Who taught the noodle dough recipe to the person who copied it into our family album?"
+    },
+    {
+      "id": "q0jugy52",
+      "text": "Where does the mole puppeteer work from in our booth?"
+    },
+    {
+      "id": "q1mh70no",
+      "text": "Write a two-line bedtime riddle whose answer is a yawn."
+    },
+    {
+      "id": "q0yvte2h",
+      "text": "What’s the last stop on the short family route through our listening garden?"
+    },
+    {
+      "id": "q1o28ptc",
+      "text": "Who takes the knitwear at our Saturday repair stall? I have a sweater with a dropped stitch."
+    },
+    {
+      "id": "q1hmg09p",
+      "text": "It’s noon at the Reed Bay bird hide. Which side do we screen to cut the glare?"
+    },
+    {
+      "id": "q1h3qzdg",
+      "text": "Which blind goes down at sunrise in the wader hide at Reed Bay?"
+    },
+    {
+      "id": "q1fmgnqg",
+      "text": "What do we draw on the canal skate shed board when the long repair pliers are out?"
+    },
+    {
+      "id": "q1r5ncb5",
+      "text": "What is sewn into the hem to give the old screening room’s blue silk curtain its weight?"
+    },
+    {
+      "id": "q0n8a6yf",
+      "text": "港街版画交换活动寄我的油毡版画，回程邮费是谁掏的？"
+    },
+    {
+      "id": "q1d08gdc",
+      "text": "修补摊收扣子掉了的雨衣归谁管？"
+    },
+    {
+      "id": "q0g83zt4",
+      "text": "奶奶的口述史里，讲她第一次上学的那段是在哪里录的？"
+    },
+    {
+      "id": "q0w5chmt",
+      "text": "码头展出的微缩灯塔，想让黎明场景开始，黄铜按钮该怎么按？"
+    },
+    {
+      "id": "q0bylkyc",
+      "text": "运河溜冰棚的黑板出现空心椭圆，说明哪件东西被借走了？"
+    },
+    {
+      "id": "q0m3qzlk",
+      "text": "纺织馆服装巡展那天，摄影师凭什么颜色的通行证入场？"
+    },
+    {
+      "id": "q0qa1nf1",
+      "text": "How much thread did Tara put by for the orbit arm on the science café’s moon-phase model?"
+    },
+    {
+      "id": "q1x2gy58",
+      "text": "How would I explain the difference between a median and a mean with five invented numbers?"
+    },
+    {
+      "id": "q0ulzr6u",
+      "text": "声音花园那条给家庭走的短线，走到哪儿算结束？"
+    },
+    {
+      "id": "q1skzf9i",
+      "text": "海棠果酱交换会得备多少小罐？我想先知道每个熬酱的厨房按几只算。"
+    },
+    {
+      "id": "q0gfiod5",
+      "text": "我在做《雨巷》的音效表，下楼那串轻响当初是怎么录的？"
+    },
+    {
+      "id": "q0np4xlx",
+      "text": "河道节装饮用水的浮筒能盛多少升？"
+    },
+    {
+      "id": "q1u5usgo",
+      "text": "Which loaf won on smell in the Mill Street tasting club’s vote?"
+    },
+    {
+      "id": "q1xt43qu",
+      "text": "“仅当”在数理逻辑里对应的是必要条件还是充分条件？"
+    },
+    {
+      "id": "q18ocdg3",
+      "text": "Which glaze did the studio settle on for the outside of the test-fired tea cups?"
+    },
+    {
+      "id": "q0dndslr",
+      "text": "Where do the unused paper trays go when I take them back to the little canteen by the ferry?"
+    },
+    {
+      "id": "q0ts4idb",
+      "text": "山坡上妮科停手时，最后那根标桩的编号是多少？"
+    },
+    {
+      "id": "q01u89tn",
+      "text": "Which glaze went on the inside walls of the studio’s test-fired tea cups?"
+    },
+    {
+      "id": "q0es2wtx",
+      "text": "渡口食堂借出来的搪瓷盘洗干净了该还到哪里？"
+    },
+    {
+      "id": "q1q6wx73",
+      "text": "中午数鸟老有反光，芦花湾的观察棚平时拉哪面帘子来挡？"
+    },
+    {
+      "id": "q0aa6nlo",
+      "text": "Why does English use “an” before “hour” and “a” before “house”?"
+    },
+    {
+      "id": "q17dubq7",
+      "text": "How do I use the brass button to start dawn on the miniature lighthouse at the quay?"
+    },
+    {
+      "id": "q17aq35b",
+      "text": "渡口食堂借来的纸托还有几个没用过，该放回哪里？"
+    },
+    {
+      "id": "q0af1vru",
+      "text": "替人去海风唱片行点了歌，留下的那联单据搁哪儿？"
+    },
+    {
+      "id": "q1fp3aph",
+      "text": "Who handles page turns in the piano duet for Aunt Jo’s birthday?"
+    },
+    {
+      "id": "q1pll0m2",
+      "text": "笔记本电脑接投影仪时，复制屏幕和扩展屏幕分别会显示什么？"
+    },
+    {
+      "id": "q00030oq",
+      "text": "Which bread got the top crust vote at the Mill Street tasting club?"
+    },
+    {
+      "id": "q0g5o6gm",
+      "text": "What colour passes were the photographers issued for the textile hall wardrobe parade?"
+    },
+    {
+      "id": "q0hxm1bq",
+      "text": "周六修补摊把没缝完的衣服寄放在哪里过夜？"
+    },
+    {
+      "id": "q19q8k8e",
+      "text": "在电子表格里我想按两列组合去重，怎样保留每组最后一行？"
+    },
+    {
+      "id": "q0hnvgp3",
+      "text": "How much is the materials fee for one mushroom sketching session at Pine Ridge?"
+    },
+    {
+      "id": "q1ctf6ix",
+      "text": "把我的版画寄去港街参加交换活动，去程邮费是多少钱？"
+    },
+    {
+      "id": "q0ssbcq5",
+      "text": "What did the outward postage for my linocuts at the Harbour Street print exchange come to?"
+    },
+    {
+      "id": "q1oicaw3",
+      "text": "How can I pick out the drinking-water float on the pebble beach at the river festival?"
+    },
+    {
+      "id": "q0266z73",
+      "text": "What did Nico leave on the survey peg to show where he stopped on the hillside count?"
+    },
+    {
+      "id": "q18rf8ng",
+      "text": "码头那座微缩灯塔按着黄铜钮不松手，演的是什么？"
+    },
+    {
+      "id": "q0zqe9w5",
+      "text": "Where did we record Grandma’s account of moving house for her oral history?"
+    },
+    {
+      "id": "q15mz8iq",
+      "text": "《雨巷》的阁楼脚步声用哪一支麦收的？"
+    },
+    {
+      "id": "q0q5x9nm",
+      "text": "For the crabapple swap, how many jars did I allow someone who supplied fruit but didn’t cook?"
+    },
+    {
+      "id": "q0hlizzs",
+      "text": "我们木偶戏那只苍鹭是谁做出来的？"
+    },
+    {
+      "id": "q006ns5j",
+      "text": "《雨巷》里往阁楼上跑的声音，阿桐手上拿的什么？"
+    },
+    {
+      "id": "q1csihsh",
+      "text": "Who takes the heron in our puppet booth? I need the name for the programme."
+    },
+    {
+      "id": "q0yxa99m",
+      "text": "老放映厅那幅蓝绸帘裁出来有多宽？"
+    },
+    {
+      "id": "q0pc3iy8",
+      "text": "家里三代人的食谱册上，面团那一页边上折叠步骤的小图是谁画的？"
+    },
+    {
+      "id": "q0uwmaqq",
+      "text": "What deposit does the ferry canteen take per borrowed enamel plate?"
+    },
+    {
+      "id": "q13e0cnt",
+      "text": "河道节的浮筒并排放在滩上，接饮用水该认哪种记号？"
+    },
+    {
+      "id": "q03j1f25",
+      "text": "老放映厅那幅蓝帘子下摆靠什么坠住？"
+    },
+    {
+      "id": "q14mmnbq",
+      "text": "What did the sound crew knock together for the climb up to the loft in Rain Alley?"
+    }
+  ]
+}

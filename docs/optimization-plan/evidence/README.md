@@ -1,17 +1,24 @@
 # 证据索引 / Index of the evidence
 
-3.2 起，原始证据不再放在主干，这里只留发布检查、程序和测试要读的文件。其余的都在标签 [`v3.1.0`](https://github.com/wangzhe04/ruyi-workbench-oss/tree/v3.1.0/docs/optimization-plan/evidence) 里，一个没删，历史也没有改写。文档里的链接已经指到那里。
+3.2 起，原始证据不再放在主干，这里只留发布检查、程序和测试要读的文件，以及它们的记录里点名的文件。其余的都在标签 [`v3.1.0`](https://github.com/wangzhe04/ruyi-workbench-oss/tree/v3.1.0/docs/optimization-plan/evidence) 里，一个没删，历史也没有改写。文档里的链接已经指到那里。
 
-As of 3.2 the main line holds only the evidence that the release check, the program or the tests read. Everything else is in the tag `v3.1.0`, complete and unchanged. Links in the documents point there.
+As of 3.2 the main line holds only the evidence that the release check, the program or the tests read, and what those records name. Everything else is in the tag `v3.1.0`, complete and unchanged. Links in the documents point there.
 
 要在本机拿到某一份 / to get one of them on your computer:
 
 ```bash
 git fetch origin tag v3.1.0
-git archive v3.1.0 docs/optimization-plan/evidence/<名字 name> | tar -x -C <空文件夹 empty folder>
+git archive -o evidence.zip v3.1.0 docs/optimization-plan/evidence/<名字 name>
+tar -xf evidence.zip -C <空文件夹 empty folder>
 ```
 
-重跑旧的研究脚本（`dev-harness/semantic` 里按整个文件夹读证据的那些）也要先这样取出来。 / The old research scripts that read a whole folder need it first.
+重跑旧的研究脚本（`dev-harness/semantic`、`dev-harness/bench`），请在整份旧版本里跑，它们按仓库里的位置找文件： / Run the old research scripts inside a complete checkout of that version, they look for the files at their place in the repository:
+
+```bash
+git worktree add <新文件夹 new folder> v3.1.0
+```
+
+留下的清单里，有些也点名了已移走的文件；要逐项核对整份清单，请到标签里做。 / Some of the lists that stay also name files that left; check such a list as a whole at the tag.
 
 **以后的规矩 / From now on:** 新的原始证据放进发布附件，主干只写结论、数字和 SHA-256。`dev-harness/unit/evidence-budget.test.js` 看着总量。 / New raw evidence goes to release attachments; the main line gets the conclusion, the numbers and a SHA-256.
 
@@ -213,7 +220,7 @@ git archive v3.1.0 docs/optimization-plan/evidence/<名字 name> | tar -x -C <�
 | [release150-local-20261118.json](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/release150-local-20261118.json) | 1 | 36 KB |  | `b37c177f92bb` |
 | [release151-preview2-20261118.json](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/release151-preview2-20261118.json) | 1 | 4 KB |  | `75621d27f8e0` |
 | [release152-preview3-20261118.json](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/release152-preview3-20261118.json) | 1 | 2 KB |  | `f1d75742c602` |
-| [semantic-retrieval-20261116](https://github.com/wangzhe04/ruyi-workbench-oss/tree/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116) | 5,820 | 212.5 MB | 1198 | `1a72258a57fc` |
+| [semantic-retrieval-20261116](https://github.com/wangzhe04/ruyi-workbench-oss/tree/v3.1.0/docs/optimization-plan/evidence/semantic-retrieval-20261116) | 5,820 | 212.5 MB | 1206 | `1a72258a57fc` |
 | [sonnet-agent-cost-after-20261113.json](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-agent-cost-after-20261113.json) | 1 | 7 KB |  | `fe03a2c8e943` |
 | [sonnet-agent-cost-before-20261113.json](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-agent-cost-before-20261113.json) | 1 | 7 KB |  | `1f51b5d2fb88` |
 | [sonnet-agent-cost-chat-20261113.json](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-agent-cost-chat-20261113.json) | 1 | 6 KB |  | `ec9c9f71f424` |
