@@ -772,7 +772,7 @@ async function sweepLogsStore(policy, result) {
     const p = path.join(paths.logs, f);
     // Deletion is a mutation: OFF sealed data and unresolved write recovery are
     // refused before the independent full authenticated retirement proof.
-    await workbenchAuditJournal(p).preflight();
+    await workbenchAuditJournal(p).preflight(null, { complete: true });
     // A retention decision never turns locked/tampered audit into successful GC.
     const proof = await readWorkbenchLogFile(p, { tailBytes: 0, stable: true });
     if (proof.sealedTail || proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
@@ -780,7 +780,7 @@ async function sweepLogsStore(policy, result) {
     await proof.check();
     // Recheck mutation admission after the read proof's awaits as well: readable
     // sealed bytes never grant an OFF deletion, including same-stat replacement.
-    await workbenchAuditJournal(p).preflight();
+    await workbenchAuditJournal(p).preflight(null, { complete: true });
     try { await fsp.unlink(p); } catch { continue; }
     if (st) { result.freedBytes += st.size; result.actions.push({ store: 'logs', action: 'delete', detail: f, bytes: st.size }); }
   }
