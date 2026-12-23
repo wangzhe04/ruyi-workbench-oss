@@ -6,7 +6,7 @@ const { startFakeProvider, textFrames } = require('../lib/fake-openai-provider')
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-one-entry-'));
 for (const key of ['WIN_CLAUDE_WORKBENCH_HOME', 'RUYI_HOME', 'HOME', 'USERPROFILE']) process.env[key] = HOME;
 const WORK = path.join(HOME, 'work'); fs.mkdirSync(WORK);
-fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ configSchema: 7, defaultWorkspace: WORK, workspaces: [{ path: WORK, read: true, write: true, execute: true }], stewardEnabledV1: true, schedulerEnabledV1: false, includeWorkbenchMcp: false }));
+fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ configSchema: 7, desktopMcp: { enabled: false, autodetect: false }, defaultWorkspace: WORK, workspaces: [{ path: WORK, read: true, write: true, execute: true }], stewardEnabledV1: true, schedulerEnabledV1: false, includeWorkbenchMcp: false }));
 const s = loadServerInternals(['openThread', 'createSession', 'loadSession', 'handleApi', 'RUNTIME', 'RUYI_EVENTS', 'StewardHooks', 'readConfig', 'flushWorkbenchLogs', 'THREAD_OPENERS', 'MemorySemanticHooks',
   'ensureStewardSession', 'writeConfig', 'runSessionTurn', 'turnSettlers', 'turnOutcomePending', 'stewardLaunchingTurns', 'classifyToolPacks', 'toolsNamedByWords', 'stewardAssignmentReceipt']);
 const src = name => fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src', name), 'utf8');
