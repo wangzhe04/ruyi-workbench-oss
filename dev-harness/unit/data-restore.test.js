@@ -31,6 +31,18 @@ test('restored files are the saved ones, with their times; the source is not tou
   assert.deepEqual(await w.api.inspect({ file: w.backup.file }), { encrypted: true, size: w.backup.size, needsPassword: true }); assert.equal((await w.api.inspect({ file: w.backup.file, password: PASSWORD })).source, w.base);
 });
 
+test('a backup with links is restored with the links named, not as complete', { skip: process.platform !== 'win32' }, async t => {
+  const w = await world(t, { prepare: base => { const far = path.join(path.dirname(base), 'platte'); fs.renameSync(path.join(base, 'uploads'), far); fs.symlinkSync(far, path.join(base, 'uploads'), 'junction'); } });
+  const result = await w.run(); assert.equal(result.complete, false); assert.deepEqual(result.links.map(row => row.path), ['data/uploads']); assert.ok(!fs.existsSync(path.join(w.target, 'uploads')));
+  const plain = await world(t), whole = await plain.run(); assert.equal(whole.complete, true); assert.deepEqual(whole.links, []);
+});
+
+test('the works of the data that lie behind a link are no place to restore into', { skip: process.platform !== 'win32' }, async t => {
+  const w = await world(t), far = path.join(w.dir, 'platte'), works = w.base + '-components'; fs.renameSync(works, far); fs.symlinkSync(far, works, 'junction'); const real = fs.realpathSync.native(far);
+  const api = DataRestore.create({ where: async () => ({ start: w.base, active: w.base, works, worksReal: real }), alive: () => false, locks: {} }), run = target => api.run({ file: w.backup.file, target }, w.ctx);
+  for (const target of [path.join(far, 'neu'), path.join(works, 'neu')]) await assert.rejects(run(target), code('target_in_use'), target); assert.deepEqual(fs.readdirSync(far).filter(name => name.startsWith('neu')), []);
+});
+
 test('names that Windows programs avoid, long paths and spaces survive', async t => {
   const long = 'skills/' + 'sehr langer ordner mit 汉字/'.repeat(14) + 'datei.txt', odd = ['uploads/file_x1/aux.md', 'uploads/file_x2/con.txt', 'uploads/file_x3/ führend.txt'];
   const w = await world(t, { prepare: base => { for (const rel of [long, ...odd]) { fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true }); fs.writeFileSync(path.join(base, rel), rel); } } });

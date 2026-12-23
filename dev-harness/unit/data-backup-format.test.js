@@ -44,6 +44,18 @@ test('the plain file opens with the tar that comes with Windows', { skip: proces
   for (const [name, bytes] of files) assert.ok(fs.readFileSync(path.join(dir, 'out', ...name.split('/'))).equals(bytes), name);
 });
 
+test('the list of the files may be larger than any other entry', { timeout: 120000 }, async t => {
+  // 70 MB; above 64 MB it was refused as damaged, after everything had been written. Empty folders need no entry each.
+  const dir = scratch(t), file = path.join(dir, 'x'), rows = new Map([['data/a', { size: 0, sha256: sha(''), mtimeMs: 1 }]]), wide = 'data/' + 'ordner mit einem langen namen/'.repeat(25), folders = Array.from({ length: 110000 }, (_, i) => wide + i);
+  async function* body() {
+    yield F.entry(F.MANIFEST, JSON.stringify({ kind: F.KIND, format: 1 }), 0); for (const name of rows.keys()) yield F.header(name, 0, 1);
+    const text = F.indexText(rows, folders, []); assert.ok(Buffer.byteLength(text) > 66 * 1024 * 1024); yield F.entry(F.INDEX, text, 0); yield F.entry(F.END, JSON.stringify({ files: rows.size, bytes: 0, index: sha(text) }), 0); yield F.tarEnd();
+  }
+  await F.write(file, body()); assert.equal((await F.verify(file)).index.directories.length, folders.length);
+  // One endless line is no list.
+  const endless = path.join(dir, 'y'); await F.write(endless, tar(sample(), { index: () => '{"p":"data/' + 'x'.repeat(2 * 1024 * 1024) })); await assert.rejects(F.verify(endless), code('damaged'));
+});
+
 test('a later entry with the same path counts, and a dropped path is explained', async t => {
   const dir = scratch(t), file = path.join(dir, 'x'), files = new Map([['data/a', Buffer.from('new')]]);
   async function* body() {

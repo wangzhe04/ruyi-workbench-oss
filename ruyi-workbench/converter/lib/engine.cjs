@@ -240,7 +240,7 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
       report.links.push({ path: name, target: way.to || way.copy, kept });
     }
     if (report.unreadable.length && !acceptUnreadable) fail('unreadable', { count: report.unreadable.length, files: report.unreadable.slice(0, 20) });
-    report.complete = !report.unreadable.length && !report.gaps.length && !report.locked.length;
+    report.purpose = purpose; report.complete = !report.unreadable.length && !report.gaps.length && !report.locked.length;
 
     onProgress({ phase: 'checking', files: 0, bytes: 0, totalFiles: expect.length + worksExpect.length }); let checked = 0;
     for (const [root, rows] of [[staging, expect], [worksStaging, worksExpect]]) await D.each(rows, 8, async ([rel, row]) => { check(); const got = await D.hashFile(D.at(root, rel)); if (got.size !== row.size || got.sha256 !== row.sha256) fail('written_differs', { path: rel }); onProgress({ phase: 'checking', files: ++checked, totalFiles: expect.length + worksExpect.length }); });

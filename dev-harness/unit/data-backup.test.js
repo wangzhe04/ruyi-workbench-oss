@@ -43,6 +43,18 @@ test('the backup holds every file, also receipts and works, and names what is le
   }
 });
 
+test('too many files are refused by name right after listing, before anything is written', async t => {
+  const w = world(t, { host: { maxFiles: 10 } }); await assert.rejects(w.run({}), error => { assert.equal(error.params.limit, 10); assert.ok(error.params.count > 40); return code('too_many_files')(error); }); assert.ok(!fs.existsSync(w.out) || !fs.readdirSync(w.out).length); assert.deepEqual(w.log, []);
+});
+
+test('links are named and the backup is not called complete; works that cannot be reached are not passed over', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), far = path.join(w.dir, 'platte'); fs.mkdirSync(far); assert.equal((await w.run({})).complete, true); fs.symlinkSync(far, path.join(w.base, 'memory-link'), 'junction');
+  const result = await w.run({}), got = await contents(result.file); assert.equal(result.complete, false); assert.deepEqual(result.links.map(row => row.path), ['data/memory-link']); assert.equal(got.end.complete, false); assert.equal(got.end.links.length, 1);
+  // The works lie on a disk that is not connected.
+  fs.rmdirSync(path.join(w.base, 'memory-link')); fs.renameSync(w.base + '-components', path.join(far, 'werke')); fs.symlinkSync(path.join(far, 'werke'), w.base + '-components', 'junction'); assert.equal((await w.run({})).complete, true, 'connected');
+  fs.renameSync(path.join(far, 'werke'), path.join(far, 'weg')); await assert.rejects(w.run({}), code('unreadable')); const partial = await w.run({ skipUnreadable: true }); assert.equal(partial.complete, false); assert.equal(partial.unreadable.length, 1);
+});
+
 test('cache and work trees come in when asked for', async t => {
   const w = world(t), result = await w.run({ include: ['webcache', 'agent-worktrees'] }), got = await contents(result.file);
   assert.ok(got.files.has('data/agent-worktrees/wt1/file.txt') && [...got.files.keys()].some(name => name.startsWith('data/webcache/'))); assert.ok(!got.files.has('data/runtime.json'));

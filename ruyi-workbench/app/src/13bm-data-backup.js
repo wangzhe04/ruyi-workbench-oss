@@ -7,6 +7,9 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   const SMALL = 8 * 1024 * 1024, AHEAD = 16, AHEAD_BYTES = 48 * 1024 * 1024;
   // Two writes can carry one timestamp: a file that was changed less than this before it was read is read again.
   const RACY_MS = 3000;
+  // The list of the files is kept in memory: about 1.2 GB for this many. Far above what a data folder has; copied work
+  // trees can come near it. Said right after listing, before anything is written.
+  const MAX_FILES = 500000;
   const QUIET_LIMIT_MS = 10 * 60000, CLOSE_LIMIT_MS = 60000;
   const pause = (ms, signal) => new Promise((resolve, reject) => {
     const abort = () => { clearTimeout(timer); reject(signal.reason); }, timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, ms);
@@ -37,7 +40,11 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
     add(await Folders.list(where.active, { omit, measure, signal, onCount }), where.active, 'data/');
     // Receipts that stayed behind when an older version switched to a new generation. What the active data has, counts.
     for (const root of where.receipts || []) if (await Folders.exists(root)) add(await Folders.list(root, { omit: rel => Folders.omitReason('hyperlink/' + rel), signal }), root, 'data/hyperlink/');
-    if (await Folders.exists(where.works)) add(await Folders.list(where.works, { omit: rel => /^ruyi-incomplete\.json$/i.test(rel) ? { reason: 'runtime', scope: rel } : Folders.omitReason('uploads/' + rel), signal }), where.works, 'components/');
+    // A folder of works that is there and cannot be opened (a link to a disk that is not connected) counts as not read.
+    if (await Folders.exists(where.works)) {
+      const listing = await Folders.list(where.works, { omit: rel => /^ruyi-incomplete\.json$/i.test(rel) ? { reason: 'runtime', scope: rel } : Folders.omitReason('uploads/' + rel), signal }).catch(error => { if (!error?.syscall) throw error; unreadable.push({ path: 'components', code: error.code }); });
+      if (listing) add(listing, where.works, 'components/');
+    }
     const filled = new Set(); for (const name of rows.keys()) for (let end = name.lastIndexOf('/'); end > 0; end = name.lastIndexOf('/', end - 1)) { const dir = name.slice(0, end); if (filled.has(dir)) break; filled.add(dir); }
     return { rows, empty: [...new Set(empty)].filter(dir => !filled.has(dir)), links, unreadable, omitted, bytes };
   }
@@ -151,6 +158,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
       if (password !== undefined && !Format.passwordOk(password)) fail('password_invalid');
       directory = await checkDirectory(directory, where); await sweep(directory);
       ctx.phase('listing'); const first = await census(where, { include, signal: ctx.signal });
+      const limit = host.maxFiles || MAX_FILES; if (first.rows.size > limit) fail('too_many_files', { count: first.rows.size, limit });
       ctx.total(first.rows.size, first.bytes);
       const created = new Date(host.now()), extension = password === undefined ? '.tar.gz' : '.ruyi-backup';
       let target; for (let n = 0; ; n++) { target = p.join(directory, 'Ruyi-' + stampName(created) + (n ? '-' + n : '') + extension); if (!await Folders.exists(target)) break; }
@@ -193,9 +201,9 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
         if (where.leftovers || first.omitted.some(row => row.reason === 'old-key')) for (const name of records.keys()) if (/^data\/agent-runs\/.+\.events\.ndjson\.gz$/i.test(name) && await sealedInside(last.rows.get(name).file)) sealed.add(name);
         if (sealed.size) fail('sealed_leftovers', { count: sealed.size, files: [...sealed].slice(0, 20) });
         const text = Format.indexText(records, last.empty, [...seen].filter(name => !records.has(name)));
-        const bytes = [...records.values()].reduce((sum, row) => sum + row.size, 0); summary = { files: records.size, bytes, unreadable: gone, links: last.links, omitted: first.omitted, keysMissing };
+        const bytes = [...records.values()].reduce((sum, row) => sum + row.size, 0); summary = { files: records.size, bytes, unreadable: gone, links: last.links, omitted: first.omitted, keysMissing, complete: !gone.length && !last.links.length && !keysMissing.length };
         yield Format.entry(Format.INDEX, text, created.getTime());
-        yield Format.entry(Format.END, JSON.stringify({ files: records.size, bytes, index: cryptoApi.createHash('sha256').update(text).digest('hex'), complete: !gone.length, unreadable: gone, links: last.links }), created.getTime());
+        yield Format.entry(Format.END, JSON.stringify({ files: records.size, bytes, index: cryptoApi.createHash('sha256').update(text).digest('hex'), complete: summary.complete, unreadable: gone, links: last.links }), created.getTime());
         yield Format.tarEnd();
       }
       try {

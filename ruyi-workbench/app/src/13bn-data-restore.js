@@ -133,7 +133,7 @@ const DataRestore = ((io, p, cryptoApi) => {
         const settle = async (from, to) => { if (await Folders.exists(to)) await io.rmdir(to); await Folders.rename(from, to); };
         if (hasWorks) await settle(works, place_ + '-components'); else await Folders.removeTree(works, MARK);
         await settle(staging, place_); for (const dir of [place_, place_ + '-components']) await io.rm(p.join(dir, MARK), { force: true, maxRetries: 5 }).catch(() => {}); await Folders.flush([p.dirname(place_)]);
-        return { target: place_, works: hasWorks ? place_ + '-components' : null, files: index.files.size, bytes: index.bytes, createdAt: about.createdAt, source: about.source, indexSha256: index.sha256, complete: end.complete !== false,
+        return { target: place_, works: hasWorks ? place_ + '-components' : null, files: index.files.size, bytes: index.bytes, createdAt: about.createdAt, source: about.source, indexSha256: index.sha256, complete: end.complete !== false && !(end.links || []).length && !locked.aside.length, links: end.links || [],
           unreadable: end.unreadable || [], paused, ...locked };
       } catch (error) {
         // Nobody may still be writing while the folders are removed.

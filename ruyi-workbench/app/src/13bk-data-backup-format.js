@@ -1,7 +1,7 @@
 // The backup file of 3.2 (docs/architecture/data-backup.md): a normal tar in gzip, optionally wrapped in frames that
 // are encrypted with a password. This module knows bytes only: no data folder, no maintenance gate, no routes.
 // Everything is streamed; memory is bounded by one frame, one small file and the index.
-const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
+const DataBackupFormat = ((io, nodeStream, zip, cryptoApi, textModule) => {
   const FORMAT = 1, KIND = 'ruyi-data-backup', MAGIC = 'RUYI-BACKUP-1 ';
   const MANIFEST = 'ruyi-backup/manifest.json', README = 'ruyi-backup/README.txt', INDEX = 'ruyi-backup/index.ndjson', END = 'ruyi-backup/end.json', SECRETS = 'ruyi-backup/secrets.json';
   const FRAME = 1024 * 1024, HEADER_MAX = 4096, SMALL_ENTRY = 64 * 1024 * 1024;
@@ -221,7 +221,7 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
         await onManifest?.(manifest); if (stopAfterManifest) return { manifest };
       } else if (row.name === README) { await row.each(null); }
       else if (row.name === END) { end = await json(row); }
-      else if (row.name === INDEX) { if (index) fail('damaged', { where: 'index' }); index = parseIndex(await row.bytes()); }
+      else if (row.name === INDEX) { if (index) fail('damaged', { where: 'index' }); const reader = indexReader(); await row.each(part => { reader.push(part); }); index = reader.end(); }
       else if (row.name === SECRETS && start.encrypted) { secrets = await json(row); }
       else {
         if (index || !safeName(row.name) || !/^(?:data|components)\//.test(row.name)) fail('damaged', { where: 'name' });
@@ -236,24 +236,31 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
   // Index rows: {p,s,h,m} a file, {d} an empty folder, {x} a path that was deleted while the backup was made.
   const indexText = (files, directories, dropped) => [...files].map(([p, row]) => JSON.stringify({ p, s: row.size, h: row.sha256, m: row.mtimeMs }))
     .concat(directories.map(d => JSON.stringify({ d })), dropped.map(x => JSON.stringify({ x }))).map(line => line + '\n').join('');
-  function parseIndex(bytes) {
-    const files = new Map(), directories = [], dropped = new Set(), names = new Set(); let total = 0;
+  // Read line by line: the index of some hundred thousand files is larger than what other entries may be.
+  function indexReader() {
+    const files = new Map(), directories = [], dropped = new Set(), names = new Set(), hash = cryptoApi.createHash('sha256'), decoder = new textModule.StringDecoder('utf8'); let total = 0, rest = '';
     const damaged = () => fail('damaged', { where: 'index' });
-    for (const line of bytes.toString('utf8').split('\n')) {
-      if (!line) continue;
+    function take(line) {
+      if (!line) return;
       let row; try { row = JSON.parse(line); } catch { damaged(); }
       const name = row.p ?? row.d ?? row.x; if (!safeName(name) || !/^(?:data|components)\//.test(name)) damaged();
-      if (row.x !== undefined) { dropped.add(name); continue; }
+      if (row.x !== undefined) { dropped.add(name); return; }
       const folded = foldName(name); if (names.has(folded)) fail('names_collide', { name }); names.add(folded);
-      if (row.d !== undefined) { directories.push(name); continue; }
+      if (row.d !== undefined) { directories.push(name); return; }
       if (!Number.isSafeInteger(row.s) || row.s < 0 || !/^[a-f0-9]{64}$/.test(row.h || '') || !Number.isFinite(row.m)) damaged();
       files.set(name, { size: row.s, sha256: row.h, mtimeMs: row.m }); total += row.s;
     }
-    // A name cannot be a file and a folder at once; such a backup could not be unpacked.
-    const folded = new Set([...files.keys()].map(foldName)), clear = new Set();
-    for (const name of names) for (let end = name.lastIndexOf('/'); end > 0; end = name.lastIndexOf('/', end - 1)) { const dir = name.slice(0, end); if (clear.has(dir)) break; if (folded.has(dir)) fail('names_collide', { name: dir }); clear.add(dir); }
-    return { files, directories, dropped, bytes: total, sha256: cryptoApi.createHash('sha256').update(bytes).digest('hex') };
+    const push = part => { hash.update(part); const lines = (rest + decoder.write(part)).split('\n'); rest = lines.pop(); if (rest.length > 1024 * 1024) damaged(); lines.forEach(take); };
+    function end() {
+      take(rest + decoder.end());
+      // A name cannot be a file and a folder at once; such a backup could not be unpacked.
+      const folded = new Set([...files.keys()].map(foldName)), clear = new Set();
+      for (const name of names) for (let end = name.lastIndexOf('/'); end > 0; end = name.lastIndexOf('/', end - 1)) { const dir = name.slice(0, end); if (clear.has(dir)) break; if (folded.has(dir)) fail('names_collide', { name: dir }); clear.add(dir); }
+      return { files, directories, dropped, bytes: total, sha256: hash.digest('hex') };
+    }
+    return { push, end };
   }
+  const parseIndex = bytes => { const reader = indexReader(); reader.push(bytes); return reader.end(); };
   // Every entry that counts was seen with exactly this size and content, and nothing unexplained was in the file.
   function compare(index, seen) {
     for (const [name, row] of index.files) { const got = seen.get(name); if (!got || got.size !== row.size || got.sha256 !== row.sha256) fail('damaged', { where: 'content', name }); }
@@ -271,4 +278,4 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
     compare(result.index, seen); return { ...result, last };
   }
   return Object.freeze({ FORMAT, KIND, MANIFEST, README, INDEX, END, SECRETS, fail, passwordOk, safeName, foldName, header, padding, entry, tarEnd, readTar, write, probe, walk, verify, compare, indexText, parseIndex });
-})(require('node:fs/promises'), require('node:stream/promises'), require('node:zlib'), require('node:crypto'));
+})(require('node:fs/promises'), require('node:stream/promises'), require('node:zlib'), require('node:crypto'), require('node:string_decoder'));

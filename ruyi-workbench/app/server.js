@@ -151019,7 +151019,7 @@ const WorkDataRootPreference = ((io, p, c) => {
 // The backup file of 3.2 (docs/architecture/data-backup.md): a normal tar in gzip, optionally wrapped in frames that
 // are encrypted with a password. This module knows bytes only: no data folder, no maintenance gate, no routes.
 // Everything is streamed; memory is bounded by one frame, one small file and the index.
-const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
+const DataBackupFormat = ((io, nodeStream, zip, cryptoApi, textModule) => {
   const FORMAT = 1, KIND = 'ruyi-data-backup', MAGIC = 'RUYI-BACKUP-1 ';
   const MANIFEST = 'ruyi-backup/manifest.json', README = 'ruyi-backup/README.txt', INDEX = 'ruyi-backup/index.ndjson', END = 'ruyi-backup/end.json', SECRETS = 'ruyi-backup/secrets.json';
   const FRAME = 1024 * 1024, HEADER_MAX = 4096, SMALL_ENTRY = 64 * 1024 * 1024;
@@ -151239,7 +151239,7 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
         await onManifest?.(manifest); if (stopAfterManifest) return { manifest };
       } else if (row.name === README) { await row.each(null); }
       else if (row.name === END) { end = await json(row); }
-      else if (row.name === INDEX) { if (index) fail('damaged', { where: 'index' }); index = parseIndex(await row.bytes()); }
+      else if (row.name === INDEX) { if (index) fail('damaged', { where: 'index' }); const reader = indexReader(); await row.each(part => { reader.push(part); }); index = reader.end(); }
       else if (row.name === SECRETS && start.encrypted) { secrets = await json(row); }
       else {
         if (index || !safeName(row.name) || !/^(?:data|components)\//.test(row.name)) fail('damaged', { where: 'name' });
@@ -151254,24 +151254,31 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
   // Index rows: {p,s,h,m} a file, {d} an empty folder, {x} a path that was deleted while the backup was made.
   const indexText = (files, directories, dropped) => [...files].map(([p, row]) => JSON.stringify({ p, s: row.size, h: row.sha256, m: row.mtimeMs }))
     .concat(directories.map(d => JSON.stringify({ d })), dropped.map(x => JSON.stringify({ x }))).map(line => line + '\n').join('');
-  function parseIndex(bytes) {
-    const files = new Map(), directories = [], dropped = new Set(), names = new Set(); let total = 0;
+  // Read line by line: the index of some hundred thousand files is larger than what other entries may be.
+  function indexReader() {
+    const files = new Map(), directories = [], dropped = new Set(), names = new Set(), hash = cryptoApi.createHash('sha256'), decoder = new textModule.StringDecoder('utf8'); let total = 0, rest = '';
     const damaged = () => fail('damaged', { where: 'index' });
-    for (const line of bytes.toString('utf8').split('\n')) {
-      if (!line) continue;
+    function take(line) {
+      if (!line) return;
       let row; try { row = JSON.parse(line); } catch { damaged(); }
       const name = row.p ?? row.d ?? row.x; if (!safeName(name) || !/^(?:data|components)\//.test(name)) damaged();
-      if (row.x !== undefined) { dropped.add(name); continue; }
+      if (row.x !== undefined) { dropped.add(name); return; }
       const folded = foldName(name); if (names.has(folded)) fail('names_collide', { name }); names.add(folded);
-      if (row.d !== undefined) { directories.push(name); continue; }
+      if (row.d !== undefined) { directories.push(name); return; }
       if (!Number.isSafeInteger(row.s) || row.s < 0 || !/^[a-f0-9]{64}$/.test(row.h || '') || !Number.isFinite(row.m)) damaged();
       files.set(name, { size: row.s, sha256: row.h, mtimeMs: row.m }); total += row.s;
     }
-    // A name cannot be a file and a folder at once; such a backup could not be unpacked.
-    const folded = new Set([...files.keys()].map(foldName)), clear = new Set();
-    for (const name of names) for (let end = name.lastIndexOf('/'); end > 0; end = name.lastIndexOf('/', end - 1)) { const dir = name.slice(0, end); if (clear.has(dir)) break; if (folded.has(dir)) fail('names_collide', { name: dir }); clear.add(dir); }
-    return { files, directories, dropped, bytes: total, sha256: cryptoApi.createHash('sha256').update(bytes).digest('hex') };
+    const push = part => { hash.update(part); const lines = (rest + decoder.write(part)).split('\n'); rest = lines.pop(); if (rest.length > 1024 * 1024) damaged(); lines.forEach(take); };
+    function end() {
+      take(rest + decoder.end());
+      // A name cannot be a file and a folder at once; such a backup could not be unpacked.
+      const folded = new Set([...files.keys()].map(foldName)), clear = new Set();
+      for (const name of names) for (let end = name.lastIndexOf('/'); end > 0; end = name.lastIndexOf('/', end - 1)) { const dir = name.slice(0, end); if (clear.has(dir)) break; if (folded.has(dir)) fail('names_collide', { name: dir }); clear.add(dir); }
+      return { files, directories, dropped, bytes: total, sha256: hash.digest('hex') };
+    }
+    return { push, end };
   }
+  const parseIndex = bytes => { const reader = indexReader(); reader.push(bytes); return reader.end(); };
   // Every entry that counts was seen with exactly this size and content, and nothing unexplained was in the file.
   function compare(index, seen) {
     for (const [name, row] of index.files) { const got = seen.get(name); if (!got || got.size !== row.size || got.sha256 !== row.sha256) fail('damaged', { where: 'content', name }); }
@@ -151289,7 +151296,7 @@ const DataBackupFormat = ((io, nodeStream, zip, cryptoApi) => {
     compare(result.index, seen); return { ...result, last };
   }
   return Object.freeze({ FORMAT, KIND, MANIFEST, README, INDEX, END, SECRETS, fail, passwordOk, safeName, foldName, header, padding, entry, tarEnd, readTar, write, probe, walk, verify, compare, indexText, parseIndex });
-})(require('node:fs/promises'), require('node:stream/promises'), require('node:zlib'), require('node:crypto'));
+})(require('node:fs/promises'), require('node:stream/promises'), require('node:zlib'), require('node:crypto'), require('node:string_decoder'));
 
 // Folders of the user's data, for backup, restore and moving (docs/architecture/data-backup.md): what belongs to the
 // data and what is left out, listing without following links, copying with a check, and removing only what we own.
@@ -151458,6 +151465,9 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   const SMALL = 8 * 1024 * 1024, AHEAD = 16, AHEAD_BYTES = 48 * 1024 * 1024;
   // Two writes can carry one timestamp: a file that was changed less than this before it was read is read again.
   const RACY_MS = 3000;
+  // The list of the files is kept in memory: about 1.2 GB for this many. Far above what a data folder has; copied work
+  // trees can come near it. Said right after listing, before anything is written.
+  const MAX_FILES = 500000;
   const QUIET_LIMIT_MS = 10 * 60000, CLOSE_LIMIT_MS = 60000;
   const pause = (ms, signal) => new Promise((resolve, reject) => {
     const abort = () => { clearTimeout(timer); reject(signal.reason); }, timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, ms);
@@ -151488,7 +151498,11 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
     add(await Folders.list(where.active, { omit, measure, signal, onCount }), where.active, 'data/');
     // Receipts that stayed behind when an older version switched to a new generation. What the active data has, counts.
     for (const root of where.receipts || []) if (await Folders.exists(root)) add(await Folders.list(root, { omit: rel => Folders.omitReason('hyperlink/' + rel), signal }), root, 'data/hyperlink/');
-    if (await Folders.exists(where.works)) add(await Folders.list(where.works, { omit: rel => /^ruyi-incomplete\.json$/i.test(rel) ? { reason: 'runtime', scope: rel } : Folders.omitReason('uploads/' + rel), signal }), where.works, 'components/');
+    // A folder of works that is there and cannot be opened (a link to a disk that is not connected) counts as not read.
+    if (await Folders.exists(where.works)) {
+      const listing = await Folders.list(where.works, { omit: rel => /^ruyi-incomplete\.json$/i.test(rel) ? { reason: 'runtime', scope: rel } : Folders.omitReason('uploads/' + rel), signal }).catch(error => { if (!error?.syscall) throw error; unreadable.push({ path: 'components', code: error.code }); });
+      if (listing) add(listing, where.works, 'components/');
+    }
     const filled = new Set(); for (const name of rows.keys()) for (let end = name.lastIndexOf('/'); end > 0; end = name.lastIndexOf('/', end - 1)) { const dir = name.slice(0, end); if (filled.has(dir)) break; filled.add(dir); }
     return { rows, empty: [...new Set(empty)].filter(dir => !filled.has(dir)), links, unreadable, omitted, bytes };
   }
@@ -151602,6 +151616,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
       if (password !== undefined && !Format.passwordOk(password)) fail('password_invalid');
       directory = await checkDirectory(directory, where); await sweep(directory);
       ctx.phase('listing'); const first = await census(where, { include, signal: ctx.signal });
+      const limit = host.maxFiles || MAX_FILES; if (first.rows.size > limit) fail('too_many_files', { count: first.rows.size, limit });
       ctx.total(first.rows.size, first.bytes);
       const created = new Date(host.now()), extension = password === undefined ? '.tar.gz' : '.ruyi-backup';
       let target; for (let n = 0; ; n++) { target = p.join(directory, 'Ruyi-' + stampName(created) + (n ? '-' + n : '') + extension); if (!await Folders.exists(target)) break; }
@@ -151644,9 +151659,9 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
         if (where.leftovers || first.omitted.some(row => row.reason === 'old-key')) for (const name of records.keys()) if (/^data\/agent-runs\/.+\.events\.ndjson\.gz$/i.test(name) && await sealedInside(last.rows.get(name).file)) sealed.add(name);
         if (sealed.size) fail('sealed_leftovers', { count: sealed.size, files: [...sealed].slice(0, 20) });
         const text = Format.indexText(records, last.empty, [...seen].filter(name => !records.has(name)));
-        const bytes = [...records.values()].reduce((sum, row) => sum + row.size, 0); summary = { files: records.size, bytes, unreadable: gone, links: last.links, omitted: first.omitted, keysMissing };
+        const bytes = [...records.values()].reduce((sum, row) => sum + row.size, 0); summary = { files: records.size, bytes, unreadable: gone, links: last.links, omitted: first.omitted, keysMissing, complete: !gone.length && !last.links.length && !keysMissing.length };
         yield Format.entry(Format.INDEX, text, created.getTime());
-        yield Format.entry(Format.END, JSON.stringify({ files: records.size, bytes, index: cryptoApi.createHash('sha256').update(text).digest('hex'), complete: !gone.length, unreadable: gone, links: last.links }), created.getTime());
+        yield Format.entry(Format.END, JSON.stringify({ files: records.size, bytes, index: cryptoApi.createHash('sha256').update(text).digest('hex'), complete: summary.complete, unreadable: gone, links: last.links }), created.getTime());
         yield Format.tarEnd();
       }
       try {
@@ -151799,7 +151814,7 @@ const DataRestore = ((io, p, cryptoApi) => {
         const settle = async (from, to) => { if (await Folders.exists(to)) await io.rmdir(to); await Folders.rename(from, to); };
         if (hasWorks) await settle(works, place_ + '-components'); else await Folders.removeTree(works, MARK);
         await settle(staging, place_); for (const dir of [place_, place_ + '-components']) await io.rm(p.join(dir, MARK), { force: true, maxRetries: 5 }).catch(() => {}); await Folders.flush([p.dirname(place_)]);
-        return { target: place_, works: hasWorks ? place_ + '-components' : null, files: index.files.size, bytes: index.bytes, createdAt: about.createdAt, source: about.source, indexSha256: index.sha256, complete: end.complete !== false,
+        return { target: place_, works: hasWorks ? place_ + '-components' : null, files: index.files.size, bytes: index.bytes, createdAt: about.createdAt, source: about.source, indexSha256: index.sha256, complete: end.complete !== false && !(end.links || []).length && !locked.aside.length, links: end.links || [],
           unreadable: end.unreadable || [], paused, ...locked };
       } catch (error) {
         // Nobody may still be writing while the folders are removed.
@@ -151860,7 +151875,7 @@ const DataHome = ((io, p, cryptoApi) => {
     // data, moving it right is guesswork. The user is told its name.
     async function refuseLinks(place) {
       for (const root of [place.start, place.works, p.join(place.usualReal, 'hyperlink'), p.join(place.usualReal, 'agent-worktrees'), place.usualReal + WORKS]) {
-        if (!await Folders.exists(root)) continue; const { links } = await Folders.list(root); if (links.length) fail('move_links_inside', { path: p.join(root, links[0].path), count: links.length, encrypted: place.mode === 'encrypted' || place.leftovers });
+        const stat = await Folders.exists(root); if (!stat) continue; const links = stat.isSymbolicLink() ? [{ path: '' }] : (await Folders.list(root)).links; if (links.length) fail('move_links_inside', { path: p.join(root, links[0].path), count: links.length, encrypted: place.mode === 'encrypted' || place.leftovers });
       }
     }
 
@@ -151997,9 +152012,11 @@ const DataHome = ((io, p, cryptoApi) => {
     const idOf = async dir => { const stat = await Folders.exists(dir); return stat ? Folders.identity(stat) : null; };
     async function freeName(base) { for (let n = 0; ; n++) { const name = n ? base + '-' + n : base; if (!await Folders.exists(name)) return name; } }
     const pairs = plan => [plan.works, plan.data].filter(Boolean);
-    async function draw(place, incoming, hasWorks) {
+    // gaps: something of the former folder could not be taken along. Then it is never offered for removal: what is missing,
+    // and for encrypted data the only key, are in it.
+    async function draw(place, incoming, { worksTarget, complete }) {
       const stamp = '-old-' + day(host.now()), pair = async (usual, copy) => ({ usual, incoming: copy, aside: await freeName(usual + stamp), id: await idOf(copy), had: await idOf(usual) });
-      return { schema: 2, at: host.now(), usual: place.usual, former: place.start, formerId: await idOf(place.start), data: await pair(place.usualReal, incoming), works: hasWorks ? await pair(place.usualReal + WORKS, incoming + WORKS) : null };
+      return { schema: 2, at: host.now(), usual: place.usual, former: place.start, formerId: await idOf(place.start), gaps: complete === false, data: await pair(place.usualReal, incoming), works: worksTarget ? await pair(place.usualReal + WORKS, incoming + WORKS) : null };
     }
     // Something that is neither the copy nor the folder of the plan: only an older version, or a component that outlived a
     // kill, can have made it in between. It is never thrown away.
@@ -152030,7 +152047,8 @@ const DataHome = ((io, p, cryptoApi) => {
       await Folders.flush([p.dirname(plan.data.usual)]);
       const now = await host.preference.inspect(); if (now.present && Folders.same(now.value.base, plan.former)) await host.preference.remove(now.receipt);
       const elsewhere = !Folders.same(plan.former, plan.data.usual), usualWorks = plan.data.usual + WORKS, from = elsewhere ? plan.former + WORKS : plan.works?.aside;
-      await remember([plan.data.had && plan.data.aside, plan.works?.had && plan.works.aside, ...(elsewhere ? [plan.former, plan.former + WORKS] : [])], 'moved');
+      const asides = [plan.data.had && plan.data.aside, plan.works?.had && plan.works.aside], formers = [plan.former, plan.former + WORKS]; await remember(elsewhere ? [...asides, ...formers] : asides, 'moved');
+      if (plan.gaps) await remember(elsewhere ? formers : asides, 'gaps');
       if (from) { const state = await oldState(); if (!state.late.some(row => Folders.same(row.from, from))) await saveOld({ ...state, late: [...state.late, { from, to: usualWorks }] }); }
       await io.unlink(file); await Folders.flush([control]);
     }
@@ -152049,7 +152067,7 @@ const DataHome = ((io, p, cryptoApi) => {
             await refuseLinks(place);      // once more: waiting for the pause can take minutes
             // Works and receipts that an earlier restore left in the usual place are taken along; the current ones win.
             const report = await host.converter({ from: place.start, to: incoming, works: incoming + WORKS, worksFrom: place.works, extra: away ? [place.usualReal] : [], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: place.mode === 'encrypted' || place.leftovers ? 'convert' : 'move' }, ctx);
-            pointOfNoReturn(ctx); plan = await draw(place, incoming, !!report.worksTarget);
+            pointOfNoReturn(ctx); plan = await draw(place, incoming, report);
             await io.mkdir(control, { recursive: true }); await Folders.writeDurable(file, JSON.stringify(plan, null, 2)); await host.flushLogs();
             await forward(plan);
             // The data is in its place now. What is left is tidying up, which the next start repeats if it fails here.
@@ -152071,7 +152089,7 @@ const DataHome = ((io, p, cryptoApi) => {
         return await host.settle(ctx, async lease => {
           const report = await host.converter({ from: place.start, to: chosen, works: chosen + WORKS, worksFrom: place.worksReal, extra: [], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: 'convert' }, ctx);
           try { pointOfNoReturn(ctx); if (!place.explicit) previous = { ...await setStart(chosen), dirs: [place.start, place.works] }; } catch (error) { for (const dir of [chosen, chosen + WORKS]) await Folders.removeTree(dir).catch(() => {}); throw error; }
-          await remember([place.start, place.works], 'converted').catch(() => {}); closeUntilRestart(lease, place.explicit ? 'set-place' : 'switched', chosen, release); return { target: chosen, report };
+          await remember([place.start, place.worksReal], report.complete === false ? 'gaps' : 'converted').catch(() => {}); closeUntilRestart(lease, place.explicit ? 'set-place' : 'switched', chosen, release); return { target: chosen, report };
         }, { keep: true });
       } catch (error) { await release(); throw error; }
     }
@@ -152187,6 +152205,10 @@ const DataBackupHost = (() => {
   const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets });
   const restore = DataRestore.create({ where: home.where, alive: processAlive, locks });
 
+  // What the page needs of a converter report. Everything that could not be taken along whole is in one list.
+  const brief = made => { if (!made?.report) return made; const { files = 0, bytes = 0, complete, locked = [], lockedIn, unreadable = [], gaps = [], purpose } = made.report, missing = [...unreadable, ...gaps].map(row => ({ path: row.path, reason: row.reason || row.kind }));
+    return { ...made, report: { files, bytes, complete: complete !== false, locked, lockedIn, purpose, missingCount: missing.length, missing: missing.slice(0, 50) } }; };
+
   // ── jobs ────────────────────────────────────────────────────────────────────────────────────────────────────────
   let job = null;
   const view = row => row && { id: row.id, kind: row.kind, state: row.state, phase: row.phase, blockers: row.blockers, progress: row.progress, startedAt: row.startedAt, seconds: Math.round(((row.endedAt || Date.now()) - Date.parse(row.startedAt)) / 1000), cancellable: row.state === 'running' && row.phase !== 'exchanging', error: row.error, result: row.result };
@@ -152199,7 +152221,7 @@ const DataBackupHost = (() => {
     if (!KINDS.includes(kind)) fail('request_invalid'); if (job?.state === 'running') fail('job_running'); if (home.restart()) fail('restart_first'); if (!WorkDataMaintenanceHooks.accepting()) fail('busy');
     const row = { id: crypto.randomBytes(12).toString('hex'), kind, state: 'running', phase: 'starting', blockers: [], progress: { files: 0, bytes: 0, totalFiles: 0, totalBytes: 0 }, startedAt: nowIso(), error: null, result: null, abort: new AbortController() };
     const ctx = { signal: row.abort.signal, phase(name, detail = {}) { row.phase = name; row.blockers = detail.blockers || []; }, total(totalFiles, totalBytes) { row.progress = { files: 0, bytes: 0, totalFiles, totalBytes }; }, progress(files, bytes) { row.progress.files += files; row.progress.bytes += bytes; }, set(progress) { row.progress = progress; } };
-    const work = { backup: () => backup.run(args, ctx), restore: async () => { const made = await restore.run(args, ctx); await home.noteRestored([made.target, made.works]).catch(() => {}); return made; }, switch: () => home.switchTo(args, ctx), home: () => home.bringHome(args, ctx), convert: () => home.convertTo(args, ctx), remove: () => home.removeOld(args, ctx) }[kind];
+    const work = { backup: () => backup.run(args, ctx), restore: async () => { const made = await restore.run(args, ctx); await home.noteRestored([made.target, made.works]).catch(() => {}); return made; }, switch: () => home.switchTo(args, ctx), home: async () => brief(await home.bringHome(args, ctx)), convert: async () => brief(await home.convertTo(args, ctx)), remove: () => home.removeOld(args, ctx) }[kind];
     job = row; placeSeen = null;
     row.done = (async () => { try { row.result = await work(); row.state = 'done'; } catch (error) { row.error = failure(error); row.state = row.error.code === 'data_backup.cancelled' ? 'cancelled' : 'failed'; } finally { row.endedAt = Date.now(); delete args.password; placeSeen = null; } logEvent({ kind: 'data_backup_job', job: kind, state: row.state, code: row.error?.code || '', seconds: Math.round((row.endedAt - Date.parse(row.startedAt)) / 1000) }); })();
     return view(row);

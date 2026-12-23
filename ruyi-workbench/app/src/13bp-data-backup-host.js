@@ -57,6 +57,10 @@ const DataBackupHost = (() => {
   const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets });
   const restore = DataRestore.create({ where: home.where, alive: processAlive, locks });
 
+  // What the page needs of a converter report. Everything that could not be taken along whole is in one list.
+  const brief = made => { if (!made?.report) return made; const { files = 0, bytes = 0, complete, locked = [], lockedIn, unreadable = [], gaps = [], purpose } = made.report, missing = [...unreadable, ...gaps].map(row => ({ path: row.path, reason: row.reason || row.kind }));
+    return { ...made, report: { files, bytes, complete: complete !== false, locked, lockedIn, purpose, missingCount: missing.length, missing: missing.slice(0, 50) } }; };
+
   // ── jobs ────────────────────────────────────────────────────────────────────────────────────────────────────────
   let job = null;
   const view = row => row && { id: row.id, kind: row.kind, state: row.state, phase: row.phase, blockers: row.blockers, progress: row.progress, startedAt: row.startedAt, seconds: Math.round(((row.endedAt || Date.now()) - Date.parse(row.startedAt)) / 1000), cancellable: row.state === 'running' && row.phase !== 'exchanging', error: row.error, result: row.result };
@@ -69,7 +73,7 @@ const DataBackupHost = (() => {
     if (!KINDS.includes(kind)) fail('request_invalid'); if (job?.state === 'running') fail('job_running'); if (home.restart()) fail('restart_first'); if (!WorkDataMaintenanceHooks.accepting()) fail('busy');
     const row = { id: crypto.randomBytes(12).toString('hex'), kind, state: 'running', phase: 'starting', blockers: [], progress: { files: 0, bytes: 0, totalFiles: 0, totalBytes: 0 }, startedAt: nowIso(), error: null, result: null, abort: new AbortController() };
     const ctx = { signal: row.abort.signal, phase(name, detail = {}) { row.phase = name; row.blockers = detail.blockers || []; }, total(totalFiles, totalBytes) { row.progress = { files: 0, bytes: 0, totalFiles, totalBytes }; }, progress(files, bytes) { row.progress.files += files; row.progress.bytes += bytes; }, set(progress) { row.progress = progress; } };
-    const work = { backup: () => backup.run(args, ctx), restore: async () => { const made = await restore.run(args, ctx); await home.noteRestored([made.target, made.works]).catch(() => {}); return made; }, switch: () => home.switchTo(args, ctx), home: () => home.bringHome(args, ctx), convert: () => home.convertTo(args, ctx), remove: () => home.removeOld(args, ctx) }[kind];
+    const work = { backup: () => backup.run(args, ctx), restore: async () => { const made = await restore.run(args, ctx); await home.noteRestored([made.target, made.works]).catch(() => {}); return made; }, switch: () => home.switchTo(args, ctx), home: async () => brief(await home.bringHome(args, ctx)), convert: async () => brief(await home.convertTo(args, ctx)), remove: () => home.removeOld(args, ctx) }[kind];
     job = row; placeSeen = null;
     row.done = (async () => { try { row.result = await work(); row.state = 'done'; } catch (error) { row.error = failure(error); row.state = row.error.code === 'data_backup.cancelled' ? 'cancelled' : 'failed'; } finally { row.endedAt = Date.now(); delete args.password; placeSeen = null; } logEvent({ kind: 'data_backup_job', job: kind, state: row.state, code: row.error?.code || '', seconds: Math.round((row.endedAt - Date.parse(row.startedAt)) / 1000) }); })();
     return view(row);
