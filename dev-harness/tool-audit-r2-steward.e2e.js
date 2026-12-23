@@ -361,7 +361,8 @@ try {
     const own = await mk('用户自己的线程');
     await runTurn(own, '你好'); await sleep(200);
     const plant = async () => { const s = await srv.loadSession(own); s.stewardTaint = { by: 'web_fetch', at: 'x', turnSeq: 1 }; await srv.saveSession(s); };
-    const settled = async seq => { for (let i = 0; i < 600; i += 1) { const s = await srv.loadSession(own); if (s && s.turnSeq >= seq && (s.messages || []).some(m => m.role === 'assistant' && m.turnSeq === seq) && srv.StewardHooks.relayChannel(own).channel === 'turn') return s; await sleep(50); } return srv.loadSession(own); };
+    // 账(连同 launchedBy)在助手消息之后才落盘:等到它,否则机器一忙就读到半截。
+    const settled = async seq => { for (let i = 0; i < 600; i += 1) { const s = await srv.loadSession(own); if (s && s.turnSeq >= seq && Number(s.stewardLastTurn?.seq) >= seq && (s.messages || []).some(m => m.role === 'assistant' && m.turnSeq === seq) && srv.StewardHooks.relayChannel(own).channel === 'turn') return s; await sleep(50); } return srv.loadSession(own); };
     const say = (s, seq) => (s.messages || []).find(m => m.role === 'user' && m.turnSeq === seq);
     await plant();
     const typed = await srv.StewardHooks.threadContinue({ sessionId: own, message: '我亲手在右栏打的这句话' }, stewardCtx({ verbatim: true }));

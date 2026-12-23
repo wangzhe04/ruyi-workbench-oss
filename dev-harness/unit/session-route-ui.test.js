@@ -98,7 +98,7 @@ test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread ac
   let handle, created = 0, fresh = 0, cleared = 0, mode = 'steward';
   const input = { value: 'working draft' };
   const ctx = {
-    $: id => id === 'promptInput' ? input : null,
+    $: id => id === 'promptInput' ? input : null, state: { currentSession: { id: 'sess_open' } },
     window: { addEventListener: (_, listener) => { handle = listener; } },
     document: { documentElement: { getAttribute: () => mode }, dispatchEvent: () => { fresh++; } },
     CustomEvent: Event, STEWARD_NEW_THREAD_EVENT: 'steward:new-thread',

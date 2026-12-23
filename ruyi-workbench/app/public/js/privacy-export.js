@@ -38,7 +38,8 @@ export async function downloadPrivacyExport(request) {
   const sessionId = state.currentSession?.id;
   // The thread in the right column of the steward view is not the workbench's current one. The page holds no copy of it to
   // compare, so the host's validate step answers for the source; what happens in the current thread has no bearing on it.
-  const elsewhere = request.kind === 'session' && request.sessionId !== sessionId;
+  // A request that names no thread means the current one: it keeps the comparison below.
+  const elsewhere = request.kind === 'session' && Boolean(request.sessionId) && request.sessionId !== sessionId;
   const sourceSnapshot = request.kind === 'session' && !elsewhere ? JSON.stringify(state.currentSession) : null;
   const configSnapshot = JSON.stringify(state.config);
   const unchanged = () => {
