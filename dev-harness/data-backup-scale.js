@@ -19,7 +19,7 @@ async function make() {
   const middleSize = 100 * 1024, smallSize = 8 * 1024, largeSize = Math.max(1024, Math.floor((total - middle * middleSize - small * smallSize) / large)); let n = 0;
   await DataFolders.each(Array.from({ length: files }, (_, i) => i), 32, async i => {
     const big = i < large, mid = !big && i < large + middle, size = big ? largeSize : mid ? middleSize : Math.floor(smallSize * (0.5 + (i % 100) / 100)), dir = path.join(base, big ? 'uploads' : mid ? 'checkpoints' : 'sessions', 'ordner ' + String(i % 500));
-    await fs.promises.mkdir(dir, { recursive: true }); const at = (i * 7919) % 100000, body = big ? Buffer.concat([Buffer.from(String(i)), noise.subarray(at, Math.min(noise.length, at + size))]) : Buffer.from(i + words.slice(at % 30000).repeat(Math.ceil(size / 20000) + 1)).subarray(0, size); await fs.promises.writeFile(path.join(dir, `datei ${i}.${big ? 'bin' : 'json'}`), body); n++;
+    await fs.promises.mkdir(dir, { recursive: true }); const at = (i * 7919) % 100000, body = big ? Buffer.concat([Buffer.from(String(i)), ...Array.from({ length: Math.ceil(size / 4194304) }, (_, n) => noise.subarray(at + n, at + n + Math.min(4194304, size - n * 4194304)))]) : Buffer.from(i + words.slice(at % 30000).repeat(Math.ceil(size / 20000) + 1)).subarray(0, size); await fs.promises.writeFile(path.join(dir, `datei ${i}.${big ? 'bin' : 'json'}`), body); n++;
   });
   fs.writeFileSync(path.join(base, 'config.json'), '{}'); return n;
 }

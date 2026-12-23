@@ -95,7 +95,7 @@ async function old(step, versionDir, out) {
     if (sent.status !== 202) throw Error(fields.operation + ' refused: ' + JSON.stringify(sent.value));
     // Watch the port only. Reading any file of the folder now changes its access time, and the old machinery takes that
     // for a change of the source.
-    const id = sent.value.job.id, until = Date.now() + 10 * 60000; let left = false;
+    const id = sent.value.job.id, until = Date.now() + 25 * 60000; let left = false;
     while (Date.now() < until) {
       await sleep(400);
       const health = await call({ port: rt.port }, 'GET', '/health').catch(() => null), warm = health?.status === 200 && health.value?.maintenance !== true;
