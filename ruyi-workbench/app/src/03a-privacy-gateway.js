@@ -2234,6 +2234,9 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
         if (!known || host.localRecipient(url)?.key !== local.key) fail('recognizer_not_ready');
         init.signal?.throwIfAborted();
         return await local.send(init);
+      } catch (error) {
+        if (error?.anotherProgram) fail('recognizer_not_ready');
+        throw error;
       } finally { local.close(); }
     } });
   }

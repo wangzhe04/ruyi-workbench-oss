@@ -234,6 +234,20 @@ test('a component that needs a later workbench is not started, and everybody who
   } finally { for (const id of names) fs.rmSync(path.join(home, 'components', id + '.json'), { force: true }); scan(); }
 });
 
+// It used to test whether the port was still free by listening on it, again and again while the component came up. A component
+// that wanted its port in that moment read "address already in use" and ended: "did not start", now and then, on a busy computer.
+test('while a component comes up, the workbench never takes its port', async () => {
+  const net = require('node:net'), listen = net.Server.prototype.listen, port = await require('../free-port').getFreePort(), taken = [];
+  register('late', { kind: 'service', version: '1.0.0', provides: [], service: { port, portEnv: 'FAKE_REC_PORT', health: '/health', component: 'late' },
+    run: { command: process.execPath, args: [path.join(__dirname, '..', 'lib', 'fake-local-recognizer.js')], cwd: root, env: { FAKE_REC_NAME: 'late', FAKE_REC_LATE: '1500', FAKE_REC_LEDGER: path.join(root, 'late.ndjson') } } });
+  net.Server.prototype.listen = function (...args) { if (app.toolboxServices.get('late')?.state === 'starting') taken.push(args[0]); return listen.apply(this, args); };
+  try {
+    fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ desktopMcp: { enabled: false, autodetect: false }, autoImportMcpServers: false, autoImportClaudeCodeMcp: false }));
+    scan(); await app.ToolboxHooks.reconcile(); const entry = app.toolboxServices.get('late');
+    assert.deepEqual([entry.state, entry.owned, entry.port, taken], ['running', true, port, []]);
+  } finally { net.Server.prototype.listen = listen; const child = app.toolboxServices.get('late')?.child; fs.rmSync(path.join(home, 'components', 'late.json'), { force: true }); scan(); await app.ToolboxHooks.reconcile(); for (let i = 0; child && child.exitCode === null && !child.signalCode && i < 200; i++) await new Promise(r => setTimeout(r, 50)); }
+});
+
 test('file tools cannot rewrite what the workbench starts by itself', windowsOnly, () => {
   assert.equal(app.isAutoLoadedLaunchConfigPath(path.join(shipped, 'alpha', 'component.json')), true);
   assert.equal(app.isAutoLoadedLaunchConfigPath(path.join(shipped, 'alpha', 'lib', 'x.js')), true);

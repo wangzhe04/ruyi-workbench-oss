@@ -230,8 +230,8 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     if (!Number.isInteger(record.port) || record.port <= 0 || record.port > 65535) return false;
     return !await answers(record.port, typeof record.host === 'string' ? record.host : '');
   }
-  // What is left of the 30 s a start may spend on this, counted from the start of the process: two askers share them.
-  const leavingBudget = () => Math.max(0, 30_000 - Math.round(process.uptime() * 1000));
+  // What is left of the 30 s a start may spend on this, counted from the load of this file: two askers share them.
+  const loadedAt = Date.now(), leavingBudget = () => Math.min(30_000, Math.max(0, loadedAt + 30_000 - Date.now()));
   async function acquire(roots, options = {}) {
     const until = Date.now() + (options.leavingMs || 0); let told = false;
     for (;;) {

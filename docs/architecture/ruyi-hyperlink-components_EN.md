@@ -92,10 +92,11 @@ Protection replaces private parts of a text by codes before the text is sent. A 
 
 - Its registration says `"sendsOut": false`
 - It listens on `127.0.0.1` only, on the port that the workbench gives it
-- `/health` answers with the `component` and the `version` of the registration. The workbench asks before every piece of sound and then sends the sound over the same connection. So `/health` has to answer fast at all times, also under load. Without an answer nothing is sent
+- `/health` answers with the `component` and the `version` of the registration, and both have to state a version. The workbench asks before every piece of sound. So `/health` has to answer fast at all times, also under load. Without an answer nothing is sent
+- It keeps the connection open after `/health` (HTTP/1.1, no `Connection: close`). The sound follows on the same connection. If the component hangs up, nothing is sent
 - It does not answer with a redirect. The workbench does not follow one, and it uses no proxy
 
-If one of these is missing, the component gets no recording, and the user reads why. If only the registration changes, the workbench restarts the program it had started, because the old program never said the new words.
+If one of these is missing, the component gets no recording, and the user reads why. If the registration changes (an update, or only a new statement) while the old program runs, the workbench lets a running recognition finish and then starts the new program, because the old one never said the new words. While protection is off it does not do this. The new program then starts with the next start of the workbench.
 
 What was recognized is still something the user said. It is replaced by codes as usual before a model gets it.
 

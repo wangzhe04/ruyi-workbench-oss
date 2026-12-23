@@ -4,6 +4,7 @@
 // real routes and one real protected turn. Everything that would leave ends at receivers on this computer that count.
 //   A  what stays works: clip, live, correction, warm-up, the tool in a protected turn (its text is protected afterwards)
 //   B  one check for every way out: the receiver gets nothing
+//   D  without protection nothing about a running component has changed
 //   C  the other channels for sound, pictures and video are as closed as before
 require('./lib/self-isolate-home');
 const assert = require('node:assert/strict'), http = require('node:http'), crypto = require('node:crypto');
@@ -21,7 +22,7 @@ const vault = require('./lib/privacy-test-fixture').fixture().vault;
 app.PrivacyCore.configHooks.sealLocal = vault.sealLocal; app.PrivacyCore.configHooks.openLocal = vault.openLocal;
 app.__eval("detectClaudePath = () => ''; detectKimiPath = () => ''; maybeWriteThreadBrief = async () => {};");
 const t = createRunner('PRIVACY LOCAL RECOGNITION');
-const check = async (label, body) => { try { await body(); t.ok(true, label); } catch (error) { t.ok(false, label + ': ' + (error.stack || error)); } };
+const check = async (label, body) => { try { await body(); t.ok(true, label); } catch (error) { t.ok(false, label + ': ' + (error.stack || error) + '\nFIXTURE-DIAG ' + JSON.stringify([...app.toolboxServices].map(([id, x]) => [id, x.state, x.port, x.owned, x.error, String(x.stderrTail || '').slice(-300)]))); } };
 const SPOKEN = Buffer.concat([Buffer.from('RIFF'), Buffer.from('SYNTHETIC-SPOKEN-BYTES'), crypto.randomBytes(4000)]);
 const HEARD = 'Call me at 13800138000 tomorrow';   // made up; the phone number is what protection has to replace
 const refusedCode = 'privacy.media_not_supported';
@@ -117,17 +118,19 @@ const children = [], NAME = 'fake-local-recognizer-' + path.basename(root).slice
     for (const [label, id, rules] of [['says nothing', 'silent', {}], ['says that it may send', 'sends', { ...said, sendsOut: true }], ['says it in a way that is no answer', 'unclear', { ...said, sendsOut: 'no' }],
       ['has a tool that goes online', 'online', { ...said, hyperlink: { schema: 1, tools: { say: { role: 'submit', network: true } } } }]]) await check('B2 a component on this computer that ' + label + ' gets nothing', async () => {
       await mode('off'); await register(id, rules); await app.ToolboxHooks.reconcile(); await choose('toolbox-' + id);
-      assert.equal((await clip()).status, 200, 'it works without protection'); await mode('enhanced');
+      const plain = await clip(); assert.equal(plain.status, 200, 'it works without protection ' + JSON.stringify(plain)); await mode('enhanced');
       await closed(clip, id); await closed(open, id); assert.equal((await call('POST', '/api/audio/warmup', '{}', 'application/json')).body.skipped, 'protected');
       forget(id); await mode('off'); await app.ToolboxHooks.reconcile(); await mode('enhanced');
     });
     await choose('toolbox-stays');
     await check('B3 the name of a stated component with another address: decided by the address', async () => {
       const provider = app.resolveAsrProvider(await app.readConfig()).provider, before = outside.length, there = arrived('stays').length;
-      await app.mutateConfig(config => { const row = config.providers.find(p => p.id === 'toolbox-stays'); row.audioBaseUrl = AWAY + '/v1'; row.baseUrl = AWAY + '/v1'; });
+      await app.mutateConfig(config => { const row = config.providers.find(p => p.id === 'toolbox-stays'); row.audioBaseUrl = AWAY + '/v1'; });
       await assert.rejects(app.transcribeAudioViaProvider({ ...provider, audioBaseUrl: AWAY + '/v1' }, 'stays-clip', { audio: SPOKEN, contentType: 'audio/wav', filename: 'a.wav', language: '', prompt: '' }), e => e.code === 'privacy.recognizer_not_ready');
-      await closed(open, 'stays', 'privacy.recognizer_not_ready');
       assert.equal(outside.length, before); assert.equal(arrived('stays').length, there);
+      // The other address is not used even once: the registration puts it right before anything is sent.
+      await app.mutateConfig(config => { const row = config.providers.find(p => p.id === 'toolbox-stays'); delete row.audioBaseUrl; row.baseUrl = AWAY + '/v1'; });
+      assert.equal((await clip()).status, 200); assert.equal(outside.length, before); assert.equal(arrived('stays').length, there + 1);
       await app.ToolboxHooks.reconcile(); assert.equal((await clip()).status, 200, 'the registry puts the right address back');
     });
     await check('B4 a recording under way stops as soon as the component no longer says so', async () => {
@@ -188,6 +191,36 @@ const children = [], NAME = 'fake-local-recognizer-' + path.basename(root).slice
       await mode('enhanced'); fs.writeFileSync(path.join(registry, 'turns.json'), JSON.stringify({ ...record, sendsOut: false })); app.invalidateToolboxCache();
       const ensure = app.ToolboxHooks.ensureForProvider; app.ToolboxHooks.ensureForProvider = async () => {}; try { await closed(clip, 'turns', 'privacy.recognizer_not_ready'); } finally { app.ToolboxHooks.ensureForProvider = ensure; }
       assert.equal((await clip()).status, 200); assert.notEqual(entry.pid, old, 'it was started again under its new statement'); forget('turns'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
+    });
+    await check('B6d it hangs up after it has said who it is: whoever answers next has not been asked, and gets nothing', async () => {
+      await mode('off'); await register('hangs', said, { env: { FAKE_REC_HANGUP: '1' } }); await app.ToolboxHooks.reconcile(); await choose('toolbox-hangs'); assert.equal((await clip()).status, 200, 'the control: without protection it works');
+      await mode('enhanced'); await closed(clip, 'hangs', 'privacy.recognizer_not_ready'); forget('hangs'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
+    });
+    await check('B6e a program that somebody else started keeps what was stated when it was taken over', async () => {
+      const port = await getFreePort('127.0.0.1'), child = cp.spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_REC_NAME: NAME, FAKE_REC_PORT: String(port), FAKE_REC_LEDGER: ledger('foreign'), FAKE_REC_TEXT: HEARD }, stdio: 'ignore', windowsHide: true }); children.push(child);
+      for (let i = 0; i < 100; i++) { if (await fetch('http://127.0.0.1:' + port + '/health').then(r => r.ok, () => false)) break; await new Promise(r => setTimeout(r, 100)); }
+      const record = await register('foreign', { ...said, sendsOut: true }, { port }); await app.ToolboxHooks.reconcile(); assert.equal(app.toolboxServices.get('foreign').owned, false); await choose('toolbox-foreign');
+      fs.writeFileSync(path.join(registry, 'foreign.json'), JSON.stringify({ ...record, sendsOut: false })); app.invalidateToolboxCache(); await app.ToolboxHooks.reconcile();
+      await closed(clip, 'foreign', 'privacy.recognizer_not_ready'); forget('foreign'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
+    });
+    const changed = (record, version) => { fs.writeFileSync(path.join(registry, record.id + '.json'), JSON.stringify({ ...record, version, run: { ...record.run, env: { ...record.run.env, FAKE_REC_VERSION: version } } })); app.invalidateToolboxCache(); };
+    await check('B6f an update while a clip is being recognized: that clip is finished, then the new version takes over, for everybody at once', async () => {
+      await mode('enhanced'); const record = await register('slow', said, { env: { FAKE_REC_SLOW: '1500' } }); await app.ToolboxHooks.reconcile(); await choose('toolbox-slow'); const entry = app.toolboxServices.get('slow'), old = entry.pid;
+      const first = clip(); for (let i = 0; i < 100 && !arrived('slow').length; i++) await new Promise(r => setTimeout(r, 20)); changed(record, '2.0.0');
+      await closed(clip, 'slow', 'privacy.recognizer_not_ready'); assert.equal((await first).status, 200, 'the running clip was not cut off'); assert.equal(entry.pid, old);
+      const three = await Promise.all([clip(), clip(), clip()]); assert.deepEqual(three.map(x => x.status), [200, 200, 200], JSON.stringify(three)); assert.notEqual(entry.pid, old);
+      forget('slow'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
+    });
+    await check('D1 without protection an update waits: the running program goes on, clip and live, also when settings are saved', async () => {
+      await mode('off'); const record = await register('calm', said, { env: { FAKE_REC_SLOW: '1200' } }); await app.ToolboxHooks.reconcile(); await choose('toolbox-calm'); const entry = app.toolboxServices.get('calm'), old = entry.pid;
+      const live = '/api/audio/stream/sessions/' + (await open()).body.id, first = clip(); await new Promise(r => setTimeout(r, 200)); changed(record, '2.0.0'); await app.ToolboxHooks.reconcile();
+      assert.deepEqual([(await clip()).status, (await first).status, (await call('POST', live + '/audio', SPOKEN.subarray(0, 400), 'audio/l16')).status], [200, 200, 200]); assert.equal(entry.pid, old);
+      await call('DELETE', live); forget('calm'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
+    });
+    for (const odd of ['long', 'nameless']) await check('D2 an unusual answer to /health (' + odd + ') is no reason to restart a component', async () => {
+      await mode('off'); await register('odd', said, { env: { FAKE_REC_ODD: odd } }); await app.ToolboxHooks.reconcile(); await choose('toolbox-odd'); const old = app.toolboxServices.get('odd').pid;
+      for (let i = 0; i < 3; i++) assert.equal((await clip()).status, 200); await app.ToolboxHooks.reconcile(); assert.equal(app.toolboxServices.get('odd').pid, old);
+      forget('odd'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
     });
     await check('B7 a proxy in the environment: fetch would hand it the recording, the protected way does not', async () => {
       // Its own process: Node reads the proxy settings when it starts.
