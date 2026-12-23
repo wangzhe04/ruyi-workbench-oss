@@ -19,6 +19,7 @@ import { mountReference } from './js/reference-player.js';
 import { openHyperLinkProject, warmHyperLink } from './js/hyperlink-open.js'; // the panel itself loads when it is opened
 import { createFileBrowserDomain } from './js/file-browser.js';
 import { ARTIFACT_KIND_ICON, createArtifactChangesDomain } from './js/artifact-changes.js';
+import { createThreadTranscript } from './js/thread-transcript.js';
 import { createOperationsObservabilityDomain } from './js/operations-observability.js';
 import { createUsageDashboardDomain } from './js/usage-dashboard.js';
 import { createAgentRolesDomain } from './js/agent-roles.js';
@@ -267,7 +268,7 @@ const {
   usageLine,
   wrapPreWithCopy,
 } = createChatRenderPrimitives({
-  openHyperLinkProject, warmHyperLink,
+  openHyperLinkProject, warmHyperLink, worksThread: id => stewardShellGuard?.worksThread(id),
   bindDisclosureSource, copyDisclosure: (node, options) => copyDisclosureSource(node, { ...options, renderMarkdownInto }),
   $,
   api,
@@ -958,7 +959,7 @@ const stewardShellDomain = createStewardShellDomain({
   // 117s-C（走查⑦「输出要支持 markdown、制图」）：全仓唯一的 markdown＋XSS 净化路径（trusted innerHTML
   // 只住在 chat-render-primitives 的 renderMarkdownInto 里）每个消费者都在【这里】注入拿到；管家壳接上
   renderMarkdownInto, highlightIn,   // 同一根线（shell 转注入 conversation），不另起第二个 markdown 通道
-  renderFilePreviewInto, resultViews: { artifactsView, changesView },
+  renderFilePreviewInto, resultViews: { artifactsView, changesView }, transcript: createThreadTranscript({ renderStaticMessage, highlightIn }),
   openOnboardingWizard,              // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」＝工作台空态那一个入口
 });
 bindConversationFileLinks({ revealArtifact, currentSessionId: () => state.currentSession?.id, t });

@@ -162,6 +162,12 @@
 .steward-drawer-page[hidden], .steward-drawer-page > [hidden] { display: none; }
 .steward-drawer-page .debug-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
 .steward-drawer-page .artifacts-list { max-height: none; }
+/* 过程：工作台的消息行搬进窄栏 —— 不出头像列、不按中栏的宽度排，超宽的代码与表格在自己那块里滚。 */
+.thread-transcript { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.thread-transcript .message { width: 100%; max-width: none; margin: 0; grid-template-columns: minmax(0, 1fr); }
+.thread-transcript .avatar { display: none; }
+.thread-transcript .tool-image-openbtn { display: none; }
+.thread-transcript .load-earlier { align-self: center; }
 .steward-drawer-tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 五态点：颜色只用既有语义 token，与 mission-state.js 的五态一一对应（第二处枚举不许出现）。 */

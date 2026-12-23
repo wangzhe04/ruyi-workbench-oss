@@ -286,10 +286,10 @@
 /* 132a：委托书线程的第一条消息 —— 气泡正文只印用户原话，管家补充收进气泡里的折叠块；围栏标签不上屏。
    折叠块用原生 <details>：开合状态由 session-experience.js 按线程记，点 summary 即开合。
    （2026-09-22：线程头下那条委托书横幅已退役，这个折叠块是委托内容现在的唯一界面形态。） */
-#messages .message .bubble .brief-fence { margin-top: 8px; border-top: 1px dashed var(--line); padding-top: 6px; }
-#messages .message .bubble .brief-fence > summary { cursor: pointer; color: var(--muted); font-size: var(--fs-xs); user-select: none; }
-#messages .message .bubble .brief-fence[open] > summary { color: var(--ink-2); }
-#messages .message .bubble .brief-fence-body {
+:is(#messages, .thread-transcript) .message .bubble .brief-fence { margin-top: 8px; border-top: 1px dashed var(--line); padding-top: 6px; }
+:is(#messages, .thread-transcript) .message .bubble .brief-fence > summary { cursor: pointer; color: var(--muted); font-size: var(--fs-xs); user-select: none; }
+:is(#messages, .thread-transcript) .message .bubble .brief-fence[open] > summary { color: var(--ink-2); }
+:is(#messages, .thread-transcript) .message .bubble .brief-fence-body {
   margin: 6px 0 0; color: var(--ink-2); font-size: var(--fs-xs); font-family: inherit;
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto;
 }

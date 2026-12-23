@@ -38,6 +38,7 @@ const head = readPub('js/thread-head.js');
 // 去掉整行注释之后的代码面。多条断言按「代码里有没有」判，而注释里恰恰会点到那些名字。
 const headCode = head.split('\n').filter(line => !line.trim().startsWith('//')).join('\n');
 const experience = readPub('js/session-experience.js');
+const transcript = readPub('js/thread-transcript.js');   // 3.2：两个视角都画这个折叠块，它住在共用的那一份里
 const experienceCode = experience.split('\n').filter(line => !line.trim().startsWith('//')).join('\n');
 const shell = readPub('js/steward-shell.js');
 const app = fs.readFileSync(path.join(PUBLIC, 'app.js'), 'utf8');
@@ -81,10 +82,11 @@ const LOCALES = [
 {
   // 切片封到下一个函数定义为止 —— 不切住的话，后半份文件里别的 session.messages 读口
   // 会被误算进「改画那一段」（空洞/越界切片都是本仓栽过的模具）。
-  const decorateStart = experience.indexOf('function decorateCommissionedFirstMessage(');
-  const decorate = experience.slice(decorateStart, experience.indexOf('function isFirstRun('));
+  const decorateStart = transcript.indexOf('function decorateCommissionedFirstMessage(');
+  const decorate = transcript.slice(decorateStart, transcript.indexOf('export function createThreadTranscript('));
   ok(decorate.length > 200, '②a decorateCommissionedFirstMessage( 在文件里找得到（切片非空，本组不是空洞断言）');
-  const gate = experience.slice(experience.indexOf('function commissionedFirstMessage('), experience.indexOf('function decorateCommissionedFirstMessage('));
+  const gate = transcript.slice(transcript.indexOf('function commissionedFirstMessage('), decorateStart);
+  ok(/decorateCommissionedFirstMessage\(row, m, i, session\)/.test(experience) && /decorateCommissionedFirstMessage\(row, message, index, session\)/.test(transcript), '②0 工作台的对话与管家右栏的「过程」画的是同一个折叠块');
   ok(gate.includes('threadCommissionOriginalText(session)') && gate.includes('content.startsWith(userText)') && gate.includes('content.includes(COMMISSION_FENCE_OPEN)'),
     '②b 判据＝有委托书 ＆ 正文以原话开头 ＆ 含围栏（三者缺一不改画）');
   ok(decorate.includes("bubble.textContent = info.userText;") && decorate.includes("fence.className = 'brief-fence';") && decorate.includes("pre.textContent = info.supplement;"),
@@ -93,7 +95,7 @@ const LOCALES = [
     '②d 改画那一段一个字都没动 session.messages（改的是显示，不是数据）');
   ok(decorate.includes('originalOpenIn.add(id)') && decorate.includes('originalOpenIn.delete(id)'),
     '②e 开合状态按【线程】记（sessionId 表），点 summary 即开合');
-  ok(css.includes('#messages .message .bubble .brief-fence'),
+  ok(css.includes(':is(#messages, .thread-transcript) .message .bubble .brief-fence'),
     '②f 折叠块样式在场（brief-fence 一族）');
   const FENCE_KEYS = ['threadCommission.fenceSummary', 'threadCommission.fenceSummaryPlain'];
   const missing = [];
@@ -109,7 +111,7 @@ const LOCALES = [
   ok(missing.length === 0, `②g 折叠块两条 summary 键四份 locale 齐备（缺 ${missing.length}）`);
   ok(singleBrace.length === 0, `②h 插值一律 {{name}}（单花括号 ${singleBrace.length} 处）`);
   // 界面上还活着的 threadCommission.* 键只能有这两条 —— 反过来钉死 ①f 的「删干净」。
-  const used = [...new Set([indexHtml, head, experience]
+  const used = [...new Set([indexHtml, head, experience, transcript]
     .flatMap(text => [...text.matchAll(/threadCommission\.[\w.]+/g)].map(m => m[0])))];
   ok(used.length === FENCE_KEYS.length && used.every(key => FENCE_KEYS.includes(key)),
     `②i 界面用到的 threadCommission.* 键只剩折叠块这两条（实得 ${used.length} 条：${used.join('、')}）`);

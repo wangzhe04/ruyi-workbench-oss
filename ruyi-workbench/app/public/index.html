@@ -795,12 +795,14 @@
           <!-- ③ 线程页签：同事项兄弟线程 ＋「＋ 线程」 -->
           <div id="stewardDrawerTabs" class="steward-drawer-tabs" role="tablist"
                aria-label="同事项的线程" data-i18n-attr="aria-label:stewardShell.drawer.tabsLabel"></div>
-          <!-- 3.2：这条线程的几页内容（js/steward-thread-pages.js）。「概览」就是下面 ⑤–⑧ 那几块；「产物」「改动」与工作台右栏
+          <!-- 3.2：这条线程的几页内容（js/steward-thread-pages.js）。「概览」就是下面 ⑤–⑧ 那几块；「过程」是对话本身；「产物」「改动」与工作台右栏
                是同一份面板（js/artifact-changes.js），只是线程换成本栏这一条。④「它在问你」在哪一页都留着。 -->
           <div id="stewardDrawerPages" class="steward-drawer-pages" role="tablist"
                aria-label="这条线程的内容" data-i18n-attr="aria-label:stewardShell.drawer.pagesLabel">
             <button type="button" role="tab" id="stewardPageTabOverview" data-page="overview" aria-selected="true"
                     data-i18n="stewardShell.drawer.pageOverview">概览</button>
+            <button type="button" role="tab" id="stewardPageTabProcess" data-page="process" aria-selected="false" tabindex="-1"
+                    aria-controls="stewardDrawerPage" data-i18n="stewardShell.drawer.pageProcess">过程</button>
             <button type="button" role="tab" id="stewardPageTabArtifacts" data-page="artifacts" aria-selected="false" tabindex="-1"
                     aria-controls="stewardDrawerPage" data-i18n="tool.artifacts">产物</button>
             <button type="button" role="tab" id="stewardPageTabChanges" data-page="changes" aria-selected="false" tabindex="-1"
@@ -835,6 +837,8 @@
             </div>
           </section>
           <section id="stewardDrawerPage" class="steward-drawer-page" role="tabpanel" hidden>
+            <!-- 过程：工作台那一份消息渲染器，只读（js/thread-transcript.js）。 -->
+            <div data-page="process" hidden><div id="stewardProcessList" class="thread-transcript"></div></div>
             <div data-page="artifacts" hidden>
               <div class="debug-head">
                 <button type="button" id="stewardArtifactsWorksBtn" class="steward-drawer-btn" aria-haspopup="dialog"

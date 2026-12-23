@@ -3,6 +3,7 @@
 require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib 头注)
 // 155 §3.2「一条线程，一套逻辑」的成对测试。真浏览器。
 //   同一件事由两条线程各做一遍:「你开的」与「管家开的」。每条线程再在两个视角里各看一遍:工作台右栏,与管家右栏的同名那一页。
+//   T0c 正文:「过程」页与工作台的对话一字不差;读的那一份里没有会动线程的按钮(T4)。
 //   T1 产物:同一份名单、同样的分组。  T2 改动:同样的回合、同样的文件与操作;「查看改动」画出同样的对比。
 //   T3 在管家右栏里撤销一处:文件真的没了,工作台那边也看得见;人还在管家视角里。
 //   允许不同的只有 DIFFERENCES 这几条(155 §3.3 有意保留的)。
@@ -52,12 +53,12 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       workbench: {
         async open(thread) { await fx.setLens('classic'); await until(`${row(thread.id)} ? 1 : null`); await ev(`${row(thread.id)}.click(), true`); return until(`window.state.currentSession?.id === '${thread.id}' ? 1 : null`); },
         async page(name) { await ev(`document.querySelector('.tool-tabs [data-tab="${name}"]').click(), true`); },
-        artifacts: '#artifactsList', changes: '#changesList', preview: '#changesPreview',
+        messages: '#messages', artifacts: '#artifactsList', changes: '#changesList', preview: '#changesPreview',
       },
       column: {
         async open(thread) { await fx.setLens('steward'); await until(`${row(thread.id)} ? 1 : null`); await ev(`${row(thread.id)}.click(), true`); return until(`document.getElementById('stewardDrawer').dataset.sessionId === '${thread.id}' && document.getElementById('stewardDrawerTitle').textContent.trim() === '${thread.title}' ? 1 : null`); },
         async page(name) { await ev(`document.querySelector('#stewardDrawerPages [data-page="${name}"]').click(), true`); },
-        artifacts: '#stewardArtifactsList', changes: '#stewardChangesList', preview: '#stewardChangesPreview',
+        messages: '#stewardProcessList', artifacts: '#stewardArtifactsList', changes: '#stewardChangesList', preview: '#stewardChangesPreview',
       },
     };
     const seen = host => `(() => { const n = document.querySelector('${host}'); return n && n.getBoundingClientRect().width > 0 && !/^(正在|加载|读取)/.test(n.textContent.trim()) ? n : null; })()`;
@@ -69,16 +70,55 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     for (const [who, thread] of Object.entries(threads)) for (const [where, place] of Object.entries(places)) {
       ok(Boolean(await place.open(thread)), `T1.0 ${who}/${where}:打开这条线程`);
       const at = looked[who + '/' + where] = {};
+      if (where === 'column') await place.page('process');
+      // 每条消息:谁说的、正文、工具卡(名字、状态、参数与结果)。时间、头像、动作按钮不算正文。
+      at.text = await until(`(() => { const rows = [...document.querySelectorAll('${place.messages} .message[data-message-key]')]; if (rows.length < 4) return null;
+        const said = n => [...n.querySelectorAll('.bubble, .narrative-text, .tc-name, .tc-status, .tc-detail pre, .thinking-body')].map(x => { const c = x.cloneNode(true); c.querySelectorAll('button').forEach(b => b.remove()); return c.textContent.trim(); });
+        return rows.map(n => [n.classList.contains('user') ? 'user' : 'assistant', ...said(n)]); })()`);
       await place.page('artifacts'); at.artifacts = await artifactRows(place.artifacts);
       await place.page('changes'); at.changes = await changeRows(place.changes);
       await ev(`document.querySelector('${place.changes} .change-view').click(), true`);
       at.diff = await until(`(() => { const box = document.querySelector('${place.preview}'); const lines = box && [...box.querySelectorAll('.cdiff-line')]; return lines && lines.length ? lines.map(l => l.textContent) : null; })()`);
     }
-    const first = looked['user/workbench'];
+    const first = looked['user/workbench'], plain = value => JSON.stringify(value).replaceAll('folder-steward', 'folder-user');
+    ok(first.text?.length === 4 && JSON.stringify(first.text).includes('第二版') && JSON.stringify(first.text).includes('写好了'), `T0c 工作台里的正文(got ${JSON.stringify(first.text).slice(0, 300)})`);
+    ok(same(looked['user/column'].text, first.text), `T0c user/column 的正文与「你开的/工作台」一字不差(got ${JSON.stringify(looked['user/column'].text).slice(0, 300)})`);
+    // 管家开的那条:第一条是委托书,正文印的是用户原话(T5 看折叠起来的那一半);文件夹名字不同。
+    ok(same(looked['steward/column'].text, looked['steward/workbench'].text), 'T0c steward:两个视角里的正文一字不差');
+    ok(plain(looked['steward/workbench'].text.slice(1)) === plain(first.text.slice(1)), `T0c steward 的正文与「你开的」相同(got ${plain(looked['steward/workbench'].text.slice(1)).slice(0, 400)})`);
     ok(first.artifacts?.some(name => name === 'extra.md') && first.artifacts?.filter(name => name === 'report.md').length === 1, `T1 工作台里的产物(got ${JSON.stringify(first.artifacts)})`);
     ok(first.changes?.length === 2 && first.diff?.length >= 1, `T2 工作台里的改动与对比(got ${JSON.stringify([first.changes, first.diff])})`);
     for (const key of Object.keys(looked).slice(1)) for (const part of ['artifacts', 'changes', 'diff'])
       ok(same(looked[key][part], first[part]), `T1/T2 ${key} 的${{ artifacts: '产物', changes: '改动', diff: '对比' }[part]}与「你开的/工作台」一字不差(got ${JSON.stringify(looked[key][part])})`);
+
+    /* ── T4 读的那一份:只剩没有后果的按钮 ── */
+    {
+      const harmless = (await ev(`import('/js/thread-transcript.js').then(m => [...m.HARMLESS_BUTTONS])`)).join();
+      // 一条攒齐了会动线程的东西的线程:失败、被停下、还挂着的权限、能重试、能回溯、能撤销。读会话的回包换成它,两个视角各画一遍。
+      const at = new Date().toISOString(), messages = [
+        { role: 'user', content: '第一句', turnSeq: 1, createdAt: at }, { role: 'assistant', content: '', turnSeq: 1, createdAt: at, segments: [{ id: 'e', type: 'error', text: 'HTTP 500', errorClass: 'server_error' }] },
+        { role: 'user', content: '第二句', turnSeq: 2, createdAt: at }, { role: 'assistant', content: '写到一半', source: 'aborted', turnSeq: 2, createdAt: at },
+        { role: 'user', content: '第三句', turnSeq: 3, createdAt: at }, { role: 'assistant', content: '等你', turnSeq: 3, createdAt: at, toolCalls: [],
+          segments: [{ id: 'p', type: 'permission', status: 'pending', requestId: 'perm_x', toolName: 'powershell_run' }, { id: 't', type: 'text', text: '等你' }],
+          turnSummary: { turnSeq: 3, commands: 0, artifacts: [], filesChanged: [{ path: 'C:\\x\\a.md', op: 'modify', revertible: true, entrySeq: 1 }] } }];
+      await ev(`(() => { window.__said = ${JSON.stringify(messages)}; const real = window.fetch; window.fetch = async (url, options = {}) => {
+        if (!window.__said || !String(url).includes('/api/sessions/${threads.user.id}') || (options.method || 'GET') !== 'GET') return real(url, options);
+        const headers = new Headers(options.headers); headers.delete('if-none-match');
+        const reply = await real(url, { ...options, headers }), data = await reply.json();
+        if (data.session) data.session.messages = window.__said;
+        return new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } }); }; return true; })()`);
+      const acting = host => `(() => { const box = document.querySelector('${host}'); if (!box || !/等你/.test(box.textContent)) return null;
+        return { text: box.textContent, bad: [...box.querySelectorAll('button')].filter(b => !b.matches(${JSON.stringify(harmless)})).map(b => (b.dataset.act || b.className || '') + '|' + b.textContent.trim()) }; })()`;
+      await places.workbench.open(threads.steward); await places.workbench.open(threads.user);
+      const there = await until(acting('#messages'));
+      ok(there && ['retry', 'resume'].every(act => there.bad.some(b => b.startsWith(act + '|'))) && there.bad.some(b => /允许|看详情/.test(b)) && there.bad.some(b => /撤销/.test(b)), `T4.0 对照:工作台里这些按钮都在(got ${JSON.stringify(there?.bad)})`);
+      await places.column.open(threads.steward); await places.column.open(threads.user); await places.column.page('process');
+      const here = await until(acting('#stewardProcessList'));
+      ok(here && here.bad.length === 0, `T4 右栏的「过程」里一个会动线程的按钮都没有(got ${JSON.stringify(here?.bad)})`);
+      ok(here && ['第一句', '第二句', '写到一半', '第三句', '等你'].every(line => here.text.includes(line)), 'T4b 话一句不少');
+      await ev('(window.__said = null, true)');
+      await places.workbench.open(threads.steward); await places.workbench.open(threads.user);
+    }
 
     /* ── T3 在管家右栏里撤销一处 ── */
     for (const [who, thread] of Object.entries(threads)) {
@@ -93,7 +133,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
       await places.workbench.open(thread); await places.workbench.page('changes');
       ok(same(await changeRows(places.workbench.changes), left), `T3c ${who}:工作台那边看到的也是撤销之后的样子(got ${JSON.stringify(left)})`);
     }
-    if (process.env.TWO_VIEWS_OUT) { await places.column.open(threads.steward); for (const page of ['overview', 'artifacts', 'changes']) { await places.column.page(page); await sleep(400); fs.writeFileSync(path.join(process.env.TWO_VIEWS_OUT, page + '.png'), await fx.screenshot()); } }
+    if (process.env.TWO_VIEWS_OUT) { await places.column.open(threads.steward); for (const page of ['overview', 'process', 'artifacts', 'changes']) { await places.column.page(page); await sleep(400); fs.writeFileSync(path.join(process.env.TWO_VIEWS_OUT, page + '.png'), await fx.screenshot()); } }
     ok(fx.exceptions.length === 0, `T9 页面没有报错(got ${JSON.stringify(fx.exceptions).slice(0, 300)})`);
   } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); }
   finally { if (fx) await fx.close(); }

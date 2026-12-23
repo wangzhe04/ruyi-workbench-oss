@@ -2366,7 +2366,7 @@ export function createStewardDrawer({
     setClassicWindow: handler => { openClassicWindow = typeof handler === 'function' ? handler : null; },
     // 155 F20：全局命令在管家视角里作用于本栏这条线程（steward-shell.js threadCommands）。
     stopThread, compactThread,
-    setResultViews: views => mountResultPages(pages, { byId, thread: pageThread, views, openWorks: openThreadWorks }),
+    setResultViews: (views, transcript) => mountResultPages(pages, { byId, thread: pageThread, views, transcript, openWorks: openThreadWorks }),
     setHighlighter: handler => { highlightIn = typeof handler === 'function' ? handler : null; quoteShown = ''; if (sessionId) renderLastSay(); },
     setOpenDelivery: handler => { openDelivery = typeof handler === 'function' ? handler : null; },
     // 3.1 走查：「它最后说」的 markdown 渲染器（同一条迟绑定纪律；注入后立刻按新渲染器重画那一段）。

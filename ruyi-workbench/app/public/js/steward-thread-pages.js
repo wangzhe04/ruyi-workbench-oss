@@ -6,7 +6,7 @@
 //   page      what a page draws into its own part of index.html: { refresh() }, given by the owner of that content
 //
 // A page is drawn when it is opened and when the thread has moved on, never behind the overview.
-export const THREAD_PAGES = Object.freeze(['overview', 'artifacts', 'changes']);
+export const THREAD_PAGES = Object.freeze(['overview', 'process', 'artifacts', 'changes']);
 
 export function createThreadPages({ byId, thread }) {
   const pages = new Map();
@@ -69,15 +69,27 @@ export function createThreadPages({ byId, thread }) {
   return Object.freeze({ bind, show, sync, set: (name, page) => { pages.set(name, page); }, current: () => shown });
 }
 
-// The result panel of the workbench (artifact-changes.js) in the column. `views` makes one for the nodes and the thread it is given.
-export function mountResultPages(pages, { byId, thread, views, openWorks }) {
+// The result panel of the workbench (artifact-changes.js) in the column: `views` makes one for the nodes and the thread it is
+// given. `transcript` draws the messages with the renderer of the workbench, for reading (thread-transcript.js).
+export function mountResultPages(pages, { byId, thread, views, transcript, openWorks }) {
   const place = (list, preview) => ({ list: () => byId(list), preview: () => byId(preview), thread });
   const artifacts = views.artifactsView(place('stewardArtifactsList', 'stewardArtifactPreview'));
   const changes = views.changesView(place('stewardChangesList', 'stewardChangesPreview'));
+  if (transcript) pages.set('process', { refresh: () => drawProcess(byId, thread, transcript) });
   pages.set('artifacts', { refresh: artifacts.paint });
   pages.set('changes', { refresh: changes.load });
   const on = (id, handler) => { const node = byId(id); if (node) node.onclick = handler; };
   on('stewardArtifactsRefreshBtn', artifacts.refresh);
   on('stewardChangesRefreshBtn', changes.load);
   on('stewardArtifactsWorksBtn', openWorks);
+}
+
+// The newest words are at the end. Somebody who reads further up keeps the place.
+function drawProcess(byId, thread, transcript) {
+  const host = byId('stewardProcessList'), scroller = byId('stewardDrawerPages')?.parentElement, session = thread.session();
+  if (!host || !session) return;
+  const fresh = host.dataset.sessionId !== session.id, atEnd = scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
+  host.dataset.sessionId = session.id;
+  transcript.paint(host, session, { running: thread.live() });
+  if (scroller && (fresh || atEnd)) scroller.scrollTop = scroller.scrollHeight;
 }
