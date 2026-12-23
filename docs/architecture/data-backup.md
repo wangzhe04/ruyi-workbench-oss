@@ -73,7 +73,7 @@ stays and can never be taken for a backup; the next backup into that folder remo
    or a stream, differs from another only in case, or is a file and a folder at once.
 3. End entry present, index hash right, every file read back from disk with the right size and hash.
 4. Portable secrets are locked to this Windows account. Without them, if the vault cannot be opened here, everything
-   sealed with it goes to `locked-from-backup/` (vault, import journal, privacy scopes, older config copies) and the
+   sealed with it goes to `locked-from-backup/` (`-2`, … if the data already has one) (vault, import journal, privacy scopes, older config copies) and the
    references leave the settings, else the server would refuse to start. The result says what must be entered again.
 5. Scheduled tasks and robots are switched off in the restored settings (default, can be declined): else
    the first start would run missed tasks again, or run them on two computers.
@@ -95,7 +95,9 @@ folder (a usual place that is a link is resolved first):
 1. begin → idle. Copy to `<usual>.incoming-<id>` and `<usual>.incoming-<id>-components` with the converter: sealed
    leftovers are opened on the way, so the key file is not needed any more. Compare all; the source is unchanged. The
    works are named like this because a program that runs from the copy looks for them there (works on another disk get a
-   link). Links to other folders are made again; those that cannot be are named.
+   link). Links to other folders are made again; those that cannot be are named. A link into
+   a folder that is renamed now or can be removed later (the old usual place), or in whose place older files are taken
+   along, is replaced by its content.
 2. From here on the job cannot be cancelled: a cancel opens intake. Point the start preference to `incoming`, which is
    complete: whatever starts from now on, also an older version, finds the full data. Then write the journal
    `~/.ruyi/data-move-<hash of the usual place>.json`. If one of the two fails, both are taken back.
@@ -110,7 +112,10 @@ back next to the copy: the program runs from the complete copy, says so, tries a
 refuses another switch or move. With `RUYI_HOME` there is no start preference, so an unfinished move is undone completely.
 
 The data cannot change between compare and rename. Works can: a component that is still busy writes into the former folder
-until the restart. The next start takes such files along before anything else; until then the former folder cannot be removed. Not offered on the desktop with `RUYI_HOME`: the window's browser profile lies in the folder.
+until the restart. The next start of the program that has these works takes such files along before anything else; until then the former folder
+cannot be removed. The same goes for works that were made while a move waited, and for a works folder that something made
+again in the middle of the exchange. If somebody deleted the unfinished copy, the former folder becomes the current data
+again and the page says so; the old data of the usual place is never opened instead. Not offered on the desktop with `RUYI_HOME`: the window's browser profile lies in the folder.
 
 **Closing the window during a job:** a job that has not switched is cancelled; after a switch or move the held pause is
 handed to the normal shutdown instead of asking for a second one.

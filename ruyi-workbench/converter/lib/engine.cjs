@@ -180,10 +180,10 @@ async function convert({ found, key, target, works, final = target, finalWorks =
     // the data itself then points to its new place. But a link into a folder that is renamed now or can be removed later
     // (the old usual place) would lead nowhere, and one in whose place older files are taken along would hide them or be
     // hidden: there the content is copied.
-    const moved = [[found.active, final, staging], [found.start, final, staging], ...worksRoots.map(([root]) => [root, finalWorks, worksStaging])], goes = [found.start, final, finalWorks, ...extra, ...extra.map(root => root + '-components')], again = [];
+    const moved = [[found.active, final, staging, rel => !P.leaveOut(rel)], [found.start, final, staging], ...worksRoots.map(row => [row[0], finalWorks, worksStaging, row === own ? () => true : undefined])], goes = [found.start, final, finalWorks, ...extra, ...extra.map(root => root + '-components')], again = [];
     const leads = async (root, link) => {      // { real, to, there }: where it leads now, where the new one leads, whether that is in the new folder
       const real = await fs.realpath(D.at(root, link.path)).catch(() => null), from = real && moved.find(([old]) => D.contains(old, real)); if (!from) return { real, to: link.target, there: !!link.target && !(real && goes.some(dir => D.contains(dir, real))) };
-      const rel = path.relative(from[0], real); return { real, to: path.join(from[1], rel), there: !!await D.exists(path.join(from[2], rel)) };
+      const rel = path.relative(from[0], real); return { real, to: path.join(from[1], rel), there: from[3]?.(rel.replace(/\\/g, '/')) || !!await D.exists(path.join(from[2], rel)) };
     };
     const covers = (link, rows) => { const low = link.toLowerCase(); return rows.some(([rel]) => { const name = rel.toLowerCase(); return name === low || name.startsWith(low + '/') || low.startsWith(name + '/'); }); };
     for (const [root, links, space, rows, write] of [[found.active, main.links, data, older, async (rel, from, time) => note(rel, await D.writeNew(D.at(staging, rel), D.pieces(from), time))], ...(own ? [[own[0], own[1].links, art, olderWorks, put2]] : [])]) for (const link of links) {
