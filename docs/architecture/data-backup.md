@@ -67,6 +67,8 @@ streams, access times. Names are refused only if they could leave the folder; `a
    Components (voice) may still write works: a file that changes while it is read is named and never saved as a mixture.
    Only the program's own log may grow meanwhile; its beginning counts.
 6. Index, end, flush, close. Read the whole file back: decrypt, unpack, compare every hash with the index.
+   A work copy of a helper (`agent-worktrees/<id>`) with a lost file is dropped as a whole: its merge would take what is
+   missing for deleted. Restore and conversion mark such a copy with `<id>.incomplete`, and it is never merged.
 7. Give `.partial` its final name, never over a file that another program finished meanwhile.
 
 The result names links that are not in the file, files that could not be read (also a works folder on a disk that is away),

@@ -214,6 +214,11 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
         for (const [name, record] of records) if (!last.rows.has(name)) records.delete(name); else if (!record.id) { records.delete(name); lost.set(name, 'CHANGING'); }
         const gone = [...lost].map(([path, code]) => ({ path, code }));
         if (gone.length && !skipUnreadable) fail('unreadable', { count: gone.length, files: gone.slice(0, 20) });
+        // A work copy of a helper is merged by comparing it with where it began: a file that is missing would count as deleted,
+        // and the merge would delete it in the project. So a copy that is not whole stays out of the backup as a whole.
+        // Beside it lie its record (.json) and the mark of an earlier gap (.incomplete): they belong to it.
+        const copyOf = name => Folders.helperCopy(name, 'data/'), torn = new Set(gone.map(row => copyOf(row.path)).filter(Boolean)), inTorn = name => torn.has(copyOf(name));
+        if (torn.size) { for (const name of records.keys()) if (inTorn(name)) records.delete(name); last.empty = last.empty.filter(dir => !inTorn(dir)); for (const id of torn) { const path = 'data/agent-worktrees/' + id; if (!gone.some(row => row.path === path)) gone.unshift({ path, code: 'HELPER_COPY' }); } }
         // A sealed record needs a key that stays on this computer. Such a backup could not be read anywhere else.
         for (const name of sealed) if (!records.has(name)) sealed.delete(name);
         if (where.leftovers || first.omitted.some(row => row.reason === 'old-key')) for (const name of records.keys()) if (/^data\/agent-runs\/.+\.events\.ndjson\.gz$/i.test(name) && await sealedInside(last.rows.get(name).file)) sealed.add(name);

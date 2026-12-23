@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5709,
+    "providedSymbols": 5710,
     "requiredSymbols": 5492,
     "edges": 1235,
     "forwardEdges": 74,
@@ -21962,6 +21962,7 @@
         "subwsFold",
         "subwsFollow",
         "subwsFromHistory",
+        "subwsGapFile",
         "subwsGit",
         "subwsGitCalls",
         "subwsGitEol",

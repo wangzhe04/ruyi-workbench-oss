@@ -29666,8 +29666,8 @@ const ComponentRules = (() => {
     };
     const storesText = flag('storesText');
     let sendsOut = flag('sendsOut');
-    // A tool that goes online and a component from which nothing leaves cannot both be true.
-    if (!sendsOut && plain(said.hyperlink?.tools) && Object.values(said.hyperlink.tools).some(tool => plain(tool) && tool.network === true)) { sendsOut = true; faults.push('sendsOut'); }
+    // A tool that goes online says that something may leave. Together with "nothing leaves" one of the two is wrong.
+    if (plain(said.hyperlink?.tools) && Object.values(said.hyperlink.tools).some(tool => plain(tool) && tool.network === true)) { if (!sendsOut) faults.push('sendsOut'); sendsOut = stated.sendsOut = true; }
     const needs = { workbench: '', contract: null };
     if (said.needs !== undefined && !plain(said.needs)) faults.push('needs');
     if (plain(said.needs)) {
@@ -29703,26 +29703,33 @@ const ComponentRules = (() => {
 // Two recognizers of our own toolbox were published (component-manager-v0.1.0) before the statement existed. They answer on
 // this computer only and pass nothing on; that was checked in their code. So these two builds are known by their files:
 // the list that every installed package carries (files.json: name, bytes and SHA-256 of each file) has the published digest,
-// the program files on the disk are the listed ones with nothing beside them, and the registration starts that program with
-// no way to load other code. Libraries are known by the list only. Everything else, later versions too, has to state it.
+// start.py and app/ on the disk are the listed ones with no other file beside them, and the registration starts exactly that.
+// NOT compared: the Python and the libraries of the installation (asr-shim takes torch over from an older one, so the list
+// cannot name it) and what Python keeps in __pycache__. This tells the published program from another one and from a changed
+// one. It is no protection against somebody who can write into the folders of the user: they could write the statement itself.
+// Everything else, later versions too, has to state it.
 const PublishedComponents = ((io, p, cryptoApi) => {
   const STAY = Object.freeze({
     'asr-shim': Object.freeze({ '0.2.1': '4e81b4b787a54d46ee5cd2eb9d73d0249e196d51fac827359dfae6355c448cd4' }),
     'asr-stream': Object.freeze({ '0.2.0': 'e4f9bc85b9d7f42e6496c8bf58c4006052aa6a7295aa5f7d91113ad84c01d3a2' }),
   });
   const sha = bytes => cryptoApi.createHash('sha256').update(bytes).digest('hex');
-  const same = (a, b) => process.platform === 'win32' ? p.resolve(a).toLowerCase() === p.resolve(b).toLowerCase() : p.resolve(a) === p.resolve(b);
+  const path = (a, b) => process.platform === 'win32' ? p.resolve(a).toLowerCase() === p.resolve(b).toLowerCase() : p.resolve(a) === p.resolve(b);
+  // Asked at every look at the components, every few seconds. The files are read again only if one of them has changed.
+  const seen = new Map();
   function staysHere({ id, version, run }, table) {
     const digest = Object.hasOwn(table, id) && Object.hasOwn(table[id], version) ? table[id][version] : '', { command, args, cwd, env } = run;
     if (!digest) return false;
     try {
-      if (!same(command, p.join(cwd, 'python', 'python.exe')) || args.length !== 1 || !same(args[0], p.join(cwd, 'start.py'))
+      if (!path(command, p.join(cwd, 'python', 'python.exe')) || args.length !== 1 || !path(args[0], p.join(cwd, 'start.py'))
         || Object.keys(env || {}).some(name => !/^RUYI_ASR_[A-Z_]+$/.test(name))) return false;
-      const files = JSON.parse(io.readFileSync(p.join(cwd, 'files.json'), 'utf8'));
-      if (sha(Object.keys(files).sort().map(name => name + ' ' + files[name][0] + ' ' + files[name][1] + '\n').join('')) !== digest) return false;
       const there = (function walk(dir) { return io.readdirSync(p.join(cwd, dir), { withFileTypes: true }).flatMap(row => row.name === '__pycache__' ? [] : row.isDirectory() ? walk(dir + '/' + row.name) : [dir + '/' + row.name]); })('app');
-      const own = Object.keys(files).filter(name => name === 'start.py' || name.startsWith('app/'));
-      return there.length === own.length - 1 && there.every(name => Object.hasOwn(files, name)) && own.every(name => { const bytes = io.readFileSync(p.join(cwd, name)); return bytes.length === files[name][0] && sha(bytes) === files[name][1]; });
+      const stamp = digest + JSON.stringify(['files.json', 'start.py', ...there].map(name => { const st = io.statSync(p.join(cwd, name)); return [name, st.size, st.mtimeMs, st.ctimeMs]; }));
+      if (seen.get(cwd)?.stamp === stamp) return seen.get(cwd).same;
+      const files = JSON.parse(io.readFileSync(p.join(cwd, 'files.json'), 'utf8')), own = Object.keys(files).filter(name => name === 'start.py' || name.startsWith('app/'));
+      const listed = sha(Object.keys(files).sort().map(name => name + ' ' + files[name][0] + ' ' + files[name][1] + '\n').join('')) === digest;
+      const same = listed && there.length === own.length - 1 && there.every(name => Object.hasOwn(files, name)) && own.every(name => { const bytes = io.readFileSync(p.join(cwd, name)); return bytes.length === files[name][0] && sha(bytes) === files[name][1]; });
+      seen.set(cwd, { stamp, same }); return same;
     } catch { return false; }
   }
   // Only where a component says nothing. Its own word, also an unclear one, counts more.
@@ -35080,7 +35087,8 @@ function toolboxLocalRecipient(address) {
   const there = [...toolboxServices.values()].filter(entry => String(entry.port) === url.port && (entry.state === 'running' || toolboxChildAlive(entry)));
   const states = entry => {
     const now = registered.find(c => c.id === entry.component.id);
-    return entry.state === 'running' && (!entry.owned || toolboxChildAlive(entry)) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now, !entry.owned)
+    // Known by its files (03c): that says something about the program we start from them, nothing about one we found running.
+    return entry.state === 'running' && (entry.owned ? toolboxChildAlive(entry) : !now?.rules.known) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now, !entry.owned)
       && !registered.some(c => c.rules.sendsOut && c.service.component === now.service.component && String(c.service.port) === url.port);
   };
   if (!there.length || !there.every(states)) return null;
@@ -35147,10 +35155,12 @@ function startToolboxService(component) {
     const svc = component.service;
     const t0 = Date.now();
     // 还活着就不动:自己起的看子进程,接管来的再探一次。
+    // 只凭文件认得的组件(03c PublishedComponents),保护开着时不接管别人起的那个:没和文件核对过。自己另起一个。
+    const ourOwn = component.rules.known === true && typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow();
     let moved = false;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
     const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component, true) : '';
     if (entry.state === 'running') {
-      if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') {
+      if (!entry.owned && !ourOwn && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') {
         // 接管来的只认得出版本:版本没变就当还是那个程序,接管时它没声明过的,事后改登记不算它说的。
         if (!entry.program || seen.version !== entry.adoptedVersion) Object.assign(entry, { program: adopted(), adoptedVersion: seen.version });
         return entry;
@@ -35175,7 +35185,7 @@ function startToolboxService(component) {
     }
     entry.error = ''; entry.stderrTail = ''; entry.stopping = false; entry.program = '';
     const first = moved ? 'other' : await toolboxProbe(svc.port, svc.health, svc.component, seen);
-    if (first === 'ours') {
+    if (first === 'ours' && !ourOwn) {
       Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), program: adopted(), adoptedVersion: seen.version });
       logEvent({ kind: 'toolbox_service', action: 'adopt', id: component.id, port: svc.port });
       return entry;
@@ -103874,6 +103884,8 @@ const subwsSlash = value => String(value).split(path.sep).join('/');
 const subwsJoin = (root, rel) => path.join(root, ...String(rel).split('/'));
 const subwsRandom = () => crypto.randomBytes(5).toString('hex');
 const subwsMetaFile = folder => folder + '.json';
+// 恢复或转换数据时,这份副本里有文件没读到(13bn、转换工具写)。少了的文件合并时会被当成助手删掉的,所以不合。
+const subwsGapFile = folder => folder + '.incomplete';
 
 // ── git ─────────────────────────────────────────────────────────────────────────────────────────────
 // 钩子、签名、文件监视、自动回收都关掉：这些是如意自己的调用，不受仓库配置牵连，也不替用户触发任何东西。
@@ -104347,6 +104359,7 @@ async function subwsRemove(iso) {
   try {
     await removeAgentWorktree(iso.repoRoot, folder);
     await fsp.rm(subwsMetaFile(folder), { force: true });
+    await fsp.rm(subwsGapFile(folder), { force: true });
     subwsLatest.delete(subwsKey(folder));
     iso.path = '';
     return true;
@@ -105280,6 +105293,7 @@ function subwsHelper(options) {
     while (subwsActing.has(run.id + '\n' + node.id)) { options.signal?.throwIfAborted(); await new Promise(resolve => setTimeout(resolve, 200)); }
     const old = subwsNow(node.isolation);
     if (!auto || old?.v !== 2 || !old.path || !old.head || !(await subwsExists(old.path))) return false;
+    if (await subwsExists(subwsGapFile(old.path))) { node.warning = ['上次的工作副本缺文件，没有接着用；需要的内容请自己取：' + old.path, node.warning].filter(Boolean).join(' ').slice(0, 500); return false; }
     await subwsKnown(old);
     delete old.withheld;
     old.status = 'running';
@@ -105612,6 +105626,7 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
   if (!iso.path || !(await subwsExists(iso.path))) return { ok: false, code: 'gone', error: 'The folder of this helper no longer exists.', status: iso.status };
   await subwsKnown(iso);
   if (action === 'open') return DesktopShell.revealInExplorer(path.join(iso.path, path.sep), 'open') ? { ok: true, path: iso.path } : { ok: false, code: 'open_failed' };
+  if (action !== 'discard' && await subwsExists(subwsGapFile(iso.path))) return { ok: false, code: 'incomplete', error: 'Some files of this helper\'s copy could not be read when the data was backed up or converted. Merging could delete them in the project, so nothing was merged. The user can open the folder and take over what is needed.' };
   if (!byUser && !iso.auto) return { ok: false, code: 'user_decides', error: 'This helper was started with isolation "worktree": the user decides on its card.' };
   const key = subwsKey(iso.path);
   subwsInUse.add(key);
@@ -113984,7 +113999,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         config: await readConfig(), byUser: true, include: (Array.isArray(body.include) ? body.include : []).filter(file => typeof file === 'string').slice(0, 200) }).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return { message: String(error && (error.gitStderr || error.message) || error) }; });
       if (out.status && out.code !== 'gone') return send(res, json({ ...out, ok: true, ...(out.ok ? {} : { notMerged: true }) }));   // 试过了，结果写在卡片上
       if (out.ok) return send(res, json(out));
-      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
+      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed', incomplete: 'agent_folder.incomplete' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
     }
     if (action === 'apply_isolation') {
       if (live) return send(res, json({ ok: false, error: '请先等待当前运行结束' }, 409));
@@ -152165,9 +152180,11 @@ const DataFolders = ((io, p, cryptoApi) => {
     return roots.filter(root => rulesOf(root) === rules).map(root => rules.relative(root, rules.resolve(file))).filter(rel => rel && rel !== '..' && !rel.startsWith('..' + rules.sep) && !rules.isAbsolute(rel))
       .map(rel => rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, '').split(rules.sep));
   }
+  // The work copy of a helper that a file belongs to: something in it, its record or its mark (12b).
+  const helperCopy = (name, prefix = '') => typeof name === 'string' && name.startsWith(prefix) && /^agent-worktrees\/([^/]+?)(?:\.json|\.incomplete)?(?:\/|$)/i.exec(name.slice(prefix.length))?.[1] || null;
   // More names of one place are listed than places: as it was typed, as a link and as it really is.
   const places = (rows, more) => [...new Set([...(Array.isArray(rows) ? rows : []), ...more].filter(row => typeof row === 'string' && row))].slice(-60);
-  return Object.freeze({ former, below, places, key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
+  return Object.freeze({ former, below, helperCopy, places, key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
 
 // Makes one backup file while the program keeps running (docs/architecture/data-backup.md, "Backup").
@@ -152386,6 +152403,11 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
         for (const [name, record] of records) if (!last.rows.has(name)) records.delete(name); else if (!record.id) { records.delete(name); lost.set(name, 'CHANGING'); }
         const gone = [...lost].map(([path, code]) => ({ path, code }));
         if (gone.length && !skipUnreadable) fail('unreadable', { count: gone.length, files: gone.slice(0, 20) });
+        // A work copy of a helper is merged by comparing it with where it began: a file that is missing would count as deleted,
+        // and the merge would delete it in the project. So a copy that is not whole stays out of the backup as a whole.
+        // Beside it lie its record (.json) and the mark of an earlier gap (.incomplete): they belong to it.
+        const copyOf = name => Folders.helperCopy(name, 'data/'), torn = new Set(gone.map(row => copyOf(row.path)).filter(Boolean)), inTorn = name => torn.has(copyOf(name));
+        if (torn.size) { for (const name of records.keys()) if (inTorn(name)) records.delete(name); last.empty = last.empty.filter(dir => !inTorn(dir)); for (const id of torn) { const path = 'data/agent-worktrees/' + id; if (!gone.some(row => row.path === path)) gone.unshift({ path, code: 'HELPER_COPY' }); } }
         // A sealed record needs a key that stays on this computer. Such a backup could not be read anywhere else.
         for (const name of sealed) if (!records.has(name)) sealed.delete(name);
         if (where.leftovers || first.omitted.some(row => row.reason === 'old-key')) for (const name of records.keys()) if (/^data\/agent-runs\/.+\.events\.ndjson\.gz$/i.test(name) && await sealedInside(last.rows.get(name).file)) sealed.add(name);
@@ -152542,6 +152564,8 @@ const DataRestore = ((io, p, cryptoApi) => {
         // Chats name pictures by their full path. The list of places the data lived in lets the program find them again.
         const origin = await readJson(p.join(staging, ORIGIN));
         await Folders.writeDurable(p.join(staging, ORIGIN), JSON.stringify({ schema: 1, roots: Folders.places(origin?.roots, [...Folders.places(manifest.names, []), manifest.source]), works: Folders.places(origin?.works, Folders.places(manifest.works, [])) }));
+        // Backups made before this was known can hold a work copy of a helper that is not whole. It must not be merged (12b).
+        for (const id of new Set((end.unreadable || []).map(row => Folders.helperCopy(row?.path, 'data/')).filter(Boolean))) { const dir = p.join(staging, 'agent-worktrees', id); if (await Folders.exists(dir)) await Folders.writeDurable(dir + '.incomplete', ''); }
         // The marks go after the renames: a folder that still has the unfinished name always has its mark.
         const settle = async (from, to) => { if (await Folders.exists(to)) await io.rmdir(to); await Folders.rename(from, to); };
         if (hasWorks) await settle(works, place_ + '-components'); else await Folders.removeTree(works, MARK);

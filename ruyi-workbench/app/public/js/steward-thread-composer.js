@@ -42,8 +42,8 @@ export function createThreadComposer({ byId, id, note, fail, after }) {
   const add = (sid, text) => { const had = sid === id() && box() ? box().value : drafts.draftOf(sid); write(sid, had + (had ? '\n' : '') + text); };
 
   // True when the words have arrived. Refused words stay where they are.
-  async function say(text, files = []) {
-    const sid = id(), message = String(text || '').trim();
+  async function say(text, files = [], sid = id()) {
+    const message = String(text || '').trim();
     if (!sid || !message && !files.length) return false;
     try {
       const said = await sayToThread({ sessionId: sid, message, attachments: files, whenIdle: 'run' });
@@ -58,7 +58,7 @@ export function createThreadComposer({ byId, id, note, fail, after }) {
     sending = true;
     drafts.write(sid, box().value);
     let sent = false;
-    try { await prepare(files, sid, { isCurrent: () => sid === id() }); sent = await say(text, files); } catch (error) { fail(error); } finally { sending = false; }
+    try { await prepare(files, sid, { isCurrent: () => sid === id() }); sent = await say(text, files, sid); } catch (error) { fail(error); } finally { sending = false; }
     if (!sent) return;
     if (drafts.draftOf(sid).trim() === text) write(sid, '');   // words written meanwhile are a new draft
     tray?.sent(sid, files);

@@ -21698,6 +21698,7 @@
         "subwsFold",
         "subwsFollow",
         "subwsFromHistory",
+        "subwsGapFile",
         "subwsGit",
         "subwsGitCalls",
         "subwsGitEol",
