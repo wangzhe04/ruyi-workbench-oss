@@ -105,24 +105,27 @@ const HyperLinkReceipts=(()=>{
     }
     if (step > 1 && item.artifacts?.length) {
       out.artifacts = item.artifacts.map(scalars);
-      if (step > 3) out.artifacts = fewer(module, out.artifacts);
+      if (step > 3) out.artifacts = out.artifacts.map(({ name, ...a }) => a);
+      // Every file counts, also one that is cut below.
       out.digest = sha(JSON.stringify(module.words ? out.artifacts.map(({ name, ...a }) => a) : out.artifacts));
+      if (step > 3) out.artifacts = fewer(module, out.artifacts);
     }
     if (step > 2) { delete out.sources; delete out.sourceHashes; }
     if (step > 3) out.checks = (item.checks || []).map(({ name, status }) => ({ name, status }));
     return out;
   }
   // The last step, for very many files with very long names: no display names, and main files first until the space is
-  // used up. The rest keeps its place in the list, because a reference counts places, but can no longer be opened.
+  // used up. The rest keeps its place in the list, because a reference counts places, and its digest. Without a path it
+  // can no longer be opened.
   function fewer(module, artifacts) {
     let room = 80 * 1024;
-    const bare = artifacts.map(({ name, ...a }) => a), kept = new Set();
-    for (const mainFiles of [true, false]) for (const [i, a] of bare.entries()) {
+    const kept = new Set();
+    for (const mainFiles of [true, false]) for (const [i, a] of artifacts.entries()) {
       if (module.isMain(a) !== mainFiles) continue;
       room -= Buffer.byteLength(JSON.stringify(a));
       if (room >= 0) kept.add(i);
     }
-    return bare.map((a, i) => kept.has(i) ? a : { ref: a.ref, role: a.role, type: a.type });
+    return artifacts.map((a, i) => kept.has(i) ? a : { ref: a.ref, role: a.role, type: a.type, bytes: a.bytes, sha256: a.sha256, cut: true });
   }
   // Some room is left for what a later check adds to the record.
   function fitting(module, item) {
@@ -139,8 +142,12 @@ const HyperLinkReceipts=(()=>{
   // `module.words`: a component that is known by its declaration. After an update it may describe the same files in more
   // detail or name more of them. Its delivery is the bytes: every recorded file has to be there again with the same name,
   // size and digest. The record stays as it was written.
-  const bytesOf = a => JSON.stringify([a.role,a.type,a.path,a.bytes,a.sha256]);
-  const again = (rows, now) => { const all = new Set((now||[]).map(bytesOf)); return !!rows?.length && rows.every(a => all.has(bytesOf(a))); };
+  const bytesOf = (a, path) => JSON.stringify([a.role,a.type,path ? a.path : '',a.bytes,a.sha256]);
+  // A file that was cut from a shortened record has no path any more. Then the bytes alone decide.
+  const again = (rows, now) => {
+    const path = ![...(rows||[]), ...(now||[])].some(a => a.cut), all = new Set((now||[]).map(a => bytesOf(a, path)));
+    return !!rows?.length && rows.every(a => all.has(bytesOf(a, path)));
+  };
   const sameFiles = (module, old, item) => item.digest === old.digest || !!old.digest && (module.digestBefore(item) === old.digest ||
     !!module.words && again(old.state === 'invalid' ? old.invalidated : old.artifacts, item.artifacts));
   const differs = (module, old, item) => !delivered(item) || !sameFiles(module, old, item) ||

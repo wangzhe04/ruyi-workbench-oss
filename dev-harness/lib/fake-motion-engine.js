@@ -22,7 +22,7 @@ function engine() {
   const fileOf = id => path.join(root, 'jobs', id, 'status.json');
   const save = (id, value) => { const at = fileOf(id); fs.writeFileSync(at + '.tmp', JSON.stringify(value)); fs.renameSync(at + '.tmp', at); return value; };
   function status(id) {
-    if (!fs.existsSync(fileOf(id))) return { ok: false, executed: false, code: 'motion.unknown_job', error: 'unknown job' };
+    if (!fs.existsSync(fileOf(id))) return null;   // like the real engine: an error in plain words, without a code (plugin.py)
     const now = read(fileOf(id)), spec = read(path.join(root, 'jobs', id, 'request.json'));
     if (now.state !== 'running' || spec.release && !fs.existsSync(path.join(process.cwd(), 'release-' + spec.release))) return { ok: true, ...now };
     if (spec.fails) return { ok: true, ...save(id, { id, state: 'failed', error: 'Out of memory.' }) };
@@ -50,7 +50,7 @@ function engine() {
         }
         value = { ok: true, id, state: 'running', stage: 'queued' };
       } else value = name === 'kimodo_status' ? status(args.id) : { ok: true, id: args.id, state: 'cancelling' };
-      result = { content: [{ type: 'text', text: JSON.stringify(value) }] };
+      result = value ? { content: [{ type: 'text', text: JSON.stringify(value) }] } : { isError: true, content: [{ type: 'text', text: 'No job has this ID. Nothing was submitted under it.' }] };
     }
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) + '\n');
   });

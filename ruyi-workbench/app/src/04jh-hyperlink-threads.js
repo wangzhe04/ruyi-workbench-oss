@@ -23,12 +23,13 @@ const HyperLinkThreads=(()=>{
   const turnOf=ctx=>Number(ctx.turnSeq ?? ctx.session.turnSeq)||0;
   const callerOf=ctx=>({session:{id:ctx.session.id,cwd:ctx.session.cwd,...(Array.isArray(ctx.session.mcpServers)?{mcpServers:[...ctx.session.mcpServers]}:{})},
     workingDir:ctx.workingDir,...(ctx.projectDir?{projectDir:ctx.projectDir}:{}),...(ctx.rlinkDenied?{rlinkDenied:ctx.rlinkDenied}:{})});
-  function wait(ctx,{module,row,args,client}) {
+  function wait(ctx,{module,row,args,client,submits}) {
     const thread=threadOf(ctx), key=keyOf(module.id,row.jobId), old=waiting.get(thread)?.get(key), now=Date.now();
     if (!thread) return;
-    // `turn`: the one that submitted it, also when a later turn asked again.
-    keep(waiting,thread,key,{thread,key,module,server:module.server,id:row.jobId,run:row.run,args,client,ctx:callerOf(ctx),turn:old?.turn ?? turnOf(ctx),
-      state:row.state,stage:row.stage,since:old?.since||now,heard:now,moved:now});
+    // `turn`: the one that submitted it, also when a later turn asked again. Unknown when this process only heard of the
+    // job by a question, as after a restart. `first`: the turn since which the thread waits.
+    keep(waiting,thread,key,{thread,key,module,server:module.server,id:row.jobId,run:row.run,args,client,ctx:callerOf(ctx),turn:old?old.turn:submits?turnOf(ctx):undefined,first:old?.first ?? turnOf(ctx),
+      operation:row.operation || old?.operation,mute:0,      state:row.state,stage:row.stage,since:old?.since||now,heard:now,moved:now});
     for (const wake of listeners) wake();
   }
   function settle(thread,profile,id) {
@@ -43,13 +44,14 @@ const HyperLinkThreads=(()=>{
   const open=thread=>[...(waiting.get(String(thread||''))||new Map()).values()]
     .map(job=>({run:job.run,jobId:job.id,component:job.module.id,name:job.module.name,state:job.state,...(job.stage?{stage:job.stage}:{}),since:job.since}));
   // What a card of the turn needs of a receipt. No path, no name a component gave, no words of the user. A job that will
-  // leave nothing to open (module.makes) is not announced as a work in progress. `late`: an earlier turn already named
+  // leave nothing to open (module.makes), such as a review, is no work at any time. `late`: an earlier turn already named
   // this job as unfinished, so its end is told whatever it was. Otherwise the card of that turn would be the last word.
   function result(ctx,module,row,late=false) {
     const thread=threadOf(ctx);
-    if (!thread || !row?.run || !row.jobId || pending.includes(row.state) && module.makes(row)===false) return;
-    const {run,profile,jobId,operation,state,scope,quality_gate}=row, turn=turnOf(ctx), first=waiting.get(thread)?.get(keyOf(module.id,jobId))?.turn;
-    keep(results,thread,run,{run,profile,jobId,operation,state,scope,quality_gate,turn,late:late || first!==undefined && first!==turn,
+    const job=waiting.get(thread)?.get(keyOf(module.id,row?.jobId)), operation=row?.operation || job?.operation;
+    if (!thread || !row?.run || !row.jobId || module.makes({...row,operation})===false) return;
+    const {run,profile,jobId,state,scope,quality_gate}=row, turn=turnOf(ctx);
+    keep(results,thread,run,{run,profile,jobId,operation,state,scope,quality_gate,turn,late:late || !!job && job.first!==turn,
       artifacts:pending.includes(state)?[]:(row.artifacts||[]).filter(a=>a.role==='master').map(({ref,role,type})=>({ref,role,type}))});
   }
   // For the summary of the turn that ends now. The next turn starts empty.
@@ -58,7 +60,8 @@ const HyperLinkThreads=(()=>{
     results.delete(String(thread||''));
     return rows?[...rows.values()]:[];
   }
-  // These turns were taken back: the conversation no longer knows what it submitted there. The jobs go on and their
+  // These turns were taken back: the conversation no longer knows what it submitted there. A job of an earlier turn that
+  // was only asked about there stays. The jobs go on and their
   // records are completed by the page, but nobody is woken for them.
   function forget(thread,turns) {
     const gone=new Set(turns||[]);

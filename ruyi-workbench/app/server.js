@@ -39866,24 +39866,27 @@ const HyperLinkReceipts=(()=>{
     }
     if (step > 1 && item.artifacts?.length) {
       out.artifacts = item.artifacts.map(scalars);
-      if (step > 3) out.artifacts = fewer(module, out.artifacts);
+      if (step > 3) out.artifacts = out.artifacts.map(({ name, ...a }) => a);
+      // Every file counts, also one that is cut below.
       out.digest = sha(JSON.stringify(module.words ? out.artifacts.map(({ name, ...a }) => a) : out.artifacts));
+      if (step > 3) out.artifacts = fewer(module, out.artifacts);
     }
     if (step > 2) { delete out.sources; delete out.sourceHashes; }
     if (step > 3) out.checks = (item.checks || []).map(({ name, status }) => ({ name, status }));
     return out;
   }
   // The last step, for very many files with very long names: no display names, and main files first until the space is
-  // used up. The rest keeps its place in the list, because a reference counts places, but can no longer be opened.
+  // used up. The rest keeps its place in the list, because a reference counts places, and its digest. Without a path it
+  // can no longer be opened.
   function fewer(module, artifacts) {
     let room = 80 * 1024;
-    const bare = artifacts.map(({ name, ...a }) => a), kept = new Set();
-    for (const mainFiles of [true, false]) for (const [i, a] of bare.entries()) {
+    const kept = new Set();
+    for (const mainFiles of [true, false]) for (const [i, a] of artifacts.entries()) {
       if (module.isMain(a) !== mainFiles) continue;
       room -= Buffer.byteLength(JSON.stringify(a));
       if (room >= 0) kept.add(i);
     }
-    return bare.map((a, i) => kept.has(i) ? a : { ref: a.ref, role: a.role, type: a.type });
+    return artifacts.map((a, i) => kept.has(i) ? a : { ref: a.ref, role: a.role, type: a.type, bytes: a.bytes, sha256: a.sha256, cut: true });
   }
   // Some room is left for what a later check adds to the record.
   function fitting(module, item) {
@@ -39900,8 +39903,12 @@ const HyperLinkReceipts=(()=>{
   // `module.words`: a component that is known by its declaration. After an update it may describe the same files in more
   // detail or name more of them. Its delivery is the bytes: every recorded file has to be there again with the same name,
   // size and digest. The record stays as it was written.
-  const bytesOf = a => JSON.stringify([a.role,a.type,a.path,a.bytes,a.sha256]);
-  const again = (rows, now) => { const all = new Set((now||[]).map(bytesOf)); return !!rows?.length && rows.every(a => all.has(bytesOf(a))); };
+  const bytesOf = (a, path) => JSON.stringify([a.role,a.type,path ? a.path : '',a.bytes,a.sha256]);
+  // A file that was cut from a shortened record has no path any more. Then the bytes alone decide.
+  const again = (rows, now) => {
+    const path = ![...(rows||[]), ...(now||[])].some(a => a.cut), all = new Set((now||[]).map(a => bytesOf(a, path)));
+    return !!rows?.length && rows.every(a => all.has(bytesOf(a, path)));
+  };
   const sameFiles = (module, old, item) => item.digest === old.digest || !!old.digest && (module.digestBefore(item) === old.digest ||
     !!module.words && again(old.state === 'invalid' ? old.invalidated : old.artifacts, item.artifacts));
   const differs = (module, old, item) => !delivered(item) || !sameFiles(module, old, item) ||
@@ -40935,12 +40942,13 @@ const HyperLinkThreads=(()=>{
   const turnOf=ctx=>Number(ctx.turnSeq ?? ctx.session.turnSeq)||0;
   const callerOf=ctx=>({session:{id:ctx.session.id,cwd:ctx.session.cwd,...(Array.isArray(ctx.session.mcpServers)?{mcpServers:[...ctx.session.mcpServers]}:{})},
     workingDir:ctx.workingDir,...(ctx.projectDir?{projectDir:ctx.projectDir}:{}),...(ctx.rlinkDenied?{rlinkDenied:ctx.rlinkDenied}:{})});
-  function wait(ctx,{module,row,args,client}) {
+  function wait(ctx,{module,row,args,client,submits}) {
     const thread=threadOf(ctx), key=keyOf(module.id,row.jobId), old=waiting.get(thread)?.get(key), now=Date.now();
     if (!thread) return;
-    // `turn`: the one that submitted it, also when a later turn asked again.
-    keep(waiting,thread,key,{thread,key,module,server:module.server,id:row.jobId,run:row.run,args,client,ctx:callerOf(ctx),turn:old?.turn ?? turnOf(ctx),
-      state:row.state,stage:row.stage,since:old?.since||now,heard:now,moved:now});
+    // `turn`: the one that submitted it, also when a later turn asked again. Unknown when this process only heard of the
+    // job by a question, as after a restart. `first`: the turn since which the thread waits.
+    keep(waiting,thread,key,{thread,key,module,server:module.server,id:row.jobId,run:row.run,args,client,ctx:callerOf(ctx),turn:old?old.turn:submits?turnOf(ctx):undefined,first:old?.first ?? turnOf(ctx),
+      operation:row.operation || old?.operation,mute:0,      state:row.state,stage:row.stage,since:old?.since||now,heard:now,moved:now});
     for (const wake of listeners) wake();
   }
   function settle(thread,profile,id) {
@@ -40955,13 +40963,14 @@ const HyperLinkThreads=(()=>{
   const open=thread=>[...(waiting.get(String(thread||''))||new Map()).values()]
     .map(job=>({run:job.run,jobId:job.id,component:job.module.id,name:job.module.name,state:job.state,...(job.stage?{stage:job.stage}:{}),since:job.since}));
   // What a card of the turn needs of a receipt. No path, no name a component gave, no words of the user. A job that will
-  // leave nothing to open (module.makes) is not announced as a work in progress. `late`: an earlier turn already named
+  // leave nothing to open (module.makes), such as a review, is no work at any time. `late`: an earlier turn already named
   // this job as unfinished, so its end is told whatever it was. Otherwise the card of that turn would be the last word.
   function result(ctx,module,row,late=false) {
     const thread=threadOf(ctx);
-    if (!thread || !row?.run || !row.jobId || pending.includes(row.state) && module.makes(row)===false) return;
-    const {run,profile,jobId,operation,state,scope,quality_gate}=row, turn=turnOf(ctx), first=waiting.get(thread)?.get(keyOf(module.id,jobId))?.turn;
-    keep(results,thread,run,{run,profile,jobId,operation,state,scope,quality_gate,turn,late:late || first!==undefined && first!==turn,
+    const job=waiting.get(thread)?.get(keyOf(module.id,row?.jobId)), operation=row?.operation || job?.operation;
+    if (!thread || !row?.run || !row.jobId || module.makes({...row,operation})===false) return;
+    const {run,profile,jobId,state,scope,quality_gate}=row, turn=turnOf(ctx);
+    keep(results,thread,run,{run,profile,jobId,operation,state,scope,quality_gate,turn,late:late || !!job && job.first!==turn,
       artifacts:pending.includes(state)?[]:(row.artifacts||[]).filter(a=>a.role==='master').map(({ref,role,type})=>({ref,role,type}))});
   }
   // For the summary of the turn that ends now. The next turn starts empty.
@@ -40970,7 +40979,8 @@ const HyperLinkThreads=(()=>{
     results.delete(String(thread||''));
     return rows?[...rows.values()]:[];
   }
-  // These turns were taken back: the conversation no longer knows what it submitted there. The jobs go on and their
+  // These turns were taken back: the conversation no longer knows what it submitted there. A job of an earlier turn that
+  // was only asked about there stays. The jobs go on and their
   // records are completed by the page, but nobody is woken for them.
   function forget(thread,turns) {
     const gone=new Set(turns||[]);
@@ -45580,12 +45590,12 @@ Object.assign(RuyiHyperLink, (() => {
   // counts only when the component's own files say the same. Returns the record, or nothing.
   async function note({module,entry,toolRow,name,args,result,ctx,config,asked=0,own=false}) {
     try {
-      const spec = toolRow(name), id = result?.id ?? (over(result) && args?.[spec?.id]);
+      const spec = toolRow(name), id = result?.id ?? (result?.ok === false && args?.[spec?.id]);
       if (!enabled(config) || config.workDataEncryptionV1 || !['submit','status','cancel'].includes(spec?.role) || !module.jobId(id)) return;
       if (spec.role !== 'submit' && args?.[spec.id] !== id) return;
-      const answer = ending(module, settled(result)), lost = !answer.ok && own && over(result);
+      const answer = ending(module, settled(result)), studio = studioOf(module, entry), lost = !answer.ok && own && await unknownJob(module, studio.root, id, answer);
       if (!answer.ok && !lost) return;
-      const studio = studioOf(module, entry), dir = await project(ctx), part = module.scoped(name,args||{});
+      const dir = await project(ctx), part = module.scoped(name,args||{});
       const identity = await studio.identityOf(dir, id), run = short(identity + '/' + id + (part?.suffix || ''));
       if (lost) return await forgotten(module, dir, { schema, identity, profile: module.id, run, jobId: id });
       const queue = queueOf(module, answer), stage = ['running','cancelling'].includes(answer.state) ? stageOf(module, answer, queue) : undefined;
@@ -45602,6 +45612,10 @@ Object.assign(RuyiHyperLink, (() => {
       return await put(module, dir, row, false, asked);
     } catch { /* the answer itself is what counts */ }
   }
+  // Whether the component says that it has no such job: with the code for it (<component>.unknown_job), or in the way the
+  // module knows. A refused cancel of a finished job is no such answer.
+  const unknownJob = async (module, root, id, result) => result?.ok === false && result.executed !== false &&
+    (/(?:^|[._])unknown_job$/.test(String(result.code||'')) || !!await module.disowns?.(result, root, id));
   // The component does not know this job (any more). A record that waits for its end stops waiting. 'unknown' is no end:
   // should the component find the job again, its answer still counts.
   async function forgotten(module, dir, row) {
@@ -45626,7 +45640,7 @@ Object.assign(RuyiHyperLink, (() => {
     const thread = String(ctx.session.id), {waits, pending} = HyperLinkThreads;
     if (!unheard) HyperLinkThreads.result(ctx, module, row);
     if (!unheard && !pending.includes(row.state)) HyperLinkThreads.settle(thread, module.id, row.jobId);
-    else if (submits || waits(module.id, row.jobId, thread) || !waits(module.id, row.jobId)) HyperLinkThreads.wait(ctx, {module, row, args, client});
+    else if (submits || waits(module.id, row.jobId, thread) || !waits(module.id, row.jobId)) HyperLinkThreads.wait(ctx, {module, row, args, client, submits});
   }
   // Claude Code and Kimi Code can also run a component themselves. Then only the events of their session show what it
   // answered. names: how the tool may be called there (mcp__<server>__<tool>).
@@ -45643,7 +45657,7 @@ Object.assign(RuyiHyperLink, (() => {
     const kept = await note({module, entry, toolRow, name: m[2], args: input, result, ctx, config});
     // The engine saw this answer, recorded or not. Whether its job ends can only be found out later over a state file or
     // a connection of the workbench itself.
-    const state = settled(result)?.state, row = kept || (over(settled(result)) && module.jobId(result.id) ? {jobId: result.id, state} : null);
+    const state = settled(result)?.state, row = kept || (role !== 'cancel' && over(settled(result)) && module.jobId(result.id) ? {jobId: result.id, state} : null);
     if (row && ['submit','status','cancel'].includes(role) && (module.localState || client && !client.dead || !HyperLinkThreads.pending.includes(row.state)))
       threadHeard(ctx, module, row, {submits: role === 'submit', client});
   }
@@ -45739,8 +45753,9 @@ Object.assign(RuyiHyperLink, (() => {
     const client = connection(module, entry), key = [module.server, id, JSON.stringify(part||0)].join('|');
     if (!client) return null;
     const question = shared(asking, key, async () => {
-      const asked = Date.now(), result = await ask(client, module, id, part);
-      if (result && (over(result) || ['running','cancelling'].includes(result.state))) heard(studioOf(module, entry).identity + '/' + id, result);
+      const asked = Date.now(), said = await ask(client, module, id, part), {root, identity} = studioOf(module, entry);
+      const result = said && await unknownJob(module, root, id, said) ? {...said, code: 'unknown_job'} : said;
+      if (result && (over(result) || ['running','cancelling'].includes(result.state))) heard(identity + '/' + id, result);
       return result && {result, asked};
     });
     return shared(noting, key + '|' + folderOf(ctx), async () => {
@@ -45758,7 +45773,7 @@ Object.assign(RuyiHyperLink, (() => {
   async function filesSay(module, root, id) {
     if (!module.localStatus) return {};
     const told = await module.localStatus(root, id);
-    return told ? {told:true, at:told.at, ended: over({state:told.state}) ? told.state : ''} : {};
+    return told ? {told:true, at:told.at, words:told.words, ended: over({state:told.state}) ? told.state : ''} : {};
   }
   // The records of this project that still wait for an end, newest first: `ended` by the files of the component, or
   // `quiet` when those say nothing (new) any more. A component without such files is quiet from the start, except for a
@@ -45790,8 +45805,9 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // How many jobs still work, and how many have ended without a checked result: those that will stand on this shelf.
   function countUnfinished({rows, waiting}, shown) {
-    const out = {running:0, waiting:0};
-    for (const {row,module,ended} of waiting) if (HyperLinkThreads.pending.includes(rows.get(row.run)?.state) && module.makes(row) && shown(row)) out[ended ? 'waiting' : 'running']++;
+    const out = {running:0, waiting:0}, seen = new Set();
+    // One job can have two records, one of them about its main files alone.
+    for (const {row,module,ended} of waiting) if (!seen.has(row.profile + row.jobId) && seen.add(row.profile + row.jobId) && HyperLinkThreads.pending.includes(rows.get(row.run)?.state) && module.makes(row) && shown(row)) out[ended ? 'waiting' : 'running']++;
     return out.running || out.waiting ? out : undefined;
   }
   // One look at a job that a thread left behind. {ended, state, row} when it is over, {running} while the component says
@@ -45801,16 +45817,22 @@ Object.assign(RuyiHyperLink, (() => {
     const found = enabled(config) && !config.workDataEncryptionV1 ? moduleFor(job.server, config) : null, entry = found && entryFor(found.module, config, job.ctx);
     if (!entry) return {gone:true};
     const {module,component} = found, client = connection(module, entry), root = studioOf(module, entry).root, now = Date.now();
-    const {told, at=0, ended} = await filesSay(module, root, job.id);
+    const {told, at=0, ended, words} = await filesSay(module, root, job.id);
+    // A question went unanswered. Until the component answers or writes its file again, silence is what there is.
+    if (at > job.mute) job.mute = 0;
     if (module.localStatus && !ended) {
       const fresh = now - Math.max(at, job.since) < staleMs;
-      if (!client) return told && now - at < staleMs*10 ? {running:true, at} : {};
-      if (client === job.client && (fresh || now - (job.asked||0) < staleMs)) return {running:true, at};
+      if (!client) return told && now - at < staleMs*10 ? {running:true, words} : {};
+      if (client === job.client && (fresh || now - (job.asked||0) < staleMs)) return job.mute ? {} : {running:true, words};
       job.asked = now;
     }
     const said = await learn({module,component,entry,id:job.id,part:job.args,ctx:job.ctx,config}), result = said?.result;
     if (over(result)) return {ended:true, state: said.row?.state || result.state || 'unknown', row:said.row};
-    if (['running','cancelling'].includes(result?.state)) { job.client = said.client; return {running:true, state:result.state, stage:result.stage, progress:result.progress, at}; }
+    if (['running','cancelling'].includes(result?.state)) {
+      Object.assign(job, {client:said.client, mute:0});
+      return {running:true, state:result.state, stage:result.stage, words: words ?? JSON.stringify([result.state, result.stage, result.progress])};
+    }
+    job.mute ||= now;
     return ended ? {state:ended} : {};
   }
   // The original, permission-checked bridge owns every submission. The host can
@@ -45972,7 +45994,7 @@ Object.assign(RuyiHyperLink, (() => {
       // project remembers the job.
       const since = Date.now(), result = await direct(args);
       const kept = await note({module,entry,toolRow,name,args,result,ctx,config:ctx.config,asked:since,own:true});
-      threadHeard(ctx, module, kept || over(result) && module.jobId(args[toolRow(name).id]) && {jobId:args[toolRow(name).id],state:'unknown'}, {submits, client});
+      threadHeard(ctx, module, kept || role !== 'cancel' && over(result) && module.jobId(args[toolRow(name).id]) && {jobId:args[toolRow(name).id],state:'unknown'}, {submits, client});
       return result;
     }
     const active = config => {
@@ -46107,8 +46129,8 @@ Object.assign(RuyiHyperLink, (() => {
         return { ...result, ok: false, rlink: view(row), hint: 'Check the job before retrying. No automatic resubmission.' };
       }
       // The component does not know this job (any more): nothing to wait for.
-      if (!submits && over(result)) {
-        const kept = dir && module.jobId(anticipated) && await forgotten(module, dir, base(anticipated)).catch(() => null);
+      if (!submits && module.jobId(anticipated) && await unknownJob(module, studio.root, anticipated, result)) {
+        const kept = dir && await forgotten(module, dir, base(anticipated)).catch(() => null);
         threadHeard(ctx, module, kept || {jobId:anticipated,state:'unknown'});
       }
       return result?.ok ? problem('invalid_response', 'Wrong job identity.') : result;
@@ -47722,8 +47744,10 @@ const RuyiMotionModule=core=>{
     const status=await files.readJson(root,['jobs',id,'status.json']);
     if (status?.id!==id || typeof status.state!=='string') return;
     const written=await fsp.stat(path.join(root,'jobs',id,'status.json')).catch(()=>null);
-    return {state:status.state,at:written?.mtimeMs||0};
+    return {state:status.state,at:written?.mtimeMs||0,words:JSON.stringify([status.state,status.stage,status.progress]).slice(0,400)};
   }
+  // The engine has no code for an id it does not know. It raises an error in plain words, and there is no such job on the disk.
+  const disowns=async(result,root,id)=>result?.ok===false && result.executed!==false && !result.state && !!root && !await localStatus(root,id);
   function studio(entry) {
     const real=p=>{ try { return fs.realpathSync.native(p); } catch { return ''; } };
     if (!entry?.cwd || !path.isAbsolute(entry.cwd)) return '';
@@ -48066,7 +48090,7 @@ const RuyiMotionModule=core=>{
     keyOf:(tool,properties)=>tool?.key && properties?.idempotencyKey && properties.expectedSources?tool.key:'',
     path:safePath,isMain,partial,agrees:RuyiMotionEvidence.agrees,artifact,digestBefore,receipt,broken:RuyiMotionEvidence.broken,manifest,finish,
     failed(row,result) { if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality); },
-    verdict,outcome,unrepeated,stage,queue,localState,localStatus,makes:row=>!row.operation || masterful.has(row.operation),scoped,asPart,wrongScope,
+    verdict,outcome,unrepeated,stage,queue,localState,localStatus,disowns,makes:row=>!row.operation || masterful.has(row.operation),scoped,asPart,wrongScope,
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },
     refused:result=>result?.ok===false && result.code==='motion.refused' && result.executed===false,
     recovery:part=>part?' and scope:"masters".':', or add scope:"masters" to deliver only the motion again, under a new ref.',
@@ -98279,19 +98303,22 @@ const HyperLinkWake=(()=>{
   const every=span('RUYI_HYPERLINK_JOB_CHECK_MS',15000);
   // No answer for so long, or not one new word for so long: whatever became of the job, the thread stops waiting for it.
   const silence=span('RUYI_HYPERLINK_GPU_SILENCE_MS',10*60000), standstill=span('RUYI_HYPERLINK_JOB_STANDSTILL_MS',6*3600000);
-  let timer=null;
+  let timer=null, round=false;
   const looking=new Set();
   const busy=thread=>turnSettlers.has(thread) || activeChildren.has(thread) ||
     [...activeAgentRuns.values()].some(live=>live?.run?.sessionId===thread && !AGENT_RUN_TERMINAL.has(String(live.run.status||'')));
   // One turn of a command-line engine runs tools in a process of its own. Only the server wakes threads.
   function arm() {
-    if (timer || RUNTIME.isMcpChild || !RUNTIME.token || !HyperLinkThreads.jobs().length) return;
+    if (timer || round || RUNTIME.isMcpChild || !RUNTIME.token || !HyperLinkThreads.jobs().length) return;
     timer=HyperLinkThreads.outside(()=>setTimeout(()=>{ timer=null; void look(); },every));
     timer.unref?.();
   }
   // While work data is moved nothing new starts. The jobs wait for the next look.
   const hooks=()=>typeof WorkDataMaintenanceHooks!=='undefined'?WorkDataMaintenanceHooks:{};
   async function look() {
+    // One round at a time, and one look at each job. A thread that starts to wait meanwhile is in the next round.
+    if (round) return;
+    round=true;
     try {
       if (hooks().accepting && !hooks().accepting()) return;
       const jobs=HyperLinkThreads.jobs().filter(job=>!looking.has(job.thread+job.key) && !busy(job.thread));
@@ -98299,12 +98326,14 @@ const HyperLinkWake=(()=>{
       // Each job on its own: a component that answers slowly holds up nobody else's news.
       for (const job of jobs) {
         const key=job.thread+job.key;
+        // Reading the settings took a moment.
+        if (looking.has(key) || busy(job.thread) || !HyperLinkThreads.waits(job.module.id,job.id,job.thread)) continue;
         looking.add(key);
         void (hooks().fresh?hooks().fresh('hyperlink-wake',()=>check(job,config)):check(job,config)).catch(error=>logEvent({kind:'hyperlink_wake_error',sessionId:job.thread,error:String(error?.message||error).slice(0,300)}))
           .finally(()=>looking.delete(key));
       }
     } catch { /* the next look reads the settings again */ }
-    finally { arm(); }
+    finally { round=false; arm(); }
   }
   async function check(job,config) {
     const said=await RuyiHyperLink.lookAfter(job,config), now=Date.now();
@@ -98312,7 +98341,8 @@ const HyperLinkWake=(()=>{
     if (!HyperLinkThreads.waits(job.module.id,job.id,job.thread) || busy(job.thread)) return;
     if (said.gone) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     if (said.running) {
-      const words=JSON.stringify([said.state||job.state,said.stage||job.stage,said.progress,said.at]);
+      // Only other words are progress. A worker in a line writes the same ones twice a second.
+      const {words}=said;
       Object.assign(job,{heard:now,...(said.state?{state:said.state,stage:said.stage}:{}),...(words!==job.words?{words,moved:now}:{})});
       if (now-job.moved<standstill) return;
     }
@@ -98325,7 +98355,7 @@ const HyperLinkWake=(()=>{
     if (!fs.existsSync(sessionPath(job.thread))) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     const {row}=said, state=said.running?'running':said.state||'unknown', {statusTool}=job.module;
     const mains=(row?.artifacts||[]).filter(a=>job.module.isMain(a));
-    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,state:'unknown'},true);
+    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn ?? job.first},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,operation:job.operation,state:'unknown'},true);
     const report={component:job.module.id,job:job.id,state,...(row?{run:row.run,...(row.quality_gate?{quality_gate:row.quality_gate}:{}),...(row.reason?{reason:row.reason}:{})}:{}),
       ...(mains.length?{files:mains.length,main:{ref:mains[0].ref,type:mains[0].type}}:{}),
       next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};

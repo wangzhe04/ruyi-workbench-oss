@@ -13,10 +13,10 @@ const temp = path.resolve(os.tmpdir()), root = fs.realpathSync.native(fs.mkdtemp
 const [data, components, engine, project] = ['data', 'components', 'engine', 'project'].map(name => path.join(root, name));
 for (const dir of [data, components, engine, project]) fs.mkdirSync(dir);
 Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), data), { RUYI_TOOLBOX_HOME: root, RUYI_HYPERLINK: '1',
-  RUYI_HYPERLINK_JOB_CHECK_MS: '40', RUYI_HYPERLINK_STALE_MS: '150', RUYI_HYPERLINK_GPU_SILENCE_MS: '300' });
+  RUYI_HYPERLINK_JOB_CHECK_MS: '40', RUYI_HYPERLINK_STALE_MS: '400', RUYI_HYPERLINK_GPU_SILENCE_MS: '500', RUYI_HYPERLINK_JOB_STANDSTILL_MS: '9000' });
 const config = { privacyModeV1: 'off', toolbox: { autoDiscover: true, disabled: [] }, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [], autoImportMcpServers: false, agentAutoWake: false, defaultWorkspace: project };
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config));
-const app = loadServerInternals(['RuyiHyperLink', 'HyperLinkThreads', 'RUNTIME', 'EventStreamHooks', 'createSession', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'mcpClients', 'mcpEntryFingerprint', 'mcpClientFingerprints',
+const app = loadServerInternals(['RuyiHyperLink', 'HyperLinkThreads', 'HyperLinkWake', 'RUNTIME', 'EventStreamHooks', 'createSession', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'mcpClients', 'mcpEntryFingerprint', 'mcpClientFingerprints',
   'turnSettlers', 'sessionPath', 'flushWorkbenchLogs']);
 const link = app.RuyiHyperLink, schema = 'ruyi.hyperlink.v1', server = 'toolbox-kimodo';
 app.RUNTIME.token = 'test';
@@ -36,11 +36,11 @@ function finish(id) {
 }
 let calls, says;
 function connect() {
-  const client = { id: server, tools: ['motion_compose', 'kimodo_status', 'kimodo_cancel'].map(name => ({ name, inputSchema: { type: 'object', properties: {} } })),
+  const client = { id: server, tools: ['motion_compose', 'kimodo_review', 'kimodo_status', 'kimodo_cancel'].map(name => ({ name, inputSchema: { type: 'object', properties: {} } })),
     async callTool(name, args) {
       calls.push(name);
-      if (name === 'motion_compose') { write(args.job, { id: args.job, state: 'running', stage: 'queued' }); return { ok: true, id: args.job, state: 'running', stage: 'queued' }; }
-      return says ? says(args.id) : { ok: true, ...(stored(args.id) || { ok: false, code: 'motion.unknown_job', error: 'unknown job' }) };
+      if (['motion_compose', 'kimodo_review'].includes(name)) { write(args.job, { id: args.job, state: 'running', stage: 'queued' }); return { ok: true, id: args.job, state: 'running', stage: 'queued' }; }
+      return says ? says(args.id) : { ok: true, ...(stored(args.id) || { ok: false, text: 'No job has this ID. Nothing was submitted under it.' }) };
     } };
   app.mcpClients.set(server, client);
   app.mcpClientFingerprints.set(server, app.mcpEntryFingerprint(app.resolveExternalMcpServers(config).find(e => e.id === server)));
@@ -63,14 +63,23 @@ const waits = ctx => link.openJobs(ctx.session.id).length, record = async (ctx, 
 test('the end of a job is told once, with the checked record', async () => {
   const ctx = await thread(), id = jobOf('plain');
   await call(ctx, 'motion_compose', { job: id });
-  await sleep(120);
-  assert.deepEqual([waits(ctx), calls.filter(name => name === 'kimodo_status').length], [1, 0]);
+  assert.equal(waits(ctx), 1);
   finish(id);
   const [told] = await until(async () => (await news(ctx)).length && await news(ctx));
   assert.deepEqual([told.status, told.state, told.files, told.component], ['succeeded', 'done', 1, 'motion']);
   assert.equal((await record(ctx, id)).state, 'done');
   await sleep(200);
   assert.deepEqual([waits(ctx), (await news(ctx)).length, calls.filter(name => name === 'motion_compose').length], [0, 1, 1]);
+});
+
+test('two rounds at the same time do not tell the same end twice', async () => {
+  const ctx = await thread(), id = jobOf('twice');
+  await call(ctx, 'motion_compose', { job: id });
+  finish(id);
+  await Promise.all([app.HyperLinkWake.look(), app.HyperLinkWake.look(), app.HyperLinkWake.look()]);
+  await until(async () => (await news(ctx)).length);
+  await sleep(400);
+  assert.equal((await news(ctx)).length, 1);
 });
 
 test('a worker that died is found out, although its state file goes on saying that it runs', async () => {
@@ -97,8 +106,8 @@ test('while the component is away its file is believed, then the thread hears th
   const ctx = await thread(), id = jobOf('away');
   await call(ctx, 'motion_compose', { job: id });
   app.mcpClients.clear();
-  await sleep(700);
-  assert.deepEqual([waits(ctx), await news(ctx)], [1, []], 'the file says running, that is an answer');
+  await sleep(1200);
+  assert.deepEqual([waits(ctx), await news(ctx)], [1, []], 'the file says running, that is an answer for longer than the silence limit');
   const [first] = await until(async () => (await news(ctx)).length && await news(ctx));
   assert.deepEqual([first.status, first.state, waits(ctx)], ['unknown', 'unknown', 0]);
   // The thread was told, asks again and waits once more.
@@ -110,6 +119,25 @@ test('while the component is away its file is believed, then the thread hears th
   const [second] = await until(async () => (await news(ctx)).length && await news(ctx));
   assert.deepEqual([second.status, second.state], ['succeeded', 'done'], 'the real end is news of its own');
   assert.notEqual(second.id, first.id);
+});
+
+test('a component that is there and only answers with errors is no answer either', async () => {
+  const ctx = await thread(), id = jobOf('errors');
+  await call(ctx, 'motion_compose', { job: id });
+  says = () => ({ ok: false, text: 'Job identity mismatch' });
+  const [told] = await until(async () => (await news(ctx)).length && await news(ctx));
+  assert.deepEqual([told.status, told.state, (await record(ctx, id)).state, waits(ctx)], ['unknown', 'unknown', 'running', 0]);
+});
+
+test('a worker that waits in line behind a stuck job does not keep the thread for ever by writing the same words', async () => {
+  const ctx = await thread(), id = jobOf('line');
+  await call(ctx, 'motion_compose', { job: id });
+  const writing = setInterval(() => write(id, { id, state: 'running', stage: 'queued (1 ahead)' }), 100);
+  try {
+    const since = Date.now(), [told] = await until(async () => (await news(ctx)).length && await news(ctx));
+    assert.ok(Date.now() - since > 6000, 'not before its time');
+    assert.deepEqual([told.status, told.state, waits(ctx)], ['unknown', 'running', 0]);
+  } finally { clearInterval(writing); }
 });
 
 test('nothing about a turn that was taken back, but the job of an earlier turn is still told', async () => {
@@ -125,6 +153,13 @@ test('nothing about a turn that was taken back, but the job of an earlier turn i
   await sleep(200);
   assert.deepEqual((await news(ctx)).map(row => row.job), [early]);
   assert.deepEqual(link.takeResults(ctx.session.id).map(row => row.jobId), [early]);
+  // After a restart this process knows the job only by a question. Taking back that question does not take back the job.
+  const again = await thread(5), old = jobOf('before the restart');
+  write(old, { id: old, state: 'running', stage: 'exporting' });
+  await call(again, 'kimodo_status', { id: old });
+  app.EventStreamHooks.onSessionRewound({ sessionId: again.session.id, discardedTurnSeqs: new Set([5]) });
+  assert.equal(waits(again), 1);
+  app.HyperLinkThreads.settle(again.session.id, 'motion', old);
 });
 
 test('nobody is told while a turn runs, after the thread is gone or when the component is', async () => {
@@ -160,6 +195,14 @@ test('a process that only serves the tools of a command-line engine wakes nobody
     assert.deepEqual([waits(ctx), await news(ctx)], [1, []]);
     app.HyperLinkThreads.settle(ctx.session.id, 'motion', id);
   } finally { app.RUNTIME.isMcpChild = false; }
+});
+
+test('a job that leaves nothing to open is no work, neither while it runs nor when it has ended', async () => {
+  const ctx = await thread(), id = jobOf('film');
+  await call(ctx, 'kimodo_review', { job: id });
+  write(id, { id, state: 'failed', error: 'Out of memory.' });
+  const [told] = await until(async () => (await news(ctx)).length && await news(ctx));
+  assert.deepEqual([told.status, link.takeResults(ctx.session.id)], ['failed', []], 'the thread hears it, the card does not show it');
 });
 
 test('an end that comes after its turn is written into the next summary, whatever it was', async () => {

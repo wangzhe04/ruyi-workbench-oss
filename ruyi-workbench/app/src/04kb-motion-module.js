@@ -430,8 +430,10 @@ const RuyiMotionModule=core=>{
     const status=await files.readJson(root,['jobs',id,'status.json']);
     if (status?.id!==id || typeof status.state!=='string') return;
     const written=await fsp.stat(path.join(root,'jobs',id,'status.json')).catch(()=>null);
-    return {state:status.state,at:written?.mtimeMs||0};
+    return {state:status.state,at:written?.mtimeMs||0,words:JSON.stringify([status.state,status.stage,status.progress]).slice(0,400)};
   }
+  // The engine has no code for an id it does not know. It raises an error in plain words, and there is no such job on the disk.
+  const disowns=async(result,root,id)=>result?.ok===false && result.executed!==false && !result.state && !!root && !await localStatus(root,id);
   function studio(entry) {
     const real=p=>{ try { return fs.realpathSync.native(p); } catch { return ''; } };
     if (!entry?.cwd || !path.isAbsolute(entry.cwd)) return '';
@@ -774,7 +776,7 @@ const RuyiMotionModule=core=>{
     keyOf:(tool,properties)=>tool?.key && properties?.idempotencyKey && properties.expectedSources?tool.key:'',
     path:safePath,isMain,partial,agrees:RuyiMotionEvidence.agrees,artifact,digestBefore,receipt,broken:RuyiMotionEvidence.broken,manifest,finish,
     failed(row,result) { if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality); },
-    verdict,outcome,unrepeated,stage,queue,localState,localStatus,makes:row=>!row.operation || masterful.has(row.operation),scoped,asPart,wrongScope,
+    verdict,outcome,unrepeated,stage,queue,localState,localStatus,disowns,makes:row=>!row.operation || masterful.has(row.operation),scoped,asPart,wrongScope,
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },
     refused:result=>result?.ok===false && result.code==='motion.refused' && result.executed===false,
     recovery:part=>part?' and scope:"masters".':', or add scope:"masters" to deliver only the motion again, under a new ref.',

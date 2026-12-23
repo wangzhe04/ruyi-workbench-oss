@@ -77,6 +77,7 @@ export function attachStewardDeliveryPanel(block, source, { api, t, renderFilePr
       paint(data);
     } catch (error) {
       if (mine !== generation || !panel.isConnected) return;
+      paintWorks(null);
       panel.textContent = '';
       panel.append(copy('p', 'steward-delivery-note', error && error.status === 404 ? 'delivery.sourceMissing' : 'delivery.loadFailed'), control('steward-delivery-action', 'delivery.refresh', refresh));
       if (fullTextAction) panel.appendChild(fullTextAction);

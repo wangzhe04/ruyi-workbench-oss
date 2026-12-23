@@ -97,9 +97,29 @@ test('files with names that are too long together are cut by number, and what is
   const { rlink } = await app.RuyiHyperLink.call(own, { serverId: 'toolbox-songs', toolName: 'song_status' }, { id: song }, ctx), row = JSON.parse(fs.readFileSync(file(rlink.run), 'utf8'));
   assert.deepEqual([row.state, row.reduced, row.artifacts.length, rlink.recorded], ['done', 4, 128, undefined]);
   assert.ok(row.artifacts.every((a, i) => a.ref === 'rlink:' + rlink.run + ':' + i), 'every file keeps its place');
-  const kept = row.artifacts.filter(a => a.sha256);
-  assert.ok(kept.length > 40 && kept.length < 128 && row.artifacts.filter((a, i) => !(i % 2)).slice(0, 40).every(a => a.sha256), 'main files first: ' + kept.length);
-  assert.equal((await app.RuyiHyperLink.call(own, { serverId: 'toolbox-songs', toolName: 'song_status' }, { id: song }, ctx)).rlink.state, 'done');
+  const kept = row.artifacts.filter(a => a.path);
+  assert.ok(kept.length > 40 && kept.length < 128 && row.artifacts.filter((a, i) => !(i % 2)).slice(0, 40).every(a => a.path), 'main files first: ' + kept.length);
+  const again = () => app.RuyiHyperLink.call(own, { serverId: 'toolbox-songs', toolName: 'song_status' }, { id: song }, ctx);
+  assert.equal((await again()).rlink.state, 'done');
+  assert.ok(row.artifacts.filter(a => a.cut).every(a => !a.path && a.sha256 && a.bytes), 'a cut file cannot be opened, and it is still known');
+  // Another file under one of the cut entries is another delivery.
+  const last = row.artifacts.findLastIndex(a => a.cut);
+  answer = structuredClone(report); answer.rlink.artifacts[last].sha256 = sha('changed');
+  assert.equal((await again()).rlink.state, 'invalid');
+  answer = report;
+  assert.equal((await again()).rlink.state, 'done');
+});
+
+test('one more file in front does not turn a shortened delivery into another one', async () => {
+  const song = 'song-10', wide = '名'.repeat(75), own = app.mcpClients.get('toolbox-songs');
+  const report = count => ({ ok: true, id: song, state: 'done', rlink: { schema, profile: 'songs', checks: [{ name: 'artifact_integrity', status: 'passed' }],
+    artifacts: Array.from({ length: count }, (_, i) => ({ path: 'jobs/' + song + '/' + wide + '/' + wide + '/' + wide.slice(4) + String(i).padStart(3, '0'), role: 'master', type: 'audio.speech', name: '名'.repeat(80), bytes: 1000 + i, sha256: sha(song + i) })) } });
+  const status = () => app.RuyiHyperLink.call(own, { serverId: 'toolbox-songs', toolName: 'song_status' }, { id: song }, ctx);
+  answer = report(126);
+  const { rlink } = await status();
+  assert.equal(rlink.reduced, 4);
+  answer.rlink.artifacts.unshift({ path: 'jobs/' + song + '/cover.wav', role: 'preview', type: 'audio.speech', bytes: 7, sha256: sha('cover') });
+  assert.equal((await status()).rlink.state, 'done');
 });
 
 test('a result within the limit is stored as before', async () => {

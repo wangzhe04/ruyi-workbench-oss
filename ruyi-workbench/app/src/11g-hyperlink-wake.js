@@ -9,19 +9,22 @@ const HyperLinkWake=(()=>{
   const every=span('RUYI_HYPERLINK_JOB_CHECK_MS',15000);
   // No answer for so long, or not one new word for so long: whatever became of the job, the thread stops waiting for it.
   const silence=span('RUYI_HYPERLINK_GPU_SILENCE_MS',10*60000), standstill=span('RUYI_HYPERLINK_JOB_STANDSTILL_MS',6*3600000);
-  let timer=null;
+  let timer=null, round=false;
   const looking=new Set();
   const busy=thread=>turnSettlers.has(thread) || activeChildren.has(thread) ||
     [...activeAgentRuns.values()].some(live=>live?.run?.sessionId===thread && !AGENT_RUN_TERMINAL.has(String(live.run.status||'')));
   // One turn of a command-line engine runs tools in a process of its own. Only the server wakes threads.
   function arm() {
-    if (timer || RUNTIME.isMcpChild || !RUNTIME.token || !HyperLinkThreads.jobs().length) return;
+    if (timer || round || RUNTIME.isMcpChild || !RUNTIME.token || !HyperLinkThreads.jobs().length) return;
     timer=HyperLinkThreads.outside(()=>setTimeout(()=>{ timer=null; void look(); },every));
     timer.unref?.();
   }
   // While work data is moved nothing new starts. The jobs wait for the next look.
   const hooks=()=>typeof WorkDataMaintenanceHooks!=='undefined'?WorkDataMaintenanceHooks:{};
   async function look() {
+    // One round at a time, and one look at each job. A thread that starts to wait meanwhile is in the next round.
+    if (round) return;
+    round=true;
     try {
       if (hooks().accepting && !hooks().accepting()) return;
       const jobs=HyperLinkThreads.jobs().filter(job=>!looking.has(job.thread+job.key) && !busy(job.thread));
@@ -29,12 +32,14 @@ const HyperLinkWake=(()=>{
       // Each job on its own: a component that answers slowly holds up nobody else's news.
       for (const job of jobs) {
         const key=job.thread+job.key;
+        // Reading the settings took a moment.
+        if (looking.has(key) || busy(job.thread) || !HyperLinkThreads.waits(job.module.id,job.id,job.thread)) continue;
         looking.add(key);
         void (hooks().fresh?hooks().fresh('hyperlink-wake',()=>check(job,config)):check(job,config)).catch(error=>logEvent({kind:'hyperlink_wake_error',sessionId:job.thread,error:String(error?.message||error).slice(0,300)}))
           .finally(()=>looking.delete(key));
       }
     } catch { /* the next look reads the settings again */ }
-    finally { arm(); }
+    finally { round=false; arm(); }
   }
   async function check(job,config) {
     const said=await RuyiHyperLink.lookAfter(job,config), now=Date.now();
@@ -42,7 +47,8 @@ const HyperLinkWake=(()=>{
     if (!HyperLinkThreads.waits(job.module.id,job.id,job.thread) || busy(job.thread)) return;
     if (said.gone) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     if (said.running) {
-      const words=JSON.stringify([said.state||job.state,said.stage||job.stage,said.progress,said.at]);
+      // Only other words are progress. A worker in a line writes the same ones twice a second.
+      const {words}=said;
       Object.assign(job,{heard:now,...(said.state?{state:said.state,stage:said.stage}:{}),...(words!==job.words?{words,moved:now}:{})});
       if (now-job.moved<standstill) return;
     }
@@ -55,7 +61,7 @@ const HyperLinkWake=(()=>{
     if (!fs.existsSync(sessionPath(job.thread))) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     const {row}=said, state=said.running?'running':said.state||'unknown', {statusTool}=job.module;
     const mains=(row?.artifacts||[]).filter(a=>job.module.isMain(a));
-    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,state:'unknown'},true);
+    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn ?? job.first},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,operation:job.operation,state:'unknown'},true);
     const report={component:job.module.id,job:job.id,state,...(row?{run:row.run,...(row.quality_gate?{quality_gate:row.quality_gate}:{}),...(row.reason?{reason:row.reason}:{})}:{}),
       ...(mains.length?{files:mains.length,main:{ref:mains[0].ref,type:mains[0].type}}:{}),
       next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};
