@@ -92,7 +92,6 @@ const LOOP_GUARD_KINDS = Object.freeze({
     again: '检测到连续第 3 次相同调用;若结果不符合预期,请改变参数或换用其它工具,不要原样重试。',
     stale: n => `检测到连续 ${n} 次工具结果无新信息;若在反复检查同一状态,请改变策略或换用其它工具,不要原样重试。`,
     lookAroundWarnAt: 8,   // looking around in files and pages repeats itself more easily
-    error: () => null,     // an error is news
   },
   subagent: {
     refused: '连续 5 次相同工具调用，已停止子任务以避免死循环',
@@ -101,7 +100,6 @@ const LOOP_GUARD_KINDS = Object.freeze({
     again: '第 3 次连续相同调用；若没有新信息，请换一种方法。',
     stale: n => `连续 ${n} 次工具结果无新进展(语义死循环嫌疑);请换思路或缩小范围`,
     lookAroundWarnAt: NO_PROGRESS_WARN_AT,
-    error: (tc, result) => tc.name + '|error|' + String(result.error || ''),   // the same error is no progress, whatever was asked
   },
 });
 function createLoopGuard(kind) {
@@ -145,9 +143,11 @@ function createLoopGuard(kind) {
     after({ tc, bare, exempt, waits, was }, result) {
       const waited = waits && rules.loopRlinkWaited(result);
       // Another agent holds what this call needs, and asking again is what the answer told the model to do.
-      if (waited || result?.code === 'resource_busy') [last, count] = was;
-      const polling = exempt || waited;
-      const now = polling ? null : result?.ok === false ? say.error(tc, result) : rules.resultFingerprint(result, tc.name);
+      const busy = result?.code === 'resource_busy';
+      if (waited || busy) [last, count] = was;
+      const polling = exempt || waited || busy;
+      // An error is news, unless the same arguments bring the same one again.
+      const now = polling ? null : result?.ok === false ? JSON.stringify([tc.name, tc.rawArgs, result.error ?? result.code ?? '']) : rules.resultFingerprint(result, tc.name);
       const again = now !== null && now === print, long = stale >= NO_PROGRESS_WARN_AT;
       let warning = '';
       if (count === LOOP_GUARD_LIMITS.WARN_AT && !polling && (!rules.loopWarnOnly(bare) || !now || again)) warning = say.again;

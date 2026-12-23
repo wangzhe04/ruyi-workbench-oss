@@ -73,11 +73,18 @@ test('a result that brings nothing new: every fourth time a word; looking around
   assert.equal(walk('subagent', [...times(5, i => [call('file_read', { i }), same]), [call('file_read', { i: 9 }), news(1)]]), '- - - - n4 -!', 'and things move again');
 });
 
-test('errors: today only a sub-agent counts them, and it does not look at the arguments', () => {
-  const fail = { ok: false, error: 'not found' };
-  assert.equal(walk('turn', times(6, i => [call('http_request', { i }), fail])), '- - - - - -');
-  assert.equal(walk('subagent', times(6, i => [call('http_request', { i }), fail])), '- - - - n4 -');
-  assert.equal(walk('subagent', times(6, i => [call('http_request', { i }), { ok: false, error: 'error ' + i }])), '- - - - - -');
+test('errors: the same error for the same arguments brings nothing new; another error or other arguments do', () => {
+  const fail = error => ({ ok: false, error }), fetch = i => call('web_fetch', { url: 'https://example.com/' + i });
+  for (const kind of ['turn', 'subagent']) {
+    assert.equal(walk(kind, times(9, () => [fetch(1), fail('HTTP 404')])), '- - 3 - n4 - - - n8', kind + ': the same again');
+    assert.equal(walk(kind, times(9, i => [fetch(i), fail('HTTP 404')])), times(9, () => '-').join(' '), kind + ': other arguments (a sub-agent counted these before)');
+    assert.equal(walk(kind, times(9, i => [fetch(i % 2), fail('HTTP 404')])), times(9, () => '-').join(' '), kind + ': two calls in turn');
+    assert.equal(walk(kind, times(9, i => [fetch(1), fail('HTTP ' + (500 + i))])), times(9, () => '-').join(' '), kind + ': another error each time');
+    assert.equal(walk(kind, times(9, () => [fetch(1), { ok: false, error: { code: 'E', message: 'no' } }])), '- - 3 - n4 - - - n8', kind + ': an error that is no text');
+    assert.equal(walk(kind, times(5, () => [call('http_request', { url: 'a' }), fail('no')])), '- - 3 - x1', kind + ': a call that changes something is refused at the fifth time, as before');
+    assert.equal(walk(kind, times(9, () => [fetch(1), { ok: false, code: 'resource_busy', error: 'somebody is working on it' }])), times(9, () => '-').join(' '), kind + ': waiting for another agent, as the answer said');
+    assert.equal(walk(kind, [...times(5, () => [fetch(1), fail('HTTP 404')]), [fetch(2), news(1)]]), '- - 3 - n4 -!', kind + ': and things move again');
+  }
 });
 
 test('would a batch run into the guard: nothing is counted by asking', () => {
