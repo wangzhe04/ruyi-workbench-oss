@@ -10,7 +10,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   // The list of the files is kept in memory: about 1.2 GB for this many. Far above what a data folder has; copied work
   // trees can come near it. Said right after listing, before anything is written.
   const MAX_FILES = 500000;
-  const QUIET_LIMIT_MS = 10 * 60000, CLOSE_LIMIT_MS = 60000;
+  const QUIET_LIMIT_MS = 10 * 60000, CLOSE_LIMIT_MS = 60000, OPEN_AGAIN_MS = 30000;
   const pause = (ms, signal) => new Promise((resolve, reject) => {
     const abort = () => { clearTimeout(timer); reject(signal.reason); }, timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, ms);
     if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
@@ -116,15 +116,26 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
     // Waits while everything still works, then closes intake. If running work does not end within a minute after that,
     // intake opens again and the waiting goes on: the interface is never closed for long. With `keep` a successful
     // `work` leaves intake closed; it has taken over the lease then.
+    // A request of the page can stay open for long without being in `busy`, for example while its question waits for the user,
+    // and with intake closed nobody could answer. So those that are open at the start are waited for first, and so is whatever
+    // made intake open again. Later ones do not count: a page that asks all the time must not hold this up.
+    // Something without a name (a write that never ends) can also keep the program from getting quiet. Then intake is open
+    // for half a minute between the attempts, and the time limit still counts.
     async function settle(ctx, work, { keep = false } = {}) {
+      const open = () => (host.maintenance.status().owners?.open || []).map(row => row.id); let held = new Set(open());
+      const waitsFor = () => { const busy = busyNow(), count = open().filter(id => held.has(id)).length; const rows = busy.length || !count ? busy : [{ kind: 'requests', count }], asks = rows.length && host.questions?.() || 0;
+        return asks ? [{ kind: 'questions', count: asks }, ...rows] : rows; };
+      const unnamed = () => { const now = host.maintenance.status(); return now.dirty ? [{ kind: 'pendingWrites', count: now.dirty }] : now.writers ? [{ kind: 'writes', count: now.writers }] : [{ kind: 'other', count: 1 }]; };
       const until = Date.now() + (host.quietLimitMs || QUIET_LIMIT_MS);
-      for (;;) {
-        for (let waiting = busyNow(); waiting.length || !host.maintenance.accepting(); waiting = busyNow()) {
-          ctx.phase('waiting', { blockers: waiting }); if (Date.now() > until) fail('still_busy', { blockers: waiting });
+      for (let stuck = null; ;) {
+        if (stuck) { ctx.phase('waiting', { blockers: stuck }); if (Date.now() > until) fail('still_busy', { blockers: stuck }); if (!waitsFor().length) await pause(host.openAgainMs || OPEN_AGAIN_MS, ctx.signal); }
+        for (let waiting = waitsFor(); waiting.length || !host.maintenance.accepting(); waiting = waitsFor()) {
+          const blockers = waiting.length ? waiting : [{ kind: 'other', count: 1 }];
+          ctx.phase('waiting', { blockers }); if (Date.now() > until) fail('still_busy', { blockers });
           await pause(500, ctx.signal);
         }
         ctx.phase('settling'); const closed = new AbortController(), signal = AbortSignal.any([ctx.signal, closed.signal]);
-        const lease = host.maintenance.begin({ signal }), timer = setTimeout(() => closed.abort(), host.closeLimitMs || CLOSE_LIMIT_MS);
+        const lease = host.maintenance.begin({ signal }), timer = setTimeout(() => { held = new Set(open()); stuck = waitsFor(); if (!stuck.length) stuck = unnamed(); closed.abort(); }, (host.closeLimitMs || CLOSE_LIMIT_MS) / (stuck ? 3 : 1));
         const reopen = () => { clearTimeout(timer); if (!signal.aborted) lease.resume(); };
         try { await lease.idle(); } catch (error) { reopen(); if (closed.signal.aborted && !ctx.signal.aborted) continue; throw error; }
         clearTimeout(timer);

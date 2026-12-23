@@ -60,7 +60,7 @@ async function runStewardTurn(input) {
     return stewardFail('steward.cancelled', '已开始新对话，这句没有送入新上下文');
   }
   if (circuit) {
-    if (trigger === 'inbox' && events.length) stewardRunnerRuntime.queue.push(...events);
+    if (trigger === 'inbox' && events.length) { stewardRunnerRuntime.queue.push(...events); stewardRunnerRuntime.inboxStuck = true; }
     stewardRunnerRuntime.circuit = { ...circuit, at: nowIso() };
     const reply = { trigger, say: circuit.detail, why: '熔断', acts: [], actions: [], parsed: false, circuit };
     stewardRunnerRuntime.lastReply = { ...reply, at: nowIso() };
@@ -520,7 +520,13 @@ function stewardRequeueFailedInboxBatch(events, reason) {
     if (!stewardRunnerRuntime.queue.includes(evt)) keep.push(evt);
   }
   if (keep.length) stewardRunnerRuntime.queue.unshift(...keep);
+  stewardRunnerRuntime.inboxStuck = true;
   logEvent({ kind: 'steward_inbox_requeued', reason: String(reason || ''), requeued: keep.length, dropped: 0 });
+}
+// 3.2:上一次没成(模型连不上、预算到顶)时,整个队都在等,最多一分钟试一次。那不是「正在进行的工作」:算进去的话,
+// 管家的模型一坏,备份和搬动就永远等不到空闲。每次重试都从队头取 30 条,所以只看「试过的那几条」不够。成一次就照常算。
+function stewardQueuedWork() {
+  return stewardRunnerRuntime.stopped || stewardRunnerRuntime.inboxStuck ? 0 : stewardRunnerRuntime.queue.length;
 }
 function stewardInboxRetryDelay(events) {
   const tries = Math.max(0, ...(Array.isArray(events) ? events : []).map(evt => stewardInboxRetryCounts.get(evt) || 0));
@@ -604,16 +610,18 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
   }
   stewardRunnerRuntime.debounceMs = delay;
   const timer = setTimeout(() => {
-    if (!stewardRunnerRuntime.queue.length) { stewardRunnerRuntime.debounceTimer = null; stewardRunnerRuntime.debounceMs = -1; return; }
-    const drain = () => {
     stewardRunnerRuntime.debounceTimer = null;
     stewardRunnerRuntime.debounceMs = -1;
+    if (!stewardRunnerRuntime.queue.length) return;
+    // 停收新活期间不再重试那些暂时做不了的;恢复时 13ag 的 resume 会重新排空。
+    if (!stewardQueuedWork() && typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.status && WorkDataMaintenanceHooks.status().phase !== 'open') return;
+    const drain = () => {
     if (stewardRunnerRuntime.stopped) return;
     const batch = stewardHoldViewedEvents(stewardRunnerRuntime.queue.splice(0, STEWARD_INBOX_EVENTS_PER_TURN));
     if (!batch.length) { stewardScheduleInboxDrain(); return; }
     void runStewardTurn({ trigger: 'inbox', events: batch }).then(
       // 用户预算暂时触顶时每分钟重判，预算恢复后继续处理积压；明确停机仍不排回合。
-      result => { stewardScheduleInboxDrain(result?.circuit ? 60000 : stewardInboxRetryDelay(batch)); },
+      result => { if (result?.ok) stewardRunnerRuntime.inboxStuck = false; stewardScheduleInboxDrain(result?.circuit ? 60000 : result?.ok ? 0 : stewardInboxRetryDelay(batch)); },
       () => {
         stewardRequeueFailedInboxBatch(batch, 'unexpected_error');
         stewardScheduleInboxDrain(stewardInboxRetryDelay(batch));
@@ -631,6 +639,7 @@ function stewardOnInboxBatch(rows) {
   if (!list.length) return;
   // 新事实代表新的处置机会，历史上几次「无需动作」不能把后来的线程交付和待决一起封死。
   stewardRunnerRuntime.noProgress = 0;
+  if (!stewardRunnerRuntime.queue.length) stewardRunnerRuntime.inboxStuck = false;   // 没有在等的了:新来的照常算工作
   stewardRunnerRuntime.queue.push(...list);
   stewardScheduleInboxDrain();
 }
