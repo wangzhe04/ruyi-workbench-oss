@@ -6720,6 +6720,7 @@
   "workData.scopeExcluded": "Workspace source files and external CLI configuration and transcripts are outside this scope. Files kept by components that come with the workbench, such as the lines and sounds of local voice, are not encrypted either, so these components are not offered while encryption is on. Encryption does not isolate running processes.",
   "workData.retainedPlaintext": "Initial setup retains the original data root, which may still contain plaintext. Encryption does not erase old copies. Verify recovery before handling them under your retention policy.",
   "workData.operationLabel": "Operation",
+  "workData.operation.enable": "Enable encryption",
   "workData.operation.disable": "Switch to plaintext storage",
   "workData.operation.export": "Export a full recovery package",
   "workData.operation.restore": "Restore to a new directory",
@@ -7515,6 +7516,6 @@
   ,"palette.empty": "Nothing matches"
   ,"onboarding.wizard.provider.localDown.other": "No model service is answering at this address on your computer. Open it first, then test again."
   ,"error.code.workDataUploadRootUnavailable": "Receiving a recovery package needs a folder in the system temp folder, and it could not be created. The package was not uploaded and no data was changed. Check the free space and write access of the disk that holds the temp folder, then upload it again."
-  ,"workData.withdrawalNotice": "Work data encryption will be withdrawn in a later version, and as of 3.1.0 it can no longer be turned on. Your encrypted data is read and written as before, and here you can switch it to plaintext, export it or restore it. These three count the whole data root (including earlier generations and the retained plaintext root) against the 120 MiB limit and are refused above it without changing any data. They are slow with many files."
+  ,"workData.withdrawalNotice": "Work data encryption will be withdrawn in a later version, and as of 3.1.0 it can no longer be turned on. Your encrypted data is read and written as before. Switch it to plaintext here before you update to a version without encryption; you can also export or restore it. Switching to plaintext and exporting count the whole data root (including earlier generations and the retained plaintext root) against the 120 MiB limit and are refused above it without changing any data. They are slow with many files."
   ,"error.code.workDataSetupEnableWithdrawn": "As of 3.1.0, work data encryption can no longer be turned on. It was not turned on and no data was changed. The feature will be withdrawn in a later version. Data that is already encrypted stays usable, and switching to plaintext, exporting and restoring are not affected."
 }

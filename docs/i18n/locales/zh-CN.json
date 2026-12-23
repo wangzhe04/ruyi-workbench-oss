@@ -6720,6 +6720,7 @@
   "workData.scopeExcluded": "工作区源文件、外部 CLI 自有的配置与转录不在此范围内。随工作台提供的组件自己存的文件（例如本地配音的台词和声音）也不加密，所以加密开着时不提供这类组件。加密不提供运行进程隔离。",
   "workData.retainedPlaintext": "首次启用会保留原数据根，其中可能仍有明文。完成加密不会擦除旧副本；请在验证恢复可用后再按保留策略处理。",
   "workData.operationLabel": "操作",
+  "workData.operation.enable": "启用加密",
   "workData.operation.disable": "转为明文存储",
   "workData.operation.export": "导出完整恢复包",
   "workData.operation.restore": "恢复到新目录",
@@ -7515,6 +7516,6 @@
   ,"palette.empty": "没有匹配的"
   ,"onboarding.wizard.provider.localDown.other": "本机这个地址上没有模型服务在回应。先把它打开，再点一次「测试连接」。"
   ,"error.code.workDataUploadRootUnavailable": "接收恢复包需要在系统临时文件夹里建一个文件夹，但没有建成，恢复包没有上传，也没有改动任何数据。请检查临时文件夹所在磁盘的剩余空间和写入权限，然后重新上传。"
-  ,"workData.withdrawalNotice": "工作数据加密会在以后的版本里停用，从 3.1.0 起不能再新启用。你已加密的数据照常读写，需要时可以在这里转为明文、导出或恢复。这三项按整个数据根（含各代与保留的旧明文根）计入 120 MiB 上限，超过时会被拒绝，拒绝时不会改动任何数据；文件多时会很慢。"
+  ,"workData.withdrawalNotice": "工作数据加密会在以后的版本里停用，从 3.1.0 起不能再新启用。你已加密的数据照常读写；请在升级到去掉它的版本之前，在这里转为明文，也可以导出或恢复。转为明文和导出按整个数据根（含各代与保留的旧明文根）计入 120 MiB 上限，超过时会被拒绝，拒绝时不会改动任何数据；文件多时会很慢。"
   ,"error.code.workDataSetupEnableWithdrawn": "从 3.1.0 起不能再启用工作数据加密，这次没有启用，也没有改动任何数据。这个功能会在以后的版本里停用；已经加密的数据照常可用，转为明文、导出与恢复不受影响。"
 }

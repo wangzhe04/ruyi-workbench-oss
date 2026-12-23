@@ -63,6 +63,14 @@ test('A3 an enable job started by an older version stays visible, cancellable an
   const uncertain = job({ operation: 'enable', state: 'uncertain', takeover: true, cancellable: false, error: 'work_data_setup.worker_failed_after_handoff' });
   const g = fixture(route(uncertain)); await g.panel.refresh();
   assert.ok(g.find('workDataProgress').textContent.includes(en['workData.restartRequired'])); g.panel.dispose();
+  // The notice above the message box names the running job from the same catalogs.
+  const gate = await import(require('node:url').pathToFileURL(path.join(app, 'public/js/work-data-maintenance-gate.js')).href);
+  for (const table of [zh, en]) {
+    const t = (key, params = {}) => { assert.equal(typeof table[key], 'string', key); return table[key].replace(/\{\{(\w+)\}\}/g, (_, name) => params[name]); };
+    for (const operation of ['enable', 'disable', 'export', 'restore']) for (const reason of ['handoff', 'draining', 'uncertain', 'failed'])
+      assert.ok(gate.maintenanceGateText({ operation, reason }, t).length > 10);
+    assert.ok(gate.maintenanceGateText({ operation: 'enable', reason: 'handoff' }, t).includes(table['workData.operation.enable']));
+  }
 });
 test('A4 an unknown mode is not treated as a plain root: a failed first status keeps the neutral title', async () => {
   let fail = true; const f = panel(() => { if (fail) throw { code: 'work_data_setup.status_unavailable' }; return status(); });
@@ -76,9 +84,12 @@ test('A5 no text still offers to turn encryption on, and the note states the fac
     const table = JSON.parse(read(file));
     assert.match(table['workData.withdrawalNotice'], /120 MiB/, file); assert.match(table['workData.withdrawalNotice'], /3\.1\.0/, file);
     assert.doesNotMatch(table['workData.withdrawalNotice'], /始终可用|always available|随时/i, file + ': the size limit still applies');
+    assert.match(table['workData.withdrawalNotice'], /升级到去掉它的版本之前|before you update to a version without encryption/, file + ': says what to do and by when');
+    assert.match(table['workData.withdrawalNotice'], /转为明文和导出按|Switching to plaintext and exporting count/, file + ': restoring does not count the current root');
     for (const key of Object.keys(table)) {
-      assert.doesNotMatch(key, /workData\.(?:confirmEnable|experimental|operation\.enable)|workDataEncryptionExperimental|ExperimentalDisabled|experimentalFeatures/, file);
-      if (!key.startsWith('workData.') || ['workData.withdrawalNotice', 'workData.retainedPlaintext', 'workData.hygiene.supersededLeftoversPresent'].includes(key)) continue;
+      // workData.operation.enable stays: it names a job that an older version had already started (A3), it offers nothing.
+      assert.doesNotMatch(key, /workData\.(?:confirmEnable|experimental)|workDataEncryptionExperimental|ExperimentalDisabled|experimentalFeatures/, file);
+      if (!key.startsWith('workData.') || ['workData.withdrawalNotice', 'workData.operation.enable', 'workData.retainedPlaintext', 'workData.hygiene.supersededLeftoversPresent'].includes(key)) continue;
       assert.doesNotMatch(table[key], /启用|turn(?:ing)? encryption on|turn(?:ing)? on encryption|enable encryption/i, file + ' ' + key);
     }
   }
