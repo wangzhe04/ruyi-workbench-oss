@@ -26,7 +26,7 @@ const readKey = (place, root) => { const env = releaseEnvironment(place.user, ro
     const state = JSON.parse(fs.readFileSync(vault, 'utf8')), blob = Buffer.from(state.protectedKey, 'base64'); blob[blob.length >> 1] ^= 1; state.protectedKey = blob.toString('base64'); fs.writeFileSync(vault, JSON.stringify(state));
     ok(/error credential_vault\.unlock_failed/.test(readKey(one, one.usual)), 'A4 this account cannot open the vault now');
     const lease = { idle: async () => {}, resume() {} }, api = DataBackup.create({ where: async () => ({ start: one.usual, active: one.usual, works: one.usual + '-components', mode: 'plain', receipts: [] }), version: 'x', now: Date.now, alive: () => false, secrets: async () => secrets, maintenance: { status: () => ({ busy: {} }), accepting: () => true, begin: () => lease } });
-    const ctx = { signal: new AbortController().signal, phase() {}, total() {}, progress() {} }, open = await api.run({ directory: path.join(one.dir, 'plain') }, ctx), locked = await api.run({ directory: path.join(one.dir, 'locked'), password: PASSWORD }, ctx);
+    const ctx = { signal: new AbortController().signal, phase() {}, total() {}, progress() {} }, open = await api.run({ directory: path.join(one.dir, 'plain') }, ctx), locked = await api.run({ directory: path.join(one.dir, 'locked'), password: PASSWORD }, ctx); ok(open.keysHere === true && locked.keysHere === false, 'A5 a backup without password says that the keys stay with this Windows account');
 
     for (const [name, file, password] of [['without password', open.file], ['with password', locked.file, PASSWORD]]) {
       const target = path.join(two.user, '恢复 ' + name); rt = await up(two); const back = await job(rt, { kind: 'restore', file, password, target });

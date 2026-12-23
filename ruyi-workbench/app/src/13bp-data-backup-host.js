@@ -48,10 +48,10 @@ const DataBackupHost = (() => {
   const userHome = path.resolve(os.homedir());
   let owner = null;
   const startRecord = () => owner ||= WorkDataMaintenanceRuntimeHooks.rootPreference || WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush });
-  const preference = { inspect: () => startRecord().inspect(), write: (value, previous) => startRecord().write(value, previous), remove: receipt => startRecord().remove(receipt) };
+  const preference = { inspect: () => startRecord().inspect(), write: (value, previous, options) => startRecord().write(value, previous, options), remove: receipt => startRecord().remove(receipt) };
   // Our own flush instead of the native helper of the old machinery (13au keeps an owner that is already there).
   try { if (!WorkDataMaintenanceRuntimeHooks.rootPreference) WorkDataMaintenanceRuntimeHooks.rootPreference = WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush }); } catch { /* asked again when it is needed */ }
-  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs(), desktop: () => desktopLifetimeBootstrap !== null,
+  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs(), desktop: () => desktopLifetimeBootstrap !== null,
     settle: (ctx, work, options) => backup.settle(ctx, work, options), converter, place: (target, place) => restore.place(target, place),
     async own(dirs) { try { const lease = await ServerOwnership.acquire(dirs); return () => lease.release(); } catch { return null; } } });
   const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets });
@@ -86,8 +86,10 @@ const DataBackupHost = (() => {
   async function status({ measure = false } = {}) {
     if (!placeSeen || Date.now() - placeSeen.at > 15000) placeSeen = { at: Date.now(), value: await home.where() };
     const place = placeSeen.value, day = new Date().toISOString().slice(0, 10).replace(/-/g, ''), documents = path.join(userHome, 'Documents');
+    // A name that is taken, by an earlier try of the same day for example, would only be refused.
+    const free = base => { for (let n = 1; ; n++) { const dir = n > 1 ? base + '-' + n : base; if (n > 99 || ![dir, dir + '-components'].some(name => fs.existsSync(name))) return dir; } };
     return { ok: true, place: { start: place.start, active: place.active, usual: place.usual, atHome: place.atHome, variable: place.explicit, mode: place.mode, leftovers: place.leftovers, unfinished: place.unfinished, obstacle: place.obstacle, desktop: desktopLifetimeBootstrap !== null },
-      suggested: { directory: path.join(fs.existsSync(documents) ? documents : userHome, '如意备份'), target: place.usual + '-restored-' + day, plain: place.usual + '-plain-' + day }, job: view(job), restart: home.restart(), notice: home.notice(), converter: fs.existsSync(converterFile()), oldCopies: await home.oldCopies({ measure }) };
+      suggested: { directory: path.join(fs.existsSync(documents) ? documents : userHome, '如意备份'), target: free(place.usual + '-restored-' + day), plain: free(place.usual + '-plain-' + day) }, job: view(job), restart: home.restart(), notice: home.notice(), converter: fs.existsSync(converterFile()), oldCopies: await home.oldCopies({ measure }) };
   }
   const text = (value, limit = 1024) => { if (value === undefined || value === null || value === '') return undefined; if (typeof value !== 'string' || value.length > limit) fail('request_invalid'); return value; };
   const argsFor = body => ({ backup: { directory: text(body.directory), password: text(body.password), include: Array.isArray(body.include) ? body.include.filter(name => Object.hasOwn(DataFolders.OPTIONAL, name)) : [], skipUnreadable: body.skipUnreadable === true },
@@ -107,11 +109,21 @@ const DataBackupHost = (() => {
     return false;
   }
 
+  // A start that stops because of a move that is not finished. The page cannot open then, so the reason and the way out are
+  // in the message; the console and the window of the desktop program show it.
+  function stopped(error) {
+    const { path: at = '', usual = '', names = [] } = error?.params || {}, words = {
+      'data_backup.move_unfinished': [`上次把数据搬回普通位置没有做完，现在收不了尾：有程序正开着这里的文件：${at}。你的数据没有丢，也没有新建任何文件夹。请关掉那个程序（例如资源管理器窗口、正在使用如意工具的 Claude Code），或者重新启动电脑，再打开如意。`, `The last move of your data could not be finished: a program has files open here: ${at}. No data is lost and no folder was made. Close that program or restart the computer, then open Ruyi again.`],
+      'data_backup.move_journal_busy': [`上次搬动数据的记录现在打不开：${at}。你的数据没有改动，也没有新建任何文件夹。请关掉正开着它的程序，或者重新启动电脑，再打开如意。`, `The record of the last move of your data cannot be opened now: ${at}. Your data was not changed and no folder was made. Close the program that has it open or restart the computer, then open Ruyi again.`],
+      'data_backup.move_journal_damaged': [`上次搬动数据的记录损坏了：${at}，数据文件夹也不在原处：${usual}。没有改动任何数据。你的数据在旁边的文件夹里：${names.join('、')}。请把不带 components 的那个名字最新的 old 文件夹改名为 ${path.basename(usual)}，再打开如意。`, `The record of the last move of your data is damaged: ${at}, and the data folder is not in its place: ${usual}. Nothing was changed. Your data is in the folders next to it: ${names.join(', ')}. Rename the latest "old" folder without "components" to ${path.basename(usual)}, then open Ruyi again.`],
+    }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;
+  }
+
   Object.assign(DataBackupHooks, { handle, current: file => home.current(file),
     // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).
     guardRoots: () => home.known().map(dir => dir.replace(/-components$/i, '')),
     // A works folder that was moved aside is private as a whole.
-    guardFolders: () => home.known().filter(dir => /-components(?:-old-[\d-]+)?(?:\.removing)?$/i.test(dir)),
+    guardFolders: () => home.known().filter(dir => /-components(?:-old-[\d-]+)?(?:\.removing(?:-\d+)?)?$/i.test(dir)),
     // Closing the window: a running job is given up; a switch or move that is done keeps its pause, which 13ax takes over.
     async closeForDesktop() { if (job?.state === 'running') { if (job.phase !== 'exchanging') job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
     takeLease: () => home.takeLease(),
@@ -122,9 +134,9 @@ const DataBackupHost = (() => {
       return `\n如意没有改动数据。${root} 里的数据用已经停止的实验功能「工作数据加密」保存过，现在打不开。请完全退出如意，然后双击 ${path.join(externalRoot(), 'Convert-Encrypted-Data.cmd')}，按提示把它转成普通数据；原来的数据只读取，不改动。\n`
         + `Ruyi did not change your data. The data in ${root} was saved with the withdrawn experimental encryption and cannot be opened now. Quit Ruyi completely and run Convert-Encrypted-Data.cmd in the program folder: it turns the data into normal data and only reads the original.`;
     },
-    async finishAtStart() { const missed = missedDataRoot(), result = await home.finishAtStart(); if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result; },
+    async finishAtStart() { const missed = missedDataRoot(), result = await home.finishAtStart().catch(error => { throw stopped(error); }); if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result; },
     // Shown once in the bar at the top; the settings page keeps showing it.
     startNotice() { const row = home.notice(); if (!row) return null; const message = { 'place-missing': `登记的数据位置现在打不开${row.path ? '：' + row.path : ''}。可能是移动硬盘没有接上。现在用的是普通位置的数据；如果不对，请先关闭如意，接好硬盘再打开。`,
-      'move-cancelled': `上次把数据搬回普通位置没有做完，已经取消，数据仍在原处：${row.path}`, 'move-waits': `上次把数据搬回普通位置没有做完，有程序正开着文件夹 ${row.path}，暂时收不了尾。你的数据完整可用；关掉那个程序后重新打开一次如意。`, 'move-unreadable': `搬动数据的记录读不出来，没有改动任何数据：${row.path}` }[row.kind]; return message ? { kind: 'data-place', message } : null; } });
+      'move-cancelled': `上次把数据搬回普通位置没有做完，已经取消，数据仍在原处：${row.path}`, 'move-waits': `上次把数据搬回普通位置没有做完，有程序正开着文件夹 ${row.path}，暂时收不了尾。你的数据完整可用；关掉那个程序后重新打开一次如意。`, 'move-unreadable': `上次搬动数据的记录损坏了：${row.path}。没有改动任何数据。相关的文件夹列在「设置 → 备份与恢复 → 旧的数据副本」里。` }[row.kind]; return message ? { kind: 'data-place', message } : null; } });
   return Object.freeze({ home, backup, restore, start, cancel, status, converter });
 })();

@@ -19,6 +19,7 @@ const same = (a, b) => { const x = JSON.stringify([...a].sort()), y = JSON.strin
     ok((await rt.call('GET', '/api/data-backup/status')).status === 200 && (await (require('./lib/data-backup-server').call({ port: rt.port }, 'GET', '/api/data-backup/status'))).status === 403, 'A2 the routes want the token');
     const scan = (await rt.call('POST', '/api/data-backup/scan', {})).value; ok(scan.files > 40 && scan.omitted.some(row => row.path === 'data/webcache' && row.bytes > 0), 'A3 what is left out is listed with its size');
 
+    const plainName = status.suggested.plain; fs.mkdirSync(plainName); ok((await rt.call('GET', '/api/data-backup/status')).value.suggested.plain === plainName + '-2', 'A4 a folder name that is taken is not suggested'); fs.rmdirSync(plainName);
     let answers = 0; const made = await job(rt, { kind: 'backup', directory: backups, password: PASSWORD }, { watch: async () => { if ((await rt.call('GET', '/api/sessions')).status === 200) answers++; } });
     if (made.state !== 'done') throw Error('backup: ' + JSON.stringify(made.error));
     ok(made.state === 'done' && fs.existsSync(made.result.file) && made.result.encrypted, 'B1 backup made while the server runs: ' + JSON.stringify(made.error || { files: made.result.files, size: made.result.size, seconds: made.seconds }));
@@ -33,8 +34,8 @@ const same = (a, b) => { const x = JSON.stringify([...a].sort()), y = JSON.strin
     const switched = await job(rt, { kind: 'switch', target }); status = (await rt.call('GET', '/api/data-backup/status')).value;
     ok(switched.state === 'done' && status.restart?.reason === 'switched', 'C3 switched, restart wanted: ' + JSON.stringify(switched.error || status.restart));
     ok((await rt.call('POST', '/api/sessions', { title: 'zu spät' })).status >= 400, 'C4 after the switch no new work goes into the old data');
-    ok((await rt.call('POST', '/api/data-backup/undo-switch', {})).value.ok && (await rt.call('POST', '/api/sessions', { title: 'wieder' })).status === 200 && !fs.existsSync(path.join(place.user, '.ruyi', 'boot-root-v1.json')), 'C5 the switch can be taken back and work goes on');
-    await job(rt, { kind: 'switch', target }); await rt.call('POST', '/api/data-backup/exit', {}); ok(await rt.closed === 0, 'C6 the server ends by itself when asked after the switch');
+    const again = (await rt.call('POST', '/api/data-backup/undo-switch', {})).value.ok && await rt.call('POST', '/api/sessions', { title: 'wieder' }); ok(again.status === 200 && !fs.existsSync(path.join(place.user, '.ruyi', 'boot-root-v1.json')), 'C5 the switch can be taken back and work goes on');
+    const chat = again.value.session?.id || again.value.id; await job(rt, { kind: 'switch', target }); await rt.call('POST', '/api/data-backup/exit', {}); ok(await rt.closed === 0, 'C6 the server ends by itself when asked after the switch');
 
     rt = await up(); status = (await rt.call('GET', '/api/data-backup/status')).value;
     ok(fs.realpathSync.native(status.place.start) === fs.realpathSync.native(target) && !status.place.atHome, 'D1 the next start uses the restored data: ' + rt.data);
@@ -46,11 +47,13 @@ const same = (a, b) => { const x = JSON.stringify([...a].sort()), y = JSON.strin
     ok(!fs.existsSync(path.join(place.user, '.ruyi', 'boot-root-v1.json')) && !fs.readdirSync(path.join(place.user, '.ruyi')).some(name => name.startsWith('data-move')), 'D5 no start record and no journal is left');
     await rt.call('POST', '/api/data-backup/exit', {}); await rt.closed;
 
-    rt = await up(); status = (await rt.call('GET', '/api/data-backup/status?measure=1')).value; ok(status.place.atHome && status.oldCopies.length >= 2 && status.oldCopies.every(row => row.removable && row.bytes > 0), 'E1 the old copies are listed with their size: ' + status.oldCopies.map(row => path.basename(row.path) + ' ' + row.bytes).join(', '));
+    rt = await up(); status = (await rt.call('GET', '/api/data-backup/status?measure=1')).value; const alone = status.oldCopies.filter(row => !row.removable), free = status.oldCopies.filter(row => row.removable);
+    // The chat of C5 was made after the backup, so only the data from before the switch has it.
+    ok(status.place.atHome && free.length === 3 && status.oldCopies.every(row => row.bytes > 0) && alone.length === 1 && alone[0].why === 'only' && alone[0].only === 'sessions/' + chat + '.json', 'E1 the old copies are listed with their size; the one with a chat of its own is not offered for removal: ' + chat + ' ' + status.oldCopies.map(row => [path.basename(row.path), row.bytes, row.why, row.only]).join(' | '));
     ok(same(kept(target), before), 'E2 the restored folder is still untouched');
     ok((await job(rt, { kind: 'remove', paths: [place.usual] })).error?.code === 'data_backup.old_copy_not_removable' && fs.existsSync(path.join(place.usual, 'config.json')), 'E3 the data in use cannot be removed');
-    const removed = await job(rt, { kind: 'remove', paths: status.oldCopies.map(row => row.path) }); ok(removed.state === 'done' && status.oldCopies.every(row => !fs.existsSync(row.path)), 'E4 exactly the old copies are removed: ' + JSON.stringify(removed.error || removed.result.bytes));
-    const rest = fs.readdirSync(place.user).filter(name => /ruyi-workbench|恢复/.test(name)).sort(); ok(JSON.stringify(rest) === JSON.stringify(['.ruyi-workbench', '.ruyi-workbench-components']), 'E5 nothing else is left: ' + rest);
+    const removed = await job(rt, { kind: 'remove', paths: free.map(row => row.path) }); ok(removed.state === 'done' && fs.existsSync(alone[0].path) && free.every(row => !fs.existsSync(row.path)), 'E4 exactly the old copies are removed: ' + JSON.stringify(removed.error || removed.result.bytes));
+    const rest = fs.readdirSync(place.user).filter(name => /ruyi-workbench|恢复/.test(name)).sort(); ok(JSON.stringify(rest) === JSON.stringify(['.ruyi-workbench', '.ruyi-workbench-components', path.basename(alone[0].path)]), 'E5 nothing else is left: ' + rest);
     ok((await rt.call('GET', '/api/sessions')).raw.includes('合成会话 1'), 'E6 the program works on');
     // Chats name a picture by the full path that it had when it was made; that folder is gone now.
     const picture = await rt.call('GET', '/api/file/preview?path=' + encodeURIComponent(path.join(target, 'uploads', 'file_pic', '图 1.png'))), other = await rt.call('GET', '/api/file/preview?path=' + encodeURIComponent(path.join(target, 'config.json')));

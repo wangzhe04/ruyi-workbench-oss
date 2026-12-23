@@ -84,22 +84,38 @@ const DataFolders = ((io, p, cryptoApi) => {
     }
   }
 
-  // ── how new is what is in a folder ─────────────────────────────────────────────────────────────────────────────
-  // The time of the newest file. What a program writes by itself at every start does not count. `content`: only what the
-  // user made; settings and key stores do not count either, because a restore writes them anew.
-  const MACHINE = /^(?:logs|generated|webcache|desktop|gemma2-resident-owners|\.work-data)\/|^sessions\/(?:index\.json$|_|\.pretender)|^(?:runtime|mcp-host-v1|last-start-error|storage-trend|proxy-models-cache|install-registry|claude-settings-sync|kimi-mcp-sync|data-origin-v1|ruyi-incomplete)\.json$|^memory\/(?:_usage-v1\.json$|\.)|^conversion-report\.txt$|\.tmp$/i;
-  const SETTINGS = /^(?:config\.json|credential-|external-bot-credentials|external-bots\/state-v1|privacy-scopes\/|locked-from-backup|not-converted\/)/i;
-  async function newest(root, options) { return newestOf((await list(root)).files, options); }
+  // ── does another folder have everything that is in this one ────────────────────────────────────────────────────
+  // What a program writes by itself at every start does not count, nor do settings and key stores, which a restore writes anew.
+  const MACHINE = /^(?:logs|webcache|desktop|gemma2-resident-owners|sessions\/_fulltext-index-v1)\/|^\.work-data\/(?!skill-backups\/)|^generated\/(?:workbench[^/]*$|scripts\/)|^sessions\/(?:index\.json$|_|\.pretender)|^(?:runtime|mcp-host-v1|last-start-error|storage-trend|proxy-models-cache|install-registry|claude-settings-sync|kimi-mcp-sync|data-origin-v1|ruyi-incomplete)\.json$|^memory\/(?:_usage-v1\.json$|\.)|^conversion-report\.txt$|\.tmp$/i;
+  const SETTINGS = /^(?:config\.json|credential-|external-bot-credentials|external-bots\/state-v1|privacy-scopes\/)/i;
   const plainName = rel => rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, '');
-  function newestOf(files, { content = false } = {}) {
-    let last = 0; for (const [rel, row] of files) { const name = plainName(rel); if (row.mtimeMs > last && !MACHINE.test(name) && !(content && SETTINGS.test(name))) last = row.mtimeMs; }
-    return last;
+  // A listing as one value. Whatever is new, gone or written again makes another one; the clock does not matter.
+  function fingerprint(listing) {
+    const hash = cryptoApi.createHash('sha256'), rows = [...listing.links, ...listing.unreadable].map(row => JSON.stringify([row.path, row.target ?? row.code])).sort();
+    for (const [rel, row] of listing.files) if (!MACHINE.test(plainName(rel))) rows.push(JSON.stringify([rel, row.size, row.mtimeMs])); for (const row of rows) hash.update(row + '\n'); return hash.digest('hex');
   }
-  // What the user made that is in `files` and not in `present`, or there only in an older state. `since`: what is older
-  // than that is known to have been taken over; if it is missing now, the user deleted it.
-  function onlyIn(files, present, since = 0) {
-    let count = 0, example = null; for (const [rel, row] of files) { const name = plainName(rel); if (row.mtimeMs <= since || MACHINE.test(name) || SETTINGS.test(name)) continue; const there = present.get(name); if (there && there.mtimeMs >= row.mtimeMs - 5) continue; count++; example ||= name; }
-    return { count, example };
+  // Is `file` (size bytes) still there in `whole`: the same, or its beginning, because rows were added since?
+  async function beginsWith(file, whole, size) {
+    const a = await patiently(() => io.open(file, 'r')); let b;
+    try {
+      b = await patiently(() => io.open(whole, 'r')); const one = Buffer.allocUnsafe(Math.min(size, 1024 * 1024) || 1), two = Buffer.allocUnsafe(one.length);
+      const fill = async (handle, bytes, want, at) => { let used = 0; while (used < want) { const { bytesRead } = await handle.read(bytes, used, want - used, at + used); if (!bytesRead) break; used += bytesRead; } return used; };
+      for (let at = 0; at < size;) { const want = Math.min(one.length, size - at); if (await fill(a, one, want, at) !== want || await fill(b, two, want, at) !== want || one.compare(two, 0, want, 0, want)) return false; at += want; }
+      return true;
+    } finally { await a.close(); await b?.close(); }
+  }
+  // The first thing in `root` that `other` does not have: {path, why}, or null. The same size and time count as the same
+  // file (copies keep the time); everything else is compared by content. A name alone says nothing: after an older backup
+  // was restored, both folders can have gone on in the same chat. 'unread': something here could not be looked at.
+  async function onlyHere(root, listing, other, there) {
+    if (listing.unreadable.length) return { path: listing.unreadable[0].path, why: 'unread' };
+    for (const row of listing.links) if (!there.links.some(item => item.path === plainName(row.path) && item.target === row.target)) return { path: row.path, why: 'only' };
+    for (const [rel, row] of listing.files) {
+      const name = plainName(rel); if (MACHINE.test(name) || SETTINGS.test(name)) continue; const its = there.files.get(name);
+      if (its && its.size === row.size && Math.abs(its.mtimeMs - row.mtimeMs) <= 5) continue;
+      if (!its || its.size < row.size || !await beginsWith(at(root, rel), at(other, name), row.size)) return { path: name, why: 'only' };
+    }
+    return null;
   }
 
   // ── sealed data of the withdrawn encryption ────────────────────────────────────────────────────────────────────
@@ -160,5 +176,5 @@ const DataFolders = ((io, p, cryptoApi) => {
     await each(entries.filter(entry => entry.name !== last), 16, remove); for (const entry of entries) if (entry.name === last) await remove(entry);
     await patiently(() => io.rmdir(dir));
   }
-  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, newest, newestOf, onlyIn });
+  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));

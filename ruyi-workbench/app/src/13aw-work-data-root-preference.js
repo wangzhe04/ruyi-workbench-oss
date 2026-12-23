@@ -178,7 +178,10 @@ const WorkDataRootPreference = ((io, p, c) => {
         throw fail('inspect_failed', error);
       }
     }
-    async function write(value, previous = null) {
+    // `back`: this very record was there before and is put back. Its folder can be away (a disk that is not connected);
+    // the boot says so then.
+    async function write(value, previous = null, { back = false } = {}) {
+      const target = back ? async () => {} : baseRow;
       let bytes, selected, expected;
       try {
         if (!codec().validate(value)) throw fail('record_invalid');
@@ -207,7 +210,7 @@ const WorkDataRootPreference = ((io, p, c) => {
       try {
         const loc = location();
         await homeDirectory(loc.home);
-        await baseRow(selected.base, selected.baseIdentity);
+        await target(selected.base, selected.baseIdentity);
         const observed = await locate();
         if (observed) {
           // Byte-identical (same sha256) is already the desired durable state: never rewrite it.
@@ -221,7 +224,7 @@ const WorkDataRootPreference = ((io, p, c) => {
         } else if (previous !== null && previous !== undefined) {
           throw fail('record_changed');
         }
-        await baseRow(selected.base, selected.baseIdentity);
+        await target(selected.base, selected.baseIdentity);
         await ensureDir(loc);
         stage = p.join(loc.dir, STAGE + c.randomBytes(24).toString('hex'));
         const handle = await io.open(stage, 'wx', 0o600);
@@ -234,7 +237,7 @@ const WorkDataRootPreference = ((io, p, c) => {
         } finally { await handle.close(); }
         await flush([loc.dir, loc.home]);
         // The target may have been replaced while this write was in flight.
-        await baseRow(selected.base, selected.baseIdentity);
+        await target(selected.base, selected.baseIdentity);
         const actual = await currentRecord(loc);
         if (observed) {
           if (!actual || actual.captured.sha256 !== observed.captured.sha256

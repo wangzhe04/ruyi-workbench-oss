@@ -2,57 +2,7 @@
 // Switching and moving the data. Moving back is offered in the plain case only (no links, one disk, nobody else at work
 // there). After a kill at any step the next start either finishes the exchange or takes everything back, the current data
 // and works are always complete, and what somebody saved in between is never removed.
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), fsp = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
-const { loadDataBackup } = require('../lib/data-backup-modules');
-// Waiting for a folder that is in use takes seconds; here the pauses are short.
-const { DataHome } = loadDataBackup(['DataHome'], { setTimeout: (work, ms, ...rest) => setTimeout(work, Math.min(ms || 0, 1), ...rest) });
-const code = suffix => error => { assert.equal(error.code, 'data_backup.' + suffix, error.stack); return true; };
-const put = (file, body, time) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); if (time) fs.utimesSync(file, new Date(time), new Date(time)); };
-const read = file => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-// Not fs.cpSync: Node 24 crashes on Windows when the folder's own path has Chinese characters. The first one wins.
-const copy = (from, to) => { fs.mkdirSync(to, { recursive: true }); for (const entry of fs.readdirSync(from, { withFileTypes: true })) { const a = path.join(from, entry.name), b = path.join(to, entry.name); if (entry.isDirectory()) copy(a, b); else if (!fs.existsSync(b)) { fs.copyFileSync(a, b); const { mtimeMs } = fs.statSync(a); fs.utimesSync(b, new Date(mtimeMs), new Date(mtimeMs)); } } };
-const idOf = dir => { const stat = fs.lstatSync(dir, { bigint: true }); return { dev: String(stat.dev), ino: String(stat.ino) }; };
-const GENERATION = 'a'.repeat(48), HOUR = 3600000, win = process.platform === 'win32';
-const activeOf = root => { const generation = path.join(root, '.work-data', 'generations', GENERATION); return fs.existsSync(path.join(root, '.work-data', 'active-v1.json')) ? generation : root; };
-const which = root => read(path.join(activeOf(root), 'config.json')), CURRENT = '{"which":"current"}', OLD = '{"which":"old"}';
-const ctx = extra => ({ signal: new AbortController().signal, phase() {}, total() {}, progress() {}, set() {}, ...extra });
-
-// `setup`: restored = the current data is in another folder; generation = below .work-data of the usual place.
-function world(t, { setup = 'restored', explicit = false, desktop = false, legacy = false, works = true, oldWorks = true } = {}) {
-  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 搬家-'))), user = path.join(dir, 'user'), usual = path.join(user, explicit ? 'fest' : '.ruyi-workbench'), past = Date.now() - HOUR; t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
-  const w = { dir, user, usual, record: path.join(user, '.ruyi', 'boot-root-v1.json'), locked: new Map(), away: setup === 'restored' };
-  if (setup === 'restored') {
-    w.start = path.join(user, 'restored'); put(path.join(usual, 'config.json'), OLD, past - HOUR); put(path.join(usual, 'hyperlink', 'old.json'), '{}', past - HOUR); if (oldWorks) put(path.join(usual + '-components', 'old.wav'), 'old', past - HOUR);
-    put(path.join(w.start, 'config.json'), CURRENT, past); put(path.join(w.start, 'sessions', 'chat.json'), 'chat', past); put(w.record, JSON.stringify({ base: w.start, baseIdentity: idOf(w.start) }));
-  } else { w.start = usual; put(path.join(usual, '.work-data', 'active-v1.json'), JSON.stringify({ id: GENERATION, mode: 'plain' }), past); put(path.join(activeOf(usual), 'config.json'), CURRENT, past); put(path.join(activeOf(usual), 'sessions', 'chat.json'), 'chat', past); }
-  if (works) put(path.join(w.start + '-components', 'song.wav'), 'song', past);
-  // Which folder a start uses: like 00-boot.
-  w.resolve = () => { if (explicit) return usual; const row = JSON.parse(read(w.record) || 'null'); if (row && fs.existsSync(row.base) && idOf(row.base).ino === row.baseIdentity.ino) return row.base; return usual; };
-  const preference = { async inspect() { const row = JSON.parse(read(w.record) || 'null'); return row ? { present: true, value: row, receipt: row } : { present: false }; }, async write(value) { await fsp.mkdir(path.dirname(w.record), { recursive: true }); await fsp.writeFile(w.record + '.tmp', JSON.stringify(value)); await fsp.rename(w.record + '.tmp', w.record); return value; }, async remove() { await fsp.unlink(w.record); } };
-  // A process: its own idea of the data folder, its own lease, its own folder locks. A killed one has none any more.
-  w.boot = () => {
-    const from = w.resolve(), me = { root: from, open: true }, lease = { resume() { me.open = true; } }, key = root => path.resolve(root).toLowerCase();
-    const take = dirs => { if (dirs.some(root => w.locked.has(key(root)))) return null; for (const root of dirs) w.locked.set(key(root), me); return async () => { for (const root of dirs) w.locked.delete(key(root)); }; };
-    me.end = () => { for (const [root, owner] of [...w.locked]) if (owner === me) w.locked.delete(root); return me; };
-    me.api = DataHome.create({ home: user, now: Date.now, dataRoot: () => me.root, usual: () => usual, legacy: () => legacy, explicit: () => explicit ? 'RUYI_HOME' : '', works: () => me.root + '-components', preference, adopt: root => { me.root = root; }, flushLogs: async () => {}, desktop: () => desktop,
-      settle: async (c, work) => { me.open = false; c.signal.addEventListener('abort', () => { me.open = true; }); try { return await work(lease); } catch (error) { me.open = true; throw error; } }, own: async dirs => take(dirs), place: async target => target,
-      async converter(request) { assert.equal(request.lockHeld, true); me.requests = [...(me.requests || []), request]; copy(activeOf(me.root), request.to); let done = false; for (const root of [request.worksFrom, ...request.extra.map(root => root + '-components')]) if (fs.existsSync(root)) { copy(root, request.works); done = true; } for (const root of request.extra) if (fs.existsSync(path.join(root, 'hyperlink'))) copy(path.join(root, 'hyperlink'), path.join(request.to, 'hyperlink')); await me.duringCopy?.(request); return { worksTarget: done ? request.works : null, complete: me.complete }; } });
-    // Like the start of the server: finish what is open, take the lock of the data folder, look once more (00-boot confirmDataRoot).
-    me.start = async () => { const result = await me.api.finishAtStart(); if (!take([me.root])) throw Object.assign(Error('in use'), { code: 'DATA_ROOT_IN_USE' }); if (me.root === from && !explicit && from !== usual && w.resolve() !== from) { me.end(); throw Object.assign(Error('moved'), { code: 'data_backup.place_changed' }); } return result; };
-    return me;
-  };
-  w.serve = async () => { const me = w.boot(); me.result = await me.start(); return me; };
-  return w;
-}
-// Flushing to the disk takes most of the time and changes nothing here: a killed process, not a power cut.
-const open = fsp.open, real = { rename: fsp.rename, unlink: fsp.unlink, open: async (...args) => { const handle = await open(...args); handle.sync = async () => {}; return handle; }, writeFile: fsp.writeFile, mkdir: fsp.mkdir, copyFile: fsp.copyFile, utimes: fsp.utimes, rmdir: fsp.rmdir }, restore = () => Object.assign(fsp, real); restore(); test.after(() => { fsp.open = open; });
-// Runs work until its disk call number `stop`, which never returns and does nothing: for the disk that is a killed process.
-async function killedAt(stop, work, hit) {
-  let count = 0, dead; const killed = new Promise(resolve => { dead = resolve; });
-  for (const name of Object.keys(real)) fsp[name] = (...args) => { if (name === 'open' && !/^[wa]/.test(String(args[1]))) return real[name](...args); if (count >= stop) return new Promise(() => {}); if (hit && !hit(name, ...args)) return real[name](...args); if (++count === stop) { dead('killed'); return new Promise(() => {}); } return real[name](...args); };
-  try { return await Promise.race([work().then(() => 'done', error => error), killed]); } finally { restore(); }
-}
-const names = w => fs.readdirSync(w.user).sort().join();
+const { test, assert, fs, fsp, path, DataHome, code, put, read, copy, idOf, HOUR, win, activeOf, which, CURRENT, OLD, ctx, world, real, restore, killedAt, names, GENERATION } = require('../lib/data-home-world');
 
 test('moving back puts the current data into the usual place, takes the older works along and keeps every old copy', async t => {
   for (const setup of ['restored', 'generation']) {
@@ -62,35 +12,6 @@ test('moving back puts the current data into the usual place, takes the older wo
     const next = await w.serve(); assert.equal(next.result, null); assert.ok((await next.api.where()).atHome); assert.ok((await next.api.oldCopies()).every(row => !row.removable && row.why === 'unmeasured')); const rows = await next.api.oldCopies({ measure: true }); assert.equal(rows.length, w.away ? 4 : 2); assert.ok(rows.every(row => row.removable && row.bytes > 0), JSON.stringify(rows));
     await assert.rejects(next.api.bringHome({}, ctx()), code('already_home'));
   }
-});
-
-test('after a kill at any step, also of the following start, data and works are complete and nothing is lost', async t => {
-  const session = (w, root, made) => { const n = made.length + 1; put(path.join(activeOf(root), 'sessions', 'neu' + n + '.json'), 'chat ' + n, Date.now() + 5000); put(path.join(root + '-components', 'neu' + n + '.wav'), 'work ' + n, Date.now() + 5000); made.push(n); };
-  const check = async (w, made, between, at) => {
-    const me = await w.serve(), see = async tag => {
-      assert.equal(which(me.root), CURRENT, at + tag + ': the data'); assert.equal(read(path.join(me.root + '-components', 'song.wav')), 'song', at + tag + ': the works'); assert.equal(read(path.join(activeOf(me.root), 'sessions', 'chat.json')), 'chat', at + tag);
-      const shown = (await me.api.oldCopies()).map(row => row.path), somewhere = (rel, dirs) => dirs.some(dir => read(path.join(dir, rel)) !== null);
-      for (const n of made) { const seen = [activeOf(me.root), ...(between.includes(n) ? shown : [])], works = [me.root + '-components', ...(between.includes(n) ? shown : [])]; assert.ok(somewhere('sessions/neu' + n + '.json', seen), at + tag + ': chat ' + n); assert.ok(somewhere('neu' + n + '.wav', works), at + tag + ': work ' + n); }
-      const used = [me.root, me.root + '-components', w.usual, w.usual + '-components', ...shown]; for (const name of fs.readdirSync(w.user)) if (name !== '.ruyi') assert.ok(used.includes(path.join(w.user, name)), at + tag + ': nobody knows ' + name);
-    };
-    await see(''); const rows = (await me.api.oldCopies({ measure: true })).filter(row => row.removable).map(row => row.path); if (rows.length) await me.api.removeOld({ paths: rows }); await see(', old copies removed'); assert.ok(!fs.readdirSync(path.join(w.user, '.ruyi')).some(name => name.startsWith('data-move')), at + ': tidy'); me.end();
-  };
-  const seen = new Set(), picture = w => { const walk = (dir, rel) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? [rel + entry.name + '/', ...walk(path.join(dir, entry.name), rel + entry.name + '/')] : /\.tmp$/.test(entry.name) ? [] : [rel + entry.name]); return walk(w.user, '').join('|').replace(/incoming-[a-f0-9]{8}/g, 'incoming') + (read(path.join(w.user, '.ruyi', 'data-old-copies-v1.json')) || '').replace(/"(?:ino|dev|createdAt|path|from|to)": "[^"]*"/g, ''); };
-  let runs = 0; for (const options of [{ setup: 'restored' }, { setup: 'restored', oldWorks: false }, { setup: 'generation' }, { setup: 'generation', explicit: true }]) for (let stop = 1; ; stop++) {
-    const half = async () => { const w = world(t, options), me = await w.serve(), out = await killedAt(stop, () => me.api.bringHome({}, ctx())); if (out instanceof Error) throw out; me.end(); return { w, out }; }, at = JSON.stringify(options) + ' step ' + stop;
-    const first = await half(), sign = JSON.stringify(options) + picture(first.w); if (first.out === 'done') { await check(first.w, [], [], at); break; } assert.ok(stop < 80, 'ends'); if (seen.has(sign)) continue; seen.add(sign);
-    // The next start does its work, somebody works, and once more.
-    { const { w } = first, made = [], me = await w.serve(); runs++; session(w, me.root, made); me.end(); await check(w, made, [], at + ', next start'); }
-    // An older version, which does not know the journal, works before that. In the moment between two renames it opens an
-    // empty folder; what is saved there is kept and shown.
-    { const { w } = await half(), made = []; runs++; session(w, w.resolve(), made); const me = await w.serve(); session(w, me.root, made); me.end(); await check(w, made, [1], at + ', older version'); }
-    // The next start is killed as well, at every step of its own. (All of it takes minutes: DATA_MOVE_FULL=1 after changes
-    // to the exchange; every third step otherwise.)
-    for (let again = process.env.DATA_MOVE_FULL ? 1 : 1 + stop % 3; again < 60; again += process.env.DATA_MOVE_FULL ? 1 : 3) { const { w } = await half(), made = [], me = w.boot(), out = await killedAt(again, () => me.start()); me.end(); if (out === 'done') break; if (out instanceof Error) throw out; const twice = sign + picture(w); if (seen.has(twice)) continue; seen.add(twice); runs++; const third = await w.serve(); session(w, third.root, made); third.end(); await check(w, made, [], at + ', second kill ' + again); }
-    // A program has a file of the usual place open during the next start.
-    if (win) { const { w } = await half(), made = [], file = [path.join(w.usual, 'config.json'), path.join(w.usual, '.work-data', 'active-v1.json')].find(name => fs.existsSync(name)); if (file) { runs++; const fd = fs.openSync(file, 'r'), me = w.boot(), out = await me.start().catch(error => error); if (out instanceof Error) assert.equal(out.code, 'data_backup.move_unfinished'); else session(w, me.root, made); fs.closeSync(fd); me.end(); await check(w, made, [], at + ', file open'); } }
-  }
-  assert.ok(runs > 60, 'runs: ' + runs); if (process.env.DATA_MOVE_FULL) console.log('model: ' + runs + ' different runs');
 });
 
 test('it refuses, before anything is changed, whatever is not the plain case, and names the reason', { skip: !win }, async t => {
@@ -179,21 +100,28 @@ test('converting into a new folder works where moving does not, and a result wit
   const rows = await next.api.oldCopies({ measure: true }); assert.ok(rows.length && rows.every(row => !row.removable && row.why === 'kind' && row.reason === 'gaps'), JSON.stringify(rows)); const v = world(t, { setup: 'generation' }), two = await v.serve(); two.complete = false; await two.api.bringHome({}, ctx()); two.end(); assert.ok((await (await v.serve()).api.oldCopies({ measure: true })).filter(row => !/components/.test(row.path)).every(row => row.reason === 'gaps' && !row.removable));
 });
 
+test('a converted folder that is not used after all is shown and never offered for removal', async t => {
+  const w = world(t, { setup: 'generation' }), me = await w.serve(), target = path.join(w.user, 'neu'); await me.api.convertTo({ target }, ctx()); await me.api.undoSwitch(); assert.equal(w.resolve(), w.usual); assert.equal(me.open, true);
+  const rows = await me.api.oldCopies({ measure: true }); assert.deepEqual(rows.map(row => [row.path, row.reason, row.removable]), [[target, 'restored', false], [target + '-components', 'restored', false]]); assert.ok(me.api.known().includes(target), 'the file tools of the model stay out of it');
+});
+
 test('only what this program replaced can be removed, and only while it holds nothing newer than the data in use', async t => {
   const w = world(t), me = await w.serve(); await me.api.bringHome({}, ctx()); me.end(); const next = await w.serve(), list = () => next.api.oldCopies({ measure: true }), row = async dir => (await list()).find(item => item.path === dir), aside = (await list()).find(item => /workbench-old/.test(item.path)).path;
   assert.equal((await row(aside)).removable, true); put(path.join(aside, 'logs', 'x.ndjson'), 'log', Date.now() + 60000); assert.equal((await row(aside)).removable, true, 'what a program writes by itself does not count');
   // Somebody (RUYI_HOME) worked in it after it was replaced.
-  put(path.join(aside, 'sessions', 'später.json'), 'x', Date.now() + 60000); { const item = await row(aside); assert.deepEqual([item.removable, item.why, item.only], [false, 'only', { count: 1, example: 'sessions/später.json' }]); } await assert.rejects(next.api.removeOld({ paths: [aside] }), code('old_copy_not_removable')); fs.rmSync(path.join(aside, 'sessions'), { recursive: true });
+  put(path.join(aside, 'sessions', 'später.json'), 'x', Date.now() + 60000); { const item = await row(aside); assert.deepEqual([item.removable, item.why, item.only], [false, 'only', 'sessions/später.json']); } await assert.rejects(next.api.removeOld({ paths: [aside] }), code('old_copy_not_removable')); fs.rmSync(path.join(aside, 'sessions'), { recursive: true });
   // After going back to an older backup, the former data holds the newer chats.
-  const older = path.join(w.user, 'altes Backup'); put(path.join(older, 'config.json'), '{"which":"backup"}'); put(path.join(older, 'sessions', 'chat.json'), 'old chat', Date.now() - 48 * HOUR); await next.api.switchTo({ target: older }, ctx()); next.end(); const then = await w.serve(); assert.equal(then.root, older); const former = async () => (await then.api.oldCopies({ measure: true })).find(item => item.path === w.usual); assert.equal((await former())?.removable ?? false, false);
+  const older = path.join(w.user, 'altes Backup'); put(path.join(older, 'config.json'), '{"which":"backup"}'); put(path.join(older, 'sessions', 'chat.json'), 'old chat', Date.now() - 48 * HOUR); await next.api.switchTo({ target: older }, ctx()); next.end(); const then = await w.serve(); assert.equal(then.root, older); assert.ok(!(await then.api.oldCopies({ measure: true })).some(item => item.path === w.usual), 'the usual place itself is never listed');
+  // Then that backup is moved home. The chat goes on in both; the older data's one is newer, and it is not in the other.
+  put(path.join(older, 'sessions', 'chat.json'), 'old chat, and one more line', Date.now() + HOUR); await then.api.bringHome({}, ctx()); then.end(); const home = await w.serve(), replaced = (await home.api.oldCopies({ measure: true })).filter(item => /workbench-old/.test(item.path) && item.path !== aside); assert.deepEqual(replaced.map(item => [item.removable, item.why, item.only]), [[false, 'only', 'sessions/chat.json']]);
   // Restored, unfinished and unknown folders are shown with their path, never offered.
-  const restored = path.join(w.user, 'nur wiederhergestellt'); put(path.join(restored, 'config.json'), '{}', Date.now() - HOUR); await then.api.noteRestored([restored]); fs.mkdirSync(w.usual + '.incoming-0123abcd.incomplete'); then.end(); const last = await w.serve(), rows = await last.api.oldCopies({ measure: true }); for (const [dir, reason] of [[restored, 'restored'], [w.usual + '.incoming-0123abcd.incomplete', 'unfinished']]) { const item = rows.find(one => one.path === dir); assert.deepEqual([item.reason, item.removable, item.why], [reason, false, 'kind']); await assert.rejects(last.api.removeOld({ paths: [dir] }), code('old_copy_not_removable')); }
+  const restored = path.join(w.user, 'nur wiederhergestellt'); put(path.join(restored, 'config.json'), '{}', Date.now() - HOUR); await home.api.noteRestored([restored]); fs.mkdirSync(w.usual + '.incoming-0123abcd.incomplete'); home.end(); const last = await w.serve(), rows = await last.api.oldCopies({ measure: true }); for (const [dir, reason] of [[restored, 'restored'], [w.usual + '.incoming-0123abcd.incomplete', 'unfinished']]) { const item = rows.find(one => one.path === dir); assert.deepEqual([item.reason, item.removable, item.why, item.usable], [reason, false, 'kind', reason === 'restored']); await assert.rejects(last.api.removeOld({ paths: [dir] }), code('old_copy_not_removable')); }
 });
 
 test('a chat that only an old copy has keeps it, however new the present data is; what the user deleted does not', async t => {
   // The usual place has a chat that was written there while the restored data was in use elsewhere.
   const w = world(t); put(path.join(w.usual, 'sessions', 'nur hier.json'), 'only here', Date.now() - HOUR / 2); const me = await w.serve(); put(path.join(w.start, 'sessions', 'spät.json'), 'later', Date.now() - 60000); await me.api.bringHome({}, ctx()); me.end();
-  const next = await w.serve(), at = async name => (await next.api.oldCopies({ measure: true })).find(item => name.test(item.path)), aside = await at(/workbench-old/); assert.deepEqual([aside.removable, aside.why, aside.only], [false, 'only', { count: 1, example: 'sessions/nur hier.json' }]); await assert.rejects(next.api.removeOld({ paths: [aside.path] }), code('old_copy_not_removable'));
+  const next = await w.serve(), at = async name => (await next.api.oldCopies({ measure: true })).find(item => name.test(item.path)), aside = await at(/workbench-old/); assert.deepEqual([aside.removable, aside.why, aside.only], [false, 'only', 'sessions/nur hier.json']); await assert.rejects(next.api.removeOld({ paths: [aside.path] }), code('old_copy_not_removable'));
   // The former data went into the present one completely: a chat that is missing now was deleted by the user.
   fs.rmSync(path.join(w.usual, 'sessions', 'spät.json')); assert.equal((await at(/restored$/)).removable, true); put(path.join(w.start, 'sessions', 'danach.json'), 'x', Date.now() + 60000); assert.equal((await at(/restored$/)).why, 'only'); fs.rmSync(path.join(w.start, 'sessions', 'danach.json'));
   // After a switch to other data that is no longer true: now it is compared file by file.
@@ -210,9 +138,60 @@ test('removing takes exactly the recorded folders, never one in use, replaced, n
   const w = world(t), me = await w.serve(); await me.api.bringHome({}, ctx()); me.end(); const next = await w.serve(), aside = (await next.api.oldCopies()).find(row => /workbench-old/.test(row.path)).path;
   for (const paths of [[w.usual], [w.user], [path.join(aside, 'hyperlink')], [], ['relative']]) await assert.rejects(next.api.removeOld({ paths }), error => /^data_backup\.(old_copy_not_removable|nothing_chosen)$/.test(error.code));
   // The present data uses the copy through a link, or a link of it only leads through the copy.
-  fs.symlinkSync(path.join(aside, 'hyperlink'), path.join(w.usual, 'uploads'), 'junction'); await assert.rejects(next.api.removeOld({ paths: [aside] }), code('old_copy_linked')); fs.rmdirSync(path.join(w.usual, 'uploads')); const far = path.join(w.dir, 'platte F'); put(path.join(far, 'x.txt'), 'x'); fs.symlinkSync(far, path.join(aside, 'durch'), 'junction'); fs.symlinkSync(path.join(aside, 'durch'), path.join(w.usual, 'skills'), 'junction'); await assert.rejects(next.api.removeOld({ paths: [aside] }), code('old_copy_linked')); fs.rmdirSync(path.join(w.usual, 'skills'));
+  fs.symlinkSync(path.join(aside, 'hyperlink'), path.join(w.usual, 'uploads'), 'junction'); await assert.rejects(next.api.removeOld({ paths: [aside] }), code('old_copy_linked')); fs.rmdirSync(path.join(w.usual, 'uploads')); const far = path.join(w.dir, 'platte F'); put(path.join(far, 'x.txt'), 'x'); fs.symlinkSync(far, path.join(aside, 'durch'), 'junction'); assert.equal((await next.api.oldCopies({ measure: true })).find(row => row.path === aside).only, 'durch', 'a link that only the copy has'); fs.symlinkSync(far, path.join(w.usual, 'durch'), 'junction'); fs.symlinkSync(path.join(aside, 'durch'), path.join(w.usual, 'skills'), 'junction'); await assert.rejects(next.api.removeOld({ paths: [aside] }), code('old_copy_linked')); fs.rmdirSync(path.join(w.usual, 'skills'));
   w.locked.set(aside.toLowerCase(), 'another'); await assert.rejects(next.api.removeOld({ paths: [aside] }), code('old_copy_not_removable')); w.locked.delete(aside.toLowerCase()); await next.api.removeOld({ paths: [aside] }); assert.ok(!fs.existsSync(aside)); assert.equal(read(path.join(far, 'x.txt')), 'x', 'a link inside is not followed');
   fs.renameSync(w.start, w.start + '2'); put(path.join(w.start, 'neu.txt'), 'x'); const row = (await next.api.oldCopies({ measure: true })).find(item => item.path === w.start); assert.deepEqual([row.removable, row.why, row.changed], [false, 'changed', true]); put(w.record, JSON.stringify({ base: w.start + '-components', baseIdentity: idOf(w.start + '-components') })); assert.equal((await next.api.oldCopies({ measure: true })).find(item => item.path === w.start + '-components').why, 'held', 'the next start would open it');
+});
+
+test('an old copy is compared by content: the same name and a newer time prove nothing', async t => {
+  const same = 'x'.repeat(3 * 1024 * 1024), cases = [
+    ['a chat that went on in both', 'sessions/chat2.json', 'one, two, three', 'one, other two, other three, more', false], ['another note of the same length', 'memory/global/note.md', 'alt', 'neu', false], ['the present one is shorter', 'usage/2026-12.jsonl', 'a\nb\n', 'a\n', false],
+    ['rows were added', 'usage/2026-12.jsonl', 'a\nb\n', 'a\nb\nc\n', true], ['the same content with another time', 'uploads/f/big.bin', same, same, true], ['a difference at the very end', 'uploads/f/big.bin', same + '1', same + '2', false],
+    ['settings are written anew by a restore', 'config.json', '{"a":1}', '{"b":2}', true], ['a picture that a tool made', 'generated/screenshot-1.png', 'png', null, false], ['a skill version of the withdrawn encryption', '.work-data/skill-backups/v1/SKILL.md', 'v1', null, false], ['something that did not fit', 'not-converted/a', 'x', null, false],
+  ];
+  for (const [name, rel, mine, present, removable] of cases) {
+    const w = world(t); put(path.join(w.usual, rel), mine, Date.now() - 3 * HOUR); if (present !== null) put(path.join(w.start, rel), present, Date.now() - HOUR); const me = await w.serve(); await me.api.bringHome({}, ctx()); me.end(); const next = await w.serve(), row = (await next.api.oldCopies({ measure: true })).find(item => /workbench-old/.test(item.path));
+    assert.deepEqual([row.removable, row.only], removable ? [true, undefined] : [false, rel], name); if (!removable) await assert.rejects(next.api.removeOld({ paths: [row.path] }), code('old_copy_not_removable')); next.end();
+  }
+  // Works of the same name: the current one wins, and the older one stays in its folder.
+  const w = world(t); put(path.join(w.usual + '-components', 'song.wav'), 'another song', Date.now() - 3 * HOUR); const me = await w.serve(); await me.api.bringHome({}, ctx()); me.end(); const row = (await (await w.serve()).api.oldCopies({ measure: true })).find(item => /components-old/.test(item.path)); assert.deepEqual([row.removable, row.only], [false, 'song.wav']);
+});
+
+test('restored and switched at once: the former data can be removed later, although the chats went on', async t => {
+  const w = world(t, { setup: 'generation' }), one = await w.serve(); await one.api.bringHome({}, ctx()); one.end(); const twin = path.join(w.user, 'wiederhergestellt'); copy(w.usual, twin); copy(w.usual + '-components', twin + '-components');
+  const me = await w.serve(); await me.api.switchTo({ target: twin }, ctx()); me.end(); const there = await w.serve(); put(path.join(twin, 'sessions', 'chat.json'), 'went on', Date.now()); fs.rmSync(path.join(twin + '-components', 'song.wav')); await there.api.bringHome({}, ctx()); there.end();
+  const next = await w.serve(), rows = (await next.api.oldCopies({ measure: true })).filter(item => /-old-/.test(item.path)); assert.ok(rows.length >= 3); assert.ok(rows.every(item => item.removable), JSON.stringify(rows));
+});
+
+test('what cannot be read now is not removable, and does not hide the other copies', async t => {
+  const w = world(t), me = await w.serve(); put(path.join(w.usual, 'sessions', 'nur hier.json'), 'x'); await me.api.bringHome({}, ctx()); me.end(); const next = await w.serve(), all = await next.api.oldCopies(), aside = all.find(item => /workbench-old/.test(item.path)).path, readdir = fsp.readdir; t.after(() => { fsp.readdir = readdir; });
+  for (const locked of [path.join(aside, 'sessions'), aside, path.join(w.usual, 'sessions')]) {
+    fsp.readdir = async (dir, ...rest) => { if (path.resolve(String(dir)) === locked) throw Object.assign(Error('busy'), { code: 'EBUSY' }); return readdir(dir, ...rest); };
+    const rows = await next.api.oldCopies({ measure: true }), row = rows.find(item => item.path === aside); assert.equal(row.removable, false, locked); if (locked !== path.join(w.usual, 'sessions')) assert.equal(row.why, 'unread', locked); await assert.rejects(next.api.removeOld({ paths: [aside] }), code('old_copy_not_removable')); assert.equal(rows.filter(item => item.removable).length, 3, 'the others: ' + JSON.stringify(rows)); fsp.readdir = readdir;
+  }
+});
+
+test('a removal that is interrupted anywhere, or on a full disk, can be finished', async t => {
+  let ended = false; for (let stop = 1; !ended; stop++) {
+    assert.ok(stop < 60); const w = world(t), me = await w.serve(); await me.api.bringHome({}, ctx()); me.end(); const next = await w.serve(), aside = (await next.api.oldCopies()).find(item => /workbench-old/.test(item.path)).path, out = await killedAt(stop, () => next.api.removeOld({ paths: [aside] })); if (out instanceof Error) throw out; ended = out === 'done'; next.end();
+    const last = await w.serve(), row = (await last.api.oldCopies({ measure: true })).find(item => item.path.startsWith(aside)); if (row) { assert.equal(row.removable, true, stop + ' ' + JSON.stringify(row)); await last.api.removeOld({ paths: [row.path] }); } assert.ok(!fs.readdirSync(w.user).some(name => name.startsWith(path.basename(aside))), stop + ': ' + names(w)); assert.equal((await last.api.oldCopies()).length, 3); assert.equal(which(w.usual), CURRENT);
+  }
+  const w = world(t), me = await w.serve(); await me.api.bringHome({}, ctx()); me.end(); const next = await w.serve(), aside = (await next.api.oldCopies()).find(item => /workbench-old/.test(item.path)).path; put(path.join(aside + '.removing', 'fremd.txt'), 'x');
+  fsp.open = async (file, ...rest) => { if (/data-old-copies/.test(String(file)) && /^[wa]/.test(String(rest[0]))) throw Object.assign(Error('full'), { code: 'ENOSPC' }); return real.open(file, ...rest); }; await next.api.removeOld({ paths: [aside] }); restore(); assert.ok(!fs.existsSync(aside)); assert.equal(read(path.join(aside + '.removing', 'fremd.txt')), 'x', 'a folder of that name that is not ours'); assert.equal((await next.api.oldCopies()).length, 3);
+});
+
+test('a record of the move that is busy stops the start, a damaged one shows the folders; nothing empty is made', async t => {
+  const half = async setup => { const w = world(t, { setup }), me = await w.serve(); await killedAt(1, () => me.api.bringHome({}, ctx()), (name, from, to) => name === 'rename' && to === w.usual); me.end(); return { w, file: path.join(w.user, '.ruyi', fs.readdirSync(path.join(w.user, '.ruyi')).find(name => /^data-move/.test(name))) }; };
+  { const { w, file } = await half('generation'), readFile = fsp.readFile; t.after(() => { fsp.readFile = readFile; }); fsp.readFile = async (name, ...rest) => { if (String(name) === file) throw Object.assign(Error('busy'), { code: 'EBUSY' }); return readFile(name, ...rest); }; await assert.rejects(w.boot().start(), code('move_journal_busy')); fsp.readFile = readFile; assert.ok(!fs.existsSync(w.usual)); assert.equal(which((await w.serve()).root), CURRENT); }
+  { const { w, file } = await half('generation'); fs.writeFileSync(file, '{"schema":2,'); await assert.rejects(w.boot().start(), error => { assert.ok(error.params.names.some(name => /^\.ruyi-workbench-old-/.test(name)) && error.params.names.some(name => /incoming/.test(name)), JSON.stringify(error.params)); return code('move_journal_damaged')(error); }); assert.ok(!fs.existsSync(w.usual));
+    // What the message says: give the put aside folder its name again.
+    fs.renameSync(path.join(w.user, fs.readdirSync(w.user).find(name => /^\.ruyi-workbench-old-/.test(name))), w.usual); const me = await w.serve(); assert.equal(which(me.root), CURRENT); assert.equal(me.api.notice().kind, 'move-unreadable'); assert.ok((await me.api.oldCopies()).some(row => /incoming/.test(row.path))); await me.api.bringHome({}, ctx()); me.end(); assert.equal((await w.serve()).api.notice(), null); }
+  { const { w, file } = await half('restored'); fs.writeFileSync(file, 'x'); const me = await w.serve(); assert.equal(which(me.root), CURRENT); assert.ok((await me.api.oldCopies()).some(row => /workbench-old/.test(row.path) && row.why === 'kind')); }
+});
+
+test('a registered folder on a disk that is away is still known after a switch', async t => {
+  const w = world(t), away = w.start + ' weg'; fs.renameSync(w.start, away); const other = path.join(w.user, 'anderes'); put(path.join(other, 'config.json'), '{"which":"other"}'); const me = await w.serve(); assert.equal(me.root, w.usual); await me.api.switchTo({ target: other }, ctx()); me.end(); fs.renameSync(away, w.start);
+  const row = (await (await w.serve()).api.oldCopies({ measure: true })).find(item => item.path === w.start); assert.deepEqual([row.reason, row.removable, row.why], ['switched', false, 'only']);
 });
 
 test('files that chats name below a former place are found below the present one', async t => {

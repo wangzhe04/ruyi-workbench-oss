@@ -33,7 +33,8 @@ With a password (`*.ruyi-backup`): one line of JSON header (scrypt N=2^17 r=8 p=
 new for every backup, so nonces never repeat. A key check value tells "wrong password" from "damaged file".
 Only then the backup also carries the key of the model-key vault and the robot secrets in portable form. The page says
 that anyone who has a backup without password can read it, **including model keys** (they are plain text in `config.json`
-unless the user turned the vault on), and that a vault without password works only in this Windows account.
+unless the user turned the vault on). The result of a backup without password says when keys are locked to this Windows account
+and have to be entered again elsewhere.
 
 Left out by default, listed with sizes: `webcache`, `agent-worktrees` (both can be included), `desktop/EBWebView`,
 `.work-data` (older copies; also the skill versions that an encrypted 3.1 kept there: moving home brings them back),
@@ -109,7 +110,8 @@ The former data is the current data until the exchange is complete, and nobody e
    Works and receipts that an earlier restore left in the usual place are taken along; the current one wins on equal names.
 3. From here on the job cannot be cancelled: a cancel opens intake. Write the plan into the journal
    `~/.ruyi/data-move-<hash of the usual place>.json`: for works and data the usual folder, the copy and the name it is put
-   aside under, each with its folder id. Nothing in the start record is changed yet. Close the log file.
+   aside under, each with its folder id; and a fingerprint (names, sizes, times) of the former data and of the copies, so that a later
+   start sees whether somebody wrote in them, whatever the clock said. Nothing in the start record is changed yet. Close the log file.
 4. Works, then data: `usual` → `usual-old-<time>`, `incoming` → `usual`. If Windows refuses one, take all back, remove the
    journal, open again, and say that a program has a file open.
 5. The process uses the new place, removes the start record that names the former folder, records the old copies, removes the
@@ -120,7 +122,9 @@ before it reads data, takes the locks and does the remaining steps; each is skip
 already there. It takes everything back instead when an older version, which does not know the journal, has saved something
 in the former data meanwhile, or when somebody deleted the copy. A folder that is in the way and is neither the copy nor the
 one of the plan is put aside and shown, never removed. If a rename is refused in both directions, the start goes on with the
-former data where that is whole, and otherwise stops; it never opens an empty folder.
+former data where that is whole, and otherwise stops with the folder's name and what to do. It also stops when the journal
+cannot be opened, or is damaged while the data folder is missing (then it names the folders and which one to rename). It never
+opens an empty folder. While the usual place is missing for a moment, a folder of the former product name does not take its place.
 
 **A start never makes a folder that a start record names.** The record is read before the lock is taken; by then another
 process can have moved the data. So the start looks again when it has the lock (`confirmDataRoot`), and before it would
@@ -137,15 +141,21 @@ handed to the normal shutdown instead of asking for a second one.
 
 `~/.ruyi/data-old-copies-v1.json` lists folders that a switch or move left behind, with their folder ids. The page shows
 path and size of all of them. **Only a folder that the program itself recorded as replaced can be removed, and only if the
-data in use has everything that it holds.** This is looked at file by file (what programs write by themselves and settings do
-not count); a chat that only the old copy has keeps it. What went into the present data completely (a move, a conversion) is
-known: a file that is missing now was deleted by the user, and only later ones count. Everything else is only shown, with the
-reason: restored and never used, unfinished, written into while a move was open, another folder by now, needed until the
-restart, or left by a conversion with gaps (it has what is missing, and the only key).
+data in use has everything that it holds.** This is compared by content: a file is there if the present one is equal, or begins
+with it (rows were added). The same name and a newer time prove nothing, because after an older backup was restored both folders
+can have gone on in the same chat. What programs write by themselves and settings do not count. What went into the present data
+completely is known from the moment when it was replaced: the converter compared it (move, conversion), or the restored folder
+had everything when it was switched to. Then a file that is missing now was deleted by the user. This is only believed as long as
+the copy still has the fingerprint of that moment.
+
+Everything else is only shown, with the reason: something that only it has, or that cannot be read now (both with a name);
+restored and not in use (with a button to switch to it); unfinished; written into while a move was open; another folder by now;
+needed until the restart; or left by a conversion with gaps (it has what is missing, and the only key).
 
 Removing asks once and checks all of this again, also for links that lead into the copy, and takes the folder's lock. The
 list is shared by all programs of the user, so it also refuses what the start record or any journal names; a folder that some
-program starts from leaves the list. It renames to `*.removing` first and never follows links. File tools of the model may
+program starts from leaves the list. It renames to `*.removing` first and never follows links; an interrupted
+removal is offered again under that name, and it works on a full disk too. File tools of the model may
 not read these copies, nor a restored one: they hold the same chats and keys as the data in use.
 
 ## Converter (`ruyi-workbench/converter/`, bundled Node, no server, nothing from `app/`)
