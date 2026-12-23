@@ -73077,8 +73077,10 @@ function webSafeDecode(s) {
   try { return decodeURIComponent(raw); } catch { return raw; }
 }
 // 返回 '' = 不像载荷;否则是命中的判据名(进日志 / 子代理拒绝文案)。纯函数,不碰网络、不做 DNS。
+// 模型给的参数什么形状都有:{"toString":"x"} 这种 String() 会抛,抛在权限判定里整个回合就断了。读不成文字的,工具也发不出去。
+const webArgText = value => { try { return String(value ?? ''); } catch { return ''; } };
 function webUrlPayloadReason(url) {
-  const s = String(url == null ? '' : url).trim();
+  const s = webArgText(url).trim();
   if (!s) return '';
   const hashAt = s.indexOf('#');
   const frag = hashAt >= 0 ? s.slice(hashAt + 1) : '';
@@ -73117,8 +73119,12 @@ function webUrlPayloadReason(url) {
 function webPayloadReason(toolName, input) {
   const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
   if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (bare.startsWith('tool_invoke_')) {   // 代叫的按真正要跑的那个工具判(02f):修前 tool_invoke_read {name:'web_fetch', …} 一声不问就发出去
+    const target = unwrapToolInvokeCall({ name: bare, input });
+    return target.name === bare ? '' : webPayloadReason(target.name, target.input);
+  }
   if (WEB_PAYLOAD_QUERY_TOOLS.includes(bare)) {
-    const q = String(input.query == null ? '' : input.query);
+    const q = webArgText(input.query);
     if (q.length > WEB_PAYLOAD_LIMITS.searchQueryChars) return 'search_query_long';
     if (q.split(/\s+/).some(webLooksEncoded)) return 'search_encoded_run';
     return '';
@@ -82915,7 +82921,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         let poolStrategy = null, parallelWorkers = 1;
         let poolQueueWaitMs = 0;   // 21-E2: pool 内资源锁排队总时长(串行/全量路径恒 0)
         if (localToolCalls.length > 1) {
-          const isSafeRead = tc => Boolean(tc && !toolArgsRefusal(tc) && isParallelNativeRead(tc, bridgedRoute));
+          // 要先问用户(网址带着大段数据)或被挡住的读不能提前跑:修前两个这样的 web_fetch 同批,问题还没出现,请求就已经发出去了。
+          const isSafeRead = tc => Boolean(tc && !toolArgsRefusal(tc) && isParallelNativeRead(tc, bridgedRoute) && (isStewardTurn ? isStewardToolName(tc.name) : gateWithLiveMode('read', tc.name, PrivacyGateway.executionArgs(tc)) === 'allow'));
           // N9: 只读岛(见 planParallelReadIsland):整批全是安全只读时 = 整批(与修前逐字节等价);混批时 = 第一个阻塞调用之前的只读。
           const islandCalls = planParallelReadIsland(localToolCalls, isSafeRead, tc => toolArgsRefusal(tc));
           let simSig = loopSig, simCount = loopCount, loopTrip = false;
@@ -82936,7 +82943,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             let poolNext = 0;
             await Promise.all(Array.from({ length: parallelWorkers }, async () => {
               while (poolNext < width) {
-                const tc = islandCalls[poolNext++];
+                const tc = islandCalls[poolNext++]; if (!isSafeRead(tc)) { poolNext = width; break; }   // 排队时用户收紧了档位:剩下的不再提前跑,交给下面照常问
                 let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
                 let res, tWait0 = Date.now();
                 if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
