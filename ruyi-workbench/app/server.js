@@ -24573,8 +24573,9 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // leaves the persisted chat intact; never publish a successful rewind or replay file effects.
   // Match ordinary checkpoint rollback's lock order J → ledger. Never take J while
   // holding the ledger: its guard-session read also merges receipts.
+  let untold = [];   // 更早回合的作业在后面才结束的消息:那条作业还在,它的结束不能跟着撤掉
   await withJournalWriteLock(sessionId, async () => {
-    if (EventStreamHooks.rewindBackgroundJobs) await EventStreamHooks.rewindBackgroundJobs(sessionId, removedJobIds, rollbackDiscardedFiles);
+    if (EventStreamHooks.rewindBackgroundJobs) untold = await EventStreamHooks.rewindBackgroundJobs(sessionId, removedJobIds, rollbackDiscardedFiles, discarded) || [];
     else {
       await rollbackDiscardedFiles();
       if (removedJobIds.length && EventStreamHooks.forgetBackgroundJobs) await EventStreamHooks.forgetBackgroundJobs(sessionId, removedJobIds);
@@ -24582,6 +24583,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   });
 
   session.messages = messages.slice(0, cutIndex);
+  if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];
   session.providerHistoryCursor = 0;
@@ -90603,13 +90605,17 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
 });
 // Caller owns the journal write lock first (J → ledger). Keep ledger admission/credential
 // through file rollback; callback borrows J and its loaded guard session, never load/save here.
-EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback) => withBackgroundJobOperation(sessionId, async operation => {
-  const rows = await operation.read(), drop = new Set(jobIds);
+// discarded: the turns that are taken back. The news of a component job belongs to the turn that started it (row.work.turn), wherever it
+// stands in the conversation. When that turn stays, the row stays: the next save puts it back and the next turn tells it (again), so its id
+// comes back to be taken out of the ones already told.
+EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded = null) => withBackgroundJobOperation(sessionId, async operation => {
+  const rows = await operation.read(), drop = new Set(jobIds), stays = [];
+  if (discarded) for (const row of rows) if (drop.has(row.id) && row.kind === 'component' && Number(row.work?.turn) > 0 && !discarded.has(Number(row.work.turn))) { drop.delete(row.id); stays.push(row.id); }
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length !== rows.length) await operation.assertWritable();
-  const result = await rollback();
+  await rollback();
   if (kept.length !== rows.length) await operation.write(kept);
-  return result;
+  return stays;
 });
 EventStreamHooks.deleteBackgroundJobs = sessionId => runKeyedChain(backgroundJobChains, sessionId, async () => {
   const file = backgroundJobFile(sessionId);
@@ -152129,7 +152135,13 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   }
 
   function create(host) {
-    const busyNow = () => Object.entries(host.maintenance.status().busy || {}).filter(([, count]) => count > 0).map(([kind, count]) => ({ kind, count }));
+    // Small questions to a model beside the turns (worth remembering? a name for the thread; has a job ended?). With a slow model one takes
+    // up to a minute, so it is waited for while everything still works, also when it comes later.
+    const ASIDE = new Set(['memory-proposal', 'thread-brief', 'hyperlink-wake', 'hyperlink-ask']);
+    const busyNow = () => {
+      const { busy, owners } = host.maintenance.status(), aside = (owners?.open || []).filter(row => ASIDE.has(row.kind)).length;
+      return Object.entries(busy || {}).filter(([, count]) => count > 0).map(([kind, count]) => ({ kind, count })).concat(aside ? [{ kind: 'other', count: aside }] : []);
+    };
     // Waits while everything still works, then closes intake. If running work does not end within a minute after that,
     // intake opens again and the waiting goes on: the interface is never closed for long. With `keep` a successful
     // `work` leaves intake closed; it has taken over the lease then.

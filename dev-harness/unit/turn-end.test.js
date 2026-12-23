@@ -9,7 +9,7 @@ const { ENGINES, ANSWER, startEngines } = require('../lib/turn-end-fixture');
 
 let engines, app;
 before(async () => {
-  engines = await startEngines(['HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'PrivacyCore', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
+  engines = await startEngines(['rewindSession', 'HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'PrivacyCore', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
   app = engines.app;
 });
 after(() => engines.close());
@@ -171,8 +171,8 @@ const MOTION = { id: 'motion', makes: () => true }, RUN = 'ab'.repeat(16), OTHER
 const job = (run, state, more) => ({ run, profile: 'motion', jobId: 'job-' + run, operation: 'motion_compose', state, ...(state === 'done' ? { artifacts: [{ ref: `rlink:${run}:0`, role: 'master', type: 'motion.clip' }] } : {}), ...more });
 const heard = (id, row, turnSeq = 1) => app.HyperLinkThreads.result({ session: { id }, turnSeq }, MOTION, row);
 // The news of an end that came after its turn, as 11g writes it into the ledger.
-const news = (id, row) => app.persistBackgroundJob({ id: `component:${row.run}@1`, kind: 'component', sessionId: id, name: 'Kimodo', job: row.jobId, status: 'succeeded', output: '{}', completedAt: new Date().toISOString(), wakeParent: true,
-  work: app.HyperLinkThreads.work({ session: { id }, turnSeq: 1 }, MOTION, row) });
+const news = (id, row, turnSeq = 1) => app.persistBackgroundJob({ id: `component:${row.run}@1`, kind: 'component', sessionId: id, name: 'Kimodo', job: row.jobId, status: 'succeeded', output: '{}', completedAt: new Date().toISOString(), wakeParent: true,
+  work: app.HyperLinkThreads.work({ session: { id }, turnSeq }, MOTION, row) });
 const works = turn => (reply(turn)?.turnSummary.works || []).map(work => [work.run, work.state]);
 
 test('the works that the thread heard of stand in the summary, once', async () => {
@@ -273,6 +273,21 @@ test('a woken turn goes on with the plan of the turn before it, and the next wor
   // A record of an older turn says nothing about the one before this: not every turn of a thread nobody watches has one.
   assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 5, todosStartSig: 'x' } }, true), 'x');
   assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 4, todosStartSig: 'x' } }, true), app.sessionTodosSignature(plan));
+});
+
+test('taking a later turn back keeps the news that a job of an earlier turn has ended', async () => {
+  for (const heardByModel of [false, true]) {
+    const first = await engines.run('provider', { atGate: id => heard(id, job(RUN, 'running')) }), { session } = first;
+    await engines.run('provider', { session, message: 'Something else.', script: { file: false } });
+    await news(session.id, job(RUN, 'done')); await news(session.id, job(OTHER, 'done'), 2);
+    // Woken by the news, or not. The turn that heard it goes as well.
+    if (heardByModel) await engines.run('provider', { session, script: { file: false }, input: { source: 'agent_wake', messageMeta: { origin: 'agent_wake' } } });
+    const back = await app.rewindSession(session.id, 2, false); assert.equal(back.ok, true, JSON.stringify(back));
+    const next = await engines.run('provider', { session, message: 'And now?', script: { file: false } });
+    assert.deepEqual(works(next), [[RUN, 'done']], 'the card names the job of turn 1, and not the one of the turn that is gone');
+    const sent = JSON.stringify(engines.state.requests[0].messages);
+    assert.equal(sent.split('job-' + RUN).length > 1, true, 'the model hears it (again)'); assert.equal(sent.includes('job-' + OTHER), false);
+  }
 });
 
 test('words that a running turn has taken in are not lost when it is stopped or fails', async () => {

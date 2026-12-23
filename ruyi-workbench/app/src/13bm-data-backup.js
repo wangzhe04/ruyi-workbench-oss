@@ -112,7 +112,13 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   }
 
   function create(host) {
-    const busyNow = () => Object.entries(host.maintenance.status().busy || {}).filter(([, count]) => count > 0).map(([kind, count]) => ({ kind, count }));
+    // Small questions to a model beside the turns (worth remembering? a name for the thread; has a job ended?). With a slow model one takes
+    // up to a minute, so it is waited for while everything still works, also when it comes later.
+    const ASIDE = new Set(['memory-proposal', 'thread-brief', 'hyperlink-wake', 'hyperlink-ask']);
+    const busyNow = () => {
+      const { busy, owners } = host.maintenance.status(), aside = (owners?.open || []).filter(row => ASIDE.has(row.kind)).length;
+      return Object.entries(busy || {}).filter(([, count]) => count > 0).map(([kind, count]) => ({ kind, count })).concat(aside ? [{ kind: 'other', count: aside }] : []);
+    };
     // Waits while everything still works, then closes intake. If running work does not end within a minute after that,
     // intake opens again and the waiting goes on: the interface is never closed for long. With `keep` a successful
     // `work` leaves intake closed; it has taken over the lease then.
