@@ -297,7 +297,7 @@ async function getToken(port) {
     const createdC = await post(WP, '/api/sessions', { title: 'steer-print', cwd: HOME }, hdr);
     const sidC = createdC.session.id;
     const turnC = streamChat(WP, { sessionId: sidC, message: 'thinking about this task', cwd: HOME });
-    await sleep(300);
+    for (let i = 0; i < 400 && !turnC.events.some(e => e.type === 'process' && e.state === 'running'); i++) await sleep(50);   // 满载时 300 ms 还没开跑
     const c1 = await post(WP, '/api/steer', { sessionId: sidC, text: 'print 模式插话' }, hdr);
     ok(!!c1 && c1.ok === false && /print 模式/.test(errText(c1.error)), 'C1 print 模式 steer 被人话拒绝 (got ' + errText(c1 && c1.error) + ')');
     await turnC.done.catch(() => {});
