@@ -342,7 +342,7 @@ M3-2d 的目标是把"其余 36 个必需族"从人工研判变成机械接线�
 
 WorkDataChunks/v3 分块 codec 的进程内 FIFO 准入预算为 64MiB 活动明文、最多 4 项；超过预算的合法大记录独占。此预算只约束额外编解码工作量，不约束调用方对象、返回字符串和等待 GC 的内存。最终代码双并发实测：每件 64MiB 时峰值约 697MiB；每件 256MiB 时约 2195MiB，读耗时约 3.0/10.2 秒；因此不能宣称恒定缓冲或整进程 64MiB。更高负载及真实用户全集尚未验证。
 
-独立审查已修复侧日志缓存跨密钥复用、编码失败前修尾两项问题；分块审查补齐 generation 读取、严格 UTF8、sealed JSON 在 sanitize 前验证和并发准入。最终验证、首次失败和限制见 [本批证据](evidence/privacy-storage-chunks-and-journals.json)。
+独立审查已修复侧日志缓存跨密钥复用、编码失败前修尾两项问题；分块审查补齐 generation 读取、严格 UTF8、sealed JSON 在 sanitize 前验证和并发准入。最终验证、首次失败和限制见 [本批证据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/privacy-storage-chunks-and-journals.json)。
 
 收口补充：适配器的一次写操作只采样一次开关，并将同一值用于降级防护和编码，避免 guard 后再次读到关闭值而写出明文；三类适配器均验证 true→false 与 false→true，无额外 OFF 解锁。统一全单测先为2656通过/26跳过/零失败；静态80/81首轮图门失败已通过局部变量重命名修复，最终90项定向及相关集成复验通过。完整 runner 未再宣称一次全绿，详见证据分阶段记录。
 
@@ -353,7 +353,7 @@ WorkDataChunks/v3 分块 codec 的进程内 FIFO 准入预算为 64MiB 活动明
 
 归档事务按会话串行：读取live→认证既有目标并挑选空闲新名→持久化归档→核generation/prefix后截断live。已有归档绝不覆盖，CAS失败只清本次新档；mutation期间work_data错误在回滚后继续抛，不推进到访。正常OFF文件名及pretty字节不变，200份旧档保留策略继续。首次审查发现的碰撞丢旧档、吞加密错误与跨平台文件名问题均已加针对回归。
 
-源码unit12项和真实Windows DPAPI E2E两遍已过；统一门及独立收口详见[证据](evidence/privacy-personal-workflows-and-visits.json)。无用户数据迁移，M3-3仍待实施。
+源码unit12项和真实Windows DPAPI E2E两遍已过；统一门及独立收口详见[证据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/privacy-personal-workflows-and-visits.json)。无用户数据迁移，M3-3仍待实施。
 
 ## 19. M3-2g：任务快照、网页缓存与外部机器人状态（2026-10-23）
 
@@ -367,7 +367,7 @@ WorkDataChunks/v3 分块 codec 的进程内 FIFO 准入预算为 64MiB 活动明
 
 同源合成测量中，180个5k长别名加300个短别名对200k公开叶，旧版约6.16秒后触限，新版约0.49秒完成；6MiB历史场景只从约1.74秒到1.69秒。不能推导所有会话都提速，也不能声称已解决主线程停止响应。本批 **未抬高** 1MiB叶、8MiB结构、50k节点、32M比较及10k匹配上限；协作式让出与真实Stop验收另片推进。
 
-每个新族的真实Windows DPAPI E2E均两遍通过。独立源码评审、性能口径、首次测试夹具错误及统一验证结果见[本批证据](evidence/privacy-snapshots-caches-and-indexes.json)。M3-2其余19族、M3-3及M4仍待完成。
+每个新族的真实Windows DPAPI E2E均两遍通过。独立源码评审、性能口径、首次测试夹具错误及统一验证结果见[本批证据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/privacy-snapshots-caches-and-indexes.json)。M3-2其余19族、M3-3及M4仍待完成。
 
 ## 20. 会话索引、旧备份、模型缓存与密钥生命周期（2026-10-23）
 
@@ -379,7 +379,7 @@ WorkDataChunks/v3 分块 codec 的进程内 FIFO 准入预算为 64MiB 活动明
 
 共享密钥修复分两片：A缓存绑定完整已验证包装头，unlock/ensure均返回自有副本，ensure串行且失败后可重试；clear仅清缓存，已开始的操作副本不被清零，迟到unprotect不回填旧缓存。B一次存储操作懒取同一key/instance快照，旧修订认证、编码及完整原子消费共用，finally释放；16个late facade和正文/侧日志/快照/digest/投影的特殊调用闭合。兼容旧custom keys时立即复制借用Buffer后才await instance，绝不清零提供方借用值。此快照不等于跨文件轮换事务或跨进程CAS；M3-3仍须实现轮换准入与恢复。
 
-旧session-index E2E首段三条磁盘断言在旧02对照同样失败：测试自然走pending merge快速路径，却假设50ms内必须已落盘。只为首段显式建立冷索引重建前提，既有断言和sleep均未放宽，最终34/34通过。两项新增真实DPAPI E2E在最终B后各两遍，快照/侧日志/工作流归档也复验；首次失败、独审和统一门详见[证据](evidence/privacy-index-backup-and-key-lifecycle.json)。完整离线总回归留到剩余接线完成后执行，不以本片快门代替。
+旧session-index E2E首段三条磁盘断言在旧02对照同样失败：测试自然走pending merge快速路径，却假设50ms内必须已落盘。只为首段显式建立冷索引重建前提，既有断言和sleep均未放宽，最终34/34通过。两项新增真实DPAPI E2E在最终B后各两遍，快照/侧日志/工作流归档也复验；首次失败、独审和统一门详见[证据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/privacy-index-backup-and-key-lifecycle.json)。完整离线总回归留到剩余接线完成后执行，不以本片快门代替。
 
 本片全单测最终2800项：2774过、26项既有跳过；首轮资源耗尽与中间一项观察窗口抖动均保留证据。81静态首轮79过、2失败，已用早声明的模型缓存读取hook去掉新增环边、明确私有sealed-stage命名保留随机排他发布，并分别复验通过；最终58项定向单测及五份生成运行时回归日志全过。索引E2E另补等待既有owner链的屏障，防timer已取走pending而夹具尚未等完落盘；不放宽冷恢复断言。最后的小修未重复宣称整套统一全绿，完整离线回归继续留到隐私接入收口。
 
@@ -391,7 +391,7 @@ WorkDataChunks/v3 分块 codec 的进程内 FIFO 准入预算为 64MiB 活动明
 
 两派生索引用途search-index，分别绑定recordId；暖缓存区分实际sealed与仅ON期间检查过密钥的plain，OFF普通plain不继承假锁。搜索对加密/混合正文按物理ordinal解封，再保持原逻辑明文头尾覆盖；共享有界词法probe识别转义/重排的保留键，巨型旧plain行不引入新业务帽。所有新lease释放等待完成且保主错误。shared marker对截断转义workData键也拒读写，流式carry改线性扫描，避免长空白回溯。256MiB仍只是sealed格式工程cap；M3-3迁移/启用UI尚未实施，不迁移真实用户数据。
 
-本片独审、实际DPAPI/本地CLI协议夹具、首次测试夹具错误和最终门状态见[证据](evidence/privacy-storage-consumers-shutdown.json)。源码之外的草稿以小patch留在drafts，未接线NDJSON/scheduler/migration不计本片完成。
+本片独审、实际DPAPI/本地CLI协议夹具、首次测试夹具错误和最终门状态见[证据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/privacy-storage-consumers-shutdown.json)。源码之外的草稿以小patch留在drafts，未接线NDJSON/scheduler/migration不计本片完成。
 
 ## 22. 迁移两族与定时任务定义（2026-10-23）
 
@@ -420,7 +420,7 @@ inbox计数每次真实读取/认证后，按当前逻辑窗口文本摘要、dr
 
 ## 24. 后台账本、审计日志与技能备份（2026-10-24）
 
-以 b9eba986 的38族为基线，本片接通最后三族，清册为 **41/41**；M3-3尚未实施，encryptionImplemented仍false。三族真实生成运行时的 Windows DPAPI 各两遍通过。统一门、每次首失败、独立复核与源文件身份以[证据](evidence/privacy-final-storage-wiring.json)为准，不推导完整3.1交付。
+以 b9eba986 的38族为基线，本片接通最后三族，清册为 **41/41**；M3-3尚未实施，encryptionImplemented仍false。三族真实生成运行时的 Windows DPAPI 各两遍通过。统一门、每次首失败、独立复核与源文件身份以[证据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/privacy-final-storage-wiring.json)为准，不推导完整3.1交付。
 
 后台账本使用共享 chunked text/task codec，绑定实际 session/record；原compact JSON、100条保留与OFF容量不变。整次read→modify→write→merge串行，提交时捕获回执，短lease不跨模型turn。所有load/save、邮件状态、CLI/provider drain、boot与wake consumer等待异步结果；无侧车的纯读不触配置恢复，任何新增写仍先采样开关/获取ON密钥。条件HTTP读取认证当前内容并纳入逻辑摘要，不以完整stat代替证明。交付文本与seen同步确定后再等待可失败的送达状态写，wait结算不会重投。完成过的shell/agent动作只报告persisted:false，不重做；未成功入队的邮件不注入或伪报queued。
 

@@ -42,7 +42,7 @@
 
 ## Yotta A · Sonnet 缓存实测
 
-使用本机凭据库解出的配置，模型 `claude-sonnet-5-5`。只发送合成文本，输出限制64 token；报告没有key、提示正文、真实用户数据或回复正文。[原始计数](evidence/anthropic-cache-probe-20261113.json)：
+使用本机凭据库解出的配置，模型 `claude-sonnet-5-5`。只发送合成文本，输出限制64 token；报告没有key、提示正文、真实用户数据或回复正文。[原始计数](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/anthropic-cache-probe-20261113.json)：
 
 | 请求 | 普通输入 | 缓存读 | 缓存写 | 输出 |
 | --- | ---: | ---: | ---: | ---: |
@@ -60,7 +60,7 @@
 
 另用配置中的Yotta（Chat/Responses）与Yotta A（Messages）请求相同模型名，真实取得一次 `cache_probe_echo` 调用、本地返回OK、继续调用、原样重复、进入下一用户轮。每种协议的system使用独立随机标识，避免跨协议预热。工具没有IO副作用。
 
-三轮非流式记录分别保留为[r1](evidence/provider-loop-cache-20261113-r1.json)、[r2](evidence/provider-loop-cache-20261113-r2.json)、[r3](evidence/provider-loop-cache-20261113-r3.json)。r1的Chat四次均报零缓存；r2/r3的Chat和Responses均约95%输入读缓存。这个路由/后端差异保留，不用后续成功覆盖首次零命中，也不把同名模型回显当成相同实际后端的独立证明。
+三轮非流式记录分别保留为[r1](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/provider-loop-cache-20261113-r1.json)、[r2](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/provider-loop-cache-20261113-r2.json)、[r3](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/provider-loop-cache-20261113-r3.json)。r1的Chat四次均报零缓存；r2/r3的Chat和Responses均约95%输入读缓存。这个路由/后端差异保留，不用后续成功覆盖首次零命中，也不把同名模型回显当成相同实际后端的独立证明。
 
 r3原样重复工具续调的报告：
 
@@ -70,7 +70,7 @@ r3原样重复工具续调的报告：
 | Responses | input_tokens=3482 | 3328 | 2 | 3482 |
 | Messages | input_tokens=3480 | 3328 | 2 | 6808 |
 
-Messages工具样本没有 `total_tokens`、`prompt_tokens` 或cached-details字段作独立校验，cache creation为0。又通过生产 `openAiStreamOnce` 路径做了[流式四次复测](evidence/provider-loop-cache-stream-20261113.json)：工具续调原始input=3487、cache_read=3328，当前按Anthropic标准归一成6815；下一用户轮原始input=3454、cache_read=3200。疑点在流式也存在。
+Messages工具样本没有 `total_tokens`、`prompt_tokens` 或cached-details字段作独立校验，cache creation为0。又通过生产 `openAiStreamOnce` 路径做了[流式四次复测](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/provider-loop-cache-stream-20261113.json)：工具续调原始input=3487、cache_read=3328，当前按Anthropic标准归一成6815；下一用户轮原始input=3454、cache_read=3200。疑点在流式也存在。
 
 **首轮限定结论（后续控制实验见下）：** Yotta A的这组工具回包疑似把“含缓存的总输入”放进了Anthropic标准应为“未缓存输入”的 `input_tokens`，从而使如意标准归一重复加缓存。直接无工具样本又返回标准拆分，不能对该服务商统一减去cache_read，更不能对所有Anthropic请求按猜测修数。保留标准计数和原始字段，没有全局启发式改写。**旧样本的字段契约未获独立证明，不能据此判定真实多扣费。**
 
@@ -88,15 +88,15 @@ Messages工具样本没有 `total_tokens`、`prompt_tokens` 或cached-details字
 
 ## 后续用量控制实验与独立审查
 
-用户授权继续调查并在回归后提交推送。以完全相同的工具续调请求比较有/无断点，取得[原始控制实验](evidence/yotta-usage-native-control-20261113.json)：有断点的重复请求input=2、read=5424、write=0；去掉断点后input=5426、read=0、write=0，**两者总输入都为5426**。这是独立于归一公式的同请求对照，当前标准回包没有重复计数。
+用户授权继续调查并在回归后提交推送。以完全相同的工具续调请求比较有/无断点，取得[原始控制实验](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/yotta-usage-native-control-20261113.json)：有断点的重复请求input=2、read=5424、write=0；去掉断点后input=5426、read=0、write=0，**两者总输入都为5426**。这是独立于归一公式的同请求对照，当前标准回包没有重复计数。
 
-[DeepSeek经同一Anthropic兼容端点](evidence/yotta-usage-deepseek-control-20261113.json)也返回标准拆分：input=142、read=3328，总3470；去掉显式断点后依然能走后端自动缓存，但未缓存input仍为142。旧3k输入同时带3k缓存的异常在本轮没有复现；不声称掌握了网关的部署变更或真实后端身份，不为历史样本伪造结论。
+[DeepSeek经同一Anthropic兼容端点](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/yotta-usage-deepseek-control-20261113.json)也返回标准拆分：input=142、read=3328，总3470；去掉显式断点后依然能走后端自动缓存，但未缓存input仍为142。旧3k输入同时带3k缓存的异常在本轮没有复现；不声称掌握了网关的部署变更或真实后端身份，不为历史样本伪造结论。
 
-独立count_tokens接口[返回401](evidence/yotta-usage-count-unavailable-20261113.json)，不当作独立计数成功。同一凭据调用messages成功；没有索取其他密钥或绕过接口权限。[另一模型别名的请求失败](evidence/yotta-usage-alias-failed-20261113.json)也保留，不混入成功样本。
+独立count_tokens接口[返回401](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/yotta-usage-count-unavailable-20261113.json)，不当作独立计数成功。同一凭据调用messages成功；没有索取其他密钥或绕过接口权限。[另一模型别名的请求失败](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/yotta-usage-alias-failed-20261113.json)也保留，不混入成功样本。
 
 真实HTTP Agent Loop使用临时独立家目录、数据根、AppData和三份合成文件，真实模型发起`file_read`，产品执行并回传，三用户轮分别核对真实工具结果和标记。父转发代理只在内存持有真实key；子进程配置只有fake key，报告只落计数/哈希及布尔验证，不含key、提示正文、回复正文或用户数据。
 
-早期诊断器的两个首红保留：[误认tool_call事件](evidence/yotta-agent-loop-event-oracle-red-20261113.json)，产品实际事件为tool_use，随后以真实tool_use和对应成功tool_result核对；[观测器尚未结算即核账](evidence/yotta-agent-loop-observer-red-20261113.json)，账本152339是真六发合计，expected126366漏了末发25973。增加有界等待上游观测EOF结算，原通过条件不放宽。其后[三轮预验收](evidence/yotta-agent-loop-initial-qualified-20261113.json)账本152229、缓存114938与原始六发精确相等；网关报告的每发cost_usd也与标准分桶费率逐项吻合。该证据属于当时服务源码，最终A/B另记下方。
+早期诊断器的两个首红保留：[误认tool_call事件](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/yotta-agent-loop-event-oracle-red-20261113.json)，产品实际事件为tool_use，随后以真实tool_use和对应成功tool_result核对；[观测器尚未结算即核账](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/yotta-agent-loop-observer-red-20261113.json)，账本152339是真六发合计，expected126366漏了末发25973。增加有界等待上游观测EOF结算，原通过条件不放宽。其后[三轮预验收](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/yotta-agent-loop-initial-qualified-20261113.json)账本152229、缓存114938与原始六发精确相等；网关报告的每发cost_usd也与标准分桶费率逐项吻合。该证据属于当时服务源码，最终A/B另记下方。
 
 用户明确授权的独立只读agent审查发现并复核关闭两项P2：
 
@@ -109,9 +109,9 @@ Messages工具样本没有 `total_tokens`、`prompt_tokens` 或cached-details字
 
 ## 最终回归与本机Sonnet费用A/B
 
-[验证收据](evidence/anthropic-cache-validation-20261113.json)记录Node24完整unit：5335 tests／194 suites，5302 PASS／0 FAIL／33 SKIP。其所在原组合fast随后静态97 PASS／3 FAIL，保留真实RED：新增诊断器需要同步进程归属及隔离spawn计数锁（367→368、218→219），隔离声明采用扫描器可核验的完整`fixtureChildEnv()`写法；另有一份本机PS1实际为LF，按既定策略恢复CRLF，归一内容与HEAD完全相同，没有语义或Git blob变化。
+[验证收据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/anthropic-cache-validation-20261113.json)记录Node24完整unit：5335 tests／194 suites，5302 PASS／0 FAIL／33 SKIP。其所在原组合fast随后静态97 PASS／3 FAIL，保留真实RED：新增诊断器需要同步进程归属及隔离spawn计数锁（367→368、218→219），隔离声明采用扫描器可核验的完整`fixtureChildEnv()`写法；另有一份本机PS1实际为LF，按既定策略恢复CRLF，归一内容与HEAD完全相同，没有语义或Git blob变化。
 
-修复静态/诊断器问题后，[全部100项静态单独重跑](evidence/anthropic-cache-static-final-20261113.json)100 PASS／0 FAIL，原120秒单件预算、隔离家目录和预加载守卫均保留。不是把原组合fast改写成绿；产品源码与单元测试未因这些静态修复改变。四项相关HTTP/E2E全部通过，syntax-gate1515文件0失败、生成物freshness及diff检查通过；之后诊断脚本的小调整由语法检查、静态门和真实执行再次验证。没有执行整个635默认或发布/安装包门。[独立审查收据](evidence/anthropic-cache-review-20261113.json)记录两项P2及复核关闭。
+修复静态/诊断器问题后，[全部100项静态单独重跑](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/anthropic-cache-static-final-20261113.json)100 PASS／0 FAIL，原120秒单件预算、隔离家目录和预加载守卫均保留。不是把原组合fast改写成绿；产品源码与单元测试未因这些静态修复改变。四项相关HTTP/E2E全部通过，syntax-gate1515文件0失败、生成物freshness及diff检查通过；之后诊断脚本的小调整由语法检查、静态门和真实执行再次验证。没有执行整个635默认或发布/安装包门。[独立审查收据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/anthropic-cache-review-20261113.json)记录两项P2及复核关闭。
 
 按用户要求，最后才执行真实A/B：修改前HEAD `138e8d8e0674ab11808c203adbc0a881f3c8b592` 的原始server.js与最终重建server.js，各启动独立如意服务、使用同一模型`claude-sonnet-5-5`、相同配置和三个等长合成文件任务。每边三用户轮、六次模型调用，均真实`file_read`、工具结果/标记正确、账本与回包精确一致、每发cost_usd与分桶费率核验相符。每边使用独立随机标识避免互相预热。
 
@@ -129,7 +129,7 @@ Messages工具样本没有 `total_tokens`、`prompt_tokens` 或cached-details字
 
 **本次配对样本的报告费用下降64.79%。** 总输入并没有下降，主要变化是普通输入转为缓存读写；普通输入的降幅不能当成费用降幅。首次缓存写入有溢价，输出也存在小幅采样差异，不能推广为所有任务的固定节省率；金额是网关`cost_usd`，不冒充账户最终账单。
 
-原始[修改前报告](evidence/sonnet-agent-cost-before-20261113.json)、[修改后报告](evidence/sonnet-agent-cost-after-20261113.json)与[费用比较](evidence/sonnet-agent-cost-comparison-20261113.json)均保留源身份和逐发计数，不含凭据或正文。
+原始[修改前报告](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-agent-cost-before-20261113.json)、[修改后报告](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-agent-cost-after-20261113.json)与[费用比较](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-agent-cost-comparison-20261113.json)均保留源身份和逐发计数，不含凭据或正文。
 
 结论：当前Yotta A带工具的标准回包和如意账本未重复计数；旧的异常格式尚未复现，不能追认其真实计费语义。因此不加入按服务商名或数值大小猜测后减去缓存的规则。实际修复的是缓存启用、稳定前缀及两处协议兼容边界，真实多轮费用收益已获得限定实测证据。
 
@@ -145,7 +145,7 @@ Messages工具样本没有 `total_tokens`、`prompt_tokens` 或cached-details字
 
 本次同模型、同业务任务样本中，两种OpenAI兼容路径均未报告缓存命中；修复后的Anthropic报告费用约低64.8%。历史DeepSeek/混元高缓存是不同后端/模型的既有记录，不能由OpenAI兼容的协议名称推定Sonnet也自动缓存。该结论只覆盖此次Yotta路由，不推广为OpenAI兼容协议或官方GPT模型本身不支持缓存。
 
-完整[Chat报告](evidence/sonnet-agent-cost-chat-20261113.json)、[Responses报告](evidence/sonnet-agent-cost-responses-20261113.json)及更新后的[配对比较](evidence/sonnet-agent-cost-comparison-20261113.json)保留全部计数。复现：`node dev-harness/probe-anthropic-agent-loop.js --live --style chat --report <安全路径>`，或将style改为responses。
+完整[Chat报告](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-agent-cost-chat-20261113.json)、[Responses报告](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-agent-cost-responses-20261113.json)及更新后的[配对比较](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/sonnet-agent-cost-comparison-20261113.json)保留全部计数。复现：`node dev-harness/probe-anthropic-agent-loop.js --live --style chat --report <安全路径>`，或将style改为responses。
 
 ## 用户澄清后的DeepSeek官方原生缓存验证
 
@@ -160,4 +160,4 @@ Messages工具样本没有 `total_tokens`、`prompt_tokens` 或cached-details字
 
 诊断器增加`--provider`和`--model`以显式选择原生配置，并记录providerId。Sonnet仍严格核验网关报告费用与官方分桶算术；DeepSeek此次只核缓存与账本，不套用Sonnet价格，未返回的金额明确为null。
 
-原始[Chat报告](evidence/deepseek-native-cache-chat-20261113.json)、[Responses报告](evidence/deepseek-native-cache-responses-20261113.json)与[逐发/加权比较](evidence/deepseek-native-cache-comparison-20261113.json)保留。复现：`node dev-harness/probe-anthropic-agent-loop.js --live --provider deepseek --model deepseek-flash --style chat --report <安全路径>`，或将style改为responses。
+原始[Chat报告](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/deepseek-native-cache-chat-20261113.json)、[Responses报告](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/deepseek-native-cache-responses-20261113.json)与[逐发/加权比较](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/deepseek-native-cache-comparison-20261113.json)保留。复现：`node dev-harness/probe-anthropic-agent-loop.js --live --provider deepseek --model deepseek-flash --style chat --report <安全路径>`，或将style改为responses。

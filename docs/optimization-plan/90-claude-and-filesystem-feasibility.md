@@ -46,7 +46,7 @@ Bun 1.4.0 的实值回执还表明：兼容层安装成功、公开 `syncBuiltin
 
 后续优先把官方 HTTP 网关放进新的受限资源环境验证，减少对 Bun 内建模块引用方式的依赖。这个兼容层保留为实验与复现材料；严格文件合同尚不成立时，不通过扩大文件 API 包装、开放通用网络能力或延长超时来开放产品支持。
 
-[Claude 入库证据](evidence/privacy-m1-cli-claude.json)保留七轮、15 次启动的历史及其各自源码身份，清理均核验成功；最后一轮是诊断，不取代历史模型失败。最终 23 项显式源码/合同 manifest 为 `064889b02be7858cb15645ad2d4201337428c1224501cf59f1f2c529c6e4959e`，与当前文件一致，原/副本各含 11 个程序文件，整树哈希一致。24 项 CLI unit 通过，独立审查覆盖其中 16 项相关单测，并只重跑最后一次诊断：复现实际 native 跨过首个解析、后续超时与清理完成，模型结论仍失败。独立报告 SHA-256 为 `94fedcfde88c4cb58a98fe5cedc39c1e006d96fa264e015ea62e19408c212066`。
+[Claude 入库证据](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/privacy-m1-cli-claude.json)保留七轮、15 次启动的历史及其各自源码身份，清理均核验成功；最后一轮是诊断，不取代历史模型失败。最终 23 项显式源码/合同 manifest 为 `064889b02be7858cb15645ad2d4201337428c1224501cf59f1f2c529c6e4959e`，与当前文件一致，原/副本各含 11 个程序文件，整树哈希一致。24 项 CLI unit 通过，独立审查覆盖其中 16 项相关单测，并只重跑最后一次诊断：复现实际 native 跨过首个解析、后续超时与清理完成，模型结论仍失败。独立报告 SHA-256 为 `94fedcfde88c4cb58a98fe5cedc39c1e006d96fa264e015ea62e19408c212066`。
 
 共享协议改动另做一次默认 OpenAI/Kimi OS 回归：真实 Kimi 0.42.0 退出 0，一次模型请求，接收正文哈希与 broker 一致、宿主挑战被真实助手返回、原合成秘密未到接收端、六个旁路接收端均零、伪造控制负例拒绝，五次启动清理成功。完整 32 文件 manifest 为 `98a68e8430f51be16f0e1bab5db153f041c24b433699506fc78b9f29d10408fa`，四项依赖匹配；报告 SHA-256 为 `d3c9b9985b9cbda669e4d33a1ddc5d338009c1c6dde4743a65ee666d74be6c39`。这两份独立报告归档在仓库外维护目录 `checks/m1-claude-kimi-review/`；旧 `3fea5af1` LPAC 证据逐字节保留。
 
@@ -54,7 +54,7 @@ Bun 1.4.0 的实值回执还表明：兼容层安装成功、公开 `syncBuiltin
 
 ## 进程回收：首次根因仍未确定，补齐可区分的观测
 
-原全量结果保留：2500 项中 2473 通过、26 跳过，R1b 一次失败。原日志只保存“某 PID 在 300ms 后仍存在”，没有清理回执及创建时间，无法事后区分同一进程仍活、PID 复用或其他观测问题。[调查汇总](evidence/kill-own-tree-r1b-investigation.json)记录 8 轮平稳、12 轮四路自有短进程 churn、1 轮脚本校验，共 21 轮未复现；不是首次原因已查明或已根治的证明。
+原全量结果保留：2500 项中 2473 通过、26 跳过，R1b 一次失败。原日志只保存“某 PID 在 300ms 后仍存在”，没有清理回执及创建时间，无法事后区分同一进程仍活、PID 复用或其他观测问题。[调查汇总](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/kill-own-tree-r1b-investigation.json)记录 8 轮平稳、12 轮四路自有短进程 churn、1 轮脚本校验，共 21 轮未复现；不是首次原因已查明或已根治的证明。
 
 确认并修正了测试的四个缺口：只按 PID 判断身份、将快照失败当成退出、丢弃清理回执、stdout 数字未到完整行就接受为 PID。现在捕获 PID 与创建时间，快照失败明确红灯，失败信息保留前后身份、清理回执及根退出字段。300ms 主判据不变，`kill-own-tree.js` 实现未改。新增真实 detached 孙进程负控证明“只杀根”的坏实现仍会被拒绝。
 
@@ -62,4 +62,4 @@ Bun 1.4.0 的实值回执还表明：兼容层安装成功、公开 `syncBuiltin
 
 该改进提交为 `4293b5da`。三份原始报告及手工汇总在仓库外维护目录 `checks/kill-own-tree-r1b-3fea5af1/`，首次失败没有改记为通过。
 
-为复查完整并发背景，收尾另以原 unit 门的 4 路预算直接运行全部 root unit：[复查记录](evidence/kill-own-tree-r1b-full-unit-recheck.json)为 2502 项、2476 通过、26 跳过、零失败，295.5 秒；R1b 与真实残留负控均通过，仍未复现首次失败。报告绑定 279 份 unit 清单及当前测试/清理器/诊断脚本哈希，原日志另存 `checks/m1-r1b-full-unit-recheck/`。这是单独的 unit 重跑，没有重跑 run-all 全局准备、静态阶段或全量 E2E，不宣称原 fast 整轮已全绿，也不以这次通过推断首次根因。若未来再现，新回执可明确区分真实残留与观测失败。
+为复查完整并发背景，收尾另以原 unit 门的 4 路预算直接运行全部 root unit：[复查记录](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/kill-own-tree-r1b-full-unit-recheck.json)为 2502 项、2476 通过、26 跳过、零失败，295.5 秒；R1b 与真实残留负控均通过，仍未复现首次失败。报告绑定 279 份 unit 清单及当前测试/清理器/诊断脚本哈希，原日志另存 `checks/m1-r1b-full-unit-recheck/`。这是单独的 unit 重跑，没有重跑 run-all 全局准备、静态阶段或全量 E2E，不宣称原 fast 整轮已全绿，也不以这次通过推断首次根因。若未来再现，新回执可明确区分真实残留与观测失败。
