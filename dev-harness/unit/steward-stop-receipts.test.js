@@ -109,7 +109,7 @@ test('late event-stream binding adopts the observed stop epoch and presence ackn
   const listeners = new Map(); let paints = 0;
   const c = vm.createContext({ drawerServerInstanceId: '', stewardStopServerInstanceId: '',
     EVENT_STREAM_INSTANCE_EVENT: 'server.instance', EVENT_STREAM_LIVE_EVENT: 'thread.live', EVENT_STREAM_ROW_EVENTS: [],
-    stewardPaintStopControls() { paints++; } });
+    stewardPaintStopControls() { paints++; }, memory: { listen() {} } });
   vm.runInContext(functionBlock(source, 'setEventStream'), c);
   assert.equal(c.setEventStream({ stats: () => ({ serverInstanceId: 'already-connected' }),
     isConnected: () => true, on: (name, fn) => listeners.set(name, fn) }), true);

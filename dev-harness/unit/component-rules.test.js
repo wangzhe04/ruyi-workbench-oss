@@ -59,8 +59,8 @@ test('the settings page says all of it in both languages, and the wait for an up
   }
 });
 test('a recognizer that was published before the statement existed is known by its files, and by nothing less', () => {
-  const os = require('node:os'), crypto = require('node:crypto'), sha = b => crypto.createHash('sha256').update(b).digest('hex');
-  const Published = vm.runInNewContext(constBlock(read('03c-component-rules.js'), 'ComponentRules') + '\n' + constBlock(read('03c-component-rules.js'), 'PublishedComponents') + '\nPublishedComponents', { require, process, Buffer });
+  let read0 = 0; const os = require('node:os'), crypto = require('node:crypto'), sha = b => crypto.createHash('sha256').update(b).digest('hex');
+  const Published = vm.runInNewContext(constBlock(read('03c-component-rules.js'), 'ComponentRules') + '\n' + constBlock(read('03c-component-rules.js'), 'PublishedComponents') + '\nPublishedComponents', { require: name => name === 'fs' ? { ...fs, readFileSync: (...args) => { read0++; return fs.readFileSync(...args); } } : require(name), process, Buffer });
   assert.deepEqual(plain(Published.STAY), { 'asr-shim': { '0.2.1': '4e81b4b787a54d46ee5cd2eb9d73d0249e196d51fac827359dfae6355c448cd4' }, 'asr-stream': { '0.2.0': 'e4f9bc85b9d7f42e6496c8bf58c4006052aa6a7295aa5f7d91113ad84c01d3a2' } }, 'component-manager-v0.1.0');
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-published-')), files = { 'start.py': 'start', 'app/tool/server.py': 'serve', 'lib/x.dll': 'a library' };
   const put = (name, text) => { const file = path.join(cwd, ...name.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
@@ -71,6 +71,9 @@ test('a recognizer that was published before the statement existed is known by i
   try {
     for (const [name, text] of Object.entries(files)) put(name, text); list(); put('app/tool/__pycache__/server.pyc', 'made by python');
     assert.deepEqual(vouched(), [false, true, false]);
+    // Everybody who has them asks every two seconds: the files are read again only if one of them has changed.
+    const once = read0; assert.ok(once > 0); for (let i = 0; i < 5; i++) assert.deepEqual(vouched(), [false, true, false]); assert.equal(read0, once);
+    assert.deepEqual(vouched({ hyperlink: { tools: { x: { role: 'submit', network: true } } } }), [true, false, true], 'a tool that goes online says it too');
     assert.deepEqual(vouched({ sendsOut: true }), [true, false, true], 'what it says itself counts more'); assert.deepEqual(vouched({ sendsOut: 'no' }), [true, false, false]);
     for (const [label, c] of [['another name', { ...component(), id: 'nose' }], ['another version', { ...component(), version: '1.0.1' }], ['a name from the language', { ...component(), id: 'constructor' }], ['another python', component({ command: process.execPath })], ['another start', component({ args: [path.join(cwd, 'app', 'tool', 'server.py')] })],
       ['one argument more', component({ args: [path.join(cwd, 'start.py'), '--send'] })], ['a way to load other code', component({ env: { PYTHONPATH: 'x' } })], ['another folder', component({ cwd: os.tmpdir() })]]) assert.deepEqual(vouched({}, c), [true, false, false], label);

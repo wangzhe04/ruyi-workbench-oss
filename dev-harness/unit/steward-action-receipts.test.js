@@ -69,7 +69,7 @@ describe('executable steward proposals', () => {
     const src = read('13k-steward-threads.js');
     const context = require('node:vm').createContext({
       stewardUnattendedByModel: () => false, stewardSaidByUser: async () => true, stewardResolveThreadCwd: async () => ({ ok: true, cwd: '/project' }),
-      createSession: async () => ({ id: 'sess_existing', title: 'Check' }), saveSession: async () => {},
+      openThread: async ({ shape }) => { const session = { id: 'sess_existing', title: 'Check' }; await shape?.(session); return session; },
       stewardLaunchTurn: () => ({ registration: Promise.resolve(null) }),
       stewardAppendDecision() {}, stewardThreadPermissionMode: () => 'default', stewardBasisOf: () => ({}),
       StewardHooks: { planResources: async () => null, applyThreadTier: () => ({ tier: 'fast' }) }, buildStewardBrief: srv.buildStewardBrief,
