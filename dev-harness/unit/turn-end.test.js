@@ -9,7 +9,7 @@ const { ENGINES, ANSWER, startEngines } = require('../lib/turn-end-fixture');
 
 let engines, app;
 before(async () => {
-  engines = await startEngines(['HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
+  engines = await startEngines(['HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'PrivacyCore', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
   app = engines.app;
 });
 after(() => engines.close());
@@ -294,11 +294,14 @@ test('what is worth remembering is looked for once at the end of a turn, and onl
     }
     // With the privacy mode on as well, and as over HTTP: the admission of the request is used up when the turn is over.
     const hooks = app.WorkDataMaintenanceHooks;
-    engines.state.config = { privacyModeV1: 'enhanced', credentialEncryptionV1: true };
+    // The keys of its codes lie in the vault of Windows. This one does the same everywhere, and the provider has no stored key.
+    const { vault } = require('../lib/privacy-test-fixture').fixture(), local = app.PrivacyCore.configHooks, kept = { sealLocal: local.sealLocal, openLocal: local.openLocal };
+    Object.assign(local, { sealLocal: vault.sealLocal, openLocal: vault.openLocal });
+    engines.state.config = { privacyModeV1: 'enhanced', credentialEncryptionV1: true, providers: engines.config.providers.map(row => ({ ...row, apiKey: '' })) };
     judged.length = 0;
     const guarded = await hooks.fresh('http', () => engines.run('provider', { message, answer, script: { file: false } }));
     assert.deepEqual([(await after(guarded)).proposal?.name, judged.length], [card.name, 1], 'privacy mode');
-    engines.state.config = {};
+    engines.state.config = {}; Object.assign(local, kept);
     // A backup or a move waits until the look is over, and none begins meanwhile. A provider that does not answer has not said no.
     let answers; const slow = new Promise(resolve => { answers = resolve; }), quick = engines.state.judge;
     engines.state.judge = async req => { if (/严格审稿人/.test(req.raw)) await slow; return quick(req); };
