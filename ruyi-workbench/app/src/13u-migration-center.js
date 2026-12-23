@@ -4272,8 +4272,9 @@ async function migrationUndoSkillCopy(f, logId) {
     const requestedBackup = migrationBackupAuthority && f.backupRef ? await migrationBackupAuthority.resolveRef(f.backupRef) : migrationBackupAuthority && f.backup ? await migrationBackupAuthority.resolveLegacy(f.backup) : f.backup;
     const present = migrationBackupAuthority ? requestedBackup : await migrationPresentPath(requestedBackup);
     backup = present && migrationPathInside(samePathKey(present), backupRoot) ? present : '';
-    // The converter puts every earlier version where plain data has them, whatever store it was in before.
-    if (!backup && !migrationBackupAuthority && item.action === 'updated') { const kept = path.join(migrationBackupRoot(), String(logId || ''), item.id); if (/^[0-9TZ-]+$/.test(String(logId || '')) && (await migrationLstat(kept))?.isDirectory()) backup = kept; }
+    // The converter puts every earlier version where plain data has them, whatever store it was in before. With two different
+    // ones of the same time (the second under <time>~2) nobody knows which it was: then nothing is replaced.
+    if (!backup && !migrationBackupAuthority && item.action === 'updated') { const kept = path.join(migrationBackupRoot(), String(logId || ''), item.id); if (/^[0-9TZ-]+$/.test(String(logId || '')) && (await migrationLstat(kept))?.isDirectory() && !await migrationLstat(path.join(migrationBackupRoot(), logId + '~2', item.id))) backup = kept; }
   }
   if (backup) {
     const descriptor = historical || migrationCapsuleDescriptor(backup);

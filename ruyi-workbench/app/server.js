@@ -108408,10 +108408,12 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     // 回答里写的相对路径按这条会话的工作文件夹算(与 /api/file/reveal 的 relativeToSession 同一口径)。
     const base = q.get('relativeToSession') === '1' && !/^[a-z]:/i.test(rawPath) ? session?.cwd || (session && config.defaultWorkspace) || '' : '';
-    if (!path.isAbsolute(rawPath) && !path.isAbsolute(base)) return send(res, apiFailure('file.path_not_absolute', {}, 'path must be absolute', 400));
-    const asked = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(base, rawPath);
     // 3.2:恢复或搬过数据之后,旧对话里写的仍是图片从前的完整路径;换成现在数据文件夹里的同一个文件(13bo current)。
-    const target = await DataBackupHooks.current?.(asked) || asked;
+    // 先按原样问:从前的路径可能是另一种系统的写法(Linux 上的 C:\…),本机的规则认不出它是完整路径。
+    const former = await DataBackupHooks.current?.(rawPath);
+    if (!former && !path.isAbsolute(rawPath) && !path.isAbsolute(base)) return send(res, apiFailure('file.path_not_absolute', {}, 'path must be absolute', 400));
+    const asked = former || (path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(base, rawPath));
+    const target = former || await DataBackupHooks.current?.(asked) || asked;
     const roots = fileAllowedRoots(session, config);
     // 安全走查 W1:非本机 UNC 在 realpath(会去连对方主机)之前拒,除非落在用户配置的 UNC 工作区里。
     if (await remoteUncDenialResolved([rawPath, target], session, config)) return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
@@ -134135,8 +134137,9 @@ async function migrationUndoSkillCopy(f, logId) {
     const requestedBackup = migrationBackupAuthority && f.backupRef ? await migrationBackupAuthority.resolveRef(f.backupRef) : migrationBackupAuthority && f.backup ? await migrationBackupAuthority.resolveLegacy(f.backup) : f.backup;
     const present = migrationBackupAuthority ? requestedBackup : await migrationPresentPath(requestedBackup);
     backup = present && migrationPathInside(samePathKey(present), backupRoot) ? present : '';
-    // The converter puts every earlier version where plain data has them, whatever store it was in before.
-    if (!backup && !migrationBackupAuthority && item.action === 'updated') { const kept = path.join(migrationBackupRoot(), String(logId || ''), item.id); if (/^[0-9TZ-]+$/.test(String(logId || '')) && (await migrationLstat(kept))?.isDirectory()) backup = kept; }
+    // The converter puts every earlier version where plain data has them, whatever store it was in before. With two different
+    // ones of the same time (the second under <time>~2) nobody knows which it was: then nothing is replaced.
+    if (!backup && !migrationBackupAuthority && item.action === 'updated') { const kept = path.join(migrationBackupRoot(), String(logId || ''), item.id); if (/^[0-9TZ-]+$/.test(String(logId || '')) && (await migrationLstat(kept))?.isDirectory() && !await migrationLstat(path.join(migrationBackupRoot(), logId + '~2', item.id))) backup = kept; }
   }
   if (backup) {
     const descriptor = historical || migrationCapsuleDescriptor(backup);
@@ -151463,7 +151466,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   // `text` is a file's content (latin1 is enough). Rows can be mixed, so every row start is looked at.
   const managed = rel => MANAGED.test(rel), looksSealed = (rel, text) => managed(rel) && (SEALED.test(text.slice(0, 400)) || /\.ndjson(?:\.prevbody)?$/i.test(rel) && /\n\{"w":[23],"/.test(text));
   // The two lists of sealed attachments. Leaving encryption (3.1) left them as they were when they named none any more. In data
-  // with a plain manifest they are no sign of sealed data: nothing reads them, and what they named is gone.
+  // with a plain manifest they are no sign of sealed data: plain data needs nothing from them, and what they named is gone.
   const SPENT_LISTS = /^uploads\/_catalog-(?:attachments|tool-images)-v1\.json$/i;
   // The four signs of encrypted data (3.3 refuses to start on them and offers the converter). `written`: records are
   // written sealed now. `leftovers`: it was encrypted once; there may be sealed records or only an unused key file.

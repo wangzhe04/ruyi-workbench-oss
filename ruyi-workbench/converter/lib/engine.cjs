@@ -82,8 +82,9 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
     if (/^config\.json(?:$|\.)/.test(name)) { const off = switchOff(await fs.readFile(file)); await put(rel, [locks.vault === false ? L.forgetVault(off) : off], info.mtimeMs); return; }
     // Copies that a crash or a repair left, and names in the program's own folders that it does not use (a copy that somebody
     // made by hand). Sealed ones are opened like any other: with the key gone nobody could later.
+    // The note where a skill was copied from is sealed too, also in a folder that is no skill (any more).
     const remains = P.isRemains(rel);
-    if ((remains || !place) && info.size && (key || remains) && P.managed(rel)) {
+    if ((remains || !place) && info.size && (key || remains) && (P.managed(rel) || /^skills\/[^/]+\/\.ruyi-import\.json$/i.test(rel))) {
       const start = await head(file), whole = !!F.sealedText(start), rows = /^\{"w":[23],"/m.test(start) || /\.ndjson/i.test(name);
       if (key && (whole && info.size <= WHOLE || rows)) try {
         if (whole) { const opened = F.openText(await fs.readFile(file, 'utf8'), key); if (!opened) fail('record_damaged'); await put(rel, watch(rel, [opened.bytes]), info.mtimeMs); report.records++; }
@@ -117,7 +118,10 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
     // One line for each attachment, not one for each of its parts.
     const wholeAside = async (dir, names, why, error) => { for (const name of names) await put(ASIDE + '/' + name, D.pieces(D.at(found.active, name))); (why === 'unreadable' ? report.unreadable : report.aside).push({ path: dir, reason: error ? String(error.code || error.message).replace('converter.', '') : why }); };
     for (const [catalog, scopeId, recordId, purpose_] of [['uploads/_catalog-attachments-v1.json', 'sessions', 'attachment-catalog', 'session'], ['uploads/_catalog-tool-images-v1.json', 'index-cache', 'tool-image-catalog', 'cache']]) {
-      if (!listing.files.has(catalog)) continue; const file = D.at(found.active, catalog); let rows;
+      if (!listing.files.has(catalog)) continue;
+      // 3.1 left these two lists, emptied, in data that it had made plain again. They need the old key and name nothing.
+      if (!key && found.mode === 'plain' && ![...listing.files.keys()].some(name => /^uploads\/[a-f0-9]{32}\/[a-f0-9]{32}\//i.test(name))) { report.leftOut['old-key'] = (report.leftOut['old-key'] || 0) + 1; continue; }
+      const file = D.at(found.active, catalog); let rows;
       try { const text = await fs.readFile(file, 'utf8'), opened = F.openText(text, needKey(Buffer.from(text))); if (!opened || opened.identity.scopeId !== scopeId || opened.identity.recordId !== recordId || opened.identity.purpose !== purpose_) fail('record_misplaced'); rows = JSON.parse(opened.bytes).rows; }
       catch (error) { if (!String(error.code || '').startsWith('converter.')) throw error; await aside(catalog, file, 'unreadable', error); continue; }
       for (const row of rows) {
@@ -147,7 +151,9 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
     if (!files.length) return; files.sort((a, b) => a.rel < b.rel ? -1 : 1);
     for (const row of files) if (row.rel.toLowerCase() === '.ruyi-import.json' && key) try { const opened = F.openText(row.bytes.toString('utf8'), key); if (opened) row.bytes = opened.bytes; } catch { /* stays as it was saved */ }
     const print = F.sha(JSON.stringify(files.map(row => [row.rel, F.sha(row.bytes)]))), name = stamp + '/' + id, known = seen.get(name.toLowerCase()) || []; if (known.includes(print)) return; known.push(print); seen.set(name.toLowerCase(), known);
-    const dir = 'migrations/skill-backups/' + name + (known.length > 1 ? '~' + known.length : ''); for (const row of files) if (safe(row.rel)) await put(dir + '/' + row.rel, [row.bytes]); report.skillVersions++;
+    // The program looks at every folder <time>/<skill> when it starts and refuses a name that is no skill. It passes over a time
+    // that is none, so another version of the same time and skill gets its number there.
+    const dir = 'migrations/skill-backups/' + stamp + (known.length > 1 ? '~' + known.length : '') + '/' + id; for (const row of files) if (safe(row.rel)) await put(dir + '/' + row.rel, [row.bytes]); report.skillVersions++;
   };
   async function skillVersions() {
     const roots = [...new Set([path.join(found.active, 'migrations', 'skill-backups'), path.join(found.start, 'migrations', 'skill-backups'), ...found.generations.map(root => path.join(root, 'migrations', 'skill-backups')), path.join(found.control, 'skill-backups')].map(root => path.resolve(root)))];
@@ -162,26 +168,38 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
           if (sealed) { const box = rel.endsWith('archive') ? F.openBinary(text, needKey(Buffer.from(text))) : F.openText(text, needKey(Buffer.from(text))); identity = box.identity; snapshot = JSON.parse(rel.endsWith('archive') ? F.unzip(box.bytes) : box.bytes); } else snapshot = JSON.parse(text);
           const parts = dir.split('/'), stamp = snapshot.stamp || /^skill-backup(?:s|-history):([0-9TZ-]+)$/.exec(identity?.scopeId || '')?.[1], folded = /^skill-backup:([a-z0-9_-]{1,64}):/i.exec(identity?.recordId || '')?.[1];
           const id = snapshot.id || (parts.at(-1).toLowerCase() === folded ? parts.at(-1) : folded); if (!/^[0-9TZ-]+$/.test(stamp || '') || !/^[A-Za-z0-9_-]{1,64}$/.test(id || '')) fail('record_misplaced');
-          updates.set(String((snapshot.snapshot || snapshot).revision || '').toLowerCase(), { stamp, id }); await keep(stamp, id, F.skillFiles(snapshot.snapshot || snapshot)); report.records += sealed ? 1 : 0;
+          const files = F.skillFiles(snapshot.snapshot || snapshot); updates.set(String((snapshot.snapshot || snapshot).revision || '').toLowerCase(), { stamp, id, files: new Map(files.filter(row => !isNote(row.rel)).map(row => [row.rel, F.sha(row.bytes)])) }); await keep(stamp, id, files); report.records += sealed ? 1 : 0;
         } catch (error) { if (!String(error.code || '').startsWith('converter.')) throw error; await aside('skill-versions/' + rel, D.at(root, rel), 'unreadable', error); }
       }
       // Plain copies <stamp>/<id>/…, not the emptied originals next to a sealed archive.
       const plain = new Map();
-      for (const rel of listing.files.keys()) { const hit = /^(?:objects-v1\/)?([0-9TZ-]+)\/([A-Za-z0-9_-]{1,64})\/(.+)$/.exec(rel); if (!hit || inBox.has(rel.slice(0, rel.length - hit[3].length - 1))) continue; const name = hit[1] + '/' + hit[2]; if (!plain.has(name)) plain.set(name, []); plain.get(name).push([hit[3], rel]); }
-      for (const [name, rows] of plain) { check(); const files = []; for (const [rel, from] of rows) files.push({ rel, bytes: await fs.readFile(D.at(root, from)) }); await keep(...name.split('/'), files); }
+      for (const rel of listing.files.keys()) { const hit = /^(?:objects-v1\/)?([0-9TZ-]+(?:~\d+)?)\/([A-Za-z0-9_-]{1,64})\/(.+)$/.exec(rel); if (!hit || inBox.has(rel.slice(0, rel.length - hit[3].length - 1))) continue; const name = hit[1] + '/' + hit[2]; if (!plain.has(name)) plain.set(name, []); plain.get(name).push([hit[3], rel]); }
+      for (const [name, rows] of plain) { check(); const files = []; for (const [rel, from] of rows) files.push({ rel, bytes: await fs.readFile(D.at(root, from)) }); await keep(...name.replace(/~\d+(?=\/)/, '').split('/'), files); }
     }
   }
-  // An update puts the skill aside as skills/.ruyi-retired-<number> before the new one gets its place. If it was interrupted in
-  // between, the program finished that at its next start, with a list that is not taken along. So it is done here: a skill
-  // that is missing comes back, and one that has its new version keeps the former one among the earlier versions.
-  const RETIRED = /^skills\/\.ruyi-retired-([a-f0-9]{64})\//i;
+  // A copy, an update or an undo of a skill works in folders of its own: .ruyi-copy-… is the new one in the making, .ruyi-retired-…
+  // the former one, put aside until the new one has its place. If it was interrupted, the program finishes it at its next start,
+  // with a list that is not taken along. So it is done here, by the same rules, and nobody has to know these names later.
+  const HALF = /^skills\/(\.ruyi-(?:retired-([a-f0-9]{64})|copy-[^/]+))\//i, isNote = rel => rel.toLowerCase() === '.ruyi-import.json', halfPlaces = new Map();
   async function interruptedUpdates(main, tick) {
-    const found_ = new Map(); for (const [rel, info] of main.files) { const hit = RETIRED.exec(rel); if (!hit) continue; const number = hit[1].toLowerCase(); if (!found_.has(number)) found_.set(number, []); found_.get(number).push([rel, rel.slice(hit[0].length), info]); }
-    for (const [number, rows] of found_) {
-      const update = updates.get(number), into = update && 'skills/' + update.id, there = update && [...main.files.keys(), ...main.links.map(link => link.path + '/')].some(rel => rel.toLowerCase().startsWith(into.toLowerCase() + '/'));
-      if (there) { const files = []; for (const [rel, name, info] of rows) { check(); files.push({ rel: name, bytes: await fs.readFile(D.at(found.active, rel)) }); tick(info); } await keep(update.stamp, update.id, files); continue; }
-      for (const [rel, name, info] of rows) { check(); await one(update ? into + '/' + name : rel, info, rel); tick(info); }
-      if (update) report.revived.push(update.id); else gap(rows[0][0].split('/').slice(0, 2).join('/'), 'skill_half');
+    const folders = new Map(); for (const [rel, info] of main.files) { const hit = HALF.exec(rel); if (!hit) continue; if (!folders.has(hit[1])) folders.set(hit[1], { number: hit[2]?.toLowerCase(), rows: [] }); folders.get(hit[1]).rows.push([rel, rel.slice(hit[0].length), info]); }
+    const present = new Set(); for (const rel of [...main.files.keys(), ...main.links.map(link => link.path + '/')]) if (!HALF.test(rel)) { const hit = /^skills\/([^/]+)\//i.exec(rel); if (hit) present.add(hit[1].toLowerCase()); }
+    const bring = async (id, rows, from) => { for (const [rel, name, info] of rows) { check(); await one('skills/' + id + '/' + name, info, rel); } present.add(id.toLowerCase()); halfPlaces.set(from, 'skills/' + id); report.revived.push(id); };
+    for (const [folder, { number, rows }] of folders) {
+      const place = 'skills/' + folder; for (const [, , info] of rows) tick(info);
+      if (!number) {
+        // An undo puts the earlier version together before it exchanges the two; between the two renames the skill is missing.
+        const built = new Map(); if (/^\.ruyi-copy-restore-/i.test(folder)) for (const [rel, name, info] of rows) { const hit = /^rebuilt\/([A-Za-z0-9_-]{1,64})\/(.+)$/i.exec(name); if (!hit) continue; if (!built.has(hit[1])) built.set(hit[1], []); built.get(hit[1]).push([rel, hit[2], info]); }
+        for (const [id, files] of built) if (!present.has(id.toLowerCase())) await bring(id, files, place + '/rebuilt/' + id);
+        report.aside.push({ path: place, reason: 'never-finished' }); continue;
+      }
+      const update = updates.get(number);
+      if (!update) { for (const [rel, , info] of rows) { check(); await one(rel, info); } halfPlaces.set(place, place); gap(place, 'skill_half'); continue; }
+      const files = []; for (const [rel, name] of rows) { check(); files.push({ rel: name, bytes: await fs.readFile(D.at(found.active, rel)) }); }
+      // The program removes this folder when the new version is in its place. If it began with that, parts are missing here that
+      // the saved version has: then the update was finished, and nothing in this folder is needed.
+      const own = files.filter(row => !isNote(row.rel)), saved = own.every(row => update.files.get(row.rel) === F.sha(row.bytes)), begun = saved && own.length < update.files.size;
+      if (present.has(update.id.toLowerCase())) { if (!saved) await keep(update.stamp, update.id, files); } else if (!begun) await bring(update.id, rows, place);
     }
   }
   const safe = rel => typeof rel === 'string' && rel && !/[\x00-\x1f<>:"|?*\\]/.test(rel) && rel.split('/').every(part => part && part !== '.' && part !== '..');
@@ -213,7 +231,7 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
   try {
     let done = 0; const tick = row => { done += row.size; onProgress({ phase: 'converting', files: report.files, bytes: done, totalFiles: main.files.size, totalBytes: total + worksBytes }); };
     const sealedUploads = await attachments(main);
-    await D.each(main.files, 6, async ([rel, info]) => { check(); if (RETIRED.test(rel)) return; if (!/^uploads\/_catalog-/i.test(rel) && !sealedUploads.has(rel)) await one(rel, info); tick(info); });
+    await D.each(main.files, 6, async ([rel, info]) => { check(); if (HALF.test(rel)) return; if (!/^uploads\/_catalog-/i.test(rel) && !sealedUploads.has(rel)) await one(rel, info); tick(info); });
     const worksExpect = [], put2 = async (rel, from, mtimeMs) => worksExpect.push([rel, await D.writeNew(D.at(worksStaging, rel), D.pieces(from), mtimeMs)]);
     const data = names(taken), art = names(), own = worksRoots.find(row => row.own);
     if (own) for (const [rel, info] of own.value.files) { check(); art.add(rel); await put2(rel, D.at(own.root, rel), info.mtimeMs); tick(info); }
@@ -244,7 +262,8 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
     for (const row of main.followed) report.links.push({ ...row, kept: true, copied: true });
     for (const [rel, from, info] of older) { check(); if (!data.free(rel)) continue; data.add(rel); note(rel, await D.writeNew(D.at(staging, rel), D.pieces(from), info.mtimeMs)); }
     for (const { root, value, own: mine } of worksRoots) if (!mine) for (const [rel, info] of value.files) { check(); if (!art.free(rel)) continue; art.add(rel); await put2(rel, D.at(root, rel), info.mtimeMs); tick(info); }
-    await skillVersions(); await interruptedUpdates(main, tick); for (const dir of main.empty) await fs.mkdir(D.at(staging, dir), { recursive: true });
+    await skillVersions(); await interruptedUpdates(main, tick);
+    for (const dir of main.empty) { const half = HALF.test(dir + '/') ? [...halfPlaces].find(([from]) => (dir + '/').startsWith(from + '/')) : ['', '']; if (half) await fs.mkdir(D.at(staging, half[1] + dir.slice(half[0].length)), { recursive: true }); }
     for (const rel of main.odd) lost(rel, 'name_invalid'); for (const { value } of worksRoots) for (const rel of value.odd) lost('components/' + rel, 'name_invalid');
     for (const { rel, from, into, space, current } of again) {
       if (!current) { if (!space.free(rel)) continue; space.add(rel); } const file = D.at(into, rel), way = await lead(from), name = (into === worksStaging ? 'components/' : '') + rel; let kept = false;

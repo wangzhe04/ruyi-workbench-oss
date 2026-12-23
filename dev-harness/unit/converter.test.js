@@ -32,18 +32,37 @@ test('a list whose proof hangs on the old key is left behind, readable or not, a
   const report = await w.convert(); same(w); w.untouched(); assert.deepEqual([...census(w.to).keys()].filter(rel => rel.includes('observation-owners')), []); assert.deepEqual([report.complete, report.unreadable, report.gaps], [true, [], []]);
 });
 
-test('a skill whose update was interrupted comes back, and none disappears without a word', async t => {
-  const w = world(t), stamp = '2026-11-02T10-00-00-000Z', put = (rel, body, root = w.root) => { const file = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); }, number = letter => letter.repeat(64), box = (id, files, letter) => put('.work-data/skill-backups/objects-v1/' + stamp + '/' + id + '/archive', M.skillBox(stamp, id, files, number(letter)), w.base);
-  const note = id => ({ purpose: 'backup', scopeId: 'skills', recordId: 'skill-import:' + id.toLowerCase() });
-  // Put aside, and the new one did not get its place: the program would take the old one back at its next start.
-  box('Drei', { 'SKILL.md': 'drei alt', 'sub/x.md': 'x' }, 'a'); for (const [rel, body] of [['SKILL.md', 'drei alt'], ['sub/x.md', 'x'], ['.ruyi-import.json', M.chunked('{"schema":1}', note('Drei'), 64)]]) put('skills/.ruyi-retired-' + number('a') + '/' + rel, body); put('skills/.ruyi-copy-Drei-' + stamp + '/SKILL.md', 'drei neu');
-  // The new one is there and only the clean-up was missing: the former one is an earlier version, once.
-  box('Vier', { 'SKILL.md': 'vier alt' }, 'b'); put('skills/.ruyi-retired-' + number('b') + '/SKILL.md', 'vier alt'); put('skills/Vier/SKILL.md', 'vier neu'); w.mark();
-  const report = await w.convert(), read = rel => fs.readFileSync(path.join(w.to, ...rel.split('/')), 'utf8'), names = () => fs.readdirSync(path.join(w.to, 'skills')); same(w); w.untouched();
-  assert.deepEqual([read('skills/Drei/SKILL.md'), read('skills/Drei/sub/x.md'), read('skills/Drei/.ruyi-import.json'), read('skills/Vier/SKILL.md'), read('migrations/skill-backups/' + stamp + '/Vier/SKILL.md')], ['drei alt', 'x', '{"schema":1}', 'vier neu', 'vier alt']); assert.ok(!names().some(name => name.startsWith('.ruyi-retired-'))); assert.deepEqual(fs.readdirSync(path.join(w.to, 'migrations', 'skill-backups', stamp)).sort(), ['Drei', 'Vier']);
-  assert.deepEqual([report.revived, report.complete], [['Drei'], true]); assert.match(fs.readFileSync(path.join(w.to, REPORT), 'utf8'), /更新到一半时中断了.*Drei/);
-  // Nobody knows its name any more: it stays where it is, and the result says so.
-  const v = world(t); fs.mkdirSync(path.join(v.root, 'skills', '.ruyi-retired-' + number('c')), { recursive: true }); fs.writeFileSync(path.join(v.root, 'skills', '.ruyi-retired-' + number('c'), 'SKILL.md'), 'wer bin ich'); v.mark(); const half = await v.convert(); assert.equal(fs.readFileSync(path.join(v.to, 'skills', '.ruyi-retired-' + number('c'), 'SKILL.md'), 'utf8'), 'wer bin ich'); assert.deepEqual([half.complete, half.gaps], [false, [{ path: 'skills/.ruyi-retired-' + number('c'), kind: 'skill_half' }]]);
+test('a copy, update or undo of a skill that was interrupted is finished like the program does it, and nothing vanishes without a word', async t => {
+  const stamp = '2026-11-02T10-00-00-000Z', number = letter => letter.repeat(64), note = id => M.chunked('{"schema":1,"id":"' + id + '"}', { purpose: 'backup', scopeId: 'skills', recordId: 'skill-import:' + id.toLowerCase() }, 64), old = { 'SKILL.md': 'alt', 'sub/x.md': 'x' };
+  const state = (skills, box = {}) => { const w = world(t), put = (rel, body, root = w.root) => { const file = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); }; for (const [folder, files] of Object.entries(skills)) for (const [rel, body] of Object.entries(files)) put('skills/' + folder + '/' + rel, body); for (const [id, [letter, files]] of Object.entries(box)) put('.work-data/skill-backups/objects-v1/' + stamp + '/' + id + '/archive', M.skillBox(stamp, id, files, number(letter)), w.base); w.mark(); return w; };
+  const done = async w => { const report = await w.convert(); same(w); w.untouched(); const all = [...census(w.to).keys()], read = rel => { try { return fs.readFileSync(path.join(w.to, ...rel.split('/')), 'utf8'); } catch { return null; } };
+    // The program looks at these two kinds of folders when it starts and refuses names that are none; a sealed note would stop every backup.
+    for (const rel of all) { const hit = /^migrations\/skill-backups\/([0-9TZ-]+)\/([^/]+)\//.exec(rel); if (hit) assert.match(hit[2], /^[A-Za-z0-9_-]{1,64}$/, rel); } for (const rel of all.filter(name => name.endsWith('.ruyi-import.json'))) assert.ok(!read(rel).includes('"workData"'), rel);
+    return { report, read, skills: fs.readdirSync(path.join(w.to, 'skills')).filter(name => ['drei', 'vier'].includes(name.toLowerCase()) || name.startsWith('.')).sort(), versions: all.filter(rel => rel.startsWith('migrations/skill-backups/' + stamp)).sort() }; };
+  const retired = letter => '.ruyi-retired-' + number(letter), copy = '.ruyi-copy-Drei-' + stamp, noted = (id, files) => ({ ...files, '.ruyi-import.json': note(id) }), saved = id => ['SKILL.md', 'sub/x.md', '.ruyi-import.json'].map(rel => 'migrations/skill-backups/' + stamp + '/' + id + '/' + rel).sort();
+  { // Between the two renames: the former one is put aside, the new one has no place yet. The program takes the former one back.
+    const w = state({ [retired('a')]: noted('Drei', old), [copy]: noted('Drei', { 'SKILL.md': 'neu' }) }, { Drei: ['a', noted('Drei', old)] }); fs.mkdirSync(path.join(w.root, 'skills', retired('a'), 'leer')); const { report, read, skills, versions } = await done(w);
+    assert.deepEqual([skills, read('skills/Drei/SKILL.md'), read('skills/Drei/sub/x.md'), read('skills/Drei/.ruyi-import.json')], [['Drei'], 'alt', 'x', '{"schema":1,"id":"Drei"}']); assert.ok(fs.existsSync(path.join(w.to, 'skills', 'Drei', 'leer'))); assert.deepEqual(versions, saved('Drei')); assert.deepEqual([report.revived, report.complete], [['Drei'], true]);
+    assert.ok(report.aside.some(row => row.path === 'skills/' + copy && row.reason === 'never-finished')); assert.match(read(REPORT), /更新到一半时中断了.*Drei/); }
+  for (const [name, left] of [['whole', noted('Vier', old)], ['half removed', { 'sub/x.md': 'x' }]]) { // The new one has its place, and the former one is being removed.
+    const { report, read, skills, versions } = await done(state({ Vier: noted('Vier', { 'SKILL.md': 'neu' }), [retired('b')]: left }, { Vier: ['b', noted('Vier', old)] })); assert.deepEqual([skills, read('skills/Vier/SKILL.md'), versions, report.revived, report.complete], [['Vier'], 'neu', saved('Vier'), [], true], name); }
+  { // The same, and the user removed the new one since: it does not come back in parts.
+    const { report, skills, versions } = await done(state({ [retired('b')]: { 'sub/x.md': 'x' } }, { Vier: ['b', noted('Vier', old)] })); assert.deepEqual([skills, versions, report.revived], [[], saved('Vier'), []]); }
+  { // Something in it is not what was saved: kept as another version, under a time that the program passes over.
+    const { read, versions } = await done(state({ Vier: { 'SKILL.md': 'neu' }, [retired('b')]: { 'SKILL.md': 'von Hand geändert' } }, { Vier: ['b', old] })); assert.equal(read('migrations/skill-backups/' + stamp + '~2/Vier/SKILL.md'), 'von Hand geändert'); assert.equal(versions.length, 3); }
+  { // An undo between its two renames: the earlier version is put together and gets its place.
+    const undo = '.ruyi-copy-restore-' + 'e'.repeat(48); const { report, read, skills } = await done(state({ [undo]: { 'rebuilt/Drei/SKILL.md': 'alt', 'rebuilt/Drei/.ruyi-import.json': note('Drei'), 'previous/SKILL.md': 'neu' } })); assert.deepEqual([skills, read('skills/Drei/SKILL.md'), read('skills/Drei/.ruyi-import.json'), report.revived], [['Drei'], 'alt', '{"schema":1,"id":"Drei"}', ['Drei']]); }
+  { // Nobody knows its name any more: it stays where it is, opened, and the result says so.
+    const { report, read } = await done(state({ [retired('c')]: noted('Wer', { 'SKILL.md': 'wer bin ich' }) })); assert.deepEqual([read('skills/' + retired('c') + '/SKILL.md'), report.complete, report.gaps], ['wer bin ich', false, [{ path: 'skills/' + retired('c'), kind: 'skill_half' }]]); }
+  { // Two folders for one skill: the first gets the place, the other is an earlier version.
+    const w = state({ [retired('a')]: { 'SKILL.md': 'eins' }, [retired('d')]: { 'SKILL.md': 'zwei' } }, { Drei: ['a', { 'SKILL.md': 'eins' }] }), other = path.join(w.base, '.work-data', 'skill-backups', 'plain-v1', 'z', 'Drei'); fs.mkdirSync(other, { recursive: true }); fs.writeFileSync(path.join(other, 'archive'), M.skillBox(stamp, 'Drei', { 'SKILL.md': 'anders' }, number('d'))); w.mark(); const { report, read, versions } = await done(w); assert.deepEqual(report.revived, ['Drei']); assert.equal(read('skills/Drei/SKILL.md'), 'eins'); assert.deepEqual(versions.map(read).sort(), ['anders', 'eins', 'zwei']); }
+});
+
+test('the emptied attachment lists that 3.1 left in plain data ask for no key', async t => {
+  const w = world(t), plain = path.join(w.dir, 'plain'); fs.mkdirSync(path.join(plain, 'uploads', 'file_a'), { recursive: true }); fs.writeFileSync(path.join(plain, 'config.json'), '{}'); fs.writeFileSync(path.join(plain, 'uploads', 'file_a', 'a.txt'), 'a'); for (const [name, id] of [['attachments', { purpose: 'session', scopeId: 'sessions', recordId: 'attachment-catalog' }], ['tool-images', { purpose: 'cache', scopeId: 'index-cache', recordId: 'tool-image-catalog' }]]) fs.writeFileSync(path.join(plain, 'uploads', '_catalog-' + name + '-v1.json'), M.chunked('{"rows":[]}', id, 64));
+  const to = path.join(w.dir, 'ziel'), report = await run({ from: plain, to }); assert.deepEqual([report.complete, report.unreadable, report.gaps], [true, [], []]); assert.deepEqual(fs.readdirSync(path.join(to, 'uploads')), ['file_a']);
+  // With a sealed attachment next to them they do name something, and only the key can tell what.
+  fs.mkdirSync(path.join(plain, 'uploads', 'a'.repeat(32), 'b'.repeat(32)), { recursive: true }); fs.writeFileSync(path.join(plain, 'uploads', 'a'.repeat(32), 'b'.repeat(32), 'manifest.json'), '{}'); await assert.rejects(run({ from: plain, to: to + '2' }), code('unreadable'));
 });
 
 test('works next to the data come along, and the place of chats is written down', async t => {
@@ -99,7 +118,9 @@ test('an unfinished maintenance job does not matter: the manifest decides, and t
 
 test('skill versions in several places come once each, different ones side by side', async t => {
   const w = world(t), stamp = '2026-11-01T10-00-00-000Z'; w.write(`.work-data/skill-backups/plain-v1/x/y/archive`, M.skillBox(stamp, 'One', { 'SKILL.md': 'alt', 'sub/x.md': 'y' }), w.base); w.write(`.work-data/skill-backups/representations-v1/${'c'.repeat(48)}/z/capsule/archive`, M.skillBox(stamp, 'one', { 'SKILL.md': 'anders' }), w.base);
-  const report = await w.convert(); same(w); assert.equal(report.skillVersions, 3); assert.equal(fs.readFileSync(path.join(w.to, 'migrations', 'skill-backups', stamp, 'one~2', 'SKILL.md'), 'utf8'), 'anders');
+  const report = await w.convert(); same(w); assert.equal(report.skillVersions, 3); assert.equal(fs.readFileSync(path.join(w.to, 'migrations', 'skill-backups', stamp + '~2', 'one', 'SKILL.md'), 'utf8'), 'anders');
+  // Converting or moving once more keeps both.
+  const again = path.join(w.dir, 'noch einmal'), second = await run({ from: w.to, to: again }); assert.equal(second.skillVersions, 3); assert.equal(fs.readFileSync(path.join(again, 'migrations', 'skill-backups', stamp + '~2', 'one', 'SKILL.md'), 'utf8'), 'anders');
 });
 
 test('nothing is overwritten, nothing is written into the source, and a full or changed disk is noticed', async t => {

@@ -185,9 +185,10 @@ not read these copies, nor a restored one: they hold the same chats and keys as 
    attachments (back to `uploads/<id>/<name>`), skill capsules (back to folders).
 4. Search indexes and caches are left out always and rebuilt. So is `checkpoints/<chat>/observation-owners-v1.json`: its
    proof is made with the data's key, so plain data could never use it (the program ignores the file there). `config.json` and its
-   backups get the switch off; no key file and no manifest in the target. A skill whose update was interrupted lies in
-   `skills/.ruyi-retired-<number>`, and only the sealed list of the update knows its name: it gets its place back, or, if the new
-   version has it, stays an earlier version. Without a name it is a gap.
+   backups get the switch off; no key file and no manifest in the target. A copy, update or undo of a skill that was interrupted
+   (`skills/.ruyi-retired-…`, `.ruyi-copy-…`) is finished here by the rules of the program, because the sealed list it would need
+   stays behind: a skill that has no place gets it back, what was only being removed is dropped. Without a name it is a gap. Two
+   different versions of one skill and time lie under `<time>` and `<time>~2`; the program passes over the second folder.
 5. Model keys and robot keys are locked to the Windows account apart from the data's key. If they do not open here, they
    are locked again with what the recovery package holds, or set aside as in restore; the program would not start otherwise.
 6. Read all targets back and compare; the source's sizes and times must be unchanged (except the program's own log).

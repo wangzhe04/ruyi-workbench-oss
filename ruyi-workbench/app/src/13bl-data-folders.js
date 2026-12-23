@@ -125,7 +125,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   // `text` is a file's content (latin1 is enough). Rows can be mixed, so every row start is looked at.
   const managed = rel => MANAGED.test(rel), looksSealed = (rel, text) => managed(rel) && (SEALED.test(text.slice(0, 400)) || /\.ndjson(?:\.prevbody)?$/i.test(rel) && /\n\{"w":[23],"/.test(text));
   // The two lists of sealed attachments. Leaving encryption (3.1) left them as they were when they named none any more. In data
-  // with a plain manifest they are no sign of sealed data: nothing reads them, and what they named is gone.
+  // with a plain manifest they are no sign of sealed data: plain data needs nothing from them, and what they named is gone.
   const SPENT_LISTS = /^uploads\/_catalog-(?:attachments|tool-images)-v1\.json$/i;
   // The four signs of encrypted data (3.3 refuses to start on them and offers the converter). `written`: records are
   // written sealed now. `leftovers`: it was encrypted once; there may be sealed records or only an unused key file.

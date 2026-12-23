@@ -25,5 +25,7 @@ test('everything else is still looked at: an edited copy stays, a place that nev
   for (const from of [path.join(root, 'fremd'), path.join(root, 'früher', 'Ruyi2')]) assert.equal((await undo(await log('fünf'.replace('ü', 'u'), { from }))).reason, 'invalid-log', from);
   assert.equal((await undo({ ...await log('sechs'), file: path.join(former, 'skills', 'sieben') })).reason, 'invalid-log', 'another skill');
   await assert.rejects(undo(await log('acht', { kept: false })), /backup is unavailable/); assert.equal(now('acht'), 'new', 'nothing is removed when the earlier version is missing');
+  // Two different versions of the same time: nobody knows which one it was.
+  put(path.join(api.paths.data, 'migrations', 'skill-backups', STAMP + '~2', 'zehn', 'SKILL.md'), 'another'); await assert.rejects(undo(await log('zehn')), /backup is unavailable/); assert.equal(now('zehn'), 'new');
   fs.rmSync(path.join(api.paths.data, 'data-origin-v1.json')); assert.equal((await undo(await log('neun'))).reason, 'invalid-log'); assert.equal(now('neun'), 'new');
 });
