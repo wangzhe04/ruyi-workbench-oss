@@ -81,12 +81,13 @@ function sr8WaiverAccepted(receipt, version, serverSha256, candidate, readReceip
     && skippedUnit.every((row, i) => typeof row?.file === 'string' && typeof row.name === 'string'
       && row.file === receipt.skipped.unit[i]?.file && row.name === receipt.skipped.unit[i]?.name);
 }
-// Each preview qualifies both archives independently of the RC1 waiver.
-function previewQualified(decision, candidate, readReceipt) {
+// Each preview, and each final version, qualifies both archives independently of the RC1 waiver.
+const ownPackageKinds = ['semantic-preview-release-exception', 'semantic-final-release-exception'];
+function packagesQualified(decision, candidate, readReceipt) {
   const packages = readReceipt(candidate?.packageQualification);
   const regression = readReceipt(candidate?.regression);
   const digest = s => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
-  return decision?.kind === 'semantic-preview-release-exception'
+  return ownPackageKinds.includes(decision?.kind)
     && packages?.applicationVersion === decision.version && packages.complete === true
     && packages.failures === 0 && packages.fullInstall?.mcpStdioPassed === true
     && packages.fullInstall.idempotent === true
@@ -132,9 +133,13 @@ function check(root, { force = false } = {}) {
   // Every preview requires its own versioned decision, regression and both ZIPs.
   // Preview 3 already identifies internal installations and cannot use this exception.
   const preview = version === '3.1.0-preview.1' || version === '3.1.0-preview.2' || version === '3.1.0-preview.4';
+  // A final version reaches everybody at once. It needs a decision of its own that names the limits and both ZIPs.
+  // The decision of a candidate never carries over.
+  const final = /^3\.1\.(?:0|[1-9]\d*)$/.test(version);
   if (data.releaseException) {
     const receipt = readReceipt(data.releaseException);
     const scopeMatches = preview ? receipt?.kind === 'semantic-preview-release-exception'
+      : final ? receipt?.kind === 'semantic-final-release-exception'
       : /^3\.1\.0-rc\.[1-9]\d*$/.test(version) && receipt?.kind === 'semantic-rc-release-exception';
     if (scopeMatches && receipt.schema === 1 && receipt.version === version
       && receipt.scope === 'windows-x64-slim-and-full'
@@ -143,8 +148,8 @@ function check(root, { force = false } = {}) {
       && verify(source) && receipt.serverSha256 === source.sha256) {
       acceptedExceptions = receipt.gates;
     } else errors.push('semantic release exception is invalid for this candidate');
-    if (preview && !previewQualified(receipt, data.currentWork?.finalWindowsCandidate, readReceipt))
-      errors.push('SR8 preview package or regression evidence is missing or changed');
+    if ((preview || final) && !packagesQualified(receipt, data.currentWork?.finalWindowsCandidate, readReceipt))
+      errors.push('SR8 preview or final package or regression evidence is missing or changed');
   }
   const waivedGates = [];
   for (const id of required) {

@@ -143,7 +143,40 @@ test('3.1 release rejects pending gates and stale evidence while candidate 3.0 b
   saveWaiver(waiver);
   saveVersion('3.1.0-rc.2'); assert.throws(() => check(root), /SR8 is not accepted/);
   saveVersion('3.1.0'); assert.throws(() => check(root), /exception is invalid/);
-  saveVersion(version);
+  // The final version: its own decision with both ZIPs and a full regression, never the one of a candidate.
+  data.gates[7].status = 'pass'; data.gates[7].evidence = [evidence]; delete data.gates[7].waiver;
+  const finalCommit = '9'.repeat(40);
+  const saveFinal = (change = () => {}, finalVersion = '3.1.0') => {
+    saveVersion(finalVersion);
+    const parts = {
+      decision: { schema: 1, kind: 'semantic-final-release-exception', version: finalVersion, scope: 'windows-x64-slim-and-full',
+        decision: 'maintainer-accepted-known-limitations', gates: ['SR2', 'SR5'], serverSha256: previewServerHash, packages: { ...previewPackages } },
+      packages: { ...structuredClone(qualification), applicationVersion: finalVersion, sourceBaseRevision: finalCommit,
+        packages: Object.fromEntries(Object.entries(previewPackages).map(([variant, zipSha256]) => [variant, { version: finalVersion, zipSha256 }])) },
+      tests: { candidateCommit: finalCommit, serverSha256: previewServerHash, unit: passed, static: passed, syntax: passed, e2e: passed },
+    };
+    change(parts);
+    data.releaseException = write('final-decision.json', JSON.stringify(parts.decision));
+    data.currentWork = { finalWindowsCandidate: { products: finalCommit,
+      packageQualification: write('final-packages.json', JSON.stringify(parts.packages)), regression: write('final-tests.json', JSON.stringify(parts.tests)) } };
+    save();
+  };
+  saveFinal(); assert.deepEqual(check(root).acceptedExceptions, ['SR2', 'SR5']);
+  saveFinal(() => {}, '3.1.1'); assert.deepEqual(check(root).acceptedExceptions, ['SR2', 'SR5']);
+  for (const [change, expected] of [
+    [p => { p.decision.kind = 'semantic-rc-release-exception'; }, /exception is invalid/],
+    [p => { p.decision.version = '3.1.0-rc.14'; }, /exception is invalid/],
+    [p => { p.decision.decision = 'draft'; }, /exception is invalid/],
+    [p => { p.decision.gates = ['SR2']; }, /exception is invalid/],
+    [p => { p.decision.serverSha256 = '0'.repeat(64); }, /exception is invalid/],
+    [p => { delete p.decision.packages; }, /SR8 preview or final/],
+    [p => { p.packages.packages.full.zipSha256 = '0'.repeat(64); }, /SR8 preview or final/],
+    [p => { p.packages.failures = 1; }, /SR8 preview or final/],
+    [p => { p.tests.candidateCommit = '8'.repeat(40); }, /SR8 preview or final/],
+    [p => { p.tests.e2e = { pass: 1, fail: 1 }; }, /SR8 preview or final/],
+  ]) { saveFinal(change); assert.throws(() => check(root), expected, String(change)); }
+  saveFinal(() => {}, '3.2.0'); assert.throws(() => check(root), /exception is invalid/);
+  saveVersion(version); data.releaseException = rcDecision; save();
   write('ruyi-workbench/app/server.js', 'changed'); assert.throws(() => check(root), /exception is invalid/);
 });
 function acceptedPrivacy() {
