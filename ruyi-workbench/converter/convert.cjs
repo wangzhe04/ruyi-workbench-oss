@@ -18,7 +18,7 @@ const TEXT = {
 const explain = error => { const code = String(error?.code || '').replace(/^converter\./, ''), extra = error?.params?.path || (error?.params?.files || []).map(row => row.path + (row.reason ? '（' + (E.WHY[row.reason] || row.reason) + '）' : '')).join('\n  '); return (TEXT[code] || '没有完成：' + (error?.message || error)) + (extra ? '\n  ' + extra : '') + (error?.params?.required ? `\n  需要 ${size(error.params.required)}，剩余 ${size(error.params.available)}` : ''); };
 const size = bytes => bytes >= 1 << 30 ? (bytes / (1 << 30)).toFixed(1) + ' GB' : Math.max(1, Math.round(bytes / (1 << 20))) + ' MB';
 
-// request: { from | package, to, works?, worksFrom?, extra?, keyPackage?, password?, acceptUnreadable?, lockHeld?, purpose? }
+// request: { from | package, to, works?, worksFrom?, extra?, names?, keyPackage?, password?, acceptUnreadable?, lockHeld?, purpose? }
 async function run(request, { signal, onProgress, unprotect, protect } = {}) {
   if (typeof request.to !== 'string' || !path.isAbsolute(request.to)) fail('folder_missing', { path: String(request.to) });
   const parent = await fs.realpath(path.dirname(path.resolve(request.to))).catch(error => fail('folder_missing', { path: path.dirname(request.to) }, error)), target = path.join(parent, path.basename(path.resolve(request.to)));
@@ -36,7 +36,7 @@ async function run(request, { signal, onProgress, unprotect, protect } = {}) {
     } else if (!request.lockHeld) release = await D.lock(from);
     const found = await S.look(from); key = await S.unlock(found, { offered, unprotect });
     if (request.package) found.package = path.resolve(request.package);
-    return { ...await E.convert({ found, key, target, works: request.works || target + '-components', keys: offered, extras: box?.extras, unprotect, protect, worksFrom: request.package ? undefined : request.worksFrom || await worksOf(request.from, found.start), extra: request.extra || [], acceptUnreadable: request.acceptUnreadable === true, purpose: request.purpose, signal, onProgress }), signs: found.signs, wasEncrypted: !!key || found.mode === 'encrypted', app: box?.app };
+    return { ...await E.convert({ found, key, target, works: request.works || target + '-components', keys: offered, extras: box?.extras, unprotect, protect, worksFrom: request.package ? undefined : request.worksFrom || await worksOf(request.from, found.start), extra: request.extra || [], spelled: request.names || (request.from ? [path.resolve(request.from)] : []), acceptUnreadable: request.acceptUnreadable === true, purpose: request.purpose, signal, onProgress }), signs: found.signs, wasEncrypted: !!key || found.mode === 'encrypted', app: box?.app };
   } finally { key?.clear(); for (const row of offered) row.master.fill(0); if (unpacked) await D.removeTree(unpacked).catch(() => {}); await release?.(); }
 }
 

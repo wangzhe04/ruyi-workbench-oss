@@ -87,9 +87,9 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 
 | | |
 |---|---|
-| **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from 194 ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
+| **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from the ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
 | **128 native tools · 108 ACC tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional ACC desktop-control component adds 108 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **734 e2e cases** (727 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 681 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **735 e2e cases** (728 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 683 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 
@@ -334,7 +334,7 @@ Select **Responses API** and `gpt-6.3-astra` in provider settings. Attach a reco
 
 - **Original recordings go to the selected provider.** Responses accepts inline WAV, MP3, M4A, OGG and audio WebM attachments. Videos use the same provider’s Files API and hosted `video_read`. Ruyi reuses the upload during the turn, requests deletion at the end and asks for one-hour expiry on upload. Configured speech transcription for attachments still runs independently.
 - Compatible Chat Completions endpoints can opt in to `input_audio` (WAV or MP3) or `video_url` (data URLs). Ruyi limits recordings to 128 MiB per turn, including up to 36 MiB of inline media before encoding. Provider format and duration limits also apply.
-- Privacy mode blocks original recordings. Fallbacks include `file_read` with `as: "image"` for video stills, `audio_inspect` for levels and `audio_transcribe` for speech where permitted. Stills require image vision and a local decoder. Explicit frame, subtitle or track requests keep using the local reader.
+- Privacy mode blocks original recordings. Fallbacks include `file_read` with `as: "image"` for video stills, `audio_inspect` for levels and `audio_transcribe` for speech where permitted; in privacy mode, transcription works only with a speech component on this computer that states that nothing leaves the computer. Stills require image vision and a local decoder. Explicit frame, subtitle or track requests keep using the local reader.
 
 ### 7. Voice input
 
@@ -492,7 +492,7 @@ The output lands in `dist\` and contains a Node runner, `Start-Workbench.cmd` an
 ```powershell
 git clone https://github.com/wangzhe04/ruyi-workbench-oss.git
 cd ruyi-workbench-oss\ruyi-workbench
-node .\app\server.js serve --open        # binds 127.0.0.1 (`--host` with a non-loopback address needs an explicit `--allow-remote`), default port 8765, moves on if taken (only this data dir's own stale instance is ever taken over)
+node .\app\server.js serve --open        # binds 127.0.0.1 (`--host` with a non-loopback address needs an explicit `--allow-remote`), default port 8765, moves on if taken and never ends the program that holds it; one service per data directory
 ```
 
 | Command | Purpose |
@@ -508,8 +508,8 @@ Set `RUYI_HOME` to the original data root and close its old instance before runn
 
 ### Upgrading
 
-- **Major versions**: download the new full package, **extract it to a new folder**, close the old version and start from the new folder. The data directory lives outside the install folder and migrates automatically on first launch. Back it up before upgrading and keep the old installation; restore both the old installation and the pre-upgrade data backup if you need to roll back. The migration center can also detect the old install and repoint your configurations to the new one.
-- **Backup and restore (from 3.2)**: Settings → Permissions & safety → Backup and restore saves threads, memory, attachments, settings and works of components into one file and compares every entry after writing. A restore goes into a new folder and does not touch the present data. Without a password the file is not encrypted, and it contains the model keys. Project folders are not included. See [chapter 11 of the user guide](ruyi-workbench/docs/manuals/USER-GUIDE_EN.md#11-backup-and-restore).
+- **Major versions**: download the new full package, **extract it to a new folder**, close the old version and start from the new folder. The data directory lives outside the install folder and migrates automatically on first launch. Back it up before upgrading, together with the folder `<data directory>-components` beside it if there is one, and keep the old installation; restore both the old installation and the pre-upgrade data backup if you need to roll back. The migration center can also detect the old install and repoint your configurations to the new one.
+- **Backup and restore (from 3.2)**: Settings → General → Permissions & safety → Backup and restore saves threads, memory, attachments, settings and works of components into one file and compares every entry after writing. A restore goes into a new folder and does not touch the present data. Without a password the file is not encrypted, and it contains the model keys. Project folders are not included. See [chapter 11 of the user guide](ruyi-workbench/docs/manuals/USER-GUIDE_EN.md#11-backup-and-restore).
 - **Incremental overlay packages**: patch the same version only; the pre-check refuses packages for a different version. See [`ruyi-workbench/tools/APPLY-OVERLAY.md`](ruyi-workbench/tools/APPLY-OVERLAY.md).
 - **Upgrading to 3.1**: exit the old version, back up the data directory (by default `%USERPROFILE%\.ruyi-workbench`), check the ZIP against the attached SHA256SUMS, extract to a new short path such as `C:\Ruyi31` and double-click `Start-Workbench.cmd`. To roll back, exit the new version, save the upgraded data separately and restore a copy of the pre-upgrade backup for the old version. Do not let the old version open the upgraded data directly.
 - **Known limitations of 3.1**: session search can miss the right passage; changing provider and protocol was tested for real only with DeepSeek; nothing was tested on a freshly installed Windows or with an NVIDIA card; automatic memory is more careful and adds nothing more often across languages; work data encryption is being withdrawn and can no longer be turned on as of 3.1.0; HyperLink motion generation and speech recognition depend on components that are installed and authorized separately, and third-party media services may charge. See the [release notes](docs/release-notes/v3.1.0_EN.md).
@@ -518,7 +518,7 @@ Set `RUYI_HOME` to the original data root and close its old instance before runn
 
 | Item | Meaning |
 |---|---|
-| Data directory | Defaults to `~/.ruyi-workbench`: configuration, threads, checkpoints, audit, memory, skills and usage all live here (called `~/.win-claude-workbench` before 3.0 and migrated automatically on first start; see below) |
+| Data directory | Defaults to `~/.ruyi-workbench`: configuration, threads, checkpoints, audit, memory, skills and usage all live here (called `~/.win-claude-workbench` before 3.0 and migrated automatically on first start; see below). Works of bundled components are beside it in `<data directory>-components`. After you restored a backup and switched to it, the top of the Backup and restore page shows the place in use |
 | `RUYI_HOME` | Sets the data directory (the legacy `WIN_CLAUDE_WORKBENCH_HOME` is still read; `RUYI_HOME` wins) |
 | `RUYI_RG_PATH` | Path to ripgrep; otherwise the package's `vendor-bin/rg.exe`, then `rg` on `PATH`, then a built-in scanner (slower on large repositories) |
 | `RUYI_TOOLBOX_HOME` | Where ruyi-toolbox components register (default `~/.ruyi-toolbox`) |
@@ -556,7 +556,7 @@ By design: web content can smuggle in instructions. After reading external conte
 
 <details><summary><b>Where is my data, and how do I uninstall?</b></summary>
 
-In the data directory (default `~/.ruyi-workbench`, changeable with `RUYI_HOME`). To uninstall, delete the extracted install folder; delete the data directory too if you want the data gone. There is zero telemetry and nothing is ever reported.
+In the data directory (default `~/.ruyi-workbench`, changeable with `RUYI_HOME`). To uninstall, delete the extracted install folder; to remove the data as well, delete the data directory and `<data directory>-components` beside it. Old copies of the data are listed on the Backup and restore page. There is zero telemetry and nothing is ever reported.
 </details>
 
 <details><summary><b>The extractor says paths are too long?</b></summary>
@@ -586,7 +586,7 @@ Windows 10/11 is the first-class target; release packages and desktop control ar
 ```
 .
 ├── ruyi-workbench/
-│   ├── app/src/            Backend source: 194 ordered modules (edit here, then run build.js)
+│   ├── app/src/            Backend source: ordered modules, listed in manifest.json (edit here, then run build.js)
 │   ├── app/server.js       Backend runtime artifact (concatenated by app/build.js; zero npm runtime deps)
 │   ├── app/public/         Frontend: index.html + native ES modules + layered CSS + zh/en locales
 │   ├── desktop/            WinForms + WebView2 desktop shell
@@ -660,7 +660,7 @@ The documentation index is [docs/README_EN.md](docs/README_EN.md) ([中文](docs
 - Web fetching restricts private and loopback addresses; general HTTP access to internal networks is subject to permission checks; sensitive data-directory files are denied to the file tools in both directions; secrets are masked in API responses, the status endpoint and the workbench MCP's resources.
 - **Zero telemetry**: the only outbound traffic goes to the model endpoints and search backends you configure and the URLs you ask it to visit.
 - **Privacy protection before sending (optional, off by default)**: turn it on under Settings → Local privacy protection; credential encryption must be on first. There are three levels: key protection, personal-information protection and confidential-content protection. Recognized sensitive text becomes placeholders before it goes to the model, and is restored on your machine when a tool runs, under the original permissions. Recognition can miss things or flag the wrong text, and it does not encrypt your chats or work files. In privacy mode, raw audio and video are not sent out.
-- **Work data encryption (being withdrawn)**: this experimental feature existed in the 3.1 previews and candidates. As of 3.1.0 it can no longer be turned on, and a later version removes it. Data that is already encrypted is read and written as before; from 3.2 on, press "Turn into normal data" (or "Convert into a new folder") under Settings → Permissions & safety → Backup and restore; there is no size limit and the original is only read. If Ruyi does not open any more, run `Convert-Encrypted-Data.cmd` in the program folder. Do this before you update to a version without encryption. Encrypted storage of provider keys and privacy protection before sending are separate and not affected.
+- **Work data encryption (being withdrawn)**: this experimental feature existed in the 3.1 previews and candidates. As of 3.1.0 it can no longer be turned on, and a later version removes it. Data that is already encrypted is read and written as before; from 3.2 on, press "Turn into normal data" (or "Convert into a new folder") under Settings → General → Permissions & safety → Backup and restore; there is no size limit and the original is only read. If Ruyi does not open any more, run `Convert-Encrypted-Data.cmd` in the program folder. Do this before you update to a version without encryption. Encrypted storage of provider keys and privacy protection before sending are separate and not affected.
 - Ruyi is a **clean-room implementation**: no leaked Anthropic source, no redistribution of the official Claude Code (bring your own), no copied third-party plugin source. License obligations for the bundled frontend libraries (marked, highlight.js, mermaid and others) and the bundled ripgrep binary are listed in [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md).
 
 **3.0 naming cleanup**: the data directory `~/.win-claude-workbench` becomes `~/.ruyi-workbench` (moved automatically on first start, with a directory junction left at the old path so scripts and shortcuts that hard-code it keep working; if another running instance is using the old directory, it is kept for now and migrated on a later start); the MCP server id `win-claude-workbench` becomes `ruyi` (tools show up as `mcp__ruyi__*` in Claude Code / Kimi Code; `install` and the installer remove the old registration, stale Kimi entries are cleaned up, and agent roles that still name the old id keep working); the offline plugin marketplace `win-workbench-offline` becomes `ruyi-offline`; child processes only get `RUYI_HOME`, while the old `WIN_CLAUDE_WORKBENCH_HOME` is still read.

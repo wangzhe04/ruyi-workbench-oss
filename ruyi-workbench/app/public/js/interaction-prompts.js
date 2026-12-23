@@ -477,7 +477,7 @@ function handlePermissionRequest(evt, streamSessionId) {
   // Session-scoped auto-allow: skip the popup entirely for a tool the user already blessed this session.
   // 自动允许请求失败(网络、503)时不能当它已经放行:那条申请还在服务端等着,撤了队就再没人看见、直到超时被自动拒绝。
   // 所以先等结果:成功才出队;失败就落回普通弹窗 / 小窗,由用户亲手点。在飞期间同一条的重放不再重复发。
-  if (sessionAllowHas(sid, tool)) {
+  if (evt.carriesData !== true && sessionAllowHas(sid, tool)) {   // 网址带着大段数据的那一问从不自动答
     if (autoAllowing.has(id)) return;
     autoAllowing.add(id);
     void decide(id, 'allow').then(ok => {
@@ -551,7 +551,8 @@ function renderPermissionModal(item, ctx) {
   const sessBox = document.createElement('input'); sessBox.type = 'checkbox';
   let permBox = null;
   // A persistent grant on a proxy would include unrelated targets of the same tier.
-  if (!tool.startsWith('tool_invoke_') && (tier === 'read' || tier === 'edit')) {
+  // Neither does one yes to a web request that carries data answer for the next one.
+  if (!tool.startsWith('tool_invoke_') && evt.carriesData !== true && (tier === 'read' || tier === 'edit')) {
     const sessWrap = el('label', 'check');
     sessWrap.append(sessBox, document.createTextNode(' ' + t('permission.allowSession')));
     body.appendChild(sessWrap);
@@ -605,7 +606,7 @@ function renderPermissionModal(item, ctx) {
       // 同一线程里已经排着的同一工具申请:勾了「本次会话自动允许」就一并放行,不再一个个弹。
       for (const queued of promptQueue.list()) {
         if (queued.id === item.id || queued.type !== 'permission' || queued.sessionId !== sid) continue;
-        if (String(queued.payload.toolName || '') !== tool) continue;
+        if (String(queued.payload.toolName || '') !== tool || queued.payload.carriesData === true) continue;
         void decide(queued.id, 'allow', { scope: 'session' }).then(ok => { if (ok) promptQueue.settle(queued.id); });   // 失败的留在队里,不替它出队
       }
     }

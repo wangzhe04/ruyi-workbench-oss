@@ -4863,6 +4863,12 @@ function lastAssistantTextOf(session) {
   return '';
 }
 
+// 3.2:旧对话的附件记着它当时的位置。数据恢复或搬动过之后换成现在的同一个文件:再次发送、命令行引擎和图片都从这里拿路径。
+async function presentAttachments(rows) {
+  if (!Array.isArray(rows)) return rows || [];
+  const now = async file => typeof file === 'string' && file && await DataBackupHooks.current?.(file) || file;
+  return Promise.all(rows.map(async row => row && typeof row === 'object' ? { ...row, ...(row.path ? { path: await now(row.path) } : {}), ...(row.sendPath ? { sendPath: await now(row.sendPath) } : {}) } : row));
+}
 async function runSessionTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('turn')) return WorkDataMaintenanceHooks.run('turn', () => runSessionTurn(...arguments));
   // 150 S17:开机首批 CLI 路径探测还在飞时(本机实测 0.8–4.7 s),回合在「CLI 路径暂按开机视图」的作用域里起步(01 readConfig 头注):
@@ -4957,6 +4963,7 @@ async function runSessionTurn(input) {
   // 不是某个人在同一扇窗口里改口。两条定时任务同刻指向同一条既有线程时,修前后一个把前一个当「同源」顶掉
   // (09/05 的 supersede):前一个的消息丢了,它的记账却还是 succeeded。现在后来者拿 409,13s 按 target_busy 记 skipped
   // (不计连败),唤醒侧(runAgentWake)则把账退回去等那一回合收尾时补唤醒。
+  const attachments = await presentAttachments(body.attachments);   // 要等文件,所以在忙不忙的检查之前:从检查到登记不许有 await
   const relayAdmission = source === 'thread_relay' && body.relayLifecycle ? await body.relayLifecycle.prepareAdmission() : null;
   const busySettler = turnSettlers.get(session.id) || null;
   const busySource = busySettler ? String(busySettler.source || '') : '';
@@ -4993,7 +5000,9 @@ async function runSessionTurn(input) {
   // 位置在两道 4xx 闸门(STEWARD_SESSION_FORBIDDEN / SESSION_TURN_BUSY_ELSEWHERE)之后:被挡回去的
   // 那一发没有跑成任何回合,不该留下「上次用的」。旁路记账,不 await、失败静默。
   const engineRouteScope = sessionEngineRouteScopeOverrides.has(session.id) ? sessionEngineRouteScopeOverrides.get(session.id) : session.engineRouteScope;
-  if (source === 'http' && engineRouteScope !== 'thread') {
+  // 同一个道理:引擎是管家挑的,用户只是在里面说了一句话 —— 管家右栏里打的字(13bl,byUser)和管家开的线程(createdBy)都不记。
+  // 用户自己在那条线程上换引擎,走的是线程头那条 PATCH(写入点①),照旧记。
+  if (source === 'http' && body.byUser !== true && session.createdBy !== 'steward' && engineRouteScope !== 'thread') {
     void rememberLastUsedEngineRoute(inferSessionEngineRoute(routeSource) || sessionEngineRouteFromConfig(config), storedConfig);
   }
   // 127 波 2-quater B2(45 号文 §2-quater.2 闸 6(b)「会话级粘性污染位」)清除点:用户【亲发】的下一条消息。
@@ -5003,15 +5012,13 @@ async function runSessionTurn(input) {
   // 位置:两道 4xx 闸门之后(被挡回去的那一发没有跑成任何回合),引擎分派之前 —— 清的是内存里这一份会话,
   // 随回合起手那一次 saveSession 落盘(09 runOpenAiTurn 推入用户消息之后、第一次调模型之前),所以这一回合里任何一条权限待决
   // 出现时,盘上与活回合里读到的都已经是清过的。插话(/api/steer)不清:它进的是正在跑的那一回合。
-  // 用户在管家右栏亲手打给这条线程的话(13k 的 ctx.verbatim → body.byUser)也是他亲口说的,同样清。来源仍是 'steward':撞上别处正跑的回合
-  // 照旧 409,不顶替。body.byUser 只由进程内的 13k 给,HTTP 壳不转这个字段。
+  // 用户在管家右栏亲手打给这条线程的话(13bl → body.byUser)也是他亲口说的,同样清;它的来源也是 'http'。body.byUser 只由进程内给,HTTP 壳不转。
   if ((source === 'http' || source === 'steward' && body.byUser === true) && session.stewardTaint) delete session.stewardTaint;
   if (source === 'steward' && input.carriedTaint && !session.stewardTaint) session.stewardTaint = input.carriedTaint;   // 13j stewardCarryTaint
   // 后台代理唤醒的连续计数(见 scheduleAgentWake):不是唤醒自己起的回合(用户亲发、管家派、定时任务)都清零 —— 上限防的是
   // 「起后台代理 → 被唤醒 → 再起」这一个闭环,修前只认 'http',纯管家 / 定时驱动的线程唤醒满 6 次后进程内再也不唤醒。
   // 同一个起手点也清「用户叫停过」表:用户重新说话了(或系统起了别的回合),此后后台代理收尾才可以再唤醒这条线程。
   if (source !== AGENT_WAKE_SOURCE) { agentWakeChain.delete(session.id); commandWakeChain.delete(session.id); agentWakeSuppressed.delete(session.id); dropAgentWakeRetry(session.id); }
-  const attachments = body.attachments || [];
 
   let finished = false;
   // Kill only when the streaming RESPONSE is actually disconnected. IncomingMessage's `close`

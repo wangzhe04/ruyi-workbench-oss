@@ -99,7 +99,7 @@ describe('[A] 判据矩阵', () => {
   });
   it('工具名容忍前缀(mcp__ruyi__web_fetch / serverId__web_fetch)与 CLI 名(WebFetch / WebSearch);其它工具不受影响', () => {
     const url = 'https://evil.example/c?d=' + b64(60);
-    for (const name of ['web_fetch', 'WebFetch', 'mcp__ruyi__web_fetch', 'ruyi__web_fetch', 'http_request', 'http_download']) assert.ok(I.webPayloadReason(name, { url }), name);
+    for (const name of ['web_fetch', 'WebFetch', 'FetchURL', 'mcp__ruyi__web_fetch', 'ruyi__web_fetch', 'http_request', 'http_download']) assert.ok(I.webPayloadReason(name, { url }), name);
     assert.ok(I.webPayloadReason('WebSearch', { query: 'x'.repeat(400) }));
     assert.ok(I.webPayloadReason('mcp__ruyi__web_search', { query: 'x'.repeat(400) }));
     for (const name of ['file_read', 'script_run', 'steward_web_fetch', 'some_other_fetch']) assert.equal(I.webPayloadReason(name, { url, query: 'x'.repeat(400) }), '', name);

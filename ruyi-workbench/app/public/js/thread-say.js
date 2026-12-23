@@ -17,4 +17,9 @@ export async function sayToThread(words, { signal } = {}) {
 }
 
 // The server looked and did not take the words. Anything else that goes wrong is a failure of the turn itself.
-export const saidToNobody = error => /^(?:thread|steer)\./.test(String(apiErrorInfo(error).code || ''));
+// While the program is paused (a backup, a move of the data, closing) it refuses before anything happens. The words go back
+// only into an empty box; otherwise they stay in the chat, with the reason below them.
+export function saidToNobody(error, boxFree = true) {
+  const code = String(apiErrorInfo(error).code || '');
+  return /^(?:thread|steer)\./.test(code) || boxFree && ['work_data.maintenance_busy', 'work_data_setup.busy', 'desktop_lifetime.closing'].includes(code);
+}

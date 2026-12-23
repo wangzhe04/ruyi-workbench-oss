@@ -71,13 +71,13 @@ export function groupQueue(ordered) {
   return [...groups.entries()].map(([sessionId, rows]) => ({ sessionId, rows }));
 }
 
-// 纯函数：一组里可以「都允许」的工具 —— 只读/编辑档、同一工具 ≥2 条。执行/桌面档永远逐条按。
+// 纯函数：一组里可以「都允许」的工具 —— 只读/编辑档、同一工具 ≥2 条。执行/桌面档、带着大段数据的联网请求永远逐条按。
 export function bulkAllowCandidates(rows) {
   const byTool = new Map();
   for (const item of rows) {
     if (item.type !== 'permission') continue;
     const tier = String(item.payload && item.payload.tier || '');
-    if (tier !== 'read' && tier !== 'edit') continue;
+    if (tier !== 'read' && tier !== 'edit' || item.payload.carriesData === true) continue;
     const tool = String(item.payload && item.payload.toolName || '');
     if (!tool) continue;
     if (!byTool.has(tool)) byTool.set(tool, []);
@@ -333,7 +333,7 @@ export function createPromptQueue({
           requestedAt: Date.parse(iv.requestedAt) || now(),
           deadlineAt: Number(iv.deadlineAt) || 0,
           payload: iv.type === 'permission'
-            ? { requestId: id, toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, exemptCategories: iv.exemptCategories, input: iv.input || {} }
+            ? { requestId: id, toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, exemptCategories: iv.exemptCategories, input: iv.input || {} }
             : { questions: Array.isArray(iv.questions) ? iv.questions : [], context: iv.context || '' },
         });
       }

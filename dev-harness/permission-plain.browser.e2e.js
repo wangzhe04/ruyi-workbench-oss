@@ -20,6 +20,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离（见 lib 
 //   P7 新装的 config.killOnDisconnect 是 false；
 //   P8/P9 普通模式下上下文计量与线程头下那一行也说人话（走查 #12 的另两处）；
 //   P10/P10a 「本次线程自动允许」只给改文件档，执行档不给；P10c 高风险命令写明是哪一类；P11 申请已经不在等待 → 弹窗如实说明再关；
+//   P12 勾过「本次线程自动允许」之后，网址带着大段数据的那一条仍然弹窗，而且不再给这个勾；
 //   U5/U7 写工作文件夹外面：不弹权限窗，报错说人话、不印配置键名；U8 本轮变更只印文件名。
 // 判定行：`PERMISSION PLAIN BROWSER E2E: ALL PASS`。
 const fs = require('fs');
@@ -44,6 +45,12 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
           const last = ctx.messages[ctx.messages.length - 1];
           if (!last || last.role !== 'tool') { ctx.toolCall('file_write', { path: OUTSIDE_FILE, content: 'x\n' }); return; }
           ctx.text('外面写不了。'); ctx.stop(); return;
+        }
+        if (/下载素材/.test(String(lastUser && lastUser.content || ''))) {
+          const done = ctx.messages.slice(ctx.messages.lastIndexOf(lastUser)).filter(m => m.role === 'tool').length;
+          const url = ['http://127.0.0.1:9/a.png', 'http://127.0.0.1:9/b.png', 'http://127.0.0.1:9/c.png?d=' + 'QUJDREVGR0hJSktM'.repeat(12)][done];
+          if (url) { ctx.toolCall('http_download', { url, dest: path.join(workDir, 'pic' + done + '.png') }); return; }
+          ctx.text('下载都试过了。'); ctx.stop(); return;
         }
         if (/代理写入/.test(String(lastUser && lastUser.content || ''))) {
           if (ctx.messages.at(-1)?.role !== 'tool') { ctx.toolCall('tool_invoke_edit', { name:'file_write', arguments:{path:path.join(workDir,'proxy.md'),content:'draft'} }); return; }
@@ -166,6 +173,24 @@ const ok = (c, l) => { if (c) console.log('PASS ' + l); else { fail++; console.l
     ok(Boolean(outside) && outside.modal === 0 && !fs.existsSync(OUTSIDE_FILE), `U5 写工作文件夹外面：不弹权限窗、文件没写出来（实测 弹窗 ${outside && outside.modal} 次）`);
     ok(Boolean(outside) && /工作文件夹外面/.test(outside.text) && !/allowOutsideWorkspace/.test(outside.text),
       'U7 越界报错说人话、说清去哪儿改，不印配置键名 allowOutsideWorkspace');
+
+    // 同一个工具：第一条勾上「本次线程自动允许」，第二条就不再问；第三条的网址带着大段数据，照样要问，也不再给这个勾。
+    await sleep(500);
+    await fx.evaluate(`(() => {
+      window.__asked = 0;
+      new MutationObserver(list => { for (const row of list) for (const node of row.addedNodes) if (node.matches?.('.modal-backdrop.permission-modal')) window.__asked++; }).observe(document.body, { childList: true, subtree: true });
+      const i = document.getElementById('promptInput');
+      i.focus(); i.value = '下载素材'; i.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('sendBtn').click(); return true;
+    })()`);
+    const firstAsk = await fx.waitForEval(`(() => { const m = document.querySelector('.modal-backdrop.permission-modal'); return m ? { box: Boolean(m.querySelector('label.check:not(.perm-persist) input[type=checkbox]')) } : null; })()`, 200);
+    await sleep(700);   // 弹窗刚出现的 600 毫秒里按了不算（prompt-press.js）
+    await fx.evaluate(`(() => { const m = document.querySelector('.modal-backdrop.permission-modal'); m.querySelector('label.check:not(.perm-persist) input[type=checkbox]').click(); [...m.querySelectorAll('button')].find(b => b.classList.contains('primary')).click(); return true; })()`);
+    const dataAsk = await fx.waitForEval(`(() => { const m = document.querySelector('.modal-backdrop.permission-modal'); return m && window.__asked === 2 && m.textContent.includes('c.png') ? { boxes: m.querySelectorAll('input[type=checkbox]').length } : null; })()`, 200);
+    ok(firstAsk?.box === true && dataAsk?.boxes === 0, `P12 勾过「本次线程自动允许」，带着大段数据的网址仍然弹窗、不给勾选（实测 ${JSON.stringify([firstAsk, dataAsk])}）`);
+    await sleep(700);
+    await fx.evaluate(`[...document.querySelectorAll('.modal-backdrop.permission-modal button')].find(b => /拒绝/.test(b.textContent))?.click(), true`);
+    await fx.waitForEval("document.getElementById('messages').textContent.includes('下载都试过了') ? 1 : null", 200);
 
     await sleep(500);
     await fx.evaluate(`(() => {

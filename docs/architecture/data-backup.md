@@ -12,8 +12,10 @@ back from the disk and compared. Nothing old is deleted except by the user, from
   from (usual place, or the one in `~/.ruyi/boot-root-v1.json`). *Active data*: the start root, or
   `<start root>/.work-data/generations/<id>` when an active manifest names it.
 - *Works*: `<start root>-components`, the output of bundled components.
-- *Former places*: `data-origin-v1.json` in the data lists where it was before (restore, move and conversion write it). Pictures
-  in old chats and the undo of a skill update look there for the present place of a former path.
+- *Former places*: `data-origin-v1.json` in the data lists where it was before (restore, move and conversion write it). `works`
+  lists the former real places of the works folder, which can be a link to another disk. Attachments and works named in
+  old chats, records of components, unmerged work copies of helpers and the undo of a skill update look there for the
+  present place of a former path. Only reading follows it; the guard judges the present path.
 - *Encrypted*: any of four signs: active manifest with mode `encrypted`; `workDataEncryptionV1: true` in
   `config.json` without a manifest; `work-data-key-v1.json`; a sealed marker (`workData` 2/3, row `w` 2/3) in a file.
   The first two mean "written encrypted now"; the last two alone mean "was encrypted, look for leftovers". With a plain
