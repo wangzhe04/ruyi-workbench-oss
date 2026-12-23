@@ -29694,7 +29694,8 @@ const ComponentRules = (() => {
 // the list that every installed package carries (files.json: name, bytes and SHA-256 of each file) has the published digest,
 // start.py and app/ on the disk are the listed ones with no other file beside them, and the registration starts exactly that.
 // NOT compared: the Python and the libraries of the installation (asr-shim takes torch over from an older one, so the list
-// cannot name it) and what Python keeps in __pycache__. This tells the published program from another one and from a changed
+// cannot name it). What Python has compiled from app/ is removed before a start (clearCache), so that it is made from the
+// compared files. This tells the published program from another one and from a changed
 // one. It is no protection against somebody who can write into the folders of the user: they could write the statement itself.
 // Everything else, later versions too, has to state it.
 const PublishedComponents = ((io, p, cryptoApi) => {
@@ -29721,12 +29722,19 @@ const PublishedComponents = ((io, p, cryptoApi) => {
       seen.set(cwd, { stamp, same }); return same;
     } catch { return false; }
   }
+  function clearCache({ run }) {
+    const caches = (function walk(dir) {
+      let rows; try { rows = io.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+      return rows.flatMap(row => !row.isDirectory() ? [] : row.name === '__pycache__' ? [p.join(dir, row.name)] : walk(p.join(dir, row.name)));
+    })(p.join(run.cwd, 'app'));
+    try { for (const dir of caches) io.rmSync(dir, { recursive: true, force: true }); return true; } catch { return false; }
+  }
   // Only where a component says nothing. Its own word, also an unclear one, counts more.
   function vouched(rules, component, table = STAY) {
     if (rules.stated.sendsOut || rules.faults.includes('sendsOut') || !staysHere(component, table)) return rules;
     return Object.freeze({ ...rules, sendsOut: false, known: true });
   }
-  return Object.freeze({ STAY, vouched });
+  return Object.freeze({ STAY, vouched, clearCache });
 })(require('fs'), require('path'), require('crypto'));
 
 const VisualMediaHooks = {};
@@ -35181,6 +35189,8 @@ function startToolboxService(component) {
     }
     const port = first === 'down' ? svc.port : await toolboxFreePort();
     if (!port) { Object.assign(entry, { state: 'failed', error: 'no-free-port' }); logEvent({ kind: 'toolbox_service', action: 'fail', id: component.id, reason: 'no-free-port' }); return entry; }
+    // 只凭文件认得的组件:Python 编译过的副本没法核对,起之前清掉(只清它自己 app/ 里的)。清不掉就不算认得,保护开着时不给录音。
+    const compared = component.rules.known !== true || PublishedComponents.clearCache(component);
     let child = null;
     try {
       if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
@@ -35194,7 +35204,7 @@ function startToolboxService(component) {
       logEvent({ kind: 'toolbox_service', action: 'fail', id: component.id, reason: 'spawn' });
       return entry;
     }
-    Object.assign(entry, { state: 'starting', port, owned: true, child, pid: child.pid || 0, program: toolboxProgram(component) });
+    Object.assign(entry, { state: 'starting', port, owned: true, child, pid: child.pid || 0, program: compared ? toolboxProgram(component) : '' });
     let spawnError = '';
     let gaveUp = false;   // 健康窗口内没起来、这一趟由我们杀掉 —— 见下面「没起来」那段
     child.on('error', err => { spawnError = String(err && err.message || err).slice(0, 200); });

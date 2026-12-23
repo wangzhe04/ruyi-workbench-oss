@@ -4588,6 +4588,13 @@
           ]
         },
         {
+          "provider": "03c-component-rules.js",
+          "symbol": "PublishedComponents",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "componentUpdate",
           "kinds": [

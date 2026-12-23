@@ -66,7 +66,8 @@ const ComponentRules = (() => {
 // the list that every installed package carries (files.json: name, bytes and SHA-256 of each file) has the published digest,
 // start.py and app/ on the disk are the listed ones with no other file beside them, and the registration starts exactly that.
 // NOT compared: the Python and the libraries of the installation (asr-shim takes torch over from an older one, so the list
-// cannot name it) and what Python keeps in __pycache__. This tells the published program from another one and from a changed
+// cannot name it). What Python has compiled from app/ is removed before a start (clearCache), so that it is made from the
+// compared files. This tells the published program from another one and from a changed
 // one. It is no protection against somebody who can write into the folders of the user: they could write the statement itself.
 // Everything else, later versions too, has to state it.
 const PublishedComponents = ((io, p, cryptoApi) => {
@@ -93,10 +94,17 @@ const PublishedComponents = ((io, p, cryptoApi) => {
       seen.set(cwd, { stamp, same }); return same;
     } catch { return false; }
   }
+  function clearCache({ run }) {
+    const caches = (function walk(dir) {
+      let rows; try { rows = io.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+      return rows.flatMap(row => !row.isDirectory() ? [] : row.name === '__pycache__' ? [p.join(dir, row.name)] : walk(p.join(dir, row.name)));
+    })(p.join(run.cwd, 'app'));
+    try { for (const dir of caches) io.rmSync(dir, { recursive: true, force: true }); return true; } catch { return false; }
+  }
   // Only where a component says nothing. Its own word, also an unclear one, counts more.
   function vouched(rules, component, table = STAY) {
     if (rules.stated.sendsOut || rules.faults.includes('sendsOut') || !staysHere(component, table)) return rules;
     return Object.freeze({ ...rules, sendsOut: false, known: true });
   }
-  return Object.freeze({ STAY, vouched });
+  return Object.freeze({ STAY, vouched, clearCache });
 })(require('fs'), require('path'), require('crypto'));

@@ -228,7 +228,9 @@ const children = [], NAME = 'fake-local-recognizer-' + path.basename(root).slice
       app.__eval("{ const scan = scanToolboxComponents; scanToolboxComponents = () => scan().map(c => c.id === 'published' ? { ...c, rules: Object.freeze({ ...c.rules, sendsOut: false, known: true }) } : c); }");
       await mode('off'); await register('published', { storesText: false }, { port }); await app.ToolboxHooks.reconcile(); await choose('toolbox-published'); const entry = app.toolboxServices.get('published');
       assert.deepEqual([entry.state, entry.owned], ['running', false], 'without protection it is taken over, as ever'); assert.equal((await clip()).status, 200); assert.equal(arrived('by-hand').length, 1);
-      await mode('strict'); assert.equal((await clip()).status, 200, 'with protection the program from the checked files is started beside it'); assert.deepEqual([entry.owned, entry.port !== port], [true, true]);
+      const cache = path.join(root, 'app', 'tool', '__pycache__'); fs.mkdirSync(cache, { recursive: true }); fs.writeFileSync(path.join(cache, 'server.cpython-312.pyc'), 'other code'); fs.writeFileSync(path.join(root, 'app', 'tool', 'server.py'), 'serve');
+      await mode('strict'); assert.equal((await clip()).status, 200, 'with protection the program from the checked files is started beside it');
+      assert.deepEqual(fs.readdirSync(path.join(root, 'app', 'tool')), ['server.py'], 'compiled code that nobody compared is gone before the start'); fs.rmSync(path.join(root, 'app'), { recursive: true }); assert.deepEqual([entry.owned, entry.port !== port], [true, true]);
       assert.equal(arrived('by-hand').length, 1, 'the other one got nothing more'); assert.equal(arrived('published').length, 1);
       forget('published'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
     });

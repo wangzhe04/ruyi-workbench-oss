@@ -74,6 +74,9 @@ test('a recognizer that was published before the statement existed is known by i
     // Everybody who has them asks every two seconds: the files are read again only if one of them has changed.
     const once = read0; assert.ok(once > 0); for (let i = 0; i < 5; i++) assert.deepEqual(vouched(), [false, true, false]); assert.equal(read0, once);
     assert.deepEqual(vouched({ hyperlink: { tools: { x: { role: 'submit', network: true } } } }), [true, false, true], 'a tool that goes online says it too');
+    // Python prefers its compiled copy of a file, and nobody can compare that one. So it goes before a start; libraries keep theirs.
+    put('lib/__pycache__/x.pyc', 'of a library'); assert.equal(Published.clearCache(component()), true); assert.equal(fs.existsSync(path.join(cwd, 'app', 'tool', '__pycache__')), false); assert.equal(fs.existsSync(path.join(cwd, 'lib', '__pycache__', 'x.pyc')), true); assert.deepEqual(vouched(), [false, true, false]);
+    assert.equal(Published.clearCache(component({ cwd: path.join(cwd, 'nowhere') })), true);
     assert.deepEqual(vouched({ sendsOut: true }), [true, false, true], 'what it says itself counts more'); assert.deepEqual(vouched({ sendsOut: 'no' }), [true, false, false]);
     for (const [label, c] of [['another name', { ...component(), id: 'nose' }], ['another version', { ...component(), version: '1.0.1' }], ['a name from the language', { ...component(), id: 'constructor' }], ['another python', component({ command: process.execPath })], ['another start', component({ args: [path.join(cwd, 'app', 'tool', 'server.py')] })],
       ['one argument more', component({ args: [path.join(cwd, 'start.py'), '--send'] })], ['a way to load other code', component({ env: { PYTHONPATH: 'x' } })], ['another folder', component({ cwd: os.tmpdir() })]]) assert.deepEqual(vouched({}, c), [true, false, false], label);
