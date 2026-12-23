@@ -560,7 +560,8 @@ function isSensitiveDataPath(p) {
     'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups'];
   // 3.0:迁移后旧目录名是指回数据根的联接(00-boot dataRootAliases),经它的词法路径同样要命中。
   const bases = [...new Set([root, ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
-    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : [])])];
+    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : []),
+    ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardRoots ? DataBackupHooks.guardRoots() : [])])];
   for (const b of bases) for (const n of names) if (pathWithinRoot(p, path.join(b, n))) return true;
   // 随包组件的作品(04 componentWorkDir)在数据根旁边:里面有各个项目的台词。本项目自己的结果由 guardFileToolPath 单独放行。
   for (const b of bases) if (pathWithinRoot(p, path.resolve(b) + '-components')) return true;

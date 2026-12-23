@@ -25,7 +25,7 @@ function world(t, { setup = 'restored', explicit = false, desktop = false } = {}
   w.boot = () => {
     const me = { root: w.resolve(), open: true }; const lease = { resume() { me.open = true; } };
     me.api = DataHome.create({ home: user, now: () => Date.UTC(2026, 11, 23, 9), dataRoot: () => me.root, usual: () => usual, explicit: () => explicit ? 'RUYI_HOME' : '', works: () => me.root + '-components', preference, adopt: root => { me.root = root; }, flushLogs: async () => {}, desktop: () => desktop,
-      settle: async (ctx, work) => { me.open = false; try { return await work(lease); } catch (error) { me.open = true; throw error; } }, own: async dirs => { w.log.push(dirs); return async () => {}; }, place: async target => target,
+      settle: async (ctx, work) => { me.open = false; try { return await work(lease); } catch (error) { me.open = true; throw error; } }, own: async dirs => { w.log.push(dirs); return dirs.some(dir => w.running?.includes(dir)) ? null : async () => {}; }, place: async target => target,
       async converter(request) { assert.equal(request.lockHeld, true); const active = me.root === usual && setup === 'generation' ? path.join(usual, '.work-data', 'generations', 'a'.repeat(48)) : me.root; copy(active, request.to); let works = false; for (const root of [request.worksFrom, ...request.extra.map(root => root + '-components')]) if (fs.existsSync(root)) { copy(root, request.works); works = true; } return { worksTarget: works ? request.works : null }; } });
     return me;
   };
@@ -56,11 +56,13 @@ test('killed at any step, the next start has the current data complete, and the 
     const outcome = await Promise.race([me.api.bringHome({}, ctx()).then(() => 'done'), killed]); Object.assign(fsp, real); ended = outcome === 'done'; const at = JSON.stringify(options) + ' step ' + stop;
     // An older version that knows nothing of the journal starts from here.
     if (!options.explicit) { const old = w.resolve(), generation = path.join(old, '.work-data', 'generations', 'a'.repeat(48)); assert.equal(which(fs.existsSync(generation) ? generation : old), '{"which":"current"}', at + ': an older version'); }
-    const next = w.boot(); await next.api.finishAtStart(); const place = await next.api.where(); assert.equal(which(place.active), '{"which":"current"}', at); assert.ok(next.root === w.usual || which(next.root) === '{"which":"current"}', at);
+    const next = w.boot(); await next.api.finishAtStart(); assert.equal(read(path.join(next.root + '-components', options.setup === 'restored' ? 'new.wav' : 'old.wav')), options.setup === 'restored' ? 'new' : 'old', at + ': the works are next to the data in use'); const place = await next.api.where(); assert.equal(which(place.active), '{"which":"current"}', at); assert.ok(next.root === w.usual || which(next.root) === '{"which":"current"}', at);
     const now = all(w.user); for (const row of before) assert.ok(now.includes(row), at + ': lost ' + row);
     const third = w.boot(); assert.equal(await third.api.finishAtStart(), null, at); assert.equal(which((await third.api.where()).active), '{"which":"current"}', at); assert.ok(!fs.readdirSync(path.join(w.user, '.ruyi')).some(name => name.startsWith('data-move')), at);
     // Whatever is left next to the data is either in use or offered for removal.
     const offered = (await third.api.oldCopies()).map(row => row.path), used = [third.root, third.root + '-components', w.usual, w.usual + '-components']; for (const name of fs.readdirSync(w.user)) if (name !== '.ruyi') assert.ok(used.concat(offered).includes(path.join(w.user, name)), at + ': nobody knows ' + name);
+    // Whoever removes everything that is offered still has the data and the works.
+    const rows = (await third.api.oldCopies()).filter(row => row.removable).map(row => row.path); if (rows.length) await third.api.removeOld({ paths: rows }); assert.equal(which((await third.api.where()).active), '{"which":"current"}', at); assert.ok(fs.existsSync(path.join(third.root + '-components', options.setup === 'restored' ? 'new.wav' : 'old.wav')), at + ': works after removing');
     if (stop > 60) assert.fail('does not end');
   }
 });
@@ -98,4 +100,52 @@ test('files that chats name below a former place are found below the present one
   const w = world(t), me = w.boot(); put(path.join(w.start, 'data-origin-v1.json'), JSON.stringify({ roots: ['C:\\Früher\\data', path.join(w.dir, 'weg')] })); put(path.join(w.start, 'uploads', 'file_1', 'bild.png'), 'p');
   assert.equal(await me.api.current('C:\\Früher\\data\\uploads\\file_1\\bild.png'), path.join(w.start, 'uploads', 'file_1', 'bild.png')); assert.equal(await me.api.current('C:\\Früher\\data\\.work-data\\generations\\' + 'b'.repeat(48) + '\\uploads\\file_1\\bild.png'), path.join(w.start, 'uploads', 'file_1', 'bild.png'));
   assert.equal(await me.api.current('C:\\Früher\\data\\config.json'), null); assert.equal(await me.api.current('C:\\Anderes\\uploads\\file_1\\bild.png'), null); assert.equal(await me.api.current('C:\\Früher\\data\\uploads\\..\\config.json'), null);
+});
+
+// ── found by the independent review of 3.2 ──────────────────────────────────────────────────────────────────────────
+test('data that some Ruyi of this user uses is never offered as an old copy, whichever program looks', async t => {
+  const w = world(t), other = path.join(w.user, 'zweite'); put(path.join(other, 'config.json'), '{"which":"other"}'); const me = w.boot(); await me.api.switchTo({ target: other }, ctx()); await me.api.undoSwitch(); assert.deepEqual(await w.boot().api.oldCopies(), [], 'taking the switch back takes the entry back');
+  // A real switch; then somebody starts the former place with RUYI_HOME. Both the running one and the next start count.
+  await me.api.switchTo({ target: other }, ctx()); const now = w.boot(); await now.api.finishAtStart(); const row = async () => (await now.api.oldCopies()).find(item => item.path === w.start); assert.equal((await row()).removable, true);
+  w.running = [w.start]; await assert.rejects(now.api.removeOld({ paths: [w.start] }), code('old_copy_not_removable')); await assert.rejects(now.api.removeOld({ paths: [w.start + '-components'] }), code('old_copy_not_removable')); assert.ok(which(w.start)); w.running = [];
+  put(w.record, JSON.stringify({ base: w.start, baseIdentity: idOf(w.start) })); assert.equal((await row()).removable, false, 'the next start would open it'); assert.deepEqual((await now.api.oldCopies()).filter(item => item.removable), []);
+});
+
+test('a start record or journal that cannot be written changes nothing, and the next start opens the current data', async t => {
+  const real = fsp.open; t.after(() => { fsp.open = real; });
+  for (const what of [/data-move-[a-f0-9]+\.json\.\d+\./, /data-old-copies-v1\.json\.\d+\./]) {
+    const w = world(t), me = w.boot(), before = fs.readdirSync(w.user).sort(); fsp.open = async (file, ...rest) => { if (what.test(String(file))) throw Object.assign(Error('full'), { code: 'ENOSPC' }); return real(file, ...rest); };
+    await assert.rejects(me.api.bringHome({}, ctx()), code('disk_full')); fsp.open = real; assert.equal(which(w.resolve()), '{"which":"current"}'); assert.deepEqual(fs.readdirSync(w.user).sort().filter(name => name !== '.ruyi'), before.filter(name => name !== '.ruyi')); assert.equal(me.open, true); assert.deepEqual(await w.boot().api.oldCopies(), []);
+  }
+  // The writer of the start record reports an error although the record is there.
+  const w = world(t), me = w.boot(), other = path.join(w.user, 'zweite'); put(path.join(other, 'config.json'), '{}'); const write = fsp.rename; let once = true; fsp.rename = async (from, to) => { await write(from, to); if (once && to === w.record) { once = false; throw Object.assign(Error('late'), { code: 'EIO' }); } };
+  await assert.rejects(me.api.switchTo({ target: other }, ctx())); fsp.rename = write; assert.equal(w.resolve(), w.start); assert.equal(me.open, true);
+});
+
+test('a cancel before the last step undoes everything; the last step says that it is one', async t => {
+  const w = world(t), stop = new AbortController(), phases = [], c = { ...ctx(), signal: stop.signal, phase: name => { phases.push(name); } }, me = w.boot(), names = () => fs.readdirSync(w.user).sort().join(), before = names();
+  const original = me.api; stop.abort(Object.assign(new Error('x'), { name: 'AbortError' })); await assert.rejects(original.bringHome({}, c), error => error.name === 'AbortError'); assert.equal(names(), before); assert.ok(!phases.includes('exchanging')); assert.equal(which(w.resolve()), '{"which":"current"}');
+  await me.api.bringHome({}, { ...ctx(), phase: name => { phases.push(name); } }); assert.equal(phases.at(-1), 'exchanging');
+});
+
+test('while a move waits for its next start nothing else changes the start record, and works made meanwhile come along', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), real = fsp.rename, me = w.boot(); let dead; const killed = new Promise(resolve => { dead = resolve; }); fsp.rename = async (from, to) => { if (to === w.usual + '-components' || path.dirname(to) === w.user && /-old-/.test(to)) { dead(); return new Promise(() => {}); } return real(from, to); };
+  await Promise.race([me.api.bringHome({}, ctx()), killed]); fsp.rename = real; const fd = fs.openSync(path.join(w.usual, 'config.json'), 'r');
+  const next = w.boot(), other = path.join(w.user, 'zweite'); put(path.join(other, 'config.json'), '{}'); assert.deepEqual(await next.api.finishAtStart(), { waits: true }); assert.equal(next.api.notice().kind, 'move-waits'); assert.equal(which(next.root), '{"which":"current"}'); assert.equal(read(path.join(next.root + '-components', 'new.wav')), 'new');
+  await assert.rejects(next.api.switchTo({ target: other }, ctx()), code('restart_first')); await assert.rejects(next.api.bringHome({}, ctx()), code('restart_first')); put(path.join(next.root + '-components', 'meanwhile.wav'), 'made while waiting'); fs.closeSync(fd);
+  const third = w.boot(); assert.equal((await third.api.finishAtStart()).finished, true); assert.equal(third.root, w.usual); assert.equal(read(path.join(w.usual + '-components', 'meanwhile.wav')), 'made while waiting');
+});
+
+test('works that a component finishes after the copy are brought along at the next start', async t => {
+  for (const setup of ['restored', 'generation']) {
+    const w = world(t, { setup }), me = w.boot(), works = me.root + '-components'; await me.api.bringHome({}, ctx()); const old = setup === 'restored' ? works : path.join(w.user, fs.readdirSync(w.user).find(name => name.includes('components-old-')));
+    put(path.join(old, 'voice', 'fertig.wav'), 'finished late'); const next = w.boot(); assert.equal((await next.api.oldCopies()).find(row => row.path === old).removable, false, 'not before the works were taken along'); await next.api.finishAtStart();
+    assert.equal(read(path.join(w.usual + '-components', 'voice', 'fertig.wav')), 'finished late'); assert.equal((await next.api.oldCopies()).find(row => row.path === old).removable, true); assert.equal(read(path.join(w.usual + '-components', 'old.wav')), 'old');
+  }
+});
+
+test('works on another disk are found from the copy as well', async t => {
+  const w = world(t), far = path.join(w.dir, 'andere platte', 'Werke'); fs.mkdirSync(path.dirname(far)); fs.renameSync(w.usual + '-components', far); fs.symlinkSync(far, w.usual + '-components', 'junction');
+  const me = w.boot(), real = fsp.rename; let dead; const killed = new Promise(resolve => { dead = resolve; }); fsp.rename = async (from, to) => { if (/-old-\d/.test(to)) { dead(); return new Promise(() => {}); } return real(from, to); }; await Promise.race([me.api.bringHome({}, ctx()), killed]); fsp.rename = real;
+  assert.equal(read(path.join(w.resolve() + '-components', 'new.wav')), 'new', 'an older version that knows no journal finds them, too'); const next = w.boot(); await next.api.finishAtStart(); assert.equal(read(path.join(w.usual + '-components', 'new.wav')), 'new'); assert.ok(fs.lstatSync(w.usual + '-components').isSymbolicLink()); assert.ok(!fs.readdirSync(w.user).some(name => name.includes('incoming')));
 });

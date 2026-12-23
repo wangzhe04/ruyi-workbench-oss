@@ -69,12 +69,13 @@ const DataBackupHost = (() => {
     if (!KINDS.includes(kind)) fail('request_invalid'); if (job?.state === 'running') fail('job_running'); if (home.restart()) fail('restart_first'); if (!WorkDataMaintenanceHooks.accepting()) fail('busy');
     const row = { id: crypto.randomBytes(12).toString('hex'), kind, state: 'running', phase: 'starting', blockers: [], progress: { files: 0, bytes: 0, totalFiles: 0, totalBytes: 0 }, startedAt: nowIso(), error: null, result: null, abort: new AbortController() };
     const ctx = { signal: row.abort.signal, phase(name, detail = {}) { row.phase = name; row.blockers = detail.blockers || []; }, total(totalFiles, totalBytes) { row.progress = { files: 0, bytes: 0, totalFiles, totalBytes }; }, progress(files, bytes) { row.progress.files += files; row.progress.bytes += bytes; }, set(progress) { row.progress = progress; } };
-    const work = { backup: () => backup.run(args, ctx), restore: () => restore.run(args, ctx), switch: () => home.switchTo(args, ctx), home: () => home.bringHome(args, ctx), convert: () => home.convertTo(args, ctx), remove: () => home.removeOld(args, ctx) }[kind];
+    const work = { backup: () => backup.run(args, ctx), restore: async () => { const made = await restore.run(args, ctx); await home.noteRestored([made.target, made.works]).catch(() => {}); return made; }, switch: () => home.switchTo(args, ctx), home: () => home.bringHome(args, ctx), convert: () => home.convertTo(args, ctx), remove: () => home.removeOld(args, ctx) }[kind];
     job = row; placeSeen = null;
     row.done = (async () => { try { row.result = await work(); row.state = 'done'; } catch (error) { row.error = failure(error); row.state = row.error.code === 'data_backup.cancelled' ? 'cancelled' : 'failed'; } finally { row.endedAt = Date.now(); delete args.password; placeSeen = null; } logEvent({ kind: 'data_backup_job', job: kind, state: row.state, code: row.error?.code || '', seconds: Math.round((row.endedAt - Date.parse(row.startedAt)) / 1000) }); })();
     return view(row);
   }
-  function cancel(id) { if (!job || job.id !== id) fail('job_unknown'); if (job.state === 'running') job.abort.abort(new DOMException('cancelled', 'AbortError')); return view(job); }
+  // In its last step (13bo pointOfNoReturn) a job is not cancelled: that would open the program in the middle of the exchange.
+  function cancel(id) { if (!job || job.id !== id) fail('job_unknown'); if (job.state === 'running' && job.phase === 'exchanging') fail('too_late'); if (job.state === 'running') job.abort.abort(new DOMException('cancelled', 'AbortError')); return view(job); }
 
   // ── what the page shows ─────────────────────────────────────────────────────────────────────────────────────────
   let placeSeen = null;
@@ -103,8 +104,10 @@ const DataBackupHost = (() => {
   }
 
   Object.assign(DataBackupHooks, { handle, current: file => home.current(file),
+    // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).
+    guardRoots: () => home.known().map(dir => dir.replace(/-components$/i, '')),
     // Closing the window: a running job is given up; a switch or move that is done keeps its pause, which 13ax takes over.
-    async closeForDesktop() { if (job?.state === 'running') { job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
+    async closeForDesktop() { if (job?.state === 'running') { if (job.phase !== 'exchanging') job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
     takeLease: () => home.takeLease(),
     // The start was refused. For data of the withdrawn encryption the converter is the way that always remains.
     async failedStartHelp(error) {
