@@ -20,7 +20,7 @@ const size = bytes => bytes >= 1 << 30 ? (bytes / (1 << 30)).toFixed(1) + ' GB' 
 
 // request: { from | package, to, works?, worksFrom?, extra?, keyPackage?, password?, acceptUnreadable?, lockHeld?, purpose? }
 async function run(request, { signal, onProgress, unprotect } = {}) {
-  for (const name of ['to']) if (typeof request[name] !== 'string' || !path.isAbsolute(request[name])) fail('target_not_empty', { path: String(request[name]) });
+  if (typeof request.to !== 'string' || !path.isAbsolute(request.to)) fail('folder_missing', { path: String(request.to) });
   const parent = await fs.realpath(path.dirname(path.resolve(request.to))).catch(error => fail('folder_missing', { path: path.dirname(request.to) }, error)), target = path.join(parent, path.basename(path.resolve(request.to)));
   let release = null, unpacked = null, key = null, offered = [];
   try {
@@ -29,20 +29,22 @@ async function run(request, { signal, onProgress, unprotect } = {}) {
     let from = request.from;
     if (request.package) {
       // The sealed files of the package first go into a folder of their own; then it is a data folder like any other.
-      unpacked = target + '.package-' + crypto.randomBytes(4).toString('hex'); await fs.mkdir(unpacked);
+      // Its name says which process made it, so that the next run can remove what a killed one left.
+      const start = path.basename(target) + '.package-'; for (const name of await fs.readdir(parent)) { const pid = name.startsWith(start) && /^(\d{1,10})-[a-f0-9]{8}$/.exec(name.slice(start.length))?.[1]; if (pid && !E.alive(Number(pid))) await D.removeTree(path.join(parent, name)); }
+      unpacked = target + '.package-' + process.pid + '-' + crypto.randomBytes(4).toString('hex'); await fs.mkdir(unpacked);
       for (const dir of box.directories) await fs.mkdir(D.at(unpacked, dir), { recursive: true }); for (const row of box.files) await D.writeNew(D.at(unpacked, row.path), [row.data]); from = unpacked;
     } else if (!request.lockHeld) release = await D.lock(from);
     const found = await S.look(from); key = await S.unlock(found, { offered, unprotect });
-    if (request.package) { found.origin = null; }
+    if (request.package) found.package = path.resolve(request.package);
     return { ...await E.convert({ found, key, target, works: request.works || target + '-components', worksFrom: request.worksFrom || (request.package ? target + '.none' : path.resolve(request.from) + '-components'), extra: request.extra || [], acceptUnreadable: request.acceptUnreadable === true, purpose: request.purpose, signal, onProgress }), signs: found.signs, wasEncrypted: !!key || found.mode === 'encrypted', app: box?.app };
   } finally { key?.clear(); for (const row of offered) row.master.fill(0); if (unpacked) await D.removeTree(unpacked).catch(() => {}); await release?.(); }
 }
 
 async function job() {
-  const say = row => process.stdout.write(JSON.stringify(row) + '\n'), stop = new AbortController(); let text = '', last = 0;
+  const say = row => process.stdout.write(JSON.stringify(row) + '\n'), stop = new AbortController(); let text = '', last = 0, phase = '';
   process.stdin.setEncoding('utf8'); const request = await new Promise(resolve => { process.stdin.on('data', part => { text += part; const end = text.indexOf('\n'); if (end >= 0) resolve(JSON.parse(text.slice(0, end))); }); });
   process.stdin.on('end', () => stop.abort()); process.stdin.on('error', () => stop.abort());     // the program ended or cancelled
-  try { const report = await run(request, { signal: stop.signal, onProgress: row => { if (Date.now() - last > 250 || row.phase !== last.phase) { last = Date.now(); say({ type: 'progress', ...row }); } } }); say({ type: 'done', report }); }
+  try { const report = await run(request, { signal: stop.signal, onProgress: row => { if (Date.now() - last > 250 || row.phase !== phase) { last = Date.now(); phase = row.phase; say({ type: 'progress', ...row }); } } }); say({ type: 'done', report }); }
   catch (error) { say({ type: 'error', code: String(error?.code || 'converter.failed'), message: String(error?.message || error).slice(0, 500), params: error?.params || {} }); process.exitCode = 1; }
   process.stdin.pause(); process.stdin.unref?.();
 }

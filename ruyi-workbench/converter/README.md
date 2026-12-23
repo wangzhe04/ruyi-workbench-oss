@@ -17,7 +17,7 @@ Convert-Encrypted-Data.cmd --yes [--from 数据文件夹] --to 新文件夹 [--k
 Convert-Encrypted-Data.cmd --yes --package 恢复包 --to 新文件夹 --password-file 口令文件
 ```
 
-`--package` 直接打开一个恢复包，不需要原来的数据文件夹。`--switch` 让如意下次启动时用新的文件夹。口令只从键盘或文件读取，不接受写在命令行里。
+`--package` 直接打开一个恢复包，不需要原来的数据文件夹。旧的恢复包里没有HyperLink 记录、代理的工作副本和组件做出的作品，所以原来的文件夹还在时，优先转换文件夹。`--switch` 让如意下次启动时用新的文件夹。口令只从键盘或文件读取，不接受写在命令行里。
 
 ## 转完以后
 

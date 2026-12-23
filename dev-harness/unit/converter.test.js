@@ -104,3 +104,30 @@ test('while Ruyi uses the folder the converter refuses, and Ruyi cannot start wh
   // The same name that app/src/01g uses, or the two would not see each other.
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'ruyi-workbench', 'app', 'src', '01g-server-ownership.js'), 'utf8'), own = new Function('require', source + '\nreturn ServerOwnership;')(require), held = await own.acquire([w.base]); fs.rmSync(w.to, { recursive: true }); await assert.rejects(w.convert(), code('folder_in_use')); await held.release(); await w.convert();
 });
+
+// ── the way for someone whose Ruyi does not start any more ──────────────────────────────────────────────────────────
+const CMD = path.join(__dirname, '..', '..', 'ruyi-workbench', 'Convert-Encrypted-Data.cmd');
+// Runs the .cmd as Windows does, in a home folder of its own. answers: [what it asks, what the user types].
+function launch(w, args, answers = []) {
+  const home = path.join(w.dir, 'Benutzer 用户'); fs.mkdirSync(home, { recursive: true }); const env = { ...process.env, USERPROFILE: home, HOME: home }; for (const name of Object.keys(env)) if (/^(?:RUYI_HOME|WIN_CLAUDE_WORKBENCH_HOME)$/i.test(name)) delete env[name];
+  const child = cp.spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', '"' + [CMD, ...args].map(part => `"${part}"`).join(' ') + '"'], { env, windowsHide: true, windowsVerbatimArguments: true, stdio: ['pipe', 'pipe', 'pipe'] }); let out = '', at = 0; const left = [...answers];
+  const seen = part => { out += part; while (left.length) { const hit = out.indexOf(left[0][0], at); if (hit < 0) break; at = hit + left[0][0].length; child.stdin.write(left.shift()[1] + '\r\n'); if (!left.length) child.stdin.end(); } }; if (!left.length) child.stdin.end(); child.stdout.setEncoding('utf8').on('data', seen); child.stderr.setEncoding('utf8').on('data', seen);
+  const timer = setTimeout(() => child.stdin.end(), 100000); return new Promise(resolve => child.once('close', exit => { clearTimeout(timer); resolve({ exit, out, home, unasked: left.map(row => row[0]) }); }));
+}
+// Where the next start of Ruyi looks for its data, asked from the program's own first module.
+function nextStart(home) {
+  const boot = path.join(__dirname, '..', '..', 'ruyi-workbench', 'app', 'src', '00-boot.js'), env = { ...process.env, USERPROFILE: home, HOME: home }; for (const name of Object.keys(env)) if (/^(?:RUYI_HOME|WIN_CLAUDE_WORKBENCH_HOME)$/i.test(name)) delete env[name];
+  const done = cp.spawnSync(process.execPath, ['-e', `const fs=require('fs');new Function('require','process','__dirname','module','exports',fs.readFileSync(${JSON.stringify(boot)},'utf8').replace(/^#!.*/,'')+';console.log(JSON.stringify(resolveDataRootUncached()))')(require,process,${JSON.stringify(path.dirname(path.dirname(boot)))},{exports:{}},{})`], { env, encoding: 'utf8', windowsHide: true }); assert.equal(done.status, 0, done.stderr); return JSON.parse(done.stdout.trim().split('\n').at(-1));
+}
+
+test('the .cmd converts with options only, and the next start uses the new folder', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), file = path.join(w.dir, 'paket 1.ruyi-backup'), secret = path.join(w.dir, 'pw.txt'); fs.writeFileSync(file, M.packageOf(w.base)); fs.writeFileSync(secret, M.PASSWORD + '\r\n'); fs.writeFileSync(path.join(w.root, 'work-data-key-v1.json'), '{"schema":1'); w.mark();
+  const broken = await launch(w, ['--yes', '--from', w.base, '--to', w.to]); assert.equal(broken.exit, 1, broken.out); assert.match(broken.out, /密钥文件损坏。请提供/); assert.ok(!fs.existsSync(w.to));
+  const done = await launch(w, ['--yes', '--from', w.base, '--to', w.to, '--key-package', file, '--password-file', secret, '--switch']); assert.equal(done.exit, 0, done.out); assert.match(done.out, /转换完成，已逐个核对/); same(w); w.untouched(); assert.equal(nextStart(done.home), w.to);
+});
+
+test('the .cmd asks for everything it needs, step by step', { skip: process.platform !== 'win32' }, async t => {
+  const w = world(t), file = path.join(w.dir, 'paket 1.ruyi-backup'); fs.writeFileSync(file, M.packageOf(w.base)); fs.writeFileSync(path.join(w.root, 'work-data-key-v1.json'), '{"schema":1'); w.mark();
+  const done = await launch(w, [], [['数据文件夹（', w.base], ['转换到哪个新文件夹', w.to], ['完整恢复包文件（', `"${file}"`], ['恢复包口令（', 'falsch falsch'], ['恢复包口令（', M.PASSWORD], ['下次打开如意时就用新的数据', '']]);
+  assert.equal(done.exit, 0, done.out); assert.deepEqual(done.unasked, []); assert.ok(!done.out.includes(M.PASSWORD)); same(w); w.untouched(); assert.equal(nextStart(done.home), w.to);
+});

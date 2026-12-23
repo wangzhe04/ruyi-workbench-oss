@@ -8,11 +8,12 @@
 // it (attachment, chat, a skill copied twice, so that a skill version is sealed away) and saves enc/ again. restore:
 // exports and restores into restored/ (package.ruyi-backup is kept). leave: leaves encryption again, into left/.
 // All steps work in live/: a 3.1 version does not start on a COPY of encrypted data (it remembers NTFS object ids).
-// Then: node dev-harness/data-converter-old-versions.js check - <out>/<tag> converts and compares all of them.
+// Then: node dev-harness/data-converter-old-versions.js check - <out>/<tag> converts and compares all of them (a minute).
+// It ends with exit code 1 when a file that was sealed is missing or different and no rule below explains it.
 // Only processes that this script started are stopped.
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process'), http = require('node:http');
 const { releaseEnvironment } = require('./lib/release-checks');
-const { seed } = require('./lib/work-data-seed');
+const { seed, census } = require('./lib/work-data-seed');
 const { getFreePort } = require('./free-port');
 const PASSWORD = 'SYNTHETIC converter only 2026';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -130,8 +131,30 @@ async function old(step, versionDir, out) {
   if (step === 'leave') { rt = await operate(rt, { operation: 'disable', confirmPlaintext: true }); await stop(rt); save('left'); }
 }
 
+// What may differ, and why. Everything else that is missing or different is a failure.
+const GONE = [[/^(?:webcache\/|tmp\/|runtime\.json$|mcp-host-v1\.json$|generated\/workbench\.mcp|storage-trend\.json$)/, 'never sealed, or made again'], [/^logs\//, 'deleted by the old program: older than its limit'], [/\.tmp$/, 'left from an interrupted write']];
+// The old backup never took these along (finding BS-01), so its package and what was restored from it lack them.
+const NOT_PACKED = [[/^(?:hyperlink|agent-worktrees)\//, 'never was in the old backup package']];
+const WORKED_ON = [[/^config\.json/, 'the switch is off'], [/^(?:logs|audit|usage|steward|scheduler|indexes|sessions\/_index|data-origin)/, 'written by the old program while it ran']];
+const why = (rules, rel) => rules.find(([pattern]) => pattern.test(rel))?.[1];
+async function check(out) {
+  const { run } = require('../ruyi-workbench/converter/convert.cjs'), { sealedText } = require('../ruyi-workbench/converter/lib/formats.cjs'), plain = census(path.join(out, 'plain')); let bad = 0;
+  for (const kind of ['enc', 'restored', 'left', 'package.ruyi-backup']) {
+    const from = path.join(out, kind); if (!fs.existsSync(from)) { console.log(kind, 'not made'); continue; }
+    const to = path.join(out, 'check ' + kind.split('.')[0]), folder = fs.statSync(from).isDirectory(), before = folder ? census(from) : fs.readFileSync(from), started = Date.now(); for (const dir of [to, to + '-components']) fs.rmSync(dir, { recursive: true, force: true });
+    const report = await run({ ...(folder ? { from } : { package: from, password: PASSWORD }), to }), seconds = (Date.now() - started) / 1000, after = folder ? census(from) : fs.readFileSync(from), got = census(to), problems = [], explained = {};
+    if (folder ? JSON.stringify([...before].sort()) !== JSON.stringify([...after].sort()) : !before.equals(after)) problems.push('SOURCE CHANGED');
+    const explain = text => { explained[text] = (explained[text] || 0) + 1; };
+    let same = 0; for (const [rel, hash] of plain) { if (got.get(rel) === hash) { same++; continue; } const reason = got.has(rel) ? why(WORKED_ON, rel) : why(GONE, rel) || (/^(?:restored|package)/.test(kind) ? why(NOT_PACKED, rel) : null); if (reason) explain(reason); else problems.push((got.has(rel) ? 'different: ' : 'missing: ') + rel); }
+    for (const rel of got.keys()) { const text = fs.readFileSync(path.join(to, rel), 'latin1'); if (sealedText(text)) problems.push('still sealed: ' + rel); }
+    console.log(JSON.stringify({ kind, seconds, records: report.records, rows: report.rows, files: report.files, attachments: report.attachments, skillVersions: report.skillVersions, unreadable: report.unreadable, misplaced: report.misplaced, aside: report.aside, sealedFiles: plain.size, same, explained, problems, added: [...got.keys()].filter(rel => !plain.has(rel)) })); bad += problems.length;
+  }
+  return bad;
+}
+
 const [, , step, versionDir, out] = process.argv;
 if (['seal', 'use', 'restore', 'leave'].includes(step)) old(step, versionDir, out).then(() => console.log('DONE ' + step), error => { console.error('FAILED', error); process.exitCode = 1; });
-else { console.error('usage: seal|use|restore|leave <version folder> <output folder>'); process.exitCode = 1; }
+else if (step === 'check') check(path.resolve(out)).then(bad => { console.log(bad ? 'CHECK: ' + bad + ' PROBLEMS' : 'CHECK: ALL SAME'); process.exitCode = bad ? 1 : 0; }, error => { console.error('FAILED', error); process.exitCode = 1; });
+else { console.error('usage: check - <output folder>, or seal|use|restore|leave <version folder> <output folder>'); process.exitCode = 1; }
 
 module.exports = { PASSWORD };

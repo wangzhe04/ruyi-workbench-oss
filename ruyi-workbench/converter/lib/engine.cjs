@@ -148,7 +148,7 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
     for (const [root, rows] of [[staging, expect], [worksStaging, worksExpect]]) await D.each(rows, 8, async ([rel, row]) => { check(); const got = await D.hashFile(D.at(root, rel)); if (got.size !== row.size || got.sha256 !== row.sha256) fail('written_differs', { path: rel }); onProgress({ phase: 'checking', files: ++checked, totalFiles: expect.length + worksExpect.length }); });
     for (const { root, options, value } of sources) { const now = (await D.list(root, options)).files; if (now.size !== value.files.size) fail('source_changed', { path: root }); for (const [rel, row] of value.files) if (now.get(rel)?.id !== row.id) fail('source_changed', { path: rel }); }
     // Chats name pictures by their full path; the program looks below the present folder when the old one is meant.
-    const former = JSON.parse(await fs.readFile(path.join(staging, 'data-origin-v1.json'), 'utf8').catch(() => '{}')), origin = [...new Set([...(Array.isArray(former.roots) ? former.roots : []), found.start, found.active, ...extra])].slice(-20);
+    const former = JSON.parse(await fs.readFile(path.join(staging, 'data-origin-v1.json'), 'utf8').catch(() => '{}')), origin = [...new Set([...(Array.isArray(former.roots) ? former.roots : []), ...(found.package ? [] : [found.start, found.active]), ...extra])].slice(-20);
     await fs.rm(path.join(staging, 'data-origin-v1.json'), { force: true }); await D.writeNew(path.join(staging, 'data-origin-v1.json'), [Buffer.from(JSON.stringify({ schema: 1, roots: origin }))]);
     report.digest = F.sha(JSON.stringify(expect.map(([rel, row]) => [rel, row.sha256]).sort())); report.works = worksExpect.length;
     if (purpose === 'convert') { await fs.rm(path.join(staging, REPORT), { force: true }); await D.writeNew(path.join(staging, REPORT), [Buffer.from(describe(report, found))]); }
@@ -166,7 +166,9 @@ function switchOff(bytes) {
 }
 function describe(report, found) {
   const why = { 'cut-row': '最后一行没写完，程序本来就不读', 'never-finished': '上传没有完成', remains: '崩溃或修复时留下的副本', record_not_opened: '解不开（内容损坏）', record_damaged: '内容损坏', record_incomplete: '内容不完整', key_other: '属于另一个密钥', record_misplaced: '位置不对' };
-  const lines = ['如意工作台 · 加密数据已转成普通数据', '', '原来的文件夹（没有改动）：' + found.start, `文件 ${report.files} 个，解开的记录 ${report.records} 条、日志行 ${report.rows} 行、附件 ${report.attachments} 个、技能旧版本 ${report.skillVersions} 份。`, '每个文件写完后都重新读出来核对过。搜索索引和网页缓存没有带过来，程序会重新生成。'];
+  const lines = ['如意工作台 · 加密数据已转成普通数据', '', (found.package ? '来自恢复包：' + found.package : '原来的文件夹（没有改动）：' + found.start), `文件 ${report.files} 个，解开的记录 ${report.records} 条、日志行 ${report.rows} 行、附件 ${report.attachments} 个、技能旧版本 ${report.skillVersions} 份。`, '每个文件写完后都重新读出来核对过。搜索索引和网页缓存没有带过来，程序会重新生成。'];
+  // The old backup forgot them (finding BS-01 of the 3.1 to 3.5 plan); they can still lie in the folder it was made from.
+  if (found.package) lines.push('旧的恢复包里没有这几样：HyperLink 记录、代理的工作副本、组件做出的作品。原来的数据文件夹还在的话，请直接转换那个文件夹。');
   if (found.unfinished) lines.push(`原数据里有一个没做完的维护作业（${found.unfinished.operation || '未知'}，${found.unfinished.phase || '未知'}）。转换以有效的那一份数据为准，不受它影响。`);
   if (report.unreadable.length) lines.push('', `下面 ${report.unreadable.length} 个文件解不开，原样放在 ${ASIDE} 文件夹：`, ...report.unreadable.map(row => `  ${row.path}（${why[row.reason] || row.reason}）`));
   if (report.aside.length) lines.push('', '下面是本来就不完整的内容，不影响使用：', ...report.aside.map(row => `  ${row.path}（${why[row.reason] || row.reason}）`));
@@ -174,4 +176,4 @@ function describe(report, found) {
   if (report.links.length) lines.push('', '下面是指向别处的链接，没有复制：', ...report.links.map(row => `  ${row.path} → ${row.target}`));
   return '\uFEFF' + lines.join('\r\n') + '\r\n';
 }
-module.exports = { convert, ASIDE, REPORT, MARK };
+module.exports = { convert, alive, ASIDE, REPORT, MARK };
