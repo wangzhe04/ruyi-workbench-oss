@@ -89513,7 +89513,7 @@ async function runSessionTurn(input) {
       return runSessionTurn({ ...body, sessionId: session.id });
     }
   }
-  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
+  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && PrivacyGateway.active()?.scopeId !== session.id) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
   // 回合开头的计划条指纹:收尾时随成败账一起落(stewardLastTurn.todosStartSig),管家据此分辨「这一回合推进过的计划」
   // 与「早就搁下的旧计划」(见 02 sessionTodosSignature)。
   const todosStartSig = SessionExecutionHooks.planAtStart(session, source === AGENT_WAKE_SOURCE);

@@ -18,6 +18,14 @@ test('withheld result receipts retain execution uncertainty and never manufactur
   const failure=privacyFailure(value);assert.equal(failure.mayHaveExecuted,true);assert.equal(failure.resultUnavailable,true);assert.ok(!JSON.stringify(failure).includes('private synthetic'));
   const withheld=privacyFailure({operationMayHaveExecuted:true,resultUnavailable:true});assert.equal(withheld.code,'privacy.tool_result_withheld');assert.equal(withheld.action,'');
 });
+test('the steward says why protection refused, not that the reason is unclear',async()=>{
+  const {pathToFileURL}=require('node:url'),had={window:globalThis.window,document:globalThis.document,localStorage:globalThis.localStorage};
+  globalThis.window??=globalThis;globalThis.localStorage??={getItem:()=>null,setItem(){},removeItem(){}};globalThis.document??={createElement:()=>({style:{},classList:{add(){}},append(){},setAttribute(){}}),querySelector:()=>null,querySelectorAll:()=>[],getElementById:()=>null,addEventListener(){}};
+  try{const {stewardPlainReason}=await import(pathToFileURL(path.join(__dirname,'../../ruyi-workbench/app/public/js/steward-conversation.js')).href);
+    assert.equal(stewardPlainReason('privacy.engine_not_supported',key=>key),'privacy.failure.engine');assert.equal(stewardPlainReason(' privacy.media_not_supported ',key=>key),'privacy.failure.media');
+    assert.equal(stewardPlainReason('seated_by_user',key=>key),'stewardShell.chat.errNoReason','other codes stay as they are');assert.equal(stewardPlainReason('The disk is full',key=>key),'The disk is full');
+  }finally{Object.assign(globalThis,had);}
+});
 test('voice known protected or paused state blocks capture while ordinary OFF retains original behavior',async()=>{
   const {privacyVoiceFailure}=await load();assert.equal(privacyVoiceFailure({privacyModeV1:'off'}),null);assert.equal(privacyVoiceFailure(undefined),null);
   for(const mode of ['basic','enhanced','strict'])assert.equal(privacyVoiceFailure({privacyModeV1:mode}).code,'privacy.media_not_supported');
