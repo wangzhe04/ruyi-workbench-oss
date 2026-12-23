@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 213(精确 186 / 前缀 15 / 正则 12),ROUTE_AUTH 199 条,生成于 2026-12-23T15:38:17.261Z。
+> 判定点 213(精确 186 / 前缀 15 / 正则 12),ROUTE_AUTH 199 条,生成于 2026-12-23T16:31:18.802Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -134,7 +134,7 @@
 | POST | `/api/data-backup/inspect` | exact | token | 13bp-data-backup-host.js · `handle` | data-backup.e2e.js |
 | POST | `/api/data-backup/jobs` | exact | token | 13bp-data-backup-host.js · `handle` | data-backup.browser.e2e.js, data-home-starts.e2e.js |
 | POST | `/api/data-backup/cancel` | exact | token | 13bp-data-backup-host.js · `handle` | — |
-| POST | `/api/data-backup/undo-switch` | exact | token | 13bp-data-backup-host.js · `handle` | data-backup.e2e.js |
+| POST | `/api/data-backup/undo-switch` | exact | token | 13bp-data-backup-host.js · `handle` | data-backup.e2e.js, data-home-starts.e2e.js |
 | POST | `/api/data-backup/exit` | exact | token | 13bp-data-backup-host.js · `handle` | data-backup-locks.e2e.js, data-backup.e2e.js |
 
 ## event-stream(1)
