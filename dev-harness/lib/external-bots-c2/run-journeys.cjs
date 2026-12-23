@@ -88,7 +88,7 @@ async function assertEffect(fx, scenario, terminal) {
     assertThat(patch?.status === (action === 'approve' ? 'applied' : 'rejected'), 'original replan consumer persists actual patch status');
     const added = run.nodes.filter(row => row.id === 'c2_replan_added');
     assertThat(added.length === (action === 'approve' ? 1 : 0), 'original replan apply/reject changes original run graph exactly once');
-    if (added.length) assertThat(added[0].fromReplan === true && added[0].toolTier === 'read' && run.replanBaseline?.length === 1, 'original applyReplanPatch preserves baseline and read ceiling');
+    if (added.length) assertThat(added[0].fromReplan === true && added[0].toolTier === 'read' && !('replanBaseline' in run), 'original applyReplanPatch keeps the read ceiling and stores no unread copy of the graph');
   }
 }
 async function modelAuthorityProbe(fx, scenario, sequence, forged, before) {

@@ -300,12 +300,19 @@ function typeExpressionLiterals(text) {
   const stewardFamilySrc = ['13g-steward.js', '13j-steward-tool-base.js', '13aa-steward-delivery.js', '13k-steward-threads.js',
     '13l-steward-ops.js'].map(read).join('\n');
   const famCount = re => (stewardFamilySrc.match(re) || []).length;
-  ok(famCount(/function stewardRecordLaunchOutcome\(/g) === 1,
-    'D7 管家族里恰好一处回合成败的落盘写入端(stewardRecordLaunchOutcome)');
+  // 155 §3:回合成败账统一由回合核心(10 runSessionTurn 收尾)写,每种来源同一笔。管家族里只剩一处补记 ——
+  // 没跑成回合的派活(turnSeq 没前进,核心不写);跑成了的不许再写第二份(修前那一份不带计划指纹)。
+  ok(famCount(/function stewardRecordFailedLaunch\(/g) === 1 && famCount(/if \(\(!result \|\| result\.ran !== true\) && !refusedInPerson\(\)\) await stewardRecordFailedLaunch\(/g) === 1,
+    'D7 管家族里恰好一处成败的落盘写入端,且只补记没跑成回合的派活(stewardRecordFailedLaunch)');
+  {
+    const src10 = read('10-context-governance.js');
+    ok(!/source !== 'steward' && source !== 'scheduler'/.test(src10) && src10.includes('{ ...(body.outcomeMeta || {}), stewardLastTurn: outcomePatch }'),
+      'D7 回合核心对管家派的回合同样写成败账,launchedBy 经 outcomeMeta 与账同一次落盘');
+  }
   ok(famCount(/session\.launchedBy = 'steward';/g) === 2,
     'D7 两条建线程的路径(quick_ask / thread_new)都就地写了 launchedBy');
-  ok(famCount(/launchedBy: 'steward',/g) === 1 && famCount(/stewardLastTurn: \{/g) === 1,
-    'D7 settle 之后的那次落盘同时补 launchedBy(覆盖递话给用户自己会话的那条路)');
+  ok(famCount(/launchedBy: 'steward'/g) === 1 && famCount(/stewardLastTurn: \{/g) === 1,
+    'D7 launchedBy 的补写只有一处字面量(STEWARD_LAUNCH_META,覆盖管家递话给用户自己会话的那条路)');
   ok(famCount(/result\.result && typeof result\.result === 'object'/g) === 1,
     "D7 成败取【内层】result.result.ok —— 外层 ok 只表示这次调用完成了(一条 HTTP 500 的回合外层仍是 ok:true)");
   const src02b = read('02-session-store.js');

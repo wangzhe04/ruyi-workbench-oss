@@ -23,6 +23,9 @@ const fs=require('node:fs'),p=require('node:path'),os=require('node:os'),vm=requ
 const core=require('./lib/work-data-production-upload-core'),{createProcesses,createStrictStop}=require('./lib/work-data-production-upload-process');
 const upload=require('./work-data-production-upload.e2e');
 const {releaseEnvironment}=require('./lib/release-checks'),{snapshotProcessTable,ownDescendants}=require('./lib/kill-own-tree'),{getFreePort}=require('./free-port');
+// 155 号文拍板 1:产品不再接受新的启用。已加密的数据仍要在真实进程里证明能读写、导出、恢复、转回明文,而密文绑着本机密钥,
+// 只能当场造 —— 所以这些夹具用 13ah 的测试放行(两个变量必须同时给,界面与接口都碰不到)。
+const ENABLE_FIXTURE=Object.freeze({RUYI_TEST_HOOKS:'1',RUYI_TEST_WORK_DATA_ENABLE:'1'});
 const PASSWORD='SYNTHETIC production maintenance only 2026',SESSION_ID='sess_maintenance_synthetic';
 const SESSION_BYTES=JSON.stringify({id:SESSION_ID,private:'完整合成维护源，保持原字节。',title:'Synthetic maintenance session',messages:[]});
 // Waits are event- or product-fact-anchored; these are deadlines, not latencies.
@@ -204,9 +207,9 @@ function createWorld({root,evidence,target}){
   return result;
  }
  // 151 阶段 3H:新的「启用加密」只在实验开关打开时才被 13ah 接受,本件要真走启用,所以夹具配置里显式打开它。
- const config=workspace=>({configSchema:14,locale:'en-US',workDataEncryptionV1:false,workDataEncryptionExperimentalV1:true,permissionMode:'ask',stewardEnabledV1:false,schedulerEnabledV1:false,autoImportClaudeCodeMcp:false,importAgentInstructions:false,includeWorkbenchMcp:false,enableMcpDropIn:false,desktopMcp:{enabled:false,autodetect:false},externalMcpServers:[],providers:[],defaultWorkspace:workspace});
+ const config=workspace=>({configSchema:14,locale:'en-US',workDataEncryptionV1:false,permissionMode:'ask',stewardEnabledV1:false,schedulerEnabledV1:false,autoImportClaudeCodeMcp:false,importAgentInstructions:false,includeWorkbenchMcp:false,enableMcpDropIn:false,desktopMcp:{enabled:false,autodetect:false},externalMcpServers:[],providers:[],defaultWorkspace:workspace});
  function fixture(label){
-  healthy();const base=p.join(root,label+'-data'),home=p.join(root,label+'-home'),backups=p.join(root,label+'-backups'),env=releaseEnvironment(home,base);
+  healthy();const base=p.join(root,label+'-data'),home=p.join(root,label+'-home'),backups=p.join(root,label+'-backups'),env={...releaseEnvironment(home,base),...ENABLE_FIXTURE};
   fs.mkdirSync(base);fs.mkdirSync(p.join(base,'sessions'));fs.mkdirSync(backups);
   fs.writeFileSync(p.join(base,'config.json'),JSON.stringify(config(root)),{flag:'wx'});
   fs.writeFileSync(p.join(base,'sessions',SESSION_ID+'.json'),SESSION_BYTES,{flag:'wx'});
@@ -647,8 +650,8 @@ function createWorld({root,evidence,target}){
  }
  function assertCustody(f,count){
   const names=fs.readdirSync(f.temp).filter(name=>name.startsWith('ruyi-work-data-upload-'));
-  a.equal(names.length,count,'one fresh custody root per normal serve start');
-  for(const name of names)a.deepEqual(fs.readdirSync(p.join(f.temp,name)),['restore-upload-owner.json'],'custody holds only the broker owner marker without an admitted upload');
+  // 155 BS-03: without an admitted upload a serve start creates no custody folder at all.
+  a.equal(names.length,count,'a serve start leaves no custody folder in TEMP');
  }
  function sessionIntact(f,before){
   const now=core.read(p.join(f.base,'sessions',SESSION_ID+'.json')).row;
@@ -706,7 +709,7 @@ function createWorld({root,evidence,target}){
    }
    state.priorIds.push(jobId);
    await assertNoPendingIntent(f);
-   assertCustody(f,custodyBefore+1);
+   assertCustody(f,custodyBefore);
    sessionIntact(f,sessionBefore);
    const configMirror=next.status.configMirror;
    a.equal(typeof configMirror,'boolean');
@@ -765,8 +768,7 @@ function createWorld({root,evidence,target}){
    if(expectedCode)a.ok(stderrOf(label+'-server').includes(expectedCode),label+' refusal names '+expectedCode);
    a.equal(fs.existsSync(p.join(f.base,'last-start-error.json')),false,label+' refusal never writes a startup error');
    const custody=fs.readdirSync(f.temp).filter(name=>name.startsWith('ruyi-work-data-upload-'));
-   a.equal(custody.length,1,label+' allocates exactly one custody root before refusing');
-   a.deepEqual(fs.readdirSync(p.join(f.temp,custody[0])),[],label+' custody stays empty');
+   a.deepEqual(custody,[],label+' leaves no custody folder in TEMP');
    record({kind:'boot-refusal',label,expectedCode,port});
    return null;
   }
@@ -1094,28 +1096,21 @@ async function checkInterruptedCapsule(w,f,{current,original,backup,marker,nativ
  }
 }
 
-// 151 阶段 3H:在已加密的后继上关掉工作数据加密的实验开关(真 POST /api/config),确认状态读回关、authority 仍是加密的那一代、
-// 新的 enable 不会以实验码或别的方式被受理(已加密根上是 mode_conflict),且没有登记作业。之后的导出/转明文轮由调用方照常跑。
-async function switchExperimentOff(ref){
- const json=value=>Buffer.from(JSON.stringify(value));
- const saved=await upload.makeHttp({port:ref.port,token:ref.token},'/api/config',json({workDataEncryptionExperimentalV1:false}),{method:'POST',headers:{'content-type':'application/json'},timeout:BUDGET.request});
- a.equal(saved.status,200,'the experimental switch is turned off through the ordinary config route');
- a.equal(saved.value?.config?.workDataEncryptionExperimentalV1,false);
- const observed=await upload.makeHttp({port:ref.port,token:ref.token},'/api/work-data/status',undefined,{timeout:BUDGET.request});
- a.equal(observed.status,200);a.equal(observed.value?.experimentalEncryption,false,'status reads the switch back as off');
- a.equal(observed.value?.authority?.mode,'encrypted','the root stays encrypted');a.deepEqual(observed.value?.authority,ref.status.authority);
- const again=await upload.makeHttp({port:ref.port,token:ref.token},'/api/work-data/jobs',json({operation:'enable',password:PASSWORD,expectedAuthority:observed.value.authority,backupDirectory:ref.status.selectedBase?p.dirname(ref.status.selectedBase):os.tmpdir()}),{method:'POST',headers:{'content-type':'application/json'},timeout:BUDGET.request});
+// 已加密的后继上再发一次 enable:按自己的 mode_conflict 拒绝,不登记作业,authority 不变。之后的导出/转明文轮照常跑。
+async function enableAgainConflicts(ref){
+ const body=Buffer.from(JSON.stringify({operation:'enable',password:PASSWORD,expectedAuthority:ref.status.authority,backupDirectory:ref.status.selectedBase?p.dirname(ref.status.selectedBase):os.tmpdir()}));
+ const again=await upload.makeHttp({port:ref.port,token:ref.token},'/api/work-data/jobs',body,{method:'POST',headers:{'content-type':'application/json'},timeout:BUDGET.request});
  a.equal(again.status,409);a.equal(again.value?.error?.code,'work_data_setup.mode_conflict','an encrypted root keeps its own mode_conflict for enable');
  const after=await upload.makeHttp({port:ref.port,token:ref.token},'/api/work-data/status',undefined,{timeout:BUDGET.request});
- a.equal(after.value?.job,null,'no job was registered');
+ a.equal(after.value?.job,null,'no job was registered');a.deepEqual(after.value?.authority,ref.status.authority);
 }
 async function runActual(argv=process.argv.slice(2),{browserEntry}={}){
  const fault=argv.length===1&&['--capsule-before-publish','--capsule-after-publish'].includes(argv[0])?argv[0].slice('--capsule-'.length):null;
  const legacy=argv[0]==='--legacy-nonempty-capsule';
  const capsule=argv.length===1&&(argv[0]==='--nonempty-capsule'||legacy||fault!==null)&&!browserEntry;
- const label=browserEntry?'WORK DATA PRODUCTION ENABLE BROWSER':capsule?'WORK DATA NONEMPTY CAPSULE MAINTENANCE':'WORK DATA PRODUCTION MAINTENANCE';
+ const label=browserEntry?'WORK DATA PRODUCTION DISABLE BROWSER':capsule?'WORK DATA NONEMPTY CAPSULE MAINTENANCE':'WORK DATA PRODUCTION MAINTENANCE';
  a.ok(argv.length===0||capsule,'permanent E2E uses the current complete product build');
- if(process.platform!=='win32'){a.equal(argv.length,0,'ROOT candidate actual requires Windows');console.log(browserEntry?'SKIP Windows native browser enable acceptance':'SKIP Windows native production maintenance E2E');require(p.join(__dirname,'lib/harness')).createRunner(label).done();return{skipped:true};}
+ if(process.platform!=='win32'){a.equal(argv.length,0,'ROOT candidate actual requires Windows');console.log(browserEntry?'SKIP Windows native browser disable acceptance':'SKIP Windows native production maintenance E2E');require(p.join(__dirname,'lib/harness')).createRunner(label).done();return{skipped:true};}
  const target=browserEntry?require('./work-data-production-restore.browser.e2e').bindTarget(browserEntry):targetFromArgs(capsule?[]:argv);
  if(capsule){
   const extra=['server-internals.js',...(fault?['work-data-capsule-fault-worker.cjs']:[])].map(name=>core.read(p.join(__dirname,'lib',name)).row);
@@ -1132,7 +1127,7 @@ async function runActual(argv=process.argv.slice(2),{browserEntry}={}){
  const w=createWorld({root,evidence,target});w.openJournal();
  let keeper=null,keeperExit=null,assigned=false,passed=false,browser=null,capsuleFixture=null;
  try{
-  w.record({kind:'fixture-owner',root,temp,nonce:c.randomBytes(32).toString('hex'),targetServer:target.server,executionInputSha256:target.executionInputSha256,executionInputs:target.boundFiles.length,inputFiles:target.boundFiles,scope:browserEntry?'Synthetic settings browser enable only; the native folder picker is the only substituted route.':'Synthetic production maintenance E2E only;not restore, activation or complete 3.1.'});
+  w.record({kind:'fixture-owner',root,temp,nonce:c.randomBytes(32).toString('hex'),targetServer:target.server,executionInputSha256:target.executionInputSha256,executionInputs:target.boundFiles.length,inputFiles:target.boundFiles,scope:browserEntry?'Synthetic settings browser switch to plaintext on an already encrypted root; the native folder picker is the only substituted route.':'Synthetic production maintenance E2E only;not restore, activation or complete 3.1.'});
   const keeperEnv={...process.env,RUYI_PM_ROOT:root};
   if(capsule)keeperEnv.RUYI_PM_TARGET_WAIT_MS=String(NONEMPTY_CAPSULE_KEEPER_TARGET_MS);
   keeper=cp.spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',p.join(harness,'lib/work-data-production-maintenance-outer-job.ps1')],
@@ -1159,27 +1154,25 @@ async function runActual(argv=process.argv.slice(2),{browserEntry}={}){
   let current=initial;const state={round:0,priorIds:[]};
   if(browserEntry){
    const {attachProductionBrowser}=require('./lib/work-data-production-browser-attach');
-   const expectedJob={operation:'enable',password:PASSWORD,expectedAuthority:ready.authority,backupDirectory:f.backups};
-   w.ctx.phase='browser-prepare-enable';
+   // 先用测试放行造出一份已加密的数据根,再像已加密的用户那样,在真设置页里把它转回明文(155 号文:这条路必须一直能走)。
+   current=await w.runRound(f,current,{operation:'enable'},state);state.round++;
+   const encrypted=await w.waitWorkerReady(current);a.equal(encrypted.authority.mode,'encrypted');
+   const expectedJob={operation:'disable',password:PASSWORD,expectedAuthority:encrypted.authority,backupDirectory:f.backups,confirmPlaintext:true};
+   w.ctx.phase='browser-prepare-disable';
    browser=await attachProductionBrowser({harness,root,url:'http://127.0.0.1:'+port+'/',directories:[f.backups],
     expectedJob,record:w.record,guard:w.healthy});
-   // App boot opens the seeded legacy session and upgrades its storage format.
-   // Let the real browser finish that read before runRound pins the source.
+   // App boot opens the seeded session. Let the real browser finish that read before runRound pins the source.
    await browser.prepare({sessionId:SESSION_ID});
-   const opened=core.json(p.join(f.base,'sessions',SESSION_ID+'.json')),seed=JSON.parse(SESSION_BYTES);
-   a.equal(opened.storageVersion,2);
-   for(const field of ['id','title','private'])a.equal(opened[field],seed[field],'browser-opened source retains '+field);
-   a.equal(opened.messageCount,seed.messages.length);
-   await w.waitWorkerReady(initial);
-   current=await w.runRound(f,current,{operation:'enable',submit(request){
+   await w.waitWorkerReady(current);
+   current=await w.runRound(f,current,{operation:'disable',submit(request){
     a.deepEqual(request,expectedJob,'browser form authority matches the immediate pre-submit observation');
     return browser.submit();
    }},state);
-   w.ctx.phase='browser-encrypted-serving';
-   await browser.assertEncryptedServing(current.status.lastResult.id);
+   w.ctx.phase='browser-plain-serving';
+   await browser.assertPlainServing(current.status.lastResult.id);
    await browser.close();
    a.equal(browser.facts.jobs.length,1,'exactly one browser job POST through browser close');
-   w.checked('one real settings Enable POST reaches the cold worker, then the same page shows the published encrypted generation');
+   w.checked('one real settings switch to plaintext reaches the cold worker, then the same page shows the published plain generation');
   }else if(capsule){
    capsuleFixture=await runNonemptyCapsule(w,f,current,state,{fault,legacy});
    current=capsuleFixture.current;
@@ -1188,12 +1181,9 @@ async function runActual(argv=process.argv.slice(2),{browserEntry}={}){
    // a blocked handoff cannot hide them.
    await w.runBootNegatives();
    for(const spec of [{operation:'enable'},{operation:'export'},{operation:'disable'}]){
-    // 3H v3:关掉开关之后的每一轮在提交前都核对后台读到的仍是关 —— 冷端若把配置回滚成开,这里会红,而不是让「开关关着也能导出/转明文」静默失效。
-    if(spec.operation!=='enable'){const before=await w.statusOf(current);a.equal(before.experimentalEncryption,false,spec.operation+' round starts with the experimental switch still off');a.equal(before.authority.mode,'encrypted',spec.operation+' round starts on the encrypted root');}
+    if(spec.operation!=='enable'){const before=await w.statusOf(current);a.equal(before.authority.mode,'encrypted',spec.operation+' round starts on the encrypted root');}
     current=await w.runRound(f,current,spec,state);state.round++;
-    // 151 阶段 3H:实验开关只管【新启用】。启用完成后用户经普通设置路由把开关关掉,之后在已加密的根上导出与转明文
-    // 两轮必须照常走完(下面的 export/disable 轮就是断言);关着时在已加密根上再发 enable 仍按自己的 mode_conflict 拒绝。
-    if(spec.operation==='enable')await switchExperimentOff(current);
+    if(spec.operation==='enable')await enableAgainConflicts(current);
    }
   }
   // Only the last successor is handed to the owned Job. Assigning old serve

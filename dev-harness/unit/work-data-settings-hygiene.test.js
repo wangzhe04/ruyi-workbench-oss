@@ -27,15 +27,15 @@ function hygieneFixture(handlers={},statusExtra={}){
 const routes=(f,route)=>f.calls.filter(row=>row.route===route);
 const tracked=(f,ids)=>{const focused=[];for(const id of ids)f.find(id).focus=()=>focused.push(id);return focused;};
 
-test('U13: a plain root does not offer «switch to plain text», an encrypted root does not offer «turn on encryption», and an inapplicable choice falls back to export',async()=>{
+test('U13: a plain root does not offer «switch to plain text», neither root offers «turn on encryption», and the default is export',async()=>{
  const {f}=hygieneFixture();await f.panel.refresh();
  const options=f.find('workDataOperation').children,by=value=>options.find(option=>option.value===value);
- assert.equal(by('disable').hidden,true);assert.equal(by('disable').disabled,true);assert.equal(by('enable').hidden,false);assert.equal(f.find('workDataOperation').value,'enable');
+ assert.equal(by('disable').hidden,true);assert.equal(by('disable').disabled,true);assert.equal(by('enable'),undefined);assert.equal(f.find('workDataOperation').value,'export');
  f.panel.dispose();
  const {f:g}=hygieneFixture({}, {authority:authority('encrypted')});await g.panel.refresh();
  const encrypted=g.find('workDataOperation').children,pick=value=>encrypted.find(option=>option.value===value);
- assert.equal(pick('enable').hidden,true);assert.equal(pick('enable').disabled,true);assert.equal(pick('disable').hidden,false);
- assert.equal(g.find('workDataOperation').value,'export','the default «enable» is not offered on an encrypted root; the safe choice is export, never a mutation picked for the user');
+ assert.equal(pick('enable'),undefined);assert.equal(pick('disable').hidden,false);
+ assert.equal(g.find('workDataOperation').value,'export','the safe choice is export, never a mutation picked for the user');
  g.panel.dispose();
 });
 
@@ -92,7 +92,7 @@ test('inspect is an explicit read-only action: one GET, then the size, the large
  assert.match(f.find('workDataHygieneSummary').textContent,/1,234 files and 56 folders, 5\.0 MB in total/);
  assert.match(result,/310 files \(2\.0 MB\) go into a recovery package/);
  assert.match(f.find('workDataHygieneAreas').textContent,/webcache: 900 files, 3\.0 MB/);
- assert.equal(f.find('workDataHygienePrediction').dataset.state,'ok');assert.match(f.find('workDataHygienePrediction').textContent,/turning on encryption or exporting .* is expected to work\. The check made during the operation decides/);
+ assert.equal(f.find('workDataHygienePrediction').dataset.state,'ok');assert.match(f.find('workDataHygienePrediction').textContent,/exporting a full recovery package is expected to work\. The check made during the operation decides/);
  const verdict=f.find('workDataHygieneVerdicts').children[0];
  assert.equal(verdict.dataset.code,'work_data_hygiene.leftovers_present');assert.equal(verdict.dataset.severity,'advice');
  assert.match(verdict.textContent,/2 files, 3\.0 KB\. Where: sessions\/a\.json\.corrupt; config\.json\.4321\.0123abcd\.tmp/);
@@ -279,19 +279,6 @@ test('v3: opened during a read, then the service reports the root changed: the p
  const notice=f.find('workDataHygieneNotice').textContent;
  assert.match(notice,/work_data_setup\.authority_changed/);assert.match(notice,/No file was moved this time\./);assert.doesNotMatch(notice,/not confirmed whether|Moved \d/);
  assert.equal(f.find('workDataHygieneNotice').dataset.state,'error');f.panel.dispose();
-});
-
-test('v3: opening the enable-encryption question closes the move question and a forced «Move them» sends nothing',async()=>{
- // Fill the form first: the folder picker itself is a held state (it closes an open move question by design).
- const {f}=hygieneFixture();await f.panel.refresh();
- f.click('workDataPickBackup');await f.flush();f.change('workDataPassword','a long private password');f.change('workDataPasswordConfirm','a long private password');
- await openMove(f);
- f.change('workDataPassword','a long private password!');f.change('workDataPasswordConfirm','a long private password!');
- assert.equal(f.find('workDataHygieneConfirm').hidden,false,'typing in the form keeps the move question');
- f.click('workDataSubmit');assert.equal(f.find('workDataConfirm').hidden,false,'the enable question is open');
- assert.equal(f.find('workDataHygieneConfirm').hidden,true,'two questions are never open at once');
- directClick(f,'workDataHygieneGo');await f.flush();assert.equal(routes(f,'/api/work-data/hygiene/quarantine').length,0);
- assert.equal(routes(f,'/api/work-data/jobs').length,0);f.panel.dispose();
 });
 
 test('F11: any other 4xx refusal of a move (not a hygiene code) is reported as nothing moved',async()=>{

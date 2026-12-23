@@ -4,12 +4,8 @@ import { downloadPrivacyExport, copyDisclosureSource } from './js/privacy-export
 /* ============================================================
    如意 Ruyi — client (overlay v0.3;原 Win Claude Workbench,v0.8-S8 品牌落地)
    ============================================================ */
-// v1.3-FE1 前端模块化 Phase 1:纯搬家。以下三处曾是 app.js 顶部的定义,现拆入 ./js/ 下的
-// 原生 ES Modules,在此 import 回同名绑定 —— 全文件 233×$()/482×el()/95×toast()/45×api() 等
-// 调用点【一字未改】(import 绑定在本模块作用域全文件可见,调用时点解析,行为与经典脚本一致)。
-//   · state.js  —— state 骨架 + 消息窗口化常量(并挂 window.state 兼容层)
-//   · util.js   —— 无状态 DOM/格式化小工具($ / el / escapeHtml / fmt* / toast / setStatus / autoGrow)
-//   · net.js    —— token 读取 + 带鉴权头的 api() 封装
+// v1.3-FE1 前端模块化 Phase 1:纯搬家,import 回同名绑定。state.js = state 骨架 + 消息窗口化常量(并挂 window.state 兼容层);
+// util.js = 无状态 DOM/格式化小工具;net.js = token 读取 + 带鉴权头的 api() 封装。
 // index.html 的 <script src="/app.js"> 已加 type="module" 以启用 import(head 内预绘脚本不受影响)。
 import { state, MSG_WINDOW_THRESHOLD, MSG_WINDOW_TAIL, MSG_WINDOW_STEP } from './js/state.js';
 import { $, el, escapeHtml, fileBasename, fmtBytes, fmtTime, fmtTokens, toast, setStatus, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
@@ -63,9 +59,9 @@ import { createComposerVoice, syncComposerVoices, COMPOSER_VOICE_SETUP_EVENT } f
 import { bindMigrationCenter } from './js/migration-center.js'; // W2：迁移中心（集成页签末尾的区块 ＋ 两视角的首启卡）
 // 117a/121-K1: the shell-mode controller and the steward domain are each other's injected dependency
 // (the controller owns the single applyShellMode; the steward owns admission + fail-closed recovery).
-// One late-bound handle opens that cycle. Null handle = the steward domain never composed -> admission
-// stays false and applyShellMode falls back to the workbench view.
+// One late-bound handle opens that cycle. Null = never composed: admission stays false, applyShellMode falls back to the workbench view.
 let stewardShellGuard = null;
+const visibleThreadId = () => (stewardShellGuard ? stewardShellGuard.visibleThreadId() : String(state.currentSession?.id || ''));   // 155 F20：屏幕上是哪条线程（steward-shell.js 一处答）
 // 121-K5（34 号文 §2.5）：工作台线程头的重画口。线程头住管家域（它要左栏那批行与同一份 chips
 // 工厂），而经典壳这一侧有三个调用点（开机 bootData、全局配置写完、引擎依赖 UI 刷新）—— 走迟绑定
 // 闭包，与 markSharedThread 同一条解环手法：管家域在下面才建，调用时它早已就位；缺席时空操作。
@@ -208,7 +204,7 @@ const {
   updateSearchBackendVisibility,
   focusAsrSettings,
 } = createProviderSettingsDomain({
-  apiErrText,
+  apiErrText, visibleThreadId,
   onEngineConfigChanged: () => { renderThreadHead(); syncComposerVoices(); },   // 121-K5：全局配置变了 -> 线程头那组 chip 重画；127-⑦：两枚麦克风按 ASR 配置重判建／拆
   refreshMcpOps: probe => refreshMcpOps(probe),   // 128f-⑫（审计 D）
   updateAgentTeamButton: () => updateAgentTeamButton(),
@@ -329,7 +325,7 @@ const {
   updateAgentTeamButton,
   updateSendBtn,
 } = createChatStreamRuntime({
-  waitForSkillSelection,
+  waitForSkillSelection, threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
   openThreadBatch: id => openThreadBatchModal(id),
   $,
   api,
@@ -373,7 +369,7 @@ const {
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
   narrativeToolAnchor: (...args) => narrativeToolAnchor(...args),
   newSession: (...args) => newSession(...args),
-  sessionSelectionSeq: () => sessionSelectionSeq(),
+  sessionSelectionSeq: () => sessionSelectionSeq(), threadBeingCreated: () => threadBeingCreated(),
   openModal: (...args) => openModal(...args),
   pushRawEvent: (...args) => pushRawEvent(...args),
   refreshSessions: (...args) => refreshSessions(...args),
@@ -483,7 +479,7 @@ const {
   newSession: startFromRail, refreshSessions: () => refreshSessions(),
   runTool: (...args) => runTool(...args),
   stopTurn: () => stopTurn(),
-  exportSession: format => exportSession(format),
+  exportSession: (...args) => exportSession(...args), visibleThreadId,
   importSession: () => importSession(),
   addTemplateFromPrompt: () => addTemplateFromPrompt(),
   openMemoryPanel: () => openMemoryPanel(),
@@ -842,7 +838,7 @@ const {
   paintSessionTitle,
   loadAutonomyGrants,
   newSession,
-  sessionSelectionSeq,
+  sessionSelectionSeq, threadBeingCreated,
   openBulkCleanupModal,
   openThreadBatchModal,
   openOnboardingWizard,
@@ -961,7 +957,7 @@ const stewardShellDomain = createStewardShellDomain({
   // 117s-C（走查⑦「输出要支持 markdown、制图」）：全仓唯一的 markdown＋XSS 净化路径（trusted innerHTML
   // 只住在 chat-render-primitives 的 renderMarkdownInto 里）每个消费者都在【这里】注入拿到；管家壳接上
   renderMarkdownInto, highlightIn,   // 同一根线（shell 转注入 conversation），不另起第二个 markdown 通道
-  renderFilePreviewInto,
+  renderFilePreviewInto, openChangesPage: () => { openToolPane(); switchTab('changes'); },   // 155 F10：右栏「看改动」的落点
   openOnboardingWizard,              // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」＝工作台空态那一个入口
 });
 bindConversationFileLinks({ revealArtifact, currentSessionId: () => state.currentSession?.id, t });
@@ -1009,7 +1005,7 @@ function startFromRail() {
   const draft = input?.value;
   const editSequence = composerEditSequence;
   const clearOldAttachments = captureAttachmentCleanup();
-  return newSession({ onSelected: () => clearThreadStage(input, draft, editSequence, clearOldAttachments) })
+  return newSession({ onSelected: state.currentSession ? () => clearThreadStage(input, draft, editSequence, clearOldAttachments) : null })   // 没有线程时写的话归第一条打开的线程，没有旧现场要清
     .catch(error => { toast(apiErrText(error), 'err'); return null; });
 }
 function clearThreadStage(input, draft, editSequence, clearOldAttachments) {

@@ -487,18 +487,6 @@ const MediaImageHost = (() => {
       if (!firstTransferred) firstScopeOwner.release();
     }
   }
-  async function prepareRenderedPages({ sessionId, pages, signal } = {}) {
-    const inputs = renderedInputs(pages), session = assertSessionIdForPath(sessionId);
-    return withPageBatch(session, signal, async (assertBatch, preparePages) => {
-      const config = await readConfig();
-      assertBatch(); PrivacyGateway.assertPolicyAvailable(config);
-      return PrivacyGateway.run(session, config, () => managed(async () => {
-        assertBatch();
-        const policy = PrivacyGateway.captureMediaPolicy(); if (!policy) fail('protection_disabled');
-        return preparePages(inputs, policy, currentRecipient(config));
-      }));
-    });
-  }
   async function prepareToolVisual(route, produce) {
     if (!route || route.scopeId !== PrivacyGateway.active()?.scopeId) fail('scope_changed');
     return withPageBatch(route.scopeId, route.signal, (assertBatch, preparePages) => managed(async () => {
@@ -581,7 +569,7 @@ const MediaImageHost = (() => {
       finally { owner.release(); }
     }
   }
-  Object.assign(MediaImageHooks, { readRecording, sampleVideo: MediaInspection.videoFrames, attachmentPrompt, prepareRenderedPages, prepareToolVisual, readLocalMediaFile, runLocalMediaHelper,
+  Object.assign(MediaImageHooks, { readRecording, sampleVideo: MediaInspection.videoFrames, attachmentPrompt, prepareToolVisual, readLocalMediaFile, runLocalMediaHelper,
     availability, handleApiRoutes, helperMayStillRun, assertSealedSteerReference,
     revokeScope: sessionId => service.revokeScope(sessionId) });
   return Object.freeze({ prepare });

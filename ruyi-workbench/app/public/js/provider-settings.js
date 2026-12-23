@@ -91,6 +91,7 @@ export function providerTestErrorText(payload) {
 }
 
 export function createProviderSettingsDomain({
+  visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
   // 121-K5：顶栏那枚 #modelChip 退役，这条注入随之改名 —— 要刷的是线程头那一组 chip（会话级），
   // 刷的理由一字未变：全局配置刚变，「跟随全局」的显示值要跟上。
@@ -1966,8 +1967,6 @@ async function saveCatalogField(field, stored) {
   if (stored === undefined) { refreshSettingsCatalog(); return false; }
   const saved = await saveConfigPartial(catalogPatch(field, stored, state.config));
   if (saved && field.key === 'theme') applyTheme(stored);
-  // 151 阶段 3H：实验开关存完，工作数据面板重读后台状态（启用入口只按 /api/work-data/status 读回的开关显示）。
-  if (saved && field.refreshWorkData === true) mountWorkDataSettings();
   refreshSettingsCatalog();
   return saved;
 }
@@ -2890,8 +2889,8 @@ function healthRow(ok, id, detail) {
 
 /* ---------------- v4: export/import, templates, MCP inspector ---------------- */
 function exportSession(fmt, plaintext = false) {
-  const sessionId = state.currentSession?.id;
-  if (!sessionId) { toast(t('toast.openSessionFirst'), 'err'); return; }
+  const sessionId = visibleThreadId();   // 155 F20：导出屏幕上那条；管家视角里没开线程就说一句，不去导出看不见的那条
+  if (!sessionId) { toast(t(state.currentSession?.id ? 'toast.noVisibleThread' : 'toast.openSessionFirst'), 'err'); return; }
   return downloadPrivacyExport({ kind: 'session', sessionId, format: fmt, plaintext });
 }
 function importSession() {

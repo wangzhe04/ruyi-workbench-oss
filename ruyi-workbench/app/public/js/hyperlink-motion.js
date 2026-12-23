@@ -256,7 +256,7 @@ function showRecord(pane,r,shell) {
   if (batch) pane.append(note(text('promptBatch',{n:batch.count,reuses:batch.reuses,frames:batch.frames.join(', ')})));
   if (scoped && ['done','partial'].includes(r.state)) pane.append(badge(text('mastersOnly'),'warn'));
   if (r.operation==='motion_analyze' && r.state==='done') reportSummary(pane,r.analysis);
-  if (r.operation==='motion_audition' && r.state==='done') auditionDetails(pane,r.audition,openClip);
+  if (r.operation==='motion_audition' && r.state==='done') auditionDetails(pane,r.audition,openClip,rows(r.differs,8));
   jobTiming(pane,r.timing);
   const masters=rows(r.artifacts,128).filter(a=>a?.type==='motion.clip' && a.role==='master');
   if (['done','partial'].includes(r.state) && masters.length && !r.legacy) {

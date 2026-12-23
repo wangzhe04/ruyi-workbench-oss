@@ -1057,7 +1057,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
       const askSpentMs = () => askClosedMs + (askOpenSince ? Math.min(Date.now() - askOpenSince, askCapMs) : 0);
       const onEvent = evt => {
         if (!evt || typeof evt !== 'object') return;
-        if (evt.type === 'turn_summary' && ((evt.filesChanged || []).length || (evt.artifacts || []).length)) meaningfulChange = true;
+        if (evt.type === 'turn_summary' && ((evt.filesChanged || []).length || (evt.artifacts || []).length || (evt.works || []).length)) meaningfulChange = true;
         if (evt.type === 'permission_request' && evt.requestId) {
           if (!pendingAsks.size) askOpenSince = Date.now();
           pendingAsks.add(String(evt.requestId));
@@ -1147,7 +1147,7 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
         // 表里那一格是它正在用的无人值守等待窗口(两边写进去的值相同)—— 在这里删掉,它后面的批准就退回 120 秒的默认窗口。
         if (!(targetBusy && targetBusySource === 'scheduler')) schedulerAskWaitSessions.delete(sessionId);
       }
-      // 成败口径与 13k stewardRecordLaunchOutcome 逐字同源:取【内层】 result.result.ok ——
+      // 成败口径与 10 写成败账同源:取【内层】 result.result.ok ——
       // 外层 ok 只表示「这次调用完成了」,一条 HTTP 500 的回合外层仍然是 ok:true(116-4 实测)。
       ({ outcome, error } = schedulerTurnOutcome(result, { error, timedOut, queueTimedOut, permissionDenied }));
       if (targetBusy || queueTimedOut) {

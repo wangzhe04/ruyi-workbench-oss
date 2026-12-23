@@ -2666,7 +2666,7 @@ function stewardRuyiOwnedPath(rawPath, config, dataRootPath, aliases = []) {
   const rows = Array.isArray(config && config.stewardManagedWorkspaces) ? config.stewardManagedWorkspaces : [];
   return rows.some(row => row && row.adopted !== true && norm(row.path) === target);
 }
-// 一条线程【自己在交付里列出来的】文件清单(02 的 mission.result.artifacts,封顶 50 条)。
+// 有验收账本的线程:它【自己在交付里列出来的】文件清单(02 的 mission.result.artifacts,封顶 50 条)。没有账本的走 13k stewardProducedFiles。
 // 不是「它 cwd 里的任何文件」—— 那等于把线程的工作目录整个开给管家看。
 function stewardThreadArtifactFiles(head) {
   const rows = (head && head.mission && head.mission.result && Array.isArray(head.mission.result.artifacts))
@@ -2738,7 +2738,7 @@ const STEWARD_CONFIG_TIER_FREE = Object.freeze([
   'permissionTimeoutMs', 'questionTimeoutMs', 'turnIdleTimeoutMs', 'autonomyPauseOnTimeout', 'autonomyPauseTtlMs',
   // 132b:显示粒度、启停整洁度、本地开销 —— 都是「看一眼就发现、一键改回」那一类。
   'dismissedMcpIds', 'monitorIncremental', 'includePartialMessages', 'storagePolicy', 'killOnDisconnect',
-  'toolCatalogCacheTtlMs', 'enableToolRequiresProbe', 'sessionSearchIndexV1', 'runtimeFailureTelemetryV1',
+  'toolCatalogCacheTtlMs', 'sessionSearchIndexV1', 'runtimeFailureTelemetryV1',
 ]);
 
 // confirm:改动会花钱、换执行主体、改变「谁能不问就做什么」的边界,或决定用户多久看得见一件事 —— 用户亲手按一下才算数。
@@ -2804,9 +2804,6 @@ const STEWARD_CONFIG_TIER_FORBIDDEN_NOTE = Object.freeze([
   // 127 波 2-quater B2(拍板 2「默认开,设置可关,管家自己改不了」):代批开关。**不是 confirm** —— confirm 档
   // 管家提一枚按钮、用户随手一按就翻了,等于管家能劝用户替它扩权。
   'stewardExemptDelegationV1',
-  // 151 阶段 3H:工作数据加密的实验开关 —— 它放出的是「整个数据根换存储格式与密钥生命周期」的入口(与 workDataEncryptionV1
-  // 同属数据根一类)。不是 confirm:管家递一枚按钮、用户随手一按,就等于管家把用户引上一条实验性的整根迁移路径。
-  'workDataEncryptionExperimentalV1',
   // 簿记与用户行为记录:能改它们 = 能伪造「用户上次选的是我」/ 把任意键去显式化。
   'configSchema', 'version', 'configExplicitKeysV1', 'onboarding', 'lastUsedEngineRoute', 'subagentBudgetMigrated', 'searchBackendMigrated',
 ]);
@@ -2845,7 +2842,6 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['storagePolicy', '本地数据保留策略:日志保留天数等', 'Local data retention policy (log keep days, etc.)'],
   ['killOnDisconnect', '浏览器断开时结束正在跑的引擎进程', 'Kill the running engine process when the browser disconnects'],
   ['toolCatalogCacheTtlMs', '工具目录缓存多久,毫秒', 'Tool catalog cache lifetime, ms'],
-  ['enableToolRequiresProbe', '启用工具前先探测依赖是否齐', 'Probe dependencies before enabling a tool'],
   ['sessionSearchIndexV1', '本地会话搜索索引开关', 'Local session search index'],
   ['runtimeFailureTelemetryV1', '本地失败遥测(只记本机,不出网)', 'Local failure telemetry (never leaves the machine)'],
   ['agentCliType', 'CLI 引擎:claude / kimi', 'CLI engine: claude / kimi'],
@@ -2929,7 +2925,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['agentAutoWake', '后台任务跑完后自动唤醒对话', 'Wake the conversation when background tasks finish'],
   ['agentSubWorkspacesV1', '几个助手同时跑命令时各用一份项目文件夹', 'Give helpers that run commands at the same time their own copy of the project'],
   ['agentWorkflowMaxNodes', '工作流最多多少个节点', 'Max workflow nodes'],
-  ['agentNodeWrapUpMs', '节点自动收尾时限,毫秒(默认 30 分钟;到点只催收尾、不中止,之后无进展或达硬上限(约 2 倍)才中止;0 = 关)', 'Node auto wrap-up time, ms (default 30 min; only nudges at this mark, then stops the node on no progress or at the hard cap (about 2x); 0 = off)'],
+  ['agentNodeWrapUpMs', '节点自动收尾时限,毫秒(默认 0 = 关,不按总时长催;设了正数到点只催收尾、不中止,之后无进展或达硬上限(约 2 倍)才中止)', 'Node auto wrap-up time, ms (default 0 = off, no limit by elapsed time; a positive value only nudges at this mark, then stops the node on no progress or at the hard cap (about 2x))'],
   ['agentTaskPoolPolicy', '任务池策略:manual / auto', 'Task pool policy: manual / auto'],
   ['agentTaskPoolAutoCap', '自动任务池上限', 'Auto task pool cap'],
   ['agentAutoModelTiering', '按节点自动分档模型', 'Automatic model tiering per node'],
@@ -3131,6 +3127,7 @@ function threadVisible(head, input) {
 //           skillToggle(args,ctx)(tier exec,与 POST /api/session/skills 共用 setSessionSkillsCore,须确认)、
 //           quickAsk(args,ctx)(tier exec,开一条 kind:'quick_ask' 速查线程,每回合 2 次)、
 //           enrichInboxRows(rows)(基础设施:13i 每轮落盘前调,给速查会话的 done 行补 quick/answer)
+//   线程文件夹: worksStayedIn(from,to)(13j 挂,13d 改会话头时调:旧文件夹有 HyperLink 作品就回它的路径,没有回空串)
 //   记忆族(tier edit): memoryWrite(args,ctx)、memoryVeto(args,ctx)、memorySearch(args,ctx)
 //   定时任务族(123-M2,37 号文 §3.5;归「如意设置」族,list 是 tier read、其余五个 edit):
 //           scheduleCreate(args,ctx)、scheduleList(args,ctx)、schedulePause(args,ctx)、

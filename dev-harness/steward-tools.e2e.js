@@ -810,19 +810,19 @@ try {
     ok(dup2Cwd === path.join(RUYI_ROOT, 'cwd 锁 omit-2'),
       `N11 同标题第二条 -> <slug>-2(want ${path.join(RUYI_ROOT, 'cwd 锁 omit-2')};got ${dup2Cwd})`);
     ok(fs.existsSync(dup2Cwd), 'N11b -2 目录真的建出来了');
-    // N12 —— 把第一条的目录【清空】,再开第三条:直接【复用】第一条,不长出 -3。
+    // N12 —— 把第一条的目录【清空】,再开第三条:第一条线程还登记着它,照样让位(155 §3.1:空不等于没人用 —— 组件的作品不写进
+    // 工作文件夹,两条线程共用一个就会看见彼此的作品)。那条线程删掉之后,没人用过的空目录才【复用】,不再长后缀。
     if (omittedCwd.startsWith(RUYI_ROOT + path.sep)) {
       for (const name of fs.readdirSync(omittedCwd)) fs.rmSync(path.join(omittedCwd, name), { recursive: true, force: true });
     }
     const dup3 = await newThread(undefined, 'omit');
     const dup3Cwd = dup3 && dup3.ok ? headOf(dup3.sessionId).cwd : '';
-    ok(dup3Cwd === omittedCwd,
-      `N12 第一条目录清空后再开 -> 【复用】第一条,不长 -3(want ${omittedCwd};got ${dup3Cwd})`);
-    ok(!fs.existsSync(path.join(RUYI_ROOT, 'cwd 锁 omit-3')), 'N12b 没有凭空长出 -3');
+    ok(dup3Cwd === path.join(RUYI_ROOT, 'cwd 锁 omit-3'),
+      `N12 第一条目录是空的、但第一条线程还在用它 -> <slug>-3(got ${dup3Cwd})`);
     // N12c —— 复用不重复登记:如意那张表里 <slug> 那一行仍然只有一行(W7:登记从 workspaces 搬到这张表)。
     {
       const hits = (readCfg().stewardManagedWorkspaces || []).filter(w => String(w.path).toLowerCase() === omittedCwd.toLowerCase());
-      ok(hits.length === 1, `N12c 复用同一个目录不重复登记进 stewardManagedWorkspaces(got ${hits.length} 行)`);
+      ok(hits.length === 1, `N12c 同一个目录不重复登记进 stewardManagedWorkspaces(got ${hits.length} 行)`);
     }
     // N13 —— 标题整条都是非法字符(尖括号/冒号/引号/斜杠/竖线/问号/星号)→ slug 空 → 回落 thread-<id>。
     // 用【去掉 sess_ 前缀之后】的 8 位:id 是 sess_+16 位十六进制,直接切前 8 位只剩 3 位有效字符。

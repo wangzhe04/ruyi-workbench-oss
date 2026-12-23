@@ -94,6 +94,7 @@ export function createChatStreamRuntime(deps = {}) {
     narrativeToolAnchor,
     newSession,
     sessionSelectionSeq = () => 0,
+    threadBeingCreated = () => null,
     openModal,
     pushRawEvent,
     refreshSessions,
@@ -127,7 +128,7 @@ export function createChatStreamRuntime(deps = {}) {
     state,
     suggestMemoryFromTurn = async () => {},
     syncContextWindowManual = async () => {},
-    waitForSkillSelection = async () => true,
+    waitForSkillSelection = async () => true, threadCommands = () => null,   // 155 F20：管家视角里停止 / 压缩落到右栏那条（null = 工作台视角）
     switchSettingsTab,
     t,
     thinkingPanel,
@@ -673,6 +674,7 @@ export function createChatStreamRuntime(deps = {}) {
   // Provider mode: POST /api/provider/compact (server makes one non-streaming summary call and collapses
   // providerHistory), then reload the session and show the before/after estimate.
   async function compactContext() {
+    const elsewhere = threadCommands(); if (elsewhere) return elsewhere.compact();
     if (compactState.active) return; // F3⑥ 进行中再点=忽略
     if (state.streaming) { toast(t("toast.compactWaitTurn"), ''); return; }
     if (!state.currentSession || !(state.currentSession.messages || []).length) { toast(t("toast.compactEmpty"), ''); return; }
@@ -733,6 +735,10 @@ export function createChatStreamRuntime(deps = {}) {
     // 人话错误(print 不支持),toast 呈现——前端不再按引擎静默吞掉输入。
     // 117s-G:判据从 activeTurns(只有本页自己起的流)换成 sessionAcceptsSteer(本页的流 ∪ 服务端说
     // 别处起的回合在跑)。修前管家起的回合在这里判成空闲,一路走到 09:1347 被 supersede 杀掉。
+    // 按了「新建」、新线程还没建好就回车：这句是写给新线程的（与 composer-drafts 同一条规矩），等它建好再发。
+    // 修前此刻的当前线程还是旧的那条，话就发进了旧线程。没建成或又去了别处：不发，字留在框里或它自己的草稿里。
+    const creating = overrideText == null && !sendPreflight ? threadBeingCreated() : null;
+    if (creating) return await creating ? sendPrompt(overrideText, options) : undefined;
     const selectedId = state.currentSession?.id || '';
     const selectedSeq = sessionSelectionSeq();
     if (selectedId && !options.skipSteer && sessionAcceptsSteer(selectedId)) return steerPrompt(overrideText, options);
@@ -1202,6 +1208,7 @@ export function createChatStreamRuntime(deps = {}) {
   }
 
   async function stopTurn() {
+    const elsewhere = threadCommands(); if (elsewhere) return elsewhere.stop();
     const sid = state.currentSession?.id || '';
     const turn = sid ? activeTurns.get(sid) || null : null;
     const expectedExecution = turn ? turn.execution : state.sessionExecution?.sessionId === sid ? state.sessionExecution.execution : undefined;

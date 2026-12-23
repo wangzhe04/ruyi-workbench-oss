@@ -1013,3 +1013,6 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // 移除 views/chat-narrative.css 的技能进度和排序控件样式。还原 RC12 该文件可复现 7a21765a…。
 // 移除对话流预判目标之后更新 views/steward-conversation.css 与 views/steward-shell.css 的注释，规则没有改变。
 // 将这两层替回 05dfffd16 复现前值 4d632c23…。单独改变 .steward-receipt 的间距，D51 和 F3 均拒绝。
+
+// 新用户走查界面修复：css/layout.css（≤980 图标栏：线程标题钮改为只读屏收起而非 display:none、折叠分组的色点照常列出、读数提示收成一颗点）
+// 与 css/views/chat-shell.css（任务条停更态、带按钮的提示条）。将这两层替回 HEAD 复现前值 eb27bf72…（算法自证已做）。D51 和 F3 均已按新值重钉。

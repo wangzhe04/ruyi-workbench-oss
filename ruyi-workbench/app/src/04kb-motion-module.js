@@ -324,13 +324,15 @@ const RuyiMotionModule=core=>{
       if (['failed','invalid'].includes(check.status)) conflicts.push({kind:check.name});
       else if (['inconclusive','not_verified'].includes(check.status)) warnings.push({kind:check.name});
     }
+    // The engine and this build do not come to the same order, pick or score (04jt).
+    if (row.differs?.length) warnings.push({kind:'assessment_differs',parts:row.differs});
     if (keys?.passed===false) conflicts.push({kind:'keyframe_targets'});
     const failed = conflicts.length || row.quality?.passed===false || row.audition?.status==='failed';
     // A scene says it for all performers, a fit counts its takes, a performance compares the contacts with its source.
     const together = row.operation==='motion_scene' && report?.passed===true || row.operation==='motion_fit' && report?.count>0 && report.passed===report.count ||
       row.operation==='motion_perform' && row.checks?.some(c=>c.name==='contacts_kept' && c.status==='passed');
     const evaluated = keys?.passed===true || row.quality?.passed===true || row.audition?.status==='passed' || together;
-    const gate = failed ? 'fail' : row.state==='done' && evaluated &&
+    const gate = failed ? 'fail' : row.state==='done' && evaluated && !row.differs?.length &&
       !row.checks?.some(c=>c.status==='inconclusive') ? 'pass' : 'not_evaluated';
     return { execution_state:row.state, quality_gate:gate, conflicts:conflicts.slice(0,32), warnings:warnings.slice(0,24) };
   }
@@ -417,10 +419,21 @@ const RuyiMotionModule=core=>{
   // Local status is advisory only. It can retire a spinner but cannot create
   // a verified master or publish a selection. Only kimodo_status can do that.
   async function localState(root,row) {
-    if (!root || !idPattern.test(row?.jobId) || !['submitting','running','cancelling'].includes(row.state)) return;
-    const status=await files.readJson(root,['jobs',row.jobId,'status.json']);
-    if (status?.id===row.jobId && ['failed','cancelled','done','partial'].includes(status.state)) return status.state;
+    if (!['submitting','running','cancelling'].includes(row?.state)) return;
+    const told=await localStatus(root,row.jobId);
+    if (['failed','cancelled','done','partial'].includes(told?.state)) return told.state;
   }
+  // The state in that file and when it was written, or nothing without a readable file. The engine finds out that a
+  // worker died only when it is asked, so an old 'running' proves little.
+  async function localStatus(root,id) {
+    if (!root || !idPattern.test(id)) return;
+    const status=await files.readJson(root,['jobs',id,'status.json']);
+    if (status?.id!==id || typeof status.state!=='string') return;
+    const written=await fsp.stat(path.join(root,'jobs',id,'status.json')).catch(()=>null);
+    return {state:status.state,at:written?.mtimeMs||0,words:JSON.stringify([status.state,status.stage,status.progress]).slice(0,400)};
+  }
+  // The engine has no code for an id it does not know. It raises an error in plain words, and there is no such job on the disk.
+  const disowns=async(result,root,id)=>result?.ok===false && result.executed!==false && !result.state && !!root && !await localStatus(root,id);
   function studio(entry) {
     const real=p=>{ try { return fs.realpathSync.native(p); } catch { return ''; } };
     if (!entry?.cwd || !path.isAbsolute(entry.cwd)) return '';
@@ -436,6 +449,7 @@ const RuyiMotionModule=core=>{
   }
   // Only the masters of a job, verified again without its previews and reports. That is a receipt of its own.
   const scoped=(name,args)=>name==='kimodo_status' && args.scope==='masters'?{name:'masters',suffix:'/masters',args:{scope:'masters'}}:null;
+  const asPart=suffix=>suffix==='/masters'?{scope:'masters'}:undefined;
   function wrongScope(result,link,part) {
   return !!part!==!!result.scope || !!part!==!!link?.scope || !!part &&
       (result.scope!=='masters' || link.scope!=='masters' || !digestPattern.test(link.originDigest) ||
@@ -762,7 +776,7 @@ const RuyiMotionModule=core=>{
     keyOf:(tool,properties)=>tool?.key && properties?.idempotencyKey && properties.expectedSources?tool.key:'',
     path:safePath,isMain,partial,agrees:RuyiMotionEvidence.agrees,artifact,digestBefore,receipt,broken:RuyiMotionEvidence.broken,manifest,finish,
     failed(row,result) { if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality); },
-    verdict,outcome,unrepeated,stage,queue,localState,scoped,wrongScope,
+    verdict,outcome,unrepeated,stage,queue,localState,localStatus,disowns,makes:row=>!row.operation || masterful.has(row.operation),scoped,asPart,wrongScope,
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },
     refused:result=>result?.ok===false && result.code==='motion.refused' && result.executed===false,
     recovery:part=>part?' and scope:"masters".':', or add scope:"masters" to deliver only the motion again, under a new ref.',

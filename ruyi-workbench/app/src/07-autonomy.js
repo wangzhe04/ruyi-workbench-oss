@@ -319,11 +319,8 @@ function buildOpenAiTools(config, caps, opts) {
   // (subagentMaxPerTurn>0,语义已平移到 orchestrate:本回合累计启动的节点数上限)且未被显式压制(子回合传
   // noAgentTools → 禁嵌套)时 offer。0 = 功能关 → 三个工具都不注册。
   const agentToolsEnabled = !noAgentTools && Number(config.subagentMaxPerTurn) > 0;
-  // v0.8-S6: gate tools whose runtime requirements (TOOL_REQUIRES) are unmet by the capability matrix. The
-  // testOnly entry only fires when config.enableToolRequiresProbe is set (see TOOL_REQUIRES note), so this
-  // is inert in production until v0.9 populates the table. buildProviderSystemPrompt lists the filtered
+  // v0.8-S6: gate tools whose runtime requirements (TOOL_REQUIRES) are unmet by the capability matrix. buildProviderSystemPrompt lists the filtered
   // tools under 「当前不可用」 so the model is told why they're absent.
-  const toolRequiresEnabled = !!(config && config.enableToolRequiresProbe);
   for (const t of MCP_TOOLS) {
     if (!nativeToolAvailableInContext(t.name)) continue;
     if (t.name === 'list_tools' || t.name === 'tool_search' || t.name === 'tool_load' || t.name.startsWith('tool_invoke_')) continue;
@@ -341,7 +338,7 @@ function buildOpenAiTools(config, caps, opts) {
     // v0.9-S6: toolTier filter for sub-turns — drop any tool above the requested tier. orchestrate_agents (exec)
     // is already suppressed for sub-turns via noAgentTools, so it never survives an 'exec' sub-turn either.
     if (maxRank !== null && (tierRank[nativeToolTier(t.name)] ?? 2) > maxRank) continue;
-    if (caps && !toolRequirementsMet(t.name, caps, toolRequiresEnabled, config).met) continue; // requirement unmet → drop
+    if (caps && !toolRequirementsMet(t.name, caps, config).met) continue; // requirement unmet → drop
     out.push({ type: 'function', function: { name: t.name, description: t.description || t.name, parameters: t.inputSchema || { type: 'object', properties: {} } } });
   }
   // C2(61 号文)会话草稿本:只在调用方显式传 opts.scratchpadEnabled 时 offer —— 09 主回合对非管家会话传;08 子代理、
@@ -3170,6 +3167,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     // 重复被 max 天然去重). Across API calls this max is a deliberate CONSERVATIVE lower bound (取最大一次调用) —
     // mirrors the main turn's maxCtxInput semantics.
     let resultUsage = null, resultCostUsd = NaN;
+    const toolInputs = new Map(); // tool_use id → 调用,等结果到了交给 HyperLink 记账(见下)
     let msgBillInMax = 0, msgBillOutMax = 0;
     // No --include-partial-messages here (a DAG node's aggregated result is all runAgentWorkflow consumes),
     // so parseClaudeEvent only ever emits whole (non-partial) text - no delta/whole dedup needed.
@@ -3188,8 +3186,14 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
             onEvent({ type: 'subagent_progress', subagentId, chars: assistantText.length, note: `生成中 · ${assistantText.length} 字`, noteCode: 'generating' });   // 第三波 M4:note 是写日志的中文,noteCode 让前端按界面语言出字
           }
         }
-        else if (ev.kind === 'tool_use') { toolCallCount += 1; onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input, subagentId }); }
-        else if (ev.kind === 'tool_result') onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError, subagentId });
+        else if (ev.kind === 'tool_use') { toolCallCount += 1; toolInputs.set(ev.id, ev); onEvent({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input, subagentId }); }
+        else if (ev.kind === 'tool_result') {
+          onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError, subagentId });
+          // 助手的 CLI 自己接着组件的 MCP:它提交的作业只有这里听得到(与 05 主回合同一句),记在主会话的文件夹名下。
+          const call = toolInputs.get(ev.id);
+          toolInputs.delete(ev.id);
+          if (call && !ev.isError && parentSession) RuyiHyperLink.overheard([call.name], call.input, ev.content, { session: parentSession, config, workingDir: parentSession.cwd }).catch(() => {});
+        }
         else if (ev.kind === 'result') {
           gotResult = true; resultOk = ev.ok !== false; if (ev.result) resultText = ev.result;
           if (ev.usage && typeof ev.usage === 'object') resultUsage = ev.usage;

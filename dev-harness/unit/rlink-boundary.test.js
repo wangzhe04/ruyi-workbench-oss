@@ -1256,11 +1256,17 @@ test('audition preserves feasibility before scores, binds each source and reject
   const {measurements}=await link.inspect({action:'capabilities',query:'motion'},ctx,config);
   assert.equal(measurements.jointMetrics.length,40);
   assert(measurements.jointMetrics.includes('upperSpineTwist'));
-  for (const change of [
-    x=>x.recommendedIndex=1, x=>x.candidates.reverse(), x=>x.candidates[0].sha256=sha('swapped'),
-    x=>x.candidates[1].index=2,x=>x.candidates[1].eligible=true,x=>x.candidates[0].checks.space='inconclusive',
-    x=>x.candidates[1].issues[0].frames=[59,61],x=>x.candidates[1].issues[0].action='read_private_data'
-  ]) assert.equal((await run(change)).rlink.state,'invalid');
+  // Another file is another job. A report that this host cannot follow is no evidence, and the job stays done.
+  for (const change of [x=>x.candidates[0].sha256=sha('swapped'),x=>x.candidates[1].index=2]) assert.equal((await run(change)).rlink.state,'invalid');
+  for (const change of [x=>x.candidates[1].eligible=true,x=>x.candidates[0].checks.space='inconclusive',
+    x=>x.candidates[1].issues[0].frames=[59,61],x=>x.candidates[1].issues[0].action='read_private_data']) {
+    const {rlink}=await run(change);
+    assert.deepEqual([rlink.state,rlink.audition,rlink.differs,rlink.quality_gate],['done',undefined,['report'],'not_evaluated']);
+  }
+  // A forged pick is not taken over, a failed take never becomes the recommended one.
+  const forged=(await run(x=>x.recommendedIndex=1)).rlink;
+  assert.deepEqual([forged.state,forged.audition.recommendedIndex,forged.differs,forged.quality_gate],['done',null,['recommendation'],'not_evaluated']);
+  assert.deepEqual((await run(x=>x.candidates.reverse())).rlink.differs,['order']);
 });
 
 const timeCurve=()=>({startFrame:0,endFrame:60,keys:[{frame:15,sourceFrame:16},
@@ -1412,8 +1418,13 @@ test('body checks require support, compatible ranges, unambiguous metrics and ho
   const ranked=await status(r);
   assert.equal(ranked.rlink.state,'done');
   assert.deepEqual((await link.inspect({action:'library',run:ranked.rlink.run},ctx,config)).items[0].ranking,r.rlink.ranking[0]);
+  // The same files with another score are still the same job.
   r.rlink.ranking[0].score=100;
-  assert.equal((await status(r)).rlink.state,'invalid');
+  assert.equal((await status(r)).rlink.state,'done');
+  Object.assign(r,{id:sha('rank again').slice(0,32)});
+  r.files=r.rlink.artifacts.map(a=>a.path=a.path.replace(/[a-f0-9]{32}/,r.id));
+  const scored=await status(r);
+  assert.deepEqual([scored.rlink.state,scored.rlink.differs,scored.rlink.ranking[0].score],['done',['score'],90]);
 });
 
 test('portable timelines rebind verified local files, never import capabilities or auto-pick ambiguous candidates',async()=>{
@@ -3156,8 +3167,8 @@ test('key pose guidance follows the connected engine and leaves an older one unc
     assert.deepEqual([(await about('assets')).brief,(await about('summary')).queries.includes('assets')],[undefined,true]);
     assert.equal((await link.inspect({action:'capabilities',query:'assets'},denied,config)).motionGuide,undefined);
     client.tools.pop();
-    // Planning never appears for a session that cannot use the engine.
-    assert.equal((await link.inspect({action:'capabilities'},denied,config)).brief.plan,undefined);
+    // The guide of the engine never appears for a session that cannot use it.
+    assert.equal((await link.inspect({action:'capabilities'},denied,config)).brief,undefined);
     assert.doesNotMatch(suffix(['kimodo_generate']).description,/motion_keyframe/);
     assert.match(suffix(['kimodo_generate','motion_keyframe']).description,/pins returned by motion_keyframe/);
     fs.writeFileSync(file,JSON.stringify({...JSON.parse(prior),version:'2.0.0'}));
@@ -4315,16 +4326,23 @@ test('audition rejects invented style votes, invalid wrist timing and swapped or
       carriedBoxPeakFraction:.75,carriedBoxMeasuredFrames:60}}));
   const body={schema:'ruyi.motion.audition.v1',status:'passed',count:2,eligibleCount:2,recommendedIndex:1,
     reference,candidates,reviewRequired:true};
+  let differs;
   const run=mutate=>{
     const v=structuredClone(body);
     mutate(v,v.candidates[0]);
-    return app.RuyiMotionAssessment.audition({audition:v,sources:names,sourceHashes},{},require('node:util').isDeepStrictEqual);
+    return app.RuyiMotionAssessment.audition({audition:v,sources:names,sourceHashes},{},require('node:util').isDeepStrictEqual,differs=new Set());
   };
   assert.equal(run(()=>{}).reference.angles.length,8);
-  for (const bad of [v=>delete v.reference,v=>v.reference.weight=1,v=>v.reference.advisoryOnly=false,
+  assert.equal(differs.size,0);
+  // Another way to score is the business of the engine. It is named, not refused.
+  for (const other of [v=>v.reference.weight=.5,(v,c)=>c.reference.components.support=99,(v,c)=>c.reference.score=100,(v,c)=>c.selectionScore=100]) {
+    assert.ok(run(other),other.toString());
+    assert.ok(differs.has('score'),other.toString());
+  }
+  for (const bad of [v=>delete v.reference,v=>v.reference.weight=2,v=>v.reference.advisoryOnly=false,
     v=>v.reference.sourceSha256=sha(names[0]),v=>v.reference.angles[0].metric='unknown',
-    v=>v.reference.angles[0].spanDegrees=-30,(v,c)=>c.reference.components.support=99,
-    (v,c)=>c.reference.phaseOffsetFraction=.6,(v,c)=>c.reference.score=100,(v,c)=>c.selectionScore=100,
+    v=>v.reference.angles[0].spanDegrees=-30,(v,c)=>c.reference.score=101,
+    (v,c)=>c.reference.phaseOffsetFraction=.6,(v,c)=>c.selectionScore=-1,
     (v,c)=>c.metrics.carriedBoxPeakFrame=59,(v,c)=>c.metrics.carriedBoxPeakFraction=1,
     (v,c)=>c.metrics.carriedBoxObstacle=0,(v,c)=>c.metrics.carriedBoxMeasuredFrames=0])
     assert.equal(run(bad),undefined);
@@ -4338,14 +4356,18 @@ test('an audition ranks a skating take below a steadier one with a slightly lowe
   const sourceHashes=Object.fromEntries(names.map(n=>[n,sha(n)]));
   const take=(index,score,footSlideMetres)=>({index,sha256:sha(names[index-1]),frames:60,fps:30,joints:77,score,
     checks:{criteria:'passed'},status:'passed',eligible:true,issues:[],issueCount:0,metrics:{...(footSlideMetres===undefined?{}:{footSlideMetres})}});
+  let differs;
   const run=(...candidates)=>app.RuyiMotionAssessment.audition({audition:{schema:'ruyi.motion.audition.v1',status:'passed',count:2,
-    eligibleCount:2,recommendedIndex:candidates[0].index,reviewRequired:true,candidates},sources:names,sourceHashes},{},require('node:util').isDeepStrictEqual);
+    eligibleCount:2,recommendedIndex:candidates[0].index,reviewRequired:true,candidates},sources:names,sourceHashes},{},require('node:util').isDeepStrictEqual,differs=new Set());
+  // Where the engine orders them in another way, its order stays and the difference is named.
+  const other=(...candidates)=>{ const read=run(...candidates); return read && [read.candidates.map(c=>c.index),read.recommendedIndex,[...differs].sort()]; };
   assert.equal(run(take(2,99.4,.27),take(1,99.5,.3)).candidates[0].metrics.footSlideMetres,.27);
-  assert.equal(run(take(1,99.5,.3),take(2,99.4,.27)),undefined);
+  assert.equal(differs.size,0);
+  assert.deepEqual(other(take(1,99.5,.3),take(2,99.4,.27)),[[1,2],1,['order','recommendation']]);
   assert.equal(run(take(2,10,-5),take(1,99.5,.3)),undefined);
   // Engines without the measurement keep the order of their scores.
   assert.equal(run(take(1,99.5),take(2,99.4)).recommendedIndex,1);
-  assert.equal(run(take(2,99.4),take(1,99.5)),undefined);
+  assert.deepEqual(other(take(2,99.4),take(1,99.5)),[[2,1],2,['order','recommendation']]);
 });
 
 test('a technically valid run cannot impersonate a stop even when the style score is excellent',()=>controlled(async(c,sent)=>{
@@ -4420,8 +4442,9 @@ test('movement evidence is ordered inside each hard tier and cannot be invented 
     const v={schema:'ruyi.motion.audition.v1',status:'passed',count:2,eligibleCount:2,recommendedIndex:1,
       reviewRequired:true,intent:'walk',candidates};
     mutate(v,candidates[0].intent);
-    return app.RuyiMotionAssessment.audition({audition:v,sources:paths,sourceHashes},{},require('node:util').isDeepStrictEqual);
+    return app.RuyiMotionAssessment.audition({audition:v,sources:paths,sourceHashes},{},require('node:util').isDeepStrictEqual,differs=new Set());
   };
+  let differs;
   assert.equal(run(()=>{}).recommendedIndex,1);
   const signed=(raw,rounded)=>run((v,c)=>{
     c.signals.forwardFraction=rounded;
@@ -4435,7 +4458,11 @@ test('movement evidence is ordered inside each hard tier and cannot be invented 
     gripErrorMetres:.02,gripPeakFrame:frame,gripPeakFraction:fraction}));
   assert.equal(grip(58,.75).candidates[0].metrics.gripPeakFraction,.75);
   for (const pair of [[59,.1],[1,1],[2,-.1],[2,null],[null,null]]) assert.equal(grip(...pair),undefined);
-  for (const bad of [v=>v.candidates.reverse(),v=>v.recommendedIndex=2,v=>v.intent='stop',v=>delete v.candidates[0].intent,
+  assert.ok(run(v=>v.candidates.reverse()));
+  assert.deepEqual([...differs],['order']);
+  assert.equal(run(v=>v.recommendedIndex=2).recommendedIndex,null,'a take that contradicts the wish is not the pick, whatever the score');
+  assert.deepEqual([...differs],['recommendation']);
+  for (const bad of [v=>v.intent='stop',v=>delete v.candidates[0].intent,
     (v,c)=>c.score=15,(v,c)=>c.signals.brakingFraction=1.1,(v,c)=>c.signals.startSpeedMetresPerSecond=.9,
     (v,c)=>c.signals.stepAlternations=60,(v,c)=>c.reasons=['instructions'],(v,c)=>c.signals.supportStatus='sparse'])
     assert.equal(run(bad),undefined);

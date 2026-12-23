@@ -130,6 +130,12 @@ If the same key comes again, return the job you already have instead of starting
 
 It also works without `key`. After a break during a submission the user then has to look in the component itself.
 
+## Jobs that outlive the conversation turn
+
+When a turn ends before its job, the workbench keeps looking after it: about every 15 seconds it asks your `status` tool once, with 0 for the `wait` argument if you declared one.
+Once the job has ended, the files are checked and join the works, and the conversation is woken once to tell the user. So `status` has to go on answering about a finished job, with the same `rlink`.
+After 10 minutes without a clear answer the workbench stops waiting and tells the conversation that it could not learn the result.
+
 ## Sharing the graphics card
 
 `gpu` puts your submissions in line. Unless you take part in `ruyi.compute.v1`, no other component can use the card before your job has ended. This is how the workbench finds out:

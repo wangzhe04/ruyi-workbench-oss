@@ -188,15 +188,17 @@ test('retention rechecks OFF mutation admission after an authenticated read proo
   const f = auditFixture(t); f.state.enabled = false; f.state.now = '2020-01-01T00:00:00.000Z';
   const sealed = JSON.stringify({ w: 2, e: f.shared.WorkDataCrypto.seal('{"kind":"external"}', f.master,
     { purpose: 'audit', instanceId: 'a'.repeat(32), schema: 2, scopeId: '2020-01-01', recordId: 'audit-log:0', seq: 0 }) }) + '\n';
-  await fsp.writeFile(f.file(), 'x'.repeat(Buffer.byteLength(sealed) - 1) + '\n');
+  // 换掉的那一行离首尾都超过 4 KiB:只有逐字节复查(complete)看得见它。
+  const around = (JSON.stringify({ kind: 'plain', pad: 'p'.repeat(400) }) + '\n').repeat(20), swapped = around + sealed + around;
+  await fsp.writeFile(f.file(), around + 'x'.repeat(Buffer.byteLength(sealed) - 1) + '\n' + around);
   f.state.freezeFile = f.file(); f.state.frozenStat = await fsp.stat(f.file(), { bigint: true });
   const originalRead = f.context.readWorkbenchLogFile;
   f.context.readWorkbenchLogFile = async (...args) => {
     const proof = await originalRead(...args), check = proof.check;
-    return { ...proof, check: async () => { await check(); await fsp.writeFile(f.file(), sealed); } };
+    return { ...proof, check: async () => { await check(); await fsp.writeFile(f.file(), swapped); } };
   };
   await assert.rejects(f.api.sweepLogsStore({ logsKeepDays: 7 }, { freedBytes: 0, actions: [] }), { code: 'work_data_journal.downgrade_refused' });
-  assert.equal(await fsp.readFile(f.file(), 'utf8'), sealed); assert.equal(f.state.acquires, 0);
+  assert.equal(await fsp.readFile(f.file(), 'utf8'), swapped); assert.equal(f.state.acquires, 0);
 });
 
 

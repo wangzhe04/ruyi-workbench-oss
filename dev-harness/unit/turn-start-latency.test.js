@@ -150,7 +150,7 @@ test('[B] 矩阵过期:立刻答旧值并在后台重探,本回合不等', async
 
 // ── [C][D] 桥接目录 ───────────────────────────────────────────────────────────────────────────────
 test('[G] 按会话冻结能力快照:冷启动的临时矩阵在完整矩阵落定后的下一回合边界升级一次,之后冻结满 60 s;新会话拿新的', async () => {
-  writeConfig({ capabilityProbeUrl: hole.url, enableToolRequiresProbe: true });   // http_request 的 network 要求只在这个测试开关下生效
+  writeConfig({ capabilityProbeUrl: hole.url });   // 联网类工具(web_fetch 等)随能力快照增减
   const capLine = text => (String(text).match(/当前能力：[^。\n]*。/) || [''])[0];
   srv.invalidateCapabilityCache();
   const sid = await newSession();
@@ -179,7 +179,7 @@ test('[G] 按会话冻结能力快照:冷启动的临时矩阵在完整矩阵落
   const t5 = await turn(sid);
   assert.ok(capLine(t5.lastUser).includes('在线'), capLine(t5.lastUser));
   // 冻结不放宽权限:当前 config 关掉的工具(allowCommandTools:false 去掉 shell 类)即便快照没变也当回合就不给。
-  writeConfig({ capabilityProbeUrl: hole.url, enableToolRequiresProbe: true, allowCommandTools: false });
+  writeConfig({ capabilityProbeUrl: hole.url, allowCommandTools: false });
   const t6 = await turn(sid);
   assert.ok(t5.tools.includes('powershell_run'), '夹具自检:开着命令工具时本回合有 powershell_run');
   assert.ok(!t6.tools.includes('powershell_run'), '快照没变,当前 config 关掉的命令工具当回合就不给(冻结不放宽权限)');

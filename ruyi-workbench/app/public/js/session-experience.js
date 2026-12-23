@@ -32,6 +32,8 @@ import {
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 import { turnErrorView } from './turn-error.js';
+import { validWork, worksList } from './turn-works.js';
+import { workbenchThread } from './hyperlink-open.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
@@ -710,6 +712,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     if (names.has(name)) duplicateNames.add(name);
     names.add(name);
   }
+  const works = (Array.isArray(s.works) ? s.works : []).filter(validWork);
   const commands = Number(s.commands) || 0;
   const turnSeq = s.turnSeq == null ? NaN : Number(s.turnSeq);
   const hasRevertible = files.some(f => f.revertible && !f.reverted && absolute(f.path));   // f.reverted：服务端撤销时记在这一轮上（刷新后照实画）
@@ -719,11 +722,13 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   const bits = [];
   if (files.length) bits.push(tCount('changes.fileCount', files.length));
   if (commands) bits.push(tCount('changes.commandCount', commands));
+  const onlyWorks = works.length > 0 && !files.length && !commands;   // 只有作品：没有可收起的文件行，标题直接叫「作品」
+  if (works.length && !onlyWorks) bits.push(tCount('works.count', works.length));
   const toggle = el('button', 'ts-toggle'); toggle.type = 'button';
   const chevron = el('span', 'ts-disclosure', '▾'); chevron.setAttribute('aria-hidden', 'true');
   toggle.append(chevron, el('span', '', t('changes.title')));
   if (bits.length) toggle.append(el('span', 'turn-summary-cmds', bits.join(' · ')));
-  head.append(toggle);
+  head.append(onlyWorks ? el('span', '', t('works.title')) : toggle);
   // v0.8-S4b: 「撤销整轮」— rolls back every journaled file of this turn (default entrySeq). Only shown when
   // there is at least one revertible file AND we know the turnSeq (static or live event both carry it).
   if (hasRevertible && Number.isFinite(turnSeq)) {
@@ -756,7 +761,7 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
     }
   };
   // 什么都没改也没跑命令：不画这张卡（修前每一句普通回答下面都挂一张「本次未改动任何文件」）。
-  if (!files.length && commands === 0) return null;
+  if (!files.length && commands === 0 && !works.length) return null;
   for (const f of files) {
     if (!f) continue;
     const row = el('div', 'turn-summary-file');
@@ -805,7 +810,10 @@ function turnSummaryCard(summary, sessionId = state.currentSession?.id, toolCall
   }
   // commands can't be auto-undone — say so, once, when any command ran (C6/B3 discipline).
   if (commands > 0) body.append(el('div', 'turn-summary-warn', `⚠ ${t('changes.commandNotRevertible')}`));
-  card.append(body);
+  // 作品（动作、配音……）不住在工作文件夹里，上面的文件行没有它们。放在折叠区外面：文件多到收起来时，做出来的东西还看得见。
+  const list = worksList(works, { thread: () => { const thread = workbenchThread(); return thread && thread.id === sessionId ? thread : { id: sessionId, cwd: workspace }; } });
+  if (list) card.append(list);
+  if (!onlyWorks) card.append(body);
   return card;
 }
 function summaryFileButton(className,label,glyph) {
@@ -1071,9 +1079,19 @@ function renderResumeBanner() {
 
 // 50-fix:未命名标题的本地化占位显示(后端占位 'New session' / 历史中文占位 '新会话' 均视为未命名)。
 function isUntitledTitle(tt) { const v = String(tt || '').trim(); return !v || v === 'New session' || v === t('chat.newSession'); }
-async function newSession(options = {}) {
+// 正在建、而且还是用户最后选的那条线程：建好得到它，没建成或被后来的选择取代得到 null。没有就是 null。
+let threadInMaking = null;
+function threadBeingCreated() { return threadInMaking?.seq === sessionOpenSeq ? threadInMaking.done : null; }
+function newSession(options = {}) {
+  const making = { seq: 0, done: null }, work = createThread(options, making);
+  // 等输入框换了手（announceThreadShown 排的那一拍）才算好：在那之前框里的字还记在旧线程名下。
+  making.done = work.catch(() => null).then(made => new Promise(resolve => { setTimeout(() => resolve(made), 0); })).finally(() => { if (threadInMaking === making) threadInMaking = null; });
+  threadInMaking = making;
+  return work;
+}
+async function createThread(options, making) {
   const cwd = options.cwd != null ? String(options.cwd) : (state.config.defaultWorkspace || '');
-  const seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
+  const seq = making.seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
   document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
   // 50-fix(标题不生成):不再把本地化占位名(新会话/New chat)当标题传给后端 —— 后端回合结束的
   // 自动命名以 'New session' 占位判定,中文占位名永不匹配导致所有会话标题卡死。传空串,
@@ -1097,7 +1115,7 @@ async function newSession(options = {}) {
   return res.session;
 }
 async function patchSession(id, patch) {
-  await api(`/api/sessions/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-http-method': 'PATCH' }, body: JSON.stringify(patch) });
+  const saved = await api(`/api/sessions/${encodeURIComponent(id)}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-http-method': 'PATCH' }, body: JSON.stringify(patch) });
   if (state.currentSession?.id === id) Object.assign(state.currentSession, patch);
   if (patch && typeof patch.title === 'string') {   // 人起的名字压过一切（与服务端展示名同一规则）
     const named = patch.title.trim();
@@ -1105,6 +1123,7 @@ async function patchSession(id, patch) {
   }
   await refreshSessions();
   renderCurrentSession();
+  return saved;
 }
 // 128f-⑫（用户 2026-09-19「删除线程没有及时的界面反馈，要点别处才刷新消失」）：删除要有三拍反馈 ——
 // 点下去这一行立刻变灰（请求在飞）；服务端删完立刻不画（不等 /api/missions）；删不掉就恢复原样并说清原因。
@@ -2243,6 +2262,7 @@ function buildEmptyCTA() {
     paintSessionTitle,
     loadAutonomyGrants,
     newSession,
+    threadBeingCreated,
     sessionSelectionSeq: () => sessionOpenSeq,
     onboardingStepsFor: onboardingWizard.onboardingStepsFor,
     openBulkCleanupModal,

@@ -288,10 +288,25 @@ async function subwsAddAll(dir, { index, links = [], signal }) {
   if (done.code && !out.length && !/^error: (?:unable to index file|open\()/m.test(done.stderr)) throw Object.assign(new Error('git add: ' + done.stderr.slice(0, 500)), { gitStderr: done.stderr });
   return out;
 }
+// git 拿索引文件自己的修改时间判断哪些条目不能只看时间和大小(racy git)：和索引同一瞬间写下、大小又没变的文件要重新读内容。
+// 副本的时间一新，这些改动就被当成没改，漏掉用户或助手的内容。Windows 复制文件本来就保留时间，Linux 不保留，所以自己带过去；
+// 舍到整毫秒：只会多读几个文件，不会少读。
+async function subwsCopyIndex(from, to) {
+  for (let left = 3; ; left--) {
+    let before;
+    try { before = await fsp.stat(from); await fsp.copyFile(from, to); }
+    catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+    const after = await fsp.stat(from).catch(() => null);
+    const at = Math.floor(before.mtimeMs) / 1000;
+    await fsp.utimes(to, at, at);
+    // 复制的当口别的 git 换了索引：重来一次，免得旧时间配新内容。旧时间只会让 git 多读，最后一次就这样用。
+    if (!left || after && after.mtimeMs === before.mtimeMs && after.size === before.size) return true;
+  }
+}
 async function subwsSnapshot(dir, { parent, base, links = [], signal, message, staged = false }, use) {
   return subwsWithIndex(async index => {
     const gitDir = path.resolve(await subwsText(dir, ['rev-parse', '--absolute-git-dir'], { signal }));
-    const own = await fsp.copyFile(path.join(gitDir, 'index'), index).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
+    const own = await subwsCopyIndex(path.join(gitDir, 'index'), index);
     // 用户暂存成什么样，助手那份的索引也照着来(见 subwsShowState)。noted：只登记过(git add -N)的新文件，写不进树里。
     const noted = staged && own ? await subwsList(dir, ['diff-files', '--name-only', '--diff-filter=A', '-z'], { index, signal }) : [];
     const stagedTree = !staged ? '' : own ? await subwsText(dir, ['write-tree'], { index, signal }) : await subwsText(dir, ['rev-parse', 'HEAD^{tree}'], { signal });

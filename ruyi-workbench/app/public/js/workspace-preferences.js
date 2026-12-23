@@ -157,10 +157,11 @@ async function setWorkspace(dir, { alsoDefault = false, replaceHomeDefault = fal
   const target = state.currentSession?.id;
   // 走查 U1：还没有线程时（首跑引导「用一个专用文件夹」就是这样）选文件夹 = 以后新线程的默认文件夹。
   // 修前这里先建一条空线程再改它的文件夹 —— 新用户一进来就有一条「排队」的空线程，管家还说「你回来了」。
+  let worksStayedIn = '';
   if (!target) alsoDefault = true;
   else {
     try {
-      await patchSession(target, { cwd: dir });
+      worksStayedIn = String((await patchSession(target, { cwd: dir }))?.worksStayedIn || '');
     } catch (e) {
       const error = t('workspace.switch.failed', { reason: apiErrText(e) });
       toast(error, 'err');
@@ -196,6 +197,8 @@ async function setWorkspace(dir, { alsoDefault = false, replaceHomeDefault = fal
     return { ok: false, error, sessionChanged: Boolean(target) };
   }
   if (target === state.currentSession?.id) toast(t('workspace.switch.success', { directory: dir }), 'ok');
+  // 作品按文件夹记账：换了文件夹，「作品」窗口里就看不到之前做的了。留久一点，让人看得完。
+  if (worksStayedIn) toast(t('workspace.switch.worksStay', { directory: worksStayedIn }), '', { label: t('common.gotIt'), onClick() {} });
   return { ok: true, path: dir, ...(removedHome ? { removedHome } : {}) };
 }
 // Native folder dialog → on success, switch the workspace. Shared by the picker popover's 浏览 button.

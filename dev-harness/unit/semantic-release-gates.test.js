@@ -143,7 +143,78 @@ test('3.1 release rejects pending gates and stale evidence while candidate 3.0 b
   saveWaiver(waiver);
   saveVersion('3.1.0-rc.2'); assert.throws(() => check(root), /SR8 is not accepted/);
   saveVersion('3.1.0'); assert.throws(() => check(root), /exception is invalid/);
-  saveVersion(version);
+  // 3.1.0 itself: its own decision with both ZIPs and the notes, a clean run of the same commit, and only SR2 may have failed.
+  data.gates[7].status = 'pass'; data.gates[7].evidence = [evidence]; delete data.gates[7].waiver;
+  data.gates[1].status = 'failed'; data.gates[4].status = 'pass';
+  const finalCommit = '9'.repeat(40), notes = 'docs/release-notes/v3.1.0.md';
+  const saveFinal = (change = () => {}, finalVersion = '3.1.0') => {
+    saveVersion(finalVersion);
+    const parts = {
+      notes: 'The session search (SR2) may miss a passage.\n',
+      decision: { schema: 1, kind: 'semantic-final-release-exception', version: finalVersion, scope: 'windows-x64-slim-and-full',
+        decision: 'maintainer-accepted-known-limitations', gates: ['SR2', 'SR5'], serverSha256: previewServerHash, packages: { ...previewPackages } },
+      packages: { ...structuredClone(qualification), applicationVersion: finalVersion, sourceBaseRevision: finalCommit, sourceDirty: false,
+        packages: Object.fromEntries(Object.entries(previewPackages).map(([variant, zipSha256]) => [variant, { version: finalVersion, zipSha256 }])) },
+      tests: { version: finalVersion, candidateCommit: finalCommit, serverSha256: previewServerHash, unit: { pass: 1, fail: 0, cancelled: 0 }, static: { ...passed }, syntax: { ...passed }, e2e: { ...passed } },
+      candidate: { products: finalCommit },
+    };
+    change(parts);
+    if (!('releaseNotes' in parts.decision)) parts.decision.releaseNotes = write(notes, parts.notes);
+    data.releaseException = write('final-decision.json', JSON.stringify(parts.decision));
+    data.currentWork = { finalWindowsCandidate: { ...parts.candidate,
+      packageQualification: write('final-packages.json', JSON.stringify(parts.packages)), regression: write('final-tests.json', JSON.stringify(parts.tests)) } };
+    save();
+  };
+  saveFinal(); assert.deepEqual(check(root).acceptedExceptions, ['SR2']);
+  const invalid = /exception is invalid/, unqualified = /SR8 preview or final/, unclean = /dirty, cancelled or of another version/, unsaid = /release notes that name the known limit/;
+  for (const [change, expected] of [
+    [p => { p.decision.kind = 'semantic-rc-release-exception'; }, invalid],
+    [p => { p.decision.kind = 'semantic-preview-release-exception'; }, invalid],
+    [p => { p.decision.version = '3.1.0-rc.14'; }, invalid],
+    [p => { delete p.decision.version; }, invalid],
+    [p => { p.decision.decision = 'draft'; }, invalid],
+    [p => { p.decision.gates = ['SR2']; }, invalid],
+    [p => { p.decision.serverSha256 = '0'.repeat(64); }, invalid],
+    [p => { delete p.decision.packages; }, unqualified],
+    [p => { p.decision.packages.slim = p.decision.packages.full; p.packages.packages.slim.zipSha256 = p.decision.packages.full; }, unqualified],
+    ...['full', 'slim'].flatMap(variant => [
+      [p => { p.packages.packages[variant].zipSha256 = '0'.repeat(64); }, unqualified],
+      [p => { p.packages.packages[variant].version = '3.1.0-rc.14'; }, unqualified],
+    ]),
+    [p => { p.packages.applicationVersion = '3.1.0-rc.14'; }, unqualified],
+    [p => { p.packages.complete = false; }, unqualified],
+    [p => { p.packages.failures = 1; }, unqualified],
+    [p => { p.packages.fullInstall.mcpStdioPassed = false; }, unqualified],
+    [p => { p.packages.fullInstall.idempotent = false; }, unqualified],
+    [p => { p.packages.serverSha256 = '0'.repeat(64); }, unqualified],
+    [p => { p.packages.sourceBaseRevision = '8'.repeat(40); }, unqualified],
+    [p => { p.packages.sourceDirty = true; }, unclean],
+    [p => { p.tests.serverSha256 = '0'.repeat(64); }, unqualified],
+    [p => { p.tests.candidateCommit = '8'.repeat(40); }, unqualified],
+    [p => { p.tests.version = '3.1.0-rc.14'; }, unclean],
+    [p => { p.tests.unit.cancelled = 9; }, unclean],
+    ...['unit', 'static', 'syntax', 'e2e'].flatMap(kind => [
+      [p => { p.tests[kind].fail = 1; }, unqualified],
+      [p => { p.tests[kind].pass = 0; }, unqualified],
+    ]),
+    [p => { p.candidate.products = 'main'; }, unqualified],
+    [p => { p.notes = 'Nothing to say.\n'; }, unsaid],
+    [p => { p.decision.releaseNotes = null; }, unsaid],
+    [p => { p.decision.releaseNotes = write('elsewhere.md', 'SR2'); }, unsaid],
+  ]) { saveFinal(change); assert.throws(() => check(root), expected, String(change)); }
+  saveFinal(); write(notes, 'SR2, reworded after the decision.\n'); assert.throws(() => check(root), unsaid);
+  for (const other of ['3.1.1', '3.1.10', '3.1.00', '3.1.0 ', '3.1.0+build', '3.2.0', '3.3.0', '4.0.0']) {
+    saveFinal(() => {}, other); assert.throws(() => check(root), invalid, other);
+  }
+  // The search limit is all that was accepted: automatic memory and every other gate has to pass.
+  for (const gate of data.gates.filter(row => row.id !== 'SR2')) {
+    saveFinal(); gate.status = 'failed'; save();
+    assert.throws(() => check(root), new RegExp(gate.id + ' is not accepted')); gate.status = 'pass';
+  }
+  saveFinal(); data.gates[7].status = 'waived'; data.gates[7].waiver = write('sr8-waiver.json', JSON.stringify({ ...waiver, version: '3.1.0' })); save();
+  assert.throws(() => check(root), /SR8 is not accepted/);
+  data.gates[4].status = 'failed'; data.gates[7].status = 'waived'; saveWaiver(waiver); data.currentWork = { finalWindowsCandidate: { products: source, productTree, packageQualification, regression } };
+  saveVersion(version); data.releaseException = rcDecision; save();
   write('ruyi-workbench/app/server.js', 'changed'); assert.throws(() => check(root), /exception is invalid/);
 });
 function acceptedPrivacy() {

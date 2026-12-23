@@ -1,7 +1,8 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
+const path = require('node:path'), fs = require('node:fs'), vm = require('node:vm');
+const { constBlock } = require('../lib/source-slice');
 const { createFixture, createClaimWiring, tick } = require('../lib/work-data-production-host-fixture');
 
 const readableProof = () => ({ sourceProof: { sha256: 'd'.repeat(64), bytes: 17, files: 1, directories: 1 } });
@@ -235,15 +236,16 @@ test('present but malformed or refused captured-result DI never falls back to an
   }
 });
 
-test('bootstrap pins genuine source and empty custody before boot inspection, then binds and configures before inner startup', async () => {
+test('bootstrap pins genuine source and only the custody name before boot inspection, then binds and configures before inner startup', async () => {
   const f = createFixture(); await f.startRouter({ inspect: async () => {
     assert.ok(f.servers.every(server => server.listening && server.closeCalls === 0));
     const status = f.bootstrap.inspect(f.state.bootOwner); assert.equal(status.phase, 'acquired'); assert.equal(status.installed, false);
-    assert.deepEqual(f.memory.entries(status.uploadRoot), []);
+    assert.equal(status.uploadOwnerHeld, true); assert.equal(f.memory.exists(status.uploadRoot), false);
   } });
   assert.ok(f.events.indexOf('inspect') < f.events.indexOf('root-bind'));
-  assert.ok(f.events.indexOf('root-bind') < f.events.indexOf('flush'));
-  assert.ok(f.events.indexOf('flush') < f.events.indexOf('journal-resume'));
+  assert.ok(f.events.indexOf('root-bind') < f.events.indexOf('journal-resume'));
+  // 155 BS-03: without an upload no custody folder, marker or flush exists.
+  assert.equal(f.events.includes('flush'), false); assert.equal(f.memory.exists(f.bootstrap.inspect(f.state.bootOwner).uploadRoot), false);
   assert.ok(f.events.indexOf('journal-resume') < f.events.indexOf('inner'));
   assert.equal(typeof f.workerHooks.putUpload, 'function'); assert.equal(f.workerHooks.start, undefined);
 });
@@ -253,7 +255,7 @@ test('pending boot refusal consumes the early pin and closes owner before any bi
   assert.equal(f.events.includes('root-bind'), false); assert.equal(f.events.includes('flush'), false);
   assert.equal(f.events.includes('journal-resume'), false); assert.equal(f.events.includes('error-writer'), false);
   assert.ok(f.servers.every(server => server.closeCalls === 1 && !server.listening));
-  const status = f.bootstrap.inspect(f.state.bootOwner); assert.equal(status.phase, 'closed'); assert.deepEqual(f.memory.entries(status.uploadRoot), []);
+  const status = f.bootstrap.inspect(f.state.bootOwner); assert.equal(status.phase, 'closed'); assert.equal(f.memory.exists(status.uploadRoot), false);
 });
 
 test('early source pin defers queued direct release until checked preconfigure abort', async () => {
@@ -271,9 +273,9 @@ test('bootstrap registration cannot be borrowed by roots-shaped or Proxy owners'
   await f.bootstrap.abortUnconfigured({ ownership: owner });
 });
 
-test('bootstrap rejects same-path custody replacement without rebasing its physical identity', async () => {
+test('bootstrap never adopts a folder somebody else put at the reserved custody name', async () => {
   const f = createFixture(), owner = await f.bootstrap.acquireServe({ base: f.paths.base, roots: [f.paths.base] }), status = f.bootstrap.inspect(owner);
-  f.memory.replaceDirectory(status.uploadRoot);
+  f.memory.mkdir(status.uploadRoot);
   await assert.rejects(() => f.bootstrap.configureServe({ base: f.paths.base, ownership: owner }), { code: 'work_data_bootstrap.upload_root_changed' });
   assert.equal(f.events.includes('flush'), false); await f.bootstrap.abortUnconfigured({ ownership: owner });
 });
@@ -1538,4 +1540,31 @@ test('3B review: after a warm job retains the source, status reports source_unce
   await f.memory.io.unlink(seeded.file);
   const deleted = await setup.status(); assert.equal(deleted.lastResult, null); assert.equal(deleted.lastResultError, 'work_data_host.source_uncertain');
   await assert.rejects(() => setup.handle(request, {}, pathname));
+});
+// 155 号文 BS-03 复审:建上传文件夹时刷盘被拒(助手已正常结束、什么都没接收)不是「不确定」,不能把上传锁到重启为止。
+test('a settled flush refusal while the upload folder is being made is a clean refusal; an unsettled one still retains', async () => {
+  const NativePublish = vm.runInNewContext(constBlock(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/01w-work-data-native-publish.js'), 'utf8'), 'WorkDataNativePublish') + '\nWorkDataNativePublish',
+    { require, Buffer, process, setTimeout, clearTimeout });
+  const started = async () => {
+    const f = createFixture(); f.context.WorkDataNativePublish = NativePublish; await f.startRouter();
+    const text = await vm.runInContext("WorkDataRecovery.seal({appVersion:'3.1.0',generation:0,createdAt:new Date().toISOString(),directories:[],keys:[],files:[{path:'config.json',data:Buffer.from('{}'),keyRefs:[]}]},'synthetic password 1')", f.context);
+    return { f, put: () => f.workerHooks.putUpload(Buffer.from(text)), root: f.bootstrap.inspect(f.state.bootOwner).uploadRoot };
+  };
+  const a = await started();
+  a.f.state.flushFailure = Object.assign(Error('volume cannot flush'), { code: 'work_data_manifest.flush_volume_unsupported', flushRefusal: 'volume_unsupported', nativeSettled: true, retry: false });
+  await assert.rejects(a.put(), error => error.code === 'work_data_upload.root_unavailable' && error.ownershipRetained !== true && error.helperMayStillRun !== true);
+  assert.equal(a.f.bootstrap.helperMayStillRun(), false); assert.equal(a.f.memory.exists(a.root), false, 'nothing is left behind');
+  a.f.state.flushFailure = null; assert.match(await a.put(), /^[a-f0-9]{48}$/);
+  // A package that does not fit on the disk: nothing was accepted, so the host does not latch and the next try works.
+  const open = a.f.memory.io.open; a.f.memory.io.open = async (file, flags, ...rest) => { const handle = await open(file, flags, ...rest);
+    if (String(file).endsWith('.sealed') && String(flags).includes('x')) handle.writeFile = async () => { throw Object.assign(Error('no space left on device'), { code: 'ENOSPC' }); }; return handle; };
+  await assert.rejects(a.put(), error => error.code === 'work_data_upload.root_unavailable' && error.ownershipRetained !== true); assert.equal(a.f.bootstrap.helperMayStillRun(), false);
+  a.f.memory.io.open = open; assert.match(await a.put(), /^[a-f0-9]{48}$/);
+  // Once the folder exists, a refused flush of a package keeps its old, strict meaning.
+  a.f.state.flushFailure = Object.assign(Error('flush refused'), { code: 'work_data_manifest.flush_access_denied', flushRefusal: 'access_denied', nativeSettled: true });
+  await assert.rejects(a.put(), error => error.ownershipRetained === true);
+  for (const change of [{ nativeSettled: false }, { helperMayStillRun: true }, { code: 'work_data_manifest.flush_timeout' }]) {
+    const b = await started(); b.f.state.flushFailure = Object.assign(Error('flush'), { code: 'work_data_manifest.flush_access_denied', flushRefusal: 'access_denied', nativeSettled: true }, change);
+    await assert.rejects(b.put(), error => error.ownershipRetained === true, JSON.stringify(change)); assert.equal(b.f.bootstrap.helperMayStillRun(), true);
+  }
 });

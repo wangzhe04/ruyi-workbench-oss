@@ -1,5 +1,30 @@
 # 发行说明 · Changelog
 
+## [3.1.0](docs/release-notes/v3.1.0.md) · Windows x64 · 2026-12-24
+
+3.1 的正式版。下面是相对 RC14 的变化；从 3.0 升级的，先看[发行说明](docs/release-notes/v3.1.0.md)里「升级后默认会变的地方」，其中每天的花费上限提高了。
+
+**线程和管家**
+- 你在管家右栏里打给一条线程的话，算你自己说的，不再当成管家转述。
+- 管家新开的线程不会再用到别的线程的文件夹。明显属于当前项目的，直接用当前项目。
+- 管家能打开线程交付的文件来核对，不再只看文件名。
+- 管家开的线程停在半路时，会和你自己开的一样接着做。
+- 停止、压缩这类全局命令只作用在屏幕上这条线程。
+- 点「新建」后马上回车，话会进新线程，不再落到原来那条。
+
+**HyperLink**
+- 作业比回合跑得久时，做完会叫醒线程一次，把结果交给它。
+- 作品直接列在回合末尾、交付卡和管家右栏里。
+- 作业失败、取消或结果不明时，后面的卡片会说明，重启之后也一样，不再一直显示「还在做」。
+- 结果超过 128 KB 时存一份精简记录，不再一直显示「进行中」。
+
+**其它**
+- 工作数据加密不能再新启用，见下一节。
+- 会话日志变长以后，写入不再越来越慢。
+- 启动后不再在系统临时目录里留下文件夹。
+- 用 Kimi Code 的回合，交付卡也能说明检查过没有。
+- 内置的「PDF 摘要」不再需要桌面控制。遇到普通读取拒绝的文档，内置剧本会换另一种方式读，不再跳过。
+
 ## [3.1.0-rc.14](docs/release-notes/v3.1.0-rc.14.md) · Windows x64 · 2026-12-23
 
 **升级后默认会变的地方**
@@ -123,8 +148,8 @@ This file records user-facing release highlights; it does not replace the comple
 - Windows x64 RC1 按通过的回归范围完成验收。干净 Windows 离线安装验收和 SR8 清单中的 36 项用例未运行。[SR8 清单](docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-maintainer-waiver-20261209.json)
 - Windows x64 RC1 was accepted on the verified regression scope. Clean Windows offline provisioning and the 36 listed SR8 cases were skipped. [SR8 inventory](docs/optimization-plan/evidence/semantic-retrieval-20261116/rc1-windows-20261208/sr8-maintainer-waiver-20261209.json)
 
-- 工作数据加密在 3.1 标为实验性功能，「启用加密」默认隐藏：需在「设置 → 高级 → 实验性功能」里打开开关才会出现，开关关着时后台也拒绝新的启用请求（`work_data_setup.experimental_disabled`），不改任何数据。已知限制：建议只在约 50 MB 以下、文件不多的数据根上试用：约 10 个文件的根启用约 40–50 秒，上万个文件时每一步要 19–40 分钟，10 万文件尚未跑通；启用后加密副本约为原数据的 1.4 倍，加上保留的旧明文，整个数据根约为原来的 2.4 倍；导出与转为明文按整个数据根（含各代与保留的旧明文根）计入 120 MiB 上限，所以建议约 50 MB 以下，超过会被拒绝（不改数据）；流式恢复包格式尚未实现。已加密数据根上的转为明文、导出、恢复与口令相关操作与实验开关无关；其中转为明文、导出与恢复同样受上述规模限制。
-- Work data encryption is experimental in 3.1 and "Enable encryption" is hidden by default: it appears only after you turn on the switch under Settings → Advanced → Experimental features, and while the switch is off the backend also refuses new enable requests (`work_data_setup.experimental_disabled`) without changing any data. Known limits: Try it only on data roots under about 50 MB with few files: a root of about 10 files takes about 40–50 s to enable, each step takes 19–40 minutes with tens of thousands of files, and 100,000 files have not completed. After enabling, the encrypted copy is about 1.4 times the original data, and with the retained plaintext the whole data root is about 2.4 times its original size; exporting and switching to plaintext count the whole root (including earlier generations and the retained plaintext root) against the 120 MiB limit, hence the advice to stay under about 50 MB; above it they are refused without changing any data. The streaming recovery-package format is not implemented. On an already encrypted root, switching to plaintext, exporting, restoring and password-related actions do not depend on the experimental switch; switching to plaintext, exporting and restoring are subject to the same size limits.
+- 工作数据加密开始分版本退出：从 3.1.0 起不能再新启用，设置里的实验开关和「启用加密」入口已去掉，后台收到启用请求也会拒绝（`work_data_setup.enable_withdrawn`），不改任何数据。在 3.1 预览版或候选版里启用过的人不受影响：数据照常读写，仍可在「设置 → 权限与安全」里转为明文、导出或恢复；请在升级到去掉它的版本之前转为明文。转为明文和导出按整个数据根（含各代与保留的旧明文根）计入 120 MiB 上限，超过会被拒绝且不改动任何数据。
+- Work data encryption is being withdrawn step by step: as of 3.1.0 it can no longer be turned on. The experimental switch and the "Enable encryption" entry are gone, and the backend refuses enable requests (`work_data_setup.enable_withdrawn`) without changing any data. People who turned it on in a 3.1 preview or candidate are not affected: their data is read and written as before and can still be switched to plaintext, exported or restored under Settings → Permissions & safety. Switch to plaintext before you update to a version without encryption. Switching to plaintext and exporting count the whole data root (including earlier generations and the retained plaintext root) against the 120 MiB limit and are refused above it without changing any data.
 
 - 新建记忆（编辑弹窗与模型批量提议卡）默认不再加入核心记忆；核心摘要每轮都会进入提示词，现在只有你在卡上打开「加入核心」才会加入。
 - New memories (edit dialog and the model's batch proposal card) are no longer added to core memory by default; core summaries enter every turn's prompt, so they are added only when you turn on "Add to core".

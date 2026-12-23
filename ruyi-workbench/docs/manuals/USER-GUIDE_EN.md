@@ -112,7 +112,7 @@ The following is part of the 3.1 release candidates. The 3.0 packages do not inc
 - Supported local file, text-search and session tools add no routine password or repeated confirmation. Original-value restoration into scripts, arbitrary HTTP, unadapted MCP inputs and network drives may be refused. Follow the explanation and use a supported structured local tool; repeatedly copying the same token does not grant authorization. Calls without references and redaction-off behavior retain their normal semantics. This is not script or operating-system isolation.
 - The three profiles are Key protection (basic), Personal information protection (enhanced), and Confidential content protection (strict, adding explicitly marked confidential content). Technical information has a separate switch. Add confidential terms, fields or regex rules and try synthetic samples locally. Trials use the current draft without calling a cloud model; save to apply it. Detection can miss content or hide too much.
 - A credential recovery package has its own password and restores supported provider, connector and related credential settings. It **does not restore chats, privacy rules or token mappings**, and is not a complete backup.
-- M2-7 covers managed MCP text results, resources and bounded notifications in native turns; original-value inputs still require purpose adapters. M2-8 independent MCP passed this batch’s runtime validation: only a local connection explicitly created for a named app, limited to granted workspace file tools and safe summary resources, with no OS isolation. Direct access without issued credentials, protected CLI execution and original media remain unsupported. Encryption of all work data, including chats, attachments and indexes, is an experimental feature, hidden by default; try it on a backup copy first.
+- M2-7 covers managed MCP text results, resources and bounded notifications in native turns; original-value inputs still require purpose adapters. M2-8 independent MCP passed this batch’s runtime validation: only a local connection explicitly created for a named app, limited to granted workspace file tools and safe summary resources, with no OS isolation. Direct access without issued credentials, protected CLI execution and original media remain unsupported. Encryption of all work data, including chats, attachments and indexes, is being withdrawn: as of 3.1.0 it can no longer be turned on, and a later version removes it. Data that is already encrypted is read and written as before. Before you update to a version without it, switch to plaintext under Settings → General → Permissions & safety → Work data encryption and migration.
 - App copy buttons use a protected copy bound to its source. For content without a verifiable source, literal copying requires the host to confirm protection is currently off; aliases are never restored by this fallback. The startup-failure diagnostic-copy button always produces a safe summary. Manual text selection and Ctrl+C remain under your control.
 - Review settings and Choose engine in a privacy error only open the relevant page; they do not disable protection or resend. Explicitly save recovered settings or select a native engine, then start a fresh request. If a result was withheld, check local changes or delivery status before repeating any operation.
 
@@ -461,10 +461,10 @@ followed by an index of the tool calls already made, and the AI can fetch the or
 many tokens" under Settings → General → Usage & limits. 0, the default, leaves it off. A smaller number makes each message
 cheaper, but early details are lost more easily.
 
-**The AI handed work to background agents and then went quiet.** By default, when background agents finish the
+**The AI handed work to background agents and then went quiet.** By default, when background agents, commands or component jobs (motion, voice) finish the
 workbench starts a turn by itself and hands the results to the AI, so you do not have to say anything (each delivered result wakes
 the conversation once; at most 6 wake-ups happen in a row and your next message resets the count; stopped, cancelled or
-restart-interrupted agents and the steward conversation never wake it; neither do runs you started yourself from the Agent workflows panel, nor anything after you pressed Stop or rewound the conversation - those results wait for your next message). If you turned off "Wake the conversation when background agents finish" under Settings →
+restart-interrupted agents and the steward conversation never wake it; neither do runs you started yourself from the Agent workflows panel, nor anything after you pressed Stop or rewound the conversation - those results wait for your next message). If you turned off "Wake the conversation when background tasks finish" under Settings →
 General → Usage & limits → Concurrency, the results arrive with your next message instead.
 
 ## 8. Local models (Ollama / LM Studio)
@@ -797,7 +797,7 @@ See [local voice](../../../docs/architecture/ruyi-voice_EN.md) for everything el
 
 ### HyperLink project: watch motion, listen, compare and line up
 
-Open a thread of the project in the workbench view and go to **Artifacts → HyperLink project** in the right pane.
+Works that a turn made are listed at its end, on the steward's delivery card and in the steward's right column; "Open" shows them. For the whole project, open one of its threads in the workbench view and go to **Artifacts → HyperLink project** in the right pane.
 
 - **Library**: motion, voice-overs, transcripts, reference videos and generated pictures and films, one kind at a time. Sound
   can be played, and pictures, films and text open directly.

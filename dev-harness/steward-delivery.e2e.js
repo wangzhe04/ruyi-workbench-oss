@@ -146,6 +146,22 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
       try { await s.runSessionTurn({ sessionId: old.id, source: 'steward', message: '修订不能顶掉另一轮', expectedDelivery: busyRef }); } catch (error) { busyError = error.code; }
       ok(busyError === 'SESSION_TURN_BUSY_ELSEWHERE', '修订校验期间同源管家启动了另一轮时,驱动器也拒绝顶替');
     } finally { s.turnSettlers.delete(old.id); }
+    // RH-01(155 号文):三种引擎的回合收尾都要保存交付快照。修前只有 Kimi 漏了,交付卡一直说「无法确认历史验证状态」。
+    const kimiWork = path.join(root, 'kimi-work'), kimiDist = path.join(root, 'kimi', 'node_modules', '@moonshot-ai', 'kimi-code', 'dist'), kimiBin = path.join(root, 'kimi', 'node_modules', '.bin');
+    for (const dir of [kimiWork, kimiDist, kimiBin]) fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(path.join(__dirname, 'lib', 'fake-kimi-acp-writer.mjs'), path.join(kimiDist, 'main.mjs'));
+    const kimiShim = path.join(kimiBin, 'kimi.cmd'); fs.writeFileSync(kimiShim, '');
+    await s.writeConfig({ ...(await s.readConfig()), activeProvider: '', agentCliType: 'kimi', kimiPath: kimiShim, defaultWorkspace: kimiWork,
+      workspaces: [...cfg.workspaces, { path: kimiWork, name: 'Kimi' }] });
+    const kimi = await s.createSession({ title: 'Kimi 报告', cwd: kimiWork });
+    await s.runSessionTurn({ sessionId: kimi.id, source: 'user', message: '写一份报告' });
+    const kimiDone = await s.loadSession(kimi.id), kimiReply = kimiDone.messages.filter(row => row.role === 'assistant').at(-1);
+    ok(kimiReply && kimiReply.agentCliType === 'kimi' && fs.existsSync(path.join(kimiWork, 'kimi-report.md')), 'RH-01 假 Kimi 真的跑完一回合并写出文件（' + String(kimiReply && kimiReply.content).slice(0, 120) + '）');
+    const kimiEvidence = kimiReply && kimiReply.turnSummary && kimiReply.turnSummary.deliveryEvidence;
+    ok(kimiEvidence && kimiEvidence.schema === 1 && kimiEvidence.files.some(file => file.name === 'kimi-report.md' && file.status === 'available' && file.fingerprint),
+      'RH-01 Kimi 回合也保存交付快照与文件指纹');
+    const kimiDelivery = await s.stewardDeliveryProjection(kimi.id, kimiReply.turnSeq, await s.readConfig());
+    ok(kimiDelivery.ok && kimiDelivery.evidenceRecorded && kimiDelivery.files.some(file => file.name === 'kimi-report.md' && file.status === 'same'), 'RH-01 交付卡能确认 Kimi 交付的文件就是当时那一版');
   } catch (error) { t.fail(error.stack); }
   finally { if (fake) await fake.close(); }
   await sleep(50);
