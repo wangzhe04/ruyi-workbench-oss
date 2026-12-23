@@ -16,7 +16,8 @@ for (const dir of [data, work]) fs.mkdirSync(dir);
 Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), data));
 const textOf = m => typeof m?.content === 'string' ? m.content : JSON.stringify(m?.content || '');
 let fake, app;
-after(async () => { await app?.StewardHooks.stopInbox?.(); await app?.flushWorkbenchLogs(); await fake?.close(); if (path.dirname(root) === temp) fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); });
+// On a computer that has the desktop component the turns start its server. Left alone it keeps this process alive for ever.
+after(async () => { await app?.StewardHooks.stopInbox?.(); app?.killAllMcpClients(); await app?.flushWorkbenchLogs(); await fake?.close(); if (path.dirname(root) === temp) fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }); });
 
 async function boot() {
   let calls = 0;
@@ -26,10 +27,10 @@ async function boot() {
     if (textOf(req.messages[last]).includes('PLAN') && !tools) return toolCallFrames('todo_write', { items: plan }, 'c' + ++calls);
     return [...textFrames('The first step is done.'), usageFrame(8, 4)];
   } });
-  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 7, activeProvider: 'f', permissionMode: 'auto', includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, subagentMaxPerTurn: 0,
+  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 7, activeProvider: 'f', permissionMode: 'auto', includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, desktopMcp: { enabled: false, autodetect: false }, subagentMaxPerTurn: 0,
     defaultWorkspace: work, workspaces: [{ path: work, write: true }], stewardEnabledV1: true, stewardPollMs: 120000, stewardThreadBriefV1: false, stewardMaxTurnsPerHour: 100, stewardMaxCostPerDay: 0,
     providers: [{ id: 'f', label: 'F', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', models: [{ id: 'm', label: 'M' }] }] }));
-  app = loadServerInternals(['StewardHooks', 'readConfig', 'ensureStewardSession', 'loadSession', 'createSession', 'stewardRecoveryEvents', 'stewardContinueUnfinishedGate', 'runSessionTurn', 'flushWorkbenchLogs']);
+  app = loadServerInternals(['StewardHooks', 'readConfig', 'ensureStewardSession', 'loadSession', 'createSession', 'stewardRecoveryEvents', 'stewardContinueUnfinishedGate', 'runSessionTurn', 'killAllMcpClients', 'flushWorkbenchLogs']);
 }
 async function settled(id) {
   for (let i = 0; i < 200; i++) {

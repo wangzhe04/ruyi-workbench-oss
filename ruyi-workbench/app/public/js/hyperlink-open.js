@@ -22,6 +22,7 @@ export function warmHyperLink(entry) {
 //   draft(text)  puts a wish into the message box of that thread and returns the box, or nothing when it cannot be used.
 //                Nothing is sent. The window closes and leaves the focus there.
 //   stamp()      what must not change while the window is open. Another value closes it.
+// It belongs to the view it was opened from as well: Ctrl+` changes the view behind it, and the box is then out of sight.
 export function workbenchThread() {
   const session=state.currentSession;
   if (!session?.id) return null;
@@ -55,6 +56,9 @@ export function openHyperLinkProject({run,history=false,thread=workbenchThread()
   const frame={sessionId,thread,body,foot,backdrop:modal.backdrop,get closed() { return done; },onClose:fn=>{ if (done) fn(); else closers.push(fn); },
     close() { end(); modal.close(); }};
   active=frame;
+  const page=document.documentElement, view=page.dataset.shellMode, watch=new MutationObserver(()=>{ if (page.dataset.shellMode!==view) frame.close(); });
+  watch.observe(page,{attributes:true,attributeFilter:['data-shell-mode']});
+  frame.onClose(()=>watch.disconnect());
   // The language can still be on its way when somebody is quick.
   const rename=()=>{ const box=modal.backdrop.querySelector('.modal'); box.setAttribute('aria-label',t('hl.title')); box.querySelector('h3').textContent=t('hl.title'); };
   window.addEventListener('i18n:change',rename);

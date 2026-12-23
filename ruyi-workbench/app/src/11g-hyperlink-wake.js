@@ -61,7 +61,7 @@ const HyperLinkWake=(()=>{
     if (!fs.existsSync(sessionPath(job.thread))) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     const {row}=said, state=said.running?'running':said.state||'unknown', {statusTool}=job.module;
     const mains=(row?.artifacts||[]).filter(a=>job.module.isMain(a));
-    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn ?? job.first},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,operation:job.operation,state:'unknown'},true);
+    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn ?? job.first},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,operation:job.operation,state:'unknown'});
     const report={component:job.module.id,job:job.id,state,...(row?{run:row.run,...(row.quality_gate?{quality_gate:row.quality_gate}:{}),...(row.reason?{reason:row.reason}:{})}:{}),
       ...(mains.length?{files:mains.length,main:{ref:mains[0].ref,type:mains[0].type}}:{}),
       next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};

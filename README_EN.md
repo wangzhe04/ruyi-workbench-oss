@@ -16,7 +16,7 @@
 
 **Ruyi** is a clean-room, local AI workbench for Windows. Give it a model it can reach — an Anthropic Messages or OpenAI-compatible endpoint (a cloud API, an on-prem vLLM, a local Ollama or LM Studio) or a locally installed Claude Code / Kimi Code CLI — and it **actually does the work on your machine**: reads and writes files, runs scripts, drives Office and the desktop, and dispatches teams of sub-agents. A **steward** keeps watch over everything in flight.
 
-> **Ruyi 3.1 RC14 · Windows x64** · [Download release candidate](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.14) · [Upgrade notes and known limitations](docs/release-notes/v3.1.0-rc.14_EN.md) · [Latest stable](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [Changelog](CHANGELOG.md)
+> **Ruyi 3.1 · Windows x64** · [Download](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) · [Upgrade notes and known limitations](docs/release-notes/v3.1.0_EN.md) · [Changelog](CHANGELOG.md)
 
 > **Engineering result: Ruyi + DeepSeek V4.1 Flash resolves 44/51 SWE-bench Pro V2 HARD-51 tasks (86.27%) for an estimated CNY 42.15 in model API charges.** That is 3.93 percentage points behind the official Astra + Codex result and 1.93 behind Sonnet 5 + Claude Code. [Comparison, protocol and all 51 task summaries](docs/benchmarks/hard51-2026-10-15/README_EN.md). This local single run used a Ruyi 3.0.0 runtime build; the results ship with 3.0.1.
 
@@ -470,7 +470,7 @@ On the upstream O×P×S score Hermes leads with 79.6 and Ruyi follows with 75.7;
 
 ## Deployment: offline packages, intranets and running from source
 
-**Offline packages (recommended)**: get Full or Slim from the [stable release page](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest), extract completely to a short path such as `C:\Ruyi`, then run `Start-Workbench.cmd` or `RuyiDesktop.exe`. Choose Full for desktop control and OCR, or Slim for a smaller download covering chat, files and scripts. Configure a model separately. The 3.1 release candidate is on the [RC14 release page](https://github.com/wangzhe04/ruyi-workbench-oss/releases/tag/v3.1.0-rc.14). Both packages include Node and the local semantic model; local search needs the [Microsoft Visual C++ v14 x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe).
+**Offline packages (recommended)**: get Full or Slim from the [release page](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest), extract completely to a short path such as `C:\Ruyi`, then run `Start-Workbench.cmd` or `RuyiDesktop.exe`. Choose Full for desktop control and OCR, or Slim for a smaller download covering chat, files and scripts. Configure a model separately. Both packages include Node and the local semantic model; local search needs the [Microsoft Visual C++ v14 x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe).
 
 To build your own package:
 
@@ -511,7 +511,7 @@ Set `RUYI_HOME` to the original data root and close its old instance before runn
 - **Major versions**: download the new full package, **extract it to a new folder**, close the old version and start from the new folder. The data directory lives outside the install folder and migrates automatically on first launch. Back it up before upgrading and keep the old installation; restore both the old installation and the pre-upgrade data backup if you need to roll back. The migration center can also detect the old install and repoint your configurations to the new one.
 - **Incremental overlay packages**: patch the same version only; the pre-check refuses packages for a different version. See [`ruyi-workbench/tools/APPLY-OVERLAY.md`](ruyi-workbench/tools/APPLY-OVERLAY.md).
 - **Upgrading to 3.1**: exit the old version, back up the data directory (by default `%USERPROFILE%\.ruyi-workbench`), check the ZIP against the attached SHA256SUMS, extract to a new short path such as `C:\Ruyi31` and double-click `Start-Workbench.cmd`. To roll back, exit the new version, save the upgraded data separately and restore a copy of the pre-upgrade backup for the old version. Do not let the old version open the upgraded data directly.
-- **Known limitations of the 3.1 candidate**: session search can miss the right passage; changing provider and protocol was tested for real only with DeepSeek; nothing was tested on a freshly installed Windows or with an NVIDIA card; automatic memory is more careful and adds nothing more often across languages; work data encryption is being withdrawn and can no longer be turned on as of 3.1.0; HyperLink motion generation and speech recognition depend on components that are installed and authorized separately, and third-party media services may charge. See the [release notes](docs/release-notes/v3.1.0-rc.14_EN.md).
+- **Known limitations of 3.1**: session search can miss the right passage; changing provider and protocol was tested for real only with DeepSeek; nothing was tested on a freshly installed Windows or with an NVIDIA card; automatic memory is more careful and adds nothing more often across languages; work data encryption is being withdrawn and can no longer be turned on as of 3.1.0; HyperLink motion generation and speech recognition depend on components that are installed and authorized separately, and third-party media services may charge. See the [release notes](docs/release-notes/v3.1.0_EN.md).
 
 ### Data directory and configuration
 
@@ -644,7 +644,7 @@ Architecture and engineering: [Architecture](ruyi-workbench/docs/ARCHITECTURE_EN
 | UI localization contract | [Localization Guide](docs/i18n/README_EN.md) | [多语言兼容方案](docs/i18n/README_EN.md) |
 | Release lines and roadmap | [Optimization roadmap](docs/OPTIMIZATION-ROADMAP.md) | [优化路线图](docs/OPTIMIZATION-ROADMAP.md) |
 | 3.1 completion and privacy roadmap (preview) | [Current scope and release gates (Chinese)](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) | [当前范围与发布门](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) |
-| 3.1 release notes | [RC14 release notes](docs/release-notes/v3.1.0-rc.14_EN.md) | [RC14 发行说明](docs/release-notes/v3.1.0-rc.14_EN.md) |
+| 3.1 release notes | [3.1.0 release notes](docs/release-notes/v3.1.0_EN.md) | [3.1.0 发行说明](docs/release-notes/v3.1.0.md) |
 | Ruyi HyperLink | [Integration](docs/architecture/ruyi-hyperlink_EN.md) · [Motion project panel](docs/architecture/ruyi-hyperlink-project_EN.md) · [Motion workflow](docs/architecture/ruyi-hyperlink-motion-workflow_EN.md) · [Video input](docs/architecture/ruyi-hyperlink-video_EN.md) | [接入说明](docs/architecture/ruyi-hyperlink_EN.md) · [动作项目面板指南](docs/architecture/ruyi-hyperlink-project_EN.md) |
 | Reference video, voiceover and sound effects | [Reference media for modeling and animation](docs/media-reference_EN.md) | [在如意里用视频做建模和动画参考](docs/media-reference_EN.md) |
 

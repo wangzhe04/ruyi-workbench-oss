@@ -2,7 +2,7 @@
 
 **中文** · [English](README_EN.md)
 
-当前稳定版为 3.0.3，候选版为 [3.1.0-rc.14](release-notes/v3.1.0-rc.14.md)（2026-12-23）。3.1 的范围见 [86 号补完与隐私路线](optimization-plan/86-3.1-completion-and-privacy-roadmap.md)。阅读顺序按使用目的划分；历史审计、旧方案和测试读数均保留其原始日期，不能作为当前版本已通过的证明。
+当前稳定版为 [3.1.0](release-notes/v3.1.0.md)（2026-12-24）。3.1 的范围见 [86 号补完与隐私路线](optimization-plan/86-3.1-completion-and-privacy-roadmap.md)。阅读顺序按使用目的划分；历史审计、旧方案和测试读数均保留其原始日期，不能作为当前版本已通过的证明。
 
 ## 使用与部署
 
@@ -35,6 +35,7 @@
 | [3.x 管家分轮设计](optimization-plan/62-steward-3x-iterations.md) | 既有旅程与采用门来源；旧版本归属和候选排期由 86 更新 |
 | [优化方案目录](optimization-plan/README.md) | 当前方案、候选研究、历史设计分别列出 |
 | [CHANGELOG](../CHANGELOG.md) | 面向用户的发布与未发布变化 |
+| [3.1.0 发布说明](release-notes/v3.1.0.md) | 2026-12-24 正式版；[English](release-notes/v3.1.0_EN.md) |
 | [3.1 RC14 发布说明](release-notes/v3.1.0-rc.14.md) | 2026-12-23 候选版；[English](release-notes/v3.1.0-rc.14_EN.md) |
 | [3.1 RC13 发布说明](release-notes/v3.1.0-rc.13.md) | 2026-12-22 候选版；[English](release-notes/v3.1.0-rc.13_EN.md) |
 | [3.1 RC12 发布说明](release-notes/v3.1.0-rc.12.md) | 2026-12-20 候选版；[English](release-notes/v3.1.0-rc.12_EN.md) |
