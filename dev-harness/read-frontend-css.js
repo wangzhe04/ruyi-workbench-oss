@@ -87,7 +87,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将这些层替回 HEAD 复现前值 746c61ed…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.1.0 作品行：css/views/hyperlink.css 末尾加 .turn-works / .turn-work 一族（回合卡、交付卡、管家右栏三处同一份行），其余规则未动。
 // 将这一层替回 28fe140fe 复现前值 9848e79b…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '1426859ff88dfe183f902280c1af25c33c98b15d453104cd529fe36429b41960';
+// 3.1.0 首屏定形闸：css/views/steward-shell.css 加一条容器查询，≤1180 关着的滑出层不归兜底动画露出来（屏外的「允许」不许拿到焦点）。
+// 将这一层替回 a2c2167ca 复现前值 1426859f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = 'e0a139fedb787083d56560bdc488f5b26d458d7e2d300cc906d05c1e6a8eaba9';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

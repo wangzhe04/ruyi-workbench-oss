@@ -635,7 +635,10 @@ export function createStewardShellDomain({
       bootVisitSettled = null;
       void shell.offsetWidth;
       shell.removeAttribute('data-boot');
+      drawer.columnShown();   // 藏着的输入框接不住焦点：开机就打开的那条线程，露出来这一刻把光标补给它
     };
+    // 兜底那条延时动画先把它露出来的话，同样补一次（steward-shell.css steward-boot-reveal）。
+    shell.addEventListener('animationend', event => { if (event.animationName === 'steward-boot-reveal') drawer.columnShown(); });
     const check = () => { if (boardReady && feedReady) release(); };
     const feed = byId('stewardFeed');
     const feedHasRow = () => Boolean(feed && feed.firstElementChild);

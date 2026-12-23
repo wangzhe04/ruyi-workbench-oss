@@ -543,8 +543,13 @@ ok(/function askOptionReplies\(\) \{[\s\S]{0,320}return quickRepliesFor\(\{ pend
 // 首次读取被更新的刷新取代时，当前会话和待决都就绪的那次绘制可以交付焦点。
 const openForFocus = functionBlock(drawerCode, 'openThread');
 const paintForFocus = functionBlock(drawerCode, 'renderAll');
-ok(openForFocus.includes("pendingAskFocus = wantFocus ? id : '';")
-  && /renderAsk\(\);\s*if \(pendingAskFocus === sessionId && sessionId && drawerReadQuality\.session\.state === 'ok'\s*&& drawerReadQuality\.pending\.state === 'ok'\) \{\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(paintForFocus)
+const deliverForFocus = functionBlock(drawerCode, 'deliverAskFocus');
+ok(openForFocus.includes("pendingAskFocus = wantFocus || emptiesAskBox ? id : '';")
+  && openForFocus.includes("askBoxOnly = !wantFocus;")
+  && /if \(answerBoxShown\(\)\) deliverAskFocus\(\);/.test(functionBlock(drawerCode, 'columnShown'))
+  && openForFocus.includes("const emptiesAskBox = !keep && sessionId === id && doc().activeElement === byId('stewardDrawerAskInput');")
+  && /renderAsk\(\);\s*deliverAskFocus\(\);/.test(paintForFocus)
+  && /if \(!sessionId \|\| pendingAskFocus !== sessionId \|\| drawerReadQuality\.session\.state !== 'ok' \|\| drawerReadQuality\.pending\.state !== 'ok'\) return;\s*if \(askBoxOnly && !answerBoxShown\(\)\) \{ pendingAskFocus = ''; return; \}\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(deliverForFocus)
   && /function userIsTyping\(\)/.test(drawer)
   && /return active\.isContentEditable === true;/.test(drawer)
   && /const wantFocus = opts && opts\.focus === true \? true : \(opts && opts\.focus === false \? false : !userIsTyping\(\) && !focusInOtherDialog\(\)\);/.test(drawer),

@@ -650,7 +650,8 @@ try {
   await sleep(150);
 
   await setLens('steward');
-  await waitForEval(cdp, `(() => document.querySelector('#stewardDrawerChips .steward-chip') ? 1 : null)()`, 200);
+  // 右栏在首屏定形之前是藏着的(steward-shell.js armStewardBoot),藏着的 chip 接不住点击:等到它看得见再点。
+  await waitForEval(cdp, `(() => { const chip = document.querySelector('#stewardDrawerChips [data-chip="permission"]'); return chip && getComputedStyle(chip).visibility === 'visible' ? 1 : null; })()`, 200);
   await clickSelector('#stewardDrawerChips [data-chip="permission"]');
   const chipFocus = await cdp.evaluate(overlayProbe('#stewardDrawerChips .steward-chip-menu'));
   ok(Boolean(chipFocus && chipFocus.open && chipFocus.onTop),
