@@ -88,6 +88,12 @@ describe('prompt-queue 纯函数', () => {
     assert.deepEqual(groups.map(g => [g.sessionId, g.rows.map(r => r.id)]), [['b', [1, 3]], ['a', [2]]]);
   });
 
+  it('⑥b 网址带着大段数据的联网请求逐条按,不进「都允许」', async () => {
+    const { bulkAllowCandidates } = await load(), ask = (id, carriesData) => ({ id, type: 'permission', payload: { toolName: 'web_fetch', tier: 'read', ...(carriesData ? { carriesData } : {}) } });
+    assert.deepEqual(bulkAllowCandidates([ask('a', true), ask('b', true), ask('c')]), []);
+    assert.deepEqual(bulkAllowCandidates([ask('a', true), ask('b'), ask('c')]).map(x => x.items.map(i => i.id)), [['b', 'c']]);
+  });
+
   it('⑥ bulkAllowCandidates: 只读/编辑档、同一工具 ≥2 条;执行档与提问不算', async () => {
     const { bulkAllowCandidates } = await load();
     const rows = [
