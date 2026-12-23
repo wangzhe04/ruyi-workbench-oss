@@ -125,6 +125,7 @@ const PAYLOAD_FILES = [
   'app/public/js/privacy-settings.js', // 3.1 privacy policy, rule playground and recovery UI.
   'app/public/js/disclosure-source.js', // Shared DOM source capabilities and clipboard activation reservation.
   'app/public/js/mcp-consumers.js', // Explicit owner setup for independent authenticated MCP consumers.
+  'app/public/js/component-rules.js', // What a component states about itself, in sentences for the settings page.
   'app/public/js/privacy-failure.js', // Pure localized privacy refusal/receipt presentation.
   'app/public/js/privacy-export.js', // Host-prepared protected text copies and final download validation.
   // 134 波:模型目录统一件(agent-roles/navigation-controls/provider-settings/steward-chips/steward-settings

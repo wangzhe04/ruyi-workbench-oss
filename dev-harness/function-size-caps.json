@@ -2,7 +2,7 @@
   "_comment": "超过 300 行的函数，只减不增。说明见 function-size.js。",
   "functions": {
     "src/13u-migration-center.js#createMigrationBackupOwner": 2432,
-    "public/js/provider-settings.js#createProviderSettingsDomain": 2409,
+    "public/js/provider-settings.js#createProviderSettingsDomain": 2408,
     "src/09-workflow.js#runOpenAiTurn": 2362,
     "public/js/session-experience.js#createSessionExperienceDomain": 1857,
     "public/js/steward-conversation.js#createStewardConversation": 1666,

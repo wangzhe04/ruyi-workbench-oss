@@ -30,10 +30,19 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   function ownershipError(code, message) {
     return Object.assign(new Error(message), { code, ruyiStartErrorKind: 'data-dir-owned' });
   }
+  // Whoever finds the folder taken may ask the lock: `holds` (a server, one that still starts, a command, the maintenance
+  // worker) or `closing`, said from the moment on when an ordinary shutdown begins.
+  let closing = false;
+  const announceClosing = () => { closing = true; };
   async function bind(canonical, onUnknown) {
     const endpoint = endpointFor(canonical);
-    const server = netModule.createServer(socket => { socket.on('error', () => {}); socket.destroy(); });
-    let bound = false, released = false, uncertain = false, closing = null;
+    // Release waits until every connection is closed, so an open question must not outlive the lock or hold it up.
+    const asking = new Set();
+    const server = netModule.createServer(socket => {
+      asking.add(socket); socket.on('error', () => {}); socket.once('close', () => asking.delete(socket));
+      socket.end(closing ? 'closing' : 'holds'); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
+    });
+    let bound = false, released = false, uncertain = false, ending = null;
     server.on('error', error => { uncertain = true; if (bound) onUnknown(error); });
     server.on('close', () => { if (bound && !released) { uncertain = true; onUnknown(ownershipError('DATA_ROOT_OWNER_CLOSED', 'Ownership handle closed unexpectedly.')); } });
     try {
@@ -45,21 +54,21 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       try { server.close(); } catch { /* unbound */ }
       if (error.code === 'EADDRINUSE' || error.code === 'EACCES') {
         const residual = endpoint.endsWith('.sock') ? ' 如确认没有实例运行，请核实并清理残留 socket：' + endpoint + '。' : '';
-        throw ownershipError('DATA_ROOT_IN_USE', '这个数据目录已有如意服务持有独占权，未启动第二个实例：' + canonical + '。请使用已打开的如意，或先退出它。 / Data directory already in use.' + residual);
+        throw Object.assign(ownershipError('DATA_ROOT_IN_USE', '这个数据目录已有如意服务持有独占权，未启动第二个实例：' + canonical + '。请使用已打开的如意，或先退出它。 / Data directory already in use.' + residual), { held: { root: canonical, endpoint } });
       }
       throw error;
     }
     return Object.freeze({canonical, endpoint,
       held: () => bound && !released && !uncertain && server.listening === true,
       release() {
-        if (closing) return closing;
+        if (ending) return ending;
         released = true; // Only this captured server can be closed; no endpoint unlink/rebind.
-        closing = new Promise((resolve, reject) => {
+        ending = new Promise((resolve, reject) => {
           const failed = error => { uncertain = true; onUnknown(error); reject(error); };
-          try { server.close(error => { if (error) failed(error); else resolve(); }); }
+          try { server.close(error => { if (error) failed(error); else resolve(); }); for (const socket of asking) socket.destroy(); }
           catch (error) { failed(error); }
         });
-        closing.catch(() => {}); return closing;
+        ending.catch(() => {}); return ending;
       },
     });
   }
@@ -209,7 +218,58 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     const pin = keeperStates.get(value);
     return !!pin && pin.lease === lease && pin.base === rootKey(base) && !pin.released && !pin.retained && owns(lease,base);
   }
-  async function acquire(roots, { preserveRuntime = false } = {}) {
+  // 155 §4.3: reopening right after closing. The server that was closed keeps its folder a moment longer: it winds down, or
+  // Windows has reported it gone before it closed its handles. That is not a second instance, and a start may wait for it.
+  // The OS lock still decides; this only says how long asking again makes sense, in ms. A holder that says `holds` is refused
+  // at once, whatever it is: a start that waits for the maintenance worker would take the folder from its successor.
+  // No word at all: a version from before 3.2, one that is blocked in its last cleanup, or a process that is just ending.
+  // Then the record of the last server helps. It stays on the disk after a normal end, so "that process is gone" alone
+  // proves little and is worth a few seconds only: Windows needs less to close the handles.
+  // An open port alone says nothing: a blocked server still accepts connections and never answers.
+  const LEAVING_MS = 30_000, HANDLES_MS = 3000;
+  function word(endpoint) {
+    return new Promise(resolve => {
+      const socket = netModule.connect(endpoint); let said = '';
+      const done = value => { leaseClock.clearTimeout(limit); socket.destroy(); resolve(value); };
+      const limit = leaseClock.setTimeout(done, 1000, '');
+      socket.on('data', part => { said = (said + part).slice(0, 16); });
+      // A socket file that nobody listens on was left by a crash. It does not go away by waiting.
+      socket.once('error', error => done(endpoint.endsWith('.sock') && error.code === 'ECONNREFUSED' ? 'holds' : ''));
+      socket.once('close', () => done(said));
+    });
+  }
+  function answers(port, host) {
+    return new Promise(resolve => {
+      const target = ['', '0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host, socket = netModule.connect({ port, host: target });
+      const done = value => { socket.destroy(); resolve(value); };
+      const limit = leaseClock.setTimeout(done, 1000, false); limit.unref?.();
+      socket.once('connect', () => socket.write('GET /health HTTP/1.1\r\nHost: 127.0.0.1:' + port + '\r\nConnection: close\r\n\r\n'));
+      socket.once('data', () => done(true)); socket.once('error', () => done(false)); socket.once('close', () => done(false));
+    });
+  }
+  async function leaving({ root, endpoint }) {
+    const said = await word(endpoint);
+    if (said) return said === 'closing' ? LEAVING_MS : 0;
+    let record; try { record = JSON.parse(await fsModule.promises.readFile(pathModule.join(root, 'runtime.json'), 'utf8')); } catch { return 0; }
+    if (!Number.isInteger(record?.pid) || record.pid <= 0 || record.pid === process.pid) return 0;
+    try { process.kill(record.pid, 0); } catch (error) { return error.code === 'ESRCH' ? HANDLES_MS : 0; }
+    if (!Number.isInteger(record.port) || record.port <= 0 || record.port > 65535) return 0;
+    return await answers(record.port, typeof record.host === 'string' ? record.host : '') ? 0 : LEAVING_MS;
+  }
+  // reopening: this is a start and may wait, 30 s in all from the load of this file (two callers share them).
+  const loadedAt = Date.now();
+  async function acquire(roots, options = {}) {
+    const since = Date.now(), until = options.reopening === true ? loadedAt + LEAVING_MS : since + (options.leavingMs || 0); let told = false;
+    for (;;) {
+      try { return await acquireOnce(roots, options); }
+      catch (error) {
+        if (!error?.held || error.ownershipRetained === true || Date.now() >= until || Date.now() - since >= await leaving(error.held)) throw error;
+        if (!told) { told = true; console.log('[start] the previous Ruyi is still closing; waiting for it'); }
+      }
+      await new Promise(resolve => { leaseClock.setTimeout(resolve, 150); });
+    }
+  }
+  async function acquireOnce(roots, { preserveRuntime = false } = {}) {
     const canonical = [...new Set(await Promise.all(roots.map(canonicalRoot)))].sort();
     const handles = [], state = {roots:Object.freeze(canonical),handles,pins:new Set(),phase:'acquiring',uncertain:false,
       failureSet:false,failure:undefined,hold:null,releaseRequested:false,releasePromise:null,releaseSettled:false};
@@ -232,5 +292,5 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       release: () => requestRelease(state)});
     leaseStates.set(lease,state); return lease;
   }
-  return Object.freeze({ acquire, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
+  return Object.freeze({ acquire, announceClosing, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));

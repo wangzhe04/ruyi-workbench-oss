@@ -3279,6 +3279,9 @@ async function migrationCapsuleBroker() {
     resolveClosed(error);
   };
   const kill = () => { try { child.kill(); } catch (cause) { firstError ||= failure('native_unavailable', cause); } };
+  // 155 §4.3:助手做完事要走掉,忙的电脑上进程退出、管道关上就要好几秒。原来只等 2 s,等不到就永久记成「可能还在跑」,
+  // 备份与导出一直锁到重启如意。正常关闭几十毫秒就好,多给的时间只有真卡住时才用得上。
+  const MIGRATION_NATIVE_CLOSE_MS = 20000;
   const boundClose = () => {
     if (settled || settleTimer !== null) return;
     settleTimer = timers.setTimeout(() => {
@@ -3286,10 +3289,10 @@ async function migrationCapsuleBroker() {
       migrationCapsuleBroker.helperMayStillRun = true; // permanent, even after late close
       firstError ||= failure('native_close_timeout'); kill();
       finish(failure('native_helper_uncertain', firstError, true));
-    }, 2000);
+    }, MIGRATION_NATIVE_CLOSE_MS);
   };
   // 151 阶段 3D(W12):正常关闭时助手要逐个释放全部句柄(1 万个对象在负载下要好几秒)。关闭期间助手的心跳行
-  // (只认递增的 {"progress":n})给这 2 s 的关闭窗口续期;2 s 内没有任何心跳才判关不掉、助手不确定。
+  // (只认递增的 {"progress":n})给这个关闭窗口续期;窗口内没有任何心跳才判关不掉、助手不确定。
   let closeProgress = 0;
   const renewClose = progress => {
     if (settled || stopping || settleTimer === null || !Number.isSafeInteger(progress) || progress <= closeProgress) return;

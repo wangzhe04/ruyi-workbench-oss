@@ -706,8 +706,8 @@ async function handleAudioLexiconObserve(req, res) {
   const ask = VoiceLearn.judgeMessages(plan, before);
   let verdicts = null, judge = 'none';
   if (ask) {
-    const llmRes = resolveAsrFixProvider(await readConfig());
-    if (llmRes.failure) judge = 'off';
+    const config = await readConfig(), llmRes = resolveAsrFixProvider(config);
+    if (llmRes.failure || spokenStays(config)) judge = 'off';   // 发送前保护开着:只靠读音规则与次数
     else {
       const r = await providerFixCompletion(llmRes.provider, llmRes.model, ask.messages);
       judge = r.ok ? 'ok' : 'failed';
@@ -766,13 +766,17 @@ async function runAudioWarmup(provider, asrModel) {
   logEvent({ kind: 'asr_warmup', provider: provider.id, model: asrModel, warm: false, ok: !r.failure, ...(r.failure ? { code: r.failure.code } : {}), durationMs: Date.now() - t0 });
   return r.failure ? { failure: r.failure } : { ok: true, warm: false };
 }
+// 刚说出口的话在发送前保护开着时不交给模型(出站那一下 05 providerFixCompletion 还会现问一次)。
+const spokenStays = config => typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow(config);
+const recordingMayGoTo = (provider, config) => typeof PrivacyGateway === 'undefined' || PrivacyGateway.mediaMayStay(provider.id, config);
 async function handleAudioWarmup(req, res) {
   try { await readAudioBody(req, 4096); } catch { /* 请求体没用(前端发 {}),读不读得完都不影响 */ }
   const t0 = Date.now();
-  const resolved = resolveAsrProvider(await readConfig());
+  const config = await readConfig(), resolved = resolveAsrProvider(config);
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
   const { provider, asrModel } = resolved;
   if (!String(provider.id || '').startsWith('toolbox-')) return send(res, json({ ok: true, ready: true, skipped: 'remote', durationMs: 0 }));
+  if (!recordingMayGoTo(provider, config)) return send(res, json({ ok: true, ready: true, skipped: 'protected', durationMs: 0 }));
   const key = provider.id + '|' + asrModel;
   let job = audioWarmups.get(key);
   if (!job) { job = runAudioWarmup(provider, asrModel).finally(() => { audioWarmups.delete(key); }); audioWarmups.set(key, job); }
@@ -823,8 +827,9 @@ async function handleAudioCorrect(req, res) {
   if (mode === 'off') return send(res, apiFailure('asr.fix_disabled', { mode }, '句尾改错已关闭', 409));
   const audioRes = (mode !== 'llm' && audioB64) ? resolveAsrProvider(config) : null;
   const llmRes = mode !== 'audio' ? resolveAsrFixProvider(config) : null;
-  const canAudio = Boolean(audioRes && !audioRes.failure);
-  const canLlm = Boolean(llmRes && !llmRes.failure);
+  // 发送前保护开着:重听只交给声明了不外传的本机组件;大模型改字不走 —— 这句话用户还没按发送,而且送出去的会是代号,改回来的字里也是代号。
+  const canAudio = Boolean(audioRes && !audioRes.failure && recordingMayGoTo(audioRes.provider, config));
+  const canLlm = Boolean(llmRes && !llmRes.failure && !spokenStays(config));
   if (!canAudio && !canLlm) {
     return send(res, apiFailure('asr.fix_not_configured', { mode }, '句尾改错没有可用的端点(整段识别与大模型都没配)', 409));
   }
@@ -884,12 +889,12 @@ function audioStreamReap() {
 }
 async function audioStreamUpstream(s, method, suffix, body, contentType) {
   // Re-read at every outbound chunk: the session may predate enabling protection.
-  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(s.providerId, await readConfig());
   const headers = body ? { 'content-type': contentType || 'application/json' } : {};
-  // readConfig's await can resume after a newer policy was committed. DELETE is
-  // cleanup only; preserve it while rejecting original PCM under the current policy.
-  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
-  const res = await fetch(s.upstream + '/stream/sessions' + suffix, { method, headers, body, signal: AbortSignal.timeout(AUDIO_STREAM_UPSTREAM_TIMEOUT_MS) });
+  // readConfig's await can resume after a newer policy was committed; sendRecording asks the gate again under the current
+  // one. DELETE is cleanup only and carries nothing, so it stays possible under every policy.
+  const init = { method, headers, body, signal: AbortSignal.timeout(AUDIO_STREAM_UPSTREAM_TIMEOUT_MS) }, address = s.upstream + '/stream/sessions' + suffix;
+  const res = await (method === 'DELETE' ? fetch(address, init) : sendRecording(address, s.providerId, init));
   const text = await res.text();
   return { status: res.status, body: safeJsonParse(text, null), text };
 }
@@ -899,8 +904,8 @@ function audioStreamFailure(up) {
 }
 async function handleAudioStreamOpen(req, res) {
   const config = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
   let resolved = resolveAsrStreamProvider(config);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
   // 指着 toolbox 组件而它这会儿没在跑 → 就地再起(与 transcribeAudioViaProvider 同一条路);端口若变了配置已改写,重取一次。
   if (String(resolved.provider.id || '').startsWith('toolbox-') && typeof ToolboxHooks.ensureForProvider === 'function') {
@@ -923,6 +928,7 @@ async function handleAudioStreamOpen(req, res) {
   let up;
   try { up = await audioStreamUpstream(s, 'POST', '', JSON.stringify({ hotwords }), 'application/json'); }
   catch (err) {
+    if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     logEvent({ kind: 'asr_stream', action: 'open-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
     return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
   }
@@ -948,7 +954,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     logEvent({ kind: 'asr_stream', action: 'delete', provider: s.providerId });
     return send(res, json({ ok: true }));
   }
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(s.providerId, await readConfig());
   if (action === 'audio') {
     const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     if (contentType !== 'audio/l16' && contentType !== 'application/octet-stream') {
@@ -962,6 +968,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     let up;
     try { up = await audioStreamUpstream(s, 'POST', '/' + s.upstreamId + '/audio', pcm, 'audio/L16; rate=16000'); }
     catch (err) {
+      if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
       audioStreamSessions.delete(id);
       logEvent({ kind: 'asr_stream', action: 'audio-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
       return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
@@ -976,6 +983,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     let up;
     try { up = await audioStreamUpstream(s, 'POST', '/' + s.upstreamId + '/finish', '', 'application/octet-stream'); }
     catch (err) {
+      if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
       logEvent({ kind: 'asr_stream', action: 'finish-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
       return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
     }
@@ -1079,8 +1087,8 @@ async function maybeCompressImageAttachment(file) {
 }
 async function handleAudioTranscribe(req, res) {
   const config = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
   const resolved = resolveAsrProvider(config);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
   if (resolved.failure) {
     const f = resolved.failure;
     return send(res, apiFailure(f.code, f.params, f.message, f.status));

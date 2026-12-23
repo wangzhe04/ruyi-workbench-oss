@@ -2,7 +2,7 @@
 // Test-only, bounded B0 plan/assertions. Importing this file does no FS/native work.
 const path=require('node:path'),crypto=require('node:crypto'),a=require('node:assert/strict');
 const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
-const LIMITS=Object.freeze({outerMs:120000,commandMs:120000,closeMs:2000,metadataMs:30000,capsules:8,metadata:2,wireBytes:1048576});
+const LIMITS=Object.freeze({outerMs:120000,commandMs:120000,closeMs:20000,metadataMs:30000,capsules:8,metadata:2,wireBytes:1048576});
 const RELS=Object.freeze(['','D','D/A','D/B']);
 const PHASES=Object.freeze([['initial-preserved',['capture-preserved-census-first','capture-preserved-census-final']],['initial-verify',['capture-preserved-census-first','capture-preserved-census-final']],['N0',['capture-preserved']],['seal',['attach','seal-attached','verify']],['restore',['attach','publish-check','restore','publish']],['final-preserved',['capture-preserved-census-first','capture-preserved-census-final']],['final-verify',['capture-preserved-census-first','capture-preserved-census-final']],['final-native',['capture-preserved']]]);
 const NATIVE_SHA='b1665dac6185da66284e575012004bdf6bdeeb62a813700cd9f163cabf5c90a7';
@@ -15,7 +15,8 @@ const HISTORICAL_FACTORY_SHA='d32f7de37b6f8c16df0eb7a773303051003a90a1e9b64453bd
 // close-time heartbeats renew the bounded 2 s close window; command/close lifecycle and uncertainty rules otherwise unchanged.
 // Previous reviewed factory: 907f4ade7ebb4d017a2019092f61937003838175d3d069fea0789349148f2aad (3D v1; before it 00d8964ffffe4f7ba8259ba694047af83e23f64235a7e2f3933434b069ca8c5d).
 // 3D v2: a budget-derived per-command ceiling (typed timeout kind 'ceiling'), progress notes to WorkDataTree and a System32 cwd.
-const FACTORY_SHA='aa035be51395ea6cb46e8cdd7214471018d8f37c4c835174b01aa4510a97e382';
+// 155 §4.3-5: the time to close went from 2 s to 20 s; nothing else in the factory changed.
+const FACTORY_SHA='9b70c833b15a5d285f13310e19597903eeaeb0ea62fb2d299d6b9816389b8dab';
 function error(code,cause){return Object.assign(Error(code),{code,...(cause===undefined?{}:{cause})});}
 class State{
  constructor(now,started=now(),retain=()=>{}){a.equal(typeof now,'function');a(Number.isSafeInteger(started)&&started>=0&&started<=now());this.now=now;this.started=started;this.deadline=started+LIMITS.outerMs;this.first=null;this.unknown=false;this.native=0;this.metadata=0;this.retainOwner=retain;}
