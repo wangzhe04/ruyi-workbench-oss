@@ -1555,6 +1555,11 @@ test('a settled flush refusal while the upload folder is being made is a clean r
   await assert.rejects(a.put(), error => error.code === 'work_data_upload.root_unavailable' && error.ownershipRetained !== true && error.helperMayStillRun !== true);
   assert.equal(a.f.bootstrap.helperMayStillRun(), false); assert.equal(a.f.memory.exists(a.root), false, 'nothing is left behind');
   a.f.state.flushFailure = null; assert.match(await a.put(), /^[a-f0-9]{48}$/);
+  // A package that does not fit on the disk: nothing was accepted, so the host does not latch and the next try works.
+  const open = a.f.memory.io.open; a.f.memory.io.open = async (file, flags, ...rest) => { const handle = await open(file, flags, ...rest);
+    if (String(file).endsWith('.sealed') && String(flags).includes('x')) handle.writeFile = async () => { throw Object.assign(Error('no space left on device'), { code: 'ENOSPC' }); }; return handle; };
+  await assert.rejects(a.put(), error => error.code === 'work_data_upload.root_unavailable' && error.ownershipRetained !== true); assert.equal(a.f.bootstrap.helperMayStillRun(), false);
+  a.f.memory.io.open = open; assert.match(await a.put(), /^[a-f0-9]{48}$/);
   // Once the folder exists, a refused flush of a package keeps its old, strict meaning.
   a.f.state.flushFailure = Object.assign(Error('flush refused'), { code: 'work_data_manifest.flush_access_denied', flushRefusal: 'access_denied', nativeSettled: true });
   await assert.rejects(a.put(), error => error.ownershipRetained === true);

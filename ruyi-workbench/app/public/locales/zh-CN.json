@@ -7515,7 +7515,7 @@
   ,"palette.switchToWorkbench": "切到工作台"
   ,"palette.empty": "没有匹配的"
   ,"onboarding.wizard.provider.localDown.other": "本机这个地址上没有模型服务在回应。先把它打开，再点一次「测试连接」。"
-  ,"error.code.workDataUploadRootUnavailable": "接收恢复包需要在系统临时文件夹里建一个文件夹，但没有建成，恢复包没有上传，也没有改动任何数据。请检查临时文件夹所在磁盘的剩余空间和写入权限，然后重新上传。"
+  ,"error.code.workDataUploadRootUnavailable": "恢复包要先存进系统临时文件夹，但没有存成；恢复包没有上传，也没有改动任何数据。请检查临时文件夹所在磁盘的剩余空间和写入权限，然后重新上传。"
   ,"workData.withdrawalNotice": "工作数据加密会在以后的版本里停用，从 3.1.0 起不能再新启用。你已加密的数据照常读写；请在升级到去掉它的版本之前，在这里转为明文，也可以导出或恢复。转为明文和导出按整个数据根（含各代与保留的旧明文根）计入 120 MiB 上限，超过时会被拒绝，拒绝时不会改动任何数据；文件多时会很慢。"
   ,"error.code.workDataSetupEnableWithdrawn": "从 3.1.0 起不能再启用工作数据加密，这次没有启用，也没有改动任何数据。这个功能会在以后的版本里停用；已经加密的数据照常可用，转为明文、导出与恢复不受影响。"
 }

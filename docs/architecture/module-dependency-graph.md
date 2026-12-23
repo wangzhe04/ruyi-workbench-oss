@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 182 | 5642 | 5353 | 1178 | 74 | 0 | 1 |
+| 182 | 5642 | 5354 | 1179 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -195,7 +195,7 @@
 | 177 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
 | 178 | `13ax-desktop-lifetime.js` | unclassified | 12 | 16 | 8 |
 | 179 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
-| 180 | `13au-work-data-runtime-host.js` | unclassified | 2 | 18 | 14 |
+| 180 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
 | 181 | `14-main.js` | entrypoint | 29 | 653 | 61 |
 
 ## 模块边
@@ -974,6 +974,7 @@
 | `13au-work-data-runtime-host.js` | `01j-local-crypto.js` | backward | `LocalSecretCrypto` |
 | `13au-work-data-runtime-host.js` | `01o-work-data-keys.js` | backward | `WorkDataKeys` |
 | `13au-work-data-runtime-host.js` | `01t-work-data-recovery.js` | backward | `WorkDataRecovery` |
+| `13au-work-data-runtime-host.js` | `01w-work-data-native-publish.js` | backward | `WorkDataNativePublish` |
 | `13au-work-data-runtime-host.js` | `13ai-work-data-worker.js` | backward | `WorkDataMaintenanceWorker` |
 | `13au-work-data-runtime-host.js` | `13aj-work-data-control.js` | backward | `WorkDataMaintenanceControl` |
 | `13au-work-data-runtime-host.js` | `13ak-work-data-cold-operations.js` | backward | `WorkDataColdOperations` |

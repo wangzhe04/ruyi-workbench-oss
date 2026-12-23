@@ -5,8 +5,8 @@
   "summary": {
     "modules": 182,
     "providedSymbols": 5642,
-    "requiredSymbols": 5353,
-    "edges": 1178,
+    "requiredSymbols": 5354,
+    "edges": 1179,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -40297,6 +40297,13 @@
           ]
         },
         {
+          "provider": "01w-work-data-native-publish.js",
+          "symbol": "WorkDataNativePublish",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13ai-work-data-worker.js",
           "symbol": "WorkDataMaintenanceWorker",
           "kinds": [
@@ -53543,6 +53550,14 @@
       "to": "01t-work-data-recovery.js",
       "symbols": [
         "WorkDataRecovery"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13au-work-data-runtime-host.js",
+      "to": "01w-work-data-native-publish.js",
+      "symbols": [
+        "WorkDataNativePublish"
       ],
       "direction": "backward"
     },

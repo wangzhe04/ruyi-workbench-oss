@@ -39925,6 +39925,13 @@
           ]
         },
         {
+          "provider": "01w-work-data-native-publish.js",
+          "symbol": "WorkDataNativePublish",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13ai-work-data-worker.js",
           "symbol": "WorkDataMaintenanceWorker",
           "kinds": [
