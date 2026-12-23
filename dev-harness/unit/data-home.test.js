@@ -195,3 +195,9 @@ test('a move whose copy is out of reach does not block another switch; the copy 
   const other = path.join(w.user, 'zweite'); put(path.join(other, 'config.json'), '{"which":"other"}'); await waiting.api.switchTo({ target: other }, ctx()).catch(error => assert.equal(error.code, 'x', error.stack)); fs.renameSync(path.join(w.dir, 'weg'), path.join(w.user, name));
   const next = w.boot(); assert.equal(await next.api.finishAtStart(), null); assert.equal(which(next.root), '{"which":"other"}'); assert.equal((await next.api.oldCopies()).find(row => row.path === path.join(w.user, name)).reason, 'newer');
 });
+
+test('RUYI_HOME: a work that an older version saves in the middle of a killed move survives the giving up', async t => {
+  const w = world(t, { setup: 'generation', explicit: true }), real = fsp.rename; let dead; const killed = new Promise(resolve => { dead = resolve; }); fsp.rename = async (from, to) => { if (to !== w.usual && /-old-\d/.test(to) && !/components/.test(to)) { dead(); return new Promise(() => {}); } return real(from, to); }; await Promise.race([w.boot().api.bringHome({}, ctx()), killed]); fsp.rename = real;
+  put(path.join(w.usual + '-components', 'zwischen.wav'), 'from the older version'); const next = w.boot(); assert.deepEqual(await next.api.finishAtStart(), { cancelled: true }); assert.equal(read(path.join(w.usual + '-components', 'zwischen.wav')), 'from the older version'); assert.equal(read(path.join(w.usual + '-components', 'old.wav')), 'old'); assert.equal(which((await next.api.where()).active), '{"which":"current"}');
+  const offered = (await next.api.oldCopies()).filter(row => row.removable).map(row => row.path); assert.equal(offered.length, 1); await next.api.removeOld({ paths: offered }); assert.equal(read(path.join(w.usual + '-components', 'old.wav')), 'old');
+});

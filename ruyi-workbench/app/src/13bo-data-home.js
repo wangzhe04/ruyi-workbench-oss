@@ -203,7 +203,9 @@ const DataHome = ((io, p, cryptoApi) => {
         // Nothing of the data was exchanged yet and nothing but this journal knows about the copy: give up the move. The
         // old place could have been used in between. With a start preference the copy was the one in use, so it goes on.
         if (plan.explicit && plan.data.had && await isIt(plan.data.usual, plan.data.had)) {
-          await worksBack(plan); for (const pair of [plan.data, plan.works]) if (pair && await isIt(pair.incoming, pair.id)) await Folders.removeTree(pair.incoming).catch(() => {});
+          // Works that are already exchanged stay: they are a complete copy, and somebody can have added to them since.
+          if (plan.works && await isIt(plan.works.usual, plan.works.id)) await remember([plan.works.had && plan.works.aside], 'moved'); else await worksBack(plan);
+          for (const pair of [plan.data, plan.works]) if (pair && await isIt(pair.incoming, pair.id)) await Folders.removeTree(pair.incoming).catch(() => {});
           await io.unlink(file); notice = { kind: 'move-cancelled', path: plan.data.usual }; return { cancelled: true };
         }
         // The copy is gone (somebody deleted it), and nothing of the data was exchanged or it can be put back: then the
@@ -214,21 +216,24 @@ const DataHome = ((io, p, cryptoApi) => {
           const former = plan.former || plan.others[0]; if (!former || !(await Folders.exists(former))?.isDirectory()) fail('move_lost', { path: plan.data.incoming });
           await worksBack(plan); if (plan.data.had && !await Folders.exists(plan.data.usual) && await isIt(plan.data.aside, plan.data.had)) await Folders.rename(plan.data.aside, plan.data.usual);
           if (Folders.same(former, plan.data.usual)) { const now = await host.preference.inspect(); if (now.present && Folders.same(now.value.base, plan.data.incoming)) await host.preference.remove(now.receipt); } else await setStart(former);
+          // Works that were made while the program ran from the copy.
+          const beside = plan.data.incoming + '-components', stat = await Folders.exists(beside); if (stat?.isDirectory() && !stat.isSymbolicLink()) { await remember([beside], 'moved'); await rememberLate([{ from: beside, to: await real(former + '-components') }]); }
           await io.unlink(file); host.adopt(Folders.same(former, plan.data.usual) ? usual : former); notice = { kind: 'move-cancelled', path: former }; return { cancelled: true };
         }
-        const undo = [], step = async (from, to) => { await Folders.rename(from, to); undo.push([to, from]); };
+        // Data folders that an older version made here in between. It opened an empty folder; what it saved is in them.
+        const strays = [], undo = [], step = async (from, to) => { await Folders.rename(from, to); undo.push([to, from]); };
         try {
           for (const pair of [plan.works, plan.data]) {
             if (!pair || await isIt(pair.usual, pair.id)) continue;
             if (!await isIt(pair.incoming, pair.id)) { if (pair === plan.data) fail('move_lost', { path: pair.incoming }); continue; }
-            if (await Folders.exists(pair.usual)) { let aside = pair.aside; for (let n = 1; await Folders.exists(aside); n++) aside = pair.aside + '-' + n; await step(pair.usual, aside); if (aside !== pair.aside || !pair.had) { plan.others.push(aside); if (pair === plan.works) plan.late = [...lateOf(plan), { from: aside, to: pair.usual }]; } }
+            if (await Folders.exists(pair.usual)) { let aside = pair.aside; for (let n = 1; await Folders.exists(aside); n++) aside = pair.aside + '-' + n; await step(pair.usual, aside); if (aside !== pair.aside || !pair.had) { (pair === plan.data ? strays : plan.others).push(aside); if (pair === plan.works) plan.late = [...lateOf(plan), { from: aside, to: pair.usual }]; } }
             await step(pair.incoming, pair.usual);
           }
         } catch (error) {
           // The program runs from the copy meanwhile, so its works have to be next to that copy again.
           for (const [from, to] of undo.reverse()) await Folders.rename(from, to).catch(() => {}); await worksBack(plan).catch(() => {}); throw error;
         }
-        host.adopt(usual); await finish(plan, file); return { finished: true, target: usual };
+        host.adopt(usual); await finish(plan, file); await remember(strays, 'newer').catch(() => {}); return { finished: true, target: usual };
       } catch (error) {
         // The copy is complete and the preference names it, so the program can run from there and try again next time.
         // Without a preference (RUYI_HOME) it must not open an empty folder instead.
