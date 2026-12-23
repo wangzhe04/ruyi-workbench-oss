@@ -1,0 +1,86 @@
+'use strict';
+// Restoring a backup: byte for byte what was saved, only into an empty folder outside the data, never half finished
+// under the final name, and startable on another computer.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const { loadDataBackup } = require('../lib/data-backup-modules');
+const { seed, census, hash } = require('../lib/work-data-seed');
+const { DataBackup, DataRestore, DataFolders } = loadDataBackup(['DataRestore']);
+const PASSWORD = 'synthetic only 2026', code = suffix => error => { assert.equal(error.code, 'data_backup.' + suffix, error.stack); return true; };
+
+async function world(t, { password, secrets = null, prepare, locks } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 恢复-')), base = path.join(dir, 'data'); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
+  seed(base, { lookalike: true }); prepare?.(base);
+  const where = async () => ({ start: base, active: base, works: base + '-components', mode: 'plain', receipts: [] }), signal = new AbortController().signal;
+  const lease = { idle: async () => {}, assertIdle() {}, resume() {} }, maintenance = { status: () => ({ busy: {} }), accepting: () => true, begin: () => lease };
+  const ctx = { signal, phase() {}, total() {}, progress() {} };
+  const backup = await DataBackup.create({ where, maintenance, version: '1', now: Date.now, alive: () => false, secrets: async () => secrets }).run({ directory: path.join(dir, 'out'), password }, ctx);
+  const calls = [], api = DataRestore.create({ where, alive: pid => pid === 4, locks: { vaultOpens: async () => true, relockVault: async (state, key) => { calls.push(['vault', key.toString()]); return { ...state, again: true }; }, botsOpen: async () => true, relockBots: async () => null, ...locks } });
+  const target = path.join(dir, '新 位置'), run = args => api.run({ file: backup.file, password, target, ...args }, ctx);
+  return { dir, base, backup, api, target, run, ctx, calls, before: census(base), beforeWorks: census(base + '-components') };
+}
+function same(w, target, except = []) {
+  const got = census(target), want = new Map([...w.before].filter(([rel]) => !DataFolders.omitReason(rel))); got.delete(DataRestore.ORIGIN);
+  for (const rel of except) { got.delete(rel); want.delete(rel); } assert.deepEqual([...got].sort(), [...want].sort());
+}
+
+test('restored files are the saved ones, with their times; the source is not touched', async t => {
+  const w = await world(t, { password: PASSWORD }), result = await w.run();
+  assert.equal(fs.realpathSync(result.target), fs.realpathSync(w.target)); same(w, w.target); assert.deepEqual(census(w.target + '-components'), w.beforeWorks); assert.deepEqual(census(w.base), w.before);
+  for (const rel of ['config.json', 'uploads/file_abc123/附件 一.txt']) assert.ok(Math.abs(fs.statSync(path.join(w.base, rel)).mtimeMs - fs.statSync(path.join(w.target, rel)).mtimeMs) < 2, rel);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.target, DataRestore.ORIGIN))).roots, [w.base]); assert.deepEqual(fs.readdirSync(w.dir).filter(name => name.includes('incomplete')), []);
+  assert.deepEqual(await w.api.inspect({ file: w.backup.file }), { encrypted: true, size: w.backup.size, needsPassword: true }); assert.equal((await w.api.inspect({ file: w.backup.file, password: PASSWORD })).source, w.base);
+});
+
+test('names that Windows programs avoid, long paths and spaces survive', async t => {
+  const long = 'skills/' + 'sehr langer ordner mit 汉字/'.repeat(14) + 'datei.txt', odd = ['uploads/file_x1/aux.md', 'uploads/file_x2/con.txt', 'uploads/file_x3/ führend.txt'];
+  const w = await world(t, { prepare: base => { for (const rel of [long, ...odd]) { fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true }); fs.writeFileSync(path.join(base, rel), rel); } } });
+  assert.ok(path.join(w.target, long).length > 260); await w.run(); same(w, w.target); assert.equal(fs.readFileSync(path.join(w.target, long), 'utf8'), long);
+});
+
+test('only an empty place outside the data is accepted, and an existing file is never replaced', async t => {
+  const w = await world(t), full = path.join(w.dir, 'full'); fs.mkdirSync(full); fs.writeFileSync(path.join(full, 'mine'), 'x');
+  await assert.rejects(w.run({ target: full }), code('target_not_empty')); assert.equal(fs.readFileSync(path.join(full, 'mine'), 'utf8'), 'x');
+  for (const target of [w.base, path.join(w.base, 'inside'), w.base + '-components', w.dir]) await assert.rejects(w.run({ target }), error => /^data_backup\.target_(in_use|not_empty)$/.test(error.code), target);
+  await assert.rejects(w.run({ target: 'relative' }), code('target_invalid')); await assert.rejects(w.run({ target: path.join(w.dir, 'no', 'parent') }), code('target_parent_missing'));
+  const empty = path.join(w.dir, 'empty'); fs.mkdirSync(empty); await w.run({ target: empty }); same(w, empty);
+});
+
+test('damage, wrong password and cancel leave nothing under the final name', async t => {
+  const w = await world(t, { password: PASSWORD }), damaged = path.join(w.dir, 'damaged'), bytes = fs.readFileSync(w.backup.file); bytes[bytes.length >> 1] ^= 1; fs.writeFileSync(damaged, bytes);
+  await assert.rejects(w.run({ password: PASSWORD + '!' }), code('password_wrong')); await assert.rejects(w.run({ file: damaged }), code('damaged'));
+  fs.writeFileSync(damaged, bytes.subarray(0, bytes.length >> 1)); await assert.rejects(w.run({ file: damaged }), error => /^data_backup\.(damaged|truncated)$/.test(error.code));
+  for (const phase of ['unpacking', 'checking', 'finishing']) { const stop = new AbortController(); await assert.rejects(w.api.run({ file: w.backup.file, password: PASSWORD, target: w.target }, { ...w.ctx, signal: stop.signal, phase: name => { if (name === phase) { stop.abort(); if (name === 'finishing') throw stop.signal.reason; } } }), { name: 'AbortError' }); }
+  assert.deepEqual(fs.readdirSync(w.dir).sort(), ['damaged', 'data', 'data-components', 'out']); assert.deepEqual(census(w.base), w.before);
+});
+
+test('a killed restore is cleared by the next one; the staging folder of a living process or a foreign one is not', async t => {
+  const w = await world(t), staging = w.target + '.incomplete'; const mark = pid => { fs.mkdirSync(staging, { recursive: true }); fs.writeFileSync(path.join(staging, DataRestore.MARK), JSON.stringify({ kind: 'ruyi-incomplete', pid })); fs.writeFileSync(path.join(staging, 'half'), 'x'); };
+  mark(4); await assert.rejects(w.run(), code('target_busy')); fs.rmSync(path.join(staging, DataRestore.MARK)); await assert.rejects(w.run(), code('target_not_empty')); assert.ok(fs.existsSync(path.join(staging, 'half')));
+  mark(99999); await w.run(); assert.ok(!fs.existsSync(staging)); same(w, w.target);
+});
+
+test('a file that was changed on the disk after writing is noticed', async t => {
+  const w = await world(t); let once = true;
+  await assert.rejects(w.api.run({ file: w.backup.file, target: w.target }, { ...w.ctx, phase: name => { if (name === 'checking' && once) { once = false; fs.writeFileSync(path.join(w.target + '.incomplete', 'usage', '2026-10.jsonl'), 'changed'); } } }), code('written_differs'));
+  assert.ok(!fs.existsSync(w.target));
+});
+
+const vaultFiles = base => { const put = (rel, value) => { fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true }); fs.writeFileSync(path.join(base, rel), typeof value === 'string' ? value : JSON.stringify(value)); };
+  put('credential-vault-v1.json', { schema: 1, sealed: true }); put('credential-import-v1.json', { version: 1 }); put('privacy-scopes/a.json', '{}'); put('config.json.prev', '{"credentialRefsV1":{}}'); put('config.json.bak-1', '{}'); put('external-bot-credentials.json', { schema: 1 });
+  put('config.json', { credentialEncryptionV1: true, credentialRefsV1: { version: 1 }, credentialWithheldRefsV1: [1], providers: [{ id: 'p', apiKey: '' }] }); };
+
+test('locked secrets are locked again with the password, or set aside so that the program can start', async t => {
+  const w = await world(t, { password: PASSWORD, secrets: { vault: Buffer.from('master').toString('base64'), bots: null }, prepare: vaultFiles, locks: { botsOpen: async () => false } }), result = await w.run();
+  assert.deepEqual(w.calls, [['vault', 'master']]); assert.equal(result.relocked, true); assert.deepEqual(result.aside, ['external-bot-credentials.json']); assert.equal(JSON.parse(fs.readFileSync(path.join(w.target, 'credential-vault-v1.json'))).again, true); assert.ok(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))).credentialRefsV1);
+  const v = await world(t, { prepare: vaultFiles, locks: { vaultOpens: async () => false } }), other = await v.run(), config = JSON.parse(fs.readFileSync(path.join(v.target, 'config.json')));
+  assert.deepEqual(other.aside.sort(), ['config.json.bak-1', 'config.json.prev', 'credential-import-v1.json', 'credential-vault-v1.json', 'privacy-scopes']); assert.deepEqual(Object.keys(config).sort(), ['credentialEncryptionV1', 'providers']);
+  assert.equal(fs.readFileSync(path.join(v.target, DataRestore.LOCKED, 'config.json.prev'), 'utf8'), '{"credentialRefsV1":{}}');
+  const same = await world(t, { prepare: vaultFiles }), kept = await same.run(); assert.deepEqual(kept.aside, []); // the same account on the same computer
+});
+
+test('scheduled tasks and robots rest after a restore unless the user declines', async t => {
+  const prepare = base => { fs.writeFileSync(path.join(base, 'config.json'), JSON.stringify({ configExplicitKeysV1: ['locale'], locale: 'zh-CN' })); fs.writeFileSync(path.join(base, 'scheduler', 'tasks-v1.json'), JSON.stringify({ schema: 1, tasks: { a: {} } })); fs.writeFileSync(path.join(base, 'external-bots', 'state-v1.json'), JSON.stringify({ connections: [{ id: 'x', enabled: true }] })); };
+  const w = await world(t, { prepare }), result = await w.run(); assert.deepEqual(result.paused, ['tasks', 'robots']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))), { configExplicitKeysV1: ['locale', 'schedulerEnabledV1'], locale: 'zh-CN', schedulerEnabledV1: false }); assert.equal(JSON.parse(fs.readFileSync(path.join(w.target, 'external-bots', 'state-v1.json'))).connections[0].enabled, false);
+  const second = path.join(w.dir, 'second'); assert.deepEqual((await w.run({ target: second, pauseAutomation: false })).paused, []); same(w, second);
+});

@@ -248,6 +248,8 @@ async function serveWithWorkDataBootRecovery(argv) {
   // The preflight takes a data-root IPC lease and can launch a recovery doctor.
   // Settle any declared desktop host first. startServer reuses this connection.
   await DesktopLifetimeHooks.connect();
+  // 3.2: a move of the data that was interrupted between two renames is finished before anything reads the data.
+  if (typeof DataBackupHooks.finishAtStart === 'function') await DataBackupHooks.finishAtStart();
   await preflightWorkDataBoot();
   return startWorkbenchServe(argv);
 }
