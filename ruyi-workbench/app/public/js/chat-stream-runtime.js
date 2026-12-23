@@ -718,6 +718,8 @@ export function createChatStreamRuntime(deps = {}) {
     const btn = $('sendBtn');
     if (btn && document.activeElement === btn) { const input = $('promptInput'); if (input && typeof input.focus === 'function') input.focus(); }
   }
+  // 这句话正在发给眼前这条线程：若同时有一条新线程在建，它不该跟过去（composer-drafts.js）。
+  function announceComposerTaken() { try { document.dispatchEvent(new CustomEvent('ruyi:composer-taken')); } catch { /* 没有文档事件的宿主 */ } }
   function clearSentComposerDraft(value, text) {
     const input = $('promptInput');
     input.dispatchEvent(new CustomEvent('ruyi:composer-sent', { bubbles: true, detail: { text } }));
@@ -1070,6 +1072,7 @@ export function createChatStreamRuntime(deps = {}) {
     const pendingKey = JSON.stringify([sessionId, selectionSeq, mode, rawText, steerAttachmentKey(sentAttachments)]);
     if (pendingSteers.has(pendingKey)) return;
     pendingSteers.add(pendingKey);
+    if (composerDraft != null) announceComposerTaken();
     try {
       await prepareProtectedImages(sentAttachments, sessionId);
       if (!sameSelection()) return;

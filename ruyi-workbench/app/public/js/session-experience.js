@@ -348,7 +348,7 @@ let sessionChoices = 0;
 let sessionOpenPending = null;
 let sessionOpenRefreshPending = false;
 // 右栏那几页（文件／产物／改动）讲的是当前线程：换线程时说一声，由右栏自己重读正开着的那一页（navigation-controls.js）。
-function announceThreadShown() { setTimeout(() => document.dispatchEvent(new CustomEvent('ruyi:thread-shown')), 0); }
+function announceThreadShown(created = false) { setTimeout(() => document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail: { created } })), 0); }
 async function openSession(id, opts = {}) {
   const restore = Boolean(opts && opts.restore === true);
   if (restore && sessionChoices > 0) return;
@@ -1074,6 +1074,7 @@ function isUntitledTitle(tt) { const v = String(tt || '').trim(); return !v || v
 async function newSession(options = {}) {
   const cwd = options.cwd != null ? String(options.cwd) : (state.config.defaultWorkspace || '');
   const seq = ++sessionOpenSeq; sessionChoices += 1;   // 新建与打开共用选择序号，迟到的创建也不能盖过后来的选择。
+  document.dispatchEvent(new CustomEvent('ruyi:thread-creating'));   // 从这一刻起打的字是写给新线程的（composer-drafts.js）
   // 50-fix(标题不生成):不再把本地化占位名(新会话/New chat)当标题传给后端 —— 后端回合结束的
   // 自动命名以 'New session' 占位判定,中文占位名永不匹配导致所有会话标题卡死。传空串,
   // 后端默认 'New session' → 首轮结束自动命名生效;展示侧经 isUntitledTitle 本地化占位。
@@ -1090,7 +1091,7 @@ async function newSession(options = {}) {
   renderCurrentSession();
   renderResumeBanner();
   syncStreamingUi();
-  announceThreadShown();
+  announceThreadShown(true);
   if (options.focus !== false) $('promptInput').focus();
   void refreshSessions().catch(error => toast(apiErrText(error), 'err'));
   return res.session;

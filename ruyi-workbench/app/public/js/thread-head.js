@@ -149,7 +149,7 @@ export function createThreadHead({
       clear: () => {
         if (input.value !== original) return;
         input.value = '';
-        try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch { /* 缺 Event 构造器的环境不致命 */ }
+        try { input.dispatchEvent(new Event('input', { bubbles: true })); document_.dispatchEvent(new CustomEvent('ruyi:composer-taken')); } catch { /* 缺 Event 构造器的环境不致命 */ }
         try { globalThis.localStorage?.removeItem('wcw.draft'); } catch { /* 本机偏好不可用不影响本次交接 */ }
       },
     };

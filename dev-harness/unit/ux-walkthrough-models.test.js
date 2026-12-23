@@ -119,7 +119,10 @@ describe('D 每条线程自己的草稿', () => {
       storage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) } });
     const type = text => { input.value = text; input.dispatchEvent(new Event('input')); };
     const go = id => { page.id = id; doc.dispatchEvent(new Event('ruyi:thread-shown')); };
-    return { drafts, input, type, go, store };
+    const creating = () => doc.dispatchEvent(new Event('ruyi:thread-creating'));
+    const created = id => { page.id = id; doc.dispatchEvent(Object.assign(new Event('ruyi:thread-shown'), { detail: { created: true } })); };
+    const taken = () => doc.dispatchEvent(new Event('ruyi:composer-taken'));
+    return { drafts, input, type, go, store, creating, created, taken };
   }
   it('换线程各归各；发出去就忘掉；新线程是空的，旧的那条不丢', async () => {
     const { createComposerDrafts } = await js('composer-drafts.js');
@@ -138,6 +141,40 @@ describe('D 每条线程自己的草稿', () => {
     f.type('第一句'); f.input.dispatchEvent(new Event('ruyi:composer-sent')); f.input.value = '第一句，接着写的';
     await Promise.resolve();
     f.go('A'); f.go('B'); assert.equal(f.input.value, '第一句，接着写的', '在飞时继续写的仍是草稿');
+  });
+  it('按了新建、还没建好时打的字跟着进新线程；旧线程留着按下那一刻的话', async () => {
+    const { createComposerDrafts } = await js('composer-drafts.js');
+    const f = make(createComposerDrafts);
+    f.go('A'); f.type('A 的半句');
+    f.creating(); f.type('写给新线程的'); f.created('N1');
+    assert.equal(f.input.value, '写给新线程的', '打的字还在眼前');
+    f.go('A'); assert.equal(f.input.value, 'A 的半句', '旧线程是按下新建那一刻的话');
+    f.go('N1'); assert.equal(f.input.value, '写给新线程的');
+    f.go('A'); f.creating(); f.created('N2');
+    assert.equal(f.input.value, '', '没再打字：新线程是空的');
+    f.go('A'); f.creating(); f.type('改主意了'); f.go('B');
+    assert.equal(f.input.value, '', '没等新建、去看了别的线程：不带过去');
+    f.go('A'); assert.equal(f.input.value, '改主意了', '字留在原来那条');
+    f.creating(); f.type(''); f.created('N3');
+    f.go('A'); assert.equal(f.input.value, '改主意了', '建好之前清空输入框，不清掉旧线程的草稿');
+    f.creating(); f.type('改成这句发出去'); f.input.dispatchEvent(new Event('ruyi:composer-sent')); f.input.value = '';
+    await Promise.resolve();
+    f.created('N4'); f.go('A'); assert.equal(f.input.value, '', '期间发出去的，不再变回旧线程的草稿');
+  });
+  it('新建期间：没有 input 事件的插入也跟着走；正交给旧线程的话不跟过去；当前线程已删时接着打的字不丢', async () => {
+    const { createComposerDrafts } = await js('composer-drafts.js');
+    const f = make(createComposerDrafts);
+    f.go('A'); f.creating(); f.input.value = '@报告.docx '; f.created('N1');
+    assert.equal(f.input.value, '@报告.docx ', '插入的引用');
+    f.go('A'); f.creating(); f.type('插话'); f.taken(); f.created('N2');
+    assert.equal(f.input.value, '', '插话还在飞：不出现在新线程里');
+    f.go('A'); f.type('交给管家的备注'); f.creating(); f.type(''); f.taken(); f.created('N3');
+    f.go('A'); assert.equal(f.input.value, '', '备注已经交出去，不变回草稿');
+    f.type('你好'); f.creating(); f.type('你好，还有后半句');   // A 已删：发送先起一条新线程，请求在飞时接着写
+    f.input.dispatchEvent(new Event('ruyi:composer-sent')); f.created('N4');
+    await Promise.resolve();
+    assert.equal(f.input.value, '你好，还有后半句');
+    assert.equal(f.drafts.draftOf('N4'), '你好，还有后半句');
   });
   it('还没有线程时写的，归第一条打开的线程；存在本机，坏数据当没有', async () => {
     const { createComposerDrafts } = await js('composer-drafts.js');
