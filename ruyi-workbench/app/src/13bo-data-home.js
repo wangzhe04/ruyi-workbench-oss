@@ -36,7 +36,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     async function where() {
       const start = await real(host.dataRoot()), found = await Folders.encryptionSigns(start), usual = p.resolve(host.usual()), usualReal = await real(usual), works = p.resolve(host.works());
       const generations = found.generation ? (await io.readdir(p.join(start, '.work-data', 'generations')).catch(() => [])).filter(name => /^[a-f0-9]{48}$/.test(name) && name !== found.generation).map(name => p.join(start, '.work-data', 'generations', name)) : [];
-      const place = { start, active: found.active, generation: found.generation, works, worksReal: await real(works), usual, usualReal, explicit: host.explicit(), mode: found.written ? 'encrypted' : 'plain', leftovers: found.leftovers, signs: found.signs, unfinished: found.unfinished,
+      const place = { start, active: found.active, generation: found.generation, works, worksReal: await real(works), usual, usualReal, explicit: host.explicit(), names: Folders.places(host.names?.(), [start]), mode: found.written ? 'encrypted' : 'plain', leftovers: found.leftovers, signs: found.signs, unfinished: found.unfinished,
         receipts: found.generation ? [start, ...generations].map(root => p.join(root, 'hyperlink')) : [], atHome: Folders.same(start, usualReal) && !found.generation };
       return { ...place, obstacle: await obstacleOf(place) };
     }
@@ -303,7 +303,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
           try {
             await refuseLinks(place);      // once more: waiting for the pause can take minutes
             // Works and receipts that an earlier restore left in the usual place are taken along; the current ones win.
-            const seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: incoming, works: incoming + WORKS, worksFrom: place.works, extra: away ? [place.usualReal] : [], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: place.mode === 'encrypted' || place.leftovers ? 'convert' : 'move' }, ctx);
+            const seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: incoming, works: incoming + WORKS, worksFrom: place.works, extra: away ? [place.usualReal] : [], names: place.names, keyPackage, password, acceptUnreadable, lockHeld: true, purpose: place.mode === 'encrypted' || place.leftovers ? 'convert' : 'move' }, ctx);
             await unchanged(place, seen); pointOfNoReturn(ctx); plan = await draw(place, incoming, seen, report);
             await io.mkdir(control, { recursive: true }); await Folders.writeDurable(file, JSON.stringify(plan, null, 2)); await host.flushLogs();
             await forward(plan);
@@ -324,7 +324,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const place = await where(); if (restart) fail('restart_first'); await noMoveWaiting(place); const chosen = await host.place(target, place), release = await own([chosen], 'folder_in_use');
       try {
         return await host.settle(ctx, async lease => {
-          const reasonOf = made => made.complete === false ? 'gaps' : 'converted', formers = [place.start, place.worksReal], seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: chosen, works: chosen + WORKS, worksFrom: place.worksReal, extra: [], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: 'convert' }, ctx);
+          const reasonOf = made => made.complete === false ? 'gaps' : 'converted', formers = [place.start, place.worksReal], seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: chosen, works: chosen + WORKS, worksFrom: place.worksReal, extra: [], names: place.names, keyPackage, password, acceptUnreadable, lockHeld: true, purpose: 'convert' }, ctx);
           // The former folder is noted before the start record changes: a kill in between must not make it unknown.
           try { await unchanged(place, seen); pointOfNoReturn(ctx); await remember(formers, reasonOf(report)).catch(() => {}); if (!place.explicit) previous = { ...await setStart(chosen), dirs: [place.start, place.works], made: [chosen, chosen + WORKS] }; } catch (error) { await forget(formers).catch(() => {}); for (const dir of [chosen, chosen + WORKS]) await Folders.removeTree(dir).catch(() => {}); throw error; }
           await remember([place.start], reasonOf(report), { into: await idOf(chosen), seen }).catch(() => {}); closeUntilRestart(lease, place.explicit ? 'set-place' : 'switched', chosen, release); return { target: chosen, report };
@@ -386,16 +386,12 @@ const DataHome = ((io, p, cryptoApi, fs) => {
 
     // ── pictures and files that chats name by a former place ────────────────────────────────────────────────────
     let former = null;
-    // Chats keep the paths of the computer that wrote them: a drive letter means Windows rules, whatever this one is.
-    const rulesOf = path => /^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? p.win32 : p;
     async function current(file) {
-      if (typeof file !== 'string') return null; const rules = rulesOf(file); if (!rules.isAbsolute(file)) return null;
-      if (!former || former.root !== host.dataRoot()) { const active = (await where()).active, value = await readJson(p.join(active, 'data-origin-v1.json')); former = { root: host.dataRoot(), active, roots: Array.isArray(value?.roots) ? value.roots.filter(root => typeof root === 'string' && rulesOf(root).isAbsolute(root)) : [] }; }
-      for (const root of former.roots) {
-        if (rulesOf(root) !== rules) continue; let rel = rules.relative(root, rules.resolve(file)); if (!rel || rel === '..' || rel.startsWith('..' + rules.sep) || rules.isAbsolute(rel)) continue;
-        rel = rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''); if (!/^uploads[\\/]/i.test(rel)) continue;
-        const now = p.join(former.active, ...rel.split(rules.sep)); if (!Folders.same(now, file) && await Folders.exists(now)) return now;
-      }
+      if (typeof file !== 'string') return null;
+      if (!former || former.root !== host.dataRoot()) { const place = await where(); former = { root: host.dataRoot(), active: place.active, worksNow: place.works, ...Folders.former(await readJson(p.join(place.active, 'data-origin-v1.json'))) }; }
+      // What a component made lies beside the data and moved with it.
+      for (const [root, rows] of [[former.active, Folders.below(file, former.roots).filter(parts => parts.length > 1 && /^uploads$/i.test(parts[0]))], [former.worksNow, Folders.below(file, former.works)]])
+        for (const parts of rows) { const now = p.join(root, ...parts); if (!Folders.same(now, file) && await Folders.exists(now)) return now; }
       return null;
     }
     return Object.freeze({ where, oldCopies, removeOld, switchTo, undoSwitch, bringHome, convertTo, finishAtStart, takeLease, current, noteRestored: dirs => remember(dirs, 'restored'), known: () => known, restart: () => restart, notice: () => notice, setNotice: value => { notice = value; } });

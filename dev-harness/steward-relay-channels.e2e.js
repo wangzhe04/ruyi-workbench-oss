@@ -14,7 +14,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   (B) permission 通道:线程挂着 permission 待决 → 不代答,propose_required(reason:'pending_permission')。
 //   (C) steer 通道:线程在跑且无待决 → 插话入队(不新起回合、不 supersede)。
 //   (D) turn 通道:线程空闲 → 起新回合。
-//   (E) HTTP 面 POST /api/steward/relay 与工具面同一条核心(四通道一致)。
+//   (E) HTTP 面 POST /api/chat/say 与工具面同一条核心(四通道一致)。
 //   (F) 用户撞用户真串行:两次并发 POST /api/steward/message,第二次严格等第一次收尾后才开跑,
 //       两条 assistant 消息各自完整、顺序正确、零并跑。
 //   (G) 新线程模型分档:strong/fast 各建一条线程后 engineRoute 对得上;provider 不存在时回落 + 审计;
@@ -356,22 +356,22 @@ try {
     ok(ran, 'D2 真的起了一个回合');
   }
 
-  /* ═════════ (E) HTTP 面 POST /api/steward/relay ═════════ */
-  console.log('── (E) POST /api/steward/relay 与工具面同核心 ──');
+  /* ═════════ (E) HTTP 面 POST /api/chat/say ═════════ */
+  console.log('── (E) POST /api/chat/say 与工具面同核心 ──');
   {
     const sid = await newThread('抽屉直说');
-    const idle = await request('POST', '/api/steward/relay', { sessionId: sid, message: '直接对这条线程说' }, hdr);
+    const idle = await request('POST', '/api/chat/say', { sessionId: sid, message: '直接对这条线程说', whenIdle: 'run' }, hdr);
     ok(idle.status === 200 && idle.json && idle.json.ok === true && idle.json.channel === 'turn',
       `E1 空闲线程 → 200 channel=turn(got ${idle.status}/${idle.json && idle.json.channel})`);
-    const noToken = await request('POST', '/api/steward/relay', { sessionId: sid, message: 'x' });
+    const noToken = await request('POST', '/api/chat/say', { sessionId: sid, message: 'x', whenIdle: 'run' });
     ok(noToken.status === 403, `E2 无 token → 403(got ${noToken.status})`);
-    const bad = await request('POST', '/api/steward/relay', { sessionId: 'not a session', message: 'x' }, hdr);
+    const bad = await request('POST', '/api/chat/say', { sessionId: 'not a session', message: 'x', whenIdle: 'run' }, hdr);
     ok(bad.status >= 400, `E3 非法 sessionId → 4xx(got ${bad.status})`);
 
     // 155 §3:抽屉里亲手打的就是用户自己说的话 —— 与在工作台里发一句落成同一个样子。
     const mine = await request('POST', '/api/sessions', { title: '用户自己开的', cwd: HOME }, hdr);
     const mineId = mine.json && mine.json.session && mine.json.session.id;
-    const spoken = await request('POST', '/api/steward/relay', { sessionId: mineId, message: '这句是我亲手打的' }, hdr);
+    const spoken = await request('POST', '/api/chat/say', { sessionId: mineId, message: '这句是我亲手打的', whenIdle: 'run' }, hdr);
     let mineSession = null;
     for (let i = 0; i < 60; i++) {
       mineSession = ((await request('GET', '/api/sessions/' + mineId, undefined, hdr)).json || {}).session || null;
@@ -387,7 +387,7 @@ try {
     fireTurn(sid2, 'ASK 走哪条');
     const q = await waitPending(sid2, 'question');
     ok(!!q, 'E4 第二条线程挂上了待决');
-    const answered = await request('POST', '/api/steward/relay', { sessionId: sid2, message: '走 B' }, hdr);
+    const answered = await request('POST', '/api/chat/say', { sessionId: sid2, message: '走 B', whenIdle: 'run' }, hdr);
     ok(answered.status === 200 && answered.json && answered.json.channel === 'answer' && answered.json.questionId === (q || {}).id,
       `E5 HTTP 面同样走 answer 通道(got ${answered.json && answered.json.channel})`);
     const kills = auditRows().filter(r => r && r.kind === 'turn_kill' && r.sessionId === sid2).length;
@@ -596,10 +596,10 @@ try {
     }
     ok(!!queuedRow, `J1 第二条线程排在仲裁器队列里(既不在 activeChildren、也没有待决;got ${JSON.stringify(queuedRow)})`);
 
-    const relayed = await request('POST', '/api/steward/relay', { sessionId: sidQ, message: '我是第二句,插队' }, hdr);
+    const relayed = await request('POST', '/api/chat/say', { sessionId: sidQ, message: '我是第二句,插队', whenIdle: 'run' }, hdr);
     const err = (relayed.json && relayed.json.error) || null;
-    ok(relayed.status === 409 && !!err && err.code === 'steward.queued',
-      `J2 排队中递话 -> 409 steward.queued(got ${relayed.status}/${err && err.code})`);
+    ok(relayed.status === 409 && !!err && err.code === 'thread.queued' && err.params?.wait?.reason === 'lock',
+      `J2 排队中说话 -> 409 thread.queued,带上在等什么(got ${relayed.status}/${err && err.code})`);
     ok(!!(err && /排队/.test(String(err.message || ''))),
       `J3 人话说清了它还在排队、这句没递进去(got ${err && JSON.stringify(err.message)})`);
 

@@ -55,6 +55,12 @@ const PAYLOAD_FILES = [
   'app/public/js/chat-render-primitives.js',
   'app/public/js/hyperlink-open.js',
   'app/public/js/turn-works.js',
+  'app/public/js/thread-say.js',
+  'app/public/js/steward-thread-composer.js',
+  'app/public/js/steward-thread-memory.js',
+  'app/public/js/steward-thread-pages.js',
+  'app/public/js/thread-transcript.js',
+  'app/public/js/hyperlink-home.js',
   'app/public/js/hyperlink-core.js',
   'app/public/js/hyperlink-files.js',
   'app/public/js/hyperlink-cards.js',
@@ -125,6 +131,7 @@ const PAYLOAD_FILES = [
   'app/public/js/privacy-settings.js', // 3.1 privacy policy, rule playground and recovery UI.
   'app/public/js/disclosure-source.js', // Shared DOM source capabilities and clipboard activation reservation.
   'app/public/js/mcp-consumers.js', // Explicit owner setup for independent authenticated MCP consumers.
+  'app/public/js/component-rules.js', // What a component states about itself, in sentences for the settings page.
   'app/public/js/privacy-failure.js', // Pure localized privacy refusal/receipt presentation.
   'app/public/js/privacy-export.js', // Host-prepared protected text copies and final download validation.
   // 134 波:模型目录统一件(agent-roles/navigation-controls/provider-settings/steward-chips/steward-settings

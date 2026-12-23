@@ -13,6 +13,7 @@ import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸
 import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
 import { canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
+import { componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
 // 118b: 「怎么办」跳手册时复用经典壳登记的那一个阅读器实例(见 help-viewer.js 的登记处说明)。
@@ -91,6 +92,9 @@ export function providerTestErrorText(payload) {
   return t('provider.testFailure');
 }
 
+// 数据不在平时的位置(13bp startNotice):设置页「备份与恢复」有同一句话;要带用户去别处看的两句,条上另有说法。
+const START_NOTICE_DATA = Object.freeze({ 'place-missing': 'dataBackup.noticeBar.place-missing', 'move-unreadable': 'dataBackup.noticeBar.move-unreadable',
+  'move-cancelled': 'dataBackup.notice.move-cancelled', 'move-waits': 'dataBackup.notice.move-waits' });
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -561,9 +565,9 @@ function startNoticeEntries() {
   }
   const failure = notice.lastError;
   if (failure && typeof failure === 'object' && failure.kind) {
-    const key = START_NOTICE_ERROR_KEYS[failure.kind];
+    const key = failure.kind === 'data-place' ? START_NOTICE_DATA[failure.notice] : START_NOTICE_ERROR_KEYS[failure.kind];
     // 未知 kind(旧版本写的文件/手工改过)时退回服务端写在文件里的那句话 -- 它本来就是给用户看的人话。
-    out.push({ text: key ? t(key) : String(failure.message || ''), next: String(failure.next || '') });
+    out.push({ text: key ? t(key, { path: String(failure.path || '') }) : String(failure.message || ''), next: String(failure.next || '') });
   }
   return out.filter(entry => entry.text);
 }
@@ -1629,7 +1633,6 @@ function renderAsrSettings() {
 // index.html 零静态标记,节点全由本函数动态建;一个组件都没登记时整块不渲染(没装 toolbox 的人设置页逐字节不变)。
 // 命令行不在这里出现 —— /api/status 的视图本来就不带,能改的只有「接不接」。
 let toolboxSettingsBlock = null;
-const TOOLBOX_WITHHELD_KEYS = { encryption: 'settings.toolbox.withheld.encryption', privacy: 'settings.toolbox.withheld.privacy', place: 'settings.toolbox.withheld.place', declaration: 'settings.toolbox.withheld.declaration' };
 const TOOLBOX_STATE_KEYS = { running: 'settings.toolbox.state.running', starting: 'settings.toolbox.state.starting', failed: 'settings.toolbox.state.failed', exited: 'settings.toolbox.state.failed', stopped: 'settings.toolbox.state.stopped', idle: 'settings.toolbox.state.starting', disabled: 'settings.toolbox.state.disabled', registered: 'settings.toolbox.state.registered', withheld: 'settings.toolbox.state.withheld' };
 async function saveToolboxPatch(patch) {
   const current = (state.config && state.config.toolbox) || {};
@@ -1674,7 +1677,7 @@ function renderToolboxSettings() {
     const name = el('span', 'toolbox-name', (ownName(c) || c.id) + (c.version ? ' · ' + c.version : ''));
     const meta = el('span', 'toolbox-meta muted', kind + ' · ' + t(TOOLBOX_STATE_KEYS[c.state] || 'settings.toolbox.state.starting'));
     row.append(toggle, name, meta);
-    if (c.withheld) row.appendChild(el('p', 'field-help muted', t(TOOLBOX_WITHHELD_KEYS[c.withheld] || TOOLBOX_WITHHELD_KEYS.declaration)));
+    for (const line of componentLines(c, t)) row.appendChild(el('p', 'field-help muted', line));
     if (c.folder) {   // 随包组件做过的东西在哪：停用、加密、隐私保护开着时也打得开
       const line = el('p', 'field-help muted toolbox-folder', t('settings.toolbox.folder', { path: c.folder }) + ' ');
       const open = el('button', 'mini', t('settings.toolbox.openFolder')); open.type = 'button';
@@ -1687,17 +1690,17 @@ function renderToolboxSettings() {
   block.appendChild(list);
   toolboxSettingsBlock.append(block);
 }
-// 第一次见到某个已经接好的组件 → 说一句。记在 localStorage(每个浏览器说一次就够,不值得为它开一条服务端路由)。
+// 第一次见到某个已经接好的组件、或它开始等更新(本来好好的,更新后要更新的如意)→ 说一句。记在 localStorage(每个浏览器说一次就够,不值得为它开一条服务端路由)。
 function announceNewToolboxComponents() {
   const components = (state.status && state.status.toolbox && state.status.toolbox.components) || [];
   let told = [];
   try { told = JSON.parse(localStorage.getItem('wcw.toolbox.announced') || '[]'); } catch { told = []; }
   if (!Array.isArray(told)) told = [];
   // 随工作台一起装的组件不是「新发现」,不打招呼。
-  const fresh = components.filter(c => c.enabled !== false && !c.bundled && (c.state === 'running' || c.state === 'registered') && !told.includes(c.id));
+  const fresh = components.filter(c => c.enabled !== false && !c.bundled && (c.state === 'running' || c.state === 'registered' || c.withheld === 'version') && !told.includes(componentNewsMark(c)));
   if (!fresh.length) return;
-  for (const c of fresh) toast(t('settings.toolbox.discovered', { name: ownName(c) || c.id }), 'ok');
-  try { localStorage.setItem('wcw.toolbox.announced', JSON.stringify([...told, ...fresh.map(c => c.id)].slice(-50))); } catch { /* 隐私模式：下次再说一遍也无妨 */ }
+  try { localStorage.setItem('wcw.toolbox.announced', JSON.stringify([...told, ...fresh.map(componentNewsMark)].slice(-50))); } catch { /* 隐私模式：下次再说一遍也无妨 */ }
+  void (state.config?.locale && state.config.locale !== 'auto' ? setLocale(state.config.locale) : Promise.resolve()).then(() => { for (const c of fresh) { const news = componentNews(c, ownName(c) || c.id, t); toast(news.text, news.kind, news.kind === 'warn' ? { label: t('common.gotIt'), onClick() {} } : null); } });   // 开机这一刻页面可能还没换到选定的语言
 }
 // v1.0-S3 (B1): 按搜索服务类型联动显隐相关字段。searxng/custom → 显 Base URL；bing/brave → 显 API 密钥；
 // none → 都藏。不改任何值，只切 .hidden。

@@ -3360,6 +3360,17 @@
   "error.code.rlinkAction": "当前版本不支持这项项目操作，请刷新工作台后重试。",
   "error.code.rlinkChanged": "项目或访问权限已变化。请重新打开项目并核对当前状态。",
   "error.code.rlinkDenied": "当前线程无权直接保存，请通过 Agent 申请授权。",
+  "error.code.rlinkHome": "那个文件夹里没有这条线程能看的作品了。回到现在的文件夹再试。",
+  "error.code.threadWaitsPermission": "它在等你批准一个动作，这句话还没发出去。先在那张卡片上允许或拒绝，再跟它说。",
+  "error.code.threadQueued": "它还在排队等着开跑，这句话还没发出去。等它开跑后再发一次。",
+  "error.code.threadAnswerTextOnly": "它在等你回答一个问题，回答里不能带附件，所以还没发出去。先去掉附件回答它，附件等它接着做时再发。",
+  "error.code.threadNotStarted": "这一回合没有开跑，这句话没有发出去。",
+  "error.code.steerQueueFull": "插话已经排满了，这句话还没发出去。等它往下做一步再发。",
+  "error.code.steerKimiSettling": "这一回合正在收尾，这句话还没发出去。等几秒再发一次。",
+  "error.code.steerEngineUnsupported": "这一回合用的程序不支持中途插话，这句话还没发出去。等它做完再发。",
+  "error.code.steerInjectFailed": "没能递进正在跑的回合，这句话还没发出去。再发一次；还是不行，就先停下这一回合。",
+  "error.code.steerNoLiveTurn": "它刚好停下来，这句话还没发出去。再按一次发送。",
+  "error.code.rlinkLimited": "这条线程不能用这个组件，只能看它做好的作品。",
   "error.code.rlinkLimit": "本次项目请求过大。请减少所选记录或图层后重试。",
   "error.code.rlinkUnavailable": "暂时无法读取项目或预览，请刷新后重试。",
   "error.code.rlinkStale": "之前的文件已更改或缺失。使用前请重新核验。",
@@ -3665,6 +3676,15 @@
   "hl.unfinished.waiting.other": "{{count}} 个做完了，还没核对",
   "hl.unfinished.help": "做好并核对过文件后，会出现在这里。每一个做到哪一步，看「记录」。",
   "hl.unfinished.open": "看记录",
+  "hl.unfinished.unasked.one": "{{count}} 个还没核对：这条线程不能问它",
+  "hl.unfinished.unasked.other": "{{count}} 个还没核对：这条线程不能问它",
+  "hl.looking": "这条线程只用指定的 MCP，不能让这个组件做事。已有的作品照常能看、能下载。",
+  "hl.lookingDraft": "这条线程不能用这个组件，写了它也做不了。换一条能用的线程再说。",
+  "hl.home.other.one": "以前的文件夹「{{name}}」里还有 {{count}} 件",
+  "hl.home.other.other": "以前的文件夹「{{name}}」里还有 {{count}} 件",
+  "hl.home.here": "这些作品留在以前的文件夹「{{name}}」里，只能看和下载。",
+  "hl.home.back": "回到现在的文件夹",
+  "hl.home.draft": "这些作品在以前的文件夹里。要接着改，先把线程换回那个文件夹。",
   "works.title": "作品",
   "works.count.one": "{{count}} 个作品",
   "works.count.other": "{{count}} 个作品",
@@ -3752,6 +3772,7 @@
   "hl.module.title": "已接入的组件",
   "hl.module.ready": "可用",
   "hl.module.off": "未启用",
+  "hl.module.limited": "只能看",
   "hl.module.wrong": "接入说明有误",
   "hl.generated": "生成媒体",
   "hl.precision.word": "逐词时间",
@@ -4343,7 +4364,7 @@
   "stewardShell.compose.imagePrivacy": "隐私保护已开启。请到工作台的目标线程添加并确认图片，或移除图片后继续发送。",
   "workspace.switch.failed": "切换工作目录失败：{{reason}}",
   "workspace.switch.success": "工作目录已切换到 {{directory}}",
-  "workspace.switch.worksStay": "在旧文件夹「{{directory}}」里做的 HyperLink 作品留在那边，在新文件夹里看不到；换回去就能看到。",
+  "workspace.switch.worksStay": "在旧文件夹「{{directory}}」里做的 HyperLink 作品留在那边。这条线程自己做的，在「作品」窗口里照样能打开；要接着改，换回旧文件夹。",
   "workspace.switchTitle": "切换工作文件夹",
   "workspace.switchConfirmQuestion": "将工作目录切换到「{{name}}」？",
   "workspace.multipleMatches": "找到多个名为「{{name}}」的文件夹，请选择：",
@@ -5211,6 +5232,12 @@
   ,"stewardShell.drawer.provenanceSelfCheckFailed": "自报完成 · 机器检查没通过"
   ,"stewardShell.drawer.provenanceCheckedAt": "机器检查 {{when}}：{{detail}}"
   ,"stewardShell.drawer.scene": "现场"
+  ,"stewardShell.drawer.pagesLabel": "这条线程的内容"
+  ,"stewardShell.drawer.pageOverview": "概览"
+  ,"stewardShell.drawer.pageProcess": "过程"
+  ,"threadPages.unread": "这条线程这一次没有读出来。读到之后这里会自己补上。"
+  ,"threadProcess.empty": "这条线程还没有内容。"
+  ,"threadProcess.running": "这一轮还在做，做完会接在这里。"
   ,"stewardShell.drawer.viewChanges": "看改动"
   ,"stewardShell.drawer.footSection": "直接对它说"
   ,"stewardShell.drawer.composerLabel": "直接对这条线程说"
@@ -5682,6 +5709,7 @@
   ,"composer.voice.error.noDevice": "没有找到可用的麦克风，输入框没有改动"
   ,"composer.voice.error.mic": "麦克风没能打开，输入框没有改动"
   ,"composer.voice.error.notConfigured": "语音识别还没配置好，输入框没有改动"
+  ,"composer.voice.error.componentWaiting": "语音识别组件在等更新，现在不能用。请在「设置 → 扩展组件」里看先更新哪一个。"
   ,"composer.voice.error.tooLarge": "这段录音太长，超过了转写上限，输入框没有改动"
   ,"composer.voice.error.upstream": "语音转文字的服务报错了，多半是模型名不对，或服务商暂时不可用；输入框没有改动"
   ,"composer.voice.error.protocol": "这家服务商不认现在的语音接口类型。到「设置 → 模型与服务 → 语音识别」重新添加一次，换另一种接口类型；输入框没有改动"
@@ -6576,7 +6604,7 @@
   ,"privacy.channel.managedMcpText": "原生回合内受管 MCP：文字工具结果、资源与受限通知"
   ,"privacy.channel.cli": "Claude / Kimi CLI（含原生工具、恢复与压缩）"
   ,"privacy.channel.standaloneMcp": "未签发凭据的独立 MCP 直连"
-  ,"privacy.channel.media": "图片、音视频、二进制附件与实时语音"
+  ,"privacy.channel.media": "图片、视频、二进制附件，以及要交给别处识别的录音"
   ,"privacy.channel.serverTools": "服务端工具与签名／加密思考"
   ,"privacy.sourceViews": "支持文件分页、行读取、搜索片段、差异、画像、命令及管家摘读；内置源工具先扫描完整来源再生成视图，超出预算或来源证明失效时拒绝。字段规则依赖完整 JSON 结构，第三方工具的无标签片段请补充字面或正则规则；任意编码和语义转换不能保证识别。"
   ,"privacy.policyRecoveryRequired": "配置发生过丢失、损坏或备份回退，隐私策略尚待确认，已暂停模型、CLI、MCP 与媒体外发；确认前，历史消息里的隐私值显示为「隐私设置待确认」，原值没有丢失。请核对档位和规则后点击“保存隐私设置”；配置仍损坏时请先修复配置。"
@@ -7060,6 +7088,7 @@
   ,"error.code.credentialRecoveryRecoveryRequired": "上次的凭据恢复没有完成，需要先收尾才能继续。请重启如意后再试；仍失败请重新导入恢复包。"
   ,"error.code.credentialRecoveryTicketExpired": "恢复预览已过期（有效期两分钟）或已被使用。请重新解锁并预览后再确认。"
   ,"error.code.workDataSetupBusy": "工作台正在进行工作数据维护，这次请求没有执行。请等维护结束后再试。"
+  ,"error.code.workDataSetupReceiptOwnerUnavailable": "如意正在为备份或搬动数据做准备，这个操作现在收不了，没有执行。请过一会儿再试；如果页面请你重新打开如意，就先重新打开。"
   ,"error.code.workDataSetupWorkerUnavailable": "当前启动方式没有提供维护进程，转为明文、导出和恢复暂不可用。请使用安装版（桌面版）如意进行这类操作。"
   ,"error.code.workDataSetupRestoreUnavailable": "当前服务不能接收恢复包，恢复暂不可用。请使用安装版（桌面版）如意进行恢复。"
   ,"error.code.workDataSetupPasswordInvalid": "恢复口令不符合要求（至少 12 个字符，UTF-8 不超过 1024 字节）。请重新输入。"
@@ -7353,6 +7382,7 @@
   ,"workData.drainWaited": "已等待 {{waited}} 秒（最多等 {{limit}} 秒）。仍在进行："
   ,"workData.drainTimedOut": "等了 {{waited}} 秒仍未结束（上限 {{limit}} 秒）。当时仍在进行："
   ,"workData.blockerNone": "没有正在进行的任务，正在写完最后的数据。"
+  ,"workData.blocker.questions": "{{count}} 个问题在等你回答"
   ,"workData.blocker.turns": "{{count}} 个对话回合"
   ,"workData.blocker.agentRuns": "{{count}} 个子代理或班组运行"
   ,"workData.blocker.scheduler": "{{count}} 个定时任务"
@@ -7479,6 +7509,7 @@
   ,"settings.catalog.agentSubWorkspacesV1.hint": "几个助手同时在一个 Git 项目里跑命令时，各自在一份副本里工作，不用互相等。做完后改动自动合进项目，你的提交和暂存区不受影响。会冲掉你没提交内容的改动先不合，点名列出来由你决定。关掉后，它们在项目文件夹里轮流运行命令。"
   ,"error.code.agentFolderRunning": "这个助手还在运行，等它停下再试。"
   ,"error.code.agentFolderGone": "这个助手的文件夹已经不在了。"
+  ,"error.code.agentFolderIncomplete": "这个助手的文件夹不完整：备份或转换数据的时候，里面有文件没读到。合进项目可能会删掉项目里的文件，所以没有合。请打开它的文件夹，自己取出需要的内容。"
   ,"error.code.agentFolderOpenFailed": "打不开这个文件夹，它可能已经被移走或删除。"
   ,"error.turn.key.title": "{{provider}} 不认这把密钥"
   ,"error.turn.key.next": "密钥可能填错或过期，也可能没有用这个模型的权限。换一把，再重试。"
@@ -7580,7 +7611,7 @@
   ,"dataBackup.passwordOnceMore": "你选了用口令保护。口令不会保存，再做一次备份要重新输入。"
   ,"dataBackup.includeCache": "也备份网页缓存（以后会自动重新下载）"
   ,"dataBackup.includeTrees": "也备份代理的工作副本（还没合并的改动在里面）"
-  ,"dataBackup.skipUnreadable": "跳过读不出来的文件，备份其余的"
+  ,"dataBackup.skipUnreadable": "跳过读不出来的文件，备份其余的（助手的工作副本缺一个文件，就整份不带）"
   ,"dataBackup.look": "看看会备份什么"
   ,"dataBackup.makeGo": "开始备份"
   ,"dataBackup.scanned": "会备份 {{files}} 个文件，共 {{bytes}}。"
@@ -7607,7 +7638,7 @@
   ,"dataBackup.facts": "{{time}} 备份，来自 {{source}}（版本 {{app}}）。{{files}} 个文件，{{bytes}}；备份文件 {{size}}。"
   ,"dataBackup.factsLocked": "这个备份有口令（文件 {{size}}）。输入口令后可以看到内容。"
   ,"dataBackup.copiesTitle": "旧的数据副本"
-  ,"dataBackup.copiesHelp": "切换或搬动后留下的旧数据。确认现在的数据没有问题，再删除它们。"
+  ,"dataBackup.copiesHelp": "切换或搬动后留下的旧数据。能勾选的，里面的内容现在的数据里都有；设置和密钥不在比较之内。请先确认现在的数据、设置和密钥都没有问题，再删除。"
   ,"dataBackup.copyRow": "{{path}}（{{files}} 个文件，{{bytes}}，{{time}} 留下）"
   ,"dataBackup.copyWhy.held": "现在不能删除：有如意在用它，或者要先重新打开一次如意。"
   ,"dataBackup.copyWhy.only": "里面有现在的数据里没有的内容，例如 {{name}}，所以不在这里删除。请先看一看。"
@@ -7695,6 +7726,9 @@
   ,"dataBackup.notice.move-cancelled": "上次搬动没有做完，已经取消，数据仍在 {{path}}。"
   ,"dataBackup.notice.move-waits": "上次搬动没有做完，有程序正开着 {{path}}，暂时收不了尾。你的数据完整可用；关掉那个程序后重新打开一次如意。"
   ,"dataBackup.notice.move-unreadable": "上次搬动数据的记录损坏了：{{path}}。没有改动任何数据。相关的文件夹列在下面“旧的数据副本”里。"
+  ,"dataBackup.noticeBar.place-missing": "登记的数据位置 {{path}} 现在打不开，可能是移动硬盘没有接上。现在用的是普通位置的数据，里面可能没有最近的聊天。请先关闭如意，接好硬盘再打开。"
+  ,"dataBackup.noticeBar.move-unreadable": "上次搬动数据的记录损坏了：{{path}}。没有改动任何数据。相关的文件夹列在“设置 → 通用 → 权限与安全 → 备份与恢复 → 旧的数据副本”里。"
+  ,"maintenance.composer.restartBrowser": "请到“设置 → 通用 → 权限与安全 → 备份与恢复”点“退出如意”，然后重新启动。"
   ,"dataBackup.failed": "没有完成（{{code}}）。"
   ,"error.code.dataBackupTruncated": "备份文件不完整，可能没有复制完。请找一份完整的。"
   ,"error.code.dataBackupDamaged": "备份文件损坏，核对不上。现在的数据没有改动。"
@@ -7782,4 +7816,23 @@
   ,"error.code.workDataUploadRootUnavailable": "恢复包要先存进系统临时文件夹，但没有存成；恢复包没有上传，也没有改动任何数据。请检查临时文件夹所在磁盘的剩余空间和写入权限，然后重新上传。"
   ,"workData.withdrawalNotice": "工作数据加密会在以后的版本里停用，从 3.1.0 起不能再新启用。你已加密的数据照常读写；请在升级到去掉它的版本之前，在这里转为明文，也可以导出或恢复。转为明文和导出按整个数据根（含各代与保留的旧明文根）计入 120 MiB 上限，超过时会被拒绝，拒绝时不会改动任何数据；文件多时会很慢。上面“备份与恢复”里的“转成普通数据”没有这个上限，建议用它。"
   ,"error.code.workDataSetupEnableWithdrawn": "从 3.1.0 起不能再启用工作数据加密，这次没有启用，也没有改动任何数据。这个功能会在以后的版本里停用；已经加密的数据照常可用，转为明文、导出与恢复不受影响。"
+  ,"privacy.failure.voice": "隐私保护开着时，录音只交给写明「内容不会离开这台电脑」的本机语音识别组件。现在选的识别服务没有这样写明，所以录音没有发出去。如果它是工具箱里的本机识别组件，更新到新版就可以用。请继续打字，或在「设置 → 扩展组件」里查看各个组件的说明。"
+  ,"privacy.failure.recognizer": "本机语音识别组件现在不能用：它没有在运行，或者答话的不是登记的那个程序和版本。录音没有发出去。请再试一次；还不行就重新启动如意，并在「设置 → 扩展组件」里看它的状态。"
+  ,"settings.toolbox.update.workbench": "这个组件需要如意 {{needs}} 或更新的版本，现在是 {{have}}。请先更新如意，之后它会自动接上。"
+  ,"settings.toolbox.update.workbenchNewer": "这个组件需要更新的如意（现在是 {{have}}）。请先更新如意，之后它会自动接上。"
+  ,"settings.toolbox.update.component": "这个组件太旧，和现在的如意对不上。请先更新这个组件，之后它会自动接上。"
+  ,"settings.toolbox.discoveredWaiting": "发现了扩展组件 {{name}}，但还不能用。{{reason}}"
+  ,"settings.toolbox.rules.wordsKept": "它会把你的文字不加密地存在这台电脑上。"
+  ,"settings.toolbox.rules.wordsNotKept": "它写明不保存你的文字。"
+  ,"settings.toolbox.rules.wordsUnknown": "它没有说明会不会保存你的文字，如意按「会保存」对待。"
+  ,"settings.toolbox.rules.sendsNo": "它写明交给它的内容不会离开这台电脑。"
+  ,"settings.toolbox.rules.sendsYes": "交给它的内容可能会离开这台电脑。"
+  ,"settings.toolbox.rules.sendsUnknown": "它没有说明内容会不会离开这台电脑，如意按「可能会」对待。"
+  ,"settings.toolbox.rules.sendsKnown": "这是如意发布的版本，文件已核对：交给它的内容不会离开这台电脑。"
+  ,"settings.toolbox.rules.noRecordings": "隐私保护开着时，如意不把录音交给它。"
+  ,"settings.toolbox.rules.licenceCode": "程序许可：{{licences}}。"
+  ,"settings.toolbox.rules.licenceLibraries": "另含 {{count}} 个各有许可的运行库。"
+  ,"settings.toolbox.rules.licenceWeights": "模型许可：{{licences}}。"
+  ,"settings.toolbox.rules.licenceUnknown": "它没有写明许可。"
+  ,"settings.toolbox.rules.faults": "登记里有写得不对、没有生效的地方：{{fields}}。"
 }

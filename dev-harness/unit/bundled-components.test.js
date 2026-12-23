@@ -12,11 +12,11 @@ for (const dir of [data, path.join(home, 'components'), shipped]) fs.mkdirSync(d
 Object.assign(process.env, { RUYI_HOME: data, WIN_CLAUDE_WORKBENCH_HOME: data, RUYI_TOOLBOX_HOME: home, RUYI_BUNDLED_COMPONENTS: shipped, RUYI_VOICE_HELPER: path.join(__dirname, '..', 'lib', 'fake-speech-helper.js') });
 const { loadServerInternals } = require('../lib/server-internals');
 const app = loadServerInternals(['scanToolboxComponents', 'invalidateToolboxCache', 'enabledToolboxComponents', 'resolveExternalMcpServers', 'defaultConfig', 'ToolboxHooks', 'collectBridgedTools', 'mcpClients',
-  'bridgedToolTier', 'isAutoLoadedLaunchConfigPath', 'createToolLoadingState', 'buildOpenAiTools', 'sanitizeToolboxComponent', 'killAllMcpClients', 'guardFileToolPath', 'isSensitiveDataPath', 'buildMcpConnectorInventory', 'getBridgedClient', 'permissionCardFacts', 'RuyiHyperLink', 'classifyAgentMcpCandidate', 'mcpConnectorMutateError']);
+  'bridgedToolTier', 'isAutoLoadedLaunchConfigPath', 'createToolLoadingState', 'buildOpenAiTools', 'sanitizeToolboxComponent', 'killAllMcpClients', 'guardFileToolPath', 'isSensitiveDataPath', 'buildMcpConnectorInventory', 'getBridgedClient', 'permissionCardFacts', 'RuyiHyperLink', 'classifyAgentMcpCandidate', 'mcpConnectorMutateError', 'toolCall', 'VERSION', 'toolboxServices', 'resolveAsrProvider', 'readConfig', 'mutateConfig']);
 after(async () => { await app.killAllMcpClients(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 }); });
 
 const REAL = path.join(__dirname, '..', '..', 'ruyi-workbench', 'components');
-const ship = (id, body) => { fs.mkdirSync(path.join(shipped, id), { recursive: true }); fs.writeFileSync(path.join(shipped, id, 'component.json'), typeof body === 'string' ? body : JSON.stringify({ schema: 1, id, kind: 'mcp', name: id, version: '1.0.0', run: { command: 'node', args: ['server.js'] }, ...body })); };
+const ship = (id, body) => { fs.mkdirSync(path.join(shipped, id), { recursive: true }); fs.writeFileSync(path.join(shipped, id, 'component.json'), typeof body === 'string' ? body : JSON.stringify({ schema: 1, id, kind: 'mcp', name: id, version: '1.0.0', storesText: false, run: { command: 'node', args: ['server.js'] }, ...body })); };
 const register = (id, body) => fs.writeFileSync(path.join(home, 'components', id + '.json'), JSON.stringify({ schema: 1, id, kind: 'mcp', version: '9.0.0', run: { command: process.execPath, args: ['mine.js'], cwd: root }, ...body }));
 const scan = () => { app.invalidateToolboxCache(); return app.scanToolboxComponents(); };
 const config = extra => ({ ...app.defaultConfig(), desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [], ...extra });
@@ -182,7 +182,7 @@ test('what a component wrote is private data of the workbench for every file too
 
 test('a component that keeps spoken text in the open is not offered while encryption or privacy protection is on', windowsOnly, () => {
   const link = { schema: 1, studio: 'studio', tools: { say: { role: 'submit', key: 'key' }, state: { role: 'status', id: 'id' } } };
-  ship('alpha', { storesText: true, hyperlink: link }); ship('beta', {});
+  ship('alpha', { storesText: true, hyperlink: link }); ship('beta', { storesText: false });
   const ids = extra => (app.invalidateToolboxCache(), app.enabledToolboxComponents(config(extra)).map(c => c.id));
   const row = extra => app.ToolboxHooks.statusView(config(extra)).components.find(c => c.id === 'alpha');
   assert.deepEqual(ids(), ['alpha', 'beta']);
@@ -197,6 +197,9 @@ test('a component that keeps spoken text in the open is not offered while encryp
     ship('alpha', { storesText: true, hyperlink: wrong });
     assert.deepEqual([ids(), row().withheld, row().state], [['beta'], 'declaration', 'withheld'], JSON.stringify(wrong));
   }
+  // 155 §4.3: a component that says nothing about it counts as one that keeps words.
+  ship('alpha', { storesText: undefined, hyperlink: link }); assert.deepEqual(ids(), ['alpha', 'beta']);
+  assert.deepEqual([ids({ privacyModeV1: 'basic' }), row({ privacyModeV1: 'basic' }).withheld], [['beta'], 'privacy']);
   // The page can name and open the folder of what was made, whatever the state.
   assert.equal(row().folder, undefined, 'no folder, no button');
   fs.mkdirSync(path.join(data + '-components', 'alpha'), { recursive: true });
@@ -205,6 +208,59 @@ test('a component that keeps spoken text in the open is not offered while encryp
   register('alpha', { storesText: true });
   assert.deepEqual(ids({ workDataEncryptionV1: true }), ['alpha', 'beta'], 'what the user registered stays the business of the user');
   fs.rmSync(path.join(home, 'components', 'alpha.json')); fs.rmSync(path.join(shipped, 'beta'), { recursive: true }); ship('alpha', {}); app.invalidateToolboxCache();
+});
+
+// 155 §4.3: said in words before anything is started, for each kind of component, to the user and to the model.
+test('a component that needs a later workbench is not started, and everybody who asks reads what to update first', async () => {
+  const started = path.join(root, 'started.txt'), run = { command: process.execPath, args: ['-e', "require('fs').appendFileSync(process.argv[1],'x')", started], cwd: root };
+  const kinds = { 'late-link': { kind: 'mcp', hyperlink: { schema: 1, tools: {} } }, 'late-ears': { kind: 'service', service: { port: 18999, portEnv: 'P', health: '/health', component: 'late' }, provides: [{ type: 'asr', basePath: '/v1', model: 'm' }] },
+    'motion-reference': { kind: 'worker', protocol: 'ruyi.motion.v1' } };
+  const all = needs => { for (const [id, body] of Object.entries(kinds)) register(id, { ...body, name: id, run, needs }); };
+  const names = Object.keys(kinds), view = () => app.ToolboxHooks.statusView(config()).components.filter(c => names.includes(c.id));
+  try {
+    fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ desktopMcp: { enabled: false, autodetect: false }, autoImportMcpServers: false, autoImportClaudeCodeMcp: false }));
+    all({ workbench: '99.0.0' }); scan(); await app.ToolboxHooks.reconcile();
+    assert.deepEqual(view().map(c => [c.state, c.withheld, c.update]), names.map(() => ['withheld', 'version', { first: 'workbench', needs: '99.0.0', have: app.VERSION }]));
+    assert.deepEqual([fs.existsSync(started), app.toolboxServices.has('late-ears')], [false, false], 'nothing was started');
+    assert.deepEqual(app.resolveExternalMcpServers(config()).filter(e => names.includes(e.id.replace('toolbox-', ''))), []);
+    const ctx = { config: config(), cwd: root, session: { id: 'sess_versions', cwd: root }, workingDir: root };
+    const build = await app.toolCall('motion_build', { path: 'a', dest: 'b', description: 'c' }, ctx);
+    assert.match(build.error, /motion-reference 9\.0\.0 is installed but needs Ruyi 99\.0\.0 or later, and this is \d+\.\d+\.\d+\S*\. Ruyi has to be updated first/); assert.deepEqual([build.code, build.hint], ['component-waiting', undefined], 'no switch helps here');
+    const off = config({ toolbox: { autoDiscover: true, disabled: names } }); assert.equal((await app.RuyiHyperLink.inspect({ action: 'capabilities' }, { ...ctx, config: off }, off)).waitingForUpdate, undefined, 'a component that is switched off waits for nothing');
+    assert.equal((await app.RuyiHyperLink.inspect({ action: 'capabilities' }, ctx, config())).waitingForUpdate.length, 3);
+    all({ contract: [9, 9] }); scan(); assert.deepEqual(view().map(c => c.update), names.map(() => ({ first: 'workbench', needs: '', have: app.VERSION })));
+    all({ workbench: app.VERSION, contract: [1, 9] }); scan();
+    assert.deepEqual(view().map(c => [c.withheld, c.update]), names.map(() => [undefined, undefined]), 'after the update they are there without another step');
+    assert.equal((await app.RuyiHyperLink.inspect({ action: 'capabilities' }, ctx, config())).waitingForUpdate, undefined);
+  } finally { for (const id of names) fs.rmSync(path.join(home, 'components', id + '.json'), { force: true }); scan(); }
+});
+
+test('waiting for an update keeps what the user chose, also the choice to have no recognition', async () => {
+  const port = await require('../free-port').getFreePort(), ears = needs => { register('ears', { kind: 'service', version: '1.0.0', ...(needs ? { needs } : {}), service: { port, portEnv: 'FAKE_REC_PORT', health: '/health', component: 'ears' },
+    provides: [{ type: 'asr', basePath: '/v1', model: 'auto', models: [{ id: 'auto', label: 'auto' }, { id: 'big', label: 'big' }] }],
+    run: { command: process.execPath, args: [path.join(__dirname, '..', 'lib', 'fake-local-recognizer.js')], cwd: root, env: { FAKE_REC_NAME: 'ears', FAKE_REC_LEDGER: path.join(root, 'ears.ndjson') } } }); scan(); return app.ToolboxHooks.reconcile(); };
+  const chosen = async () => { const c = await app.readConfig(); return [c.asrProviderId, c.asrModel]; }, choose = (id, model) => app.mutateConfig(c => { c.asrProviderId = id; c.asrModel = model; });
+  try {
+    fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ desktopMcp: { enabled: false, autodetect: false }, autoImportMcpServers: false, autoImportClaudeCodeMcp: false }));
+    await ears(); assert.deepEqual(await chosen(), ['toolbox-ears', 'auto']); await choose('toolbox-ears', 'big');
+    await ears({ workbench: '99.0.0' }); assert.deepEqual(await chosen(), ['toolbox-ears', 'big']);
+    const { failure } = app.resolveAsrProvider(await app.readConfig()); assert.equal(failure.code, 'asr.component_waiting'); assert.match(failure.message, /needs Ruyi 99\.0\.0/, 'said when it is used, instead of a port where nobody listens');
+    await ears(); assert.deepEqual(await chosen(), ['toolbox-ears', 'big']); assert.equal(app.resolveAsrProvider(await app.readConfig()).failure, undefined);
+    await choose('', ''); await ears({ workbench: '99.0.0' }); await ears(); assert.deepEqual(await chosen(), ['', '']);
+  } finally { const child = app.toolboxServices.get('ears')?.child; fs.rmSync(path.join(home, 'components', 'ears.json'), { force: true }); scan(); await app.ToolboxHooks.reconcile(); for (let i = 0; child && child.exitCode === null && !child.signalCode && i < 200; i++) await new Promise(r => setTimeout(r, 50)); }
+});
+// It used to test whether the port was still free by listening on it, again and again while the component came up. A component
+// that wanted its port in that moment read "address already in use" and ended: "did not start", now and then, on a busy computer.
+test('while a component comes up, the workbench never takes its port', async () => {
+  const net = require('node:net'), listen = net.Server.prototype.listen, port = await require('../free-port').getFreePort(), taken = [];
+  register('late', { kind: 'service', version: '1.0.0', provides: [], service: { port, portEnv: 'FAKE_REC_PORT', health: '/health', component: 'late' },
+    run: { command: process.execPath, args: [path.join(__dirname, '..', 'lib', 'fake-local-recognizer.js')], cwd: root, env: { FAKE_REC_NAME: 'late', FAKE_REC_LATE: '1500', FAKE_REC_LEDGER: path.join(root, 'late.ndjson') } } });
+  net.Server.prototype.listen = function (...args) { if (app.toolboxServices.get('late')?.state === 'starting') taken.push(args[0]); return listen.apply(this, args); };
+  try {
+    fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ desktopMcp: { enabled: false, autodetect: false }, autoImportMcpServers: false, autoImportClaudeCodeMcp: false }));
+    scan(); await app.ToolboxHooks.reconcile(); const entry = app.toolboxServices.get('late');
+    assert.deepEqual([entry.state, entry.owned, entry.port, taken], ['running', true, port, []]);
+  } finally { net.Server.prototype.listen = listen; const child = app.toolboxServices.get('late')?.child; fs.rmSync(path.join(home, 'components', 'late.json'), { force: true }); scan(); await app.ToolboxHooks.reconcile(); for (let i = 0; child && child.exitCode === null && !child.signalCode && i < 200; i++) await new Promise(r => setTimeout(r, 50)); }
 });
 
 test('file tools cannot rewrite what the workbench starts by itself', windowsOnly, () => {
@@ -239,7 +295,7 @@ test('the voice component that ships is a valid one, runs, and is offered only w
   assert.deepEqual(['voice_voices', 'voice_status', 'voice_generate', 'voice_cancel'].map(tier), ['exec', 'exec', 'exec', 'exec'], 'the id alone gives no easier permission: anybody can register it');
   const routed = toolName => app.bridgedToolTier(bridged.route['toolbox_voice__' + toolName], c);
   assert.deepEqual(['voice_voices', 'voice_status', 'voice_generate', 'voice_cancel'].map(routed), ['read', 'read', 'edit', 'edit'], 'the shipped files only write sound into their own folder');
-  assert.equal(voice.storesText, true, 'it keeps the lines as plain text and says so');
+  assert.deepEqual([voice.rules.storesText, voice.rules.stated.storesText, voice.rules.sendsOut], [true, true, false], 'it keeps the lines as plain text and says so; nothing leaves');
   assert.equal((await app.buildMcpConnectorInventory(c)).find(x => x.id === 'toolbox-voice').source, 'bundled', 'the connector list does not call it a ruyi-toolbox add-on');
   assert.equal(app.bridgedToolTier({ serverId: 'other', toolName: 'voice_generate' }, c), 'exec', 'a tool of the same name elsewhere is an unknown tool');
   const loaded = message => app.createToolLoadingState(c, message, null, app.buildOpenAiTools(c, null, {}).concat(bridged.tools), bridged.route, null).current().map(t => t.function.name).filter(n => n.startsWith('toolbox_voice'));

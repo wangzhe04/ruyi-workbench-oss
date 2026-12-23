@@ -3,7 +3,7 @@
 require('./lib/self-isolate-home');
 // 真页面、隔离家目录：CDP 扣住创建/插话/撤回回包，构造跨会话竞态，不靠请求偶然变慢。
 // N 创建迟到、创建逆序、自动创建被取代、创建后的列表请求被取代；
-// S 插话成功/no_live_turn 跨会话与 A→B→A、同会话编辑草稿；C 批量/单条撤回的归属。
+// S 插话成功/「它其实空着」跨会话与 A→B→A、同会话编辑草稿；C 批量/单条撤回的归属。
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
 const { createRunner } = require('./lib/harness');
 const runner = createRunner('COMPOSER SESSION RACES BROWSER');
@@ -50,11 +50,10 @@ const { ok } = runner;
           const body = JSON.parse(raw.base64Encoded ? Buffer.from(raw.body, 'base64').toString('utf8') : raw.body);
           creates.push({ id, session: body.session });
         } else if (url === '/api/sessions' && method === 'GET' && holdList) lists.push(id);
-        else if (url === '/api/steer') {
-          const request = { id, body: JSON.parse(event.request.postData), method };
-          if (method === 'DELETE') cancellations.push(request); else steers.push(request);
-        } else {
-          if (url === '/api/chat/stream') streams.push(JSON.parse(event.request.postData));
+        else if (url === '/api/steer') cancellations.push({ id, body: JSON.parse(event.request.postData), method, url });
+        else if (url === '/api/chat/say' && JSON.parse(event.request.postData).whenIdle === 'tell') steers.push({ id, body: JSON.parse(event.request.postData), method, url });
+        else {
+          if (url === '/api/chat/say') streams.push(JSON.parse(event.request.postData));
           await fx.cdp.send('Fetch.continueRequest', { requestId: id });
         }
       } catch (error) { runner.fail('CDP pause: ' + error.message); }
@@ -62,7 +61,7 @@ const { ok } = runner;
     await fx.cdp.send('Fetch.enable', { patterns: [
       { urlPattern: '*/api/sessions', requestStage: 'Response' },
       { urlPattern: '*/api/steer', requestStage: 'Request' },
-      { urlPattern: '*/api/chat/stream', requestStage: 'Request' },
+      { urlPattern: '*/api/chat/say', requestStage: 'Request' },
     ] });
     const releaseCreate = async item => {
       const before = await settledCount('/api/sessions', 'POST');
@@ -70,9 +69,9 @@ const { ok } = runner;
       if (!await waitSettled('/api/sessions', 'POST', before)) throw new Error('creation did not settle');
     };
     const reply = async (request, result) => {
-      const before = await settledCount('/api/steer', request.method);
+      const before = await settledCount(request.url, request.method);
       await fx.cdp.send('Fetch.fulfillRequest', { requestId: request.id, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json' }], body: Buffer.from(JSON.stringify(result)).toString('base64') });
-      if (!await waitSettled('/api/steer', request.method, before)) throw new Error('steer did not settle');
+      if (!await waitSettled(request.url, request.method, before)) throw new Error('steer did not settle');
     };
     const sendSteer = async (text, queued = false) => {
       await fx.evaluate(`(() => { const s = window.state; s.sessionRelay = { sessionId: s.currentSession.id, live: true, channel: 'steer' }; s.streaming = ${queued}; return true; })()`);
@@ -83,7 +82,7 @@ const { ok } = runner;
       return steers[before];
     };
     const queueSteer = async text => {
-      await reply(await sendSteer(text, true), { ok: true, queued: 1 });
+      await reply(await sendSteer(text, true), { ok: true, channel: 'steer', queued: 1 });
       if (!await fx.waitForEval(`document.getElementById('composerHint').textContent.includes(${JSON.stringify(text)}) ? 1 : null`)) throw new Error('steer queue not rendered');
     };
 
@@ -140,19 +139,19 @@ const { ok } = runner;
     await select('A');
     let request = await sendSteer('A stale success');
     await select('B'); await draft('B new draft');
-    await reply(request, { ok: true, queued: 1 });
+    await reply(request, { ok: true, channel: 'steer', queued: 1 });
     page = await snapshot();
     ok(page.sid === ids.B && page.draft === 'B new draft' && !page.rows.some(text => text.includes('A stale success')), 'S1 成功插话回包不清 B 草稿、不在 B 画 A 的话');
 
     await select('A'); request = await sendSteer('A stale fallback');
     await select('B'); await draft('B unsent draft');
     const beforeFallback = streams.length;
-    await reply(request, { ok: false, error: { code: 'steer.no_live_turn' } });
-    ok((await snapshot()).draft === 'B unsent draft' && streams.length === beforeFallback, 'S2 no_live_turn 迟到不能自动发送 B 的未发送草稿');
+    await reply(request, { ok: true, channel: 'turn', started: false });
+    ok((await snapshot()).draft === 'B unsent draft' && streams.length === beforeFallback, 'S2 「它其实空着」迟到不能自动发送 B 的未发送草稿');
 
     await select('A'); request = await sendSteer('A previous visit');
     await select('B'); await select('A'); await draft('A new visit');
-    await reply(request, { ok: true, queued: 1 });
+    await reply(request, { ok: true, channel: 'steer', queued: 1 });
     page = await snapshot();
     ok(page.draft === 'A new visit' && !page.rows.some(text => text.includes('A previous visit')), 'S3 A→B→A 仍不接纳旧现场的回包');
 
@@ -162,13 +161,13 @@ const { ok } = runner;
     await sleep(180);
     ok(steers.length === beforeRepeat, 'Same steer cannot be enqueued twice while the first POST is pending');
     await draft('A edited draft');
-    await reply(request, { ok: true, queued: 1 });
+    await reply(request, { ok: true, channel: 'steer', queued: 1 });
     page = await snapshot();
     ok(page.draft === 'A edited draft' && page.saved === 'A edited draft' && page.rows.some(text => text.includes('A sent original')), 'S4 同会话成功回包保留新草稿、显示发送的原话');
     request = await sendSteer('fallback captured original'); await draft('fallback edited draft');
-    await reply(request, { ok: false, error: { code: 'steer.no_live_turn' } });
+    await reply(request, { ok: true, channel: 'turn', started: false });
     await until(() => streams.length > beforeFallback);
-    ok(streams[streams.length - 1].sessionId === ids.A && streams[streams.length - 1].message === 'fallback captured original', 'S5 同会话 no_live_turn 重发捕获的原话');
+    ok(streams[streams.length - 1].sessionId === ids.A && streams[streams.length - 1].message === 'fallback captured original', 'S5 同会话「它其实空着」重发捕获的原话');
     await fx.waitForEval(`!window.state.streaming ? 1 : null`);
     ok((await snapshot()).draft === 'fallback edited draft', 'S5 新草稿未被重发消费');
 

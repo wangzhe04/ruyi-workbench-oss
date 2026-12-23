@@ -616,7 +616,7 @@ export function mountWorkDataSettings() {
         if (!unknownSubmission) { notice.textContent = ''; notice.dataset.state = ''; }
         // 维护期输入框闸门（app.js 的 work-data-maintenance-gate）从这里拿到同一份已校验的状态，不再自己多轮询一路。
         if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-          window.dispatchEvent(new CustomEvent('workdata:status', { detail: { maintenance: current.maintenance || null, job, processRestartRequired: current.processRestartRequired === true } }));
+          window.dispatchEvent(new CustomEvent('workdata:status', { detail: { maintenance: current.maintenance || null, restart: current.restart || null, job, processRestartRequired: current.processRestartRequired === true } }));
         }
       } catch (error) { stale = true; report(error); }
       finally { reading = null; loading = false; render(); schedule(); }

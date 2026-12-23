@@ -60,7 +60,7 @@ async function runStewardTurn(input) {
     return stewardFail('steward.cancelled', '已开始新对话，这句没有送入新上下文');
   }
   if (circuit) {
-    if (trigger === 'inbox' && events.length) stewardRunnerRuntime.queue.push(...events);
+    if (trigger === 'inbox' && events.length) { stewardRunnerRuntime.queue.push(...events); stewardRunnerRuntime.inboxStuck = true; }
     stewardRunnerRuntime.circuit = { ...circuit, at: nowIso() };
     const reply = { trigger, say: circuit.detail, why: '熔断', acts: [], actions: [], parsed: false, circuit };
     stewardRunnerRuntime.lastReply = { ...reply, at: nowIso() };
@@ -520,7 +520,13 @@ function stewardRequeueFailedInboxBatch(events, reason) {
     if (!stewardRunnerRuntime.queue.includes(evt)) keep.push(evt);
   }
   if (keep.length) stewardRunnerRuntime.queue.unshift(...keep);
+  stewardRunnerRuntime.inboxStuck = true;
   logEvent({ kind: 'steward_inbox_requeued', reason: String(reason || ''), requeued: keep.length, dropped: 0 });
+}
+// 3.2:上一次没成(模型连不上、预算到顶)时,整个队都在等,最多一分钟试一次。那不是「正在进行的工作」:算进去的话,
+// 管家的模型一坏,备份和搬动就永远等不到空闲。每次重试都从队头取 30 条,所以只看「试过的那几条」不够。成一次就照常算。
+function stewardQueuedWork() {
+  return stewardRunnerRuntime.stopped || stewardRunnerRuntime.inboxStuck ? 0 : stewardRunnerRuntime.queue.length;
 }
 function stewardInboxRetryDelay(events) {
   const tries = Math.max(0, ...(Array.isArray(events) ? events : []).map(evt => stewardInboxRetryCounts.get(evt) || 0));
@@ -604,16 +610,18 @@ function stewardScheduleInboxDrain(retryDelayMs = 0) {
   }
   stewardRunnerRuntime.debounceMs = delay;
   const timer = setTimeout(() => {
-    if (!stewardRunnerRuntime.queue.length) { stewardRunnerRuntime.debounceTimer = null; stewardRunnerRuntime.debounceMs = -1; return; }
-    const drain = () => {
     stewardRunnerRuntime.debounceTimer = null;
     stewardRunnerRuntime.debounceMs = -1;
+    if (!stewardRunnerRuntime.queue.length) return;
+    // 停收新活期间不再重试那些暂时做不了的;恢复时 13ag 的 resume 会重新排空。
+    if (!stewardQueuedWork() && typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.status && WorkDataMaintenanceHooks.status().phase !== 'open') return;
+    const drain = () => {
     if (stewardRunnerRuntime.stopped) return;
     const batch = stewardHoldViewedEvents(stewardRunnerRuntime.queue.splice(0, STEWARD_INBOX_EVENTS_PER_TURN));
     if (!batch.length) { stewardScheduleInboxDrain(); return; }
     void runStewardTurn({ trigger: 'inbox', events: batch }).then(
       // 用户预算暂时触顶时每分钟重判，预算恢复后继续处理积压；明确停机仍不排回合。
-      result => { stewardScheduleInboxDrain(result?.circuit ? 60000 : stewardInboxRetryDelay(batch)); },
+      result => { if (result?.ok) stewardRunnerRuntime.inboxStuck = false; stewardScheduleInboxDrain(result?.circuit ? 60000 : result?.ok ? 0 : stewardInboxRetryDelay(batch)); },
       () => {
         stewardRequeueFailedInboxBatch(batch, 'unexpected_error');
         stewardScheduleInboxDrain(stewardInboxRetryDelay(batch));
@@ -631,6 +639,7 @@ function stewardOnInboxBatch(rows) {
   if (!list.length) return;
   // 新事实代表新的处置机会，历史上几次「无需动作」不能把后来的线程交付和待决一起封死。
   stewardRunnerRuntime.noProgress = 0;
+  if (!stewardRunnerRuntime.queue.length) stewardRunnerRuntime.inboxStuck = false;   // 没有在等的了:新来的照常算工作
   stewardRunnerRuntime.queue.push(...list);
   stewardScheduleInboxDrain();
 }
@@ -1083,8 +1092,8 @@ function stewardEnsureOpenAiRoute(session, config, tier) {
 //     `if (activeChildren.has) stopSession('superseded')`(09:1343,2.0 主输入框的既有语义)会把
 //     那个等回答的回合就地杀掉,`request_user_input` 变成 status:'failed',用户还没答的问题凭空消失。
 //
-// 单点判定 + 单点执行:13g 的 steward_thread_continue 与 POST /api/steward/relay 都走这里,
-// 抽屉「直接对这条线程说」不必再自己在 /api/steer 与 /api/chat/stream 之间猜。判定顺序固定:
+// 单点判定 + 单点执行:13g 的 steward_thread_continue 与用户亲手打的话(13bl,POST /api/chat/say)都走这里,
+// 两个视角都不必再自己在 /api/steer 与 /api/chat/stream 之间猜。判定顺序固定:
 //   answer(在等回答)> permission(在等批准)> queued(在仲裁器队列里排着)> steer(在跑)> turn(空闲)。
 // 每一条都复用【既有】核心,不新造第二条通路:answer 走 decideIntervention(与 /api/chat/answer
 // 同一条),steer 走 steerSessionCore(与 /api/steer 同一条),turn 走 stewardLaunchTurn。
@@ -1135,6 +1144,8 @@ function stewardRelayChannelFor(sessionId) {
 }
 
 // 执行单点。返回值就是工具/路由的稳定信封({ok:true,channel,…} 或 stewardFail(...))。
+// person(3.2,只有 13bl 给):这句话是用户亲手打的(工作台或管家右栏)。通道判定逐字相同;不同的只有三处 —— 附件也能进正在跑的
+// 回合、可以带插话方式(queue | interrupt)、插不进去时原样交回引擎给的那个码(页面各有一句话)。
 // launch 由调用方传进来(13g 的 stewardLaunchTurn 带着它自己的决策日志锚点与 requestMeta),
 // 本函数不替它决定「新回合该带什么」—— 那是 13g 的既有语义,一个字都不动。
 async function stewardRelayDeliver(input) {
@@ -1143,7 +1154,8 @@ async function stewardRelayDeliver(input) {
   const message = String(o.message == null ? '' : o.message);
   const title = String(o.title || '');
   if (!sid) return stewardFail('not_found', 'invalid sessionId');
-  if (!message.trim()) return stewardFail('invalid_request', 'message is required');
+  const files = Array.isArray(o.attachments) ? o.attachments : [];
+  if (!message.trim() && !(o.person && files.length)) return stewardFail('invalid_request', 'message is required');
   let decided = stewardRelayChannelFor(sid);
   // hunt2-steward ②:「起步 / 收尾」窗口(见 stewardRelayChannelFor)只是一瞬:等那个回合收尾(或引擎
   // 把它登记进 activeChildren)再重判,至多 STEWARD_RELAY_SETTLE_WAIT_MS —— 收尾完了走 turn,起步完了走 steer。
@@ -1158,15 +1170,15 @@ async function stewardRelayDeliver(input) {
     decided = stewardRelayChannelFor(sid);
   }
 
-  if (Array.isArray(o.attachments) && o.attachments.length && decided.channel !== 'turn') {
+  if (files.length && decided.channel !== 'turn' && !(o.person && decided.channel !== 'answer')) {
     return stewardFail('attachment_channel_unsupported', '这条任务正在执行、排队或等你处理待决,附件还没递进去;请等它空闲后重试,或在线程里处理当前事项', { channel: decided.channel, sessionId: sid });
   }
   if (o.revision && decided.channel !== 'turn') return stewardFail('delivery_busy', '修订需要任务空闲,请处理当前运行或待决后重试', { sessionId: sid });
   if (decided.channel === 'answer') {
     // 129g(31 号文 §2.5):这一支是管家唯一一个【替用户说话】的出口 —— 递话时那句话是用户的原话,
     // 代答时那句话是管家自己编的,而线程分不出来(两者走同一条 decideIntervention,落到线程眼里
-    // 都是「用户答了」)。所以闸咬在【通道】上,不咬在工具上:不论从 steward_thread_continue 还是
-    // 从 POST /api/steward/relay 进来,只要落到这一支就要过同一道门。
+    // 都是「用户答了」)。所以闸咬在【通道】上,不咬在工具上:只要是管家说的(steward_thread_continue),
+    // 落到这一支就要过这道门;用户亲手打的(person,13bl)本来就是他自己在答,没有门。
     // 判据与执行不分家:门在这里、在通道已经定下来【之后】、在 decideIntervention 之前,于是
     // 「先探一次通道、再去投递」中间那个状态翻转的窗口(线程刚好这一刻才挂出提问)也盖得住。
     // guard 由调用方注入(13k 拿得到 config / 目标线程头 / 管家记忆库,13h 拿不到);没注入 = 既有行为。
@@ -1185,7 +1197,7 @@ async function stewardRelayDeliver(input) {
       missionId: sid,
       interventionId: decided.questionId,
       payload: { action: 'answer', normalizedAnswer },
-      source: 'steward_relay',
+      source: o.person ? 'legacy_question' : 'steward_relay',   // 审计里与问答卡上的回答同一类:都是用户自己答的
       contractRequest: false,
     });
     if (!result || result.status !== 200) {
@@ -1219,12 +1231,14 @@ async function stewardRelayDeliver(input) {
   if (decided.channel === 'steer') {
     const held = typeof o.beforeSteer === 'function' ? await o.beforeSteer() : null;   // 读过外部内容的回合:标记先落到这条线程上
     if (held) return held;
-    const outcome = await steerSessionCore({ sessionId: sid, text: message });
+    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files } : {}) });
+    if (o.person && outcome.kind === 'failure') return stewardFail(outcome.code, outcome.message, { channel: 'steer', params: outcome.detail, status: outcome.status });
+    if (o.person && outcome.body.ok !== true) return stewardFail(outcome.body.error.code, outcome.body.error.message, { channel: 'steer' });
     if (outcome.kind === 'failure') return stewardFail('invalid_request', outcome.message, { channel: 'steer', ...outcome.detail });
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
     if (body && body.ok === true) {
       logEvent({ kind: 'steward_relay', channel: 'steer', sessionId: sid, source: String(o.source || 'steward_thread_continue') });
-      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true };
+      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person && body.mode ? { mode: body.mode } : {}) };
     }
     // 插不进去(Claude legacy/print、队列满、引擎不支持)。这时候才是「忙」—— 而且要说清是【线程】忙。
     const why = stewardErrorDetail((body && body.error) || (outcome && outcome.message)) || '这一步不能插话';

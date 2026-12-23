@@ -86,7 +86,7 @@ fs.writeFileSync(configPath, JSON.stringify({
   stewardEnabledV1: true, stewardPollMs: 120000, stewardReadBudgetChars: 4000,
   stewardMaxTurnsPerHour: 500, stewardMaxCostPerDay: 0,
   stewardGlobalMaxTurnsPerHour: 2000, stewardGlobalMaxCostPerDay: 0,
-  stewardProviderId: 'px', stewardModel: 'model-x', stewardThreadBriefV1: false,
+  stewardProviderId: 'px', stewardModel: 'model-x', stewardThreadModels: { fast: { providerId: 'px', model: 'model-x' } }, stewardThreadBriefV1: false,
   providers: [PX, PY, PZ],
 }, null, 2), 'utf8');
 
@@ -189,7 +189,7 @@ try {
     r.write(body); r.end();
   });
 
-  // 管家会话必须先在(/api/steward/relay 要它)。它自己那一回合的 source 也是 'steward',
+  // 管家会话必须先在(管家递话要它)。它自己那一回合的 source 也是 'steward',
   // 所以它【不该】留下任何「上次用的」—— 下面 ①0 那条断言正是钉这一点。
   await request('POST', '/api/steward/message', { message: '现在什么情况' }, hdr);
 
@@ -234,11 +234,11 @@ try {
   {
     const d0 = await newThread('D0(显式 Z)', { engine: 'openai', providerId: 'pz', model: 'model-z' });
     ok(isOpenAi(d0 && d0.engineRoute, 'pz'), `④1 D0 钉在 Z 上(got ${JSON.stringify(d0 && d0.engineRoute)})`);
-    // /api/steward/relay → 13h relayDeliver(空闲 → turn 通道)→ 13k stewardLaunchTurn({source:'steward'}),
+    // steward_thread_continue → 13q relayDeliver(空闲 → turn 通道)→ 13k stewardLaunchTurn({source:'steward'}),
     // 与真实管家派活逐字同一条路。
-    const relayed = await request('POST', '/api/steward/relay', { sessionId: d0.id, message: '帮我把这件事做完' }, hdr);
-    ok(!!(relayed.json && relayed.json.ok === true && relayed.json.channel === 'turn'),
-      `④2 管家起了一个回合(channel=${relayed.json && relayed.json.channel} status=${relayed.status})`);
+    const relayed = await request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: d0.id, message: '帮我把这件事做完' } } }, hdr);
+    ok(!!(relayed.json && relayed.json.ok === true && relayed.json.result?.channel === 'turn'),
+      `④2 管家起了一个回合(channel=${relayed.json && relayed.json.result?.channel} status=${relayed.status})`);
     ok(await waitIdle(d0.id), '④3 那个回合跑完');
     // 反向的等法:给记账留出与 ③ 同样的时间窗,窗口过完仍然是 Y 才算「真的没记」。
     const after = await waitLastUsed(v => isOpenAi(v, 'pz'), 3000);
@@ -246,6 +246,18 @@ try {
       `④4 「上次用的」【仍是 Y】—— 管家派的回合不算用户的意思表示(got ${JSON.stringify(after)})`);
     const d = await newThread('D');
     ok(isOpenAi(d && d.engineRoute, 'py'), `④5 D 仍是 Y,不是 Z(got ${JSON.stringify(d && d.engineRoute)})`);
+
+    // 用户自己打的字也一样:引擎是管家替那条线程挑的,用户只是在里面说了一句话。管家右栏(whenIdle:'run')与工作台(同一条线程的流)各说一句。
+    const said = await request('POST', '/api/chat/say', { sessionId: d0.id, message: '再补一句', whenIdle: 'run' }, hdr);
+    ok(said.status === 200 && await waitIdle(d0.id), `④6 在管家右栏对 D0 说一句话(status=${said.status})`);
+    ok(isOpenAi(await waitLastUsed(v => isOpenAi(v, 'pz'), 3000), 'py'), `④7 「上次用的」仍是 Y(got ${JSON.stringify(lastUsed())})`);
+    const opened = await request('POST', '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_new', args: { title: '管家开的', tier: 'fast', brief: { userText: '看一眼', goal: '一句话' } } } }, hdr);
+    const theirs = opened.json?.result?.sessionId || '';
+    ok(Boolean(theirs) && await waitIdle(theirs), `④8 管家自己开一条线程(${JSON.stringify(opened.json).slice(0, 200)})`);
+    const mine = (await request('GET', '/api/sessions/' + theirs, null, hdr)).json?.session;
+    ok(isOpenAi(mine && mine.engineRoute, 'px'), `④9 它跑在管家挑的 X 上(got ${JSON.stringify(mine && mine.engineRoute)})`);
+    ok(await classicTurn(mine) && await waitIdle(theirs), '④10 用户在工作台里对它说一句话');
+    ok(isOpenAi(await waitLastUsed(v => isOpenAi(v, 'px'), 3000), 'py'), `④11 「上次用的」仍是 Y(got ${JSON.stringify(lastUsed())})`);
   }
 
   /* ═════════ ⑤ newThreadEngine = 'global' → 回老行为 ═════════ */

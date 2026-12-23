@@ -51,10 +51,11 @@ const DataBackupHost = (() => {
   const preference = { inspect: () => startRecord().inspect(), write: (value, previous, options) => startRecord().write(value, previous, options), remove: receipt => startRecord().remove(receipt) };
   // Our own flush instead of the native helper of the old machinery (13au keeps an owner that is already there).
   try { if (!WorkDataMaintenanceRuntimeHooks.rootPreference) WorkDataMaintenanceRuntimeHooks.rootPreference = WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush }); } catch { /* asked again when it is needed */ }
-  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs(), desktop: () => desktopLifetimeBootstrap !== null,
+  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, names: () => [path.resolve(dataRoot()), ...dataRootAliases()], preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
     settle: (ctx, work, options) => backup.settle(ctx, work, options), converter, place: (target, place) => restore.place(target, place),
     async own(dirs) { try { const lease = await ServerOwnership.acquire(dirs); return () => lease.release(); } catch { return null; } } });
-  const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets });
+  const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets,
+    questions: () => pendingQuestions.size + pendingPermissions.size + pendingPlans.size });
   const restore = DataRestore.create({ where: home.where, alive: processAlive, locks });
 
   // What the page needs of a converter report. Everything that could not be taken along whole is in one list.
@@ -119,7 +120,19 @@ const DataBackupHost = (() => {
     }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;
   }
 
-  Object.assign(DataBackupHooks, { handle, current: file => home.current(file),
+  ServerOwnership.Hooks.dataMoves = () => job?.state === 'running' || Boolean(home.restart());   // 01g: a start must not wait for this Ruyi then
+  // Where this data was before, for everything that cannot wait for `current`. Read again when the file is another one.
+  let formerly = null;
+  function former() {
+    const file = path.join(paths.data, 'data-origin-v1.json'); let stamp = file;
+    try { const stat = fs.statSync(file, { throwIfNoEntry: false }); if (stat) stamp += '|' + stat.mtimeMs + '|' + stat.size; if (formerly?.stamp === stamp) return formerly;
+      return formerly = { stamp, ...DataFolders.former(stat && safeJsonParse(fs.readFileSync(file, 'utf8'), null)) }; } catch { return formerly || DataFolders.former(null); }
+  }
+  Object.assign(DataBackupHooks, { handle, former,
+    // A folder that cannot be looked at (a network share that is away) must not keep every file from being read.
+    current: file => home.current(file).catch(() => null),
+    // The present place of a file or folder below `area` of a former place, '' for anything else. Whether it is there is not looked at.
+    present(file, area) { const parts = DataFolders.below(file, former().roots).find(row => row.length > 1 && row[0].toLowerCase() === area); return parts ? path.join(paths.data, ...parts) : ''; },
     // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).
     guardRoots: () => home.known().map(dir => dir.replace(/-components$/i, '')),
     // A works folder that was moved aside is private as a whole.
@@ -127,6 +140,8 @@ const DataBackupHost = (() => {
     // Closing the window: a running job is given up; a switch or move that is done keeps its pause, which 13ax takes over.
     async closeForDesktop() { if (job?.state === 'running') { if (job.phase !== 'exchanging') job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
     takeLease: () => home.takeLease(),
+    // After a switch or a move nothing is taken in until the program is opened again: the message box says so (13ah status).
+    restart() { const row = home.restart(); return row && { ...row, variable: explicitName(), desktop: desktopLifetimeBootstrap !== null }; },
     // The start was refused. For data of the withdrawn encryption the converter is the way that always remains.
     async failedStartHelp(error) {
       if (process.argv[2] !== 'serve' || !/^work_data/.test(String(error?.code || error?.message || ''))) return '';
@@ -135,8 +150,9 @@ const DataBackupHost = (() => {
         + `Ruyi did not change your data. The data in ${root} was saved with the withdrawn experimental encryption and cannot be opened now. Quit Ruyi completely and run Convert-Encrypted-Data.cmd in the program folder: it turns the data into normal data and only reads the original.`;
     },
     async finishAtStart() { const missed = missedDataRoot(), result = await home.finishAtStart().catch(error => { throw stopped(error); }); if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result; },
-    // Shown once in the bar at the top; the settings page keeps showing it.
+    // Shown once in the bar at the top; the settings page keeps showing it. The page has its own words for `notice` in both
+    // languages, `message` is for the console.
     startNotice() { const row = home.notice(); if (!row) return null; const message = { 'place-missing': `登记的数据位置现在打不开${row.path ? '：' + row.path : ''}。可能是移动硬盘没有接上。现在用的是普通位置的数据；如果不对，请先关闭如意，接好硬盘再打开。`,
-      'move-cancelled': `上次把数据搬回普通位置没有做完，已经取消，数据仍在原处：${row.path}`, 'move-waits': `上次把数据搬回普通位置没有做完，有程序正开着文件夹 ${row.path}，暂时收不了尾。你的数据完整可用；关掉那个程序后重新打开一次如意。`, 'move-unreadable': `上次搬动数据的记录损坏了：${row.path}。没有改动任何数据。相关的文件夹列在「设置 → 备份与恢复 → 旧的数据副本」里。` }[row.kind]; return message ? { kind: 'data-place', message } : null; } });
+      'move-cancelled': `上次把数据搬回普通位置没有做完，已经取消，数据仍在原处：${row.path}`, 'move-waits': `上次把数据搬回普通位置没有做完，有程序正开着文件夹 ${row.path}，暂时收不了尾。你的数据完整可用；关掉那个程序后重新打开一次如意。`, 'move-unreadable': `上次搬动数据的记录损坏了：${row.path}。没有改动任何数据。相关的文件夹列在「设置 → 通用 → 权限与安全 → 备份与恢复 → 旧的数据副本」里。` }[row.kind]; return message ? { kind: 'data-place', notice: row.kind, path: row.path || '', message } : null; } });
   return Object.freeze({ home, backup, restore, start, cancel, status, converter });
 })();

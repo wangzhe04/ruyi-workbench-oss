@@ -9,7 +9,7 @@ import { stewardShortTitle } from './util.js';
 import { appendStaticMemoryBadge } from './memory-check-badge.js';
 // A failed tool_call card names the tool that was meant (pure leaf function, no deps).
 import { toolCardName } from './chat-render-primitives.js';
-import { turnErrorView } from './turn-error.js';
+import { splitTurnFailure, turnErrorView } from './turn-error.js';
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -170,7 +170,7 @@ export function createChatStaticRenderer(deps = {}) {
     const value = String(status || 'updated');
     return el('span', `narrative-state-pill state-${value}`, narrativeStateLabel(value));
   }
-  function narrativeSemanticCard(segment) {
+  function narrativeSemanticCard(segment, reading = false) {   // reading：只读的那一处（管家右栏「过程」）不画决定按钮，也不等它
     const type = String(segment.type || 'note');
     const settledPermission = type === 'permission' && ['allowed', 'approved'].includes(String(segment.status || ''));
     const card = el('div', `narrative-state-card narrative-${type}${settledPermission ? ' is-settled' : ''}`);
@@ -195,7 +195,7 @@ export function createChatStaticRenderer(deps = {}) {
     if (segment.note) card.append(el('div', 'narrative-state-note', narrativeReasonText(segment.note)));
     // 走查 #5：弹窗被关掉之后，对话里只剩一张「等待决定」的折叠卡，要自己去找右下角的小胶囊。待决时就地给两枚按钮，
     // 与弹窗走同一条 decide（结果事件到了，这张卡会被整张重画成「已允许／已拒绝」，按钮随之消失）。
-    if (type === 'permission' && String(segment.status || '') === 'pending' && segment.requestId && typeof decidePermission === 'function') {
+    if (!reading && type === 'permission' && String(segment.status || '') === 'pending' && segment.requestId && typeof decidePermission === 'function') {
       const id = String(segment.requestId), box = el('div', 'narrative-perm'), press = createPressGuard();
       card.append(box);
       // 与小窗同一条判据：整件事都写在这张卡上才给「允许」，否则先点开看。
@@ -385,7 +385,7 @@ export function createChatStaticRenderer(deps = {}) {
     }
     flush(block);
   }
-  function renderStaticTurnNarrative(msg, host, idScope = '', sourceLocator = null, finished = true) {
+  function renderStaticTurnNarrative(msg, host, idScope = '', sourceLocator = null, finished = true, reading = false) {
     const rawSegments = validTurnSegments(msg);
     if (!rawSegments.length) return null;
     const tools = new Map((Array.isArray(msg.toolCalls) ? msg.toolCalls : []).filter(Boolean).map(tc => [String(tc.id || ''), tc]));
@@ -459,7 +459,7 @@ export function createChatStaticRenderer(deps = {}) {
       }
       else if (segment.type === 'question') narrative.append(narrativeQuestionCard(segment));
       else if (segment.type === 'workflow') narrative.append(narrativeWorkflowCard(segment, tools)); // 代理模式 v2:工作流卡 + 信封摘要
-      else if (segment.type === 'permission' || segment.type === 'mission') narrative.append(narrativeSemanticCard(segment));
+      else if (segment.type === 'permission' || segment.type === 'mission') narrative.append(narrativeSemanticCard(segment, reading));
       else if (segment.type === 'note') narrative.append(el('div', 'msg-note', segment.text || ''));
       else if (segment.type === 'error') { const card = turnFailureCard(segment, msg); narrative.append(card || el('div', 'msg-error', segment.text || '')); }
       else if (segment.type === 'subagent') {
@@ -474,8 +474,9 @@ export function createChatStaticRenderer(deps = {}) {
   // 落盘的失败与实时那一次画同一张卡：说清出了什么事、给下一步。认不出类别的仍按原文画。
   function turnFailureCard(segment, msg) {
     if (privacyFailure(segment)) return errorCard(segment.errorClass, segment, false);
-    if (!turnErrorView({ errorClass: segment.errorClass, raw: segment.text })) return null;
-    return errorCard(segment.errorClass, segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0 });
+    // 命令行程序没有正常结束:摆出它自己的那句。
+    const own = /^(?:claude_cli|kimi_acp)_error$/.test(segment.errorClass) ? splitTurnFailure(segment.text).text : '';
+    return own || turnErrorView({ errorClass: segment.errorClass, raw: segment.text }) ? errorCard(segment.errorClass, own || segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0 }) : null;
   }
   function revealNarrativeTarget(target) {
     if (!target) return;
@@ -647,7 +648,7 @@ export function createChatStaticRenderer(deps = {}) {
     const sourceLocator = options.sessionId && Number.isSafeInteger(options.messageIndex) && !options.running ? {
       sessionId: options.sessionId, messageIndex: options.messageIndex,
       messageIdentity: { id: msg.id || '', role: msg.role, createdAt: msg.createdAt || '', turnSeq: msg.turnSeq ?? null },
-      messageSnapshot: JSON.stringify(msg),
+      messageSnapshot: JSON.stringify(msg), shown: options.shown,
     } : null;
     // 后台代理唤醒(服务端 10 scheduleAgentWake):那条 user 消息是工作台替模型起回合的系统通知,不是用户说的话 ——
     // 画成一行系统提示(本地化的短句),不出「编辑重发 / 重试 / 回溯」这些只对用户原话有意义的按钮。
@@ -678,7 +679,7 @@ export function createChatStaticRenderer(deps = {}) {
       ? msg.toolCalls.filter(tc => !nativeAgents.length || !['Agent', 'Task', 'TaskOutput'].includes(tc && tc.name))
       : [];
     let narrativeResult = null;
-    if (msg.role === 'assistant' && segments.length) narrativeResult = renderStaticTurnNarrative(msg, main, options.idScope || '', sourceLocator, !options.running);
+    if (msg.role === 'assistant' && segments.length) narrativeResult = renderStaticTurnNarrative(msg, main, options.idScope || '', sourceLocator, !options.running, options.reading);
     else {
       if (msg.thinking) { const { d } = thinkingPanel(msg.thinking); main.appendChild(d); }
       const attachmentStrip = msg.role === 'user' ? messageAttachmentStrip(msg) : null;

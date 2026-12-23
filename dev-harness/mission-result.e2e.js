@@ -243,15 +243,12 @@ function spawnWb() {
     // 128b:check／update 的落盘改走 mutateSession,盖章落在新读的那份副本(fresh)上 —— 接线本身不变。
     ok(/await maybeFinalizeMission\((?:session|fresh), 'check'\)/.test(src) && /await maybeFinalizeMission\((?:session|fresh), 'update'\)/.test(src), 's 13 check/update 接线盖章');
     ok(/Object\.defineProperty\(session, '__missionFinalizeHow'/.test(src) && /finalizeMissionAfterTurn\(session, how\)/.test(src), 's 09 回合内 mission_update 推迟盖章 + 收尾 finalize(含本回合交付)');
-    // 122-§2.4:这条原本钉的是「05 收尾那一行长什么样」（`session.mission = onDisk.mission`）——
-    // 那句已经收编进三引擎共用的 mergeMissionBeforeSave。改钉【哪件事必须成立】（纪律 5）：
-    // 收尾落盘前先把磁盘账本合并进来，并且盖章（finalizeMissionAfterTurn）排在合并【之后】，
-    // 否则章会被合并连同 mission 整份换掉。顺序判据用切片位置，不钉行号也不钉写法。
-    const claudeTail = src.slice(src.indexOf("if (stderrText.trim()) {\n    session.messages.push({ role: 'system'"));
-    const mergeAt = claudeTail.indexOf('mergeMissionBeforeSave(session, onDisk);');
-    const stampAt = claudeTail.indexOf("if (session.__missionFinalizeHow) {");
-    ok(mergeAt > 0 && stampAt > mergeAt && /async function finalizeMissionAfterTurn\(session, how\)/.test(src),
-      's 05 claude 收尾先落盘前合并、再盖当前轮 result 章（不沿用上一轮交付，也不被合并盖掉）');
+    // 收尾只有一份(10b):落盘前先把磁盘账本合并进来,再盖章 —— 反过来的话章会被合并连同 mission 整份换掉。
+    // 行为由 unit/turn-end.test.js 在三个引擎上钉;这里只钉先后。
+    const end = src.slice(src.indexOf('async function finish(turn) {'));
+    const mergeAt = end.indexOf('await readChanges(session, turn.ownTodos);'), stampAt = end.indexOf('await finalizeMissionAfterTurn(session, how)');
+    ok(mergeAt > 0 && stampAt > mergeAt && /mergeMissionBeforeSave\(session, disk\);/.test(src),
+      's 收尾先落盘前合并、再盖当前轮 result 章（不沿用上一轮交付，也不被合并盖掉）');
     ok(/result: \(session\.mission && session\.mission\.result\) \|\| null,/.test(src), 's 13d 快照带 result');
     ok(/const fold = foldTurnSummaries\(session\);/.test(src), 's 13d 折叠走 foldTurnSummaries(NaN bug 修复)');
     ok(/function archiveMissionResult\(mission\)/.test(src), 's 02 archiveMissionResult 归档旧 result');

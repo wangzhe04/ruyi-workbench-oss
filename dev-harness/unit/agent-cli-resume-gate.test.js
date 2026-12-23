@@ -237,7 +237,7 @@ test('[H1] session/prompt 应答前失败(session/resume 报错):清 injectedInd
   kimiConfig({ model: '', appendSystemPrompt: 'INDEX-MARKER-V2 请用海盗口吻' });
   fs.writeFileSync(path.join(fakeDir, 'fail-resume'), '1');
   await runTurn(session.id, '第二回合(resume 会失败)');
-  assert.match(await lastAssistantText(session.id), /ACP 调用失败/, '第二回合如实失败');
+  assert.match(await lastAssistantText(session.id), /^\[Kimi Code 请求失败\]/, '第二回合如实失败');
   assert.equal(kimiLog().filter(r => r.m === 'session/prompt' && /第二回合/.test(r.text)).length, 0, 'prompt 确实没送达');
   const s2 = await loadSession(session.id);
   assert.equal(s2.injectedIndexHash, null, '修前这里还是第二回合的新 hash → 下回合因「内容没变」不再补发');
@@ -266,7 +266,7 @@ test('[H2] prompt 已送达后 Kimi 回 JSON-RPC 错误(额度/鉴权):不清 ha
   kimiConfig({ model: '', appendSystemPrompt: 'INDEX-MARKER-V3' });
   fs.writeFileSync(path.join(fakeDir, 'fail-prompt'), '1');
   await runTurn(session.id, '第二回合(额度用尽)');
-  assert.match(await lastAssistantText(session.id), /ACP 调用失败/, '第二回合失败');
+  assert.match(await lastAssistantText(session.id), /^\[Kimi Code 请求失败\]/, '第二回合失败');
   assert.equal(kimiLog().filter(r => r.m === 'session/prompt' && /第二回合/.test(r.text) && /INDEX-MARKER-V3/.test(r.text)).length, 1, 'prompt(含新索引)已送达 Kimi');
   assert.ok((await loadSession(session.id)).injectedIndexHash, 'hash 保留:下回合不重复补发');
 });

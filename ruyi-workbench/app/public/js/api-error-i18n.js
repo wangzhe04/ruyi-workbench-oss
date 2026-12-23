@@ -48,7 +48,7 @@ const CODE_COPY = new Set([
   'converter.unreadable', 'converter.written_differs', 'converter.source_changed', 'converter.not_started', 'converter.failed',
   'rlink.brief',
   'rlink.manifest', 'rlink.binding', 'rlink.cycle',
-  'rlink.action', 'rlink.changed', 'rlink.denied', 'rlink.limit', 'rlink.unavailable',
+  'rlink.action', 'rlink.changed', 'rlink.denied', 'rlink.home', 'rlink.limited', 'rlink.limit', 'rlink.unavailable',
   'rlink.stale', 'rlink.disabled', 'rlink.protected', 'rlink.conflict', 'rlink.anchor',
   'rlink.dependency', 'rlink.timing', 'rlink.damaged', 'rlink.not_found', 'rlink.layers',
   'rlink.candidate', 'rlink.layer', 'rlink.precision', 'rlink.range', 'rlink.replacement',
@@ -73,7 +73,7 @@ const CODE_COPY = new Set([
   'work_data.encryption_requires_setup', 'work_data.maintenance_busy', 'credential_recovery.busy',
   'credential_recovery.capacity', 'credential_recovery.configuration_changed', 'credential_recovery.empty', 'credential_recovery.journal_invalid',
   'credential_recovery.journal_unreadable', 'credential_recovery.recovery_required', 'credential_recovery.ticket_expired', 'work_data_setup.busy',
-  'work_data_setup.worker_unavailable', 'work_data_setup.restore_unavailable', 'work_data_setup.password_invalid',
+  'work_data_setup.receipt_owner_unavailable', 'work_data_setup.worker_unavailable', 'work_data_setup.restore_unavailable', 'work_data_setup.password_invalid',
   'work_data_setup.plaintext_confirmation_required', 'work_data_setup.mode_conflict', 'work_data_setup.mode_unchanged',
   'work_data_setup.authority_changed', 'work_data_setup.cancel_too_late', 'work_data_setup.cancelled', 'work_data_setup.job_not_found',
   'work_data_setup.takeover_committed', 'work_data_setup.status_unavailable', 'work_data_setup.status_invalid', 'work_data_setup.job_failed',
@@ -109,10 +109,13 @@ const CODE_COPY = new Set([
   // 155 号文 BS-03：上传恢复包时才建的临时文件夹建不出来（磁盘满、权限、被占用）。
   'work_data_upload.root_unavailable',
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
-  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed',
+  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete',
+  // 3.2:对线程说的话没有递进去(13bl)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。
+  'thread.waits_permission', 'thread.queued', 'thread.answer_text_only', 'thread.not_started',
+  'steer.queue_full', 'steer.kimi_settling', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
-const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed']);
+const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started']);
 const STABLE_CODE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/;
 export function apiErrorCopyKey(code) {
   const value = typeof code === 'string' ? code : '';

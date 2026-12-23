@@ -179,5 +179,25 @@ const DataFolders = ((io, p, cryptoApi) => {
     await each(entries.filter(entry => entry.name !== last), 16, remove); for (const entry of entries) if (entry.name === last) await remove(entry);
     await patiently(() => io.rmdir(dir));
   }
-  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
+  // ── former places (data-origin-v1.json: { roots, works }) ─────────────────────────────────────────────────────
+  // Chats, records and works name files by the path of their time. A path keeps the rules of the computer that wrote it: a
+  // drive letter means Windows, whatever this one is.
+  const rulesOf = value => /^(?:[a-z]:[\\/]|\\\\)/i.test(value) ? p.win32 : p;
+  function former(origin) {
+    const full = rows => (Array.isArray(rows) ? rows.slice(0, 200) : []).filter(row => typeof row === 'string' && rulesOf(row).isAbsolute(row)), roots = new Set();
+    // Until 3.0 the usual folder had another name, and a link of that name was left behind: older chats still name it.
+    for (const root of full(origin?.roots)) { const rules = rulesOf(root); roots.add(root); if (rules.basename(root).toLowerCase() === '.ruyi-workbench') roots.add(rules.join(rules.dirname(root), '.win-claude-workbench')); }
+    return { roots: [...roots], works: [...new Set([...full(origin?.works), ...[...roots].map(root => root + '-components')])] };
+  }
+  // The parts of a path below any of these folders, one row for each folder that it lies in.
+  function below(file, roots) {
+    if (typeof file !== 'string' || !file) return []; const rules = rulesOf(file); if (!rules.isAbsolute(file)) return [];
+    return roots.filter(root => rulesOf(root) === rules).map(root => rules.relative(root, rules.resolve(file))).filter(rel => rel && rel !== '..' && !rel.startsWith('..' + rules.sep) && !rules.isAbsolute(rel))
+      .map(rel => rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, '').split(rules.sep));
+  }
+  // The work copy of a helper that a file belongs to: something in it, its record or its mark (12b).
+  const helperCopy = (name, prefix = '') => typeof name === 'string' && name.startsWith(prefix) && /^agent-worktrees\/([^/]+?)(?:\.json|\.incomplete)?(?:\/|$)/i.exec(name.slice(prefix.length))?.[1] || null;
+  // More names of one place are listed than places: as it was typed, as a link and as it really is.
+  const places = (rows, more) => [...new Set([...(Array.isArray(rows) ? rows : []), ...more].filter(row => typeof row === 'string' && row))].slice(-60);
+  return Object.freeze({ former, below, helperCopy, places, key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));

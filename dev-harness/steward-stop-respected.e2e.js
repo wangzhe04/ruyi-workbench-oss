@@ -153,7 +153,7 @@ try {
     const pause = await call('steward_run_action', { sessionId: SID_FAILED, runId: 'run_stopped', action: 'pause' }, inbox);
     ok(pause && pause.reason !== 'target_stopped', `A3 收紧类 pause 不受这道闸约束(got ${pause && (pause.reason || pause.error || 'ok')})`);
 
-    // 反向的反向:用户亲手按那枚按钮(trigger:'user',/api/steward/act 与 /api/steward/relay 都给它)。
+    // 反向的反向:用户亲手按那枚按钮(trigger:'user',/api/steward/act 给它)。
     const pressed = await call('steward_run_action', { sessionId: SID_FAILED, runId: 'run_press', action: 'resume' }, user);
     ok(pressed && pressed.reason !== 'target_stopped',
       `A4 用户自己按仍然照做(这一刀是「不自动重开」,不是「不许重开」;got ${pressed && (pressed.reason || pressed.error || 'ok')})`);

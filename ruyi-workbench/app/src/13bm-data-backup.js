@@ -10,7 +10,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   // The list of the files is kept in memory: about 1.2 GB for this many. Far above what a data folder has; copied work
   // trees can come near it. Said right after listing, before anything is written.
   const MAX_FILES = 500000;
-  const QUIET_LIMIT_MS = 10 * 60000, CLOSE_LIMIT_MS = 60000;
+  const QUIET_LIMIT_MS = 10 * 60000, CLOSE_LIMIT_MS = 60000, OPEN_AGAIN_MS = 30000;
   const pause = (ms, signal) => new Promise((resolve, reject) => {
     const abort = () => { clearTimeout(timer); reject(signal.reason); }, timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, ms);
     if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
@@ -18,11 +18,11 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   const stampName = date => date.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const PARTIAL = /^Ruyi-\d{8}-\d{6}(?:-\d+)?\.(?:tar\.gz|ruyi-backup)\.(\d{1,10})\.partial$/;
 
-  const README = '\uFEFF' + ['这是如意工作台的数据备份。请在如意里打开：设置 → 备份与恢复 → 从备份恢复。',
+  const README = '\uFEFF' + ['这是如意工作台的数据备份。请在如意里打开：设置 → 通用 → 权限与安全 → 备份与恢复 → 从备份恢复。',
     '如果要手工解压：data 是数据文件夹，components 是组件作品。同一个文件可能出现两次，以后一份为准；',
     'index.ndjson 里列出的才是完整清单，每行有路径、大小和 SHA-256。', '在没有中文代码页的 Windows 上，系统自带的 tar 会漏掉中文名的文件；请用 7-Zip 之类的程序。', '',
-    'Backup of Ruyi workbench. Restore it in the program. When unpacking by hand, a later entry replaces an earlier one with',
-    'the same path, and only the files listed in index.ndjson (path, size, SHA-256) belong to the backup.',
+    'Backup of Ruyi workbench. Restore it in the program: Settings → General → Permissions & safety → Backup and restore.',
+    'When unpacking by hand, a later entry replaces an earlier one with the same path, and only the files listed in index.ndjson (path, size, SHA-256) belong to the backup.',
     'The tar that comes with Windows leaves out names that the code page of the computer cannot show; use 7-Zip or the like.', ''].join('\r\n');
 
   // Everything that belongs into a backup: name in the backup -> { file, size, mtimeMs, id }.
@@ -112,19 +112,38 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   }
 
   function create(host) {
-    const busyNow = () => Object.entries(host.maintenance.status().busy || {}).filter(([, count]) => count > 0).map(([kind, count]) => ({ kind, count }));
+    // Small questions to a model beside the turns (worth remembering? a name for the thread; has a job ended?). With a slow model one takes
+    // up to a minute, so it is waited for while everything still works, also when it comes later.
+    const ASIDE = new Set(['memory-proposal', 'thread-brief', 'hyperlink-wake', 'hyperlink-ask']);
+    const busyNow = () => {
+      const { busy, owners } = host.maintenance.status(), aside = (owners?.open || []).filter(row => ASIDE.has(row.kind)).length;
+      return Object.entries(busy || {}).filter(([, count]) => count > 0).map(([kind, count]) => ({ kind, count })).concat(aside ? [{ kind: 'other', count: aside }] : []);
+    };
     // Waits while everything still works, then closes intake. If running work does not end within a minute after that,
     // intake opens again and the waiting goes on: the interface is never closed for long. With `keep` a successful
     // `work` leaves intake closed; it has taken over the lease then.
+    // A request of the page can stay open for long without being in `busy`, for example while its question waits for the user,
+    // and with intake closed nobody could answer. So those that are open at the start are waited for first, and so is whatever
+    // made intake open again. Later ones do not count: a page that asks all the time must not hold this up.
+    // Something without a name (a write that never ends) can also keep the program from getting quiet. Then intake is open
+    // for half a minute between the attempts, and the time limit still counts.
     async function settle(ctx, work, { keep = false } = {}) {
+      const open = () => (host.maintenance.status().owners?.open || []).map(row => row.id); let held = new Set(open());
+      // Questions that the program itself asks a model after a turn are in no table either, and a slow one takes a minute.
+      const asking = () => (host.maintenance.status().owners?.open || []).filter(row => ['memory-proposal', 'thread-brief', 'hyperlink-wake'].includes(row.kind)).length;
+      const waitsFor = () => { const own = asking(), busy = [...busyNow(), ...(own ? [{ kind: 'other', count: own }] : [])], count = open().filter(id => held.has(id)).length; const rows = busy.length || !count ? busy : [{ kind: 'requests', count }], asks = rows.length && host.questions?.() || 0;
+        return asks ? [{ kind: 'questions', count: asks }, ...rows] : rows; };
+      const unnamed = () => { const now = host.maintenance.status(); return now.dirty ? [{ kind: 'pendingWrites', count: now.dirty }] : now.writers ? [{ kind: 'writes', count: now.writers }] : [{ kind: 'other', count: 1 }]; };
       const until = Date.now() + (host.quietLimitMs || QUIET_LIMIT_MS);
-      for (;;) {
-        for (let waiting = busyNow(); waiting.length || !host.maintenance.accepting(); waiting = busyNow()) {
-          ctx.phase('waiting', { blockers: waiting }); if (Date.now() > until) fail('still_busy', { blockers: waiting });
+      for (let stuck = null; ;) {
+        if (stuck) { ctx.phase('waiting', { blockers: stuck }); if (Date.now() > until) fail('still_busy', { blockers: stuck }); if (!waitsFor().length) await pause(host.openAgainMs || OPEN_AGAIN_MS, ctx.signal); }
+        for (let waiting = waitsFor(); waiting.length || !host.maintenance.accepting(); waiting = waitsFor()) {
+          const blockers = waiting.length ? waiting : [{ kind: 'other', count: 1 }];
+          ctx.phase('waiting', { blockers }); if (Date.now() > until) fail('still_busy', { blockers });
           await pause(500, ctx.signal);
         }
         ctx.phase('settling'); const closed = new AbortController(), signal = AbortSignal.any([ctx.signal, closed.signal]);
-        const lease = host.maintenance.begin({ signal }), timer = setTimeout(() => closed.abort(), host.closeLimitMs || CLOSE_LIMIT_MS);
+        const lease = host.maintenance.begin({ signal }), timer = setTimeout(() => { held = new Set(open()); stuck = waitsFor(); if (!stuck.length) stuck = unnamed(); closed.abort(); }, (host.closeLimitMs || CLOSE_LIMIT_MS) / (stuck ? 3 : 1));
         const reopen = () => { clearTimeout(timer); if (!signal.aborted) lease.resume(); };
         try { await lease.idle(); } catch (error) { reopen(); if (closed.signal.aborted && !ctx.signal.aborted) continue; throw error; }
         clearTimeout(timer);
@@ -169,7 +188,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
       const options = { signal, progress: ctx.progress, done: (name, record) => { delete record.body; records.set(name, record); seen.add(name); lost.delete(name); }, lost: (name, error) => { records.delete(name); lost.set(name, error.code || 'EIO'); },
         inspect: (name, bytes, first) => { if (!name.startsWith('data/') || !Folders.managed(name.slice(5))) return; if (first) { sealed.delete(name); carry = ''; } const text = carry + bytes.toString('latin1'); if (Folders.looksSealed(name.slice(5), text)) sealed.add(name); carry = text.slice(-16); } };
       async function* body() {
-        yield Format.entry(Format.MANIFEST, JSON.stringify({ kind: Format.KIND, format: Format.FORMAT, createdAt: created.toISOString(), app: host.version, source: where.start,
+        yield Format.entry(Format.MANIFEST, JSON.stringify({ kind: Format.KIND, format: Format.FORMAT, createdAt: created.toISOString(), app: host.version, source: where.start, names: where.names, works: [...new Set([where.works, where.worksReal])],
           planned: { files: first.rows.size, bytes: first.bytes }, include, omitted: first.omitted }), created.getTime());
         yield Format.entry(Format.README, README, created.getTime());
         ctx.phase('copying'); yield* pack([...first.rows.keys()], first.rows, options);
@@ -197,6 +216,11 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
         for (const [name, record] of records) if (!last.rows.has(name)) records.delete(name); else if (!record.id) { records.delete(name); lost.set(name, 'CHANGING'); }
         const gone = [...lost].map(([path, code]) => ({ path, code }));
         if (gone.length && !skipUnreadable) fail('unreadable', { count: gone.length, files: gone.slice(0, 20) });
+        // A work copy of a helper is merged by comparing it with where it began: a file that is missing would count as deleted,
+        // and the merge would delete it in the project. So a copy that is not whole stays out of the backup as a whole.
+        // Beside it lie its record (.json) and the mark of an earlier gap (.incomplete): they belong to it.
+        const copyOf = name => Folders.helperCopy(name, 'data/'), torn = new Set(gone.map(row => copyOf(row.path)).filter(Boolean)), inTorn = name => torn.has(copyOf(name));
+        if (torn.size) { for (const name of records.keys()) if (inTorn(name)) records.delete(name); last.empty = last.empty.filter(dir => !inTorn(dir)); for (const id of torn) { const path = 'data/agent-worktrees/' + id; if (!gone.some(row => row.path === path)) gone.unshift({ path, code: 'HELPER_COPY' }); } }
         // A sealed record needs a key that stays on this computer. Such a backup could not be read anywhere else.
         for (const name of sealed) if (!records.has(name)) sealed.delete(name);
         if (where.leftovers || first.omitted.some(row => row.reason === 'old-key')) for (const name of records.keys()) if (/^data\/agent-runs\/.+\.events\.ndjson\.gz$/i.test(name) && await sealedInside(last.rows.get(name).file)) sealed.add(name);

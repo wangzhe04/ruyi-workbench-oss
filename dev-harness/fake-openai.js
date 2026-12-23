@@ -554,6 +554,12 @@ const server = http.createServer((req, res) => {
           return;
         }
       }
+      // 回合收尾的「值不值得记住」检查(06d)也是非流式请求,但不是摘要:单独回「不用记」,不进摘要的计数、落盘与剧本。
+      if (parsed.stream === false && /工作台记忆候选”的严格审稿人/.test(body)) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ id: 'chatcmpl-fake-memory-check', choices: [{ message: { role: 'assistant', content: '{"decision":"none","reason":"fake"}' }, finish_reason: 'stop' }], usage: { prompt_tokens: 11, completion_tokens: 3 } }));
+        return;
+      }
       // 第45波 45a:摘要请求落盘(非流式请求 = 摘要内核的调用形状),供预算化/map-reduce 断言。
       if (RECORD_SUMMARY_DIR && parsed.stream === false) {
         summarySeq += 1;

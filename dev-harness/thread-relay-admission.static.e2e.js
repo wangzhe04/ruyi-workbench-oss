@@ -15,9 +15,14 @@ const read = file => snapshot && ['09c-thread-relay.js', '10-context-governance.
   : fs.readFileSync(path.join(root, file), 'utf8');
 const copy = value => JSON.parse(JSON.stringify(value)), hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const turn = functionBlock(read('10-context-governance.js'), 'runSessionTurn');
-// The combined finalizer computes ownership before its scheduler/ordinary branch.
-const outcomeClause = sliceBlock(turn, '    const outcomeId = session.id;',
-  turn.includes('const schedulerPublishes =') ? '    if (outcomePatch || outcomePublicationError)' : '    const turnStillOwned =');
+// The record of the outcome is written by the shared end of a turn (10b). A snapshot from before that has it in 10.
+const outcomeClause = snapshot ? sliceBlock(turn, '    const outcomeId = session.id;',
+  turn.includes('const schedulerPublishes =') ? '    if (outcomePatch || outcomePublicationError)' : '    const turnStillOwned =') + '\nreturn outcomePatch;'
+  : read('10b-turn-end.js') + `
+let written = null;
+TurnEnd.outcome({ session, owner: settleEntry, body, source, result: lastResult, error: turnError, stopped: false, stillOwned: turnSettlers.get(session.id) === settleEntry, todosStartSig }).write();
+return Promise.resolve().then(() => written);
+function updateSessionMeta(id, patch) { written = patch.stewardLastTurn; }`;
 const captureClause = sliceBlock(turn, "    let deliveryCompletion = { status: 'unknown' };", "    if (source === 'thread_relay' && body.relayLifecycle)");
 const core = read('06i-steward-core.js');
 const overrides = read('02d-session-overrides.js');
@@ -39,7 +44,7 @@ function fixture() {
     safeSessionId: id => typeof id === 'string' && /^[A-Za-z0-9_-]+$/.test(id) ? id : null,
     nowIso: now, readConfig: async () => copy(config), applySessionPermissionModeOverride: s => s, resolvePermissionMode: ({ session, config }) => session.permissionMode || config.permissionMode,
     configReadFence: () => { const captured = hash(config); return () => { if (captured !== hash(config)) throw Object.assign(Error('policy changed'), { code: 'thread_relay.permission_changed' }); }; },
-    autonomyGrants: new Map(), turnSettlers: owners, activeAgentRuns: live, activeChildren: children, turnOutcomePending: new Set(),
+    autonomyGrants: new Map(), turnSettlers: owners, activeAgentRuns: live, activeChildren: children, turnOutcomePending: new Map(),
     pendingPermissions: permissions, pendingQuestions: questions, pendingPlans: plans, interventionRecordCache: cache,
     sessionDiskWriteSeqOf: sid => revisions.get(sid) || 0, agentRunWriteChains: new Map(), redact: value => String(value),
     agentRunFile: (sid, rid) => sid + '/' + rid + '.json',
@@ -64,9 +69,9 @@ function fixture() {
     acquireToolResourceLease: async () => 'synthetic-lease', releaseResourceLease() {}, normalizeAgentResources: r => r, requestSessionExecutionStop() {},
   };
   async function finish(sid, owner, result = { ok: true }, stopped = false) {
-    const session = value(sid), inputs = { session, source: 'http', STEWARD_SESSION_ID: 'steward', lastResult: result, turnError: '', nowIso: now,
+    const session = value(sid), inputs = { session, source: 'http', STEWARD_SESSION_ID: 'steward', lastResult: result, turnError: '', nowIso: now, SessionExecutionHooks: {}, StewardHooks: {},
       body: {}, todosStartSig: '', settleEntry: owner, turnSettlers: owners, turnOutcomePending: sandbox.turnOutcomePending, sessionMissionId: s => s.missionId, stewardWatchedThread: helpers.stewardWatchedThread, turnResultStopped: helpers.turnResultStopped };
-    const patch = vm.runInNewContext('(function(){' + outcomeClause + '\nreturn outcomePatch;})()', inputs);
+    const patch = await vm.runInNewContext('(function(){' + outcomeClause + '})()', inputs);
     if (patch) session.stewardLastTurn = copy(patch);
     sandbox.turnOutcomePending.delete(sid); // The synthetic metadata writer committed the patch above.
     if (!captureClause) return { status: 'unknown' };

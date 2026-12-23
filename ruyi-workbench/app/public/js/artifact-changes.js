@@ -7,7 +7,7 @@
 import { state } from './state.js';
 import { $, el, fileBasename, fmtBytes, toast } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
-import { t, tCount, hasTranslation } from './i18n.js';
+import { getLocale, t, tCount, hasTranslation } from './i18n.js';
 
 export const ARTIFACT_KIND_ICON = {
   img: '🖼',
@@ -105,7 +105,7 @@ export function mentionedDeliverables(session) {
       const key = turnSeq + '|' + pathKey(ref);
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ turnSeq, ref });
+      out.push({ turnSeq, ref, ...(message.turnSummary?.cwd ? { cwd: String(message.turnSummary.cwd) } : {}) });
     }
   }
   return out;
@@ -121,8 +121,8 @@ export function resolveArtifactGroups(groups, mentions, listings, cwd) {
       byPath.set(pathKey(item.path), { ...item, turnSeq: group.turnSeq });
     }
   }
-  for (const { turnSeq, ref } of mentions) {
-    const full = resolveMention(ref, cwd);
+  for (const { turnSeq, ref, cwd: at } of mentions) {
+    const full = resolveMention(ref, at || cwd);
     if (!full || !listings.get(pathKey(dirOf(full)))?.has(pathKey(full))) continue;
     const key = pathKey(full);
     const prior = byPath.get(key);
@@ -158,163 +158,184 @@ export function crudeLineDiff(before, after) {
   };
 }
 
-export function createArtifactChangesDomain({
-  apiErrText = fallbackApiErrText,
-  renderFilePreviewInto = async () => {},
-  runTool = async () => {},
-  rollbackTurn = async () => {},
-  buildModal = () => ({ close() {} }),
-} = {}) {
-  const changesState = { loading: false };
+// 目录实况:一层 file_list,每个目录一发(最多 10 个),读不出来记 null。
+async function readDirListings(dirs) {
+  const listings = new Map();
+  await Promise.all([...new Map(dirs.filter(Boolean).map(dir => [pathKey(dir), dir])).values()].slice(0, 10).map(async dir => {
+    try {
+      const response = await api('/api/tools/file_list', {
+        method: 'POST',
+        body: JSON.stringify({ root: dir, recursive: false, absolute: true, maxFiles: 2000 }),
+      });
+      const result = response && response.result;
+      listings.set(pathKey(dir), result && result.ok && Array.isArray(result.files) && result.truncated !== true
+        ? new Set(result.files.map(file => pathKey(file.path))) : null);
+    } catch { listings.set(pathKey(dir), null); }
+  }));
+  return listings;
+}
 
-  async function renderArtifactsGallery() {
-    const sessionId = state.currentSession?.id;
-    if (sessionId) {
-      try {
-        const result = await api(`/api/sessions/${sessionId}`);
-        if (result && result.session && state.currentSession?.id === sessionId) {
-          state.currentSession = result.session;
-        }
-      } catch {
-        // 拉取失败静默沿用旧数据，不清空已有产物。
-      }
+// 一条线程的产物，按回合分组：回合摘要里记着的，加上回复里点名、且确实在那儿的。换过文件夹的线程，每一轮的相对写法
+// 按【那一轮】的文件夹认（turnSummary.cwd），没记的老回合按现在这个。
+export async function artifactGroupsOf(session) {
+  const cwd = session && session.cwd, groups = collectSessionArtifacts(session), mentions = mentionedDeliverables(session);
+  if (!groups.length && !mentions.length) return groups;
+  try {
+    const dirs = [cwd, ...groups.flatMap(group => group.items.map(item => dirOf(item.path))),
+      ...mentions.slice().reverse().map(m => dirOf(resolveMention(m.ref, m.cwd || cwd)))];
+    return resolveArtifactGroups(groups, mentions, await readDirListings(dirs), cwd);
+  } catch { return groups; /* 读不出目录就按会话记录原样显示 */ }
+}
+
+function changeToolLabel(entry) {
+  const tool = String(entry && entry.tool || '').replace(/^.+?__/, '');
+  // t() 对缺键回的是真值 `[key]`,`t(k) || tool` 永远走不到回落 —— 先问 hasTranslation,没有译文就显示工具原名。
+  return tool ? (hasTranslation('changes.tool.' + tool) ? t('changes.tool.' + tool) : tool) : '';
+}
+
+function changeSizeTransition(entry) {
+  const beforeBytes = Number(entry && entry.bytes);
+  const currentBytes = Number(entry && entry.currentBytes);
+  const before = Number.isFinite(beforeBytes) && beforeBytes > 0 ? fmtBytes(beforeBytes) : null;
+  const current = Number.isFinite(currentBytes) && currentBytes >= 0 ? fmtBytes(currentBytes) : null;
+  if (entry && entry.op === 'create') {
+    return current ? t('changes.sizeCreateSized', { size: current }) : t('changes.sizeCreate');
+  }
+  if (entry && entry.op === 'delete') {
+    return before ? t('changes.sizeDelete', { size: before }) : t('changes.sizeDeleted');
+  }
+  if (before && current) return `${before} → ${current}`;
+  return before ? t('changes.sizeBefore', { size: before }) : '';
+}
+
+function changeKindIcon(pathValue) {
+  const match = String(pathValue || '').toLowerCase().match(/\.([a-z0-9]+)$/);
+  const extension = match ? match[1] : '';
+  if (/^(png|jpe?g|gif|bmp|webp|svg|ico|tiff?)$/.test(extension)) return ARTIFACT_KIND_ICON.img;
+  if (extension === 'md' || extension === 'markdown') return ARTIFACT_KIND_ICON.md;
+  if (extension === 'csv' || extension === 'tsv') return ARTIFACT_KIND_ICON.csv;
+  if (extension === 'xlsx' || extension === 'xls') return ARTIFACT_KIND_ICON.xlsx;
+  if (extension === 'docx' || extension === 'doc') return ARTIFACT_KIND_ICON.docx;
+  if (extension === 'pdf') return ARTIFACT_KIND_ICON.pdf;
+  if (extension === 'html' || extension === 'htm') return ARTIFACT_KIND_ICON.html;
+  if (/^(txt|log|json|js|ts|py|md|css|xml|yml|yaml|ini|cfg|conf)$/.test(extension)) {
+    return ARTIFACT_KIND_ICON.txt;
+  }
+  return ARTIFACT_KIND_ICON.other;
+}
+
+// ── 两个视图 ────────────────────────────────────────────────────────────────
+// 155 号文 3.2：同一条线程在工作台右栏和管家右栏里打开的是【同一份】产物与改动。每一处摆放各要一个视图：自己的节点、
+// 自己的线程。这里不看工作台此刻开着谁 —— 管家视角里那一条屏幕上根本没有。
+//   list／preview  取节点的函数（节点可能还没进页面）
+//   thread         { id(), session(), reload?(), compose?() }：编号、手上的会话、要不要先取一份新的、预览里写话写进谁的输入框
+// 换了线程之后才回来的那一发一律作废（seq ＋ 编号两道）。
+// 每个视图有三个口：paint／load 整页重画（预览收起来）；follow 是线程往前走了一步：内容没变就什么都不动，变了只换那几行，
+// 打开着的预览留着；clear 是换了线程：上一条的东西当场拿走（正在放的片子也停）。
+
+// 换线程时预览要真的拿掉，不能只藏起来：里面的播放器离开页面才会停。
+function emptyPreview(box) {
+  if (!box) return;
+  box.replaceChildren();
+  box.classList.add('hidden');
+}
+function noteInto(list, cls, text) {
+  if (list) list.replaceChildren(...(text ? [el('div', cls, text)] : []));
+}
+
+function createArtifactsView({ renderFilePreviewInto, runTool }, { list: listOf, preview: previewOf, thread }) {
+  let seq = 0, painted = { id: '', content: '' };
+  async function refresh() {
+    if (thread.id() && thread.reload) {
+      try { await thread.reload(); } catch { /* 拉取失败静默沿用旧数据，不清空已有产物。 */ }
     }
-    await renderArtifactsFromState();
+    await paint();
   }
-
-  // 目录实况:一层 file_list,每个目录一发(最多 10 个),读不出来记 null。
-  async function readDirListings(dirs) {
-    const listings = new Map();
-    await Promise.all([...new Map(dirs.filter(Boolean).map(dir => [pathKey(dir), dir])).values()].slice(0, 10).map(async dir => {
-      try {
-        const response = await api('/api/tools/file_list', {
-          method: 'POST',
-          body: JSON.stringify({ root: dir, recursive: false, absolute: true, maxFiles: 2000 }),
-        });
-        const result = response && response.result;
-        listings.set(pathKey(dir), result && result.ok && Array.isArray(result.files) && result.truncated !== true
-          ? new Set(result.files.map(file => pathKey(file.path))) : null);
-      } catch { listings.set(pathKey(dir), null); }
-    }));
-    return listings;
-  }
-
-  let artifactRenderSeq = 0;
-  async function renderArtifactsFromState() {
-    const list = $('artifactsList');
+  const paint = () => draw(false);
+  const follow = () => draw(true);
+  async function draw(quiet) {
+    const list = listOf();
     if (!list) return;
-    const seq = ++artifactRenderSeq;
-    const session = state.currentSession;
-    let groups = collectSessionArtifacts(session);
-    const mentions = mentionedDeliverables(session);
-    if (groups.length || mentions.length) {
-      try {
-        const dirs = [session && session.cwd, ...groups.flatMap(group => group.items.map(item => dirOf(item.path))),
-          ...mentions.slice().reverse().map(m => dirOf(resolveMention(m.ref, session && session.cwd)))];
-        groups = resolveArtifactGroups(groups, mentions, await readDirListings(dirs), session && session.cwd);
-      } catch { /* 读不出目录就按会话记录原样显示 */ }
-      if (seq !== artifactRenderSeq || state.currentSession !== session) return;
-    }
+    const mine = ++seq, sessionId = thread.id(), session = thread.session();
+    const groups = await artifactGroupsOf(session);
+    if (mine !== seq || thread.id() !== sessionId) return;
+    const content = JSON.stringify([getLocale(), groups]), same = painted.id === sessionId;
+    if (quiet && same && content === painted.content) return;
+    if (!quiet || !same) emptyPreview(previewOf());
+    painted = { id: sessionId, content };
     list.textContent = '';
-    $('artifactPreview')?.classList.add('hidden');
-    const total = groups.reduce((count, group) => count + group.items.length, 0);
-    if (!total) {
+    if (!groups.some(group => group.items.length)) {
       list.appendChild(el('div', 'artifacts-empty', t('tool.artifacts.empty')));
       return;
     }
     for (const group of groups) {
       list.appendChild(el('div', 'artifacts-turn-head', t('tool.artifacts.turn', { turn: group.turnSeq })));
-      for (const artifact of group.items) {
-        const row = el('div', 'artifact-row');
-        row.append(
-          el('span', 'artifact-icon', ARTIFACT_KIND_ICON[artifact.kind] || ARTIFACT_KIND_ICON.other),
-          el('span', 'artifact-name', fileBasename(artifact.path)),
-        );
-        row.querySelector('.artifact-name').title = artifact.path;
-        const actions = el('span', 'artifact-actions');
-        const preview = el('button', 'mini', t('common.preview'));
-        preview.onclick = () => renderFilePreviewInto($('artifactPreview'), artifact.path);
-        const open = el('button', 'mini', t('common.open'));
-        open.onclick = () => runTool('office_open', { path: artifact.path });
-        actions.append(preview, open);
-        row.appendChild(actions);
-        list.appendChild(row);
-      }
+      for (const artifact of group.items) list.appendChild(artifactRow(artifact, sessionId));
     }
   }
+  function artifactRow(artifact, sessionId) {
+    const row = el('div', 'artifact-row');
+    row.append(
+      el('span', 'artifact-icon', ARTIFACT_KIND_ICON[artifact.kind] || ARTIFACT_KIND_ICON.other),
+      el('span', 'artifact-name', fileBasename(artifact.path)),
+    );
+    row.querySelector('.artifact-name').title = artifact.path;
+    const actions = el('span', 'artifact-actions');
+    const preview = el('button', 'mini', t('common.preview'));
+    preview.onclick = () => renderFilePreviewInto(previewOf(), artifact.path, { sessionId, thread: thread.compose?.() });
+    const open = el('button', 'mini', t('common.open'));
+    open.onclick = () => runTool('office_open', { path: artifact.path });
+    actions.append(preview, open);
+    row.appendChild(actions);
+    return row;
+  }
+  function clear(text = '') {
+    seq += 1;
+    painted = { id: '', content: '' };
+    noteInto(listOf(), 'artifacts-empty', text);
+    emptyPreview(previewOf());
+  }
+  return Object.freeze({ refresh, paint, follow, clear });
+}
 
-  function changeToolLabel(entry) {
-    const tool = String(entry && entry.tool || '').replace(/^.+?__/, '');
-    // t() 对缺键回的是真值 `[key]`,`t(k) || tool` 永远走不到回落 —— 先问 hasTranslation,没有译文就显示工具原名。
-    return tool ? (hasTranslation('changes.tool.' + tool) ? t('changes.tool.' + tool) : tool) : '';
+function createChangesView(services, { list: listOf, preview: previewOf, thread }) {
+  const { apiErrText, rollbackTurn, buildModal, runTool, diffs } = services;
+  let seq = 0, painted = { id: '', content: '' };
+  // 这一屏还是不是这条线程的：按下撤销、恢复的那一刻都要再问一次。确认框里那一下除外：框上写着是哪个文件，它归打开它的那条线程。
+  const still = sessionId => thread.id() === sessionId;
+  const say = text => { painted = { id: '', content: '' }; noteInto(listOf(), 'changes-empty', text); };
+  function clear(text = '') {
+    seq += 1;
+    say(text);
+    emptyPreview(previewOf());
   }
 
-  function changeSizeTransition(entry) {
-    const beforeBytes = Number(entry && entry.bytes);
-    const currentBytes = Number(entry && entry.currentBytes);
-    const before = Number.isFinite(beforeBytes) && beforeBytes > 0 ? fmtBytes(beforeBytes) : null;
-    const current = Number.isFinite(currentBytes) && currentBytes >= 0 ? fmtBytes(currentBytes) : null;
-    if (entry && entry.op === 'create') {
-      return current ? t('changes.sizeCreateSized', { size: current }) : t('changes.sizeCreate');
-    }
-    if (entry && entry.op === 'delete') {
-      return before ? t('changes.sizeDelete', { size: before }) : t('changes.sizeDeleted');
-    }
-    if (before && current) return `${before} → ${current}`;
-    return before ? t('changes.sizeBefore', { size: before }) : '';
-  }
-
-  function changeKindIcon(pathValue) {
-    const match = String(pathValue || '').toLowerCase().match(/\.([a-z0-9]+)$/);
-    const extension = match ? match[1] : '';
-    if (/^(png|jpe?g|gif|bmp|webp|svg|ico|tiff?)$/.test(extension)) return ARTIFACT_KIND_ICON.img;
-    if (extension === 'md' || extension === 'markdown') return ARTIFACT_KIND_ICON.md;
-    if (extension === 'csv' || extension === 'tsv') return ARTIFACT_KIND_ICON.csv;
-    if (extension === 'xlsx' || extension === 'xls') return ARTIFACT_KIND_ICON.xlsx;
-    if (extension === 'docx' || extension === 'doc') return ARTIFACT_KIND_ICON.docx;
-    if (extension === 'pdf') return ARTIFACT_KIND_ICON.pdf;
-    if (extension === 'html' || extension === 'htm') return ARTIFACT_KIND_ICON.html;
-    if (/^(txt|log|json|js|ts|py|md|css|xml|yml|yaml|ini|cfg|conf)$/.test(extension)) {
-      return ARTIFACT_KIND_ICON.txt;
-    }
-    return ARTIFACT_KIND_ICON.other;
-  }
-
-  async function loadChanges() {
-    if (changesState.loading) return;
-    const list = $('changesList');
-    if (!list) return;
-    const sessionId = state.currentSession?.id;
-    if (!sessionId) {
-      list.textContent = '';
-      list.appendChild(el('div', 'changes-empty', t('changes.emptyHint')));
-      return;
-    }
-    changesState.loading = true;
-    list.textContent = '';
-    list.appendChild(el('div', 'changes-empty', t('common.loading')));
+  const load = () => fetchInto(false);
+  const follow = () => fetchInto(true);
+  async function fetchInto(quiet) {
+    if (!listOf()) return;
+    const mine = ++seq, sessionId = thread.id();
+    if (!sessionId) { say(t('changes.emptyHint')); return; }
+    if (!quiet || painted.id !== sessionId) say(t('common.loading'));
     let entries = [];
     try {
       const result = await api('/api/checkpoints?sessionId=' + encodeURIComponent(sessionId));
       entries = result && Array.isArray(result.entries) ? result.entries : [];
     } catch (error) {
-      if (state.currentSession?.id === sessionId) {
-        list.textContent = '';
-        list.appendChild(el('div', 'changes-empty', t('changes.loadFailed') + apiErrText(error)));
-      }
-      changesState.loading = false;
+      if (mine === seq && still(sessionId)) say(t('changes.loadFailed') + apiErrText(error));
       return;
     }
-    changesState.loading = false;
-    if (state.currentSession?.id !== sessionId) return;
-    renderChanges(entries);
+    if (mine === seq && still(sessionId)) render(entries, sessionId, quiet);
   }
 
-  function renderChanges(entries) {
-    const list = $('changesList');
+  function render(entries, sessionId = thread.id(), quiet = false) {
+    const list = listOf();
     if (!list) return;
+    const content = JSON.stringify([getLocale(), entries]), same = painted.id === sessionId;
+    if (quiet && same && content === painted.content) return;
+    if (!quiet || !same) emptyPreview(previewOf());
+    painted = { id: sessionId, content };
     list.textContent = '';
-    $('changesPreview')?.classList.add('hidden');
     const valid = (entries || []).filter(entry => entry && entry.path);
     if (!valid.length) {
       list.appendChild(el('div', 'changes-empty', t('changes.emptyHint')));
@@ -329,70 +350,138 @@ export function createArtifactChangesDomain({
     const rounds = [...byTurn.entries()].sort((left, right) => right[0] - left[0]);
     for (const [turnSeq, items] of rounds) {
       items.sort((left, right) => Number(right.entrySeq) - Number(left.entrySeq));
-      const card = el('div', 'change-card');
-      const head = el('div', 'change-card-head');
-      head.append(el('span', 'change-round-title', t('changes.roundTitle', { n: turnSeq })));
-      head.append(el('span', 'change-round-count muted', tCount('changes.roundCount', items.length)));
-      const roundActions = el('span', 'change-round-actions');
-      if (items.some(entry => !entry.skipped)) {
-        const undoAll = el('button', 'mini change-undo-all', t('changes.revertTurn'));
-        undoAll.onclick = () => rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'));
-        roundActions.append(undoAll);
-      }
-      if (items.some(entry => !entry.skipped && isTextishPath(entry.path))) {
-        const nativeDiff = el('button', 'mini change-open-turn', t('changes.openTurnExternalDiff'));
-        nativeDiff.onclick = () => openExternalChange({ turnSeq }, nativeDiff);
-        roundActions.append(nativeDiff);
-      }
-      if (roundActions.childNodes.length) head.append(roundActions);
-      card.append(head);
-      const body = el('div', 'change-card-body');
-      for (const entry of items) {
-        const pathValue = String(entry.path);
-        const operation = ['create', 'modify', 'delete'].includes(entry.op) ? entry.op : 'unknown';
-        const row = el('div', 'change-row' + (entry.skipped ? ' skipped' : ''));
-        const rowHead = el('div', 'change-row-head');
-        rowHead.append(el('span', 'change-op ' + operation, t(hasTranslation('changes.op.' + operation) ? 'changes.op.' + operation : 'changes.op.modify')));
-        rowHead.append(el('span', 'change-icon', changeKindIcon(pathValue)));
-        const name = el('span', 'change-name', fileBasename(pathValue));
-        name.title = pathValue;
-        rowHead.append(name);
-        if (entry.skipped) {
-          rowHead.append(el('span', 'change-skip', t('changes.skippedLabel')));
-        } else {
-          const undo = el('button', 'mini change-undo', t('changes.revert'));
-          undo.title = t('changes.revertTitle');
-          undo.onclick = () => confirmRollbackEntry(entry, pathValue, undo);
-          rowHead.append(undo);
-        }
-        row.append(rowHead);
-        const meta = el('div', 'change-row-meta muted');
-        const tool = changeToolLabel(entry);
-        if (tool) meta.append(el('span', 'change-tool', tool));
-        const size = changeSizeTransition(entry);
-        if (size) meta.append(el('span', 'change-size', size));
-        if (!entry.skipped) {
-          if (isTextishPath(pathValue)) {
-            const view = el('button', 'link-mini change-view', t('changes.viewDiff'));
-            view.onclick = () => openChangeDiff(entry);
-            const nativeDiff = el('button', 'link-mini change-native-diff', t('changes.openExternalDiff'));
-            nativeDiff.onclick = () => openExternalChange(entry, nativeDiff);
-            meta.append(view, nativeDiff);
-          } else if (entry.op !== 'delete') {
-            const open = el('button', 'link-mini change-view', t('common.open'));
-            open.onclick = () => runTool('office_open', { path: pathValue });
-            meta.append(open);
-          }
-        }
-        row.append(meta);
-        body.append(row);
-      }
-      card.append(body);
-      list.append(card);
+      list.append(roundCard(turnSeq, items, sessionId));
     }
   }
 
-  async function openExternalChange(entry, button, sessionId = state.currentSession?.id) {
+  function roundCard(turnSeq, items, sessionId) {
+    const card = el('div', 'change-card');
+    const head = el('div', 'change-card-head');
+    head.append(el('span', 'change-round-title', t('changes.roundTitle', { n: turnSeq })));
+    head.append(el('span', 'change-round-count muted', tCount('changes.roundCount', items.length)));
+    const roundActions = el('span', 'change-round-actions');
+    if (items.some(entry => !entry.skipped)) {
+      const undoAll = el('button', 'mini change-undo-all', t('changes.revertTurn'));
+      undoAll.onclick = async () => { if (!still(sessionId)) return; await rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); if (still(sessionId)) load(); };
+      roundActions.append(undoAll);
+    }
+    if (items.some(entry => !entry.skipped && isTextishPath(entry.path))) {
+      const nativeDiff = el('button', 'mini change-open-turn', t('changes.openTurnExternalDiff'));
+      nativeDiff.onclick = () => diffs.openExternal({ turnSeq }, nativeDiff, sessionId);
+      roundActions.append(nativeDiff);
+    }
+    if (roundActions.childNodes.length) head.append(roundActions);
+    card.append(head);
+    const body = el('div', 'change-card-body');
+    for (const entry of items) {
+      const pathValue = String(entry.path);
+      const operation = ['create', 'modify', 'delete'].includes(entry.op) ? entry.op : 'unknown';
+      const row = el('div', 'change-row' + (entry.skipped ? ' skipped' : ''));
+      const rowHead = el('div', 'change-row-head');
+      rowHead.append(el('span', 'change-op ' + operation, t(hasTranslation('changes.op.' + operation) ? 'changes.op.' + operation : 'changes.op.modify')));
+      rowHead.append(el('span', 'change-icon', changeKindIcon(pathValue)));
+      const name = el('span', 'change-name', fileBasename(pathValue));
+      name.title = pathValue;
+      rowHead.append(name);
+      if (entry.skipped) {
+        rowHead.append(el('span', 'change-skip', t('changes.skippedLabel')));
+      } else {
+        const undo = el('button', 'mini change-undo', t('changes.revert'));
+        undo.title = t('changes.revertTitle');
+        undo.onclick = () => { if (still(sessionId)) confirmRollbackEntry(entry, pathValue, undo, sessionId); };
+        rowHead.append(undo);
+      }
+      row.append(rowHead);
+      const meta = el('div', 'change-row-meta muted');
+      const tool = changeToolLabel(entry);
+      if (tool) meta.append(el('span', 'change-tool', tool));
+      const size = changeSizeTransition(entry);
+      if (size) meta.append(el('span', 'change-size', size));
+      if (!entry.skipped) {
+        if (isTextishPath(pathValue)) {
+          const view = el('button', 'link-mini change-view', t('changes.viewDiff'));
+          view.onclick = () => diffs.open(entry, sessionId, previewOf(), still);
+          const nativeDiff = el('button', 'link-mini change-native-diff', t('changes.openExternalDiff'));
+          nativeDiff.onclick = () => diffs.openExternal(entry, nativeDiff, sessionId);
+          meta.append(view, nativeDiff);
+        } else if (entry.op !== 'delete') {
+          const open = el('button', 'link-mini change-view', t('common.open'));
+          open.onclick = () => runTool('office_open', { path: pathValue });
+          meta.append(open);
+        }
+      }
+      row.append(meta);
+      body.append(row);
+    }
+    card.append(body);
+    return card;
+  }
+
+  function confirmRollbackEntry(entry, fullPath, button, sessionId) {
+    const turnSeq = Number(entry.turnSeq);
+    const entrySeq = Number(entry.entrySeq);
+    const body = el('div', 'confirm-body');
+    // 按 op 说实话：撤销「新建」＝删除这个文件，撤销「删除」＝把它找回来；只有「修改」才是恢复到改动前。
+    const bodyText = entry.op === 'create' ? t('changes.revert.confirm.create', { path: fileBasename(fullPath) })
+      : entry.op === 'delete' ? t('changes.revert.confirm.delete', { path: fileBasename(fullPath) })
+      : t('changes.confirmRollbackBody', { path: fileBasename(fullPath), turn: turnSeq || 0 });
+    body.append(el('p', '', bodyText));
+    const foot = el('div', 'confirm-foot');
+    const cancel = el('button', '', t('common.cancel'));
+    const confirm = el('button', 'primary', t('changes.revert'));
+    foot.append(cancel, confirm);
+    const modal = buildModal(t('changes.confirmRollbackTitle'), body, foot);
+    cancel.onclick = () => modal.close();
+    confirm.onclick = async () => {
+      modal.close();
+      await rollbackChangeEntry(turnSeq, entrySeq, fullPath, button, sessionId);
+    };
+  }
+
+  async function rollbackChangeEntry(turnSeq, entrySeq, fullPath, button, sessionId) {
+    if (!sessionId) {
+      toast(t('toast.noSession'), 'err');
+      return;
+    }
+    if (button) {
+      button.disabled = true;
+      button.textContent = t('changes.reverting');
+    }
+    try {
+      const result = await api('/api/checkpoints/rollback', {
+        method: 'POST',
+        body: JSON.stringify({ sessionId, turnSeq, entrySeq }),
+      });
+      if (!result || !result.ok || (result.failed || []).length) {
+        if (button) {
+          button.disabled = false;
+          button.textContent = t('changes.revert');   // 按钮文字是 changes.revert(「撤销」);changes.revertTitle 是 tooltip 长句,不能当按钮文字
+        }
+        const failure = result?.failed?.[0]?.reason;
+        const reason = apiErrText(result && result.error)
+          || (String(failure || '').startsWith('workspace_file_changed') ? t('changes.revert.reason.peerChanged') : String(failure || '').startsWith('move_kept') ? t('changes.revert.reason.moveKept') : failure)
+          || t('common.unknownError');
+        toast(t('toast.rollbackFail', { p1: reason }), 'err');
+        return;
+      }
+      toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
+      load();
+    } catch (error) {
+      if (button) {
+        button.disabled = false;
+        button.textContent = t('changes.revert');
+      }
+      toast(t('toast.rollbackFail', { p1: apiErrText(error) }), 'err');
+    }
+  }
+
+  return Object.freeze({ load, follow, clear, render, shows: still });
+}
+
+// 一处改动的前后对比：独立窗口，被浏览器拦下时就地画在 preview 里。回合卡、两个视角的「改动」都用它。
+// still(sessionId) 答「这条线程还在屏幕上吗」；缺省问工作台（回合卡就在它的对话里）。
+function createDiffs({ apiErrText, runTool, onRestored }) {
+  async function openExternal(entry, button, sessionId = state.currentSession?.id) {
     if (!sessionId) return toast(t('toast.noSession'), 'err');
     const original = button && button.textContent;
     if (button) { button.disabled = true; button.textContent = t('changes.openingExternal'); }
@@ -418,7 +507,7 @@ export function createArtifactChangesDomain({
     }
   }
 
-  function createChangeDiffWindow(entry) {
+  function diffWindow(entry) {
     let popup = null;
     try {
       popup = window.open('', '_blank', 'popup=yes,width=1100,height=780,resizable=yes,scrollbars=yes');
@@ -456,10 +545,10 @@ export function createArtifactChangesDomain({
     }
   }
 
-  async function openChangeDiff(entry, sessionId = state.currentSession?.id, inlinePreview = null) {
+  async function open(entry, sessionId = state.currentSession?.id, inlinePreview = null, still = id => state.currentSession?.id === id) {
     if (!sessionId) return;
-    const standalone = createChangeDiffWindow(entry);
-    const box = standalone?.host || inlinePreview || $('changesPreview');
+    const standalone = diffWindow(entry);
+    const box = standalone?.host || inlinePreview;
     if (!box) return;
     box.classList.remove('hidden');
     // Multiple selections can share an inline preview. Let only its latest
@@ -480,15 +569,15 @@ export function createArtifactChangesDomain({
     }
     if (box.pendingCheckpointDiff !== pending || (standalone && standalone.popup.closed)) return;
     box.textContent = '';
-    renderChangeDiffInto(box, diff, entry, standalone, sessionId);
+    paintInto(box, diff, entry, standalone, sessionId, still);
   }
 
-  function renderChangeDiffInto(box, diffData, entry, standalone, sessionId) {
+  function paintInto(box, diffData, entry, standalone, sessionId, still) {
     const head = el('div', 'cdiff-head');
     head.append(el('span', 'cdiff-name', fileBasename(entry.path)));
     if (entry.op !== 'delete') {
       const open = el('button', 'link-mini', t('changes.openCurrentFile'));
-      open.onclick = () => openExternalChange({ ...entry, action: 'open' }, open, sessionId);
+      open.onclick = () => openExternal({ ...entry, action: 'open' }, open, sessionId);
       head.append(open);
     }
     const close = el('button', 'link-mini', standalone ? t('common.close') : t('changes.collapse'));
@@ -516,7 +605,7 @@ export function createArtifactChangesDomain({
       if (diffData.op !== 'delete') {
         const open = el('button', 'mini', t('changes.openFileView'));
         open.onclick = () => {
-          if (state.currentSession?.id !== sessionId) return toast(t('changes.returnToSession'),'err');
+          if (!still(sessionId)) return toast(t('changes.returnToSession'),'err');
           runTool('office_open', { path: entry.path });
         };
         box.append(open);
@@ -566,7 +655,7 @@ export function createArtifactChangesDomain({
       confirm.dataset.checkpointRestore = 'confirm';
       review.append(el('p','',t('changes.reviewRestore.only',{path:entry.path})),confirm);
       confirm.onclick = async () => {
-        if (state.currentSession?.id !== sessionId) { confirm.disabled = true; toast(t('changes.reviewRestore.reload'),'err'); return; }
+        if (!still(sessionId)) { confirm.disabled = true; toast(t('changes.reviewRestore.reload'),'err'); return; }
         confirm.disabled = true;
         try {
           const result = await api('/api/checkpoints/rollback',{method:'POST',body:JSON.stringify({
@@ -574,7 +663,7 @@ export function createArtifactChangesDomain({
           })});
           if (!result?.ok || result.failed?.length) throw Error();
           review.replaceChildren(el('p','',t('toast.rollbackDone',{p1:fileBasename(entry.path)})));
-          loadChanges();
+          onRestored(sessionId);
         } catch {
           review.append(el('p','',t('changes.reviewRestore.reload')));
         }
@@ -583,84 +672,55 @@ export function createArtifactChangesDomain({
     }
   }
 
-  function confirmRollbackEntry(entry, fullPath, button) {
-    const turnSeq = Number(entry.turnSeq);
-    const entrySeq = Number(entry.entrySeq);
-    const body = el('div', 'confirm-body');
-    // 按 op 说实话：撤销「新建」＝删除这个文件，撤销「删除」＝把它找回来；只有「修改」才是恢复到改动前。
-    const bodyText = entry.op === 'create' ? t('changes.revert.confirm.create', { path: fileBasename(fullPath) })
-      : entry.op === 'delete' ? t('changes.revert.confirm.delete', { path: fileBasename(fullPath) })
-      : t('changes.confirmRollbackBody', { path: fileBasename(fullPath), turn: turnSeq || 0 });
-    body.append(el('p', '', bodyText));
-    const foot = el('div', 'confirm-foot');
-    const cancel = el('button', '', t('common.cancel'));
-    const confirm = el('button', 'primary', t('changes.revert'));
-    foot.append(cancel, confirm);
-    const modal = buildModal(t('changes.confirmRollbackTitle'), body, foot);
-    cancel.onclick = () => modal.close();
-    confirm.onclick = async () => {
-      modal.close();
-      await rollbackChangeEntry(turnSeq, entrySeq, fullPath, button);
-    };
-  }
+  return Object.freeze({ open, openExternal });
+}
 
-  async function rollbackChangeEntry(turnSeq, entrySeq, fullPath, button) {
-    const sessionId = state.currentSession?.id;
-    if (!sessionId) {
-      toast(t('toast.noSession'), 'err');
-      return;
-    }
-    if (button) {
-      button.disabled = true;
-      button.textContent = t('changes.reverting');
-    }
-    try {
-      const result = await api('/api/checkpoints/rollback', {
-        method: 'POST',
-        body: JSON.stringify({ sessionId, turnSeq, entrySeq }),
-      });
-      if (!result || !result.ok || (result.failed || []).length) {
-        if (button) {
-          button.disabled = false;
-          button.textContent = t('changes.revert');   // 按钮文字是 changes.revert(「撤销」);changes.revertTitle 是 tooltip 长句,不能当按钮文字
-        }
-        const failure = result?.failed?.[0]?.reason;
-        const reason = apiErrText(result && result.error)
-          || (String(failure || '').startsWith('workspace_file_changed') ? t('changes.revert.reason.peerChanged') : String(failure || '').startsWith('move_kept') ? t('changes.revert.reason.moveKept') : failure)
-          || t('common.unknownError');
-        toast(t('toast.rollbackFail', { p1: reason }), 'err');
-        return;
-      }
-      toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
-      loadChanges();
-    } catch (error) {
-      if (button) {
-        button.disabled = false;
-        button.textContent = t('changes.revert');
-      }
-      toast(t('toast.rollbackFail', { p1: apiErrText(error) }), 'err');
-    }
-  }
+export function createArtifactChangesDomain({
+  apiErrText = fallbackApiErrText,
+  renderFilePreviewInto = async () => {},
+  runTool = async () => {},
+  rollbackTurn = async () => {},
+  buildModal = () => ({ close() {} }),
+} = {}) {
+  const changeViews = new Set();
+  // 恢复过一处之后，凡是摆着这条线程的「改动」都重取。
+  const diffs = createDiffs({ apiErrText, runTool, onRestored: sessionId => { for (const view of changeViews) if (view.shows(sessionId)) view.load(); } });
+  const services = { apiErrText, renderFilePreviewInto, runTool, rollbackTurn, buildModal, diffs };
+  const artifactsView = place => createArtifactsView(services, place);
+  const changesView = place => { const view = createChangesView(services, place); changeViews.add(view); return view; };
+
+  // 工作台右栏那一处：线程就是中栏开着的那条。
+  const workbench = {
+    id: () => state.currentSession?.id || '',
+    session: () => state.currentSession,
+    async reload() {
+      const sessionId = state.currentSession?.id;
+      const result = await api(`/api/sessions/${sessionId}`);
+      if (result && result.session && state.currentSession?.id === sessionId) state.currentSession = result.session;
+    },
+  };
+  const gallery = artifactsView({ list: () => $('artifactsList'), preview: () => $('artifactPreview'), thread: workbench });
+  const changes = changesView({ list: () => $('changesList'), preview: () => $('changesPreview'), thread: workbench });
 
   function bindArtifactChanges() {
     const artifactRefresh = $('artifactsRefreshBtn');
-    if (artifactRefresh) artifactRefresh.onclick = renderArtifactsGallery;
+    if (artifactRefresh) artifactRefresh.onclick = gallery.refresh;
     const changesRefresh = $('changesRefreshBtn');
-    if (changesRefresh) changesRefresh.onclick = loadChanges;
+    if (changesRefresh) changesRefresh.onclick = changes.load;
   }
 
   function refreshLocalizedArtifactChanges() {
-    if (document.querySelector('.tool-tabs button.active')?.dataset.tab === 'artifacts') {
-      renderArtifactsFromState();
-    }
+    if (document.querySelector('.tool-tabs button.active')?.dataset.tab === 'artifacts') gallery.paint();
   }
 
   return Object.freeze({
     bindArtifactChanges,
-    loadChanges,
-    renderChanges,
-    openChangeDiff,
+    loadChanges: changes.load,
+    renderChanges: changes.render,
+    openChangeDiff: diffs.open,
     refreshLocalizedArtifactChanges,
-    renderArtifactsGallery,
+    renderArtifactsGallery: gallery.refresh,
+    artifactsView,
+    changesView,
   });
 }

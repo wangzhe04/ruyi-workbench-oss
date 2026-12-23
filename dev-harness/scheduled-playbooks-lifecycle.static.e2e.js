@@ -66,7 +66,8 @@ const collectorSource = ['STEWARD_EVENT_KINDS', 'STEWARD_SOURCE_EVENT_MAP', 'STE
   + '\n' + ['stewardKindFor', 'stewardClipSummary', 'stewardIsoAt', 'stewardNormalizeSessionTurn', 'stewardThreadBackgroundBusy', 'stewardCollectSessionTurn'].map(n => functionBlock(inbox, n)).join('\n')
   + '\n' + ['stewardCoveringLastTurn', 'stewardWatchedThread'].map(n => functionBlock(core, n)).join('\n')
   + '\n' + constBlock(overrides, 'sessionWatchOverrides') + '\n' + functionBlock(overrides, 'stewardWatchOf');
-const finalizeSlice = sliceBlock(functionBlock(governance, 'runSessionTurn'), '    const outcomeId = session.id;', '    // 116-5a(§11.8.4)');
+// The record of the outcome is written by the shared end of a turn (10b).
+const finalizeSlice = sliceBlock(functionBlock(governance, 'runSessionTurn'), flag ? '    const outcomeId = session.id;' : '    const turnStillOwned =', '    // 116-5a(§11.8.4)'), turnEnd = flag ? '' : src('10b-turn-end.js');
 assert.ok(finalizeSlice.includes('turnSettlers.delete(session.id)'));
 function publication({ failed = false, meaningfulChange = false, source = 'scheduler', stopped = false, denied = 0, loadError = null, missing = false, holdWake = false } = {}) {
   let head = { id: 'sess_existing', turnSeq: 2, launchedBy: 'steward', updatedAt: '2026-10-30T09:00:00Z', stewardLastTurn: { seq: 1, ok: true, quiet: true } };
@@ -84,7 +85,8 @@ function publication({ failed = false, meaningfulChange = false, source = 'sched
   const metaSource = ['sessionMetaDeferChains', 'SESSION_META_DEFER_TIMEOUT_MS', 'SESSION_META_STALE_REPLAYS', 'sessionMutateChains', 'STEWARD_WATCH_NOTE_MAX'].map(n => constBlock(store, n)).join('\n')
     + '\n' + functionBlock(boot, 'runKeyedChain') + '\n' + ['withSessionMutateLock', 'stewardWatchNoteFrom', 'sessionSchedulerTurnReceipt', 'sessionSchedulerTurnMatches', 'sessionStampSchedulerTurn', 'applySessionMetaPatch', 'updateSessionMeta', 'updateSessionMetaAttempt'].map(n => functionBlock(store, n)).join('\n');
   const helper = flag ? '' : functionBlock(scheduler, 'schedulerTurnOutcome');
-  const api = vm.runInContext(metaSource + '\nconst sessionMetaPatchNow = (id, patch) => patch;\n' + collectorSource + '\n' + helper + '\n({collect:stewardCollectSessionTurn,meta:updateSessionMeta,apply:applySessionMetaPatch,finalize:async()=>{' + finalizeSlice + '\n}})', context, { timeout: 1000 });
+  context.SessionExecutionHooks = {}; context.proposeMemoryFromSession = async () => ({});
+  const api = vm.runInContext(metaSource + '\n' + turnEnd + '\nconst sessionMetaPatchNow = (id, patch) => patch;\n' + collectorSource + '\n' + helper + '\n({collect:stewardCollectSessionTurn,meta:updateSessionMeta,apply:applySessionMetaPatch,finalize:async()=>{' + finalizeSlice + '\n}})', context, { timeout: 1000 });
   if (functionBlock(store, 'sessionStampSchedulerTurn') && source === 'scheduler') {
     context.headForStamp = head;
     vm.runInContext('sessionStampSchedulerTurn(headForStamp, settleEntry)', context, { timeout: 1000 });

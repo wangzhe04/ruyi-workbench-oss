@@ -191,6 +191,10 @@
       "note": "隐私本地接收方盘类型固定行查询;无引用/off不启动"
     },
     {
+      "file": "03c-component-rules.js",
+      "note": "3.2(155 号文 §4.3): 组件在登记里声明的规矩只在这里读 —— 存不存用户的文字、会不会外传、需要的工作台版本与约定版本、程序与模型的许可；没写按「会存、可能外传」算；零出边"
+    },
+    {
       "file": "04-visual-pipeline.js",
       "note": "第104波：Provider 附件与桌面截图视觉历史管线（隔离命名空间）"
     },
@@ -467,6 +471,10 @@
       "note": "上下文窗口三级/摘要内核/L1 蒸发/L2 重播种"
     },
     {
+      "file": "10b-turn-end.js",
+      "note": "The end of a turn, once for all three engines: summary, works, delivery evidence, message, last save, notices; bound late to SessionExecutionHooks, no inbound edges"
+    },
+    {
       "file": "11-native-tools.js",
       "note": "shell 会话/git 族/web_search/归档族/桌面桥"
     },
@@ -508,6 +516,10 @@
     {
       "file": "13-http-router.js",
       "note": "handleApi 全路由(49f 起 MCP/checkpoint/steer 三组域路由抽出至 13b)"
+    },
+    {
+      "file": "13bk-hyperlink-page.js",
+      "note": "The HyperLink window of a person: looks at the works of a thread, also those of components it may not call and of folders it worked in before; no model path (155, 3.2)"
     },
     {
       "file": "13b-api-domain-routes.js",
@@ -576,6 +588,10 @@
     {
       "file": "13h-steward-runner.js",
       "note": "第116波116f(117波 T2 拆分):管家回合运行器族的 StewardHooks 注册表、/api/steward/{visit,message,act,arbiter} 路由、运行器状态与 thread_prioritize/thread_stop 两个工具实现(其余实现已前移至 13m/13n/13o/13p/13q)"
+    },
+    {
+      "file": "13bl-thread-say.js",
+      "note": "The one entry for the words of a person to a thread, from both views: decides between answer, running turn and new turn (155, 3.2; called only through ThreadHooks)"
     },
     {
       "file": "13l1-steward-resource-scope.js",

@@ -18,7 +18,7 @@ const TEXT = {
 const explain = error => { const code = String(error?.code || '').replace(/^converter\./, ''), extra = error?.params?.path || (error?.params?.files || []).map(row => row.path + (row.reason ? '（' + (E.WHY[row.reason] || row.reason) + '）' : '')).join('\n  '); return (TEXT[code] || '没有完成：' + (error?.message || error)) + (extra ? '\n  ' + extra : '') + (error?.params?.required ? `\n  需要 ${size(error.params.required)}，剩余 ${size(error.params.available)}` : ''); };
 const size = bytes => bytes >= 1 << 30 ? (bytes / (1 << 30)).toFixed(1) + ' GB' : Math.max(1, Math.round(bytes / (1 << 20))) + ' MB';
 
-// request: { from | package, to, works?, worksFrom?, extra?, keyPackage?, password?, acceptUnreadable?, lockHeld?, purpose? }
+// request: { from | package, to, works?, worksFrom?, extra?, names?, keyPackage?, password?, acceptUnreadable?, lockHeld?, purpose? }
 async function run(request, { signal, onProgress, unprotect, protect } = {}) {
   if (typeof request.to !== 'string' || !path.isAbsolute(request.to)) fail('folder_missing', { path: String(request.to) });
   const parent = await fs.realpath(path.dirname(path.resolve(request.to))).catch(error => fail('folder_missing', { path: path.dirname(request.to) }, error)), target = path.join(parent, path.basename(path.resolve(request.to)));
@@ -36,7 +36,7 @@ async function run(request, { signal, onProgress, unprotect, protect } = {}) {
     } else if (!request.lockHeld) release = await D.lock(from);
     const found = await S.look(from); key = await S.unlock(found, { offered, unprotect });
     if (request.package) found.package = path.resolve(request.package);
-    return { ...await E.convert({ found, key, target, works: request.works || target + '-components', keys: offered, extras: box?.extras, unprotect, protect, worksFrom: request.package ? undefined : request.worksFrom || await worksOf(request.from, found.start), extra: request.extra || [], acceptUnreadable: request.acceptUnreadable === true, purpose: request.purpose, signal, onProgress }), signs: found.signs, wasEncrypted: !!key || found.mode === 'encrypted', app: box?.app };
+    return { ...await E.convert({ found, key, target, works: request.works || target + '-components', keys: offered, extras: box?.extras, unprotect, protect, worksFrom: request.package ? undefined : request.worksFrom || await worksOf(request.from, found.start), extra: request.extra || [], spelled: request.names || (request.from ? [path.resolve(request.from)] : []), acceptUnreadable: request.acceptUnreadable === true, purpose: request.purpose, signal, onProgress }), signs: found.signs, wasEncrypted: !!key || found.mode === 'encrypted', app: box?.app };
   } finally { key?.clear(); for (const row of offered) row.master.fill(0); if (unpacked) await D.removeTree(unpacked).catch(() => {}); await release?.(); }
 }
 
@@ -70,8 +70,11 @@ async function interactive(argv) {
   const quiet = has('--yes'); let password = option('--password-file') ? passwordIn(await fs.readFile(option('--password-file'))) : undefined;
   try {
     console.log('如意工作台 · 把加密的数据转成普通数据\n原来的文件夹只读取，不会改动。\n');
-    const packed = option('--package'); let from = option('--from') || (packed ? undefined : quiet ? place.start : await ask(`数据文件夹（直接回车 = ${place.start}）：`) || place.start), to = option('--to') || (quiet ? place.target : await ask(`转换到哪个新文件夹（直接回车 = ${place.target}）：`) || place.target);
-    let keyPackage = option('--key-package'), accept = has('--accept-unreadable'), report; from = from && path.resolve(from); to = path.resolve(to); let shown = '';
+    // Windows puts quotes around a path that is pulled into the window. Whoever has only an old recovery package names that.
+    let packed = option('--package'), from = option('--from') || (packed ? undefined : quiet ? place.start : (await ask(`数据文件夹，或者旧的恢复包文件（直接回车 = ${place.start}）：`)).replace(/^"|"$/g, '') || place.start);
+    if (!packed && from && (await fs.stat(from).catch(() => null))?.isFile()) { packed = from; from = undefined; }
+    let to = option('--to') || (quiet ? place.target : await ask(`转换到哪个新文件夹（直接回车 = ${place.target}）：`) || place.target);
+    let keyPackage = option('--key-package'), accept = has('--accept-unreadable'), report; to = to.replace(/^"|"$/g, ''); from = from && path.resolve(from); to = path.resolve(to); let shown = '';
     for (;;) try {
       if (!quiet && (packed || keyPackage) && !password) password = await ask('恢复包口令（输入时不显示）：', true);
       report = await run({ from, package: packed && path.resolve(packed), to, keyPackage: keyPackage && path.resolve(keyPackage), password, acceptUnreadable: accept, purpose: 'convert' }, { onProgress: row => {

@@ -278,7 +278,7 @@ const PNG_1x1 = Buffer.from(
       fs.writeFileSync(path.join(WS, 'a.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>');
       const links = process.platform === 'win32' ? [WS, MANAGED].map(dir => path.join(dir, 'jn')) : [];
       for (const link of links) fs.symlinkSync(OUTSIDE, link, 'junction');
-      await postJson(WB_PORT, '/api/steward/relay', { sessionId: 'sess_0000000000000000', message: '在吗' }, hdr);   // 管家会话第一次用到时才建;这句话送不到任何线程
+      await postJson(WB_PORT, '/api/steward/act', { act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: 'sess_0000000000000000', message: '在吗' } } }, hdr);   // 管家会话第一次用到时才建;这句话送不到任何线程
       const show = (file, id, extra = '') => pv('relativeToSession=1&path=' + encodeURIComponent(file) + '&sessionId=' + id + extra);
       const drawn = r => r.status === 200 && r.json && r.json.ok === true && r.json.kind === 'image' && typeof r.json.dataUri === 'string';
       const secret = path.join(OUTSIDE, 's.png'), drive = path.parse(OUTSIDE).root.slice(0, 2), up = '..\\..\\' + path.basename(OUTSIDE) + '\\s.png';

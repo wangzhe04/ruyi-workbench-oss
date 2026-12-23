@@ -75,7 +75,9 @@ export async function discardProtectedImage(record) {
   if (old?.id) await api('/api/media/images/' + encodeURIComponent(old.id), { method:'DELETE' });
 }
 const digest = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
-export async function prepareProtectedImages(attachments, sessionId, { signal, force = false, regions, editor = false, review = false } = {}) {
+// isCurrent: is the thread these pictures belong to still the one in front of the person? The workbench has one open thread;
+// the column of the steward shows another one and answers for itself (attachment-tray.js).
+export async function prepareProtectedImages(attachments, sessionId, { signal, force = false, regions, editor = false, review = false, isCurrent = () => state.currentSession?.id === sessionId } = {}) {
   for (const record of attachments || []) {
     if (!isProtectedImage(record)) continue;
     if (record.imageEditing && !editor) throw failure('editingBlocked');
@@ -107,7 +109,7 @@ export async function prepareProtectedImages(attachments, sessionId, { signal, f
     signal?.addEventListener('abort',abort,{once:true}); if (signal?.aborted) abort();
     const current = () => {
       if (controller.signal.aborted || generation !== record.imagePreparationGeneration || scope !== scopeGeneration
-        || state.currentSession?.id !== sessionId || stamp !== imagePolicyStamp()) throw failure('reviewRequired');
+        || !isCurrent() || stamp !== imagePolicyStamp()) throw failure('reviewRequired');
     };
     let issued, preview;
     try {

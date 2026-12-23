@@ -4153,7 +4153,12 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+// A handler that has read the body to choose the next one hands it on: the request itself can be read only once.
+const keptJsonBodies = new WeakMap();
+const keepJsonBody = (req, body) => { keptJsonBodies.set(req, body); };
+
 async function readJsonBody(req) {
+  if (keptJsonBodies.has(req)) return keptJsonBodies.get(req);
   if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.cachedBody) { const body = WorkDataSetupHooks.cachedBody(req); if (body) return body; }
   const raw = await readBody(req);
   if (!raw.trim()) return {};

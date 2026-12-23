@@ -248,6 +248,10 @@ async function serveWithWorkDataBootRecovery(argv) {
   // The preflight takes a data-root IPC lease and can launch a recovery doctor.
   // Settle any declared desktop host first. startServer reuses this connection.
   await DesktopLifetimeHooks.connect();
+  // 155 §4.3: opened again right after closing. Wait here, before anything about the data is read: the Ruyi that closes may
+  // still be moving it, and finishAtStart passes over a move whose folder somebody holds. One that does not close is
+  // refused below as ever.
+  await ServerOwnership.waitForClosing?.([dataRoot()]);
   // 3.2: a move of the data that was interrupted between two renames is finished before anything reads the data.
   if (typeof DataBackupHooks.finishAtStart === 'function') await DataBackupHooks.finishAtStart();
   await preflightWorkDataBoot();

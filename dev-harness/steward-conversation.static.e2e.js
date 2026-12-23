@@ -445,9 +445,9 @@ ok(/\{\{wait\}\}/.test(String(zh['stewardShell.chat.errQueued'])) && /\{\{wait\}
   && !/\{\{wait\}\}/.test(String(zh['stewardShell.chat.errQueuedPlain'])) && !/\{\{wait\}\}/.test(String(en['stewardShell.chat.errQueuedPlain'])),
   'M12b 带括号的那句有 {{wait}} 插值、不带括号的那句没有(否则界面会出现一对空括号)');
 const drawerSrc = read('js/steward-drawer.js');
-ok(/if \(code === 'steward\.queued'\) \{/.test(drawerSrc)
+ok(/if \(code === 'steward\.queued' \|\| code === 'thread\.queued'\) \{/.test(drawerSrc)
   && /t\('stewardShell\.chat\.errQueued', \{ wait: label \}\) : t\('stewardShell\.chat\.errQueuedPlain'\)/.test(drawerSrc),
-  'M13 抽屉「直接对这条线程说」走 relay 时读同两个键，不把服务端原文塞进「没做成：…」的模板');
+  'M13 抽屉「直接对这条线程说」被告知还在排队时读同两个键，不把服务端原文塞进「没做成：…」的模板');
 
 // ─── L 117m-A6：中文输入法的候选词回车不许把半句话发出去 ────────────────
 // 管家壳的输入框漏了输入法守卫（审查报回）：经典壳与抽屉两处都有 !event.isComposing，
@@ -665,7 +665,8 @@ ok(/deliverableCache\.set\(key, task\);/.test(conversationCode)
 // 78: tab-local unresolved-delivery cache is a storage leaf, with no network or domain dependency.
 // 151 阶段 1E：工作数据维护闸门（work-data-maintenance-gate.js）是零 import、零顶层副作用的纯叶子；管家输入框的 disabled
 // 与闸门共管（setComposerDisabled）、发送失败时让闸门复查（reportMaintenanceFailure 只派 window 事件），不借别的域的实现。
-const CONVERSATION_IMPORTS = ['./confirm-panel.js', './icons.js', './net.js', './popover.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
+// 155 §3：privacy-failure.js 是零 import 的纯叶子（保护拦下时的那句人话，工作台与语音用的同一份）。
+const CONVERSATION_IMPORTS = ['./confirm-panel.js', './icons.js', './net.js', './popover.js', './privacy-failure.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
 const conversationImports = [...conversation.matchAll(/^import .* from '([^']+)';/gm)].map(match => match[1]);
 ok(JSON.stringify([...new Set(conversationImports)].sort()) === JSON.stringify(CONVERSATION_IMPORTS),
   `P10 import 仅登记的本域内相对路径，含共享设置回执和递话恢复叶子（实测 ${JSON.stringify([...new Set(conversationImports)].sort())}）`);

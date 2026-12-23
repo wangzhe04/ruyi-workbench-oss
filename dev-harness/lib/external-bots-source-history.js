@@ -73,6 +73,12 @@ function beforeRetention(value) {
   assert.equal(hash(value),history.baseSha256);return value;
 }
 function beforeCollaborationAuth(value) {
+  // 3.2 added one row for the words of a person to a thread. The row of 3.1 for the same (/api/steward/relay) stays for one version.
+  if (hash(value)==='65e436b234699e7450ee0bea134e8bce26af519cfe0455badd5044913d0fc618') {
+    const rows=value.match(/  \/\/ 3\.2:两个视角发话[^\n]*\n  \{ m: 'POST', p: '\/api\/chat\/say', auth: 'token' \},\n/);
+    assert.ok(rows);value=value.replace(rows[0],()=>'');
+    assert.equal(hash(value),'2d298c6b088e8c5626c64acdddecfd0670ef6a1eaee4315da28d438739db1d16');
+  }
   // 3.2 added its seven token rows for backup and restore together, at the head of the table.
   if (hash(value)==='2d298c6b088e8c5626c64acdddecfd0670ef6a1eaee4315da28d438739db1d16') {
     const rows=value.match(/  \/\/ 3\.2:备份[^\n]*\n(?:  \{ m: '[A-Z]+', p: '\/api\/data-backup\/[a-z-]+', auth: 'token' \},\n){7}/);

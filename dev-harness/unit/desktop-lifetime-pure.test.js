@@ -150,7 +150,7 @@ test('ChildProcess exit does not erase an owned close obligation', async () => {
 });
 function stopFixture({ committed = false, helper = false, backup = {} } = {}) {
   const events = [], children = new Map(), moved = { idle: async () => events.push('moved drain'), assertIdle: () => events.push('moved idle'), retire: () => events.push('moved retired') }; let release; const owner = { promise: new Promise(resolve => { release = resolve; }), cancel: () => events.push('cancel') };
-  const globals = { desktopLifetimeStopping: false,desktopLifetimeFailureSet:false,desktopLifetimeClient:null, DataBackupHooks: typeof backup === 'function' ? backup(events, moved) : backup, WorkDataSetupHooks: { closeForDesktop: async () => { events.push('setup'); return !committed; } },
+  const globals = { desktopLifetimeStopping: false,desktopLifetimeFailureSet:false,desktopLifetimeClient:null, ServerOwnership: { announceClosing: () => events.push('says closing') }, DataBackupHooks: typeof backup === 'function' ? backup(events, moved) : backup, WorkDataSetupHooks: { closeForDesktop: async () => { events.push('setup'); return !committed; } },
     WorkDataMaintenanceHooks: { prepareInfrastructure:()=>({}),closeInfrastructure:async()=>{events.push('toolbox','kimi');},begin() { events.push('begin'); return { idle: async () => events.push('drain'), assertIdle: () => events.push('idle'), retire: () => events.push('retired') }; } },
     turnSettlers: new Map([['owner', owner]]), activeAgentRuns: new Map(), stopAllActiveTurnsSync: () => events.push('stop'),
     PrivacyLocalDriveProbe: { stopSync() {} }, ExternalBotHooks: {}, StewardHooks: {}, stopScheduler() {},
@@ -163,14 +163,14 @@ function stopFixture({ committed = false, helper = false, backup = {} } = {}) {
 }
 test('normal close uses original cancellation, waits for settle, drains and checks helpers before retirement', async () => {
   const f = stopFixture(); const pending = f.stop(); await tick();
-  assert.deepEqual(f.events, ['setup', 'begin', 'cancel', 'stop', 'toolbox', 'kimi']);
+  assert.deepEqual(f.events, ['setup', 'says closing', 'begin', 'cancel', 'stop', 'toolbox', 'kimi']);
   f.release(); assert.equal(await pending, true);
   assert.deepEqual(f.events.slice(-6), ['drain', 'idle', 'listener', 'drain', 'idle', 'retired']);
 });
 test('closing after the data was moved takes over the pause that is still held; a running backup gives way first', async () => {
   const f = stopFixture({ backup: (events, moved) => ({ closeForDesktop: async () => { events.push('backup gives way'); }, takeLease: () => moved }) }), pending = f.stop(); f.release(); assert.equal(await pending, true);
-  assert.deepEqual(f.events.slice(0, 3), ['setup', 'backup gives way', 'cancel']); assert.equal(f.events.includes('begin'), false, 'a second pause would be refused'); assert.deepEqual(f.events.slice(-6), ['moved drain', 'moved idle', 'listener', 'moved drain', 'moved idle', 'moved retired']);
-  const none = stopFixture({ backup: events => ({ closeForDesktop: async () => { events.push('backup gives way'); }, takeLease: () => null }) }), other = none.stop(); none.release(); assert.equal(await other, true); assert.deepEqual(none.events.slice(0, 3), ['setup', 'backup gives way', 'begin']);
+  assert.deepEqual(f.events.slice(0, 4), ['setup', 'says closing', 'backup gives way', 'cancel']); assert.equal(f.events.includes('begin'), false, 'a second pause would be refused'); assert.deepEqual(f.events.slice(-6), ['moved drain', 'moved idle', 'listener', 'moved drain', 'moved idle', 'moved retired']);
+  const none = stopFixture({ backup: events => ({ closeForDesktop: async () => { events.push('backup gives way'); }, takeLease: () => null }) }), other = none.stop(); none.release(); assert.equal(await other, true); assert.deepEqual(none.events.slice(0, 4), ['setup', 'says closing', 'backup gives way', 'begin']);
 });
 test('retired takeover never opens a second drain or stops the user task', async () => {
   const f = stopFixture({ committed: true }); assert.equal(await f.stop(), false); assert.deepEqual(f.events, ['setup']);

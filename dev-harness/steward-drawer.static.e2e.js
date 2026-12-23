@@ -327,14 +327,16 @@ const routes = [...new Set([
 // 输入框（全仓唯一一处并发上限控件），写值仍然只有看板那一条 saveConfigPartial。
 // 155 F20 再重钉：多两条既有的压缩端点。命令面板「压缩上下文」在管家视角里压的是本栏这条线程（修前压的是工作台里看不见的那条），
 // 走哪一条按这条线程的引擎定，与工作台那一份（chat-stream-runtime compactContext）同一对端点，后端零新增面。
+// 155 §3.2 再重钉：发话移出本文件 —— steward-thread-composer.js → thread-say.js → POST /api/chat/say，两个视角同一个入口（13bl 判通道）。
+// 抽屉自己的路由面因此少一条；那一条由 F4 钉在 thread-say.js 里，全前端恰好一处。
 const ALLOWED = [
   '/api/agent-runs/', '/api/agent/compact', '/api/chat/answer', '/api/config', '/api/interventions',
   '/api/missions/', '/api/permission/decision', '/api/provider/compact', '/api/session/rewind',
-  '/api/sessions/', '/api/steward/arbiter/prioritize', '/api/steward/relay',
+  '/api/sessions/', '/api/steward/arbiter/prioritize',
   '/api/stop', '/api/usage/summary',
 ].sort();
 ok(JSON.stringify(routes) === JSON.stringify(ALLOWED),
-  `F1 递话收成单口：白名单里有 /api/steward/relay，没有 /api/steer 与 /api/chat/stream（实测 ${JSON.stringify(routes)}）`);
+  `F1 抽屉的路由面：没有 /api/steer、/api/chat/stream，也不再自己发话（实测 ${JSON.stringify(routes)}）`);
 ok(count(drawerCode, /\bfetch\(/g) === 0 && !/authHeaders/.test(drawerCode)
   && /import \{ apiErrorInfo \} from '\.\/net\.js';/.test(drawer),
   `F2 抽屉零直调 fetch（不再读流）；net.js 那一份改取 apiErrorInfo —— relay 的失败是结构化信封（实测 fetch=${count(drawerCode, /\bfetch\(/g)}）`);
@@ -350,13 +352,15 @@ ok(/const code = stewardErrorCode\(info\);/.test(failNoteBody)
   && !/String\(\(info && info\.message\)/.test(failNoteBody)
   && ['stewardErrorCode', 'stewardErrorText', 'stewardQueuedWaitLabel'].every(name => drawerConversationNames.includes(name)),
   'F4d 抽屉 failNote 与看板同判据：稳定码 / wait.label / 人话文本三处都只经 steward-conversation.js（零本地弱化解包）');
-ok(/const relayed = await api\('\/api\/steward\/relay', \{ method: 'POST', body: JSON\.stringify\(\{ sessionId, message \}\) \}\);/.test(drawer)
-  && !/api\('\/api\/steer'/.test(drawerCode) && !/\/api\/chat\/stream/.test(drawerCode),
-  'F4 「直接对这条线程说」走 relay 单口，抽屉不再自己在 /api/steer 与 /api/chat/stream 之间猜');
-// companion：通道是【服务端】判的，抽屉只把回执文案按 channel 分档 —— 它自己没有第二套判据。
-ok(/const RELAY_NOTE_KEYS = Object\.freeze\(\{\s*answer:/.test(drawer)
-  && !/isLive\(\)/.test(drawer.slice(drawer.indexOf('async function sayToThread'), drawer.indexOf('async function runQuickReply'))),
-  'F4b companion：sayToThread 里一个 isLive() 都没有（通道判定不在前端）');
+const composerCode = stripComments(read('js/steward-thread-composer.js')), sayCode = stripComments(read('js/thread-say.js'));
+const sayers = fs.readdirSync(path.join(PUBLIC, 'js')).filter(name => name.endsWith('.js') && /['"`]\/api\/chat\/(?:say|stream)['"`]/.test(stripComments(read('js/' + name))));
+ok(JSON.stringify(sayers) === JSON.stringify(['thread-say.js']) && count(sayCode, /'\/api\/chat\/say'/g) === 1
+  && /import \{ sayToThread \} from '\.\/thread-say\.js';/.test(composerCode) && /whenIdle: 'run'/.test(composerCode)
+  && !/'\/api\//.test(composerCode) && !/api\('\/api\/steer'/.test(drawerCode),
+  `F4 发话全前端只有 thread-say.js 一处，两个视角都经它（实测 ${JSON.stringify(sayers)}）`);
+// companion：通道是【服务端】判的，右栏只把回执文案按 channel 分档 —— 它自己没有第二套判据。
+ok(/const SAID = Object\.freeze\(\{\s*answer:/.test(composerCode) && !/isLive|live\(|relay/.test(composerCode.replace(/'stewardShell\.drawer\.\w+'/g, '')),
+  'F4b companion：发话那一处不看线程在不在跑（通道判定不在前端）');
 // 选项按钮与「有本地待决 question 时的自由回答」仍走 /api/chat/answer（带 content 与 otherText）——
 // 那是「回答一道正式提问」，不是「递一句话」，两者本来就是两条路。
 ok(/answers: \[\{ questionId: String\(\(first && first\.id\) \|\| ''\), selectedOptionIds: \[\], otherText: text \}\],\s*content: text,/.test(drawer),
@@ -545,11 +549,12 @@ const openForFocus = functionBlock(drawerCode, 'openThread');
 const paintForFocus = functionBlock(drawerCode, 'renderAll');
 const deliverForFocus = functionBlock(drawerCode, 'deliverAskFocus');
 ok(openForFocus.includes("pendingAskFocus = wantFocus || emptiesAskBox ? id : '';")
-  && openForFocus.includes("askBoxOnly = !wantFocus;")
-  && /if \(answerBoxShown\(\)\) deliverAskFocus\(\);/.test(functionBlock(drawerCode, 'columnShown'))
+  // 露出来那一刻:没人把光标拿走才还给标题(行为由 steward-drawer.e2e B18j 量),回答框仍走同一个交付口。
+  && /idle = \[byId\('stewardShell'\), doc\(\)\.body\]\.includes\(doc\(\)\.activeElement\);\s*if \(titleFocusFor && titleFocusFor === sessionId && idle\)/.test(functionBlock(drawerCode, 'columnShown'))
+  && /deliverAskFocus\(\);\s*\}$/.test(functionBlock(drawerCode, 'columnShown').trim())
   && openForFocus.includes("const emptiesAskBox = !keep && sessionId === id && doc().activeElement === byId('stewardDrawerAskInput');")
   && /renderAsk\(\);\s*deliverAskFocus\(\);/.test(paintForFocus)
-  && /if \(!sessionId \|\| pendingAskFocus !== sessionId \|\| drawerReadQuality\.session\.state !== 'ok' \|\| drawerReadQuality\.pending\.state !== 'ok'\) return;\s*if \(askBoxOnly && !answerBoxShown\(\)\) \{ pendingAskFocus = ''; return; \}\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(deliverForFocus)
+  && /if \(!sessionId \|\| pendingAskFocus !== sessionId \|\| drawerReadQuality\.session\.state !== 'ok' \|\| drawerReadQuality\.pending\.state !== 'ok'\) return;\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(deliverForFocus)
   && /function userIsTyping\(\)/.test(drawer)
   && /return active\.isContentEditable === true;/.test(drawer)
   && /const wantFocus = opts && opts\.focus === true \? true : \(opts && opts\.focus === false \? false : !userIsTyping\(\) && !focusInOtherDialog\(\)\);/.test(drawer),
@@ -562,13 +567,14 @@ ok(/function focusInOtherDialog\(\) \{[\s\S]{0,260}active\.closest\('\[role="dia
 // 旧断言逐字钉着 `if (!section || section.hidden || !input` —— permission／plan／pool 的卡片
 // 【没有】输入框（renderAsk 把自由输入整块隐藏了：那三类是按一下的事）。只认输入框的话，
 // 从「N 条等你」直达跳过来会一个焦点都不落，人照样不知道该点哪儿。
-// companion（J7c）比旧断言更强：它同时钉住「没有输入框时落到第一枚按钮」与「把卡片滚进视野」。
+// 3.2 重钉 J7c（收紧）：没有输入框时焦点落在【卡片本身】，不再落到第一枚按钮 —— 那一枚就是「允许」，而焦点由重画交付，
+// 时刻不是用户挑的。运行时的样子由 steward-drawer.e2e B18e／B18g2／B18i 量（按钮拿到焦点的次数必须是 0）。
 ok(/function focusAsk\(\) \{[\s\S]{0,160}if \(!section \|\| section\.hidden\) return false;/.test(drawer),
   'J7b 卡片没出现时不抢焦点');
-ok(/const target = \(input && !\(answer && answer\.hidden\)\)/.test(drawer)
-  && /\.querySelector\('\.steward-drawer-reply'\)/.test(drawer)
+ok(/const target = \(input && !\(answer && answer\.hidden\)\) \? input : section;/.test(drawer)
+  && !/steward-drawer-reply/.test(functionBlock(drawerCode, 'focusAsk'))
   && /section\.scrollIntoView\(\{ block: 'nearest' \}\)/.test(drawer),
-  'J7c companion：焦点落在【第一个可操作控件】上（有输入框就是它，没有就是第一枚按钮），并把卡片滚进视野');
+  'J7c companion：焦点落在回答框上；没有回答框就落在卡片本身，不落到它的按钮上；并把卡片滚进视野');
 // 121-K6b **重钉 J8**（33 号文第 11 项／§5「最后动静统一用 stewardAgoLabel」）：锚点仍然是
 // updatedAt（那一半没变，判据收进 lastTouchLabel 一处），换掉的是【人话来源】——
 // 原来借 elapsedLabel 出一个时长「3m 20s」当「多久以前」用，抽屉里因此有两种时间写法。
@@ -626,10 +632,10 @@ ok(/function askOptionReplies\(\) \{[\s\S]{0,900}if \(type !== 'plan' && type !=
 ok(/function focusComposer\(\) \{[\s\S]{0,200}byId\('stewardDrawerInput'\)/.test(drawerCode)
   && /focusComposer,/.test(drawer) && /focusAsk,/.test(drawer),
   'K1 抽屉导出 focusComposer（把光标放回底部「直接对这条线程说」），与 focusAsk 一起构成右栏就地回答的两个落点');
-ok(count(drawerCode, /api\('\/api\/steward\/relay'/g) === 1
+ok(count(drawerCode, /composer\.submit\(/g) === 2 && count(drawerCode, /composer\.say\(/g) === 2
   && count(drawerCode, /api\('\/api\/chat\/answer'/g) === 2
   && !/api\(/.test(drawerCode.slice(drawerCode.indexOf('function focusComposer()'), drawerCode.indexOf('function renderQuickReplies'))),
-  `K2 发送路径一处不加：递话单口仍然只有 1 个调用点、答复口仍然是既有那 2 个（卡里的自由回答 ＋ 选项按钮；实测 ${count(drawerCode, /api\('\/api\/steward\/relay'/g)}／${count(drawerCode, /api\('\/api\/chat\/answer'/g)}），新句柄自己一个请求都不发`);
+  `K2 发送路径一处不加：底部那个框经 composer.submit（按钮与回车）、快捷回复与软问句经 composer.say，答复口仍然是既有那 2 个；新句柄自己一个请求都不发`);
 const drawerMarkup = html.slice(html.indexOf('id="stewardDrawer"'), html.indexOf('</aside>', html.indexOf('id="stewardDrawer"')));
 ok(count(drawerMarkup, /<textarea/g) === 2
   && drawerMarkup.includes('id="stewardDrawerAskInput"') && drawerMarkup.includes('id="stewardDrawerInput"'),

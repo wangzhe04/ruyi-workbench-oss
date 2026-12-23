@@ -44,62 +44,11 @@ async function handleMigrationApiRoutes(req, res, pathname) {
 }
 
 // ── MCP 域:/api/mcp/import-folder、/api/mcp/import-config/scan|apply ─────────────────────────
-// Project review is local and never starts an engine. Engine operations still
-// use the authorized tool dispatcher. Session, workspace and registry come
-// from the host rather than request data.
-async function handleHyperLinkProject(req,res,media) {
-  const body=await readJsonBody(req);
-  const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);
-  if (!id) return send(res,apiSessionIdInvalid());
-  const select=!media && body.action==='select';
-  if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
-      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release'].includes(body.action))
-    return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
-  if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
-  const state=async()=>{
-    const session=await loadSession(id,0,0,SESSION_LOAD_OMIT_PROVIDER);
-    if (!session?.cwd || session.id!==id || !path.isAbsolute(session.cwd)) return null;
-    const config=await readConfig(), ctx={workingDir:session.cwd,session,config};
-    const editAllowed=nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body)==='allow';
-    return {ctx,config,editAllowed,stamp:RuyiHyperLink.scopeStamp(config,ctx),real:await fsp.realpath(session.cwd)};
-  };
-  try {
-    const before=await state();
-    if (!before) return send(res,apiSessionNotFound());
-    const {ctx,config,editAllowed,stamp}=before;
-    if (!stamp) return send(res,apiFailure(config.workDataEncryptionV1?'rlink.protected':'rlink.disabled',{},'Project history unavailable.',403));
-    if (select && !editAllowed) return send(res,apiFailure('rlink.denied',{},'Use the authorized selection tool in this session.',403));
-    ctx.recheckProject=async()=>{
-      const now=await state();
-      return !res.destroyed && now?.stamp===stamp && before.real===now.real && (!select||now.editAllowed);
-    };
-    const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
-      await RuyiHyperLink.inspect(body,ctx,config,select);
-    if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
-    if (media) {
-      if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));
-      const master=media==='master',{bytes}=result;
-      return send(res,{status:200,headers:{'content-type':master?'application/octet-stream':result.type,'content-length':bytes.length,
-        ...(master?{'content-disposition':'attachment; filename="'+result.name+'"'}:{}),
-        'cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'},body:bytes});
-    }
-    if (!result.ok) {
-      const {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}=result;
-      const suggest=!select && body.action==='suggest';
-      const params=suggest && Array.isArray(conflicts) ?
-        {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}:
-        suggest && result.code==='rlink.timing' && Number.isInteger(result.beatIndex) ?
-          {beatIndex:result.beatIndex,reason:result.reason}:{};
-      return send(res,apiFailure(result.code||'rlink.unavailable',params,result.error,
-        result.code==='rlink.conflict'?409:400));
-    }
-    return send(res,json({...result,editAllowed},200,{'cache-control':'no-store'}));
-  } catch { return send(res,apiFailure('rlink.unavailable',{},'Project or preview unavailable.',409)); }
-}
+// The HyperLink window (13bk): review is local and never starts an engine. Session, workspace and registry come from the host.
 async function handleMcpApiRoutes(req, res, pathname) {
-  if (req.method === 'POST' && pathname === '/api/hyperlink/project') return handleHyperLinkProject(req,res,false);
-  if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return handleHyperLinkProject(req,res,'preview');
-  if (req.method === 'POST' && pathname === '/api/hyperlink/master') return handleHyperLinkProject(req,res,'master');
+  if (req.method === 'POST' && pathname === '/api/hyperlink/project') return RuyiHyperLink.page(req,res,false);
+  if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return RuyiHyperLink.page(req,res,'preview');
+  if (req.method === 'POST' && pathname === '/api/hyperlink/master') return RuyiHyperLink.page(req,res,'master');
   if (await handleMigrationApiRoutes(req, res, pathname)) return true;
   // v1.0.2-S5: 从文件夹导入外部 MCP。POST /api/mcp/import-folder {path}(用户经 /api/pick-folder 选好的绝对
   // 路径)。读该文件夹下 ruyi-mcp.json 清单(≤32KB), 经 sanitizeExternalMcpServer 清洗, 尊重 externalMcpServers
@@ -706,8 +655,8 @@ async function handleAudioLexiconObserve(req, res) {
   const ask = VoiceLearn.judgeMessages(plan, before);
   let verdicts = null, judge = 'none';
   if (ask) {
-    const llmRes = resolveAsrFixProvider(await readConfig());
-    if (llmRes.failure) judge = 'off';
+    const config = await readConfig(), llmRes = resolveAsrFixProvider(config);
+    if (llmRes.failure || spokenStays(config)) judge = 'off';   // 发送前保护开着:只靠读音规则与次数
     else {
       const r = await providerFixCompletion(llmRes.provider, llmRes.model, ask.messages);
       judge = r.ok ? 'ok' : 'failed';
@@ -766,13 +715,17 @@ async function runAudioWarmup(provider, asrModel) {
   logEvent({ kind: 'asr_warmup', provider: provider.id, model: asrModel, warm: false, ok: !r.failure, ...(r.failure ? { code: r.failure.code } : {}), durationMs: Date.now() - t0 });
   return r.failure ? { failure: r.failure } : { ok: true, warm: false };
 }
+// 刚说出口的话在发送前保护开着时不交给模型(出站那一下 05 providerFixCompletion 还会现问一次)。
+const spokenStays = config => typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow(config);
+const recordingMayGoTo = (provider, config) => typeof PrivacyGateway === 'undefined' || PrivacyGateway.mediaMayStay(provider.id, config);
 async function handleAudioWarmup(req, res) {
   try { await readAudioBody(req, 4096); } catch { /* 请求体没用(前端发 {}),读不读得完都不影响 */ }
   const t0 = Date.now();
-  const resolved = resolveAsrProvider(await readConfig());
+  const config = await readConfig(), resolved = resolveAsrProvider(config);
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
   const { provider, asrModel } = resolved;
   if (!String(provider.id || '').startsWith('toolbox-')) return send(res, json({ ok: true, ready: true, skipped: 'remote', durationMs: 0 }));
+  if (!recordingMayGoTo(provider, config)) return send(res, json({ ok: true, ready: true, skipped: 'protected', durationMs: 0 }));
   const key = provider.id + '|' + asrModel;
   let job = audioWarmups.get(key);
   if (!job) { job = runAudioWarmup(provider, asrModel).finally(() => { audioWarmups.delete(key); }); audioWarmups.set(key, job); }
@@ -823,8 +776,9 @@ async function handleAudioCorrect(req, res) {
   if (mode === 'off') return send(res, apiFailure('asr.fix_disabled', { mode }, '句尾改错已关闭', 409));
   const audioRes = (mode !== 'llm' && audioB64) ? resolveAsrProvider(config) : null;
   const llmRes = mode !== 'audio' ? resolveAsrFixProvider(config) : null;
-  const canAudio = Boolean(audioRes && !audioRes.failure);
-  const canLlm = Boolean(llmRes && !llmRes.failure);
+  // 发送前保护开着:重听只交给声明了不外传的本机组件;大模型改字不走 —— 这句话用户还没按发送,而且送出去的会是代号,改回来的字里也是代号。
+  const canAudio = Boolean(audioRes && !audioRes.failure && recordingMayGoTo(audioRes.provider, config));
+  const canLlm = Boolean(llmRes && !llmRes.failure && !spokenStays(config));
   if (!canAudio && !canLlm) {
     return send(res, apiFailure('asr.fix_not_configured', { mode }, '句尾改错没有可用的端点(整段识别与大模型都没配)', 409));
   }
@@ -884,12 +838,12 @@ function audioStreamReap() {
 }
 async function audioStreamUpstream(s, method, suffix, body, contentType) {
   // Re-read at every outbound chunk: the session may predate enabling protection.
-  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(s.providerId, await readConfig());
   const headers = body ? { 'content-type': contentType || 'application/json' } : {};
-  // readConfig's await can resume after a newer policy was committed. DELETE is
-  // cleanup only; preserve it while rejecting original PCM under the current policy.
-  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
-  const res = await fetch(s.upstream + '/stream/sessions' + suffix, { method, headers, body, signal: AbortSignal.timeout(AUDIO_STREAM_UPSTREAM_TIMEOUT_MS) });
+  // readConfig's await can resume after a newer policy was committed; sendRecording asks the gate again under the current
+  // one. DELETE is cleanup only and carries nothing, so it stays possible under every policy.
+  const init = { method, headers, body, signal: AbortSignal.timeout(AUDIO_STREAM_UPSTREAM_TIMEOUT_MS) }, address = s.upstream + '/stream/sessions' + suffix;
+  const res = await (method === 'DELETE' ? fetch(address, init) : sendRecording(address, s.providerId, init));
   const text = await res.text();
   return { status: res.status, body: safeJsonParse(text, null), text };
 }
@@ -899,8 +853,10 @@ function audioStreamFailure(up) {
 }
 async function handleAudioStreamOpen(req, res) {
   const config = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
   let resolved = resolveAsrStreamProvider(config);
+  // A component that waits for an update gets nothing anyway and says so: the page then uses whole recordings, which the gate
+  // decides for themselves.
+  if (typeof PrivacyGateway !== 'undefined' && resolved.failure?.code !== 'asr.component_waiting') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
   // 指着 toolbox 组件而它这会儿没在跑 → 就地再起(与 transcribeAudioViaProvider 同一条路);端口若变了配置已改写,重取一次。
   if (String(resolved.provider.id || '').startsWith('toolbox-') && typeof ToolboxHooks.ensureForProvider === 'function') {
@@ -923,6 +879,7 @@ async function handleAudioStreamOpen(req, res) {
   let up;
   try { up = await audioStreamUpstream(s, 'POST', '', JSON.stringify({ hotwords }), 'application/json'); }
   catch (err) {
+    if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     logEvent({ kind: 'asr_stream', action: 'open-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
     return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
   }
@@ -948,7 +905,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     logEvent({ kind: 'asr_stream', action: 'delete', provider: s.providerId });
     return send(res, json({ ok: true }));
   }
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(s.providerId, await readConfig());
   if (action === 'audio') {
     const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     if (contentType !== 'audio/l16' && contentType !== 'application/octet-stream') {
@@ -962,6 +919,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     let up;
     try { up = await audioStreamUpstream(s, 'POST', '/' + s.upstreamId + '/audio', pcm, 'audio/L16; rate=16000'); }
     catch (err) {
+      if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
       audioStreamSessions.delete(id);
       logEvent({ kind: 'asr_stream', action: 'audio-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
       return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
@@ -976,6 +934,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     let up;
     try { up = await audioStreamUpstream(s, 'POST', '/' + s.upstreamId + '/finish', '', 'application/octet-stream'); }
     catch (err) {
+      if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
       logEvent({ kind: 'asr_stream', action: 'finish-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
       return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
     }
@@ -1079,8 +1038,8 @@ async function maybeCompressImageAttachment(file) {
 }
 async function handleAudioTranscribe(req, res) {
   const config = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
   const resolved = resolveAsrProvider(config);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
   if (resolved.failure) {
     const f = resolved.failure;
     return send(res, apiFailure(f.code, f.params, f.message, f.status));

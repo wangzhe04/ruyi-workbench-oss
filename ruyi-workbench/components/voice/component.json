@@ -7,6 +7,9 @@
   "version": "1.0.0",
   "platforms": ["win32"],
   "storesText": true,
+  "sendsOut": false,
+  "needs": { "workbench": "3.1.0", "contract": [1, 1] },
+  "licences": [{ "part": "code", "name": "Ruyi voice component", "licence": "Apache-2.0" }],
   "run": { "command": "node", "args": ["server.js"] },
   "mcp": { "transport": "stdio" },
   "hyperlink": {

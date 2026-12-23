@@ -47,7 +47,7 @@ async function exerciseNavigation() {
       await new Promise(resolve => { releaseUpload = resolve; });
       releaseUpload = null;
     }
-    if (url.pathname === '/api/chat/stream') { chats.push(JSON.parse(args[1].body)); return Response.json({error:'fixture-no-model'}, {status:503}); }
+    if (url.pathname === '/api/chat/say') { chats.push(JSON.parse(args[1].body)); return Response.json({error:'fixture-no-model'}, {status:503}); }
     const response = await original(...args);
     if (url.pathname === '/api/sessions' && args[1]?.method === 'POST') completedCreates++;
     return response;

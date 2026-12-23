@@ -5,9 +5,8 @@ import { t } from './i18n.js';
 import { REGION_LIMIT, regionSelection, sameRegionBinding, regionPoint, dragRegion,
   imagePolicyStamp, prepareProtectedImages } from './protected-image-state.js';
 
-export function openImageRegionEditor(record, { onChange = () => {} } = {}) {
+export function openImageRegionEditor(record, { onChange = () => {}, sessionId = state.currentSession?.id, isCurrent = () => state.currentSession?.id === sessionId } = {}) {
   if (record.imageEditing || record.imagePreparationController) return;
-  const sessionId = state.currentSession?.id;
   let manifest = record.imageBasePreview?.manifest;
   if (!sessionId || !manifest || !record.imageBasePreview?.url) { toast(t('mediaImage.reviewRequired'),'err'); return; }
   const stamp = imagePolicyStamp(), trigger = document.activeElement, controller = new AbortController();
@@ -45,10 +44,10 @@ export function openImageRegionEditor(record, { onChange = () => {} } = {}) {
     delete record.imageEditing; delete record.imageEditorClose;
     dialog.remove(); onChange();
     if (trigger?.isConnected) trigger.focus();
-    else [...document.querySelectorAll('#attachmentTray .attach-protected-preview')].find(node=>node.dataset.imageAttachmentId===String(record.id))?.focus();
+    else [...document.querySelectorAll('.attach-protected-preview')].find(node=>node.dataset.imageAttachmentId===String(record.id)&&node.offsetParent!==null)?.focus();
   };
   record.imageEditorClose = () => { if (dialog.open) dialog.close(); clean(); };
-  const scopeValid = () => state.currentSession?.id === sessionId && stamp === imagePolicyStamp();
+  const scopeValid = () => isCurrent() && stamp === imagePolicyStamp();
   const watch = setInterval(()=>{ if (!scopeValid()) { record.imageReviewRequired=true; record.imageEditorClose?.(); } },250);
   dialog.addEventListener('close',clean,{once:true});
   // Native modal focus containment and Escape are retained; abort merely
@@ -109,7 +108,7 @@ export function openImageRegionEditor(record, { onChange = () => {} } = {}) {
     const selection = reset ? null : regionSelection(manifest,boxes);
     busy=true; error=''; drag=null; paint();
     try {
-      await prepareProtectedImages([record],sessionId,{force:true,regions:selection,editor:true,review:reset,signal:controller.signal});
+      await prepareProtectedImages([record],sessionId,{force:true,regions:selection,editor:true,review:reset,signal:controller.signal,isCurrent});
       if (!live) return;
       manifest=record.imageBasePreview.manifest;
       if (reset) boxes=[];

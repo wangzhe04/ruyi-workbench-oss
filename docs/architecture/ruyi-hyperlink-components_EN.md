@@ -20,6 +20,12 @@ It goes into the registration file of the component (`<component id>.json`), in 
   "schema": 1, "id": "my-voice", "kind": "mcp", "name": "Local voice", "version": "0.1.0",
   "run": { "command": "D:\\voice\\python.exe", "args": ["-m", "my_voice"], "cwd": "D:\\voice" },
   "mcp": { "transport": "stdio" },
+  "storesText": true, "sendsOut": false,
+  "needs": { "workbench": "3.2.0", "contract": [1, 1] },
+  "licences": [
+    { "part": "code", "name": "my-voice", "licence": "Apache-2.0" },
+    { "part": "weights", "name": "My voice model", "licence": "CC-BY-4.0" }
+  ],
   "hyperlink": {
     "schema": 1,
     "studio": "D:\\voice\\studio",
@@ -64,6 +70,47 @@ A declaration cannot lower a permission. Your tools need the same approval as th
 The tools you list may write files only inside `studio`. The workbench relies on this and lets several agents use them at once without locking the project folder. Leave out tools that change files of the project.
 
 A tool you leave out behaves like the tool of any MCP server. When the user presses Stop, the workbench first sends a cancel notification. If your component has no unfinished job, its program is ended at once. If it has, the program goes on until the last job has ended, and is ended then if the stopped call still has not answered. So handle `notifications/cancelled` in such tools, otherwise Stop only takes effect when the jobs are done.
+
+## Rules every component states
+
+Every component writes these four fields into its registration file: MCP servers, services and programs that run on demand, with or without HyperLink. They stand at the top level, not inside `hyperlink`. The workbench reads them in one place.
+
+| Field | What it says | If you leave it out |
+|---|---|---|
+| `storesText` | Whether words of the user are kept on the disk of this computer. Lines to be spoken, recognized speech and prompts count, and so do logs and caches | It counts as yes |
+| `sendsOut` | Whether anything it is given can leave this computer. Passing it to another service, uploading it, or putting it into an error report that goes online all count | It counts as possible |
+| `needs` | `workbench` is the oldest workbench version it works with. `contract` is the range of HyperLink contracts it can speak, as `[oldest, newest]` | It counts as working with all |
+| `licences` | One row for each part: `part` is `code` (the program), `library` or `embedded` (what it is built from) or `weights` (the model), plus `name` and `licence`. Weights get a row of their own, never inside the row of the program | The settings page says that no licence is stated |
+
+`storesText` and `sendsOut` accept only `true` and `false`. Writing `"no"` is the same as writing nothing. The settings page names a field that is wrong, and the component goes on working. A component that states `sendsOut: false` but has a tool with `network: true` in `hyperlink.tools` counts as one that may send.
+
+These are promises that you make to the user. The workbench cannot see what your program does inside, so the settings page writes “It states that …”.
+
+### While privacy protection is on
+
+Protection replaces private parts of a text by codes before the text is sent. A recording cannot be rewritten like that. So it only goes to a component that does not let it leave this computer. A recognizer has to meet all of these:
+
+- Its registration says `"sendsOut": false`. asr-shim 0.2.1 and asr-stream 0.2.0 of the toolbox were published before this rule. The workbench knows these two versions by the digests of their files. Every later version has to state it
+- It listens on `127.0.0.1` only, on the port that the workbench gives it
+- `/health` answers with the `component` and the `version` of the registration, and both have to state a version. The workbench asks before every piece of sound. So `/health` has to answer fast at all times, also under load. Without an answer nothing is sent
+- It keeps the connection open after `/health` (HTTP/1.1, no `Connection: close`). The sound follows on the same connection. If the component hangs up, nothing is sent
+- It does not answer with a redirect. The workbench does not follow one, and it uses no proxy
+
+If one of these is missing, the component gets no recording, and the user reads why. If the registration changes (an update, or only a new statement) while the old program runs, the workbench lets a running recognition finish and then starts the new program, because the old one never said the new words. While protection is off it does not do this. The new program then starts with the next start of the workbench.
+
+What was recognized is still something the user said. It is replaced by codes as usual before a model gets it.
+
+A component that ships with the workbench and keeps words (`storesText` is true) is not offered while work-data encryption or privacy protection is on.
+
+### When the versions do not fit
+
+If the workbench or the component is too old, the component is not started and its tools do not appear. The settings page says which of the two has to be updated first, and the model reads the same when it looks at what components there are. After the update nothing else has to be done, and the choices of the user are still there.
+
+Only the three numbers of a version count. So a preview of 3.2.0 can use a component that needs 3.2.0.
+
+### Processor and graphics card
+
+It has to work without a graphics card. If it can use one, prefer a runtime for the cards of all makers, such as Vulkan. If it needs the card of one maker, say so in its description. The workbench does not check this.
 
 ## What the tools answer
 
@@ -182,4 +229,6 @@ A model can use:
 | The settings page complains about `studio` | The path is relative, or it is a drive root |
 | `The report of the component is not usable: …` | Something in the delivery note is wrong. The rest of the sentence says what |
 | The job never ends | `state` never becomes one of the final words, or the `id` changes on the way |
+| Speech recognition is refused while privacy protection is on | The registration has no `"sendsOut": false`, or `/health` reports another `version` than the registration |
+| The component stays at “Not offered now” | Read its line on the settings page: it says whether to update Ruyi or the component first |
 | No sound on the page | The file changed after the receipt, or it has no common media extension |

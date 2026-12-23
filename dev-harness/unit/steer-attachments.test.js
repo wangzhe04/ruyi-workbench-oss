@@ -116,7 +116,7 @@ test('composer 图片插话发送附件,只清理发出的快照;失败或仍在
   f.state.attachments.push(later); f.response.resolve({ ok: true }); await pending;
   assert.deepEqual(f.state.attachments, [later]); assert.equal(f.rows[0].attachments[0].id, 'image1');
   const failed = composerFixture(); failed.state.attachments = [first];
-  const rejected = failed.send('保留'); failed.response.resolve({ ok: false }); await rejected;
+  const rejected = failed.send('保留'); failed.response.reject(new Error('no')); await rejected;
   assert.equal(failed.state.attachments.length, 1); assert.equal(failed.nodes.promptInput.value, '保留');
   failed.state.uploading = 1; await failed.runtime.sendPrompt(); assert.equal(failed.calls.length, 1);
   const imageOnly = composerFixture(); imageOnly.state.attachments = [first];
@@ -126,7 +126,7 @@ test('composer 图片插话发送附件,只清理发出的快照;失败或仍在
   const ended = composerFixture(); ended.state.attachments = [first];
   ended.send('接着看').catch(() => {});
   ended.state.attachments.push(later);
-  ended.response.resolve({ ok: false, error: { code: 'steer.no_live_turn' } });
+  ended.response.resolve({ ok: true, channel: 'turn', started: false });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(ended.streams[0].body.attachments.length, 1, '回合已结束时按原附件快照发新消息');
   assert.equal(ended.streams[0].body.attachments[0].id, 'image1');
