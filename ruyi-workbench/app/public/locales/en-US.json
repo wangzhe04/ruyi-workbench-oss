@@ -4342,7 +4342,7 @@
   "stewardShell.compose.imagePrivacy": "Privacy protection is on. Add and review images in the target Workbench thread, or remove them here to send this message.",
   "workspace.switch.failed": "Could not change workspace: {{reason}}",
   "workspace.switch.success": "Workspace changed to {{directory}}",
-  "workspace.switch.worksStay": "HyperLink works made in the old folder “{{directory}}” stay there. They do not show in the new folder; switch back to see them.",
+  "workspace.switch.worksStay": "Works made with HyperLink in the old folder “{{directory}}” stay there. They do not show in the new folder; switch back to see them.",
   "workspace.switchTitle": "Switch workspace",
   "workspace.switchConfirmQuestion": "Switch the workspace to “{{name}}”?",
   "workspace.multipleMatches": "Found several folders named “{{name}}”. Choose one:",
@@ -5349,8 +5349,8 @@
   ,"settings.steward.threadBriefHint": "Each new thread spends one small call on the Steward endpoint to produce a short name and a one-line gist, instead of using your whole opening message as the title. The Workbench view's thread list and search results use it too. Your original wording is never rewritten (hover still shows it in full)."
   ,"settings.steward.retention": "How long to keep the steward conversation"
   ,"settings.steward.retention.visit": "Only for this visit"
-  ,"settings.steward.retention.24h": "24 hours (default)"
-  ,"settings.steward.retention.forever": "Keep it"
+  ,"settings.steward.retention.24h": "24 hours"
+  ,"settings.steward.retention.forever": "Keep it (default)"
   ,"settings.steward.group.persona": "Steward persona"
   ,"settings.steward.group.personaHint": "Give the steward a name and a tone. This only changes how it talks — no permission or rule changes."
   ,"settings.steward.personaName": "Steward name (empty = Ruyi)"
