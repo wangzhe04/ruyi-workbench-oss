@@ -110,6 +110,7 @@
         "claudeLedgerSource",
         "computeCostFromPricing",
         "computeProviderCost",
+        "confirmDataRoot",
         "consoleIncompleteTail",
         "cp",
         "createCappedDiagnosticText",
@@ -22154,6 +22155,13 @@
           "symbol": "CONFIG_SCHEMA",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "confirmDataRoot",
+          "kinds": [
+            "call"
           ]
         },
         {

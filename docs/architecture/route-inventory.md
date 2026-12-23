@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 213(精确 186 / 前缀 15 / 正则 12),ROUTE_AUTH 199 条,生成于 2026-12-23T14:21:19.159Z。
+> 判定点 213(精确 186 / 前缀 15 / 正则 12),ROUTE_AUTH 199 条,生成于 2026-12-23T15:38:17.261Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -129,10 +129,10 @@
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
-| GET | `/api/data-backup/status` | exact | token | 13bp-data-backup-host.js · `handle` | data-backup.e2e.js |
+| GET | `/api/data-backup/status` | exact | token | 13bp-data-backup-host.js · `handle` | data-backup.browser.e2e.js, data-backup.e2e.js, data-home-starts.e2e.js |
 | POST | `/api/data-backup/scan` | exact | token | 13bp-data-backup-host.js · `handle` | data-backup.e2e.js |
 | POST | `/api/data-backup/inspect` | exact | token | 13bp-data-backup-host.js · `handle` | data-backup.e2e.js |
-| POST | `/api/data-backup/jobs` | exact | token | 13bp-data-backup-host.js · `handle` | — |
+| POST | `/api/data-backup/jobs` | exact | token | 13bp-data-backup-host.js · `handle` | data-backup.browser.e2e.js, data-home-starts.e2e.js |
 | POST | `/api/data-backup/cancel` | exact | token | 13bp-data-backup-host.js · `handle` | — |
 | POST | `/api/data-backup/undo-switch` | exact | token | 13bp-data-backup-host.js · `handle` | data-backup.e2e.js |
 | POST | `/api/data-backup/exit` | exact | token | 13bp-data-backup-host.js · `handle` | data-backup-locks.e2e.js, data-backup.e2e.js |
@@ -259,9 +259,9 @@
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
-| GET | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 319 件 |
+| GET | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 320 件 |
 | GET | `/api/sessions/search` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | rail-session-search.browser.e2e.js, semantic-unavailable-fallback.e2e.js, session-id-path-guard.e2e.js 等 10 件 |
-| POST | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 319 件 |
+| POST | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 320 件 |
 | POST | `/api/session/workspace-group` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | thread-workspace-group.browser.e2e.js, external-bots-retry-api.test.js |
 | POST | `/api/session/thread-batch` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | thread-batch.e2e.js, external-bots-retry-api.test.js |
 | POST | `/api/sessions/bulk-delete` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | session-bulk-cleanup.e2e.js |

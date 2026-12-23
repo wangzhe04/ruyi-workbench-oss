@@ -44,7 +44,7 @@ streams, access times. Names are refused only if they could leave the folder; `a
 ## Backup: order of steps, in the running program
 
 1. Refuse: data written encrypted now or with sealed leftovers (→ converter), target inside the data, other job running.
-2. List all files. Write everything into `<name>.partial` **while work goes on**, noting size, times and file id
+2. List all files; more than 500,000 are refused by name (their list is held in memory: about 1.2 GB). Write everything into `<name>.partial` **while work goes on**, noting size, times and file id
    before and after each read. Files are read in pieces of 8 MB and closed in between: Windows refuses to replace a
    file that somebody has open, so a long read would make the program's own save fail.
 3. Wait, without closing anything, until the whole `busy` table of `13ag` is empty (10 min, then fail with the names).
@@ -56,8 +56,9 @@ streams, access times. Names are refused only if they could leave the folder; `a
 6. Index, end, flush, close. Read the whole file back: decrypt, unpack, compare every hash with the index.
 7. Give `.partial` its final name, never over a file that another program finished meanwhile.
 
-The result also says: links that are not in the file, files whose name is no valid text, and keys (password backup)
-that could not be taken along.
+The result names links that are not in the file, files that could not be read (also a works folder on a disk that is away),
+and keys (password backup) that could not be taken along. With any of them it is "finished with gaps", in the backup's end
+entry too, and a restore of that file says so again.
 
 A file that cannot be read fails the job and is named; "skip these" is a separate, explicit choice and marks the
 backup as incomplete. Cancel or failure removes our `.partial`. **Kill at 2–7:** data untouched, a `.partial`
@@ -88,46 +89,64 @@ every start; the usual place opens then, as before.
 
 ## Back to the usual place
 
-Offered when active data is not directly in the usual place. Works, receipts, skill versions and works that an earlier
-restore left behind go back too (the current one wins on equal names). All in the running process, all next to the real
-folder (a usual place that is a link is resolved first):
+Offered when active data is not directly in the usual place, and only in the **plain case**. It is refused, before anything
+is changed, with the reason and with the way that always works (plain data: backup, restore, switch; encrypted data: convert
+into a new folder), when
 
-1. begin → idle. Copy to `<usual>.incoming-<id>` and `<usual>.incoming-<id>-components` with the converter: sealed
-   leftovers are opened on the way, so the key file is not needed any more. Compare all; the source is unchanged. The
-   works are named like this because a program that runs from the copy looks for them there (works on another disk get a
-   link). Links to other folders are made again; those that cannot be are named. A link into
-   a folder that is renamed now or can be removed later (the old usual place), or in whose place older files are taken
-   along, is replaced by its content.
-2. From here on the job cannot be cancelled: a cancel opens intake. Point the start preference to `incoming`, which is
-   complete: whatever starts from now on, also an older version, finds the full data. Then write the journal
-   `~/.ruyi/data-move-<hash of the usual place>.json`. If one of the two fails, both are taken back.
-3. Close the log file. Rename works aside, new works in, `<usual>` to `<usual>-old-<time>`, `incoming` to `<usual>`.
-   If Windows refuses one, undo the earlier ones, preference and journal, open again, and say that a program has a file open.
-4. The process now uses the new place (`paths` and `dataRoot` together), removes the preference, records the old copies,
-   removes the journal, and refuses work until restart.
+- the current data, its works, the usual place or its works is a link, or any of them is on another disk (`where().obstacle`:
+  the page says it before anybody tries);
+- a link lies inside the data, its works, or what the usual place adds (receipts, agent work trees, works). Whether it leads
+  to another disk, to one that is away or back into the data: moving it right would be guesswork;
+- the folder locks of the usual place and of the copy cannot be taken together, because another Ruyi works there;
+- the data is still in the folder of the former product name, or the desktop runs with `RUYI_HOME` (the window's browser
+  profile lies in the folder).
 
-**Kill in 3:** the next start sees the journal and does the remaining renames before it reads data; a folder that is in
-the way by then is moved aside, never removed. If a rename is still refused, all of this start are undone and the works go
-back next to the copy: the program runs from the complete copy, says so, tries again at the next start, and until then
-refuses another switch or move. With `RUYI_HOME` there is no start preference, so an unfinished move is undone completely.
+The former data is the current data until the exchange is complete, and nobody ever works in the copy:
 
-The data cannot change between compare and rename. Works can: a component that is still busy writes into the former folder
-until the restart. The next start of the program that has these works takes such files along before anything else; until then the former folder
-cannot be removed. The same goes for works that were made while a move waited, and for a works folder that something made
-again in the middle of the exchange. If somebody deleted the unfinished copy, the former folder becomes the current data
-again and the page says so; the old data of the usual place is never opened instead. Not offered on the desktop with `RUYI_HOME`: the window's browser profile lies in the folder.
+1. Take the locks of the usual place and of `<usual>.incoming-<id>`. They are kept until this process ends or until
+   everything is taken back. begin → idle; look for links once more.
+2. Copy to `incoming` and `incoming-components` with the converter (sealed leftovers are opened on the way) and compare all.
+   Works and receipts that an earlier restore left in the usual place are taken along; the current one wins on equal names.
+3. From here on the job cannot be cancelled: a cancel opens intake. Write the plan into the journal
+   `~/.ruyi/data-move-<hash of the usual place>.json`: for works and data the usual folder, the copy and the name it is put
+   aside under, each with its folder id. Nothing in the start record is changed yet. Close the log file.
+4. Works, then data: `usual` → `usual-old-<time>`, `incoming` → `usual`. If Windows refuses one, take all back, remove the
+   journal, open again, and say that a program has a file open.
+5. The process uses the new place, removes the start record that names the former folder, records the old copies, removes the
+   journal, and refuses work until restart.
+
+**Kill at 1–3:** the former data is in use; the copy is shown as unfinished. **Kill in 4–5:** the next start reads the journal
+before it reads data, takes the locks and does the remaining steps; each is skipped when the folder with the right id is
+already there. It takes everything back instead when an older version, which does not know the journal, has saved something
+in the former data meanwhile, or when somebody deleted the copy. A folder that is in the way and is neither the copy nor the
+one of the plan is put aside and shown, never removed. If a rename is refused in both directions, the start goes on with the
+former data where that is whole, and otherwise stops; it never opens an empty folder.
+
+**A start never makes a folder that a start record names.** The record is read before the lock is taken; by then another
+process can have moved the data. So the start looks again when it has the lock (`confirmDataRoot`), and before it would
+create the folder, and stops with "please open Ruyi again".
+
+Works can still change after the comparison: a component that is busy writes into the former folder until the restart. The
+next start of the program that has these works takes such files along before anything else; until then the former folder
+cannot be removed.
 
 **Closing the window during a job:** a job that has not switched is cancelled; after a switch or move the held pause is
 handed to the normal shutdown instead of asking for a second one.
 
 ## Old copies
 
-`~/.ruyi/data-old-copies-v1.json` lists folders that a switch or move left behind, with their folder ids. The page
-shows path and size. Removing asks once, refuses anything whose id changed, the start root, the usual place, and
-folders that contain or lie in them. The list is shared by all programs of the user, so it also refuses what the start
-preference or any journal names, and what another running program has locked (`RUYI_HOME`); a folder that some program
-starts from leaves the list. It renames to `*.removing` first and never follows links. File tools of the model may not
-read these copies, nor a restored one: they hold the same chats and keys as the data in use.
+`~/.ruyi/data-old-copies-v1.json` lists folders that a switch or move left behind, with their folder ids. The page shows
+path and size of all of them. **Only a folder that the program itself recorded as replaced can be removed, and only if the
+data in use has everything that it holds.** This is looked at file by file (what programs write by themselves and settings do
+not count); a chat that only the old copy has keeps it. What went into the present data completely (a move, a conversion) is
+known: a file that is missing now was deleted by the user, and only later ones count. Everything else is only shown, with the
+reason: restored and never used, unfinished, written into while a move was open, another folder by now, needed until the
+restart, or left by a conversion with gaps (it has what is missing, and the only key).
+
+Removing asks once and checks all of this again, also for links that lead into the copy, and takes the folder's lock. The
+list is shared by all programs of the user, so it also refuses what the start record or any journal names; a folder that some
+program starts from leaves the list. It renames to `*.removing` first and never follows links. File tools of the model may
+not read these copies, nor a restored one: they hold the same chats and keys as the data in use.
 
 ## Converter (`ruyi-workbench/converter/`, bundled Node, no server, nothing from `app/`)
 
@@ -148,8 +167,13 @@ read these copies, nor a restored one: they hold the same chats and keys as the 
 6. Read all targets back and compare; the source's sizes and times must be unchanged (except the program's own log).
    Report, then rename as in restore.
 
-An attachment catalog that cannot be read makes its attachments a loss that is named, not a harmless rest. Not noticed are
-rows cut off at the end of a log-like file, and an older state of the same record in its place (README says so).
+**"Complete" means that everything was read.** Each of these is named in the page, on the command line (exit code 2) and in
+`conversion-report.txt`, and the result is then "finished with gaps": a record that was not opened (only with "go on without
+these"), a file that is still sealed anywhere in the managed places, a missing, cut or unordered row, a last row without line
+end, a record that names another place, an attachment without its catalog, a link that leads nowhere or could not be made
+again, keys that do not open here. With gaps the former folder stays in the list and is never offered for removal. A works
+folder behind a dead link stops the job; no works folder at all is a note. Not noticeable are whole rows cut off at the end of
+a log-like file, and an older state of the same record in its place; every result says so.
 
 Memory is bounded by the largest single record (256 MB by format), not by the total. Normal remains of a crash (last row
 without line end, attachments that were never finished, `.corrupt`, stage files) go to `<target>/not-converted` and into

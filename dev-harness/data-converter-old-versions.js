@@ -164,7 +164,7 @@ async function check(out) {
     const to = path.join(out, 'check ' + kind.split('.')[0]), folder = fs.statSync(from).isDirectory(), before = folder ? census(from) : fs.readFileSync(from), started = Date.now(); for (const dir of [to, to + '-components']) fs.rmSync(dir, { recursive: true, force: true });
     const report = await run({ ...(folder ? { from } : { package: from, password: PASSWORD }), to }), seconds = (Date.now() - started) / 1000, after = folder ? census(from) : fs.readFileSync(from), result = compare(to, plain, kind);
     if (folder ? JSON.stringify([...before].sort()) !== JSON.stringify([...after].sort()) : !before.equals(after)) result.problems.push('SOURCE CHANGED');
-    console.log(JSON.stringify({ kind, seconds, records: report.records, rows: report.rows, files: report.files, attachments: report.attachments, skillVersions: report.skillVersions, unreadable: report.unreadable, misplaced: report.misplaced, aside: report.aside, ...result })); bad += result.problems.length;
+    console.log(JSON.stringify({ kind, seconds, records: report.records, rows: report.rows, files: report.files, attachments: report.attachments, skillVersions: report.skillVersions, complete: report.complete, unreadable: report.unreadable, gaps: report.gaps, links: report.links.length, aside: report.aside, ...result })); bad += result.problems.length;
   }
   return bad;
 }

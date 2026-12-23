@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 190,
-    "providedSymbols": 5663,
-    "requiredSymbols": 5437,
+    "providedSymbols": 5664,
+    "requiredSymbols": 5438,
     "edges": 1211,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -122,6 +122,7 @@
         "claudeLedgerSource",
         "computeCostFromPricing",
         "computeProviderCost",
+        "confirmDataRoot",
         "consoleIncompleteTail",
         "cp",
         "createCappedDiagnosticText",
@@ -22418,6 +22419,13 @@
           "symbol": "CONFIG_SCHEMA",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "confirmDataRoot",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -51997,6 +52005,7 @@
         "apiSessionIdInvalid",
         "apiSessionNotFound",
         "buildUsageSummary",
+        "confirmDataRoot",
         "cp",
         "crypto",
         "dataRoot",

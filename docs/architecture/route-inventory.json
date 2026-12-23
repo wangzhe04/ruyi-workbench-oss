@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-23T14:21:19.159Z",
+  "generatedAt": "2026-12-23T15:38:17.261Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -41,7 +41,7 @@
       "token",
       "token-browser"
     ],
-    "uncoveredPoints": 6,
+    "uncoveredPoints": 5,
     "problems": 0,
     "warnings": 0
   },
@@ -4429,7 +4429,9 @@
       "domain": "data-backup",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\data-backup.e2e.js"
+        "dev-harness\\data-backup.browser.e2e.js",
+        "dev-harness\\data-backup.e2e.js",
+        "dev-harness\\data-home-starts.e2e.js"
       ]
     },
     {
@@ -4476,7 +4478,10 @@
       "methodOverride": false,
       "domain": "data-backup",
       "auth": "token",
-      "coveredBy": []
+      "coveredBy": [
+        "dev-harness\\data-backup.browser.e2e.js",
+        "dev-harness\\data-home-starts.e2e.js"
+      ]
     },
     {
       "kind": "exact",
@@ -4680,6 +4685,7 @@
         "dev-harness\\composer-session-races.browser.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",
         "dev-harness\\data-backup.e2e.js",
+        "dev-harness\\data-home-starts.e2e.js",
         "dev-harness\\data-root-migration.e2e.js",
         "dev-harness\\dns-rebind.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
@@ -5039,6 +5045,7 @@
         "dev-harness\\composer-session-races.browser.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",
         "dev-harness\\data-backup.e2e.js",
+        "dev-harness\\data-home-starts.e2e.js",
         "dev-harness\\data-root-migration.e2e.js",
         "dev-harness\\dns-rebind.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
