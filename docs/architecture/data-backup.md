@@ -52,8 +52,14 @@ streams, access times. Names are refused only if they could leave the folder; `a
 2. List all files; more than 500,000 are refused by name (their list is held in memory: about 1.2 GB). Write everything into `<name>.partial` **while work goes on**, noting size, times and file id
    before and after each read. Files are read in pieces of 8 MB and closed in between: Windows refuses to replace a
    file that somebody has open, so a long read would make the program's own save fail.
-3. Wait, without closing anything, until the whole `busy` table of `13ag` is empty (10 min, then fail with the names).
-4. `13ag`: begin → idle, at most 60 s; if work still does not end, open again and go back to 3.
+3. Wait, without closing anything, until the whole `busy` table of `13ag` is empty and the requests that were open at the
+   start are done (10 min, then fail with the names). A request can be open for long because its question waits for the
+   user; with intake closed nobody could answer. Not work: events of the steward while its last attempt failed (model
+   away, budget used up) or while it is stopped, a component service whose process has ended, the projection index when
+   it cannot be written.
+4. `13ag`: begin → idle, at most 60 s; if work still does not end, open again and go back to 3 (what held it
+   up is waited for with intake open; if it has no name, intake stays open for 30 s between the
+   attempts, which then take 20 s at most; the 10 min count).
 5. List again. Append every file that is new, differs, or was changed less than 3 s before it was first read (two
    writes can share one timestamp). Drop deleted paths from the index. → resume. Only 4–5 hold up the interface.
    Components (voice) may still write works: a file that changes while it is read is named and never saved as a mixture.

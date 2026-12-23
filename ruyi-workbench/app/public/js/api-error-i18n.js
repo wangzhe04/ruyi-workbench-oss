@@ -73,7 +73,7 @@ const CODE_COPY = new Set([
   'work_data.encryption_requires_setup', 'work_data.maintenance_busy', 'credential_recovery.busy',
   'credential_recovery.capacity', 'credential_recovery.configuration_changed', 'credential_recovery.empty', 'credential_recovery.journal_invalid',
   'credential_recovery.journal_unreadable', 'credential_recovery.recovery_required', 'credential_recovery.ticket_expired', 'work_data_setup.busy',
-  'work_data_setup.worker_unavailable', 'work_data_setup.restore_unavailable', 'work_data_setup.password_invalid',
+  'work_data_setup.receipt_owner_unavailable', 'work_data_setup.worker_unavailable', 'work_data_setup.restore_unavailable', 'work_data_setup.password_invalid',
   'work_data_setup.plaintext_confirmation_required', 'work_data_setup.mode_conflict', 'work_data_setup.mode_unchanged',
   'work_data_setup.authority_changed', 'work_data_setup.cancel_too_late', 'work_data_setup.cancelled', 'work_data_setup.job_not_found',
   'work_data_setup.takeover_committed', 'work_data_setup.status_unavailable', 'work_data_setup.status_invalid', 'work_data_setup.job_failed',

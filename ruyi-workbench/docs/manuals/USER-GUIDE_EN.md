@@ -849,7 +849,8 @@ of agents, which hold changes that were not merged yet.
 1. Choose a folder. It cannot be inside the data folder of Ruyi.
 2. Decide about a password; see the next section.
 3. Press "Start backup". You can go on working; only at the end there is a pause of a few seconds. If a task or a terminal
-   command keeps running, the backup waits for it. After 10 minutes it gives up, makes no backup, and says so.
+   command keeps running, or a question waits for your answer, the backup waits for it. After 10 minutes it gives up, makes
+   no backup, and says so.
 4. Wait until the page says "Backup finished and compared" or "Backup finished, but with gaps". After writing, the program
    reads the whole file again and compares every entry.
 

@@ -32784,6 +32784,7 @@
         "stewardPendingList",
         "stewardQueueHasBlockingAsk",
         "stewardQueueHasQuickAnswer",
+        "stewardQueuedWork",
         "stewardRecheckViewHeld",
         "stewardRelayChannelFor",
         "stewardRelayDeliver",
@@ -38630,6 +38631,13 @@
         },
         {
           "provider": "13q-steward-runner-turn.js",
+          "symbol": "stewardQueuedWork",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13q-steward-runner-turn.js",
           "symbol": "stewardScheduleInboxDrain",
           "kinds": [
             "call"
@@ -40547,6 +40555,27 @@
           "symbol": "logEvent",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPlans",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingQuestions",
+          "kinds": [
+            "read"
           ]
         },
         {

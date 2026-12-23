@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5696 | 5472 | 1234 | 74 | 0 | 1 |
+| 194 | 5697 | 5476 | 1234 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -160,7 +160,7 @@
 | 142 | `13o-steward-runner-prompt.js` | transport | 23 | 72 | 19 |
 | 143 | `13p-steward-runner-actions.js` | transport | 45 | 76 | 15 |
 | 144 | `13p1-steward-checks.js` | unclassified | 25 | 28 | 13 |
-| 145 | `13q-steward-runner-turn.js` | transport | 47 | 97 | 21 |
+| 145 | `13q-steward-runner-turn.js` | transport | 48 | 97 | 21 |
 | 146 | `13h-steward-runner.js` | transport | 7 | 49 | 13 |
 | 147 | `13bl-thread-say.js` | unclassified | 2 | 18 | 8 |
 | 148 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
@@ -179,7 +179,7 @@
 | 161 | `13ad-memory-cli-relay.js` | unclassified | 1 | 24 | 8 |
 | 162 | `13ae-cli-business-services.js` | unclassified | 6 | 70 | 14 |
 | 163 | `13af-internal-mcp-relay.js` | unclassified | 1 | 41 | 15 |
-| 164 | `13ag-work-data-maintenance.js` | unclassified | 19 | 92 | 26 |
+| 164 | `13ag-work-data-maintenance.js` | unclassified | 19 | 93 | 26 |
 | 165 | `13at-work-data-restore-uploads.js` | unclassified | 1 | 1 | 1 |
 | 166 | `13av-work-data-handoff-claim.js` | unclassified | 1 | 0 | 0 |
 | 167 | `13ah-work-data-setup.js` | unclassified | 6 | 32 | 12 |
@@ -204,7 +204,7 @@
 | 186 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
 | 187 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
 | 188 | `13bo-data-home.js` | unclassified | 1 | 2 | 2 |
-| 189 | `13bp-data-backup-host.js` | unclassified | 1 | 37 | 14 |
+| 189 | `13bp-data-backup-host.js` | unclassified | 1 | 40 | 14 |
 | 190 | `13ax-desktop-lifetime.js` | unclassified | 12 | 17 | 8 |
 | 191 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
 | 192 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
@@ -914,7 +914,7 @@
 | `13ag-work-data-maintenance.js` | `13j-steward-tool-base.js` | backward | `stewardDecisionChain`, `stewardMemoryChain` |
 | `13ag-work-data-maintenance.js` | `13m-steward-runner-base.js` | backward | `stewardRunnerRuntime` |
 | `13ag-work-data-maintenance.js` | `13n-steward-arbiter.js` | backward | `stewardArbiter` |
-| `13ag-work-data-maintenance.js` | `13q-steward-runner-turn.js` | backward | `stewardArchiveChains`, `stewardScheduleInboxDrain`, `stewardUserWaiters` |
+| `13ag-work-data-maintenance.js` | `13q-steward-runner-turn.js` | backward | `stewardArchiveChains`, `stewardQueuedWork`, `stewardScheduleInboxDrain`, `stewardUserWaiters` |
 | `13ag-work-data-maintenance.js` | `13s-scheduler.js` | backward | `schedulerEnsureTimer`, `schedulerFiresChain`, `schedulerRuntime`, `schedulerTasksChain`, `schedulerTick` |
 | `13ag-work-data-maintenance.js` | `13u-migration-center.js` | backward | `migrationChain` |
 | `13ag-work-data-maintenance.js` | `13w-external-bots.js` | backward | `externalBotActiveActors`, `externalBotChains`, `externalBotDeliveries`, `externalBotDiscoveryBusy`, `externalBotInflight`, `externalBotUnsettled`, `externalBotWakeWorker`, `externalBotWorkerAgain`, `externalBotWorkerBusy` |
@@ -1085,7 +1085,7 @@
 | `13bp-data-backup-host.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
 | `13bp-data-backup-host.js` | `01j-local-crypto.js` | backward | `LocalSecretCrypto` |
 | `13bp-data-backup-host.js` | `01k-credential-vault.js` | backward | `CredentialVault` |
-| `13bp-data-backup-host.js` | `04-permission-runtime.js` | backward | `componentWorkRoot`, `flushWorkbenchLogs`, `logEvent` |
+| `13bp-data-backup-host.js` | `04-permission-runtime.js` | backward | `componentWorkRoot`, `flushWorkbenchLogs`, `logEvent`, `pendingPermissions`, `pendingPlans`, `pendingQuestions` |
 | `13bp-data-backup-host.js` | `13aw-work-data-root-preference.js` | backward | `WorkDataRootPreference` |
 | `13bp-data-backup-host.js` | `13bk-data-backup-format.js` | backward | `DataBackupFormat` |
 | `13bp-data-backup-host.js` | `13bl-data-folders.js` | backward | `DataFolders` |
