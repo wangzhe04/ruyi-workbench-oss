@@ -788,8 +788,7 @@ function fillWaitSelect(id, choices, current) {
 
 /* 第61波：Agent 角色设置与子代理偏好选择已拆入 ./js/agent-roles.js。 */
 function fillSettings() {
-  mountDataBackupSettings(); // 3.2：备份与恢复；旧面板只在数据仍加密时由它放出来
-  mountWorkDataSettings();
+  mountDataBackupSettings(); mountWorkDataSettings(); // 3.2：备份与恢复；旧面板只在数据仍加密时由前者放出来
   mountPrivacySettings({ onSaved: () => refreshStatus() });
   renderPrivacyIndicators(() => {
     $('openSettingsBtn')?.click();

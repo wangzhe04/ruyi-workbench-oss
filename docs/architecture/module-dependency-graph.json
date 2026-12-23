@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 190,
-    "providedSymbols": 5665,
+    "providedSymbols": 5666,
     "requiredSymbols": 5438,
     "edges": 1211,
     "forwardEdges": 74,
@@ -22327,6 +22327,7 @@
         "offlineModelList",
         "openPathTargetDir",
         "parseArgs",
+        "previewTarget",
         "proxyModelsCacheChains",
         "proxyModelsCacheFailure",
         "proxyModelsCacheMemo",
