@@ -87,7 +87,7 @@ ok(travEnv.target.basename === 'evil.txt' && !travEnv.target.basename.includes('
 // A7: 审计容量上限 —— server 端 200 条截断存在
 ok(src.includes('session.actionAudit.length > 200') && src.includes("splice(0, session.actionAudit.length - 200)"), 'A7 audit capped at 200 entries (no unbounded growth)');
 // A8: 失败/中断动作不瘦身(execution view 完整) —— 服务端失败动作落 audit 时记 status=failed
-ok(src.includes("status: isErr ? 'failed' : 'completed'"), 'A8 failed actions recorded as failed (never projected)');
+ok(src.includes("status: resultObj?.ok === false ? 'failed' : 'completed'"), 'A8 failed actions recorded as failed (never projected)');
 
 console.log('');
 if (fail) { console.log(`ACTION-MODEL-VIEW UNIT: FAIL (${fail})`); process.exit(1); }

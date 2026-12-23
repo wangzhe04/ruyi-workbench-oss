@@ -70875,7 +70875,7 @@ function remindInResult(result, reminders) {
 // N9: 并行只读「岛」规划(纯函数)。修前「整批全是安全只读」才并发,批里混进一个 todo_write / tool_search
 // (模型几乎总这么发)或一次编辑,整批就退回串行 —— [web_search ×3, todo_write] 耗时是 4 倍。
 // 现在:岛 = 批里【排在第一个有副作用/阻塞调用之前】的安全只读调用,它们并发预执行;之后的调用照旧按原顺序串行,
-// 结果仍按原顺序消费(预执行结果按 id 存表,串行循环取用 —— 配对/历史/hook/事件顺序不变)。
+// 结果仍按原顺序消费(预执行结果按调用存表,串行循环取用 —— 配对/历史/hook/事件顺序不变)。
 // 为什么只取「第一个阻塞调用之前」:串行语义里排在编辑之后的读要看见编辑的结果([file_read A, file_edit A, file_read A]
 // 的第二次读必须读到改后内容),把它提前并发执行就读到旧内容 —— 所以阻塞调用一出现岛就关门,其后的读不入岛。
 // 中性调用(不影响后面的读、也不被读影响:todo_write / tool_search / list_tools / tool_load,以及参数坏了、串行路径会直接拒绝
@@ -75447,8 +75447,6 @@ function resolveSubAgentIterationBudget(maxIters, role, task, config) {
   return resolveToolIterationBudget(roleBase > TOOL_ITERATION_BUDGETS.standard ? Math.max(base, roleBase) : base, task, config || {});
 }
 
-// Main and delegated provider turns must acquire the same resources as the direct target. Resolve
-// after permission edits, without replacing the proxy call that the permission and privacy gates check.
 // A call that a user would have to confirm, or that the permission mode does not allow. A sub-agent has nobody to ask, so it is refused, and
 // the model hears why.
 function subAgentGateRefusal(name, args, tier, mode) {
@@ -75462,6 +75460,8 @@ function subAgentGateRefusal(name, args, tier, mode) {
   return { ok: false, error: `子代理无权执行 ${tier} 级工具(权限模式 '${mode}')` };
 }
 
+// Main and delegated provider turns must acquire the same resources as the direct target. Resolve
+// after permission edits, without replacing the proxy call that the permission and privacy gates check.
 function providerToolLease(name, args, bridgedRoute, cwd, tier, config) {
   const target = unwrapToolInvokeCall({ name, input: args });
   const bridge = target.name !== name ? resolveBridge(bridgedRoute, target.name) : null;
@@ -76092,8 +76092,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         if (typeof PrivacyGateway !== 'undefined') localToolCalls = await privacyMapBounded(localToolCalls, tc => PrivacyGateway.prepareExecution(tc, { sessionId: parentSession.id, session: parentSession, config, workingDir, signal: ctrl && ctrl.signal , resolveBridge: name => resolveBridge(bridgedRoute, name) }));
         // Every call gets exactly one answer (06x); the page and the stored history hear the same.
         const batch = createToolBatchLedger(subHistory, localToolCalls);
+        // fresh: the arguments of a call that the page has not seen yet. A model can send null for them.
         const settle = async (tc, result, { fresh, shown = result, kept = result, sizes = [] } = {}) => {
-          if (fresh) onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: fresh, subagentId });
+          if (fresh !== undefined) onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: fresh, subagentId });
           onEvent({ type: 'tool_result', id: tc.id, content: shown, isError: !!(result && result.ok === false), subagentId });
           return batch.answer(tc, await encodeModelToolResult(tc.name, kept, ...sizes));
         };
@@ -99527,7 +99528,8 @@ async function execCacheStore(c, result) {
   }
   const sess = execCacheSessionMap(c.sessionId, true);
   while (sess.size >= c.maxEntries && sess.size > 0) sess.delete(sess.keys().next().value);
-  sess.set(c.key, { version: statAfter, result, cachedAt: Date.now(), bytes });
+  // 存一份副本:交出去的那个对象后面还会被写上这一次的提醒(06x remindInResult),那些话不能留给下一个来读的。
+  sess.set(c.key, { version: statAfter, result: { ...result }, cachedAt: Date.now(), bytes });
   logEvent({ kind: 'exec_result_cache', outcome: 'store', tool: c.tool, sessionId: c.sessionId, bytes });
 }
 

@@ -783,8 +783,6 @@ function resolveSubAgentIterationBudget(maxIters, role, task, config) {
   return resolveToolIterationBudget(roleBase > TOOL_ITERATION_BUDGETS.standard ? Math.max(base, roleBase) : base, task, config || {});
 }
 
-// Main and delegated provider turns must acquire the same resources as the direct target. Resolve
-// after permission edits, without replacing the proxy call that the permission and privacy gates check.
 // A call that a user would have to confirm, or that the permission mode does not allow. A sub-agent has nobody to ask, so it is refused, and
 // the model hears why.
 function subAgentGateRefusal(name, args, tier, mode) {
@@ -798,6 +796,8 @@ function subAgentGateRefusal(name, args, tier, mode) {
   return { ok: false, error: `子代理无权执行 ${tier} 级工具(权限模式 '${mode}')` };
 }
 
+// Main and delegated provider turns must acquire the same resources as the direct target. Resolve
+// after permission edits, without replacing the proxy call that the permission and privacy gates check.
 function providerToolLease(name, args, bridgedRoute, cwd, tier, config) {
   const target = unwrapToolInvokeCall({ name, input: args });
   const bridge = target.name !== name ? resolveBridge(bridgedRoute, target.name) : null;
@@ -1428,8 +1428,9 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
         if (typeof PrivacyGateway !== 'undefined') localToolCalls = await privacyMapBounded(localToolCalls, tc => PrivacyGateway.prepareExecution(tc, { sessionId: parentSession.id, session: parentSession, config, workingDir, signal: ctrl && ctrl.signal , resolveBridge: name => resolveBridge(bridgedRoute, name) }));
         // Every call gets exactly one answer (06x); the page and the stored history hear the same.
         const batch = createToolBatchLedger(subHistory, localToolCalls);
+        // fresh: the arguments of a call that the page has not seen yet. A model can send null for them.
         const settle = async (tc, result, { fresh, shown = result, kept = result, sizes = [] } = {}) => {
-          if (fresh) onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: fresh, subagentId });
+          if (fresh !== undefined) onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: fresh, subagentId });
           onEvent({ type: 'tool_result', id: tc.id, content: shown, isError: !!(result && result.ok === false), subagentId });
           return batch.answer(tc, await encodeModelToolResult(tc.name, kept, ...sizes));
         };

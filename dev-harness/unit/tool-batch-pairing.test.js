@@ -61,6 +61,12 @@ const KINDS = {
   cut: () => ['file_read', '{"path": "C:/wor'],
   unknown: () => ['no_such_tool', {}],
   todo: () => ['todo_write', { items: [{ content: 'a', status: 'pending' }] }],
+  search: () => ['tool_search', { query: 'read a file' }],
+  open: () => ['tool_open', { names: ['file_read'] }],
+  wrapped: die => ['tool_invoke_read', { name: 'file_read', arguments: { path: path.join(work, `f${die.upTo(6)}.txt`) } }],
+  wrappedTodo: () => ['tool_invoke_read', { name: 'todo_write', arguments: { items: [{ content: 'b', status: 'pending' }] } }],
+  handed: () => ['tool_call', { name: 'file_list', arguments: { path: work } }],
+  nothing: () => ['file_write', 'null'],
 };
 // The script of one case: one to three batches and then an answer, and what happens after the n-th result.
 function draw(seed, interrupts) {
@@ -131,5 +137,22 @@ test('sub-agent: the same', async () => {
     await app.runSubAgentCore({ parentSession: { id: 'sess_pairing', cwd: work, turnSeq: 1 }, provider, config, task: 'Look at the files.', toolTier: 'exec', maxIters: 8, subagentId: 'sa_' + seed, depth: 1, ctrl, runId: 'run_' + seed,
       onEvent: event => { if (event.type === 'tool_result' && ++results === drawn.at && drawn.interrupt === 'abort') ctrl.abort(); } });
     judged(drawn);
+  }
+});
+
+test('a Stop during a tool search ends the batch: the calls behind it neither run nor show up as calls', async () => {
+  for (const [name, args] of [KINDS.search(), KINDS.open()]) {
+    const late = path.join(work, 'late.txt'), drawn = { ids: 'fresh', batches: [], frames: [[{ index: 0, id: 'a', name, args: JSON.stringify(args) }, { index: 1, id: 'b', name: 'file_write', args: JSON.stringify({ path: late, content: 'x' }) }]], finish: 'tool_calls' };
+    plan = script(drawn); fake.requests.length = 0;
+    const session = await app.createSession({ cwd: work }), seen = [];
+    const turn = message => app.runSessionTurn({ sessionId: session.id, message, cwd: work, onEvent: event => {
+      if (event.type === 'tool_use') seen.push(event.id);
+      if (event.type === 'tool_result' && event.id === 'a') app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped');
+    } });
+    await turn('Look at the files.');
+    plan = script({ frames: [] }); await turn('And now?');
+    judged(drawn);
+    assert.deepEqual(seen, ['a'], name); assert.equal(fs.existsSync(late), false, name);
+    assert.match(JSON.stringify(fake.requests.at(-1).body.messages.find(row => row.tool_call_id === 'b')), /回合已被停止/, name);
   }
 });
