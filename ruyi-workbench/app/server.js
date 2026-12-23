@@ -2026,6 +2026,9 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/steward/message', auth: 'token' },
   { m: 'POST', p: '/api/steward/act', auth: 'token' },
   { m: 'GET', p: '/api/steward/delivery', auth: 'token' },
+  // 第117波117l(27号文§11.9 D2): 递话通道的单口。抽屉「直接对这条线程说」与问答卡的自由回答都走它;
+  // 它会按目标线程状态选「答/批/插/新」四条通道之一,写面(能回答一条待决、能起一个回合),token 级。
+  { m: 'POST', p: '/api/steward/relay', auth: 'token' },
   // 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的只读状态与插队。
   { m: 'GET', p: '/api/steward/arbiter', auth: 'token' },
   { m: 'POST', p: '/api/steward/arbiter/prioritize', auth: 'token' },
@@ -109113,9 +109116,9 @@ async function handleApi(req, res, pathname) {
   }
   if (req.method === 'POST' && pathname === '/api/chat/stream') return openTurn(res, () => streamChat(req, res));
   if (req.method === 'POST' && pathname === '/api/chat/say') return openTurn(res, () => ThreadHooks.say(req, res));   // 3.2:人对线程说话的唯一入口(13bl)
+  if (req.method === 'POST' && pathname === '/api/steward/relay') return openTurn(res, () => ThreadHooks.say(req, res, { whenIdle: 'run' }));   // 3.1 的右栏发话口:更新后没刷新的旧网页还往这里发,只留 3.2 这一版
   if (req.method === 'POST' && pathname.startsWith('/api/tools/')) {
-    const body = await readJsonBody(req);
-    const name = pathname.split('/').pop();
+    const body = await readJsonBody(req), name = pathname.split('/').pop();
     // v0.8-S4a: a direct tool call may carry `sessionId` (and optionally `turnSeq`) so file mutations
     // checkpoint under that session. With sessionId only, turnSeq is read from the session file; an explicit
     // turnSeq pins the entry to a specific turn (used by e2e to exercise cross-turn rollback). Absent →
@@ -127140,8 +127143,8 @@ SessionExecutionHooks.revokeGrants = sessionId => revokeAllGrants(sessionId, 'ex
 // The rule itself is stewardRelayChannelFor (13q), the one the steward's own tool goes by. What differs for a person: the
 // answer to a question needs no permission of the steward, files may go into a running turn, and nothing carries the mark of
 // the steward. /api/chat/stream and /api/steer are the halves this entry is made of; the pages do not call them to send.
-ThreadHooks.say = async function sayToThread(req, res) {
-  const body = await readJsonBody(req);
+ThreadHooks.say = async function sayToThread(req, res, preset) {
+  const body = { ...await readJsonBody(req), ...preset };
   const sid = typeof body.sessionId === 'string' && safeSessionId(body.sessionId);
   if (!sid) return send(res, apiSessionIdInvalid());
   if (!['stream', 'run', 'tell'].includes(body.whenIdle)) return send(res, apiFailure('request.field_required', { field: 'whenIdle' }, 'whenIdle must be stream, run or tell', 400));
