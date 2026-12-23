@@ -27,7 +27,7 @@ async function combined() {
     sessionEngineRouteFromConfig: () => null, rememberLastUsedEngineRoute() {}, activeOpenAiProvider: () => ({ id: 'inert' }), sessionMessagesStamp: () => 'inert-transport-stamp',
     makeId: prefix => prefix + '_' + ++ids, bindDriverRun: (sid, id) => box.activeDriverRuns.set(sid, id), revokeGrantsForRun() {},
     nowIso: () => '2026-10-30T12:00:00Z', EventStreamHooks: {}, sessionMissionId: s => s.missionId,
-    maybeWriteThreadBrief() { throw Error('unexpected first-turn auxiliary execution'); }, settleThreadBrief() {}, logEvent() {},
+    maybeWriteThreadBrief() { throw Error('unexpected first-turn auxiliary execution'); }, settleThreadBrief() {}, proposeMemoryFromSession: async () => ({}), logEvent() {},
     runClaudeTurn() { throw Error('no CLI capability'); }, runMissionDriver() { throw Error('no mission driver capability'); },
     updateSessionMeta: async (sid, patch, options) => {
       order.push('publish:' + (patch.stewardLastTurn?.scheduler?.state || 'ordinary'));

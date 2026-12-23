@@ -30,31 +30,34 @@ const TurnEnd = (() => {
 
   // A turn that failed or went silent says so in its own message too, or it would look finished after a reload. The page
   // takes this sentence out of the live text again and shows it once, on the card (chat-stream-runtime takeFailureNote).
-  function failureNote({ who, idleMs, ok, stopped, error }) {
+  function failureNote({ who, idleMs, ok, stopped, error, text }) {
     const label = who.providerLabel || who.agentCliLabel;
     if (idleMs) return `[${label} 空闲超时] 本回合超过 ${Math.round(idleMs / 1000)} 秒没有任何进展(没有流式输出、工具心跳或子代理事件),已自动中止;可以重新发送。时长可在「设置 → 工作流与时限 → 一个回合多久没动静算卡住」调大`;
-    return !ok && !stopped && error ? `[${label} 请求失败] ${error}` : '';
+    // Claude Code may give the reason as its answer. Then it stands there already.
+    return !ok && !stopped && error ? `[${label} 请求失败] ${text.includes(error) ? '程序没有正常结束,它说的原因就在上面' : error}` : '';
   }
 
   // session, message, executionOwner, onEvent, segments, workingDir, baseline, startedAt, traceId: the turn as it was started.
   // toPage: like onEvent, but what it says does not become part of the segments.
   // who: { engine, model, … } as it stands on the message; source: where the message came from; writer: name of the save in the log.
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
-  // (failureSaysAll: the failure instead). ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
+  // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
   // ownTodos, ownHistory (provider history kept here), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
     const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
     const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
+    if (turn.unheard && turn.text) turn.segments.consume({ type: 'assistant_delta', text: turn.text });   // a reload draws the segments
     if (note) {
       turn.toPage({ type: 'assistant_delta', text: gap + note, traceId: turn.traceId });
       turn.segments.consume({ type: 'result', ok: false, error: note, errorClass, ...(turn.failure || {}) });
     }
     await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
-    const works = await RuyiHyperLink.takeResults(session);
+    const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
     const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
-    if (works.news.length) summary.news = works.news;
+    const news = works.news(summary.works);
+    if (news.length) summary.news = news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
     // Nothing of an ended turn may be stored as still running.
@@ -78,12 +81,12 @@ const TurnEnd = (() => {
     }
     // A newer turn may own the conversation by now. Then nothing is saved over it and this turn is not announced as its last.
     const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner })), overtaken = superseded ? { superseded } : {};
-    if (!superseded) works.told();
+    if (!superseded) works.told(summary.works);
     if (!superseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
     // The tokens are spent either way.
     for (const row of turn.ledger || []) appendUsageLedger(row);
     onEvent({ type: 'turn_summary', ...summary });
-    onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle' });
+    onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle', ...(turn.idleMs ? { gaveUp: true } : {}) });
     if (session.mission && !superseded) await bumpMissionChangeSeq(session.id, {
       type: errorClass || !ok && !stopped ? 'failure' : 'progress', cursor: { turnSeq: session.turnSeq, engine: who.engine },
       detail: { ok, aborted: stopped, errorClass: errorClass || '', filesChanged: summary.filesChanged.length, artifacts: summary.artifacts.length, commands: Number(summary.commands) || 0 },

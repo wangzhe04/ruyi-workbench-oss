@@ -57,6 +57,11 @@ const { getFreePort } = require('./free-port.js');
     });
     req.on('error', reject); req.on('timeout', () => { req.destroy(new Error('timeout')); }); req.write(data); req.end();
   });
+  // The server looks after the turn and announces the card (memory.proposal). Without the event stream: ask until it waits.
+  const waitingCard = async sessionId => {
+    let answer; for (let i = 0; i < 200; i++) { answer = await requestJson('POST', '/api/memory/proposal', { sessionId }); if (answer.body?.proposal) break; await sleep(100); }
+    return answer;
+  };
   const stop = child => {
     if (!child || !child.pid) return;
     try {
@@ -77,7 +82,7 @@ const { getFreePort } = require('./free-port.js');
     const stream = await streamTurn({ sessionId, cwd: workspace, message: '把这条作为项目规范：以后桌面端回答里的外部链接默认用系统浏览器打开，不要覆盖工作台。' });
     ok(/"type":"result","ok":true/.test(stream), 'durable-preference turn completed successfully');
 
-    const proposed = await requestJson('POST', '/api/memory/proposal', { sessionId });
+    const proposed = await waitingCard(sessionId);
     ok(proposed.status === 200 && proposed.body && proposed.body.proposal && proposed.body.proposalId, 'strict judge returned one review-only candidate');
     ok(proposed.body && proposed.body.proposal && proposed.body.proposal.scope === 'project' && proposed.body.proposal.sourceSessionId === sessionId, 'candidate is project-scoped and source-pinned');
     const stateFile = path.join(root, 'memory', 'proposals', sessionId + '.json');
@@ -105,7 +110,7 @@ const { getFreePort } = require('./free-port.js');
     const created2 = await requestJson('POST', '/api/sessions', { cwd: workspace });
     const sessionId2 = created2.body && created2.body.session && created2.body.session.id;
     await streamTurn({ sessionId: sessionId2, cwd: workspace, message: '把这条作为项目规范：以后桌面端回答里的外部链接默认用系统浏览器打开，不要覆盖工作台。' });
-    const proposed2 = await requestJson('POST', '/api/memory/proposal', { sessionId: sessionId2 });
+    const proposed2 = await waitingCard(sessionId2);
     const confirm = () => requestJson('POST', '/api/memory', {
       memory: { ...proposed2.body.proposal, id: 'auto-proposal-saved', scope: 'project' }, cwd: workspace,
       proposalId: proposed2.body.proposalId, sourceSessionId: sessionId2,

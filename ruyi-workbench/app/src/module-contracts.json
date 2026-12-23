@@ -5944,6 +5944,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "TURN_WORKS_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -9667,7 +9674,6 @@
         "toolMemoryProposalAlreadyPending",
         "touchMemoryUsage",
         "unavailableMemoryReview",
-        "waitingMemoryProposal",
         "writeAgentInstructionEntries",
         "writeAgentInstructionState",
         "writeMemoryMeta",
@@ -9813,6 +9819,13 @@
           "symbol": "tildePath",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -16747,6 +16760,13 @@
           ]
         },
         {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnResultStopped",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
@@ -23602,6 +23622,13 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "replayPendingMemoryProposal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "resolveCoreMemoryState",
           "kinds": [
             "call"
@@ -23624,13 +23651,6 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "syncAgentInstructionImports",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "waitingMemoryProposal",
           "kinds": [
             "call"
           ]

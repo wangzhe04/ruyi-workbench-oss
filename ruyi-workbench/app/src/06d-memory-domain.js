@@ -2106,7 +2106,9 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
     || Number(latestCompletedAssistant && latestCompletedAssistant.turnSeq) !== Number(gate.turnSeq)) {
     return { ok: true, proposal: null, reason: latestSession ? 'conversation_advanced' : 'session_deleted' };
   }
-  const proposal = sc && sc.ok ? parseMemoryProposalDecision(sc.content) : null;
+  // 没问成(断网、超时、隐私拦下)不算「模型看过了说不要」:这一回合不记账,等着的卡也不动。
+  if (!sc || !sc.ok) return { ok: true, proposal: null, reason: 'judge_unavailable' };
+  const proposal = parseMemoryProposalDecision(sc.content);
   state.lastEvaluatedTurn = gate.turnSeq;
   state.current = null;
   const sourceText = gate.userText + ' ' + gate.assistantText;
@@ -2136,19 +2138,20 @@ async function proposeMemoryFromSession(sessionId, { judge = true } = {}) {
   const sid = safeSessionId(sessionId);
   if (!sid) return { ok: true, proposal: null, reason: 'invalid_session' };
   if (memoryProposalInFlight.has(sid)) return memoryProposalInFlight.get(sid);
-  const work = proposeMemoryFromSessionUnlocked(sid, judge).catch(() => ({ ok: true, proposal: null, reason: 'proposal_failed' }));
+  // 这是一段脱离回合的后台活,与起名(06 threadBriefOnce)同一做法:自己领一张新的维护准入 —— 回合那一张此刻已经用完,沿用它会被判成
+  // stale continuation(隐私模式下发不出请求),维护也不会等它;正在维护就不看,绝不绕过维护闸门。隐私策略按这条线程自己绑。
+  const hooks = WorkDataMaintenanceHooks;
+  if (typeof hooks.accepting === 'function' && !hooks.accepting()) return { ok: true, proposal: null, reason: 'maintenance' };
+  const look = () => PrivacyGateway.withPolicy(sid, () => proposeMemoryFromSessionUnlocked(sid, judge));
+  const work = (async () => typeof hooks.fresh === 'function' ? hooks.fresh('memory-proposal', look) : look())().catch(() => ({ ok: true, proposal: null, reason: 'proposal_failed' }));
   memoryProposalInFlight.set(sid, work);
   try { return await work; }
   finally { if (memoryProposalInFlight.get(sid) === work) memoryProposalInFlight.delete(sid); }
 }
 
-// 页面要的那张卡:回合刚结束、打开线程、刷新之后都走这里。回合收尾起的检查还没完就等它一下。不跑自动审稿(零辅助调用、零 token)、
-// 不写任何状态、不看回合序号 —— 只要还是这个项目的 pending 就原样给回去。
-async function waitingMemoryProposal(sessionId) {
-  const running = memoryProposalInFlight.get(safeSessionId(sessionId));
-  if (running) await running;
-  return replayPendingMemoryProposal(sessionId);
-}
+// 页面要的那张卡:回合刚结束、打开线程、刷新之后都走这里。不跑自动审稿(零辅助调用、零 token)、不写任何状态、不看回合序号 ——
+// 只要还是这个项目的 pending 就原样给回去。回合收尾起的检查还没完时不等它(本机慢模型可能要一分钟,页面的连接数有限):
+// 有了卡由 memory.proposal 推送。
 function unavailableMemoryReview(id) {
   return { ok: true, proposal: { kind: 'unavailable' }, proposalId: id, replayed: true, reason: 'selection_changed' };
 }

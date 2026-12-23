@@ -866,12 +866,12 @@ async function handleApi(req, res, pathname) {
     return send(res, json(item, item.ok ? 200 : 404));
   }
   // POST /api/memory/proposal {sessionId} —— 等用户确认的那张记忆候选卡,没有就是 proposal:null。只读:不起审稿、不写状态。
-  // 审稿在回合收尾时由服务端起(10b),这里只等它做完。
+  // 审稿在回合收尾时由服务端起(10b),做完由 memory.proposal 推送;这里从不等它。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/proposal') {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body && body.sessionId);
     if (!sessionId) return send(res, apiSessionIdInvalid());
-    return send(res, json(await waitingMemoryProposal(sessionId)));
+    return send(res, json(await replayPendingMemoryProposal(sessionId)));
   }
   // POST /api/memory/proposal/decision —— 只有用户在卡片上保存/忽略时落候选状态；仍不替用户写记忆。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/proposal/decision') {

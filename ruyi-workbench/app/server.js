@@ -46974,9 +46974,11 @@ Object.assign(RuyiHyperLink, (() => {
   // and the ends that came after their turn with the news of them. `late`: the last word of the conversation about this job is
   // that it goes on. Then its end is told whatever it was, or that word stays for ever. The conversation says so and not the
   // memory of this process, which knows nothing of the time before a restart. In the same way `news`, kept with the summary,
-  // says which news it has named. Nothing is taken away before `told()`: only a turn that was saved has told anybody.
-  async function takeResults(session) {
-    await HyperLinkThreads.quiet(session.id,5000);
+  // says which news it has named. Nothing is taken away before `told()`: only a turn that was saved has told anybody. Both get
+  // the works that the summary really names: it has room for twelve, and the rest waits for the next turn.
+  // `hurry`: the user has pressed Stop.
+  async function takeResults(session,{hurry=false}={}) {
+    await HyperLinkThreads.quiet(session.id,hurry?500:5000);
     const heard=HyperLinkThreads.heard(session.id,Number(session.turnSeq)||0), ended=await HyperLinkThreads.ledger.news(session).catch(()=>[]), said=new Map(), named=new Set();
     if (heard.length || ended.length) for (const message of [...(session.messages||[])].reverse()) {
       const {works,news}=!message?.meta?.imported && message?.turnSummary || {};
@@ -46992,7 +46994,8 @@ Object.assign(RuyiHyperLink, (() => {
       const named=runs.find(run=>said.get(run)==='running');
       return {...row,late:!!named,...(named && !row.artifacts.length?{run:named}:{})};
     });
-    return {links,news:fresh.map(({id})=>id),told:()=>HyperLinkThreads.told(session.id,heard)};
+    const fits=(works=[])=>row=>works.length<TURN_WORKS_MAX || works.some(work=>work.run===row.run);
+    return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
   return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
@@ -49698,7 +49701,7 @@ async function runClaudeTurn({
   // useful diagnostic exists only on stderr. Passing only exit.error made the UI render a generic card and hid
   // exactly the message users need. Keep the redacted, bounded stderr as the error of a failed turn.
   const failed = exit.code !== 0 && !wasStopped, noise = stdoutNoise.trim(), said = redact(cmdLineOverflow ? `[启动守卫] ${agentCliLabel} CLI 未能启动:Windows 命令行超过长度限制。临时规避:减少启用的技能、缩短自定义系统提示,或改用原生可执行文件。\n原始错误:${stderrTrimmed}`
-    : String(exit.error && exit.error.message || stderrTrimmed || noise || `${agentCliLabel} CLI failed`)).slice(0, 2000);
+    : String(exit.error && exit.error.message || stderrTrimmed || noise || assistantText.trim() || `${agentCliLabel} CLI failed`)).slice(0, 2000);
   // Without a word of the model there may still be one of the program. What stands in the error of a failed turn is not said twice.
   const finalText = assistantText.trim() || (failed && !exit.error && !stderrTrimmed ? '' : noise) || (stderrTrimmed && !failed ? `${agentCliLabel} CLI wrote only stderr:\n${redact(stderrTrimmed)}` : '');
   // The CLI's own Edit/Write/Bash never reach the tools of the workbench: their files come from the folder scan of the
@@ -49709,7 +49712,7 @@ async function runClaudeTurn({
     // Engine identity so the UI can render a per-message source badge (§5.1). The claude engine is
     // always Anthropic; model is the configured CLI model ('' means the CLI default).
     who: { engine: 'claude', agentCliType, agentCliLabel, model: currentClaudeModel }, source: `${agentCliType}-cli`,
-    text: finalText, thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
+    text: finalText, unheard: !assistantText.trim(), thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
     ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
     error: failed ? said : undefined, idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
     ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
@@ -65643,7 +65646,9 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
     || Number(latestCompletedAssistant && latestCompletedAssistant.turnSeq) !== Number(gate.turnSeq)) {
     return { ok: true, proposal: null, reason: latestSession ? 'conversation_advanced' : 'session_deleted' };
   }
-  const proposal = sc && sc.ok ? parseMemoryProposalDecision(sc.content) : null;
+  // 没问成(断网、超时、隐私拦下)不算「模型看过了说不要」:这一回合不记账,等着的卡也不动。
+  if (!sc || !sc.ok) return { ok: true, proposal: null, reason: 'judge_unavailable' };
+  const proposal = parseMemoryProposalDecision(sc.content);
   state.lastEvaluatedTurn = gate.turnSeq;
   state.current = null;
   const sourceText = gate.userText + ' ' + gate.assistantText;
@@ -65673,19 +65678,20 @@ async function proposeMemoryFromSession(sessionId, { judge = true } = {}) {
   const sid = safeSessionId(sessionId);
   if (!sid) return { ok: true, proposal: null, reason: 'invalid_session' };
   if (memoryProposalInFlight.has(sid)) return memoryProposalInFlight.get(sid);
-  const work = proposeMemoryFromSessionUnlocked(sid, judge).catch(() => ({ ok: true, proposal: null, reason: 'proposal_failed' }));
+  // 这是一段脱离回合的后台活,与起名(06 threadBriefOnce)同一做法:自己领一张新的维护准入 —— 回合那一张此刻已经用完,沿用它会被判成
+  // stale continuation(隐私模式下发不出请求),维护也不会等它;正在维护就不看,绝不绕过维护闸门。隐私策略按这条线程自己绑。
+  const hooks = WorkDataMaintenanceHooks;
+  if (typeof hooks.accepting === 'function' && !hooks.accepting()) return { ok: true, proposal: null, reason: 'maintenance' };
+  const look = () => PrivacyGateway.withPolicy(sid, () => proposeMemoryFromSessionUnlocked(sid, judge));
+  const work = (async () => typeof hooks.fresh === 'function' ? hooks.fresh('memory-proposal', look) : look())().catch(() => ({ ok: true, proposal: null, reason: 'proposal_failed' }));
   memoryProposalInFlight.set(sid, work);
   try { return await work; }
   finally { if (memoryProposalInFlight.get(sid) === work) memoryProposalInFlight.delete(sid); }
 }
 
-// 页面要的那张卡:回合刚结束、打开线程、刷新之后都走这里。回合收尾起的检查还没完就等它一下。不跑自动审稿(零辅助调用、零 token)、
-// 不写任何状态、不看回合序号 —— 只要还是这个项目的 pending 就原样给回去。
-async function waitingMemoryProposal(sessionId) {
-  const running = memoryProposalInFlight.get(safeSessionId(sessionId));
-  if (running) await running;
-  return replayPendingMemoryProposal(sessionId);
-}
+// 页面要的那张卡:回合刚结束、打开线程、刷新之后都走这里。不跑自动审稿(零辅助调用、零 token)、不写任何状态、不看回合序号 ——
+// 只要还是这个项目的 pending 就原样给回去。回合收尾起的检查还没完时不等它(本机慢模型可能要一分钟,页面的连接数有限):
+// 有了卡由 memory.proposal 推送。
 function unavailableMemoryReview(id) {
   return { ok: true, proposal: { kind: 'unavailable' }, proposalId: id, replayed: true, reason: 'selection_changed' };
 }
@@ -83671,7 +83677,7 @@ const ThreadRelay = (() => {
     const projected = await StewardHooks.deliveryProjection(sessionId, Number(completed.turnSeq), config, { skipRelayCompletion: true });
     if (!projected.ok || turnSettlers.get(sessionId) !== owner) return { status: 'unknown' };
     const ref = reference(projected), receiptId = completionId(sessionId, ref);
-    const status = stopped || owner.cancelRequested || result?.aborted ? 'stopped'
+    const status = stopped || owner.cancelRequested || turnResultStopped(result) ? 'stopped'
       : !error && result?.ok === true ? 'succeeded' : result ? 'failed' : 'unknown';
     const receipt = { schema: 1, status, reference: ref, at: nowIso(),
       execution: sessionExecutionSnapshot(sessionId), error: String(error || result?.errorClass || '') };
@@ -89184,7 +89190,7 @@ async function runSessionTurn(input) {
       usageTotals.cache_creation_input_tokens += Number(u.cache_creation_input_tokens) || 0;
       usageTotals.frames += 1;
     }
-    if (evt && evt.type === 'process' && evt.state === 'stopped') turnStopped = true;
+    if (evt && evt.type === 'process' && evt.state === 'stopped' && !evt.gaveUp) turnStopped = true;   // gaveUp:太久没动静被掐掉的,没有人按停止(10b)
     if (evt && evt.type === 'result') lastResult = evt;
     // 151 阶段 1E:本回合记忆检查(三个引擎的 meta 都带 memoryCheck)。修前它只活在流里,重载后尾标消失。这里只在内存会话上
     // 记一个不可枚举的待落标记(连同此刻的 turnSeq),由 02 saveTurnFinalSession 在回合收尾那一存里盖到本回合助手消息上 ——
@@ -89839,31 +89845,34 @@ const TurnEnd = (() => {
 
   // A turn that failed or went silent says so in its own message too, or it would look finished after a reload. The page
   // takes this sentence out of the live text again and shows it once, on the card (chat-stream-runtime takeFailureNote).
-  function failureNote({ who, idleMs, ok, stopped, error }) {
+  function failureNote({ who, idleMs, ok, stopped, error, text }) {
     const label = who.providerLabel || who.agentCliLabel;
     if (idleMs) return `[${label} 空闲超时] 本回合超过 ${Math.round(idleMs / 1000)} 秒没有任何进展(没有流式输出、工具心跳或子代理事件),已自动中止;可以重新发送。时长可在「设置 → 工作流与时限 → 一个回合多久没动静算卡住」调大`;
-    return !ok && !stopped && error ? `[${label} 请求失败] ${error}` : '';
+    // Claude Code may give the reason as its answer. Then it stands there already.
+    return !ok && !stopped && error ? `[${label} 请求失败] ${text.includes(error) ? '程序没有正常结束,它说的原因就在上面' : error}` : '';
   }
 
   // session, message, executionOwner, onEvent, segments, workingDir, baseline, startedAt, traceId: the turn as it was started.
   // toPage: like onEvent, but what it says does not become part of the segments.
   // who: { engine, model, … } as it stands on the message; source: where the message came from; writer: name of the save in the log.
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
-  // (failureSaysAll: the failure instead). ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
+  // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
   // ownTodos, ownHistory (provider history kept here), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
     const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
     const note = failureNote(turn), gap = turn.text && note ? '\n\n' : '', text = turn.text + gap + note, errorClass = turn.errorClass || (turn.idleMs ? 'idle_timeout' : undefined);
+    if (turn.unheard && turn.text) turn.segments.consume({ type: 'assistant_delta', text: turn.text });   // a reload draws the segments
     if (note) {
       turn.toPage({ type: 'assistant_delta', text: gap + note, traceId: turn.traceId });
       turn.segments.consume({ type: 'result', ok: false, error: note, errorClass, ...(turn.failure || {}) });
     }
     await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
-    const works = await RuyiHyperLink.takeResults(session);
+    const works = await RuyiHyperLink.takeResults(session, { hurry: stopped && !turn.idleMs });
     const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
-    if (works.news.length) summary.news = works.news;
+    const news = works.news(summary.works);
+    if (news.length) summary.news = news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
     // Nothing of an ended turn may be stored as still running.
@@ -89887,12 +89896,12 @@ const TurnEnd = (() => {
     }
     // A newer turn may own the conversation by now. Then nothing is saved over it and this turn is not announced as its last.
     const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner })), overtaken = superseded ? { superseded } : {};
-    if (!superseded) works.told();
+    if (!superseded) works.told(summary.works);
     if (!superseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
     // The tokens are spent either way.
     for (const row of turn.ledger || []) appendUsageLedger(row);
     onEvent({ type: 'turn_summary', ...summary });
-    onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle' });
+    onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle', ...(turn.idleMs ? { gaveUp: true } : {}) });
     if (session.mission && !superseded) await bumpMissionChangeSeq(session.id, {
       type: errorClass || !ok && !stopped ? 'failure' : 'progress', cursor: { turnSeq: session.turnSeq, engine: who.engine },
       detail: { ok, aborted: stopped, errorClass: errorClass || '', filesChanged: summary.filesChanged.length, artifacts: summary.artifacts.length, commands: Number(summary.commands) || 0 },
@@ -107736,12 +107745,12 @@ async function handleApi(req, res, pathname) {
     return send(res, json(item, item.ok ? 200 : 404));
   }
   // POST /api/memory/proposal {sessionId} —— 等用户确认的那张记忆候选卡,没有就是 proposal:null。只读:不起审稿、不写状态。
-  // 审稿在回合收尾时由服务端起(10b),这里只等它做完。
+  // 审稿在回合收尾时由服务端起(10b),做完由 memory.proposal 推送;这里从不等它。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/proposal') {
     const body = await readJsonBody(req);
     const sessionId = safeSessionId(body && body.sessionId);
     if (!sessionId) return send(res, apiSessionIdInvalid());
-    return send(res, json(await waitingMemoryProposal(sessionId)));
+    return send(res, json(await replayPendingMemoryProposal(sessionId)));
   }
   // POST /api/memory/proposal/decision —— 只有用户在卡片上保存/忽略时落候选状态；仍不替用户写记忆。
   if (req.method === 'POST' && req.headers['x-http-method'] !== 'DELETE' && pathname === '/api/memory/proposal/decision') {

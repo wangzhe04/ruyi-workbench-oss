@@ -4,7 +4,7 @@
     "src/13u-migration-center.js#createMigrationBackupOwner": 2432,
     "public/js/provider-settings.js#createProviderSettingsDomain": 2409,
     "src/09-workflow.js#runOpenAiTurn": 2288,
-    "public/js/session-experience.js#createSessionExperienceDomain": 1857,
+    "public/js/session-experience.js#createSessionExperienceDomain": 1856,
     "public/js/steward-conversation.js#createStewardConversation": 1666,
     "public/js/chat-stream-runtime.js#createChatStreamRuntime": 1500,
     "public/js/steward-board.js#createStewardBoard": 1484,

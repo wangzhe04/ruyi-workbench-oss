@@ -1434,9 +1434,11 @@ Object.assign(RuyiHyperLink, (() => {
   // and the ends that came after their turn with the news of them. `late`: the last word of the conversation about this job is
   // that it goes on. Then its end is told whatever it was, or that word stays for ever. The conversation says so and not the
   // memory of this process, which knows nothing of the time before a restart. In the same way `news`, kept with the summary,
-  // says which news it has named. Nothing is taken away before `told()`: only a turn that was saved has told anybody.
-  async function takeResults(session) {
-    await HyperLinkThreads.quiet(session.id,5000);
+  // says which news it has named. Nothing is taken away before `told()`: only a turn that was saved has told anybody. Both get
+  // the works that the summary really names: it has room for twelve, and the rest waits for the next turn.
+  // `hurry`: the user has pressed Stop.
+  async function takeResults(session,{hurry=false}={}) {
+    await HyperLinkThreads.quiet(session.id,hurry?500:5000);
     const heard=HyperLinkThreads.heard(session.id,Number(session.turnSeq)||0), ended=await HyperLinkThreads.ledger.news(session).catch(()=>[]), said=new Map(), named=new Set();
     if (heard.length || ended.length) for (const message of [...(session.messages||[])].reverse()) {
       const {works,news}=!message?.meta?.imported && message?.turnSummary || {};
@@ -1452,7 +1454,8 @@ Object.assign(RuyiHyperLink, (() => {
       const named=runs.find(run=>said.get(run)==='running');
       return {...row,late:!!named,...(named && !row.artifacts.length?{run:named}:{})};
     });
-    return {links,news:fresh.map(({id})=>id),told:()=>HyperLinkThreads.told(session.id,heard)};
+    const fits=(works=[])=>row=>works.length<TURN_WORKS_MAX || works.some(work=>work.run===row.run);
+    return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
   return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };

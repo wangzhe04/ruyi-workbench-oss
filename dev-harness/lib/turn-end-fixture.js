@@ -30,6 +30,8 @@ require('readline').createInterface({ input: process.stdin }).once('line', async
   if (script.file !== false) { fs.writeFileSync(file, '# Report'); tool('write-1', 'Write', { file_path: file, content: '# Report' }, 'written'); }
   for (const [i, call] of (script.calls || []).entries()) tool('call-' + i, call.name, call.args, JSON.stringify(call.result));
   const go = await waitForGo();
+  if (go.fail && go.fail.result) { emit({ type: 'result', subtype: 'success', is_error: true, result: go.fail.result, duration_ms: 5, num_turns: 1 }); return process.stdout.write('', () => process.exit(1)); }
+  if (go.fail && go.fail.print) await new Promise(done => process.stdout.write(go.fail.print + '\n', done));
   if (go.fail) { process.stderr.write('The account has no access.\n'); process.exit(3); }
   emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: go.answer }] } });
   emit({ type: 'result', subtype: 'success', is_error: false, result: go.answer, duration_ms: 5, num_turns: 1, total_cost_usd: 0.01, usage: { input_tokens: 100, output_tokens: 7 } });
@@ -112,8 +114,8 @@ async function startEngines(names = [], options = {}) {
   use('provider');
 
   // The steps of the end. Each is a function of server.js, so this holds wherever they are called from.
-  const steps = [];
-  const note = (step, detail) => steps.push(detail === undefined ? [step] : [step, detail]);
+  const steps = [], times = new Map();
+  const note = (step, detail) => { times.set(step, Date.now()); steps.push(detail === undefined ? [step] : [step, detail]); };
   global.__turnEndNote = note;
   for (const [name, detail] of [['reconcileWorkspaceTurnBaseline'], ['buildTurnSummary', 'a[2]'], ['finalizeMissionAfterTurn', 'a[1]'], ['appendUsageLedger', 'a[0].kind ? undefined : a[0]'], ['bumpMissionChangeSeq', 'a[1]']])
     app.__eval(`{ const real = ${name}; ${name} = function (...a) { ${name === 'appendUsageLedger' ? `if (!a[0].kind) ` : ''}__turnEndNote('${name}', ${detail || 'undefined'}); return real.apply(this, a); }; }`);
@@ -132,8 +134,9 @@ async function startEngines(names = [], options = {}) {
     return session;
   }
   // `script` is what the engine does before the gate: { says, file: false, calls }. `atGate(session on disk, live session)` runs
-  // while it waits. `end` is 'ok', 'fail', 'stop' or 'idle' (nothing more comes until the turn is given up).
-  async function run(engine, { session, message = 'Write the report.', script = {}, atGate, end = 'ok', answer = ANSWER, input = {}, real = false } = {}) {
+  // while it waits. `end` is 'ok', 'fail', 'stop' or 'idle' (nothing more comes until the turn is given up). `reason`: how Claude Code
+  // fails, { result } in its result frame or { print } on its output, instead of only on stderr.
+  async function run(engine, { session, message = 'Write the report.', script = {}, atGate, end = 'ok', reason = true, answer = ANSWER, input = {}, real = false } = {}) {
     use(engine);
     if (real) delete process.env.WCW_FAKE_CLAUDE;   // look for the program that the settings name
     for (const name of ['waiting', 'go']) fs.rmSync(path.join(gate, name), { force: true });
@@ -150,14 +153,14 @@ async function startEngines(names = [], options = {}) {
     let broken;
     if (atGate && !over) await Promise.resolve().then(() => atGate(session.id, app.activeChildren.get(session.id)?.session)).catch(error => { broken = error; });
     if (end === 'stop') app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped');
-    const go = { fail: end === 'fail', answer };
+    const go = { fail: end === 'fail' && reason, answer };
     // A stopped engine gets no answer to give: its process is ended, its request is broken off.
     if (!['stop', 'idle'].includes(end)) { open(go); fs.writeFileSync(path.join(gate, 'go.tmp'), JSON.stringify(go)); fs.renameSync(path.join(gate, 'go.tmp'), path.join(gate, 'go')); }
     const result = await running;
     open(go);
     if (broken) throw broken;
     for (let i = 0; app.turnOutcomePending.has(session.id) && i < 400; i++) await sleep(10);
-    return { id: session.id, result, events, steps: steps.slice(), session: await app.loadSession(session.id) };
+    return { id: session.id, result, events, steps: steps.slice(), times: new Map(times), session: await app.loadSession(session.id) };
   }
   async function close() {
     await sleep(60); await fake.close(); await app.flushWorkbenchLogs();

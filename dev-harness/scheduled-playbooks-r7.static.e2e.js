@@ -50,7 +50,7 @@ async function runCase(state, advance, ok) {
     Object.assign(c.context, { session: await c.head(), pinnedRoute: { engine: 'openai', providerId: 'missing_test_provider' }, provider: null,
       turnError: '', emit: event => events.push(clone(event)), lastResult: null, todosStartSig: '', STEWARD_SESSION_ID: 'steward',
       sessionMissionId: s => s.id, agentWakeSuppressed: new Set(), turnResultStopped: result => result?.aborted === true && result.errorClass !== 'idle_timeout', usageTotals: {}, lastTurnTokens: 0, disconnectHandled: false, privacySettingsResult: null,
-      scheduleAgentWake() { throw Error('no wake capability'); } });
+      proposeMemoryFromSession: async () => ({}), scheduleAgentWake() { throw Error('no wake capability'); } });
     if (advance) {
       const head = await c.head(); head.turnSeq = 3; await c.api.saveSession(head, { executionOwner: owner }); c.context.session = await c.head();
       c.context.lastResult = { ok, errorClass: ok ? '' : 'ordinary_failed' };

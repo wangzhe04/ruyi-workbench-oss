@@ -5063,7 +5063,7 @@ async function runSessionTurn(input) {
       usageTotals.cache_creation_input_tokens += Number(u.cache_creation_input_tokens) || 0;
       usageTotals.frames += 1;
     }
-    if (evt && evt.type === 'process' && evt.state === 'stopped') turnStopped = true;
+    if (evt && evt.type === 'process' && evt.state === 'stopped' && !evt.gaveUp) turnStopped = true;   // gaveUp:太久没动静被掐掉的,没有人按停止(10b)
     if (evt && evt.type === 'result') lastResult = evt;
     // 151 阶段 1E:本回合记忆检查(三个引擎的 meta 都带 memoryCheck)。修前它只活在流里,重载后尾标消失。这里只在内存会话上
     // 记一个不可枚举的待落标记(连同此刻的 turnSeq),由 02 saveTurnFinalSession 在回合收尾那一存里盖到本回合助手消息上 ——

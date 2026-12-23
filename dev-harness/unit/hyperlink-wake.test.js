@@ -211,8 +211,9 @@ test('a job that leaves nothing to open is no work, neither while it runs nor wh
 async function endTurn(ctx, toolCalls = [], { saved = true, hears = true } = {}) {
   if (hears) ctx.session.backgroundJobSeen = [...(ctx.session.backgroundJobSeen || []), ...(await news(ctx)).map(row => row.id)];
   const works = await link.takeResults(ctx.session), turnSummary = app.buildTurnSummary(ctx.session.turnSeq, toolCalls, 'openai', [], project, works.links);
-  if (works.news.length) turnSummary.news = works.news;
-  if (saved) { ctx.session.messages.push({ role: 'assistant', content: 'done', turnSeq: ctx.session.turnSeq, turnSummary }); works.told(); }
+  const told = works.news(turnSummary.works);
+  if (told.length) turnSummary.news = told;
+  if (saved) { ctx.session.messages.push({ role: 'assistant', content: 'done', turnSeq: ctx.session.turnSeq, turnSummary }); works.told(turnSummary.works); }
   ctx.session.turnSeq++;
   return (turnSummary.works || []).map(work => work.state);
 }
@@ -331,15 +332,15 @@ test('the end of a job that was told survives a restart with its news, and is na
   assert.deepEqual([JSON.stringify(row).includes('motion.npz'), row.work.artifacts.map(a => Object.keys(a).sort().join())], [false, ['ref,role,type']]);
   // A process that has just started: it knows the conversation and the ledger, and nothing else.
   const later = loadServerInternals(['RuyiHyperLink', 'buildTurnSummary', 'flushWorkbenchLogs']), works = await later.RuyiHyperLink.takeResults(ctx.session);
-  assert.deepEqual([works.links, works.news], [[], []], 'not before the thread has heard the news');
+  assert.deepEqual([works.links, works.news()], [[], []], 'not before the thread has heard the news');
   ctx.session.backgroundJobSeen = [row.id];
   const told = await later.RuyiHyperLink.takeResults(ctx.session), summary = later.buildTurnSummary(2, [], 'openai', [], project, told.links);
-  assert.deepEqual([told.news, summary.works.map(work => [work.state, work.main.type])], [[row.id], [['done', 'motion.clip']]]);
-  ctx.session.messages.push({ role: 'assistant', content: 'It is ready.', turnSeq: 2, turnSummary: { ...summary, news: told.news } });
+  assert.deepEqual([told.news(summary.works), summary.works.map(work => [work.state, work.main.type])], [[row.id], [['done', 'motion.clip']]]);
+  ctx.session.messages.push({ role: 'assistant', content: 'It is ready.', turnSeq: 2, turnSummary: { ...summary, news: told.news(summary.works) } });
   assert.deepEqual((await later.RuyiHyperLink.takeResults(ctx.session)).links, []);
   // Taken back: the conversation does not say it any more, so the next turn does.
   ctx.session.messages.pop();
-  assert.deepEqual((await later.RuyiHyperLink.takeResults(ctx.session)).news, [row.id]);
+  assert.deepEqual((await later.RuyiHyperLink.takeResults(ctx.session)).news(), [row.id]);
   await later.flushWorkbenchLogs();
 });
 

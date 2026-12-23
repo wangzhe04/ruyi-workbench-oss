@@ -9,7 +9,7 @@ const { ENGINES, ANSWER, startEngines } = require('../lib/turn-end-fixture');
 
 let engines, app;
 before(async () => {
-  engines = await startEngines(['HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'waitingMemoryProposal', 'memoryRecentUserTexts', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
+  engines = await startEngines(['HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
   app = engines.app;
 });
 after(() => engines.close());
@@ -95,12 +95,23 @@ test('a turn that fails after it has said something keeps that and the failure',
   }
 });
 
+test('Claude Code gives the reason in its result frame or on its output: it is said once, and nothing of it is lost', async () => {
+  const framed = await engines.run('claude', { script: { file: false }, end: 'fail', reason: { result: 'Credit balance is too low' } });
+  assert.equal(of(framed, 'event result')[0].error, 'Credit balance is too low');
+  assert.equal(reply(framed).content, 'Credit balance is too low\n\n[Claude Code 请求失败] 程序没有正常结束,它说的原因就在上面');
+  const printed = await engines.run('claude', { script: { file: false }, end: 'fail', reason: { print: 'Please run /login first.' } });
+  assert.equal(reply(printed).content, 'Please run /login first.\n\n[Claude Code 请求失败] The account has no access.');
+  assert.deepEqual(reply(printed).segments.map(row => [row.type, row.text]), [['text', 'Please run /login first.'], ['error', '[Claude Code 请求失败] The account has no access.']], 'a reload draws the segments');
+});
+
 test('a turn that goes silent is given up in the same words, and nobody has pressed Stop', async t => {
   process.env.WCW_TURN_IDLE_MS = '1000'; t.after(() => { delete process.env.WCW_TURN_IDLE_MS; });
   for (const engine of ENGINES) {
     const turn = await engines.run(engine, { session: await thread(engine), end: 'idle' }), message = reply(turn);
     assert.match(message.content, new RegExp('^\\[' + (SELF[engine].providerLabel || SELF[engine].agentCliLabel) + ' 空闲超时\\] 本回合超过 1 秒'), engine);
     assert.deepEqual([message.source, message.segments.at(-1).type, message.segments.at(-1).errorClass], ['aborted', 'error', 'idle_timeout'], engine);
+    // Nobody stopped it: a task that goes on by itself may go on (10 reads this), and the thread may be woken.
+    assert.equal(turn.result.stopped, false, engine);
     const [result] = of(turn, 'event result');
     assert.deepEqual([result.ok, result.aborted, result.errorClass, of(turn, 'bumpMissionChangeSeq')[0].type, of(turn, 'onError').length], [false, true, 'idle_timeout', 'failure', 1], engine);
     assert.deepEqual([turn.session.stewardLastTurn.ok, turn.session.stewardLastTurn.aborted, turn.session.stewardLastTurn.errorClass], [false, false, 'idle_timeout'], engine);
@@ -151,7 +162,7 @@ test('a turn that a newer one has overtaken writes nothing over it and announces
 
 // Works: what a thread hears of its jobs. RUN is a job that an earlier turn left running, OTHER one of this turn.
 const MOTION = { id: 'motion', makes: () => true }, RUN = 'ab'.repeat(16), OTHER = 'cd'.repeat(16);
-const job = (run, state, more) => ({ run, profile: 'motion', jobId: 'job-' + run.slice(0, 2), operation: 'motion_compose', state, ...(state === 'done' ? { artifacts: [{ ref: `rlink:${run}:0`, role: 'master', type: 'motion.clip' }] } : {}), ...more });
+const job = (run, state, more) => ({ run, profile: 'motion', jobId: 'job-' + run, operation: 'motion_compose', state, ...(state === 'done' ? { artifacts: [{ ref: `rlink:${run}:0`, role: 'master', type: 'motion.clip' }] } : {}), ...more });
 const heard = (id, row, turnSeq = 1) => app.HyperLinkThreads.result({ session: { id }, turnSeq }, MOTION, row);
 // The news of an end that came after its turn, as 11g writes it into the ledger.
 const news = (id, row) => app.persistBackgroundJob({ id: `component:${row.run}@1`, kind: 'component', sessionId: id, name: 'Kimodo', job: row.jobId, status: 'succeeded', output: '{}', completedAt: new Date().toISOString(), wakeParent: true,
@@ -167,6 +178,14 @@ test('the works that the thread heard of stand in the summary, once', async () =
     assert.deepEqual([works(second), reply(second).turnSummary.works[0].main.type, reply(second).content], [[[RUN, 'done']], 'motion.clip', 'It is ready.'], engine);
     assert.deepEqual(works(await engines.run(engine, { session: second.session, answer: 'Nothing new.' })), [], engine);
   }
+});
+
+test('a summary has room for twelve works, and the rest is named by the next turn', async () => {
+  const session = await thread('provider'), runs = [...Array(14).keys()].map(i => i.toString(16).padStart(32, '0'));
+  for (const run of runs.slice(0, 10)) await news(session.id, job(run, 'done'));
+  const first = await engines.run('provider', { session, atGate: id => { for (const run of runs.slice(10)) heard(id, job(run, 'done')); } });
+  const second = await engines.run('provider', { session: first.session });
+  assert.deepEqual([works(first).length, works(second).length, [...works(first), ...works(second)].map(([run]) => run).sort()], [12, 2, runs]);
 });
 
 test('works are taken by the turn whose last save succeeds', async () => {
@@ -191,6 +210,14 @@ test('an answer that is still being written down when the turn ends belongs to t
     const turn = await engines.run(engine, { atGate: id => { app.HyperLinkThreads.hear(id, new Promise(resolve => setTimeout(resolve, 700)).then(() => heard(id, job(RUN, 'done')))); } });
     assert.deepEqual(works(turn), [[RUN, 'done']], engine);
   }
+});
+
+test('but Stop does not wait long for it', async () => {
+  let done; const late = new Promise(resolve => { done = resolve; });
+  const turn = await engines.run('provider', { atGate: id => { app.HyperLinkThreads.hear(id, late.then(() => heard(id, job(RUN, 'done')))); }, end: 'stop' }), took = turn.times.get('buildTurnSummary') - turn.times.get('reconcileWorkspaceTurnBaseline');
+  done(); await app.HyperLinkThreads.quiet(turn.id, 5000);
+  assert.deepEqual([works(turn), took < 4000], [[], true], 'took ' + took + ' ms, and would be five seconds otherwise');
+  assert.deepEqual(works(await engines.run('provider', { session: turn.session })), [[RUN, 'done']], 'the next turn names it');
 });
 
 test('so does the answer of a component that the command-line engine runs itself', async t => {
@@ -234,8 +261,8 @@ test('a woken turn goes on with the plan of the turn before it, and the next wor
     assert.deepEqual(await facts(session.id), [2, false], engine);
   }
   // A record of an older turn says nothing about the one before this: not every turn of a thread nobody watches has one.
-  assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 4, todosStartSig: 'x' } }, true), 'x');
-  assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 3, todosStartSig: 'x' } }, true), app.sessionTodosSignature(plan));
+  assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 5, todosStartSig: 'x' } }, true), 'x');
+  assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 4, todosStartSig: 'x' } }, true), app.sessionTodosSignature(plan));
 });
 
 test('what is worth remembering is looked for once at the end of a turn, and only in what the user said', async () => {
@@ -244,7 +271,7 @@ test('what is worth remembering is looked for once at the end of a turn, and onl
   engines.state.judge = req => { if (!/严格审稿人/.test(req.raw)) return textFrames('no'); judged.push(req.body.model); return textFrames(JSON.stringify(card)); };
   const cards = [], stop = app.RUYI_EVENTS.subscribe((name, data) => { if (name === 'memory.proposal') cards.push(data); });
   const message = 'From now on reports are always written as Markdown with a short summary first.', answer = 'Reports are written as Markdown files with a short summary first from now on. '.repeat(4).trim();
-  const after = async turn => { await app.memoryProposalInFlight.get(turn.id); return app.waitingMemoryProposal(turn.id); };
+  const after = async turn => { await app.memoryProposalInFlight.get(turn.id); return app.replayPendingMemoryProposal(turn.id); };
   try {
     for (const [who, input, asks] of [
       ['the user on the page', { source: 'http' }, true], ['the user in the column of the steward', { source: 'steward' }, true],
@@ -255,6 +282,29 @@ test('what is worth remembering is looked for once at the end of a turn, and onl
       const turn = await engines.run('provider', { message, answer, script: { file: false }, input }), waits = await after(turn);
       assert.deepEqual([judged, cards.map(row => row.sessionId), waits.proposal?.name], asks ? [['fake-model'], [turn.id], card.name] : [[], [], undefined], who);
     }
+    // With the privacy mode on as well, and as over HTTP: the admission of the request is used up when the turn is over.
+    const hooks = app.WorkDataMaintenanceHooks;
+    engines.state.config = { privacyModeV1: 'enhanced', credentialEncryptionV1: true };
+    judged.length = 0;
+    const guarded = await hooks.fresh('http', () => engines.run('provider', { message, answer, script: { file: false } }));
+    assert.deepEqual([(await after(guarded)).proposal?.name, judged.length], [card.name, 1], 'privacy mode');
+    engines.state.config = {};
+    // A backup or a move waits until the look is over, and none begins meanwhile. A provider that does not answer has not said no.
+    let answers; const slow = new Promise(resolve => { answers = resolve; }), quick = engines.state.judge;
+    engines.state.judge = async req => { if (/严格审稿人/.test(req.raw)) await slow; return quick(req); };
+    const moved = await hooks.fresh('http', () => engines.run('provider', { message, answer, script: { file: false } }));
+    const lease = hooks.begin();
+    try {
+      assert.equal(await Promise.race([lease.idle().then(() => 'idle'), new Promise(resolve => setTimeout(resolve, 400, 'waits'))]), 'waits');
+      assert.equal((await app.proposeMemoryFromSession('sess_other')).reason, 'maintenance');
+      answers(); await lease.idle();
+      assert.equal((await app.replayPendingMemoryProposal(moved.id)).proposal?.name, card.name);
+    } finally { answers(); lease.resume(); }
+    engines.state.judge = req => /严格审稿人/.test(req.raw) ? { status: 400, json: { error: { message: 'no' } } } : quick(req);
+    const unanswered = await engines.run('provider', { message, answer, script: { file: false } });
+    await after(unanswered);
+    assert.equal((await app.readMemoryProposalState(unanswered.id)).lastEvaluatedTurn || 0, 0);
+    engines.state.judge = quick;
     // Words of the steward that a later turn of the user finds in the thread do not make a rule for every project.
     const told = { id: 'x', messages: [{ role: 'user', content: 'All my projects use tabs.', meta: { origin: 'steward' } }, { role: 'user', content: 'Go on.', source: 'mission-driver' }, { role: 'user', content: 'Thanks.' }] };
     assert.deepEqual(app.memoryRecentUserTexts(told, 3), ['Thanks.']);

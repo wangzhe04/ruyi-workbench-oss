@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 185,
-    "providedSymbols": 5657,
-    "requiredSymbols": 5382,
-    "edges": 1197,
+    "providedSymbols": 5656,
+    "requiredSymbols": 5385,
+    "edges": 1198,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -6122,6 +6122,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "TURN_WORKS_MAX",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "03a-privacy-gateway.js",
           "symbol": "PrivacyGateway",
           "kinds": [
@@ -9877,7 +9884,6 @@
         "toolMemoryProposalAlreadyPending",
         "touchMemoryUsage",
         "unavailableMemoryReview",
-        "waitingMemoryProposal",
         "writeAgentInstructionEntries",
         "writeAgentInstructionState",
         "writeMemoryMeta",
@@ -10023,6 +10029,13 @@
           "symbol": "tildePath",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -16987,6 +17000,13 @@
           ]
         },
         {
+          "provider": "06i-steward-core.js",
+          "symbol": "turnResultStopped",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
           "kinds": [
@@ -23868,6 +23888,13 @@
         },
         {
           "provider": "06d-memory-domain.js",
+          "symbol": "replayPendingMemoryProposal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06d-memory-domain.js",
           "symbol": "resolveCoreMemoryState",
           "kinds": [
             "call"
@@ -23890,13 +23917,6 @@
         {
           "provider": "06d-memory-domain.js",
           "symbol": "syncAgentInstructionImports",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "waitingMemoryProposal",
           "kinds": [
             "call"
           ]
@@ -47172,6 +47192,14 @@
     },
     {
       "from": "04k-hyperlink.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "TURN_WORKS_MAX"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "04k-hyperlink.js",
       "to": "03a-privacy-gateway.js",
       "symbols": [
         "PrivacyGateway"
@@ -48261,6 +48289,7 @@
         "MemoryCliHooks",
         "MemorySemanticHooks",
         "SKILL_ID_RE",
+        "WorkDataMaintenanceHooks",
         "WorkDataRootHooks",
         "agentCliHomes",
         "apiFailure",
@@ -50205,7 +50234,8 @@
       "to": "06i-steward-core.js",
       "symbols": [
         "StewardHooks",
-        "stewardThreadStateFromHead"
+        "stewardThreadStateFromHead",
+        "turnResultStopped"
       ],
       "direction": "backward"
     },
@@ -51939,11 +51969,11 @@
         "projectKeyForCwd",
         "proposeMemoryRelation",
         "readMemoryItem",
+        "replayPendingMemoryProposal",
         "resolveCoreMemoryState",
         "saveConfirmedNewMemory",
         "saveMemory",
-        "syncAgentInstructionImports",
-        "waitingMemoryProposal"
+        "syncAgentInstructionImports"
       ],
       "direction": "backward"
     },
