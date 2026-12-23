@@ -36,6 +36,11 @@ test('known settings, active-source or same-session content changes during valid
     assert.match(f.notices[0][0], /privacy.export.failed/);
   }
 });
+test('a thread that is not the open one: changes in the open thread do not stop its export, changed settings still do', async () => {
+  const run = change => { const f = fixture((body, state) => { if (body.op === 'validate') { change(state); return { ok: true }; } return artifact(); }); return f.run({ kind: 'session', sessionId: 'session-in-the-right-column' }).then(() => f.downloads.length); };
+  assert.equal(await run(state => { state.currentSession.messages = [{ role: 'user', content: 'edited in the open thread' }]; }), 1);
+  assert.equal(await run(state => { state.config.privacyModeV1 = 'strict'; }), 0);
+});
 test('explicit plaintext is sent for one action and does not become a preference', async () => {
   const f = fixture(body => body.op === 'validate' ? { ok: true } : artifact());
   await f.run({ kind: 'session', plaintext: true }); await f.run({ kind: 'session' });
