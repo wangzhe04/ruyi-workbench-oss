@@ -1835,18 +1835,20 @@ function memoryAnswerJson(text) {
 // 模型写回来的 JSON,代号换回用户的原话。隐私保护开着时模型看到的、写回来的都是代号,代号只在这条线程里认得:原样存成记忆,同一个
 // 文件夹的其它线程就每一句话都发不出去。先换再按字段裁长度(一个代号 54 个字,裁掉半截就谁也认不出来);模型自己编的代号换不回来,
 // 当作没写出合法的 JSON。
-// 有的值只因为旁边写着「密码:」「客户姓名:」才受保护。记忆里没有那句上下文,别的线程就会把它原样发出去。所以换回原话之后,每个换回来的
-// 值在每一栏(按存下来的样子、不带这条线程学到的东西)都要单独认得出来;有一处认不出来就不出卡、不起草。
+// 有的值只因为旁边写着「密码:」「客户姓名:」才受保护。记忆里没有那句上下文,别的线程就会把它原样发出去。所以每个换回来的值在每一栏
+// (按存下来的样子;没写说明时清单拿正文第一段顶上,也算一栏)都要单独认得出来,这条线程学到的东西不算;有一处认不出来就不出卡、不起草。
 async function memoryAnswerInWords(sessionId, text) {
-  const raw = memoryAnswerJson(text);
+  const raw = memoryAnswerJson(text), code = /\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g;
   if (!raw || typeof raw !== 'object') return null;
   try {
-    const inWords = value => PrivacyGateway.restoreHistory(sessionId, value, false), words = await inWords(raw);
-    if (JSON.stringify(words) === JSON.stringify(raw)) return raw;
-    const codes = JSON.stringify(raw).match(/\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g);
-    if (!codes) return null;   // 换过字,却看不出换了哪一处
-    const values = await Promise.all([...new Set(codes)].map(inWords)), hidden = values.flatMap(value => [value, fmVal(value)]);
-    return [fmVal(words.name), fmVal(words.description), String(words.body ?? '').trim()].every(field => PrivacyGateway.protectedAlone(field, hidden)) ? words : null;
+    const values = new Map(), words = { ...raw };
+    for (const one of new Set(JSON.stringify(raw).match(code) || [])) values.set(one, String(await PrivacyGateway.restoreHistory(sessionId, one, false)));
+    // 逐个原样换:整份交给网关换的话,一栏本身是 JSON 时换回来的值会带上转义,下面就对不上了。
+    for (const key of ['name', 'description', 'body', 'reason']) if (raw[key] != null) words[key] = String(raw[key]).replace(code, one => values.get(one));
+    const fields = [fmVal(words.name), fmVal(words.description), String(words.body ?? '').trim(), firstParaDesc(String(words.body ?? ''))];
+    if (fields.some(field => field.includes('[[RUYI_PVT:'))) return null;   // 残缺的代号换不回来
+    const hidden = [...values.values()].flatMap(value => [value, value.trim(), fmVal(value)]);
+    return fields.every(field => PrivacyGateway.protectedAlone(field, hidden)) ? words : null;
   } catch { return null; }
 }
 // 一栏的长度限制落在受保护的值中间时退到它前面:半个号码谁也认不出来。

@@ -4430,7 +4430,7 @@ function firstParaDesc(raw) {
   for (const line of body.split(/\r?\n/)) {
     const t = line.trim();
     if (!t || t.startsWith('#') || t.startsWith('---')) continue;
-    return t.replace(/^[*_>\-]+\s*/, '').slice(0, 180);
+    return sessionTextPrefix(t.replace(/^[*_>\-]+\s*/, ''), 180);   // 不切在半个受保护的值上(它会进清单、进别的线程)
   }
   return '';
 }

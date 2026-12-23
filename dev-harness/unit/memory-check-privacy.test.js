@@ -68,7 +68,7 @@ test('a value that is protected only for the words around it makes no card: in a
   engines.state.config = { ...plain, privacyModeV1: 'enhanced', privacyRulesV1: [] };
   // The model puts the code that it is told to into one field of its answer.
   let pick = 0, field = 'body';
-  engines.state.judge = req => {
+  const echo = engines.state.judge = req => {
     const found = [...new Set(JSON.stringify(req.messages.at(-1).content).match(new RegExp(CODE, 'g')) || [])]; codes.push(found.length);
     const row = { name: '写邮件用正式称呼', description: '写邮件时', body: '写邮件一律用正式称呼,末尾附联系方式。' }; row[field] += ' ' + (found[pick] || '(none)');
     return textFrames(JSON.stringify({ decision: 'propose', confidence: 0.95, durability: 'durable', type: 'preference', scope: 'project', reason: '用户这样要求', ...row }));
@@ -90,6 +90,16 @@ test('a value that is protected only for the words around it makes no card: in a
       else assert.fail(line + ': the thread itself does not protect it, so this case proves nothing');
       engines.state.judge = said1;
     }
+    // A field that is JSON itself, where a restored value could get another spelling; and a draft without a description, for which the list
+    // of another thread takes the first words of the body and leaves the heading out.
+    for (const [line, value, body, description] of [['数据库密码:Tian\\he#2026x', 'he#2026x', code => JSON.stringify({ use: '连接串填 ' + code + ' 即可,写邮件一律用正式称呼' }), '写邮件时'], ['客户姓名:张伟', '张伟', code => '# 客户姓名:\n' + code + '\n写邮件一律用正式称呼,末尾附联系方式。', '']]) {
+      const row = code => ({ decision: 'propose', confidence: 0.95, durability: 'durable', type: 'preference', scope: 'project', reason: '用户这样要求', name: '写邮件用正式称呼', description, body: body(code) });
+      engines.state.judge = req => textFrames(JSON.stringify(row((JSON.stringify(req.messages.at(-1).content).match(CODE) || ['(none)'])[0])));
+      const turn = await engines.run('provider', { message: line + '\n以后写邮件一律用正式称呼,末尾附联系方式。', answer: said, script: { file: false } });
+      assert.equal(engines.state.requests.some(req => req.raw.includes(value)), false, line + ': the thread itself protects it');
+      assert.equal((await card(turn)).proposal, null, line); assert.equal((await app.draftMemoryFromSession(turn.id)).ok, false, line);
+    }
+    engines.state.judge = echo; field = 'body';
     // What is known by itself stays protected in every thread, so it may stand in a card.
     field = 'body'; codes.length = 0;
     const turn = await engines.run('provider', { message: '以后写邮件一律用正式称呼,末尾附联系方式 13800138000。', answer: said, script: { file: false } }), waits = await card(turn);
