@@ -647,8 +647,8 @@ function createWorld({root,evidence,target}){
  }
  function assertCustody(f,count){
   const names=fs.readdirSync(f.temp).filter(name=>name.startsWith('ruyi-work-data-upload-'));
-  a.equal(names.length,count,'one fresh custody root per normal serve start');
-  for(const name of names)a.deepEqual(fs.readdirSync(p.join(f.temp,name)),['restore-upload-owner.json'],'custody holds only the broker owner marker without an admitted upload');
+  // 155 BS-03: without an admitted upload a serve start creates no custody folder at all.
+  a.equal(names.length,count,'a serve start leaves no custody folder in TEMP');
  }
  function sessionIntact(f,before){
   const now=core.read(p.join(f.base,'sessions',SESSION_ID+'.json')).row;
@@ -706,7 +706,7 @@ function createWorld({root,evidence,target}){
    }
    state.priorIds.push(jobId);
    await assertNoPendingIntent(f);
-   assertCustody(f,custodyBefore+1);
+   assertCustody(f,custodyBefore);
    sessionIntact(f,sessionBefore);
    const configMirror=next.status.configMirror;
    a.equal(typeof configMirror,'boolean');
@@ -765,8 +765,7 @@ function createWorld({root,evidence,target}){
    if(expectedCode)a.ok(stderrOf(label+'-server').includes(expectedCode),label+' refusal names '+expectedCode);
    a.equal(fs.existsSync(p.join(f.base,'last-start-error.json')),false,label+' refusal never writes a startup error');
    const custody=fs.readdirSync(f.temp).filter(name=>name.startsWith('ruyi-work-data-upload-'));
-   a.equal(custody.length,1,label+' allocates exactly one custody root before refusing');
-   a.deepEqual(fs.readdirSync(p.join(f.temp,custody[0])),[],label+' custody stays empty');
+   a.deepEqual(custody,[],label+' leaves no custody folder in TEMP');
    record({kind:'boot-refusal',label,expectedCode,port});
    return null;
   }

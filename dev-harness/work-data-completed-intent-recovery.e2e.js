@@ -90,10 +90,8 @@ async function runActual(argv=process.argv.slice(2)){
   assert.equal(fs.existsSync(rehearsal),false,label+': the leftover rehearsal of the killed cold is removed');
   const after=snapshot(f).side,known=new Set(before.side.temp.map(row=>row.name));
   assert.deepEqual({...after,temp:undefined},{...before.side,temp:undefined},label+': backups, targets and the boot preference are unchanged');
-  // The healed serve is running, so its own custody root holds exactly the broker owner marker (as in
-  // work-data-production-maintenance) and no admitted upload.
-  for(const row of after.temp)if(!known.has(row.name)){assert.match(row.name,/^ruyi-work-data-upload-/,label+': only the serve\'s own upload custody root is new in TEMP');
-   assert.deepEqual(fs.readdirSync(path.join(f.temp,row.name)),['restore-upload-owner.json'],label+': the custody root holds only its owner marker');}
+  // 155 BS-03: a serve that received no upload leaves nothing in TEMP, not even its own custody folder.
+  assert.deepEqual(after.temp.filter(row=>!known.has(row.name)).map(row=>row.name),[],label+': a healed serve adds nothing to TEMP');
   assert.match(output(label).stdout,/work_data_setup\.intent_pending: recovered automatically \(doctor --recover-work-data-intent\)/);
   w.checked(label+': ordinary serve completes a published-but-unfinished maintenance by itself and starts normally');
   return {handle,ref,status};
@@ -104,14 +102,13 @@ async function runActual(argv=process.argv.slice(2)){
   w.ctx.phase=label;const before=snapshot(f),handle=w.spawnServe(f,label,await getFreePort('127.0.0.1'));
   await handle.spawned;const ended=await w.manager.waitClose(handle,240000),observed=output(label);
   assert.deepEqual(ended,{code:1,signal:null});assert.match(observed.stderr,/work_data_setup\.intent_pending/);assert.match(observed.stderr,/没有改动任何数据/);
-  // A serve start allocates its own empty upload custody root in TEMP before the boot
-  // gate (pre-existing acquireServe behaviour); everything that belongs to the data
-  // root, the claim, the backups/targets and the boot preference stays exactly as it was.
+  // Everything that belongs to the data root, the claim, the backups/targets and the boot
+  // preference stays exactly as it was, and a refused start adds nothing to TEMP (155 BS-03).
   await w.manager.certifyExpectedRefusal(handle,async()=>{
    const after=snapshot(f);assert.deepEqual(after.source,before.source);assert.deepEqual(after.claim,before.claim);
    assert.deepEqual({...after.side,temp:undefined},{...before.side,temp:undefined});
    const known=new Set(before.side.temp.map(row=>row.name));
-   for(const row of after.side.temp)if(!known.has(row.name)){assert.match(row.name,/^ruyi-work-data-upload-/);assert.deepEqual(row.tree.files,[]);}
+   assert.deepEqual(after.side.temp.filter(row=>!known.has(row.name)).map(row=>row.name),[]);
   });
   w.checked(label+': ordinary serve refuses an ineligible unfinished maintenance with guidance and without changing anything');
  }

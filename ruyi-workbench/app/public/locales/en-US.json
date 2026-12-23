@@ -7531,4 +7531,5 @@
   ,"palette.switchToWorkbench": "Switch to the workbench"
   ,"palette.empty": "Nothing matches"
   ,"onboarding.wizard.provider.localDown.other": "No model service is answering at this address on your computer. Open it first, then test again."
+  ,"error.code.workDataUploadRootUnavailable": "Receiving a recovery package needs a folder in the system temp folder, and it could not be created. The package was not uploaded and no data was changed. Check the free space and write access of the disk that holds the temp folder, then upload it again."
 }

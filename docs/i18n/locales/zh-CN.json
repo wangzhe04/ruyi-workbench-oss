@@ -7531,4 +7531,5 @@
   ,"palette.switchToWorkbench": "切到工作台"
   ,"palette.empty": "没有匹配的"
   ,"onboarding.wizard.provider.localDown.other": "本机这个地址上没有模型服务在回应。先把它打开，再点一次「测试连接」。"
+  ,"error.code.workDataUploadRootUnavailable": "接收恢复包需要在系统临时文件夹里建一个文件夹，但没有建成，恢复包没有上传，也没有改动任何数据。请检查临时文件夹所在磁盘的剩余空间和写入权限，然后重新上传。"
 }

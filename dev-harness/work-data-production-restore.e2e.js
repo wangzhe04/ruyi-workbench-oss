@@ -512,7 +512,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
   for(const id of expectAbsent)a.equal(ids.includes(id),false,label+': the source-only session is absent from the target boot ('+id+')');
   core.samePinned(core.read(preference.file).row,preferenceBefore);
   a.ok(!status.lastResult||status.lastResult.id!==jobId,label+': the target lastResult is not this restore job');
-  a.equal(custodyDirs(f).length,custodyBefore+1,label+': one fresh custody root for the ordinary serve');
+  a.equal(custodyDirs(f).length,custodyBefore,label+': an ordinary serve start creates no custody folder');
   await assertActivationAbsent(f,target,label+'-post-ready');
   await manager.cleanupKnown(handle,async()=>{healthy();});
   healthy();
@@ -680,7 +680,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
   a.equal(status.lastResult?.state,'verified');
   a.deepEqual(status.lastResult?.sourceAuthority,status.authority);
   a.deepEqual(status.lastResult?.authority,status.authority);
-  a.equal(custodyDirs(f).length,custodyBefore+1,label+': the source serve allocates one custody root');
+  a.equal(custodyDirs(f).length,custodyBefore,label+': the source serve creates no custody folder');
   // The target stays the same started process and the same package bytes.
   const targetStatusAfter=await statusOf(targetRef);
   a.equal(targetStatusAfter.job,null);
@@ -1046,10 +1046,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
     a.equal(targetSessions.includes(SESSION_ID),false,'the target is not serving the source session set');
     a.equal(status.lastResult,null,'the plain target carries no job result of its own');
     a.equal(fs.existsSync(result.backupPath),true);
-    a.equal(custodyDirs(f).length,count+1,'one fresh custody root per normal serve start');
-    const restoredCustody=custodyDirs(f).find(name=>name!==custody.name&&fs.existsSync(p.join(f.temp,name,'restore-upload-owner.json')));
-    a.ok(restoredCustody,'the successor allocates its own custody root');
-    a.deepEqual(fs.readdirSync(p.join(f.temp,restoredCustody)),['restore-upload-owner.json'],'the successor custody holds only the broker owner marker');
+    a.equal(custodyDirs(f).length,count,'the successor serve creates no custody folder of its own');
     // The consumed grant's custody is intact: marker, exact upload bytes, one
     // handoff record bound to this job and package. Nothing is rewritten.
     const names=fs.readdirSync(custody.dir).sort();
@@ -1166,7 +1163,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
     a.equal(active.mode,'encrypted');a.equal(active.id,saved.authority.id);a.equal(active.generation,saved.authority.generation);
     a.equal(fs.existsSync(p.join(f.base,'.work-data','generations',saved.authority.id,'work-data-key-v1.json')),true,'the encrypted source has a real generation key header');
     assertNoIntent(f,'enable');
-    a.equal(custodyDirs(f).length,count+1);
+    a.equal(custodyDirs(f).length,count);
     // The encrypted config mirror lives in the active generation; the top-level
     // source config is the pre-enable plain mirror and is not rewritten.
     const generationConfig=core.json(p.join(f.base,'.work-data','generations',saved.authority.id,'config.json'));
@@ -1192,7 +1189,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
     a.deepEqual(saved.sourceAuthority,source);a.deepEqual(saved.authority,source,'export never changes the source authority');
     a.equal(saved.authority.mode,'encrypted');
     assertNoIntent(f,'export');
-    a.equal(custodyDirs(f).length,count+1);
+    a.equal(custodyDirs(f).length,count);
     const backup=core.read(saved.backup.path);
     a.equal(backup.row.sha256,saved.backup.sha256);
     a.equal(getRecovery().inspectSealed(backup.bytes.toString('utf8')),true);
@@ -1289,7 +1286,7 @@ function createWorld({root,evidence,target,harness,releaseEnvironment,snapshotPr
     a.ok(!status.lastResult||status.lastResult.id!==jobId,'the target lastResult is not this restore job');
     if(status.lastResult)a.notEqual(status.lastResult.operation,'restore','the target historical result is not a restore record');
     record({kind:'target-historical-result',id:status.lastResult?.id||null,operation:status.lastResult?.operation||null,jobId});
-    a.equal(custodyDirs(f).length,count+1);
+    a.equal(custodyDirs(f).length,count);
     const handoffs=fs.readdirSync(custody.dir).filter(name=>/^handoff-[a-f0-9]{48}-[a-f0-9]{64}\.json$/.test(name));
     a.equal(handoffs.length,1);
     const handoff=JSON.parse(core.read(p.join(custody.dir,handoffs[0])).bytes);

@@ -108617,6 +108617,9 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
       void WorkDataMaintenanceHooks.fresh('boot-warmup',work).catch(()=>{});
     }else void work().catch(()=>{});
   }), BOOT_PROBE_WARMUP_MS).unref();
+  // 155 号文 BS-03:清理以前的启动留在系统临时目录里的上传文件夹。只碰临时目录、只清带自己标记且原进程已退出的
+  // (判据见 13au sweepAbandoned),不挡启动,失败了下次再来。
+  setTimeout(() => { void Promise.resolve(WorkDataMaintenanceRuntimeHooks.sweepServeUploads?.()).catch(() => {}); }, 3000).unref();
   // v0.7d: reap any bridged desktop/external MCP children on shutdown so they aren't orphaned.
   let cleanedUp = false;
   // 第116波116b: 关服收尾一并停掉管家收件箱轮询(clearInterval + 代际自增,在途 tick 尽快退出)。
@@ -142193,7 +142196,7 @@ PrivacyLocalDriveProbe.setHost({admitHelper:workDataAdmitHelper,trackChild:workD
 // Restore upload custody/bridge used by the HTTP upload route and the warm runtime host.
 // Ingestion, admission and activation stay with WorkDataSetup / WorkDataRuntimeHost.
 const WorkDataRestoreUploads = ((io,p,c) => {
-  const ID=/^[a-f0-9]{48}$/,SHA=/^[a-f0-9]{64}$/,brokers=new WeakSet(),grants=new WeakMap();
+  const OWNER='restore-upload-owner.json',ID=/^[a-f0-9]{48}$/,SHA=/^[a-f0-9]{64}$/,brokers=new WeakSet(),grants=new WeakMap();
   const fail=name=>Object.assign(Error('work_data_upload.'+name),{code:'work_data_upload.'+name,apiCode:'work_data_upload.'+name,statusCode:409,retry:false});
   const hash=b=>c.createHash('sha256').update(b).digest('hex'),fold=v=>process.platform==='win32'?v.toLowerCase():v;
   const shape=(v,s)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===s;
@@ -142206,11 +142209,61 @@ const WorkDataRestoreUploads = ((io,p,c) => {
   async function capture(file,maximum,admit){await admit();const before=await io.lstat(file,{bigint:true});if(!before.isFile()||alias(before)||before.nlink!==1n||before.size<1n||before.size>BigInt(maximum)||fold(await io.realpath(file))!==fold(file))throw fail('file_invalid');const handle=await io.open(file,'r');let raw;try{const opened=await handle.stat({bigint:true});if(!same(identity(before),identity(opened)))throw fail('file_changed');raw=Buffer.alloc(Number(before.size)+1);let used=0;while(used<raw.length){const result=await handle.read(raw,used,raw.length-used,null);if(!result.bytesRead)break;used+=result.bytesRead;}const after=await handle.stat({bigint:true}),visible=await io.lstat(file,{bigint:true});if(used!==Number(before.size)||!visible.isFile()||alias(visible)||[opened,after,visible].some(st=>st.nlink!==1n||['dev','ino','size','mtimeNs','ctimeNs'].some(k=>st[k]!==before[k])))throw fail('file_changed');await admit();const bytes=Buffer.from(raw.subarray(0,used));return{bytes,identity:identity(after),size:used,sha256:hash(bytes)};}finally{if(raw)raw.fill(0);await handle.close();}}
   async function write(file,bytes,admit,flush){await admit();const handle=await io.open(file,'wx',0o600);try{await handle.writeFile(bytes);await handle.sync();}finally{await handle.close();}await admit();await flush([p.dirname(file)]);await admit();}
   function validateHandoff(value,{base,jobId,nonce}){if(!shape(value,'base,bytes,file,identity,jobId,marker,nonce,root,rootIdentity,rootNonce,schema,sha256,uploadId')||value.schema!==1||value.base!==base||value.jobId!==jobId||value.nonce!==nonce||!ID.test(jobId)||!SHA.test(nonce)||!ID.test(value.uploadId)||!SHA.test(value.rootNonce)||!SHA.test(value.sha256)||!absolute(value.root)||!absolute(value.file)||inside(base,value.root)||inside(value.root,base)||value.file!==p.join(value.root,'restore-upload-'+value.uploadId+'.sealed')||!Number.isSafeInteger(value.bytes)||value.bytes<1||value.bytes>WorkDataRecovery.LIMITS.serialized||!shape(value.rootIdentity,'dev,ino')||![value.rootIdentity.dev,value.rootIdentity.ino].every(x=>typeof x==='string'&&/^\d+$/.test(x))||!shape(value.identity,'dev,ino')||!shape(value.marker,'dev,ino,sha256')||![value.identity.dev,value.identity.ino,value.marker.dev,value.marker.ino].every(x=>typeof x==='string'&&/^\d+$/.test(x))||!SHA.test(value.marker.sha256))throw fail('handoff_invalid');return value;}
-  async function verifyHandoff(value,host){validateHandoff(value,host);const check=ownerCheck({...host,root:value.root});await check();const original=await directory(value.root);if(!same(original.at(-1),value.rootIdentity))throw fail('root_changed');const admit=async()=>{await check();if(JSON.stringify(await directory(value.root))!==JSON.stringify(original))throw fail('root_changed');};await admit();const marker=await capture(p.join(value.root,'restore-upload-owner.json'),16384,admit);try{if(!same(marker.identity,value.marker)||marker.sha256!==value.marker.sha256)throw fail('owner_changed');const data=JSON.parse(marker.bytes.toString('utf8'));if(!shape(data,'base,nonce,root,schema')||data.schema!==1||data.base!==host.base||data.root!==value.root||data.nonce!==value.rootNonce)throw fail('owner_changed');}finally{marker.bytes.fill(0);}const receipt=await capture(p.join(value.root,'handoff-'+host.jobId+'-'+host.nonce+'.json'),32768,admit);try{if(receipt.bytes.toString('utf8')!==JSON.stringify(value))throw fail('handoff_changed');}finally{receipt.bytes.fill(0);}const file=await capture(value.file,WorkDataRecovery.LIMITS.serialized,admit);try{if(!same(file.identity,value.identity)||file.size!==value.bytes||file.sha256!==value.sha256)throw fail('upload_changed');const text=file.bytes.toString('utf8');if(!Buffer.from(text).equals(file.bytes)||WorkDataRecovery.inspectSealed(text)!==true)throw fail('sealed_required');}finally{file.bytes.fill(0);}return true;}
-  async function create({base,root,ownership,assertExclusive,flush,maxBytes=WorkDataRecovery.LIMITS.serialized}={}){if(typeof flush!=='function'||!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>WorkDataRecovery.LIMITS.serialized)throw fail('host_invalid');const check=ownerCheck({base,root,ownership,assertExclusive});await check();const original=await directory(root),admit=async()=>{await check();if(JSON.stringify(await directory(root))!==JSON.stringify(original))throw fail('root_changed');};if((await io.readdir(root)).length)throw fail('root_not_fresh');const nonce=c.randomBytes(32).toString('hex'),markerFile=p.join(root,'restore-upload-owner.json');await write(markerFile,Buffer.from(JSON.stringify({schema:1,base,root,nonce})),admit,flush);const marker=await capture(markerFile,16384,admit);const markerProof={...marker.identity,sha256:marker.sha256};marker.bytes.fill(0);const uploads=new Map();let chain=Promise.resolve(),api,reservations=0;const serial=work=>{const next=chain.catch(()=>{}).then(work);chain=next.catch(()=>{});return next;};
+  async function verifyHandoff(value,host){validateHandoff(value,host);const check=ownerCheck({...host,root:value.root});await check();const original=await directory(value.root);if(!same(original.at(-1),value.rootIdentity))throw fail('root_changed');const admit=async()=>{await check();if(JSON.stringify(await directory(value.root))!==JSON.stringify(original))throw fail('root_changed');};await admit();const marker=await capture(p.join(value.root,OWNER),16384,admit);try{if(!same(marker.identity,value.marker)||marker.sha256!==value.marker.sha256)throw fail('owner_changed');const data=JSON.parse(marker.bytes.toString('utf8'));if(!shape(data,'base,nonce,root,schema')||data.schema!==1||data.base!==host.base||data.root!==value.root||data.nonce!==value.rootNonce)throw fail('owner_changed');}finally{marker.bytes.fill(0);}const receipt=await capture(p.join(value.root,'handoff-'+host.jobId+'-'+host.nonce+'.json'),32768,admit);try{if(receipt.bytes.toString('utf8')!==JSON.stringify(value))throw fail('handoff_changed');}finally{receipt.bytes.fill(0);}const file=await capture(value.file,WorkDataRecovery.LIMITS.serialized,admit);try{if(!same(file.identity,value.identity)||file.size!==value.bytes||file.sha256!==value.sha256)throw fail('upload_changed');const text=file.bytes.toString('utf8');if(!Buffer.from(text).equals(file.bytes)||WorkDataRecovery.inspectSealed(text)!==true)throw fail('sealed_required');}finally{file.bytes.fill(0);}return true;}
+  // 退役一个上传文件夹(155 号文 BS-03)。只认自己写的东西:标记里登记的就是这个文件夹,其余每一项都是普通文件、
+  // 名字是本模块写出来的上传包。多一样别的(用户放的文件、目录、别名、交接记录)就整个不动。标记最后删,中断了下次还认得。
+  // 有交接记录的一律留着:没做完的恢复还要靠它。调用方必须先拿到这个文件夹的独占权。
+  const PACKAGE=/^restore-upload-[a-f0-9]{48}\.sealed$/;
+  const ownMarker=(bytes,root)=>{let data;try{data=JSON.parse(bytes.toString('utf8'));}catch{return false;}
+    return !!shape(data,'base,nonce,root,schema')&&data.schema===1&&absolute(data.base)&&typeof data.root==='string'&&fold(data.root)===fold(root)&&SHA.test(data.nonce);};
+  const ownEntry=st=>st.isFile()&&!alias(st)&&st.nlink===1n;
+  async function retire(root,{packages=false}={}){
+    const names=await io.readdir(root);
+    if(!names.includes(OWNER)||names.some(name=>name!==OWNER&&!(packages&&PACKAGE.test(name))))return false;
+    await directory(root);
+    for(const name of names)if(!ownEntry(await io.lstat(p.join(root,name),{bigint:true})))return false;
+    const marker=await capture(p.join(root,OWNER),16384,async()=>{});
+    try{if(!ownMarker(marker.bytes,root))return false;}finally{marker.bytes.fill(0);}
+    for(const name of names)if(name!==OWNER)await io.unlink(p.join(root,name));
+    await io.unlink(p.join(root,OWNER));await io.rmdir(root);return true;   // never recursive
+  }
+  // The same for the process 'exit' event, which allows only synchronous work: marker only, no packages.
+  function retireEmptySync(root,sync){
+    const names=sync.readdirSync(root),file=p.join(root,OWNER);
+    if(names.length!==1||names[0]!==OWNER)return false;
+    const st=sync.lstatSync(file,{bigint:true});
+    if(!ownEntry(st)||st.size>16384n||!ownMarker(sync.readFileSync(file),root))return false;
+    sync.unlinkSync(file);sync.rmdirSync(root);return true;
+  }
+  // With `prepare` the folder and its owner marker wait for the first valid package, so a
+  // start that never uploads leaves nothing in TEMP. The caller already owns the name.
+  async function create({base,root,ownership,assertExclusive,flush,prepare=null,maxBytes=WorkDataRecovery.LIMITS.serialized}={}){if(typeof flush!=='function'||prepare!==null&&typeof prepare!=='function'||!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>WorkDataRecovery.LIMITS.serialized)throw fail('host_invalid');const check=ownerCheck({base,root,ownership,assertExclusive});await check();
+    let original=null,nonce='',markerProof=null;
+    const admit=async()=>{await check();if(!original||JSON.stringify(await directory(root))!==JSON.stringify(original))throw fail('root_changed');};
+    const occupy=async()=>{
+      original=await directory(root);if((await io.readdir(root)).length)throw fail('root_not_fresh');
+      nonce=c.randomBytes(32).toString('hex');const markerFile=p.join(root,OWNER);
+      await write(markerFile,Buffer.from(JSON.stringify({schema:1,base,root,nonce})),admit,flush);
+      const marker=await capture(markerFile,16384,admit);markerProof={...marker.identity,sha256:marker.sha256};marker.bytes.fill(0);
+    };
+    async function open(){
+      if(markerProof)return;
+      if(!prepare)return occupy();
+      let made=false;
+      try{await prepare();made=true;await occupy();}
+      catch(error){
+        original=null;markerProof=null;
+        if(error?.helperMayStillRun===true||error?.ownershipRetained===true)throw error;
+        // Nothing was accepted yet. Take back only what this call made, so a retry starts clean.
+        if(made){await retire(root).catch(()=>{});await io.rmdir(root).catch(()=>{});}
+        throw Object.assign(fail('root_unavailable'),{cause:error});
+      }
+    }
+    if(!prepare)await open();
+    const uploads=new Map();let chain=Promise.resolve(),api,reservations=0;const serial=work=>{const next=chain.catch(()=>{}).then(work);chain=next.catch(()=>{});return next;};
     async function recheck(row){const actual=await capture(row.file,maxBytes,admit);try{if(!same(actual.identity,row.identity)||actual.size!==row.size||actual.sha256!==row.sha256)throw fail('upload_changed');}finally{actual.bytes.fill(0);}}
-    api=Object.freeze({async put(bytes){if(!Buffer.isBuffer(bytes)||bytes.length<1||bytes.length>maxBytes)throw fail('capacity');if(uploads.size+reservations>=32)throw fail('capacity');reservations++;let owned;try{owned=Buffer.from(bytes);}catch(error){reservations--;throw error;}return serial(async()=>{try{await admit();const text=owned.toString('utf8');if(!Buffer.from(text).equals(owned)||WorkDataRecovery.inspectSealed(text)!==true)throw fail('sealed_required');const id=c.randomBytes(24).toString('hex'),file=p.join(root,'restore-upload-'+id+'.sealed');await write(file,owned,admit,flush);const selected=await capture(file,maxBytes,admit);try{if(!selected.bytes.equals(owned))throw fail('upload_changed');uploads.set(id,{id,file,identity:selected.identity,size:selected.size,sha256:selected.sha256});return id;}finally{selected.bytes.fill(0);}}finally{owned.fill(0);reservations--;}});},resolveUpload(id,{jobId}={}){return serial(async()=>{if(!ID.test(id)||!ID.test(jobId)||!uploads.has(id))throw fail('grant_unavailable');const row=uploads.get(id);await recheck(row);const grant=Object.freeze({});grants.set(grant,{broker:api,row,jobId,handed:null});return grant;});},handoff(grant,{jobId,nonce:workerNonce,base:requestedBase}){return serial(async()=>{const known=grants.get(grant);if(!known||known.broker!==api||known.jobId!==jobId||requestedBase!==base||!SHA.test(workerNonce))throw fail('grant_unavailable');await recheck(known.row);if(known.handed){if(known.handed.nonce!==workerNonce)throw fail('grant_consumed');return known.handed;}const row=known.row,value=Object.freeze({schema:1,base,root,rootIdentity:Object.freeze({dev:original.at(-1).dev,ino:original.at(-1).ino}),rootNonce:nonce,uploadId:row.id,jobId,nonce:workerNonce,file:row.file,identity:Object.freeze({...row.identity}),bytes:row.size,sha256:row.sha256,marker:Object.freeze({...markerProof})});validateHandoff(value,{base,jobId,nonce:workerNonce});await write(p.join(root,'handoff-'+jobId+'-'+workerNonce+'.json'),Buffer.from(JSON.stringify(value)),admit,flush);await recheck(row);known.handed=value;return value;});}});brokers.add(api);return api;}
-  return Object.freeze({create,isBroker:value=>brokers.has(value),ownsGrant:(value,{uploadId,jobId})=>{const known=grants.get(value);return!!known&&known.row.id===uploadId&&known.jobId===jobId;},validateHandoff,verifyHandoff});
+    api=Object.freeze({async put(bytes){if(!Buffer.isBuffer(bytes)||bytes.length<1||bytes.length>maxBytes)throw fail('capacity');if(uploads.size+reservations>=32)throw fail('capacity');reservations++;let owned;try{owned=Buffer.from(bytes);}catch(error){reservations--;throw error;}return serial(async()=>{try{await check();const text=owned.toString('utf8');if(!Buffer.from(text).equals(owned)||WorkDataRecovery.inspectSealed(text)!==true)throw fail('sealed_required');await open();await admit();const id=c.randomBytes(24).toString('hex'),file=p.join(root,'restore-upload-'+id+'.sealed');await write(file,owned,admit,flush);const selected=await capture(file,maxBytes,admit);try{if(!selected.bytes.equals(owned))throw fail('upload_changed');uploads.set(id,{id,file,identity:selected.identity,size:selected.size,sha256:selected.sha256});return id;}finally{selected.bytes.fill(0);}}finally{owned.fill(0);reservations--;}});},resolveUpload(id,{jobId}={}){return serial(async()=>{if(!ID.test(id)||!ID.test(jobId)||!uploads.has(id))throw fail('grant_unavailable');const row=uploads.get(id);await recheck(row);const grant=Object.freeze({});grants.set(grant,{broker:api,row,jobId,handed:null});return grant;});},handoff(grant,{jobId,nonce:workerNonce,base:requestedBase}){return serial(async()=>{const known=grants.get(grant);if(!known||known.broker!==api||known.jobId!==jobId||requestedBase!==base||!SHA.test(workerNonce))throw fail('grant_unavailable');await recheck(known.row);if(known.handed){if(known.handed.nonce!==workerNonce)throw fail('grant_consumed');return known.handed;}const row=known.row,value=Object.freeze({schema:1,base,root,rootIdentity:Object.freeze({dev:original.at(-1).dev,ino:original.at(-1).ino}),rootNonce:nonce,uploadId:row.id,jobId,nonce:workerNonce,file:row.file,identity:Object.freeze({...row.identity}),bytes:row.size,sha256:row.sha256,marker:Object.freeze({...markerProof})});validateHandoff(value,{base,jobId,nonce:workerNonce});await write(p.join(root,'handoff-'+jobId+'-'+workerNonce+'.json'),Buffer.from(JSON.stringify(value)),admit,flush);await recheck(row);known.handed=value;return value;});}});brokers.add(api);return api;}
+  return Object.freeze({create,retire,retireEmptySync,isBroker:value=>brokers.has(value),ownsGrant:(value,{uploadId,jobId})=>{const known=grants.get(value);return!!known&&known.row.id===uploadId&&known.jobId===jobId;},validateHandoff,verifyHandoff});
 })(require('node:fs/promises'),require('node:path'),require('node:crypto'));
 
 // Handoff claim metadata lives in TEMP, never in the base or a backup package.
@@ -150919,7 +150972,7 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
       if(typeof keeper.releaseChecked!=='function'||typeof keeper.releaseOwner!=='function')throw retain(fail('checked_keeper_required'));
       ensure(ctx);return ctx;
     }
-    const cleanUploadError=error=>{try{if(!error||util.types.isProxy(error))return false;const d=Object.getOwnPropertyDescriptor(error,'code');return!!d&&Object.hasOwn(d,'value')&&/^(?:work_data_upload\.(?:sealed_required|capacity|grant_unavailable|grant_consumed)|work_data_recovery\.invalid)$/.test(d.value);}catch{return false;}};
+    const cleanUploadError=error=>{try{if(!error||util.types.isProxy(error))return false;const d=Object.getOwnPropertyDescriptor(error,'code');return!!d&&Object.hasOwn(d,'value')&&/^(?:work_data_upload\.(?:sealed_required|capacity|grant_unavailable|grant_consumed|root_unavailable)|work_data_recovery\.invalid)$/.test(d.value);}catch{return false;}};
     async function scoped(ctx,work,{newAdmission=false,cleanFailure=false}={}){
       ensure(ctx);if(!ctx.accepting&&newAdmission)throw fail('source_closing');let pin=null;
       if(newAdmission){pin=N.sourceKeeper({base:ctx.base,ownership:ctx.ownership});if(!O.isSourceKeeper(pin,ctx.ownership,ctx.base))throw retain(fail('keeper_invalid'));}
@@ -151082,11 +151135,11 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
       retain(returned);
       throw Object.assign(returned,{ownershipRetained:true,helperMayStillRun:true});
     }
-    async function openWarm({base,uploadRoot,ownership}){
+    async function openWarm({base,uploadRoot,ownership,prepareUploadRoot=null}){
       if(warm||cold||installed||warmOpening||coldOpening||configuredRole==='cold')throw fail('warm_already_bound');warmOpening=true;
       try{base=fold(await canonical(base));uploadRoot=fold(await canonical(uploadRoot));
       if(inside(base,uploadRoot)||inside(uploadRoot,base))throw fail('upload_root_invalid');const ctx=openContext(ownership,base,[base,uploadRoot],'warm');warm=ctx;
-      try{ctx.broker=await scoped(ctx,()=>bindings.uploads.create({base,root:uploadRoot,ownership,assertExclusive:value=>assertOwnership(value,base)&&O.owns(value,uploadRoot),flush:directories=>operation(ctx,()=>N.flush(directories))}));if(!bindings.uploads.isBroker(ctx.broker))throw retain(fail('broker_invalid'));ensure(ctx);}
+      try{ctx.broker=await scoped(ctx,()=>bindings.uploads.create({base,root:uploadRoot,ownership,prepare:prepareUploadRoot,assertExclusive:value=>assertOwnership(value,base)&&O.owns(value,uploadRoot),flush:directories=>operation(ctx,()=>N.flush(directories))}));if(!bindings.uploads.isBroker(ctx.broker))throw retain(fail('broker_invalid'));ensure(ctx);}
       catch(error){throw unknown?error:retain(error);}
       const putUpload=bytes=>operation(ctx,()=>ctx.broker.put(bytes),{newAdmission:true,cleanFailure:true});
       const resolveUpload=(id,options)=>operation(ctx,()=>ctx.broker.resolveUpload(id,options),{newAdmission:true,cleanFailure:true});
@@ -151737,12 +151790,13 @@ const WorkDataRuntimeHost = ((p,util,clock,io,c) => {
 })(require('node:path'),require('node:util'),require('node:timers'),require('node:fs/promises'),require('node:crypto'));
 
 // Actual normal-serve wiring. Definition/configuration alone performs no IO.
-// Only acquireServe allocates its own empty custody root and acquires the joint
-// genuine owner before broker/configuration writes. Installing the warm snapshot
+// Only acquireServe reserves its own custody root name and acquires the joint
+// genuine owner before broker/configuration writes; the folder is made later. Installing the warm snapshot
 // descriptor does not install a worker capability: the install-time descriptor
 // still declares worker:false, and live readiness reports worker availability
 // separately.
-const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
+const WorkDataServeUploadBootstrap = ((io,p,osApi,clock,c) => {
+  const PREFIX='ruyi-work-data-upload-',SWEEP_LIMIT=200;
   const retained=new Set(),fold=value=>process.platform==='win32'?value.toLowerCase():value;
   const fail=(name,cause)=>Object.assign(Error('work_data_bootstrap.'+name),{code:'work_data_bootstrap.'+name,retry:false,...(cause===undefined?{}:{cause})});
   const inside=(root,file)=>{const rel=p.relative(fold(root),fold(file));return rel===''||rel!=='..'&&!rel.startsWith('..'+p.sep)&&!p.isAbsolute(rel);};
@@ -151755,6 +151809,7 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
       rows.push({file:cursor,...identity(st)});
     }return rows;
   }
+  async function absent(file){try{await io.lstat(file);return false;}catch(error){if(error?.code==='ENOENT')return true;throw error;}}
   function nativeHelperMayStillRun(){
     try{
       if(typeof LocalSecretCrypto!=='undefined'){const inspect=LocalSecretCrypto.helperMayStillRun;if(inspect!==undefined&&(typeof inspect!=='function'||inspect.call(LocalSecretCrypto)!==false))return true;}
@@ -151815,18 +151870,20 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
         const parent=await ownership.canonicalRoot(p.resolve(temp));
         // Two spellings of one folder must not look like two folders, so the disjointness below compares long names.
         const spelled=originalRoots.map(x=>longTemp(x)),plainParent=longTemp(parent);
-        row={base:canonicalBase,originalRoots,uploadRoot:null,parent,parentChain:null,rootChain:null,ownership:null,bootPin:null,phase:'allocating',factory:null,session:null,installed:false,uncertain:false,reason:null};records.add(row);
+        row={base:canonicalBase,originalRoots,uploadRoot:null,parent,parentChain:null,ownership:null,bootPin:null,phase:'allocating',factory:null,session:null,installed:false,uncertain:false,reason:null};records.add(row);
         // The current durable native flush adapter is Windows-only. An unusual
         // base containing the entire tool temp namespace cannot have disjoint
         // custody there. Both cases retain the existing unavailable capability.
         if(proc.platform!=='win32')row.reason='native_upload_adapter_unavailable';
         else if(spelled.some(root=>inside(root,plainParent)||inside(plainParent,root)&&fold(root)===fold(plainParent)))row.reason='disjoint_upload_root_unavailable';
         else{
-          row.parentChain=await directory(parent);const root=await io.mkdtemp(p.join(parent,'ruyi-work-data-upload-'));
-          if(JSON.stringify(await directory(parent))!==JSON.stringify(row.parentChain))throw fail('upload_parent_changed');
-          row.uploadRoot=await ownership.canonicalRoot(root);row.rootChain=await directory(row.uploadRoot);
-          if(p.dirname(row.uploadRoot)!==parent||!p.basename(row.uploadRoot).startsWith('ruyi-work-data-upload-')
-            ||spelled.some(value=>inside(value,longTemp(row.uploadRoot))||inside(longTemp(row.uploadRoot),value))||(await io.readdir(row.uploadRoot)).length)throw fail('upload_root_not_fresh');
+          // Only the name is taken here, and with the lease below its exclusive OS lock. The folder
+          // itself waits for the first accepted package (155 BS-03): most starts never need one.
+          row.parentChain=await directory(parent);
+          row.uploadRoot=await ownership.canonicalRoot(p.join(parent,PREFIX+c.randomBytes(12).toString('hex')));
+          const plainRoot=p.join(plainParent,p.basename(row.uploadRoot));
+          if(p.dirname(row.uploadRoot)!==parent||!p.basename(row.uploadRoot).startsWith(PREFIX)
+            ||spelled.some(value=>inside(value,plainRoot)||inside(plainRoot,value))||!await absent(row.uploadRoot))throw fail('upload_root_not_fresh');
         }
         row.ownership=await ownership.acquire(row.uploadRoot?[...originalRoots,row.uploadRoot]:originalRoots);
         if(!ownership.isLease(row.ownership)||!originalRoots.every(root=>ownership.owns(row.ownership,root))||row.uploadRoot&&!ownership.owns(row.ownership,row.uploadRoot))throw retain(row,fail('genuine_owner_required'));
@@ -151840,18 +151897,48 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
         throw error;
       }finally{opening=false;}
     }
+    // First accepted package. mkdir is exclusive: a folder somebody else put at the reserved name is
+    // never adopted. The exit hook removes the folder again when only our own marker is left in it.
+    async function prepareUploadRoot(row){
+      const parentSame=async()=>JSON.stringify(await directory(row.parent))===JSON.stringify(row.parentChain);
+      if(!ownership.owns(row.ownership,row.uploadRoot)||!await parentSame())throw fail('upload_parent_changed');
+      await io.mkdir(row.uploadRoot,{mode:0o700});
+      if(!await parentSame())throw fail('upload_parent_changed');
+      if(!row.exitHook){row.exitHook=true;proc.once('exit',()=>{try{WorkDataRestoreUploads.retireEmptySync(row.uploadRoot,require('node:fs'));}catch{ /* the next start sweeps it */ }});}
+    }
+    // Folders left by earlier starts or by a killed process. A live owner, of any version, holds the
+    // folder's OS lock for as long as it runs, and writes its marker only under that lock: our marker
+    // plus a free lock therefore means the owner is gone. No process id is compared and no name alone
+    // is trusted; retire() keeps every folder that holds anything we did not write.
+    async function sweepAbandoned({limit=SWEEP_LIMIT}={}){
+      if(proc.platform!=='win32')return 0;
+      const parent=await ownership.canonicalRoot(p.resolve(temp));let removed=0;
+      for(const name of await io.readdir(parent)){
+        if(removed>=limit)break;
+        if(!name.toLowerCase().startsWith(PREFIX))continue;
+        let lease=null;
+        try{
+          const root=p.join(parent,name),names=await io.readdir(root);
+          if(!names.includes('restore-upload-owner.json')||names.some(entry=>entry.startsWith('handoff-')))continue;
+          lease=await ownership.acquire([root]);
+          if(await WorkDataRestoreUploads.retire(root,{packages:true}))removed++;
+        }catch{ /* in use, changed or unreadable: leave it */ }
+        finally{if(lease)await lease.release().catch(()=>{});}
+      }
+      return removed;
+    }
     async function configureServe({base,ownership:owner}={}){
       const row=issued.get(owner);if(!row||row.ownership!==owner||row.phase!=='acquired'||row.installed||row.factory)throw fail('serve_owner_unavailable');
       const canonical=await ownership.canonicalRoot(base);
       if(!row.originalRoots.some(value=>fold(value)===fold(canonical))||!ownership.isLease(owner)||!row.originalRoots.every(root=>ownership.owns(owner,root)))throw fail('serve_owner_changed');
       if(helperMayStillRun())throw retain(row,undefined);
       if(!row.uploadRoot){row.phase='unavailable';await row.bootPin.releaseChecked(()=>{if(helperMayStillRun())throw retain(row,undefined);return true;});row.bootPin=null;return false;}
-      if(!ownership.owns(owner,row.uploadRoot)||JSON.stringify(await directory(row.uploadRoot))!==JSON.stringify(row.rootChain)||(await io.readdir(row.uploadRoot)).length)throw fail('upload_root_changed');
+      if(!ownership.owns(owner,row.uploadRoot)||JSON.stringify(await directory(row.parent))!==JSON.stringify(row.parentChain)||!await absent(row.uploadRoot))throw fail('upload_root_changed');
       row.factory=hostApi.create({proc});
       try{
-        row.session=await row.factory.openWarm({base:canonical,uploadRoot:row.uploadRoot,ownership:owner});
+        row.session=await row.factory.openWarm({base:canonical,uploadRoot:row.uploadRoot,ownership:owner,prepareUploadRoot:()=>prepareUploadRoot(row)});
         if(helperMayStillRun())throw retain(row,undefined);
-        if(JSON.stringify(await directory(row.uploadRoot))!==JSON.stringify(row.rootChain))throw fail('upload_root_changed');
+        if(!await absent(row.uploadRoot))throw fail('upload_root_changed');
         const installed=row.factory.installWarm();
         if(!installed||installed.capabilities?.upload!==true||installed.capabilities.worker!==false||installed.capabilities.download!==true||installed.capabilities.crashClaim!==false||installed.capabilities.activation!==false)throw fail('installed_capabilities_invalid');
         if(helperMayStillRun())throw retain(row,undefined);
@@ -151871,10 +151958,10 @@ const WorkDataServeUploadBootstrap = ((io,p,osApi,clock) => {
       }catch(error){throw retain(row,error);}
     }
     function inspect(owner){const row=issued.get(owner);return row?Object.freeze({installed:row.installed,uploadRoot:row.uploadRoot,sourceHeld:ownership.owns(owner,row.base),uploadOwnerHeld:row.uploadRoot!==null&&ownership.owns(owner,row.uploadRoot),reason:row.reason,phase:row.phase,uncertain:unknown||row.uncertain,worker:false,crashClaim:false,activation:false}):null;}
-    return Object.freeze({acquireServe,configureServe,abortUnconfigured,helperMayStillRun,inspect});
+    return Object.freeze({acquireServe,configureServe,abortUnconfigured,helperMayStillRun,inspect,sweepAbandoned});
   }
   return Object.freeze({create,longTemp});
-})(require('node:fs/promises'),require('node:path'),require('node:os'),require('node:timers'));
+})(require('node:fs/promises'),require('node:path'),require('node:os'),require('node:timers'),require('node:crypto'));
 
 if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
   // Windows accepts either separator in TEMP. Keep the canonical path checks of the claim and the upload
@@ -151883,7 +151970,7 @@ if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
   const osTemp=require('node:os').tmpdir();
   const ownTemp=require('node:path').sep==='\\'?WorkDataServeUploadBootstrap.longTemp(osTemp.replaceAll('/','\\')):osTemp;
   const serveUploads=WorkDataServeUploadBootstrap.create({temp:ownTemp});
-  Object.assign(WorkDataMaintenanceRuntimeHooks,{acquireServe:serveUploads.acquireServe,configureServe:serveUploads.configureServe,abortUnconfiguredServe:serveUploads.abortUnconfigured,helperMayStillRun:serveUploads.helperMayStillRun});
+  Object.assign(WorkDataMaintenanceRuntimeHooks,{acquireServe:serveUploads.acquireServe,configureServe:serveUploads.configureServe,abortUnconfiguredServe:serveUploads.abortUnconfigured,helperMayStillRun:serveUploads.helperMayStillRun,sweepServeUploads:serveUploads.sweepAbandoned});
   // One handoff claim instance for the whole process: the host, 13ai and 13am all
   // read and remove the same TEMP record, and the readonly boot gate classifies it
   // before configure. Installing it only looks up a short TEMP name and starts no process; an existing

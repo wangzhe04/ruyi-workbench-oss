@@ -235,15 +235,16 @@ test('present but malformed or refused captured-result DI never falls back to an
   }
 });
 
-test('bootstrap pins genuine source and empty custody before boot inspection, then binds and configures before inner startup', async () => {
+test('bootstrap pins genuine source and only the custody name before boot inspection, then binds and configures before inner startup', async () => {
   const f = createFixture(); await f.startRouter({ inspect: async () => {
     assert.ok(f.servers.every(server => server.listening && server.closeCalls === 0));
     const status = f.bootstrap.inspect(f.state.bootOwner); assert.equal(status.phase, 'acquired'); assert.equal(status.installed, false);
-    assert.deepEqual(f.memory.entries(status.uploadRoot), []);
+    assert.equal(status.uploadOwnerHeld, true); assert.equal(f.memory.exists(status.uploadRoot), false);
   } });
   assert.ok(f.events.indexOf('inspect') < f.events.indexOf('root-bind'));
-  assert.ok(f.events.indexOf('root-bind') < f.events.indexOf('flush'));
-  assert.ok(f.events.indexOf('flush') < f.events.indexOf('journal-resume'));
+  assert.ok(f.events.indexOf('root-bind') < f.events.indexOf('journal-resume'));
+  // 155 BS-03: without an upload no custody folder, marker or flush exists.
+  assert.equal(f.events.includes('flush'), false); assert.equal(f.memory.exists(f.bootstrap.inspect(f.state.bootOwner).uploadRoot), false);
   assert.ok(f.events.indexOf('journal-resume') < f.events.indexOf('inner'));
   assert.equal(typeof f.workerHooks.putUpload, 'function'); assert.equal(f.workerHooks.start, undefined);
 });
@@ -253,7 +254,7 @@ test('pending boot refusal consumes the early pin and closes owner before any bi
   assert.equal(f.events.includes('root-bind'), false); assert.equal(f.events.includes('flush'), false);
   assert.equal(f.events.includes('journal-resume'), false); assert.equal(f.events.includes('error-writer'), false);
   assert.ok(f.servers.every(server => server.closeCalls === 1 && !server.listening));
-  const status = f.bootstrap.inspect(f.state.bootOwner); assert.equal(status.phase, 'closed'); assert.deepEqual(f.memory.entries(status.uploadRoot), []);
+  const status = f.bootstrap.inspect(f.state.bootOwner); assert.equal(status.phase, 'closed'); assert.equal(f.memory.exists(status.uploadRoot), false);
 });
 
 test('early source pin defers queued direct release until checked preconfigure abort', async () => {
@@ -271,9 +272,9 @@ test('bootstrap registration cannot be borrowed by roots-shaped or Proxy owners'
   await f.bootstrap.abortUnconfigured({ ownership: owner });
 });
 
-test('bootstrap rejects same-path custody replacement without rebasing its physical identity', async () => {
+test('bootstrap never adopts a folder somebody else put at the reserved custody name', async () => {
   const f = createFixture(), owner = await f.bootstrap.acquireServe({ base: f.paths.base, roots: [f.paths.base] }), status = f.bootstrap.inspect(owner);
-  f.memory.replaceDirectory(status.uploadRoot);
+  f.memory.mkdir(status.uploadRoot);
   await assert.rejects(() => f.bootstrap.configureServe({ base: f.paths.base, ownership: owner }), { code: 'work_data_bootstrap.upload_root_changed' });
   assert.equal(f.events.includes('flush'), false); await f.bootstrap.abortUnconfigured({ ownership: owner });
 });
