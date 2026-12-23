@@ -29684,6 +29684,39 @@ const ComponentRules = (() => {
   return Object.freeze({ read, update, older });
 })();
 
+// Two recognizers of our own toolbox were published (component-manager-v0.1.0) before the statement existed. They answer on
+// this computer only and pass nothing on; that was checked in their code. So these two builds are known by their files:
+// the list that every installed package carries (files.json: name, bytes and SHA-256 of each file) has the published digest,
+// the program files on the disk are the listed ones with nothing beside them, and the registration starts that program with
+// no way to load other code. Libraries are known by the list only. Everything else, later versions too, has to state it.
+const PublishedComponents = ((io, p, cryptoApi) => {
+  const STAY = Object.freeze({
+    'asr-shim': Object.freeze({ '0.2.1': '4e81b4b787a54d46ee5cd2eb9d73d0249e196d51fac827359dfae6355c448cd4' }),
+    'asr-stream': Object.freeze({ '0.2.0': 'e4f9bc85b9d7f42e6496c8bf58c4006052aa6a7295aa5f7d91113ad84c01d3a2' }),
+  });
+  const sha = bytes => cryptoApi.createHash('sha256').update(bytes).digest('hex');
+  const same = (a, b) => process.platform === 'win32' ? p.resolve(a).toLowerCase() === p.resolve(b).toLowerCase() : p.resolve(a) === p.resolve(b);
+  function staysHere({ id, version, run }, table) {
+    const digest = Object.hasOwn(table, id) && Object.hasOwn(table[id], version) ? table[id][version] : '', { command, args, cwd, env } = run;
+    if (!digest) return false;
+    try {
+      if (!same(command, p.join(cwd, 'python', 'python.exe')) || args.length !== 1 || !same(args[0], p.join(cwd, 'start.py'))
+        || Object.keys(env || {}).some(name => !/^RUYI_ASR_[A-Z_]+$/.test(name))) return false;
+      const files = JSON.parse(io.readFileSync(p.join(cwd, 'files.json'), 'utf8'));
+      if (sha(Object.keys(files).sort().map(name => name + ' ' + files[name][0] + ' ' + files[name][1] + '\n').join('')) !== digest) return false;
+      const there = (function walk(dir) { return io.readdirSync(p.join(cwd, dir), { withFileTypes: true }).flatMap(row => row.name === '__pycache__' ? [] : row.isDirectory() ? walk(dir + '/' + row.name) : [dir + '/' + row.name]); })('app');
+      const own = Object.keys(files).filter(name => name === 'start.py' || name.startsWith('app/'));
+      return there.length === own.length - 1 && there.every(name => Object.hasOwn(files, name)) && own.every(name => { const bytes = io.readFileSync(p.join(cwd, name)); return bytes.length === files[name][0] && sha(bytes) === files[name][1]; });
+    } catch { return false; }
+  }
+  // Only where a component says nothing. Its own word, also an unclear one, counts more.
+  function vouched(rules, component, table = STAY) {
+    if (rules.stated.sendsOut || rules.faults.includes('sendsOut') || !staysHere(component, table)) return rules;
+    return Object.freeze({ ...rules, sendsOut: false, known: true });
+  }
+  return Object.freeze({ STAY, vouched });
+})(require('fs'), require('path'), require('crypto'));
+
 const VisualMediaHooks = {};
 const VisualPipeline = (() => {
   const nodeFsp = require('fs/promises');
@@ -32413,10 +32446,11 @@ function sanitizeToolboxComponent(raw, fileId) {
     ...(typeof raw.nameEn === 'string' && raw.nameEn.trim() ? { nameEn: raw.nameEn.trim().slice(0, 80) } : {}),   // 英文界面用的名字
     version: (typeof raw.version === 'string' ? raw.version : '').trim().slice(0, 40),
     run: { command, args: rawArgs.slice(), cwd, env },
-    rules: ComponentRules.read(raw),   // 组件自己声明的规矩,只有 03c 读这些字段
+    rules: ComponentRules.read(raw),   // 组件自己声明的规矩,只有 03c 读这些字段;没声明外不外传的,下面看是不是我们认得的那两个版本
     // HyperLink 声明原样带着走(04ja 校验)。写错了只是没有回执,组件照常当普通 MCP 用。
     ...(raw.hyperlink !== undefined ? { hyperlink: raw.hyperlink } : {}),
   };
+  out.rules = PublishedComponents.vouched(out.rules, out);
   if (worker) return { component: { ...out, protocol: raw.protocol } };
   if (kind === 'mcp') {
     const transport = raw.mcp && typeof raw.mcp === 'object' ? String(raw.mcp.transport || 'stdio') : 'stdio';
