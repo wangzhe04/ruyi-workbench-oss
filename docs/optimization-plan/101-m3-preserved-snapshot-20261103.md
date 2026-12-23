@@ -29,6 +29,6 @@ OW01/CI01运行原未改永久E2E，保各自900/1200秒整件预算与所有原
 
 ## 证据与下一步
 
-[本片有限证据索引](evidence/m3-preserved-snapshot-20261103.json)列出明确安全元数据与canonical日志，含SOURCE、四scope原Root/独审结果、原native pair和完整fast接受。原始fullfast含home provenance，原combinedunit、fixture DATA/包/key/config及DLL等仅留外置或不归档；本索引不声称传递依赖、OS备份或自动重放资格。最终EOL/hygiene与实际本地commit/tree由集成收据和Git记录补充。
+[本片有限证据索引](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/m3-preserved-snapshot-20261103.json)列出明确安全元数据与canonical日志，含SOURCE、四scope原Root/独审结果、原native pair和完整fast接受。原始fullfast含home provenance，原combinedunit、fixture DATA/包/key/config及DLL等仅留外置或不归档；本索引不声称传递依赖、OS备份或自动重放资格。最终EOL/hygiene与实际本地commit/tree由集成收据和Git记录补充。
 
 下一片先把 13ak 的 full snapshot 源读取与同步 owner 判据接通，再处理 native rehearsal 证明/清理、migrationFactory、非空 special coverage 及私有恢复证明到激活的接线；继续全部family、附件、retention与完整分片索引。M4/M5/M6、完整默认619 E2E、CI、实际包/安装升级回退/跨账户跨机仍待。100保留上批完整原生240秒与GUI双轮身份，不能改写为本批新GUI实际。没有用户数据迁移、真实平台发送、push、tag或发布。
