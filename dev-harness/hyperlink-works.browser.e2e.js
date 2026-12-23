@@ -19,7 +19,7 @@ const suite = createRunner('HYPERLINK WORKS BROWSER'), { ok } = suite;
       process.env.RUYI_HOME = f.home; process.env.WIN_CLAUDE_WORKBENCH_HOME = f.home;
       const s = loadServerInternals(['readConfig', 'createSession', 'saveSession', 'ensureStewardSession']);
       const session = await s.createSession({ title: '做一段走路', cwd: f.work }); sid = session.id;
-      const said = (turnSeq, content, works) => session.messages.push({ role: 'user', content: '第 ' + turnSeq + ' 轮', turnSeq, createdAt: new Date(Date.now() - 9000 + turnSeq * 1000).toISOString() },
+      const said = (turnSeq, content, works) => session.messages.push({ role: 'user', content: '第 ' + turnSeq + ' 轮', turnSeq, createdAt: new Date(Date.now() + (turnSeq - 9) * 1000).toISOString() },
         { role: 'assistant', content, turnSeq, createdAt: new Date(Date.now() - 8500 + turnSeq * 1000).toISOString(), turnSummary: { turnSeq, filesChanged: [], commands: 0, artifacts: [], irreversible: [], works } });
       session.turnSeq = 2;
       said(1, '动作交给引擎了，做好告诉你。', [{ run: motionRun, component: 'motion', title: 'kimodo_generate', state: 'running' }]);
