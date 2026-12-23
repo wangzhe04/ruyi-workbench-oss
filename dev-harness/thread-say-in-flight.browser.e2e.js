@@ -140,6 +140,10 @@ const IMAGES = b64 => `(async () => { const hex = async b => [...new Uint8Array(
     [good, now] = await holds(at.bench, '服务没开时说的', ['说明.txt']);
     ok(good && (await toasts()).includes(zh['chat.sentUnknown']), `S2 连不上服务:话和附件都还在,说的是「不知道有没有发出去」(got ${q([now, await toasts()])})`);
     await ev('(window.__fake = null, true)'); await clear(at.bench);
+    // 发出去、还没有回音的时候刷新:框里早空了,话还在本机。
+    await type(at.bench, '刷新前说的'); await ev(`(window.__fake = u => u.includes('/api/chat/say') ? new Promise(() => {}) : null, true)`); await stale(); await holds(at.bench, '');
+    await p.reload(); await bench(a); [good, now] = await holds(at.bench, '刷新前说的'); ok(good, `S2b 没等到回音就刷新:话回到框里(got ${q(now)})`);
+    await clear(at.bench); await ev(HOLD);
     await ev(`(window.__fake = async (u, o) => u.endsWith('/api/sessions') && o.method === 'POST' ? Response.json({ ok: false, error: { code: 'api.request_failed', params: {}, message: 'x' } }, { status: 500 }) : null, document.getElementById('newSessionBtn').click(), true)`);
     await sleep(500); await ev('(window.__fake = null, true)');
     await elsewhere(a, '做一件要批准的事'); await channel(a.id, 'permission'); await p.closeDialogs();

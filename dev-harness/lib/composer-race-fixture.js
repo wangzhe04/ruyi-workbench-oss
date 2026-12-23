@@ -55,7 +55,7 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
   const importLine = "import { prepareProtectedImages } from './attachment-tray.js';";
   if (!source.includes(importLine)) throw Error('image preparation import changed');
   const create = vm.runInNewContext(source.replace(importLine, '').replace(/^export /gm, '') + '\ncreateChatStreamRuntime', context);
-  const fx = { state, nodes, calls, streams, toasts, rows, store, sending: [], gone: [], back: [], offered: [], free: true, stored: [], busy: {}, paused: [], drawn: [], seq: 0, response: deferred(), preflight: null, creation: null, win };
+  const fx = { state, nodes, calls, streams, toasts, rows, store, sending: [], flown: [], landed: [], gone: [], back: [], offered: [], free: true, stored: [], busy: {}, paused: [], drawn: [], seq: 0, response: deferred(), preflight: null, creation: null, win };
   fx.choose = id => { fx.seq += 1; state.currentSession = id ? { id, messages: [] } : null; state.sessionRelay = null; fx.runtime.steerPendingList.length = 0; fx.runtime.steeredSeen.length = 0; };
   fx.runtime = create({
     state, $: id => nodes[id] || null, sessionSelectionSeq: () => fx.seq,
@@ -67,7 +67,7 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
       if (words.whenIdle === 'stream') { const stream = { body: words, signal, ...deferred() }; streams.push(stream); return stream.promise; }   // stream.reject(拒绝) = 服务端没收
       calls.push({ say: true, body: words }); return fx.response.promise;
     },
-    words: { begun: () => 5, sending: (...args) => fx.sending.push(args), gone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, back: (...args) => fx.back.push(args), offer: (...args) => { fx.offered.push(args); return fx.free; } },   // 按线程动草稿与附件:记下是哪一条的
+    words: { begun: () => 5, fly: (...args) => fx.flown.push(args), landed: id => fx.landed.push(id), sending: (...args) => fx.sending.push(args), gone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, back: (...args) => fx.back.push(args), offer: (...args) => { fx.offered.push(args); return fx.free; } },   // 按线程动草稿与附件:记下是哪一条的
     waitForSkillSelection,
     syncContextWindowManual: () => fx.preflight ? fx.preflight.promise : Promise.resolve(),
     newSession: () => fx.creation.promise,
