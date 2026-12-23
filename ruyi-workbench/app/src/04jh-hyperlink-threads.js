@@ -29,7 +29,7 @@ const HyperLinkThreads=(()=>{
     // `turn`: the one that submitted it, also when a later turn asked again. Unknown when this process only heard of the
     // job by a question, as after a restart. `first`: the turn since which the thread waits.
     keep(waiting,thread,key,{thread,key,module,server:module.server,id:row.jobId,run:row.run,args,client,ctx:callerOf(ctx),turn:old?old.turn:submits?turnOf(ctx):undefined,first:old?.first ?? turnOf(ctx),
-      operation:row.operation || old?.operation,mute:0,      state:row.state,stage:row.stage,since:old?.since||now,heard:now,moved:now});
+      operation:row.operation || old?.operation,identity:row.identity || old?.identity,mute:0,state:row.state,stage:row.stage,since:old?.since||now,heard:now,moved:now});
     for (const wake of listeners) wake();
   }
   function settle(thread,profile,id) {
@@ -44,14 +44,13 @@ const HyperLinkThreads=(()=>{
   const open=thread=>[...(waiting.get(String(thread||''))||new Map()).values()]
     .map(job=>({run:job.run,jobId:job.id,component:job.module.id,name:job.module.name,state:job.state,...(job.stage?{stage:job.stage}:{}),since:job.since}));
   // What a card of the turn needs of a receipt. No path, no name a component gave, no words of the user. A job that will
-  // leave nothing to open (module.makes), such as a review, is no work at any time. `late`: an earlier turn already named
-  // this job as unfinished, so its end is told whatever it was. Otherwise the card of that turn would be the last word.
-  function result(ctx,module,row,late=false) {
+  // leave nothing to open (module.makes), such as a review, is no work at any time.
+  function result(ctx,module,row) {
     const thread=threadOf(ctx);
     const job=waiting.get(thread)?.get(keyOf(module.id,row?.jobId)), operation=row?.operation || job?.operation;
     if (!thread || !row?.run || !row.jobId || module.makes({...row,operation})===false) return;
-    const {run,profile,jobId,state,scope,quality_gate}=row, turn=turnOf(ctx);
-    keep(results,thread,run,{run,profile,jobId,operation,state,scope,quality_gate,turn,late:late || !!job && job.first!==turn,
+    const {run,profile,identity=job?.identity,jobId,state,scope,quality_gate}=row, turn=turnOf(ctx);
+    keep(results,thread,run,{run,profile,identity,jobId,operation,state,scope,quality_gate,turn,
       artifacts:pending.includes(state)?[]:(row.artifacts||[]).filter(a=>a.role==='master').map(({ref,role,type})=>({ref,role,type}))});
   }
   // For the summary of the turn that ends now. The next turn starts empty.

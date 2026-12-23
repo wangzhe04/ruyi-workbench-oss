@@ -192,10 +192,12 @@ Object.assign(RuyiHyperLink, (() => {
   const unknownJob = async (module, root, id, result) => result?.ok === false && result.executed !== false &&
     (/(?:^|[._])unknown_job$/.test(String(result.code||'')) || !!await module.disowns?.(result, root, id));
   // The component does not know this job (any more). A record that waits for its end stops waiting. 'unknown' is no end:
-  // should the component find the job again, its answer still counts.
+  // should the component find the job again, its answer still counts. A record that failed or was cancelled keeps its end,
+  // and that is what the thread hears. A delivery is not repeated on the word of a component that knows nothing of it.
   async function forgotten(module, dir, row) {
     const old = await read(dir, row.run + '.json');
-    return old && old !== damaged && HyperLinkThreads.pending.includes(old.state) ? await put(module, dir, { ...row, state: 'unknown' }) : undefined;
+    if (!old || old === damaged || delivered(old)) return undefined;
+    return HyperLinkThreads.pending.includes(old.state) ? await put(module, dir, { ...row, state: 'unknown' }) : old;
   }
   // Whether the files of a receipt really lie in this studio.
   async function proven(module, root, row) {
@@ -732,7 +734,7 @@ Object.assign(RuyiHyperLink, (() => {
     const id = result.id;
     await file(id);
     // Whatever cuts the wait short from here on, the job is accepted and belongs to this thread.
-    if (dir && submits && ['running','cancelling'].includes(result.state)) threadHeard(ctx, module, {run:runFor(id),jobId:id,profile:module.id,operation:name,state:result.state}, {submits, client});
+    if (dir && submits && ['running','cancelling'].includes(result.state)) threadHeard(ctx, module, {run:runFor(id),jobId:id,profile:module.id,identity:ownerOf(id),operation:name,state:result.state}, {submits, client});
     const waitingSince = Date.now(), stop = waitingSince + budget * 1000;
     let lastStage, lastQueue, lastProgress, polled = false;
     let reason = 'wait_budget';
@@ -1426,7 +1428,24 @@ Object.assign(RuyiHyperLink, (() => {
       }));
     } catch { return list; }
   }
-  const openJobs=thread=>HyperLinkThreads.open(thread), takeResults=thread=>HyperLinkThreads.take(thread);
+  const openJobs=thread=>HyperLinkThreads.open(thread);
+  // What a thread heard since its last turn ended, for the summary of the one that ends now. `late`: the last word of the
+  // conversation about this job is that it goes on. Then its end is told whatever it was, or that word stays for ever. The
+  // conversation says so and not the memory of this process, which knows nothing of the time before a restart.
+  function takeResults(session) {
+    const rows=HyperLinkThreads.take(session.id), said=new Map();
+    if (rows.length) for (const message of [...(session.messages||[])].reverse()) {
+      const works=message?.meta?.imported?null:message?.turnSummary?.works;
+      for (const work of Array.isArray(works)?works:[]) if (work && !said.has(work.run)) said.set(work.run,work.state);
+    }
+    return rows.map(row=>{
+      // The main files of a job have a record of their own (module.suffixes). The conversation has named one of the two, and
+      // the end has to come under that name. A finished work goes by the record that has its files.
+      const runs=row.identity?['',...(RuyiHyperLinkModules.builtin(row.profile)?.suffixes||[])].map(suffix=>short(row.identity+'/'+row.jobId+suffix)):[row.run];
+      const named=runs.find(run=>said.get(run)==='running');
+      return {...row,late:!!named,...(named && !row.artifacts.length?{run:named}:{})};
+    });
+  }
   return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
 })());
