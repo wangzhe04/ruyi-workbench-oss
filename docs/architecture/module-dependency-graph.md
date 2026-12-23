@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5708 | 5490 | 1235 | 74 | 0 | 1 |
+| 194 | 5709 | 5491 | 1235 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -115,7 +115,7 @@
 | 97 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 98 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 99 | `06i-steward-core.js` | engine | 225 | 2 | 2 |
-| 100 | `06d-memory-domain.js` | engine | 230 | 55 | 14 |
+| 100 | `06d-memory-domain.js` | engine | 231 | 56 | 14 |
 | 101 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 7 |
 | 102 | `06e-mission-domain.js` | engine | 3 | 14 | 5 |
 | 103 | `06f-autonomy-grants.js` | engine | 25 | 12 | 5 |
@@ -527,7 +527,7 @@
 | `06d-memory-domain.js` | `01-config.js` | backward | `DurableJsonStore`, `atomicWriteJson`, `configFileStamp`, `configReadGeneration`, `readConfig`, `safeSessionId` |
 | `06d-memory-domain.js` | `01c-runtime-flags.js` | backward | `coreMemoryCharBudget`, `coreMemoryMaxItems`, `memoryFixedSelectionMax`, `memoryIndexCharCap`, `memoryRelevanceMax`, `memoryVectorRecallEnabled` |
 | `06d-memory-domain.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
-| `06d-memory-domain.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `loadSession`, `normalizeSession`, `readCommittedSessionMessageTail`, `readSessionRouteHead`, `sessionObjectIsStale` |
+| `06d-memory-domain.js` | `02-session-store.js` | backward | `SESSION_LOAD_OMIT_PROVIDER`, `loadSession`, `normalizeSession`, `readCommittedSessionMessageTail`, `readSessionRouteHead`, `sessionObjectIsStale`, `sessionTextPrefix` |
 | `06d-memory-domain.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute` |
 | `06d-memory-domain.js` | `03-bridge-guard.js` | backward | `normalizeCwd` |
 | `06d-memory-domain.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |

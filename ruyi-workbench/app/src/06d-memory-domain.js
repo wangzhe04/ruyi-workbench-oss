@@ -1835,17 +1835,25 @@ function memoryAnswerJson(text) {
 // 模型写回来的 JSON,代号换回用户的原话。隐私保护开着时模型看到的、写回来的都是代号,代号只在这条线程里认得:原样存成记忆,同一个
 // 文件夹的其它线程就每一句话都发不出去。先换再按字段裁长度(一个代号 54 个字,裁掉半截就谁也认不出来);模型自己编的代号换不回来,
 // 当作没写出合法的 JSON。
+// 有的值只因为旁边写着「密码:」「客户姓名:」才受保护。记忆里没有那句上下文,别的线程就会把它原样发出去。所以换回原话之后每一栏单独再认
+// 一遍(与自动标题同一把尺子,02 sessionTextPrefix 的 verify):离开上下文就认不出来的,不出卡、不起草。
 async function memoryAnswerInWords(sessionId, text) {
   const raw = memoryAnswerJson(text);
-  return raw && typeof raw === 'object' ? PrivacyGateway.restoreHistory(sessionId, raw, false).catch(() => null) : null;
+  if (!raw || typeof raw !== 'object') return null;
+  const words = await PrivacyGateway.restoreHistory(sessionId, raw, false).catch(() => null);
+  if (!words || words === raw) return words;
+  const alone = field => sessionTextPrefix(field, field.length, { verify: true }).length === field.length;
+  return [fmVal(words.name), fmVal(words.description), String(words.body ?? '').trim()].every(alone) ? words : null;   // 按存下来的样子认
 }
+// 一栏的长度限制落在受保护的值中间时退到它前面:半个号码谁也认不出来。
+const memoryField = (value, limit) => sessionTextPrefix(value, limit);
 function memoryDraftFromObject(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const name = fmVal(raw.name).slice(0, 120);
+  const name = memoryField(fmVal(raw.name), 120);
   const body = String(raw.body || '').trim();
   if (!name || !body) return null;
   const type = MEMORY_TYPES.has(raw.type) ? raw.type : 'reference';
-  const description = fmVal(raw.description).slice(0, 400);
+  const description = memoryField(fmVal(raw.description), 400);
   return { name, description, type, body };
 }
 
@@ -1900,13 +1908,13 @@ function parseMemoryProposalDecision(text) {
   const confidence = Number(raw.confidence);
   if (!Number.isFinite(confidence) || confidence < 0.82) return null;
   if (raw.durability !== 'durable') return null;
-  const name = fmVal(raw.name).slice(0, 120);
-  const description = fmVal(raw.description).slice(0, 400);
-  const body = String(raw.body || '').trim().slice(0, 4000);
+  const name = memoryField(fmVal(raw.name), 120);
+  const description = memoryField(fmVal(raw.description), 400);
+  const body = memoryField(String(raw.body || '').trim(), 4000);
   if (!name || !description || !body) return null;
   const type = MEMORY_TYPES.has(raw.type) ? raw.type : 'reference';
   const scope = raw.scope === 'global' ? 'global' : 'project';
-  const reason = fmVal(raw.reason).slice(0, 240);
+  const reason = memoryField(fmVal(raw.reason), 240);
   return { name, description, body, type, scope, reason, confidence };
 }
 

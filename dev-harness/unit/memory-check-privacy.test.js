@@ -12,7 +12,7 @@ const { vault } = require('../lib/privacy-test-fixture').fixture();
 const WORD = '北极星计划', CODE = /\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/, KEY = 'sk-' + 'Q7wZ3xR9'.repeat(6);
 let engines, app;
 before(async () => {
-  engines = await startEngines(['PrivacyCore', 'replayPendingMemoryProposal', 'memoryProposalInFlight', 'saveConfirmedNewMemory', 'draftMemoryFromSession']); app = engines.app;
+  engines = await startEngines(['PrivacyCore', 'replayPendingMemoryProposal', 'memoryProposalInFlight', 'saveConfirmedNewMemory', 'draftMemoryFromSession', 'readMemoryProposalState', 'parseMemoryDraft', 'PrivacyGateway']); app = engines.app;
   Object.assign(app.PrivacyCore.configHooks, { sealLocal: vault.sealLocal, openLocal: vault.openLocal });
   engines.state.config = { privacyModeV1: 'basic', credentialEncryptionV1: true, privacyRulesV1: [{ id: 'word', kind: 'literal', value: WORD, category: 'INTERNAL' }], providers: engines.config.providers.map(row => ({ ...row, apiKey: '' })) };
 });
@@ -61,6 +61,41 @@ test('a word that stands twice in a title, or a code that the model made up: the
   answers = [made]; assert.equal((await card(await engines.run('provider', { message: WORD + ' 的合同以后一律用三级编号,末页附签字清单。', answer: contract, script: { file: false } }))).proposal, null);
   answers = [made, long]; assert.equal((await app.draftMemoryFromSession(turn.id)).ok, true);
   answers = [made]; assert.match((await app.draftMemoryFromSession(turn.id)).error, /合法的记忆 JSON/);
+});
+
+test('a value that is protected only for the words around it makes no card: in a memory those words are gone', async () => {
+  const codes = [], said = '好的,以后写邮件一律用正式称呼,末尾附联系方式。这是一条固定的约定,我每次都会照做,发之前再核对一遍称呼和落款。'.repeat(2), plain = engines.state.config;
+  engines.state.config = { ...plain, privacyModeV1: 'enhanced', privacyRulesV1: [] };
+  // The model puts the code that it is told to into one field of its answer.
+  let pick = 0, field = 'body';
+  engines.state.judge = req => {
+    const found = [...new Set(JSON.stringify(req.messages.at(-1).content).match(new RegExp(CODE, 'g')) || [])]; codes.push(found.length);
+    const row = { name: '写邮件用正式称呼', description: '写邮件时', body: '写邮件一律用正式称呼,末尾附联系方式。' }; row[field] += ' ' + (found[pick] || '(none)');
+    return textFrames(JSON.stringify({ decision: 'propose', confidence: 0.95, durability: 'durable', type: 'preference', scope: 'project', reason: '用户这样要求', ...row }));
+  };
+  try {
+    for (const [what, line, value] of [['a name', '客户姓名:张伟', '张伟'], ['a password', '数据库密码:Tianhe#2026x', 'Tianhe#2026x'], ['an address', '家庭住址:北京市朝阳区建国路88号3单元502', '建国路88号']]) for (field of ['name', 'description', 'body']) {
+      codes.length = 0;
+      const turn = await engines.run('provider', { message: line + '\n以后写邮件一律用正式称呼,末尾附联系方式。', answer: said, script: { file: false } }), waits = await card(turn);
+      assert.ok(codes[0] > 0 && !engines.state.requests.some(req => req.raw.includes(value)), what + ': the thread itself protects it');
+      assert.deepEqual([waits.proposal, JSON.stringify(await app.readMemoryProposalState(turn.id)).includes(value)], [null, false], what + ' in ' + field);
+      const draft = await app.draftMemoryFromSession(turn.id); assert.equal(draft.ok, false, what + ': the draft as well');
+    }
+    // What is known by itself stays protected in every thread, so it may stand in a card.
+    field = 'body'; codes.length = 0;
+    const turn = await engines.run('provider', { message: '以后写邮件一律用正式称呼,末尾附联系方式 13800138000。', answer: said, script: { file: false } }), waits = await card(turn);
+    assert.match(waits.proposal?.body || '', /13800138000/);
+    assert.equal((await app.saveConfirmedNewMemory(turn.id, waits.proposalId, { ...waits.proposal }, engines.work)).ok, true);
+    await engines.run('provider', { message: '你好', answer: '你好。', script: { file: false } });
+    assert.equal(engines.state.requests.some(req => req.raw.includes('13800138000')), false, 'another thread sends a code in its place');
+  } finally { engines.state.config = plain; }
+});
+
+test('a value at the length limit of a field is not cut in two', async () => {
+  const long = '写邮件一律用正式称呼'.repeat(11) + '号码 ';   // 113 of 120 characters
+  const at = app.parseMemoryDraft({ name: long + '13800138000', body: 'x' });
+  await app.PrivacyGateway.withPolicy('sess_limit', () => 0);
+  assert.equal(/1380/.test(at.name), false, at.name);
 });
 
 test('a private value across the cut leaves as a whole code or not at all', async () => {
