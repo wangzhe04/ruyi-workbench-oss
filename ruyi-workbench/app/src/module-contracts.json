@@ -19352,6 +19352,13 @@
           "kinds": [
             "call"
           ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "readBackgroundJobs",
+          "kinds": [
+            "call"
+          ]
         }
       ]
     },

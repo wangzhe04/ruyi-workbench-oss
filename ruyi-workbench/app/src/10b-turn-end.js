@@ -36,7 +36,9 @@ const TurnEnd = (() => {
   async function finish(turn) {
     const { session, onEvent, who, text, toolCalls, stopped, errorClass, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
     await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
-    const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, RuyiHyperLink.takeResults(session));
+    const works = await RuyiHyperLink.takeResults(session);
+    const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
+    if (works.news.length) summary.news = works.news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
     // Nothing of an ended turn may be stored as still running.
@@ -60,6 +62,7 @@ const TurnEnd = (() => {
     }
     // A newer turn may own the conversation by now. Then nothing is saved over it and this turn is not announced as its last.
     const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner })), overtaken = superseded ? { superseded } : {};
+    if (!superseded) works.told();
     if (!superseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
     // The tokens are spent either way.
     for (const row of turn.ledger || []) appendUsageLedger(row);

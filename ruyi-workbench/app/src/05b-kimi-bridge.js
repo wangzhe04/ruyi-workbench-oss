@@ -2425,7 +2425,7 @@ async function runKimiAcpTurnPrepared(context) {
           ? terminalResult
           : (update.rawOutput !== undefined ? update.rawOutput : kimiAcpContentText(update.content));
         onEvent({ type: 'tool_result', id, content: record.result, isError: status === 'failed' });
-        if (status === 'completed') RuyiHyperLink.overheard([record.nativeName, record.name], record.input, record.result, { session, config, workingDir }).catch(() => {});
+        if (status === 'completed') RuyiHyperLink.overheard([record.nativeName, record.name], record.input, record.result, { session, config, workingDir });
       }
     } else if (type === 'usage_update') {
       const used = Number(update.used) || 0;

@@ -5,7 +5,7 @@
   "summary": {
     "modules": 185,
     "providedSymbols": 5655,
-    "requiredSymbols": 5377,
+    "requiredSymbols": 5378,
     "edges": 1194,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -19607,6 +19607,13 @@
         {
           "provider": "11-native-tools.js",
           "symbol": "persistBackgroundJob",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "readBackgroundJobs",
           "kinds": [
             "call"
           ]
@@ -50871,7 +50878,8 @@
       "from": "11g-hyperlink-wake.js",
       "to": "11-native-tools.js",
       "symbols": [
-        "persistBackgroundJob"
+        "persistBackgroundJob",
+        "readBackgroundJobs"
       ],
       "direction": "backward"
     },

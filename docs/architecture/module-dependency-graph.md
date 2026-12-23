@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 185 | 5655 | 5377 | 1194 | 74 | 0 | 1 |
+| 185 | 5655 | 5378 | 1194 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -138,7 +138,7 @@
 | 120 | `11d-media-inspection.js` | tools | 1 | 4 | 3 |
 | 121 | `11e-media-generation.js` | tools | 1 | 4 | 3 |
 | 122 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
-| 123 | `11g-hyperlink-wake.js` | tools | 1 | 14 | 6 |
+| 123 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 124 | `12-tool-dispatch.js` | tools | 179 | 261 | 31 |
 | 125 | `12b-agent-sub-workspaces.js` | tools | 157 | 52 | 13 |
 | 126 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
@@ -722,7 +722,7 @@
 | `11g-hyperlink-wake.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `turnSettlers` |
 | `11g-hyperlink-wake.js` | `04jh-hyperlink-threads.js` | backward | `HyperLinkThreads` |
 | `11g-hyperlink-wake.js` | `07-autonomy.js` | backward | `AGENT_RUN_TERMINAL`, `activeAgentRuns` |
-| `11g-hyperlink-wake.js` | `11-native-tools.js` | backward | `persistBackgroundJob` |
+| `11g-hyperlink-wake.js` | `11-native-tools.js` | backward | `persistBackgroundJob`, `readBackgroundJobs` |
 | `12-tool-dispatch.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `InternalMcpHooks`, `MediaImageHooks`, `MigrationHooks`, `OVERLAY_ID`, `RuyiHyperLink`, `SKILL_ID_RE`, `SemanticRuntimeHooks`, `SessionFullTextHooks`, `TOOL_TIER_RANK`, `URL`, `agentCliHomes`, `crypto`, `externalRoot`, `fs`, `fsp`, `isPkg`, `makeId`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `samePathKey`, `spawnDetachedChecked` |
 | `12-tool-dispatch.js` | `01-config.js` | backward | `RUNTIME`, `agentCliLauncherOk`, `atomicWriteJson`, `bootCliPathProbesPending`, `bundledNodeExe`, `commandForSelfMcp`, `configReadGeneration`, `defaultConfig`, `ensureDesktopMcpWarm`, `externalServerJs`, `normalizeConfig`, `readConfig`, `safeSessionId`, `selectedAgentCli`, `staticBase` |
 | `12-tool-dispatch.js` | `01c-runtime-flags.js` | backward | `execResultCacheEnabled`, `execResultCacheMaxEntries`, `observationRecallEnabled` |

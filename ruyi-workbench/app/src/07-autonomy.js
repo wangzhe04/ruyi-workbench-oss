@@ -3192,7 +3192,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
           // 助手的 CLI 自己接着组件的 MCP:它提交的作业只有这里听得到(与 05 主回合同一句),记在主会话的文件夹名下。
           const call = toolInputs.get(ev.id);
           toolInputs.delete(ev.id);
-          if (call && !ev.isError && parentSession) RuyiHyperLink.overheard([call.name], call.input, ev.content, { session: parentSession, config, workingDir: parentSession.cwd }).catch(() => {});
+          if (call && !ev.isError && parentSession) RuyiHyperLink.overheard([call.name], call.input, ev.content, { session: parentSession, config, workingDir: parentSession.cwd });
         }
         else if (ev.kind === 'result') {
           gotResult = true; resultOk = ev.ok !== false; if (ev.result) resultText = ev.result;

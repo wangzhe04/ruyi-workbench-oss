@@ -41011,10 +41011,11 @@ const HyperLinkTickets=(()=>{
 
 // Ruyi HyperLink: which thread still waits for a job, and what a thread got since its last turn ended.
 // Receipts belong to a project folder and name no thread. That link lives in this process only: nothing here is written
-// to disk, asks a component or starts a turn. After a restart it is empty, the records of the project are not.
+// to disk, asks a component or starts a turn. After a restart it is empty, the records of the project are not. The end of a
+// job that outlived its turn is kept with its news in the ledger of background work (11g), so that one survives.
 const HyperLinkThreads=(()=>{
   const pending=['submitting','running','cancelling'], maxThreads=512, maxRows=64;
-  const waiting=new Map(), results=new Map();
+  const waiting=new Map(), results=new Map(), hearing=new Map();
   // A turn and a request carry what they may do along with every timer and promise they start, and it ends with them.
   // Work that goes on after them starts from here instead, with nothing of theirs.
   const plain=new (require('node:async_hooks').AsyncResource)('ruyi-hyperlink');
@@ -41056,19 +41057,40 @@ const HyperLinkThreads=(()=>{
     .map(job=>({run:job.run,jobId:job.id,component:job.module.id,name:job.module.name,state:job.state,...(job.stage?{stage:job.stage}:{}),since:job.since}));
   // What a card of the turn needs of a receipt. No path, no name a component gave, no words of the user. A job that will
   // leave nothing to open (module.makes), such as a review, is no work at any time.
-  function result(ctx,module,row) {
+  function work(ctx,module,row) {
     const thread=threadOf(ctx);
     const job=waiting.get(thread)?.get(keyOf(module.id,row?.jobId)), operation=row?.operation || job?.operation;
-    if (!thread || !row?.run || !row.jobId || module.makes({...row,operation})===false) return;
+    if (!thread || !row?.run || !row.jobId || module.makes({...row,operation})===false) return null;
     const {run,profile,identity=job?.identity,jobId,state,scope,quality_gate}=row, turn=turnOf(ctx);
-    keep(results,thread,run,{run,profile,identity,jobId,operation,state,scope,quality_gate,turn,
-      artifacts:pending.includes(state)?[]:(row.artifacts||[]).filter(a=>a.role==='master').map(({ref,role,type})=>({ref,role,type}))});
+    return {run,profile,identity,jobId,operation,state,scope,quality_gate,turn,
+      artifacts:pending.includes(state)?[]:(row.artifacts||[]).filter(a=>a.role==='master').map(({ref,role,type})=>({ref,role,type}))};
   }
-  // For the summary of the turn that ends now. The next turn starts empty.
-  function take(thread) {
-    const rows=results.get(String(thread||''));
-    results.delete(String(thread||''));
-    return rows?[...rows.values()]:[];
+  function result(ctx,module,row) {
+    const heard=work(ctx,module,row);
+    if (heard) keep(results,threadOf(ctx),heard.run,heard);
+  }
+  // For the summary of the turn that ends now: what was heard in it or before, and never what a newer turn has heard while
+  // this one took its time. The rows stay until that turn is saved (told). One that is not saved leaves them to the next.
+  const heard=(thread,turn)=>[...(results.get(String(thread||''))?.values()||[])].filter(row=>!(row.turn>turn));
+  function told(thread,rows) {
+    const mine=results.get(String(thread||''));
+    // The same job may have been heard of again meanwhile. That row is for the next turn.
+    for (const row of rows) if (mine?.get(row.run)===row) mine.delete(row.run);
+    if (mine && !mine.size) results.delete(String(thread));
+  }
+  // An answer that is still being written down (04k overheard) belongs to the turn in which it came. Its end waits for it,
+  // but not for ever: what comes later is told by the next turn.
+  function hear(thread,writing) {
+    const id=String(thread||''), all=hearing.get(id)||new Set(); hearing.set(id,all);
+    const over=writing.catch(()=>{}).finally(()=>{ all.delete(over); if (!all.size && hearing.get(id)===all) hearing.delete(id); });
+    all.add(over);
+    return over;
+  }
+  async function quiet(thread,limit) {
+    const all=hearing.get(String(thread||''));
+    if (!all?.size) return;
+    let timer; const late=new Promise(resolve=>{ timer=setTimeout(resolve,limit); });
+    await Promise.race([Promise.all(all),late]); clearTimeout(timer);
   }
   // These turns were taken back: the conversation no longer knows what it submitted there. A job of an earlier turn that
   // was only asked about there stays. The jobs go on and their
@@ -41081,8 +41103,10 @@ const HyperLinkThreads=(()=>{
       if (rows && !rows.size) map.delete(String(thread));
     }
   }
-  const listeners=[];
-  return Object.freeze({pending,outside,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),result,take,forget,onWait:fn=>{ listeners.push(fn); }});
+  const listeners=[], ledger={news:async()=>[]};
+  return Object.freeze({pending,outside,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),work,result,heard,told,hear,quiet,forget,onWait:fn=>{ listeners.push(fn); },
+    // The ends that came after their turn: [{id, work}] (11g fills this in).
+    ledger});
 })();
 
 // Host-side bounds match the 2.0 worker. Keep executable planning parameters
@@ -45737,7 +45761,8 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // Claude Code and Kimi Code can also run a component themselves. Then only the events of their session show what it
   // answered. names: how the tool may be called there (mcp__<server>__<tool>).
-  async function overheard(names, input, content, {session, config, workingDir}) {
+  const overheard=(names,input,content,ctx)=>HyperLinkThreads.hear(ctx.session?.id,writeOverheard(names,input,content,ctx));
+  async function writeOverheard(names, input, content, {session, config, workingDir}) {
     if (!session || !enabled(config) || config.workDataEncryptionV1) return;
     const m = names.map(name => /^mcp__(toolbox-[a-z0-9-]{1,40})__([A-Za-z0-9_.-]{1,64})$/.exec(String(name||''))).find(Boolean);
     const found = m && moduleFor(m[1], config), ctx = {session, workingDir}, entry = found && entryFor(found.module, config, ctx);
@@ -46945,22 +46970,29 @@ Object.assign(RuyiHyperLink, (() => {
     } catch { return list; }
   }
   const openJobs=thread=>HyperLinkThreads.open(thread);
-  // What a thread heard since its last turn ended, for the summary of the one that ends now. `late`: the last word of the
-  // conversation about this job is that it goes on. Then its end is told whatever it was, or that word stays for ever. The
-  // conversation says so and not the memory of this process, which knows nothing of the time before a restart.
-  function takeResults(session) {
-    const rows=HyperLinkThreads.take(session.id), said=new Map();
-    if (rows.length) for (const message of [...(session.messages||[])].reverse()) {
-      const works=message?.meta?.imported?null:message?.turnSummary?.works;
+  // What a thread heard since its last turn ended, for the summary of the one that ends now (10b): the answers of its tools,
+  // and the ends that came after their turn with the news of them. `late`: the last word of the conversation about this job is
+  // that it goes on. Then its end is told whatever it was, or that word stays for ever. The conversation says so and not the
+  // memory of this process, which knows nothing of the time before a restart. In the same way `news`, kept with the summary,
+  // says which news it has named. Nothing is taken away before `told()`: only a turn that was saved has told anybody.
+  async function takeResults(session) {
+    await HyperLinkThreads.quiet(session.id,5000);
+    const heard=HyperLinkThreads.heard(session.id,Number(session.turnSeq)||0), ended=await HyperLinkThreads.ledger.news(session).catch(()=>[]), said=new Map(), named=new Set();
+    if (heard.length || ended.length) for (const message of [...(session.messages||[])].reverse()) {
+      const {works,news}=!message?.meta?.imported && message?.turnSummary || {};
       for (const work of Array.isArray(works)?works:[]) if (work && !said.has(work.run)) said.set(work.run,work.state);
+      for (const id of Array.isArray(news)?news:[]) named.add(id);
     }
-    return rows.map(row=>{
+    const fresh=ended.filter(({id})=>!named.has(id));
+    // What this process heard of a job came after the news of it (11g), so it stands behind them.
+    const links=[...fresh.map(({work})=>work),...heard].map(row=>{
       // The main files of a job have a record of their own (module.suffixes). The conversation has named one of the two, and
       // the end has to come under that name. A finished work goes by the record that has its files.
       const runs=row.identity?['',...(RuyiHyperLinkModules.builtin(row.profile)?.suffixes||[])].map(suffix=>short(row.identity+'/'+row.jobId+suffix)):[row.run];
       const named=runs.find(run=>said.get(run)==='running');
       return {...row,late:!!named,...(named && !row.artifacts.length?{run:named}:{})};
     });
+    return {links,news:fresh.map(({id})=>id),told:()=>HyperLinkThreads.told(session.id,heard)};
   }
   return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
@@ -49516,7 +49548,7 @@ async function runClaudeTurn({
       } else {
         onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError });
         // The CLI runs a local component by itself in full tool mode. The project still keeps a receipt of the job.
-        if (tc && !ev.isError) RuyiHyperLink.overheard([tc.name], tc.input, ev.content, { session, config, workingDir: session.cwd }).catch(() => {});
+        if (tc && !ev.isError) RuyiHyperLink.overheard([tc.name], tc.input, ev.content, { session, config, workingDir: session.cwd });
       }
     } else if (ev.kind === 'subagent_notification') {
       const nativeAgent = nativeAgentFor(ev.toolUseId, ev.taskId);
@@ -53435,7 +53467,7 @@ async function runKimiAcpTurnPrepared(context) {
           ? terminalResult
           : (update.rawOutput !== undefined ? update.rawOutput : kimiAcpContentText(update.content));
         onEvent({ type: 'tool_result', id, content: record.result, isError: status === 'failed' });
-        if (status === 'completed') RuyiHyperLink.overheard([record.nativeName, record.name], record.input, record.result, { session, config, workingDir }).catch(() => {});
+        if (status === 'completed') RuyiHyperLink.overheard([record.nativeName, record.name], record.input, record.result, { session, config, workingDir });
       }
     } else if (type === 'usage_update') {
       const used = Number(update.used) || 0;
@@ -74219,7 +74251,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
           // 助手的 CLI 自己接着组件的 MCP:它提交的作业只有这里听得到(与 05 主回合同一句),记在主会话的文件夹名下。
           const call = toolInputs.get(ev.id);
           toolInputs.delete(ev.id);
-          if (call && !ev.isError && parentSession) RuyiHyperLink.overheard([call.name], call.input, ev.content, { session: parentSession, config, workingDir: parentSession.cwd }).catch(() => {});
+          if (call && !ev.isError && parentSession) RuyiHyperLink.overheard([call.name], call.input, ev.content, { session: parentSession, config, workingDir: parentSession.cwd });
         }
         else if (ev.kind === 'result') {
           gotResult = true; resultOk = ev.ok !== false; if (ev.result) resultText = ev.result;
@@ -89894,7 +89926,9 @@ const TurnEnd = (() => {
   async function finish(turn) {
     const { session, onEvent, who, text, toolCalls, stopped, errorClass, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
     await reconcileWorkspaceTurnBaseline(turn.baseline, session.id, session.turnSeq).catch(() => {});
-    const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, RuyiHyperLink.takeResults(session));
+    const works = await RuyiHyperLink.takeResults(session);
+    const summary = buildTurnSummary(session.turnSeq, toolCalls, who.engine, await turnJournalEntries(session.id, session.turnSeq), turn.workingDir, works.links);
+    if (works.news.length) summary.news = works.news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
     // Nothing of an ended turn may be stored as still running.
@@ -89918,6 +89952,7 @@ const TurnEnd = (() => {
     }
     // A newer turn may own the conversation by now. Then nothing is saved over it and this turn is not announced as its last.
     const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner })), overtaken = superseded ? { superseded } : {};
+    if (!superseded) works.told();
     if (!superseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
     // The tokens are spent either way.
     for (const row of turn.ledger || []) appendUsageLedger(row);
@@ -98339,7 +98374,9 @@ const HyperLinkWake=(()=>{
     if (!fs.existsSync(sessionPath(job.thread))) { HyperLinkThreads.settle(job.thread,job.module.id,job.id); return; }
     const {row}=said, state=said.running?'running':said.state||'unknown', {statusTool}=job.module;
     const mains=(row?.artifacts||[]).filter(a=>job.module.isMain(a));
-    HyperLinkThreads.result({...job.ctx,turnSeq:job.turn ?? job.first},job.module,row||{run:job.run,profile:job.module.id,jobId:job.id,operation:job.operation,state:'unknown'});
+    // What the next card needs stands in the same row as the news, so neither comes without the other, also after a restart.
+    const caller={...job.ctx,turnSeq:job.turn ?? job.first}, end=row||{run:job.run,profile:job.module.id,jobId:job.id,operation:job.operation,state:'unknown'};
+    const work=HyperLinkThreads.work(caller,job.module,end);
     const report={component:job.module.id,job:job.id,state,...(row?{run:row.run,...(row.quality_gate?{quality_gate:row.quality_gate}:{}),...(row.reason?{reason:row.reason}:{})}:{}),
       ...(mains.length?{files:mains.length,main:{ref:mains[0].ref,type:mains[0].type}}:{}),
       next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};
@@ -98347,10 +98384,18 @@ const HyperLinkWake=(()=>{
     // Each piece of news has an id of its own. After "no answer" the thread may ask and wait for the same job again, and
     // the real end must not count as already delivered.
     const saved=await persistBackgroundJob({id:'component:'+job.run+'@'+Date.now().toString(36),kind:'component',sessionId:job.thread,name:job.module.name,job:job.id,status,exitCode:null,
-      output:JSON.stringify(report),truncated:false,completedAt:nowIso(),wakeParent:true});
-    // A ledger that cannot be written is tried again a few times, then the thread is let go.
-    if (saved || (job.tries=(job.tries||0)+1)>=5) HyperLinkThreads.settle(job.thread,job.module.id,job.id);
+      output:JSON.stringify(report),truncated:false,completedAt:nowIso(),wakeParent:true,...(work?{work}:{})});
+    // A ledger that cannot be written is tried again a few times, then the thread is let go. Its card hears it all the same.
+    const over=saved || (job.tries=(job.tries||0)+1)>=5;
+    if (saved) HyperLinkThreads.told(job.thread,HyperLinkThreads.heard(job.thread).filter(old=>old.run===job.run));
+    else if (over) HyperLinkThreads.result(caller,job.module,end);
+    if (over) HyperLinkThreads.settle(job.thread,job.module.id,job.id);
   }
+  // The news that this conversation has been told (11 marks it as seen), with the work of each.
+  HyperLinkThreads.ledger.news=async session=>{
+    const seen=new Set((session.backgroundJobSeen||[]).filter(id=>String(id).startsWith('component:')));
+    return seen.size?(await readBackgroundJobs(session.id)).filter(row=>row.kind==='component' && row.work && seen.has(row.id)).map(({id,work})=>({id,work})):[];
+  };
   HyperLinkThreads.onWait(arm);
   return Object.freeze({look});
 })();

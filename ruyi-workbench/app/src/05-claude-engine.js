@@ -1018,7 +1018,7 @@ async function runClaudeTurn({
       } else {
         onEvent({ type: 'tool_result', id: ev.id, content: ev.content, isError: ev.isError });
         // The CLI runs a local component by itself in full tool mode. The project still keeps a receipt of the job.
-        if (tc && !ev.isError) RuyiHyperLink.overheard([tc.name], tc.input, ev.content, { session, config, workingDir: session.cwd }).catch(() => {});
+        if (tc && !ev.isError) RuyiHyperLink.overheard([tc.name], tc.input, ev.content, { session, config, workingDir: session.cwd });
       }
     } else if (ev.kind === 'subagent_notification') {
       const nativeAgent = nativeAgentFor(ev.toolUseId, ev.taskId);

@@ -4,11 +4,14 @@
 // with the reason. Anything else that differs is a defect.
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const { ENGINES, ANSWER, startEngines } = require('../lib/turn-end-fixture');
 
 let engines, app;
-before(async () => { engines = await startEngines(['HyperLinkThreads']); app = engines.app; });
+before(async () => {
+  engines = await startEngines(['HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
+  app = engines.app;
+});
 after(() => engines.close());
 
 // Times, ids and folders say nothing about the end. A key without a value is not written, so it counts as absent.
@@ -125,11 +128,69 @@ test('a turn that a newer one has overtaken writes nothing over it and announces
   }
 });
 
-test('the works that the thread heard of stand in the summary', async () => {
-  const module = { id: 'motion', makes: () => true }, run = 'ab'.repeat(16);
+// Works: what a thread hears of its jobs. RUN is a job that an earlier turn left running, OTHER one of this turn.
+const MOTION = { id: 'motion', makes: () => true }, RUN = 'ab'.repeat(16), OTHER = 'cd'.repeat(16);
+const job = (run, state, more) => ({ run, profile: 'motion', jobId: 'job-' + run.slice(0, 2), operation: 'motion_compose', state, ...(state === 'done' ? { artifacts: [{ ref: `rlink:${run}:0`, role: 'master', type: 'motion.clip' }] } : {}), ...more });
+const heard = (id, row, turnSeq = 1) => app.HyperLinkThreads.result({ session: { id }, turnSeq }, MOTION, row);
+// The news of an end that came after its turn, as 11g writes it into the ledger.
+const news = (id, row) => app.persistBackgroundJob({ id: `component:${row.run}@1`, kind: 'component', sessionId: id, name: 'Kimodo', job: row.jobId, status: 'succeeded', output: '{}', completedAt: new Date().toISOString(), wakeParent: true,
+  work: app.HyperLinkThreads.work({ session: { id }, turnSeq: 1 }, MOTION, row) });
+const works = turn => (reply(turn)?.turnSummary.works || []).map(work => [work.run, work.state]);
+
+test('the works that the thread heard of stand in the summary, once', async () => {
   for (const engine of ENGINES) {
-    const turn = await engines.run(engine, { atGate: id => app.HyperLinkThreads.result({ session: { id }, turnSeq: 1 }, module, { run, profile: 'motion', jobId: 'job-1', operation: 'motion_compose', state: 'running' }) });
-    assert.deepEqual(reply(turn).turnSummary.works, [{ run, component: 'motion', title: 'motion_compose', state: 'running' }], engine);
+    const session = await thread(engine), first = await engines.run(engine, { session, atGate: id => heard(id, job(RUN, 'running')) });
+    assert.deepEqual(reply(first).turnSummary.works, [{ run: RUN, component: 'motion', title: 'motion_compose', state: 'running' }], engine);
+    await news(session.id, job(RUN, 'done'));
+    const second = await engines.run(engine, { session: first.session, answer: 'It is ready.' });
+    assert.deepEqual([works(second), reply(second).turnSummary.works[0].main.type, reply(second).content], [[[RUN, 'done']], 'motion.clip', 'It is ready.'], engine);
+    assert.deepEqual(works(await engines.run(engine, { session: second.session, answer: 'Nothing new.' })), [], engine);
+  }
+});
+
+test('works are taken by the turn whose last save succeeds', async () => {
+  for (const engine of ENGINES) {
+    const session = await thread(engine);
+    await news(session.id, job(RUN, 'done'));
+    const lost = await engines.run(engine, { session, atGate: async id => {
+      heard(id, job(OTHER, 'running'));
+      const newer = await app.loadSession(id);
+      newer.turnSeq = 2; newer.messages.push({ role: 'user', content: 'Something else', turnSeq: 2 });
+      await app.saveSession(newer);
+      heard(id, job('ef'.repeat(16), 'running'), 2);
+    } });
+    assert.deepEqual([of(lost, 'saveTurnFinalSession')[0].saved, of(lost, 'event turn_summary')[0].works.map(work => work.run)], [false, [RUN, OTHER]], engine + ': what the newer turn heard is none of its business');
+    const next = await engines.run(engine, { session: lost.session });
+    assert.deepEqual(works(next).map(([run]) => run).sort(), [RUN, OTHER, 'ef'.repeat(16)].sort(), engine);
+  }
+});
+
+test('an answer that is still being written down when the turn ends belongs to this turn', async () => {
+  for (const engine of ENGINES) {
+    const turn = await engines.run(engine, { atGate: id => { app.HyperLinkThreads.hear(id, new Promise(resolve => setTimeout(resolve, 700)).then(() => heard(id, job(RUN, 'done')))); } });
+    assert.deepEqual(works(turn), [[RUN, 'done']], engine);
+  }
+});
+
+test('so does the answer of a component that the command-line engine runs itself', async t => {
+  const engine = path.join(engines.root, 'motion-engine'), id = '12'.repeat(16), file = `jobs/${id}/motion.npz`, sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+  fs.mkdirSync(path.join(engine, 'studio', 'jobs', id), { recursive: true }); fs.mkdirSync(path.join(engines.root, 'toolbox', 'components'), { recursive: true });
+  fs.writeFileSync(path.join(engine, 'studio', file), 'npz');
+  const status = { ok: true, id, state: 'done', files: [file], rlink: { schema: 'ruyi.hyperlink.v1', profile: 'motion', operation: 'motion_compose', checks: [{ name: 'artifact_integrity', status: 'passed' }],
+    artifacts: [{ path: file, role: 'master', type: 'motion.clip', frames: 60, fps: 30, joints: 77, skeleton: 'somaskel77', bytes: 3, sha256: sha('npz') }] } };
+  fs.writeFileSync(path.join(engine, 'studio', 'jobs', id, 'status.json'), JSON.stringify(status));
+  fs.writeFileSync(path.join(engines.root, 'toolbox', 'components', 'kimodo.json'), JSON.stringify({ schema: 1, id: 'kimodo', kind: 'mcp', version: '2.1.0', run: { cwd: engine, command: process.execPath, args: ['--version'] } }));
+  app.invalidateToolboxCache();
+  // A slow disk: the record comes after the program has ended.
+  const { rename } = fs.promises; let slow = 0;
+  fs.promises.rename = async (from, to) => { if (/hyperlink/.test(String(to)) && !slow++) await new Promise(resolve => setTimeout(resolve, 900)); return rename(from, to); };
+  engines.state.config = { toolbox: { autoDiscover: true, disabled: [] } };
+  t.after(() => { fs.promises.rename = rename; engines.state.config = {}; fs.rmSync(path.join(engines.root, 'toolbox', 'components', 'kimodo.json')); app.invalidateToolboxCache(); });
+  for (const name of ['claude', 'kimi']) {
+    slow = 0; fs.rmSync(path.join(engines.data, 'hyperlink'), { recursive: true, force: true });
+    const turn = await engines.run(name, { script: { file: false, calls: [{ name: 'mcp__toolbox-kimodo__kimodo_status', args: { id }, result: status }] } });
+    assert.ok(slow, name + ': the record was written, and late');
+    assert.deepEqual((reply(turn).turnSummary.works || []).map(work => [work.state, work.main?.type]), [['done', 'motion.clip']], name);
   }
 });
 

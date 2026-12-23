@@ -152,7 +152,8 @@ test('nothing about a turn that was taken back, but the job of an earlier turn i
   await until(async () => (await news(ctx)).length);
   await sleep(200);
   assert.deepEqual((await news(ctx)).map(row => row.job), [early]);
-  assert.deepEqual(link.takeResults(ctx.session).map(row => row.jobId), [early]);
+  ctx.session.backgroundJobSeen = (await news(ctx)).map(row => row.id);
+  assert.deepEqual((await link.takeResults(ctx.session)).links.map(row => row.jobId), [early]);
   // After a restart this process knows the job only by a question. Taking back that question does not take back the job.
   const again = await thread(5), old = jobOf('before the restart');
   write(old, { id: old, state: 'running', stage: 'exporting' });
@@ -202,44 +203,47 @@ test('a job that leaves nothing to open is no work, neither while it runs nor wh
   await call(ctx, 'kimodo_review', { job: id });
   write(id, { id, state: 'failed', error: 'Out of memory.' });
   const [told] = await until(async () => (await news(ctx)).length && await news(ctx));
-  assert.deepEqual([told.status, link.takeResults(ctx.session)], ['failed', []], 'the thread hears it, the card does not show it');
+  assert.deepEqual([told.status, await endTurn(ctx)], ['failed', []], 'the thread hears it, the card does not show it');
 });
 
-// The summary of a turn as the three engines write it (05, 05b, 09), kept in the conversation like theirs.
-function endTurn(ctx, toolCalls = []) {
-  const turnSummary = app.buildTurnSummary(ctx.session.turnSeq, toolCalls, 'openai', [], project, link.takeResults(ctx.session));
-  ctx.session.messages.push({ role: 'assistant', content: 'done', turnSeq: ctx.session.turnSeq, turnSummary });
+// The summary of a turn as the end of a turn writes it (10b), kept in the conversation. The turn has been told the news that
+// waited for it. `saved`: false for a turn that a newer one has overtaken.
+async function endTurn(ctx, toolCalls = [], { saved = true, hears = true } = {}) {
+  if (hears) ctx.session.backgroundJobSeen = [...(ctx.session.backgroundJobSeen || []), ...(await news(ctx)).map(row => row.id)];
+  const works = await link.takeResults(ctx.session), turnSummary = app.buildTurnSummary(ctx.session.turnSeq, toolCalls, 'openai', [], project, works.links);
+  if (works.news.length) turnSummary.news = works.news;
+  if (saved) { ctx.session.messages.push({ role: 'assistant', content: 'done', turnSeq: ctx.session.turnSeq, turnSummary }); works.told(); }
   ctx.session.turnSeq++;
   return (turnSummary.works || []).map(work => work.state);
 }
 test('an end that comes after its turn is written into the next summary, whatever it was', async () => {
   const ctx = await thread(), id = jobOf('failed later');
   await call(ctx, 'motion_compose', { job: id });
-  assert.deepEqual(endTurn(ctx), ['running']);
+  assert.deepEqual(await endTurn(ctx), ['running']);
   write(id, { id, state: 'failed', error: 'Out of memory.' });
   await until(async () => (await news(ctx)).length);
-  assert.deepEqual(endTurn(ctx), ['failed']);
+  assert.deepEqual(await endTurn(ctx), ['failed']);
   // Told once. Asking again is no news, and neither is a job that fails in the turn that started it.
   await call(ctx, 'kimodo_status', { id });
-  assert.deepEqual(endTurn(ctx), []);
+  assert.deepEqual(await endTurn(ctx), []);
   const quick = jobOf('failed at once');
   await call(ctx, 'motion_compose', { job: quick });
   write(quick, { id: quick, state: 'failed', error: 'Out of memory.' });
   await call(ctx, 'kimodo_status', { id: quick });
-  assert.deepEqual(endTurn(ctx), []);
+  assert.deepEqual(await endTurn(ctx), []);
 });
 
 test('also when this process never saw the thread wait: after a restart', async () => {
   for (const [name, status, end] of [['failed', { state: 'failed', error: 'Out of memory.' }, 'failed'], ['cancelled', { state: 'cancelled' }, 'cancelled'], ['forgotten', null, 'unknown']]) for (const seen of [false, true]) {
     const ctx = await thread(), id = jobOf('restart ' + name + seen);
     await call(ctx, 'motion_compose', { job: id });
-    assert.deepEqual(endTurn(ctx), ['running']);
+    assert.deepEqual(await endTurn(ctx), ['running']);
     app.HyperLinkThreads.settle(ctx.session.id, 'motion', id);   // what a restart leaves: the conversation and the record
     if (status) write(id, { id, ...status }); else fs.rmSync(path.dirname(fileOf(id)), { recursive: true });
     // A page may have looked first, and then the record has its end already.
     if (seen) await until(async () => { await link.inspect({ action: 'library' }, { ...ctx, recheckProject: async () => true }, config); return (await record(ctx, id)).state === end; });
     const answer = await call(ctx, 'kimodo_status', { id });
-    assert.deepEqual(endTurn(ctx, [{ name: 'toolbox_kimodo__kimodo_status', input: { id }, result: answer }]), [end], name + (seen ? ' after the page looked' : ''));
+    assert.deepEqual(await endTurn(ctx, [{ name: 'toolbox_kimodo__kimodo_status', input: { id }, result: answer }]), [end], name + (seen ? ' after the page looked' : ''));
   }
 });
 
@@ -248,12 +252,12 @@ test('the main files of a job have a record of their own, and its end still answ
     const ctx = await thread(), id = jobOf('masters' + asked), parts = { id, scope: 'masters' };
     await call(ctx, 'motion_compose', { job: id });
     if (asked) await call(ctx, 'kimodo_status', parts);
-    assert.deepEqual(endTurn(ctx), ['running']);
+    assert.deepEqual(await endTurn(ctx), ['running']);
     const [named] = ctx.session.messages.at(-1).turnSummary.works;
     app.turnSettlers.set(ctx.session.id, {});   // a turn runs, so nobody else tells the end
     write(id, { id, state: 'failed', error: 'Out of memory.' });
     await call(ctx, 'kimodo_status', asked ? { id } : parts);
-    assert.deepEqual(endTurn(ctx), ['failed']);
+    assert.deepEqual(await endTurn(ctx), ['failed']);
     assert.equal(ctx.session.messages.at(-1).turnSummary.works[0].run, named.run, 'under the name that the card has');
     app.turnSettlers.delete(ctx.session.id);
   }
@@ -262,13 +266,13 @@ test('the main files of a job have a record of their own, and its end still answ
 test('and so does the end of a wait for a component that never answers', async () => {
   const ctx = await thread(), id = jobOf('masters, no answer');
   await call(ctx, 'motion_compose', { job: id });
-  assert.deepEqual(endTurn(ctx), ['running']);
+  assert.deepEqual(await endTurn(ctx), ['running']);
   const { run } = ctx.session.messages.at(-1).turnSummary.works[0];
   await call(ctx, 'kimodo_status', { id, scope: 'masters' });
-  assert.deepEqual(endTurn(ctx), ['running']);
+  assert.deepEqual(await endTurn(ctx), ['running']);
   app.mcpClients.clear(); fs.rmSync(path.dirname(fileOf(id)), { recursive: true });
   await until(async () => (await news(ctx)).length);
-  assert.deepEqual(endTurn(ctx), ['unknown']);
+  assert.deepEqual(await endTurn(ctx), ['unknown']);
   assert.equal(ctx.session.messages.at(-1).turnSummary.works[0].run, run);
 });
 
@@ -276,20 +280,90 @@ test('a finished work is not called done again by a component that no longer kno
   const ctx = await thread(), id = jobOf('cleaned up');
   await call(ctx, 'motion_compose', { job: id }); finish(id);
   await call(ctx, 'kimodo_status', { id });
-  assert.deepEqual(endTurn(ctx), ['done']);
+  assert.deepEqual(await endTurn(ctx), ['done']);
   fs.rmSync(path.dirname(fileOf(id)), { recursive: true });
   assert.equal((await call(ctx, 'kimodo_status', { id })).ok, false);
-  assert.deepEqual(endTurn(ctx), []);
+  assert.deepEqual(await endTurn(ctx), []);
 });
 
 test('also when a helper of an earlier turn asked', async () => {
   const ctx = await thread(), id = jobOf('helper');
   const helper = { ...ctx, turnSeq: 1 };   // it goes on with the turn that started it
   await call(helper, 'motion_compose', { job: id });
-  link.takeResults(ctx.session); ctx.session.turnSeq = 2;
+  (await link.takeResults(ctx.session)).told(); ctx.session.turnSeq = 2;
   await call(helper, 'kimodo_status', { id });
-  assert.deepEqual(endTurn(ctx), ['running'], 'the card of the second turn names it');
+  assert.deepEqual(await endTurn(ctx), ['running'], 'the card of the second turn names it');
   write(id, { id, state: 'failed', error: 'Out of memory.' });
   await call(helper, 'kimodo_status', { id });
-  assert.deepEqual(endTurn(ctx), ['failed']);
+  assert.deepEqual(await endTurn(ctx), ['failed']);
+});
+
+test('a turn that is not saved leaves what it heard to the next one', async () => {
+  const ctx = await thread(), first = jobOf('stays'), second = jobOf('stays too');
+  await call(ctx, 'motion_compose', { job: first });
+  assert.deepEqual(await endTurn(ctx), ['running']);
+  finish(first);
+  await until(async () => (await news(ctx)).length);
+  await call(ctx, 'motion_compose', { job: second });
+  assert.deepEqual(await endTurn(ctx, [], { saved: false }), ['done', 'running'], 'it sums up the news and what its own tools said');
+  assert.deepEqual(await endTurn(ctx), ['done', 'running'], 'nobody was told, so the next turn says both');
+  assert.deepEqual(await endTurn(ctx), [], 'and then nobody says it again');
+  app.HyperLinkThreads.settle(ctx.session.id, 'motion', second);
+});
+
+test('a turn that takes its time to end does not take what a newer one has heard', async () => {
+  const ctx = await thread(), old = { ...ctx, session: { ...ctx.session, turnSeq: 1 } }, id = jobOf('newer');
+  ctx.session.turnSeq = 2;
+  await call(ctx, 'motion_compose', { job: id });
+  assert.deepEqual((await link.takeResults(old.session)).links, []);
+  assert.deepEqual(await endTurn(ctx), ['running']);
+  app.HyperLinkThreads.settle(ctx.session.id, 'motion', id);
+});
+
+test('the end of a job that was told survives a restart with its news, and is named once', async () => {
+  const ctx = await thread(), id = jobOf('survives');
+  await call(ctx, 'motion_compose', { job: id });
+  assert.deepEqual(await endTurn(ctx), ['running']);
+  finish(id);
+  await until(async () => (await news(ctx)).length);
+  const [row] = await app.EventStreamHooks.pendingAgentWakeJobs(ctx.session);
+  assert.deepEqual(Object.keys(row.work).sort(), ['artifacts', 'identity', 'jobId', 'operation', 'profile', 'quality_gate', 'run', 'state', 'turn'], 'no path and no word of the user');
+  assert.deepEqual([JSON.stringify(row).includes('motion.npz'), row.work.artifacts.map(a => Object.keys(a).sort().join())], [false, ['ref,role,type']]);
+  // A process that has just started: it knows the conversation and the ledger, and nothing else.
+  const later = loadServerInternals(['RuyiHyperLink', 'buildTurnSummary', 'flushWorkbenchLogs']), works = await later.RuyiHyperLink.takeResults(ctx.session);
+  assert.deepEqual([works.links, works.news], [[], []], 'not before the thread has heard the news');
+  ctx.session.backgroundJobSeen = [row.id];
+  const told = await later.RuyiHyperLink.takeResults(ctx.session), summary = later.buildTurnSummary(2, [], 'openai', [], project, told.links);
+  assert.deepEqual([told.news, summary.works.map(work => [work.state, work.main.type])], [[row.id], [['done', 'motion.clip']]]);
+  ctx.session.messages.push({ role: 'assistant', content: 'It is ready.', turnSeq: 2, turnSummary: { ...summary, news: told.news } });
+  assert.deepEqual((await later.RuyiHyperLink.takeResults(ctx.session)).links, []);
+  // Taken back: the conversation does not say it any more, so the next turn does.
+  ctx.session.messages.pop();
+  assert.deepEqual((await later.RuyiHyperLink.takeResults(ctx.session)).news, [row.id]);
+  await later.flushWorkbenchLogs();
+});
+
+test('the end of a turn waits for an answer that is still being written down, and not for ever', async () => {
+  const ctx = await thread(), id = jobOf('overheard');
+  let go; const written = new Promise(resolve => { go = resolve; });
+  app.HyperLinkThreads.hear(ctx.session.id, written.then(() => app.HyperLinkThreads.result(ctx, { id: 'motion', makes: () => true }, { run: id, profile: 'motion', jobId: id, operation: 'motion_compose', state: 'done', artifacts: [{ ref: 'rlink:' + id + ':0', role: 'master', type: 'motion.clip' }] })));
+  const ends = endTurn(ctx);
+  assert.equal(await Promise.race([ends, sleep(150).then(() => 'waits')]), 'waits');
+  go();
+  assert.deepEqual(await ends, ['done']);
+  // One that never comes back holds up nothing for longer than its limit.
+  app.HyperLinkThreads.hear(ctx.session.id, new Promise(() => {}));
+  const from = Date.now(); await app.HyperLinkThreads.quiet(ctx.session.id, 80);
+  assert.ok(Date.now() - from < 2000);
+});
+
+test('a ledger that cannot be written still lets the card hear the end', async t => {
+  const ctx = await thread(), id = jobOf('no ledger');
+  await call(ctx, 'motion_compose', { job: id });
+  assert.deepEqual(await endTurn(ctx), ['running']);
+  const rename = fs.promises.rename; t.after(() => { fs.promises.rename = rename; });
+  fs.promises.rename = async (from, to) => { if (String(to).includes('background-jobs')) throw Object.assign(Error('no space'), { code: 'ENOSPC' }); return rename(from, to); };
+  finish(id);
+  await until(() => !waits(ctx));
+  assert.deepEqual([await news(ctx), await endTurn(ctx), await endTurn(ctx)], [[], ['done'], []]);
 });
